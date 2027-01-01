@@ -14,7 +14,7 @@ struct Given {
     func has(_ k: String) -> Bool { f["input" + k] != nil }
 }
 typealias Maker = (Given) -> CIImage?
-let makes: [String: Maker] = colors.merging(blends) { $1 }.merging(shapes) { $1 }.merging(blurs) { $1 }.merging(made) { $1 }.merging(codes) { $1 }
+let makes: [String: Maker] = colors.merging(blends) { $1 }.merging(shapes) { $1 }.merging(blurs) { $1 }.merging(made) { $1 }.merging(codes) { $1 }.merging(looks) { $1 }
 
 // MARK: Colours
 
@@ -85,6 +85,34 @@ private let colors: [String: Maker] = [
     },
     "ColorCube": { g in cubed(g, nil) },
     "ColorCubeWithColorSpace": { g in cubed(g, g.f.space("inputColorSpace")) },
+    "Vignette": { g in
+        // Dark where the corners are, by how far that is from the middle against half of the shorter side.
+        let b = g.image.box, n = g.number("Intensity"), r = (4 - min(2, max(0, g.number("Radius")))) * Float(min(b.width, b.height)) / 2, c = Two(Float(b.x0 + b.x1), Float(b.y0 + b.y1)) / 2
+        return b.isEndless ? g.image : g.image.placed { p, c0 in let d = p - c, v = pow(max(0, 1 - (d.x * d.x + d.y * d.y) / (r * r)), 2 * n); var o = c0 * v; o.w = c0.w; return o }
+    },
+    "VignetteEffect": { g in
+        let c = g.point("Center"), r = max(1e-3, g.number("Radius")), n = g.number("Intensity"), k = 1 / (0.8 + 1.6 * g.number("Falloff"))
+        return g.image.placed { p, c0 in
+            let d = p - c, t = smooth(0.5 + ((d.x * d.x + d.y * d.y).squareRoot() / r - 1) * k)
+            var o = c0 * (n < 0 ? 1 - 16 * n * t : Light.exact(max(0, 1 - n * t)))
+            o.w = c0.w
+            return o
+        }
+    },
+    "Vibrance": { g in
+        let n = min(1, max(-1, g.number("Amount")))
+        return g.image.colored { _ in { c in
+            let m = (c.x + c.y + c.z) / 3, lo = min(c.x, c.y, c.z), hi = max(c.x, c.y, c.z)
+            guard m > 0, m < 1, hi > lo else { return c }
+            // What is colourful already changes least, and so does skin.
+            let s = within(max(1 - lo / m, (hi - m) / (1 - m))), skin = 1 - min(0.83, 1.72 * max(0, min(c.x - c.y, 2 * c.y - c.z)) / m)
+            if n < 0 { return m + (c - m) * (1 + n * skin * (0.85 - 0.85 * s * (1 - s))) }
+            let x = 2.63 * n, most = exp(1.02 - 1.2 * s), q = x / most
+            return m + (c - m) * (1 + skin * (1 - s) * x / (1 + q * q * q * q).squareRoot().squareRoot())
+        } }
+    },
+    "Thermal": ramped([(105, 0, 90), (105, 0, 91), (113, 0, 95), (144, 0, 116), (187, 0, 138), (226, 0, 146), (253, 59, 124), (254, 180, 129), (254, 230, 141), (239, 255, 148), (188, 255, 139), (92, 255, 137), (85, 255, 188), (103, 255, 251), (90, 177, 251), (88, 0, 251)]),
+    "XRay": ramped([(249, 251, 232), (249, 250, 231), (248, 250, 231), (246, 247, 228), (242, 244, 224), (236, 238, 218), (230, 231, 210), (219, 221, 199), (207, 208, 183), (188, 190, 162), (165, 167, 133), (135, 137, 91), (87, 90, 22), (0, 0, 0), (0, 0, 0), (0, 0, 0)]),
     "MaskToAlpha": { g in g.image.mapped { _ in { Four(repeating: within($0.y)) } } },
     "PhotoEffectTonal": { g in
         // Light as numbers of a file have it, weighed as television did.
@@ -118,6 +146,11 @@ private func cubed(_ g: Given, _ space: CGColorSpace?) -> CIImage? {
         return o * c.w
     } }
 }
+/// A colour for each of 16 steps of light.
+private func ramped(_ all: [(Float, Float, Float)]) -> Maker { { g in
+    let t = all.map { Four(Light.exact($0.0 / 255), Light.exact($0.1 / 255), Light.exact($0.2 / 255), 0) }
+    return g.image.colored { _ in { c in let y = within(Light.curve(max(0, c.x * 0.299 + c.y * 0.587 + c.z * 0.114))) * 15, i = min(14, Int(y)); return mix(t[i], t[i + 1], y - Float(i)) } }
+} }
 /// What makes the white of one lamp that of another: the columns of a matrix.
 private func whiter(from a: CIVector, to b: CIVector) -> [Four] {
     typealias D = SIMD3<Double>
@@ -127,10 +160,11 @@ private func whiter(from a: CIVector, to b: CIVector) -> [Four] {
         return D(x / y, 1, (1 - x - y) / y)
     }
     func by(_ m: [D], _ v: D) -> D { m[0] * v.x + m[1] * v.y + m[2] * v.z }
-    let cone = [D(0.8951, -0.7502, 0.0389), D(0.2664, 1.7135, -0.0685), D(-0.1614, 0.0367, 1.0296)], back = [D(0.9869929, 0.4323053, -0.0085287), D(-0.1470543, 0.5183603, 0.0400428), D(0.1599627, 0.0492912, 0.9684867)]
-    let xyz = [D(0.4124564, 0.2126729, 0.0193339), D(0.3575761, 0.7151522, 0.1191920), D(0.1804375, 0.0721750, 0.9503041)], rgb = [D(3.2404542, -0.9692660, 0.0556434), D(-1.5371385, 1.8760108, -0.2040259), D(-0.4985314, 0.0415560, 1.0572252)]
-    let k = by(cone, white(b)) / by(cone, white(a))
-    return [D(1, 0, 0), D(0, 1, 0), D(0, 0, 1)].map { let o = by(rgb, by(back, by(cone, by(xyz, $0)) * k)); return Four(Float(o.x), Float(o.y), Float(o.z), 0) }
+    // The eye, as far as these sums go, sees a part of each of the three lights in every one of its own.
+    let cone = [D(0.4704, 0.0730, 0.0201), D(0.4828, 0.8744, 0.0744), D(0.0468, 0.0526, 0.9055)], back = [D(2.3266, -0.1921, -0.0359), D(-1.2807, 1.2551, -0.0747), D(-0.0459, -0.0630, 1.1106)]
+    let rgb = [D(3.2404542, -0.9692660, 0.0556434), D(-1.5371385, 1.8760108, -0.2040259), D(-0.4985314, 0.0415560, 1.0572252)]
+    let k = by(cone, by(rgb, white(b))) / by(cone, by(rgb, white(a)))
+    return [D(1, 0, 0), D(0, 1, 0), D(0, 0, 1)].map { let o = by(back, by(cone, $0) * k); return Four(Float(o.x), Float(o.y), Float(o.z), 0) }
 }
 
 // MARK: One over the other

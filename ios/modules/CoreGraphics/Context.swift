@@ -364,7 +364,7 @@ extension CGContext {
             list.layer(blend: .destinationIn, filters: image.isMask ? [] : [.luminance])
             list.transform(t)
             upright(room, list)
-            list.image(image, to: room)
+            list.image(image, to: room, drawn: true)
         case .drawing(let other, let filters):
             list.layer(blend: .destinationIn, filters: filters)
             list.append(other)
@@ -403,10 +403,10 @@ extension CGContext {
         case .clear(let r): list.fill(.rect(r), .color(pages == nil ? .black : .white), blend: pages == nil ? .clear : .normal)
         case .image(let i, let r):
             Self.upright(r, list)
-            guard i.isMask, let dye = Dye(pen.fill, pen, base, CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY).concatenating(way), flipped ? CGFloat(height) : nil, detail) else { return list.image(i, to: r, quality: pen.interpolation, blend: blend, opacity: alpha, tint: i.isMask ? pen.fill : nil) }
+            guard i.isMask, let dye = Dye(pen.fill, pen, base, CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY).concatenating(way), flipped ? CGFloat(height) : nil, detail) else { return list.image(i, to: r, quality: pen.interpolation, blend: blend, opacity: alpha, tint: i.isMask ? pen.fill : nil, drawn: true) }
             list.layer(opacity: alpha, blend: blend)
             if let ink = dye.ink { list.fill(.rect(r), ink) } else { cover(dye, list, 1, .normal) { list.clip(.rect(r)) } }
-            list.image(i, to: r, quality: pen.interpolation, blend: .destinationIn)
+            list.image(i, to: r, quality: pen.interpolation, blend: .destinationIn, drawn: true)
             list.restore()
         case .tiles(let i, let r):
             let k = CGAffineTransform(a: r.width / CGFloat(i.width), b: 0, c: 0, d: -r.height / CGFloat(i.height), tx: r.minX, ty: r.maxY)

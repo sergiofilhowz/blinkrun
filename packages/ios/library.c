@@ -1613,6 +1613,9 @@ static const uint8_t modules_CoreGraphics_PictureFile_swift[] = {
 static const uint8_t modules_CoreGraphics_Pixels_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Pixels.swift"
 };
+static const uint8_t modules_CoreGraphics_PlainWords_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PlainWords.swift"
+};
 static const uint8_t modules_CoreGraphics_Regions_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Regions.swift"
 };
@@ -1645,6 +1648,9 @@ static const uint8_t modules_CoreImage_Image_swift[] = {
 };
 static const uint8_t modules_CoreImage_Kit_swift[] = {
 #embed "../../ios/modules/CoreImage/Kit.swift"
+};
+static const uint8_t modules_CoreImage_Looks_swift[] = {
+#embed "../../ios/modules/CoreImage/Looks.swift"
 };
 static const uint8_t modules_CoreImage_Makers_swift[] = {
 #embed "../../ios/modules/CoreImage/Makers.swift"
@@ -3320,6 +3326,7 @@ static const struct {
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
     {"modules/CoreGraphics/PictureFile.swift", modules_CoreGraphics_PictureFile_swift, sizeof modules_CoreGraphics_PictureFile_swift},
     {"modules/CoreGraphics/Pixels.swift", modules_CoreGraphics_Pixels_swift, sizeof modules_CoreGraphics_Pixels_swift},
+    {"modules/CoreGraphics/PlainWords.swift", modules_CoreGraphics_PlainWords_swift, sizeof modules_CoreGraphics_PlainWords_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
     {"modules/CoreGraphics/Shading.swift", modules_CoreGraphics_Shading_swift, sizeof modules_CoreGraphics_Shading_swift},
     {"modules/CoreHaptics/CoreHaptics.swift", modules_CoreHaptics_CoreHaptics_swift, sizeof modules_CoreHaptics_CoreHaptics_swift},
@@ -3331,6 +3338,7 @@ static const struct {
     {"modules/CoreImage/Filter.swift", modules_CoreImage_Filter_swift, sizeof modules_CoreImage_Filter_swift},
     {"modules/CoreImage/Image.swift", modules_CoreImage_Image_swift, sizeof modules_CoreImage_Image_swift},
     {"modules/CoreImage/Kit.swift", modules_CoreImage_Kit_swift, sizeof modules_CoreImage_Kit_swift},
+    {"modules/CoreImage/Looks.swift", modules_CoreImage_Looks_swift, sizeof modules_CoreImage_Looks_swift},
     {"modules/CoreImage/Makers.swift", modules_CoreImage_Makers_swift, sizeof modules_CoreImage_Makers_swift},
     {"modules/CoreImage/Pieces.swift", modules_CoreImage_Pieces_swift, sizeof modules_CoreImage_Pieces_swift},
     {"modules/CoreImage/Shapes.swift", modules_CoreImage_Shapes_swift, sizeof modules_CoreImage_Shapes_swift},

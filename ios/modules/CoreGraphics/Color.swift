@@ -54,6 +54,8 @@ public final class CGColorSpace: CustomStringConvertible, Hashable, @unchecked S
     }
     public var colorTable: [UInt8]? { if case .indexed(_, _, let t)? = own { t } else { nil } }
     /// A device's own space has none.
+    /// What a file says of it: none where nobody knows.
+    @_spi(Modules) public var packed: [UInt8]? { if case .icc(let p, _)? = own { return p.bytes }; return ICCProfile.bytes(of: self) }
     public func copyICCData() -> CFData? {
         if case .icc(let p, _)? = own { return Data(p.bytes) as CFData }
         guard let n = name as String?, !n.contains("Device") else { return nil }
