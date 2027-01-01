@@ -280,7 +280,7 @@ final class BarButton: UIControl {
         trail = BarPiece.of((i.rightBarButtonItems ?? []).reversed(), deep: true)
         for b in (i.leftBarButtonItems ?? []) + (i.rightBarButtonItems ?? []) { b.shows = [{ [weak self] in self?.changed() }] }
         for p in lead + trail { p.cells.forEach(addSubview) }
-        if let v = i.titleView { addSubview(v) }
+        if let v = i.titleView { if v is UISearchBar { insertSubview(v, at: 0) } else { addSubview(v) } }
     }
     override open var part: AskedPart? {
         var all: [NSObject] = (lead + trail).flatMap(\.cells)
@@ -291,7 +291,7 @@ final class BarButton: UIControl {
             let wide = (r.width * px).rounded(.up) / px, x = big ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
         }
-        if isStacked, let b = seeker?.searchBar { all += b.subviews }
+        if isStacked, let b = seeker?.searchBar, !b.isHidden { all += b.subviews }
         return AskedPart(.navigationBar, all, byPlace: true, symbol: title ?? "")
     }
     private func goBack() { if let stack { stack.goBack() } else { popItem(animated: true) } }
@@ -310,7 +310,9 @@ final class BarButton: UIControl {
             if b.searchTextField.bed != .none { b.searchTextField.bed = !inPlace && (folds.field > 0 || isLarge && up < 36) ? .flat : .glass }
             b.frame = CGRect(x: 0, y: stands + over - h, width: bounds.width, height: h)
         }
-        if inPlace { at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = CGRect(origin: middle(s), size: s); at = nil } else if let l = words(right - x) { at = middle(l.1.size) } else { at = nil }
+        // A field of a search takes all of it, and reaches under it.
+        if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 64); at = nil }
+        else if inPlace { at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = CGRect(origin: middle(s), size: s); at = nil } else if let l = words(right - x) { at = middle(l.1.size) } else { at = nil }
     }
     private func words(_ room: CGFloat = .infinity) -> (NSAttributedString, TextLines, UIFont)? {
         guard let title, !title.isEmpty else { return nil }
@@ -458,7 +460,8 @@ extension UINavigationControllerDelegate {
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? (topViewController as? UINavigationController)?.visibleViewController ?? topViewController }
     public let navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
-    open var isNavigationBarHidden = false { didSet { viewIfLoaded?.setNeedsLayout() } }
+    open var isNavigationBarHidden: Bool { get { hidesBar || navigationBar.isSought } set { hidesBar = newValue } }
+    private var hidesBar = false { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setNavigationBarHidden(_ h: Bool, animated: Bool) { isNavigationBarHidden = h }
     open var isToolbarHidden = true { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setToolbarHidden(_ h: Bool, animated: Bool) { isToolbarHidden = h }
@@ -534,7 +537,7 @@ extension UINavigationControllerDelegate {
             c?.loadViewIfNeeded()
             let was = shown, left = was?.parts(moves)
             was?.leavesItsPlace()
-            was?.navigationItem.searchController?.viewIfLoaded?.removeFromSuperview()
+            was?.navigationItem.searchController?.goes()
             was?.navigationItem.places(false)
             shown = c
             lay()
@@ -543,7 +546,7 @@ extension UINavigationControllerDelegate {
                 c.view.frame = room.bounds
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; c.givesFocusBack(); own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
-                c.navigationItem.searchController?.shows()
+                c.navigationItem.searchController?.isBack()
             }
             let told = own.seen
             func done() {
@@ -592,7 +595,7 @@ extension UINavigationControllerDelegate {
         private func lay() {
             let safe = safeAreaInsets, bar = own.navigationBar, low = own.toolbar!
             if window != nil { shown?.navigationItem.places(true) }
-            let item = own.outer == nil ? own.line.last?.navigationItem : nil, seeker = item?.isStacked == false ? item?.searchController : nil, away = bar.isAway
+            let item = own.outer == nil ? own.line.last?.navigationItem : nil, seeker = item?.isStacked == false && item?.isSqueezed == false ? item?.searchController : nil, away = bar.isAway
             bar.isHidden = own.isNavigationBarHidden || own.outer != nil
             seeker?.searchBar.place = .low
             low.seat = seeker?.seat
