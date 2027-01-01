@@ -160,6 +160,8 @@ struct Side {
             sum.add(one.at[a], times: k); sum.add(one.long[a], times: k * line.part); sum.n += k * line.more
         }
     }
+    /// Whether a view has words, or one in it that stands for it has.
+    func hasLine(_ i: Int, last: Bool) -> Bool { items[i].view.map { (last ? $0.forLastBaselineLayout : $0.forFirstBaselineLayout).hasLine } == true }
     /// Takes a place out of something that scrolls, until both are in the same.
     private func lift(_ sum: inout Sum, _ a: Int, _ k: Double, from: Int, to: Int) {
         var at = from

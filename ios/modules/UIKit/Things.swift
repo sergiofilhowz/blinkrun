@@ -100,8 +100,9 @@ final class AskedPiece: UIAccessibilityElement {
         }
         var over: [NSObject]?
         if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true }) { over = Array(w.subviews[i...]) }
-        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
-        t.kids = inside.flatMap { of($0, t.isEnabled) }
+        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || $0 is UIImageView && (view as! UIButton).currentTitle == nil)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
+        // The words of a button that is off aren't.
+        t.kids = inside.flatMap { of($0, t.isEnabled || o is UIButton && enabled) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace == true { sort(&t.kids) }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
