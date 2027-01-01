@@ -16,7 +16,7 @@ public struct XCTSkip: Error, CustomNSError {
     public static var errorDomain: String { "com.apple.XCTestErrorDomain" }
     public var errorUserInfo: [String: Any] { ["XCTestErrorUserInfoKeyShouldIgnore": true, "XCTestErrorUserInfoKeySkippedTestContext": skippedTestContext] }
     public var message: String? { skippedTestContext.message }
-    public init(_ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) { self.init(m(), "", file, line) }
+    public init(_ m: String? = nil, file: StaticString = #filePath, line: UInt = #line) { self.init(m, "", file, line) }
     init(_ m: String?, _ said: String, _ file: StaticString, _ line: UInt) { self.init(XCTSkippedTestContext(m, said, "\(file)", line)) }
     init(_ c: XCTSkippedTestContext) { (skippedTestContext, errorCode) = (c, 106) }
 }

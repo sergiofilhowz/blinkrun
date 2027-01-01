@@ -118,6 +118,10 @@ private func moment(_ d: Date?) -> String { _logged(d ?? Date()) }
 }
 @MainActor private func finish(_ f: @escaping @MainActor () async throws -> Void) throws { try finish { done in Task { @MainActor in do { try await f(); done(nil) } catch { done(error) } } } }
 
+/// What belongs to the main actor, from wherever something went wrong: a failure is heard on the thread that has it, which may be one that the main one waits for.
+/// Threads take turns here, so nobody else is at it meanwhile.
+func here<T>(_ f: @MainActor () throws -> T) rethrows -> T { try withoutActuallyEscaping(f) { try unsafeBitCast($0, to: (() throws -> T).self)() } }
+
 /// What is to be seen where a test fails, from who drives an app: name, data and type of each
 public nonisolated(unsafe) var _seesFailure: (@MainActor () -> [(String, Data, String)])?
 
@@ -203,9 +207,9 @@ final class Going: @unchecked Sendable {
         let place = file == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
         let issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error)
         guard let me = now else { return _hearsBeside?(said, file, Int(line)) == true ? () : aside(issue) }
-        let had = MainActor.assumeIsolated { me.test.testRun }?.totalFailureCount ?? 0
+        let had = here { me.test.testRun }?.totalFailureCount ?? 0
         me.test.record(issue)
-        let (more, stops) = MainActor.assumeIsolated { ((me.test.testRun?.totalFailureCount ?? 0) > had, !me.test.continueAfterFailure) }
+        let (more, stops) = here { ((me.test.testRun?.totalFailureCount ?? 0) > had, !me.test.continueAfterFailure) }
         if me.ends, ends || stops && more, Thread.isMainThread { _leaveBody() }
     }
     /// What nobody may do: Apple's throws an exception of Objective-C, which ends the test.
@@ -220,7 +224,7 @@ final class Going: @unchecked Sendable {
     /// What goes wrong while no test is on belongs to the suite around it.
     private static func aside(_ i: XCTIssue) {
         guard let s = suites.last else { _ = tell(i, "(null)"); return }
-        let name = MainActor.assumeIsolated { s.testRun?.record(i); return s.name }
+        let name = here { s.testRun?.record(i); return s.name }
         XCTestObservationCenter.shared.tell { $0.testSuite(s, didRecord: i) }
         let said = tell(i, name)
         if i.isFailure { _TestReport.tell("aside", "\(name) \(said)") }
@@ -228,9 +232,9 @@ final class Going: @unchecked Sendable {
     /// What becomes of it, once the test has let it through.
     static func take(_ issue: XCTIssue, _ c: XCTestCase) {
         var issue = issue
-        let me = MainActor.assumeIsolated { c.going }, words = MainActor.assumeIsolated { Going.words(c) }
+        let me = here { c.going }, words = here { Going.words(c) }
         if issue.sourceCodeContext.location == nil {
-            let at = MainActor.assumeIsolated { c.place } ?? XCTSourceCodeLocation(filePath: me?.file ?? "<unknown>", lineNumber: 0)
+            let at = here { c.place } ?? XCTSourceCodeLocation(filePath: me?.file ?? "<unknown>", lineNumber: 0)
             issue.sourceCodeContext = XCTSourceCodeContext(callStack: issue.sourceCodeContext.callStack, location: at)
         }
         if issue.isFailure, issue.type != .unmatchedExpectedFailure, let e = lock.withLock({ me?.expected ?? [] }).last(where: { $0.takes(issue) }) {
@@ -240,11 +244,11 @@ final class Going: @unchecked Sendable {
             let done = XCTExpectedFailure(e.why, issue)
             return XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: done) }
         }
-        lock.withLock { MainActor.assumeIsolated { c.testRun }?.record(issue) }
+        lock.withLock { here { c.testRun }?.record(issue) }
         for a in issue.attachments { a.keep() }
         if issue.isFailure, let me, now === me, me.seen < 10, Thread.isMainThread, let look = _seesFailure {
             me.seen += 1
-            for (name, data, type) in MainActor.assumeIsolated(look) { XCTAttachment(uniformTypeIdentifier: type, name: name, payload: data).keep() }
+            for (name, data, type) in here(look) { XCTAttachment(uniformTypeIdentifier: type, name: name, payload: data).keep() }
         }
         let told = issue
         XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: told) }
@@ -260,9 +264,9 @@ final class Going: @unchecked Sendable {
     private func missed(_ e: Expected) {
         guard e.strict, e.count == 0 else { return }
         let (f, l) = Going.place(e.made)
-        MainActor.assumeIsolated { test.place = f == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: f, lineNumber: Int(l)) }
+        here { test.place = f == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: f, lineNumber: Int(l)) }
         Going.fail("Expected failure\(e.why.map { " '\($0)'" } ?? "") but none recorded", "<unknown>", 0, .unmatchedExpectedFailure)
-        MainActor.assumeIsolated { test.place = nil }
+        here { test.place = nil }
     }
 }
 final class Expected {
@@ -319,7 +323,7 @@ public func _recordBeside(_ said: String, _ file: String?, _ line: Int, error: (
 }
 public func _knownBeside(_ said: String, _ place: String?) {
     guard let me = Going.now else { return }
-    print("\(place ?? "<unknown>:0"): Expected failure in \(MainActor.assumeIsolated { Going.words(me.test) }): \(said)")
+    print("\(place ?? "<unknown>:0"): Expected failure in \(here { Going.words(me.test) }): \(said)")
     _TestReport.tell("known")
 }
 /// A test that Swift Testing's `Test.cancel` ends

@@ -411,6 +411,11 @@ import XCTest
     /// Of a phone that folds
     public var hinge: XCUIHinge? { nil }
 }
+/// The names of a window's buttons, where there are some
+public let XCUIIdentifierCloseWindow = "_XCUI:CloseWindow", XCUIIdentifierMinimizeWindow = "_XCUI:MinimizeWindow", XCUIIdentifierZoomWindow = "_XCUI:ZoomWindow", XCUIIdentifierFullScreenWindow = "_XCUI:FullScreenWindow"
+public var XCUI_UI_TESTING_AVAILABLE: Int32 { 1 }
+/// Of the remote of a television: nothing on a phone takes them.
+public enum XCUIRemoteButton: UInt, Sendable { case up, down, left, right, select, menu, playPause, home, pageUp = 9, pageDown, guide, fourColors, oneTwoThree, tvProvider }
 /// What is done by the phone and not by an app
 @MainActor @preconcurrency public final class XCUISystem: NSObject {
     /// The app under test gets the links that are its own. There is no other app here to open one.
@@ -422,13 +427,30 @@ import XCTest
 }
 @MainActor @preconcurrency public final class XCUISiriService: NSObject { public func activate(voiceRecognitionText: String) { unready("Siri, which a test wants to ask “\(voiceRecognitionText)”") } }
 @MainActor @preconcurrency public final class XCUIHinge: NSObject { public var angle: CGFloat = 180 }
+public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
 @MainActor @preconcurrency public final class XCUIVoiceOverService: NSObject {
-    public struct Output: Sendable { public let utterance: String }
-    public enum Error: Int, Swift.Error, Sendable { case failedToStart = 1, notRunning, noSpeech, failedToStop }
+    @MainActor @preconcurrency public final class Output: NSObject { public let utterance: String; init(_ u: String) { utterance = u } }
+    public struct Error: Swift.Error, CustomNSError, Hashable, @unchecked Sendable {
+        public enum Code: Int, Sendable {
+            case failedToStart = 1, notRunning, noSpeech, failedToStop
+            public static func ~= (c: Self, e: any Swift.Error) -> Bool { let e = e as NSError; return e.domain == XCUIVoiceOverServiceErrorDomain && e.code == c.rawValue }
+        }
+        public let code: Code, userInfo: [String: Any]
+        public init(_ c: Code, userInfo: [String: Any] = [:]) { (code, self.userInfo) = (c, userInfo) }
+        public static var failedToStart: Code { .failedToStart }
+        public static var notRunning: Code { .notRunning }
+        public static var noSpeech: Code { .noSpeech }
+        public static var failedToStop: Code { .failedToStop }
+        public static var errorDomain: String { XCUIVoiceOverServiceErrorDomain }
+        public var errorCode: Int { code.rawValue }
+        public var errorUserInfo: [String: Any] { userInfo }
+        public static func == (a: Self, b: Self) -> Bool { a as NSError == b as NSError }
+        public func hash(into h: inout Hasher) { h.combine(code) }
+    }
     public var isEnabled: Bool { false }
     public func enable() throws { unready("VoiceOver in a test of the interface") }
     public func disable() throws {}
-    private func speaks() throws -> Output { throw Error.notRunning }
+    private func speaks() throws -> Output { throw Error(.notRunning) }
     public func currentSpeech() throws -> Output { try speaks() }
     @discardableResult public func moveForward() throws -> Output { try speaks() }
     @discardableResult public func moveBackward() throws -> Output { try speaks() }

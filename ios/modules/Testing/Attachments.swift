@@ -1,4 +1,5 @@
 import Foundation
+import CoreTransferable
 import UIKit
 import UniformTypeIdentifiers
 import XCTest
@@ -112,6 +113,21 @@ extension Attachment where AttachableValue == _AttachableURLWrapper {
         guard url.isFileURL else { throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "Attaching downloaded files is not supported"]) }
         let at = url.resolvingSymlinksInPath(), isFolder = try at.resourceValues(forKeys: [.isDirectoryKey]).isDirectory ?? false
         self.init(_AttachableURLWrapper(wrappedValue: at, data: isFolder ? _zipped(at) ?? Data() : try Data(contentsOf: at), isFolder: isFolder), named: n ?? url.lastPathComponent, sourceLocation: l)
+    }
+}
+
+/// What it is once it was made into something that can be carried
+public struct _AttachableTransferableWrapper<T: Transferable>: AttachableWrapper, Sendable {
+    public let wrappedValue: T
+    let type: UTType, data: Data
+    public func withUnsafeBytes<R>(for attachment: borrowing Attachment<Self>, _ body: (UnsafeRawBufferPointer) throws -> R) throws -> R { try data.withUnsafeBytes(body) }
+    public func preferredName(for attachment: borrowing Attachment<Self>, basedOn suggestedName: String) -> String { ((wrappedValue.suggestedFilename ?? suggestedName) as NSString).appendingPathExtension(for: type) }
+}
+private enum TransferableAttachmentError: Error, CustomStringConvertible { case suitableContentTypeNotFound; var description: String { "The value does not list any exported content types that conform to 'UTType.data'." } }
+extension Attachment {
+    public init<T: Transferable>(exporting v: T, as type: UTType? = nil, named n: String? = nil, sourceLocation l: SourceLocation = #_sourceLocation) async throws where AttachableValue == _AttachableTransferableWrapper<T> {
+        guard let type = type ?? v.exportedContentTypes().first(where: { $0.conforms(to: .data) }) else { throw TransferableAttachmentError.suitableContentTypeNotFound }
+        self.init(_AttachableTransferableWrapper(wrappedValue: v, type: type, data: try await v.exported(as: type)), named: n, sourceLocation: l)
     }
 }
 

@@ -1,3 +1,4 @@
+import CoreTransferable
 import Foundation
 import Testing
 import XCTest
@@ -108,6 +109,22 @@ struct IssueTests {
 }
 
 struct AttachedTests {
+    struct Note: Transferable, Codable, Equatable {
+        var words = "dear"
+        static var transferRepresentation: some TransferRepresentation {
+            CodableRepresentation(contentType: .json).suggestedFileName("a note")
+            ProxyRepresentation(exporting: \.words)
+        }
+    }
+    @Test func whatCanBeCarriedCanBeAttached() async throws {
+        #expect(Note().exportedContentTypes() == [.json, .utf8PlainText] && Note.importedContentTypes() == [.json])
+        let whole = try await Attachment(exporting: Note()), plain = try await Attachment(exporting: Note(), as: .plainText, named: "other")
+        #expect(whole.preferredName == "a note.json" && whole.attachableValue == Note())
+        #expect(try plain.withUnsafeBytes { String(decoding: $0, as: UTF8.self) } == "dear")
+        #expect(try await Note(importing: Data(#"{"words": "so"}"#.utf8), contentType: .json) == Note(words: "so"))
+        #expect(try await Note().withExportedFile(contentType: .json) { ($0.lastPathComponent, try Data(contentsOf: $0).count) } == ("a note.json", 16))
+        await #expect(throws: (any Error).self) { try await Attachment(exporting: Note(), as: .png) }
+    }
     struct Letter: Codable, Attachable { var to = "me" }
     @Test func whatIsAttachedHasAName() throws {
         #expect(Attachment("dear", named: "letter").preferredName == "letter.txt")

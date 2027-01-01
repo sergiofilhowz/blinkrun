@@ -38,11 +38,16 @@ public final class XCTAttachment: NSObject, @unchecked Sendable {
     public convenience init(data: Data, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: nil, payload: data) }
     public convenience init(contentsOfFile u: URL) { self.init(contentsOfFile: u, uniformTypeIdentifier: "public.data") }
     public convenience init(contentsOfFile u: URL, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: u.lastPathComponent, payload: try? Data(contentsOf: u)) }
+    public convenience init(contentsOfFileAtURL u: URL) { self.init(contentsOfFile: u) }
+    public convenience init(contentsOfFileAtURL u: URL, uniformTypeIdentifier t: String) { self.init(contentsOfFile: u, uniformTypeIdentifier: t) }
+    public convenience init(compressedContentsOfDirectoryAtURL u: URL) { self.init(compressedContentsOfDirectory: u) }
     /// As one file, a zip, in which nothing is made smaller
     public convenience init(compressedContentsOfDirectory u: URL) { self.init(uniformTypeIdentifier: "public.zip-archive", name: u.lastPathComponent + ".zip", payload: Zip.of(u)) }
-    public convenience init(image: UIImage, quality: ImageQuality = .original) { self.init(uniformTypeIdentifier: quality == .original ? "public.png" : "public.jpeg", name: nil, payload: quality == .original ? image.pngData() : image.jpegData(compressionQuality: quality == .medium ? 0.7 : 0.3)) }
+    public convenience init(image: UIImage) { self.init(image: image, quality: .original) }
+    public convenience init(image: UIImage, quality: ImageQuality) { self.init(uniformTypeIdentifier: quality == .original ? "public.png" : "public.jpeg", name: nil, payload: quality == .original ? image.pngData() : image.jpegData(compressionQuality: quality == .medium ? 0.7 : 0.3)) }
     public convenience init(plistObject o: Any) { self.init(uniformTypeIdentifier: "com.apple.property-list", name: nil, payload: try? PropertyListSerialization.data(fromPropertyList: o, format: .binary, options: 0)) }
-    public convenience init(archivableObject o: any NSSecureCoding, uniformTypeIdentifier t: String = "public.data") { self.init(uniformTypeIdentifier: t, name: nil, payload: try? NSKeyedArchiver.archivedData(withRootObject: o, requiringSecureCoding: true)) }
+    public convenience init(archivableObject o: any NSSecureCoding) { self.init(archivableObject: o, uniformTypeIdentifier: "public.data") }
+    public convenience init(archivableObject o: any NSSecureCoding, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: nil, payload: try? NSKeyedArchiver.archivedData(withRootObject: o, requiringSecureCoding: true)) }
 }
 /// A folder in one file
 public func _zipped(_ folder: URL) -> Data? { Zip.of(folder) }
@@ -110,7 +115,7 @@ extension XCTAttachment {
     func keep() {
         guard let to = ProcessInfo.processInfo.environment["BLINKRUN_ATTACHMENTS"], let me = Going.now, let payload else { return }
         let end = ["public.png": "png", "public.jpeg": "jpg", "public.plain-text": "txt", "com.apple.property-list": "plist", "public.json": "json", "public.zip-archive": "zip"][uniformTypeIdentifier] ?? "data"
-        let folder = URL(fileURLWithPath: to).appendingPathComponent(MainActor.assumeIsolated { (Tests.several ? Tests.module + "." : "") + Tests.name(me.test) }.replacingOccurrences(of: "/", with: "."))
+        let folder = URL(fileURLWithPath: to).appendingPathComponent(here { (Tests.several ? Tests.module + "." : "") + Tests.name(me.test) }.replacingOccurrences(of: "/", with: "."))
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var called = (name ?? "Attachment").replacingOccurrences(of: "/", with: "-")
         if called.hasSuffix(".\(end)") { called.removeLast(end.count + 1) }
@@ -179,42 +184,47 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     var going: Going?
     open override func perform(_ run: XCTestRun) { testRun = run; Going.through(self, run) }
     /// The whole of a test: what comes before it, itself, and what comes after.
-    nonisolated open func invokeTest() { MainActor.assumeIsolated { going?.all() } }
+    nonisolated open func invokeTest() { here { going?.all() } }
     /// Something is wrong with it. Who overrides this may change what is said, or keep it to itself.
     nonisolated open func record(_ issue: XCTIssue) { Going.take(issue, self) }
-    public func recordFailure(withDescription d: String, inFile f: String, atLine l: Int, expected: Bool) {
+    open func recordFailure(withDescription d: String, inFile f: String, atLine l: Int, expected: Bool) {
         record(XCTIssue(type: expected ? .assertionFailure : .uncaughtException, compactDescription: d, sourceCodeContext: XCTSourceCodeContext(location: XCTSourceCodeLocation(filePath: f, lineNumber: l))))
     }
     /// Where something went wrong that doesn't say so itself
     var place: XCTSourceCodeLocation?
     var after: [() async throws -> Void] = [], open: [XCTestExpectation] = []
-    public func addTeardownBlock(_ f: @escaping () async throws -> Void) { after.append(f) }
-    public func addTeardownBlock(_ f: @escaping () throws -> Void) { after.append { try f() } }
-    public func add(_ a: XCTAttachment) { a.keep() }
+    open func addTeardownBlock(_ f: @escaping () async throws -> Void) { after.append(f) }
+    open func addTeardownBlock(_ f: @escaping () throws -> Void) { after.append { try f() } }
+    open func add(_ a: XCTAttachment) { a.keep() }
 
     // MARK: Waiting
 
     private func opened<E: XCTestExpectation>(_ e: E) -> E { open.append(e); return e }
-    public func expectation(description d: String) -> XCTestExpectation { let e = XCTestExpectation(description: d); e.assertForOverFulfill = true; return opened(e) }
-    public func expectation(forNotification n: Notification.Name, object: Any?, notificationCenter c: NotificationCenter = .default, handler: ((Notification) -> Bool)? = nil) -> XCTestExpectation {
+    open func expectation(description d: String) -> XCTestExpectation { let e = XCTestExpectation(description: d); e.assertForOverFulfill = true; return opened(e) }
+    open func expectation(forNotification n: Notification.Name, object: Any?, handler: ((Notification) -> Bool)? = nil) -> XCTestExpectation { expectation(forNotification: n, object: object, notificationCenter: .default, handler: handler) }
+    open func expectation(forNotification n: Notification.Name, object: Any?, notificationCenter c: NotificationCenter, handler: ((Notification) -> Bool)? = nil) -> XCTestExpectation {
         let e = XCTNSNotificationExpectation(name: n, object: object, notificationCenter: c)
         e.handler = handler
         return opened(e)
     }
-    public func expectation(for p: NSPredicate, evaluatedWith o: Any?, handler: (() -> Bool)? = nil) -> XCTestExpectation { let e = XCTNSPredicateExpectation(predicate: p, object: o); e.handler = handler; return opened(e) }
-    public func keyValueObservingExpectation(for o: Any, keyPath: String, expectedValue: Any?) -> XCTestExpectation { opened(XCTKVOExpectation(keyPath: keyPath, object: o, expectedValue: expectedValue)) }
-    public func keyValueObservingExpectation(for o: Any, keyPath: String, handler: ((Any, [AnyHashable: Any]) -> Bool)? = nil) -> XCTestExpectation { let e = XCTKVOExpectation(keyPath: keyPath, object: o); e.handler = handler; return opened(e) }
+    open func expectation(for p: NSPredicate, evaluatedWith o: Any?, handler: (() -> Bool)? = nil) -> XCTestExpectation { let e = XCTNSPredicateExpectation(predicate: p, object: o); e.handler = handler; return opened(e) }
+    open func keyValueObservingExpectation(for o: Any, keyPath: String, expectedValue: Any?) -> XCTestExpectation { opened(XCTKVOExpectation(keyPath: keyPath, object: o, expectedValue: expectedValue)) }
+    open func keyValueObservingExpectation(for o: Any, keyPath: String, handler: ((Any, [AnyHashable: Any]) -> Bool)? = nil) -> XCTestExpectation { let e = XCTKVOExpectation(keyPath: keyPath, object: o); e.handler = handler; return opened(e) }
     public func expectation<T: NSObject, V: Equatable>(that k: KeyPath<T, V>, on o: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], willEqual v: V) -> XCTKeyPathExpectation<T, V> { opened(XCTKeyPathExpectation(keyPath: k, observedObject: o, options: options, expectedValue: v)) }
     public func expectation<T: NSObject, V>(that k: KeyPath<T, V>, on o: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], willSatisfy f: XCTKeyPathExpectation<T, V>.SynchronousFilter? = nil) -> XCTKeyPathExpectation<T, V> { opened(XCTKeyPathExpectation(keyPath: k, observedObject: o, options: options, filter: f)) }
     @_disfavoredOverload public func expectation<T: NSObject, V>(that k: KeyPath<T, V>, on o: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], willSatisfy f: XCTKeyPathExpectation<T, V>.AsynchronousFilter?) -> XCTKeyPathExpectation<T, V> { opened(XCTKeyPathExpectation(keyPath: k, observedObject: o, options: options, filter: f)) }
-    private func waiter(_ file: StaticString, _ line: UInt) -> XCTWaiter { let w = XCTWaiter(delegate: self); w.place = ("\(file)", line); return w }
-    public func wait(for all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false, file: StaticString = #filePath, line: UInt = #line) { _ = waiter(file, line).wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
-    public func waitForExpectations(timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line, handler: (((any Error)?) -> Void)? = nil) {
-        let w = waiter(file, line), r = w.look(open.filter { !$0.isAwaited }, timeout, false)
+    /// It says that something went wrong where the test called for it.
+    private func waiter() -> XCTWaiter { let w = XCTWaiter(delegate: self); w.place = Going.caller(); return w }
+    open func wait(for all: [XCTestExpectation]) { wait(for: all, timeout: .infinity, enforceOrder: false) }
+    open func wait(for all: [XCTestExpectation], timeout: TimeInterval) { wait(for: all, timeout: timeout, enforceOrder: false) }
+    open func wait(for all: [XCTestExpectation], enforceOrder: Bool) { wait(for: all, timeout: .infinity, enforceOrder: enforceOrder) }
+    open func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) { _ = waiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
+    open func waitForExpectations(timeout: TimeInterval, handler: (((any Error)?) -> Void)? = nil) {
+        let w = waiter(), r = w.look(open.filter { !$0.isAwaited }, timeout, false)
         switch r { case .met: handler?(nil); case .missing: handler?(XCTestError(.timeoutWhileWaiting)); default: handler?(XCTestError(.failureWhileWaiting)) }
         _ = w.over(r)
     }
-    public func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false, file: StaticString = #filePath, line: UInt = #line) async { _ = await waiter(file, line).fulfillment(of: all, timeout: timeout, enforceOrder: enforceOrder) }
+    public func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) async { _ = await waiter().fulfillment(of: all, timeout: timeout, enforceOrder: enforceOrder) }
     private nonisolated func say(_ w: XCTWaiter, _ said: String) { let (f, l) = w.place ?? Going.caller(); Going.fail("Asynchronous wait failed: " + said, f, l) }
     nonisolated open func waiter(_ w: XCTWaiter, didTimeoutWithUnfulfilledExpectations all: [XCTestExpectation]) {
         say(w, "Exceeded timeout of \(String(format: "%g", w.timeout)) seconds, with unfulfilled expectations: \(all.map { "\"\($0.expectationDescription)\"" }.joined(separator: ", ")).")
@@ -226,20 +236,20 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     // MARK: Measuring
 
     private var measuring: Measuring?
-    public func startMeasuring() { measuring?.start() }
-    public func stopMeasuring() { measuring?.stop() }
-    public func measure(_ block: () -> Void) { measureMetrics([.wallClockTime], automaticallyStartMeasuring: true, for: block) }
-    public func measureMetrics(_ metrics: [XCTPerformanceMetric], automaticallyStartMeasuring auto: Bool, for block: () -> Void) {
+    open func startMeasuring() { measuring?.start() }
+    open func stopMeasuring() { measuring?.stop() }
+    open func measure(_ block: () -> Void) { measureMetrics([.wallClockTime], automaticallyStartMeasuring: true, for: block) }
+    open func measureMetrics(_ metrics: [XCTPerformanceMetric], automaticallyStartMeasuring auto: Bool, for block: () -> Void) {
         let m = Measuring([], auto ? [] : .manuallyStart), place = _callerLine().split(separator: ":").dropLast().joined(separator: ":")
         measuring = m
         defer { measuring = nil }
         let all = (0..<10).map { _ in let t = m.turn(block); return Double(t.1.absoluteTime - t.0.absoluteTime) / 1e9 }
         for n in metrics { Measuring.tell("Time", "seconds", n.rawValue, .prefersSmaller, all, place, Going.words(self)) }
     }
-    public func measure(options: XCTMeasureOptions, block: () -> Void) { measure(metrics: Self.defaultMetrics, options: options, block: block) }
-    public func measure(metrics: [any XCTMetric], block: () -> Void) { measure(metrics: metrics, options: Self.defaultMeasureOptions, block: block) }
+    open func measure(options: XCTMeasureOptions, block: () -> Void) { measure(metrics: Self.defaultMetrics, options: options, block: block) }
+    open func measure(metrics: [any XCTMetric], block: () -> Void) { measure(metrics: metrics, options: Self.defaultMeasureOptions, block: block) }
     /// The first time doesn't count.
-    public func measure(metrics: [any XCTMetric], options: XCTMeasureOptions, block: () -> Void) {
+    open func measure(metrics: [any XCTMetric], options: XCTMeasureOptions, block: () -> Void) {
         let place = _callerLine().split(separator: ":").dropLast().joined(separator: ":")
         defer { measuring = nil }
         var turns: [[XCTPerformanceMeasurement]] = [], told: [(Measuring, [any XCTMetric], (XCTPerformanceMeasurementTimestamp, XCTPerformanceMeasurementTimestamp))] = []

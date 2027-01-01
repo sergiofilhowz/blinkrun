@@ -34,7 +34,12 @@ extension Trait where Self == ConditionTrait {
     public static func disabled(_ comment: Comment? = nil, sourceLocation l: SourceLocation = #_sourceLocation, _ c: @escaping @Sendable () async throws -> Bool) -> Self { Self(comments: comment.map { [$0] } ?? [], sourceLocation: l) { !(try await c()) } }
 }
 /// Tests are run one after the other in any case, as it may be with Apple's: there is nothing that it changes.
-public struct ParallelizationTrait: TestTrait, SuiteTrait, CustomStringConvertible { public var description: String { ".serialized" } }
+public struct ParallelizationTrait: TestTrait, SuiteTrait, TestScoping, CustomStringConvertible {
+    public var isRecursive: Bool { true }
+    public var description: String { ".serialized" }
+    public func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? { nil }
+    public func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws { try await function() }
+}
 extension Trait where Self == ParallelizationTrait { public static var serialized: Self { Self() } }
 public struct TimeLimitTrait: TestTrait, SuiteTrait {
     public struct Duration: Sendable { let time: Swift.Duration; public static func minutes(_ n: some BinaryInteger) -> Self { Self(time: .seconds(Int(n) * 60)) } }
@@ -70,6 +75,10 @@ extension Trait where Self == IssueHandlingTrait {
     private let name: String
     public init(_ path: String = #_sourceText) { name = path.hasPrefix("Tag.") ? String(path.dropFirst(4)) : path }
     public var wrappedValue: Tag { self }
+    private struct Key: CodingKey { let stringValue: String; var intValue: Int? { nil }; init(stringValue s: String) { stringValue = s }; init?(intValue: Int) { nil } }
+    /// What it is as the key of a dictionary in what is coded
+    public var codingKey: any CodingKey { Key(stringValue: description) }
+    public init?<T: CodingKey>(codingKey k: T) { guard !k.stringValue.isEmpty else { return nil }; self.init(k.stringValue.hasPrefix(".") ? String(k.stringValue.dropFirst()) : k.stringValue) }
     public var description: String { ".\(name)" }
     public static func < (a: Tag, b: Tag) -> Bool { a.name < b.name }
     public init(from d: any Decoder) throws { let s = try String(from: d); name = s.hasPrefix(".") ? String(s.dropFirst()) : s }

@@ -122,6 +122,72 @@ extension Transferable {
     static var ways: [Way] { CoreTransferable.ways(of: transferRepresentation) }
     /// The types that one of these can be made of, the best first.
     @_spi(Modules) public static var importedTypes: [UTType] { ways.filter(\.takes).map(\.type) }
+
+    /// The types that one can be made into, the best first, for who may see them.
+    public static func exportedContentTypes(visibility v: TransferRepresentationVisibility = .all) -> [UTType] { ways.filter { $0.gives && $0.visibility.rawValue <= v.own.rawValue }.map(\.type) }
+    /// The same of this one, for which some ways may be shut
+    public func exportedContentTypes(_ v: TransferRepresentationVisibility = .all) -> [UTType] { Self.ways.filter { $0.gives && $0.may(self) && $0.visibility.rawValue <= v.own.rawValue }.map(\.type) }
+    public static func importedContentTypes() -> [UTType] { importedTypes }
+    public func importedContentTypes() -> [UTType] { Self.importedTypes }
+    public var suggestedFilename: String? { Self.ways.lazy.filter { $0.gives && $0.may(self) }.compactMap { $0.name?(self) }.first }
+    private func way(_ t: UTType?) -> Way? { Self.ways.first { w in w.gives && w.may(self) && t.map { w.type.conforms(to: $0) } ?? true } }
+    public func exported(as t: UTType?) async throws -> Data {
+        guard let way = way(t) else { throw TransferableError.noType(t) }
+        if let give = way.give { return try await give(self) }
+        return try Data(contentsOf: try await way.file!(self).file)
+    }
+    /// As a new file of `folder`, which is the caller's then
+    public func export(to folder: URL, contentType t: UTType?) async throws -> URL {
+        guard let way = way(t) else { throw TransferableError.notExported }
+        if let file = way.file {
+            let from = try await file(self).file, to = folder.appendingPathComponent(way.name?(self) ?? from.lastPathComponent)
+            try FileManager.default.copyItem(at: from, to: to)
+            return to
+        }
+        let to = folder.appendingPathComponent(way.name?(self) ?? UUID().uuidString, conformingTo: way.type)
+        try await way.give!(self).write(to: to)
+        return to
+    }
+    /// The file is there for as long as `f` takes.
+    public func withExportedFile<R>(contentType t: UTType?, fileHandler f: (URL) async throws -> R) async throws -> R {
+        guard let way = way(t) else { throw TransferableError.notExported }
+        if let file = way.file { return try await f(try await file(self).file) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        return try await f(try await export(to: folder, contentType: t))
+    }
+    private static func way(for t: UTType?) throws -> Way {
+        guard let way = ways.first(where: { w in w.takes && t.map { $0.conforms(to: w.type) } ?? true }) else { throw TransferableError.notImported }
+        return way
+    }
+    public init(importing data: Data, contentType t: UTType?) async throws {
+        let way = try Self.way(for: t)
+        if let take = way.take { self = try await take(data) as! Self; return }
+        let at = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, conformingTo: way.type)
+        try data.write(to: at)
+        defer { try? FileManager.default.removeItem(at: at) }
+        self = try await way.open!(ReceivedTransferredFile(file: at, isOriginalFile: false)) as! Self
+    }
+    public init(importing url: URL, contentType t: UTType?) async throws {
+        let way = try Self.way(for: t ?? UTType(filenameExtension: url.pathExtension))
+        if let take = way.take { self = try await take(Data(contentsOf: url)) as! Self } else { self = try await way.open!(ReceivedTransferredFile(file: url, isOriginalFile: true)) as! Self }
+    }
+}
+/// Its words are Apple's.
+private enum TransferableError: Error, CustomStringConvertible {
+    case noType(UTType?), notExported, notImported
+    var description: String {
+        "[CoreTransferable] " + switch self {
+        case .noType(let t): "No content types conforming to \(t?.identifier ?? "public.item") found."
+        case .notExported: "Exporting the item failed for an unknown reason."
+        case .notImported: "Importing the item failed for an unknown reason."
+        }
+    }
+}
+extension Never: Transferable, TransferRepresentation {
+    public typealias Item = Never
+    public static var transferRepresentation: Never { fatalError() }
 }
 private struct Handed<T>: @unchecked Sendable { let it: T }
 extension NSItemProvider {
