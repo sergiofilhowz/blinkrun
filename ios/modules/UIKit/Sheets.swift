@@ -200,6 +200,7 @@ final class Stage: UIView {
     private func sendAway(_ c: UIViewController, _ how: UIPresentationController, push: Double = 0) {
         self.push = push
         how.delegate?.presentationControllerWillDismiss(how)
+        c.leftByHand()
         c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how) }
     }
     private var push = 0.0

@@ -354,6 +354,8 @@ import CoreGraphics
         guard preferredContentSize != oldValue else { return }
         if from != nil { (ownHow ?? presentationController)?.preferredContentSizeDidChange(forChildContentContainer: self); stage?.setNeedsLayout() } else { parent?.preferredContentSizeDidChange(forChildContentContainer: self) }
     } }
+    /// A finger took its sheet away.
+    func leftByHand() {}
     open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }

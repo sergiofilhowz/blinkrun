@@ -1,0 +1,53 @@
+import XCTest
+import UIKit
+
+/// The system's screens to choose a colour and a font.
+@MainActor final class PickerTests: XCTestCase {
+    private final class Ears: NSObject, UIColorPickerViewControllerDelegate, UIFontPickerViewControllerDelegate {
+        var heard: [String] = []
+        func colorPickerViewController(_ v: UIColorPickerViewController, didSelect c: UIColor, continuously on: Bool) { heard.append(on ? "goes" : "chose") }
+        func colorPickerViewControllerDidFinish(_ v: UIColorPickerViewController) { heard.append("done") }
+        func fontPickerViewControllerDidPickFont(_ v: UIFontPickerViewController) { heard.append(v.selectedFontDescriptor?.postscriptName ?? "nil") }
+    }
+    private func find<V: UIView>(_ k: V.Type, in v: UIView) -> [V] { (v as? V).map { [$0] } ?? v.subviews.flatMap { find(k, in: $0) } }
+
+    func testTheColourOfAWellIsChosen() async throws {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), well = UIColorWell(frame: CGRect(x: 100, y: 100, width: 28, height: 28))
+        w.rootViewController = c
+        w.isHidden = false
+        c.view.addSubview(well)
+        well.selectedColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        well.supportsAlpha = false
+        var told = 0
+        well.addAction(UIAction { _ in told += 1 }, for: .valueChanged)
+        XCTAssertTrue(well.accessibilityActivate())
+        let p = try XCTUnwrap(c.presentedViewController as? UIColorPickerViewController)
+        try await Task.sleep(for: .seconds(0.8))
+        XCTAssertEqual(p.selectedColor, UIColor(red: 1, green: 0, blue: 0, alpha: 1))
+        let kind = try XCTUnwrap(find(UISegmentedControl.self, in: p.view).first)
+        XCTAssertEqual((0..<3).map { kind.titleForSegment(at: $0) }, ["Grid", "Spectrum", "Sliders"])
+        // The words of its number are a colour too.
+        let hex = try XCTUnwrap(find(UITextField.self, in: p.view).first { $0.text == "FF0000" })
+        hex.text = "00FF00"
+        hex.sendActions(for: .editingDidEnd)
+        var g: CGFloat = 0
+        well.selectedColor?.getRed(nil, green: &g, blue: nil, alpha: nil)
+        XCTAssertEqual(g, 1)
+        XCTAssertEqual(told, 1)
+    }
+    func testAFontIsChosen() throws {
+        let p = UIFontPickerViewController(), ears = Ears()
+        p.delegate = ears
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        w.rootViewController = p
+        w.isHidden = false
+        w.layoutIfNeeded()
+        let t = try XCTUnwrap(find(UITableView.self, in: p.view).first)
+        XCTAssertEqual(t.numberOfRows(inSection: 0), UIFont.familyNames.count)
+        // Where there are only the system's own letters there is no family to choose.
+        guard !UIFont.familyNames.isEmpty else { return }
+        t.delegate?.tableView?(t, didSelectRowAt: IndexPath(row: 0, section: 0))
+        XCTAssertEqual(ears.heard.count, 1)
+        XCTAssertNotNil(p.selectedFontDescriptor)
+    }
+}
