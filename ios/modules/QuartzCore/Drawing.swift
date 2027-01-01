@@ -104,7 +104,7 @@ extension CALayer {
         if !animations.isEmpty { displayIfNeeded() }
         let undo = animations.isEmpty || Self.isStill ? nil : enact(Frame.time)
         defer { undo?() }
-        guard !isHidden, !away, opacity > 0 else { return }
+        guard !isHidden, !away, opacity > 0, hasTime else { return }
         var place = toSuper3D
         if let under { place = place.then(under) }
         if spreads { return writeLayers(into: list, scale: scale, under: place) }

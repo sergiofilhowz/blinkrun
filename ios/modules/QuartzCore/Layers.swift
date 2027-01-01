@@ -312,7 +312,8 @@ extension CALayerDelegate {
     open var speed: Float = 1 { didSet { if speed != oldValue { watchAll() } } }
     open var timeOffset: CFTimeInterval = 0 { didSet { if timeOffset != oldValue { watchAll() } } }
     open var beginTime: CFTimeInterval = 0 { didSet { if beginTime != oldValue { watchAll() } } }
-    open var duration: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+    open var duration: CFTimeInterval = .infinity { didSet { setNeedsLayout() } }
+    open var repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
 
     open func add(_ animation: CAAnimation, forKey key: String?) {
         let own = animation.copied()

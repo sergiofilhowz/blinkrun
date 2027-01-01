@@ -397,7 +397,7 @@ import CoreGraphics
     open var safeAreaInsets: UIEdgeInsets {
         guard let window, window !== self else { return .zero }
         // In a sheet it is what the sheet says.
-        let hosted = Self.someAreClear ? sequence(first: self, next: { $0.superview }).first { $0.tied?.clear != nil } : nil, panel = nearest(Panel.self), ground: UIView = hosted ?? panel ?? window
+        let panel = nearest(Panel.self), hosted = Self.someAreClear ? sequence(first: self, next: { $0.superview === panel ? nil : $0.superview }).first { $0.tied?.clear != nil } : nil, ground: UIView = hosted ?? panel ?? window
         var all: CGRect
         if let hosted { all = hosted.bounds.inset(by: hosted.tied!.clear!) } else if let panel { all = panel.bounds.inset(by: panel.safe) } else {
             var top: UIView = self

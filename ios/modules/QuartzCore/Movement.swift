@@ -272,6 +272,22 @@ extension CALayer {
     func clock(_ t: CFTimeInterval) -> CFTimeInterval { ((superlayer?.below(t) ?? t) - beginTime) * Double(speed) + timeOffset }
     func unclock(_ t: CFTimeInterval) -> CFTimeInterval { let up = speed == 0 ? beginTime : (t - timeOffset) / Double(speed) + beginTime; return superlayer?.unclock(up) ?? up }
 
+    /// The next picture that somebody waits for.
+    nonisolated(unsafe) private static var due = Double.infinity
+    private static func wakes(in t: Double) {
+        let at = CACurrentMediaTime() + t
+        guard at < due - 1e-3 else { return }
+        due = at
+        Frame.after(t) { if due == at { due = .infinity }; Frame.ask() }
+    }
+    /// A layer has a time too: before it begins and after its `duration` there is nothing of it, unless it is to be filled.
+    var hasTime: Bool {
+        guard beginTime != 0 || duration < .infinity, speed != 0 else { return true }
+        let t = Frame.time, gone = ((superlayer?.below(t) ?? t) - beginTime) * Double(speed), all = repeatDuration > 0 ? repeatDuration : duration * (autoreverses ? 2 : 1) * Double(repeatCount > 0 ? repeatCount : 1)
+        let next = gone < 0 ? -gone : all - gone
+        if next > 0, next < .infinity { Self.wakes(in: next / Double(abs(speed))) }
+        return gone < 0 ? fillMode == .backwards || fillMode == .both : gone < all || fillMode == .forwards || fillMode == .both
+    }
     /// Puts what its animations say in the place of its values. Gives back what brings those back, or nothing if none is on its way.
     func enact(_ time: CFTimeInterval) -> (() -> Void)? {
         let t = clock(time)
