@@ -1,0 +1,223 @@
+age
+    server: GET /age []
+   200 X-New=nil age 1 
+   kept true
+    server: GET /age []
+   200 X-New=nil age 2 
+etag
+    server: GET /etag []
+   200 X-New=nil etag 3 
+   kept true
+    server: GET /etag ["If-None-Match: \"e\""]
+   200 X-New=1 etag 3 
+etagonly
+    server: GET /etagonly []
+   200 X-New=nil etagonly 5 
+   kept true
+    server: GET /etagonly ["If-None-Match: \"o\""]
+   200 X-New=1 etagonly 5 
+expired
+    server: GET /expired []
+   200 X-New=nil expired 7 
+   kept true
+    server: GET /expired []
+   200 X-New=nil expired 8 
+expires
+    server: GET /expires []
+   200 X-New=nil expires 9 
+   kept true
+   200 X-New=nil expires 9 
+fresh
+    server: GET /fresh []
+   200 X-New=nil fresh 10 
+   kept true
+   200 X-New=nil fresh 10 
+heuristic
+    server: GET /heuristic []
+   200 X-New=nil heuristic 11 
+   kept true
+   200 X-New=nil heuristic 11 
+modified
+    server: GET /modified []
+   200 X-New=nil modified 12 
+   kept true
+    server: GET /modified ["If-Modified-Since: as said"]
+   200 X-New=1 modified 12 
+must
+    server: GET /must []
+   200 X-New=nil must 14 
+   kept true
+    server: GET /must ["If-None-Match: \"m\""]
+   200 X-New=1 must 14 
+nocache
+    server: GET /nocache []
+   200 X-New=nil nocache 16 
+   kept true
+    server: GET /nocache ["If-None-Match: \"n\""]
+   200 X-New=1 nocache 16 
+nostore
+    server: GET /nostore []
+   200 X-New=nil nostore 18 
+   kept false
+    server: GET /nostore []
+   200 X-New=nil nostore 19 
+nothing
+    server: GET /nothing []
+   200 X-New=nil nothing 20 
+   kept true
+    server: GET /nothing []
+   200 X-New=nil nothing 21 
+pragma
+    server: GET /pragma []
+   200 X-New=nil pragma 22 
+   kept true
+    server: GET /pragma ["If-None-Match: \"p\""]
+   200 X-New=1 pragma 22 
+private
+    server: GET /private []
+   200 X-New=nil private 24 
+   kept true
+   200 X-New=nil private 24 
+stale
+    server: GET /stale []
+   200 X-New=nil stale 25 
+   kept true
+    server: GET /stale []
+   200 X-New=nil stale 26 
+vary
+    server: GET /vary []
+   200 X-New=nil vary 27 
+   kept true
+   200 X-New=nil vary 27 
+varyall
+    server: GET /varyall []
+   200 X-New=nil varyall 28 
+   kept true
+    server: GET /varyall []
+   200 X-New=nil varyall 29 
+policies
+0 fresh
+    server: GET /fresh []
+   200 X-New=nil fresh 30 
+0 etag
+    server: GET /etag []
+   200 X-New=nil etag 31 
+0 stale
+    server: GET /stale []
+   200 X-New=nil stale 32 
+1 fresh
+   200 X-New=nil fresh 30 
+1 etag
+   200 X-New=nil etag 31 
+1 stale
+   200 X-New=nil stale 32 
+2 fresh
+   200 X-New=nil fresh 30 
+2 etag
+   200 X-New=nil etag 31 
+2 stale
+   200 X-New=nil stale 32 
+3 fresh
+    server: GET /fresh ["Cache-Control: no-cache"]
+   200 X-New=nil fresh 33 
+3 etag
+    server: GET /etag ["Cache-Control: no-cache"]
+   200 X-New=nil etag 34 
+3 stale
+    server: GET /stale ["Cache-Control: no-cache"]
+   200 X-New=nil stale 35 
+4 fresh
+    server: GET /fresh []
+   200 X-New=nil fresh 36 
+4 etag
+    server: GET /etag ["If-None-Match: \"e\""]
+   200 X-New=1 etag 34 
+4 stale
+    server: GET /stale []
+   200 X-New=nil stale 38 
+not there
+   nil nil -1008 resource unavailable
+    server: GET /fresh?2 []
+   200 X-New=nil fresh 39 
+   200 X-New=nil fresh 39 
+other methods
+    server: HEAD /fresh?3 []
+   200 X-New=nil  
+    server: GET /fresh?3 []
+   200 X-New=nil fresh 1 
+   200 X-New=nil fresh 1 
+    server: POST /fresh?3 []
+   200 X-New=nil fresh 2 
+   200 X-New=nil fresh 2 
+    server: DELETE /fresh?3 []
+   200 X-New=nil fresh 3 
+   200 X-New=nil fresh 3 
+codes
+203
+    server: GET /fresh/203 []
+   203 X-New=nil fresh 4 
+   203 X-New=nil fresh 4 
+204
+    server: GET /fresh/204 []
+   204 X-New=nil  
+    server: GET /fresh/204 []
+   204 X-New=nil  
+206
+    server: GET /fresh/206 []
+   206 X-New=nil fresh 1 
+    server: GET /fresh/206 []
+   206 X-New=nil fresh 2 
+300
+    server: GET /fresh/300 []
+   300 X-New=nil fresh 3 
+    server: GET /fresh/300 []
+   300 X-New=nil fresh 4 
+301
+    server: GET /fresh/301 []
+   301 X-New=nil fresh 5 
+    server: GET /fresh/301 []
+   301 X-New=nil fresh 6 
+404
+    server: GET /fresh/404 []
+   404 X-New=nil fresh 7 
+   404 X-New=nil fresh 7 
+410
+    server: GET /fresh/410 []
+   410 X-New=nil fresh 8 
+   410 X-New=nil fresh 8 
+500
+    server: GET /fresh/500 []
+   500 X-New=nil fresh 9 
+    server: GET /fresh/500 []
+   500 X-New=nil fresh 10 
+503
+    server: GET /fresh/503 []
+   503 X-New=nil fresh 11 
+    server: GET /fresh/503 []
+   503 X-New=nil fresh 12 
+own headers
+    server: GET /fresh []
+   200 X-New=nil fresh 13 
+   200 X-New=nil fresh 13 
+    server: GET /fresh ["Cache-Control: no-cache"]
+   200 X-New=nil fresh 14 
+    server: GET /vary []
+   200 X-New=nil vary 15 
+   200 X-New=nil vary 15 
+    server: GET /vary []
+   200 X-New=nil vary 16 
+by hand
+true 0 100000 0 0
+4 [AnyHashable("a"): 1] 1 200
+true
+too large true
+small false
+true
+512000 20000000
+true 512000 0 true
+without a cache
+    server: GET /fresh []
+   200 X-New=nil fresh 1 
+    server: GET /fresh []
+   200 X-New=nil fresh 2 
+exit 0

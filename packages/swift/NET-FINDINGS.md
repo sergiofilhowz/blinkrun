@@ -26,3 +26,24 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    let a = A()
    print(a.f()())                             // `nothing is known of file`, and 1 instead of 4
    ```
+
+4. One `+` chain with a choice of two choices in it isn't understood, and the function that has it does nothing:
+
+   ```swift
+   func say(_ b: [UInt8]) -> [UInt8] { [1] + (b.count < 126 ? [UInt8(b.count)] : b.count < 65536 ? [126, UInt8(b.count >> 8)] : [127] + (0..<8).map { UInt8($0) }) + b }
+   print(say([1, 2]))                         // `Int` isn't `String`
+   ```
+
+5. An optional tuple seen as `Any` is its first part only:
+
+   ```swift
+   func f() -> (a: Int, b: Bool)? { (7, true) }
+   print(f() as Any)                          // `Optional(7)` for `Optional((a: 7, b: true))`
+   ```
+
+6. `prefix` of a `String` behind `?` with a literal after `??` is the one of any sequence, not the collection's:
+
+   ```swift
+   let s: String? = "abcdef"
+   print(s?.prefix(3) ?? "nil")               // `PrefixSequence<String>(...)` for `abc`
+   ```

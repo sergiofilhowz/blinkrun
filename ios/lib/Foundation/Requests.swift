@@ -4,7 +4,7 @@ open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, @unchecked Senda
     public enum CachePolicy: UInt, Sendable { case useProtocolCachePolicy, reloadIgnoringLocalCacheData, returnCacheDataElseLoad, returnCacheDataDontLoad, reloadIgnoringLocalAndRemoteCacheData, reloadRevalidatingCacheData; public static let reloadIgnoringCacheData = Self.reloadIgnoringLocalCacheData }
     public enum NetworkServiceType: UInt, Sendable { case `default` = 0, voip, video, background, voice, responsiveData = 6, avStreaming = 8, responsiveAV, callSignaling = 11 }
     public enum Attribution: UInt, Sendable { case developer, user }
-    fileprivate(set) var held: URLRequest
+    var held: URLRequest
     init(_ r: URLRequest) { held = r; super.init() }
     public convenience init(url: URL, cachePolicy: CachePolicy = .useProtocolCachePolicy, timeoutInterval: TimeInterval = 60) { self.init(URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeoutInterval)) }
     open func copy(with zone: NSZone? = nil) -> Any { NSURLRequest(held) }
@@ -17,6 +17,7 @@ open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, @unchecked Senda
     open var httpMethod: String? { held.httpMethod }
     open var allHTTPHeaderFields: [String: String]? { held.allHTTPHeaderFields }
     open var httpBody: Data? { held.httpBody }
+    open var httpBodyStream: InputStream? { held.httpBodyStream }
     open func value(forHTTPHeaderField f: String) -> String? { held.value(forHTTPHeaderField: f) }
 }
 open class NSMutableURLRequest: NSURLRequest, @unchecked Sendable {
@@ -26,6 +27,7 @@ open class NSMutableURLRequest: NSURLRequest, @unchecked Sendable {
     open override var httpMethod: String? { get { held.httpMethod } set { held.httpMethod = newValue } }
     open override var allHTTPHeaderFields: [String: String]? { get { held.allHTTPHeaderFields } set { held.allHTTPHeaderFields = newValue } }
     open override var httpBody: Data? { get { held.httpBody } set { held.httpBody = newValue } }
+    open override var httpBodyStream: InputStream? { get { held.httpBodyStream } set { held.httpBodyStream = newValue } }
     open func setValue(_ v: String?, forHTTPHeaderField f: String) { held.setValue(v, forHTTPHeaderField: f) }
     open func addValue(_ v: String, forHTTPHeaderField f: String) { held.addValue(v, forHTTPHeaderField: f) }
 }
@@ -46,7 +48,11 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
     public var mainDocumentURL: URL?, networkServiceType = NetworkServiceType.default, attribution = Attribution.developer
     public var allowsCellularAccess = true, allowsExpensiveNetworkAccess = true, allowsConstrainedNetworkAccess = true, assumesHTTP3Capable = false, requiresDNSSECValidation = false, httpShouldHandleCookies = true, httpShouldUsePipelining = false
     private var method = "GET", fields: [String: String]?
-    public var httpBody: Data? { didSet { if fields == nil { fields = [:] } } }
+    public var httpBody: Data? { didSet { if fields == nil { fields = [:] }; if httpBody != nil { httpBodyStream = nil } } }
+    /// It is read once; a body that is known whole takes its place.
+    public var httpBodyStream: InputStream? { didSet { if fields == nil { fields = [:] }; if httpBodyStream != nil, httpBody != nil { httpBody = nil } } }
+    /// What `URLProtocol` keeps with it, by names
+    var kept: [String: Any] = [:]
 
     public init(url: URL, cachePolicy: CachePolicy = .useProtocolCachePolicy, timeoutInterval: TimeInterval = 60) { (self.url, self.cachePolicy, self.timeoutInterval) = (url, cachePolicy, timeoutInterval) }
     /// The known ones are said in capitals, however they are written.
@@ -68,7 +74,7 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
 }
 
 open class URLResponse: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    open fileprivate(set) var url: URL?, mimeType: String?, expectedContentLength: Int64, textEncodingName: String?
+    open internal(set) var url: URL?, mimeType: String?, expectedContentLength: Int64, textEncodingName: String?
     public init(url: URL, mimeType: String?, expectedContentLength n: Int, textEncodingName e: String?) { (self.url, self.mimeType, expectedContentLength, textEncodingName) = (url, mimeType ?? "application/octet-stream", Int64(n), e) }
     public required init?(coder c: NSCoder) { (url, mimeType, expectedContentLength, textEncodingName) = ((c.decodeObject(forKey: "NS.url") as? URL), c.decodeObject(forKey: "NS.mimeType") as? String, c.decodeInt64(forKey: "NS.expectedContentLength"), c.decodeObject(forKey: "NS.textEncodingName") as? String) }
     open func encode(with c: NSCoder) { c.encode(url, forKey: "NS.url"); c.encode(mimeType, forKey: "NS.mimeType"); c.encode(expectedContentLength, forKey: "NS.expectedContentLength"); c.encode(textEncodingName, forKey: "NS.textEncodingName") }
@@ -77,7 +83,7 @@ open class URLResponse: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable
     open override func isEqual(_ o: Any?) -> Bool { (o as? URLResponse).map { $0 === self || $0.url == url && $0.mimeType == mimeType && $0.expectedContentLength == expectedContentLength && $0.textEncodingName == textEncodingName } ?? false }
     open override var hash: Int { url.hashValue }
     /// What the files of each kind end with; the first one is added to a name with none of them.
-    private static let endings = "text/plain txt text text/html html htm text/css css text/csv csv text/javascript js mjs application/json json application/pdf pdf application/zip zip application/gzip gz application/x-gzip gz application/xml xml text/xml xml image/png png image/jpeg jpeg jpg image/gif gif image/webp webp image/svg+xml svg image/heic heic image/tiff tiff tif audio/mpeg mp3 audio/mp4 mp4 m4a audio/wav wav audio/x-wav wav audio/aac aac video/mp4 mp4 m4v video/quicktime mov qt video/webm webm application/x-tar tar text/markdown md markdown application/msword doc application/vnd.openxmlformats-officedocument.wordprocessingml.document docx font/ttf ttf text/calendar ics text/vcard vcf application/x-yaml yml yaml"
+    private static let endings = "text/plain txt text text/html html htm text/css css text/csv csv text/javascript js mjs application/json json application/pdf pdf application/zip zip application/gzip gz application/x-gzip gz application/xml xml text/xml xml image/png png image/jpeg jpeg jpg image/gif gif image/webp webp image/svg+xml svg image/heic heic image/tiff tiff tif audio/mpeg mp3 audio/mp4 mp4 m4a audio/wav wav audio/x-wav wav audio/aac aac video/mp4 mp4 m4v video/quicktime mov qt video/webm webm application/x-tar tar text/markdown md markdown application/msword doc application/vnd.openxmlformats-officedocument.wordprocessingml.document docx font/ttf ttf text/calendar ics text/vcard vcf application/x-yaml yml yaml application/postscript ps image/bmp bmp image/vnd.microsoft.icon ico audio/aiff aiff aif audio/vnd.wave wav"
     private static func ends(_ type: String) -> [String] {
         let all = endings.split(separator: " ")
         guard let i = all.firstIndex(where: { $0 == type }) else { return [] }
@@ -86,16 +92,29 @@ open class URLResponse: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable
     /// A name that a file can have.
     fileprivate static func safe(_ s: String, _ slash: String) -> String { String(s.replacingOccurrences(of: "/", with: slash).replacingOccurrences(of: ":", with: slash).replacingOccurrences(of: "\0", with: "").replacingOccurrences(of: "\\", with: "").drop { $0 == "." }) }
     fileprivate static func name(_ url: URL?, _ type: String?) -> String {
-        let last = url?.lastPathComponent ?? "", n = safe(last == "/" ? (url?.absoluteString.hasSuffix("//") ?? true ? "" : url?.host() ?? "") : last, "-")
+        if type == nil { return "Unknown" }
+        // What has no path, as `data:`, has no name.
+        let flat = url.map { $0.host() == nil && !$0.absoluteString.contains(":/") && $0.scheme != nil } ?? true, last = flat ? "" : url!.lastPathComponent, n = safe(last == "/" ? (url?.absoluteString.hasSuffix("//") ?? true ? "" : url?.host() ?? "") : last, "-")
         let known = ends((type ?? "").lowercased()), name = n.isEmpty ? "Unknown" : n
-        return n.isEmpty && url?.host() == nil || known.isEmpty || known.contains(Paths.ext(name).lowercased()) ? name : name + "." + known[0]
+        return n.isEmpty && !flat && url?.host() == nil || known.isEmpty || known.contains(Paths.ext(name).lowercased()) ? name : name + "." + known[0]
     }
     open var suggestedFilename: String? { URLResponse.name(url, mimeType) }
     open override var description: String { "\(super.description) { URL: \(url?.absoluteString ?? "(null)") }" }
 }
 open class HTTPURLResponse: URLResponse, @unchecked Sendable {
     public let statusCode: Int
-    private let fields: [(String, String)], version: String?
+    let fields: [(String, String)], version: String?
+    /// As it came: a name that comes again has its values one after the other.
+    init(_ url: URL, _ code: Int, _ version: String, _ came: [(String, String)]) {
+        var all: [(String, String)] = []
+        for (k, v) in came { let k = HeaderName.plain(k), l = k.lowercased(); if let i = all.firstIndex(where: { $0.0.lowercased() == l }) { all[i].1 += ", " + v } else { all.append((k, v)) } }
+        (statusCode, self.version, fields) = (code, version, all)
+        super.init(url: url, mimeType: nil, expectedContentLength: -1, textEncodingName: nil)
+        let type = value(forHTTPHeaderField: "Content-Type")
+        mimeType = type.map { $0.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() }
+        textEncodingName = type.flatMap(HTTPURLResponse.charset)
+    }
+    private static func charset(_ t: String) -> String? { t.range(of: "charset=", options: .caseInsensitive).map { t[$0.upperBound...].prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() } }
     /// A header's parts, as `attachment; filename="x"` has them.
     private static func part(_ s: String, _ name: String) -> String? {
         for p in s.split(separator: ";").dropFirst() { let kv = p.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }; if kv.count == 2, kv[0] == name { return kv[1] } }
@@ -108,7 +127,7 @@ open class HTTPURLResponse: URLResponse, @unchecked Sendable {
         self.fields = fields
         func has(_ n: String) -> String? { headerFields?.first { $0.key.lowercased() == n }?.value }
         let type = has("content-type")
-        super.init(url: url, mimeType: type.map { $0.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() }, expectedContentLength: has("content-length").map { NSString(holding: $0).integerValue }.map { $0 < 0 ? -1 : $0 } ?? -1, textEncodingName: type.flatMap { t in t.range(of: "charset=", options: .caseInsensitive).map { t[$0.upperBound...].prefix { $0 != ";" }.lowercased() } })
+        super.init(url: url, mimeType: type.map { $0.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() }, expectedContentLength: has("content-length").map { NSString(holding: $0).integerValue }.map { $0 < 0 ? -1 : $0 } ?? -1, textEncodingName: type.flatMap(HTTPURLResponse.charset))
         if type == nil { mimeType = nil }
     }
     public required init?(coder c: NSCoder) { statusCode = c.decodeInteger(forKey: "NS.statusCode"); version = nil; fields = ((c.decodeObject(forKey: "NS.allHeaderFields") as? [String: String]) ?? [:]).map { ($0.key, $0.value) }; super.init(coder: c) }
@@ -174,47 +193,88 @@ open class HTTPCookie: NSObject, @unchecked Sendable {
             let name = p.prefix { $0 != "=" && $0 != ";" }
             if !parts.isEmpty, name.count == p.count || !p.dropFirst(name.count).hasPrefix("=") || name.trimmingCharacters(in: .whitespaces).contains(" ") { parts[parts.count - 1] += "," + p } else { parts.append(String(p)) }
         }
-        return parts.compactMap { one in
-            // Without a path, it is for the folder that it came from.
-            let from = url.path.lastIndex(of: "/").map { String(url.path[..<$0]) } ?? ""
-            var d: [HTTPCookiePropertyKey: Any] = [.originURL: url, .path: from.isEmpty ? "/" : from]
-            for (i, s) in one.split(separator: ";").enumerated() {
-                let kv = s.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }, v = kv.count > 1 ? kv[1] : "TRUE"
-                if i == 0 { guard kv.count > 1, !kv[0].isEmpty else { return nil }; d[.name] = kv[0]; d[.value] = v; continue }
-                switch kv[0].lowercased() {
-                case "domain": d[.domain] = v.hasPrefix(".") ? v : "." + v
-                case "path": d[.path] = v
-                case "expires": d[.expires] = HTTPCookie.date(v)
-                case "max-age": d[.maximumAge] = v
-                case "secure": if url.scheme?.lowercased() == "http" { return nil }; d[.secure] = "TRUE"
-                case "comment": d[.comment] = v
-                case "httponly": d[HTTPCookiePropertyKey("HttpOnly")] = "TRUE"
-                case "samesite": d[.sameSitePolicy] = v
-                case "version": d[.version] = v
-                default: break
-                }
+        return parts.compactMap { one($0[...], url) }
+    }
+    /// One of them, as a line of an answer's head has it.
+    static func one(_ one: Substring, _ url: URL) -> HTTPCookie? {
+        // Without a path, it is for the folder that it came from.
+        let from = url.path.lastIndex(of: "/").map { String(url.path[..<$0]) } ?? ""
+        var d: [HTTPCookiePropertyKey: Any] = [.originURL: url, .path: from.isEmpty ? "/" : from]
+        var quoted = false
+        for (i, s) in one.split(whereSeparator: { if $0 == "\"" { quoted.toggle() }; return $0 == ";" && !quoted }).enumerated() {
+            let kv = s.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }, v = kv.count > 1 ? kv[1] : "TRUE"
+            if i == 0 { guard kv.count > 1, !kv[0].isEmpty else { return nil }; d[.name] = kv[0]; d[.value] = v; continue }
+            switch kv[0].lowercased() {
+            case "domain": d[.domain] = v.hasPrefix(".") ? v : "." + v
+            case "path": d[.path] = v
+            case "expires": d[.expires] = HTTPCookie.date(v)
+            case "max-age": d[.maximumAge] = v
+            case "secure":
+                // Only this machine is believed without it.
+                if url.scheme?.lowercased() == "http", let h = url.host()?.lowercased(), h != "localhost", h != "::1", !h.hasPrefix("127.") { return nil }
+                d[.secure] = "TRUE"
+            case "comment": d[.comment] = v
+            case "httponly": d[HTTPCookiePropertyKey("HttpOnly")] = "TRUE"
+            case "samesite": d[.sameSitePolicy] = v
+            case "version": d[.version] = v
+            default: break
             }
-            return HTTPCookie(properties: d)
         }
+        return HTTPCookie(properties: d)
     }
     open class func requestHeaderFields(with all: [HTTPCookie]) -> [String: String] { all.isEmpty ? [:] : ["Cookie": all.map { $0.name + "=" + $0.value }.joined(separator: "; ")] }
     open override func isEqual(_ o: Any?) -> Bool { (o as? HTTPCookie).map { $0.name == name && $0.value == value && $0.domain == domain && $0.path == path && $0.isSecure == isSecure && $0.expiresDate == expiresDate } ?? false }
     open override var hash: Int { name.hashValue ^ domain.hashValue }
     open override var description: String { "<NSHTTPCookie\n\tversion:\(version)\n\tname:\(name)\n\tvalue:\(value)\n\texpiresDate:'\(expiresDate.map { "\($0)" } ?? "(null)")'\n\tcreated:'(null)'\n\tsessionOnly:\(isSessionOnly ? "TRUE" : "FALSE")\n\tdomain:\(domain)\n\tpartition:none\n\tsameSite:\(sameSitePolicy?.rawValue ?? "none")\n\tpath:\(path)\n\tisSecure:\(isSecure ? "TRUE" : "FALSE")\n isHTTPOnly: \(isHTTPOnly ? "YES" : "NO")\n path:\"\(path)\" isSecure:\(isSecure ? "TRUE" : "FALSE")>" }
 }
-/// Kept in memory only.
+/// An app's own, `shared`, is there again the next time that it runs; any other lives in memory.
 open class HTTPCookieStorage: NSObject, @unchecked Sendable {
-    public static let shared = HTTPCookieStorage()
-    private var all: [HTTPCookie] = []
-    open var cookieAcceptPolicy = HTTPCookie.AcceptPolicy.onlyFromMainDocumentDomain
-    open var cookies: [HTTPCookie]? { all.removeAll { $0.expiresDate.map { $0 < Date() } ?? false }; return all }
-    open func setCookie(_ c: HTTPCookie) { guard cookieAcceptPolicy != .never else { return }; deleteCookie(c); if c.expiresDate.map({ $0 > Date() }) ?? true { all.append(c) } }
-    open func deleteCookie(_ c: HTTPCookie) { all.removeAll { $0.name == c.name && $0.domain == c.domain && $0.path == c.path } }
-    open func removeCookies(since d: Date) { all.removeAll() }
+    public static let shared = HTTPCookieStorage(Bundle.main.bundleIdentifier.flatMap { id in FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first.map { $0.appendingPathComponent("Cookies/\(id).cookies").path } })
+    private var all: [HTTPCookie] = [], writes: _Due?
+    private let file: String?
+    public override convenience init() { self.init(nil) }
+    private init(_ f: String?) {
+        file = f
+        super.init()
+        guard let f, let d = FileManager.default.contents(atPath: f), let kept = (try? PropertyListSerialization.propertyList(from: d, format: nil)) as? [[String: Any]] else { return }
+        all = kept.compactMap { one in HTTPCookie(properties: Dictionary(uniqueKeysWithValues: one.map { (HTTPCookiePropertyKey($0.key), $0.value) })) }
+    }
+    /// What a session leaves behind isn't kept. Written a little after the last change, not with each.
+    private func changed() {
+        if self === HTTPCookieStorage.shared { NotificationCenter.default.post(name: .NSHTTPCookieManagerCookiesChanged, object: self) }
+        if file != nil, writes == nil { writes = _Clock.at(_now(0) + 200_000_000) { [self] in writes = nil; write() } }
+    }
+    private func write() {
+        let kept: [[String: Any]] = (cookies ?? []).filter { !$0.isSessionOnly }.map { c in
+            var d: [String: Any] = ["Name": c.name, "Value": c.value, "Domain": c.domain, "Path": c.path, "Expires": c.expiresDate!, "Version": "\(c.version)"]
+            if c.isSecure { d["Secure"] = "TRUE" }
+            if c.isHTTPOnly { d["HttpOnly"] = "TRUE" }
+            d["SameSite"] = c.sameSitePolicy?.rawValue
+            return d
+        }
+        guard let d = try? PropertyListSerialization.data(fromPropertyList: kept, format: .binary, options: 0) else { return }
+        try? FileManager.default.createDirectory(atPath: (file! as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try? d.write(to: URL(fileURLWithPath: file!), options: .atomic)
+    }
+    open var cookieAcceptPolicy = HTTPCookie.AcceptPolicy.onlyFromMainDocumentDomain { didSet { if cookieAcceptPolicy != oldValue { NotificationCenter.default.post(name: .NSHTTPCookieManagerAcceptPolicyChanged, object: self) } } }
+    open var cookies: [HTTPCookie]? { let now = Date(); if all.contains(where: { $0.expiresDate.map { $0 < now } ?? false }) { all.removeAll { $0.expiresDate.map { $0 < now } ?? false } }; return all }
+    private func put(_ c: HTTPCookie) { all.removeAll { $0.name == c.name && $0.domain == c.domain && $0.path == c.path }; if c.expiresDate.map({ $0 > Date() }) ?? true { all.append(c) }; changed() }
+    open func setCookie(_ c: HTTPCookie) { if cookieAcceptPolicy != .never { put(c) } }
+    open func deleteCookie(_ c: HTTPCookie) { let n = all.count; all.removeAll { $0.name == c.name && $0.domain == c.domain && $0.path == c.path }; if all.count != n { changed() } }
+    open func removeCookies(since d: Date) { if !all.isEmpty { all.removeAll(); changed() } }
     open func setCookies(_ cs: [HTTPCookie], for url: URL?, mainDocumentURL: URL?) { for c in cs { setCookie(c) } }
+    open func storeCookies(_ cs: [HTTPCookie], for task: URLSessionTask) { for c in cs { setCookie(c) } }
+    open func getCookiesFor(_ task: URLSessionTask, completionHandler h: @escaping @Sendable ([HTTPCookie]?) -> Void) { h(task.currentRequest?.url.flatMap { cookies(for: $0) }) }
+    open func sortedCookies(using by: [NSSortDescriptor]) -> [HTTPCookie] { ((cookies ?? []) as NSArray).sortedArray(using: by) as! [HTTPCookie] }
+    /// One that an answer of a server's has. It may set them for its own name and for those that it is under, but not for all of a country.
+    func take(_ s: String, _ url: URL) {
+        guard cookieAcceptPolicy != .never, let c = HTTPCookie.one(s[...], url), let host = url.host()?.lowercased() else { return }
+        if c.domain.hasPrefix(".") { let d = c.domain.dropFirst(); guard host == d || d.contains(".") && host.hasSuffix(c.domain) && _Address(host) == nil else { return } }
+        put(c)
+    }
     open func cookies(for url: URL) -> [HTTPCookie]? {
-        guard let host = url.host()?.lowercased() else { return [] }
-        let path = url.path.isEmpty ? "/" : url.path, secure = url.scheme == "https"
+        guard !all.isEmpty, let host = url.host()?.lowercased() else { return [] }
+        let path = url.path.isEmpty ? "/" : url.path, secure = url.scheme?.lowercased() == "https"
         return (cookies ?? []).filter { c in
             (c.domain.hasPrefix(".") ? host == c.domain.dropFirst() || host.hasSuffix(c.domain) : host == c.domain) && (path == c.path || path.hasPrefix(c.path.hasSuffix("/") ? c.path : c.path + "/")) && (secure || !c.isSecure)
         }.sorted { $0.path.utf8.count > $1.path.utf8.count }

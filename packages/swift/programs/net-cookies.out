@@ -1,0 +1,142 @@
+GET /echo
+   200 GET /echo HTTP/1.1 |  http://127.0.0.1:PORT/echo 
+GET /set
+   200 set http://127.0.0.1:PORT/set 
+["a=1 127.0.0.1 / false true", "b=2 127.0.0.1 /deep true true", "c=3 127.0.0.1 / false false", "d=4 127.0.0.1 / false true"]
+GET /echo
+   200 GET /echo HTTP/1.1 | Cookie: a=1; c=3 http://127.0.0.1:PORT/echo 
+GET /deep/er
+   200 GET /deep/er HTTP/1.1 | Cookie: b=2; a=1; c=3 http://127.0.0.1:PORT/deep/er 
+GET /deeper
+   200 GET /deeper HTTP/1.1 | Cookie: a=1; c=3 http://127.0.0.1:PORT/deeper 
+GET /echo
+   200 GET /echo HTTP/1.1 | Cookie: own=1 http://127.0.0.1:PORT/echo 
+GET /echo
+   200 GET /echo HTTP/1.1 |  http://127.0.0.1:PORT/echo 
+GET /set
+   200 set http://127.0.0.1:PORT/set 
+GET /unset
+   200 unset http://127.0.0.1:PORT/unset 
+GET /echo
+   200 GET /echo HTTP/1.1 | Cookie: c=3 http://127.0.0.1:PORT/echo 
+GET /setandgo
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+GET /set
+   200 set http://127.0.0.1:PORT/set 
+4
+GET /echo
+   200 GET /echo HTTP/1.1 | Cookie: a=1; c=3 http://127.0.0.1:PORT/echo 
+GET /set
+   200 set http://127.0.0.1:PORT/set 
+4
+GET /set
+   200 set http://127.0.0.1:PORT/set 
+GET /echo
+   200 GET /echo HTTP/1.1 |  http://127.0.0.1:PORT/echo 
+redirects
+GET /away
+    to GET http://127.0.0.1:OTHER/away ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Type=text/x", "Cookie=own=2", "Referer=http://r/", "X-Own=1"] nil 7.0 nil
+   200 GET /away HTTP/1.1 | Content-Type: text/x | Cookie: own=2 | Referer: http://r/ | X-Own: 1 http://127.0.0.1:OTHER/away 
+POST /awayname
+    to POST http://localhost:OTHER/away ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=4", "Content-Type=text/x", "Cookie=own=2", "Referer=http://r/", "X-Own=1"] nil 7.0 nil
+   200 POST /away HTTP/1.1 | Content-Length: 4 | Content-Type: text/x | Cookie: own=2 | Referer: http://r/ | X-Own: 1 | body http://localhost:OTHER/away 
+GET /relative/x
+    to GET http://127.0.0.1:PORT/echo?q=1#new ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo?q=1 HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo?q=1#new 
+GET http://127.0.0.1:PORT/fragment#old
+    to GET http://127.0.0.1:PORT/echo#old ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo#old 
+POST /301
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+PUT /301
+    to PUT http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1"] nil 7.0 nil
+   200 PUT /echo HTTP/1.1 | Content-Length: 1 | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+DELETE /301
+    to DELETE http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 DELETE /echo HTTP/1.1 | Content-Length: 0 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+HEAD /301
+    to HEAD http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200  http://127.0.0.1:PORT/echo 
+PATCH /301
+    to PATCH http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1"] nil 7.0 nil
+   200 PATCH /echo HTTP/1.1 | Content-Length: 1 | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+POST /302
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+PUT /302
+    to PUT http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1"] nil 7.0 nil
+   200 PUT /echo HTTP/1.1 | Content-Length: 1 | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+DELETE /302
+    to DELETE http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 DELETE /echo HTTP/1.1 | Content-Length: 0 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+HEAD /302
+    to HEAD http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200  http://127.0.0.1:PORT/echo 
+PATCH /302
+    to PATCH http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1"] nil 7.0 nil
+   200 PATCH /echo HTTP/1.1 | Content-Length: 1 | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+POST /303
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+PUT /303
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+DELETE /303
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+HEAD /303
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+PATCH /303
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+POST /307
+    to POST http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1", "Content-Type=application/x-www-form-urlencoded"] nil 7.0 nil
+   200 POST /echo HTTP/1.1 | Content-Length: 1 | Content-Type: application/x-www-form-urlencoded | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+PUT /307
+    to PUT http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1"] nil 7.0 nil
+   200 PUT /echo HTTP/1.1 | Content-Length: 1 | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+DELETE /307
+    to DELETE http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 DELETE /echo HTTP/1.1 | Content-Length: 0 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+HEAD /307
+    to HEAD http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200  http://127.0.0.1:PORT/echo 
+PATCH /307
+    to PATCH http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1"] nil 7.0 nil
+   200 PATCH /echo HTTP/1.1 | Content-Length: 1 | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+POST /308
+    to POST http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1", "Content-Type=application/x-www-form-urlencoded"] nil 7.0 nil
+   200 POST /echo HTTP/1.1 | Content-Length: 1 | Content-Type: application/x-www-form-urlencoded | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+PUT /308
+    to PUT http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1"] nil 7.0 nil
+   200 PUT /echo HTTP/1.1 | Content-Length: 1 | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+DELETE /308
+    to DELETE http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200 DELETE /echo HTTP/1.1 | Content-Length: 0 | Cookie: c=3; g=6 http://127.0.0.1:PORT/echo 
+HEAD /308
+    to HEAD http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*"] nil 7.0 nil
+   200  http://127.0.0.1:PORT/echo 
+PATCH /308
+    to PATCH http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "Content-Length=1"] nil 7.0 nil
+   200 PATCH /echo HTTP/1.1 | Content-Length: 1 | Cookie: c=3; g=6 | b http://127.0.0.1:PORT/echo 
+GET /300
+   300 stay http://127.0.0.1:PORT/300 
+GET /304x
+   304  http://127.0.0.1:PORT/304x 
+GET /305
+   305 stay http://127.0.0.1:PORT/305 
+GET /file
+   -1 nil nil NSURLErrorDomain -1102 You do not have permission to access the requested resource.
+GET /302
+    to GET http://127.0.0.1:PORT/echo ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "X-All=1"] nil 7.0 nil
+   200 GET /echo HTTP/1.1 | Authorization: Bearer all | X-All: 1 http://127.0.0.1:PORT/echo 
+GET /away
+    to GET http://127.0.0.1:OTHER/away ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "X-All=1"] nil 7.0 nil
+   200 GET /away HTTP/1.1 | Authorization: Bearer all | X-All: 1 http://127.0.0.1:OTHER/away 
+GET /awayname
+    to GET http://localhost:OTHER/away ["Accept-Encoding=gzip, deflate", "Accept-Language=", "Accept=*/*", "X-All=1"] nil 7.0 nil
+   200 GET /away HTTP/1.1 | Authorization: Bearer all | X-All: 1 http://localhost:OTHER/away 
+exit 0

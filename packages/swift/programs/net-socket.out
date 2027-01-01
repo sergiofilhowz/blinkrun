@@ -1,0 +1,94 @@
+  server: GET /echo HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Protocol: one, two", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  server: closed 1001 done true
+  open two 101 0
+  close 1001 done 1001
+  complete nil 1001 3 101
+talk
+1048576 0 true http http
+  got text 5 hello
+  got data 300
+  got text 70000 éééééééééééééééééééé
+  pong nil
+  after 1001 done 3
+  threw NSURLErrorDomain -999 cancelled
+  threw NSURLErrorDomain -999 cancelled
+  pong NSURLErrorDomain -999
+  server: GET /pieces HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  server: pong hi
+  server: closed 1000  true
+  open nil 101 0
+  close 1000 nil 1000
+  complete nil 1000 3 101
+/pieces
+  got text 8 one, two
+  after 1000 nil
+  threw NSURLErrorDomain -999 cancelled
+  server: GET /close HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  server: closed 4001 bye true
+  open nil 101 0
+  close 4001 bye 4001
+  complete nil 4001 3 101
+/close
+  threw NSPOSIXErrorDomain 57 The operation couldn’t be completed. Socket is not connected
+  after 4001 bye
+  threw NSPOSIXErrorDomain 57 The operation couldn’t be completed. Socket is not connected
+  server: GET /drop HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  open nil 101 0
+  complete NSPOSIXErrorDomain 57 The operation couldn’t be completed. Socket is not connected 0 3 101
+/drop
+  threw NSPOSIXErrorDomain 57 The operation couldn’t be completed. Socket is not connected
+  after 0 nil
+  threw NSPOSIXErrorDomain 57 The operation couldn’t be completed. Socket is not connected
+  server: GET /badtext HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  server: closed 1002  true
+  open nil 101 0
+  complete NSPOSIXErrorDomain 100 The operation couldn’t be completed. Protocol error 0 3 101
+/badtext
+  threw NSPOSIXErrorDomain 100 The operation couldn’t be completed. Protocol error
+  after 0 nil
+  threw NSPOSIXErrorDomain 100 The operation couldn’t be completed. Protocol error
+  server: GET /large HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  server: closed 1009  true
+  open nil 101 0
+  complete NSPOSIXErrorDomain 40 The operation couldn’t be completed. Message too long 0 3 101
+/large
+  threw NSPOSIXErrorDomain 40 The operation couldn’t be completed. Message too long
+  after 0 nil
+  threw NSPOSIXErrorDomain 40 The operation couldn’t be completed. Message too long
+  server: GET /plain HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  complete NSURLErrorDomain -1011 There was a bad response from the server. 0 3 200
+/plain
+  threw NSURLErrorDomain -1011 There was a bad response from the server.
+  after 0 nil
+  threw NSURLErrorDomain -1011 There was a bad response from the server.
+  server: GET /refuse HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  complete NSURLErrorDomain -1011 There was a bad response from the server. 0 3 403
+/refuse
+  threw NSURLErrorDomain -1011 There was a bad response from the server.
+  after 0 nil
+  threw NSURLErrorDomain -1011 There was a bad response from the server.
+  server: GET /wrong HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  server: gone
+  complete NSURLErrorDomain -1011 There was a bad response from the server. 0 3 101
+/wrong
+  threw NSURLErrorDomain -1011 There was a bad response from the server.
+  after 0 nil
+  threw NSURLErrorDomain -1011 There was a bad response from the server.
+  server: GET /echo HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  server: closed 0  true
+  open nil 101 0
+  complete NSURLErrorDomain -999 cancelled 0 3 101
+cancel
+  threw NSPOSIXErrorDomain 57 The operation couldn’t be completed. Socket is not connected
+  complete NSURLErrorDomain -1004 Could not connect to the server. 0 3 -1
+refused
+  threw NSURLErrorDomain -1004 Could not connect to the server.
+  server: GET /echo HTTP/1.1 ["Accept-Encoding: gzip, deflate", "Accept: */*", "Connection: Upgrade", "Sec-WebSocket-Extensions: permessage-deflate", "Sec-WebSocket-Key: 43", "Sec-WebSocket-Version: 13", "Upgrade: websocket"]
+  server: closed 1000  true
+  open nil 101 0
+  close 1000 nil 1000
+  complete nil 1000 3 101
+with a handler
+  sent true
+  got text 6 before
+exit 0

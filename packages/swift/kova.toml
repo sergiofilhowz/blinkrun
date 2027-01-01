@@ -3,6 +3,7 @@ version = "0.1.0"
 public  = ["lang", "code", "make", "raw", "run", "sources"]
 
 [deps]
+net  = { path = "../net" }
 text = { path = "../text" }
 
 [release]

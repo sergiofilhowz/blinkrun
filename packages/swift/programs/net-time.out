@@ -1,0 +1,60 @@
+request timeout
+  complete -1001 The request timed out. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] -1
+   0.3
+  complete -1001 The request timed out. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] -1
+   0.6
+resource timeout
+  complete -1001 The request timed out. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] 200
+   long
+resuming
+/file
+  server: /file []
+  complete -999 cancelled ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSURLSessionDownloadTaskResumeData", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] 200
+   false false
+   /file
+  server: /file ["If-Range: \"v\"", "Range: bytes=100000-"]
+  resumed true 300000
+  wrote all 300000 300000
+  file 300000 true
+  complete nil 206
+/noranges
+  server: /noranges []
+  complete -999 cancelled ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] 200
+   true true
+/ignored
+  server: /ignored []
+  complete -999 cancelled ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSURLSessionDownloadTaskResumeData", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] 200
+   false false
+   /ignored
+  server: /ignored ["If-Range: \"v\"", "Range: bytes=100000-"]
+  resumed false 300000
+  wrote all 300000 300000
+  file 300000 true
+  complete nil 200
+progress
+100 0 0.0 false
+  server: /file []
+  complete nil 200
+100 100 1.0 true NSProgressKindFile
+  complete -999 cancelled ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] -1
+a stream as body
+true
+  sent 70000 -1
+  server: /in 70000 ["Transfer-Encoding: chunked"]
+  complete nil 200
+  sent 70000 70000
+  server: /in 70000 ["Content-Length: 70000"]
+  complete nil 200
+a large body
+  sent 2000000 2000000
+  server: /in 2000000 ["Content-Length: 2000000", "Upload-Complete: ?1", "Upload-Draft-Interop-Version: 6"]
+  complete nil 200
+  sent 10 10
+  server: /in 10 ["Content-Length: 10", "Expect: 100-continue", "Upload-Complete: ?1", "Upload-Draft-Interop-Version: 6"]
+  complete nil 200
+a task
+0.5 nil true -1 -1 true -1 /x true 0.75 0.25
+  server: /x 0 []
+  complete nil 200
+soon mine
+exit 0

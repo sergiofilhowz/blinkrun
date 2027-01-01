@@ -1,0 +1,61 @@
+6
+GET /a
+   {"a":1} 201 2 http://fake/a
+   GET [] no stream -1
+   ["canInit(task)", "canInit(request) /a", "canonical", "init true true", "start false true", "stop"]
+POST /b
+   {"a":1} 201 2 http://fake/b
+   POST ["Content-Length=8", "Content-Type=application/json"] stream the body
+   ["canInit(task)", "canInit(request) /b", "canonical", "init true true", "start false true", "stop"]
+GET /fail
+  threw NSURLErrorDomain -1009 The operation couldn’t be completed. (NSURLErrorDomain error -1009.) ["_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"]
+   GET [] no stream -1
+   ["canInit(task)", "canInit(request) /fail", "canonical", "init true true", "start false true", "stop"]
+GET /mine
+  threw main.Mine 1 The operation couldn’t be completed. (main.Mine error 1.) ["_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"]
+   GET [] no stream -1
+   ["canInit(task)", "canInit(request) /mine", "canonical", "init true true", "start false true", "stop"]
+GET /redirect
+   {"a":1} 201 2 http://fake/a
+   GET [] no stream -1
+   ["canInit(task)", "canInit(request) /redirect", "canonical", "init true true", "start false true", "stop", "canInit(task)", "canInit(request) /a", "init true true", "start false true", "stop"]
+upload
+   7
+   POST ["Content-Length=5", "Content-Type=application/json"] stream upped
+   ["canInit(task)", "canInit(request) /b", "canonical", "init true true", "start false true", "stop"]
+download
+   {"a":1} 201
+   GET [] no stream -1
+   ["canInit(task)", "canInit(request) /d", "canonical", "init true true", "start false true", "stop"]
+bytes
+   {"a":1} 201
+   GET [] no stream -1
+   ["canInit(task)", "canInit(request) /d", "canonical", "init true true", "start false true", "stop"]
+cancel
+  threw NSURLErrorDomain -999 cancelled ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"]
+   
+   ["canInit(task)", "canInit(request) /hang", "canonical", "init true true", "start false true", "stop"]
+late
+GET /hang
+  threw NSURLErrorDomain -1001 The request timed out. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   
+   ["canInit(task)", "canInit(request) /hang", "canonical", "init true true", "start false true", "stop"]
+not ours
+  threw NSURLErrorDomain -1004 Could not connect to the server. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   
+   ["canInit(task)", "canInit(request) /x"]
+another scheme
+GET /z
+    200 0 mine://fake/z
+   
+   ["canInit(task)", "canInit(request) /z", "canonical", "init true true", "start false true", "stop"]
+registered for all
+true
+GET /shared
+    200 0 http://fake/shared
+   
+   ["canInit(task)", "canInit(request) /shared", "canonical", "init true true", "start false true", "stop"]
+true
+v
+true
+exit 0
