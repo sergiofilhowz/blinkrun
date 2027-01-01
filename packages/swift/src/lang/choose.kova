@@ -2850,7 +2850,25 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     if now && (c.c == W_OP_ELLIPSIS || c.c == W_OP_HALF_OPEN) {
         if others == 0 && literal != 0 {
             // `(0x41...0x5A).contains(x)`: the range is of what `x` is, if not of what it would be.
+            let at: usize = w.s.choices.len()
             w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), literal, c.c, true, file)
+            // That goes for an `Int`, too.
+            var k: usize = at
+            for k < w.s.choices.len() {
+                let one: Choice = w.s.choices[k]
+                var is_there = false
+                for i in usize(first)..<at {
+                    if w.s.choices[i].decl == one.decl {
+                        w.s.choices[i] = one
+                        is_there = true
+                    }
+                }
+                if is_there {
+                    w.s.choices->remove_at(k)
+                } else {
+                    k += 1
+                }
+            }
         } else if known == 0 && unsaid != 0 && w.s.choices.len() == usize(first) {
             w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), unsaid, c.c, true, file)
         }
@@ -3717,7 +3735,9 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Operator => {
-                if best.rank > 190 {
+                if best.rank > 39 && w->makes_range(c) {
+                    best = Step{ kind: Sk.Operator, at: u32(i), rank: 39 }
+                } else if best.rank > 190 {
                     let rank: u32 = w->operator_rank(c)
                     if best.rank > rank {
                         best = Step{ kind: Sk.Operator, at: u32(i), rank: rank }
@@ -4318,6 +4338,23 @@ fn (w: mut Program)->takes_literals(function: u32) bool {
     return false
 }
 
+// `2..<4` is a range wherever it goes. In `[v[2..<4], v[4..<6]]` that says which subscript it is,
+// before each is tried with each of the other.
+fn (w: mut Program)->makes_range(c: Con) bool {
+    if c.c != W_OP_HALF_OPEN && c.c != W_OP_ELLIPSIS {
+        return false
+    }
+    let call: CallInfo = w.s.calls[usize(c.d)]
+    for i in 0..<usize(call.count) {
+        let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
+        let kind: Kd = w.types.kind(type)
+        if kind != Kd.Nominal && (kind != Kd.Var || w.info(type).kind != V_LITERAL) {
+            return false
+        }
+    }
+    return true
+}
+
 // Of the operators that wait, the one of which the most is known goes first: in `a + 1 << 16` the
 // `+` says what the 1 is.
 fn (w: mut Program)->operator_rank(c: Con) u32 {
@@ -4843,6 +4880,7 @@ fn (w: mut Program)->search() bool {
     }
     let best: ?Solution = w.s.best
     if best != null && w.s.score > best.score {
+        w.s.dearer = true
         return false
     }
     if w.s.steps > MOST_STEPS {
@@ -5475,6 +5513,7 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
             w->cost(SC_DISFAVORED)
         }
         let score: u64 = w.s.score
+        w.s.dearer = false
         if w->unify(v, type) && w->search() {
             w->undo(m)
             let best: ?Solution = w.s.best
@@ -5487,6 +5526,12 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
             continue
         }
         w->undo(m)
+        if w.s.dearer && info.kind != V_IMPLICIT {
+            // It goes this way, only that another choice asks for less. What comes after isn't
+            // looked for then, as it isn't where this is the first way that was found: in
+            // `print(t ? 0 : h ?? 9)` an `Any` made of an `Int` and an `Int64?`.
+            return false
+        }
     }
     if !found && info.kind == V_PLAIN && b.lower != 0 && (b.torn || w.is_of_class(b.lower)) {
         // `views.map { … }.withUnsafeBufferPointer { f($0.baseAddress) }`, where `f` takes those of
@@ -5603,6 +5648,7 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         }
     }
     w->drop_same(mut ways)
+    w->sort_ways(mut ways)
     let mixed: bool = w.waits_differ(ways)
     if ways.len() == 1 {
         w->close(con)
@@ -5689,6 +5735,30 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         w->undo(m)
     }
     return found
+}
+
+// The more particular ones first: once one of them costs nothing, the others aren't tried. The
+// other way around all that comes after would be tried with both, and in a list again for each of
+// its elements.
+fn (w: mut Program)->sort_ways(ways: mut List<u32>) {
+    if ways.len() > 8 {
+        return
+    }
+    for i in 1..<ways.len() {
+        let one: Choice = w.s.choices[usize(ways[i])]
+        var to: usize = i
+        for k in 0..<i {
+            let other: Choice = w.s.choices[usize(ways[k])]
+            if w->outranks(one, other) && !w->outranks(other, one) {
+                to = k
+                break
+            }
+        }
+        if to < i {
+            let moved: u32 = ways->remove_at(i)
+            ways->insert_at(to, moved)
+        }
+    }
 }
 
 // An operator is looked for in what stands on both sides of it and in where it goes. When it was,
@@ -5807,8 +5877,35 @@ fn (w: Program).is_inner_init(decl: u32) bool {
     return label != W_WILD && w.name_of(label).starts_with("_")
 }
 
-// Whether two functions of extensions take the same, none of it being of a type they choose.
+// Whether two functions of extensions take the same, none of it being of a type they choose, or two
+// subscripts each choose the type of all they take: those for ranges of a `Collection` and of a
+// `MutableCollection`.
 fn (w: mut Program)->takes_the_same(a: u32, b: u32) bool {
+    if a != 0 && b != 0 && w.decl(a).kind == Dk.Subscript && w.decl(b).kind == Dk.Subscript {
+        let g: u32 = w->generics_of(a)
+        let h: u32 = w->generics_of(b)
+        let x: u32 = w->type_of(a)
+        let y: u32 = w->type_of(b)
+        if (
+            !w->has_own_types(a)
+            || !w->has_own_types(b)
+            || w.types.kind(x) != Kd.Function
+            || w.types.kind(y) != Kd.Function
+            || w.types.arity(x) != w.types.arity(y)
+            || w.generics[usize(g)].requirements.len() != w.generics[usize(h)].requirements.len()
+        ) {
+            return false
+        }
+        for i in 0..<w.types.arity(x) {
+            if (
+                w.types.kind(w.types.param(x, i)) != Kd.Param
+                || w.types.kind(w.types.param(y, i)) != Kd.Param
+            ) {
+                return false
+            }
+        }
+        return true
+    }
     if a == 0 || b == 0 || w.decl(a).kind != Dk.Function || w.decl(b).kind != Dk.Function {
         return false
     }

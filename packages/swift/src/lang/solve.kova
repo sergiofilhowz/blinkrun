@@ -302,6 +302,8 @@ pub struct Solver {
     // `.blue.opacity(0.5)` has been tried as a chain that stays in one type (1), and as one that
     // ends in another (2).
     chain: u8,
+    // Something was given up as it asks for more than what has been found
+    dearer: bool,
     // The parts of two tuples must have the same names: a member against what a protocol asks for
     exact: bool,
     // Whether it has a number written with digits
@@ -361,6 +363,7 @@ pub fn Solver.new(base: u32) Solver {
         writes: false,
         wide: List<u32>.new(),
         chain: 0,
+        dearer: false,
         exact: false,
         numbers: false,
         backward: false,

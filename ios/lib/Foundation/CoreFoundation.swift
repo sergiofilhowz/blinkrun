@@ -55,6 +55,16 @@ public func CFDataGetLength(_ d: CFData!) -> CFIndex { d.length }
 public func CFDataGetBytePtr(_ d: CFData!) -> UnsafePointer<UInt8>! { d.length == 0 ? nil : d.bytes.assumingMemoryBound(to: UInt8.self) }
 public func CFDataGetBytes(_ d: CFData!, _ range: CFRange, _ into: UnsafeMutablePointer<UInt8>!) { d.getBytes(into, range: NSRange(location: range.location, length: range.length)) }
 public func CFDataCreate(_ allocator: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) -> CFData! { NSData(bytes: bytes, length: length) }
+/// One that isn't bridged to `UUID`
+public final class CFUUID: Hashable, @unchecked Sendable {
+    fileprivate let id: UUID
+    fileprivate init(_ i: UUID) { id = i }
+    public static func == (a: CFUUID, b: CFUUID) -> Bool { a.id == b.id }
+    public func hash(into h: inout Hasher) { h.combine(id) }
+}
+public func CFUUIDCreate(_: CFAllocator?) -> CFUUID! { CFUUID(UUID()) }
+public func CFUUIDCreateString(_: CFAllocator?, _ u: CFUUID!) -> CFString! { u.id.uuidString as CFString }
+public func CFUUIDCreateFromString(_: CFAllocator?, _ s: CFString!) -> CFUUID! { UUID(uuidString: s as String).map(CFUUID.init) }
 
 public func CFStringGetTypeID() -> CFTypeID { 7 }
 private func named(_ t: StringTransform) -> CFString? { t.rawValue as CFString }

@@ -92,6 +92,8 @@ extension Toggle: Made {
         let c = ToggleStyleConfiguration(label: Given(label), isOn: isOn, isMixed: isMixed), hidden = n.env[told: "labelsHidden"] != nil
         let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
         let own: any View = switch s {
+        // A switch has no words: it hangs from the line that they stand on.
+        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).alignmentGuide(.firstTextBaseline) { _ in 0 })
         case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
@@ -103,11 +105,11 @@ extension Toggle: Made {
 /// In the tint, unless somebody chose an ink.
 struct Tinted<V: View>: Made {
     let own: V
-    /// A picture in a list, which has an ink of its own if somebody says it: that of the words, for one in a single colour.
+    /// A picture in a list, which has an ink of its own if somebody says it: grey, for one in a single colour. The tint of the row is not for it.
     var list = false
     func made(_ n: Node) -> some View {
         let said = list ? n.env[told: "listItemTint"]?.first as? ListItemTint : nil
-        let bare = n.env.foregrounds.isEmpty || said != nil, tint = said.map { $0.color.map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.label) } ?? n.env.tinted
+        let bare = n.env.foregrounds.isEmpty || said != nil, tint = said.map { $0.color.map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.secondaryLabel) } ?? (list ? (n.env.told("listTint") as (any ShapeStyle)?).map { AnyShapeStyle($0) } ?? AnyShapeStyle(Color.accentColor) : n.env.tinted)
         if bare { own.foregroundStyle(tint) } else { own }
     }
 }
@@ -314,8 +316,8 @@ extension Picker: Made {
                 Button { selection.wrappedValue = t } label: { HStack { Only(tag: t, content: content); Spacer(minLength: 0); if t == selection.wrappedValue { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) } }.contentShape(Rectangle()) }.buttonStyle(.plain)
             }
         } else {
-            HStack {
-                if shown { label; Spacer() }
+            HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
+                if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
                     HStack(spacing: 4) { Only(tag: selection.wrappedValue, content: content); UpDown() }
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
@@ -324,6 +326,7 @@ extension Picker: Made {
                 .buttonStyle(PickButtonStyle())
                 .kept("choice", label)
                 .padding(.vertical, row ? -7 : 0)
+                .alignmentGuide(.formEdge) { $0[.leading] }
             }
             .kept("pick")
         }
