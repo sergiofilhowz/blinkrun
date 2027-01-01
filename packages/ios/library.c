@@ -1682,6 +1682,9 @@ static const uint8_t modules_SwiftUI_Stacks_swift[] = {
 static const uint8_t modules_SwiftUI_State_swift[] = {
 #embed "../../ios/modules/SwiftUI/State.swift"
 };
+static const uint8_t modules_SwiftUI_Symbols_swift[] = {
+#embed "../../ios/modules/SwiftUI/Symbols.swift"
+};
 static const uint8_t modules_SwiftUI_Tabs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Tabs.swift"
 };
@@ -1708,6 +1711,9 @@ static const uint8_t modules_SwiftUI_Words_swift[] = {
 };
 static const uint8_t modules_SwiftUI_Worth_swift[] = {
 #embed "../../ios/modules/SwiftUI/Worth.swift"
+};
+static const uint8_t modules_Symbols_Effects_swift[] = {
+#embed "../../ios/modules/Symbols/Effects.swift"
 };
 static const uint8_t modules_SystemConfiguration_Reachability_swift[] = {
 #embed "../../ios/modules/SystemConfiguration/Reachability.swift"
@@ -1918,6 +1924,9 @@ static const uint8_t modules_UIKit_Stack_swift[] = {
 };
 static const uint8_t modules_UIKit_Status_swift[] = {
 #embed "../../ios/modules/UIKit/Status.swift"
+};
+static const uint8_t modules_UIKit_SymbolEffects_swift[] = {
+#embed "../../ios/modules/UIKit/SymbolEffects.swift"
 };
 static const uint8_t modules_UIKit_SymbolLaw_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolLaw.swift"
@@ -2623,6 +2632,7 @@ static const struct {
     {"modules/SwiftUI/Springs.swift", modules_SwiftUI_Springs_swift, sizeof modules_SwiftUI_Springs_swift},
     {"modules/SwiftUI/Stacks.swift", modules_SwiftUI_Stacks_swift, sizeof modules_SwiftUI_Stacks_swift},
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift},
+    {"modules/SwiftUI/Symbols.swift", modules_SwiftUI_Symbols_swift, sizeof modules_SwiftUI_Symbols_swift},
     {"modules/SwiftUI/Tabs.swift", modules_SwiftUI_Tabs_swift, sizeof modules_SwiftUI_Tabs_swift},
     {"modules/SwiftUI/Text.swift", modules_SwiftUI_Text_swift, sizeof modules_SwiftUI_Text_swift},
     {"modules/SwiftUI/Touching.swift", modules_SwiftUI_Touching_swift, sizeof modules_SwiftUI_Touching_swift},
@@ -2632,6 +2642,7 @@ static const struct {
     {"modules/SwiftUI/Wheels.swift", modules_SwiftUI_Wheels_swift, sizeof modules_SwiftUI_Wheels_swift},
     {"modules/SwiftUI/Words.swift", modules_SwiftUI_Words_swift, sizeof modules_SwiftUI_Words_swift},
     {"modules/SwiftUI/Worth.swift", modules_SwiftUI_Worth_swift, sizeof modules_SwiftUI_Worth_swift},
+    {"modules/Symbols/Effects.swift", modules_Symbols_Effects_swift, sizeof modules_Symbols_Effects_swift},
     {"modules/SystemConfiguration/Reachability.swift", modules_SystemConfiguration_Reachability_swift, sizeof modules_SystemConfiguration_Reachability_swift},
     {"modules/Testing/Exits.swift", modules_Testing_Exits_swift, sizeof modules_Testing_Exits_swift},
     {"modules/Testing/Testing.swift", modules_Testing_Testing_swift, sizeof modules_Testing_Testing_swift},
@@ -2702,6 +2713,7 @@ static const struct {
     {"modules/UIKit/Split.swift", modules_UIKit_Split_swift, sizeof modules_UIKit_Split_swift},
     {"modules/UIKit/Stack.swift", modules_UIKit_Stack_swift, sizeof modules_UIKit_Stack_swift},
     {"modules/UIKit/Status.swift", modules_UIKit_Status_swift, sizeof modules_UIKit_Status_swift},
+    {"modules/UIKit/SymbolEffects.swift", modules_UIKit_SymbolEffects_swift, sizeof modules_UIKit_SymbolEffects_swift},
     {"modules/UIKit/SymbolLaw.swift", modules_UIKit_SymbolLaw_swift, sizeof modules_UIKit_SymbolLaw_swift},
     {"modules/UIKit/SymbolNames.swift", modules_UIKit_SymbolNames_swift, sizeof modules_UIKit_SymbolNames_swift},
     {"modules/UIKit/SymbolPaint.swift", modules_UIKit_SymbolPaint_swift, sizeof modules_UIKit_SymbolPaint_swift},
