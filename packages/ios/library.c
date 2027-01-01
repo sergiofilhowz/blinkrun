@@ -740,6 +740,24 @@ static const uint8_t lib_C_src_sys_syscall_h[] = {
 static const uint8_t lib_Combine_Combine_swift[] = {
 #embed "../../ios/lib/Combine/Combine.swift"
 };
+static const uint8_t lib_Combine_Joins_swift[] = {
+#embed "../../ios/lib/Combine/Joins.swift"
+};
+static const uint8_t lib_Combine_OfFoundation_swift[] = {
+#embed "../../ios/lib/Combine/OfFoundation.swift"
+};
+static const uint8_t lib_Combine_Sources_swift[] = {
+#embed "../../ios/lib/Combine/Sources.swift"
+};
+static const uint8_t lib_Combine_Steps_swift[] = {
+#embed "../../ios/lib/Combine/Steps.swift"
+};
+static const uint8_t lib_Combine_Subjects_swift[] = {
+#embed "../../ios/lib/Combine/Subjects.swift"
+};
+static const uint8_t lib_Combine_Times_swift[] = {
+#embed "../../ios/lib/Combine/Times.swift"
+};
 static const uint8_t lib_CommonCrypto_CommonCrypto_swift[] = {
 #embed "../../ios/lib/CommonCrypto/CommonCrypto.swift"
 };
@@ -2213,6 +2231,12 @@ static const struct {
     {"lib/C/src/sys/random.h", lib_C_src_sys_random_h, sizeof lib_C_src_sys_random_h},
     {"lib/C/src/sys/syscall.h", lib_C_src_sys_syscall_h, sizeof lib_C_src_sys_syscall_h},
     {"lib/Combine/Combine.swift", lib_Combine_Combine_swift, sizeof lib_Combine_Combine_swift},
+    {"lib/Combine/Joins.swift", lib_Combine_Joins_swift, sizeof lib_Combine_Joins_swift},
+    {"lib/Combine/OfFoundation.swift", lib_Combine_OfFoundation_swift, sizeof lib_Combine_OfFoundation_swift},
+    {"lib/Combine/Sources.swift", lib_Combine_Sources_swift, sizeof lib_Combine_Sources_swift},
+    {"lib/Combine/Steps.swift", lib_Combine_Steps_swift, sizeof lib_Combine_Steps_swift},
+    {"lib/Combine/Subjects.swift", lib_Combine_Subjects_swift, sizeof lib_Combine_Subjects_swift},
+    {"lib/Combine/Times.swift", lib_Combine_Times_swift, sizeof lib_Combine_Times_swift},
     {"lib/CommonCrypto/CommonCrypto.swift", lib_CommonCrypto_CommonCrypto_swift, sizeof lib_CommonCrypto_CommonCrypto_swift},
     {"lib/Crypto/Crypto.swift", lib_Crypto_Crypto_swift, sizeof lib_Crypto_Crypto_swift},
     {"lib/CryptoKit/Ciphers.swift", lib_CryptoKit_Ciphers_swift, sizeof lib_CryptoKit_Ciphers_swift},
