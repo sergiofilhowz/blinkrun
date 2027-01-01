@@ -206,8 +206,8 @@ fn halves(bytes: []u8, at: usize, gap: usize) i32 {
 }
 
 // The fifteen numbers of a measure: five for the thinnest, the usual and the boldest weight each,
-// and the eighteen that some have besides; before them the four letters of its colours, and what
-// stays free within the outline, twelve bytes
+// and the eighteen that some have besides; before them the four letters of its colours and one for
+// its variable value, and what stays free within the outline, twelve bytes
 fn measure(which: usize, colours: u8, free: u8) List<u8> {
     let rest: List<u8> = after_drawings(0)
     let bytes: List<u8> = block(table(4 * 4, 4), which / MEASURES)
@@ -215,11 +215,11 @@ fn measure(which: usize, colours: u8, free: u8) List<u8> {
     let i: usize = which % MEASURES
     var out = List<u8>.new()
     if colours == 0 {
-        out->append("....".bytes())
+        out->append(".....".bytes())
     } else {
-        out->append(rest[(4 * usize(colours) - 3)..<(4 * usize(colours) + 1)])
+        out->append(rest[(5 * usize(colours) - 4)..<(5 * usize(colours) + 1)])
     }
-    let more: usize = 1 + 4 * usize(rest[0])
+    let more: usize = 1 + 5 * usize(rest[0])
     let some: usize = usize(halves(rest, more, 1))
     let frees: usize = more + 2 + 2 * some * (MORE + 1)
     for c in 0..<SIDES {
@@ -325,7 +325,7 @@ fn drawing(which: usize) List<u8> {
 
 // What is asked, and a name:
 //   0 whether it is a symbol, and how large: nothing if it is none; 1, since which year as a number,
-//     how it turns from right to left, the letters of its colours, what stays free within its outline,
+//     how it turns from right to left, the letters of its colours and of its variable value, what stays free within its outline,
 //     and the numbers of `measure` with four bytes each. For an old name 2 and the one it has now
 //   1 how it is drawn, in words; nothing if it has no drawing of its own
 //   2 without a name: what symbols are called, as tools/symbols.py got it

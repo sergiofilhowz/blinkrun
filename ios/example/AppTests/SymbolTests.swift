@@ -110,6 +110,11 @@ import XCTest
         func strong(_ v: Double) throws -> Int { let p = try picture(Image(systemName: "wifi", variableValue: v)); return stride(from: 3, to: p.bytes.count, by: 4).filter { p.bytes[$0] == 255 }.count }
         let all = try [0, 0.3, 0.6, 1].map(strong)
         XCTAssertEqual(all, all.sorted()); XCTAssertEqual(Set(all).count, 4); XCTAssertEqual(all[0], 0)
+        XCTAssertEqual(try strong(0.67), try strong(0.5))
+        // A ring has no steps: so much of it is drawn. A star has neither.
+        func ink(_ n: String, _ v: Double) throws -> Int { let p = try Pixels(XCTUnwrap(UIImage(systemName: n, variableValue: v, configuration: UIImage.SymbolConfiguration(pointSize: 60))).withTintColor(.black, renderingMode: .alwaysOriginal)); return stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) } }
+        let ring = try [0, 0.25, 0.5, 0.75, 1].map { try ink("star.circle", $0) }
+        XCTAssertEqual(ring, ring.sorted()); XCTAssertEqual(Set(ring).count, 5); XCTAssertEqual(try ink("star", 0), try ink("star", 1))
     }
 
     func testWhatHasGoneIsNotSeen() throws {

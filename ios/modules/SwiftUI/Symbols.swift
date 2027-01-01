@@ -113,9 +113,7 @@ extension Image {
             room = CGRect(x: r.minX - d.minX * x, y: r.minY - d.minY * y, width: r.width * x, height: r.height * y)
         }
         let value: Double? = look("variableValue"), ink = pen.dye(ForegroundStyle(), e), original: Bool = (look("renderingMode") as TemplateRenderingMode?) == .original
-        let draws = value != nil && (look("symbolVariableValueMode") ?? e.symbolVariableValueMode) == .draw
-        // One that has steps shows them in this mode too.
-        if draws, !s.draws(e.symbolLook) { unready("a symbol's variable value that is drawn as a part of its lines, symbolVariableValueMode(.draw)") as Void }
+        let way: SymbolVariableValueMode? = look("symbolVariableValueMode") ?? e.symbolVariableValueMode
         if (look("symbolColorRenderingMode") ?? e.symbolColorRenderingMode) == .gradient { unready("a symbol in gradients of its colours, symbolColorRenderingMode(.gradient)") as Void }
         let mode: SymbolRenderingMode? = look("symbolRenderingMode") ?? e.symbolRenderingMode ?? (original ? .multicolor : e.foregrounds.count > 1 ? .palette : s.wish.map { $0 == .multicolor ? .multicolor : $0 == .hierarchical ? .hierarchical : .monochrome })
         // What is painted has its place from the corner of the room on.
@@ -127,6 +125,6 @@ extension Image {
         case .palette: (dye, share) = (.each([HierarchicalShapeStyle.primary, .secondary, .tertiary][...min(2, last)].map { let d = pen.dye($0, e); return (d.ink(at), d.share) }), 1)
         default: (dye, share) = (.one(ink.ink(at)), ink.share)
         }
-        s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: draws, opacity: share, blend: ink.blend.core, turned: e.isTurned)
+        s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned)
     }
 }
