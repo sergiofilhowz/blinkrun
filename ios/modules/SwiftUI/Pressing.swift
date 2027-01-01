@@ -166,15 +166,16 @@ final class Filling_: Box {
 /// Controls that are drawings, and the values that fingers and a voice move.
 extension ProgressView: Made {
     func made(_ n: Node) -> some View {
-        let size = n.env.controlSize, circle = value == nil || n.env.told["progressViewStyle"]?.first is CircularProgressViewStyle
+        let size = n.env.controlSize, style = n.env.told["progressViewStyle"]?.first, circle = value == nil || style is CircularProgressViewStyle
+        let tint = ((style as? CircularProgressViewStyle)?.tint ?? (style as? LinearProgressViewStyle)?.tint).map { AnyShapeStyle($0) }
         if circle {
             let d: CGFloat = size == .mini || size == .small ? 14 : size == .large || size == .extraLarge ? 37 : 20
-            VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), e.ownTint.flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }.kept("sign", "bar"); if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }.kept("one", Kind.activityIndicator, label as Any, "1", value != nil)
+            VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), (tint ?? e.ownTint).flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }.kept("sign", "bar"); if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }.kept("one", Kind.activityIndicator, label as Any, "1", value != nil)
         } else {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%").kept("sign", "bar")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%").kept("sign", "bar")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
             .kept("one", Kind.progressIndicator, label as Any, "\(Int(part * 100))%")
