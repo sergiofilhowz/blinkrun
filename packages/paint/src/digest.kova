@@ -142,7 +142,7 @@ const EDGES: [3]gfx::KernelEdge = [
     gfx::KernelEdge.None,
 ]
 
-const BLENDS: [28]gfx::Blend = [
+const BLENDS: [29]gfx::Blend = [
     gfx::Blend.SourceOver,
     gfx::Blend.Clear,
     gfx::Blend.Source,
@@ -171,6 +171,7 @@ const BLENDS: [28]gfx::Blend = [
     gfx::Blend.Saturation,
     gfx::Blend.Color,
     gfx::Blend.Luminosity,
+    gfx::Blend.PlusDarker,
 ]
 
 fn (d: mut Digest)->blend(b: gfx::Blend) {

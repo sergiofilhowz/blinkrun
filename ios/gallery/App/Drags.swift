@@ -48,6 +48,7 @@ struct DragsScreen: View {
             case 2: listed
             case 3: nested
             case 5: words
+            case 6: Grounds().frame(height: 300)
             default: fields
             }
             Text(log.lines.suffix(14).joined(separator: "\n")).font(.system(size: 12)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -169,4 +170,19 @@ private struct Words: UIViewRepresentable {
         func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession) { log.say("\(name) left") }
         func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession) { log.say("\(name) drop ends") }
     }
+}
+/// The same words on grounds of several kinds, to see what they are carried away on.
+private struct Grounds: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let all = UIView()
+        for (i, c) in [nil, UIColor.clear, .systemYellow, .secondarySystemBackground].enumerated() {
+            let t = UITextView(frame: CGRect(x: 0, y: CGFloat(i) * 75, width: 180, height: 50)), f = UITextField(frame: CGRect(x: 190, y: CGFloat(i) * 75, width: 180, height: 50))
+            (t.font, t.text, f.font, f.text) = (.systemFont(ofSize: 17), "Some words", .systemFont(ofSize: 17), "Some words")
+            if let c { (t.backgroundColor, f.backgroundColor) = (c, c) } else { f.borderStyle = .roundedRect }
+            all.addSubview(t)
+            all.addSubview(f)
+        }
+        return all
+    }
+    func updateUIView(_ v: UIView, context: Context) {}
 }

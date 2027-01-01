@@ -1,0 +1,58 @@
+// What an app keeps: `@NSManaged` of Core Data, whose values are in no field of the object. The
+// reading, the writing and the functions that change a relationship are written here in Swift; what
+// they do is the module's.
+
+// Whether a declaration says `@NSManaged`
+fn (w: Program).is_managed(mods: u32) bool {
+    return mods != 0 && w.has_attribute(mods, W_BIG_NSMANAGED)
+}
+
+// `@NSManaged var x: T`. Where it is among what the object has is looked up once.
+fn (w: mut Program)->declare_managed(decl: u32, holder: u32) {
+    let d: Decl = w.decl(decl)
+    let name: String = w.name_of(d.name).clone()
+    let place = "_$place_${name}"
+    w->add_text(d.parent, holder, "fileprivate static let ${place} = _Place(\"${name}\")")
+    w->give_accessors(
+        d.node,
+        "get { _managed(Self.${place}) } set { _manage(Self.${place}, newValue) }",
+    )
+}
+
+// Gives a variable a getter and a setter. `node`: its `Bind`
+fn (w: mut Program)->give_accessors(node: u32, text: String) {
+    let range: [2]u32 = w.p->add("var x: Any { ${text} }")
+    let read: u32 = w.p->members_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return
+    }
+    let made: u32 = w.p.tree.item(w.node(w.p.tree.item(read, 0)).a, 0)
+    w.p.tree.nodes[usize(node)].c = w.node(made).c
+}
+
+// `@NSManaged func addToTags(_ value: Tag)`: what it does is told by its name.
+fn (w: mut Program)->give_managed_body(node: u32) {
+    let n: Node = w.node(node)
+    var given = ""
+    for one in w.p.tree.items(w.field(n.c, FN_PARAMETERS)) {
+        let p: Node = w.node(one)
+        var name: u32 = p.b
+        if name == 0 {
+            name = p.a
+        }
+        if given != "" {
+            given->append(", ")
+        }
+        given->append("`${w.name_of(name)}`")
+    }
+    let text = "func x() { _managedDo(\"${w.name_of(n.a)}\", [${given}]) }"
+    let range: [2]u32 = w.p->add(text)
+    let read: u32 = w.p->members_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return
+    }
+    let body: u32 = w.field(w.node(w.p.tree.item(read, 0)).c, FN_BODY)
+    w.p.tree.lists[usize(n.c) + 1 + FN_BODY] = body
+}

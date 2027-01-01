@@ -21,6 +21,7 @@ fn (r: mut Runner)->see(low: u64, high: u64) Seen {
     if r.m.is_class(type) {
         return Seen{ type: type, at: low }
     }
+    r->need(N_BOX, type)
     if (high & 1) != 0 && !r.m->is_object_form(type) {
         return Seen{ type: type, at: low + u64(r.m->box_at(type)) }
     }
@@ -35,6 +36,7 @@ c fn reflect_kind(_: u64, high: u64) u64 {
 
 // Which case the enum at an address is of
 fn (r: mut Runner)->case_of(type: u32, at: u64) usize {
+    r->need(N_LAYOUT, type)
     let l: make::Layout = r.m->layout(type)
     if l.how == make::Ek.None {
         return 0
@@ -72,12 +74,14 @@ fn (r: Runner).known_type(info: u64) u32 {
 
 fn (r: mut Runner)->type_part(info: u64, i: u64) u64 {
     let all: List<Part> = r->parts_of(r.known_type(info), 0, false)
+    r->need(N_INFO, all[usize(i)].type)
     return r.m->info(all[usize(i)].type)
 }
 
 // 0: which kind of type it is, 1: how many bytes it has, 2: whether those are all there is to it
 fn (r: mut Runner)->type_what(info: u64, which: u64) u64 {
     let type: u32 = r.known_type(info)
+    r->need(N_LAYOUT, type)
     let l: make::Layout = r.m->layout(type)
     match which {
         0 => {
@@ -104,6 +108,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
         }
     }
     var out = List<Part>.new()
+    r->need(N_PARTS, type)
     match r.m.kind_of(type) {
         lang::Kd.Tuple => {
             let l: make::Layout = r.m->layout(type)
@@ -128,6 +133,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
                 var place: u64 = at
                 if r.m.kind_of(held) == lang::Kd.Stored {
                     held = r.m.w.types.at(held).a
+                    r->need(N_BOX, held)
                     place = raw::get64(at) + u64(r.m->box_at(held))
                 }
                 // What an optional has is one value, a tuple too.
@@ -214,6 +220,7 @@ fn (r: mut Runner)->class_above(high: u64, level: u64) u32 {
     var type: u32 = r.m.info_types.get(high & ~u64(1)) ?? 0
     for _ in 0..<level {
         if type != 0 {
+            r->need(N_ABOVE, type)
             type = r.m->plain_above(type)
         }
     }
@@ -230,6 +237,7 @@ fn (r: mut Runner)->reflect_above(_: u64, high: u64, level: u64) i64 {
 
 fn (r: mut Runner)->reflect_class(_: u64, high: u64, level: u64) u64 {
     let type: u32 = r->class_above(high, level)
+    r->need(N_INFO, type)
     return r.m->info(type)
 }
 
@@ -247,6 +255,7 @@ fn (r: mut Runner)->reflect_child(out: u64, low: u64, high: u64, i: i64) {
         part.type = one.type
         if r.m.kind_of(one.type) == lang::Kd.Stored {
             part.type = r.m.w.types.at(one.type).a
+            r->need(N_BOX, part.type)
             part.at = raw::get64(s.at) + u64(r.m->box_at(part.type))
         }
         let label: u32 = r.case_label(one.decl)
@@ -259,6 +268,7 @@ fn (r: mut Runner)->reflect_child(out: u64, low: u64, high: u64, i: i64) {
 }
 
 fn (r: mut Runner)->put_any(out: u64, type: u32, at: u64) {
+    r->need(N_ANY, type)
     let l: make::Layout = r.m->layout(type)
     if l.kind == make::Lk.Any {
         // It is one already.
@@ -376,12 +386,20 @@ fn (r: mut Runner)->meta_of(info: u64) u64 {
 // `(AnyObject, Any?, Any?) -> Any?`: 0 a method, 1 reads a variable, 2 writes it. Whether there is
 // one.
 fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 {
-    let info: u64 = raw::get64(object)
+    let made: u64 = r->message_of(raw::get64(object), name, what)
+    if made == 0 {
+        return 0
+    }
+    set_words(out, made, 0)
+    return 1
+}
+
+// The function for that, of the class that an object is of, or 0
+fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
     let key = "${info} ${what} ${name}"
     let known: ?u64 = r.messages.get(key)
     if known != null {
-        set_words(out, known, 0)
-        return 1
+        return known
     }
     var at: u32 = r.m.info_types.get(info) ?? 0
     for at != 0 {
@@ -405,8 +423,7 @@ fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 
             )
             let made: u64 = r->make(id)
             r.messages->put(own key, made)
-            set_words(out, made, 0)
-            return 1
+            return made
         }
         at = r.m.w->superclass(at, lang::NO_GENERICS)
         if at != 0 {
@@ -417,8 +434,8 @@ fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 
 }
 
 // The class that has the method of this name, of the object's own and those above it: 0 for none.
-fn (r: mut Runner)->message_holder(object: u64, name: String) u64 {
-    var at: u32 = r.m.info_types.get(raw::get64(object)) ?? 0
+fn (r: mut Runner)->message_holder(info: u64, name: String) u64 {
+    var at: u32 = r.m.info_types.get(info) ?? 0
     for at != 0 {
         if r.m.w->objc_member(r.m.decl_of(at), name, false) != 0 {
             return r.m->info(at)
@@ -445,6 +462,15 @@ fn (r: mut Runner)->class_named(name: String) u64 {
 // many parameters that one has, of a module that is generic over their types and the result's, as
 // `(Any, AnyObject) -> Any?` at `out`. Whether there is one.
 fn (r: mut Runner)->opener(out: u64, info: u64, module: String, name: String) u64 {
+    let made: u64 = r->opener_of(info, module, name)
+    if made == 0 {
+        return 0
+    }
+    set_words(out, made, 0)
+    return 1
+}
+
+fn (r: mut Runner)->opener_of(info: u64, module: String, name: String) u64 {
     let type: u32 = r.known_type(info)
     if type == 0 || r.m.kind_of(type) != lang::Kd.Function {
         return 0
@@ -470,7 +496,5 @@ fn (r: mut Runner)->opener(out: u64, info: u64, module: String, name: String) u6
         r.m.w.types->make(lang::Kd.Pack, 0, pack),
     )
     key.b = whole
-    let id: u32 = r.m->instance(key)
-    set_words(out, r->make(id), 0)
-    return 1
+    return r->make(r.m->instance(key))
 }

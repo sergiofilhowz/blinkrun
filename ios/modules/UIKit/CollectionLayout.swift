@@ -4,12 +4,6 @@ import CoreGraphics
 // Where the things of a collection are: what an app's own layouts are made of. `UICollectionView` asks a layout for what is in a
 // rectangle, and for nothing else.
 
-@MainActor @preconcurrency public protocol UIDynamicItem: NSObjectProtocol {
-    var center: CGPoint { get set }
-    var bounds: CGRect { get }
-    var transform: CGAffineTransform { get set }
-}
-extension UIView: UIDynamicItem {}
 
 @MainActor @preconcurrency open class UICollectionViewLayoutAttributes: NSObject, NSCopying, UIDynamicItem {
     open var center = CGPoint.zero, size = CGSize.zero, transform3D = CATransform3DIdentity, alpha: CGFloat = 1, zIndex = 0, isHidden = false, indexPath = IndexPath()

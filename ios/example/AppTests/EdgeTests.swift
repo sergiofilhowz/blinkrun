@@ -95,4 +95,19 @@ import XCTest
         c.endAppearanceTransition()
         XCTAssertEqual(heard, ["will appear", "is appearing", "did appear"])
     }
+    private final class Rows: UITableViewController {
+        override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 60 }
+        override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = UITableViewCell(); c.textLabel?.text = "Row \(i.row)"; return c }
+    }
+    func testATapTakesTheBarsAway() async throws {
+        let c = Rows(), nav = UINavigationController(rootViewController: c), w = whole(nav)
+        defer { w.isHidden = true }
+        c.toolbarItems = [UIBarButtonItem(title: "Tool", style: .plain, target: nil, action: nil)]
+        (nav.isToolbarHidden, nav.hidesBarsOnTap) = (false, true)
+        try await Task.sleep(for: .milliseconds(50))
+        let f = Finger(CGPoint(x: 200, y: 500), in: w); f.down(); f.up()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(nav.isNavigationBarHidden)
+        XCTAssertTrue(nav.isToolbarHidden)
+    }
 }

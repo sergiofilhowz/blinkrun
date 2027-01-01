@@ -166,6 +166,9 @@ import CoreGraphics
     open var presentingViewController: UIViewController? { from ?? parent?.presentingViewController }
     open var isBeingPresented: Bool { passage == .comes }
     open var isBeingDismissed: Bool { passage == .goes }
+    /// What goes along while this one comes or goes, or one that it is in
+    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { going ?? passing ?? parent?.transitionCoordinator }
+    var going: Coordinator?
     open var isMovingToParent: Bool { moving == true }
     open var isMovingFromParent: Bool { moving == false }
     /// Its view is about to leave the window for good.
@@ -304,8 +307,6 @@ import CoreGraphics
     private var ownHow: UIPresentationController?
     /// What goes on while one takes the place of another
     var passing: Passing?
-    /// What goes along while this one comes or goes, or one that it is in
-    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { passing ?? parent?.transitionCoordinator }
     func presented(as t: UITraitCollection?) { imposed = t }
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
@@ -426,6 +427,7 @@ import CoreGraphics
     open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var hidesBackButton = false { didSet { changed() } }
     open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
+    var more: More?
     open var prompt: String?, backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
     open var leftBarButtonItem: UIBarButtonItem? { get { leftBarButtonItems?.first } set { leftBarButtonItems = newValue.map { [$0] } } }
     open var rightBarButtonItem: UIBarButtonItem? { get { rightBarButtonItems?.first } set { rightBarButtonItems = newValue.map { [$0] } } }
@@ -443,7 +445,10 @@ import CoreGraphics
     open var tintColor: UIColor? { didSet { changed() } }
     open var style = Style.plain { didSet { if style != oldValue { changed() } } }
     open var customView: UIView? { didSet { changed() } }
-    open var target: AnyObject?, action: Selector?, menu: UIMenu?, primaryAction: UIAction?, width: CGFloat = 0
+    open var target: AnyObject?, action: Selector?, menu: UIMenu?
+    open var primaryAction: UIAction? { didSet { if let a = primaryAction { if title == nil { title = a.title }; if image == nil { image = a.image } } } }
+    open var width: CGFloat = 0 { didSet { if width != oldValue { changed() } } }
+    var more: More?, stands: UIMenuElement?
     /// What the system calls it, and whether it is only a space.
     let kind: SystemItem?
     /// It only says where a search field goes.

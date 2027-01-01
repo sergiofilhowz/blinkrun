@@ -236,7 +236,7 @@ extension CALayer {
     static func base(_ key: String) -> String { for one in ["position", "bounds", "transform", "sublayerTransform", "anchorPoint", "shadowOffset", "contentsRect"] where key.hasPrefix(one + ".") { return one }; return key }
 
     /// Its clock: that of its superlayer, faster or slower, or standing.
-    func clock(_ t: CFTimeInterval) -> CFTimeInterval { ((superlayer?.clock(t) ?? t) - beginTime) * Double(speed) + timeOffset }
+    func clock(_ t: CFTimeInterval) -> CFTimeInterval { ((superlayer?.below(t) ?? t) - beginTime) * Double(speed) + timeOffset }
     func unclock(_ t: CFTimeInterval) -> CFTimeInterval { let up = speed == 0 ? beginTime : (t - timeOffset) / Double(speed) + beginTime; return superlayer?.unclock(up) ?? up }
 
     /// Puts what its animations say in the place of its values. Gives back what brings those back, or nothing if none is on its way.

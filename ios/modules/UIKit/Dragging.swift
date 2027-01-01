@@ -85,6 +85,7 @@ extension UIDragInteractionDelegate {
             case .begins: delegate.dragInteraction(self, sessionWillBegin: d)
             case .moved: delegate.dragInteraction(self, sessionDidMove: d)
             case .ends(let o): delegate.dragInteraction(self, session: d, willEndWith: o)
+            case .given: break
             case .ended(let o): delegate.dragInteraction(self, session: d, didEndWith: o)
             }
         }
@@ -192,7 +193,8 @@ extension DragPicture {
 /// What is under way, from the press to where its picture comes to rest. It is the session that both ends are told of.
 @_spi(Modules) public final class Dragging: NSObject, UIDragSession, UIDropSession {
     public private(set) static var now: Dragging?
-    public enum Step { case begins, moved, ends(UIDropOperation), ended(UIDropOperation) }
+    /// `given` once somebody has taken it, `ended` when its picture is at rest.
+    public enum Step { case begins, moved, ends(UIDropOperation), given(UIDropOperation), ended(UIDropOperation) }
     public var items: [UIDragItem] = [], localContext: Any?
     /// Where its picture is taken up, in the window, what that is, and what becomes of it once it is carried.
     public var room = CGRect.zero, picture = DragPicture(size: .zero) { _, _, _ in }, preview: (() -> DragPicture?)?, tell: (Step) -> Void = { _ in }
@@ -202,7 +204,7 @@ extension DragPicture {
     var undone: (() -> Void)?
     public internal(set) var allowsMoveOperation = true, isRestrictedToDraggingApplication = false
     func at(_ p: CGPoint) { at = p }
-    /// The text whose words they are, and which of them.
+    /// The text whose words they are, and which of them; not any more once they are at another place of it.
     var words: (own: any Choosable, range: NSRange)?
     private weak var from: UIView?, window: UIWindow?
     private var start = CGPoint.zero, at = CGPoint.zero, begun = false, done = false
@@ -257,7 +259,7 @@ extension DragPicture {
         if next?.placeID != place?.placeID {
             place?.left(self)
             place = next
-            if let next { visited.append(next); next.entered(self) }
+            if let next { if !visited.contains(where: { $0.placeID == next.placeID }) { visited.append(next) }; next.entered(self) }
         }
         operation = place?.goes(self) ?? .cancel
         figure?.says(next == nil && refused ? .forbidden : operation)
@@ -279,6 +281,7 @@ extension DragPicture {
         tell(.ends(operation))
         figure?.sinks()
         place.gets(self)
+        tell(.given(operation))
         lands { place.concludes(self) }
         end()
     }
@@ -290,6 +293,9 @@ extension DragPicture {
         if told { place?.left(self) }
         (place, operation) = (nil, .cancel)
         if begun { tell(.ends(.cancel)) }
+        // A text has done with what it doesn't get before the picture is back.
+        for one in visited where one is TextDrop { one.over(self) }
+        visited.removeAll { $0 is TextDrop }
         figure?.returns()
         lands {}
         end()

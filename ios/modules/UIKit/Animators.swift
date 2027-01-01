@@ -134,6 +134,7 @@ extension UITimingCurveProvider {
     open func addCompletion(_ completion: @escaping (UIViewAnimatingPosition) -> Void) { ends.append(completion) }
     private func move(_ body: () -> Void, since: Double) {
         let p = Pace(self, since: since), m = Motion(duration, 0, [], meter: p)
+        m.held = isInterruptible && !isManualHitTestingEnabled ? .seen : .going
         paces.append(p)
         if let v = timing.springTimingParameters?.initialVelocity, v != .zero { let both = (Pace(self, since: since, .x), Pace(self, since: since, .y)); m.axes = both; paces += [both.0, both.1] }
         m.run(body, nil)

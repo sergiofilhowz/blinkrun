@@ -234,6 +234,20 @@ extension CALayerDelegate {
         MainActor.assumeIsolated { delegate?.paint(self, into: list, scale: scale) }
     }
 
+    /// Writes what is in it, from the back to the front.
+    func writeLayers(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
+        let all = (sublayers ?? []).filter { !$0.isWrittenAbove }.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
+        var turn: CATransform3D? = sublayerTransform == CATransform3DIdentity ? nil : around(sublayerTransform)
+        if let under { turn = turn?.then(under) ?? under }
+        for (_, one) in all { one.write(into: list, scale: scale, under: turn) }
+    }
+    /// What is in it isn't flattened into its plane, and it has no look of its own.
+    var spreads: Bool { false }
+    /// How what is in it is turned each time that it is there.
+    var copies: [CATransform3D] { [CATransform3DIdentity] }
+    /// The time for what is in it.
+    func below(_ t: CFTimeInterval) -> CFTimeInterval { clock(t) }
+
     open func setNeedsLayout() { layout_ = true; Frame.ask() }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
@@ -273,7 +287,7 @@ extension CALayerDelegate {
     open var speed: Float = 1 { didSet { if speed != oldValue { watchAll() } } }
     open var timeOffset: CFTimeInterval = 0 { didSet { if timeOffset != oldValue { watchAll() } } }
     open var beginTime: CFTimeInterval = 0 { didSet { if beginTime != oldValue { watchAll() } } }
-    open var duration: CFTimeInterval = 0, repeatCount: Float = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+    open var duration: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
 
     open func add(_ animation: CAAnimation, forKey key: String?) {
         let own = animation.copied()
@@ -367,7 +381,7 @@ extension CALayerDelegate {
             // From where it is seen to be, which is on the way if it was moving.
             let new = shown(key), a = a.copied() as! CABasicAnimation
             var from = old
-            if animations.contains(where: { $0.key == key }) {
+            if !a.jumps, animations.contains(where: { $0.key == key }) {
                 Self.quietly { show(old, key) }
                 let undo = enact(Frame.time)
                 from = shown(key)
@@ -401,6 +415,7 @@ extension CALayerDelegate {
         return []
     }
     /// The layer as it shows now: itself, while nothing moves it.
+    @_spi(Modules) public var reach: CAAnimation.Reach { animations.isEmpty ? .going : animations.lazy.map(\.animation.reach).max { $0.rawValue < $1.rawValue }! }
     open func presentation() -> Self? {
         guard !animations.isEmpty else { return self }
         let undo = enact(Frame.time), new = Self()

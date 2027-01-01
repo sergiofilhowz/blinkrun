@@ -38,7 +38,10 @@ final class BarHands: NSObject, UIGestureRecognizerDelegate {
     @objc private func tapped() { if tap.state == .ended, taps || own.view.traitCollection.verticalSizeClass == .compact { hides(!own.isNavigationBarHidden) } }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
     /// A button is pressed, and so is a bar.
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool { g !== tap || !sequence(first: t.view, next: { $0?.superview }).contains { $0 is UIControl || $0 is UINavigationBar || $0 is UIToolbar } }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {
+        guard g === tap, let v = t.view else { return true }
+        return !sequence(first: v, next: \.superview).contains { $0 is UIControl || $0 is UINavigationBar || $0 is UIToolbar }
+    }
 }
 extension UINavigationController {
     public class var hideShowBarDuration: CGFloat { 0.2 }

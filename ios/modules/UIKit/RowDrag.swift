@@ -221,7 +221,7 @@ class DropMoves: NSObject, UIDragAnimating {
             guard let self else { return }
             switch what {
             case .begins: list.cargoState(i, 2); list.cargoTold(d, begins: true); shade()
-            case .moved, .ends: break
+            case .moved, .ends, .given: break
             case .ended:
                 list.cargoTold(d, begins: false)
                 clear()

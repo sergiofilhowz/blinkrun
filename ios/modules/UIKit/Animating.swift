@@ -16,6 +16,8 @@ import CoreGraphics
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
+    /// One that a finger lets go, going on by this part of its way in a second.
+    static func page(push: Double) -> Swing { Swing(20.944, push: push, lasts: 0.45) }
     public static var toggle: Swing { Swing(20.944, lasts: 0.44) }
     /// What comes out of a point, and what goes back into it.
     public static var balloon: Swing { Swing(17.952, lasts: 0.5, damping: 0.8) }
@@ -48,12 +50,21 @@ import CoreGraphics
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
 @_spi(Modules) @MainActor public struct PageTurn {
     public typealias Buttons = [(at: CGRect, list: DisplayList)]
-    public let page: DisplayList, buttons: Buttons, back: Bool, swing = Swing.page
-    public init(page: DisplayList, buttons: Buttons, back: Bool) { (self.page, self.buttons, self.back) = (page, buttons, back) }
+    public let page: DisplayList, buttons: Buttons, back: Bool
+    private let swing = Swing.page
+    /// Where a finger does it
+    public let pull: PagePull?
+    public init(page: DisplayList, buttons: Buttons, back: Bool, pull: PagePull? = nil) { (self.page, self.buttons, self.back, self.pull) = (page, buttons, back, pull) }
+    public var isMoving: Bool { pull?.isMoving ?? swing.isMoving }
+    /// Calls it once all is where it belongs; one with a finger says so itself.
+    func after(_ f: @escaping () -> Void) { if pull == nil { swing.after(f) } }
+    static let lasts = Swing.page.lasts
+    /// What comes or goes within a part of the time. With a finger it is a part of the way.
+    private func within(_ a: Double, _ b: Double) -> CGFloat { guard let pull else { return swing.part(from: a, to: b) }; let x = max(0, min(1, (pull.part - a) / (b - a))); return x * x * (3 - 2 * x) }
     /// The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
     public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let part = swing.part, far = back ? part : 1 - part, wide = whole.width, x = snap(whole.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
+        let part = pull?.part ?? swing.part, far = back ? part : 1 - part, wide = whole.width, x = snap(whole.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
         list.save()
         list.transform(CGAffineTransform(translationX: snap(-0.3 * wide * (1 - far)), y: 0))
         if back { page() } else { list.append(self.page) }
@@ -69,8 +80,8 @@ import CoreGraphics
         list.restore()
         // Their buttons stay where they are, and become those of the other.
         func faint(_ share: CGFloat, _ one: DisplayList) { guard share > 0 else { return }; if share < 1 { list.layer(opacity: share, filters: [.blur(4 * (1 - share))]) }; list.append(one); if share < 1 { list.restore() } }
-        for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - swing.part(from: 0.04, to: 0.19), b.list) }
-        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : swing.part(from: 0.09, to: 0.28), b.list) }
+        for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - within(0.04, 0.19), b.list) }
+        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : within(0.09, 0.28), b.list) }
     }
 }
 
@@ -95,7 +106,7 @@ import CoreGraphics
         duration = out.map { o.contains(.overrideInheritedDuration) ? d : $0.duration } ?? d
         meter = m ?? (o.contains(.overrideInheritedDuration) ? nil : out?.meter)
         let same = out != nil && !o.contains(.overrideInheritedCurve)
-        spring = same ? out!.spring : s
+        spring = s ?? (same ? out!.spring : nil)
         options = same ? o.subtracting(.curveLinear).union(out!.options.intersection(.curveLinear)) : o
         (self.delay, self.steps) = (delay, steps)
     }
@@ -106,11 +117,11 @@ import CoreGraphics
     /// What two animations can move at the same time.
     private static let sums: Set<String> = ["position", "bounds", "transform", "cornerRadius"]
     func action(_ key: String, on layer: CALayer) -> CAAnimation? {
-        guard duration > 0 || delay > 0 || meter != nil, Self.keys.contains(key) else { return nil }
+        guard Self.keys.contains(key) else { return nil }
         let a: CABasicAnimation
-        if steps != nil || meter != nil {
+        if steps?.isIn == true || meter != nil {
             a = CABasicAnimation(keyPath: key)
-            (a.duration, a.fillMode, a.meter) = (max(duration, 1e-4), .both, meter)
+            (a.duration, a.fillMode, a.meter, a.reach) = (lasts, .both, meter, reach)
             if let steps { a.taken = { [weak steps] in steps?.add($0, $1 as! CABasicAnimation) } } else { a.isAdditive = Self.sums.contains(key) }
             if key == "position" { a.axes = axes }
             return a
@@ -123,12 +134,18 @@ import CoreGraphics
             a = CABasicAnimation(keyPath: key)
             a.timingFunction = Self.curve(options)
         }
-        (a.duration, a.fillMode, a.isAdditive) = (max(duration, 1e-4), .both, Self.sums.contains(key))
+        (a.duration, a.fillMode, a.isAdditive, a.reach, a.jumps) = (lasts, .both, Self.sums.contains(key), reach, !options.contains(.beginFromCurrentState))
         if delay > 0 { a.beginTime = layer.convertTime(Frame.time, from: nil) + delay }
         goesAgain(a)
         a.tally = tally
         return a
     }
+    /// There is no movement that takes no time.
+    private var lasts: Double { max(duration, 0.001) }
+    /// Without a word for it a finger doesn't get at what is in a view that moves. Springs never ask.
+    private var reach: CAAnimation.Reach { held ?? (spring != nil || options.contains(.allowUserInteraction) ? .going : .alone) }
+    /// What an animator says of that
+    var held: CAAnimation.Reach?
     private func goesAgain(_ a: CAAnimation) {
         if let repeats { (a.repeatCount, a.autoreverses) = repeats } else if options.contains(.repeat) { a.repeatCount = .greatestFiniteMagnitude; a.autoreverses = options.contains(.autoreverse) }
     }
@@ -139,7 +156,7 @@ import CoreGraphics
         body()
         Self.now = was
         steps?.go { l, a in
-            (a.duration, a.fillMode, a.meter, a.tally) = (max(duration, 1e-4), .both, meter, tally)
+            (a.duration, a.fillMode, a.meter, a.tally, a.reach) = (lasts, .both, meter, tally, reach)
             if meter == nil { a.timingFunction = Self.curve(options); if delay > 0 { a.beginTime = l.convertTime(Frame.time, from: nil) + delay }; goesAgain(a) }
         }
         // Where nothing moves, the end is here already.
@@ -159,8 +176,8 @@ import CoreGraphics
 @MainActor final class Steps {
     private var all: [(layer: CALayer, key: String, from: Any, to: Any, begins: Double, ends: Double)] = []
     private let way: CAAnimationCalculationMode
-    /// The part of the time that is spoken of
-    var begins = 0.0, ends = 1.0
+    /// The part of the time that is spoken of. What is changed outside of all of them goes through the whole of it.
+    var begins = 0.0, ends = 1.0, isIn = false
     init(_ w: CAAnimationCalculationMode) { way = w }
     func add(_ l: CALayer, _ a: CABasicAnimation) { if let key = a.keyPath, let from = a.fromValue, let to = l.look(key) { all.append((l, key, from, to, begins, ends)) } }
     func go(_ with: (CALayer, CAKeyframeAnimation) -> Void) {
@@ -190,7 +207,8 @@ extension UIView {
     }
     public class func transition(with view: UIView, duration d: TimeInterval, options: AnimationOptions = [], animations: (() -> Void)?, completion: ((Bool) -> Void)? = nil) {
         let kind = options.rawValue >> 20 & 7
-        guard view.window != nil, d > 0, kind != 0, areAnimationsEnabled else { return Motion(d, 0, options).run(animations ?? {}, completion) }
+        guard d > 0, areAnimationsEnabled else { performWithoutAnimation(animations ?? {}); if let completion { DispatchQueue.main.async { completion(true) } }; return }
+        guard view.window != nil, kind != 0 else { return Motion(d, 0, options).run(animations ?? {}, completion) }
         if kind != 5 { unready("a transition that turns a view over, or curls it away") as Void }
         let t = CATransition()
         (t.duration, t.timingFunction) = (d, Motion.curve(options))
@@ -222,10 +240,10 @@ extension UIView {
     }
     public class func addKeyframe(withRelativeStartTime a: Double, relativeDuration d: Double, animations: @escaping () -> Void) {
         guard let s = Motion.now?.steps else { return animations() }
-        let was = (s.begins, s.ends)
-        (s.begins, s.ends) = (max(0, min(1, a)), max(0, min(1, a + d)))
+        let was = (s.begins, s.ends, s.isIn)
+        (s.begins, s.ends, s.isIn) = (max(0, min(1, a)), max(0, min(1, a + d)), true)
         animations()
-        (s.begins, s.ends) = was
+        (s.begins, s.ends, s.isIn) = was
     }
     /// What is changed in it goes so often, whatever the rest does.
     public class func modifyAnimations(withRepeatCount n: CGFloat, autoreverses: Bool, animations: () -> Void) {
@@ -240,11 +258,8 @@ extension UIView {
         animate(withDuration: 0.25, delay: 0, options: options, animations: { for v in views { v.alpha = 0; v.transform = v.transform.scaledBy(x: 0.25, y: 0.25) }; animations?() }) { f in views.forEach { $0.removeFromSuperview() }; completion?(f) }
     }
 
-    // MARK: To wait for
-    @discardableResult public class func animate(withDuration d: TimeInterval, delay: TimeInterval, options: AnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animate(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
-    @discardableResult public class func animate(withDuration d: TimeInterval, delay: TimeInterval, usingSpringWithDamping z: CGFloat, initialSpringVelocity v: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animate(withDuration: d, delay: delay, usingSpringWithDamping: z, initialSpringVelocity: v, options: options, animations: animations) { c.resume(returning: $0) } } }
+    /// The only one of them that can be waited for: measured.
     @discardableResult public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options: KeyframeAnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animateKeyframes(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
-    @discardableResult public class func transition(with view: UIView, duration d: TimeInterval, options: AnimationOptions = [], animations: (() -> Void)?) async -> Bool { await withCheckedContinuation { c in transition(with: view, duration: d, options: options, animations: animations) { c.resume(returning: $0) } } }
 
     // MARK: As it was done before there were closures
     private static var older: [(Motion?, (Double, Double, AnimationOptions, Float, Bool))] = []
