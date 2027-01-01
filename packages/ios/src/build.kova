@@ -249,6 +249,9 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
     }
     let info: String = project::info_xml(facts)
     try write_whole("${folder}/Info.plist", info.bytes(), io)
+    // An app finds the file of its code and asks when it was made. There is no code in this one.
+    try write_whole("${folder}/PkgInfo", "APPL????".bytes(), io)
+    try write_whole("${folder}/${name}", "blinkrun runs this app from its sources.\n".bytes(), io)
     return folder
 }
 

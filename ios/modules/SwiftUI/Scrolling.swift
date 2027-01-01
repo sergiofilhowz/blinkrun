@@ -33,6 +33,8 @@ final class HostingScrollView: UIScrollView {
     }
     /// The part of its insets that the app asked for.
     var margins = EdgeInsets()
+    /// The part of them at the sides that it doesn't scroll to. An app never hears of it.
+    var aside = UIEdgeInsets.zero
     /// How high the title is that goes with what is in it. That room is no more once the title is gone.
     var tall: CGFloat = 0
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
@@ -186,7 +188,8 @@ class ScrollNode: OneNode, Scrolls {
         // It lies on whole px.
         let k = max(1, env.displayScale), edges = [frame.minX, frame.minY, frame.maxX, frame.maxY].map { $0.isFinite ? ($0 * k).rounded() / k : $0 }
         let frame = CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
-        let room = bled(frame, g, self is any Listing ? .all : axes.contains(.vertical) ? [.top, .bottom] : [.leading, .trailing])
+        // It goes on under bars at all of its sides, and what is in it stays clear of them.
+        let room = bled(frame, g, .all)
         box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
@@ -208,7 +211,16 @@ class ScrollNode: OneNode, Scrolls {
         let a = anchor(.alignment) ?? UnitPoint(x: axes.contains(.horizontal) && !axes.contains(.vertical) ? 0 : 0.5, y: axes.contains(.vertical) ? 0 : 0.5)
         let at = CGPoint(x: max(0, max(size.width, seen.width) - s.width) * a.x, y: max(0, max(size.height, seen.height) - s.height) * a.y)
         canvas.start()
-        own.put(at, q, Ground(canvas: canvas, whole: CGRect(origin: .zero, size: CGSize(width: max(size.width, seen.width), height: max(size.height, seen.height))), safe: CGRect(origin: .zero, size: CGSize(width: max(size.width, seen.width), height: max(size.height, seen.height)))), by: box)
+        // What lies under a bar that it doesn't scroll from under is not safe for who is in it: a background goes on there.
+        let all = CGRect(origin: .zero, size: CGSize(width: max(size.width, seen.width), height: max(size.height, seen.height)))
+        var whole = all
+        view.aside = .zero
+        if !(self is any Listing) {
+            if !axes.contains(.horizontal) { (view.aside.left, view.aside.right) = (frame.minX - room.minX, room.maxX - frame.maxX) }
+            if !axes.contains(.vertical) { (view.aside.top, view.aside.bottom) = (frame.minY - room.minY, room.maxY - frame.maxY) }
+            whole = CGRect(x: -view.aside.left, y: -view.aside.top, width: all.width + view.aside.left + view.aside.right, height: all.height + view.aside.top + view.aside.bottom)
+        }
+        own.put(at, q, Ground(canvas: canvas, whole: whole, safe: all), by: box)
         canvas.settle()
         func end(_ size: CGSize, _ room: CGSize, _ i: UIEdgeInsets, _ u: UnitPoint) -> CGPoint { CGPoint(x: -i.left + max(0, size.width - (room.width - i.left - i.right)) * u.x, y: -i.top + max(0, size.height - (room.height - i.top - i.bottom)) * u.y) }
         if fresh {
@@ -342,7 +354,15 @@ extension Node {
 @MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get }; /* how often it was said anew */ var toldTurn: Int { get } }
 
 extension ScrollViewReader: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, n in v.content(ScrollViewProxy(node: WeakNode(node: n))) } } }
-extension ScrollGeometry { @MainActor init(_ v: UIScrollView) { let i = (v as? HostingScrollView)?.shown ?? v.adjustedContentInset; self.init(contentOffset: v.contentOffset, contentSize: v.contentSize, contentInsets: EdgeInsets(top: i.top, leading: i.left, bottom: i.bottom, trailing: i.right), containerSize: v.isRows ? v.bounds.size : v.bounds.inset(by: i).size) } }
+extension ScrollGeometry {
+    @MainActor init(_ v: UIScrollView) {
+        let own = v as? HostingScrollView, i = own?.shown ?? v.adjustedContentInset, a = own?.aside ?? .zero
+        self.init(
+            contentOffset: CGPoint(x: v.contentOffset.x + a.left, y: v.contentOffset.y + a.top), contentSize: v.contentSize,
+            contentInsets: EdgeInsets(top: i.top - a.top, leading: i.left - a.left, bottom: i.bottom - a.bottom, trailing: i.right - a.right),
+            containerSize: v.isRows ? v.bounds.size : v.bounds.inset(by: i).size)
+    }
+}
 final class ScrollWatch<T: Equatable>: Doing {
     let of: (ScrollGeometry) -> T, tell_: (T, T) -> Void
     fileprivate var was: T?, first: First?
