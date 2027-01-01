@@ -123,6 +123,11 @@ public nonisolated struct Color: Hashable, Basic, ShapeStyle, CustomStringConver
         private static func down(_ v: Float) -> Float { abs(v) <= 0.04045 ? v / 12.92 : (v < 0 ? -1 : 1) * pow((abs(v) + 0.055) / 1.055, 2.4) }
         public init(colorSpace: RGBColorSpace = .sRGB, red: Float, green: Float, blue: Float, opacity: Float = 1) {
             if colorSpace == .sRGBLinear { (linearRed, linearGreen, linearBlue) = (red, green, blue) } else { (linearRed, linearGreen, linearBlue) = (Self.down(red), Self.down(green), Self.down(blue)) }
+            if colorSpace == .displayP3 {
+                // From one triangle of colours to the other: what sRGB doesn't have lies under 0 or over 1.
+                let (r, g, b) = (linearRed, linearGreen, linearBlue)
+                (linearRed, linearGreen, linearBlue) = (1.2249401 * r - 0.2249404 * g, 1.0420571 * g - 0.0420569 * r, 1.0982735 * b - 0.0196376 * r - 0.0786361 * g)
+            }
             self.opacity = opacity
         }
         public var red: Float { get { Self.up(linearRed) } set { linearRed = Self.down(newValue) } }
@@ -242,9 +247,10 @@ public struct AnyGradient: Hashable, ShapeStyle, Sendable {
     public init(_ g: Gradient) { self.init(own: g, soft: false) }
     public func colorSpace(_ s: Gradient.ColorSpace) -> AnyGradient { AnyGradient(own: own, soft: soft, space: s) }
     /// A colour's own gradient begins lighter and has come to the colour at 0.7 of the way. How much lighter was read off Apple's pictures of four colours, and holds for each of them within 2 of 255.
+    /// What is full already goes beyond sRGB there, which shows in what kind of picture an ImageRenderer makes of it.
     func shown(_ e: EnvironmentValues) -> Gradient {
         guard soft, let c = own.stops.first?.color.resolve(in: e) else { return own }
-        func up(_ v: Float) -> Double { Double(1 - 0.82 * pow(max(0, 1 - v), 1.19)) }
+        func up(_ v: Float) -> Double { v > 0.995 ? 1.01 : Double(1 - 0.82 * pow(max(0, 1 - v), 1.19)) }
         return Gradient(stops: [Gradient.Stop(color: Color(red: up(c.red), green: up(c.green), blue: up(c.blue), opacity: Double(c.opacity)), location: 0), Gradient.Stop(color: Color(c), location: 0.7), Gradient.Stop(color: Color(c), location: 1)])
     }
 }

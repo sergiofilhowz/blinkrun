@@ -2133,6 +2133,12 @@ IN_A_ROW lib_Foundation_AsyncText_swift[] = {
 IN_A_ROW lib_Foundation_Associated_swift[] = {
 #embed "../../ios/lib/Foundation/Associated.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_Almanacs_swift[] = {
+#embed "../../ios/lib/Foundation/Almanacs.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_AlmanacTables_swift[] = {
+#embed "../../ios/lib/Foundation/AlmanacTables.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_AccessControl_swift[] = {
 #embed "../../ios/lib/Foundation/AccessControl.swift" suffix(,)
 10};
@@ -3287,6 +3293,8 @@ static const struct {
     {"lib/Dispatch/Queue.swift", lib_Dispatch_Queue_swift, sizeof lib_Dispatch_Queue_swift - 1},
     {"lib/Dispatch/Time.swift", lib_Dispatch_Time_swift, sizeof lib_Dispatch_Time_swift - 1},
     {"lib/Foundation/AccessControl.swift", lib_Foundation_AccessControl_swift, sizeof lib_Foundation_AccessControl_swift - 1},
+    {"lib/Foundation/AlmanacTables.swift", lib_Foundation_AlmanacTables_swift, sizeof lib_Foundation_AlmanacTables_swift - 1},
+    {"lib/Foundation/Almanacs.swift", lib_Foundation_Almanacs_swift, sizeof lib_Foundation_Almanacs_swift - 1},
     {"lib/Foundation/Associated.swift", lib_Foundation_Associated_swift, sizeof lib_Foundation_Associated_swift - 1},
     {"lib/Foundation/AsyncText.swift", lib_Foundation_AsyncText_swift, sizeof lib_Foundation_AsyncText_swift - 1},
     {"lib/Foundation/AttributedRanges.swift", lib_Foundation_AttributedRanges_swift, sizeof lib_Foundation_AttributedRanges_swift - 1},

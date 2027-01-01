@@ -14,9 +14,14 @@ public nonisolated struct Symbol: Sendable {
     public init(_ name: String) { self.name = name }
 
     var own: SymbolTemplate? { name.hasPrefix("/") ? SymbolTemplate.of(name) : nil }
-    var facts: SymbolFacts { SymbolFacts.of(name) ?? .usual }
+    var facts: SymbolFacts { SymbolFacts.of(form) ?? .usual }
     /// The name that Apple has now for one of before.
     var plain: String { SymbolFacts.of(name)?.name ?? name }
+    /// The same of what is seen of it.
+    private var shown: String { SymbolFacts.of(form)?.name ?? name }
+    /// In an app that speaks a language with digits or signs of its own it is the form with those, if there is one. It keeps its name.
+    private var form: String { guard let t = Self.tongue else { return name }; let f = name + "." + t; return Self.isKnown(f) ? f : name }
+    private static let tongue: String? = Bundle.main.preferredLocalizations.first.flatMap { Locale(identifier: $0).language.languageCode?.identifier }.flatMap { SymbolMaker.speaks($0) ? $0 : nil }
     public static func isKnown(_ name: String) -> Bool { SymbolFacts.of(name) != nil }
     /// What it is called: an app's own by its name in the catalogue.
     public var title: String { own?.title ?? name }
@@ -63,7 +68,7 @@ public nonisolated struct Symbol: Sendable {
     }
 
     /// Whether there is more to see than a frame.
-    @_spi(Modules) public var isDrawn: Bool { SymbolMaker(line: 8, per: 1, weight: 0).pieces(plain, in: drawn(in: CGRect(origin: .zero, size: size(Look(size: 100))))) != nil }
+    @_spi(Modules) public var isDrawn: Bool { SymbolMaker(line: 8, per: 1, weight: 0).pieces(shown, in: drawn(in: CGRect(origin: .zero, size: size(Look(size: 100))))) != nil }
 
     /// The layers of its drawing, for who compares them: the rank, the colour and from which value on it is lit.
     @_spi(Modules) public var layers: [(rank: Int, colour: UInt8, from: CGFloat?)] { let l = Look(size: 100); return pieces(size: size(l), look: l).filter { $0.cut != .always }.map { ($0.rank, $0.colour, $0.from) } }
@@ -78,7 +83,7 @@ public nonisolated struct Symbol: Sendable {
     nonisolated(unsafe) private static var told: Set<String> = []
     /// What stands for one that we have no drawing of; the console is told once. tools/symbol_sheet.py has them all.
     private func undrawn(_ box: CGRect, _ line: CGFloat, _ per: CGFloat, _ look: Look) -> [SymbolPiece] {
-        let near = SymbolMaker(line: line, per: per, weight: look.weight).near(plain, in: box)
+        let near = SymbolMaker(line: line, per: per, weight: look.weight).near(shown, in: box)
         if Self.lock.withLock({ Self.told.insert(name).inserted }) { FileHandle.standardError.write(Data("blinkrun: there is no drawing of the symbol \(name) yet, \(near?.0 ?? "a plain frame") stands for it\n".utf8)) }
         return near?.1 ?? SymbolMaker.neutral(box, line, full: name.hasSuffix(".fill"))
     }
@@ -93,7 +98,7 @@ public nonisolated struct Symbol: Sendable {
         if let p = Self.lock.withLock({ Self.made[key] }) { return p }
         let m = SymbolMix(look), own = room(look).size, k = look.size / 100 * size.width / max(0.01, own.width), line = thick(look) * k
         let outer = drawn(in: CGRect(origin: .zero, size: size), look: look), box = facts.covered(outer, m, 100 * k, look.size * size.height / max(0.01, own.height))
-        let all = SymbolMaker(line: line, per: k * m.scale, weight: look.weight).pieces(plain, in: box, outer: outer) ?? undrawn(box, line, k * m.scale, look)
+        let all = SymbolMaker(line: line, per: k * m.scale, weight: look.weight).pieces(shown, in: box, outer: outer) ?? undrawn(box, line, k * m.scale, look)
         let suited = SymbolMaker.suited(SymbolMaker.fitted(all, box), line, facts.colours)
         Self.lock.withLock { if Self.made.count > 300 { Self.made = [:] }; Self.made[key] = suited }
         return suited
