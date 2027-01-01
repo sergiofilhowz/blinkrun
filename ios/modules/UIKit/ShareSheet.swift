@@ -182,19 +182,43 @@ private final class SavesPicture: SystemActivity {
     override var activityTitle: String? { items.count > 1 ? "Save \(items.count) Images" : "Save Image" }
     override var activityImage: UIImage? { UIImage(systemName: "square.and.arrow.down") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { items = a.filter(Self.isPicture); return !items.isEmpty }
-    override func perform() { unready("saving a picture out of the share sheet") }
+    override func perform() {
+        var left = items.compactMap { $0 as? UIImage }
+        func next(_ e: (any Error)?) {
+            guard e == nil, let i = left.first else { return activityDidFinish(e == nil) }
+            left.removeFirst()
+            Pictures.add("JPG", { i.jpegData(compressionQuality: 0.9) }) { e in DispatchQueue.main.async { next(e) } }
+        }
+        next(nil)
+    }
 }
-private final class SavesFile: SystemActivity {
+private final class SavesFile: SystemActivity, UIDocumentPickerDelegate {
     override var activityType: ActivityType? { ActivityType(rawValue: "com.apple.DocumentManagerUICore.SaveToFiles") }
     override var activityTitle: String? { "Save to Files" }
     override var activityImage: UIImage? { UIImage(systemName: "folder") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { a.contains { Self.isPicture($0) || Self.isFile($0) } }
-    override func perform() { unready("saving to Files out of the share sheet") }
+    private lazy var picker: UIDocumentPickerViewController = {
+        let c = UIDocumentPickerViewController(forExporting: items.compactMap { i in
+            if let u = i as? URL, u.isFileURL { return u }
+            guard let p = (i as? UIImage)?.pngData() else { return nil }
+            let u = Filed.free("Image.png", in: FileManager.default.temporaryDirectory)
+            return (try? p.write(to: u)) == nil ? nil : u
+        }, asCopy: true)
+        c.delegate = self
+        return c
+    }()
+    override var activityViewController: UIViewController? { picker }
+    func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt all: [URL]) { activityDidFinish(!all.isEmpty) }
+    func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) { activityDidFinish(false) }
 }
 private final class Prints: SystemActivity {
     override var activityType: ActivityType? { .print }
     override var activityTitle: String? { "Print" }
     override var activityImage: UIImage? { UIImage(systemName: "printer") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { a.contains { Self.isPicture($0) || Self.isFile($0) } }
-    override func perform() { unready("printing") }
+    override func perform() {
+        let c = UIPrintInteractionController.shared
+        c.printingItems = items.filter { Self.isPicture($0) || Self.isFile($0) }
+        if !c.present(animated: true, completionHandler: { [self] _, done, _ in activityDidFinish(done) }) { activityDidFinish(false) }
+    }
 }

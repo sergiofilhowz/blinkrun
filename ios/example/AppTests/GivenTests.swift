@@ -38,6 +38,22 @@ import XCTest
         XCTAssertTrue((c as Any) is any Animatable)
     }
 
+    func testLevelsWithNothingAroundThem() throws {
+        func ink(_ s: some ShapeStyle, _ dark: Bool) throws -> [UInt8] {
+            try Pixels(XCTUnwrap(ImageRenderer(content: Rectangle().fill(s).frame(width: 4, height: 4).environment(\.colorScheme, dark ? .dark : .light)).uiImage)).at(2, 2)
+        }
+        for dark in [false, true] {
+            func same(_ a: some ShapeStyle, _ b: UIColor, _ what: String) throws { XCTAssertEqual(try ink(a, dark), try ink(Color(uiColor: b), dark), what) }
+            try same(.placeholder, .secondaryLabel, "a hint is no paler than a second line")
+            try same(PlaceholderTextShapeStyle().secondary, .secondaryLabel, "so this is the same")
+            try same(HierarchicalShapeStyle.secondary.tertiary, .tertiaryLabel, "the level that was said last")
+            try same(Color.red.secondary.secondary, .systemRed.withAlphaComponent(0.5), "not half of the half")
+            try same(.windowBackground.secondary, .systemBackground.withAlphaComponent(0.5), "a window has one ground")
+            XCTAssertEqual(try ink(.separator, dark)[3], dark ? 153 : 74, "a line, stronger than UIKit's")
+            XCTAssertEqual(try ink(.quinary, dark)[3], dark ? 20 : 22, accuracy: 1, "the fifth")
+        }
+    }
+
     func testTheOlderNamesOfTheSizes() {
         XCTAssertEqual(ContentSizeCategory(.extraSmall), .extraSmall)
         XCTAssertEqual(ContentSizeCategory(.accessibilityExtraLarge), .accessibilityExtraLarge)
@@ -48,4 +64,12 @@ import XCTest
         e.sizeCategory = .accessibilityMedium
         XCTAssertEqual(e.dynamicTypeSize, .accessibility1)
     }
+
+    /// Who forgets `await` for what is the main actor's is only warned in Swift 5, where nothing says whose it is, and goes there all the same.
+    func testWithoutAwaitToo() async {
+        let all = await Keeper().asks()
+        XCTAssertEqual(all, [false, true, false])
+    }
 }
+private func isMain() -> Bool { Thread.isMainThread }
+private actor Keeper { func asks() async -> [Bool] { let a = pthread_main_np() != 0, b = isMain(), c = pthread_main_np() != 0; return [a, b, c] } }

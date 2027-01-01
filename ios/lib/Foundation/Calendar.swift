@@ -709,6 +709,12 @@ open class NSCalendar: NSObject, NSCopying, @unchecked Sendable {
     open func date(bySettingHour h: Int, minute m: Int, second s: Int, of d: Date, options: Options = []) -> Date? { options.plain(); return held.date(bySettingHour: h, minute: m, second: s, of: d) }
     open func startOfDay(for d: Date) -> Date { held.startOfDay(for: d) }
     open func range(of a: Unit, in b: Unit, for d: Date) -> NSRange { held.range(of: a.component, in: b.component, for: d).map { NSRange($0) } ?? NSRange(location: NSNotFound, length: NSNotFound) }
+    open func range(of u: Unit, start: AutoreleasingUnsafeMutablePointer<NSDate?>?, interval: UnsafeMutablePointer<TimeInterval>?, for d: Date) -> Bool {
+        guard let i = held.dateInterval(of: u.component, for: d) else { return false }
+        start?.pointee = i.start as NSDate
+        interval?.pointee = i.duration
+        return true
+    }
     open func minimumRange(of u: Unit) -> NSRange { held.minimumRange(of: u.component).map { NSRange($0) } ?? NSRange(location: NSNotFound, length: NSNotFound) }
     open func maximumRange(of u: Unit) -> NSRange { held.maximumRange(of: u.component).map { NSRange($0) } ?? NSRange(location: NSNotFound, length: NSNotFound) }
     open func ordinality(of a: Unit, in b: Unit, for d: Date) -> Int { held.ordinality(of: a.component, in: b.component, for: d) ?? NSNotFound }

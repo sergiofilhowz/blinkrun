@@ -562,10 +562,11 @@ pub fn (m: mut Maker)->hop(way: u8, from: u32) {
     m.c->push(i)
 }
 
-// Where one has to go for a declaration that isn't `async` but is waited for, or 0.
+// Where one has to go for a declaration that isn't `async` but is waited for, or 0. Who forgets to
+// say `await` is only warned in Swift 5, and goes to the main actor all the same.
 pub fn (m: mut Maker)->crossing(decl: u32) u8 {
     let f: Frame = m.frames[m.at]
-    if !m.awaiting || !f.awaits {
+    if m.across || !f.awaits {
         return 0
     }
     let d: lang::Decl = m.w.decl(decl)
@@ -583,9 +584,11 @@ pub fn (m: mut Maker)->crossing(decl: u32) u8 {
     }
     let to: lang::Home = m.w->home_of(decl)
     if to == lang::Home.Main && f.home != lang::Home.Main {
-        return code::TO_MAIN
+        if m.awaiting || !m.w.modules[usize(m.w.module_of(f.decl))].library {
+            return code::TO_MAIN
+        }
     }
-    if to == lang::Home.Actor {
+    if to == lang::Home.Actor && m.awaiting {
         return code::TO_ACTOR
     }
     return 0

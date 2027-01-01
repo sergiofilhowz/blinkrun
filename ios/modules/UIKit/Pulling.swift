@@ -84,7 +84,8 @@ import CoreGraphics
 /// One that goes to the side of where the pages before lie.
 @_spi(Modules) public final class PagePan: UIPanGestureRecognizer {
     override public var holdsBack: Bool { false }
-    override func fits(_ d: CGPoint) -> Bool { d.x * (view?.toPagesBefore ?? 1) > abs(d.y) }
+    /// What scrolls to the side under the finger has it, though it says so a picture later.
+    override func fits(_ d: CGPoint) -> Bool { d.x * (view?.toPagesBefore ?? 1) > abs(d.y) && fingers.first?.hears.prefix { $0 !== self }.contains { ($0 as? UIPanGestureRecognizer)?.isHeld == true } != true }
 }
 extension UIView {
     /// The side that the screens before lie on

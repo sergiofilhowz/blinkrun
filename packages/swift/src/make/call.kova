@@ -260,9 +260,9 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     let way: u8 = m->crossing(r.decl)
     if way != 0 {
         m->go_across(way, r.decl, self, args)
-        m.awaiting = false
+        m.across = true
         let v: Val = m->steady(m->call(r, own args, self))
-        m.awaiting = true
+        m.across = false
         m->come_home()
         return v
     }
@@ -1167,9 +1167,17 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
         if c >= 2 && m.w.conformances[usize(c - 2)].place != 0 {
             let place: u32 = m.w.conformances[usize(c - 2)].place
             for one in m.w.globals_beside(place, m.w.decl(decl).name) {
-                let made: Found = m->answers(one, decl, pack, type, type)
-                if made.decl != 0 {
-                    return made
+                // It may be written of a class above.
+                var of: u32 = type
+                for of != 0 {
+                    let made: Found = m->answers(one, decl, pack, type, of)
+                    if made.decl != 0 {
+                        return made
+                    }
+                    of = m.w->superclass(of, lang::NO_GENERICS)
+                    if of != 0 {
+                        of = m->plain_type(of)
+                    }
                 }
             }
         }

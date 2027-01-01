@@ -107,7 +107,8 @@
         guard at + size <= n, JSONScan.badUTF8(b, at, at + size) == nil else { return nil }
         return String(decoding: b[at..<at + size], as: UTF8.self).unicodeScalars.first.map { ($0, size) }
     }
-    /// A name without quotes. JSONSerialization looks only at how it begins; JSONDecoder leaves what is escaped in it as it is.
+    /// A name without quotes. JSONSerialization looks only at how it begins; JSONDecoder leaves what is escaped in it as it is, and wants
+    /// no more of what follows the backslash than that it could stand there by itself.
     private mutating func name(_ t: inout [Int]) throws {
         let from = i
         guard let (first, _) = scalar(i), first == "$" || first == "_" || first == "\\" || first.properties.isIDStart else {
@@ -118,18 +119,22 @@
             if b[i] == 92 {
                 plain = false
                 guard i + 1 < n else { throw end("Unterminated string", from) }
-                if b[i + 1] != 117 { throw fault("Invalid escape sequence", i, "Invalid escape sequence '\(Character(UnicodeScalar(b[i + 1])))'", i + 1) }
-                _ = try hex(i + 2, 4, n, from)
-                i += 6
+                if old { i += 2; continue }
+                i += 1
+                if b[i] == 117 { _ = try hex(i + 1, 4, n, from); i += 5; continue }
+                guard let (c, size) = scalar(i), c.properties.isIDContinue else { throw fault(odd(i), i) }
+                i += size
             } else if old {
-                if b[i] == 58 || b[i] <= 32 || b[i] == 47 { break }
+                // Without quotes it goes up to a colon, a space, a new line or a comment; 0xA0 is a space too, be it in the middle of a character.
+                if b[i] == 58 || b[i] == 32 || b[i] == 10 || b[i] == 13 || b[i] == 0xa0 || b[i] == 47 && i + 1 < n && (b[i + 1] == 47 || b[i + 1] == 42) { break }
+                if b[i] < 32 { throw fault("Unescaped control character", i) }
                 i += 1
             } else {
                 guard let (c, size) = scalar(i), c == "$" || c == "\u{200C}" || c == "\u{200D}" || c.properties.isIDContinue else { break }
                 i += size
             }
         }
-        if i == n { throw end("Unterminated string", from) }
+        if i >= n { throw end("Unterminated string", from) }
         if let bad = JSONScan.badUTF8(b, from, i) { throw fault("Unable to convert data to string", from, "Unable to convert data to a string", bad) }
         if plain || !old { t.append(JSONText.text | (i - from) << 4); t.append(from) } else { write(try opened(from, i, from), JSONText.text, &t) }
     }
@@ -198,7 +203,7 @@
                 var v = try hex(i, 4, to, quote)
                 i += 4
                 if v == 0 { throw fault("Unsupported escaped (unicode) null", quote, "Unsupported escaped null", at) }
-                if v >= 0xdc00, v < 0xe000 { throw fault("Unable to convert hex escape sequence (no high character) to UTF8-encoded character.", slash, "Unable to convert unicode escape sequence (no high-surrogate code point before low-surrogate code point)", slash) }
+                if v >= 0xdc00, v < 0xe000 { throw fault("Unable to convert hex escape sequence (no high character) to UTF8-encoded character.", slash, "Invalid unicode scalar value '0x\(String(v, radix: 16))'", at) }
                 if v >= 0xd800, v < 0xdc00 {
                     guard i + 1 < to, b[i] == 92, b[i + 1] == 117 else { throw fault("Unexpected end of file during string parse (expected low-surrogate code point but did not find one).", slash, "Missing low code point in surrogate pair", i) }
                     let low = try hex(i + 2, 4, to, quote)
@@ -223,6 +228,12 @@
             do {
                 try exact(&t)
                 if i < end {
+                    if b[from..<i].contains(where: { $0 | 32 == 120 }), b[i] | 32 > 102, b[i] | 32 != 112 {
+                        let digits = b[from..<i].firstIndex { $0 | 32 == 120 }! + 1
+                        var f = fault(odd(digits, " in number"), digits)
+                        f.forWhole = true
+                        throw f
+                    }
                     // C's `0x1.8` and `0x1p3`: read as one, and then it is none.
                     if i > from + 2, b[i] == 46 || b[i] | 32 == 112, b[from..<i].contains(where: { $0 | 32 == 120 }) { throw fault("Number \(String(decoding: b[from..<end], as: UTF8.self)) is not representable in Swift.", nil) }
                     throw fault(odd(i, " in number"), i)
@@ -242,7 +253,7 @@
         func starts(_ at: Int) -> Bool { isDigit(at) || at < n && (b[at] == 46 || b[at] == 73 || b[at] == 78) }
         func nothing(_ text: String) -> JSONFault {
             let more = i < n && (b[i] | 32 >= 97 && b[i] | 32 <= 122 || b[i] == 43 || b[i] == 45)
-            return more ? fault(text, i, odd(i, " in number"), i) : fault(text, i < n ? i : i - 1, odd(i - 1, " at end of number"), i - 1)
+            return more ? fault(text, i, odd(i, " after '\(Character(UnicodeScalar(b[i - 1])))' in number"), i) : fault(text, i < n ? i : i - 1, odd(i - 1, " at end of number"), i - 1)
         }
         if plus {
             i += 1
@@ -273,7 +284,7 @@
                 throw i < n ? fault("Hex number without next digit", i, odd(at, " in number"), at) : fault("Hex number without next digit (EoF)", i - 1, odd(at, " in number"), at)
             }
             if over || minus && v > 1 << 63 { throw fault("Hex number with underflow or overflow", i, "Number \(String(decoding: b[from..<i], as: UTF8.self)) is not representable in Swift.", nil) }
-            return write(sign + Array(String(v).utf8), JSONText.whole, &t)
+            return write((v == 0 ? [] : sign) + Array(String(v).utf8), JSONText.whole, &t)
         }
         if b[i] == 48, isDigit(i + 1) { throw fault("Number with leading zero", i + 1) }
         while isDigit(i) { i += 1 }
@@ -282,7 +293,10 @@
         if i < n, b[i] == 46 {
             i += 1
             while isDigit(i) { i += 1 }
-            if i == whole + 1, whole == start { throw fault(i < n ? "Decimal point with no digits" : "Decimal point before EoF", whole, odd(whole), i) }
+            if i == whole + 1, whole == start {
+                let letter = i < n && b[i] | 32 >= 97 && b[i] | 32 <= 122
+                throw fault(i < n ? "Decimal point with no digits" : "Decimal point before EoF", whole, letter ? odd(i, " after '.' in number") : odd(whole), i)
+            }
         }
         // `5.` is a whole number.
         let broken = i, point = i == whole + 1 ? i : whole
@@ -291,7 +305,10 @@
             if i < n, b[i] == 43 || b[i] == 45 { i += 1 }
             let digits = i
             while isDigit(i) { i += 1 }
-            if i == digits { throw fault("Number with 'e' but no additional digits", i, odd(i - 1, " at end of number"), i - 1) }
+            if i == digits {
+                let letter = i < n && b[i] | 32 >= 97 && b[i] | 32 <= 122
+                throw i == n ? fault("Number with exponent followed by EoF", i - 1, odd(i - 1, " at end of number"), i - 1) : fault("Number with 'e' but no additional digits", i, letter ? odd(i, " in number") : odd(i - 1, " at end of number"), letter ? i : i - 1)
+            }
         }
         let kind = i == broken && point == broken ? JSONText.whole : JSONText.real
         if !plus, whole > start, broken != whole + 1 { t.append(kind | (i - from) << 4); t.append(from); return }
