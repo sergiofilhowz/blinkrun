@@ -1,0 +1,30 @@
+short 2
+Pair(a: [1, 2, 3], b: nil, all: [[7], [8]], log: 1)
+Pair(a: [1, 2, 3], b: nil, all: [[7], [8, 4]], log: 2)
+Pair(a: [1, 2, 3], b: Optional([6]), all: [[7], [8, 4]], log: 3)
+[6, 9]
+Oops() [6, 9, 9]
+set [7, 20]
+bye 101
+bye 5
+deferred 5
+Pair(a: [1, 2, 3], b: Optional([6, 9, 9]), all: [[7, 20], [8, 4]], log: 5)
+bye 102
+bye 5
+deferred 5
+Pair(a: [2, 2, 3, 21], b: Optional([6, 9, 9]), all: [[7, 20], [8, 4]], log: 5)
+bye 5
+deferred 5
+Pair(a: [0, 2, 3, 21], b: Optional([6, 9, 9]), all: [[7, 20], [8, 4, 22]], log: 5)
+bye 5
+deferred 5
+Oops() [[7, 20], [8, 4, 22, 9]]
+set [7, 20, 9]
+bye 101
+bye 5
+deferred 5
+Oops() [[7, 20, 9], [8, 4, 22, 9]]
+Pair(a: [1, 2, 3, 21], b: nil, all: [[7, 20, 9], [8, 4, 22, 9, 2]], log: 8)
+Gen<String>(x: "a", y: Optional("bc"))
+Gen<String>(x: "ad", y: nil)
+exit 0

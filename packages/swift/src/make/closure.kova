@@ -263,6 +263,11 @@ pub fn (m: mut Maker)->look(node: u32) {
             }
         }
         lang::Nk.KeyPath => m->let_stay(node)
+        lang::Nk.Marked => {
+            if n.a == lang::W_CONSUME && m.w.node(n.b).kind == lang::Nk.Name {
+                m.consumed->put(m.names_of(n.b).main.decl, true)
+            }
+        }
         lang::Nk.Var => {
             if n.b != 0 && (m.w.node(n.b).a & lang::MOD_ASYNC) != 0 {
                 for i in 0..<m.w.p.tree.count(n.a) {

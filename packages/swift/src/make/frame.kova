@@ -33,6 +33,8 @@ pub enum Ew implements std::Equality {
     Catch,
     // What was read to be changed goes back.
     Write,
+    // What one of several ways has opened: `Fork`
+    Fork,
 }
 
 // Something to do at the end of a part of the function, however it ends. Each knows the one that
@@ -377,6 +379,7 @@ fn (m: mut Maker)->do_end(e: End) {
             m.at = at
         }
         Ew.Write => m->put_back(e.node)
+        Ew.Fork => m->end_fork(e.node, false)
         Ew.Base, Ew.Catch => {}
     }
 }
