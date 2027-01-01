@@ -1982,6 +1982,9 @@ static const uint8_t modules_Network_Framer_swift[] = {
 static const uint8_t modules_Network_Network_swift[] = {
 #embed "../../ios/modules/Network/Network.swift"
 };
+static const uint8_t modules_Network_Reports_swift[] = {
+#embed "../../ios/modules/Network/Reports.swift"
+};
 static const uint8_t modules_Network_TLS_swift[] = {
 #embed "../../ios/modules/Network/TLS.swift"
 };
@@ -3647,6 +3650,7 @@ static const struct {
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift},
     {"modules/Network/Framer.swift", modules_Network_Framer_swift, sizeof modules_Network_Framer_swift},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift},
+    {"modules/Network/Reports.swift", modules_Network_Reports_swift, sizeof modules_Network_Reports_swift},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift},
     {"modules/NotificationCenter/NotificationCenter.swift", modules_NotificationCenter_NotificationCenter_swift, sizeof modules_NotificationCenter_NotificationCenter_swift},

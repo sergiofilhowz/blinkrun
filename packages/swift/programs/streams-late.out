@@ -1,0 +1,189 @@
+-- after 0.0
+data scheduled 2 [2]
+read 2
+data acted 2 [2]
+read 1
+data again 5 [16]
+data closed []
+empty scheduled 5 [16]
+read 0
+empty acted 5 []
+read 0
+empty again 5 []
+empty closed []
+file scheduled 2 [2]
+read 4
+file acted 2 [2]
+read 0
+file again 5 [16]
+file closed []
+memory scheduled 2 [4]
+wrote 2
+memory acted 2 [4]
+wrote 2
+memory again 2 [4]
+memory closed []
+to file scheduled 2 [4]
+wrote 2
+to file acted 2 [4]
+wrote 2
+to file again 2 [4]
+to file closed []
+pair in scheduled 2 []
+wrote 1
+pair in acted 2 [2]
+wrote 1
+pair in again 2 [2]
+pair in closed []
+pair out scheduled 2 []
+wrote 2
+pair out acted 2 [4]
+wrote 2
+pair out again 2 []
+pair out closed []
+pair read late scheduled []
+read 1
+pair read late read 1 []
+read 2
+pair read late read all []
+pair read late other closed [2]
+read 0
+pair read late end 2 [16]
+missing scheduled 7 []
+read -1
+missing acted 7 []
+read -1
+missing again 7 []
+missing closed []
+-- after 0.05
+data scheduled 2 [2]
+read 2
+data acted 2 [2]
+read 1
+data again 5 [16]
+data closed []
+empty scheduled 5 [16]
+read 0
+empty acted 5 []
+read 0
+empty again 5 []
+empty closed []
+file scheduled 2 [2]
+read 4
+file acted 2 [2]
+read 0
+file again 5 [16]
+file closed []
+memory scheduled 2 [4]
+wrote 2
+memory acted 2 [4]
+wrote 2
+memory again 2 [4]
+memory closed []
+to file scheduled 2 [4]
+wrote 2
+to file acted 2 [4]
+wrote 2
+to file again 2 [4]
+to file closed []
+pair in scheduled 2 []
+wrote 1
+pair in acted 2 [2]
+wrote 1
+pair in again 2 [2]
+pair in closed []
+pair out scheduled 2 []
+wrote 2
+pair out acted 2 [4]
+wrote 2
+pair out again 2 []
+pair out closed []
+pair read late scheduled []
+read 1
+pair read late read 1 []
+read 2
+pair read late read all []
+pair read late other closed [2]
+read 0
+pair read late end 2 [16]
+missing scheduled 7 []
+read -1
+missing acted 7 []
+read -1
+missing again 7 []
+missing closed []
+-- the delegate comes last
+data delegate []
+read 1
+data read [2]
+in delegate []
+out delegate []
+wrote 1
+in written [2]
+out written [4]
+-- its own delegate
+false true
+true
+false
+-- of itself after the end
+wrote 2
+false true 2
+read 2
+true 2
+true 2
+read 0
+false 5 true
+false 5
+read 0
+5
+in all []
+6
+wrote 2
+true 2 true
+wrote -1
+true 2 nil
+out all []
+wrote 3
+0 true false
+true
+wrote 2
+true true 2
+read 2
+true 2
+true 2
+read 0
+true 2 true
+true 2
+read 0
+2
+in all [1, 2, 2, 16, 16]
+6
+wrote 2
+false 5 true
+wrote -1
+false 5 nil
+out all [1, 4, 16]
+wrote 3
+0 true false
+true
+-- on a queue
+data open [1, 2]
+read 1
+data read [2]
+in open [1]
+out open [1, 4]
+wrote 2
+in written [2]
+out written [4]
+read 2
+in read []
+out read [4]
+in closed [2]
+out closed []
+read 0
+in end [16]
+wrote 2
+in late queue []
+wrote 1
+in late written [2]
+exit 0

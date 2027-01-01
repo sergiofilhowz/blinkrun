@@ -2629,6 +2629,7 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         at = s.before
     }
     var result: u32 = w->clear(c.b)
+    var anything = false
     if w.types.has(result, HAS_VAR) {
         // What it is to give, if where that goes says it: `let x: Int? = f { …; return nil }`
         var head: u32 = w->head(result)
@@ -2653,7 +2654,9 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
                 }
             }
             let kind: Kd = w.types.kind(goal)
-            let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
+            // (An `Any` only says it of returns that have nothing else in common.)
+            anything = kind == Kd.Any && w.node(c.node).kind == Nk.Closure && c.d != 5
+            let says: bool = !anything
             if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {
                 result = goal
                 if maybe {
@@ -2686,7 +2689,7 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         if result == 0 && c.d != BUILT_AGAIN {
             // `init(_ state: R.State, @Builder<R.State, R.Action> _ r: () -> R)`: what it builds
             // says what `R` is, and with that which builder it is.
-            let first: u32 = w->check_inside(c.node, c.c, type, 0, 0, builder, false)
+            let first: u32 = w->check_inside(c.node, c.c, type, 0, 0, builder, 0)
             let made: Checked = w.checked[usize(first)].clone()
             if made.wrong.len() > 0 {
                 return w->fail(made.wrong_node, made.wrong)
@@ -2702,19 +2705,23 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         }
     }
     var partly: u32 = 0
-    var maybe = false
+    var maybe: u32 = 0
     if result == 0 && w.node(c.node).kind == Nk.Closure {
         // `(of: Int, T)`: that much is said of what it gives.
         partly = w->clear(c.b)
         let inner: u32 = w.unwrapped(partly)
         if w.types.kind(partly) == Kd.Var || (inner != 0 && w.types.kind(inner) == Kd.Var) {
-            maybe = inner != 0
+            if inner != 0 {
+                maybe = partly
+            }
             partly = 0
         }
     }
     let done: u32 = w->check_inside(c.node, c.c, type, result, partly, builder, maybe)
     let made: Checked = w.checked[usize(done)].clone()
-    if result == 0 && made.apart != 0 && made.wrong.len() == 0 {
+    // `return 1` and `return "a"` where an `Any` is asked for
+    let apart: bool = made.apart != 0 && made.wrong.len() == 0
+    if result == 0 && (apart || (anything && made.wrong.len() > 0)) {
         if c.d == 5 {
             return w->fail(
                 made.apart,
@@ -2781,9 +2788,22 @@ fn (w: mut Program)->blanked(builder: u32) u32 {
     }
     var list: List<u32> = w.types.list_of(builder).clone()
     for i in 0..<list.len() {
-        if w.types.has(list[i], HAS_VAR) {
-            list[i] = T_ERROR
+        if !w.types.has(list[i], HAS_VAR) {
+            continue
         }
+        let one: Ty = w.types.at(list[i])
+        if one.kind != Kd.Pack {
+            list[i] = T_ERROR
+            continue
+        }
+        // How many there are is known.
+        var parts: List<u32> = w.types.list_of(list[i]).clone()
+        for j in 0..<parts.len() {
+            if w.types.has(parts[j], HAS_VAR) {
+                parts[j] = T_ERROR
+            }
+        }
+        list[i] = w.types->make(Kd.Pack, one.a, parts)
     }
     return w.types->make(Kd.Nominal, t.a, list)
 }
