@@ -261,6 +261,13 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         place = w.place_around(at, place)
         at = d.parent
     }
+    let single: u32 = w.singled_out(name, file)
+    if single != NO_MODULE_THERE {
+        let found: u32 = w.type_in_module(single, name, file)
+        if found != 0 {
+            return found
+        }
+    }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         if w.only_by_name(m, file) {
@@ -272,6 +279,19 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         }
     }
     return asked
+}
+
+pub const NO_MODULE_THERE: u32 = 0xFFFFFFFF
+
+// The module that a name is from as the file, or a module that it sees, imports just that:
+// `import struct Files.Path`. That comes after what the file's own module has, and before all that
+// whole modules have.
+fn (w: Program).singled_out(name: u32, file: u32) u32 {
+    let from: ?u32 = w.singled.get(pair(file, name))
+    if from == null || w.globals.get(pair(w.files[usize(file)].module, name)) != null {
+        return NO_MODULE_THERE
+    }
+    return from
 }
 
 // What an extension sees beside what its type has: what `Self: P` in its `where` brings, and the

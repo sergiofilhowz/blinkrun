@@ -1098,6 +1098,11 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             // Its parameters come first.
             if w.has_open_params(type) && !(c.now && w->is_single(c.node)) {
+                if w->gives_nothing(c) && !w->unify(w->head(c.b), T_VOID) {
+                    // `with { box in box.look(); … }` of a `Box<T>` that gives a `T`: that says
+                    // what `T` is, before what is in it is looked at.
+                    return false
+                }
                 w.s.cons[usize(con)].done = false
                 for i in 0..<w.types.arity(type) {
                     w->wait_on(con, w.types.param(type, i))

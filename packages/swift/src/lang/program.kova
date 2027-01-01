@@ -238,6 +238,8 @@ pub struct Module {
     pub name: u32,
     pub decl: u32,
     pub exports: List<u32>,
+    // What it hands on by itself: a module and a name of it
+    pub singles: List<[2]u32>,
     // Its number among those in C, + 1
     pub c: u32,
     // What doesn't say otherwise is isolated to the main actor.
@@ -486,6 +488,8 @@ pub struct Program {
     split: Split,
     // The types of functions, by the statements that they are beside: where those begin and end
     beside: Map<u32, u64>,
+    // The module of what a file imports by itself, `import struct Files.Path`, by file and name
+    singled: Map<u64, u32>,
     // Those closures that did
     forwards: Set<u32>,
     // `Array` without arguments and `_` are variables, not mistakes
@@ -641,6 +645,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         forward: false,
         split: NO_SPLIT,
         beside: Map<u32, u64>.new(),
+        singled: Map<u64, u32>.new(),
         forwards: Set<u32>.new(),
         open_holes: false,
         wants_value: false,

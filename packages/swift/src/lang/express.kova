@@ -734,6 +734,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         w.s.choices->push(Choice{ decl: asked, base: 0, how: HOW_PLAIN })
         return 0
     }
+    let single: u32 = w.singled_out(name, file)
+    if single != NO_MODULE_THERE {
+        w->look_up(w.types->make(Kd.Module, single, []), name, HOW_PLAIN)
+        if w.s.choices.len() > first {
+            return 0
+        }
+    }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         if w.only_by_name(m, file) {
@@ -2391,6 +2398,12 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             open = w.types.has(now, HAS_VAR) && w.has_own_var(now)
         }
         if open {
+            if w->gives_nothing(c) {
+                // `with { box in box.open { it in …; … } }` of a `Box<T>` that gives a `T`
+                if !w->unify(w->head(c.b), T_VOID) {
+                    return false
+                }
+            }
             var again: Con = c
             again.done = false
             again.queued = false
@@ -2528,6 +2541,20 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         w->add(con)
     }
     return true
+}
+
+// Whether a closure gives nothing by the look of it: it has statements, of which none returns
+// something, and comes to its end. What it is to give isn't known yet.
+fn (w: mut Program)->gives_nothing(c: Con) bool {
+    if w.node(c.node).kind != Nk.Closure || w.builder_for(c.node) != 0 {
+        return false
+    }
+    let wanted: u32 = w->head(c.b)
+    if w.types.kind(wanted) != Kd.Var {
+        return false
+    }
+    let shape: Shape = w->shape_of(c.node)
+    return !shape.single && !shape.returns && w.is_end_reached(w.node(c.node).a)
 }
 
 // What a closure's body waits for when what its builder makes of it is known, and the builder

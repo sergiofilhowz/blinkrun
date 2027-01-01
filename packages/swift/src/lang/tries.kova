@@ -49,12 +49,17 @@ struct Tries {
     passes_on: bool,
     // `async let` whose value may throw
     lets: Set<u32>,
+    // Something that is thrown where it looks now isn't taken there.
+    comes: bool = false,
+    // Closures with a `try` in them that take all that is thrown: `{ log(try f()) }` of a `log`
+    // that has it for later
+    calm: Set<u32> = Set<u32>.new(),
 }
 
 fn (w: mut Program)->check_tries() {
     for i in 0..<w.ways.len() {
         let way: Way = w.ways[i]
-        var f = Tries{ fate: NO_FATE, ours: false, passes_on: false, lets: Set<u32>.new() }
+        var f = Tries{ fate: NO_FATE, ours: false, passes_on: false, lets: Set<u32>.new(), .. }
         f.fate.waits = (way.effects & EFFECT_ASYNC) != 0
         if (way.effects & EFFECT_RETHROWS) != 0 {
             f.fate.throws = PASSED_ON
@@ -149,6 +154,7 @@ fn (w: mut Program)->said_error(type: u32) u32 {
 // given.
 fn (w: mut Program)->thrown_at(node: u32, called: u32, error: u32, ours: bool, f: mut Tries) {
     f.ours = f.ours || ours
+    f.comes = true
     let who: String = w.told_throwing(node, called)
     if f.fate.throws == NOBODY {
         w->problem(node, w.said_unhandled(who, f.fate))
@@ -483,10 +489,12 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
         Nk.MacroUse => {
             // `#expect(try f())`: what it is made into takes what is thrown.
             let before: Fate = f.fate
+            let comes: bool = f.comes
             f.fate.throws = TAKEN
             f.fate.kind = 0
             let given: bool = w->look_all(n.b, mut f)
             f.fate = before
+            f.comes = comes
             return w->called_at(node, w.picked_at(node).decl, given, mut f)
         }
         Nk.Infix => {
@@ -527,6 +535,7 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
         Nk.Throw => {
             w->look(n.a, mut f)
             f.ours = true
+            f.comes = true
             if f.fate.throws == NOBODY {
                 w->problem(node, w.said_thrown(f.fate))
             } else {
@@ -600,6 +609,15 @@ fn (w: mut Program)->look_given(list: u32, f: mut Tries) bool {
     return out
 }
 
+// What is in `((x))`
+fn (w: Program).unwrapped_node(node: u32) u32 {
+    var at: u32 = node
+    for w.node(at).kind == Nk.Paren {
+        at = w.node(at).a
+    }
+    return at
+}
+
 fn (w: Program).is_later(node: u32) bool {
     return (w.facts[usize(node)].flags & FACT_LATER) != 0
 }
@@ -618,7 +636,9 @@ fn (w: mut Program)->look_value(node: u32, f: mut Tries) bool {
         f.fate.throws = TAKEN
     }
     f.fate.waits = (flags & FACT_LATER_WAITS) != 0
+    let comes: bool = f.comes
     let out: bool = w->look(node, mut f)
+    f.comes = comes
     f.fate = before
     return out
 }
@@ -634,7 +654,9 @@ fn (w: mut Program)->look_call(node: u32, n: Node, f: mut Tries) bool {
     if (w.decl(called).flags & D_RETHROWS) != 0 {
         for i in 0..<w.p.tree.count(n.b) {
             let value: u32 = w.node(w.p.tree.item(n.b, i)).b
-            throwing = throwing || (given && w.is_later(value)) || w->gives_throwing(value)
+            if !f.calm.contains(w.unwrapped_node(value)) {
+                throwing = throwing || (given && w.is_later(value)) || w->gives_throwing(value)
+            }
         }
     }
     return w->called_at(node, called, throwing, mut f) || inner || given
@@ -649,11 +671,13 @@ fn (w: mut Program)->look_try(n: Node, f: mut Tries) bool {
         return out
     }
     let ours: bool = f.ours
+    let comes: bool = f.comes
     f.fate.throws = TAKEN
     f.fate.kind = 0
     w->look(n.b, mut f)
     f.fate = before
     f.ours = ours
+    f.comes = comes
     return false
 }
 
@@ -672,7 +696,13 @@ fn (w: mut Program)->look_closure(node: u32, n: Node, f: mut Tries) {
         f.fate.throws = TAKEN
         f.fate.kind = w->said_error(w.types.thrown(type))
     }
+    let comes: bool = f.comes
+    f.comes = false
     w->look(w.field(n.a, CL_BLOCK), mut f)
+    if !f.comes {
+        f.calm->add(node)
+    }
+    f.comes = comes
     f.fate = before
     f.ours = ours
 }
@@ -694,7 +724,11 @@ fn (w: mut Program)->look_do(node: u32, n: Node, f: mut Tries) {
     if f.fate.throws == NOBODY && w.p.tree.count(n.b) > 0 {
         f.fate.within = IN_CATCH
     }
+    let comes: bool = f.comes
     w->look(n.a, mut f)
+    if w->catches_any(n.b, error) {
+        f.comes = comes
+    }
     f.fate = before
     if f.fate.throws == PASSED_ON && !f.ours {
         // It only comes here if one of the functions that were given has thrown something.
@@ -785,9 +819,11 @@ fn (w: mut Program)->look_var(n: Node, f: mut Tries) {
                 awaited: true,
                 within: 0,
             }
+            let comes: bool = f.comes
             if w->look(b.b, mut f) {
                 w->keep_lets(b.a, mut f)
             }
+            f.comes = comes
             f.fate = before
             continue
         }

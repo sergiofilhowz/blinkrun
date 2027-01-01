@@ -1238,12 +1238,14 @@ fn (w: mut Program)->goes_further(closure: u32, type: u32, p: usize) bool {
 // labelled for.
 fn (w: Program).needs_later(decl: u32, type: u32, p: usize, c: CallInfo, next: usize) bool {
     let first: usize = usize(w.decl(decl).info)
-    var label: u32 = 0
-    if next < usize(c.count) {
-        label = w.s.args[usize(c.first) + next].label
-    }
+    let more: bool = next < usize(c.count)
     for i in p..<w.types.arity(type) {
-        if label != 0 && w.params[first + i].label == label {
+        // `f { … } _: { … }`: that one may be without a name.
+        if (
+            more
+            && w.params[first + i].label == w.s.args[usize(c.first) + next].label
+            && w.closure_goes_to(type, i)
+        ) {
             return false
         }
         if (
@@ -3366,6 +3368,10 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
             return both
         }
     }
+    let pointer: u32 = w->join_pointers(a, b)
+    if pointer != 0 {
+        return pointer
+    }
     // Only itself goes to a parameter of what is around: `it ?? self` of an `(any P)?` is an
     // `any P`.
     if w.types.kind(b) != Kd.Param && w->may_go(a, b, NO_GENERICS) {
@@ -3383,6 +3389,32 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
         at = w->superclass(at, w.env)
     }
     return a
+}
+
+// What both of two pointers go to: a raw one if one is raw, which writes if both do; or 0.
+fn (w: mut Program)->join_pointers(a: u32, b: u32) u32 {
+    var writes = true
+    var raw = false
+    for one in [a, b] {
+        let plain_raw: bool = w.is_core(one, W_BIG_UNSAFE_RAW_POINTER)
+        let plain: bool = w.is_core(one, W_BIG_UNSAFE_POINTER)
+        let written_raw: bool = w.is_core(one, W_BIG_UNSAFE_MUTABLE_RAW_POINTER)
+        if !plain_raw && !plain && !written_raw && !w.is_core(one, W_BIG_UNSAFE_MUTABLE_POINTER) {
+            return 0
+        }
+        writes = writes && !plain_raw && !plain
+        raw = raw || plain_raw || written_raw
+    }
+    if raw && writes {
+        return w->core_of(W_BIG_UNSAFE_MUTABLE_RAW_POINTER, [])
+    }
+    if raw {
+        return w->core_of(W_BIG_UNSAFE_RAW_POINTER, [])
+    }
+    if writes || w->head(w.types.part(a, 0)) != w->head(w.types.part(b, 0)) {
+        return 0
+    }
+    return w->core_of(W_BIG_UNSAFE_POINTER, [w.types.part(a, 0)])
 }
 
 // The same where nothing is known of `v` but that it is written so: the `nil` and the `1` of
@@ -4102,6 +4134,10 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
     }
     let goal: u32 = w->result_goal(c.b, 0)
     if goal == 0 || goal == T_ERROR {
+        if w->goes_to_unknown(c.b, 0) {
+            // `Big(8 * 3).divisor(with: 2 * 9)`: what `Big(…)` is says what the other is to be.
+            return 203
+        }
         return 200
     }
     let logic: bool = c.c == W_OP_AND || c.c == W_OP_OR
@@ -4116,6 +4152,32 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
         _ => {}
     }
     return 195
+}
+
+// Whether something is given, also through other operators, to a member of what isn't known yet
+fn (w: mut Program)->goes_to_unknown(type: u32, depth: usize) bool {
+    let v: u32 = w->head(type)
+    if w.types.kind(v) != Kd.Var || depth > 8 {
+        return false
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        let member: bool = (c.kind == Ck.Member || c.kind == Ck.Implicit) && c.d != 0
+        if c.done || (!member && c.kind != Ck.Operator) {
+            continue
+        }
+        var at: u32 = c.d
+        if member {
+            at -= 1
+        }
+        let call: CallInfo = w.s.calls[usize(at)]
+        for k in 0..<usize(call.count) {
+            if w->head(w.s.args[usize(call.first) + k].type) == v {
+                return member || w->goes_to_unknown(c.b, depth + 1)
+            }
+        }
+    }
+    return false
 }
 
 // `bytes.reduce(0) { $0 | $1 } == 0`: both sides may be a literal as far as is known, but the
@@ -5612,6 +5674,11 @@ fn (w: mut Program)->is_better(made: Solution) bool {
                     up = w->types_go(n.a, o.a, As.Given)
                     down = w->types_go(o.a, n.a, As.Given)
                 }
+                if up && down {
+                    // `texts.map(Name.init)`: one that can't fail says more of what comes of it.
+                    up = !w->can_throw(n.a)
+                    down = !w->can_throw(o.a)
+                }
                 if up && !down {
                     better += 1
                 } else if down && !up {
@@ -5622,6 +5689,11 @@ fn (w: mut Program)->is_better(made: Solution) bool {
         }
     }
     return better > 0 && worse == 0
+}
+
+fn (w: mut Program)->can_throw(decl: u32) bool {
+    let type: u32 = w->type_of(decl)
+    return w.types.kind(type) == Kd.Function && (w.types.at(type).a & FUN_THROWS) != 0
 }
 
 // Whether a function has a `repeat each T`.

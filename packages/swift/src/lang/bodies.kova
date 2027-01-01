@@ -1485,11 +1485,27 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         goal = w->core_of(W_BIG_ARRAY, [w->type_at(w.node(pattern).b, w.s.ctx)])
     }
     var type: u32 = 0
+    let notes: usize = w.log.len()
     if goal == 0 && w.node(pattern).kind == Nk.PatternTyped {
         let wanted: u32 = w->type_at(w.node(pattern).b, w.s.ctx)
         type = w->solve_over(over, wanted, scope)
     } else {
         type = w->solve(over, goal, scope)
+    }
+    if w.unwrapped(type) != 0 && w.is_forced_name(over, notes) {
+        // `for x in all` of an `all: [Int]!`: as if `all!` were written
+        let n: Node = w.node(over)
+        let inside: u32 = w.p.tree->push(n)
+        w.p.tree.nodes[usize(over)] = Node{
+            kind: Nk.Force,
+            at: n.at,
+            end: n.end,
+            a: inside,
+            b: 0,
+            c: 0,
+        }
+        w.log->keep_first(notes)
+        type = w->solve(over, 0, scope)
     }
     var element: u32 = T_ERROR
     if w.types.kind(type) == Kd.Each {
@@ -1535,6 +1551,17 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         }
     }
     return w->for_inside(record, pattern, element, flags, scope)
+}
+
+// Whether a name or a member was found, by what was noted from `from` on, to be a variable of a
+// `T!`.
+fn (w: Program).is_forced_name(node: u32, from: usize) bool {
+    for n in w.log[from..] {
+        if n.what == Nt.Pick && n.node == node && n.a != 0 {
+            return w.decl(n.a).kind == Dk.Var && (w.decl(n.a).flags & D_FORCED) != 0
+        }
+    }
+    return false
 }
 
 // The names that a `for` has for one element, and its `where`.

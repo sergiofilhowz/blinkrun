@@ -16,6 +16,7 @@ pub fn (w: mut Program)->module(name: u32) u32 {
             name: name,
             decl: decl,
             exports: List<u32>.new(),
+            singles: List<[2]u32>.new(),
             c: 0,
             main: false,
             stays: false,
@@ -124,8 +125,16 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
     if w.has_attribute(n.b, W_PRECONCURRENCY) {
         w.files[usize(file)].late->push(module)
     }
-    if w.has_attribute(n.b, W_X_EXPORTED) {
-        let own_module: u32 = w.files[usize(file)].module
+    let own_module: u32 = w.files[usize(file)].module
+    let handed: bool = w.has_attribute(n.b, W_X_EXPORTED)
+    if n.c != 0 {
+        let single: u32 = w.p.tree.item(n.a, w.p.tree.count(n.a) - 1)
+        w.singled->put(pair(file, single), module)
+        if handed {
+            w.modules[usize(own_module)].singles->push([module, single])
+        }
+    }
+    if handed {
         if !w.modules[usize(own_module)].exports.contains(module) {
             w.modules[usize(own_module)].exports->push(module)
         }
@@ -150,6 +159,12 @@ pub fn (w: mut Program)->link() {
                 let more: u32 = w.modules[usize(m)].exports[k]
                 if !w.files[f].sees.contains(more) {
                     w.files[f].sees->push(more)
+                }
+            }
+            for one in w.modules[usize(m)].singles {
+                let key: u64 = pair(u32(f), one[1])
+                if w.singled.get(key) == null {
+                    w.singled->put(key, one[0])
                 }
             }
             i += 1

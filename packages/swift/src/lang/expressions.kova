@@ -420,6 +420,10 @@ fn (p: mut Parser)->suffixes(first: u32, at: u32) u32 {
                     return id
                 }
                 id = p->call_closures(Nk.Call, at, id, 0, 256)
+                if p.is(Tk.LeftBrace) {
+                    // `run { … }` and then `{ … }()`: that is a closure by itself.
+                    return id
+                }
             }
             Tk.Question => {
                 p->next()
