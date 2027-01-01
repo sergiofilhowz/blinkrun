@@ -269,10 +269,14 @@ final class SectionNode<P: View, C: View, F: View>: Node {
         // In a list what stands over the rows and under them is written in letters of its own.
         var over = env, under = env
         if inList {
-            if env.font == nil { (over.font, under.font) = (.system(size: 17, weight: .semibold), .system(size: 13)) }
-            over.write(in: EnvironmentValues.system(.secondaryLabel)); under.write(in: EnvironmentValues.system(.secondaryLabel))
+            let strong = env.headerProminence == .increased
+            if env.font == nil { (over.font, under.font) = (strong ? .system(size: 20, weight: .semibold) : .system(size: 17, weight: .semibold), .system(size: 13)) }
+            over.write(in: EnvironmentValues.system(strong ? .label : .secondaryLabel)); under.write(in: EnvironmentValues.system(.secondaryLabel))
         }
-        header = grow(header, v.header, over, self); rows = grow(rows, v.content, env, self); footer = grow(footer, v.footer, under, self)
+        if let open = v.open {
+            header = grow(header, FoldingHead(open: open, head: v.header), over, self); rows = grow(rows, Folded(open: open, content: v.content), env, self)
+        } else { header = grow(header, v.header, over, self); rows = grow(rows, v.content, env, self) }
+        footer = grow(footer, v.footer, under, self)
     }
     override func makeBoxes() -> [Box] {
         // In a list the parts look different; anywhere else they are views one after the other.

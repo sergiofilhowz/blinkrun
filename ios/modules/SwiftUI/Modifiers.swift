@@ -1,5 +1,6 @@
 // What can be said of any view. Each one is kept by its name with what it was given, for the tree to read.
 
+public enum Prominence: Hashable, Sendable { case standard, increased }
 public enum Visibility: Hashable, CaseIterable, Sendable { case automatic, visible, hidden }
 public struct RedactionReasons: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let placeholder = Self(rawValue: 1), privacy = Self(rawValue: 2), invalidated = Self(rawValue: 4) }
 public struct TaskPriorityOrNone {}
@@ -181,6 +182,14 @@ extension View {
     public nonisolated func listRowInsets(_ i: EdgeInsets?) -> some View { kept("listRowInsets", i as Any) }
     public nonisolated func listRowBackground<V: View>(_ v: V?) -> some View { kept("listRowBackground", v as Any) }
     public nonisolated func listRowSeparator(_ v: Visibility, edges: VerticalEdge.Set = .all) -> some View { kept("listRowSeparator", v, edges) }
+    public nonisolated func listRowSeparatorTint(_ c: Color?, edges: VerticalEdge.Set = .all) -> some View { kept("listRowSeparatorTint", c as Any, edges) }
+    public nonisolated func listSectionSeparator(_ v: Visibility, edges: VerticalEdge.Set = .all) -> some View { kept("listSectionSeparator", v, edges) }
+    public nonisolated func listSectionSeparatorTint(_ c: Color?, edges: VerticalEdge.Set = .all) -> some View { kept("listSectionSeparatorTint", c as Any, edges) }
+    public nonisolated func listSectionSpacing(_ s: ListSectionSpacing) -> some View { kept("listSectionSpacing", s) }
+    public nonisolated func listSectionSpacing(_ s: CGFloat) -> some View { kept("listSectionSpacing", ListSectionSpacing.custom(s)) }
+    public nonisolated func listSectionMargins(_ e: Edge.Set = .all, _ n: CGFloat?) -> some View { kept("listSectionMargins", e, n as Any) }
+    public nonisolated func listRowInsets(_ e: Edge.Set = .all, _ n: CGFloat?) -> some View { kept("listRowInsets", e, n as Any) }
+    public nonisolated func headerProminence(_ p: Prominence) -> some View { environment(\.headerProminence, p) }
     public nonisolated func listRowSpacing(_ n: CGFloat?) -> some View { kept("listRowSpacing", n as Any) }
     public nonisolated func swipeActions<V: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> V) -> some View { kept("swipeActions", edge, allowsFullSwipe, content()) }
     public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text(verbatim: "\(n)")) }

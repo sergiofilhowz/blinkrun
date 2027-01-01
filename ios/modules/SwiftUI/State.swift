@@ -214,6 +214,7 @@ extension EnvironmentValues {
     public var controlSize: ControlSize { get { self[own: keys.size] } set { self[own: keys.size] = newValue } }
     public var supportsMultipleWindows: Bool { self[own: keys.several] }
     public var defaultMinListRowHeight: CGFloat { get { self[own: keys.row] } set { self[own: keys.row] = newValue } }
+    public var headerProminence: Prominence { get { told("headerProminence") ?? .standard } set { self[told: "headerProminence"] = [newValue] } }
     public var defaultMinListHeaderHeight: CGFloat? { get { self[own: keys.header] } set { self[own: keys.header] = newValue } }
     // What VoiceOver and the settings say, unless a test puts its own.
     public var accessibilityReduceMotion: Bool { self[own: settings].motion ?? now { $0.isReduceMotionEnabled } }
