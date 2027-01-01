@@ -15,7 +15,7 @@ import XCTest
     let bundle: String
     let isOwn: Bool
     /// The phone's own, which has what it asks over an app
-    private var isBoard: Bool { bundle == "com.apple.springboard" }
+    var isBoard: Bool { bundle == "com.apple.springboard" }
     /// What the app calls itself
     var name: String { isOwn ? Bundle(path: ProcessInfo.processInfo.environment["BLINKRUN_BUNDLE"] ?? "")?.bundleIdentifier ?? bundle : bundle }
     override var words: String { "\(isOwn ? "Target Application" : "Application") '\(name)'" }

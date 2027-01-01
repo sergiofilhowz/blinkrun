@@ -320,7 +320,11 @@ extension XCUIElementTypeQueryProvider {
 
 @MainActor @preconcurrency public final class XCUIElementQuery: NSObject, XCUIElementTypeQueryProvider {
     let app: XCUIApplication, way: Way, type: XCUIElement.ElementType
-    init(_ a: XCUIApplication, _ w: Way, _ t: XCUIElement.ElementType) { (app, way, type) = (a, w, t) }
+    init(_ a: XCUIApplication, _ w: Way, _ t: XCUIElement.ElementType) {
+        (app, way, type) = (a, w, t)
+        // There is none yet, and a test that looks for its app there would only hear that it isn't.
+        if t == .icon, a.isBoard { unready("the icons of the home screen") }
+    }
     private func with(_ w: Way) -> XCUIElementQuery { XCUIElementQuery(app, w, type) }
     private func one(_ w: Way) -> XCUIElement { XCUIElement(app, w) }
     private func named(_ t: XCUIElement.ElementType, _ name: String) -> Way {
