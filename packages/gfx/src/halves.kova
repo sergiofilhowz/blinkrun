@@ -1,3 +1,4 @@
+import gfx::raster
 import std::math
 
 // A wide blur leaves nothing that needs all the px. Where nobody asks for Skia's very own, what
@@ -40,9 +41,28 @@ fn (p: Painter).halvings(options: LayerOptions) u32 {
 
 // Runs the filters over a picture that is smaller by `times`, and gives back one as large as this.
 fn (s: Surface).filtered_small(filters: []Filter, scale: f32, times: u32) Surface {
+    let all = raster::Region{ left: 0, top: 0, right: i32(s.width), bottom: i32(s.height) }
+    return s.thinned().filtered_from(all, all, filters, scale, times).picture
+}
+
+// Some px of a larger picture
+struct Cutting {
+    picture: Surface,
+    area: raster::Region,
+}
+
+// The same for the px of `area`, which are half as large by now. Of those that come back only the
+// ones in `shown` are right, and there are few others.
+fn (half: own Surface).filtered_from(
+    area: raster::Region,
+    shown: raster::Region,
+    filters: []Filter,
+    scale: f32,
+    times: u32,
+) Cutting {
     var sizes = List<[2]u32>.new()
-    var low: Surface = s.thinned()
-    sizes->push([s.width, s.height])
+    var low: Surface = own half
+    sizes->push([u32(area.right - area.left), u32(area.bottom - area.top)])
     var step: u32 = 2
     for step < times {
         sizes->push([low.width, low.height])
@@ -60,6 +80,18 @@ fn (s: Surface).filtered_small(filters: []Filter, scale: f32, times: u32) Surfac
             _ => {}
         }
     }
+    // A px that is made large looks at those beside it: one more on each side is enough, however
+    // often it happens.
+    let by: i32 = i32(times)
+    var part = raster::Region{
+        left: (shown.left - area.left) / by - 1,
+        top: (shown.top - area.top) / by - 1,
+        right: (shown.right - area.left + by - 1) / by + 1,
+        bottom: (shown.bottom - area.top + by - 1) / by + 1,
+    }.intersect(raster::Region{ left: 0, top: 0, right: i32(low.width), bottom: i32(low.height) })
+    if part.right - part.left < i32(low.width) || part.bottom - part.top < i32(low.height) {
+        low = Painter.over(own low).pixels_in(part)
+    }
     var steps = List<Recolor>.new()
     for f in filters {
         let one: ?Recolor = f.step()
@@ -69,9 +101,101 @@ fn (s: Surface).filtered_small(filters: []Filter, scale: f32, times: u32) Surfac
     }
     low->recolored(steps)
     for let size = sizes->pop() {
-        low = low.doubled(size[0], size[1])
+        part = raster::Region{
+            left: 2 * part.left,
+            top: 2 * part.top,
+            right: math::min(2 * part.right, i32(size[0])),
+            bottom: math::min(2 * part.bottom, i32(size[1])),
+        }
+        low = low.doubled(u32(part.right - part.left), u32(part.bottom - part.top))
     }
-    return low
+    return Cutting{ picture: own low, area: part.moved(area.left, area.top) }
+}
+
+// Filters what is to be seen of all that lies below, as far as `bounds` and the clip go, with what
+// is inside of `bounds` mirrored around it: what a layer comes to that starts as `see_below` with
+// that `mirror`, is `rough` and gets nothing of its own. A wide blur never has all of its px.
+pub fn (p: mut Painter)->filter_below(bounds: raster::Rect, filters: own List<Filter>) {
+    let options = LayerOptions{
+        filters: own filters,
+        see_below: true,
+        mirror: bounds,
+        rough: true,
+        ..
+    }
+    let times: u32 = p.halvings(options)
+    let area: raster::Region = p.layer_region(bounds, options)
+    let box: raster::Region = p.mirror_in(bounds, area).intersect(p.area)
+    let shown: raster::Region = p.state.region.intersect(area)
+    if times == 1 || box.is_empty() || shown.is_empty() {
+        p->begin_layer(bounds, own options)
+        p->restore()
+        return
+    }
+    let half: Surface
+    if p.layers.len() == 0 {
+        half = p.target.thinned_around(p.area, box, area)
+    } else {
+        half = p.seen_in(box).thinned_around(box, box, area)
+    }
+    let scale: f32 = mean_scale(p.state.matrix)
+    let made: Cutting = (own half).filtered_from(area, shown, options.filters, scale, times)
+    p->lay_surface(made.picture, made.area, 1.0, Blend.SourceOver, Pending.none())
+}
+
+// The px of `area` half as large, when what is inside of `box` is mirrored around it. This picture
+// has those of `own_area`, and with them all of the box.
+fn (s: Surface).thinned_around(
+    own_area: raster::Region,
+    box: raster::Region,
+    area: raster::Region,
+) Surface {
+    let width: usize = usize(area.right - area.left)
+    let height: i32 = area.bottom - area.top
+    // Where each px of a row is from, counted in the row that is in this picture
+    var places = List<usize>.new()
+    for x in area.left..<area.right {
+        places->push(usize(mirror_place(x, box.left, box.right) - own_area.left))
+    }
+    let first: usize = usize(box.left - area.left)
+    let last: usize = usize(box.right - area.left)
+    var above = List<u32>.filled(width, 0)
+    var below = List<u32>.filled(width, 0)
+    var line = List<u32>.filled((width + 1) / 2, 0)
+    var pixels = List<u32>.new()
+    pixels->reserve(line.len() * usize((height + 1) / 2))
+    // The row that was made of two that lie together, plus one: a low box comes again and again.
+    var rows = List<usize>.filled(3 * usize(box.bottom - box.top), 0)
+    for y in 0..<((height + 1) / 2) {
+        let one: i32 = mirror_place(area.top + 2 * y, box.top, box.bottom)
+        let next: i32 = area.top + math::min(2 * y + 1, height - 1)
+        let other: i32 = mirror_place(next, box.top, box.bottom)
+        let key: usize = usize(3 * (one - box.top) + other - one + 1)
+        if rows[key] > 0 {
+            let from: usize = (rows[key] - 1) * line.len()
+            line[..] = pixels[from..<(from + line.len())]
+        } else {
+            rows[key] = usize(y) + 1
+            s.row_around(mut above, usize(one - own_area.top), places, first, last)
+            s.row_around(mut below, usize(other - own_area.top), places, first, last)
+            thin_row(mut line, above, below)
+        }
+        let made: []u32 = line
+        pixels->append(made)
+    }
+    return Surface{ width: u32(line.len()), height: u32(height + 1) / 2, pixels: own pixels }
+}
+
+// The px of a row that are at `places`, which follow each other from `first` to `last`.
+fn (s: Surface).row_around(out: mut []u32, y: usize, places: []usize, first: usize, last: usize) {
+    let row: []u32 = s.pixels[(y * usize(s.width))..<((y + 1) * usize(s.width))]
+    for x in 0..<first {
+        out[x] = row[places[x]]
+    }
+    copy_pixels(mut out[first..<last], row[places[first]..<(places[first] + last - first)])
+    for x in last..<out.len() {
+        out[x] = row[places[x]]
+    }
 }
 
 // Half as large each way, rounded up: a px is the mean of four, and never of more as in `halved`.

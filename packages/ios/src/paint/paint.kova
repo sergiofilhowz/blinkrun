@@ -98,6 +98,7 @@ pub fn (e: mut Easel)->paint_on(
     }
     hand.painter->translate(0.0, -f32(top))
     hand.painter->scale(scale, scale)
+    e.lenses.lives = false
     e.lenses->next()
     let all: usize = r.words.len()
     for r.at < all {
@@ -119,6 +120,11 @@ pub fn (e: mut Easel)->paint_on(
         return ListError.Unbalanced
     }
     return hand.painter->end()
+}
+
+// Nothing changes on the screen for now: what was only kept for the next picture goes.
+pub fn (e: mut Easel)->rest() {
+    e.lenses->rest()
 }
 
 // Has a picture under a number, for lists to come and for who asks for its px.
@@ -335,11 +341,7 @@ fn (h: mut Hand)->backdrop(r: mut Reader) !ListError {
     let bounds: raster::Rect = shape.bounds()
     h.painter->save()
     h->clip(shape, rule)
-    h.painter->begin_layer(
-        bounds,
-        gfx::LayerOptions{ filters: own filters, see_below: true, mirror: bounds, rough: true, .. },
-    )
-    h.painter->restore()
+    h.painter->filter_below(bounds, own filters)
     h.painter->restore()
 }
 

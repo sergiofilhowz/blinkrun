@@ -133,6 +133,9 @@ fn (s: mut Screen)->take_spares(io: std::Io) {
 fn (s: mut Screen)->rest(io: std::Io) {
     s->take_spares(io)
     s.spare = null
+    if s.easel != null {
+        s.easel->rest()
+    }
 }
 
 fn address_at(bytes: []u8, at: usize) u64 {

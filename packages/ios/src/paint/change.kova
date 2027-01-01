@@ -694,6 +694,7 @@ pub fn (e: mut Easel)->paint_next(
             try plan.check(i)
         }
     }
+    e.lenses.lives = true
     e.lenses->next()
     var out = List<Part>.new()
     for r in rows {
