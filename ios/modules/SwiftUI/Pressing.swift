@@ -15,7 +15,7 @@ final class PressBox: Around, Drawn {
     }
 }
 /// Of the links in a list.
-struct RowButtonStyle: PrimitiveButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label } }
+struct RowButtonStyle: PrimitiveButtonStyle { var fades = true; func makeBody(configuration c: Configuration) -> some View { c.label } }
 /// Of what opens the values to pick from.
 struct PickButtonStyle: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label } }
 
@@ -54,7 +54,7 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         case let s as GlassButtonStyle: plate(.glassy(env, view.role, s.glass, prominent: false, down: down))
         case is GlassProminentButtonStyle: plate(.glassy(env, view.role, .regular, prominent: true, down: down))
         case is PlainButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? down ? 0.75 : 1 : 0.5), inner)
-        case is RowButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? 1 : 0.5), inner)
+        case let s as RowButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled || !s.fades ? 1 : 0.5), inner)
         case let s as any PrimitiveButtonStyle where !(s is DefaultButtonStyle || s is BorderlessButtonStyle):
             byStyle = true
             inner[told: "buttonStyle"] = env.told["buttonStyle"]
@@ -80,8 +80,8 @@ extension Label: Made {
         let c = LabelStyleConfiguration(title: Given(title), icon: Given(icon))
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
         if n.env[told: "inSegment"] != nil { return s is IconOnlyLabelStyle ? AnyView(AnyView(icon).kept("labelled", title)) : AnyView(title.accessibilityIdentifier((icon as? Image)?.symbolName ?? "")) }
-        // In a list the pictures stand in a column of their own, in the tint.
-        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: n.env.labelIconToTitleSpacing ?? 16) { Tinted(own: icon, list: true).imageScale(.large).frame(width: n.env.labelReservedIconWidth ?? 24, height: 20); Wording(own: title) } : erased(s, c)
+        // In a list the pictures stand in a column of their own, in the tint; not over its sections.
+        let own: any View = s is DefaultLabelStyle && n.inList && n.env.told["inHead"] == nil ? HStack(spacing: n.env.labelIconToTitleSpacing ?? 16) { Tinted(own: icon, list: true).imageScale(.large).frame(width: n.env.labelReservedIconWidth ?? 24, height: 20); Wording(own: title) } : erased(s, c)
         return AnyView(AnyView(own).kept("labelled", title))
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { Styled(kind: "labelStyle", style: s) { $0.makeBody(configuration: c) } }
@@ -203,7 +203,7 @@ extension ProgressView: Made {
         let tint = ((style as? CircularProgressViewStyle)?.tint ?? (style as? LinearProgressViewStyle)?.tint).map { AnyShapeStyle($0) }
         if let s = style as? any ProgressViewStyle, !(s is DefaultProgressViewStyle || s is LinearProgressViewStyle || s is CircularProgressViewStyle) {
             let part = value.map { max(0, min(1, $0 / max(total, .leastNonzeroMagnitude))) }
-            AnyView(erased(s, ProgressViewStyleConfiguration(fractionCompleted: part, label: label.map { Given($0) }, currentValueLabel: now.map { Given($0) })))
+            AnyView(erased(s, ProgressViewStyleConfiguration(fractionCompleted: part, label: label.map { Given($0) }, currentValueLabel: now.map { Given($0) }))).kept("one", part == nil ? Kind.activityIndicator : .progressIndicator, label as Any, part.map { "\(Int($0 * 100))%" } as Any, "styled")
         } else if circle {
             let d: CGFloat = size == .mini || size == .small ? 14 : size == .large || size == .extraLarge ? 37 : 20
             VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), (tint ?? e.ownTint).flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }.kept("sign", "bar"); if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }.kept("one", Kind.activityIndicator, label as Any, "1", value != nil)
@@ -310,11 +310,10 @@ extension Picker: Made {
         let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), set: { if let v = $0.base as? Selection { selection.wrappedValue = v } }, rows: { Options<Selection>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
         else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
-        else if style is WheelPickerStyle { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
+        else if style is WheelPickerStyle || style is InlinePickerStyle && !row { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
         else if style is InlinePickerStyle {
-            ForEach(tags, id: \.self) { t in
-                Button { selection.wrappedValue = t } label: { HStack { Only(tag: t, content: content); Spacer(minLength: 0); if t == selection.wrappedValue { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) } }.contentShape(Rectangle()) }.buttonStyle(.plain)
-            }
+            // All that there is to pick are rows, and in a list they are a section, whose title is the label. In a section of the app's that is a row before them.
+            if n.isInSection { if shown { label }; rows } else if shown { Section { rows } header: { Group(subviews: label) { if let one = $0.first { one } } } } else { Section { rows } }
         } else {
             HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
                 if shown { label; Spacer() } else if n.inColumns { label }
@@ -330,6 +329,29 @@ extension Picker: Made {
             }
             .kept("pick")
         }
+    }
+}
+extension Picker {
+    /// Each of them a row, with a sign on the one that is picked, in the colour of the app whatever the tint is. What has no tag is a row too, and can't be picked.
+    private var rows: some View {
+        ForEach(subviews: content) { one in
+            if let t = one.containerValues.stands(for: Selection.self) {
+                let now = t == selection.wrappedValue
+                Button { selection.wrappedValue = t } label: { PickRow(now: now, one: one) }.buttonStyle(RowButtonStyle(fades: false)).accessibilityAddTraits(now ? .isSelected : [])
+            } else { PickRow(now: false, one: one) }
+        }
+    }
+}
+private struct PickRow: View {
+    let now: Bool, one: Subview
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        HStack {
+            one.foregroundStyle(EnvironmentValues.system(enabled ? .label : .tertiaryLabel))
+            Spacer(minLength: 0)
+            if now { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor).accessibilityHidden(true) }
+        }
+        .contentShape(Rectangle())
     }
 }
 extension ColorPicker: Made {
