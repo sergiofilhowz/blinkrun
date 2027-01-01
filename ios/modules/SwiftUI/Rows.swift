@@ -177,7 +177,7 @@ final class RowBox: Around {
             let card = Looks.ink(kind == .plain ? .systemBackground : .secondarySystemGroupedBackground, e.traits)
             pen.list.save()
             pen.list.clip(.rect(r))
-            side.paint(r, ground: under == nil ? card : nil, dark: e.colorScheme == .dark, pen, e) { pen in for one in under ?? [] { one.write(pen) }; own.write(pen); signs(pen) }
+            side.paint(r, ground: under == nil ? card : nil, into: pen.list, scale: pen.scale, e.traits) { for one in under ?? [] { one.write(pen) }; own.write(pen); signs(pen) }
             pen.list.restore()
             if round { list.restore() }
             return
