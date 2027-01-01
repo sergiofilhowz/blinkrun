@@ -129,6 +129,8 @@ extension UIPageViewControllerDelegate {
             d.frame = CGRect(x: ((room.width - s.width) / 2 * 3).rounded() / 3, y: room.maxY, width: s.width, height: s.height)
         } else { dots?.removeFromSuperview(); dots = nil }
         let r = flat ? CGRect(x: -gap / 2, y: 0, width: room.width + gap, height: room.height) : CGRect(x: 0, y: -gap / 2, width: room.width, height: room.height + gap)
+        // A bar over them may come once they are there.
+        for c in [before, now, after] { if let p = c?.viewIfLoaded?.superview as? Panel, p.superview === scroll { p.safe = view.safeAreaInsets } }
         guard scroll.frame != r || !scroll.isPlaced else { return }
         scroll.frame = r
         scroll.isPlaced = true
