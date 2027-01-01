@@ -1,0 +1,144 @@
+import swiftc::raw
+
+// Ciphers of blocks on the program's own memory, in the ways that CommonCrypto has of going from a
+// block to the next. What one that goes on has is at an address: the block before, which is the one
+// that a counter has reached too; the block that the text is mixed with; one for who calls; and how
+// much of the second is used.
+
+pub const ECB: u32 = 1
+
+pub const CBC: u32 = 2
+
+pub const CFB: u32 = 3
+
+pub const CTR: u32 = 4
+
+pub const OFB: u32 = 7
+
+pub const RC4: u32 = 9
+
+pub const CFB8: u32 = 10
+
+pub const CHAIN_BYTES: u64 = 56
+
+pub const MIXED: u64 = 16
+
+const USED: u64 = 48
+
+pub struct Blocks {
+    size: u64,
+    aes: ?Aes,
+    des: ?Des,
+}
+
+pub fn Blocks.new(is_aes: bool, key: []u8) Blocks {
+    if is_aes {
+        return Blocks{ size: 16, aes: Aes.new(key), des: null }
+    }
+    return Blocks{ size: 8, aes: null, des: Des.new(key) }
+}
+
+fn turned(x: u64) u64 {
+    return u64.from_big_endian(u64.to_little_endian(x))
+}
+
+// The block at an address becomes the one it stands for.
+fn (b: Blocks).one(at: u64, back: bool) {
+    if b.des != null {
+        raw::set64(at, turned(b.des.block(turned(raw::get64(at)), back)))
+        return
+    }
+    if b.aes != null {
+        var bytes = List<u8>.new()
+        raw::take(at, 16, mut bytes)
+        raw::put(at, b.aes.blocks(bytes, back))
+    }
+}
+
+fn mix(to: u64, with: u64, size: u64) {
+    var i: u64 = 0
+    for i < size {
+        raw::set64(to + i, raw::get64(to + i) ^ raw::get64(with + i))
+        i += 8
+    }
+}
+
+// Whole blocks, in ECB or CBC
+pub fn (b: Blocks).whole(mode: u32, back: bool, chain: u64, from: u64, to: u64, count: u64) {
+    if b.aes != null {
+        let what: u64 = u64(2 * (mode - 1)) + u64(back)
+        if raw::aes_blocks(b.aes.words, what, chain, from, to, count / 16) {
+            return
+        }
+    }
+    let here: u64 = chain + MIXED
+    var i: u64 = 0
+    for i < count {
+        let first: u64 = raw::get64(from + i)
+        let last: u64 = raw::get64(from + i + b.size - 8)
+        raw::move_bytes(here, from + i, b.size)
+        if mode == CBC && !back {
+            mix(here, chain, b.size)
+        }
+        b.one(here, back)
+        if mode == CBC && back {
+            mix(here, chain, b.size)
+            raw::set64(chain, first)
+            raw::set64(chain + b.size - 8, last)
+        } else if mode == CBC {
+            raw::move_bytes(chain, here, b.size)
+        }
+        raw::move_bytes(to + i, here, b.size)
+        i += b.size
+    }
+}
+
+// As many bytes as there are, in the other ways
+pub fn (b: Blocks).mixed(mode: u32, back: bool, chain: u64, from: u64, to: u64, count: u64) {
+    let here: u64 = chain + MIXED
+    var used: u64 = u64(raw::get32(chain + USED))
+    var i: u64 = 0
+    for i < count {
+        if used == 0 || used == b.size || mode == CFB8 {
+            if mode == CTR && b.aes != null && count - i >= 16 {
+                let blocks: u64 = (count - i) / 16
+                if raw::aes_blocks(b.aes.words, 4, chain, from + i, to + i, blocks) {
+                    i += 16 * blocks
+                    continue
+                }
+            }
+            raw::move_bytes(here, chain, b.size)
+            b.one(here, false)
+            if mode == OFB {
+                raw::move_bytes(chain, here, b.size)
+            } else if mode == CTR {
+                // Only the last eight bytes count.
+                var k: u64 = b.size
+                for k > b.size - 8 {
+                    k -= 1
+                    raw::set8(chain + k, raw::get8(chain + k) +% 1)
+                    if raw::get8(chain + k) != 0 {
+                        break
+                    }
+                }
+            }
+            used = 0
+        }
+        let x: u8 = raw::get8(from + i)
+        let y: u8 = x ^ raw::get8(here + used)
+        raw::set8(to + i, y)
+        var hidden: u8 = y
+        if back {
+            hidden = x
+        }
+        if mode == CFB {
+            raw::set8(chain + used, hidden)
+        } else if mode == CFB8 {
+            raw::move_bytes(chain, chain + 1, b.size - 1)
+            raw::set8(chain + b.size - 1, hidden)
+        }
+        used += 1
+        i += 1
+    }
+    raw::set32(chain + USED, u32(used))
+}

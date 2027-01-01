@@ -1,0 +1,318 @@
+import std::math
+import swiftc::crypt
+import swiftc::raw
+
+// What CommonCrypto calls a cryptor, in `CRYPTOR_BYTES` and 8 of the program's own memory: which
+// way it goes, how a block goes on to the next, the cipher, whether its end is filled up, a block's
+// bytes, how many bytes it holds that aren't a whole block yet, how long the key is, what `crypt`
+// keeps of a chain of blocks, the key, and what RC4 has instead: 256 bytes in an order, and two
+// places.
+const MODE: u64 = 4
+
+const ALGORITHM: u64 = 8
+
+const PADDED: u64 = 12
+
+const BLOCK: u64 = 16
+
+const HELD: u64 = 20
+
+const KEY_BYTES: u64 = 24
+
+const CHAIN: u64 = 32
+
+const BUFFER: u64 = 64
+
+const KEY: u64 = 96
+
+const ORDER: u64 = 128
+
+const CRYPTOR_BYTES: u64 = 392
+
+// What follows it is for a number on the way.
+
+const AES: u32 = 0
+
+const DES: u32 = 1
+
+const DES3: u32 = 2
+
+const ARC4: u32 = 4
+
+const BAD_PARAMETER: i32 = -4300
+
+const TOO_SMALL: i32 = -4301
+
+const NOT_WHOLE: i32 = -4303
+
+const UNIMPLEMENTED: i32 = -4305
+
+const BAD_KEY_SIZE: i32 = -4310
+
+// What isn't there: who asked says its name, and ends the program.
+const UNREADY: i32 = 1
+
+// `what`: 0 begins one: which way with the mode, the cipher and the filling, the key, its bytes,
+// and the block before the first; 1 takes bytes: from, how many, to, the room there, and where to
+// say how many came out; 2 ends it: to, room, how many; 3 how many bytes come out of so many, with
+// the end or without; 4 begins again, with a block before the first; 5 is 1 and 2 at once.
+#c(never_blocks)
+c fn cryptor_step(what: u64, at: u64, a: u64, b: u64, x: u64, d: u64, e: u64, _: u64) u64 {
+    let out: i32
+    match what {
+        0 => out = begin_cryptor(at, a, b, x, d)
+        1 => out = take_bytes(at, a, b, x, d, e)
+        2 => out = end_cryptor(at, a, b, x)
+        3 => return bytes_out(at, a, b != 0)
+        4 => out = begin_again(at, a)
+        _ => {
+            let needed: u64 = bytes_out(at, b, true)
+            if d < needed {
+                say(e, needed)
+                out = TOO_SMALL
+            } else {
+                var moved: u64 = 0
+                out = take_all(at, a, b, x, d, mut moved)
+                say(e, moved)
+            }
+        }
+    }
+    return u64.wrap(i64(out))
+}
+
+// Where who asked wants to know how many bytes there were, if it does
+fn say(at: u64, count: u64) {
+    if at != 0 {
+        raw::set64(at, count)
+    }
+}
+
+fn set_chain(at: u64, block: u64) {
+    raw::fill(at + CHAIN, 0, crypt::CHAIN_BYTES)
+    if block != 0 {
+        raw::move_bytes(at + CHAIN, block, u64(raw::get32(at + BLOCK)))
+    }
+}
+
+fn begin_again(at: u64, block: u64) i32 {
+    let mode: u32 = raw::get32(at + MODE)
+    if mode != crypt::CBC && mode != crypt::CTR {
+        return UNIMPLEMENTED
+    }
+    set_chain(at, block)
+    raw::set32(at + HELD, 0)
+    return 0
+}
+
+// What it ends in is a whole block: that is so in ECB and CBC, and only there.
+fn in_blocks(at: u64) bool {
+    let mode: u32 = raw::get32(at + MODE)
+    return mode == crypt::ECB || mode == crypt::CBC
+}
+
+fn begin_cryptor(at: u64, ways: u64, key: u64, key_bytes: u64, block: u64) i32 {
+    let algorithm: u32 = u32((ways >> 16) & 0xffff)
+    var mode: u32 = u32((ways >> 8) & 0xff)
+    raw::fill(at, 0, CRYPTOR_BYTES)
+    if key == 0 {
+        return BAD_PARAMETER
+    }
+    var size: u32 = 8
+    var right: bool = true
+    match algorithm {
+        AES => {
+            size = 16
+            right = key_bytes == 16 || key_bytes == 24 || key_bytes == 32
+        }
+        DES => right = key_bytes == 8
+        DES3 => right = key_bytes == 24
+        ARC4 => {
+            size = 1
+            mode = crypt::RC4
+            right = key_bytes >= 1 && key_bytes <= 512
+        }
+        _ => return UNREADY
+    }
+    if !right {
+        return BAD_KEY_SIZE
+    }
+    if (
+        mode == 0
+        || (mode > crypt::CTR && mode != crypt::OFB && mode != crypt::CFB8 && algorithm != ARC4)
+    ) {
+        return UNREADY
+    }
+    raw::set32(at, u32(ways & 1))
+    raw::set32(at + MODE, mode)
+    raw::set32(at + ALGORITHM, algorithm)
+    raw::set32(at + BLOCK, size)
+    raw::set32(at + PADDED, u32((ways >> 1) & 1))
+    if !in_blocks(at) {
+        raw::set32(at + PADDED, 0)
+    }
+    if algorithm == ARC4 {
+        order_by(at + ORDER, key, key_bytes)
+        return 0
+    }
+    raw::set32(at + KEY_BYTES, u32(key_bytes))
+    raw::move_bytes(at + KEY, key, key_bytes)
+    set_chain(at, block)
+    return 0
+}
+
+fn order_by(order: u64, key: u64, count: u64) {
+    for i in 0..<u64(256) {
+        raw::set8(order + i, u8(i))
+    }
+    var j: u8 = 0
+    for i in 0..<u64(256) {
+        let x: u8 = raw::get8(order + i)
+        j = j +% x +% raw::get8(key + i % count)
+        raw::set8(order + i, raw::get8(order + u64(j)))
+        raw::set8(order + u64(j), x)
+    }
+}
+
+fn mix_by(order: u64, from: u64, to: u64, count: u64) {
+    var i: u8 = raw::get8(order + 256)
+    var j: u8 = raw::get8(order + 257)
+    for k in 0..<count {
+        i = i +% 1
+        let x: u8 = raw::get8(order + u64(i))
+        j = j +% x
+        let y: u8 = raw::get8(order + u64(j))
+        raw::set8(order + u64(i), y)
+        raw::set8(order + u64(j), x)
+        raw::set8(to + k, raw::get8(from + k) ^ raw::get8(order + u64(x +% y)))
+    }
+    raw::set8(order + 256, i)
+    raw::set8(order + 257, j)
+}
+
+// How many bytes come out of so many more: of what is going back and was filled up, the last block
+// waits for the end.
+fn bytes_out(at: u64, count: u64, with_end: bool) u64 {
+    if !in_blocks(at) {
+        return count
+    }
+    let size: u64 = u64(raw::get32(at + BLOCK))
+    let all: u64 = u64(raw::get32(at + HELD)) + count
+    if raw::get32(at + PADDED) == 0 {
+        return all / size * size
+    }
+    if raw::get32(at) == 0 {
+        if with_end {
+            return all / size * size + size
+        }
+        return all / size * size
+    }
+    if with_end {
+        return all
+    }
+    if all == 0 {
+        return 0
+    }
+    return (all - 1) / size * size
+}
+
+fn cipher_of(at: u64) crypt::Blocks {
+    var key = List<u8>.new()
+    raw::take(at + KEY, u64(raw::get32(at + KEY_BYTES)), mut key)
+    return crypt::Blocks.new(raw::get32(at + ALGORITHM) == AES, key)
+}
+
+fn take_bytes(at: u64, from: u64, count: u64, to: u64, room: u64, moved: u64) i32 {
+    let out: u64 = bytes_out(at, count, false)
+    say(moved, out)
+    if room < out {
+        return TOO_SMALL
+    }
+    go_through(at, from, count, to, out)
+    return 0
+}
+
+// `out` bytes of what is held and of `count` more, and holds the rest
+fn go_through(at: u64, from: u64, count: u64, to: u64, out: u64) {
+    if count == 0 {
+        return
+    }
+    let back: bool = raw::get32(at) != 0
+    let mode: u32 = raw::get32(at + MODE)
+    if mode == crypt::RC4 {
+        mix_by(at + ORDER, from, to, count)
+        return
+    }
+    let cipher: crypt::Blocks = cipher_of(at)
+    if !in_blocks(at) {
+        cipher.mixed(mode, back, at + CHAIN, from, to, count)
+        return
+    }
+    let held: u64 = u64(raw::get32(at + HELD))
+    if held == 0 {
+        cipher.whole(mode, back, at + CHAIN, from, to, out)
+        raw::move_bytes(at + BUFFER, from + out, count - out)
+    } else {
+        var all = List<u8>.new()
+        raw::take(at + BUFFER, held, mut all)
+        raw::take(from, count, mut all)
+        raw::put(to, all[..<usize(out)])
+        cipher.whole(mode, back, at + CHAIN, to, to, out)
+        raw::put(at + BUFFER, all[usize(out)..])
+    }
+    raw::set32(at + HELD, u32(held + count - out))
+}
+
+fn end_cryptor(at: u64, to: u64, room: u64, moved: u64) i32 {
+    say(moved, 0)
+    if !in_blocks(at) {
+        return 0
+    }
+    let size: u64 = u64(raw::get32(at + BLOCK))
+    let held: u64 = u64(raw::get32(at + HELD))
+    let mode: u32 = raw::get32(at + MODE)
+    if raw::get32(at + PADDED) == 0 {
+        if held > 0 {
+            return NOT_WHOLE
+        }
+        return 0
+    }
+    let back: bool = raw::get32(at) != 0
+    if back && held == 0 {
+        return 0
+    }
+    // The block goes through before it is known whether there is room for it, and it isn't undone.
+    let chain: u64 = at + CHAIN
+    let buffer: u64 = at + BUFFER
+    if !back {
+        raw::fill(buffer + held, u8(size - held), size - held)
+        raw::set32(at + HELD, 0)
+    }
+    let made: u64 = chain + crypt::MIXED
+    cipher_of(at).whole(mode, back, chain, buffer, made, size)
+    if room < size {
+        return TOO_SMALL
+    }
+    raw::set32(at + HELD, 0)
+    var left: u64 = size
+    if back {
+        // Only its last byte says how much was filled up. If that can't be, it is taken as text.
+        let last: u64 = u64(raw::get8(made + size - 1))
+        left = held
+        if last >= 1 && last <= size {
+            left = math::min(held, size - last)
+        }
+    }
+    raw::move_bytes(to, made, left)
+    say(moved, left)
+    return 0
+}
+
+fn take_all(at: u64, from: u64, count: u64, to: u64, room: u64, moved: mut u64) i32 {
+    let first: u64 = bytes_out(at, count, false)
+    go_through(at, from, count, to, first)
+    moved.* = first
+    let end: u64 = at + CRYPTOR_BYTES
+    let out: i32 = end_cryptor(at, to + first, room - first, end)
+    moved.* += raw::get64(end)
+    return out
+}

@@ -424,6 +424,9 @@ const ASKS: [50]String = [
 
 fn (r: mut Runner)->name_functions() {
     r->name("rt.digest", raw::at6(digest_step))
+    r->name("rt.mac", raw::at6(mac_step))
+    r->name("rt.derive", raw::at8(derive_key))
+    r->name("rt.cryptor", raw::at8(cryptor_step))
     r->name("rt.curve", raw::at8(curve_step))
     r->name("rt.twisted", raw::at6(twisted_step))
     r->name("rt.rsa", raw::at4(rsa_step))
@@ -511,6 +514,10 @@ fn (r: mut Runner)->name_c_functions(h: Heap) {
     r.m.w.c->give_native("__native_current", raw::at1(co_which))
     r.m.w.c->give_native("__native_time", raw::at1(monotonic))
     r.m.w.c->give_native("__native_errno", raw::at1(errno_at))
+    r.m.w.c->give_native("__native_digest", raw::at6(digest_step))
+    r.m.w.c->give_native("__native_mac", raw::at6(mac_step))
+    r.m.w.c->give_native("__native_derive", raw::at8(derive_key))
+    r.m.w.c->give_native("__native_cryptor", raw::at8(cryptor_step))
     r.m.w.c->give_native("__native_alloc", h.alloc)
     r.m.w.c->give_native("__native_free", h.free)
     r.m.w.c->give_native("__native_room", raw::at1(rt_room))
