@@ -40,14 +40,51 @@ extension CAAnimationDelegate {
 open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     open var timingFunction: CAMediaTimingFunction?, delegate: (any CAAnimationDelegate)?, isRemovedOnCompletion = true, preferredFrameRateRange = CAFrameRateRange.default
     open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = 0, speed: Float = 1, timeOffset: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+    /// Says how far it is, in the place of the clock.
+    @_spi(Modules) public var meter: Meter?
+    /// Who takes it in the place of the layer, to make something else of it.
+    @_spi(Modules) public var taken: ((CALayer, CAAnimation) -> Void)?
     public required override init() { super.init() }
-    public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { (object as? CALayer)?.add(self, forKey: event) }
+    public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
     /// A layer keeps a copy, as it does on an iPhone.
     func copied() -> CAAnimation { let new = Self(); fill(new); return new }
     open func copy(with zone: NSZone?) -> Any { copied() }
     func fill(_ to: CAAnimation) {
         (to.timingFunction, to.delegate, to.isRemovedOnCompletion, to.preferredFrameRateRange) = (timingFunction, delegate, isRemovedOnCompletion, preferredFrameRateRange)
         (to.beginTime, to.duration, to.speed, to.timeOffset, to.repeatCount, to.repeatDuration, to.autoreverses, to.fillMode) = (beginTime, duration, speed, timeOffset, repeatCount, repeatDuration, autoreverses, fillMode)
+        (to.meter, to.taken) = (meter, taken)
+    }
+}
+/// Something that says by itself how far its animations are: an animator, which may be held, turned round, or moved by a finger.
+/// It knows what it changed, and what that was before.
+@_spi(Modules) open class Meter: @unchecked Sendable {
+    public init() {}
+    /// From 0 to 1, and beyond for one that swings
+    open var part: Double { 1 }
+    open var isMoving: Bool { false }
+    private var held: [(layer: CALayer, key: String)] = [], was: [() -> Void] = [], keys: [(layer: CALayer, key: String)] = []
+    public var isEmpty: Bool { held.isEmpty }
+    func holds(_ l: CALayer, _ key: String) { held.append((l, key)) }
+    /// What brings back something that was changed. The layers tell of theirs themselves.
+    public func keep(_ back: @escaping () -> Void) { was.append(back) }
+    func changes(_ l: CALayer, _ key: String, from old: Any?) { keys.append((l, key)); keep { l.show(old, key) } }
+    private var aims: [() -> Void] = []
+    private static func still(_ all: [() -> Void]) { CATransaction.begin(); CATransaction.setDisableActions(true); for one in all { one() }; CATransaction.commit() }
+    /// Nothing moves any more, and all is as it is seen now. What it was to be is still known.
+    @MainActor public func stops() {
+        var all: [(layer: CALayer, key: String)] = [], seen: [() -> Void] = []
+        for one in keys where !all.contains(where: { $0.layer === one.layer && $0.key == one.key }) { all.append(one) }
+        for (l, key) in all { let v = l.presentation()?.shown(key), aim = l.shown(key); seen.append { l.show(v, key) }; aims.append { l.show(aim, key) } }
+        lets()
+        Self.still(seen)
+    }
+    private func lets() { let held = held; self.held = []; for (l, key) in held where l.animation(forKey: key)?.meter === self { l.removeAnimation(forKey: key) } }
+    /// It is over: all is as it was before, as it will be, or as it is seen now.
+    @MainActor public func ends(at p: Double?) {
+        if p == nil, !held.isEmpty { stops() }
+        lets()
+        Self.still(p == 0 ? was.reversed() : p == nil ? [] : aims)
+        (was, keys, aims) = ([], [], [])
     }
 }
 open class CAPropertyAnimation: CAAnimation, @unchecked Sendable {

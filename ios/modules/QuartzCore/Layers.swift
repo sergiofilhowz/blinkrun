@@ -259,7 +259,7 @@ extension CALayerDelegate {
     open func add(_ animation: CAAnimation, forKey key: String?) {
         let own = animation.copied()
         if own.duration == 0 { own.duration = CATransaction.animationDuration() }
-        if own.timingFunction == nil, !(own is CASpringAnimation), let f = CATransaction.animationTimingFunction() { own.timingFunction = f }
+        if own.timingFunction == nil, own.meter == nil, !(own is CASpringAnimation), let f = CATransaction.animationTimingFunction() { own.timingFunction = f }
         if own.beginTime == 0 { own.beginTime = clock(Frame.time); Frame.fresh.append((self, own)) }
         var key = key
         if let t = own as? CATransition {
@@ -269,13 +269,14 @@ extension CALayerDelegate {
         }
         if let key { stop { $0 == key } }
         animations.append((key ?? UUID().uuidString, own))
+        own.meter?.holds(self, animations.last!.key)
         CATransaction.waits(left(own) ?? 0)
         own.delegate?.animationDidStart(own)
         watch(own)
     }
     /// The seconds until an animation is over, if ever.
     private func left(_ a: CAAnimation) -> Double? {
-        guard a.speed != 0, a.whole < 1e7 else { return nil }
+        guard a.speed != 0, a.whole < 1e7, a.meter == nil else { return nil }
         let end = a.whole / Double(a.speed) + a.beginTime, now = Frame.time
         // A clock that stands never comes to it.
         guard clock(now + 1) != clock(now) else { return nil }
@@ -321,6 +322,7 @@ extension CALayerDelegate {
         // A view's own way of coming and going is another one.
         if key == "hidden", delegate != nil { return }
         guard !Self.isQuiet, delegate != nil || isSeen, !CATransaction.disableActions(), let action = action(forKey: key), !(action is NSNull) else { return }
+        (action as? CAAnimation)?.meter?.changes(self, key, from: old)
         if let a = action as? CABasicAnimation, a.isAdditive, a.fromValue == nil, let old, let new = shown(key) {
             // What it is short of where it is to be goes away little by little, whatever else moves it at the same time.
             for (key, from, none) in Self.short(key, old, new) {

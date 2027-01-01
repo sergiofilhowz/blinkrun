@@ -1541,6 +1541,9 @@ static const uint8_t modules_UIKit_Accessibility_swift[] = {
 static const uint8_t modules_UIKit_Animating_swift[] = {
 #embed "../../ios/modules/UIKit/Animating.swift"
 };
+static const uint8_t modules_UIKit_Animators_swift[] = {
+#embed "../../ios/modules/UIKit/Animators.swift"
+};
 static const uint8_t modules_UIKit_Application_swift[] = {
 #embed "../../ios/modules/UIKit/Application.swift"
 };
@@ -2333,6 +2336,7 @@ static const struct {
     {"modules/Testing/Testing.swift", modules_Testing_Testing_swift, sizeof modules_Testing_Testing_swift},
     {"modules/UIKit/Accessibility.swift", modules_UIKit_Accessibility_swift, sizeof modules_UIKit_Accessibility_swift},
     {"modules/UIKit/Animating.swift", modules_UIKit_Animating_swift, sizeof modules_UIKit_Animating_swift},
+    {"modules/UIKit/Animators.swift", modules_UIKit_Animators_swift, sizeof modules_UIKit_Animators_swift},
     {"modules/UIKit/Application.swift", modules_UIKit_Application_swift, sizeof modules_UIKit_Application_swift},
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift},
