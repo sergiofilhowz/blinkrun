@@ -64,12 +64,13 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     case is SecTrust: SecTrustGetTypeID()
     case is SecCertificate: SecCertificateGetTypeID()
     case is SecPolicy: SecPolicyGetTypeID()
+    case is SecAccessControl: SecAccessControlGetTypeID()
     case is SecKey: SecKeyGetTypeID()
     default: unready("CFGetTypeID of a \(type(of: of))")
     }
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
-    let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey"]
+    let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl"]
     guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }

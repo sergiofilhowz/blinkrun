@@ -1,0 +1,52 @@
+1073741824 Optional(<SecAccessControlRef: ak;ock(true);osgn(true);odel(true);okd(true);oa(true)>)
+1073741824 Optional(<SecAccessControlRef: aku;ock(true);osgn(true);odel(true);okd(true);oa(true)>)
+1073741824 Optional(<SecAccessControlRef: ck;ock(true);osgn(true);odel(true);okd(true);oa(true)>)
+1073741825 Optional(<SecAccessControlRef: ak;ock(cpo(DeviceOwnerAuthentication));osgn(cpo(DeviceOwnerAuthentication));odel(true);okd(cpo(DeviceOwnerAuthentication));oa(true)>)
+1073741825 Optional(<SecAccessControlRef: aku;ock(cpo(DeviceOwnerAuthentication));osgn(cpo(DeviceOwnerAuthentication));odel(true);okd(cpo(DeviceOwnerAuthentication));oa(true)>)
+1073741825 Optional(<SecAccessControlRef: ck;ock(cpo(DeviceOwnerAuthentication));osgn(cpo(DeviceOwnerAuthentication));odel(true);okd(cpo(DeviceOwnerAuthentication));oa(true)>)
+1073741826 Optional(<SecAccessControlRef: ak;ock(cbio(pbioc()));osgn(cbio(pbioc()));odel(true);okd(cbio(pbioc()));oa(true)>)
+1073741826 Optional(<SecAccessControlRef: aku;ock(cbio(pbioc()));osgn(cbio(pbioc()));odel(true);okd(cbio(pbioc()));oa(true)>)
+1073741826 Optional(<SecAccessControlRef: ck;ock(cbio(pbioc()));osgn(cbio(pbioc()));odel(true);okd(cbio(pbioc()));oa(true)>)
+1073741840 Optional(<SecAccessControlRef: ak;ock(cup(true));osgn(cup(true));odel(true);okd(cup(true));oa(true)>)
+1073741840 Optional(<SecAccessControlRef: aku;ock(cup(true));osgn(cup(true));odel(true);okd(cup(true));oa(true)>)
+1073741840 Optional(<SecAccessControlRef: ck;ock(cup(true));osgn(cup(true));odel(true);okd(cup(true));oa(true)>)
+3221225472 Optional(<SecAccessControlRef: ak;prp(true);osgn(true);ock(true);okd(true);oa(true);odel(true)>)
+3221225472 Optional(<SecAccessControlRef: aku;prp(true);osgn(true);ock(true);okd(true);oa(true);odel(true)>)
+3221225472 Optional(<SecAccessControlRef: ck;prp(true);osgn(true);ock(true);okd(true);oa(true);odel(true)>)
+2147483648 Optional(<SecAccessControlRef: ak;prp(true);dacl(true)>)
+2147483648 Optional(<SecAccessControlRef: aku;prp(true);dacl(true)>)
+2147483648 Optional(<SecAccessControlRef: ck;prp(true);dacl(true)>)
+2147483649 Optional(<SecAccessControlRef: ak;prp(true);odel(true);oe(true);od(cpo(DeviceOwnerAuthentication))>)
+2147483649 Optional(<SecAccessControlRef: aku;prp(true);odel(true);oe(true);od(cpo(DeviceOwnerAuthentication))>)
+2147483649 Optional(<SecAccessControlRef: ck;prp(true);odel(true);oe(true);od(cpo(DeviceOwnerAuthentication))>)
+2147483656 Optional(<SecAccessControlRef: ak;prp(true);odel(true);oe(true);od(cbio(pbioc()pbioh()))>)
+2147483656 Optional(<SecAccessControlRef: aku;prp(true);odel(true);oe(true);od(cbio(pbioc()pbioh()))>)
+2147483656 Optional(<SecAccessControlRef: ck;prp(true);odel(true);oe(true);od(cbio(pbioc()pbioh()))>)
+3221225473 Optional(<SecAccessControlRef: ak;prp(true);osgn(cpo(DeviceOwnerAuthentication));ock(cpo(DeviceOwnerAuthentication));okd(cpo(DeviceOwnerAuthentication));oa(true);odel(true)>)
+3221225473 Optional(<SecAccessControlRef: aku;prp(true);osgn(cpo(DeviceOwnerAuthentication));ock(cpo(DeviceOwnerAuthentication));okd(cpo(DeviceOwnerAuthentication));oa(true);odel(true)>)
+3221225473 Optional(<SecAccessControlRef: ck;prp(true);osgn(cpo(DeviceOwnerAuthentication));ock(cpo(DeviceOwnerAuthentication));okd(cpo(DeviceOwnerAuthentication));oa(true);odel(true)>)
+3221225488 Optional(<SecAccessControlRef: ak;prp(true);osgn(cup(true));ock(cup(true));okd(cup(true));oa(true);odel(true)>)
+3221225488 Optional(<SecAccessControlRef: aku;prp(true);osgn(cup(true));ock(cup(true));okd(cup(true));oa(true);odel(true)>)
+3221225488 Optional(<SecAccessControlRef: ck;prp(true);osgn(cup(true));ock(cup(true));okd(cup(true));oa(true);odel(true)>)
+0 nil nil Optional(-50) -25300
+0 Optional(false) nil Optional(-50) -25300
+0 Optional(true) nil Optional(-50) -25300
+192 nil nil Optional(-50) -25300
+192 Optional(false) nil Optional(-50) -25300
+192 Optional(true) nil Optional(-50) -25300
+224 nil nil Optional(-50) -25300
+224 Optional(false) nil Optional(-50) -25300
+224 Optional(true) nil Optional(-50) -25300
+256 nil Optional(32) nil 1
+256 Optional(false) Optional(32) nil 1
+256 Optional(true) Optional(32) nil 2
+384 nil Optional(48) nil 3
+384 Optional(false) Optional(48) nil 3
+384 Optional(true) Optional(48) nil 4
+521 nil nil Optional(-50) 4
+521 Optional(false) nil Optional(-50) 4
+521 Optional(true) nil Optional(-50) 4
+4
+6
+7
+exit 0

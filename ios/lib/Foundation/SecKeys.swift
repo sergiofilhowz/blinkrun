@@ -136,7 +136,10 @@ extension _RSANumbers {
 public final class SecKey: NSObject, @unchecked Sendable {
     enum Own { case rsa(_RSANumbers), curve(_Curve, [UInt8], secret: [UInt8]?), twisted([UInt8]) }
     let own: Own
+    /// Who may use it, for one that is in the phone's enclave: it is never given out.
+    public private(set) var _enclave: SecAccessControl?
     init(_ own: Own) { self.own = own }
+    public convenience init(_sealed c: SecAccessControl, _ bits: Int) { let curve = bits == 384 ? _Curve.p384 : .p256, s = curve.newSecret(); self.init(.curve(curve, curve.publicKey(s)!, secret: s)); _enclave = c }
     /// A new one: of RSA with so many bits, or on a curve
     public convenience init?(_rsa bits: Int) { if bits < 512 || bits % 16 != 0 { return nil }; self.init(.rsa(_RSANumbers(bits: bits))) }
     public convenience init?(_curve bits: Int) {
@@ -159,6 +162,7 @@ public final class SecKey: NSObject, @unchecked Sendable {
     var bits: Int { switch own { case .rsa(let n): n.bits; case .curve(let c, _, _): [256, 384, 521][c.rawValue]; case .twisted: 256 } }
     public override var description: String {
         func hex(_ b: [UInt8]) -> String { b.map { ($0 < 16 ? "0" : "") + String($0, radix: 16, uppercase: true) }.joined() }
+        if _enclave != nil { return "<SecKeyRef:('com.apple.setoken') 0x\(String(UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()), radix: 16))>" }
         let at = "addr: 0x" + String(UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()), radix: 16)
         switch own {
         case .rsa(let k): return "<SecKeyRef algorithm id: 1, key type: RSA\(_isSecret ? "Private" : "Public")Key, version: 4, \(bits) bits (block size: \(size)), " + (_isSecret ? "" : "exponent: {hex: \(k.e.reduce("") { $0 + ($0.isEmpty ? String($1, radix: 16) : ($1 < 16 ? "0" : "") + String($1, radix: 16)) }), decimal: \(k.e.reduce(0) { $0 << 8 | UInt64($1) })}, modulus: \(hex(k.n)), ") + at + ">"
@@ -223,7 +227,10 @@ extension SecKey {
     }
 }
 public func SecKeyCopyPublicKey(_ key: SecKey) -> SecKey? { key.open }
-public func SecKeyCopyExternalRepresentation(_ key: SecKey, _ error: SecKeyError?) -> CFData? { Data(key.bytes) as CFData }
+public func SecKeyCopyExternalRepresentation(_ key: SecKey, _ error: SecKeyError?) -> CFData? {
+    if key._enclave != nil { wrong(error, -4, "export not implemented for key \(key)"); return nil }
+    return Data(key.bytes) as CFData
+}
 public func SecKeyGetBlockSize(_ key: SecKey) -> Int { key.size }
 public func SecKeyCopyAttributes(_ key: SecKey) -> CFDictionary? {
     let secret = key._isSecret, rsa: Bool, label: [UInt8]
@@ -232,6 +239,11 @@ public func SecKeyCopyAttributes(_ key: SecKey) -> CFDictionary? {
     var all: [String: Any] = yes.mapValues { NSNumber(value: $0) }
     all["bsiz"] = key.bits; all["esiz"] = key.bits; all["class"] = "keys"; all["kcls"] = secret ? "1" : "0"; all["type"] = rsa ? "42" : "73"
     all["klbl"] = Data(Hashed.sha1.of(label)); all["v_Data"] = Data(key.bytes)
+    if let c = key._enclave {
+        for n in ["asen", "sens", "snrc", "unwp", "vyrc", "v_Data"] { all[n] = nil }
+        for n in ["decr", "extr", "modi"] { all[n] = NSNumber(value: false) }
+        all["next"] = NSNumber(value: true); all["accc"] = c; all["tkid"] = "com.apple.setoken"
+    }
     return all as CFDictionary
 }
 

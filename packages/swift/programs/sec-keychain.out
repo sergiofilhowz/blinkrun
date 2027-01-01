@@ -1,0 +1,295 @@
+-- what is wrong
+add nothing -50 nil
+add no class -50 nil
+get nothing -50 nil
+get no class -50 nil
+set nothing -50
+delete nothing -50
+get none -25300 nil
+delete none -25300
+set none -25300
+add unknown class -25306 nil
+add text for data -50 nil
+add a number for an account 0 nil
+add data for an account 0 nil
+get  0 {accc: <SecAccessControlRef: ak>, acct: data(x), agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: d, sync: 0, tomb: 0}
+delete  0
+add an unknown name -50 nil
+delete  0
+add with a limit 0 nil
+delete  -25300
+add unknown accessible -50 nil
+delete  -25300
+-- passwords
+add class alone 0 nil
+add class alone again -25299 nil
+delete  0
+add no value 0 nil
+get no value 0 nil
+get no value 0 {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}
+add again -25299 nil
+delete  0
+add data 0 data(x)
+add attributes 0 {acct: b, agrp: …, cdat: date, mdat: date, pdmn: ak, svce: s, sync: 0}
+add all 0 {acct: c, agrp: …, cdat: date, crtr: 5, desc: D, gena: data(G), icmt: C, invi: 1, labl: L, mdat: date, nega: 0, pdmn: ck, svce: s, sync: 0, type: 6, v_Data: data(x)}
+add the same with another label -25299 nil
+add another service 0 nil
+get no kind 0 nil
+get no kind said 0 nil
+get  0 data(x)
+get first 0 data(x)
+get all 0 [data(x), data(x), data(x), data(t)]
+get two 0 [{accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: b, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}]
+get limit 1 0 data(x)
+get all no kind 0 []
+get by label 0 data(x)
+get by generic 0 data(x)
+get by creator 0 data(x)
+get by accessible 0 data(x)
+get by value 0 {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}
+set  0
+get  0 data(new)
+set to one there is -25299
+set renamed 0
+get  0 {accc: <SecAccessControlRef: ak>, acct: z, agrp: …, cdat: date, labl: Z, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}
+set with a class -25303
+set nothing 0
+set a kind -25303
+set many 0
+get  0 [{accc: <SecAccessControlRef: ak>, acct: z, agrp: …, cdat: date, labl: many, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: b, agrp: …, cdat: date, labl: many, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ck>, acct: c, agrp: …, cdat: date, crtr: 5, desc: D, gena: data(G), icmt: C, invi: 1, labl: many, mdat: date, musr: data(), nega: 0, pdmn: ck, svce: s, sync: 0, tomb: 0, type: 6}]
+set query with a kind -50
+set query with a limit -50
+delete with a limit -50
+delete with a kind 0
+delete  -25300
+delete many 0
+get left 0 [{accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: t, sync: 0, tomb: 0}]
+delete  0
+-- synced, groups
+add synced 0 nil
+add local 0 nil
+get  0 data(local)
+get  0 data(x)
+get  0 [data(x), data(local)]
+delete  0
+add synced of this device 0 nil
+add shared 0 nil
+get  0 {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}
+delete  0
+-- persistent
+add persistent 0 nil
+0 20 Optional(<67656e70>)
+get by it 0 data(x)
+get by it and a class 0 data(x)
+set by it 0
+delete by it 0
+get gone -25300 nil
+add ref 0 nil
+get ref 0 nil
+get everything 0 {UUID: …, accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, class: genp, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0, v_Data: data(x), v_PersistentRef: …}
+delete  0
+-- controls
+0 Optional(<SecAccessControlRef: ak;dacl(true)>)
+1 Optional(<SecAccessControlRef: ak;od(cpo(DeviceOwnerAuthentication));odel(true);oe(true)>)
+2 Optional(<SecAccessControlRef: ak;od(cbio(pbioc()));odel(true);oe(true)>)
+8 Optional(<SecAccessControlRef: ak;od(cbio(pbioc()pbioh()));odel(true);oe(true)>)
+16 Optional(<SecAccessControlRef: ak;od(cup(true));odel(true);oe(true)>)
+32 Optional(<SecAccessControlRef: ak;od(cwtch(true));odel(true);oe(true)>)
+16402 Optional(<SecAccessControlRef: ak;od(pkofn(1)cup(true)cbio(pbioc()));odel(true);oe(true)>)
+18 Optional(<SecAccessControlRef: ak;od(pkofn(2)cup(true)cbio(pbioc()));odel(true);oe(true)>)
+16384 Optional(<SecAccessControlRef: ak;dacl(true)>)
+nil -50
+nil -50
+nil -50
+true false SecAccessControl
+add with control 0 {accc: <SecAccessControlRef: aku;dacl(true)>, acct: a, agrp: …, cdat: date, mdat: date, pdmn: aku, svce: s, sync: 0}
+add with both -50 nil
+get  0 data(x)
+delete  0
+-- returned
+add two kinds 0 {v_Data: data(x), v_PersistentRef: …}
+get data and ref 0 {UUID: …, accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, class: genp, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0, v_Data: data(x)}
+get  0 data(x)
+get by control 0 data(x)
+get a limit that is none -50 nil
+get a limit of one and a half -26275 nil
+set synced -25299
+get  0 data(x)
+get  0 data(x)
+get 1 0 data(x)
+get text 0 data(x)
+delete  0
+add text for a flag -25299 nil
+add text for a number 0 nil
+add text for bytes 0 nil
+add dates 0 nil
+get  0 [{accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: b, agrp: …, cdat: date, crtr: abcd, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: c, agrp: …, cdat: date, gena: text, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: d, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}]
+delete  0
+add NSString -50 nil
+add empty 0 nil
+get empty 0 data()
+get empty 0 {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0, v_Data: data()}
+delete  0
+add a number for a class -50 nil
+add a number for a ref -50 nil
+get a short ref -50 nil
+get a ref of none -50 nil
+get  -25300 nil
+-- numbers and accessibles
+add  0 nil
+get  0 {accc: <SecAccessControlRef: ak>, acct: 5, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: s, sync: 0, tomb: 0}
+get  -25300 nil
+delete  0
+add ak 0 nil
+add ck 0 nil
+add aku 0 nil
+add cku 0 nil
+add akpu 0 nil
+get  0 {accc: <SecAccessControlRef: aku>, acct: aku, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: aku, svce: s, sync: 0, tomb: 0}
+set accessible 0
+get  0 {accc: <SecAccessControlRef: ck>, acct: aku, agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ck, svce: s, sync: 0, tomb: 0}
+delete  0
+add  0 nil
+add another case 0 nil
+add empty names 0 nil
+add no names -25299 nil
+get empty names 0 [{accc: <SecAccessControlRef: ak>, acct: , agrp: …, cdat: date, mdat: date, musr: data(), pdmn: ak, svce: , sync: 0, tomb: 0}]
+get either case 0 [data(x)]
+get 1 for true -50 nil
+get yes for true -50 nil
+get limit 0 -25300 nil
+get limit -1 0 [data(x)]
+get an unknown name -25303 nil
+get an attribute of another class -25303 nil
+add an attribute of another class -25303 nil
+delete  0
+add  0 nil
+get prompt 0 data(x)
+get protected 0 data(x)
+get no asking 0 data(x)
+set null -50
+get  0 data(x)
+set null label -50
+set both names 0
+get  0 data(x)
+delete  0
+-- of the internet
+add  0 nil
+add again -25299 nil
+add port 0 nil
+add path 0 nil
+add protocol 0 nil
+add way 0 nil
+add realm 0 nil
+add service -25303 nil
+get  0 [{accc: <SecAccessControlRef: ak>, acct: a, agrp: …, atyp: , cdat: date, mdat: date, musr: data(), path: , pdmn: ak, port: 0, ptcl: 0, sdmn: , srvr: example.com, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, atyp: , cdat: date, mdat: date, musr: data(), path: , pdmn: ak, port: 80, ptcl: 0, sdmn: , srvr: example.com, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, atyp: , cdat: date, mdat: date, musr: data(), path: /p, pdmn: ak, port: 0, ptcl: 0, sdmn: , srvr: example.com, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, atyp: , cdat: date, mdat: date, musr: data(), path: , pdmn: ak, port: 0, ptcl: htps, sdmn: , srvr: example.com, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, atyp: http, cdat: date, mdat: date, musr: data(), path: , pdmn: ak, port: 0, ptcl: 0, sdmn: , srvr: example.com, sync: 0, tomb: 0}, {accc: <SecAccessControlRef: ak>, acct: a, agrp: …, atyp: , cdat: date, mdat: date, musr: data(), path: , pdmn: ak, port: 0, ptcl: 0, sdmn: r, srvr: example.com, sync: 0, tomb: 0}]
+get  0 data(x)
+delete  0
+-- keys
+key(1 73 256)
+keys made to stay 0
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+get by tag 0 key(1 73 256)
+get by tag and type 0 key(1 73 256)
+get another type -25300 nil
+get tag as text 0 key(1 73 256)
+the same true
+0 97 true
+keys another of the same tag 0
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+delete by tag 0
+keys none -25300
+keys said outside 0
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 0, drve: 0, edat: date(0.0), encr: 1, esiz: 256, extr: 1, kcls: 0, klbl: 20 bytes, labl: L, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 0, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 0, v_Ref: key(0 73 256), vrfy: 1, vyrc: 0, wrap: 1}
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, labl: L, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+delete  0
+keys both 0
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(pub), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 0, drve: 0, edat: date(0.0), encr: 1, esiz: 256, extr: 1, kcls: 0, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 0, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 0, v_Ref: key(0 73 256), vrfy: 1, vyrc: 0, wrap: 1}
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+delete  0
+keys not to stay -25300
+add ref 0 nil
+add ref again -25299 nil
+add ref with another tag 0 nil
+add ref without a class 0 nil
+add public ref 0 nil
+keys refs 0
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(t2), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(t3), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 0, drve: 0, edat: date(0.0), encr: 1, esiz: 256, extr: 1, kcls: 0, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 0, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 0, v_Ref: key(0 73 256), vrfy: 1, vyrc: 0, wrap: 1}
+set label 0
+get public 0 key(0 73 256)
+get by ref 0 {accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, labl: new, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, vrfy: 0, vyrc: 0, wrap: 0}
+delete by ref 0
+delete  0
+get none -25300 nil
+add data 0 nil
+keys data 0
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, atag: data(com.example.key), bsiz: 0, cdat: date, class: keys, crtr: 0, edat: date(0.0), esiz: 0, kcls: 1, klbl: 0 bytes, mdat: date, musr: data(), pdmn: ak, sdat: date(0.0), sync: 0, tomb: 0, type: 73, v_Ref: key(1 73 256)}
+get  0 key(1 73 256)
+delete  0
+add data alone 0 nil
+keys data alone 0
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, atag: data(com.example.key), bsiz: 0, cdat: date, class: keys, crtr: 0, edat: date(0.0), esiz: 0, kcls: 0, klbl: 0 bytes, mdat: date, musr: data(), pdmn: ak, sdat: date(0.0), sync: 0, tomb: 0, type: 0, v_Data: data(97)}
+get  0 data(97)
+get  0 nil
+delete  0
+add no tag 0 nil
+add 521 0 nil
+{accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: , bsiz: 256, cdat: date, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, vrfy: 0, vyrc: 0, wrap: 0}
+get  0 key(1 73 521)
+delete  0
+add rsa 0 nil
+add rsa public 0 nil
+{accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: , bsiz: 1024, cdat: date, crtr: 0, decr: 1, drve: 0, edat: date(0.0), encr: 0, esiz: 1024, extr: 1, kcls: 1, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 42, unwp: 1, vrfy: 0, vyrc: 0, wrap: 0}
+{accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: , bsiz: 1024, cdat: date, crtr: 0, decr: 1, drve: 0, edat: date(0.0), encr: 1, esiz: 1024, extr: 1, kcls: 0, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 0, snrc: 0, sync: 0, tomb: 0, type: 42, unwp: 0, vrfy: 1, vyrc: 0, wrap: 1}
+get  0 data(140)
+add returned ref 0 key(1 42 1024)
+delete  0
+add data with a ref back 0 key(0 73 256)
+add the same -25299 nil
+add no key 0 nil
+get  0 [key(0 73 256)]
+delete  0
+add symmetric 0 nil
+get  0 {accc: <SecAccessControlRef: ak>, agrp: …, atag: aes, bsiz: 0, cdat: date, crtr: 0, edat: date(0.0), esiz: 0, kcls: 2, klbl: 5 bytes, mdat: date, musr: data(), pdmn: ak, sdat: date(0.0), sync: 0, tomb: 0, type: 0, v_Data: data(0000000000000000000000000000000000000000000000000000000000000000)}
+delete  0
+-- keys that are made
+0 Optional("key(0 73 256)") Optional("key(1 73 256)")
+keys pair 0
+   {UUID: …, accc: <SecAccessControlRef: ak>, agrp: …, asen: 0, atag: data(com.example.key), bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ak, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 1, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+-50
+delete  0
+keys more said 0
+   {UUID: …, accc: <SecAccessControlRef: ck>, agrp: …, asen: 0, atag: text, bsiz: 256, cdat: date, class: keys, crtr: 0, decr: 1, drve: 1, edat: date(0.0), encr: 0, esiz: 256, extr: 1, kcls: 1, klbl: 20 bytes, labl: l, mdat: date, modi: 1, musr: data(), next: 0, pdmn: ck, perm: 1, priv: 1, sdat: date(0.0), sens: 0, sign: 0, snrc: 0, sync: 0, tomb: 0, type: 73, unwp: 1, v_Ref: key(1 73 256), vrfy: 0, vyrc: 0, wrap: 0}
+delete  0
+-- certificates
+add ref 0 nil
+add again -25299 nil
+get  0 certificate(Blinkrun Test Root)
+get  0 {accc: <SecAccessControlRef: dk>, agrp: …, cdat: date, cenc: 3, ctyp: 3, issr: data(54), labl: Blinkrun Test Root, mdat: date, musr: data(), pdmn: dk, pkhh: data(57b87c0a38b8a24815edc0040a73a7017f690113), skid: data(57b87c0a38b8a24815edc0040a73a7017f690113), slnr: data(1ffa9ec301cef2e73a1e611428d6cb366970574a), subj: data(54), sync: 0, tomb: 0}
+get  0 data(436)
+get by label -25300 nil
+delete by ref 0
+add data 0 nil
+get  0 {UUID: …, accc: <SecAccessControlRef: dk>, agrp: …, cdat: date, class: cert, ctyp: 0, issr: data(), labl: L, mdat: date, musr: data(), pdmn: dk, slnr: data(), sync: 0, tomb: 0, v_Ref: certificate(Blinkrun Test Root)}
+delete  0
+get identities -25300 nil
+add labelled 0 nil
+get by label 0 certificate(Blinkrun Test Root)
+get by ref 0 {accc: <SecAccessControlRef: dk>, agrp: …, cdat: date, cenc: 3, ctyp: 3, issr: data(54), labl: my root, mdat: date, musr: data(), pdmn: dk, pkhh: data(57b87c0a38b8a24815edc0040a73a7017f690113), skid: data(57b87c0a38b8a24815edc0040a73a7017f690113), slnr: data(1ffa9ec301cef2e73a1e611428d6cb366970574a), subj: data(54), sync: 0, tomb: 0}
+set  0
+get  0 certificate(Blinkrun Test Root)
+get by number 0 certificate(Blinkrun Test Root)
+get subject contains 0 certificate(Blinkrun Test Root)
+get subject contains another 0 certificate(Blinkrun Test Root)
+get trusted -25300 nil
+get issuers 0 certificate(Blinkrun Test Root)
+add no certificate 0 nil
+get all 0 [certificate(Blinkrun Test Root)]
+add synced 0 nil
+get  0 {accc: <SecAccessControlRef: ck>, agrp: …, cdat: date, cenc: 3, ctyp: 3, issr: data(54), labl: Blinkrun Test Root, mdat: date, musr: data(), pdmn: ck, pkhh: data(57b87c0a38b8a24815edc0040a73a7017f690113), skid: data(57b87c0a38b8a24815edc0040a73a7017f690113), slnr: data(1ffa9ec301cef2e73a1e611428d6cb366970574a), subj: data(54), sync: 1, tomb: 0}
+delete  0
+exit 0

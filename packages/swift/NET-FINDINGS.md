@@ -81,3 +81,20 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(URLError(.timedOut))                 // `URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)")` on a Mac; here without what is around it
    do { throw URLError(.timedOut) } catch { print(error) }   // `Error Domain=NSURLErrorDomain Code=-1001 "(null)"`, as here
    ```
+
+11. An initializer that may fail can't be taken with `!` by another of the same type: the compiler ends with `index 5 is out of range` in `make/layout.kova:569`:
+
+   ```swift
+   class A { let n: Int; init(_ n: Int) { self.n = n }; convenience init?(if n: Int) { if n < 0 { return nil }; self.init(n) }; convenience init() { self.init(if: 5)! } }
+   print(A().n)                               // 5
+   ```
+
+12. A tuple of places can't have one behind `?`: the compiler ends with `integer overflow` in `make/place.kova:118`:
+
+   ```swift
+   class A { var n = 0 }
+   let a: A? = A()
+   var k = 0
+   (a?.n, k) = (1, 2)
+   print(a!.n, k)                             // 1 2
+   ```
