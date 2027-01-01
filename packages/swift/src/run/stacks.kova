@@ -29,6 +29,8 @@ struct Stack {
     uncut: u64,
     actor: u64,
     errno: u64,
+    // How long it has worked, in nanoseconds of the processor
+    worked: u64,
 }
 
 struct Alarm {
@@ -79,6 +81,7 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
                 uncut: 0,
                 actor: 0,
                 errno: 0,
+                worked: 0,
             },
         )
         id = u32(r.stacks.len())
@@ -91,6 +94,7 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
     r.stacks[i].uncut = 0
     r.stacks[i].actor = 0
     r.stacks[i].errno = 0
+    r.stacks[i].worked = 0
     r.stacks[i].parked = false
     r.stacks[i].woken = false
     r.stacks[i].ended = false
@@ -127,6 +131,38 @@ fn (r: mut Runner)->go_to(id: u32) {
     set_kept(SERIAL, s.serial)
     set_kept(WATCHED, s.at)
     set_kept(WATCHED + 8, s.at + s.bytes)
+    if r.timed {
+        r.since = r.processor_time()
+    }
+}
+
+const CLOCK: u64 = 228
+
+const OF_THE_PROCESS: u64 = 2
+
+// How long the program has worked, in nanoseconds of the processor
+fn (r: Runner).processor_time() u64 {
+    raw::system(CLOCK, OF_THE_PROCESS, r.time_at, 0, 0, 0, 0)
+    return raw::get64(r.time_at) * 1_000_000_000 + raw::get64(r.time_at + 8)
+}
+
+// How long the stack with a number of its own has worked
+fn (r: mut Runner)->worked(serial: u64) u64 {
+    let me: usize = usize(kept(CURRENT)) - 1
+    if !r.timed {
+        r.time_at = raw::pages(16, false)
+        r.timed = true
+        r.stacks[0].worked = r.processor_time()
+    } else {
+        r.stacks[me].worked += r.processor_time() - r.since
+    }
+    r.since = r.processor_time()
+    for one in r.stacks {
+        if one.serial == serial && !one.ended {
+            return one.worked
+        }
+    }
+    return 0
 }
 
 // A stack for a closure, which this one keeps until it has ended; what it is to have, or 0.
@@ -291,6 +327,9 @@ fn (r: mut Runner)->set_alarm(a: Alarm) {
 // the time that one waits for.
 fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
     let me: usize = usize(kept(CURRENT)) - 1
+    if r.timed {
+        r.stacks[me].worked += r.processor_time() - r.since
+    }
     r.stacks[me].pointer = kept(TASK_STACK)
     r.stacks[me].job = kept(JOB)
     r.stacks[me].uncut = kept(UNCUT)

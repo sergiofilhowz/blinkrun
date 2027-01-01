@@ -288,10 +288,17 @@ pub struct Solver {
     loose: bool,
     // The nodes of what is written to
     places: List<u32>,
+    // A way that leaves some parameter of a generic open isn't taken.
+    firm: bool,
     // Something has been looked up by a `WritableKeyPath`.
     writes: bool,
     // What lists are of that take whatever goes there from others
     wide: List<u32>,
+    // Those of them that are in a set
+    of_sets: List<u32>,
+    // What isn't to be what goes there, which was tried, and that type; or 0
+    held: u32,
+    held_from: u32,
     // `.blue.opacity(0.5)` has been tried as a chain that stays in one type (1), and as one that
     // ends in another (2).
     chain: u8,
@@ -347,8 +354,12 @@ pub fn Solver.new(base: u32) Solver {
         steps: 0,
         loose: false,
         places: List<u32>.new(),
+        firm: false,
         writes: false,
         wide: List<u32>.new(),
+        of_sets: List<u32>.new(),
+        held: 0,
+        held_from: 0,
         chain: 0,
         exact: false,
         numbers: false,
@@ -404,7 +415,8 @@ const SC_VALUE: u32 = 4
 
 const SC_CURRIED: u32 = 0
 
-const SCORES: [13]u32 = [
+const SCORES: [14]u32 = [
+    SC_BARRED,
     SC_WAITS,
     SC_DISFAVORED,
     SC_VIA_OPTIONAL,
@@ -1663,6 +1675,17 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                 } else if w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) && w.is_wide(q) {
                     // `let all: [Any] = Array(numbers)`: of `Any`, or of what goes there
                     w->add(Program.plain(Ck.Element, p, q, 0, 0, node))
+                } else if (
+                    !w.types.has(p, HAS_VAR)
+                    && w.types.has(q, HAS_VAR)
+                    && w.unwrapped(q) != 0
+                    && w.unwrapped(p) == 0
+                ) {
+                    // `[String]` where a `[T?]` is asked for
+                    w->cost(SC_UPCAST)
+                    if !w->relate(p, q, Ck.Convert, node) {
+                        return false
+                    }
                 } else if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {
                     if !w->relate_parts(p, q, node) {
                         return false

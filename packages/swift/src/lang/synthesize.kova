@@ -480,7 +480,11 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     var wanted: u32 = 0
     w.env = w->generics_of(d.parent)
     if pattern.kind == Nk.PatternTyped {
-        wanted = w->type_at(pattern.b, d.parent)
+        var ctx: u32 = d.parent
+        if ctx == 0 {
+            ctx = decl
+        }
+        wanted = w->type_at(pattern.b, ctx)
     }
     var call: u32 = w.wrappers.get(decl) ?? 0
     if call == 0 {
