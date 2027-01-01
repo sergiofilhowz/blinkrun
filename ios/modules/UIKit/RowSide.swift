@@ -49,6 +49,8 @@ import CoreGraphics
     public var held = false, from: CGFloat = 0
     /// The buttons come out from under the row, and not by themselves.
     public var attached = false
+    /// In a table all are as wide as the widest, and the line over the row isn't theirs.
+    var isOfTable = false
     /// `done`: once nobody can press one any more.
     public init(_ key: ObjectIdentifier, right: Bool, full: Bool, _ b: [Button], done: @escaping () -> Void = {}) {
         (self.key, self.right, self.full, buttons, self.done) = (key, right, full, b, done)
@@ -66,7 +68,8 @@ import CoreGraphics
     private var broad: CGFloat { buttons.reduce(60) { max($0, words($1).1.size.width) } }
     private func words(_ b: Button) -> (NSAttributedString, TextLines) { let s = NSAttributedString(string: b.title, attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
     private static let look = Symbol.Look(size: 13), large = Symbol.Look(size: 17.5, weight: 0.23)
-    private func width(_ b: Button, _ r: CGRect) -> CGFloat {
+    private func width(_ b: Button, _ r: CGRect) -> CGFloat { isOfTable && !isTall(r) ? buttons.reduce(0) { max($0, own($1, r)) } : own(b, r) }
+    private func own(_ b: Button, _ r: CGRect) -> CGFloat {
         if isTall(r) { return broad }
         if b.title.isEmpty { return 60 }
         let w = words(b).1.size.width, p = b.size(Self.look).width
@@ -99,10 +102,17 @@ import CoreGraphics
         var x: CGFloat = 10.333, out: [CGRect] = []
         for (i, b) in buttons.enumerated() {
             let w = width(b, r) + (i == 0 ? more : 0), at = x + (attached ? min(0, d - all) : 0)
-            out.append(CGRect(x: right ? r.maxX - at - w : r.minX + at, y: r.minY + 4, width: w, height: r.height - 8))
+            out.append(CGRect(x: right ? r.maxX - at - w : r.minX + at, y: r.minY + (isOfTable ? 14 / 3.0 : 4), width: w, height: r.height - (isOfTable ? 9 : 8)))
             x += w + 10
         }
         return out
+    }
+    /// Where their titles are
+    func titles(_ r: CGRect) -> [CGRect] {
+        zip(buttons, places(r)).map { b, place in
+            let s = words(b).1.size, p = b.size(Self.look).width, x = place.midX - s.width / 2 + (b.hasPicture ? (p + 5) / 2 : 0)
+            return CGRect(x: x, y: place.midY - s.height / 2, width: s.width, height: s.height)
+        }
     }
     public func button(at p: CGPoint, _ r: CGRect) -> Int? { places(r).firstIndex { $0.insetBy(dx: -5, dy: -4).contains(p) } }
 
@@ -155,7 +165,7 @@ extension Looks {
         list.fill(capsule(CGRect(x: p.x - 5.5, y: p.y - 0.833, width: 11, height: 1.667)), .color(CGColor(gray: 1, alpha: 1)))
     }
     /// Three lines, to hold a row by.
-    @_spi(Modules) public static func handle(into list: DisplayList, at p: CGPoint, _ t: UITraitCollection) {
-        for i in -1...1 { list.fill(.rect(CGRect(x: p.x - 10.667, y: p.y + CGFloat(i) * 4.667 - 0.667, width: 21.333, height: 1.333)), .color(ink(.tertiaryLabel, t))) }
+    @_spi(Modules) public static func handle(into list: DisplayList, at p: CGPoint, wide: CGFloat = 21.333, thick: CGFloat = 1.333, apart: CGFloat = 4.667, _ t: UITraitCollection) {
+        for i in -1...1 { list.fill(.rect(CGRect(x: p.x - wide / 2, y: p.y + CGFloat(i) * apart - thick / 2, width: wide, height: thick)), .color(ink(.tertiaryLabel, t))) }
     }
 }

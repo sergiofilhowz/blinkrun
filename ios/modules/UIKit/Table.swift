@@ -32,6 +32,7 @@ import CoreGraphics
     private var pools: [String: [UITableViewCell]] = [:], kinds: [String: UITableViewCell.Type] = [:]
     private var headPools: [String: [UITableViewHeaderFooterView]] = [:], headKinds: [String: UITableViewHeaderFooterView.Type] = [:]
     private(set) lazy var sides = Asides(self)
+    private lazy var menus = RowMenus(self)
     private(set) lazy var carrier = Carrier(self)
     private var laidWidth: CGFloat = 0
 
@@ -378,7 +379,8 @@ import CoreGraphics
     func lines(of c: UITableViewCell) {
         guard let i = indexPath(for: c) ?? nil, let p = parts?[i.section] else { return c.lines(top: false, bottom: false, whole: false) }
         guard separatorStyle != .none else { return c.lines(top: false, bottom: false, whole: false) }
-        let last = i.row == p.rows.count - 1, next = cells[IndexPath(row: i.row + 1, section: i.section)], bare = c.isMarked || !last && next?.isMarked == true && !edits || c.isSwiped || c.isCarried
+        let last = i.row == p.rows.count - 1, next = cells[IndexPath(row: i.row + 1, section: i.section)], bare = c.isMarked || !last && next?.isMarked == true && !edits || c.isCarried
+        c.isLast = last
         switch style {
         case .plain: c.lines(top: false, bottom: !bare && !(last && p.foot > 0), whole: false)
         case .grouped: c.lines(top: i.row == 0 && !c.isMarked, bottom: !bare, whole: last)
@@ -407,7 +409,7 @@ import CoreGraphics
         UIView.performWithoutAnimation {
             v = head ? parts![s].asksHead ? told?.tableView(self, viewForHeaderInSection: s) : nil : parts![s].asksFoot ? told?.tableView(self, viewForFooterInSection: s) : nil
             if v == nil, let t = head ? parts![s].title : parts![s].under {
-                let h = dequeueReusableHeaderFooterView(withIdentifier: "\0") ?? UITableViewHeaderFooterView(reuseIdentifier: nil)
+                let h = UITableViewHeaderFooterView(reuseIdentifier: nil)
                 h.table = self
                 (h.isFoot, h.isOwn) = (!head, true)
                 h.textLabel?.text = t
@@ -420,7 +422,7 @@ import CoreGraphics
     /// How high it says it is, if it does: one of an app's by what it ties in it, one of the table's by its words.
     private func fit(_ v: UIView, _ s: Int) -> CGFloat? {
         guard let h = v as? UITableViewHeaderFooterView else { return nil }
-        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? 35 : 53 / 3.0) }
+        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
         let t = h.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         return t > 0 ? snap(t) : nil
     }
@@ -542,7 +544,7 @@ import CoreGraphics
         defer { NotificationCenter.default.post(name: Self.selectionDidChangeNotification, object: self) }
         if many, picked.contains(i) { return deselect(i) }
         guard let to = told == nil ? i : told!.tableView(self, willSelectRowAt: i) else { return }
-        if !many { for old in picked.sorted() where old != to { deselect(old) } }
+        if !many { for old in picked.sorted() where old != to { if told?.tableView(self, willDeselectRowAt: old) != nil || told == nil { deselect(old) } } }
         selectRow(at: to, animated: false, scrollPosition: .none)
         told?.tableView(self, didSelectRowAt: to)
         if !edits, told?.tableView(self, canPerformPrimaryActionForRowAt: to) == true { told?.tableView(self, performPrimaryActionForRowAt: to) }
@@ -565,7 +567,7 @@ import CoreGraphics
         down = i
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { menus.touched(i, at: p) }; light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -581,6 +583,7 @@ import CoreGraphics
     }
     private func dim(animated: Bool) {
         waits?.invalidate(); waits = nil
+        menus.left()
         guard let i = down else { return }
         down = nil
         guard isLit else { return }
@@ -631,15 +634,17 @@ import CoreGraphics
         if let h = tableHeaderView { inside.append(h) }
         for s in Set(cells.keys.map(\.section)).union(heads.keys).union(feet.keys).sorted() {
             if let h = heads[s] { inside.append(h) }
-            for i in cells.keys.filter({ $0.section == s }).sorted() { let c = cells[i]!; inside.append(c); if let a = sides.aside(of: c) { inside.append(a) } }
+            inside += cells.keys.filter { $0.section == s }.sorted().map { cells[$0]! }
             if let f = feet[s] { inside.append(f) }
         }
         if let f = tableFooterView { inside.append(f) }
-        return AskedPart(.table, inside)
+        var p = AskedPart(.table, inside)
+        p.after = Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
+        return p
     }
 }
 
-extension UITableView: Rowed {
+extension UITableView: Menued {
     func rowPath(at p: CGPoint) -> IndexPath? { indexPathForRow(at: p) }
     func rowFace(_ i: IndexPath) -> (any Face)? { cells[i] }
     func rowPath(of v: UIView) -> IndexPath? { (v as? UITableViewCell).flatMap { indexPath(for: $0) } }
@@ -649,8 +654,8 @@ extension UITableView: Rowed {
         let name = leading ? "tableView:leadingSwipeActionsConfigurationForRowAt:" : "tableView:trailingSwipeActionsConfigurationForRowAt:"
         if toldSays.has(name), let c = leading ? delegate!.tableView(self, leadingSwipeActionsConfigurationForRowAt: i) : delegate!.tableView(self, trailingSwipeActionsConfigurationForRowAt: i) { return c }
         guard !leading, sourceSays.has("tableView:commit:forRowAt:"), styleOf(i) == .delete else { return nil }
-        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? "Delete") { [weak self] _, cell, done in
-            guard let self, let c = cell as? UITableViewCell, let now = self.indexPath(for: c) else { return done(false) }
+        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? "Delete") { [weak self, weak cell = cells[i]] _, _, done in
+            guard let self, let cell, let now = self.indexPath(for: cell) else { return done(false) }
             dataSource.tableView(self, commit: .delete, forRowAt: now)
             done(true)
         }
@@ -659,9 +664,15 @@ extension UITableView: Rowed {
     func rowSwipes(_ i: IndexPath, began: Bool) {
         if let c = cells[i] { lines(around: c) }
         guard !isEditing else { return }
+        // Nothing is chosen any more, and nobody is told.
+        if began { for i in picked { cells[i]?.setSelected(false, animated: false) }; picked = [] }
         if began { delegate?.tableView(self, willBeginEditingRowAt: i) } else { delegate?.tableView(self, didEndEditingRowAt: i) }
     }
-    func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { isEditing && cells[i].map { c in c.handlePlace?.contains(convert(p, to: c)) == true } == true }
+    func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { edits ? nil : delegate?.tableView(self, contextMenuConfigurationForRowAt: i, point: p) }
+    func rowsLetGo() { dim(animated: false) }
+    func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForHighlightingContextMenuWithConfiguration: c) }
+    func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.tableView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.tableView(self, willEndContextMenuInteraction: c, animator: a) } }
+    func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { isEditing && sides.open == nil && cells[i].map { c in c.handlePlace?.contains(convert(p, to: c)) == true } == true }
     func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
         // The place whose middle is nearest, among those that it can have
         let near = indexPathsForVisibleRows ?? []

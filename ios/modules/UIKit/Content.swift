@@ -244,7 +244,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     private enum Role { case none, cell, plain, grouped, head, side, button }
     private var role = Role.none
     /// The colour it has as long as an app gives it none.
-    private let usual: UIColor?
+    private var usual: UIColor?
     private init(_ r: Role, _ c: UIColor?, corner: CGFloat = 0) { (role, backgroundColor, usual, cornerRadius) = (r, c, c, corner) }
     public static func clear() -> Self { Self(.none, .clear) }
     /// In a list it is as the list's own are; by itself as in a plain one.
@@ -258,7 +258,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     public static func listSidebarCell() -> Self { Self(.side, .clear, corner: 26) }
     public static func listSidebarHeader() -> Self { Self(.head, .clear, corner: 26) }
     public static func listAccompaniedSidebarCell() -> Self { Self(.side, .clear, corner: 26) }
-    func inList(grouped: Bool) -> Self { var c = self; if role == .cell, c.backgroundColor == .systemBackground { c.backgroundColor = grouped ? .secondarySystemGroupedBackground : .systemBackground }; return c }
+    func inList(grouped: Bool) -> Self { var c = self; if role == .cell, c.backgroundColor == .systemBackground { c.backgroundColor = grouped ? .secondarySystemGroupedBackground : .systemBackground; c.usual = c.backgroundColor }; return c }
     public func resolvedBackgroundColor(for tint: UIColor) -> UIColor { let c = backgroundColor ?? tint; return backgroundColorTransformer?(c) ?? c }
     public func resolvedStrokeColor(for tint: UIColor) -> UIColor { let c = strokeColor ?? tint; return strokeColorTransformer?(c) ?? c }
     public func updated(for state: any UIConfigurationState) -> Self {

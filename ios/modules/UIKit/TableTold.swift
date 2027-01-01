@@ -67,6 +67,11 @@ extension UITableViewDataSourcePrefetching { public func tableView(_ t: UITableV
     func tableView(_ t: UITableView, targetIndexPathForMoveFromRowAt: IndexPath, toProposedIndexPath: IndexPath) -> IndexPath
     func tableView(_ t: UITableView, indentationLevelForRowAt: IndexPath) -> Int
     func tableView(_ t: UITableView, contextMenuConfigurationForRowAt: IndexPath, point: CGPoint) -> UIContextMenuConfiguration?
+    func tableView(_ t: UITableView, previewForHighlightingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview?
+    func tableView(_ t: UITableView, previewForDismissingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview?
+    func tableView(_ t: UITableView, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating)
+    func tableView(_ t: UITableView, willDisplayContextMenu: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?)
+    func tableView(_ t: UITableView, willEndContextMenuInteraction: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?)
     func tableView(_ t: UITableView, selectionFollowsFocusForRowAt: IndexPath) -> Bool
     func tableView(_ t: UITableView, canFocusRowAt: IndexPath) -> Bool
     func tableView(_ t: UITableView, shouldBeginMultipleSelectionInteractionAt: IndexPath) -> Bool
@@ -108,6 +113,11 @@ extension UITableViewDelegate {
     public func tableView(_ t: UITableView, targetIndexPathForMoveFromRowAt: IndexPath, toProposedIndexPath i: IndexPath) -> IndexPath { i }
     public func tableView(_ t: UITableView, indentationLevelForRowAt: IndexPath) -> Int { 0 }
     public func tableView(_ t: UITableView, contextMenuConfigurationForRowAt: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? { nil }
+    public func tableView(_ t: UITableView, previewForHighlightingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
+    public func tableView(_ t: UITableView, previewForDismissingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
+    public func tableView(_ t: UITableView, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating) {}
+    public func tableView(_ t: UITableView, willDisplayContextMenu: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
+    public func tableView(_ t: UITableView, willEndContextMenuInteraction: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
     public func tableView(_ t: UITableView, selectionFollowsFocusForRowAt: IndexPath) -> Bool { false }
     public func tableView(_ t: UITableView, canFocusRowAt: IndexPath) -> Bool { true }
     public func tableView(_ t: UITableView, shouldBeginMultipleSelectionInteractionAt: IndexPath) -> Bool { false }
