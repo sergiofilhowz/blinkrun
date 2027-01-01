@@ -430,6 +430,7 @@ fn (m: mut Maker)->modifies(r: Request) bool {
 
 // Begins to do what an accessor says in the function that uses it: the frame of that.
 fn (m: mut Maker)->open_accessor(r: Request, args: []Val, self: Val) usize {
+    m->prepare(r.decl)
     let at: usize = m.at
     var kept = List<Val>.new()
     for one in args {
