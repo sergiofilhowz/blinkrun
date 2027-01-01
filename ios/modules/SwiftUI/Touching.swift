@@ -502,7 +502,7 @@ extension Box {
         if let next = rivals.compactMap({ $0.kept ? nil : $0.wants() }).min() {
             let wait = lifted ? next : next - now.timeIntervalSince(began)
             // What is due already is told as soon as this is done, and not again after that.
-            if wait > 0 || phase != .waited { timer = Timer.scheduledTimer(withTimeInterval: max(0.001, wait), repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.go(.waited, self.last) } } }
+            if wait > 0 || phase != .waited { timer = Timer.inAnyMode(withTimeInterval: max(0.001, wait), repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.go(.waited, self.last) } } }
         } else if lifted { rivals = [] }
     }
 }
