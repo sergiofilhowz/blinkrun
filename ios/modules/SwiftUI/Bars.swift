@@ -819,7 +819,10 @@ final class ScreenBox: Box, Drawn {
             if ground == nil, let said = UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) {
                 let top = canvas?.view.bounds.minY ?? frame.minY
                 if let said { list.fill(.rect(CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)), .color(said)) }
-            } else if share > 0, ground == nil { list.scrolled(under: CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000), share, dark: scheme.map { $0 == .dark } ?? dark, over: !dark, scale: pen.scale) }
+            } else if share > 0, ground == nil, !Box.goesOn(own, edge) {
+                let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000)
+                switch own.first?.node?.firstScroll?.env.edges[.top] { case .hidden: break; case .soft: list.softened(under: CGRect(x: frame.minX, y: 0, width: frame.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, share, dark: dark, over: over, scale: pen.scale) }
+            }
             if let big, gone < tall {
                 list.save()
                 if gone > 0 { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: tall))) }
@@ -918,9 +921,7 @@ extension ScrollNode.ScrollBox {
         guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return }
         let r = view.convert(view.bounds, to: canvas?.view), dark = env.colorScheme == .dark, top = w.safeAreaInsets.top
         guard view.convert(view.bounds, to: w).minY < 0.5, top > 0 else { return }
-        for y in [0.834, 0.726, 0.645, 0.581, 0.511, 0.435, 0.334, 0.172] {
-            pen.list.backdrop([.blur(1.2), .tone(dark ? ListTone(1, [0.0039, 0.877, 0, 0]) : ListTone(1, [0.0386, 0.9614, 0, 0]))], in: .rect(CGRect(x: r.minX - 8, y: r.minY - 40, width: r.width + 16, height: top * y + 40)))
-        }
+        switch env.edges[.top] { case .hidden: break; case .hard: pen.list.scrolled(under: CGRect(x: r.minX - 2, y: r.minY - 40, width: r.width + 4, height: top + 40), 1, dark: dark, scale: pen.scale); default: pen.list.softened(under: CGRect(x: r.minX, y: r.minY, width: r.width, height: top), far: 40, dark: dark) }
     }
 }
 extension UIScrollView {

@@ -2090,6 +2090,9 @@ static const uint8_t modules_SwiftUI_Dragging_swift[] = {
 static const uint8_t modules_SwiftUI_Drawing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Drawing.swift"
 };
+static const uint8_t modules_SwiftUI_Edges_swift[] = {
+#embed "../../ios/modules/SwiftUI/Edges.swift"
+};
 static const uint8_t modules_SwiftUI_Finer_swift[] = {
 #embed "../../ios/modules/SwiftUI/Finer.swift"
 };
@@ -3413,6 +3416,7 @@ static const struct {
     {"modules/SwiftUI/Doing.swift", modules_SwiftUI_Doing_swift, sizeof modules_SwiftUI_Doing_swift},
     {"modules/SwiftUI/Dragging.swift", modules_SwiftUI_Dragging_swift, sizeof modules_SwiftUI_Dragging_swift},
     {"modules/SwiftUI/Drawing.swift", modules_SwiftUI_Drawing_swift, sizeof modules_SwiftUI_Drawing_swift},
+    {"modules/SwiftUI/Edges.swift", modules_SwiftUI_Edges_swift, sizeof modules_SwiftUI_Edges_swift},
     {"modules/SwiftUI/Finer.swift", modules_SwiftUI_Finer_swift, sizeof modules_SwiftUI_Finer_swift},
     {"modules/SwiftUI/Focusing.swift", modules_SwiftUI_Focusing_swift, sizeof modules_SwiftUI_Focusing_swift},
     {"modules/SwiftUI/Gauges.swift", modules_SwiftUI_Gauges_swift, sizeof modules_SwiftUI_Gauges_swift},

@@ -39,6 +39,39 @@ extension EnvironmentValues {
     public var menuIndicatorVisibility: Visibility { get { told("menuSign") ?? .automatic } set { self[told: "menuSign"] = [newValue] } }
 }
 
+// MARK: A long list's letters, and things put elsewhere
+
+extension View {
+    /// What stands at the side of a list for this section: a finger there goes to it.
+    public nonisolated func sectionIndexLabel(_ t: Text?) -> some View { kept("sectionIndexLabel", t as Any) }
+    public nonisolated func sectionIndexLabel<S: StringProtocol>(_ s: S?) -> some View { kept("sectionIndexLabel", s.map { Text($0) } as Any) }
+    public nonisolated func listSectionIndexVisibility(_ v: Visibility) -> some View { kept("indexVisibility", v) }
+}
+/// What was put where: in front of another, or behind all
+public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable> {
+    public struct Destination { public enum Position { case before(ItemID), end }; public let position: Position, collectionID: CollectionID }
+    public let sources: [ItemID], destination: Destination
+}
+extension DynamicViewContent {
+    public nonisolated func reorderable<ID: Hashable>(collectionID: ID) -> some DynamicViewContent { kept("onDrag", Offer(provider: { unready("carrying something to another place of a reorderContainer") }, preview: nil, reorders: true)) }
+    public nonisolated func reorderable() -> some DynamicViewContent { reorderable(collectionID: 0) }
+}
+extension View {
+    /// Things in it may be carried to other places. They stand where they are; who takes one up hears that this isn't ready.
+    public nonisolated func reorderContainer<Item: Identifiable, ID: Hashable>(for: Item.Type, in: ID.Type, isEnabled: Bool = true, move: @escaping (ReorderDifference<Item.ID, ID>) -> Void) -> some View { kept("reorders", isEnabled) }
+}
+
+// MARK: The dots under pages
+
+public protocol IndexViewStyle {}
+public struct PageIndexViewStyle: IndexViewStyle {
+    public struct BackgroundDisplayMode: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), interactive = Self(own: 1), always = Self(own: 2), never = Self(own: 3) }
+    let ground: BackgroundDisplayMode
+    public init(backgroundDisplayMode: BackgroundDisplayMode = .automatic) { ground = backgroundDisplayMode }
+}
+extension IndexViewStyle where Self == PageIndexViewStyle { public static var page: Self { Self() }; public static func page(backgroundDisplayMode: PageIndexViewStyle.BackgroundDisplayMode) -> Self { Self(backgroundDisplayMode: backgroundDisplayMode) } }
+extension View { public nonisolated func indexViewStyle<S: IndexViewStyle>(_ s: S) -> some View { kept("indexViewStyle", s) } }
+
 // MARK: The environment
 
 /// How much what lies behind something stands out, as a row's that is chosen.

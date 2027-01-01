@@ -414,6 +414,7 @@ final class PagesBox: Around, Drawn {
     func look(_ pen: Pen) {
         own.write(pen)
         let dots = dots()
+        if let s: PageIndexViewStyle = env.told("indexViewStyle"), s.ground == .always { unready("the ground behind a page's dots") }
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
         Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: at, on: CGColor(gray: 1, alpha: 1), off: CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
     }
