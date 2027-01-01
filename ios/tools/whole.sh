@@ -248,7 +248,7 @@ else
     pids=()
     # Tests of the packages read fonts/ (docs/SUITES.md), which git doesn't know and so isn't there: many pass without having looked.
     # shellcheck disable=SC2046
-    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
+    { away vps $(of 'example said suites') & pids+=($!); away vps2 $(of 'types c refused cases') & pids+=($!); }
     # shellcheck disable=SC2207
     parts=($(of 'embedded programs offline tests'))
     # The tests want some of this machine, too.

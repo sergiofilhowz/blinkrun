@@ -63,7 +63,8 @@ const HELP: String = """
       --timeout <seconds>              limit of a test (default: 60)
       --output <folder>                results.json and junit.xml go there too, and what tests attach: to
                                        attachments/<Class.test>, where a test that passed leaves only what it
-                                       keeps always
+                                       keeps always, and one that fails as it drives the app also the screen
+                                       and all that was on it
       TEST_RUNNER_<NAME>=value         around the command does what -e does, as with xcodebuild
 
     """
