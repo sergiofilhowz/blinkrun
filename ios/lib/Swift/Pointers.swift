@@ -73,18 +73,33 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     }
     func initialize(to value: Pointee) { _store(_address, value) }
     func initialize(repeating value: Pointee, count: Int) {
+        if count > 32, _isPlain(Pointee.self) {
+            // What is written is copied after itself, twice as much each time, but no more at once than what stays near the processor.
+            let all = count * _stride(Pointee.self)
+            var done = 16 * _stride(Pointee.self), i = 0
+            while i < 16 { _store(_address + i * _stride(Pointee.self), value); i += 1 }
+            while done < all {
+                let more = Swift.min(done, all - done, 1 << 15)
+                _copyBytes(_address + done, _address, more)
+                done += more
+            }
+            return
+        }
         var i = 0
         while i < count { _store(_address + i * _stride(Pointee.self), value); i += 1 }
     }
     func initialize(from source: UnsafePointer<Pointee>, count: Int) {
+        if count > 0, _isPlain(Pointee.self) { return _copyBytes(_address, source._address, count * _stride(Pointee.self)) }
         var i = 0
         while i < count { _store(_address + i * _stride(Pointee.self), source[i]); i += 1 }
     }
     func update(repeating value: Pointee, count: Int) {
+        if _isPlain(Pointee.self) { return initialize(repeating: value, count: count) }
         var i = 0
         while i < count { self[i] = value; i += 1 }
     }
     func update(from source: UnsafePointer<Pointee>, count: Int) {
+        if count > 0, _isPlain(Pointee.self) { return _copyBytes(_address, source._address, count * _stride(Pointee.self)) }
         if source._address >= _address {
             var i = 0
             while i < count { self[i] = source[i]; i += 1 }
@@ -280,6 +295,7 @@ typealias AutoreleasingUnsafeMutablePointer = UnsafeMutablePointer
     func storeBytes<T>(of value: T, toByteOffset offset: Int = 0, as type: T.Type) { _store(_from + offset, value) }
     func copyMemory(from source: UnsafeRawBufferPointer) { _copyBytes(_from, source._from, source.count) }
     func copyBytes<C: Collection>(from source: C) where C.Element == UInt8 {
+        if source.withContiguousStorageIfAvailable({ if $0.count > 0 { _copyBytes(_from, $0._from, $0.count) } }) != nil { return }
         var i = 0
         for one in source { _store(_from + i, one); i += 1 }
     }

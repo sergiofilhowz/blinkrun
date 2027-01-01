@@ -89,6 +89,8 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(A().n)                               // 5
    ```
 
+   Every `ServerBootstrap(group:)`, `ClientBootstrap(group:)` and `DatagramBootstrap(group:)` of swift-nio ends this way (`self.init(validatingGroup: group)!`), there with "Could not cast value to that type".
+
 12. A tuple of places can't have one behind `?`: the compiler ends with `integer overflow` in `make/place.kova:118`:
 
    ```swift
@@ -149,4 +151,18 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    final class Q { let n = 7 }
    func make<V: AnyObject>(_ o: AnyObject, _ v: V) -> UnsafeMutableRawPointer { return Unmanaged.passRetained(Box((o, v))).toOpaque() }
    print((Unmanaged<Box<(AnyObject, AnyObject)>>.fromOpaque(make(Q(), Q())).takeUnretainedValue().value.1 as! Q).n)   // 7; here "read or written at 0"
+   ```
+
+22. Inside of an extension, what a refined protocol gives by default is taken before what the protocol asks for, so that the type's own is never called. It gives wrong answers, and made `dropFirst(n)` and `prefix(n)` go one by one through arrays; `BidirectionalCollection` and `RandomAccessCollection` ask for the same again now, as Apple's do, which hides it there:
+
+   ```swift
+   protocol A { func f() -> String }
+   protocol B: A {}
+   protocol C: B {}
+   extension A { func f() -> String { return "default of A" } }
+   extension B { func f() -> String { return "default of B" } }
+   extension C { func inside() -> String { return f() } }
+   func ask<T: C>(_ t: T) -> String { return t.f() }
+   struct Own: C { func f() -> String { return "its own" } }
+   print(Own().inside(), ask(Own()))          // `its own its own`; here `default of B default of B`
    ```
