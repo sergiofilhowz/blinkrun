@@ -116,9 +116,7 @@ class MovesWords: MovesPart {
         var out: [(range: NSRange, at: CGPoint)] = []
         // The last of the letters that a cut text still shows.
         func end(_ l: TextLines, _ i: Int) -> Int {
-            let one = l.lines[i]
-            guard l.truncated, i == l.lines.count - 1 else { return one.range.upperBound }
-            return one.range.first { l.pens[$0 + 1] - l.pens[one.range.lowerBound] > one.width - 0.6 * one.height } ?? one.range.upperBound
+            l.lines[i].gone?.lowerBound ?? l.lines[i].range.upperBound
         }
         for (i, a) in lines.lines.enumerated() {
             for (j, b) in new.lines.enumerated() {

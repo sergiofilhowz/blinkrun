@@ -182,6 +182,7 @@ extension Text {
                 if let l = run.languageIdentifier { b[.language] = l }
                 if let k = run[AttributeScopes.SwiftUIAttributes.KerningAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
                 if let k = run[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] { b[.tracking] = NSNumber(value: Double(k)) }
+                if let k = run[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] { b[.baselineOffset] = NSNumber(value: Double(k)) }
                 if let c = run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] { b[.foregroundColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
                 if let c = run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] { b[.backgroundColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
                 if let l = run[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .underlineStyle, e, &b) }
@@ -219,15 +220,17 @@ final class TextBox: Box {
     init(_ t: Text, _ n: Node) { text = t; super.init(n) }
     override func forget() { super.forget(); (words, laid, fits) = ([], [], []) }
     var string: NSAttributedString { string(1) }
+    /// Without any letter there is nothing that says a font, and then it's the one of all texts that say none.
+    private var usual: UIFont { string(1).length == 0 ? .unsaid : env.words }
     private func string(_ k: CGFloat) -> NSAttributedString {
         if let w = words.first(where: { $0.k == k }) { return w.of }
         var t = k == 1 ? text.attributed(env) : string(1)
         let high: AttributedString.LineHeight? = k == 1 ? env.told("lineHeight") : nil
         if k != 1 || env.lineSpacing > 0 || high?.pitch != nil, t.length > 0 {
             let m = NSMutableAttributedString(attributedString: t), all = NSRange(location: 0, length: m.length)
-            if k != 1 { t.enumerateAttribute(.font, in: all) { f, r, _ in if let f = f as? UIFont { m.addAttribute(.font, value: f.withSize(f.pointSize * k), range: r) } } }
+            if k != 1 { t.enumerateAttribute(.font, in: all) { f, r, _ in if let f = f as? UIFont { m.addAttribute(.font, value: f.withSize(env.renderer == nil ? (f.pointSize * k * 4 + 0.001).rounded(.down) / 4 : f.pointSize * k), range: r) } } }
             if let pitch = high?.pitch { m.addAttribute(.pitch, value: HeldPitch(pitch), range: all) }
-            if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); p.lineSpacing = env.lineSpacing; m.addAttribute(.paragraphStyle, value: p, range: all) }
+            if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); (p.lineSpacing, p.lineBreakStrategy) = (env.lineSpacing, .standard); m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
         if k == 1, let f = env.segmentFont { t = NSAttributedString(string: t.string, attributes: [.font: f, .foregroundColor: UIColor.label.resolvedColor(with: env.traits)]) }
@@ -240,7 +243,7 @@ final class TextBox: Box {
     private func lines(_ width: CGFloat, _ most: Int, _ k: CGFloat = 1, tight: NSAttributedString? = nil) -> TextLines {
         let k = tight == nil ? k : -1
         if let l = laid.first(where: { $0.width == width && $0.lines == most && $0.k == k }) { return l.of }
-        let l = (tight ?? string(k)).measured(width: width, atMost: most, font: env.words)
+        let l = (tight ?? string(k)).measured(width: width, atMost: most, font: usual, way)
         if laid.count > 5 { laid.removeFirst() }
         laid.append((width, most, k, l))
         return l
@@ -268,52 +271,38 @@ final class TextBox: Box {
     private func fit(_ p: ProposedViewSize) -> (k: CGFloat, width: CGFloat, lines: Int, tight: NSAttributedString?) {
         if let f = fits.first(where: { $0.p == p }) { return (f.k, f.width, f.lines, f.tight) }
         let width = p.width.map { $0.isFinite ? $0 : .infinity } ?? .infinity, limit = env.lineLimit ?? 0
+        let isPlain = env.renderer == nil && env.minimumScaleFactor < 1
         func most(_ k: CGFloat) -> (lines: Int, whole: Bool) {
             let l = lines(width, limit, k)
-            guard let h = p.height, h.isFinite, l.size.height > h + 0.17, l.lines.count > 1 else { return (limit, !l.truncated) }
+            guard let h = p.height, h.isFinite, l.size.height > h + 0.17, l.lines.count > 1 else { return (limit, !l.truncated && !(l.breaksWords && isPlain)) }
             return (max(1, l.lines.prefix { $0.top + $0.height <= h + 0.17 }.count), false)
         }
+        // Smaller letters, if they may be, when not all fits or a word would be cut in two: by a quarter of a point each time. Where an app draws
+        // the words itself they get as large as they can, and words are cut.
         var k: CGFloat = 1, now = most(1)
-        // Smaller letters, if they may be, when not all fits.
-        if !now.whole, env.minimumScaleFactor < 1 {
+        if !now.whole, env.minimumScaleFactor < 1, isPlain {
+            let size = ((string(1).length > 0 ? string(1).attribute(.font, at: 0, effectiveRange: nil) as? UIFont : nil) ?? usual).pointSize * 4
+            func part(_ n: Int) -> CGFloat { CGFloat(n) / size }
+            var low = max(1, Int((env.minimumScaleFactor * size + 0.001).rounded(.down))), high = Int(size.rounded(.up))
+            (k, now) = (part(low), most(part(low)))
+            if now.whole { while high - low > 1 { let mid = (low + high) / 2, m = most(part(mid)); if m.whole { (low, k, now) = (mid, part(mid), m) } else { high = mid } } }
+        } else if !now.whole, env.minimumScaleFactor < 1 {
             var (low, high) = (env.minimumScaleFactor, CGFloat(1))
             (k, now) = (low, most(low))
             if now.whole { for _ in 0..<7 { let mid = (low + high) / 2, m = most(mid); if m.whole { (low, k, now) = (mid, mid, m) } else { high = mid } } }
         }
         if fits.count > 5 { fits.removeFirst() }
-        let tight = !now.whole && width.isFinite && env.minimumScaleFactor >= 1 && env.told("allowsTightening") == true ? tightened(width, now.lines) : nil
+        let tight = !now.whole && width.isFinite && env.told("allowsTightening") == true ? string(k).tightened(lines(width, now.lines, k), width, usual) : nil
         fits.append((p, k, width, now.lines, tight))
         return (k, width, now.lines, tight)
     }
-    /// The letters of the last line come nearer to each other for all of it to fit, or, where that isn't enough, as near as they may for
-    /// more of them to be there before it is cut off. No word comes up from the next line for that.
-    private func tightened(_ width: CGFloat, _ most: Int) -> NSAttributedString? {
-        let t = string(1), all = lines(width, most)
-        guard all.truncated, let from = all.lines.last?.range.lowerBound, from < t.length else { return nil }
-        let rest = NSRange(location: from, length: t.length - from), one = t.attributedSubstring(from: rest).lines(font: env.words), letters = (0..<rest.length).filter { one.advances[$0] > 0 }
-        guard one.lines.count == 1, let end = letters.last else { return nil }
-        let m = NSMutableAttributedString(attributedString: t), own = letters.dropLast()
-        func nearer(_ i: Int) -> CGFloat { Self.nearer((t.attribute(.font, at: from + i, effectiveRange: nil) as? UIFont) ?? env.words) }
-        let over = one.size.width - width + 0.002, can = own.reduce(0) { $0 + nearer($1) }, part = can > 0 ? min(1, over / can) : 0
-        guard part > 0 else { return nil }
-        t.enumerateAttributes(in: NSRange(location: from, length: end)) { a, r, _ in
-            m.addAttribute(a[.tracking] == nil ? .kern : .tracking, value: NSNumber(value: ((a[.tracking] as? NSNumber ?? a[.kern] as? NSNumber)?.doubleValue ?? 0) - Double(nearer(r.location - from) * part)), range: r)
-        }
-        return m
-    }
-    /// How much nearer than usual a letter may come to the one before it: as measured. The system's own font says it for itself, by its size.
-    private static func nearer(_ f: UIFont) -> CGFloat {
-        let size = f.pointSize, name = f.fontName
-        guard name.hasPrefix(".") else { return name == "Courier" ? 0 : 0.03 * size }
-        if name.contains("Mono") { return 0.03 * size }
-        if name.contains("Serif") || name.contains("NewYork") { return 0 }
-        let more: [CGFloat] = [0.01367, 0.014, 0.0143, 0.0146, 0.0156, 0.0166, 0.0181, 0.0195, 0.0178, 0.0166, 0.0149, 0.01367], at = size - 17
-        guard at > 0, at < 11, !name.contains("Rounded") else { return 0.01367 * size }
-        return (more[Int(at)] + (more[Int(at) + 1] - more[Int(at)]) * (at - at.rounded(.down))) * size
-    }
     func laid(_ p: ProposedViewSize) -> TextLines { let f = fit(p); return lines(f.width, f.lines, f.k, tight: f.tight) }
     /// The words and where each letter of them goes.
-    func drawn(_ p: ProposedViewSize) -> (NSAttributedString, TextLines) { let f = fit(p), t = f.tight ?? string(f.k); return (t, t.lines(width: f.width, atMost: f.lines, font: env.words)) }
+    func drawn(_ p: ProposedViewSize) -> (NSAttributedString, TextLines) { let f = fit(p), t = f.tight ?? string(f.k); return (t, t.lines(width: f.width, atMost: f.lines, font: usual, way)) }
+    private func way(_ w: inout TextLines.Way) {
+        w.cutting = env.truncationMode == .head ? .byTruncatingHead : env.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail
+        w.strategy = .standard
+    }
     /// The links in the words, and where they are on the canvas: a place for each line that one is on.
     var links: [(to: URL, words: String, rects: [CGRect])] {
         let t = string
@@ -343,13 +332,12 @@ final class TextBox: Box {
             s.width = max(s.width, all.map(\.1).max()! - all.map(\.0).min()!)
         }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
-        if l.truncated, env.truncationMode != .tail, let w = p.width, case let (t, l) = drawn(p), let last = l.lines.last { s.width = max(l.lines.dropLast().map(\.width).max() ?? 0, t.ending(l, last, env.truncationMode == .head ? .byTruncatingHead : .byTruncatingMiddle, w, env.words).1.size.width) }
-        if let least: Int = env.told("leastLines"), l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
+        if let least: Int = env.told("leastLines"), string(1).length > 0, l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
         return CGSize(width: max(0, (s.width * scale - 0.001).rounded(.up) / scale) + 0, height: (s.height * scale - 0.001).rounded(.up) / scale)
     }
     /// A line that goes on in the next one.
     func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
-    override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : env.words; return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading)]) }
+    override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : usual; return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         if id == VerticalAlignment.firstTextBaseline.id { return laid(p).lines.first?.baseline }
         if id == VerticalAlignment.lastTextBaseline.id { return laid(p).lines.last?.baseline }

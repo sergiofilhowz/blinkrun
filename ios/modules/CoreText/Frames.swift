@@ -21,7 +21,11 @@ enum LineEnds {
         return (pen / step + 1e-6).rounded(.down) * step + step
     }
 }
-@_spi(Modules) public protocol ParagraphSaying: AnyObject { var look: ParagraphLook { get } }
+@_spi(Modules) public protocol ParagraphSaying: AnyObject {
+    var look: ParagraphLook { get }
+    /// 0 as its words go, 1 to the right and 2 to the left.
+    var way: UInt32 { get }
+}
 @_foreign public enum CTTextAlignment: UInt8, Sendable { case left, right, center, justified, natural }
 @_foreign public enum CTLineBreakMode: UInt8, Sendable { case byWordWrapping, byCharWrapping, byClipping, byTruncatingHead, byTruncatingTail, byTruncatingMiddle }
 @_foreign public enum CTLineTruncationType: UInt32, Sendable { case start, end, middle }
@@ -43,6 +47,7 @@ extension CTParagraphStyle: ParagraphSaying {
         l.every = number(.defaultTabInterval)
         return l
     }
+    @_spi(Modules) public var way: UInt32 { switch settings[.baseWritingDirection]?.first { case 0: 1; case 1: 2; default: 0 } }
 }
 public final class CTTextTab: @unchecked Sendable {
     let alignment: CTTextAlignment, location: Double, options: CFDictionary?
@@ -73,27 +78,62 @@ extension CTLine {
     var high: CGFloat { runs.map(\.high).max() ?? 0 }
     /// How high it stands over its foot, how far it goes below, and what is left free under that.
     var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { let all = runs.map(\.heights); return (all.map(\.up).max() ?? 0, all.map(\.down).max() ?? 0, all.map(\.lead).max() ?? 0) }
-    /// The place of the caret before a unit, and the unit nearest to a place.
-    func caret(_ i: Int) -> CGFloat {
-        for r in runs where r.isLeftward { for (k, n) in r.indices.enumerated() where n == i { return r.places[k] + r.advances[k] } }
-        for r in runs where !r.isLeftward { if let k = r.indices.firstIndex(of: i) { return r.places[k] } }
-        return pens[max(0, min(i, text.length))]
+    /// Where the letter of a unit begins and where it ends, in the way that it is read. Nil for a unit that only goes on with a letter.
+    fileprivate func edges(_ i: Int) -> (begins: CGFloat, ends: CGFloat)? {
+        for r in runs where i >= r.start {
+            guard let k = r.indices.firstIndex(of: i) else { continue }
+            var (low, high) = (r.places[k], r.places[k] + r.advances[k]), m = k + 1
+            while m < r.indices.count, r.indices[m] == i { (low, high) = (min(low, r.places[m]), max(high, r.places[m] + r.advances[m])); m += 1 }
+            return r.isLeftward ? (high, low) : (low, high)
+        }
+        return nil
+    }
+    private func begins(after i: Int) -> Int { var k = i + 1; while k < text.length, edges(k) == nil { k += 1 }; return k }
+    /// The places of the caret before a unit. There are two where the letters before it go another way than those after it: the end of the
+    /// former and the beginning of the latter, or the other way round in a line that goes to the left.
+    func carets(_ i: Int) -> (CGFloat, CGFloat) {
+        guard i > 0 else { let x = edges(0)?.begins ?? 0; return (x, x) }
+        let n = text.length, own = i < n ? edges(i) : nil
+        // Inside of a letter of several units it is before the next letter.
+        if i < n, own == nil { let next = begins(after: i), x = next < n ? edges(next)?.begins ?? 0 : 0; return (x, x) }
+        var b = i - 1
+        while b > 0, edges(b) == nil { b -= 1 }
+        if let x = between(b, i) { return (x, x) }
+        // After the last letter a line goes on beside the stretch that this is in.
+        let end = runs.first { $0.start <= b && $0.indices.contains(b) }.map { r in isLeftward ? r.places.first ?? 0 : r.places.indices.last.map { r.places[$0] + r.advances[$0] } ?? 0 }
+        let after = own?.begins ?? end ?? 0, before = edges(b)?.ends ?? after
+        return isLeftward ? (after, before) : (before, after)
+    }
+    /// Lam and alef are written as one, with a place for the caret in the middle.
+    private func between(_ b: Int, _ i: Int) -> CGFloat? {
+        guard b == i - 1, i < text.length, let one = edges(b), let own = edges(i), own.begins == own.ends, one.begins != one.ends, Arabic.isAlef((text.string as NSString).character(at: i)) else { return nil }
+        return (one.begins + one.ends) / 2
+    }
+    /// The unit that a finger at a place means: the letter that is there or, past its middle, the next one.
+    fileprivate func unit(at x: CGFloat) -> Int {
+        guard x >= 0 else { return isLeftward ? text.length : 0 }
+        for r in runs { for (k, i) in r.indices.enumerated() where r.advances[k] > 0 && x >= r.places[k] && x < r.places[k] + r.advances[k] {
+            if r.isLeftward, let mid = between(i, i + 1) { let part = r.advances[k] / 4; return x < mid - part ? begins(after: i + 1) : x < mid + part ? i + 1 : i }
+            return (x < r.places[k] + r.advances[k] / 2) == r.isLeftward ? begins(after: i) : i
+        } }
+        return isLeftward ? 0 : text.length
     }
 }
 public func CTLineGetStringRange(_ l: CTLine) -> CFRange { CFRange(location: l.from, length: l.stands ?? l.text.length) }
 public func CTLineGetGlyphCount(_ l: CTLine) -> Int { l.runs.reduce(0) { $0 + $1.glyphs.count } }
 public func CTLineGetTrailingWhitespaceWidth(_ l: CTLine) -> Double { Double(l.tail) }
 public func CTLineGetPenOffsetForFlush(_ l: CTLine, _ factor: CGFloat, _ width: Double) -> Double { max(0, (width - Double(l.width - l.tail)) * Double(max(0, min(1, factor)))) }
-public func CTLineGetOffsetForStringIndex(_ l: CTLine, _ i: Int, _ second: UnsafeMutablePointer<CGFloat>?) -> CGFloat { let x = l.caret(i - l.from); second?.pointee = x; return x }
+public func CTLineGetOffsetForStringIndex(_ l: CTLine, _ i: Int, _ second: UnsafeMutablePointer<CGFloat>?) -> CGFloat { let (x, other) = l.carets(max(0, min(l.text.length, i - l.from))); second?.pointee = other; return x }
 public func CTLineGetStringIndexForPosition(_ l: CTLine, _ p: CGPoint) -> Int {
-    guard !l.runs.isEmpty else { return l.from }
-    var best = 0, far = CGFloat.infinity
-    for i in 0...l.text.length where i == l.text.length || l.runs.contains(where: { $0.indices.contains(i) }) { let d = abs(l.caret(i) - p.x); if d < far { (best, far) = (i, d) } }
-    return l.from + best
+    l.runs.isEmpty ? l.from : l.from + l.unit(at: p.x)
 }
 public func CTLineEnumerateCaretOffsets(_ l: CTLine, _ body: (Double, CFIndex, Bool, UnsafeMutablePointer<Bool>) -> Void) {
     var stop = false
-    for i in 0..<l.text.length where !stop { body(Double(l.caret(i)), l.from + i, true, &stop); if !stop { body(Double(l.caret(i + 1)), l.from + i, false, &stop) } }
+    for i in 0..<l.text.length where !stop {
+        guard let one = l.edges(i) else { continue }
+        body(Double(one.begins), l.from + i, true, &stop)
+        if !stop { body(Double(one.ends), l.from + i, false, &stop) }
+    }
 }
 public func CTLineGetBoundsWithOptions(_ l: CTLine, _ options: CTLineBoundsOptions) -> CGRect {
     if options.contains(.useGlyphPathBounds) { return CTLineGetImageBounds(l, nil) }
@@ -131,7 +171,7 @@ public func CTLineCreateTruncatedLine(_ l: CTLine, _ width: Double, _ kind: CTLi
         while end < n, LineEnds.isBlank(u[end]) { end += 1 }
     }
     // The letters stay where they stood beside each other; the token is a part of its own, whose letters are counted on from where it stands.
-    let parts = [l.runs.map { $0.part { $0 < head } }, (token?.runs ?? []).map { $0.part({ _ in true }, by: head) }, l.runs.map { $0.part { $0 >= end } }]
+    let parts = [l.runs.map { $0.part { $0 < head } }, (token?.runs ?? []).map { let one = $0.part({ _ in true }, by: head); one.covers = end - head; return one }, l.runs.map { $0.part { $0 >= end } }]
     let out = CTLine(l.text, l.runs.allSatisfy(\.isLeftward) ? parts.reversed() : parts)
     (out.from, out.stands, out.blanks) = (l.from, (l.stands ?? n) - (token == nil && kind != .start ? 1 : 0), kind == .end ? token?.tail ?? 0 : l.tail)
     return out
@@ -206,7 +246,7 @@ public func CTLineCreateJustifiedLine(_ l: CTLine, _ factor: CGFloat, _ width: D
     out.fill(gap * part)
     return out
 }
-public func CTRunGetStringRange(_ r: CTRun) -> CFRange { let a = r.indices.min() ?? r.start; return CFRange(location: a, length: (r.indices.max() ?? a - 1) + 1 - a) }
+public func CTRunGetStringRange(_ r: CTRun) -> CFRange { let a = r.indices.min() ?? r.start; if let n = r.covers { return CFRange(location: a, length: n) }; return CFRange(location: a, length: (r.indices.max() ?? a - 1) + 1 - a) }
 public func CTRunGetTypographicBounds(_ r: CTRun, _ range: CFRange, _ a: UnsafeMutablePointer<CGFloat>?, _ d: UnsafeMutablePointer<CGFloat>?, _ g: UnsafeMutablePointer<CGFloat>?) -> Double {
     let (up, down, lead) = r.heights
     a?.pointee = up

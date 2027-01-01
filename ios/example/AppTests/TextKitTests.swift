@@ -64,7 +64,7 @@ import XCTest
         final class Own: NSTextLayoutFragment { static var drawn = 0; override func draw(at p: CGPoint, in c: CGContext) { Self.drawn += 1; super.draw(at: p, in: c) } }
         func textContentStorage(_ s: NSTextContentStorage, textParagraphWith r: NSRange) -> NSTextParagraph? {
             guard r.location == 66 else { return nil }
-            return NSTextParagraph(attributedString: NSAttributedString(string: (s.textStorage!.string as NSString).substring(with: r), attributes: [.font: UIFont.systemFont(ofSize: 34)]))
+            return NSTextParagraph(attributedString: NSAttributedString(string: (s.attributedString!.string as NSString).substring(with: r), attributes: [.font: UIFont.systemFont(ofSize: 34)]))
         }
         func textContentManager(_ m: NSTextContentManager, shouldEnumerate e: NSTextElement, options: NSTextContentManager.EnumerationOptions) -> Bool { (e as? NSTextParagraph)?.attributedString.string != "\n" }
         func textLayoutManager(_ m: NSTextLayoutManager, textLayoutFragmentFor l: any NSTextLocation, in e: NSTextElement) -> NSTextLayoutFragment { Own(textElement: e, range: e.elementRange) }
@@ -74,13 +74,13 @@ import XCTest
         var was: [CGFloat] = [], now: [CGFloat] = []
         l.enumerateTextLayoutFragments(from: nil) { was.append($0.layoutFragmentFrame.height); return true }
         (k.delegate, l.delegate) = (told, told)
-        l.enumerateTextLayoutFragments(from: nil) { now.append($0.layoutFragmentFrame.height); XCTAssertTrue($0 is Told.Own); return true }
+        l.enumerateTextLayoutFragments(from: nil, options: .ensuresLayout) { now.append($0.layoutFragmentFrame.height); XCTAssertTrue($0 is Told.Own); return true }
         XCTAssertEqual(was.count, 4)
         XCTAssertEqual(now.count, 3)
         XCTAssertGreaterThan(now[1], was[1] * 2)
         XCTAssertEqual(l.usageBoundsForTextContainer.height, now.reduce(0, +), accuracy: 0.01)
         // The text itself is as it was.
-        XCTAssertEqual(k.textStorage?.attribute(.font, at: 70, effectiveRange: nil) as? UIFont, font)
+        XCTAssertEqual(k.attributedString?.attribute(.font, at: 70, effectiveRange: nil) as? UIFont, font)
     }
     func testATextViewHasTheNewerLayoutUntilTheOlderIsAskedFor() {
         let v = UITextView(frame: CGRect(x: 0, y: 0, width: 200, height: 200)), told = Told()
@@ -116,7 +116,7 @@ import XCTest
     private final class Rounded: NSLayoutManager {
         var grounds = 0, rules = 0
         override func fillBackgroundRectArray(_ r: UnsafePointer<CGRect>, count n: Int, forCharacterRange c: NSRange, color: UIColor) { grounds += n }
-        override func drawUnderline(forGlyphRange g: NSRange, underlineType t: NSUnderlineStyle, lineFragmentRect r: CGRect, lineFragmentGlyphRange l: NSRange, containerOrigin p: CGPoint) { rules += 1 }
+        override func drawUnderline(forGlyphRange g: NSRange, underlineType t: NSUnderlineStyle, baselineOffset: CGFloat, lineFragmentRect r: CGRect, lineFragmentGlyphRange l: NSRange, containerOrigin p: CGPoint) { rules += 1 }
     }
     private final class Asked: NSObject, NSLayoutManagerDelegate {
         func layoutManager(_ m: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt i: Int) -> Bool { (m.textStorage!.string as NSString).character(at: i - 1) != 0x3A }

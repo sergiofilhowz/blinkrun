@@ -288,6 +288,8 @@ extension CTFont {
     }
     private nonisolated static func system(_ size: CGFloat, _ weight: Weight, _ name: String = ".SFUI-Regular") -> CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: name, kCTFontTraitsAttribute: [kCTFontWeightTrait: weight.rawValue]]), size: size) }
     public nonisolated class func systemFont(ofSize size: CGFloat, weight: Weight = .regular) -> CTFont { system(size, weight) }
+    /// What words have that no font was said for.
+    @_spi(Modules) public nonisolated static let unsaid = CTFont(CTFontDescriptor([kCTFontNameAttribute: "Helvetica"]), size: 12)
     public nonisolated class func boldSystemFont(ofSize size: CGFloat) -> CTFont { system(size, .semibold) }
     public nonisolated class func italicSystemFont(ofSize size: CGFloat) -> CTFont { CTFont(system(size, .regular).descriptor.withSymbolicTraits(.traitItalic)!, size: size) }
     public nonisolated class func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight, ".AppleSystemUIFontMonospaced-Regular") }

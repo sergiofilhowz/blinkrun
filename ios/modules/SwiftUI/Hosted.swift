@@ -174,7 +174,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             guard let self else { return .zero }
             let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.001).rounded(.up) / px, border = field.borderStyle == .roundedRect
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width.map { $0.isFinite ? $0 : max(words, 10) } ?? max(words, 10), height: border ? max(34, h + 12) : h)
+            return CGSize(width: p.width.map { $0.isFinite ? $0 : max(words, 10) } ?? max(words, 10), height: border ? max(34, h + 12) : words == 0 ? field.bare : h)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }

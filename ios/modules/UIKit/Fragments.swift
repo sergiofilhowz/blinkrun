@@ -51,10 +51,11 @@ open nonisolated class NSTextParagraph: NSTextElement {
     private let words: NSAttributedString
     public init(attributedString s: NSAttributedString?) { words = s.map { NSAttributedString(attributedString: $0) } ?? NSAttributedString(); super.init(textContentManager: nil) }
     open var attributedString: NSAttributedString { words }
-    /// Where its words are and where what ends it is, both from its own start.
+    /// How long what ends it is.
     private var ending: Int { let s = attributedString.string as NSString, n = s.length; guard n > 0 else { return 0 }; let c = s.character(at: n - 1); return c == 10 && n > 1 && s.character(at: n - 2) == 13 ? 2 : c == 10 || c == 13 || c == 0x2029 ? 1 : 0 }
-    open var paragraphContentRange: NSTextRange? { NSTextRange(NSRange(location: 0, length: attributedString.length - ending)) }
-    open var paragraphSeparatorRange: NSTextRange? { NSTextRange(NSRange(location: attributedString.length - ending, length: ending)) }
+    private var start: Int { (elementRange?.location as? Mark)?.at ?? 0 }
+    open var paragraphContentRange: NSTextRange? { NSTextRange(NSRange(location: start, length: attributedString.length - ending)) }
+    open var paragraphSeparatorRange: NSTextRange? { NSTextRange(NSRange(location: start + attributedString.length - ending, length: ending)) }
 }
 /// An item of a list, with the items under it.
 open nonisolated class NSTextListElement: NSTextParagraph {
@@ -136,16 +137,19 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
 /// The text of an `NSTextStorage`, whose paragraphs are its elements.
 @MainActor @preconcurrency open class NSTextContentStorage: NSTextContentManager, NSTextStorageObserving {
     private var paragraphs: [Int: NSTextElement] = [:]
-    open var textStorage: NSTextStorage? = NSTextStorage() { didSet { if oldValue?.textStorageObserver === self { oldValue?.textStorageObserver = nil }; textStorage?.textStorageObserver = self; changed() } }
+    open var textStorage: NSTextStorage? { get { hasOwn ? kept : nil } set { hasOwn = true; kept = newValue } }
+    var kept: NSTextStorage? = NSTextStorage() { didSet { if oldValue?.textStorageObserver === self { oldValue?.textStorageObserver = nil }; kept?.textStorageObserver = self; changed() } }
+    private var hasOwn = true
     /// Whether the markers of lists are in the text itself.
     open var includesTextListMarkers = false
-    @MainActor public override init() { super.init(); textStorage?.textStorageObserver = self }
+    @MainActor public override init() { super.init(); kept?.textStorageObserver = self }
     public required init?(coder: NSCoder) { unready("a text out of an archive") }
     open var attributedString: NSAttributedString? {
-        get { textStorage.map { NSAttributedString(attributedString: $0) } }
-        set { if let s = textStorage { s.setAttributedString(newValue ?? NSAttributedString()) } else { textStorage = newValue.map { NSTextStorage(attributedString: $0) } } }
+        get { kept.map { NSAttributedString(attributedString: $0) } }
+        // Words that are no storage are kept, and then there is no storage.
+        set { hasOwn = newValue is NSTextStorage; kept = newValue as? NSTextStorage ?? newValue.map { NSTextStorage(attributedString: $0) } }
     }
-    private var length: Int { textStorage?.length ?? 0 }
+    private var length: Int { kept?.length ?? 0 }
     override func changed() { paragraphs = [:]; super.changed() }
     open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) { paragraphs = [:]; if !hasEditingTransaction { changed() } }
     open func performEditingTransaction(for storage: NSTextStorage, _ edit: () -> Void) { performEditingTransaction(edit) }
@@ -153,7 +157,8 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
     private func element(_ r: NSRange) -> NSTextElement {
         if let one = paragraphs[r.location] { return one }
         let asked = delegate?.textContentManager(self, textElementAt: Mark(r.location)) ?? (delegate as? any NSTextContentStorageDelegate)?.textContentStorage(self, textParagraphWith: r)
-        let one = asked ?? NSTextParagraph(attributedString: textStorage?.attributedSubstring(from: r))
+        let own = kept?.attributedSubstring(from: r), list = asked == nil && r.length > 0 ? (own?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.textLists.last : nil
+        let one = asked ?? list.map { NSTextListElement(contents: own!, markerAttributes: nil, textList: $0, childElements: nil) } ?? NSTextParagraph(attributedString: own)
         one.textContentManager = self
         one.elementRange = NSTextRange(r)
         paragraphs[r.location] = one
@@ -163,8 +168,10 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
     open func textElement(for s: NSAttributedString) -> NSTextElement? { NSTextParagraph(attributedString: s) }
     open override var documentRange: NSTextRange { NSTextRange(NSRange(location: 0, length: length)) }
     @discardableResult open override func enumerateTextElements(from: (any NSTextLocation)?, options: EnumerationOptions = [], using block: (NSTextElement) -> Bool) -> (any NSTextLocation)? {
-        guard let s = textStorage?.string as NSString? else { return nil }
+        guard let s = kept?.string as NSString? else { return nil }
         let back = options.contains(.reverse)
+        // A text with nothing in it is one paragraph.
+        if s.length == 0 { _ = block(element(NSRange(location: 0, length: 0))); return Mark(0) }
         var at = (from as? Mark)?.at ?? (back ? s.length : 0)
         while back ? at > 0 : at < s.length {
             let r = s.paragraphRange(for: NSRange(location: back ? at - 1 : at, length: 0)), one = element(r)
@@ -177,7 +184,7 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
     open override func replaceContents(in range: NSTextRange, with elements: [NSTextElement]?) {
         let all = NSMutableAttributedString()
         for e in elements ?? [] { if let s = attributedString(for: e) { all.append(s) } }
-        textStorage?.replaceCharacters(in: units(range), with: all)
+        kept?.replaceCharacters(in: units(range), with: all)
     }
     open override func location(_ l: any NSTextLocation, offsetBy n: Int) -> (any NSTextLocation)? { guard let l = l as? Mark, (0...length).contains(l.at + n) else { return nil }; return Mark(l.at + n) }
     open override func offset(from a: any NSTextLocation, to b: any NSTextLocation) -> Int { guard let a = a as? Mark, let b = b as? Mark else { return NSNotFound }; return b.at - a.at }
@@ -223,7 +230,7 @@ extension NSTextLayoutManagerDelegate {
     open func replace(_ m: NSTextContentManager) { let old = textContentManager; old?.removeTextLayoutManager(self); m.addTextLayoutManager(self) }
 
     private var isDrawing = false
-    func changed() { fragments = [:]; isReady = false; inner.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil); seen() }
+    func changed() { fragments = [:]; (isReady, isAsked) = (false, false); inner.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil); seen() }
     private func seen() { guard !isDrawing, let v = textViewportLayoutController.surface else { return }; v.setNeedsDisplay(); if NSTextAttachment.hasViews { v.setNeedsLayout() } }
     /// Whether an app has a word in how paragraphs are drawn.
     var isDrawnByFragments: Bool { delegate != nil || renderingAttributesValidator != nil }
@@ -242,7 +249,7 @@ extension NSTextLayoutManagerDelegate {
         guard !isReady, let m = textContentManager else { return }
         isReady = true
         inner.folds = []
-        let storage = (m as? NSTextContentStorage)?.textStorage
+        let storage = (m as? NSTextContentStorage)?.kept
         if let storage, m.delegate == nil { shown = nil; inner.textStorage = storage; return }
         let all = NSMutableAttributedString(), whole = m.documentRange
         var seen = 0
@@ -284,13 +291,16 @@ extension NSTextLayoutManagerDelegate {
         return one
     }
 
-    open var usageBoundsForTextContainer: CGRect { prepare(); guard let c = textContainer else { return .zero }; return inner.usedRect(for: c) }
-    open func ensureLayout(for: NSTextRange) { prepare(); inner.ensureLayout(forCharacterRange: NSRange()) }
-    open func ensureLayout(for: CGRect) { prepare(); inner.ensureLayout(forCharacterRange: NSRange()) }
+    /// Nothing until somebody asked for the lines.
+    open var usageBoundsForTextContainer: CGRect { prepare(); return textContainer == nil || isOwn && !isAsked ? .zero : inner.usage }
+    private var isAsked = false
+    open func ensureLayout(for: NSTextRange) { prepare(); isAsked = true; inner.ensureLayout(forCharacterRange: NSRange()) }
+    open func ensureLayout(for: CGRect) { prepare(); isAsked = true; inner.ensureLayout(forCharacterRange: NSRange()) }
     open func invalidateLayout(for: NSTextRange) { changed() }
     open func textLayoutFragment(for p: CGPoint) -> NSTextLayoutFragment? {
         prepare()
-        guard let c = textContainer, p.y >= 0, words.length > 0, p.y < inner.usedRect(for: c).maxY else { return nil }
+        guard let c = textContainer, p.y >= 0, words.length > 0, p.y < inner.usage.maxY else { return nil }
+        isAsked = true
         return textLayoutFragment(for: place(inner.glyphIndex(for: p, in: c)))
     }
     open func textLayoutFragment(for l: any NSTextLocation) -> NSTextLayoutFragment? {
@@ -300,6 +310,7 @@ extension NSTextLayoutManagerDelegate {
     }
     @discardableResult open func enumerateTextLayoutFragments(from: (any NSTextLocation)?, options: NSTextLayoutFragment.EnumerationOptions = [], using block: (NSTextLayoutFragment) -> Bool) -> (any NSTextLocation)? {
         prepare()
+        if options.contains(.ensuresLayout) { isAsked = true }
         return textContentManager?.enumerateTextElements(from: from, options: options.contains(.reverse) ? .reverse : []) { e in fragment(e).map { $0.isLast = options.contains(.ensuresExtraLineFragment) || $0.isLast; return block($0) } ?? true }
     }
 
@@ -335,7 +346,7 @@ extension NSTextLayoutManagerDelegate {
     open func enumerateTextSegments(in r: NSTextRange, type: SegmentType, options: SegmentOptions = [], using block: (NSTextRange?, CGRect, CGFloat, NSTextContainer) -> Bool) {
         prepare()
         guard let c = textContainer else { return }
-        let all = inner.segments(units(r), toTheEdge: type == .selection)
+        let all = inner.segments(units(r), toTheEdge: type != .standard)
         for (i, one) in all.enumerated() where !options.contains(.middleFragmentsExcluded) || i == 0 || i == all.count - 1 {
             if !block(options.contains(.rangeNotRequired) ? nil : range(one.range), one.rect, one.base, c) { return }
         }
@@ -393,9 +404,12 @@ extension NSTextLayoutManagerDelegate {
     /// The lines, in the room of the fragment.
     open var textLineFragments: [NSTextLineFragment] {
         guard let m = textLayoutManager else { return [] }
-        let all = rows, from = units.location, words = (kept as? NSTextParagraph)?.attributedString ?? NSAttributedString()
+        let all = rows, from = units.location
+        var words = (kept as? NSTextParagraph)?.attributedString ?? NSAttributedString()
         guard let corner = corner(all) else { return [] }
-        return all.map { one in NSTextLineFragment(words, one, from: from, in: m.inner, at: CGRect(x: one.x - corner.x, y: one.rect.minY - corner.y, width: one.width, height: one.rect.height)) }
+        // What stands before an item of a list is in the lines, between two tabs.
+        if let mark = all.first?.mark, words.length > 0 { let m = NSMutableAttributedString(string: "\t\(mark)\t", attributes: words.attributes(at: 0, effectiveRange: nil)); m.append(words); words = m }
+        return all.map { one in NSTextLineFragment(words, one, from: from, mark: all[0].mark, in: m.inner, at: CGRect(x: one.x - corner.x, y: one.rect.minY - corner.y, width: one.width, height: one.rect.height)) }
     }
     open func textLineFragment(forVerticalOffset y: CGFloat, requiresExactMatch exact: Bool) -> NSTextLineFragment? { let all = textLineFragments; return all.first { $0.typographicBounds.minY <= y && y < $0.typographicBounds.maxY } ?? (exact ? nil : y < 0 ? all.first : all.last) }
     open func textLineFragment(for l: any NSTextLocation, isUpstreamAffinity up: Bool) -> NSTextLineFragment? {
@@ -403,14 +417,24 @@ extension NSTextLayoutManagerDelegate {
         let i = m.index(l) - units.location, all = textLineFragments
         return all.first { up ? $0.characterRange.location < i && i <= NSMaxRange($0.characterRange) : NSLocationInRange(i, $0.characterRange) } ?? all.first { i <= NSMaxRange($0.characterRange) }
     }
-    private func corner(_ all: [NSLayoutManager.Row]) -> CGPoint? { all.first.map { CGPoint(x: all.dropFirst().reduce($0.x) { min($0, $1.x) }, y: $0.rect.minY) } }
+    private func corner(_ all: [NSLayoutManager.Row]) -> CGPoint? { all.first.map { CGPoint(x: all.dropFirst().reduce($0.x) { min($0, $1.x) }, y: $0.top) } }
     /// Where it is in the container.
     open var layoutFragmentFrame: CGRect {
         let all = rows
         guard let c = corner(all), let last = all.last else { return .zero }
-        return CGRect(x: c.x, y: c.y, width: all.reduce(0) { max($0, $1.x + $1.width) } - c.x, height: last.rect.maxY - c.y)
+        return CGRect(x: c.x, y: c.y, width: all.reduce(0) { max($0, $1.x + $1.width) } - c.x, height: last.bottom - c.y)
     }
-    open var renderingSurfaceBounds: CGRect { CGRect(origin: .zero, size: layoutFragmentFrame.size) }
+    /// The fragment, and around each line the room that the widest and the highest letters of its font may take.
+    open var renderingSurfaceBounds: CGRect {
+        let all = rows
+        guard let c = corner(all) else { return .zero }
+        var out = CGRect(origin: .zero, size: layoutFragmentFrame.size)
+        for one in all where one.width > 0 {
+            let f = one.font ?? .unsaid, base = one.rect.minY - c.y + one.base
+            out = out.union(CGRect(x: one.x - c.x - 0.6 * f.pointSize, y: base - 0.96 * f.pointSize, width: one.width + 3.07 * f.pointSize, height: 1.23 * f.pointSize).integral)
+        }
+        return out
+    }
     open var leadingPadding: CGFloat { 0 }
     open var trailingPadding: CGFloat { 0 }
     open var topMargin: CGFloat { 0 }
@@ -440,10 +464,11 @@ extension NSTextLayoutManagerDelegate {
 @MainActor @preconcurrency open class NSTextLineFragment: NSObject {
     public let attributedString: NSAttributedString, characterRange: NSRange, typographicBounds: CGRect, glyphOrigin: CGPoint
     /// Who has the line, and where the fragment's text begins there.
-    private let inner: NSLayoutManager, from: Int, row: NSLayoutManager.Row, own: (NSTextStorage, NSTextContainer)?
-    init(_ s: NSAttributedString, _ r: NSLayoutManager.Row, from i: Int, in m: NSLayoutManager, at b: CGRect, own o: (NSTextStorage, NSTextContainer)? = nil) {
-        (attributedString, characterRange, typographicBounds, glyphOrigin) = (s, NSRange(location: r.range.lowerBound - i, length: r.range.count), b, CGPoint(x: 0, y: r.base))
-        (inner, from, row, own) = (m, i, r, o)
+    private let inner: NSLayoutManager, from: Int, row: NSLayoutManager.Row, own: (NSTextStorage, NSTextContainer)?, marks: Int
+    init(_ s: NSAttributedString, _ r: NSLayoutManager.Row, from i: Int, mark: String? = nil, in m: NSLayoutManager, at b: CGRect, own o: (NSTextStorage, NSTextContainer)? = nil) {
+        marks = mark.map { $0.utf16.count + 2 } ?? 0
+        (attributedString, characterRange, typographicBounds, glyphOrigin) = (s, NSRange(location: r.mark == nil ? r.range.lowerBound - i + marks : 0, length: r.range.count + (r.mark == nil ? 0 : marks)), b, CGPoint(x: 0, y: r.base))
+        (inner, from, row, own) = (m, i - marks, r, o)
         super.init()
     }
     /// A line that stands in no text: as much of these words as is asked for, however wide.
@@ -459,7 +484,7 @@ extension NSTextLayoutManagerDelegate {
     public convenience init(string: String, attributes a: [NSAttributedString.Key: Any], range r: NSRange) { self.init(attributedString: NSAttributedString(string: string, attributes: a), range: r) }
     public required init?(coder: NSCoder) { unready("a text layout out of an archive") }
     open func draw(at p: CGPoint, in ctx: CGContext) { inner.draw(NSRange(row.range), at: CGPoint(x: p.x - row.x, y: p.y - row.rect.minY), in: ctx) }
-    open func locationForCharacter(at i: Int) -> CGPoint { CGPoint(x: i >= NSMaxRange(characterRange) ? row.width : inner.pen(from + i) - row.x, y: row.base) }
+    open func locationForCharacter(at i: Int) -> CGPoint { CGPoint(x: i >= NSMaxRange(characterRange) ? row.width : i < marks && row.mark != nil ? i == 0 ? 0 : inner.pen(from + marks) - row.x - (i == marks - 1 ? 0 : 25) : inner.pen(from + i) - row.x, y: row.base) }
     private func glyph(_ p: CGPoint) -> (Int, CGFloat) {
         var part: CGFloat = 0
         guard let c = inner.textContainers.first, !row.range.isEmpty else { return (characterRange.location, 0) }
@@ -571,14 +596,15 @@ open nonisolated class NSTextSelection: NSObject {
         let moves = onward ? b : a, stays = onward ? a : b
         var x: CGFloat = 0, at = moves
         switch to {
-        case _ where d == .up || d == .down:
+        case .character where d == .up || d == .down, .line where d == .up || d == .down:
             x = s.anchorPositionOffset != 0 ? s.anchorPositionOffset : m.inner.pen(moves)
             at = m.inner.beside(moves, d == .down ? 1 : -1, x)
         case .character: at = a != b && !extending ? moves : TextBits.onward(words, moves, .letter, forward: onward)
         case .word: at = TextBits.onward(words, moves, .word, forward: onward)
         case .sentence: at = TextBits.onward(words, moves, .sentence, forward: onward)
-        case .paragraph: at = TextBits.onward(words, moves, .paragraph, forward: onward)
-        case .line: let r = m.bounds(.line, moves); at = onward ? NSMaxRange(r) - TextBits.ending(words, r) : r.location
+        case .paragraph: at = TextBits.onward(words, moves, .paragraph, forward: onward); if onward { at -= TextBits.ending(words, NSRange(location: moves, length: at - moves)) }
+        // From the start of a line it is that of the one before.
+        case .line: let r = m.bounds(.line, moves); at = onward ? NSMaxRange(r) - TextBits.ending(words, r) : r.location == moves && moves > 0 ? m.bounds(.line, moves - 1).location : r.location
         case .container, .document: at = onward ? words.length : 0
         }
         let r = extending ? NSRange(location: min(at, stays), length: abs(at - stays)) : NSRange(location: at, length: 0)
@@ -589,15 +615,15 @@ open nonisolated class NSTextSelection: NSObject {
     open func textSelections(interactingAt p: CGPoint, inContainerAt: any NSTextLocation, anchors: [NSTextSelection], modifiers: Modifier, selecting: Bool, bounds: CGRect) -> [NSTextSelection] {
         let m = source
         guard m.textContainer != nil else { return [] }
-        _ = m.words
-        let i = m.inner.place(p)
-        guard let anchor = anchors.first?.textRanges.first, selecting || modifiers.contains(.extend) else { return [NSTextSelection(m.place(i), affinity: .downstream)] }
+        let words = m.words
+        // Past the end of a line it is there and not at the start of the next, though that is the same place.
+        let past = m.inner.end(before: p), i = past ?? m.inner.place(p), ends = past != nil || i == words.length && i > 0
+        guard let anchor = anchors.first?.textRanges.first, selecting || modifiers.contains(.extend) else { return [NSTextSelection(m.place(i), affinity: ends ? .upstream : .downstream)] }
         let a = m.units(anchor), g = anchors[0].granularity, now = g == .character ? NSRange(location: i, length: 0) : m.bounds(g, i), from = min(a.location, now.location), end = max(NSMaxRange(a), NSMaxRange(now))
         return [NSTextSelection(range: m.range(NSRange(location: a.length == 0 ? min(a.location, now.location) : from, length: end - from)), affinity: .downstream, granularity: g)]
     }
     open func textSelection(for g: NSTextSelection.Granularity, enclosing s: NSTextSelection) -> NSTextSelection {
         let m = source
-        guard g != .character else { return s }
         return NSTextSelection(s.textRanges.map { r in
             let own = m.units(r), a = m.bounds(g, own.location), b = own.length > 0 ? m.bounds(g, NSMaxRange(own) - 1) : a
             return m.range(NSUnionRange(a, b))

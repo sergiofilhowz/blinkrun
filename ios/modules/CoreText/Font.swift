@@ -111,6 +111,39 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public var descentOfFile: CGFloat { scaled(494, \.down) { -$0.descent } }
     /// The room between two lines. A font of the system has none, but for those of a text style, which say it in parts of their size.
     public lazy var leadingOfFile: CGFloat = isSystem ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size } ?? 0 : scaled(0, \.lead) { $0.lineGap }
+    /// How high and how low letters stand that the iPhone takes from another font, and the room under them, in parts of their size: the system's
+    /// own fonts have some for them, and those with a name others. Nothing where they stand as this font's own do.
+    private func lent(_ c: UInt32) -> (up: CGFloat, down: CGFloat, lead: CGFloat)? {
+        let own = isSystem, same = (up: CGFloat(1950) / 2048, down: CGFloat(494) / 2048, lead: CGFloat(0))
+        switch c {
+        case 0x530..<0x590, 0x10A0..<0x1100, 0x3000..<0x3100: return own ? same : nil
+        case 0x590..<0x600, 0xFB1D..<0xFB50: return !own ? (0.73, 0.3353, 0) : system == .mono ? (0.83252, 0.30029, 0) : same
+        case 0x600..<0x700, 0x750..<0x780, 0x8A0..<0x900, 0xFB50..<0xFE00, 0xFE70..<0xFEFF: return !own ? (0.8953, 0.3312, 0.1359) : system == .mono ? (0.83252, 0.30029, 0) : (1.001, 0.2412, size == 17 ? 0.0684 : 0)
+        case 0x900..<0xD80: return own ? (1.083, 0.451, 0) : c < 0x980 ? (1.05, 0.35, 0.1) : nil
+        case 0xD80..<0xE00: return (1.0264, 0.3154, 0.1265)
+        case 0xE00..<0xE80: return (1.08171, 0.22806, 0.06678)
+        case 0xE80..<0xF00: return (1.002, 0.3154, 0)
+        case 0xF00..<0x1000: return (0.84417, 0.44971, 0)
+        case 0x1000..<0x10A0: return (1.324, 0.86, 0)
+        case 0x1100..<0x1200, 0x3130..<0x3190, 0xAC00..<0xD7B0: return own ? (0.86, 0.14, 0.03) : (0.9, 0.3, 0)
+        case 0x1200..<0x13A0: return (0.98, 0.22, 0)
+        case 0x16A0..<0x1700: return (0.6666, 0.25, 0.0834)
+        case 0x1780..<0x1800: return (1.1201, 0.6802, 0.1855)
+        case 0x3400..<0xA000, 0xF900..<0xFB00, 0x20000..<0x40000: return !own ? (1.06, 0.34, 0) : size >= 20 ? (0.86, 0.14, 0) : same
+        case 0x2190..<0x2200, 0x2460..<0x2500: return own ? nil : (0.88, 0.12, 0.5)
+        case 0x2713: return own ? nil : (0.8141, 0.1765, 0)
+        default: return isPicture(c) ? own ? (0.9525, 0.24125, 0) : (1.2059, 0.3771, 0) : nil
+        }
+    }
+    /// How high and how low these letters stand in a line, the room under them, and how low a line is with both, where this font was asked for or stands in for that one.
+    @_spi(Modules) public func heights(of letters: some Sequence<UInt32>, up: CGFloat, for asked: CTFont? = nil) -> (up: CGFloat, down: CGFloat, lead: CGFloat, low: CGFloat) {
+        var out: (up: CGFloat, down: CGFloat, lead: CGFloat, low: CGFloat)?
+        for c in letters where !Self.isUnseen(c) && c & 0xFC00 != 0xDC00 {
+            let one = c < 0x590 ? nil : (asked ?? self).lent(c).map { ($0.up * size, $0.down * size, $0.lead * size) }, (u, d, l) = one ?? (up, descentOfFile, leadingOfFile)
+            out = out.map { (max($0.up, u), max($0.down, d), max($0.lead, l), max($0.low, d + l)) } ?? (u, d, l, d + l)
+        }
+        return out ?? (up, descentOfFile, leadingOfFile, descentOfFile + leadingOfFile)
+    }
     public static let leadingKey: NSString = "NSCTFontLeadingAttribute"
     /// Whether it is that of a text style, as `.body` is.
     public var isOfStyle: Bool { descriptor.attributes[Self.leadingKey] != nil }
@@ -186,7 +219,9 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public func kern(_ a: UInt32, _ b: UInt32) -> CGFloat {
         if let face { return face.kern(a, b) * size }
         if file == nil {
-            guard system != .mono, let k = Letters.pairs[a << 16 | b & 0xFFFF], a < 0x1_0000, b < 0x1_0000 else { return 0 }
+            guard system != .mono, a < 0x1_0000, b < 0x1_0000 else { return 0 }
+            if system == .serif, a < 0x7F, b < 0x7F { return CGFloat(Letters.serifPairs[a << 16 | b] ?? 0) * size / 2048 }
+            guard let k = Letters.pairs[a << 16 | b] else { return 0 }
             let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = system == .serif ? 0 : p.large
             func at(_ i: Int) -> CGFloat { CGFloat(k[i]) * (1 - l) + CGFloat(k[i + 1]) * l }
             return (at(0) * (1 - w) + at(2) * w) * size / 2048
@@ -198,6 +233,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     private let lock = NSLock()
     /// Whether it writes what an app's own font lacks: squares and emoji have other widths there than among the system's letters.
     public internal(set) var isForeign = false
+    var hasSerifs = false
     /// How far the pen goes on for an emoji, and how far from it the picture is.
     lazy var picture: (advance: CGFloat, from: CGFloat) = {
         let all = Signs.pictures, other = !isSystem || isForeign, k = all.firstIndex { $0.size >= size } ?? all.count - 1, b = all[k], a = b.size == size || k == 0 || size > b.size ? b : all[k - 1]
@@ -218,7 +254,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return k == 0 || size >= all[k].size ? all[k].part : all[k - 1].part + (all[k].part - all[k - 1].part) * (size - all[k - 1].size) / (all[k].size - all[k - 1].size)
     }
     /// Whether a letter is an emoji wherever nothing else is said of it.
-    func isPicture(_ c: UInt32) -> Bool {
+    @_spi(Modules) public func isPicture(_ c: UInt32) -> Bool {
         if (0x1F000..<0x20000).contains(c) { return true }
         guard c >= Signs.first, c < 0x2C00, glyph(c) == nil else { return false }
         return (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] == Signs.emoji
@@ -228,7 +264,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// How far the pen goes on for a letter.
     public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
     /// What only says something of the letters around it: joiners, soft hyphens, marks of direction. No font shows it.
-    private static func isUnseen(_ c: UInt32) -> Bool { c == 0xAD || c == 0x61C || c >= 0x200B && ((0x200B...0x200F).contains(c) || (0x202A...0x202E).contains(c) || (0x2060...0x206F).contains(c) || (0xFE00...0xFE0F).contains(c) || c == 0xFEFF || (0xE0000...0xE01FF).contains(c)) }
+    @_spi(Modules) public static func isUnseen(_ c: UInt32) -> Bool { c == 0xAD || c == 0x61C || c >= 0x200B && ((0x200B...0x200F).contains(c) || (0x202A...0x202E).contains(c) || (0x2060...0x206F).contains(c) || (0xFE00...0xFE0F).contains(c) || c == 0xFEFF || (0xE0000...0xE01FF).contains(c)) }
     private func freshAdvance(_ c: UInt32) -> CGFloat {
         if Self.isUnseen(c) { return 0 }
         if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
@@ -238,6 +274,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         // What joins the letter before it, or says how to show it, has no width of its own.
         if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 { return 0 }
         if isPicture(c) { return picture.advance }
+        if let w = blank(c) { return w }
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
         if isMono, c < 0x2E80 { return sign != 0 ? CGFloat(sign) / 16_384 * size : size * 1266 / 2048 }
         if c == 0xA0 { return freshAdvance(0x20) }
@@ -251,6 +288,39 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if (0x2E80..<0xA4D0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFF00..<0xFF61).contains(c) || (0x20000..<0x40000).contains(c) { return size * part(Signs.squares) }
         return size * 0.6
     }
+    /// Blanks of a kind, and what has no letter of its own: in parts of the size, of a blank or of a digit. nil for everything else.
+    private func blank(_ c: UInt32) -> CGFloat? {
+        switch c {
+        // Other fonts have these, and keep them as they are.
+        case 0x1680: return 922 * size / 2048
+        case 0x180E: return 0.389 * size
+        case 0x2800: return 1400 * size / 2048
+        case 0x7F...0x9F: return 0
+        case 0x2000...0x200A, 0x202F, 0x205F, 0xFFFC, 0xFFFD: break
+        default: return nil
+        }
+        func index() -> Int { c == 0x202F ? 11 : c == 0x205F ? 12 : Int(c - 0x2000) }
+        if isForeign { return size * (c == 0xFFFD || c == 0xFFFC && !hasSerifs ? 1233 : c == 0xFFFC ? 2048 : isMono ? 1229 : (hasSerifs ? Self.serifBlanks : Self.foreignBlanks)[index()]) / 2048 }
+        if isMono { return size * 1233 / 2048 }
+        if system == .serif { return size * (c == 0xFFFD ? 1233 : c == 0xFFFC ? 2048 : Self.serifBlanks[index()]) / 2048 }
+        // How much farther apart all letters are at this size, which the tables of widths have in them.
+        let p = place, more = system == .rounded ? p.more - 64 : p.more - 52 * (1 - p.large) + 28 * p.large, black = p.light == 1 ? p.between : 0
+        func own(_ n: CGFloat) -> CGFloat { (n + more) * size / 2048 }
+        func part(_ k: CGFloat) -> CGFloat { own((freshAdvance(0x20) * 2048 / size - more) * k) }
+        if c == 0xFFFC { return 0 }
+        if system == .rounded { return own(c == 0xFFFD ? 2209 : Self.roundedBlanks[index()]) }
+        switch c {
+        case 0xFFFD: return own(2117 + 124 * black)
+        case 0x2007: return own((1290 + 170 * black) * (1 - p.large) + (1238 + 174 * black) * p.large)
+        case 0x2008: return freshAdvance(0x2E)
+        case 0x2009, 0x202F: return part(0.5)
+        case 0x200A: return part(0.25)
+        default: return own(Self.blanks[index()])
+        }
+    }
+    /// From U+2000 to U+200A, then U+202F and U+205F. None is where another letter tells it.
+    private static let blanks: [CGFloat] = [1024, 2048, 1024, 2048, 682, 512, 340, 0, 0, 0, 0, 0, 455], roundedBlanks: [CGFloat] = [1116, 2140, 1258, 2100, 775, 604, 433, 1330, 612, 502, 206, 502, 604]
+    private static let serifBlanks: [CGFloat] = [1024, 2048, 1024, 2048, 683, 512, 341, 1024, 512, 410, 171, 410, 569], foreignBlanks: [CGFloat] = [1024, 2048, 569, 1706, 682, 569, 341, 1139, 215, 90, 30, 285, 569]
     /// How much wider a letter is because it leans, as a part of the size. Only the usual letters are others then.
     private func leaning(_ c: UInt32) -> CGFloat {
         guard system == .usual, slant != matrix.c, (0x20..<0x180).contains(c) else { return 0 }

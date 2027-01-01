@@ -85,6 +85,8 @@ public final class CTLine: @unchecked Sendable {
     /// How wide it is, and where it begins in the text that it was taken from.
     public internal(set) var width: CGFloat = 0
     var from = 0
+    /// Whether its paragraph goes from the right to the left.
+    private(set) var isLeftward = false
     /// How much of that text it stands for, if it says less than all, and then how wide the blanks at its end are.
     var stands: Int?, blanks: CGFloat?
     /// Parts of lines one after the other, from the left. The numbers of their letters are those of `text`.
@@ -101,7 +103,10 @@ public final class CTLine: @unchecked Sendable {
     init(_ text: NSAttributedString) {
         self.text = text
         var units = Array(text.string.utf16)
-        let ways = Ways(units)
+        /// 1 and 2 where a paragraph says itself that it goes to the right or to the left.
+        func way(_ i: Int) -> UInt32 { (text.attribute(.init(kCTParagraphStyleAttributeName as String), at: i, effectiveRange: nil) as? any ParagraphSaying)?.way ?? 0 }
+        let first = units.isEmpty ? 0 : way(0), ways = Ways(units, ways: way, turned: first == 2)
+        isLeftward = ways.map { $0.level(ofParagraphAt: 0) & 1 == 1 } ?? false
         var at = 0, last: (CTRun, UInt32)?
         func turns(_ i: Int) -> Bool { ways != nil && i > 0 && ways!.levels[i] != ways!.levels[i - 1] }
         defer { if let ways { arrange(ways, units) } }
@@ -149,7 +154,7 @@ public final class CTLine: @unchecked Sendable {
                 let w = c == 9 ? ((a[.init(kCTParagraphStyleAttributeName as String)] as? any ParagraphSaying)?.look ?? ParagraphLook()).stop(after: width) - width : run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture ? has.picture.advance : arabic[at] ?? has.advance(c))
                 run.advances.append(w == 0 ? 0 : w + kern)
                 width += run.advances.last!
-                last = (run, c)
+                if !CTFont.isUnseen(c) { last = (run, c) }
                 at += n
             }
         }
@@ -207,6 +212,8 @@ public final class CTRun: @unchecked Sendable {
     var isLeftward = false, words: [Int: CGFloat] = [:]
     var glyphs: [CGGlyph] = [], texts: [String] = [], indices: [Int] = [], places: [CGFloat] = [], ups: [CGFloat] = [], advances: [CGFloat] = []
     init(_ font: CTFont, _ source: CTFont, _ looks: [NSAttributedString.Key: Any], _ start: Int) { (self.font, self.source, self.looks, self.start) = (font, source, looks, start) }
+    /// How many letters that aren't there it stands for, where a line was cut.
+    var covers: Int?
     /// Where the pen was before each glyph, in a part of a run that finds its place in another line.
     fileprivate var pens: [CGFloat] = []
     /// The glyphs of these letters, with other numbers.
@@ -224,9 +231,10 @@ public final class CTRun: @unchecked Sendable {
     }
     fileprivate func part(_ r: CFRange) -> Range<Int> { r.location..<(r.length == 0 ? glyphs.count : r.location + r.length) }
     /// How high it stands and how low it hangs, and what is left free under it.
-    var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { delegate.map { ($0.calls.getAscent($0.ref), $0.calls.getDescent($0.ref), 0) } ?? (font.ascentOfCore, font.descentOfFile, font.leadingOfFile) }
+    var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { delegate.map { ($0.calls.getAscent($0.ref), $0.calls.getDescent($0.ref), 0) } ?? { let h = font.heights(of: letters, up: font.ascentOfCore, for: source); return (h.up, h.down, h.lead) }() }
+    private var letters: [UInt32] { texts.flatMap { $0.unicodeScalars.map(\.value) } }
     /// How high it stands in a frame or a text layer.
-    var high: CGFloat { delegate == nil ? font.ascentOfFrames : heights.up }
+    var high: CGFloat { delegate == nil ? font.heights(of: letters, up: font.ascentOfFrames, for: source).up : heights.up }
     var delegate: CTRunDelegate? { looks[.init(kCTRunDelegateAttributeName as String)] as? CTRunDelegate }
     /// A colour of Core Text's own, or of UIKit under the name that it uses.
     private func ink(_ own: CFString, _ kits: String) -> CGColor? { (looks[.init(own as String)] ?? looks[.init(kits)]).map { ($0 as? any CoreColored)?.cgColor ?? ($0 as! CGColor) } }

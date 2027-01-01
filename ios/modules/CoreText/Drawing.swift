@@ -47,7 +47,7 @@ extension CTFont: SizedFont {
     func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { c < 0x20 || $0.advance(c) != nil } ?? true }
     private func makeFallback() -> CTFont {
         let f = CTFont(CTFontDescriptor([kCTFontNameAttribute: isWide ? ".AppleSystemUIFontMonospaced-Regular" : ".SFUI-Regular", kCTFontTraitsAttribute: [kCTFontWeightTrait: weight]]), size: size)
-        f.isForeign = true
+        (f.isForeign, f.hasSerifs) = (true, face?.hasSerifs == true)
         return f
     }
     /// Whether every letter of it is as wide as the others, which its stand-in should then be too.
