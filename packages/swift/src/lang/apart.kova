@@ -5,6 +5,9 @@ import std::mem
 // conditions fall into groups that share no variable, and each group is solved by itself: the ways
 // of one aren't tried again for each way of the other.
 
+// As many open conditions as are much to solve again for each type of something else
+const MUCH: usize = 24
+
 struct Groups {
     // Of each condition that is open its group + 1, or 0
     cons: List<u32>,
@@ -84,58 +87,58 @@ fn (w: Program).join_vars(j: mut Joining, type: u32) {
     }
 }
 
-fn (w: Program).join_call(j: mut Joining, call: u32) {
+fn (w: Program).types_of_call(out: mut List<u32>, call: u32) {
     let info: CallInfo = w.s.calls[usize(call)]
     for i in 0..<usize(info.count) {
-        w.join_vars(mut j, w.s.args[usize(info.first) + i].type)
+        out->push(w.s.args[usize(info.first) + i].type)
     }
 }
 
-// Joins what a condition asks of, and what it will ask of.
-fn (w: Program).join_con(j: mut Joining, c: Con) {
-    w.join_vars(mut j, c.a)
+// The types that a condition asks of, and those it will ask of.
+fn (w: Program).types_asked(out: mut List<u32>, c: Con) {
+    out->push(c.a)
     match c.kind {
         Ck.Conforms => {}
         Ck.Literal => {
-            w.join_vars(mut j, c.c)
-            w.join_vars(mut j, c.d)
+            out->push(c.c)
+            out->push(c.d)
         }
         Ck.Member, Ck.Implicit => {
-            w.join_vars(mut j, c.b)
+            out->push(c.b)
             if c.d != 0 {
-                w.join_call(mut j, c.d - 1)
+                w.types_of_call(mut out, c.d - 1)
             }
         }
         Ck.Apply => {
-            w.join_vars(mut j, c.b)
-            w.join_call(mut j, c.c)
+            out->push(c.b)
+            w.types_of_call(mut out, c.c)
             let picked: u32 = w.picked_for(c.a)
             if picked != 0 {
                 let n: Note = w.s.notes[usize(picked - 1)]
-                w.join_vars(mut j, n.b)
-                w.join_vars(mut j, n.c)
+                out->push(n.b)
+                out->push(n.c)
             }
         }
-        Ck.Operator => w.join_call(mut j, c.d)
+        Ck.Operator => w.types_of_call(mut out, c.d)
         Ck.Pick => {
             if c.b != 0 {
-                w.join_call(mut j, c.b - 1)
+                w.types_of_call(mut out, c.b - 1)
             }
             for k in c.c..<c.d {
-                w.join_vars(mut j, w.s.choices[usize(k)].base)
+                out->push(w.s.choices[usize(k)].base)
             }
         }
         Ck.KeyPath => {
-            w.join_vars(mut j, c.c)
-            w.join_vars(mut j, c.d)
+            out->push(c.c)
+            out->push(c.d)
         }
-        _ => w.join_vars(mut j, c.b)
+        _ => out->push(c.b)
     }
     if c.kind == Ck.Closure || c.kind == Ck.Body {
         // It sees the names around it.
         for n in w.s.notes {
             if n.what == Nt.Local {
-                w.join_vars(mut j, n.b)
+                out->push(n.b)
             }
         }
     }
@@ -148,10 +151,15 @@ fn (w: Program).apart_groups() Groups {
         j.all->push(u32(i))
     }
     var of = List<u32>.new()
+    var types = List<u32>.new()
     for c in w.s.cons {
         j.first = 0
         if !c.done {
-            w.join_con(mut j, c)
+            types->clear()
+            w.types_asked(mut types, c)
+            for type in types {
+                w.join_vars(mut j, type)
+            }
         }
         of->push(j.first)
     }
@@ -189,81 +197,426 @@ fn add_scores(a: u64, b: u64) u64 {
     return out
 }
 
-// Solves each group by itself. Null if there is only one, or if one leaves something open.
-fn (w: mut Program)->search_apart() ?bool {
+// What came of a group, and of what it was: `state` is all that the search could go by. Another way
+// of something else most often leaves it as it was, and then it isn't solved again.
+pub struct Solved {
+    key: u64,
+    state: List<u32>,
+    found: bool,
+    // Whether a type stays open
+    open: bool,
+    score: u64,
+    // What each variable is, in the order of `Writing`
+    binds: List<u32>,
+    notes: List<Note>,
+}
+
+// When all that is written down for them comes to more than this, it begins anew.
+const MOST_WRITTEN: usize = 2_000_000
+
+// Solves each group by itself, or what is left if it is only one, for the same may be left after
+// another choice: a wrong part of a long sum is wrong whichever `+` stands before it. Null if each
+// leaves something open. Before anything but a choice (`for_type`) it isn't worth it unless much is
+// open.
+fn (w: mut Program)->search_apart(for_type: bool) ?bool {
     var open: usize = 0
+    var all: usize = 0
     for c in w.s.cons {
-        if !c.done && (c.kind == Ck.Pick || c.kind == Ck.Operator) {
-            open += 1
+        if !c.done {
+            all += 1
+            open += usize(u32(c.kind == Ck.Pick || c.kind == Ck.Operator))
         }
     }
-    if open < 2 {
+    if open == 0 || (open == 1 && !for_type) || (for_type && all < MUCH) {
+        return null
+    }
+    if w.s.entered {
+        // It is what is being solved by itself.
+        w.s.entered = false
         return null
     }
     let g: Groups = w.apart_groups()
-    if g.count < 2 {
+    if g.count == 0 || (g.count == 1 && all < MUCH) {
         return null
     }
+    var cons = List<List<u32>>.new()
+    var vars = List<List<u32>>.new()
+    for _ in 0..=g.count {
+        cons->push(List<u32>.new())
+        vars->push(List<u32>.new())
+    }
+    for i, of in g.cons {
+        if of != 0 {
+            cons[usize(of)]->push(u32(i))
+        }
+    }
+    for i, of in g.vars {
+        if of != 0 && w.vars[usize(w.s.base) + i] == 0 {
+            vars[usize(of)]->push(u32(i))
+        }
+    }
     let kept: ?Solution = mem::replace(mut w.s.best, null)
-    var score: u64 = w.s.score
-    var binds = List<[2]u32>.new()
-    var notes = List<Note>.new()
-    for k in 1..=g.count {
-        let m: Mark = w.mark()
-        for i, of in g.cons {
-            if of != 0 && usize(of) != k {
-                w->close(u32(i))
-            }
-        }
-        var waiting = List<usize>.new()
-        for i, of in g.vars {
-            if usize(of) != k && !w.s.infos[i].apart {
-                w.s.infos[i].apart = true
-                waiting->push(i)
-            }
-        }
-        w.s.score = 0
-        let found: bool = w->search()
-        let best: ?Solution = mem::replace(mut w.s.best, null)
-        w->undo(m)
-        for i in waiting {
-            w.s.infos[i].apart = false
-        }
-        if !found || best == null {
-            w.s.best = own kept
-            return false
-        }
-        for i, of in g.vars {
-            if usize(of) != k || w.vars[usize(w.s.base) + i] != 0 {
-                continue
-            }
-            if w.types.has(best.binds[i], HAS_VAR) {
-                w.s.best = own kept
-                return null
-            }
-            binds->push([u32(i), best.binds[i]])
-        }
-        for n in best.notes[m.notes..] {
-            notes->push(n)
-        }
-        score = add_scores(score, best.score)
-    }
-    w.s.best = own kept
-    if w.s.best != null && score > w.s.best.score {
-        return false
-    }
-    w.s.score = score
+    let before: Mark = w.mark()
     for i, of in g.cons {
         if of != 0 {
             w->close(u32(i))
         }
     }
-    for one in binds {
-        let at: u32 = w.s.base + one[0]
-        w.vars[usize(at)] = one[1]
-        w.s.trail->push(Undo{ what: Uk.Bind, at: at, old: 0 })
+    var away = List<usize>.new()
+    for i in 0..<w.s.infos.len() {
+        if !w.s.infos[i].apart {
+            w.s.infos[i].apart = true
+            away->push(i)
+        }
     }
-    w.s.notes->append(own notes)
+    var parts = List<Solved>.new()
+    var orders = List<List<u32>>.new()
+    var found = true
+    for k in 1..=g.count {
+        for i in cons[k] {
+            w.s.cons[usize(i)].done = false
+        }
+        let now: Writing = w.group_state(cons[k])
+        let part: Solved = w->solve_group(now, cons[k], vars[k])
+        for i in cons[k] {
+            w.s.cons[usize(i)].done = true
+        }
+        orders->push(now.order.clone())
+        found = part.found
+        parts->push(own part)
+        if !found {
+            break
+        }
+    }
+    for i in away {
+        w.s.infos[i].apart = false
+    }
+    w->undo(before)
+    w.s.best = own kept
+    if !found {
+        return false
+    }
+    var left: usize = 0
+    for i, part in parts {
+        if part.open {
+            left += 1
+            continue
+        }
+        w.s.score = add_scores(w.s.score, part.score)
+        for con in cons[i + 1] {
+            w->close(con)
+        }
+        for k, type in part.binds {
+            let at: u32 = w.s.base + orders[i][k]
+            w.vars[usize(at)] = type
+            w.s.trail->push(Undo{ what: Uk.Bind, at: at, old: 0 })
+        }
+        w.s.notes->append(part.notes.clone())
+    }
+    if left == g.count {
+        return null
+    }
+    if left > 0 {
+        return w->search()
+    }
+    if w.s.best != null && w.s.score > w.s.best.score {
+        return false
+    }
     w->keep_solution()
     return true
+}
+
+// All conditions are done but for those of the group, and all variables are apart.
+fn (w: mut Program)->solve_group(now: Writing, cons: []u32, vars: []u32) Solved {
+    var key: u64 = 0
+    for x in now.out {
+        key = (key ^ u64(x)) *% 0x9E3779B97F4A7C15
+        key = key ^ (key >> 29)
+    }
+    for one in w.s.solved {
+        if one.key == key && one.state == now.out {
+            return one.clone()
+        }
+    }
+    var out = Solved{
+        key: key,
+        state: now.out.clone(),
+        found: false,
+        open: false,
+        score: 0,
+        binds: List<u32>.new(),
+        notes: List<Note>.new(),
+    }
+    for i in vars {
+        w.s.infos[usize(i)].apart = false
+    }
+    let m: Mark = w.mark()
+    w.s.score = 0
+    w.s.entered = true
+    let found: bool = w->search()
+    w.s.entered = false
+    let best: ?Solution = mem::replace(mut w.s.best, null)
+    w->undo(m)
+    for i in cons {
+        w.s.cons[usize(i)].done = false
+    }
+    for i in vars {
+        w.s.infos[usize(i)].apart = true
+    }
+    if found && best != null {
+        out.found = true
+        out.score = best.score
+        // One that no condition speaks of is only in a type that stands for it.
+        out.open = now.order.len() != vars.len()
+        for i in now.order {
+            let type: u32 = best.binds[usize(i)]
+            out.open = out.open || w.types.has(type, HAS_VAR)
+            out.binds->push(type)
+        }
+        for n in best.notes[m.notes..] {
+            // What is said of a variable of another group may come to mean another one.
+            out.open = out.open || w.types.has(n.b, HAS_VAR) || w.types.has(n.c, HAS_VAR)
+            out.notes->push(n)
+        }
+        if out.open {
+            out.binds->clear()
+            out.notes->clear()
+        }
+    }
+    if w.s.steps <= MOST_STEPS {
+        if w.s.written > MOST_WRITTEN {
+            w.s.solved->clear()
+            w.s.written = 0
+        }
+        w.s.written += out.state.len()
+        w.s.solved->push(out.clone())
+    }
+    return out
+}
+
+// What the search of a group goes by, written down so that the same thing is always written the
+// same: a variable and a condition by which one of the group it is, not by its number.
+struct Writing {
+    out: List<u32>,
+    // Of each variable which one it is, + 1; and the variables in that order
+    numbers: List<u32>,
+    order: List<u32>,
+}
+
+// What stands before a type that has a variable in it; no type has such a number.
+const WRITTEN: u32 = 0xFFFFFF00
+
+// What stands before one of the variables, and before one of another solver
+const WRITTEN_VAR: u32 = 0xFFFFFFFE
+
+const WRITTEN_OUTER: u32 = 0xFFFFFFFF
+
+fn (w: Program).group_state(cons: []u32) Writing {
+    var all = Writing{
+        out: List<u32>.new(),
+        numbers: List<u32>.filled(w.s.infos.len(), 0),
+        order: List<u32>.new(),
+    }
+    for i in cons {
+        w.write_con(mut all, w.s.cons[usize(i)])
+    }
+    var i: usize = 0
+    for i < all.order.len() {
+        let info: VarInfo = w.s.infos[usize(all.order[i])]
+        all.out->push(u32(info.kind) + 256 * u32(info.lit))
+        all.out->push(info.node)
+        for from in [info.source, info.extra] {
+            if info.kind == V_CLOSURE && from == info.extra && from != info.source {
+                // The scope it is in
+                all.out->push(from)
+                continue
+            }
+            var at: usize = 0
+            for at < cons.len() && cons[at] + 1 != from {
+                at += 1
+            }
+            all.out->push(u32(at))
+            if at == cons.len() && from != 0 {
+                all.out->push(w.s.cons[usize(from) - 1].node)
+            }
+        }
+        if info.picked != 0 {
+            w.write_note(mut all, w.s.notes[usize(info.picked - 1)])
+        }
+        i += 1
+    }
+    return all
+}
+
+fn (w: Program).write_con(all: mut Writing, c: Con) {
+    all.out->push(WRITTEN + c.kind.number())
+    all.out->push(c.node)
+    all.out->push(u32(c.now) + 2 * u32(c.waits))
+    w.write_type(mut all, c.a)
+    match c.kind {
+        Ck.Conforms => all.out->push(c.b)
+        Ck.Literal, Ck.KeyPath => {
+            all.out->push(c.b)
+            w.write_type(mut all, c.c)
+            w.write_type(mut all, c.d)
+        }
+        Ck.Member, Ck.Implicit => {
+            w.write_type(mut all, c.b)
+            all.out->push(c.c)
+            if c.d != 0 {
+                w.write_call(mut all, c.d - 1)
+            }
+        }
+        Ck.Apply => {
+            w.write_type(mut all, c.b)
+            all.out->push(c.d)
+            w.write_call(mut all, c.c)
+        }
+        Ck.Operator => {
+            w.write_type(mut all, c.b)
+            all.out->push(c.c)
+            w.write_call(mut all, c.d)
+        }
+        Ck.Pick => {
+            if c.b != 0 {
+                w.write_call(mut all, c.b - 1)
+            }
+            for k in c.c..<c.d {
+                let one: Choice = w.s.choices[usize(k)]
+                all.out->push(one.decl)
+                all.out->push(u32(one.how))
+                w.write_type(mut all, one.base)
+            }
+        }
+        _ => {
+            w.write_type(mut all, c.b)
+            all.out->push(c.c)
+            all.out->push(c.d)
+        }
+    }
+    let picked: u32 = w.picked_for(c.a)
+    if picked != 0 {
+        w.write_note(mut all, w.s.notes[usize(picked - 1)])
+    }
+    if c.kind == Ck.Closure || c.kind == Ck.Body {
+        for n in w.s.notes {
+            if n.what == Nt.Local {
+                w.write_note(mut all, n)
+            }
+        }
+    }
+}
+
+fn (w: Program).write_note(all: mut Writing, n: Note) {
+    all.out->push(n.node)
+    all.out->push(n.a)
+    all.out->push(u32(n.how))
+    w.write_type(mut all, n.b)
+    w.write_type(mut all, n.c)
+}
+
+fn (w: Program).write_call(all: mut Writing, call: u32) {
+    let info: CallInfo = w.s.calls[usize(call)]
+    all.out->push(info.count)
+    all.out->push(info.node)
+    for i in 0..<usize(info.count) {
+        let arg: ArgInfo = w.s.args[usize(info.first) + i]
+        all.out->push(2 * arg.label + u32(arg.trailing))
+        all.out->push(arg.node)
+        w.write_type(mut all, arg.type)
+    }
+}
+
+// Writes a type with what is known by now of the variables in it.
+fn (w: Program).write_type(all: mut Writing, type: u32) {
+    if type == 0 || !w.types.has(type, HAS_VAR) {
+        all.out->push(type)
+        return
+    }
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Var {
+        if t.a < w.s.base {
+            all.out->push(WRITTEN_OUTER)
+            all.out->push(t.a)
+            return
+        }
+        if w.vars[usize(t.a)] != 0 {
+            w.write_type(mut all, w.vars[usize(t.a)])
+            return
+        }
+        let i: usize = usize(t.a - w.s.base)
+        if all.numbers[i] == 0 {
+            all.order->push(u32(i))
+            all.numbers[i] = u32(all.order.len())
+        }
+        all.out->push(WRITTEN_VAR)
+        all.out->push(all.numbers[i])
+        return
+    }
+    all.out->push(WRITTEN + 128 + t.kind.number())
+    all.out->push(u32(t.count))
+    match t.kind {
+        Kd.Nominal, Kd.Pack => {
+            all.out->push(t.a)
+            for i in 0..<usize(t.count) {
+                w.write_type(mut all, w.types.part(type, i))
+            }
+        }
+        Kd.Tuple, Kd.Any => {
+            w.write_type(mut all, t.a)
+            for i in 0..<(usize(t.count) / 2) {
+                all.out->push(w.types.part(type, 2 * i))
+                w.write_type(mut all, w.types.part(type, 2 * i + 1))
+            }
+        }
+        Kd.Function => {
+            all.out->push(t.a)
+            w.write_type(mut all, w.types.result(type))
+            w.write_type(mut all, w.types.part(type, 1))
+            for i in 0..<w.types.arity(type) {
+                all.out->push(w.types.param_flags(type, i))
+                w.write_type(mut all, w.types.param(type, i))
+            }
+        }
+        Kd.Opaque => {
+            all.out->push(t.a)
+            all.out->push(w.types.part(type, 0))
+            for i in 1..<usize(t.count) {
+                w.write_type(mut all, w.types.part(type, i))
+            }
+        }
+        _ => {
+            w.write_type(mut all, t.a)
+            for i in 0..<usize(t.count) {
+                all.out->push(w.types.part(type, i))
+            }
+        }
+    }
+}
+
+fn (k: Ck).number() u32 {
+    match k {
+        Ck.Convert => return 0
+        Ck.Argument => return 1
+        Ck.Equal => return 2
+        Ck.Conforms => return 3
+        Ck.Literal => return 4
+        Ck.Member => return 5
+        Ck.Implicit => return 6
+        Ck.Apply => return 7
+        Ck.Operator => return 8
+        Ck.Pick => return 9
+        Ck.Unwrap => return 10
+        Ck.OneOf => return 11
+        Ck.Wrap => return 12
+        Ck.Give => return 13
+        Ck.Assoc => return 14
+        Ck.Closure => return 15
+        Ck.Body => return 16
+        Ck.KeyPath => return 17
+        Ck.Named => return 18
+        Ck.Bridge => return 19
+        Ck.Element => return 20
+        Ck.Address => return 21
+    }
 }
