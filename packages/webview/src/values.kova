@@ -70,7 +70,7 @@ const RESULT_GONE: u8 = 3
 fn (v: mut View)->run(r: mut Reader) {
     let id: u32 = r->word()
     let frame: u32 = r->frame()
-    r->word()
+    let world: u32 = r->word()
     let source: String = r->text()
     let is_body: bool = r->flag()
     var names = List<String>.new()
@@ -105,7 +105,7 @@ fn (v: mut View)->run(r: mut Reader) {
         )
         return
     }
-    var made: jsvm::Value!jsvm::Thrown = v.tab->run_code(frame, code)
+    var made: jsvm::Value!jsvm::Thrown = v.tab->run_code_in(frame, world, code)
     if made.error == null && is_body {
         made = v.tab->call(frame, made, jsvm::UNDEFINED, values)
     }

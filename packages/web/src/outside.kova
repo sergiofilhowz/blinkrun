@@ -13,6 +13,10 @@ pub struct Outside {
     next_call: u32,
     // `window.webkit.messageHandlers`, see app_handlers.kova.
     handlers: jsvm::Value = jsvm::UNDEFINED,
+    // See worlds.kova.
+    worlds: List<World> = List<World>.new(),
+    // How many properties the window had before any script.
+    built_ins: u32 = 0,
 }
 
 pub fn Outside.new() Outside {
@@ -87,6 +91,10 @@ fn (o: Outside).mark(marker: mut jsvm::Marker) {
         marker->mark(it.promise)
     }
     marker->mark(o.handlers)
+    for it in o.worlds {
+        marker->mark(it.global)
+        marker->mark(it.handlers)
+    }
 }
 
 // ---- values the outside keeps -----------------------------------------------------------------------

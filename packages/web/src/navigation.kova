@@ -854,6 +854,9 @@ fn (p: mut Page)->arrive(vm: mut jsvm::Vm, pending: PendingNavigation, is_renewe
 
 // Scripts of the outside come before all of the document's.
 fn (p: mut Page)->run_outside_scripts(vm: mut jsvm::Vm) {
+    if p.options.in_app {
+        p->open_worlds(mut vm)
+    }
     p->greet_app(mut vm)
     for name in p.options.exposed.clone() {
         p.expose_function(mut vm, name)
@@ -890,10 +893,18 @@ fn (p: mut Page)->run_outside_script(
     vm: mut jsvm::Vm,
     script: InitScript,
 ) jsvm::Value!jsvm::Thrown {
+    let before: u32 = vm->enter_realm(p->realm_of_world(mut vm, script.world))
+    let result: jsvm::Value!jsvm::Thrown
     if script.code != null {
-        return try vm->run_script(mut p, script.code)
+        result = vm->run_script(mut p, script.code)
+    } else {
+        result = vm->evaluate(mut p, script.source, script.url)
     }
-    return try vm->evaluate(mut p, script.source, script.url)
+    vm->enter_realm(before)
+    if result.error != null {
+        return result.error
+    }
+    return result
 }
 
 // Who the document belongs to: `about:` and `srcdoc` ones to whoever made them.

@@ -11,11 +11,15 @@ import WebKit
             c.websiteDataStore = .nonPersistent()
             c.setURLSchemeHandler(self, forURLScheme: "app")
             c.userContentController.add(self, name: "told")
+            also(c, self)
             let w = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: c)
             w.navigationDelegate = self
             w.uiDelegate = self
             return w
         }()
+        let also: (WKWebViewConfiguration, Ears) -> Void
+        init(also: @escaping (WKWebViewConfiguration, Ears) -> Void = { _, _ in }) { self.also = also }
+        func goes(_ way: (WKWebView) -> Void) async { await withCheckedContinuation { rests = $0; way(web) } }
         func rest() { rests?.resume(); rests = nil }
         func show(_ html: String, base: String? = nil) async { await withCheckedContinuation { rests = $0; web.loadHTMLString(html, baseURL: base.flatMap { URL(string: $0) }) } }
         func open(_ url: String) async { await withCheckedContinuation { rests = $0; web.load(URLRequest(url: URL(string: url)!)) } }
@@ -139,5 +143,39 @@ import WebKit
         #expect(try await e.web.evaluateJavaScript("getSelection() + ''") as? String == "far away")
         #expect(e.web.scrollView.contentOffset.y > 1000)
         #expect(!(try await e.web.find("nowhere").matchFound))
+    }
+
+    /// Variables of an app's scripts are out of the page's sight, and the other way round; the document is the same for both.
+    @Test func worldsOfScripts() async throws {
+        let mine = WKContentWorld.world(name: "mine")
+        let e = Ears(also: { c, e in
+            c.userContentController.addUserScript(WKUserScript(source: "var fromMine = 1; webkit.messageHandlers.mine.postMessage(typeof fromPage + ' ' + (window === globalThis && document.defaultView === window))", injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: mine))
+            c.userContentController.add(e, contentWorld: mine, name: "mine")
+        })
+        await e.show("<body onclick='clicked = typeof fromMine'><script>var fromPage = 1; addEventListener('ping', () => { heard = typeof fromMine })</script>")
+        #expect(e.heard.last { $0.hasPrefix("mine") } == "mine undefined true")
+        #expect(try await e.web.evaluateJavaScript("typeof fromMine + typeof webkit.messageHandlers.mine") as? String == "undefinedundefined")
+        #expect(try await e.web.callAsyncJavaScript("dispatchEvent(new Event('ping')); document.body.click(); return [typeof fromPage, typeof fromMine, typeof clicked]", arguments: [:], in: nil, contentWorld: mine) as? [String] == ["undefined", "number", "undefined"])
+        #expect(try await e.web.evaluateJavaScript("heard + clicked") as? String == "undefinedundefined")
+        #expect(try await e.web.evaluateJavaScript("typeof fromPage + typeof fromMine", in: nil, contentWorld: .defaultClient) as? String == "undefinedundefined")
+    }
+
+    /// What an app gives as a page is no place to go back to, and the address it was given with is what is loaded again.
+    @Test func whatIsNoPlaceOfTheHistory() async throws {
+        let e = Ears()
+        e.pages = ["/one": "1", "/two": "2", "/three": "3"]
+        await e.open("app://site/one")
+        await e.open("app://site/two")
+        await e.show("<title>given</title>", base: "app://site/given")
+        #expect(e.web.title == "given" && e.web.url?.path() == "/given" && e.web.canGoBack && !e.web.canGoForward)
+        #expect(e.web.backForwardList.currentItem?.url.path() == "/two" && e.web.backForwardList.backList.map { $0.url.path() } == ["/one"])
+        await e.goes { $0.goBack() }
+        #expect(e.web.url?.path() == "/one")
+        await e.show("<title>given</title>")
+        #expect(!e.web.canGoBack)
+        await e.goes { $0.reload() }
+        #expect(e.web.url?.absoluteString == "about:blank" && e.web.title == "")
+        await e.open("app://site/three")
+        #expect(e.web.backForwardList.backList.map { $0.url.path() } == ["/one"])
     }
 }

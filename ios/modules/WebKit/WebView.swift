@@ -273,9 +273,10 @@ struct Stand {
         tells(.loads) { o in o.word(n); o.text(url.absoluteString); o.text(r.httpMethod ?? "GET"); o.data([UInt8](r.httpBody ?? Data())); o.fields((r.allHTTPHeaderFields ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }) }
         return t
     }
-    private func show(_ d: [UInt8], _ kind: String, _ url: URL?) -> WKNavigation {
+    /// What an app gives as a page is no place of the history, unless it stands for an answer to a request.
+    private func show(_ d: [UInt8], _ kind: String, _ url: URL?, stays: Bool = false) -> WKNavigation {
         let at = url.map { $0.absoluteString.isEmpty ? "about:blank" : $0.absoluteString } ?? "about:blank", (n, t) = begins(at)
-        tells(.shows) { o in o.word(n); o.text(at); o.text(kind); o.data(d) }
+        tells(.shows) { o in o.word(n); o.text(at); o.text(kind); o.data(d); o.flag(stays) }
         return t
     }
     @discardableResult open func load(_ d: Data, mimeType: String, characterEncodingName e: String, baseURL: URL) -> WKNavigation? { show([UInt8](d), e.isEmpty ? mimeType : "\(mimeType); charset=\(e)", baseURL) }
@@ -286,8 +287,8 @@ struct Stand {
         return load(URLRequest(url: u))
     }
     @discardableResult open func loadFileRequest(_ r: URLRequest, allowingReadAccessTo a: URL) -> WKNavigation { loadFileURL(r.url!, allowingReadAccessTo: a)! }
-    @discardableResult open func loadSimulatedRequest(_ r: URLRequest, response: URLResponse, responseData: Data) -> WKNavigation { show([UInt8](responseData), (response.mimeType ?? "text/html") + (response.textEncodingName.map { "; charset=" + $0 } ?? ""), r.url) }
-    @discardableResult open func loadSimulatedRequest(_ r: URLRequest, responseHTML: String) -> WKNavigation { show(Array(responseHTML.utf8), "text/html; charset=utf-8", r.url) }
+    @discardableResult open func loadSimulatedRequest(_ r: URLRequest, response: URLResponse, responseData: Data) -> WKNavigation { show([UInt8](responseData), (response.mimeType ?? "text/html") + (response.textEncodingName.map { "; charset=" + $0 } ?? ""), r.url, stays: true) }
+    @discardableResult open func loadSimulatedRequest(_ r: URLRequest, responseHTML: String) -> WKNavigation { show(Array(responseHTML.utf8), "text/html; charset=utf-8", r.url, stays: true) }
     @discardableResult open func reload() -> WKNavigation? {
         guard !stand.url.isEmpty else { return nil }
         let (n, t) = begins(stand.url)

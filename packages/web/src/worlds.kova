@@ -1,0 +1,166 @@
+import jsvm
+
+// The content worlds of an app's scripts: each has variables of its own on the same document, and
+// neither the page nor another world sees them. A world is a realm with the built-ins of the
+// page's, so that what scripts put on a prototype or on an object is seen in all of them, which it
+// isn't in WebKit.
+
+// The page's own world.
+pub const PAGE_WORLD: u32 = 0
+
+struct World {
+    id: u32,
+    realm: u32,
+    global: jsvm::Value,
+    // Its `webkit.messageHandlers`, if it has any.
+    handlers: jsvm::Value,
+}
+
+// Each world that the app is known to use is there before any script of a document, when the window
+// has nothing yet that a page has put there.
+fn (p: mut Page)->open_worlds(vm: mut jsvm::Vm) {
+    p.outside.built_ins = vm.own_named_count(p.realm.global)
+    for it in p.options.app_handlers {
+        p.options.worlds->add(it.world)
+    }
+    for it in p.options.init_scripts {
+        p.options.worlds->add(it.world)
+    }
+    var all = List<u32>.new()
+    for id in p.options.worlds.items() {
+        all->push(id)
+    }
+    for id in all {
+        p->realm_of_world(mut vm, id)
+    }
+}
+
+// The realm of a world, which begins here if it wasn't there.
+fn (p: mut Page)->realm_of_world(vm: mut jsvm::Vm, id: u32) u32 {
+    if id == PAGE_WORLD {
+        return 0
+    }
+    for it in p.outside.worlds {
+        if it.id == id {
+            return it.realm
+        }
+    }
+    p.options.worlds->add(id)
+    let realm: u32 = vm->add_world()
+    let before: u32 = vm->enter_realm(realm)
+    let global: jsvm::Value = vm.global()
+    vm->enter_realm(before)
+    let made: !jsvm::Thrown = p->furnish_world(mut vm, global)
+    if made.error != null {
+        p->report_thrown(mut vm, made.error)
+    }
+    let handlers: jsvm::Value = p.greet_world(mut vm, id, global)
+    p.outside.worlds->push(World{ id: id, realm: realm, global: global, handlers: handlers })
+    return realm
+}
+
+// What the window has before any script, also for the window of a world.
+fn (p: mut Page)->furnish_world(vm: mut jsvm::Vm, global: jsvm::Value) !jsvm::Thrown {
+    let window: jsvm::Value = p.realm.global
+    try vm->set_prototype(mut p, global, p.prototype_of_class(CLASS_WINDOW))
+    let keys: List<jsvm::Key> = try vm->own_keys(mut p, window)
+    for i, key in keys {
+        if i >= usize(p.outside.built_ins) {
+            break
+        }
+        let it: ?jsvm::Property = try vm->own_property(mut p, window, key)
+        if it == null {
+            continue
+        }
+        if it.is_accessor() {
+            let change = jsvm::PropertyChange{
+                getter: it.getter,
+                setter: it.setter,
+                enumerable: (it.attributes & jsvm::ENUMERABLE) != 0,
+                configurable: (it.attributes & jsvm::CONFIGURABLE) != 0,
+                ..
+            }
+            if try vm->define_property(mut p, global, key, change) {}
+            continue
+        }
+        var value: jsvm::Value = it.value
+        if value == window {
+            value = global
+        }
+        vm->define(global, key, value, it.attributes)
+    }
+}
+
+// The world that runs; null: the page's.
+fn (p: Page).running_world(vm: jsvm::Vm) ?World {
+    let realm: u32 = vm.running_realm()
+    for it in p.outside.worlds {
+        if it.realm == realm {
+            return it
+        }
+    }
+    return null
+}
+
+// The window as a function sees it: that of its world.
+fn (p: Page).window_for(vm: jsvm::Vm, f: jsvm::Value) jsvm::Value {
+    if p.outside.worlds.len() > 0 {
+        let realm: u32 = vm.realm_of_function(f)
+        for it in p.outside.worlds {
+            if it.realm == realm {
+                return it.global
+            }
+        }
+    }
+    return p.realm.global
+}
+
+// A native of the browser that a world has called. All of them know one window, the page's: its own
+// stands for that, both in what is given and in what comes back.
+fn (p: mut Page)->native_in_world(
+    vm: mut jsvm::Vm,
+    id: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let world: ?World = p.running_world(vm)
+    if world == null {
+        return try p->native_of_page(mut vm, id, args)
+    }
+    var given: jsvm::Args = args
+    if given.this == world.global {
+        given.this = p.realm.global
+    }
+    for i in 0..<args.count {
+        if vm.arg(args, i) == world.global {
+            vm->set_arg(args, i, p.realm.global)
+        }
+    }
+    let result: jsvm::Value = try p->native_of_page(mut vm, id, given)
+    if result == p.realm.global {
+        return world.global
+    }
+    return result
+}
+
+// A compiled script in a world of a frame, as `run_code`.
+pub fn (t: mut Tab)->run_code_in(
+    frame: u32,
+    world: u32,
+    code: jsvm::Code,
+) jsvm::Value!jsvm::Thrown {
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if world == PAGE_WORLD || tab == null {
+        return try t->run_code(frame, code)
+    }
+    let realm: u32 = tab.page->realm_of_world(mut tab.vm, world)
+    let before: u32 = tab.vm->enter_realm(realm)
+    let result: jsvm::Value!jsvm::Thrown = t->run_code(frame, code)
+    let after: ?mut Tab = mut t->frame_tab_mut(frame)
+    if after != null {
+        after.vm->enter_realm(before)
+    }
+    if result.error != null {
+        return result.error
+    }
+    return result
+}

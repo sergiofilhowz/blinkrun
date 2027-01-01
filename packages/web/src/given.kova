@@ -184,9 +184,42 @@ pub fn (t: mut Tab)->stop() {
     t.page->after_task(mut t.vm)
 }
 
-// Whether the history has a step so many from the one the tab is at.
-pub fn (p: Page).leads(delta: i32) bool {
-    return p.trail.step_at(delta) != null
+// The step of the history that is so many places from where the app sees the tab, counted from the
+// one that the tab is at; null when there is none.
+pub fn (p: Page).stride_of(delta: i32) ?i32 {
+    var at: i32 = i32(p.trail.at)
+    var left: i32 = delta
+    var step: i32 = 1
+    if delta <= 0 {
+        // What is no place of the history lies on top of the place before it.
+        for at >= 0 && p.is_aside(usize(at)) {
+            at -= 1
+        }
+        step = -1
+    }
+    for left != 0 {
+        at += step
+        if at < 0 || at >= i32(p.trail.steps.len()) {
+            return null
+        }
+        if !p.is_aside(usize(at)) {
+            left -= step
+        }
+    }
+    if at < 0 {
+        return null
+    }
+    return at - i32(p.trail.at)
+}
+
+fn (p: Page).is_aside(step: usize) bool {
+    let at: ?usize = p.history.find(p.trail.steps[step].item_of(p.frame))
+    return at != null && p.history.entries[at].is_aside
+}
+
+// Whether the document itself is no place of the history.
+pub fn (p: Page).is_shown_aside() bool {
+    return p.history.entries.len() > 0 && p.history.entries[p.history.index].is_aside
 }
 
 // A place in the history of a tab.
@@ -205,7 +238,7 @@ pub fn (p: Page).journey() List<JourneyStop> {
         let at: ?usize = p.history.find(item)
         if at != null {
             let entry: HistoryEntry = p.history.entries[at]
-            if entry.is_only_now {
+            if entry.is_aside {
                 continue
             }
             out->push(
@@ -220,9 +253,15 @@ pub fn (p: Page).journey() List<JourneyStop> {
     return out
 }
 
-// Which of them is shown.
+// Which of them is shown, or is the last one that was.
 pub fn (p: Page).journey_at() usize {
-    return p.trail.at
+    var at: usize = 0
+    for i in 0..<math::min(p.trail.at + 1, p.trail.steps.len()) {
+        if !p.is_aside(i) {
+            at += 1
+        }
+    }
+    return math::max(at, 1) - 1
 }
 
 // What a field wants of the phone's keyboard.

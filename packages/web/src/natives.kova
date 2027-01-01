@@ -99,6 +99,17 @@ fn (p: mut Page)->call_internal_core(
 
 // Runs a native of the host.
 pub fn (p: mut Page)->native(vm: mut jsvm::Vm, id: u32, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    if p.outside.worlds.len() > 0 && vm.running_realm() != 0 {
+        return try p->native_in_world(mut vm, id, args)
+    }
+    return try p->native_of_page(mut vm, id, args)
+}
+
+fn (p: mut Page)->native_of_page(
+    vm: mut jsvm::Vm,
+    id: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
     let n: u32 = id - jsvm::HOST_NATIVES
     if n >= FIRST_INTERNAL {
         return try p->call_internal(mut vm, n - FIRST_INTERNAL, args)

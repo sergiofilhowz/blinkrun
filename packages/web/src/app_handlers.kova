@@ -12,27 +12,39 @@ pub fn (t: mut Tab)->set_app_handlers(all: own List<AppHandler>) {
 }
 
 fn (p: mut Page)->set_app_handlers(vm: mut jsvm::Vm, all: []AppHandler) {
-    let object: jsvm::Value = p.outside.handlers
     let before: List<AppHandler> = p.options.app_handlers.clone()
-    if object.is_object() {
-        for it in before {
-            if !all.contains(it) {
-                let gone: bool!jsvm::Thrown = vm->delete(mut p, object, vm->key(it.name))
-                if gone.error != null {
-                    vm->take_exception()
-                }
+    for it in before {
+        let object: jsvm::Value = p.handlers_of(it.world)
+        if object.is_object() && !all.contains(it) {
+            let gone: bool!jsvm::Thrown = vm->delete(mut p, object, vm->key(it.name))
+            if gone.error != null {
+                vm->take_exception()
             }
         }
-        for it in all {
-            if !before.contains(it) {
-                add_app_handler(mut vm, object, it)
-            }
+    }
+    for it in all {
+        let object: jsvm::Value = p.handlers_of(it.world)
+        if object.is_object() && !before.contains(it) {
+            add_app_handler(mut vm, object, it)
         }
     }
     p.options.app_handlers = all.clone()
     for i in 0..<p.children.len() {
         p.children[i].tab->set_app_handlers(all.clone())
     }
+}
+
+// The `webkit.messageHandlers` of a world, undefined when it has none.
+fn (p: Page).handlers_of(world: u32) jsvm::Value {
+    if world == PAGE_WORLD {
+        return p.outside.handlers
+    }
+    for it in p.outside.worlds {
+        if it.id == world {
+            return it.handlers
+        }
+    }
+    return jsvm::UNDEFINED
 }
 
 // Its message handler's number in the list may change: it goes by what it is called.
@@ -59,17 +71,26 @@ fn named_object(vm: mut jsvm::Vm, name: String) jsvm::Value {
 
 // For a new document, before any script.
 fn (p: mut Page)->greet_app(vm: mut jsvm::Vm) {
-    if p.options.app_handlers.len() == 0 {
-        return
+    p.outside.handlers = p.greet_world(mut vm, PAGE_WORLD, p.realm.global)
+}
+
+fn (p: Page).greet_world(vm: mut jsvm::Vm, world: u32, global: jsvm::Value) jsvm::Value {
+    let first: ?usize = p.options.app_handlers.index_where(fn(it: AppHandler) bool {
+        return it.world == world
+    })
+    if first == null {
+        return jsvm::UNDEFINED
     }
     let handlers: jsvm::Value = named_object(mut vm, "UserMessageHandlersNamespace")
-    p.outside.handlers = handlers
     for it in p.options.app_handlers {
-        add_app_handler(mut vm, handlers, it)
+        if it.world == world {
+            add_app_handler(mut vm, handlers, it)
+        }
     }
     let webkit: jsvm::Value = named_object(mut vm, "WebKitNamespace")
     vm->define(webkit, vm->key("messageHandlers"), handlers, jsvm::PLAIN)
-    vm->define(p.realm.global, vm->key("webkit"), webkit, jsvm::PLAIN)
+    vm->define(global, vm->key("webkit"), webkit, jsvm::PLAIN)
+    return handlers
 }
 
 // What is sent is copied at once, as for another window: later changes don't reach the app.

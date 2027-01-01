@@ -62,6 +62,7 @@ pub struct InitScript {
     pub at_end: bool = false,
     // Not in the frames of the page.
     pub only_on_top: bool = false,
+    pub world: u32 = 0,
 }
 
 // A name that an app listens to, in one of its worlds of scripts.
@@ -109,6 +110,8 @@ pub struct TabOptions {
     pub in_app: bool = false,
     // What is in `window.webkit.messageHandlers`.
     pub app_handlers: List<AppHandler> = List<AppHandler>.new(),
+    // The worlds that its scripts have run in so far.
+    pub worlds: Set<u32> = Set<u32>.new(),
 }
 
 pub const MAIN_FRAME: u32 = 1
@@ -129,6 +132,9 @@ pub enum NavigationKind implements std::Equality {
     Push,
     Replace,
     Reload,
+    // A document that an app gives: the history has none of it, and what comes after it takes its
+    // place.
+    Aside,
 }
 
 // What a navigation came from.
