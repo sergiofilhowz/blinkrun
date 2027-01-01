@@ -666,6 +666,10 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
             return at
         }
         if m.w.name_of(d.name)[0] == '$' {
+            let through: u32 = m.w->through_object(r.decl)
+            if through != 0 {
+                return m->aim_in(Request.of(through, r.pack, r.self_type, m.mark()), self, 0)
+            }
             let of: Val = m->storage_place(m.w.decl(d.info).info, self, r.self_type)
             return m->aim_property(of, lang::W_PROJECTED_VALUE)
         }

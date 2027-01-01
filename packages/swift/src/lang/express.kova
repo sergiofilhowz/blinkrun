@@ -332,6 +332,7 @@ fn (w: mut Program)->literal(node: u32, kind: u32) u32 {
 fn (w: mut Program)->collection_of(node: u32, kind: u32, c: u32, d: u32) u32 {
     let v: u32 = w->new_var(node)
     w->set_kind(v, V_LITERAL, kind)
+    w.s.keyed = w.s.keyed || kind == LIT_DICTIONARY
     let con: Con = Program.plain(Ck.Literal, v, kind, c, d, node)
     w->add(con)
     let last: usize = w.s.infos.len() - 1
@@ -853,7 +854,8 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             if value == 0 {
                 return 0
             }
-            return w->core_of(W_BIG_DICTIONARY, [key, value])
+            let at = Where{ ctx: w.s.ctx, file: w.decl(w.s.ctx).file, some: Some.No, whose: 0 }
+            return w->dictionary(node, key, value, at)
         }
         Nk.Chain => {
             let of: u32 = w->as_written_type(n.a)
@@ -1294,11 +1296,29 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
             }
             return w->own_type(of)
         }
+        W_KEY_PATH => {
+            if w.p.tree.count(n.b) != 1 {
+                w->fail(node, "`#keyPath` has one property")
+                return T_ERROR
+            }
+            var text = ""
+            let of: u32 = w->objc_path(w.node(w.p.tree.item(n.b, 0)).b, mut text)
+            if of == T_ERROR {
+                return T_ERROR
+            }
+            if text == "" {
+                w->fail(node, "this names no property")
+                return T_ERROR
+            }
+            w.key_texts->put(node, own text)
+            return w->literal(node, LIT_TEXT)
+        }
         _ => {}
     }
     // Others are functions of that name with a mark before it, or macros that somebody declares.
-    let first: u32 = w->begin_choices()
+    // What is given to it may have choices of its own, which go first.
     let call: u32 = w->arguments_of(node, n.b, n.c)
+    let first: u32 = w->begin_choices()
     let file: u32 = w.decl(w.s.ctx).file
     var name: u32 = n.a
     match name {
@@ -1348,6 +1368,75 @@ fn (w: mut Program)->variable_of(node: u32) bool {
         at = w->superclass(at, NO_GENERICS)
     }
     return false
+}
+
+// `Some.next.name` of `#keyPath`: puts the names that Objective-C has for the properties into
+// `text`. The type of what is found there, or of `Some` itself
+fn (w: mut Program)->objc_path(node: u32, text: mut String) u32 {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Name && n.kind != Nk.Member {
+        w->fail(node, "`#keyPath` has one property")
+        return T_ERROR
+    }
+    let whole: u32 = w->as_written_type(node)
+    if whole != 0 {
+        return whole
+    }
+    var base: u32 = 0
+    var name: u32 = n.a
+    if n.kind == Nk.Name {
+        base = w->self_here()
+    } else {
+        base = w->objc_path(n.a, mut text)
+        name = n.b
+    }
+    if base == T_ERROR {
+        return T_ERROR
+    }
+    // What is asked of a list is asked of all that is in it.
+    for {
+        if w.unwrapped(base) != 0 {
+            base = w.unwrapped(base)
+        } else if w.is_core(base, W_BIG_ARRAY) || w.is_core(base, W_BIG_SET) {
+            base = w.types.part(base, 0)
+        } else if w.is_core(base, W_BIG_DICTIONARY) {
+            base = w.types.part(base, 1)
+        } else {
+            break
+        }
+        base = w->head(base)
+    }
+    var at: u32 = base
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        for one in w->members_of(w.types.at(at).a, name) {
+            let d: Decl = w.decl(one)
+            if d.kind != Dk.Var {
+                continue
+            }
+            if !w->is_objc(one) {
+                w->fail(node, "`${w.name_of(name)}` isn't `@objc`")
+                return T_ERROR
+            }
+            if text != "" {
+                text->append(".")
+            }
+            text->append(w.objc_key(one))
+            var type: u32 = w->type_of(one)
+            if w.types.has(type, HAS_PARAM) {
+                let list: List<u32> = w.types.list_of(at).clone()
+                let pack: u32 = w.types->make(Kd.Pack, 0, list)
+                type = w->substitute(type, w->generics_of(one), pack, w.env)
+            }
+            return w->head(type)
+        }
+        at = w->superclass(at, NO_GENERICS)
+    }
+    if base == 0 {
+        w->fail(node, "nothing is known of `${w.name_of(name)}`")
+    } else {
+        w->fail(node, "`${w->show_type(base)}` has no property `${w.name_of(name)}`")
+    }
+    return T_ERROR
 }
 
 // ---- key paths ----

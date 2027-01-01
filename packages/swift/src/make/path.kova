@@ -546,6 +546,14 @@ fn (m: mut Maker)->macro_use(node: u32, n: lang::Node, x: Names, type: u32) Val 
                 return m->text_literal(name, type)
             }
         }
+        lang::W_KEY_PATH => {
+            var text = ""
+            let known: ?String = m.w.key_texts.get(node)
+            if known != null {
+                text = known.clone()
+            }
+            return m->text_literal(text, type)
+        }
         lang::W_EXPECT, lang::W_REQUIRE => {
             if x.found {
                 return m->expectation(node, n, x)

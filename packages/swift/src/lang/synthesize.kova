@@ -217,8 +217,8 @@ fn (w: mut Program)->type_of_wrapper(decl: u32) u32 {
     return type
 }
 
-// The variable that stands for a wrapped one of a class whose wrapper asks for the object that it
-// is in, as `@Published` does; or 0.
+// The variable that stands for a wrapped one of a class, or for its `$x`, whose wrapper asks for
+// the object that it is in, as `@Published` does; or 0.
 pub fn (w: mut Program)->through_object(decl: u32) u32 {
     let known: ?u32 = w.through.get(decl)
     if known != null {
@@ -234,23 +234,44 @@ pub fn (w: mut Program)->through_object(decl: u32) u32 {
     if w.types.kind(storage) != Kd.Nominal {
         return 0
     }
-    var asks = false
+    var name: String = w.name_of(d.name).clone()
+    let projected: bool = name.starts_with("$")
+    var asked: u32 = W_WRAPPED
+    if projected {
+        name = name[1..].clone()
+        asked = W_PROJECTED
+    }
+    var found: u32 = 0
     for one in w->members_of(w.types.at(storage).a, W_SUBSCRIPT) {
         w->type_of(one)
         let s: Decl = w.decl(one)
-        if s.count == 3 && w.params[usize(s.info)].label == W_X_ENCLOSING_INSTANCE {
-            asks = true
+        if (
+            s.count == 3
+            && w.params[usize(s.info)].label == W_X_ENCLOSING_INSTANCE
+            && w.params[usize(s.info) + 1].label == asked
+        ) {
+            found = one
         }
     }
-    if !asks {
+    if found == 0 {
         return 0
     }
-    let name: String = w.name_of(d.name).clone()
-    var at = "type(of: _${name})[_enclosingInstance: self, wrapped: \\.${name}"
+    var at = "type(of: _${name})[_enclosingInstance: self, "
+    var stands = "_through_${name}"
+    if projected {
+        at->append("projected: \\.$${name}")
+        stands = "_projected_${name}"
+    } else {
+        at->append("wrapped: \\.${name}")
+    }
     at->append(", storage: \\._${name}]")
-    let text = "var _through_${name}: Any { get { ${at} } set { ${at} = newValue } }"
+    var text = "var ${stands}: Any { get { ${at} }"
+    if (w.decl(found).flags & D_SETTABLE) != 0 {
+        text->append(" set { ${at} = newValue }")
+    }
+    text->append(" }")
     w->add_text(d.parent, holder, text)
-    let made: u32 = w->member_named(holder, w.p.atoms->intern("_through_${name}".bytes()))
+    let made: u32 = w->member_named(holder, w.p.atoms->intern(stands.bytes()))
     w.through_of->put(made, decl)
     w.through->put(decl, made)
     return made

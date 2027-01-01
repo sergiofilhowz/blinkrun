@@ -66,6 +66,16 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if here != there && !w.reach[usize(here) * w.modules.len() + usize(there)] {
         return false
     }
+    if d.kind == Dk.Init && there == w.core && !w.modules[usize(here)].library {
+        // `init(_text:)` is the library's own: `[s].map(Character.init)` doesn't mean it.
+        let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+        if w.p.tree.count(list) > 0 {
+            let label: u32 = w.node(w.p.tree.item(list, 0)).a
+            if label != W_WILD && w.name_of(label).starts_with("_") {
+                return false
+            }
+        }
+    }
     return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
 }
 
@@ -436,7 +446,7 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
         Nk.TypeDictionary => {
             let key: u32 = w->read_type(n.a, at)
             let value: u32 = w->read_type(n.b, at)
-            return w->core_of(W_BIG_DICTIONARY, [key, value])
+            return w->dictionary(node, key, value, at)
         }
         Nk.TypeOptional, Nk.TypeForced => {
             let of: u32 = w->read_type(n.a, at)
@@ -735,6 +745,9 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             return T_ERROR
         }
     }
+    if given > 0 {
+        w->note_written(node, g, list, at)
+    }
     if d.kind == Dk.Alias {
         let under: u32 = w->alias_type(decl)
         if total == 0 && base == 0 {
@@ -758,6 +771,60 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
         return done
     }
     return w.types->make(Kd.Nominal, decl, list)
+}
+
+// `[Key: Value]`
+fn (w: mut Program)->dictionary(node: u32, key: u32, value: u32, at: Where) u32 {
+    let whole: u32 = w->core_of(W_BIG_DICTIONARY, [key, value])
+    if whole != T_ERROR {
+        let g: u32 = w->generics_of(w.types.at(whole).a)
+        w->note_written(node, g, [key, value], at)
+    }
+    return whole
+}
+
+// Keeps the arguments of a type that the program writes, to look at them when all is known that
+// they may rest on. What an expression leaves open is asked for where it is solved.
+fn (w: mut Program)->note_written(node: u32, g: u32, list: []u32, at: Where) {
+    let count: usize = w.generics[usize(g)].requirements.len()
+    if count == 0 || w.modules[usize(w.files[usize(at.file)].module)].library {
+        return
+    }
+    for one in list {
+        if w.types.has(one, HAS_VAR | HAS_ERROR) {
+            return
+        }
+    }
+    if w.applied_at.contains(node) {
+        return
+    }
+    w.applied_at->add(node)
+    let pack: u32 = w.types->make(Kd.Pack, 0, list)
+    w.applied->push(Written{ node: node, of: g, pack: pack, ctx: at.ctx })
+}
+
+// Says of the types that were written since the last time which of them can't be.
+pub fn (w: mut Program)->check_written() {
+    for let one = w.applied->pop() {
+        let g: u32 = w->generics_of(one.ctx)
+        let which: usize = w->unmet(one.of, one.pack, g)
+        if which == 0 {
+            continue
+        }
+        let r: Requirement = w.generics[usize(one.of)].requirements[which - 1]
+        let given: u32 = w->substitute(r.a, one.of, one.pack, g)
+        let text: String = w->show_type(given)
+        match r.kind {
+            Rk.Conforms => {
+                let name: String = w.name_of(w.decl(r.b).name)
+                w->problem(one.node, "`${text}` doesn't conform to `${name}`")
+            }
+            Rk.Same, Rk.Inherits => {
+                let wanted: u32 = w->substitute(r.b, one.of, one.pack, g)
+                w->problem(one.node, "`${text}` isn't `${w->show_type(wanted)}`")
+            }
+        }
+    }
 }
 
 // Several arguments for `each T` are one pack.

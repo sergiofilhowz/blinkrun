@@ -204,9 +204,6 @@ fn (w: mut Program)->place_fits(type: u32, place: u32) bool {
         return true
     }
     let whole: u32 = w->clear(type)
-    if w.types.has(whole, HAS_VAR) {
-        return true
-    }
     if w.decl(w.decl(place).info).kind == Dk.Protocol {
         let pack: u32 = w.types->make(Kd.Pack, 0, [whole])
         return w->requirements_hold(g, pack, w.env)
@@ -581,11 +578,13 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
     var args = List<u32>.new()
     var self: u32 = 0
     var level: u32 = 0
+    var by_type = false
     if holder != 0 {
         let subject: u32 = w.subject(holder)
         level = w->generics_of(subject)
         self = c.base
         if w.types.kind(self) == Kd.Meta {
+            by_type = true
             self = w->head(w.types.at(self).a)
         }
         if w.decl(subject).kind == Dk.Protocol {
@@ -636,6 +635,21 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
     ) {
         for at > NO_GENERICS {
             w->ask_requirements(at, pack, node)
+            at = w.generics[usize(at)].parent
+        }
+    } else if (
+        holder != 0
+        && (by_type || d.kind == Dk.Init)
+        && w.types.kind(self) == Kd.Nominal
+        && w.types.has(self, HAS_VAR)
+        && w.decl(w.subject(holder)).kind == Dk.Protocol
+    ) {
+        // `Set([x])`, whose `init` is that of a protocol: what is made is a `Set` all the same.
+        let list: List<u32> = w.types.list_of(self).clone()
+        let all: u32 = w.types->make(Kd.Pack, 0, list)
+        at = w->generics_of(w.types.at(self).a)
+        for at > NO_GENERICS {
+            w->ask_requirements(at, all, node)
             at = w.generics[usize(at)].parent
         }
     }
@@ -783,8 +797,13 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if (w.decl(c.decl).flags & D_FORCED) != 0 {
         type = w->maybe_forced(type, is_function, node)
     }
-    if c.how == HOW_CURRIED {
+    if c.how == HOW_CURRIED || (call == 0 && d.kind == Dk.Function) {
+        // Nor is a function that nobody calls what is meant where there is something else: with
+        // `s.lazy.map { … }.first` the `map` is the one that gives a list, which has a `first`, and
+        // not the lazy one, whose `first(where:)` isn't called.
         w->cost(SC_CURRIED)
+    }
+    if c.how == HOW_CURRIED {
         var self: u32 = c.base
         if w.types.kind(self) == Kd.Meta {
             self = w->head(w.types.at(self).a)
@@ -3800,9 +3819,55 @@ fn (w: mut Program)->keep_solution() {
     w->solve_notes(mut notes)
     let made = Solution{ score: w.s.score, binds: own binds, notes: own notes }
     if w.s.best != null && w.s.best.score == made.score && !w->is_better(made) {
+        let node: u32 = w->tied_at(made)
+        if node != 0 && w.s.best != null {
+            w.s.best.notes->push(Note{ what: Nt.Tied, how: 0, node: node, a: 0, b: 0, c: 0 })
+        }
         return
     }
     w.s.best = own made
+}
+
+// Where two ways that are as good differ by nothing but a label that nobody has written: with
+// `String.init` as a value, `init(_:)` and `init(stringLiteral:)` of a `String`. The node, or 0. Of
+// those for any type Apple's takes one, as we do.
+fn (w: mut Program)->tied_at(made: Solution) u32 {
+    let best: ?Solution = w.s.best.clone()
+    if best == null {
+        return 0
+    }
+    for n in made.notes {
+        if n.what != Nt.Pick || n.a == 0 || w.decl(n.a).kind != Dk.Init || w.is_called(n.node) {
+            continue
+        }
+        for o in best.notes {
+            if o.what == Nt.Pick && o.node == n.node && o.a != 0 && o.a != n.a {
+                let x = Choice{ decl: n.a, base: n.c, how: n.how }
+                let y = Choice{ decl: o.a, base: o.c, how: o.how }
+                if (
+                    w.decl(o.a).kind == Dk.Init
+                    && !w.same_labels(o.a, n.a)
+                    && !w->has_own_types(n.a)
+                    && !w->has_own_types(o.a)
+                    && w->outranks(x, y) == w->outranks(y, x)
+                ) {
+                    return n.node
+                }
+                break
+            }
+        }
+    }
+    return 0
+}
+
+// Whether what was chosen for a node is called there.
+fn (w: Program).is_called(node: u32) bool {
+    for c in w.s.cons {
+        if c.kind == Ck.Pick && c.node == node {
+            return c.b != 0
+        }
+    }
+    return true
 }
 
 // Puts what is known by now for the variables in the types of notes.

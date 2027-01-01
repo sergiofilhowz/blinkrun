@@ -240,6 +240,15 @@ pub struct Module {
     pub six: bool,
 }
 
+// The arguments that a type was given in the program, and where
+struct Written {
+    node: u32,
+    // Whose they are, a number in `generics`
+    of: u32,
+    pack: u32,
+    ctx: u32,
+}
+
 // One name that a body has declared, and those before it.
 pub struct Scope {
     pub before: u32,
@@ -348,7 +357,9 @@ pub struct Program {
     // `$n.Element` and the variable that stands for it
     member_vars: Map<u32, u32>,
     new_members: List<u32>,
-    // The declarations with an `@objc(name)`, once somebody has asked
+    // The declarations with an `@objc(name)`, once somebody has asked What the `#keyPath` of a node
+    // says
+    pub key_texts: Map<u32, String>,
     objc_read: bool,
     objc_named: List<u32>,
     pub scopes: List<Scope>,
@@ -379,6 +390,9 @@ pub struct Program {
     declared: Map<u32, u32>,
     // Bodies inside of the one that is checked: they are checked by themselves
     pub inner: List<u32>,
+    // `Name<A, B>` where the program says so, whose arguments are still to be looked at
+    applied: List<Written>,
+    applied_at: Set<u32>,
     // The scope that a local function is in
     pub outside: Map<u32, u32>,
     // Where what a declaration does is done, as far as it was asked
@@ -464,6 +478,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         s: Solver.new(0),
         member_vars: Map<u32, u32>.new(),
         new_members: List<u32>.new(),
+        key_texts: Map<u32, String>.new(),
         objc_read: false,
         objc_named: List<u32>.new(),
         scopes: List<Scope>.new(),
@@ -482,6 +497,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         through_of: Map<u32, u32>.new(),
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
+        applied: List<Written>.new(),
+        applied_at: Set<u32>.new(),
         outside: Map<u32, u32>.new(),
         homes: Map<u32, Home>.new(),
         actors: Set<u32>.new(),
