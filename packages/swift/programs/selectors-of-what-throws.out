@@ -1,0 +1,11 @@
+stopAndReturnError: save:error: save:to:error:
+loadWithNamed:error:done: runAndReturnError::
+restWithCompletionHandler: restFor:completionHandler:
+plain:done:
+stop false
+stopAndReturnError: true
+save: false
+save:error: true
+save:to:error: true
+loadWithNamed:error:done: true
+loadWithNamed:done: false

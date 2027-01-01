@@ -449,7 +449,7 @@ fn (r: mut Runner)->meta_of(info: u64) u64 {
 
 // Puts the method of an object that has this name at `out`, as a function
 // `(AnyObject, Any?, Any?) -> Any?`: 0 a method, 1 reads a variable, 2 writes it, 3 a method that
-// is given one more. Whether there is one.
+// is given one more, 4 one that may throw. Whether there is one.
 fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 {
     let made: u64 = r->message_of(raw::get64(object), name, what)
     if made == 0 {
@@ -476,6 +476,9 @@ fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
             if what == 3 {
                 takes->push(any)
                 takes->push(0)
+            }
+            if what == 4 {
+                takes[1] = r.m.w->any_error()
             }
             let type: u32 = r.m.w->function(0, own takes)
             let id: u32 = r.m->instance(

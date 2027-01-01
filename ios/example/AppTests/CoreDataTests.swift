@@ -116,6 +116,18 @@ import XCTest
         XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
     }
 
+    func testAClassHasRulesOfItsOwn() throws {
+        let x = try container().viewContext, w = work("banned", in: x)
+        XCTAssertThrowsError(try x.save()) { e in XCTAssertEqual((e as NSError).domain, "Shelf"); XCTAssertEqual((e as NSError).code, 7) }
+        w.title = "fine"
+        try x.save()
+        var v: AnyObject? = "banned" as NSString
+        XCTAssertThrowsError(try w.validateValue(&v, forKey: "title"))
+        v = "other" as NSString
+        XCTAssertNoThrow(try w.validateValue(&v, forKey: "title"))
+        XCTAssertEqual(w.title, "fine")
+    }
+
     /// A table that shows what a store has, as Apple's templates do it: the controller gives the whole as names.
     private final class Shows: NSObject, NSFetchedResultsControllerDelegate {
         let table = UITableView(frame: CGRect(x: 0, y: 0, width: 300, height: 400)), x: NSManagedObjectContext
@@ -195,5 +207,12 @@ import XCTest
         x.delete(b)
         try await settle()
         XCTAssertEqual(seen.titles, ["a", "c"])
+    }
+}
+
+/// What an app adds to a class that Xcode writes
+extension Work {
+    @objc func validateTitle(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>) throws {
+        if value.pointee as? String == "banned" { throw NSError(domain: "Shelf", code: 7, userInfo: [NSLocalizedDescriptionKey: "Not that one"]) }
     }
 }
