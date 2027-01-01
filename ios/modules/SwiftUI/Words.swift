@@ -362,12 +362,19 @@ extension Image {
         }
     }
     var symbolName: String? { switch own { case .symbol(let n): n; case .ui(let i): i.symbolName; default: nil } }
-    var stretches: Bool { looks.contains { $0.0 == "resizable" } || kept?.isStretched == true }
+    private var picture: UIImage? { if case .ui(let i) = own { i } else { kept } }
+    var stretches: Bool { looks.contains { $0.0 == "resizable" } || picture?.isStretched == true }
+    /// The edges that stay as they are when the rest is stretched: it gets no smaller than those.
+    var edges: CGSize {
+        if let (c, _) = looks.last(where: { $0.0 == "resizable" })?.1 as? (EdgeInsets, ResizingMode) { return CGSize(width: c.leading + c.trailing, height: c.top + c.bottom) }
+        let c = picture?.capInsets ?? .zero
+        return CGSize(width: c.left + c.right, height: c.top + c.bottom)
+    }
 }
 final class PictureBox: Box {
     let image: Image
     init(_ i: Image, _ n: Node) { image = i; super.init(n) }
-    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env); return image.stretches ? p.replacingUnspecifiedDimensions(by: s) : s }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env); guard image.stretches else { return s }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {

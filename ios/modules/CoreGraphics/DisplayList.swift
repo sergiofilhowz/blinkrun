@@ -194,6 +194,11 @@ public final class DisplayList: @unchecked Sendable {
     /// `hollow` leaves out what lies under the shape.
     public func shadow(_ s: Outline, _ by: CGSize, sigma: CGFloat, _ c: CGColor, hollow: Bool = false, rule: CGPathFillRule = .winding) { op(10) { put(by.width, by.height, sigma); put(c); words.append(hollow ? 1 : 0); put(rule); put(s) } }
     /// `from` counts in px of the image. With a `tint` only the image's opacity counts.
+    /// What of a picture is shown where what lies between its edges is stretched to so many of its px: from the middle of the first one to that of the last, so that they get no wider at the ends.
+    @_spi(Modules) public static func stretched(_ from: CGRect, of whole: CGRect, to s: CGSize) -> CGRect {
+        func cut(_ part: CGFloat, _ all: CGFloat, _ to: CGFloat) -> CGFloat { part > 1 && part < all && abs(to - part) > 0.01 ? 0.5 : 0 }
+        return from.insetBy(dx: cut(from.width, whole.width, s.width), dy: cut(from.height, whole.height, s.height))
+    }
     public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, quality: CGInterpolationQuality = .default, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil) {
         let from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard !from.isEmpty, !to.isEmpty else { return }

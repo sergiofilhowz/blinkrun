@@ -122,9 +122,9 @@ import CoreGraphics
     open override var intrinsicContentSize: CGSize {
         update()
         if let look { return look.places(nil).size }
-        let (i, t) = parts(), e = contentEdgeInsets, high = max(i.height, t.height + (t.height > 0 ? 12 : 0))
-        // In whole points, the more the better
-        return CGSize(width: (max(t.height > 0 ? 30 : 0, i.width + t.width) + e.left + e.right - 0.001).rounded(.up), height: (high + e.top + e.bottom - 0.001).rounded(.up))
+        // Words alone have some room over them and under them, beside a picture they have none. In whole points, the more the better.
+        let (i, t) = parts(), e = contentEdgeInsets, both = i.width > 0 && t.height > 0, high = max(i.height, t.height + (t.height > 0 && !both ? 12 : 0))
+        return CGSize(width: (max(t.height > 0 ? 30 : 0, i.width + (both ? t.width.rounded(.up) : t.width)) + e.left + e.right - 0.001).rounded(.up), height: (high + e.top + e.bottom - 0.001).rounded(.up))
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { update(); return look?.places(nil, wide: size.width > 0 ? size.width : .infinity).size ?? intrinsicContentSize }
     open override func tintColorDidChange() { super.tintColorDidChange(); changed() }
