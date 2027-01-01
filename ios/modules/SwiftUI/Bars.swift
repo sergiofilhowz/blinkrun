@@ -135,14 +135,16 @@ extension Notes {
     func seeks(in n: Node) -> Seek.At? {
         guard let seek else { return nil }
         switch seek.ask.place {
-        case .drawer(let always): return always ? .under : .pulled
+        case .drawer(let always): return always || !isScrolled ? .under : .pulled
         case .other(let what): unready("a search field in \(what)")
         default:
             if items.contains(where: \.isSeek) { return .bottom }
-            if !noBottom, items.contains(where: { $0.at == .bottom || $0.at == .status }) { return .pulled }
-            return n.ups().contains { ($0 as? any Tabbed)?.hasRow == true } ? .pulled : .bottom
+            if !noBottom, items.contains(where: { $0.at == .bottom || $0.at == .status }) { return isScrolled ? .pulled : .under }
+            return n.ups().contains { ($0 as? any Tabbed)?.hasRow == true } ? isScrolled ? .pulled : .under : .bottom
         }
     }
+    /// Only what scrolls can take the field along; over anything else it stays.
+    private var isScrolled: Bool { seek?.node.up?.firstScroll.map { $0.axes_.contains(.vertical) } == true }
     var isSought: Bool { seek?.ask.on == true }
 }
 
