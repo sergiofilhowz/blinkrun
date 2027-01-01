@@ -20,6 +20,12 @@ There is no build. The sources are read for what they declare, and a function is
 `AVFoundation`…) have Apple's names and are our own, in Swift, in [modules](modules) and [lib](lib); so is the standard library. They are compiled like the app, when they are called. The app is a process of Linux, and a thread of it is all
 that an iPhone's screen takes. What is to be seen goes as a list to Kova, which paints it. [DESIGN.md](DESIGN.md) says how each part is made, and why.
 
+### What an app keeps
+
+Core Data and SwiftData have a store of our own, in the file that the app names: one that Apple's Core Data made isn't read, and says so, and a store of ours that is opened with SQLite says so too. `import SQLite3` and
+`#include <sqlite3.h>` are [SQLite](lib/C/SQLITE.md) itself, whose source is compiled like the app's, function by function, when something calls it; databases that an app brings or makes that way are SQLite's as everywhere. What of SwiftData is
+still a guess at Apple's is in [modules/SwiftData/GUESSES.md](modules/SwiftData/GUESSES.md).
+
 ## The rule: never in silence
 
 What isn't written yet says so and ends the process, with exit code 86. It never gives a made up answer:

@@ -271,7 +271,9 @@ pub fn (p: mut Parser)->attribute() u32 {
         name = p.tree.at(type).a
     }
     var given: u32 = 0
-    if p.touches(Tk.LeftParen) {
+    // `@autoclosure() -> Bool`: these take nothing, and a function's type begins right behind.
+    let bare: bool = ["autoclosure", "escaping", "Sendable"].contains(p.atoms.name(name))
+    if p.touches(Tk.LeftParen) && !bare {
         var raw = false
         match name {
             W_AVAILABLE, W_OBJC, W_ISOLATED => raw = true
