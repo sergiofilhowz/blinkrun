@@ -135,14 +135,16 @@ extension Notes {
     func seeks(in n: Node) -> Seek.At? {
         guard let seek else { return nil }
         switch seek.ask.place {
-        case .drawer(let always): return always ? .under : .pulled
+        case .drawer(let always): return always || !isScrolled ? .under : .pulled
         case .other(let what): unready("a search field in \(what)")
         default:
             if items.contains(where: \.isSeek) { return .bottom }
-            if !noBottom, items.contains(where: { $0.at == .bottom || $0.at == .status }) { return .pulled }
-            return n.ups().contains { ($0 as? any Tabbed)?.hasRow == true } ? .pulled : .bottom
+            if !noBottom, items.contains(where: { $0.at == .bottom || $0.at == .status }) { return isScrolled ? .pulled : .under }
+            return n.ups().contains { ($0 as? any Tabbed)?.hasRow == true } ? isScrolled ? .pulled : .under : .bottom
         }
     }
+    /// Only what scrolls can take the field along; over anything else it stays.
+    private var isScrolled: Bool { seek?.node.up?.firstScroll.map { $0.axes_.contains(.vertical) } == true }
     var isSought: Bool { seek?.ask.on == true }
 }
 
@@ -551,7 +553,7 @@ final class ScreenBox: Box, Drawn {
         let sought = seek?.on == true
         func at(_ all: ToolbarItemPlacement.Own...) -> [(bare: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)] { items.filter { all.contains($0.at) } }
         middle = at(.principal).flatMap(\.boxes)
-        shows = !notes.hidden && !sought && (notes.title != nil || back != nil || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal).isEmpty)
+        shows = !notes.hidden && !sought && (notes.title != nil || back != nil || seek.map { $0.at != .bottom } == true || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal).isEmpty)
         self.large = large && shows
         (self.called, name) = (shows && middle.isEmpty ? called : nil, shows ? notes.title : nil)
         title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .systemFont(ofSize: notes.hasUnder ? 15 : 17, weight: .semibold), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
@@ -614,7 +616,7 @@ final class ScreenBox: Box, Drawn {
                 guard all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button else { return all }
                 var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - 36) / 2)
                 // A picture alone on its glass, and no label, is hardly larger than it is.
-                if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = c.size(.unspecified).width + (r.height == 44 ? 5.667 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
+                if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = c.size(.unspecified).width + (r.height == 44 ? 4 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
                 // The one that ends a search is as large as its glass lets it.
                 if p.cells.count == 1, lone.contains(where: { $0 === p }) { let d: CGFloat = p.frame.height == 44 ? 4 : 5; at = p.frame.insetBy(dx: d, dy: d) }
                 let seen = canvas.flatMap { b in b.view.window.map { b.view.convert(at, to: $0) } }
@@ -633,7 +635,7 @@ final class ScreenBox: Box, Drawn {
         var named = (isBig ? big : title ?? called)?.spoken() ?? []
         if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: all)] }
         else if !isBig, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
-        return (own.flatMap { $0.spoken() }.dotsLast, has ? (big?.words ?? title?.words ?? name ?? (bare || lies && shows && title == nil ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, said(lead) + named + center + said(trail + over) + (seek?.scopes?.cells.flatMap { $0.spoken() } ?? []) + blank) : nil, said(low + under))
+        return (own.flatMap { $0.spoken() }.dotsLast, has ? (big?.words ?? title?.words ?? name ?? env.told("stackName") ?? (bare || shows && title == nil && (lies || seek.map { $0.at != .bottom } == true) ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, said(lead) + named + center + said(trail + over) + (seek?.scopes?.cells.flatMap { $0.spoken() } ?? []) + blank) : nil, said(low + under))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
@@ -736,10 +738,8 @@ final class ScreenBox: Box, Drawn {
         let w = b.size(.unspecified).width, deep = high == 44
         guard b.isButton else { return max(deep ? 36 : 38, w) }
         if alone { return Self.says(b) ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
-        // The third of a point is of symbols.
-        return w + (deep ? 14 : 16) + (Self.hasOwn(b) ? 0 : 0.33)
+        return w + (deep ? 14 : 16)
     }
-    private static func hasOwn(_ b: Box) -> Bool { (b as? PictureBox).map { $0.image.symbolName == nil } ?? b.inside.contains(where: hasOwn) }
     private func width(_ p: Piece, _ high: CGFloat) -> CGFloat {
         let deep = high == 44
         return p.cells.reduce(p.glass ? deep ? 8 : 10 : 0) { $0 + wide($1, alone: p.cells.count == 1, high) } + CGFloat(p.cells.count - 1) * (deep ? 16 : 14)

@@ -33,6 +33,8 @@
 /// some of it, where that part would end without.
 struct Ground {
     var canvas: Board, whole: CGRect, safe: CGRect, own: CGFloat? = nil, alpha: CGFloat = 1, hidden = false
+    /// What was clear of bars before somebody said that he goes on under them
+    var bare: CGRect?
 }
 
 @MainActor class Box {
@@ -627,6 +629,7 @@ final class Bleeding: Around {
         // The edges that it touches go on, and it is offered that much more.
         let room = bled(frame, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - frame.width }, height: proposal.height.map { $0 + room.height - frame.height })
         var g = g
+        if g.bare == nil, of.contains(.container) { g.bare = g.safe }
         g.safe = bled(g.safe, g, edges, of)
         if edges.contains(.bottom), of.contains(.keyboard) { g.own = nil }
         // It begins where its room does, or ends there if only the far edge is one that it goes under. Nobody puts it in the middle.

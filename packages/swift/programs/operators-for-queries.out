@@ -1,0 +1,4 @@
+["not any Optional(3)", "any Optional(7)", "any Optional(11)", "not bool true", "not both", "any nil", "or 2"]
+other true false false
+texts some any
+exit 0

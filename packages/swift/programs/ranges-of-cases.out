@@ -1,0 +1,3 @@
+[main.Size.medium, main.Size.large] [main.Size.medium] [main.Size.small, main.Size.medium] [main.Size.small] [main.Size.large, main.Size.huge]
+[main.Size.huge] [main.Size.medium, main.Size.large, main.Size.huge] [main.Size.small, main.Size.medium, main.Size.large] [main.Size.large, main.Size.huge] [main.Size.small, main.Size.medium]
+exit 0
