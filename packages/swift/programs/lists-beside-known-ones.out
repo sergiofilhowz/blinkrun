@@ -1,3 +1,6 @@
+true Array<ArraySlice<Int>>
+false Array<ArraySlice<Int>>
+true Array<Array<Int>>
 true Set<Optional<Leaf>>
 true Array<Optional<Leaf>>
 false Array<Optional<Leaf>>

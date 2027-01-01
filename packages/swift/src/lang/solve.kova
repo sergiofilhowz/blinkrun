@@ -288,6 +288,8 @@ pub struct Solver {
     loose: bool,
     // The nodes of what is written to
     places: List<u32>,
+    // Something has been looked up by a `WritableKeyPath`.
+    writes: bool,
     // What lists are of that take whatever goes there from others
     wide: List<u32>,
     // `.blue.opacity(0.5)` has been tried as a chain that stays in one type (1), and as one that
@@ -345,6 +347,7 @@ pub fn Solver.new(base: u32) Solver {
         steps: 0,
         loose: false,
         places: List<u32>.new(),
+        writes: false,
         wide: List<u32>.new(),
         chain: 0,
         exact: false,

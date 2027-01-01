@@ -903,6 +903,12 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         w->note(Nt.Pick, node, c.decl, type, c.base, c.how)
         return w->relate(meta, into, Ck.Equal, node)
     }
+    if w.s.writes && (d.kind == Dk.Var || d.kind == Dk.Subscript) {
+        let why: String = w.why_unwritten(node, c.decl)
+        if why.len() > 0 {
+            return w->fail(node, why)
+        }
+    }
     let opened: [2]u32 = w->open_decl(c, node, call)
     var type: u32 = opened[0]
     if type == T_ERROR {
@@ -1041,6 +1047,43 @@ fn (w: Program).type_args(node: u32) u32 {
     return 0
 }
 
+// What is found by a `subscript(dynamicMember: WritableKeyPath<T, U>)` has to be one that can be
+// written to. Why `decl` isn't, if that is how `node` came to it.
+fn (w: Program).why_unwritten(node: u32, decl: u32) String {
+    var by: u32 = 0
+    for i in 0..<w.s.notes.len() {
+        let n: Note = w.s.notes[w.s.notes.len() - 1 - i]
+        if n.what == Nt.Pick && n.node == node {
+            if n.how == HOW_DYNAMIC {
+                by = w.params[usize(w.decl(n.a).info)].type
+            }
+            break
+        }
+    }
+    if by == 0 {
+        return ""
+    }
+    let how: u32 = w.path_step(decl, W_BIG_WRITABLE_KEY_PATH)
+    if (
+        !(w.is_core(by, W_BIG_WRITABLE_KEY_PATH) && how == W_BIG_KEY_PATH)
+        && !(
+            w.is_core(by, W_BIG_REFERENCE_WRITABLE_KEY_PATH)
+            && how != W_BIG_REFERENCE_WRITABLE_KEY_PATH
+        )
+    ) {
+        return ""
+    }
+    let d: Decl = w.decl(decl)
+    if d.kind == Dk.Subscript {
+        return "cannot assign through subscript: subscript is get-only"
+    }
+    let name: String = w.name_of(d.name)
+    if (d.flags & D_LET) != 0 {
+        return "cannot assign to property: '${name}' is a 'let' constant"
+    }
+    return "cannot assign to property: '${name}' is a get-only property"
+}
+
 // `x.name` by `subscript(dynamicMember: KeyPath<T, U>)` or one that takes a text.
 fn (w: mut Program)->take_dynamic(
     c: Choice,
@@ -1057,6 +1100,11 @@ fn (w: mut Program)->take_dynamic(
         let root: u32 = w.types.part(wanted, 0)
         let value: u32 = w.types.part(wanted, 1)
         let n: Node = w.node(node)
+        w.s.writes = (
+            w.s.writes
+            || w.is_core(wanted, W_BIG_WRITABLE_KEY_PATH)
+            || w.is_core(wanted, W_BIG_REFERENCE_WRITABLE_KEY_PATH)
+        )
         if n.kind == Nk.Index || n.kind == Nk.PathIndex {
             w->cost(SC_DISFAVORED)
             let f: u32 = w->new_var(node)
@@ -3737,7 +3785,7 @@ fn (w: mut Program)->next_step() Step {
             if info.lit == u8(LIT_ARRAY) || info.lit == u8(LIT_DICTIONARY) {
                 // Its elements can say more once it is known what it is.
                 rank = 35
-                if b.open || w->is_given_away(v) {
+                if b.open || w->is_given_away(v) || w->is_of_awaited(v) {
                     rank = 290
                 } else if b.upper == 0 && w->has_asked_element(v) {
                     // `f([a, b])` where `f` takes any sequence of `any P`: before what those are.
@@ -4123,6 +4171,22 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
             if given == v || (w.types.kind(given) == Kd.Tuple && w.occurs(v, given)) {
                 return true
             }
+        }
+    }
+    return false
+}
+
+// Whether this is what something that isn't known yet is of: `same(all.reversed(), [[1]])`, where
+// both have the same elements.
+fn (w: mut Program)->is_of_awaited(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done || w->head(c.b) != v {
+            continue
+        }
+        let of: u32 = w->head(w.types.at(c.a).a)
+        if w.types.kind(of) == Kd.Var {
+            return true
         }
     }
     return false

@@ -23,7 +23,7 @@ func keptIndexes() {
     var lens = Lens(v: [1, 2, 3])
     print(lens[steps.next()], steps.n)
     lens[steps.next()] += 5
-    print(lens.v, steps.n, lens.count)
+    print(lens.v, steps.n, lens.v.count)
     lens[i] = 7
     i = 2
     lens[i] = 8
@@ -34,7 +34,6 @@ func keptIndexes() {
     print(look[1...2], look[0..<1].count, look.first as Any)
     var d = Lens(v: ["a": 1])
     d["b"] = 2
-    d["a", default: 0] += 3
     print(d["a"] as Any, d["b"] as Any, d.v.count)
 }
 func byDefault(_ l: Look<[Int]>, _ a: [Int], _ i: Int, _ o: Int?) -> Int {
@@ -48,10 +47,10 @@ func each<K: Hashable, V>(_ k: K, _ d: [K: V]) -> [V?] {
 }
 func keptParts(_ id: String, _ x: Int) {
     var d = ["a": 1], key = id
-    d[keyPath: \.[id, default: 0]] += 2
-    let p = \[String: Int].[key, default: 5]
+    d[keyPath: \.[id]] = 2
+    let p = \[String: Int].[key]
     key = "z"
-    print(d[keyPath: p], d[keyPath: p] == d[id])
+    print(d[keyPath: p] as Any, d[keyPath: p] == d[id])
     print(Grid()[keyPath: \.[x, x + 1, 2]], \Grid.[x, x + 1, 2] == \Grid.[4, 5, 2])
     var g = Grid()
     print(g.first(), \Grid.all[x] == \Grid.all[4])

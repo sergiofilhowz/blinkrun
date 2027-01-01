@@ -15,7 +15,10 @@ func oneType<T>(_ a: T, _ b: T) { print(T.self) }
 func givenTo<V: Held>(_ v: V, _ n: Int) { sameLists(Given(n: 1), [n]); sameLists(Given(n: 1), [v]); sameLists(Given(n: 1), [nil, v]); sameLists(Given(n: 1), []) }
 func pairsOf(_ a: some Collection<(key: String, value: any Held)>) -> String { a.map { $0.key + $0.value.text }.joined() }
 func countOf<S: Sequence>(_ a: S) -> Int where S.Element == (key: String, value: Any) { a.underestimatedCount }
+func sameOf<A: Sequence, B: Sequence>(_ a: @autoclosure () -> A, _ b: @autoclosure () -> B) where A.Element: Equatable, A.Element == B.Element { print(a().elementsEqual(b()), B.self) }
 func listsBeside() {
+    let parts = [[3, 4][...], [1][...]]
+    sameOf(parts.reversed(), [[1], [3, 4]]); sameOf(parts, [[3, 4]]); sameOf([[4, 3], [1]], parts.map { $0.reversed() })
     let set: Set<Leaf> = [Leaf(1)], list = [Leaf(1)], none: Leaf? = nil
     sameLists(set, [Leaf(some: 1), Leaf(1)]); sameLists(list, [Leaf(some: 1)]); sameLists(list, [Leaf(some: -1), nil])
     sameLists(set, [Leaf(1)]); sameLists([Leaf(some: 2)], list); sameLists(list, []); sameLists(list, [none])

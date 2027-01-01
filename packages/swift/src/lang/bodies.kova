@@ -751,11 +751,7 @@ fn (w: mut Program)->check_indices(pick: Note) {
         return
     }
     for i in 0..<w.types.arity(whole) {
-        var index: u32 = w->reduce(w.types.param(whole, i), w.env)
-        if (w.types.param_flags(whole, i) & ARG_AUTOCLOSURE) != 0 {
-            // `\.[key, default: 0]` keeps the 0.
-            index = w->reduce(w.types.result(index), w.env)
-        }
+        let index: u32 = w->reduce(w.types.param(whole, i), w.env)
         if !w.types.has(index, HAS_VAR | HAS_ERROR) && !w->satisfies(index, hashable, w.env) {
             let text: String = w->show_type(index)
             w->problem(
