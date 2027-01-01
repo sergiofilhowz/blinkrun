@@ -65,3 +65,11 @@ class Shown: Plain {
 @MainActor class Top {}
 
 @Second class Lower: Top {} // refused: global actor 'Second'-isolated class 'Lower' has different actor isolation from main actor-isolated superclass 'Top'
+
+protocol Finding: Sendable {}
+protocol Sending {}
+typealias Serving = Finding & Sending
+
+final class Server: Serving {
+    var n = 0 // refused: stored property 'n' of 'Sendable'-conforming class 'Server' is mutable
+}

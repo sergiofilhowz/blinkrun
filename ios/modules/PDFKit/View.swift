@@ -74,7 +74,7 @@ private final class PDFPageView: UIView {
     public override init(frame: CGRect) { super.init(frame: frame); begin() }
     public required init?(coder c: NSCoder) { super.init(coder: c); begin() }
     private func begin() {
-        backgroundColor = UIColor(white: 0.5, alpha: 1)
+        backgroundColor = .secondarySystemBackground
         clipsToBounds = true
         scroll.delegate = self
         scroll.addSubview(content)
@@ -170,7 +170,7 @@ private final class PDFPageView: UIView {
             size = across ? CGSize(width: at, height: high) : CGSize(width: only == nil ? wide : r.width, height: at)
         }
         content.bounds = CGRect(origin: .zero, size: size)
-        content.frame = CGRect(x: 0, y: 0, width: size.width * k, height: size.height * k)
+        content.frame = CGRect(x: 0, y: 0, width: (size.width * k).rounded(.up), height: (size.height * k).rounded(.up))
         scroll.contentSize = content.frame.size
         center()
         for v in shown.values { end(v) }
@@ -212,7 +212,7 @@ private final class PDFPageView: UIView {
     private var factor: CGFloat = 1
     open var scaleFactor: CGFloat { get { factor } set { autoScales = false; scale(newValue, told: true) } }
     open var minScaleFactor: CGFloat = 0.1 { didSet { scroll.minimumZoomScale = minScaleFactor; if factor < minScaleFactor { scale(minScaleFactor, told: true) } } }
-    open var maxScaleFactor: CGFloat = 10 { didSet { scroll.maximumZoomScale = maxScaleFactor; if factor > maxScaleFactor { scale(maxScaleFactor, told: true) } } }
+    open var maxScaleFactor: CGFloat = 20 { didSet { scroll.maximumZoomScale = maxScaleFactor; if factor > maxScaleFactor { scale(maxScaleFactor, told: true) } } }
     open var autoScales = false { didSet { if autoScales, !oldValue { setNeedsLayout(); if laid != .zero { scale(scaleFactorForSizeToFit, told: true) } } } }
     /// The widest row fills the view; a page that stands alone is seen as a whole.
     open var scaleFactorForSizeToFit: CGFloat {

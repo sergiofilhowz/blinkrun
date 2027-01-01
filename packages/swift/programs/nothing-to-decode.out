@@ -1,0 +1,20 @@
+Empty 1 {}
+Base 1 {}
+Below 1 {}
+Empty [] {}
+Base [] {}
+Below [] {}
+Empty {} {}
+Base {} {}
+Below {} {}
+Empty null {}
+Base null {}
+Below null {}
+Empty "a" {}
+Base "a" {}
+Below "a" {}
+Holds {"e": 1} {"e":{}}
+Holds {"e": null, "o": null} {"e":{}}
+Holds {} no
+Array<Empty> [1, {}, null] [{},{},{}]
+exit 0

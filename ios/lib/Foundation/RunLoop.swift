@@ -169,6 +169,8 @@ open class Timer: NSObject, @unchecked Sendable {
         due = _uptime(after: date.timeIntervalSinceNow)
         (timeInterval, self.repeats, self.userInfo, self.told) = (repeats ? max(interval, 0.0001) : 0, repeats, userInfo, told)
     }
+    /// One that is over before it began, which a property has until its real one is there.
+    public override convenience init() { self.init(Date(), 0, false, nil) { _ in }; told = nil }
     public convenience init(fire date: Date, interval: TimeInterval, repeats: Bool, block: @escaping @Sendable (Timer) -> Void) { self.init(date, interval, repeats, nil, block) }
     public convenience init(timeInterval interval: TimeInterval, repeats: Bool, block: @escaping @Sendable (Timer) -> Void) { self.init(Date(timeIntervalSinceNow: interval), interval, repeats, nil, block) }
     @discardableResult open class func scheduledTimer(withTimeInterval interval: TimeInterval, repeats: Bool, block: @escaping @Sendable (Timer) -> Void) -> Timer {

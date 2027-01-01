@@ -65,11 +65,11 @@ extension LabelStyle where Self == IconOnlyLabelStyle { public nonisolated stati
 extension LabelStyle where Self == TitleOnlyLabelStyle { public nonisolated static var titleOnly: Self { Self() } }
 extension LabelStyle where Self == TitleAndIconLabelStyle { public nonisolated static var titleAndIcon: Self { Self() } }
 
-public struct Toggle<Label: View>: Basic { let isOn: Binding<Bool>, label: Label; public nonisolated init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) { (self.isOn, self.label) = (isOn, label()) } }
+public struct Toggle<Label: View>: Basic { let isOn: Binding<Bool>, label: Label; var isMixed = false; public nonisolated init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) { (self.isOn, self.label) = (isOn, label()) } }
 extension Toggle where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, systemImage: String, isOn: Binding<Bool>) { self.init(isOn: isOn) { SwiftUI.Label(k, systemImage: systemImage) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, isOn: Binding<Bool>) { self.init(isOn: isOn) { SwiftUI.Label(s, systemImage: systemImage) } } }
 extension Toggle where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, isOn: Binding<Bool>) { self.init(isOn: isOn) { SwiftUI.Label(k, image: image) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, isOn: Binding<Bool>) { self.init(isOn: isOn) { SwiftUI.Label(s, image: image) } } }
 extension Toggle where Label == Text { public nonisolated init(_ k: LocalizedStringKey, isOn: Binding<Bool>) { self.init(isOn: isOn) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, isOn: Binding<Bool>) { self.init(isOn: isOn) { Text(s) } } }
-public struct ToggleStyleConfiguration { public typealias Label = Given; public let label: Label; let own: Binding<Bool>; public var isOn: Bool { get { own.wrappedValue } nonmutating set { own.wrappedValue = newValue } }; public var isMixed: Bool { false } }
+public struct ToggleStyleConfiguration { public typealias Label = Given; public let label: Label; @Binding public var isOn: Bool; public var isMixed = false }
 @MainActor @preconcurrency public protocol ToggleStyle { associatedtype Body: View; typealias Configuration = ToggleStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
 public struct SwitchToggleStyle: ToggleStyle { let tint: Color?; public nonisolated init() { tint = nil }; public nonisolated init(tint: Color) { self.tint = tint }; public func makeBody(configuration c: Configuration) -> some View { c.label } }
 public struct ButtonToggleStyle: ToggleStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.label } }
@@ -105,12 +105,6 @@ extension DatePicker where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(s) } }
 }
-public protocol DatePickerStyle {}
-public struct DefaultDatePickerStyle: DatePickerStyle {}; public struct WheelDatePickerStyle: DatePickerStyle {}; public struct CompactDatePickerStyle: DatePickerStyle {}; public struct GraphicalDatePickerStyle: DatePickerStyle {}
-extension DatePickerStyle where Self == DefaultDatePickerStyle { public static var automatic: Self { Self() } }
-extension DatePickerStyle where Self == WheelDatePickerStyle { public static var wheel: Self { Self() } }
-extension DatePickerStyle where Self == CompactDatePickerStyle { public static var compact: Self { Self() } }
-extension DatePickerStyle where Self == GraphicalDatePickerStyle { public static var graphical: Self { Self() } }
 
 public struct Slider<Label: View, Marks: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: Marks?, most: Marks? }
 extension Slider {
@@ -222,11 +216,6 @@ extension ProgressView where Now == EmptyView {
     public nonisolated init<V: BinaryFloatingPoint>(_ k: LocalizedStringKey, value: V?, total: V = 1) where Label == Text { (self.value, self.total, label, now) = (value.map { Double($0) }, Double(total), Text(k), nil) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol, V: BinaryFloatingPoint>(_ s: S, value: V?, total: V = 1) where Label == Text { (self.value, self.total, label, now) = (value.map { Double($0) }, Double(total), Text(s), nil) }
 }
-public protocol ProgressViewStyle {}
-public struct DefaultProgressViewStyle: ProgressViewStyle { public nonisolated init() {} }; public struct LinearProgressViewStyle: ProgressViewStyle { var tint: Color?; public nonisolated init() {}; public nonisolated init(tint: Color) { self.tint = tint } }; public struct CircularProgressViewStyle: ProgressViewStyle { var tint: Color?; public nonisolated init() {}; public nonisolated init(tint: Color) { self.tint = tint } }
-extension ProgressViewStyle where Self == DefaultProgressViewStyle { public nonisolated static var automatic: Self { Self() } }
-extension ProgressViewStyle where Self == LinearProgressViewStyle { public nonisolated static var linear: Self { Self() } }
-extension ProgressViewStyle where Self == CircularProgressViewStyle { public nonisolated static var circular: Self { Self() } }
 public struct DisclosureGroup<Label: View, Content: View>: Basic { let open: Binding<Bool>?, content: () -> Content, label: Label; public nonisolated init(isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) { (open, self.content, self.label) = (isExpanded, content, label()) }; public nonisolated init(@ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) { (open, self.content, self.label) = (nil, content, label()) } }
 public struct GroupBox<Label: View, Content: View>: Basic { let content: Content, label: Label; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.content, self.label) = (content(), label()) } }
 extension GroupBox where Label == EmptyView { public nonisolated init(@ViewBuilder content: () -> Content) { self.init(content: content) { EmptyView() } } }

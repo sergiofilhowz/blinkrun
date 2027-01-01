@@ -1,0 +1,288 @@
+# What a file that imports one module alone can name, and what it can't: what Apple's compiler refused of a list of types, in the
+# SDK of iOS 27 (Xcode 27.3). `exports.py` looks whether ours can name as much.
+Accelerate: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGImage CGColor CGContext CGAffineTransform OSLog Logger Published SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType CMTime AVPlayer AVAsset
+    CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+ActivityKit: Regex
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published
+    Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t Mutex CVPixelBuffer ObservableObject View
+    Publisher Observable Transferable PersistentModel
+AppIntents: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text
+    Color Image UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+AuthenticationServices: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint
+    CGRect CGImage CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder
+    CIImage CLLocation CLLocationCoordinate2D Published UNNotification SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+AVFoundation: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGImage CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UTType CMTime AVPlayer AVAsset Published SecKey simd_float3
+    pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage OSLog Logger CLLocation CLLocationCoordinate2D MKMapView NSManagedObject
+    ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product Mutex View Publisher
+    Transferable PersistentModel
+AVKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D Published UNNotification SecKey simd_float3 pthread_mutex_t Regex CVPixelBuffer ObservableObject
+    Observable
+    not: OSLog Logger MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset WKWebView SKProduct Product
+    Mutex View Publisher Transferable PersistentModel
+Charts: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D Published Binding Text Color Image UNNotification SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject View
+    Observable Transferable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable PHAsset WKWebView SKProduct
+    Product simd_float3 Mutex Publisher PersistentModel
+CloudKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform CLLocation CLLocationCoordinate2D Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+Combine: PassthroughSubject AnyCancellable Published Regex ObservableObject Publisher
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext Binding Text Color Image UNNotification
+    PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t Mutex CVPixelBuffer View Observable Transferable PersistentModel
+Contacts: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text
+    Color Image UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+CoreData: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform NSManagedObject Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView ModelContext PassthroughSubject AnyCancellable Binding Text Color Image
+    UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+CoreGraphics: NSObject DispatchQueue CGFloat CGPoint CGRect CGImage CGColor CGContext CGAffineTransform pthread_mutex_t Regex
+    not: Date UUID Data URL NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager CALayer CADisplayLink CATransform3D UIView
+    UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView
+    NSManagedObject ModelContext PassthroughSubject AnyCancellable Published Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product
+    SecKey simd_float3 Mutex CVPixelBuffer ObservableObject View Publisher Observable Transferable PersistentModel
+CoreImage: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CIImage Published SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder UTType OSLog Logger CMTime AVPlayer AVAsset
+    CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+CoreLocation: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform CLLocation CLLocationCoordinate2D Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+CoreML: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform Published SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime AVPlayer
+    AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification
+    PHAsset WKWebView SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+CoreMotion: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform CLLocation CLLocationCoordinate2D Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+CoreText: NSObject DispatchQueue CGFloat CGPoint CGRect CGImage CGColor CGContext CGAffineTransform pthread_mutex_t Regex
+    not: Date UUID Data URL NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager CALayer CADisplayLink CATransform3D UIView
+    UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView
+    NSManagedObject ModelContext PassthroughSubject AnyCancellable Published Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product
+    SecKey simd_float3 Mutex CVPixelBuffer ObservableObject View Publisher Observable Transferable PersistentModel
+CryptoKit: Regex
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published
+    Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t Mutex CVPixelBuffer ObservableObject View
+    Publisher Observable Transferable PersistentModel
+Darwin: pthread_mutex_t Regex
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published
+    Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 Mutex CVPixelBuffer ObservableObject View Publisher
+    Observable Transferable PersistentModel
+Dispatch: NSObject DispatchQueue pthread_mutex_t Regex
+    not: Date UUID Data URL NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager CGFloat CGPoint CGRect CGImage CGColor CGContext
+    CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime
+    AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published Binding Text Color
+    Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 Mutex CVPixelBuffer ObservableObject View Publisher Observable Transferable
+    PersistentModel
+EventKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CLLocation CLLocationCoordinate2D Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime AVPlayer
+    AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset WKWebView SKProduct
+    Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+Foundation: Published ObservableObject CGPoint NSAttributedString DispatchQueue URLSession os_unfair_lock NSObject
+    not: AnyCancellable Cancellable PassthroughSubject CurrentValueSubject AnyPublisher Future Just ObservableObjectPublisher Empty Record Publisher Subject
+    Subscriber Subscription Scheduler ConnectablePublisher TopLevelEncoder View UIView UIViewController UIColor UIImage CGImage CALayer CADisplayLink UTType
+    OSLog Logger Binding CMTime CIImage Transferable NSManagedObject AVPlayer simd_float3
+FoundationModels: Regex
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published
+    Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t Mutex CVPixelBuffer ObservableObject View
+    Publisher Observable Transferable PersistentModel
+GameplayKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGImage CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D Published UNNotification SecKey simd_float3 pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset
+    WKWebView SKProduct Product Mutex View Publisher Transferable PersistentModel
+HealthKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform UTType Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage OSLog Logger
+    CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color
+    Image UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+ImageIO: NSObject DispatchQueue CGFloat CGPoint CGRect CGImage CGColor CGContext CGAffineTransform pthread_mutex_t Regex
+    not: Date UUID Data URL NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager CALayer CADisplayLink CATransform3D UIView
+    UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView
+    NSManagedObject ModelContext PassthroughSubject AnyCancellable Published Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product
+    SecKey simd_float3 Mutex CVPixelBuffer ObservableObject View Publisher Observable Transferable PersistentModel
+LocalAuthentication: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint
+    CGRect CGAffineTransform Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text
+    Color Image UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+MapKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D MKMapView Published UNNotification SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset WKWebView
+    SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+MessageUI: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D Published UNNotification SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+MultipeerConnectivity: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint
+    CGRect CGImage CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder
+    CIImage CLLocation CLLocationCoordinate2D Published UNNotification SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+NaturalLanguage: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text
+    Color Image UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+Network: NSObject DispatchQueue CGFloat CGPoint CGRect CGAffineTransform SecKey pthread_mutex_t Regex
+    not: Date UUID Data URL NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager CGImage CGColor CGContext CALayer CADisplayLink
+    CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime AVPlayer AVAsset CLLocation
+    CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published Binding Text Color Image UNNotification PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer ObservableObject View Publisher Observable Transferable PersistentModel
+Observation: Regex Observable
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published
+    Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t Mutex CVPixelBuffer ObservableObject View
+    Publisher Transferable PersistentModel
+os: NSObject DispatchQueue OSLog Logger pthread_mutex_t Regex
+    not: Date UUID Data URL NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager CGFloat CGPoint CGRect CGImage CGColor CGContext
+    CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType CMTime AVPlayer
+    AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published Binding Text Color Image
+    UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 Mutex CVPixelBuffer ObservableObject View Publisher Observable Transferable
+    PersistentModel
+OSLog: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform OSLog Logger Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType CMTime
+    AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image
+    UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+PhotosUI: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D Published UNNotification PHAsset SecKey simd_float3 pthread_mutex_t Regex CVPixelBuffer
+    ObservableObject Observable
+    not: OSLog Logger MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image WKWebView SKProduct Product Mutex View
+    Publisher Transferable PersistentModel
+QuartzCore: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGImage CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D Published SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject
+    Observable
+    not: UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime AVPlayer AVAsset CLLocation
+    CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset WKWebView
+    SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+RegexBuilder: Regex
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published
+    Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t Mutex CVPixelBuffer ObservableObject View
+    Publisher Observable Transferable PersistentModel
+SafariServices: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGImage CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D Published UNNotification SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+Security: NSObject DispatchQueue CGFloat CGPoint CGRect CGAffineTransform SecKey pthread_mutex_t Regex
+    not: Date UUID Data URL NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager CGImage CGColor CGContext CALayer CADisplayLink
+    CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger CMTime AVPlayer AVAsset CLLocation
+    CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published Binding Text Color Image UNNotification PHAsset
+    WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer ObservableObject View Publisher Observable Transferable PersistentModel
+Speech: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UTType CMTime AVPlayer AVAsset Published SecKey simd_float3 pthread_mutex_t Regex
+    CVPixelBuffer ObservableObject Observable
+    not: UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage OSLog Logger CLLocation CLLocationCoordinate2D MKMapView NSManagedObject
+    ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product Mutex View Publisher
+    Transferable PersistentModel
+SpriteKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D Published UNNotification SecKey simd_float3 pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset
+    WKWebView SKProduct Product Mutex View Publisher Transferable PersistentModel
+SQLite3: Regex
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published
+    Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t Mutex CVPixelBuffer ObservableObject View
+    Publisher Observable Transferable PersistentModel
+StoreKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D Published UNNotification SKProduct Product SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset
+    WKWebView simd_float3 Mutex View Publisher Transferable PersistentModel
+SwiftData: ModelContext Regex Observable PersistentModel
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject PassthroughSubject AnyCancellable Published Binding Text
+    Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t Mutex CVPixelBuffer ObservableObject View Publisher
+    Transferable
+SwiftUI: Published ObservableObject View UIView UIViewController UIColor UIImage CGImage CGPoint CALayer CADisplayLink NSAttributedString DispatchQueue
+    Binding URLSession CIImage Transferable os_unfair_lock NSObject
+    not: AnyCancellable Cancellable PassthroughSubject CurrentValueSubject AnyPublisher Future Just ObservableObjectPublisher Empty Record Publisher Subject
+    Subscriber Subscription Scheduler ConnectablePublisher TopLevelEncoder UTType OSLog Logger CMTime NSManagedObject AVPlayer simd_float3
+Synchronization: Regex Mutex
+    not: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType
+    OSLog Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Published
+    Binding Text Color Image UNNotification PHAsset WKWebView SKProduct Product SecKey simd_float3 pthread_mutex_t CVPixelBuffer ObservableObject View
+    Publisher Observable Transferable PersistentModel
+TipKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D Published Binding Text Color Image UNNotification SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject View
+    Observable Transferable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable PHAsset WKWebView SKProduct
+    Product simd_float3 Mutex Publisher PersistentModel
+UIKit: Published ObservableObject UIView UIViewController UIColor UIImage CGImage CGPoint CALayer CADisplayLink NSAttributedString DispatchQueue URLSession
+    CIImage os_unfair_lock NSObject
+    not: AnyCancellable Cancellable PassthroughSubject CurrentValueSubject AnyPublisher Future Just ObservableObjectPublisher Empty Record Publisher Subject
+    Subscriber Subscription Scheduler ConnectablePublisher TopLevelEncoder View UTType OSLog Logger Binding CMTime Transferable NSManagedObject AVPlayer
+    simd_float3
+UniformTypeIdentifiers: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint
+    CGRect CGAffineTransform UTType Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage OSLog Logger
+    CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color
+    Image UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+UserNotifications: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform Published UNNotification SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text
+    Color Image PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel
+Vision: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CMTime Published SecKey simd_float3 pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog Logger AVPlayer AVAsset
+    CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image UNNotification PHAsset
+    WKWebView SKProduct Product Mutex View Publisher Transferable PersistentModel
+WebKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect CGImage
+    CGColor CGContext CGAffineTransform CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage
+    CLLocation CLLocationCoordinate2D Published UNNotification WKWebView SecKey pthread_mutex_t Regex CVPixelBuffer ObservableObject Observable
+    not: UTType OSLog Logger CMTime AVPlayer AVAsset MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text Color Image PHAsset
+    SKProduct Product simd_float3 Mutex View Publisher Transferable PersistentModel
+WidgetKit: Date UUID Data URL NSObject NSNumber NSString IndexSet JSONDecoder URLSession Notification FileManager DispatchQueue CGFloat CGPoint CGRect
+    CGAffineTransform Published SecKey pthread_mutex_t Regex ObservableObject Observable
+    not: CGImage CGColor CGContext CALayer CADisplayLink CATransform3D UIView UIViewController UIColor UIImage UIApplication UIResponder CIImage UTType OSLog
+    Logger CMTime AVPlayer AVAsset CLLocation CLLocationCoordinate2D MKMapView NSManagedObject ModelContext PassthroughSubject AnyCancellable Binding Text
+    Color Image UNNotification PHAsset WKWebView SKProduct Product simd_float3 Mutex CVPixelBuffer View Publisher Transferable PersistentModel

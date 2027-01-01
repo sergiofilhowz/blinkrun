@@ -3,14 +3,18 @@
 
 // A file of PDF: its pages, what it says about itself, and how it is written again.
 
-public struct PDFDocumentAttribute: RawRepresentable, Hashable, Sendable {
+public struct PDFDocumentAttribute: RawRepresentable, Hashable, Sendable, _HasCustomAnyHashableRepresentation {
     public var rawValue: String
+    /// Among other keys it is its name.
+    public func _toCustomAnyHashable() -> AnyHashable? { rawValue }
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let titleAttribute = Self(rawValue: "Title"), authorAttribute = Self(rawValue: "Author"), subjectAttribute = Self(rawValue: "Subject"), creatorAttribute = Self(rawValue: "Creator"), producerAttribute = Self(rawValue: "Producer")
     public static let creationDateAttribute = Self(rawValue: "CreationDate"), modificationDateAttribute = Self(rawValue: "ModDate"), keywordsAttribute = Self(rawValue: "Keywords")
 }
-public struct PDFDocumentWriteOption: RawRepresentable, Hashable, Sendable {
+public struct PDFDocumentWriteOption: RawRepresentable, Hashable, Sendable, _HasCustomAnyHashableRepresentation {
     public var rawValue: String
+    /// Among other keys it is its name.
+    public func _toCustomAnyHashable() -> AnyHashable? { rawValue }
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let ownerPasswordOption = Self(rawValue: "kCGPDFContextOwnerPassword"), userPasswordOption = Self(rawValue: "kCGPDFContextUserPassword"), accessPermissionsOption = Self(rawValue: "kCGPDFContextAccessPermissions")
     public static let burnInAnnotationsOption = Self(rawValue: "PDFDocumentWriteBurnInAnnotations"), saveTextFromOCROption = Self(rawValue: "PDFDocumentWriteSaveTextFromOCR"), saveImagesAsJPEGOption = Self(rawValue: "PDFDocumentWriteSaveImagesAsJPEG"), optimizeImagesForScreenOption = Self(rawValue: "PDFDocumentWriteOptimizeImagesForScreen")
@@ -105,7 +109,7 @@ open nonisolated class PDFDocument: NSObject, NSCopying, @unchecked Sendable {
                 // By the names that the attributes have, each as what it is.
                 for k in d.all.keys {
                     guard let s = d.text(k) else { continue }
-                    all[PDFDocumentAttribute(rawValue: k)] = k == "CreationDate" || k == "ModDate" ? PDFFile.date(s) as Any? ?? s : k == "Keywords" ? s.components(separatedBy: CharacterSet(charactersIn: ",;")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : s
+                    all[k] = k == "CreationDate" || k == "ModDate" ? PDFFile.date(s) as Any? ?? s : k == "Keywords" ? s.components(separatedBy: CharacterSet(charactersIn: ",;")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : s
                 }
             }
             return all
@@ -133,7 +137,12 @@ open nonisolated class PDFDocument: NSObject, NSCopying, @unchecked Sendable {
     // MARK: Pages
 
     open var pageClass: AnyClass { delegate?.classForPage() ?? PDFPage.self }
-    private func read() { if !isRead, let file, !file.isLocked { isRead = true; places = file.pages.map { .there($0) } } }
+    private func read() {
+        guard !isRead, let file else { return }
+        // Of a locked one nothing is known but that it has a page.
+        if file.isLocked { if places.isEmpty { places = [.there(PDFDict())] }; return }
+        (isRead, places) = (true, file.pages.map { .there($0) })
+    }
     public var pageCount: Int { read(); return places.count }
     open func page(at i: Int) -> PDFPage? {
         read()
@@ -205,7 +214,7 @@ open nonisolated class PDFDocument: NSObject, NSCopying, @unchecked Sendable {
 
     // MARK: Words
 
-    open var string: String? { read(); return pageCount == 0 ? nil : (0..<pageCount).map { page(at: $0)!.string ?? "" }.joined(separator: "\n") }
+    open var string: String? { read(); return pageCount == 0 ? nil : (0..<pageCount).map { let s = page(at: $0)!.string ?? ""; return s.isEmpty || $0 == pageCount - 1 ? s : s + "\n" }.joined() }
     open var selectionForEntireDocument: PDFSelection? { let s = PDFSelection(document: self); for i in 0..<pageCount { let p = page(at: i)!; if p.numberOfCharacters > 0 { s.take(p, NSRange(location: 0, length: p.numberOfCharacters)) } }; return s.isEmpty ? nil : s }
     open func selection(from a: PDFPage, at p: CGPoint, to b: PDFPage, at q: CGPoint) -> PDFSelection? { selection(from: a, atCharacterIndex: a.characterIndex(at: p, nearest: true), to: b, atCharacterIndex: b.characterIndex(at: q, nearest: true)) }
     open func selection(from a: PDFPage, atCharacterIndex i: Int, to b: PDFPage, atCharacterIndex j: Int) -> PDFSelection? {
@@ -258,7 +267,7 @@ open nonisolated class PDFDocument: NSObject, NSCopying, @unchecked Sendable {
     // MARK: Writing
 
     open func dataRepresentation() -> Data? { dataRepresentation(options: [:]) }
-    open func dataRepresentation(options o: [AnyHashable: Any] = [:]) -> Data? { isLocked ? nil : PDFWriter(self, Dictionary(o.map { ("\(($0.key.base as? PDFDocumentWriteOption)?.rawValue ?? "\($0.key)")", $0.value) }) { a, _ in a }).data() }
+    open func dataRepresentation(options o: [AnyHashable: Any] = [:]) -> Data? { isLocked ? nil : PDFWriter(self, Dictionary(o.map { ("\($0.key)", $0.value) }) { a, _ in a }).data() }
     @discardableResult open func write(to u: URL) -> Bool { write(to: u, withOptions: nil) }
     @discardableResult open func write(to u: URL, withOptions o: [PDFDocumentWriteOption: Any]? = nil) -> Bool { u.isFileURL && write(toFile: u.path, withOptions: o) }
     @discardableResult open func write(toFile p: String) -> Bool { write(toFile: p, withOptions: nil) }
