@@ -116,6 +116,31 @@ import XCTest
         XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
     }
 
+    /// A program may end at any byte of a save: then the store is as it was before, and takes the next one.
+    func testASaveThatIsCutShortIsNone() throws {
+        let c = try container(), x = c.viewContext, file = folder.appendingPathComponent("Shelf.sqlite")
+        work("First", in: x)
+        try x.save()
+        let before = try Data(contentsOf: file).count
+        guard try Data(contentsOf: file).starts(with: Data("blinkrun store".utf8)) else { throw XCTSkip("SQLite's own files are its own matter") }
+        let w = Writer(context: x)
+        w.name = "Ann"
+        work("Second " + String(repeating: "x", count: 300), of: w, in: x)
+        try x.save()
+        let all = try Data(contentsOf: file)
+        XCTAssertGreaterThan(all.count, before + 300)
+        func titles(_ c: NSPersistentContainer) throws -> [String] { try c.viewContext.fetch(Work.fetchRequest()).map { String(($0.title ?? "").prefix(6)) }.sorted() }
+        for n in stride(from: before, through: all.count, by: 1) {
+            try all.prefix(n).write(to: folder.appendingPathComponent("Cut.sqlite"))
+            let cut = try container("Cut")
+            XCTAssertEqual(try titles(cut), n == all.count ? ["First", "Second"] : ["First"], "after \(n) of \(all.count)")
+            XCTAssertEqual(try cut.viewContext.count(for: Writer.fetchRequest()), n == all.count ? 1 : 0)
+            guard n % 50 == 0, n < all.count else { continue }
+            work("Third", in: cut.viewContext)
+            try cut.viewContext.save()
+            XCTAssertEqual(try titles(container("Cut")), ["First", "Third"])
+        }
+    }
     func testAClassHasRulesOfItsOwn() throws {
         let x = try container().viewContext, w = work("banned", in: x)
         XCTAssertThrowsError(try x.save()) { e in XCTAssertEqual((e as NSError).domain, "Shelf"); XCTAssertEqual((e as NSError).code, 7) }
