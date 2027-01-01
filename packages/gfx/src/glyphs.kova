@@ -214,7 +214,7 @@ fn (m: GlyphMask).softened(sigma: f32) GlyphMask {
         return out
     }
     let data: List<u8> = mem::replace(mut out.gray, List<u8>.new())
-    out.gray = blur_bytes(own data, usize(out.width), usize(out.height), 1, sigma, sigma)
+    out.gray = blur_mask(own data, usize(out.width), usize(out.height), sigma, sigma)
     out.left -= i32(reach)
     out.top -= i32(reach)
     out.width += 2 * u32(reach)

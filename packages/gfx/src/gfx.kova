@@ -242,6 +242,15 @@ pub fn FontSystem.open(dirs: []String, io: std::Io) FontSystem!std::IoError {
             upright: NO_FONT,
         },
     )
+    try fonts->add_dirs(dirs, io)
+    return fonts
+}
+
+// Opens the fonts under `dirs` as well. Sets chosen before stay as they are; the same choice made
+// again may have more fonts.
+pub fn (fonts: mut FontSystem)->add_dirs(dirs: []String, io: std::Io) !std::IoError {
+    fonts.set_ids->clear()
+    fonts.fallback->clear()
     for dir in dirs {
         if try fs::stat(dir, io) == null {
             continue
@@ -257,7 +266,6 @@ pub fn FontSystem.open(dirs: []String, io: std::Io) FontSystem!std::IoError {
             }
         }
     }
-    return fonts
 }
 
 fn (f: mut FontSystem)->add_file(file_path: String, io: std::Io) !std::IoError {

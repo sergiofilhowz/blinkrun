@@ -91,3 +91,28 @@ test "a luminance mask counts the alpha of its colours" {
         testing::expect((((got & 255) << 16) | (got & 0xFF00) | ((got >> 16) & 255)) == wanted[i])
     }
 }
+
+test "a blur in place has no seams, and mirrors where it is asked to" {
+    var s = Surface.new(200, 150)
+    for y in 0..<150 {
+        for x in 0..<200 {
+            s.pixels[y * 200 + x] = pack(u32(y), 0, 0, 255)
+        }
+    }
+    var flat: Surface = s.clone()
+    flat->blur(0.0, 4.0, null)
+    for y in 0..<150 {
+        for x in 1..<200 {
+            testing::expect(flat.pixels[y * 200 + x] == flat.pixels[y * 200])
+        }
+    }
+    // Clear px come in from outside.
+    testing::expect((flat.pixel(5, 0) >> 24) < 255 && (flat.pixel(5, 75) >> 24) == 255)
+    var mirrored: Surface = s.clone()
+    mirrored->blur_mirrored(raster::Region{ left: 0, top: 0, right: 200, bottom: 150 }, 4.0)
+    for p in mirrored.pixels {
+        testing::expect((p >> 24) == 255)
+    }
+    testing::expect(mirrored.pixel(0, 75) == mirrored.pixel(199, 75))
+    testing::expect((mirrored.pixel(100, 0) & 0xFF) > 0)
+}

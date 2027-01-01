@@ -1,6 +1,7 @@
 import gfx::deflate
 import gfx::inflate
 import std::math
+import std::mem
 import std::simd
 
 const PNG_MARK: [8]u8 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
@@ -540,32 +541,25 @@ pub fn encode_png(width: u32, height: u32, pixels: []u32) List<u8> {
         size = 4
     }
     let row: usize = columns * size
-    // A row before the first keeps `y - 1` simple; each row has its filter in front.
-    var plain = List<u8>.filled((row + 1) * (usize(height) + 1), 0)
+    // Each row has its filter in front, and is told by what the one above it was, clear at first.
+    var filtered = List<u8>.filled((row + 1) * usize(height), 0)
+    var above = List<u8>.filled(row, 0)
+    var plain = List<u8>.filled(row, 0)
     for y in 0..<usize(height) {
         let line: []u32 = pixels[(y * columns)..<((y + 1) * columns)]
-        let to: usize = (y + 1) * (row + 1) + 1
         if opaque {
-            write_opaque(mut plain[to..<(to + row)], line)
+            write_opaque(mut plain, line)
         } else {
             for x in 0..<columns {
                 let c: [4]u8 = u32.to_little_endian(divided(line[x]))
                 for k in 0..<4 {
-                    plain[to + x * 4 + k] = c[k]
+                    plain[x * 4 + k] = c[k]
                 }
             }
         }
-    }
-    var filtered = List<u8>.filled((row + 1) * usize(height), 0)
-    for y in 0..<usize(height) {
-        let from: usize = (y + 1) * (row + 1) + 1
         let to: usize = y * (row + 1)
-        filter_row(
-            mut filtered[to..<(to + row + 1)],
-            plain[from..<(from + row)],
-            plain[(from - row - 1)..<(from - 1)],
-            size,
-        )
+        filter_row(mut filtered[to..<(to + row + 1)], plain, above, size)
+        above = mem::replace(mut plain, own above)
     }
     var out = List<u8>.new()
     out->append(PNG_MARK)
