@@ -131,7 +131,14 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
             }
             return w.types->make(Kd.Tuple, 0, list)
         }
-        Nk.Paren => return w->visit(n.a)
+        Nk.Paren => {
+            let of: u32 = w->visit(n.a)
+            if w.types.kind(of) == Kd.Each {
+                // `(repeat each x)`
+                return w.types->make(Kd.Tuple, 0, [0, of])
+            }
+            return of
+        }
         Nk.ArrayLiteral => {
             let element: u32 = w->new_var(node)
             for i in 0..<w.p.tree.count(n.a) {
@@ -390,13 +397,10 @@ fn (w: Program).find_local(name: u32, scope: u32) u32 {
     return 0
 }
 
-// `Self`, or what a `where Self == X` says that it is
+// `Self`, or what a `where Self == X` says that it is; `K<Bool>` where `V == Bool`
 fn (w: mut Program)->self_here() u32 {
     let self: u32 = w->self_type(w.s.ctx)
-    if w.types.kind(self) == Kd.Param {
-        return w->reduce(self, w.env)
-    }
-    return self
+    return w->reduce(self, w.env)
 }
 
 fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
@@ -982,14 +986,9 @@ pub fn (w: mut Program)->error_class() u32 {
 fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {
     let a: u32 = w->head(c.a)
     let b: u32 = w->head(c.b)
-    var from: u32 = a
-    var to: u32 = b
-    for w.unwrapped(to) != 0 {
-        to = w->head(w.unwrapped(to))
-        if w.unwrapped(from) != 0 {
-            from = w->head(w.unwrapped(from))
-        }
-    }
+    let bare: [2]u32 = w->without_optionals(a, b)
+    let from: u32 = bare[0]
+    let to: u32 = bare[1]
     if w.types.kind(from) == Kd.Var {
         let v: VarInfo = w.info(from)
         let whole: bool = v.kind == V_LITERAL && w->takes_literal(to, u32(v.lit), v.node)
@@ -1009,6 +1008,25 @@ fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {
         return true
     }
     return w->fail_between(c.node, a, b)
+}
+
+// Both without the optionals around them; those that only the first has stay.
+fn (w: mut Program)->without_optionals(a: u32, b: u32) [2]u32 {
+    var from: u32 = a
+    var to: u32 = b
+    for w.unwrapped(to) != 0 {
+        to = w->head(w.unwrapped(to))
+        if w.unwrapped(from) != 0 {
+            from = w->head(w.unwrapped(from))
+        }
+    }
+    return [from, to]
+}
+
+// The same as below, of what may be in optionals: `layer.name as String?`
+fn (w: mut Program)->stands_for_held(a: u32, b: u32) bool {
+    let bare: [2]u32 = w->without_optionals(a, b)
+    return w->stands_for(bare[0], bare[1])
 }
 
 // Whether one is a class whose objects stand for the values of the other.
@@ -1539,10 +1557,14 @@ fn (w: mut Program)->closure_fits_type(node: u32, type: u32) bool {
     let shape: Shape = w->shape_of(node)
     let n: usize = w.types.arity(type)
     if usize(shape.count) != n {
-        if n != 1 || shape.count < 2 {
+        if n != 1 {
             return false
         }
         let only: u32 = w->head(w.types.param(type, 0))
+        if shape.count == 0 {
+            // `{ … }` that says nothing of what it is given: that is nothing.
+            return only == T_VOID
+        }
         let kind: Kd = w.types.kind(only)
         if kind == Kd.Tuple && usize(w.types.at(only).count) / 2 != usize(shape.count) {
             return false

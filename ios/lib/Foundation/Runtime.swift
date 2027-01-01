@@ -10,6 +10,8 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
         return call(target, a, b)
     }
     public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil }
+    /// The class that has it, of the target's own and those above it
+    public func _holder(in target: AnyObject) -> Any.Type? { _messageHolder(target, name) }
 }
 public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }

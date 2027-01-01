@@ -89,6 +89,8 @@ pub struct Frame {
     // Whether anybody goes there
     pub leaves: bool,
     pub fails: bool,
+    // The variable whose `willSet` or `didSet` this is, where it is there as it is kept; or 0
+    pub watched: u32,
     // The ends below it stay when it is left
     pub base: u32,
     pub how: Sh,
@@ -126,6 +128,7 @@ pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) 
             fail: 0,
             leaves: false,
             fails: false,
+            watched: 0,
             base: m.mark(),
             how: Sh.None,
             failable: false,

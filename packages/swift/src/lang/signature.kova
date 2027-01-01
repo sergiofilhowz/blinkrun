@@ -80,6 +80,9 @@ fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
         if type_node != 0 {
             type = w->resolve(type_node, at)
             flags = w.marks_of(type_node)
+            if w.types.kind(type) == Kd.Each {
+                flags |= ARG_PACK
+            }
         }
         if w.field(n.c, PA_VARIADIC) != 0 {
             flags |= ARG_VARIADIC
@@ -267,6 +270,10 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
     if (d.flags & D_SYNTHETIC) != 0 {
         // `_x` and `$x` of a wrapped `x`
         return w->type_of_wrapper(decl)
+    }
+    let through: u32 = w.through_of.get(decl) ?? 0
+    if through != 0 {
+        return w->type_of(through)
     }
     let pattern: Node = w.node(bind.a)
     if pattern.kind == Nk.PatternTyped {

@@ -10,6 +10,8 @@ final class Box_<T> { var value: T; init(_ v: T) { value = v } }
     var own: Cell<Value>
     public init(wrappedValue: Value) { own = Cell(wrappedValue) }
     public init(initialValue: Value) { own = Cell(initialValue) }
+    /// What the compiler calls for `@State var x = value`: the value is made once, when the view is first shown, however often the view itself is made.
+    public init(_later make: @autoclosure @escaping () -> Value) { own = Cell(later: make) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding<Value> { Binding(get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
 }

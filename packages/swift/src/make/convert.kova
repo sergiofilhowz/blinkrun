@@ -56,6 +56,9 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
                         let word: u32 = m.c->number(i64(m->info(from.a)))
                         return Val.words(to, [word])
                     }
+                } else if m->layout(to).size == 0 {
+                    // There is but one of that type.
+                    return Val.nothing(to)
                 }
                 return v.as_type(to)
             }

@@ -807,6 +807,6 @@ extension RangeReplaceableCollection where Element: Equatable {
     }
 }
 extension BidirectionalCollection where SubSequence == Substring {
-    func contains(_ other: String) -> Bool { return _find(other, startIndex) != nil }
-    func contains(_ other: Substring) -> Bool { return _find(other, startIndex) != nil }
+    @_disfavoredOverload func contains(_ other: String) -> Bool { return _find(other, startIndex) != nil }
+    @_disfavoredOverload func contains(_ other: Substring) -> Bool { return _find(other, startIndex) != nil }
 }

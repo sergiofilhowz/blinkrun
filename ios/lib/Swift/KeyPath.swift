@@ -26,7 +26,7 @@ class AnyKeyPath: Hashable, CustomDebugStringConvertible {
 class PartialKeyPath<Root>: AnyKeyPath {
     override class var rootType: Any.Type { return Root.self }
     func _readPart(_ root: Root) -> Any { fatalError() }
-    func appending(path: AnyKeyPath) -> PartialKeyPath<Root>? { return nil }
+    func appending<More: AnyKeyPath>(path: More) -> PartialKeyPath<Root>? { return nil }
 }
 class KeyPath<Root, Value>: PartialKeyPath<Root> {
     let _read: (Root) -> Value

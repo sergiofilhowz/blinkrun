@@ -150,7 +150,6 @@ public func XCTMain(_ suites: [XCTSuite], app: () -> Void = {}) -> Never {
     while ended == nil { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1)) }
     try ended!.get()
 }
-@_silgen_name("malloc_trim") private func trim(_ keep: Int) -> Int32
 /// Each test's own object lives until the last test is over, as in Apple's: what it made may still be asked for by work that goes on.
 @MainActor private var kept: [XCTestCase] = []
 @MainActor private func run(_ s: XCTSuite, _ name: String, _ way: XCTSuite.Way) -> Bool {
@@ -174,8 +173,6 @@ public func XCTMain(_ suites: [XCTSuite], app: () -> Void = {}) -> Never {
     }
     test.invokeTest()
     test.goes = {}
-    // What a large test gave back would stay with the process, and there are many at once.
-    if ProcessInfo.processInfo.systemUptime - began > 0.3 || kept.count % 10 == 0 { _ = trim(0) }
     if let skipped { print("\(skipped.file):\(skipped.line): \(Going.name) : Test skipped\(skipped.message.map { " - \($0)" } ?? "")") }
     let how = Going.failures > 0 ? "failed" : skipped != nil ? "skipped" : "passed"
     print("Test Case '\(Going.name)' \(how) (\(String(format: "%.3f", ProcessInfo.processInfo.systemUptime - began)) seconds)")

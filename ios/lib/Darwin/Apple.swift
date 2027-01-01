@@ -128,9 +128,12 @@ public func sysctlbyname(_ name: String, _ out: UnsafeMutableRawPointer!, _ size
 public let RTLD_LAZY: Int32 = 1, RTLD_NOW: Int32 = 2, RTLD_LOCAL: Int32 = 4, RTLD_GLOBAL: Int32 = 8
 /// Whether what a screen reader reads is drawn up though none asks for it. Here it always is; a test that has Apple's libAccessibility do it is told so.
 private var drawnUp: Int32 = 1
-private let accessibility = UnsafeMutableRawPointer(bitPattern: 0xA110)
-/// Libraries of Apple's aren't here, and nil says so, but for the one above.
-public func dlopen(_ path: String?, _ mode: Int32) -> UnsafeMutableRawPointer! { return path?.hasSuffix("/libAccessibility.dylib") == true ? accessibility : nil }
+private let accessibility = UnsafeMutableRawPointer(bitPattern: 0xA110), wholeProgram = UnsafeMutableRawPointer(bitPattern: 0xA111)
+/// Libraries of Apple's aren't here, and nil says so, but for the one above and for the program itself.
+public func dlopen(_ path: String?, _ mode: Int32) -> UnsafeMutableRawPointer! {
+    guard let path else { return wholeProgram }
+    return path.hasSuffix("/libAccessibility.dylib") ? accessibility : nil
+}
 public func dlsym(_ from: UnsafeMutableRawPointer!, _ name: String) -> UnsafeMutableRawPointer! {
     guard let from, from == accessibility else { return nil }
     let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }

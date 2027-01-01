@@ -1,0 +1,42 @@
+  will change: 5 0
+a 1
+same 0
+  will change: 7 0
+list 1
+  will change: 7 2
+other prop 0
+  will change: 9 2
+  will change: 10 2
+twice 1
+quiet 0
+  will change: 11 4
+manual 1
+  will change: 11 4
+name x y
+name y y
+name 1
+  will change: 11 4
+name y yz
+name yz yzz
+name in place 1
+  will change: 11 4
+weak 1
+  will change: 11 4
+weak same 1
+  will change: 11 4
+closure 1
+  will change: 11 4
+by path 1
+  inner
+  will change: 77 4
+nested 1
+  will change: 79 4
+two 1
+  will change: 81 0
+inout 1
+true
+1 2 3
+2
+2
+3
+exit 0

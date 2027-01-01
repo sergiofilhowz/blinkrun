@@ -66,8 +66,39 @@ struct Part {
     at: u64,
 }
 
-// What a value is made of, as its mirror shows it.
-fn (r: mut Runner)->parts_of(type: u32, at: u64) List<Part> {
+fn (r: Runner).known_type(info: u64) u32 {
+    return r.m.info_types.get(info) ?? 0
+}
+
+fn (r: mut Runner)->type_part(info: u64, i: u64) u64 {
+    let all: List<Part> = r->parts_of(r.known_type(info), 0, false)
+    return r.m->info(all[usize(i)].type)
+}
+
+// 0: which kind of type it is, 1: how many bytes it has, 2: whether those are all there is to it
+fn (r: mut Runner)->type_what(info: u64, which: u64) u64 {
+    let type: u32 = r.known_type(info)
+    let l: make::Layout = r.m->layout(type)
+    match which {
+        0 => {
+            if l.kind == make::Lk.Any {
+                return 7
+            }
+            return reflect_kind(0, info)
+        }
+        1 => return u64(l.size)
+        _ => return u64(l.plain)
+    }
+}
+
+// What a value is made of, as its mirror shows it. Not `there`: there is no value at `at`, only
+// where the parts of one are is asked.
+fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
+    if !there && (r.m.is_class(type) || r.m.kind_of(type) == lang::Kd.Nominal) {
+        if r.m.is_class(type) || r.m.w.decl(r.m.decl_of(type)).kind == lang::Dk.Enum {
+            return List<Part>.new()
+        }
+    }
     var out = List<Part>.new()
     match r.m.kind_of(type) {
         lang::Kd.Tuple => {
@@ -97,7 +128,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64) List<Part> {
                 }
                 // What an optional has is one value, a tuple too.
                 if r.m.kind_of(held) == lang::Kd.Tuple && r.m.w.unwrapped(type) == 0 {
-                    return r->parts_of(held, place)
+                    return r->parts_of(held, place, true)
                 }
                 out->push(Part{ name: r.case_label(one.decl), type: held, at: place })
                 return out
@@ -128,12 +159,12 @@ fn (r: Runner).case_label(decl: u32) u32 {
 
 fn (r: mut Runner)->reflect_count(low: u64, high: u64) u64 {
     let s: Seen = r->see(low, high)
-    return u64(r->parts_of(s.type, s.at).len())
+    return u64(r->parts_of(s.type, s.at, true).len())
 }
 
 fn (r: mut Runner)->reflect_label(low: u64, high: u64, i: i64) String {
     let s: Seen = r->see(low, high)
-    let all: List<Part> = r->parts_of(s.type, s.at)
+    let all: List<Part> = r->parts_of(s.type, s.at, true)
     if i < 0 || usize(i) >= all.len() {
         return ""
     }
@@ -186,7 +217,7 @@ fn (r: mut Runner)->reflect_child(out: u64, low: u64, high: u64, i: i64) {
     let s: Seen = r->see(low, high)
     var part = Part{ name: 0, type: s.type, at: s.at }
     if i >= 0 {
-        part = r->parts_of(s.type, s.at)[usize(i)]
+        part = r->parts_of(s.type, s.at, true)[usize(i)]
     } else {
         // All that a case holds, as one value
         let l: make::Layout = r.m->layout(s.type)
@@ -337,6 +368,21 @@ fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 
             r.messages->put(own key, made)
             set_words(out, made, 0)
             return 1
+        }
+        at = r.m.w->superclass(at, lang::NO_GENERICS)
+        if at != 0 {
+            at = r.m->plain_type(at)
+        }
+    }
+    return 0
+}
+
+// The class that has the method of this name, of the object's own and those above it: 0 for none.
+fn (r: mut Runner)->message_holder(object: u64, name: String) u64 {
+    var at: u32 = r.m.info_types.get(raw::get64(object)) ?? 0
+    for at != 0 {
+        if r.m.w->objc_member(r.m.decl_of(at), name, false) != 0 {
+            return r.m->info(at)
         }
         at = r.m.w->superclass(at, lang::NO_GENERICS)
         if at != 0 {
