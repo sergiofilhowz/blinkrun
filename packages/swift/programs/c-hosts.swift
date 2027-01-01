@@ -24,5 +24,6 @@ for name in ["tcp", "TCP", "udp", "icmp", "ip", "ipv6", "ipv6-icmp", "none"] {
 }
 print([6, 17, 1, 253].map { n in getprotobynumber(n).map { text($0.pointee.p_name) } ?? "nil" })
 let before = getpriority(PRIO_PROCESS, 0)
-print(setpriority(PRIO_PROCESS, 0, before + 5), getpriority(PRIO_PROCESS, 0) == before + 5, setpriority(PRIO_PROCESS, 0, before), errno)
+let lower = min(before + 5, 19)
+print(setpriority(PRIO_PROCESS, 0, lower), getpriority(PRIO_PROCESS, 0) == lower, setpriority(PRIO_PROCESS, 0, before), errno)
 print(getpriority(PRIO_PROCESS, 999_999), errno, getpriority(PRIO_DARWIN_THREAD, 0), setpriority(PRIO_DARWIN_PROCESS, 0, 0))

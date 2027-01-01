@@ -291,6 +291,13 @@ pub fn take_turns(from: u64, to: u64, ask: u64) {
     c::sw_take_turns(from, to, ask)
 }
 
+// How many times the time for a turn has come where nobody could be asked, since this was asked
+// last.
+#c(never_blocks)
+pub fn turns_missed() u32 {
+    return u32(c::sw_turns_missed())
+}
+
 // Has a sample taken of what the code between two addresses does, every millisecond that it works.
 #c(never_blocks)
 pub fn take_samples(from: u64, to: u64, stack: u64, asked: u64) bool {
@@ -310,15 +317,21 @@ pub fn end_samples() Samples {
     return Samples{ at: at, words: words }
 }
 
-// The program is stopped where it comes to this address, once: see `c.h`.
+// A function of the program that may give way, and then each place where it may: see `c.h`.
 #c(never_blocks)
-pub fn stop_at(at: u64) {
-    c::sw_stop_at(at)
+pub fn may_turn(from: u64, to: u64) {
+    c::sw_may_turn(from, to)
 }
 
 #c(never_blocks)
-pub fn clear_stops() {
-    c::sw_clear_stops()
+pub fn may_turn_at(at: u64) {
+    c::sw_may_turn_at(at)
+}
+
+// The functions that are being called on a stack are stopped where they come to such a place.
+#c(never_blocks)
+pub fn stop_soon(stack: u64, end: u64) {
+    c::sw_stop_soon(stack, end)
 }
 
 // Has what stops a program noted in the eight words at an address: see `c.h`.

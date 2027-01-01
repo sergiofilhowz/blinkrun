@@ -117,8 +117,8 @@ pub struct Runner {
     own_c: bool,
     // The process whose clock has its stacks take turns, or 0
     turns_in: u64,
-    // Where a stack may be stopped for another's turn: addresses, in order
-    turns: List<u64>,
+    // Whether a function was made that may be stopped for another's turn
+    has_turns: bool,
     // How often one stack has gone on after another; that count at the last tick of the clock, and
     // how many ticks it has been so
     switches: u64,
@@ -222,7 +222,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         code_from: 0,
         own_c: false,
         turns_in: 0,
-        turns: List<u64>.new(),
+        has_turns: false,
         switches: 0,
         turn_of: 0,
         turn_ticks: 0,
@@ -650,11 +650,15 @@ fn (r: mut Runner)->make(id: u32) u64 {
     r.made->push(Made{ at: at, end: at + size, id: id })
     r.marks_of->push(u32(r.marks.len()))
     r.marks->append(r.e.places)
-    let first: bool = r.turns.len() == 0
-    for one in r.e.turns {
-        r.turns->push(at + u64(one))
+    let first: bool = !r.has_turns && r.e.turns.len() > 0
+    if r.e.turns.len() > 0 {
+        r.has_turns = true
+        raw::may_turn(at, at + size)
     }
-    if first && r.turns.len() > 0 {
+    for one in r.e.turns {
+        raw::may_turn_at(at + u64(one))
+    }
+    if first {
         r->mind_turns()
     }
     r->hang_doors()
@@ -721,6 +725,7 @@ fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     for !r.over {
         raw::enter(r.ways.enter, raw::here(), 0)
         try r->answer(mut host, io)
+        r->mind_missed()
     }
     try r->flush(io)
     if profiled {

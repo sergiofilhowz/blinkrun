@@ -365,15 +365,8 @@ static void sw_crash(int signal, siginfo_t *info, void *context) {
 // a clock that counts only what this thread works for rings every two milliseconds, and where the
 // instruction is in code that was made for the program, its stack asks whose turn it is.
 static uint64_t sw_turn_from, sw_turn_to, sw_turn_ask;
-
-static void sw_turn(int signal, siginfo_t *info, void *context) {
-    ucontext_t *u = context;
-    uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP];
-    if (at < sw_turn_from || at >= sw_turn_to) return;
-    int why = errno;
-    ((sw_go1)sw_turn_ask)(at);
-    errno = why;
-}
+// How many times it rang while the library worked, which can't be left.
+static volatile int sw_turn_missed;
 
 // Code in Swift can't be left anywhere: an object may be between two that keep it. It is stopped
 // where it comes to one of some places, by an instruction that stops it, for one turn.
@@ -396,6 +389,60 @@ static inline void sw_stop_at(uint64_t at) {
     *to = 0xCC;
 }
 
+// The functions that have such places, by their address, and the places of each.
+enum { SW_TURNING = 1 << 20, SW_TURN_PLACES = 1 << 22, SW_LOOKED_AT = 128 << 10 };
+static struct { uint64_t from, to; uint32_t first, count; } sw_turning[SW_TURNING];
+static uint64_t sw_turn_places[SW_TURN_PLACES];
+static uint32_t sw_turning_count, sw_turn_place_count;
+
+static inline void sw_may_turn(uint64_t from, uint64_t to) {
+    if (sw_turning_count == SW_TURNING) return;
+    sw_turning[sw_turning_count].from = from;
+    sw_turning[sw_turning_count].to = to;
+    sw_turning[sw_turning_count].first = sw_turn_place_count;
+    sw_turning[sw_turning_count++].count = 0;
+}
+
+static inline void sw_may_turn_at(uint64_t at) {
+    if (sw_turning_count == 0 || sw_turn_place_count == SW_TURN_PLACES) return;
+    sw_turn_places[sw_turn_place_count++] = at;
+    sw_turning[sw_turning_count - 1].count++;
+}
+
+// The functions that are being called, as the stack from `sp` on says, are stopped at the next of
+// their places. Some that were called before have left their addresses there too, which does no harm.
+static inline void sw_stop_soon(uint64_t sp, uint64_t end) {
+    sw_clear_stops();
+    if (sw_turning_count == 0) return;
+    uint64_t least = sw_turning[0].from, most = sw_turning[sw_turning_count - 1].to;
+    if (end - sp > SW_LOOKED_AT) end = sp + SW_LOOKED_AT;
+    for (uint64_t *at = (uint64_t *)((sp + 7) & ~(uint64_t)7); (uint64_t)at < end; at++) {
+        uint64_t x = *at;
+        if (x < least || x > most) continue;
+        uint32_t low = 0, high = sw_turning_count;
+        while (low < high) {
+            uint32_t middle = (low + high) / 2;
+            if (sw_turning[middle].from <= x) low = middle + 1; else high = middle;
+        }
+        if (low == 0 || x > sw_turning[low - 1].to) continue;
+        for (uint32_t i = 0; i < sw_turning[low - 1].count; i++) sw_stop_at(sw_turn_places[sw_turning[low - 1].first + i]);
+    }
+}
+
+static void sw_turn(int signal, siginfo_t *info, void *context) {
+    ucontext_t *u = context;
+    uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP], sp = (uint64_t)u->uc_mcontext.gregs[REG_RSP];
+    if (at >= sw_turn_from && at < sw_turn_to) {
+        int why = errno;
+        ((sw_go1)sw_turn_ask)(at);
+        errno = why;
+        return;
+    }
+    sw_turn_missed++;
+    // On the program's own stack it is a function that the program has called, and not who answers it.
+    if (sw_watched && sp >= sw_watched[0] && sp < sw_watched[1]) sw_stop_soon(sp, sw_watched[1]);
+}
+
 static void sw_stopped(int signal, siginfo_t *info, void *context) {
     ucontext_t *u = context;
     uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP] - 1;
@@ -410,6 +457,12 @@ static void sw_stopped(int signal, siginfo_t *info, void *context) {
     int why = errno;
     ((sw_go1)sw_turn_ask)(at | (uint64_t)1 << 63);
     errno = why;
+}
+
+static inline int sw_turns_missed(void) {
+    int n = sw_turn_missed;
+    if (n) sw_turn_missed = 0;
+    return n;
 }
 
 // Begins with it, in this process.
