@@ -5,12 +5,12 @@ import CoreGraphics
 // what would become of it where it is. Measured on Apple's simulator (iOS 27.2).
 
 /// A picture that a finger carries: how large it is, what throws its shadow if that isn't all of it, and itself from its corner on, by
-/// how much it has left its place.
+/// how much it has left its place. Words don't grow.
 @_spi(Modules) public struct DragPicture {
-    public let size: CGSize, shape: CGPath?, paint: (DisplayList, CGFloat, CGFloat) -> Void
-    public init(size: CGSize, shape: CGPath? = nil, paint: @escaping (DisplayList, CGFloat, CGFloat) -> Void) { (self.size, self.shape, self.paint) = (size, shape, paint) }
+    public let size: CGSize, shape: CGPath?, grows: Bool, paint: (DisplayList, CGFloat, CGFloat) -> Void
+    public init(size: CGSize, shape: CGPath? = nil, grows: Bool = true, paint: @escaping (DisplayList, CGFloat, CGFloat) -> Void) { (self.size, self.shape, self.grows, self.paint) = (size, shape, grows, paint) }
     /// A tenth larger when it is taken up, and no more than 12 points.
-    fileprivate var full: CGFloat { min(1.1, 1 + 12 / max(1, size.width, size.height)) }
+    fileprivate var full: CGFloat { grows ? min(1.1, 1 + 12 / max(1, size.width, size.height)) : 1 }
     /// It fills `r`, whatever its own size is.
     fileprivate func write(into list: DisplayList, _ r: CGRect, _ opacity: CGFloat, _ scale: CGFloat, off: CGFloat = 1) {
         guard opacity > 0, size.width > 0, size.height > 0 else { return }

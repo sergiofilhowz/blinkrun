@@ -217,8 +217,9 @@ final class AreaNode: Node {
             guard let self else { return .zero }
             if !given.grows { return p.replacingUnspecifiedDimensions() }
             let f = env.words, px = env.displayScale, width = p.width.map { $0.isFinite ? $0 : CGFloat.infinity } ?? .infinity
-            let shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text, s = NSAttributedString(string: shown, attributes: [.font: f]).lines(width: width, font: f).size, one = f.lineHeight, least: Int = env.told("leastLines") ?? 1
-            let h = min(max(s.height, one * CGFloat(least)), env.lineLimit.map { one * CGFloat($0) } ?? .infinity)
+            let shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text, s = NSAttributedString(string: shown, attributes: [.font: f]).lines(width: width, font: f).size, between = max(0, f.leading), one = f.lineHeight + between, least: Int = env.told("leastLines") ?? 1
+            // The last line has the room that is between two of them under it, too.
+            let h = min(max(s.height + between, one * CGFloat(least)), env.lineLimit.map { one * CGFloat($0) } ?? .infinity)
             return CGSize(width: p.width.map { $0.isFinite ? $0 : s.width } ?? s.width, height: (h * px - 0.001).rounded(.up) / px)
         }]
     }

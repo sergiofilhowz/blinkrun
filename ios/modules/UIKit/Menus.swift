@@ -282,11 +282,13 @@ final class MenuPanel: UIView {
         guard s.ink > 0 else { return }
         list.save()
         list.clip(shape)
-        list.layer(opacity: s.ink, filters: s.blur > 0 ? [.blur(s.blur)] : [])
+        // Its words take their light from the glass once they are all there.
+        let parts = s.ink < 1 || s.blur > 0
+        if parts { list.layer(opacity: s.ink, filters: s.blur > 0 ? [.blur(s.blur)] : []) }
         list.transform(CGAffineTransform(a: s.size, b: 0, c: 0, d: s.size, tx: x - bounds.midX * s.size, ty: y - bounds.midY * s.size))
         paintLines(into: list, dark: dark)
         room.layer.writeOwn(into: list, scale: scale)
-        list.restore()
+        if parts { list.restore() }
         list.restore()
     }
     /// Where it is when no other covers it.
@@ -350,12 +352,19 @@ extension Looks {
         let s = Symbol(name), look = Symbol.Look(size: size, weight: weight.rawValue), z = s.size(look)
         s.write(into: list, in: CGRect(x: ((p.x - z.width / 2) * scale).rounded() / scale, y: ((p.y - z.height / 2) * scale).rounded() / scale, width: z.width, height: z.height), look: look, .color(ink))
     }
-    /// Words and pictures in a menu.
-    static func menuInk(_ e: UIMenuElement?, _ t: UITraitCollection) -> CGColor {
-        let dark = t.userInterfaceStyle == .dark
-        if e?.isOff == true { return ink(.tertiaryLabel, t) }
-        if e?.isRed == true { return ink(.systemRed, t) }
-        return CGColor(gray: dark ? 1 : 0, alpha: 0.96)
+    /// Draws words or a picture of a menu, or its soft words, as a second line has them. What is soft or can't be chosen takes light
+    /// from what is behind the glass, or gives it some in the dark, by the same for every colour; the red lets a little of it through.
+    static func menu(_ e: UIMenuElement?, soft: Bool = false, _ t: UITraitCollection, into list: DisplayList, _ draw: (CGColor) -> Void) {
+        let dark = t.userInterfaceStyle == .dark, off = e?.isOff == true
+        if off || soft { lit(off ? dark ? 0.2 : 0.3 : dark ? 0.302 : 0.4, dark: dark, into: list, draw) }
+        else if e?.isRed != true { draw(CGColor(gray: dark ? 1 : 0, alpha: 0.96)) }
+        else if dark {
+            if list.isApart { return draw(CGColor(srgbRed: 1, green: 100 / 255, blue: 104 / 255, alpha: 1)) }
+            draw(CGColor(gray: 0, alpha: 0.74))
+            list.layer(blend: .plusLighter)
+            draw(CGColor(srgbRed: 1, green: 74 / 255, blue: 76 / 255, alpha: 1))
+            list.restore()
+        } else { draw(CGColor(srgbRed: 1, green: 31 / 255, blue: 36 / 255, alpha: 0.89)) }
     }
 }
 
@@ -413,23 +422,26 @@ final class MenuRow: UIControl {
     private static let gap: CGFloat = 2.667
     func fit(_ w: CGFloat) -> CGFloat { let t = texts; return max(Self.high, (t.reduce(21.667 + (t.count > 1 ? Self.gap : 0)) { $0 + $1.1.size.height }).rounded()) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let ink = Looks.menuInk(own, traitCollection), texts = texts, mid = bounds.midY
+        let texts = texts, mid = bounds.midY
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         if isHighlighted { list.fill(.rounded(bounds.insetBy(dx: 10, dy: 0), 24, smooth: true), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.107))) }
-        var x = left
-        if let own, own.isOn { Looks.symbol(own.mark == .mixed ? "minus" : "checkmark", 13.4, .semibold, at: CGPoint(x: 27.667, y: mid + 1 / 6), ink, into: list, scale: scale) }
-        if let i = own?.image {
-            if let n = i.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: x + 12, y: mid), ink, into: list, scale: scale) }
-            else { let s = i.size, k = min(1, 24 / max(s.width, s.height)); i.write(into: list, in: CGRect(x: snap(x + 12 - s.width * k / 2), y: snap(mid - s.height * k / 2), width: s.width * k, height: s.height * k)) }
-            x += 36
+        let image = own?.image, x = left + (image == nil ? 0 : 36)
+        if let image, image.symbolName == nil {
+            let s = image.size, k = min(1, 24 / max(s.width, s.height))
+            image.write(into: list, in: CGRect(x: snap(x - 24 - s.width * k / 2), y: snap(mid - s.height * k / 2), width: s.width * k, height: s.height * k))
         }
-        var y: CGFloat = 32 / 3
-        for (i, (s, l, f)) in texts.enumerated() {
-            s.write(l, at: CGPoint(x: x, y: y), font: f, color: i == 0 ? ink : Looks.ink(.secondaryLabel, traitCollection), into: list)
-            y += l.size.height + Self.gap
+        Looks.menu(own, traitCollection, into: list) { ink in
+            func symbol(_ n: String, _ size: CGFloat, _ weight: UIFont.Weight, _ x: CGFloat, _ y: CGFloat = mid) { Looks.symbol(n, size, weight, at: CGPoint(x: x, y: y), ink, into: list, scale: scale) }
+            if let own, own.isOn { symbol(own.mark == .mixed ? "minus" : "checkmark", 13.4, .semibold, 27.667, mid + 1 / 6) }
+            if let n = image?.symbolName { symbol(n, 17, .regular, x - 24) }
+            if let (s, l, f) = texts.first { s.write(l, at: CGPoint(x: x, y: 32 / 3), font: f, color: ink, into: list) }
+            if own is UIMenu { symbol("chevron.right", 11.4, .heavy, bounds.maxX - 31) }
+            if own == nil { symbol("chevron.down", 11.4, .semibold, bounds.maxX - 31) }
         }
-        if own is UIMenu { Looks.symbol("chevron.right", 11.4, .heavy, at: CGPoint(x: bounds.maxX - 31, y: mid), ink, into: list, scale: scale) }
-        if own == nil { Looks.symbol("chevron.down", 11.4, .semibold, at: CGPoint(x: bounds.maxX - 31, y: mid), ink, into: list, scale: scale) }
+        if texts.count > 1 {
+            let (s, l, f) = texts[1], y = 32 / 3 + texts[0].1.size.height + Self.gap
+            Looks.menu(own, soft: true, traitCollection, into: list) { s.write(l, at: CGPoint(x: x, y: y), font: f, color: $0, into: list) }
+        }
     }
 }
 /// What a part of a menu is about.
@@ -441,7 +453,10 @@ private final class MenuTitle: UIView {
     private var text: (NSAttributedString, TextLines) { let a = NSAttributedString(string: own, attributes: [.font: font]); return (a, a.lines(width: MenuPanel.wide - left - 40, atMost: 2, font: font)) }
     /// The title of the whole menu has more room over it than that of a part.
     func fit(_ w: CGFloat) -> CGFloat { text.1.size.height + (top ? 24.667 : 12.667) }
-    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { let (a, l) = text; a.write(l, at: CGPoint(x: left, y: top ? 10 : 5 / 3), font: font, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let (a, l) = text
+        Looks.menu(nil, soft: true, traitCollection, into: list) { a.write(l, at: CGPoint(x: left, y: top ? 10 : 5 / 3), font: font, color: $0, into: list) }
+    }
 }
 /// Several next to one another, a picture over a word.
 private final class MenuTiles: UIView {
@@ -456,9 +471,11 @@ private final class MenuTile: UIControl {
     required init?(coder: NSCoder) { unready() }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let ink = Looks.menuInk(own, traitCollection), f = UIFont.systemFont(ofSize: 12, weight: .medium), s = NSAttributedString(string: own.title, attributes: [.font: f]), l = s.lines(width: bounds.width - 8, atMost: 1, font: f)
-        if let n = own.image?.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: 18.167), ink, into: list, scale: scale) }
-        s.write(l, at: CGPoint(x: ((bounds.midX - l.size.width / 2) * scale).rounded() / scale, y: 34.333), font: f, color: ink, into: list)
+        let f = UIFont.systemFont(ofSize: 12, weight: .medium), s = NSAttributedString(string: own.title, attributes: [.font: f]), l = s.lines(width: bounds.width - 8, atMost: 1, font: f)
+        Looks.menu(own, traitCollection, into: list) { ink in
+            if let n = own.image?.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: 18.167), ink, into: list, scale: scale) }
+            s.write(l, at: CGPoint(x: ((bounds.midX - l.size.width / 2) * scale).rounded() / scale, y: 34.333), font: f, color: ink, into: list)
+        }
     }
 }
 
@@ -497,7 +514,7 @@ final class MenuCells: UIView {
         for c in shown.dropLast() { list.fill(.rect(CGRect(x: c.frame.maxX, y: 13, width: 1, height: 18)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.13 : 0.1))) }
         guard arrow.superview != nil else { return }
         list.fill(.ellipse(round), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.052 : 0.041)))
-        Looks.symbol("chevron.right", 17, .semibold, at: CGPoint(x: round.midX + 1, y: round.midY), Looks.menuInk(nil, traitCollection), into: list, scale: scale)
+        Looks.menu(nil, traitCollection, into: list) { Looks.symbol("chevron.right", 17, .semibold, at: CGPoint(x: round.midX + 1, y: round.midY), $0, into: list, scale: scale) }
     }
 }
 private final class MenuCell: UIControl {
@@ -514,8 +531,9 @@ private final class MenuCell: UIControl {
     required init?(coder: NSCoder) { unready() }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let ink = Looks.menuInk(own, traitCollection)
-        if own.title.isEmpty, let n = own.image?.symbolName { return Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: bounds.midY), ink, into: list, scale: scale) }
-        text.write(lines, at: CGPoint(x: 16, y: 13), font: Self.font, color: ink, into: list)
+        Looks.menu(own, traitCollection, into: list) { ink in
+            if own.title.isEmpty, let n = own.image?.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: bounds.midY), ink, into: list, scale: scale) }
+            else { text.write(lines, at: CGPoint(x: 16, y: 13), font: Self.font, color: ink, into: list) }
+        }
     }
 }

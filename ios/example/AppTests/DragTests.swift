@@ -157,6 +157,54 @@ import XCTest
         func has(_ v: UIView) -> Bool { v.isFirstResponder || v.subviews.contains(where: has) }
         XCTAssertFalse(has(window))
     }
+    private final class Words: NSObject, UITextDragDelegate, UITextDropDelegate {
+        var said: [String] = [], gives = true
+        func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag r: any UITextDragRequest) -> [UIDragItem] { said.append("gives \(r.isSelected)"); return gives ? r.suggestedItems : [] }
+        func textDraggableView(_ v: UIView & UITextDraggable, dragSessionWillBegin: any UIDragSession) { said.append("begins") }
+        func textDraggableView(_ v: UIView & UITextDraggable, dragSessionDidEnd: any UIDragSession, with o: UIDropOperation) { said.append("ends \(o.rawValue)") }
+        func textDroppableView(_ v: UIView & UITextDroppable, willPerformDrop r: any UITextDropRequest) { said.append("gets \(r.isSameView)") }
+    }
+    /// Chosen words that a finger holds in their middle are carried, and their text has the keyboard no more. Near an end the finger has that.
+    func testChosenWordsAreCarried() {
+        let c = UIViewController(), from = UITextView(frame: CGRect(x: 16, y: 80, width: 370, height: 60)), to = UITextField(frame: CGRect(x: 16, y: 300, width: 370, height: 34)), ear = Words()
+        (from.text, from.font, from.textDragDelegate, from.textDropDelegate) = ("some more words", .systemFont(ofSize: 17), ear, ear)
+        (to.text, to.font, to.textDropDelegate) = ("here", .systemFont(ofSize: 17), ear)
+        [from, to].forEach(c.view.addSubview)
+        window.rootViewController = c
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        func choose(_ r: NSRange) { from.becomeFirstResponder(); from.selectedRange = r }
+        choose(NSRange(location: 0, length: 15))
+        carry(CGPoint(x: 90, y: 98), CGPoint(x: 300, y: 317))
+        wait(0.6)
+        XCTAssertEqual(to.text, "here some more words")
+        XCTAssertEqual(from.text, "some more words")
+        XCTAssertFalse(from.isFirstResponder || to.isFirstResponder)
+        XCTAssertEqual(ear.said, ["gives true", "begins", "gets false", "ends 2"])
+        // Nobody has it.
+        ear.said = []
+        choose(NSRange(location: 0, length: 15))
+        carry(CGPoint(x: 90, y: 98), CGPoint(x: 200, y: 600))
+        wait(0.6)
+        XCTAssertEqual(ear.said, ["gives true", "begins", "ends 0"])
+        // Held at rest, the words stay chosen.
+        choose(NSRange(location: 0, length: 15))
+        carry(CGPoint(x: 90, y: 98))
+        XCTAssertTrue(from.isFirstResponder)
+        XCTAssertEqual(from.selectedRange, NSRange(location: 0, length: 15))
+        // The app gives nothing: the finger has the caret, as where nothing is chosen.
+        (ear.said, ear.gives) = ([], false)
+        carry(CGPoint(x: 90, y: 98), CGPoint(x: 300, y: 98))
+        XCTAssertEqual(ear.said, ["gives true"])
+        XCTAssertEqual(from.selectedRange, NSRange(location: 15, length: 0))
+        ear.said = []
+        choose(NSRange(location: 0, length: 15))
+        // Next to the end that is at 157.
+        carry(CGPoint(x: 150, y: 98), CGPoint(x: 100, y: 98))
+        XCTAssertEqual(from.selectedRange.location, 0)
+        XCTAssertEqual(from.selectedRange.length, 9)
+        XCTAssertEqual(ear.said, [])
+    }
     /// What goes with the finger: as it was, larger, with a sign of what would become of it.
     func testThePictureGoesWithTheFinger() {
         show(column { row(.clear); Color(red: 1, green: 0, blue: 0).frame(width: 100, height: 50).draggable("x"); Color.white.frame(width: 402, height: 250); row(.white).dropDestination(for: String.self) { _, _ in true } }.background(.white))

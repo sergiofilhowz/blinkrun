@@ -84,7 +84,9 @@ public final class DisplayList: @unchecked Sendable {
     fileprivate(set) var words: [UInt32] = []
     /// The fonts and pictures it names, for whoever paints it to bring along.
     fileprivate(set) var fonts: [UInt32: any ListFont] = [:], images: [UInt32: CGImage] = [:]
-    private var open = 0
+    private var open = 0, groups: [Int] = []
+    /// What comes now is drawn by itself first: it can't be mixed with what is below all of it.
+    public var isApart: Bool { !groups.isEmpty }
     public init() {}
     public var isEmpty: Bool { words.isEmpty }
     /// How long it is, in words of four bytes.
@@ -166,15 +168,15 @@ public final class DisplayList: @unchecked Sendable {
     private func name(_ image: CGImage) -> UInt32 { let id = image.listNumber; images[id] = image; return id }
 
     public func save() { open += 1; op(1) {} }
-    public func restore() { open -= 1; op(2) {} }
+    public func restore() { open -= 1; if groups.last == open { groups.removeLast() }; op(2) {} }
     public func transform(_ t: CGAffineTransform) { if !t.isIdentity { op(3) { put(t) } } }
     /// What comes now is turned over from side to side in this room.
     public func mirror(in r: CGRect) { transform(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.minX + r.maxX, ty: 0)) }
     public func clip(_ s: Outline, _ rule: CGPathFillRule = .winding) { op(4) { put(rule); put(s) } }
     /// What follows until `restore` is drawn by itself, and laid down as a whole.
-    public func layer(opacity: CGFloat = 1, blend: CGBlendMode = .normal, bounds: CGRect? = nil, filters: [ListFilter] = []) { open += 1; op(5) { put(blend); put(opacity); words.append(bounds == nil ? 0 : 1); if let bounds { put(bounds) }; put(filters) } }
+    public func layer(opacity: CGFloat = 1, blend: CGBlendMode = .normal, bounds: CGRect? = nil, filters: [ListFilter] = []) { groups.append(open); open += 1; op(5) { put(blend); put(opacity); words.append(bounds == nil ? 0 : 1); if let bounds { put(bounds) }; put(filters) } }
     /// What follows until `restore` is drawn on a picture with these bounds, and that is laid down through a matrix of three rows.
-    public func turned(_ bounds: CGRect, _ m: [CGFloat]) { open += 1; op(6) { put(bounds); for x in m { put(x) } } }
+    public func turned(_ bounds: CGRect, _ m: [CGFloat]) { groups.append(open); open += 1; op(6) { put(bounds); for x in m { put(x) } } }
     public func backdrop(_ filters: [ListFilter], in s: Outline, _ rule: CGPathFillRule = .winding) { op(7) { put(filters); put(rule); put(s) } }
     public func glass(_ g: ListGlass, in s: Outline) { op(14) { put(g.wide, g.narrow, g.share, g.tone.chroma, g.soft); for x in g.tone.curve + g.tone.add { put(x) }; put(g.reach, g.bend, g.line, g.glow, g.side, g.cap); words.append(g.open ? 1 : 0); put(s) } }
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }

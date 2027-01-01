@@ -75,7 +75,7 @@ struct Plate {
     /// A switch that is a button: with a ground while it is on.
     static func held(_ e: EnvironmentValues, on: Bool, down: Bool) -> Plate {
         var p = bordered(e, nil, prominent: false, down: down)
-        p.ground = !on ? nil : e.isEnabled || e.colorScheme == .light ? AnyShapeStyle(e.tinted.opacity(0.18)) : EnvironmentValues.system(.secondarySystemFill)
+        p.ground = on ? AnyShapeStyle(e.tinted.opacity(0.18)) : nil
         p.ink = e.isEnabled ? e.tinted : EnvironmentValues.system(.tertiaryLabel)
         return p
     }
