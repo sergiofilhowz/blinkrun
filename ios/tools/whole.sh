@@ -111,7 +111,20 @@ run() {
     part "$1" >"$out/$1.log" 2>&1 </dev/null || state=BAD
     to=$EPOCHREALTIME
     printf '%-3s %-9s %6.1f s  %s\n' "$state" "$1" "$(((${to/[.,]/} - ${from/[.,]/}) / 100000))e-1" "$(words "$1" | tail -1)"
-    [ $state = ok ]
+    [ $state = ok ] && return 0
+    wrong "$1" | head -12 | sed 's/^/      /'
+    return 1
+}
+
+# The names of what went wrong in a part, or how it ended.
+wrong() {
+    case $1 in
+    types) grep -m8 '^[^ ]*:[0-9]*:[0-9]*: ' "$out/$1.log" ;;
+    example) sed -n '/ failed, by reason:/,$p; / not ready/p' "$out/$1.log" ;;
+    programs|c|refused) grep '^===' "$out/$1.log" ;;
+    suites) grep 'is written down' "$out/$1.log" ;;
+    tests) grep -E '^fail|error\[' "$out/$1.log" ;;
+    esac | grep . || tail -5 "$out/$1.log"
 }
 
 # All parts of this machine; the first lines are theirs, as each ends.
