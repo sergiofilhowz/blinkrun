@@ -504,7 +504,7 @@ import CoreGraphics
     open var target: AnyObject?, action: Selector?, menu: UIMenu?
     open var primaryAction: UIAction? { didSet { if let a = primaryAction { if title == nil { title = a.title }; if image == nil { image = a.image } } } }
     open var width: CGFloat = 0 { didSet { if width != oldValue { changed() } } }
-    var more: More?, stands: UIMenuElement?
+    var more: More?, stands: UIMenuElement?, moving: SymbolMoving?
     /// What the system calls it, and whether it is only a space.
     let kind: SystemItem?
     /// It only says where a search field goes.

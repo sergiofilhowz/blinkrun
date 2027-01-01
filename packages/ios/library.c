@@ -2375,6 +2375,9 @@ static const uint8_t modules_UIKit_SymbolEffects_swift[] = {
 static const uint8_t modules_UIKit_SymbolLaw_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolLaw.swift"
 };
+static const uint8_t modules_UIKit_SymbolMoves_swift[] = {
+#embed "../../ios/modules/UIKit/SymbolMoves.swift"
+};
 static const uint8_t modules_UIKit_SymbolNames_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolNames.swift"
 };
@@ -3343,6 +3346,7 @@ static const struct {
     {"modules/UIKit/Status.swift", modules_UIKit_Status_swift, sizeof modules_UIKit_Status_swift},
     {"modules/UIKit/SymbolEffects.swift", modules_UIKit_SymbolEffects_swift, sizeof modules_UIKit_SymbolEffects_swift},
     {"modules/UIKit/SymbolLaw.swift", modules_UIKit_SymbolLaw_swift, sizeof modules_UIKit_SymbolLaw_swift},
+    {"modules/UIKit/SymbolMoves.swift", modules_UIKit_SymbolMoves_swift, sizeof modules_UIKit_SymbolMoves_swift},
     {"modules/UIKit/SymbolNames.swift", modules_UIKit_SymbolNames_swift, sizeof modules_UIKit_SymbolNames_swift},
     {"modules/UIKit/SymbolPaint.swift", modules_UIKit_SymbolPaint_swift, sizeof modules_UIKit_SymbolPaint_swift},
     {"modules/UIKit/SymbolParts.swift", modules_UIKit_SymbolParts_swift, sizeof modules_UIKit_SymbolParts_swift},

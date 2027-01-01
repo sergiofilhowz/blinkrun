@@ -140,8 +140,8 @@ final class BarButton: UIControl {
             list.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
             if faint < 1 { list.layer(opacity: faint) }
             if let (a, l) = text { a.write(l, at: r.origin, font: font, color: ink, into: list) }
-            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .color(ink)) }
-            else if let i = item.image { i.write(into: list, in: r, tint: ink) }
+            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), moving: item.moving) }
+            else if let i = item.image { i.write(into: list, in: r, tint: ink, moving: item.moving) }
             if faint < 1 { list.restore() }
             list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
         }
