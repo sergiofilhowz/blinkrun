@@ -27,8 +27,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     }
     public convenience init?(identifier: String) { guard let b = Bundle.all.first(where: { $0.bundleIdentifier == identifier }) else { return nil }; self.init(folder: b.bundlePath) }
     private static var all: [Bundle] { [main] + (ofModule.values.sorted() + known).map { Bundle(folder: $0) } }
-    open class var allBundles: [Bundle] { [main] }
-    open class var allFrameworks: [Bundle] { ofModule.values.sorted().map { Bundle(folder: $0) } }
+    private static func others(tests: Bool) -> [Bundle] { ofModule.values.filter { $0.hasSuffix(".xctest") == tests }.sorted().map { Bundle(folder: $0) } }
+    open class var allBundles: [Bundle] { [main] + others(tests: true) }
+    open class var allFrameworks: [Bundle] { others(tests: false) }
 
     open override func isEqual(_ o: Any?) -> Bool { (o as? Bundle).map { $0.bundlePath == bundlePath } ?? false }
     open override var hash: Int { bundlePath.hashValue }
@@ -47,7 +48,7 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var appStoreReceiptURL: URL? { bundleURL.appendingPathComponent("StoreKit/sandboxReceipt") }
     open var isLoaded: Bool { true }
     open func load() -> Bool { true }
-    open func classNamed(_ n: String) -> AnyClass? { NSKeyedUnarchiver.finder?(n) }
+    open func classNamed(_ n: String) -> AnyClass? { NSKeyedUnarchiver.finder?(n) ?? _classNamed(n) }
 
     // MARK: What it says of itself
 

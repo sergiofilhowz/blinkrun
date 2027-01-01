@@ -6,6 +6,8 @@ fn (verdict: Verdict).one_of(said: String) TestResult {
         name: "ATests/testOne",
         verdict: verdict,
         said: said.clone(),
+        printed: "",
+        files: List<String>.new(),
         took: 20ms,
     }
 }
