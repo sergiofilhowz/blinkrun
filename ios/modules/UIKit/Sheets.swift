@@ -25,6 +25,8 @@ final class Stage: UIView {
     }
     required init?(coder: NSCoder) { unready() }
     override func layoutSubviews() { super.layoutSubviews(); place() }
+    /// A test finds what is under a question, but not what is under a sheet.
+    var hidesBelow: Bool { !goes && way != .question }
     override var part: AskedPart? {
         guard let c = shown, let view = c.viewIfLoaded else { return nil }
         // A tap beside what is shown sends it away.

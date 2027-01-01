@@ -180,8 +180,8 @@ extension Slider: Made {
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
                 .kept("along", CGFloat(part))
-                // In a row it takes less room than it is high.
-                .padding(.vertical, n.inList ? -4.5 : 0)
+                // In a row of a list it takes less room than it is high, and in a form it doesn't.
+                .padding(.vertical, n.inList && n.env.told["inForm"] == nil ? -4.5 : 0)
             if let most { most }
         }
     }
