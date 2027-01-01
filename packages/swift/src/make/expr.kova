@@ -1573,7 +1573,7 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
         }
     }
     // Without what `a?` asks for there are no arguments either.
-    let first: bool = is_member && changes && name.kind == lang::Nk.Member && m.has_chain(name.a)
+    let first: bool = is_member && changes && name.kind == lang::Nk.Member && m.w.has_chain(name.a)
     if first {
         self = m->open_place(name.a)
     }
@@ -1595,18 +1595,6 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     let v: Val = m->call(r, args.clone(), self)
     m->write_back(writes)
     return v
-}
-
-// Whether `?` is in what leads to a place.
-fn (m: Maker).has_chain(node: u32) bool {
-    let n: lang::Node = m.w.node(node)
-    match n.kind {
-        lang::Nk.Chain => return true
-        lang::Nk.Member, lang::Nk.Index, lang::Nk.Force, lang::Nk.Paren => {
-            return n.a != 0 && m.has_chain(n.a)
-        }
-        _ => return false
-    }
 }
 
 // Whether a call of it does nothing that could end what it is called on.

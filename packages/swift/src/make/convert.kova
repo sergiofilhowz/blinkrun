@@ -48,6 +48,9 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
         if from.kind == lang::Kd.Any && !m.is_any_object(v.type) {
             return v.as_type(to)
         }
+        if to == m.ids.any_error && m->holds_nserror(v.type) {
+            return m->to_any(m->property(v, lang::W_X_NS_ERROR), to)
+        }
         return m->to_any(v, to)
     }
     match into.kind {
@@ -418,6 +421,17 @@ pub fn (m: mut Maker)->is_object_form(type: u32) bool {
 pub fn (m: mut Maker)->is_small(type: u32) bool {
     let l: Layout = m->layout(type)
     return l.words && l.plain && l.count <= 1
+}
+
+// A structure of Foundation's that has an `NSError` in it: as an `any Error` it is that object.
+fn (m: mut Maker)->holds_nserror(type: u32) bool {
+    let class: u32 = m.w->error_class()
+    if class == 0 || m.kind_of(type) != lang::Kd.Nominal || m.is_class(type) {
+        return false
+    }
+    let module: u32 = m.w.module_of(m.decl_of(class))
+    let protocol: u32 = m.w.global_named(module, lang::W_X_BRIDGED_STORED_NSERROR)
+    return protocol != 0 && m.w->satisfies(type, protocol, lang::NO_GENERICS)
 }
 
 pub fn (m: mut Maker)->to_any(v: Val, to: u32) Val {

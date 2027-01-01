@@ -1,0 +1,28 @@
+URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)")
+CocoaError(_nsError: Error Domain=NSCocoaErrorDomain Code=4 "The file “a” doesn’t exist." UserInfo={NSFilePath=/a})
+POSIXError(_nsError: Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory")
+Foundation.URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)")
+URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)") Foundation.POSIXError(_nsError: Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory") URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)") [Foundation.URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)")] ["k": Foundation.POSIXError(_nsError: Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory")]
+Error Domain=NSURLErrorDomain Code=-1001 "(null)" NSError true NSURLErrorDomain -1001
+Error Domain=NSCocoaErrorDomain Code=4 "The file “a” doesn’t exist." UserInfo={NSFilePath=/a} NSError true NSCocoaErrorDomain 4
+Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory" NSError true NSPOSIXErrorDomain 2
+Error Domain=NSURLErrorDomain Code=-999 "(null)" Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory" Error Domain=NSURLErrorDomain Code=-1001 "(null)" NSError URLError
+[Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"] Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory" NSError Optional(Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory")
+cocoa true CocoaError
+false true nil 257 true
+bad url
+one of those
+no such
+URLError true Error Domain=NSURLErrorDomain Code=-1001 "(null)" NSError
+failure(Error Domain=NSURLErrorDomain Code=-1001 "(null)") failure(Foundation.URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)"))
+failure(Error Domain=NSURLErrorDomain Code=-1001 "(null)") failure(Error Domain=NSURLErrorDomain Code=-1001 "(null)")
+URLError URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1009 "(null)")
+NSError Error Domain=NSURLErrorDomain Code=-1009 "(null)"
+Own(inner: Error Domain=NSURLErrorDomain Code=-1001 "(null)", kept: Foundation.URLError(_nsError: Error Domain=NSURLErrorDomain Code=-999 "(null)")) main.Own
+▿ Foundation.URLError
+  - _nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)" #0
+    - super: NSObject
+Custom() Custom main.Custom()
+nil The operation couldn’t be completed. (NSURLErrorDomain error -1001.) The operation couldn’t be completed. (NSURLErrorDomain error -1001.)
+true true Code(rawValue: -1001) Code(rawValue: 4) POSIXErrorCode
+exit 0

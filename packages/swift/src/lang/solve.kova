@@ -939,7 +939,16 @@ fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
         }
         return true
     }
-    return to == Kd.Var
+    return to == Kd.Var || (from == Kd.Function && w->waits_for_pair(a, b))
+}
+
+// A function of two where one of a pair is asked for, and it isn't known yet what the pair is
+fn (w: mut Program)->waits_for_pair(a: u32, b: u32) bool {
+    if w.types.kind(b) != Kd.Function || w.types.arity(b) != 1 || w.types.arity(a) < 2 {
+        return false
+    }
+    let whole: u32 = w->head(w.types.param(b, 0))
+    return w.types.kind(whole) == Kd.Var
 }
 
 // ---- one type beside another ----
@@ -1570,6 +1579,10 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
     let y: Ty = w.types.at(b)
     if x.kind == Kd.Function && w.types.arity(b) == 1 && w.types.arity(a) > 1 {
         // `zip(a, b).map(+)`: a function of two where one of a pair is asked for
+        if w->waits_for_pair(a, b) {
+            w->convert(a, b, node)
+            return true
+        }
         let whole: u32 = w->head(w.types.param(b, 0))
         let count: usize = w.types.arity(a)
         if w.types.kind(whole) != Kd.Tuple || usize(w.types.at(whole).count) / 2 != count {
@@ -1602,7 +1615,7 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
         ) {
             return false
         }
-        if !w->relate_heads(w.types.param(b, i), w.types.param(a, i), Ck.Convert, node) {
+        if !w->goes_in_call(b, w.types.param(b, i), w.types.param(a, i), node) {
             return false
         }
     }
@@ -1623,5 +1636,23 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
             return false
         }
     }
-    return w->relate_heads(w.types.result(a), w.types.result(b), Ck.Convert, node)
+    return w->goes_in_call(b, w.types.result(a), w.types.result(b), node)
+}
+
+// What a function of the type `f` is given, or gives, as what another one takes. One of C is called
+// as it is, so that nothing makes an optional of a pointer there; of an object that is the same.
+fn (w: mut Program)->goes_in_call(f: u32, from: u32, to: u32, node: u32) bool {
+    if (w.types.at(f).a & FUN_C) != 0 {
+        let a: u32 = w->head(from)
+        let b: u32 = w->head(to)
+        if (
+            w.types.kind(a) == Kd.Nominal
+            && w.unwrapped(a) == 0
+            && w.unwrapped(b) != 0
+            && !w.is_object_type(a)
+        ) {
+            return false
+        }
+    }
+    return w->relate_heads(from, to, Ck.Convert, node)
 }

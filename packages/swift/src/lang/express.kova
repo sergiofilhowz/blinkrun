@@ -76,6 +76,38 @@ fn (w: mut Program)->visit_place(node: u32) u32 {
     return type
 }
 
+// Whether `?` is in what leads to a place.
+pub fn (w: Program).has_chain(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Chain => return true
+        Nk.Member, Nk.Index, Nk.Force, Nk.Paren => return n.a != 0 && w.has_chain(n.a)
+        _ => return false
+    }
+}
+
+// `a?.n = 1` does nothing where there is no `a`; in parentheses or in a tuple it is an optional, and
+// no place.
+fn (w: mut Program)->may_be_put(node: u32, inside: bool) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Paren => return w->may_be_put(n.a, true)
+        Nk.Tuple => {
+            for i in 0..<w.p.tree.count(n.a) {
+                if !w->may_be_put(w.node(w.p.tree.item(n.a, i)).b, true) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => {}
+    }
+    if inside && w.has_chain(node) {
+        return w->fail(node, "what `?` leads to can't be set from within parentheses")
+    }
+    return true
+}
+
 // A part of a chain, noted by itself.
 fn (w: mut Program)->link_of(node: u32, call: u32) u32 {
     let type: u32 = w->step(node, call)
@@ -211,6 +243,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
             if w.node(n.a).kind == Nk.Discard {
                 w->visit(n.b)
                 return T_VOID
+            }
+            if !w->may_be_put(n.a, false) {
+                return T_ERROR
             }
             let to: u32 = w->visit_place(n.a)
             let from: u32 = w->visit(n.b)
@@ -1273,14 +1308,34 @@ fn (w: mut Program)->variable_of(node: u32) bool {
 
 fn (w: mut Program)->key_path(node: u32, n: Node) u32 {
     var root: u32 = 0
-    if n.a != 0 {
-        root = w->written(n.a)
-    } else {
+    var first: usize = 0
+    if n.a == 0 {
         root = w->new_var(node)
+    } else {
+        root = w->type_of_module(n.a, n.b)
+        if root != 0 {
+            first = 1
+        } else {
+            root = w->written(n.a)
+        }
+        // A type of C's, or one in it, that begins with a small letter: `\lower.inner.x`
+        for first < w.p.tree.count(n.b) && w.types.kind(root) == Kd.Nominal {
+            let part: Node = w.node(w.p.tree.item(n.b, first))
+            if part.kind != Nk.PathMember {
+                break
+            }
+            let file: u32 = w.decl(w.s.ctx).file
+            let inner: u32 = w->nested_type(w.types.at(root).a, part.a, file)
+            if inner == 0 {
+                break
+            }
+            root = w->named_as_type(node, inner, root, 0)
+            first += 1
+        }
     }
     var at: u32 = root
     var chained = false
-    for i in 0..<w.p.tree.count(n.b) {
+    for i in first..<w.p.tree.count(n.b) {
         let part: u32 = w.p.tree.item(n.b, i)
         let p: Node = w.node(part)
         match p.kind {
@@ -1313,6 +1368,28 @@ fn (w: mut Program)->key_path(node: u32, n: Node) u32 {
     // Where it is used as a function, what it begins at is still to be seen.
     w->note(Nt.Function, node, root, at, 0, 0)
     return v
+}
+
+// `\\Darwin.timeval.tv_sec`: what comes first is a module, and only then the type; 0 if it isn't.
+fn (w: mut Program)->type_of_module(node: u32, path: u32) u32 {
+    let n: Node = w.node(node)
+    let file: u32 = w.decl(w.s.ctx).file
+    if n.kind != Nk.TypeName || n.c != 0 || w.p.tree.count(path) == 0 {
+        return 0
+    }
+    let part: u32 = w.p.tree.item(path, 0)
+    if w.node(part).kind != Nk.PathMember || w->type_named(n.a, w.s.ctx, file) != 0 {
+        return 0
+    }
+    let m: u32 = w.module_seen(n.a, file)
+    if m == 0xFFFFFFFF {
+        return 0
+    }
+    let found: u32 = w.type_in_module(m, w.node(part).a, file)
+    if found == 0 {
+        return 0
+    }
+    return w->named_as_type(part, found, 0, 0)
 }
 
 fn (w: mut Program)->run_key_path(con: u32, _: Con) bool {

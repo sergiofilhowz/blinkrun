@@ -1320,7 +1320,23 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
             }
             return w.decl(y.a).kind.is_class() && w->as_type(w->clear(a), y.a, w.env) != 0
         }
-        Kd.Function => return x.kind == Kd.Function && x.count == y.count
+        Kd.Function => {
+            if x.kind != Kd.Function || x.count == y.count {
+                return x.kind == Kd.Function
+            }
+            if w.types.arity(b) != 1 || w.types.arity(a) < 2 {
+                return false
+            }
+            // One of two parameters where one of a pair is asked for: `pairs.first(where: fits)`
+            let whole: u32 = w->head(w.types.param(b, 0))
+            return (
+                w.types.kind(whole) != Kd.Nominal
+                && (
+                    w.types.kind(whole) != Kd.Tuple
+                    || usize(w.types.at(whole).count) / 2 == w.types.arity(a)
+                )
+            )
+        }
         Kd.Tuple => return x.kind == Kd.Tuple && x.count == y.count
         Kd.Meta => {
             if x.kind != Kd.Meta {
@@ -1814,6 +1830,11 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             if kind == V_LITERAL {
                 literal = type
                 type = w->default_type(type)
+            } else if kind == V_KEY_PATH {
+                // `\.a == \.b`: what a path is by itself
+                let from: Con = w.s.cons[usize(w.info(type).source - 1)]
+                type = w->core_of(w.path_kind(from.node), [from.c, from.d])
+                others += 1
             } else {
                 let b: Bounds = w->bounds_of(type)
                 type = b.lower

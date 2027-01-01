@@ -51,25 +51,11 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(r.h?.count ?? -1)
    ```
 
-10. What becomes an `any Error` isn't asked for the error within it (`_getEmbeddedNSError`, as Apple's has it), so that an error can't print both as its type does and as an `NSError`. Foundation's print as the second, which is what is caught:
-
-   ```swift
-   import Foundation
-   print(URLError(.timedOut))                 // `URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)")` on a Mac; here without what is around it
-   do { throw URLError(.timedOut) } catch { print(error) }   // `Error Domain=NSURLErrorDomain Code=-1001 "(null)"`, as here
-   ```
+10. ~~What becomes an `any Error` isn't asked for the error within it, so that an error can't print both as its type does and as an `NSError`.~~ Done on ios-net (`programs/error-held`): `URLError`, `CocoaError` and `POSIXError` are the `NSError` in them as an `any Error`, and print as themselves before that. What the library's classes under `NSObject` keep isn't shown by `Mirror` and `dump` any more, as it isn't on a Mac.
 
 11. ~~An initializer that may fail can't be taken with `!` by another of the same type~~ Done in 696839d.
 
-12. A tuple of places with one behind `?`, which Swift refuses ("cannot assign to immutable expression of type 'Int?'"): instead of saying so, the compiler ends with `integer overflow` in `make/place.kova:118`:
-
-   ```swift
-   class A { var n = 0 }
-   let a: A? = A()
-   var k = 0
-   (a?.n, k) = (1, 2)
-   print(a!.n, k)
-   ```
+12. ~~A tuple of places with one behind `?`, which Swift refuses, ends the compiler.~~ Done on ios-net (`programs/refused/chained-places`; `tools/refused.sh` compares which lines are refused).
 
 13. ~~A type and a function of one name, which Swift itself refuses but C's headers have (`kevent`, `stat`, `flock`).~~ Done in 3c1a16f.
 
@@ -79,13 +65,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 16. ~~Modules in C: `int_least8_t` and the others like it aren't known to the importer.~~ Done in 3c1a16f.
 
-17. Something Swift refuses is taken, and the program falls when it runs: a function with parameters that may be nil, given to a `@convention(c)` whose parameters may not ("C function pointer signature … is not compatible with expected type" on a Mac; here the call ends with "the program has read or written at 18", in `(convert)`):
-
-   ```swift
-   func take(_ a: UnsafePointer<CChar>!, _ n: Int32) -> Int32 { return Int32(a[0]) + n }
-   let c: @convention(c) (UnsafePointer<CChar>, Int32) -> Int32 = take
-   print(c("B", 1))
-   ```
+17. ~~A function with parameters that may be nil, given to a `@convention(c)` whose parameters may not, is taken, and the program falls.~~ Done on ios-net (`programs/refused/c-functions`).
 
 18. ~~`_runtime(_multithreaded)` and `_runtime(_ObjC)` aren't true.~~ Done in 696839d.
 
@@ -112,19 +92,9 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 27. ~~A property of a class with `get` and `_modify` can't be set or changed where Foundation is imported: "`value` has no place in `Box`". Without Foundation (or with only Darwin or Dispatch), and in a structure, it is right. swift-nio ends an event loop group that way, in any app that imports SwiftUI or Testing.~~ Done in bcfec0d.
 
-28. A key path whose type is written with the module Darwin: "there is no type `Darwin` here". With Swift, Foundation or Dispatch it is right, and so is `Darwin.timeval` everywhere else.
+28. ~~A key path whose type is written with the module Darwin: "there is no type `Darwin` here".~~ Done on ios-net (`programs/module-paths`), and so are `\.a == \.b` and a path through a type that begins with a small letter.
 
-   ```swift
-   import Darwin
-   print(\Darwin.timeval.tv_sec)
-   ```
-
-29. A function of two parameters, kept in a name, can't be handed to who calls one of a single pair: "`Optional<([String], Int)>` can't be called". A closure written there is right.
-
-   ```swift
-   func find(_ fits: (String, Int) -> Bool) -> Int? { return [("a", 1), ("b", 2)].first(where: fits)?.1 }
-   print(find { name, _ in name == "b" } as Any)   // Optional(2)
-   ```
+29. ~~A function of two parameters, kept in a name, can't be handed to who calls one of a single pair.~~ Done on ios-net (`programs/function-pairs`).
 
 30. ~~The `deinit` of a structure that isn't `Copyable` is never called.~~ Done on ios-net (`programs/noncopyable`, `noncopyable-more`, `noncopyable-parts`, `noncopyable-calls`): such a value is moved, never copied, and ends where the Mac ends it. What would have to copy one ends the run with `unready`. `Atomic` and `Mutex` (`ios/lib/Synchronization`) still hold an object each; on Apple's they are the value itself (`MemoryLayout<Atomic<UInt8>>.size` is 1 there and 8 here), which would ask for `@_rawLayout`.
 
