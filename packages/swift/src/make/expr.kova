@@ -153,6 +153,10 @@ pub fn (m: mut Maker)->cut(mark: u32) {
 // What is in an optional, or on to where the chain ends.
 fn (m: mut Maker)->chain_link(node: u32) Val {
     let v: Val = m->steady(m->link(node))
+    if m.chains.len() == 0 {
+        m->say("a `?` whose chain isn't known")
+        return Val.nothing(v.type)
+    }
     let chain: ChainEnd = m.chains[m.chains.len() - 1]
     let yes: u32 = m.c->label()
     let no: u32 = m.c->label()
