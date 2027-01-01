@@ -1,0 +1,144 @@
+// The kernel's numbers and shapes by Apple's, and the other way
+#include "kernel.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+
+// The numbers up to 34 are the same but for one.
+static const unsigned char errors[] = {
+    [11] = EAGAIN,           [35] = EDEADLK,         [36] = ENAMETOOLONG,  [37] = ENOLCK,
+    [38] = ENOSYS,           [39] = ENOTEMPTY,       [40] = ELOOP,         [42] = ENOMSG,
+    [43] = EIDRM,            [60] = ENOSTR,          [61] = ENODATA,       [62] = ETIME,
+    [63] = ENOSR,            [66] = EREMOTE,         [67] = ENOLINK,       [71] = EPROTO,
+    [72] = EMULTIHOP,        [74] = EBADMSG,         [75] = EOVERFLOW,     [84] = EILSEQ,
+    [87] = EUSERS,           [88] = ENOTSOCK,        [89] = EDESTADDRREQ,  [90] = EMSGSIZE,
+    [91] = EPROTOTYPE,       [92] = ENOPROTOOPT,     [93] = EPROTONOSUPPORT,
+    [94] = ESOCKTNOSUPPORT,  [95] = EOPNOTSUPP,      [96] = EPFNOSUPPORT,  [97] = EAFNOSUPPORT,
+    [98] = EADDRINUSE,       [99] = EADDRNOTAVAIL,   [100] = ENETDOWN,     [101] = ENETUNREACH,
+    [102] = ENETRESET,       [103] = ECONNABORTED,   [104] = ECONNRESET,   [105] = ENOBUFS,
+    [106] = EISCONN,         [107] = ENOTCONN,       [108] = ESHUTDOWN,    [109] = ETOOMANYREFS,
+    [110] = ETIMEDOUT,       [111] = ECONNREFUSED,   [112] = EHOSTDOWN,    [113] = EHOSTUNREACH,
+    [114] = EALREADY,        [115] = EINPROGRESS,    [116] = ESTALE,       [122] = EDQUOT,
+    [125] = ECANCELED,       [130] = EOWNERDEAD,     [131] = ENOTRECOVERABLE,
+};
+
+int __error_of(long kernel) {
+    int known = kernel > 0 && kernel < (long)sizeof errors ? errors[kernel] : 0;
+    return known ? known : (int)kernel;
+}
+
+int __why(long result) { return (unsigned long)result > -4096UL ? __error_of(-result) : 0; }
+
+_Noreturn void __not_ready(const char *call, long what) {
+    char text[160];
+    snprintf(text, sizeof text, "not ready: %s with %ld (0x%lx)", call, what, what);
+    __flush_all();
+    __native_fail(text, 86);
+}
+
+// ---- how a file is opened ----
+
+static const struct { int ours, own; } ways[] = {
+    {O_NONBLOCK, 04000},    {O_APPEND, 02000},       {O_ASYNC, 020000},
+    {O_SYNC, 04010000},     {O_NOFOLLOW, 0400000},   {O_CREAT, 0100},
+    {O_TRUNC, 01000},       {O_EXCL, 0200},          {O_NOCTTY, 0400},
+    {O_DIRECTORY, 0200000}, {O_SYMLINK, 010400000},  {O_DSYNC, 010000},
+    {O_CLOEXEC, OWN_CLOEXEC},
+};
+
+int __open_flags(int flags) {
+    int own = flags & O_ACCMODE;
+    for (size_t i = 0; i < sizeof ways / sizeof *ways; i++) {
+        if (flags & ways[i].ours) own |= ways[i].own;
+    }
+    return own;
+}
+
+int __flags_of(int kernel) {
+    int ours = kernel & O_ACCMODE;
+    for (size_t i = 0; i < sizeof ways / sizeof *ways; i++) {
+        if ((kernel & ways[i].own) == ways[i].own) ours |= ways[i].ours;
+    }
+    return ours;
+}
+
+// ---- signals ----
+
+static const unsigned char signals[NSIG] = {
+    0, 1, 2, 3, 4, 5, 6, 0, 8, 9, 7, 11, 31, 13, 14, 15, 23, 19, 20, 18, 17, 21, 22, 29, 24, 25, 26, 27, 28, 0, 10, 12,
+};
+
+int __own_signal(int s) { return s > 0 && s < NSIG ? signals[s] : 0; }
+
+int __signal_of(int own) {
+    for (int i = 1; i < NSIG; i++) {
+        if (signals[i] == own) return i;
+    }
+    return 0;
+}
+
+unsigned long __own_signals(sigset_t set) {
+    unsigned long own = 0;
+    for (int i = 1; i < NSIG; i++) {
+        if (set & 1U << (i - 1) && signals[i]) own |= 1UL << (signals[i] - 1);
+    }
+    return own;
+}
+
+sigset_t __signals_of(unsigned long own) {
+    sigset_t set = 0;
+    for (int i = 1; i < NSIG; i++) {
+        if (signals[i] && own & 1UL << (signals[i] - 1)) set |= 1U << (i - 1);
+    }
+    return set;
+}
+
+// The one that Apple calls monotonic goes on while the machine sleeps, as the kernel's "since boot".
+int __own_clock(clockid_t clock) {
+    switch (clock) {
+    case CLOCK_REALTIME: return 0;
+    case CLOCK_MONOTONIC:
+    case CLOCK_MONOTONIC_RAW:
+    case CLOCK_MONOTONIC_RAW_APPROX: return 7;
+    case CLOCK_UPTIME_RAW:
+    case CLOCK_UPTIME_RAW_APPROX: return 1;
+    case CLOCK_PROCESS_CPUTIME_ID: return 2;
+    case CLOCK_THREAD_CPUTIME_ID: return 3;
+    }
+    return -1;
+}
+
+// ---- addresses: the kernel's begin with a family of 16 bits, and have no length ----
+
+socklen_t __own_address(struct own_address *to, const void *from, socklen_t n) {
+    if (n > sizeof *to) n = sizeof *to;
+    memcpy(to, from, n);
+    if (n < 2) return n;
+    int family = to->bytes[1];
+    to->bytes[0] = (unsigned char)OWN_FAMILY(family);
+    to->bytes[1] = 0;
+    // A path ends at its zero, whatever comes after it.
+    if (family == AF_UNIX) {
+        for (socklen_t i = 2; i < n; i++) {
+            if (!to->bytes[i]) return i + 1;
+        }
+    }
+    return n;
+}
+
+void __give_address(const struct own_address *from, socklen_t n, void *to, socklen_t *room) {
+    struct own_address a = *from;
+    if (n > sizeof a) n = sizeof a;
+    if (n >= 2) {
+        a.bytes[1] = a.bytes[0] == 10 ? AF_INET6 : a.bytes[0];
+        a.bytes[0] = (unsigned char)n;
+    }
+    memcpy(to, &a, n < *room ? n : *room);
+    *room = n;
+}
+
+int __own_flags(int flags) {
+    return (flags & 7) | (flags & MSG_EOR ? 0x80 : 0) | (flags & MSG_WAITALL ? 0x100 : 0) |
+           (flags & MSG_DONTWAIT ? 0x40 : 0) | 0x4000;
+}

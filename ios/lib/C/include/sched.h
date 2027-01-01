@@ -1,12 +1,15 @@
 #pragma once
 #include <_types.h>
-#define SCHED_OTHER 0
-#define SCHED_FIFO 1
+#define SCHED_OTHER 1
 #define SCHED_RR 2
+#define SCHED_FIFO 4
 #define CPU_SETSIZE 1024
 typedef unsigned long __cpu_mask;
 typedef struct { __cpu_mask __bits[16]; } cpu_set_t;
-struct sched_param { int sched_priority; };
+struct sched_param {
+    int sched_priority;
+    char __opaque[4];
+};
 #define CPU_ZERO(set) \
     do { \
         for (int __i = 0; __i < 16; __i++) (set)->__bits[__i] = 0; \

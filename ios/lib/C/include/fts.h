@@ -11,7 +11,7 @@ typedef struct {
     int fts_rfd;
     int fts_pathlen;
     int fts_nitems;
-    int (*fts_compar)(const void *, const void *);
+    int (*fts_compar)(const struct _ftsent **, const struct _ftsent **);
 #define FTS_COMFOLLOW 0x0001
 #define FTS_LOGICAL 0x0002
 #define FTS_NOCHDIR 0x0004
@@ -20,7 +20,9 @@ typedef struct {
 #define FTS_SEEDOT 0x0020
 #define FTS_XDEV 0x0040
 #define FTS_WHITEOUT 0x0080
-#define FTS_OPTIONMASK 0x00ff
+#define FTS_COMFOLLOWDIR 0x0400
+#define FTS_NOSTAT_TYPE 0x0800
+#define FTS_OPTIONMASK 0x0cff
 #define FTS_NAMEONLY 0x0100
 #define FTS_STOP 0x0200
     int fts_options;

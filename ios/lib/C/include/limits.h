@@ -5,7 +5,7 @@
 #define UCHAR_MAX 255
 #define CHAR_MIN (-128)
 #define CHAR_MAX 127
-#define MB_LEN_MAX 16
+#define MB_LEN_MAX 6
 #define SHRT_MIN (-32768)
 #define SHRT_MAX 32767
 #define USHRT_MAX 65535
@@ -19,19 +19,11 @@
 #define LLONG_MIN (-LLONG_MAX - 1LL)
 #define ULLONG_MAX (LLONG_MAX * 2ULL + 1ULL)
 #define SSIZE_MAX LONG_MAX
-#define NAME_MAX 255
-#ifdef __APPLE__
-#define PATH_MAX 1024
-#else
-#define PATH_MAX 4096
-#endif
-#define ARG_MAX 131072
-#define PIPE_BUF 4096
-#define IOV_MAX 1024
-#define NGROUPS_MAX 65536
-#define HOST_NAME_MAX 64
-#define LOGIN_NAME_MAX 256
-#define LINE_MAX 2048
-#define RE_DUP_MAX 0x7fff
-#define PTHREAD_KEYS_MAX 1024
+#define OFF_MAX LLONG_MAX
+#define OFF_MIN LLONG_MIN
+#define LONG_BIT 64
+#define WORD_BIT 32
+#include <sys/syslimits.h>
+#define PTHREAD_DESTRUCTOR_ITERATIONS 4
+#define PTHREAD_KEYS_MAX 512
 #define PTHREAD_STACK_MIN 16384

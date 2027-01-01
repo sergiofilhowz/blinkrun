@@ -6,10 +6,11 @@ struct ifaddrs {
     unsigned int ifa_flags;
     struct sockaddr *ifa_addr;
     struct sockaddr *ifa_netmask;
-    union { struct sockaddr *ifu_broadaddr, *ifu_dstaddr; } ifa_ifu;
-#define ifa_broadaddr ifa_ifu.ifu_broadaddr
-#define ifa_dstaddr ifa_ifu.ifu_dstaddr
+    struct sockaddr *ifa_dstaddr;
     void *ifa_data;
 };
+#ifndef ifa_broadaddr
+#define ifa_broadaddr ifa_dstaddr
+#endif
 int getifaddrs(struct ifaddrs **);
 void freeifaddrs(struct ifaddrs *);

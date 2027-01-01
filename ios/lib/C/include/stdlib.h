@@ -30,6 +30,10 @@ void srand(unsigned);
 int rand_r(unsigned *);
 long random(void);
 void srandom(unsigned);
+double drand48(void);
+long lrand48(void);
+long mrand48(void);
+void srand48(long);
 unsigned arc4random(void);
 unsigned arc4random_uniform(unsigned);
 void arc4random_buf(void *, size_t);
@@ -73,5 +77,8 @@ size_t wcstombs(char *, const wchar_t *, size_t);
 
 char *realpath(const char *, char *);
 int mkstemp(char *);
+int mkstemps(char *, int);
+const char *getprogname(void);
+void setprogname(const char *);
 char *mkdtemp(char *);
 #include <alloca.h>

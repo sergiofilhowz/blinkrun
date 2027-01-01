@@ -1,125 +1,138 @@
 #pragma once
 #include <_types.h>
 #include <sys/uio.h>
-typedef unsigned short sa_family_t;
+typedef uint8_t sa_family_t;
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
 #define SOCK_RAW 3
 #define SOCK_RDM 4
 #define SOCK_SEQPACKET 5
-#define SOCK_CLOEXEC 02000000
-#define SOCK_NONBLOCK 04000
-#define PF_UNSPEC 0
-#define PF_LOCAL 1
-#define PF_UNIX 1
-#define PF_INET 2
-#define PF_INET6 10
-#define PF_NETLINK 16
-#define PF_PACKET 17
-#define PF_VSOCK 40
-#define AF_UNSPEC PF_UNSPEC
-#define AF_LOCAL PF_LOCAL
-#define AF_UNIX PF_UNIX
-#define AF_INET PF_INET
-#define AF_INET6 PF_INET6
-#define AF_NETLINK PF_NETLINK
-#define AF_PACKET PF_PACKET
-#define AF_VSOCK PF_VSOCK
-#define SOL_SOCKET 1
-#define SOL_IP 0
-#define SOL_TCP 6
-#define SOL_UDP 17
-#define SOL_IPV6 41
-#define SO_DEBUG 1
-#define SO_REUSEADDR 2
-#define SO_TYPE 3
-#define SO_ERROR 4
-#define SO_DONTROUTE 5
-#define SO_BROADCAST 6
-#define SO_SNDBUF 7
-#define SO_RCVBUF 8
-#define SO_KEEPALIVE 9
-#define SO_OOBINLINE 10
-#define SO_PRIORITY 12
-#define SO_LINGER 13
-#define SO_REUSEPORT 15
-#define SO_PASSCRED 16
-#define SO_PEERCRED 17
-#define SO_RCVLOWAT 18
-#define SO_SNDLOWAT 19
-#define SO_RCVTIMEO 20
-#define SO_SNDTIMEO 21
-#define SO_BINDTODEVICE 25
-#define SO_TIMESTAMP 29
-#define SO_ACCEPTCONN 30
-#define SO_PROTOCOL 38
-#define SO_DOMAIN 39
-#define SO_BUSY_POLL 46
-#define SO_ZEROCOPY 60
-#define SCM_TIMESTAMP SO_TIMESTAMP
-#define SOMAXCONN 4096
+#define SOCK_MAXADDRLEN 255
+#define SOL_SOCKET 0xffff
+#define SO_DEBUG 0x0001
+#define SO_ACCEPTCONN 0x0002
+#define SO_REUSEADDR 0x0004
+#define SO_KEEPALIVE 0x0008
+#define SO_DONTROUTE 0x0010
+#define SO_BROADCAST 0x0020
+#define SO_USELOOPBACK 0x0040
+#define SO_LINGER 0x0080
+#define SO_LINGER_SEC 0x1080
+#define SO_OOBINLINE 0x0100
+#define SO_REUSEPORT 0x0200
+#define SO_TIMESTAMP 0x0400
+#define SO_TIMESTAMP_MONOTONIC 0x0800
+#define SO_SNDBUF 0x1001
+#define SO_RCVBUF 0x1002
+#define SO_SNDLOWAT 0x1003
+#define SO_RCVLOWAT 0x1004
+#define SO_SNDTIMEO 0x1005
+#define SO_RCVTIMEO 0x1006
+#define SO_ERROR 0x1007
+#define SO_TYPE 0x1008
+#define SO_LABEL 0x1010
+#define SO_PEERLABEL 0x1011
+#define SO_NREAD 0x1020
+#define SO_NKE 0x1021
+#define SO_NOSIGPIPE 0x1022
+#define SO_NOADDRERR 0x1023
+#define SO_NWRITE 0x1024
+#define SO_REUSESHAREUID 0x1025
+#define SO_RANDOMPORT 0x1082
+#define SO_NP_EXTENSIONS 0x1083
+#define SO_NUMRCVPKT 0x1112
+#define SO_NET_SERVICE_TYPE 0x1116
+#define SO_NETSVC_MARKING_LEVEL 0x1119
+#define SO_RESOLVER_SIGNATURE 0x1131
+#define PF_UNSPEC AF_UNSPEC
+#define PF_LOCAL AF_LOCAL
+#define PF_UNIX AF_UNIX
+#define PF_INET AF_INET
+#define PF_INET6 AF_INET6
+#define PF_ROUTE AF_ROUTE
+#define PF_LINK AF_LINK
+#define PF_SYSTEM AF_SYSTEM
+#define PF_VSOCK AF_VSOCK
+#define AF_UNSPEC 0
+#define AF_UNIX 1
+#define AF_LOCAL AF_UNIX
+#define AF_INET 2
+#define AF_ROUTE 17
+#define AF_LINK 18
+#define AF_INET6 30
+#define AF_SYSTEM 32
+#define AF_VSOCK 40
+#define SOMAXCONN 128
 #define SHUT_RD 0
 #define SHUT_WR 1
 #define SHUT_RDWR 2
-#define MSG_OOB 0x01
-#define MSG_PEEK 0x02
-#define MSG_DONTROUTE 0x04
-#define MSG_CTRUNC 0x08
-#define MSG_TRUNC 0x20
-#define MSG_DONTWAIT 0x40
-#define MSG_EOR 0x80
-#define MSG_WAITALL 0x100
-#define MSG_ERRQUEUE 0x2000
-#define MSG_NOSIGNAL 0x4000
-#define MSG_MORE 0x8000
-#define MSG_WAITFORONE 0x10000
-#define MSG_ZEROCOPY 0x4000000
-#define MSG_CMSG_CLOEXEC 0x40000000
-#define SCM_RIGHTS 1
-#define SCM_CREDENTIALS 2
+#define MSG_OOB 0x1
+#define MSG_PEEK 0x2
+#define MSG_DONTROUTE 0x4
+#define MSG_EOR 0x8
+#define MSG_TRUNC 0x10
+#define MSG_CTRUNC 0x20
+#define MSG_WAITALL 0x40
+#define MSG_DONTWAIT 0x80
+#define MSG_EOF 0x100
+#define MSG_WAITSTREAM 0x200
+#define MSG_FLUSH 0x400
+#define MSG_HOLD 0x800
+#define MSG_SEND 0x1000
+#define MSG_HAVEMORE 0x2000
+#define MSG_RCVMORE 0x4000
+#define MSG_NEEDSA 0x10000
+#define MSG_NOSIGNAL 0x80000
+#define SCM_RIGHTS 0x01
+#define SCM_TIMESTAMP 0x02
+#define SCM_CREDS 0x03
+#define SCM_TIMESTAMP_MONOTONIC 0x04
 
 struct sockaddr {
+    uint8_t sa_len;
     sa_family_t sa_family;
     char sa_data[14];
 };
 struct sockaddr_storage {
+    uint8_t ss_len;
     sa_family_t ss_family;
-    char __ss_padding[118];
-    unsigned long __ss_align;
+    char __ss_pad1[6];
+    int64_t __ss_align;
+    char __ss_pad2[112];
 };
 struct msghdr {
     void *msg_name;
     socklen_t msg_namelen;
     struct iovec *msg_iov;
-    size_t msg_iovlen;
+    int msg_iovlen;
     void *msg_control;
-    size_t msg_controllen;
+    socklen_t msg_controllen;
     int msg_flags;
 };
 struct cmsghdr {
-    size_t cmsg_len;
+    socklen_t cmsg_len;
     int cmsg_level;
     int cmsg_type;
 };
-struct linger { int l_onoff, l_linger; };
-struct ucred { pid_t pid; uid_t uid; gid_t gid; };
-#ifdef _GNU_SOURCE
-struct mmsghdr {
-    struct msghdr msg_hdr;
-    unsigned int msg_len;
+struct linger {
+    int l_onoff;
+    int l_linger;
 };
-int sendmmsg(int, struct mmsghdr *, unsigned int, int);
-int recvmmsg(int, struct mmsghdr *, unsigned int, int, struct timespec *);
-#endif
-#define CMSG_ALIGN(len) (((len) + sizeof(size_t) - 1) & (size_t)~(sizeof(size_t) - 1))
-#define CMSG_DATA(c) ((unsigned char *)((struct cmsghdr *)(c) + 1))
-#define CMSG_SPACE(len) (CMSG_ALIGN(len) + CMSG_ALIGN(sizeof(struct cmsghdr)))
-#define CMSG_LEN(len) (CMSG_ALIGN(sizeof(struct cmsghdr)) + (len))
+struct sf_hdtr {
+    struct iovec *headers;
+    int hdr_cnt;
+    struct iovec *trailers;
+    int trl_cnt;
+};
+#define __DARWIN_ALIGN32(n) (((__SIZE_TYPE__)(n) + 3) & ~(__SIZE_TYPE__)3)
+#define CMSG_DATA(c) ((unsigned char *)(c) + __DARWIN_ALIGN32(sizeof(struct cmsghdr)))
+#define CMSG_SPACE(len) (__DARWIN_ALIGN32(sizeof(struct cmsghdr)) + __DARWIN_ALIGN32(len))
+#define CMSG_LEN(len) (__DARWIN_ALIGN32(sizeof(struct cmsghdr)) + (len))
 #define CMSG_FIRSTHDR(m) \
-    ((size_t)(m)->msg_controllen >= sizeof(struct cmsghdr) ? (struct cmsghdr *)(m)->msg_control \
-                                                           : (struct cmsghdr *)0)
+    ((m)->msg_controllen >= sizeof(struct cmsghdr) ? (struct cmsghdr *)(m)->msg_control \
+                                                   : (struct cmsghdr *)0)
 #define CMSG_NXTHDR(m, c) __cmsg_nxthdr(m, c)
-struct cmsghdr *__cmsg_nxthdr(struct msghdr *, struct cmsghdr *);
+struct cmsghdr *__cmsg_nxthdr(const struct msghdr *, const struct cmsghdr *);
 
 int socket(int, int, int);
 int socketpair(int, int, int, int[2]);
@@ -127,7 +140,6 @@ int bind(int, const struct sockaddr *, socklen_t);
 int connect(int, const struct sockaddr *, socklen_t);
 int listen(int, int);
 int accept(int, struct sockaddr *, socklen_t *);
-int accept4(int, struct sockaddr *, socklen_t *, int);
 int shutdown(int, int);
 int getsockname(int, struct sockaddr *, socklen_t *);
 int getpeername(int, struct sockaddr *, socklen_t *);

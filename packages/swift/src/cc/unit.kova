@@ -187,8 +187,9 @@ pub fn (w: mut World)->use_library(folder: String) {
 }
 
 // The files of the library, in `src`
-const LIBRARY: [16]String = [
+const LIBRARY: [17]String = [
     "start",
+    "kernel",
     "memory",
     "string",
     "ctype",
