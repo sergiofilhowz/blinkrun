@@ -50,14 +50,34 @@ struct Viewer {
     seen: u64,
     from: usize,
     to: usize,
+    film: Film,
+    // It is the only one, and has what `Now` has without `fresh`. Otherwise its film has px of its
+    // own, as large as the screen.
+    alone: bool,
     bell: std::Sender<Bell>,
 }
 
 struct Now {
     picture: gfx::Surface,
+    // What was painted after it, the last one at the end: only while whoever looks alone hasn't
+    // been told of it
+    fresh: List<paint::Part>,
+    // How high it all is
+    height: u32,
     number: u64,
     viewers: List<Viewer>,
     ids: u64,
+}
+
+fn Now.new() Now {
+    return Now{
+        picture: gfx::Surface.new(0, 0),
+        fresh: List<paint::Part>.new(),
+        height: 0,
+        number: 0,
+        viewers: List<Viewer>.new(),
+        ids: 0,
+    }
 }
 
 pub struct Live {
@@ -87,8 +107,8 @@ pub fn open(greeting: String) ?Opened {
     if ears < 0 {
         return null
     }
-    let now = Now{ picture: gfx::Surface.new(0, 0), number: 0, viewers: List<Viewer>.new(), ids: 0 }
-    let live = Live{ greeting: greeting.clone(), now: std::Mutex<Now>.new(own now), tell: tell }
+    let now: std::Mutex<Now> = std::Mutex<Now>.new(Now.new())
+    let live = Live{ greeting: greeting.clone(), now: own now, tell: tell }
     return Opened{ live: own live, ears: ears }
 }
 
@@ -120,56 +140,93 @@ pub fn (l: Live).serve(
     let io_open: std::Io = io.until(done)
     let cpu: std::Cpu = io_open.cpu()
     taskgroup (io_open) {
-        spawn l.pass_on(own shown, own spares, cpu)
+        spawn l.pass_on(own shown, spares, cpu)
         for !io_open.cancelled() {
             let conn: net::Connection!std::IoError = door->accept(io_open)
             if conn.error == null {
-                spawn l.answer(own conn, io_open)
+                spawn l.answer(own conn, spares, io_open)
             }
+        }
+    }
+}
+
+// The newer parts come into the picture, and the whole ones that they take the place of go back.
+fn (n: mut Now)->settle(spares: std::Sender<gfx::Surface>, cpu: std::Cpu) {
+    let width: usize = usize(n.picture.width)
+    for i in 0..<n.fresh.len() {
+        if n.fresh[i].is_whole(n.height) {
+            let whole: gfx::Surface = mem::replace(mut n.fresh[i].picture, gfx::Surface.new(0, 0))
+            let spare: gfx::Surface = mem::replace(mut n.picture, own whole)
+            if spares.send(own spare, cpu).error != null {}
+            continue
+        }
+        let px: []u32 = n.fresh[i].pixels()
+        let at: usize = usize(n.fresh[i].top) * width
+        n.picture.pixels[at..<(at + px.len())] = px
+    }
+    n.fresh->clear()
+}
+
+// So many parts wait at most for somebody to be told of them.
+const MOST_FRESH: usize = 8
+
+fn (n: mut Now)->take(
+    width: u32,
+    height: u32,
+    parts: own List<paint::Part>,
+    spares: std::Sender<gfx::Surface>,
+    cpu: std::Cpu,
+) {
+    let fits: bool = n.picture.width == width && n.picture.height == height
+    if !fits && (parts.len() != 1 || !parts[0].is_whole(height)) {
+        return
+    }
+    var from: usize = usize(height)
+    var to: usize = 0
+    for part in parts {
+        from = math::min(from, usize(part.top))
+        to = math::max(to, usize(part.top + part.height))
+    }
+    if !fits {
+        n->settle(spares, cpu)
+    } else if n.fresh.len() + parts.len() > MOST_FRESH {
+        // Nobody asks for so many; whoever looks gets all of it then.
+        for v in mut n.viewers {
+            v.film = Film.new()
+            v.from = 0
+            v.to = usize(height)
+        }
+        n->settle(spares, cpu)
+    }
+    n.height = height
+    n.fresh->append(own parts)
+    if !fits || n.viewers.len() != 1 || !n.viewers[0].alone {
+        n->settle(spares, cpu)
+    }
+    n.number += 1
+    for v in mut n.viewers {
+        if from < to {
+            v.from = math::min(v.from, from)
+            v.to = math::max(v.to, to)
+        }
+        if v.waits {
+            v.waits = false
+            if v.bell.send(Bell.Picture, cpu).error != null {}
         }
     }
 }
 
 fn (l: Live).pass_on(
     shown: own std::Receiver<Shown>,
-    spares: own std::Sender<gfx::Surface>,
+    spares: std::Sender<gfx::Surface>,
     cpu: std::Cpu,
 ) {
     for let one = shown.receive(cpu) {
         match one {
             Shown.Picture => {
-                var spare: ?gfx::Surface = null
                 lock mut l.now {
-                    let fresh: bool = (
-                        l.now.picture.width != one.width || l.now.picture.height != one.height
-                    )
-                    var from: usize = usize(one.height)
-                    var to: usize = 0
-                    var parts: List<paint::Part> = own one.parts
-                    for let part = parts->pop() {
-                        from = math::min(from, usize(part.top))
-                        to = math::max(to, usize(part.top + part.height))
-                        if part.picture.height == one.height && part.height == one.height {
-                            spare = mem::replace(mut l.now.picture, own part.picture)
-                        } else if !fresh {
-                            let at: usize = usize(part.top) * usize(one.width)
-                            let px: []u32 = part.pixels()
-                            l.now.picture.pixels[at..<(at + px.len())] = px
-                        }
-                    }
-                    l.now.number += 1
-                    for v in mut l.now.viewers {
-                        if from < to {
-                            v.from = math::min(v.from, from)
-                            v.to = math::max(v.to, to)
-                        }
-                        if v.waits {
-                            v.waits = false
-                            if v.bell.send(Bell.Picture, cpu).error != null {}
-                        }
-                    }
+                    l.now->take(one.width, one.height, own one.parts, spares, cpu)
                 }
-                if spare != null && spares.send(own spare, cpu).error != null {}
             }
             Shown.Word => {
                 var bytes = List<u8>.new()
@@ -184,9 +241,9 @@ fn (l: Live).pass_on(
     }
 }
 
-fn (l: Live).answer(conn: own net::Connection, io: std::Io) {
+fn (l: Live).answer(conn: own net::Connection, spares: std::Sender<gfx::Surface>, io: std::Io) {
     // A browser drops connections as it likes: nothing to report.
-    if l.answer_until_gone(own conn, io).error != null {}
+    if l.answer_until_gone(own conn, spares, io).error != null {}
 }
 
 // The name that was asked for, without its port
@@ -217,7 +274,11 @@ fn is_welcome(head: http1::RequestHead) bool {
     return origin == null || origin == "http://${head.headers.first("host") ?? ""}"
 }
 
-fn (l: Live).answer_until_gone(conn: own net::Connection, io: std::Io) !std::IoError {
+fn (l: Live).answer_until_gone(
+    conn: own net::Connection,
+    spares: std::Sender<gfx::Surface>,
+    io: std::Io,
+) !std::IoError {
     var c: serve::Conn = serve::Conn.over(own conn)
     for {
         let head: ?http1::RequestHead = try c->next(io)
@@ -228,7 +289,7 @@ fn (l: Live).answer_until_gone(conn: own net::Connection, io: std::Io) !std::IoE
         if !is_welcome(head) {
             try c->respond(403, h, "Not from there.", io)
         } else if head.target == "/screen" && head.headers.has_token("connection", "upgrade") {
-            try l.watch(head, own c, io)
+            try l.watch(head, own c, spares, io)
             return
         } else if head.target == "/" {
             h->add("Content-Type", "text/html; charset=utf-8")
@@ -241,7 +302,12 @@ fn (l: Live).answer_until_gone(conn: own net::Connection, io: std::Io) !std::IoE
 }
 
 // Somebody looks, for as long as the page is there.
-fn (l: Live).watch(head: http1::RequestHead, c: own serve::Conn, io: std::Io) !std::IoError {
+fn (l: Live).watch(
+    head: http1::RequestHead,
+    c: own serve::Conn,
+    spares: std::Sender<gfx::Surface>,
+    io: std::Io,
+) !std::IoError {
     var h: headers::Headers = headers::Headers.new()
     h->add("Upgrade", "websocket")
     h->add("Connection", "Upgrade")
@@ -252,35 +318,97 @@ fn (l: Live).watch(head: http1::RequestHead, c: own serve::Conn, io: std::Io) !s
     ws::write_frame(mut answer, ws::TEXT, l.greeting.bytes(), null)
     var raw: serve::Raw = (own c).into_raw()
     try raw.writer->write(answer, io)
+    let cpu: std::Cpu = io.cpu()
     let bells = std::Channel<Bell>.new(16)
     var id: u64 = 0
     lock mut l.now {
-        id = l.now.ids
-        l.now.ids += 1
-        l.now.viewers->push(
-            Viewer{
-                id: id,
-                under_way: 0,
-                waits: false,
-                seen: 0,
-                from: 0,
-                to: usize(l.now.picture.height),
-                bell: bells.sender.clone(),
-            },
-        )
+        id = l.now->join(bells.sender.clone(), spares, cpu)
     }
     let gone = std::Stop.new()
     let io_here: std::Io = io.until(gone)
     taskgroup (io) {
-        spawn l.send(id, own raw.writer, own bells.receiver, gone, io_here)
+        spawn l.send(id, own raw.writer, own bells.receiver, spares, gone, io_here)
         l.hear(id, mut raw.reader, raw.ahead, own bells.sender, io_here)
         gone.request()
     }
     lock mut l.now {
-        l.now.viewers->keep_where(fn(v: Viewer) bool {
-            return v.id != id
-        })
+        l.now->leave(id, spares, cpu)
     }
+}
+
+// Somebody comes to look, and gets a number.
+fn (n: mut Now)->join(
+    bell: own std::Sender<Bell>,
+    spares: std::Sender<gfx::Surface>,
+    cpu: std::Cpu,
+) u64 {
+    for v in mut n.viewers {
+        // From now on each has px of its own.
+        if v.alone {
+            v.alone = false
+            v.film.pixels = n.picture.pixels.clone()
+        }
+    }
+    n->settle(spares, cpu)
+    n.ids += 1
+    n.viewers->push(
+        Viewer{
+            id: n.ids,
+            under_way: 0,
+            waits: false,
+            seen: 0,
+            from: 0,
+            to: usize(n.height),
+            film: Film.new(),
+            alone: n.viewers.len() == 0,
+            bell: own bell,
+        },
+    )
+    return n.ids
+}
+
+fn (n: mut Now)->leave(id: u64, spares: std::Sender<gfx::Surface>, cpu: std::Cpu) {
+    n.viewers->keep_where(fn(v: Viewer) bool {
+        return v.id != id
+    })
+    if n.viewers.len() == 0 {
+        n->settle(spares, cpu)
+    }
+}
+
+// What somebody hasn't been told yet of the picture; false for nothing
+fn (n: mut Now)->tell(
+    id: u64,
+    bytes: mut List<u8>,
+    spares: std::Sender<gfx::Surface>,
+    cpu: std::Cpu,
+) bool {
+    let place: ?usize = n.viewers.index_where(fn(v: Viewer) bool {
+        return v.id == id
+    })
+    if place == null {
+        return false
+    }
+    let single: bool = n.viewers.len() == 1
+    let v: mut Viewer = mut n.viewers[place]
+    let is_new: bool
+    if v.alone {
+        is_new = v.film->turn_over(n.picture, n.fresh, v.from, v.to, mut bytes)
+    } else {
+        is_new = v.film->turn(n.picture, v.from, v.to, mut bytes)
+        if single {
+            v.film.pixels = List<u32>.new()
+            v.alone = true
+        }
+    }
+    v.seen = n.number
+    v.from = usize(n.height)
+    v.to = 0
+    if is_new {
+        v.under_way += 1
+    }
+    n->settle(spares, cpu)
+    return is_new
 }
 
 // Has use for another picture: the one that is there, when it is newer, or else the app's next one.
@@ -305,12 +433,12 @@ fn (l: Live).send(
     id: u64,
     writer: own net::WriteHalf,
     bells: own std::Receiver<Bell>,
+    spares: std::Sender<gfx::Surface>,
     gone: std::Stop,
     io: std::Io,
 ) {
     let cpu: std::Cpu = io.cpu()
     var out: net::WriteHalf = own writer
-    var film: Film = Film.new()
     var bytes = List<u8>.new()
     var framed = List<u8>.new()
     for let bell = bells.receive(io) {
@@ -321,17 +449,7 @@ fn (l: Live).send(
                 bytes->clear()
                 var is_new: bool = false
                 lock mut l.now {
-                    for v in mut l.now.viewers {
-                        if v.id == id {
-                            is_new = film->turn(l.now.picture, v.from, v.to, mut bytes)
-                            v.seen = l.now.number
-                            v.from = usize(l.now.picture.height)
-                            v.to = 0
-                            if is_new {
-                                v.under_way += 1
-                            }
-                        }
-                    }
+                    is_new = l.now->tell(id, mut bytes, spares, cpu)
                 }
                 if is_new {
                     ws::write_frame(mut framed, ws::BINARY, bytes, null)

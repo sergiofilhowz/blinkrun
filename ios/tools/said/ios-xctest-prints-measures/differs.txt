@@ -1,0 +1,2 @@
+KMeasure/testNoStopInOne: Apple's trips over its own array before it says what is wrong; ours says it
+KMeasure/testStopInAutoInOne: as testNoStopInOne

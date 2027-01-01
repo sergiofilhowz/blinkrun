@@ -20,3 +20,22 @@ pub fn stored_words() List<u8> {
     }
     return out
 }
+
+// A part of what `tools/kinds_table.py` or `tools/rules_table.py` packed, a frame without its first
+// four bytes; nothing when there is no such part. `which` 0: the kinds of characters, 1: the rules
+// of transforms
+#c(never_blocks)
+pub fn stored_part(which: u32, part: usize) List<u8> {
+    let table: u32 = c::TEXT_KINDS + which
+    var out = List<u8>.new()
+    if which > 1 || part >= usize(c::text_table_get(table, 0, 2)) {
+        return out
+    }
+    let from: usize = usize(c::text_table_get(table, 2 + 3 * part, 3))
+    let to: usize = usize(c::text_table_get(table, 5 + 3 * part, 3))
+    out->reserve(to - from)
+    for i in from..<to {
+        out->push(u8(c::text_table_get(table, i, 1)))
+    }
+    return out
+}

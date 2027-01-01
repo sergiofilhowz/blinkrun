@@ -135,8 +135,8 @@ final class BarButton: UIControl {
             if let i = item.backgroundImage(for: state_, barMetrics: .default) ?? item.backgroundImage(for: .normal, barMetrics: .default) ?? said?.compactMap(\.backgroundImage).first, i.size.width > 0 { i.write(into: list, in: CGRect(x: 0, y: (bounds.height - i.size.height) / 2, width: bounds.width, height: i.size.height), tint: nil) }
             if let (a, l) = text { a.write(l, at: CGPoint(x: r.midX - l.size.width / 2 + moved.horizontal, y: r.minY + moved.vertical), font: font, color: ink, into: list) }
             else if let sign { sign.write(into: list, in: r, tint: ink) }
-            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .color(ink)) }
-            else if let i = item.image { i.write(into: list, in: r, tint: ink) }
+            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), moving: item.moving) }
+            else if let i = item.image { i.write(into: list, in: r, tint: ink, moving: item.moving) }
             if faint < 1 { list.restore() }
             if let b = item.badge { mark(b, at: CGPoint(x: r.maxX, y: r.minY), into: list) }
             list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
@@ -421,11 +421,11 @@ final class BarButton: UIControl {
     /// Each piece of its buttons, where it is in the bar's superview.
     func buttons(_ scale: CGFloat) -> PageTurn.Buttons {
         (lead + trail).map { p in
-            let l = DisplayList()
-            l.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
-            if p.cells.first?.item.customView == nil { p.paint(self, into: l) }
-            for c in p.cells { l.save(); l.transform(CGAffineTransform(translationX: c.frame.minX, y: c.frame.minY)); c.layer.writeOwn(into: l, scale: scale); l.restore() }
-            return (p.frame, l)
+            let plate = DisplayList(), sign = DisplayList()
+            for l in [plate, sign] { l.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY)) }
+            if p.cells.first?.item.customView == nil { p.paint(self, into: plate) }
+            for c in p.cells { sign.save(); sign.transform(CGAffineTransform(translationX: c.frame.minX, y: c.frame.minY)); c.layer.writeOwn(into: sign, scale: scale); sign.restore() }
+            return PageTurn.Button(at: p.frame.offsetBy(dx: frame.minX, dy: frame.minY), plate: plate, sign: sign)
         }
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool) {
@@ -712,7 +712,7 @@ extension UINavigationControllerDelegate {
             // The time is over, and the word of it is yet to come.
             guard turn.isMoving else {
                 list.append(page(scale))
-                if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.list) } }
+                if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.plate); list.append(b.sign) } }
                 return
             }
             turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }

@@ -136,8 +136,11 @@ private struct Thrown: Error { let error: any Error, line: String }
 /// Threads take turns here, so nobody else is at it meanwhile.
 func here<T>(_ f: @MainActor () throws -> T) rethrows -> T { try withoutActuallyEscaping(f) { try unsafeBitCast($0, to: (() throws -> T).self)() } }
 
-/// What is to be seen where a test fails, from who drives an app: name, data and type of each
-public nonisolated(unsafe) var _seesFailure: (@MainActor () -> [(String, Data, String)])?
+/// What is to be seen where a test fails, from who drives an app: name, data and type of each. Whether the failure has what is on the screen by itself
+public nonisolated(unsafe) var _seesFailure: (@MainActor (Bool) -> [(String, Data, String)])?
+
+/// What is still to be said of a test when all of it has been done
+public nonisolated(unsafe) var _afterTest: (@MainActor () -> Void)?
 
 /// A test that is on. One begun by hand inside of another has its own.
 final class Going: @unchecked Sendable {
@@ -184,6 +187,7 @@ final class Going: @unchecked Sendable {
         defer { XCTContext.depth = depth }
         defer { (now, c.going) = (outer, nil) }
         if outer == nil { _TestReport.mark(); _TestReport.tell("began", Tests.name(c)) }
+        c.configuration?.tell()
         run.start()
         print("Test Case '\(words)' started.")
         if let named { print("WARNING: Starting test case \(c.name) while test case \(named.name) is still running") }
@@ -242,7 +246,10 @@ final class Going: @unchecked Sendable {
     /// What `invokeTest` does. What comes before the test and after it is done in any case, and the test itself unless something before it threw.
     @MainActor func all() {
         let test = test
-        let before = [part { try finish { test.setUp(completion: $0) } }, part { try test.setUpWithError() }, part { test.setUp() }].compactMap { $0 }.first
+        if _isDriving { _step("Start Test at \(Self.date.string(from: Date()))"); _step("Set Up") }
+        // What is done before the test and after it belongs to that.
+        func aside<T>(_ f: () -> T) -> T { XCTContext.depth = _isDriving ? 1 : 0; defer { XCTContext.depth = 0 }; return f() }
+        let before = aside { [part { try finish { test.setUp(completion: $0) } }, part { try test.setUpWithError() }, part { test.setUp() }].compactMap { $0 }.first }
         if let before { skip(before) } else if !isOver {
             switch Tests.way(test) {
             case .now(let f): if let e = part({ try f(test) }) as? XCTSkip { skip(e) }
@@ -253,18 +260,21 @@ final class Going: @unchecked Sendable {
             if let first = left.first { let p = Going.place(first.made); Going.fail("Failed due to unwaited expectation\(left.count > 1 ? "s" : "") \(left.map { "'\($0.expectationDescription)'" }.joined(separator: ", ")).", p.0, p.1, .uncaughtException) }
         }
         XCTContext.depth = 0
+        if _isDriving { _step("Tear Down") }
         while let one = test.after.popLast() {
             switch one {
-            case .now(let f): if let e = part(f) as? XCTSkip { skip(e) }
-            case .later(let f): wasLater = true; if let e = part(later: true, { try finish(f) }) as? XCTSkip { skip(e) }
+            case .now(let f): if let e = aside({ part(f) }) as? XCTSkip { skip(e) }
+            case .later(let f): wasLater = true; if let e = aside({ part(later: true, { try finish(f) }) }) as? XCTSkip { skip(e) }
             }
         }
-        for f in [{ test.tearDown() }, { try test.tearDownWithError() }, { try finish { test.tearDown(completion: $0) } }] as [@MainActor () throws -> Void] { if let e = part(f) as? XCTSkip { skip(e) } }
+        for f in [{ test.tearDown() }, { try test.tearDownWithError() }, { try finish { test.tearDown(completion: $0) } }] as [@MainActor () throws -> Void] { if let e = aside({ part(f) }) as? XCTSkip { skip(e) } }
+        here { _afterTest?() }
         expected.forEach(missed)
         expected = []
         // Apple's can't leave half of what is waited for behind: the process ends with the test, and another goes on with the rest.
         if isOver, wasLater, isOutermost { end(); _TestReport.tell("leaves"); fflush(stdout); exit(0) }
     }
+    private static let date = { let f = DateFormatter(); (f.locale, f.dateFormat) = (Locale(identifier: "en_US_POSIX"), "yyyy-MM-dd HH:mm:ss.SSS"); return f }()
     /// Whether the part of the test that is on waits for something. A class that says nothing of what comes before its tests doesn't.
     @MainActor static func waits(_ f: () async throws -> Void) async throws {
         guard let me = now else { return try await f() }
@@ -281,9 +291,10 @@ final class Going: @unchecked Sendable {
     @MainActor static func words(_ c: XCTestCase) -> String { "-[\(NSStringFromClass(type(of: c))) \(c.method)]" }
 
     /// Something is wrong there; `ends`: whatever the test says, it goes on no longer; `later`: as if another thread had found it.
-    static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, detail: String? = nil, ends: Bool = false, later: Bool = false) {
+    static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, detail: String? = nil, ends: Bool = false, later: Bool = false, shows: [XCTAttachment] = []) {
         let place = file == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
         var issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error)
+        issue.attachments = shows
         guard let me = now else { return _hearsBeside?(said, file, Int(line)) == true ? () : aside(issue) }
         if type != .thrownError { me.judge(&issue) }
         if later || !Thread.isMainThread { return me.wait(issue) }
@@ -363,7 +374,7 @@ final class Going: @unchecked Sendable {
             for a in issue.attachments { a.keep() }
             if issue.isFailure, let me, me.seen < 10, Thread.isMainThread, let look = _seesFailure {
                 me.seen += 1
-                for (name, data, type) in here(look) { XCTAttachment(uniformTypeIdentifier: type, name: name, payload: data).keep() }
+                for (name, data, type) in here({ look(!issue.attachments.isEmpty) }) { XCTAttachment(uniformTypeIdentifier: type, name: name, payload: data).keep() }
             }
             let told = issue, said = tell(issue, words)
             if named !== c { print("WARNING: Reporting failure for test case \(c.name) which isn't running") }

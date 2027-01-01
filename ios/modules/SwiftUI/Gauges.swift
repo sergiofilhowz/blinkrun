@@ -144,11 +144,15 @@ public struct GroupBoxStyleConfiguration { public typealias Label = Given; publi
 @MainActor @preconcurrency public protocol GroupBoxStyle { associatedtype Body: View; typealias Configuration = GroupBoxStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
 public struct DefaultGroupBoxStyle: GroupBoxStyle {
     public nonisolated init() {}
-    public func makeBody(configuration c: Configuration) -> some View { VStack(alignment: .leading) { c.label.font(.headline); c.content.frame(maxWidth: .infinity) }.padding(16).modifier(BoxGround()) }
+    public func makeBody(configuration c: Configuration) -> some View { VStack { c.label.font(.headline).frame(maxWidth: .infinity, alignment: .leading); c.content }.padding(16).modifier(BoxGround()) }
 }
+/// One in another is on a ground of the next level.
 private struct BoxGround: ViewModifier {
     @Environment(\.self) private var around
-    func body(content: Content) -> some View { content.background((around.told["backgroundStyle"]?.first as? any ShapeStyle).map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) }
+    func body(content: Content) -> some View {
+        let deep: Int = around.told("boxes") ?? 0
+        content.kept("boxes", deep + 1).background((around.told["backgroundStyle"]?.first as? any ShapeStyle).map { AnyShapeStyle($0) } ?? EnvironmentValues.system(deep == 0 ? .secondarySystemBackground : .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
 }
 extension GroupBoxStyle where Self == DefaultGroupBoxStyle { public nonisolated static var automatic: Self { Self() } }
 extension GroupBox: Made {
@@ -160,9 +164,43 @@ extension GroupBox: Made {
 
 public struct ControlGroupStyleConfiguration { public struct Content: View { let own: Given; public var body: some View { own } }; public struct Label: View { let own: Given; public var body: some View { own } }; public let content: Content, label: Label }
 @MainActor @preconcurrency public protocol ControlGroupStyle { associatedtype Body: View; typealias Configuration = ControlGroupStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
-public struct AutomaticControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.content } } }
+/// The buttons are the parts of one control, as wide as there is room for; in a bar they stand in a row.
+public struct AutomaticControlGroupStyle: ControlGroupStyle {
+    public nonisolated init() {}
+    public func makeBody(configuration c: Configuration) -> some View { Parts(content: c.content) }
+    private struct Parts<C: View>: View {
+        let content: C
+        @Environment(\.self) private var around
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            if around.told["inBar"] != nil { HStack { content } }
+            else {
+                EvenRow().callAsFunction { content.buttonStyle(PartButtonStyle()).toggleStyle(PartToggleStyle()).labelStyle(.iconOnly) }
+                    .background { Sketch(mirrors: true) { r, e, pen in Looks.segments(into: pen.list, in: pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: 32)), on: nil, e.traits) } }
+                    .opacity(enabled ? 1 : 0.5)
+            }
+        }
+    }
+}
+/// Fills its part, which a plate is under as long as it is held.
+private struct PartButtonStyle: ButtonStyle {
+    func makeBody(configuration c: Configuration) -> some View { Part(own: c.label, held: c.isPressed) }
+    struct Part<L: View>: View {
+        let own: L, held: Bool
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            own.font(.system(size: 13)).imageScale(.large).foregroundStyle(Color(uiColor: enabled ? .label : .tertiaryLabel)).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                .background { if held { Sketch(mirrors: true) { r, e, pen in Looks.segments(into: pen.list, in: pen.snap(r), on: pen.snap(r), e.traits) } } }
+        }
+    }
+}
+/// One that can be on and off isn't a part that does something: its picture is there, pale, and two empty parts for its words and its switch.
+private struct PartToggleStyle: ToggleStyle {
+    func makeBody(configuration c: Configuration) -> some View { Button {} label: { c.label }.disabled(true); Button {} label: {}.disabled(true); Button {} label: {}.disabled(true) }
+}
 public struct NavigationControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.content } } }
-public struct PaletteControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.content } } }
+/// For a menu. Elsewhere there is nothing of it.
+public struct PaletteControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Color.clear.frame(width: 0, height: 0) } }
 /// The group is a button that opens a menu of what is in it.
 public struct MenuControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Menu { c.content } label: { c.label } } }
 public struct CompactMenuControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Menu { c.content } label: { c.label } } }
@@ -186,7 +224,7 @@ extension ControlGroup: Made {
     func made(_ n: Node) -> some View {
         if n.inMenu { return AnyView(VStack { content.kept("menuInside") }.kept("menuPart", MenuPart.small)) }
         let s = n.env[told: "controlGroupStyle"]?.first as? any ControlGroupStyle ?? AutomaticControlGroupStyle()
-        return AnyView(erased(s, ControlGroupStyleConfiguration(content: .init(own: Given(content)), label: .init(own: Given((content as? any HasName)?.name ?? AnyView(Image(systemName: "ellipsis")))))))
+        return AnyView(AnyView(erased(s, ControlGroupStyleConfiguration(content: .init(own: Given(content)), label: .init(own: Given((content as? any HasName)?.name ?? AnyView(Image(systemName: "ellipsis"))))))).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl))
     }
     private func erased<S: ControlGroupStyle>(_ s: S, _ c: ControlGroupStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
@@ -197,8 +235,36 @@ public struct FormStyleConfiguration { public struct Content: View { let own: Gi
 @MainActor @preconcurrency public protocol FormStyle { associatedtype Body: View; typealias Configuration = FormStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
 public struct AutomaticFormStyle: FormStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Form(c).formStyle(self) } }
 public struct GroupedFormStyle: FormStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Form(c).formStyle(self) } }
-/// Its rows one under the other, without a list.
-public struct ColumnsFormStyle: FormStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { VStack { c.content } } }
+/// Its rows one under the other, without a list: what controls are called ends where all that isn't a name begins.
+public struct ColumnsFormStyle: FormStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Columns().callAsFunction { c.content }.kept("inColumns") } }
+/// Each has the room that the names before it leave, and begins where they end.
+private struct Columns: Layout {
+    private func all(_ p: ProposedViewSize, _ views: Subviews) -> (edge: CGFloat, rows: [(x: CGFloat, y: CGFloat, size: CGSize, p: ProposedViewSize)], size: CGSize) {
+        let names = views.map { $0.dimensions(in: ProposedViewSize(width: p.width, height: nil))[.formEdge] }, edge = names.max() ?? 0
+        var rows: [(x: CGFloat, y: CGFloat, size: CGSize, p: ProposedViewSize)] = [], y: CGFloat = 0, wide: CGFloat = 0
+        for (i, v) in views.enumerated() {
+            let x = edge - names[i], room = ProposedViewSize(width: p.width.map { max(0, $0 - x) }, height: nil), s = v.sizeThatFits(room)
+            if i > 0 { y += views[i - 1].spacing.distance(to: v.spacing, along: .vertical) }
+            rows.append((x, y, s, room))
+            (y, wide) = (y + s.height, max(wide, x + s.width))
+        }
+        return (edge, rows, CGSize(width: wide, height: y))
+    }
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { all(p, subviews).size }
+    func placeSubviews(in r: CGRect, proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (v, o) in zip(subviews, all(ProposedViewSize(width: r.width, height: nil), subviews).rows) { v.place(at: CGPoint(x: r.minX + o.x, y: r.minY + o.y), anchor: .topLeading, proposal: o.p) }
+    }
+}
+extension HorizontalAlignment {
+    private enum FormEdge: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d[.leading] } }
+    static let formEdge = HorizontalAlignment(FormEdge.self)
+}
+/// A control in such a form, with its name before it
+struct NamedRow<L: View, C: View>: View {
+    let name: L, control: C
+    var body: some View { HStack(alignment: .firstTextBaseline) { name; control.alignmentGuide(.formEdge) { $0[.leading] } } }
+}
+extension Node { var inColumns: Bool { env.told["inColumns"] != nil && !inList && !hidesLabels } }
 extension FormStyle where Self == AutomaticFormStyle { public nonisolated static var automatic: Self { Self() } }
 extension FormStyle where Self == GroupedFormStyle { public nonisolated static var grouped: Self { Self() } }
 extension FormStyle where Self == ColumnsFormStyle { public nonisolated static var columns: Self { Self() } }

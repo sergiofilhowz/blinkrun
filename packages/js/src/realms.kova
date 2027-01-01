@@ -28,6 +28,8 @@ struct Realm {
     // The embedder has it. One that it has let go of stays for as long as something leads to one of
     // its functions.
     wanted: bool,
+    // A world: whose built-ins it has, and one more; 0 for a realm with its own.
+    built_ins_of: u32,
 }
 
 // What is there of a realm before it has anything.
@@ -53,6 +55,7 @@ fn Realm.nothing() Realm {
         error_access: [4]u32.filled(0),
         roots: List<Value>.new(),
         wanted: false,
+        built_ins_of: 0,
     }
 }
 
@@ -103,9 +106,8 @@ pub fn (vm: mut Vm)->enter_realm(n: u32) u32 {
     return before
 }
 
-// Makes one more realm, with empty intrinsics, and goes into it: the same built-ins have to be
-// installed in the same order as in the first one, and then comes `end_realm`.
-pub fn (vm: mut Vm)->begin_realm() u32 {
+// The place for one more realm.
+fn (vm: mut Vm)->place_for_realm() usize {
     if vm.realms.len() == 0 {
         vm.realms->push(Realm.nothing())
         vm.realms[0].wanted = true
@@ -129,6 +131,14 @@ pub fn (vm: mut Vm)->begin_realm() u32 {
         vm.realms->push(Realm.nothing())
     }
     vm.realms[n].wanted = true
+    return n
+}
+
+// Makes one more realm, with empty intrinsics, and goes into it: the same built-ins have to be
+// installed in the same order as in the first one, and then comes `end_realm`.
+pub fn (vm: mut Vm)->begin_realm() u32 {
+    let n: usize = vm->place_for_realm()
+    vm.realms[n].built_ins_of = 0
     vm->enter_realm(u32(n))
     vm.installing = 1
     vm->make_intrinsics()
@@ -137,6 +147,56 @@ pub fn (vm: mut Vm)->begin_realm() u32 {
 
 pub fn (vm: mut Vm)->end_realm() {
     vm.installing = 0
+}
+
+// Makes a world beside the realm that runs: an empty global object and variables of its own, and
+// everything else the same. A native that a world calls runs there, so that it finds the global
+// object of whoever called it; functions of scripts run where they were made, as ever.
+pub fn (vm: mut Vm)->add_world() u32 {
+    let n: usize = vm->place_for_realm()
+    let globals: u32 = vm->new_object(vm.object_shape, 0)
+    vm->put(globals, vm.w(globals) | O_PROTOTYPE)
+    let lexicals: u32 = vm->new_object(vm->root_shape(0), 0)
+    vm->put(lexicals, vm.w(lexicals) | O_PROTOTYPE)
+    vm.realms[n] = Realm{
+        intrinsics: vm.intrinsics,
+        globals: globals,
+        lexicals: lexicals,
+        array_shape: vm.array_shape,
+        object_shape: vm.object_shape,
+        arguments_shape: vm.arguments_shape,
+        strict_arguments_shape: vm.strict_arguments_shape,
+        result_shape: vm.result_shape,
+        function_shapes: vm.function_shapes,
+        // Which arrays are plain is found out again.
+        plain_arrays: 0,
+        values_slot: 0,
+        next_slot: 0,
+        async_from_sync_prototype: vm.async_from_sync_prototype,
+        stack_access: vm.stack_access,
+        trace_name: vm.trace_name,
+        error_access: vm.error_access,
+        roots: vm.library.roots.clone(),
+        wanted: true,
+        built_ins_of: vm.home_of(vm.realm) + 1,
+    }
+    return u32(n)
+}
+
+// The realm whose built-ins a realm has: itself, unless it is a world.
+fn (vm: Vm).home_of(n: u32) u32 {
+    if usize(n) < vm.realms.len() && vm.realms[usize(n)].built_ins_of != 0 {
+        return vm.realms[usize(n)].built_ins_of - 1
+    }
+    return n
+}
+
+// The realm that a function runs in when it is called from here.
+pub fn (vm: Vm).realm_of_function(f: Value) u32 {
+    if vm.realms.len() == 0 || !f.is_object() {
+        return vm.realm
+    }
+    return vm.realm_of(f.cell())
 }
 
 // The embedder is done with a realm: it goes with the last thing that leads to it. One that runs
@@ -171,7 +231,11 @@ fn (vm: Vm).realm_of(c: u32) u32 {
         return vm.files[usize(high(vm.w(low(vm.w(c + 2)) + 2)))].realm
     }
     if kind_of(w) == T_NATIVE {
-        return high(vm.w(c + 4))
+        let home: u32 = high(vm.w(c + 4))
+        if vm.home_of(vm.realm) == home {
+            return vm.realm
+        }
+        return home
     }
     return vm.realm
 }

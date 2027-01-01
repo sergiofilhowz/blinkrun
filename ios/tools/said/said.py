@@ -4,7 +4,11 @@
     said.py [--ios FILE] [question...]
 
 Each folder here is a question (ios/tools/ask) whose tests fail on purpose. Every test has to end as Apple's does, in the same words.
-Where ours is known to differ, `differs.txt` has the name of the test and why, and a test named there that is the same is told too."""
+Where ours is known to differ, `differs.txt` has the name of the test and why, and a test named there that is the same is told too.
+
+A folder with `printed.txt` instead is about the lines that such tests print, one after the other, with those of XCTest itself among them.
+It has them as `printed` below leaves them: without times, places in memory and the frames of a stack."""
+import difflib
 import json
 import os
 import re
@@ -57,34 +61,72 @@ def ours(path, names):
     return out
 
 
+def printed(lines):
+    """name → what was printed from when the test began until it was over, without what differs from one time to the next"""
+    out, now = {}, None
+    for line in lines:
+        m = re.search(r"Test Case '-\[\w+\.(\w+) (\w+)\]' started", line)
+        if m and now is None:
+            now = m[1] + "/" + m[2]
+            out[now] = []
+            continue
+        if now is None:
+            continue
+        over = re.match(r"Test Case '-\[\w+\.%s\]' (passed|failed|skipped)" % now.replace("/", " "), line)
+        for what, to in ((r"(/\S*?)?\bTests\.swift:", "Tests.swift:"), (r"\b(one|Q_\w+)\.(?=[A-Z])", "M."), (r" \(\d+\.\d+ seconds\)\.?", ""), (r"0x[0-9a-f]+", "0x…"),
+                         (r"20\d\d-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?", "DATE"), (r"(Test Suite .*) at .*", r"\1"), (r"in \d+\.\d+ \(\d+\.\d+\) seconds", "in"),
+                         (r"average: [\d.]+, relative standard deviation: [\d.]+%, values: \[[\d., ]+\]", "average"), (r"(after|at|in tenths) \d+$", r"\1 N")):
+            line = re.sub(what, to, line)
+        if over or line and not re.match(r"\t?\d+ |\($|\)$|\*\*\* First throw|libc\+\+abi", line):
+            out[now].append(line)
+        if over:
+            now = None
+    return out
+
+
 def compare(folder, ios):
     """How many tests there are, and what is to be said of those that differ"""
+    lines = os.path.join(folder, "printed.txt")
     q = Question(folder)
     with tempfile.TemporaryDirectory(prefix="said-") as temp:
         root = os.path.join(temp, "project")
         generate([q], root, alone=True)
         env = dict(os.environ, BLINKRUN_NETWORK="off")
-        r = subprocess.run([ios, "test", root, "--unit", "--offline", "-j", "4", "--output", temp + "/result"], env=env, cwd=temp,
+        r = subprocess.run([ios, "test", root, "--unit", "--offline", "-j", "4", "--output", temp + "/result"] + ["--printed"] * os.path.exists(lines), env=env, cwd=temp,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
         results = temp + "/result/results.json"
         if not os.path.exists(results):
             return 0, ["nothing came of it:", r.stdout.decode(errors="replace")[-2000:]]
-        source = open(os.path.join(folder, "Tests.swift"), encoding="utf-8").read()
-        mine = ours(results, shown_names(source))
-    wanted = {name: one for name, one in theirs(os.path.join(folder, "apple.txt")).items() if not name.startswith("Q_")}
+        if os.path.exists(lines):
+            mine = {}
+            for one in json.load(open(results, encoding="utf-8")).values():
+                mine.update(printed(one.get("printed", "").split("\n")))
+            wanted = {part.split("\n", 1)[0]: part.split("\n")[1:] for part in open(lines, encoding="utf-8").read().rstrip("\n")[4:].split("\n### ")}
+        else:
+            source = open(os.path.join(folder, "Tests.swift"), encoding="utf-8").read()
+            mine = ours(results, shown_names(source))
+            wanted = {name: one for name, one in theirs(os.path.join(folder, "apple.txt")).items() if not name.startswith("Q_")}
     known, at = {}, os.path.join(folder, "differs.txt")
     if os.path.exists(at):
         known = dict(line.rstrip("\n").split(": ", 1) for line in open(at, encoding="utf-8") if line.strip())
     out = []
-    for name, (how, said) in wanted.items():
+    for name, one in wanted.items():
         if name not in mine:
-            out.append("=== %s is missing here" % name)
-        elif mine[name] != (how, said) and name not in known:
+            if name not in known:
+                out.append("=== %s is missing here" % name)
+        elif mine[name] == one:
+            if name in known:
+                out.append("=== %s is the same now: take it out of differs.txt" % name)
+        elif name in known:
+            pass
+        elif isinstance(one, list):
+            out.append("=== %s (- Apple's, + ours)" % name)
+            out += ["  " + line[:400] for line in difflib.unified_diff(one, mine[name], lineterm="", n=0) if not line.startswith(("---", "+++", "@@"))]
+        else:
+            how, said = one
             out.append("=== %s" % name)
             for who, (h, s) in (("Apple's", (how, said)), ("ours", mine[name])):
                 out.append("  %-8s %s%s" % (who, h, "".join("\n           " + line[:400] for line in s.split("\n")[:12] if line)))
-        elif mine[name] == (how, said) and name in known:
-            out.append("=== %s is the same now: take it out of differs.txt" % name)
     return len(wanted), out
 
 
@@ -113,7 +155,7 @@ def main():
         at = args.index("--ios")
         ios = args[at + 1]
         del args[at:at + 2]
-    names = args or sorted(d for d in os.listdir(HERE) if os.path.exists(os.path.join(HERE, d, "apple.txt")))
+    names = args or sorted(d for d in os.listdir(HERE) if any(os.path.exists(os.path.join(HERE, d, f)) for f in ("apple.txt", "printed.txt")))
     bad = count = 0
     for name in names:
         n, out = compare(os.path.join(HERE, name), os.path.abspath(ios))

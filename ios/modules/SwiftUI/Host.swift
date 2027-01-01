@@ -115,15 +115,17 @@
     func beat(_ n: Node) {
         beating.append(WeakNode(node: n))
         guard beats == nil else { return }
-        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { _ in if Frame.stands == nil { Frame.beatsIfLate() } else { Frame.beat() } }
+        beats = t
+        Frame.beats { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, !self.beating.isEmpty else { t.invalidate(); self?.beats = nil; return }
+                guard let self, !self.beating.isEmpty else { t.invalidate(); self?.beats = nil; return false }
                 let all = self.beating
                 self.beating = []
                 for one in all { one.node?.changed() }
+                return true
             }
         }
-        beats = t
         RunLoop.main.add(t, forMode: .common)
     }
     /// Those that come in with something around them, which is to go once they have been in their place.
@@ -404,7 +406,7 @@ extension EnvironmentValues {
 
 // MARK: In UIKit
 
-final class HostView: UIView {
+final class HostView: UIView, AskedHost {
     override var looksAtModels: Bool { false }
     private(set) lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }

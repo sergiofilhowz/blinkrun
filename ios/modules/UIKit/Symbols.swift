@@ -110,6 +110,9 @@ nonisolated struct SymbolFacts: Sendable {
     var turn = 0
     /// Its ranks: a letter for the colour that each has by itself, and for the sign in a badge (sizes.txt)
     var colours: [UInt8] = []
+    /// What a variable value does: it lights steps, or a line is drawn to it
+    enum Value { case none, steps, line }
+    var value = Value.none
     /// How far what is covered stays away from the outline's left, top, right and bottom, in the thinnest, the usual and the boldest weight: an
     /// outline has room in it for what is cut out around a badge or a stroke
     var free: [CGFloat]?
@@ -145,13 +148,13 @@ nonisolated struct SymbolFacts: Sendable {
         let b = Painter.symbol(0, name)
         // An old name has the one of now after a 2.
         if b.first == 2 { return of(String(decoding: b[1...], as: UTF8.self)) }
-        guard b.count >= 79 else { return nil }
-        func n(_ i: Int) -> CGFloat { let at = 19 + 4 * i; return CGFloat(Int32(bitPattern: UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24)) / 30000 }
+        guard b.count >= 80 else { return nil }
+        func n(_ i: Int) -> CGFloat { let at = 20 + 4 * i; return CGFloat(Int32(bitPattern: UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24)) / 30000 }
         // Widths and heights were rounded up.
         let half: CGFloat = 0.5 / 30000
         func extent(_ i: Int) -> SymbolExtent { let down = n(i + 2) + SymbolMix.middle; return SymbolExtent(left: n(i + 3), width: n(i) - half, right: n(i + 4), up: n(i + 1) - half - down, down: down) }
-        let more = b.count > 79 ? (15..<33).map(n) : nil
-        return SymbolFacts(name: name, turn: Int(b[2]), colours: b[3] == UInt8(ascii: ".") ? [] : Array(b[3..<7]), free: b[7..<19].contains { $0 > 0 } ? b[7..<19].map { CGFloat($0) / 300 } : nil, thin: extent(0), usual: extent(5), bold: extent(10), apart: more.flatMap { $0[..<12].contains { $0 != 0 } ? Array($0[..<12]) : nil }, out: more.flatMap { $0[12...].contains { $0 != 0 } ? Array($0[12...]) : nil })
+        let more = b.count > 80 ? (15..<33).map(n) : nil
+        return SymbolFacts(name: name, turn: Int(b[2]), colours: b[3] == UInt8(ascii: ".") ? [] : Array(b[3..<7]), value: b[7] == UInt8(ascii: "s") ? .steps : b[7] == UInt8(ascii: "d") ? .line : .none, free: b[8..<20].contains { $0 > 0 } ? b[8..<20].map { CGFloat($0) / 300 } : nil, thin: extent(0), usual: extent(5), bold: extent(10), apart: more.flatMap { $0[..<12].contains { $0 != 0 } ? Array($0[..<12]) : nil }, out: more.flatMap { $0[12...].contains { $0 != 0 } ? Array($0[12...]) : nil })
     }
     /// How we draw it, in the language of SymbolParts.swift, if it has a drawing of its own.
     static func drawing(_ name: String) -> [UInt8]? {

@@ -10,7 +10,7 @@ struct _PathPart: Hashable {
     let place: Int
 }
 
-class AnyKeyPath: Hashable, CustomDebugStringConvertible {
+class AnyKeyPath: Hashable, CustomDebugStringConvertible, _AppendKeyPath {
     let _parts: [_PathPart]
     init(_parts: [_PathPart]) { self._parts = _parts }
     static func == (a: AnyKeyPath, b: AnyKeyPath) -> Bool { return a === b || (_identity(_typeOf(a)) == _identity(_typeOf(b)) && a._parts == b._parts) }
@@ -18,6 +18,9 @@ class AnyKeyPath: Hashable, CustomDebugStringConvertible {
     class var rootType: Any.Type { fatalError() }
     class var valueType: Any.Type { fatalError() }
     func _readAny(_ root: Any) -> Any? { fatalError() }
+    // `more` from where this one ends, if it starts at a value of that type; and, of `more`, itself behind another
+    func _joined(_ more: AnyKeyPath) -> AnyKeyPath? { fatalError() }
+    func _behind<Before, Here>(_ first: KeyPath<Before, Here>) -> AnyKeyPath? { fatalError() }
     var debugDescription: String {
         var out = "\\" + _typeName(type(of: self).rootType, false)
         for one in _parts where one.what != -3 { out.append(one.what == -1 ? "!" : (one.what == -2 || one.what == -4 ? "?" : "." + one.name)) }
@@ -39,7 +42,6 @@ class AnyKeyPath: Hashable, CustomDebugStringConvertible {
 class PartialKeyPath<Root>: AnyKeyPath {
     override class var rootType: Any.Type { return Root.self }
     func _readPart(_ root: Root) -> Any { fatalError() }
-    func appending<More: AnyKeyPath>(path: More) -> PartialKeyPath<Root>? { return nil }
 }
 class KeyPath<Root, Value>: PartialKeyPath<Root> {
     let _read: (Root) -> Value
@@ -50,6 +52,8 @@ class KeyPath<Root, Value>: PartialKeyPath<Root> {
         guard let one = root as? Root else { return nil }
         return _read(one)
     }
+    override func _joined(_ more: AnyKeyPath) -> AnyKeyPath? { return more._behind(self) }
+    override func _behind<Before, Here>(_ first: KeyPath<Before, Here>) -> AnyKeyPath? { return (first as? KeyPath<Before, Root>)?.appending(path: self) }
     func appending<More>(path: KeyPath<Value, More>) -> KeyPath<Root, More> {
         let first = _read, second = path._read
         return KeyPath<Root, More>(_parts: _parts + path._parts, _read: { second(first($0)) })
@@ -64,6 +68,10 @@ class WritableKeyPath<Root, Value>: KeyPath<Root, Value> {
     init(_parts: [_PathPart], _read: @escaping (Root) -> Value, _write: @escaping (inout Root, Value) -> Void) {
         self._write = _write
         super.init(_parts: _parts, _read: _read)
+    }
+    override func _behind<Before, Here>(_ first: KeyPath<Before, Here>) -> AnyKeyPath? {
+        guard let first = first as? WritableKeyPath<Before, Root> else { return (first as? KeyPath<Before, Root>)?.appending(path: self) }
+        return (first as? ReferenceWritableKeyPath<Before, Root>)?.appending(path: self) ?? first.appending(path: self)
     }
     func appending<More>(path: WritableKeyPath<Value, More>) -> WritableKeyPath<Root, More> {
         let first = _read, second = path._read, write = _write, more = path._write
@@ -80,6 +88,7 @@ class ReferenceWritableKeyPath<Root, Value>: WritableKeyPath<Root, Value> {
         self._put = _put
         super.init(_parts: _parts, _read: _read, _write: { root, new in _put(root, new) })
     }
+    override func _behind<Before, Here>(_ first: KeyPath<Before, Here>) -> AnyKeyPath? { return (first as? KeyPath<Before, Root>)?.appending(path: self) }
     override func appending<More>(path: WritableKeyPath<Value, More>) -> ReferenceWritableKeyPath<Root, More> {
         let first = _read, second = path._read, put = _put, more = path._write
         return ReferenceWritableKeyPath<Root, More>(_parts: _parts + path._parts, _read: { second(first($0)) }, _put: { root, new in
@@ -88,6 +97,15 @@ class ReferenceWritableKeyPath<Root, Value>: WritableKeyPath<Root, Value> {
             put(root, value)
         })
     }
+}
+
+// Where nobody knows whether the second starts where the first ends
+protocol _AppendKeyPath {}
+extension _AppendKeyPath where Self == AnyKeyPath { func appending(path: AnyKeyPath) -> AnyKeyPath? { return _joined(path) } }
+extension _AppendKeyPath {
+    func appending<Root>(path: AnyKeyPath) -> PartialKeyPath<Root>? where Self == PartialKeyPath<Root> { return _joined(path) as? PartialKeyPath<Root> }
+    func appending<Root, Other, More>(path: KeyPath<Other, More>) -> KeyPath<Root, More>? where Self == PartialKeyPath<Root> { return _joined(path) as? KeyPath<Root, More> }
+    func appending<Root, Other, More>(path: ReferenceWritableKeyPath<Other, More>) -> ReferenceWritableKeyPath<Root, More>? where Self == PartialKeyPath<Root> { return _joined(path) as? ReferenceWritableKeyPath<Root, More> }
 }
 
 // ---- watched ----
