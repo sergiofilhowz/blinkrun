@@ -127,7 +127,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 19. Nothing says where a structure may begin or how it ends. C packs `kevent` and `mach_task_basic_info` (alignment 4, here 8) and `sockaddr_vm` (1, here 4); sizes and places of fields are Apple's (`programs/sys-shapes`), but a structure that has one of them after four bytes differs. What C leaves empty at the end is a private variable in ours (`timeval`, `dirent`, `sf_hdtr`), which `print` and `Mirror` show.
 
-20. Headers of C (`ios/lib/C/include`): many structures are Linux's, so bytes that Swift fills and C reads, or the other way, are in other places. `struct stat` has Apple's 144 bytes and Linux's order of fields. By `sizeof`, Apple's and ours: `dirent` 1048/280, `flock` 24/32, `msghdr` 48/56, `cmsghdr` 12/16, `sockaddr_un` 106/110, `utsname` 1280/390, `sigaction` 16/152, `sigset_t` 4/128, `jmp_buf` 192/64, `dev_t` 4/8, `mode_t` 2/4, `nlink_t` 2/8, `suseconds_t` 4/8, `pthread_mutex_t` 64/40, `pthread_rwlock_t` 200/56, `pthread_attr_t` 64/56, `pthread_once_t` 16/4, `pthread_mutexattr_t` 16/4, `pthread_key_t` 8/4; `termios` and `passwd` aren't there. The `pthread_…` of Darwin in Swift are still smaller than Apple's (24, 8, 24, 8, 1 and 4 bytes) on purpose: they can only grow together with the headers, or to begin one that C made would write past its end.
+20. ~~Headers of C (`ios/lib/C/include`) have Linux's structures.~~ Done on ios-net: they have Apple's, with its numbers (`programs/c/apple-shapes`, `apple-numbers`), and so have the `pthread_…` of Darwin in Swift (`programs/c-locks`, `sys-pthread`).
 
 21. ~~`AnyObject` isn't a single word.~~ Done in 696839d.
 
@@ -141,3 +141,11 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    let a: Float16 = 1.5
    print(a + 1, MemoryLayout<Float16>.size, Float16.greatestFiniteMagnitude)   // 2.5 2 65504.0
    ```
+
+25. A member type of a concrete type as a value (`[Int].Element.self`) has no layout; as a generic argument (`MemoryLayout<[Int].Element>`) it is right:
+
+   ```swift
+   print([Int].Element.self)   // Int
+   ```
+
+26. A variable of C that is called as its structure (`struct shared { int turn; }; extern struct shared shared;`) is only the type in Swift: `shared.turn` says "`shared.Type` has no member `turn`".

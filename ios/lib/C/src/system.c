@@ -7,7 +7,6 @@
 #include <limits.h>
 #include <poll.h>
 #include <pwd.h>
-#include <sched.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -655,24 +654,12 @@ int getentropy(void *to, size_t n) {
     }
     return getrandom(to, n, 0) == (ssize_t)n ? 0 : -1;
 }
-int sched_yield(void) { return (int)CALL0(sched_yield); }
-int sched_getaffinity(pid_t p, size_t n, cpu_set_t *to) {
-    long had = CALL3(sched_getaffinity, p, n, to);
-    if (had < 0) return -1;
-    memset((char *)to + had, 0, n - had);
-    return 0;
-}
-int sched_setaffinity(pid_t p, size_t n, const cpu_set_t *to) {
-    return (int)CALL3(sched_setaffinity, p, n, to);
-}
-int __cpu_count(const cpu_set_t *set) {
-    int n = 0;
-    for (int i = 0; i < 16; i++) n += __builtin_popcountl(set->__bits[i]);
-    return n;
-}
 int get_nprocs(void) {
-    cpu_set_t set;
-    return sched_getaffinity(0, sizeof set, &set) ? 1 : CPU_COUNT(&set);
+    unsigned long set[16] = {0};
+    int n = 0;
+    if (CALL3(sched_getaffinity, 0, sizeof set, set) < 0) return 1;
+    for (int i = 0; i < 16; i++) n += __builtin_popcountl(set[i]);
+    return n;
 }
 int get_nprocs_conf(void) { return get_nprocs(); }
 int getpagesize(void) { return 16384; }

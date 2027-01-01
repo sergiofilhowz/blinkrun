@@ -1,0 +1,4 @@
+module Locks {
+    header "locks.h"
+    export *
+}
