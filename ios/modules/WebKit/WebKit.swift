@@ -158,7 +158,7 @@ extension WKNavigationDelegate {
         (x, y, width, height) = (number("left", "screenx"), number("top", "screeny"), number("width", "innerwidth"), number("height", "innerheight"))
     }
 }
-@MainActor @preconcurrency public final class WKContextMenuElementInfo: NSObject { public let linkURL: URL? = nil }
+@MainActor @preconcurrency public final class WKContextMenuElementInfo: NSObject { public let linkURL: URL?; init(_ u: URL?) { linkURL = u } }
 @MainActor @preconcurrency public protocol WKUIDelegate: NSObjectProtocol {
     func webView(_ w: WKWebView, createWebViewWith: WKWebViewConfiguration, for: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView?
     func webViewDidClose(_ w: WKWebView)
@@ -173,6 +173,10 @@ extension WKNavigationDelegate {
     func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void)
     func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo) async -> [URL]?
     func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void)
+    func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo) async -> UIContextMenuConfiguration?
+    func webView(_ w: WKWebView, contextMenuWillPresentForElement: WKContextMenuElementInfo)
+    func webView(_ w: WKWebView, contextMenuForElement: WKContextMenuElementInfo, willCommitWithAnimator: any UIContextMenuInteractionCommitAnimating)
+    func webView(_ w: WKWebView, contextMenuDidEndForElement: WKContextMenuElementInfo)
 }
 extension WKUIDelegate {
     public func webView(_ w: WKWebView, createWebViewWith: WKWebViewConfiguration, for: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
@@ -187,7 +191,11 @@ extension WKUIDelegate {
     public func webView(_ w: WKWebView, requestDeviceOrientationAndMotionPermissionFor: WKSecurityOrigin, initiatedByFrame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) { decisionHandler(.prompt) }
     public func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) { Task { completionHandler(await webView(w, runOpenPanelWith: p, initiatedByFrame: f)) } }
     public func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo) async -> [URL]? { Choice.goesOn(); return nil }
-    public func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) { completionHandler(nil) }
+    public func webView(_ w: WKWebView, contextMenuConfigurationForElement e: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) { Task { completionHandler(await webView(w, contextMenuConfigurationForElement: e)) } }
+    public func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo) async -> UIContextMenuConfiguration? { nil }
+    public func webView(_ w: WKWebView, contextMenuWillPresentForElement: WKContextMenuElementInfo) {}
+    public func webView(_ w: WKWebView, contextMenuForElement: WKContextMenuElementInfo, willCommitWithAnimator: any UIContextMenuInteractionCommitAnimating) {}
+    public func webView(_ w: WKWebView, contextMenuDidEndForElement: WKContextMenuElementInfo) {}
 }
 @MainActor @preconcurrency public final class WKBackForwardListItem: NSObject { fileprivate(set) var id: UInt32; var picture: UIImage?; public let url: URL, initialURL: URL; public internal(set) var title: String?; init(_ i: UInt32, _ u: URL, _ from: URL) { (id, url, initialURL) = (i, u, from) } }
 @MainActor @preconcurrency public final class WKBackForwardList: NSObject {

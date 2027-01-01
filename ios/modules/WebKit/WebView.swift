@@ -110,7 +110,26 @@ struct Stand {
         more(&n)
         Pages.tell(n)
     }
-    func presses(_ key: String) { tells(.presses) { $0.text(key) } }
+    func presses(_ key: String) { content.holds.closes(); givesPasteboard(); tells(.presses) { $0.text(key) } }
+    /// How often something was copied when the page heard of it last
+    var pasted = 0
+    /// What the page can do with words goes by what is chosen in it, and whether it has a field that is written into.
+    open override func canPerformAction(_ a: Selector, withSender s: Any?) -> Bool {
+        let now = content.holds.now, some = !now.lines.isEmpty, isField = content.field != nil && now.isWritten, isSecret = content.isSecureTextEntry
+        switch a.name {
+        case "copy:": return some && !isSecret
+        case "cut:": return some && isField && !isSecret
+        case "paste:": return isField && UIPasteboard.general.hasStrings
+        case "select:": return isField && !some && now.hasText
+        case "selectAll:": return isField ? !some && now.hasText : some
+        default: return super.canPerformAction(a, withSender: s)
+        }
+    }
+    open override func copy(_ sender: Any?) { content.holds.edits("Copy") }
+    open override func select(_ sender: Any?) { let c = content.holds.now.caret; content.holds.picks(.word, CGPoint(x: c.midX, y: c.midY), thenOffers: true) }
+    open override func cut(_ sender: Any?) { content.holds.edits("Cut") }
+    open override func paste(_ sender: Any?) { content.holds.edits("Paste") }
+    open override func selectAll(_ sender: Any?) { content.holds.picks(.all, thenOffers: true) }
     var agent: String { customUserAgent ?? WKWebView.agent + (configuration.applicationNameForUserAgent.map { $0.isEmpty ? "" : " " + $0 } ?? " Mobile/15E148") }
     /// WebKit says the same of every phone of late.
     private static let agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)"
@@ -157,7 +176,7 @@ struct Stand {
     private func dresses() {
         guard isOpen else { return }
         let t = traitCollection
-        tells(.looks) { n in n.flag(t.userInterfaceStyle == .dark); n.flag(UIAccessibility.isReduceMotionEnabled); n.flag(t.accessibilityContrast == .high) }
+        tells(.looks) { n in n.flag(t.userInterfaceStyle == .dark); n.flag(UIAccessibility.isReduceMotionEnabled); n.flag(t.accessibilityContrast == .high); for c in Looks.choice(content).components ?? [0, 0, 0, 0] { n.real(c) } }
     }
     private func wears() { scroll.backgroundColor = under ?? (isOpaque ? base ?? .systemBackground : .clear) }
     private var seen = (CGRect.zero, CGFloat(0))
@@ -165,6 +184,7 @@ struct Stand {
     /// Whether something of it still moves after the finger has left
     var isCoasting: Bool { scroll.isDecelerating || content.parts.values.contains { $0.isDecelerating } }
     func looksElsewhere() {
+        content.holds.shows()
         guard isOpen, !isResizing else { return }
         let zoom = scroll.zoomScale, i = scroll.adjustedContentInset, b = scroll.bounds
         // The page is where the part is that no bar is over; its picture goes on under them.
@@ -319,6 +339,8 @@ struct Stand {
             whenTurned?()
         case .closed: uiDelegate?.webViewDidClose(self)
         case .chooses: Choice.begins(&r, in: self)
+        case .chosen: content.holds.chose(&r)
+        case .copied: takesCopied(&r)
         case .goesWithin: asksToMove(&r)
         case .missing: unready("a page's \(r.text())") as Void
         case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved, .challenge: break

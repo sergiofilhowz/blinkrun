@@ -523,6 +523,7 @@ fn (p: Page).range_place(node: u32) f32 {
 
 // The selected text as bytes of each text box's text, and the caret of what is being edited.
 fn (p: Page).show_selection(state: mut paint::State, hides_caret: bool) {
+    state.chosen = p.options.chosen_ground
     let field: u32 = p.focused_field()
     if field == 0 && p.selected_field() != 0 {
         // A field without the focus doesn't show what is selected in it.

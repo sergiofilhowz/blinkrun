@@ -1,0 +1,87 @@
+import std::testing
+
+const HELD_PAGE: String = "<!doctype html><style>body { margin: 0; font: 16px/20px monospace } p { margin: 0 } i { -webkit-touch-callout: none }</style><p><a href='/there?q=1'>linked</a> words<p><i><a href='/kept'>kept</a></i><p id=c>one two three<p style='user-select: none'>fixed<p><input value=typed><script>document.addEventListener('copy', e => window.heard = true)</script>"
+
+fn (s: mut InApp)->finger_finds(x: f64, y: f64) AppHeld {
+    return s.tab->app_holds(Point{ x: x, y: y })
+}
+
+test "a finger that stays finds links, words and fields" {
+    var s: InApp = InApp.of(HELD_PAGE)
+    s->rest()
+    let link: AppHeld = s->finger_finds(5, 10)
+    testing::expect(link.link == "http://a.test/there?q=1")
+    testing::expect(link.boxes.len() == 1)
+    testing::expect(link.boxes[0].y == 2.0)
+    testing::expect(link.has_words)
+    // `-webkit-touch-callout` goes for all that is in the element.
+    let kept: AppHeld = s->finger_finds(5, 30)
+    testing::expect(kept.link == "")
+    testing::expect(kept.has_words)
+    testing::expect(s->finger_finds(5, 50).has_words)
+    testing::expect(!s->finger_finds(5, 70).has_words)
+    testing::expect(s->finger_finds(5, 90).is_field)
+}
+
+test "words are chosen one by one, and the ends go elsewhere" {
+    var s: InApp = InApp.of(HELD_PAGE)
+    s->rest()
+    let frame: u32 = s.tab.page.frame
+    // The fifth letter is the `t` of "two".
+    let letter: f64 = s->finger_finds(5, 10).boxes[0].width / 6.0
+    let on = Point{ x: letter * 4.5, y: 50.0 }
+    s.tab->app_chooses(frame, AppChoice.Word, on)
+    let word: AppChosen = s.tab->app_chosen(frame)
+    testing::expect(word.words == "two")
+    testing::expect(word.boxes.len() == 1)
+    s.tab->app_chooses(frame, AppChoice.OnToWord, Point{ x: letter * 10.0, y: 50.0 })
+    testing::expect(s.tab->app_chosen(frame).words == "two three")
+    s.tab->app_chooses(frame, AppChoice.Start, Point{ x: letter * 6.1, y: 50.0 })
+    testing::expect(s.tab->app_chosen(frame).words == "o three")
+    // An end stays on its side of the other one.
+    s.tab->app_chooses(frame, AppChoice.End, Point{ x: letter, y: 50.0 })
+    testing::expect(s.tab->app_chosen(frame).words == "o three")
+    s.tab->app_edits(frame, "Copy")
+    testing::expect(s.tab.clipboard_turn() == 1)
+    testing::expect(s.tab.clipboard()[0].text == "o three")
+    s.tab->app_chooses(frame, AppChoice.Nothing, on)
+    testing::expect(s.tab->app_chosen(frame).boxes.len() == 0)
+}
+
+test "a field has what somebody else copied" {
+    var s: InApp = InApp.of(HELD_PAGE)
+    s->rest()
+    var given = List<ClipboardEntry>.new()
+    given->push(ClipboardEntry{ kind: "text/plain", text: "given", .. })
+    s.tab->put_clipboard(own given)
+    s.tab->touch(TouchKind.Start, [Point{ x: 5.0, y: 90.0 }], 0)
+    s.tab->touch(TouchKind.End, [], 0)
+    s->rest()
+    let frame: u32 = s.tab.page.frame
+    s.tab->app_edits(frame, "SelectAll")
+    s.tab->app_edits(frame, "Paste")
+    let field: u32 = s.tab.page.focused_field()
+    testing::expect(s.tab.page.field_value(field) == "given")
+}
+
+test "what has the keys says where its caret is" {
+    var s: InApp = InApp.of(HELD_PAGE)
+    s->rest()
+    let frame: u32 = s.tab.page.frame
+    testing::expect(!s.tab->app_chosen(frame).is_written)
+    s.tab->touch(TouchKind.Start, [Point{ x: 90.0, y: 90.0 }], 0)
+    s.tab->touch(TouchKind.End, [], 0)
+    s->rest()
+    let end: AppChosen = s.tab->app_chosen(frame)
+    testing::expect(end.is_written && end.has_text && end.before == "typed")
+    let caret: Rect = end.caret ?? Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+    testing::expect(caret.y > 80.0 && caret.height > 9.0)
+    s.tab->app_chooses(frame, AppChoice.Caret, Point{ x: 1.0, y: caret.y + 3.0 })
+    let start: AppChosen = s.tab->app_chosen(frame)
+    testing::expect(start.before == "" && (start.caret ?? caret).x < caret.x)
+    // A whole field has its words chosen, and no caret.
+    s.tab->app_chooses(frame, AppChoice.Word, Point{ x: 9.0, y: caret.y + 3.0 })
+    let word: AppChosen = s.tab->app_chosen(frame)
+    testing::expect(word.words == "typed" && word.caret == null && word.boxes.len() == 1)
+    testing::expect(word.boxes[0].x + word.boxes[0].width == caret.x)
+}

@@ -150,6 +150,8 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
   piece has a number made from everything that is seen in it, and one that has the same number isn't painted again: when a word changes, its piece is painted, and a header that is fixed in the window takes the pieces that it lies over.
 - **Scrolling** is the app's: bounce, speed, `contentInset`, `contentOffset` and zoom are `UIScrollView`'s. The page is told where it is, and sends its `scroll` events; what a script scrolls comes back as a place to scroll to.
 - **Fingers and keys** go to the page as touches, which make the mouse's events and the click as on a phone. A field that gets the focus says so, and the app's keyboard comes.
+- **A finger that stays.** The page says what is under it: a link or a picture has a menu, which the UI delegate may give, a word is chosen, and in a field the caret goes along. What is chosen and where the caret stands the page says each time
+  that it changes, and the app draws the handles, the glass, the caret and the menu with the same code as for its own text. What a page copies is the phone's pasteboard, and the other way round.
 - **Loading.** Each request passes through the thread's loop: the navigation delegate is asked there before it goes out and when its answer's head has come, a scheme of the app's own is answered by its handler, and with
   `BLINKRUN_NETWORK=off` only this process's own servers are reached. Cookies, caches and `localStorage` belong to a `WKWebsiteDataStore`.
 - **Servers that ask.** A 401 waits while the navigation delegate is asked for a name. Certificates are looked at only for a delegate that has `didReceive challenge`: the library shakes hands with the server once by itself to see them, the
@@ -168,7 +170,7 @@ What differs from an iPhone's, and is known:
 - A navigation that waits for the app's answer takes the place of the one before it at once; WebKit keeps that one until the answer is there.
 - A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
 - A PDF has no text to find and no links.
-- Text can't be selected by a finger, no menu comes over a page, and Safari has no reader. A desktop page, the camera and proxies are missing by name.
+- A link that is held has no picture of the page behind it, a tap in a field goes to the letter and not to the end of its word, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. A desktop page, the camera and proxies are missing by name.
 
 ## Without a network
 

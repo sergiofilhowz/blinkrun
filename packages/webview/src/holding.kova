@@ -1,0 +1,173 @@
+import gfx
+import web
+
+// A finger that stays on the page: what is there, what it chooses, and what the phone's menus do
+// with that.
+
+const HAS_LINK: u8 = 1
+const HAS_PICTURE: u8 = 2
+const HAS_WORDS: u8 = 4
+const IS_FIELD: u8 = 8
+
+fn (r: mut Reader)->point() web::Point {
+    return web::Point{ x: r->real(), y: r->real() }
+}
+
+// Those of the whole page already
+fn (n: mut Note)->box(r: web::Rect) {
+    n->rect(r, web::Point{ x: 0.0, y: 0.0 })
+}
+
+fn (n: mut Note)->boxes(all: []web::Rect) {
+    n->word(u32(all.len()))
+    for r in all {
+        n->box(r)
+    }
+}
+
+fn (v: mut View)->answer_hold(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    let it: web::AppHeld = v.tab->app_holds(r->point())
+    var marks: u8 = 0
+    if it.link != "" {
+        marks |= HAS_LINK
+    }
+    if it.picture != "" {
+        marks |= HAS_PICTURE
+    }
+    if it.has_words {
+        marks |= HAS_WORDS
+    }
+    if it.is_field {
+        marks |= IS_FIELD
+    }
+    note->byte(marks)
+    note->word(it.frame)
+    note->text(it.link)
+    note->text(it.picture)
+    note->boxes(it.boxes)
+    v.say(note)
+}
+
+const CHOICES: [7]web::AppChoice = [
+    web::AppChoice.Word,
+    web::AppChoice.OnToWord,
+    web::AppChoice.Start,
+    web::AppChoice.End,
+    web::AppChoice.All,
+    web::AppChoice.Nothing,
+    web::AppChoice.Caret,
+]
+
+fn (v: mut View)->pick(r: mut Reader) {
+    let how: web::AppChoice = CHOICES[usize(r->byte())]
+    let frame: u32 = r->frame()
+    v.tab->app_chooses(frame, how, r->point())
+    v.chosen_in = frame
+    // The app waits for the answer, be it the same.
+    v.chosen->clear()
+}
+
+const IS_WRITTEN: u8 = 1
+const HAS_TEXT: u8 = 2
+const HAS_CARET: u8 = 4
+const HAS_COLOR: u8 = 8
+
+// What is chosen and where: for as long as something is, as the page may move it and take it back;
+// and of what has the keys also its caret.
+fn (v: mut View)->tell_chosen() {
+    let at: [2]u32 = v.focused()
+    var frame: u32 = v.chosen_in
+    if at[1] != 0 {
+        frame = at[0]
+    }
+    if frame == 0 && v.chosen.len() == 0 {
+        return
+    }
+    let now: web::AppChosen = v.tab->app_chosen(frame)
+    if now.boxes.len() == 0 {
+        v.chosen_in = 0
+    }
+    var marks: u8 = 0
+    if now.is_written {
+        marks |= IS_WRITTEN
+    }
+    if now.has_text {
+        marks |= HAS_TEXT
+    }
+    var note: Note = Note.new(SAYS_CHOSEN, v.id)
+    note->word(frame)
+    note->text(now.words)
+    note->text(now.before)
+    let caret: ?web::Rect = now.caret
+    if caret == null {
+        note->byte(marks)
+    } else {
+        let color: ?gfx::Color = now.caret_color
+        if color == null {
+            note->byte(marks | HAS_CARET)
+        } else {
+            note->byte(marks | HAS_CARET | HAS_COLOR)
+            note->real(f64(color.r))
+            note->real(f64(color.g))
+            note->real(f64(color.b))
+            note->real(f64(color.a))
+        }
+        note->box(caret)
+    }
+    if now.is_written {
+        note->box(now.box)
+    }
+    note->boxes(now.boxes)
+    if note.bytes == v.chosen {
+        return
+    }
+    v.say(note)
+    v.chosen = own note.bytes
+}
+
+// In a field where one has the keys, else where something is chosen.
+fn (v: mut View)->edit(what: String) {
+    let at: [2]u32 = v.focused()
+    if at[1] != 0 {
+        v.tab->app_edits(at[0], what)
+    } else if v.chosen_in != 0 {
+        v.tab->app_edits(v.chosen_in, what)
+    }
+}
+
+// ---- the pasteboard ------------------------------------------------------------------------------
+
+fn (v: mut View)->tell_copied() {
+    let turn: u32 = v.tab.clipboard_turn()
+    if turn == v.copied {
+        return
+    }
+    v.copied = turn
+    var note: Note = Note.new(SAYS_COPIED, v.id)
+    let all: List<web::ClipboardEntry> = v.tab.clipboard()
+    note->word(u32(all.len()))
+    for it in all {
+        note->text(it.kind)
+        if it.bytes.len() > 0 {
+            note->data(it.bytes)
+        } else {
+            note->text(it.text)
+        }
+    }
+    v.say(note)
+}
+
+fn (v: mut View)->take_copied(r: mut Reader) {
+    var all = List<web::ClipboardEntry>.new()
+    for _ in 0..<r->word() {
+        let kind: String = r->text()
+        if kind.starts_with("image/") {
+            all->push(web::ClipboardEntry{ kind: own kind, bytes: r->data(), .. })
+        } else {
+            all->push(web::ClipboardEntry{ kind: own kind, text: r->text(), .. })
+        }
+    }
+    v.tab->put_clipboard(own all)
+}

@@ -48,7 +48,7 @@ import CoreGraphics
              lifted: { [weak v] in shown.map { [$0.controller.view] } ?? v.map { [$0] } ?? [] }, shown: shown, gone: gone)
     }
     /// The menu of a selection: a row over the point, or under it where there is no room.
-    static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
+    public static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
         guard let w = v.window else { gone?(); return }
         close()
         let s = MenuStage(m, v.convert(r, to: w), in: w, inRow: true)
@@ -57,6 +57,11 @@ import CoreGraphics
         w.addSubview(s)
         s.layoutIfNeeded()
     }
+    public static func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIAction(title: title, image: UIImage(systemName: symbol)) { _ in unready(what) as Void } }
+    /// What the phone offers for words that are chosen, wherever they are
+    public static var aboutWords: [[UIMenuElement]] { [[later("Look Up", "info.circle", "looking up a word"), later("Translate", "translate", "a translation"), later("Search Web", "magnifyingglass", "a search in the web for a word")], [later("Share…", "square.and.arrow.up", "sharing a word")]] }
+    /// Groups of the menu of a selection, the first of which has what one does to the words.
+    public static func inline(_ groups: [[UIMenuElement]]) -> [UIMenuElement] { groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) } }
     public static func close() { guard let s = now else { return }; (now, list) = (nil, nil); s.leaves(); let f = s.gone; s.gone = nil; f?() }
 }
 
