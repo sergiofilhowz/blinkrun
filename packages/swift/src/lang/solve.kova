@@ -2250,17 +2250,76 @@ fn (w: mut Program)->relate_tuples(a: u32, b: u32, how: Ck, node: u32) bool {
     if x.kind != Kd.Tuple || x.count != y.count {
         return false
     }
+    var from: List<usize> = List<usize>.new()
+    if how != Ck.Equal {
+        from = w.tuple_order(a, b)
+        if from.len() * 2 != usize(x.count) {
+            return false
+        }
+    }
     for i in 0..<(usize(x.count) / 2) {
-        let p: u32 = w.types.part(a, 2 * i)
+        var k: usize = i
+        if how != Ck.Equal {
+            k = from[i]
+        }
+        let p: u32 = w.types.part(a, 2 * k)
         let q: u32 = w.types.part(b, 2 * i)
         if p != q && p != 0 && q != 0 {
             return false
         }
-        if !w->relate_heads(w.types.part(a, 2 * i + 1), w.types.part(b, 2 * i + 1), how, node) {
+        if !w->relate_heads(w.types.part(a, 2 * k + 1), w.types.part(b, 2 * i + 1), how, node) {
             return false
         }
     }
     return true
+}
+
+// Which part of a tuple goes to each of another that has as many: the one of its name, wherever
+// that stands, and then those that are left in their order. Fewer if they don't fit.
+pub fn (w: Program).tuple_order(a: u32, b: u32) List<usize> {
+    let count: usize = usize(w.types.at(b).count) / 2
+    var out = List<usize>.new()
+    for i in 0..<count {
+        if w.types.part(a, 2 * i) == w.types.part(b, 2 * i) {
+            out->push(i)
+        }
+    }
+    if out.len() == count {
+        return out
+    }
+    out->clear()
+    var taken = List<bool>.new()
+    for i in 0..<count {
+        taken->push(false)
+        let name: u32 = w.types.part(b, 2 * i)
+        var found: usize = count
+        for k in 0..<count {
+            if name != 0 && found == count && w.types.part(a, 2 * k) == name {
+                found = k
+            }
+        }
+        out->push(found)
+    }
+    for k in out {
+        if k < count {
+            taken[k] = true
+        }
+    }
+    var next: usize = 0
+    for i in 0..<count {
+        if out[i] < count {
+            continue
+        }
+        for next < count && taken[next] {
+            next += 1
+        }
+        if next == count || (w.types.part(a, 2 * next) != 0 && w.types.part(b, 2 * i) != 0) {
+            return List<usize>.new()
+        }
+        out[i] = next
+        taken[next] = true
+    }
+    return out
 }
 
 fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {

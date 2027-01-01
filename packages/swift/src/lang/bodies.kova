@@ -206,6 +206,10 @@ fn (w: mut Program)->solve_ways(node: u32, to: u32, scope: u32) u32 {
             parts->push(w->solve(item.b, w.types.part(to, 2 * i + 1), scope))
         }
         out = w.types->make(Kd.Tuple, 0, parts)
+    } else if n.kind == Nk.Tuple {
+        // Its names stand in another order, or there are more of them: that is for all of it to
+        // say.
+        return w->solve_whole(node, to, scope)
     } else {
         return w->solve(node, to, scope)
     }
@@ -232,6 +236,10 @@ pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
             return out
         }
     }
+    return w->solve_whole(node, to, scope)
+}
+
+fn (w: mut Program)->solve_whole(node: u32, to: u32, scope: u32) u32 {
     let literal: u32 = w.long_literal(node)
     if literal != 0 && !w.forward {
         let out: ?u32 = w->solve_split(node, literal, to, scope)

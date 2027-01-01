@@ -386,7 +386,11 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
         }
         lang::Nk.RegexLiteral => {
             let whole: String = m.w.p.src[usize(n.at)..<usize(n.end)].clone()
-            let text: Val = m->text_value(lang::regex_body(whole))
+            var body: String = lang::regex_body(whole).clone()
+            if lang::regex_is_long(body) {
+                body = "(?x)${body}"
+            }
+            let text: Val = m->text_value(body)
             let decl: u32 = m.w.global_named(
                 m.w.module_of(m.decl_of(type)),
                 lang::W_X_REGEX_LITERAL,
