@@ -5,7 +5,7 @@
 #
 #   embedded   packages/ios/library.c has every file of ios/lib and ios/modules
 #   types      the types of every line of our modules
-#   example    the tests of ios/example
+#   example    the tests of ios/example, each that is announced being in what is reported
 #   programs, c, refused, offline     the scripts of these names in packages/swift/tools
 #   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
 #              (default: origin/ios-stage-1)
@@ -41,6 +41,26 @@ ios=$root/packages/ios/kova-out/release/ios
 build() { (cd "packages/$1" && for one in "${@:2}"; do kova build --release "cmd/$one" || exit 1; done) >"$out/build-$1.log" 2>&1; }
 wants() { [[ " ${parts[*]} " =~ \ ($1)\  ]]; }
 
+# Each test that a round announces has to be in all that it reports. One that gets lost is missed by nobody else: two bundles with a
+# class and a test of the same names once made 17 of 19.
+counted() {
+    python3 - "$1" "$2" <<'END'
+import json, re, sys
+log, folder = sys.argv[1:]
+said = open(log, errors='replace').read()
+announced = re.search(r'^Running (\d+) tests? ', said, re.M)
+if not announced:
+    sys.exit(f'{log}: no round was announced')
+announced = int(announced.group(1))
+found = {'in its last lines': sum(int(n) for n in re.findall(r'^  (\d+) (?:passed|skipped|failed)\b', said, re.M)),
+         'in results.json': len(json.load(open(f'{folder}/results.json'))),
+         'in junit.xml': len(re.findall(r'<testcase\b', open(f'{folder}/junit.xml', errors='replace').read()))}
+lost = [f'{n} {where}' for where, n in found.items() if n != announced]
+if lost:
+    sys.exit(f'LOST: {log} announced {announced} tests, and there are {", ".join(lost)}')
+END
+}
+
 part() {
     case $1 in
     embedded)
@@ -48,7 +68,9 @@ part() {
         python3 packages/ios/tools/embed.py
         cmp "$out/library.c" packages/ios/library.c ;;
     types) "$swift/check" --lib=ios/lib --lib=ios/modules ;;
-    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-4}" --output "$out/example" ;;
+    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-4}" --output "$out/example"
+        local code=$?
+        counted "$out/example.log" "$out/example" && return $code ;;
     programs) SWIFT=$swift/swift JOBS=${JOBS:-4} packages/swift/tools/programs.sh ;;
     c) CC=$swift/cc packages/swift/tools/programs-c.sh ;;
     refused) IN=$swift packages/swift/tools/refused.sh ;;
@@ -57,7 +79,10 @@ part() {
             echo "== $one"
             (cd "packages/$one" && kova check --release . && kova test .) || return 1
         done ;;
-    suites) BLINKRUN_NETWORK=off IOS=$ios JOBS=${JOBS:-4} OUT=$out/suites packages/swift/tools/suites.sh ;;
+    suites) BLINKRUN_NETWORK=off IOS=$ios JOBS=${JOBS:-4} OUT=$out/suites packages/swift/tools/suites.sh
+        local code=$? one
+        for one in "$out"/suites/*.log; do counted "$one" "${one%.log}" || code=1; done
+        return $code ;;
     speed) speed ;;
     *) echo "there is no part $1"; return 2 ;;
     esac
@@ -120,9 +145,9 @@ run() {
 wrong() {
     case $1 in
     types) grep -m8 '^[^ ]*:[0-9]*:[0-9]*: ' "$out/$1.log" ;;
-    example) sed -n '/ failed, by reason:/,$p; / not ready/p' "$out/$1.log" ;;
+    example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
     programs|c|refused) grep '^===' "$out/$1.log" ;;
-    suites) grep 'is written down' "$out/$1.log" ;;
+    suites) grep -E 'is written down|LOST' "$out/$1.log" ;;
     tests) grep -E '^fail|error\[' "$out/$1.log" ;;
     esac | grep . || tail -5 "$out/$1.log"
 }
