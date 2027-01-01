@@ -141,7 +141,7 @@ extension Text {
     /// The ink of some of the words, when it isn't that of all.
     private static func ink(_ s: any ShapeStyle, _ e: EnvironmentValues, _ a: inout [NSAttributedString.Key: Any]) {
         let d = e.dye(s)
-        if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) } else if case .room(let f) = d.own { a[.heldInk] = HeldInk(f) } else { unready("words of a material") as Void }
+        if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) } else { a[.heldInk] = HeldInk { d.ink($0) } }
     }
     private func attributed(_ e: EnvironmentValues, _ over: Voice, _ given: [NSAttributedString.Key: Any]) -> NSAttributedString {
         var a = given, voice = Voice(), wordCase: Case? = e.told("textCase")

@@ -228,7 +228,10 @@ fn (p: mut Plan)->walk() !ListError {
                         p.ops[i].box = box
                         p.ops[i].sight = EMPTY
                     }
-                    sights = EMPTY
+                    // What looks at the ground from in there sees any of what is behind it.
+                    if !sights.is_empty() {
+                        sights = box
+                    }
                 }
                 if code_before != 1 {
                     inner -= 1
@@ -292,7 +295,13 @@ fn (p: mut Plan)->walk() !ListError {
             15 => op.sight = p.r->rect().mapped(m).outset(1.0, 1.0)
             16, 20 => {}
             8, 9, 10, 11, 12, 13 => {
+                p.r.sees = null
                 let drawn: ?raster::Rect = p.r->drawn(code)
+                let sees: ?Looked = p.r.sees
+                if sees != null {
+                    op.sight = sees.room.mapped(m).outset(2.0, 2.0)
+                    op.reach = sees.spread * gfx::mean_scale(m) + 4.0
+                }
                 if drawn == null {
                     op.box = clip
                 } else if drawn.left <= drawn.right && drawn.top <= drawn.bottom {
@@ -762,7 +771,12 @@ fn (e: mut Easel)->paint_rows(
     } else {
         under = gfx::Surface.new(p.width, height)
     }
-    var hand = Hand{ painter: gfx::Painter.over(own under), levels: List<?Turned>.new(), over: 0 }
+    var hand = Hand{
+        painter: gfx::Painter.over(own under),
+        levels: List<?Turned>.new(),
+        over: 0,
+        sees: false,
+    }
     hand.painter->set_exact()
     if !hidden {
         if (p.flags & 1) != 0 {

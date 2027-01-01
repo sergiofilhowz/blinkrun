@@ -100,6 +100,9 @@ extension View {
     public nonisolated func saturation(_ v: Double) -> some View { kept("saturation", v) }
     public nonisolated func grayscale(_ v: Double) -> some View { kept("grayscale", v) }
     public nonisolated func colorInvert() -> some View { kept("colorInvert") }
+    public nonisolated func luminanceToAlpha() -> some View { kept("luminanceToAlpha") }
+    /// Windows that aren't in use have duller materials on a Mac; an iPhone's are always in use.
+    public nonisolated func materialActiveAppearance(_ a: MaterialActiveAppearance) -> some View { self }
     public nonisolated func colorMultiply(_ c: Color) -> some View { kept("colorMultiply", c) }
     public nonisolated func hueRotation(_ a: Angle) -> some View { kept("hueRotation", a) }
     public nonisolated func blendMode(_ m: BlendMode) -> some View { kept("blendMode", m) }

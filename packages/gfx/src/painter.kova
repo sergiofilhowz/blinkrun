@@ -700,6 +700,14 @@ pub fn (p: Painter).pixels_in(part: raster::Region) Surface {
     return out
 }
 
+// The px of the page that there are, whatever layers are open.
+pub fn (p: Painter).page() raster::Region {
+    if p.layers.len() > 0 {
+        return p.layers[0].area
+    }
+    return p.area
+}
+
 // What is to be seen in a part: under the open layer there is what it lies on, and so on down. How
 // opaque they will be laid, and how they mix, only shows once they end.
 pub fn (p: Painter).seen_in(part: raster::Region) Surface {
