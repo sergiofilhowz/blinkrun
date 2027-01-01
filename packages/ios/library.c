@@ -1865,6 +1865,15 @@ static const uint8_t modules_MapKit_Services_swift[] = {
 static const uint8_t modules_MapKit_Shapes_swift[] = {
 #embed "../../ios/modules/MapKit/Shapes.swift"
 };
+static const uint8_t modules_MediaPlayer_Library_swift[] = {
+#embed "../../ios/modules/MediaPlayer/Library.swift"
+};
+static const uint8_t modules_MediaPlayer_NowPlaying_swift[] = {
+#embed "../../ios/modules/MediaPlayer/NowPlaying.swift"
+};
+static const uint8_t modules_MediaPlayer_Player_swift[] = {
+#embed "../../ios/modules/MediaPlayer/Player.swift"
+};
 static const uint8_t modules_MessageUI_MessageUI_swift[] = {
 #embed "../../ios/modules/MessageUI/MessageUI.swift"
 };
@@ -3404,6 +3413,9 @@ static const struct {
     {"modules/MapKit/Renderers.swift", modules_MapKit_Renderers_swift, sizeof modules_MapKit_Renderers_swift},
     {"modules/MapKit/Services.swift", modules_MapKit_Services_swift, sizeof modules_MapKit_Services_swift},
     {"modules/MapKit/Shapes.swift", modules_MapKit_Shapes_swift, sizeof modules_MapKit_Shapes_swift},
+    {"modules/MediaPlayer/Library.swift", modules_MediaPlayer_Library_swift, sizeof modules_MediaPlayer_Library_swift},
+    {"modules/MediaPlayer/NowPlaying.swift", modules_MediaPlayer_NowPlaying_swift, sizeof modules_MediaPlayer_NowPlaying_swift},
+    {"modules/MediaPlayer/Player.swift", modules_MediaPlayer_Player_swift, sizeof modules_MediaPlayer_Player_swift},
     {"modules/MessageUI/MessageUI.swift", modules_MessageUI_MessageUI_swift, sizeof modules_MessageUI_MessageUI_swift},
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift},
