@@ -2414,7 +2414,9 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             w->keep_way(VALUE, n.b, 0)
         }
         if (d.flags & D_SYNTHETIC) != 0 {
-            if w.name_of(d.name)[0] == '_' {
+            // What `@Observable` keeps has no wrapper, and its value is looked at where it is
+            // written.
+            if w.name_of(d.name)[0] == '_' && (w.decl(d.info).flags & D_TRACKED) == 0 {
                 w->solve_wrapper(decl)
             }
             w->end_body()
