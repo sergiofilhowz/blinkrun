@@ -135,6 +135,19 @@ public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
     public init?(_ c: UIContentSizeCategory) { guard let i = UIContentSizeCategory.all.firstIndex(of: c) else { return nil }; self.init(rawValue: i) }
 }
+/// What `DynamicTypeSize` was called before, which apps still ask for.
+public enum ContentSizeCategory: Hashable, CaseIterable, Sendable {
+    case extraSmall, small, medium, large, extraLarge, extraExtraLarge, extraExtraExtraLarge, accessibilityMedium, accessibilityLarge, accessibilityExtraLarge, accessibilityExtraExtraLarge, accessibilityExtraExtraExtraLarge
+    public init?(_ c: UIContentSizeCategory) { guard let s = DynamicTypeSize(c) else { return nil }; self = Self.allCases[s.rawValue] }
+    var size: DynamicTypeSize { DynamicTypeSize(rawValue: Self.allCases.firstIndex(of: self)!)! }
+    public var isAccessibilityCategory: Bool { size.isAccessibilitySize }
+    public static func < (a: Self, b: Self) -> Bool { a.size < b.size }
+    public static func <= (a: Self, b: Self) -> Bool { a.size <= b.size }
+    public static func > (a: Self, b: Self) -> Bool { a.size > b.size }
+    public static func >= (a: Self, b: Self) -> Bool { a.size >= b.size }
+}
+extension EnvironmentValues { public var sizeCategory: ContentSizeCategory { get { ContentSizeCategory.allCases[dynamicTypeSize.rawValue] } set { dynamicTypeSize = newValue.size } } }
+extension UIContentSizeCategory { public init(_ s: ContentSizeCategory?) { self.init(s?.size) } }
 extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.map { Self.all[$0.rawValue] } ?? .unspecified } }
 public struct DismissAction {
     final class Deed { let run: @MainActor () -> Void; init(_ f: @escaping @MainActor () -> Void) { run = f } }

@@ -45,6 +45,12 @@ public func CFErrorCopyDescription(_ error: CFError) -> CFString { error.localiz
 public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
 public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
 
+public func CFDataGetLength(_ d: CFData!) -> CFIndex { d.length }
+/// Good for as long as the data is there.
+public func CFDataGetBytePtr(_ d: CFData!) -> UnsafePointer<UInt8>! { d.length == 0 ? nil : d.bytes.assumingMemoryBound(to: UInt8.self) }
+public func CFDataGetBytes(_ d: CFData!, _ range: CFRange, _ into: UnsafeMutablePointer<UInt8>!) { d.getBytes(into, range: NSRange(location: range.location, length: range.length)) }
+public func CFDataCreate(_ allocator: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) -> CFData! { NSData(bytes: bytes, length: length) }
+
 public func CFStringGetTypeID() -> CFTypeID { 7 }
 public func CFNullGetTypeID() -> CFTypeID { 16 }
 public func CFSetGetTypeID() -> CFTypeID { 17 }

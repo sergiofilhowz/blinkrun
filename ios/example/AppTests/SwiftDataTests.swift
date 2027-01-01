@@ -48,7 +48,9 @@ private enum Plan: SchemaMigrationPlan {
         try modelContext.save()
         return last!.persistentModelID
     }
+    func takesItsTurn(_ log: Turns) { log.now += 1; for _ in 0..<1000 { _ = modelContext.hasChanges }; log.most = max(log.most, log.now); log.now -= 1; log.times += 1 }
 }
+private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 0 }
 
 /// SwiftData as an app has it: classes with `@Model`, a container in a file, and views that ask with `@Query`
 @MainActor final class SwiftDataTests: XCTestCase {
@@ -126,6 +128,13 @@ private enum Plan: SchemaMigrationPlan {
         let k = try container(), id = try await Clerk(modelContainer: k).write(20)
         XCTAssertEqual(try k.mainContext.fetchCount(FetchDescriptor<Novel>()), 20)
         XCTAssertEqual((k.mainContext.model(for: id) as? Novel)?.title, "made 19")
+    }
+    func testAnActorDoesOneThingAtATime() async throws {
+        let k = try container(), log = Turns()
+        for clerk in [Clerk(modelContainer: k), await Task.detached { Clerk(modelContainer: k) }.value] {
+            await withTaskGroup(of: Void.self) { g in for _ in 0..<20 { g.addTask { await clerk.takesItsTurn(log) } } }
+        }
+        XCTAssertEqual([log.most, log.times, log.now], [1, 40, 0])
     }
     func testAPlanTakesAnOldFileAlong() throws {
         let u = folder.appendingPathComponent("notes.store")

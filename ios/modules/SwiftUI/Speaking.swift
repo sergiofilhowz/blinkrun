@@ -169,7 +169,7 @@ extension Marked {
             let all = own.spoken()
             if all.count == 2, let v = all.first as? Voiced { v.accessibilityValue = values[0] as? String; v.more = v.more ?? AskedPart(); v.more!.fillsRow = true }
             return all
-        case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn: return turnedToo(own.spoken())
+        case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn, "rotation3DEffect" where Asked.isOn, "projectionEffect" where Asked.isOn, "visualEffect" where Asked.isOn, "scrollTransition" where Asked.isOn: return turnedToo(own.spoken())
         case "labelled":
             if Asked.isOn { return labelled(words(values[0])) }
             let inside = own.spoken().filter { !$0.accessibilityTraits.contains(.image) }

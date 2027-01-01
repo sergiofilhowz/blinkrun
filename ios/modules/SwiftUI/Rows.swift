@@ -205,10 +205,12 @@ final class RowBox: Around {
         if moves { own.trailing += 37 }
         super.init(Flexible(.init(most: .infinity), .init(least: n.env.defaultMinListRowHeight), .leading, RowRoom(own, b, n), n), n)
     }
+    /// It is as wide as the list, and what needs more room than that goes out at both sides.
+    override func measure(_ p: ProposedViewSize) -> CGSize { var s = super.measure(p); if let w = p.width, w.isFinite { s.width = min(s.width, w) }; return s }
     /// It stands on whole px, and so does what is in it.
     override func place(_ g: Ground) {
         let k = max(1, env.displayScale)
-        own.put(CGPoint(x: frame.minX, y: (frame.minY * k).rounded() / k), proposal, g, by: self)
+        own.put(CGPoint(x: frame.minX - max(0, own.size(proposal).width - frame.width) / 2, y: (frame.minY * k).rounded() / k), proposal, g, by: self)
         for one in under ?? [] { one.put(frame.origin, ProposedViewSize(frame.size), g, by: self) }
     }
     /// Where its line starts: under the first words.

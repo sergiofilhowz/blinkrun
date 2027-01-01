@@ -3859,6 +3859,8 @@ fn (w: mut Program)->next_step() Step {
                                     rank = 30
                                     if !w->protocols_have(base, c.c) {
                                         rank = 330
+                                    } else if w->is_said_beside(base) {
+                                        rank = 320
                                     }
                                 }
                                 if best.rank > rank {
@@ -5012,6 +5014,65 @@ fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
         }
     }
     return 0
+}
+
+// Whether something else goes where `v` does, on its way to what is asked of:
+// `on ? Color.red : .secondary` and `x.map { Color($0) } ?? .secondary` are a `Color` for who takes
+// any `ShapeStyle`.
+fn (w: mut Program)->is_said_beside(v: u32) bool {
+    var of: u32 = v
+    for _ in 0..<7 {
+        let next: u32 = w->goes_between(of, 0)
+        if next == 0 {
+            return false
+        }
+        if w->goes_between(next, of) != 0 {
+            return true
+        }
+        of = next
+    }
+    return false
+}
+
+// The variable that `v` goes to; or, beside `but`, what comes to `v` and isn't a `.x` or a literal.
+fn (w: mut Program)->goes_between(v: u32, but: u32) u32 {
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) {
+            continue
+        }
+        let from: u32 = w->head(c.a)
+        let to: u32 = w->head(c.b)
+        if but == 0 {
+            if from == v && to != v && w.types.kind(to) == Kd.Var {
+                return to
+            }
+        } else if to == v && from != v && from != but {
+            if w.types.kind(from) != Kd.Var {
+                return from
+            }
+            if w.info(from).kind != V_LITERAL && !w->is_implicit_base(from) {
+                return from
+            }
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->is_implicit_base(v: u32) bool {
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.kind == Ck.Implicit && !c.done && w->head(c.a) == v {
+            return true
+        }
+    }
+    return false
 }
 
 // The `any P` that a variable is to go to, or an optional one; or 0.

@@ -455,7 +455,7 @@ final class ModifierNode<Content: View, M: ViewModifier>: Node, Modifying {
         guard var view else { return }
         if ways != nil { view.modifier = now(0, view.modifier); if ways != nil { host?.beat(self) } }
         if M.self is any GeometryEffect.Type { kid = grow(kid, view.content, env, self); return reshaped() }
-        if M.Body.self == Never.self { if let two = view.modifier as? any TwoModifiers { kid = growAny(kid, two.apply(view.content), env) } else { kid = grow(kid, view.content, env, self) }; return }
+        if M.Body.self == Never.self { if let by = view.modifier as? any EnvironmentalModifier { kid = growAny(kid, by.apply(view.content, env), env) } else if let two = view.modifier as? any TwoModifiers { kid = growAny(kid, two.apply(view.content), env) } else { kid = grow(kid, view.content, env, self) }; return }
         var i = 0
         withUnsafeMutableBytes(of: &view.modifier) { if let base = $0.baseAddress { Kept_.install(kept, base, self, &slots, &i) } }
         let given = _ViewModifier_Content<M>(own: AnyView(view.content)), m = view.modifier
