@@ -55,6 +55,7 @@ struct ExampleApp: App {
     var body: some Scene {
         WindowGroup {
             switch screen {
+            case "items": ItemsView().ignoresSafeArea()
             case "asking": AskingView()
             case "rows": RowsView()
             case "audited": AuditedView().ignoresSafeArea()

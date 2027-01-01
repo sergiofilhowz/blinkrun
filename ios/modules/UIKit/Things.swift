@@ -71,6 +71,8 @@ final class AskedPiece: UIAccessibilityElement {
 @MainActor final class Thing {
     var who: NSObject
     var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isTurned = false, kids: [Thing] = []
+    /// A menu is open over it: who looks for it by itself finds it, and who takes all that there is in one look doesn't.
+    var isBehind = false
     /// Where its window begins.
     private var corner = CGPoint.zero
     private init(_ w: NSObject) { who = w }
@@ -91,7 +93,8 @@ final class AskedPiece: UIAccessibilityElement {
         // What the app has over the keys is in a window of its own before theirs, which is there without it too.
         func over() -> Thing { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); w.kids = Keyboard.over.map { of($0, true) } ?? []; return w }
         t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }
-        // What points at something comes with a window of its own, which has nothing.
+        // What points at something comes with a window of its own, which has nothing, and so does a menu.
+        if Menus.now?.isWhole == true { let w = Thing(UIApplication.shared), a = Thing(UIApplication.shared), b = Thing(UIApplication.shared); (w.kind, w.frame, a.frame, b.frame, a.kids, w.kids) = (.window, t.frame, t.frame, t.frame, [b], [a]); t.kids.append(w) }
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
     }
@@ -101,7 +104,7 @@ final class AskedPiece: UIAccessibilityElement {
             guard let fills = (w.who as? UIWindow)?.rootViewController?.viewIfLoaded else { continue }
             w.kids = w.kids.map { k in
                 guard k.who === fills, k.kind == .other else { return k }
-                return (0..<(fills is any AskedHost ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids) = (w.frame, [t]); return o }
+                return (0..<(fills is any AskedHost ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids, o.isBehind) = (w.frame, [t], t.isBehind); return o }
             }
         }
         return self
@@ -137,7 +140,7 @@ final class AskedPiece: UIAccessibilityElement {
     private static func inWindow(_ o: NSObject) -> CGRect { let c = ((o as? UIAccessibilityElement)?.accessibilityContainer as? UIView)?.window?.frame.origin ?? .zero; return o.accessibilityFrame.offsetBy(dx: -c.x, dy: -c.y) }
     /// What one of its buttons is found by
     private static func answer(_ title: String) -> String { Board.service.map { $0 + (title == "Don’t Allow" ? "-deny-button" : "-allow-button") } ?? title }
-    private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 || Menus.took($0) } == true }
+    private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01  } == true }
     /// It, or what is in it where it is nothing by itself.
     private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
         if let r = o as? FarRow { return [r.now(isNext: r.isNext)] }
@@ -165,12 +168,13 @@ final class AskedPiece: UIAccessibilityElement {
         default: break
         }
         var over: [NSObject]?
-        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || $0 is MenuStage }) { over = Array(w.subviews[i...]) }
+        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true }) { over = Array(w.subviews[i...]) }
         // What an app says takes all of one's attention hides those beside it.
         else if part?.inside == nil, let v = view?.subviews.last(where: { $0.accessibilityViewIsModal && !isGone($0) }) { over = [v] }
         let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || o is UIButton && enabled) }
+        if view is UIWindow, let i = t.kids.lastIndex(where: { $0.who is MenuStage }) { for k in t.kids[..<i] { k.isBehind = true } }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace == true { sort(&t.kids, line: t.kind == .navigationBar ? 21 : 8); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
@@ -262,7 +266,7 @@ final class AskedPiece: UIAccessibilityElement {
     func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing]) {
         all.append(self)
         func n(_ v: CGFloat) -> String { "\(Double(v))" }
-        let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0)
+        let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0) | (isBehind ? 8 : 0)
         let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes.horizontalSizeClass.rawValue * 10 + sizes.verticalSizeClass.rawValue)"]
         out += Array(words.joined(separator: "\u{1F}").utf8)
         out.append(0x1E)

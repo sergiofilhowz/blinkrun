@@ -77,7 +77,8 @@ final class BarButton: UIControl {
         return all.reduce([:]) { $0.merging($1) { a, _ in a } }
     }
     private var state_: UIControl.State { !isEnabled ? .disabled : isHighlighted ? .highlighted : .normal }
-    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
+    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : nil) : nil }
+    override var standsFor: NSObject? { item.customView == nil ? item : nil }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, item.badge?.stringValue, isEnabled ? .button : [.button, .notEnabled]) : nil }
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }
@@ -207,20 +208,18 @@ final class BarButton: UIControl {
         return old.isEmpty && barTintColor == nil && isTranslucent ? standardAppearance : old.dress(standardAppearance, tint: barTintColor, solid: !isTranslucent, compact: low)
     }
     open weak var delegate: (any UINavigationBarDelegate)? { willSet { if newValue != nil, stack != nil { fatalError("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Cannot manually set the delegate on a UINavigationBar managed by a controller.'") } } }
-    open private(set) var items: [UINavigationItem]? = []
+    open var items: [UINavigationItem]? = [] { didSet { changed() } }
     open var topItem: UINavigationItem? { items?.last }
     open var backItem: UINavigationItem? { items.flatMap { $0.count > 1 ? $0[$0.count - 2] : nil } }
-    open func setItems(_ all: [UINavigationItem]?, animated: Bool) { items = all; changed() }
+    open func setItems(_ all: [UINavigationItem]?, animated: Bool) { items = all }
     open func pushItem(_ i: UINavigationItem, animated: Bool) {
         guard delegate?.navigationBar(self, shouldPush: i) != false else { return }
         items = (items ?? []) + [i]
-        changed()
         delegate?.navigationBar(self, didPush: i)
     }
     @discardableResult open func popItem(animated: Bool) -> UINavigationItem? {
         guard let i = topItem, delegate?.navigationBar(self, shouldPop: i) != false else { return nil }
         items?.removeLast()
-        changed()
         delegate?.navigationBar(self, didPop: i)
         return i
     }

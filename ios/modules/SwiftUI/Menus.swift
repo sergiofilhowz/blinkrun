@@ -59,14 +59,16 @@ extension Marked {
         groups.removeAll(where: \.isEmpty)
         return groups.count < 2 ? groups.first ?? [] : groups.map { UIMenu(options: .displayInline, children: $0) }
     }
+    /// A test finds one by the name of its picture too, unless it is one of several to choose from.
+    private static func named(_ e: UIMenuElement) -> UIMenuElement { e.accessibilityIdentifier = e.image?.symbolName; return e }
     private static func look(_ n: Node, _ all: inout [Found]) {
         if let t = n as? any Told, t.toldName == "menuPart", let part = t.toldValues.first as? MenuPart {
             func under(_ name: String) -> Node? { var found: Node?; func f(_ n: Node) { if found != nil { return }; if let t = n as? any Told, t.toldName == name { found = n } else { n.kids.forEach(f) } }; n.kids.forEach(f); return found }
             let words = under("menuTitle").map(says) ?? (title: "", under: nil, image: nil), off: UIMenuElement.Attributes = n.env.isEnabled ? [] : .disabled
             switch part {
-            case .menu: all.append(.one(UIMenu(title: words.title, subtitle: words.under, image: words.image, children: under("menuInside").map(read) ?? [])))
-            case .small: all.append(.one(UIMenu(options: .displayInline, preferredElementSize: .medium, children: under("menuInside").map(read) ?? [])))
-            case .toggle(let on): all.append(.one(UIAction(title: words.title, subtitle: words.under, image: words.image, attributes: off, state: on.wrappedValue ? .on : .off) { _ in on.wrappedValue.toggle() }))
+            case .menu: all.append(.one(named(UIMenu(title: words.title, subtitle: words.under, image: words.image, children: under("menuInside").map(read) ?? []))))
+            case .small: all.append(.one(UIMenu(options: .displayInline, preferredElementSize: .medium, children: under("menuInside").map(read)?.map { $0.accessibilityIdentifier = nil; return $0 } ?? [])))
+            case .toggle(let on): all.append(.one(named(UIAction(title: words.title, subtitle: words.under, image: words.image, attributes: off, state: on.wrappedValue ? .on : .off) { _ in on.wrappedValue.toggle() })))
             case .pick(let now, let set, let of):
                 var rows: [UIMenuElement] = []
                 for (v, nodes) in under("menuInside").map(of) ?? [] { let w = says(nodes); rows.append(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: off, state: v == now ? .on : .off) { _ in set(v) }) }
@@ -78,7 +80,7 @@ extension Marked {
             let w = says(n), role = p.role
             var a: UIMenuElement.Attributes = p.isOff ? .disabled : []
             if role == .destructive { a.insert(.destructive) }
-            all.append(.one(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: a) { _ in p.fire() }))
+            all.append(.one(named(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: a) { _ in p.fire() })))
             return
         }
         if let s = n as? any Parted {
@@ -90,7 +92,19 @@ extension Marked {
             if l.leaf is Divider { all.append(.line) } else if l.leaf is Text { let w = says(n); if !w.title.isEmpty { all.append(.one(UIAction(title: w.title, attributes: .disabled) { _ in })) } }
             return
         }
+        let first = all.count
         n.kids.forEach { look($0, &all) }
+        // What an app calls something is said of what it is a part of.
+        if let t = n as? any Told, t.toldName.hasPrefix("accessibility"), let said = t.toldValues.first {
+            for case .one(let e) in all[first...] {
+                switch t.toldName {
+                case "accessibilityIdentifier": e.accessibilityIdentifier = said as? String
+                case "accessibilityLabel": if let w = said as? Text { e.accessibilityLabel = w.words }
+                case "accessibilityValue": if let w = said as? Text { e.accessibilityValue = w.words }
+                default: break
+                }
+            }
+        }
     }
     /// The first words are the title, others the second line, and a picture stands before them.
     static func says(_ n: Node) -> (title: String, under: String?, image: UIImage?) { says([n]) }

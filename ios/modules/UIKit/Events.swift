@@ -170,14 +170,17 @@ import CoreGraphics
     open var accessibilityTextualContext: UIAccessibilityTextualContext?
     /// What a test of the interface is told besides.
     @_spi(Modules) open var part: AskedPart? { nil }
-    open var accessibilityHint: String?, accessibilityIdentifier: String?
+    /// The item of a bar, or the action of a menu, that it stands for: what an app says of that holds for it.
+    var standsFor: NSObject? { nil }
+    open var accessibilityHint: String? { get { given.hint ?? standsFor?.accessibilityHint } set { given.hint = newValue } }
+    open var accessibilityIdentifier: String? { get { given.name ?? (standsFor as? any UIAccessibilityIdentification)?.accessibilityIdentifier } set { given.name = newValue } }
     /// A label, a field and a button are read without being asked to: what they say, until somebody says something else for them.
     var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }
-    private var given: (read: Bool?, label: String?, value: String?, traits: UIAccessibilityTraits?) = (nil, nil, nil, nil)
+    private var given: (read: Bool?, label: String?, value: String?, traits: UIAccessibilityTraits?, hint: String?, name: String?) = (nil, nil, nil, nil, nil, nil)
     open var isAccessibilityElement: Bool { get { given.read ?? (speech != nil) } set { given.read = newValue } }
-    open var accessibilityLabel: String? { get { given.label ?? speech?.label } set { given.label = newValue } }
-    open var accessibilityValue: String? { get { given.value ?? speech?.value } set { given.value = newValue } }
-    open var accessibilityTraits: UIAccessibilityTraits { get { given.traits ?? speech?.traits ?? [] } set { given.traits = newValue } }
+    open var accessibilityLabel: String? { get { given.label ?? standsFor?.accessibilityLabel ?? speech?.label } set { given.label = newValue } }
+    open var accessibilityValue: String? { get { given.value ?? standsFor?.accessibilityValue ?? speech?.value } set { given.value = newValue } }
+    open var accessibilityTraits: UIAccessibilityTraits { get { given.traits ?? standsFor.flatMap { Told.of($0)?.traits } ?? speech?.traits ?? [] } set { given.traits = newValue } }
     open var accessibilityElements: [Any]?, accessibilityElementsHidden = false, accessibilityViewIsModal = false, shouldGroupAccessibilityChildren = false, accessibilityCustomActions: [UIAccessibilityCustomAction]?, accessibilityCustomRotors: [UIAccessibilityCustomRotor]?
     open var accessibilityFrame = CGRect.zero, accessibilityPath: UIBezierPath?, accessibilityContainerType = UIAccessibilityContainerType.none, accessibilityLanguage: String?, accessibilityUserInputLabels: [String]!, accessibilityRespondsToUserInteraction = true
     open var accessibilityAttributedLabel: NSAttributedString? { get { accessibilityLabel.map { NSAttributedString(string: $0) } } set { accessibilityLabel = newValue?.string } }
