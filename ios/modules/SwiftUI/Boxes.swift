@@ -65,6 +65,8 @@ struct Ground {
     final var voiced: Voiced?
     init(_ node: Node) { self.node = node }
 
+    /// Whether one in it can't be seen or touched now.
+    func hides(_ b: Box) -> Bool { false }
     func forget() { sizes = []; lines = [] }
     final func size(_ p: ProposedViewSize) -> CGSize {
         if let known = sizes.first(where: { $0.p == p }) { return known.size }
@@ -578,14 +580,14 @@ final class Aspect: Around {
 final class Moved: Around {
     let by: CGSize
     init(_ by: CGSize, _ own: Box, _ n: Node) { self.by = by; super.init(own, n) }
-    override func place(_ g: Ground) { own.put(CGPoint(x: frame.minX + (turned ? -by.width : by.width), y: frame.minY + by.height), proposal, g, by: self) }
+    override func place(_ g: Ground) { own.put(CGPoint(x: frame.minX + by.width, y: frame.minY + by.height), proposal, g, by: self) }
 }
 final class Centred: Around {
     let at: CGPoint
     init(_ at: CGPoint, _ own: Box, _ n: Node) { self.at = at; super.init(own, n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(p); return CGSize(width: p.width ?? s.width, height: p.height ?? s.height) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { nil }
-    override func place(_ g: Ground) { let s = own.size(proposal); own.put(CGPoint(x: frame.minX + (turned ? frame.width - at.x : at.x) - s.width / 2, y: frame.minY + at.y - s.height / 2), proposal, g, by: self) }
+    override func place(_ g: Ground) { let s = own.size(proposal); own.put(CGPoint(x: frame.minX + at.x - s.width / 2, y: frame.minY + at.y - s.height / 2), proposal, g, by: self) }
 }
 /// The same place and size, with something more said of it.
 final class Said: Around {

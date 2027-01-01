@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 import XCTest
@@ -47,7 +48,75 @@ import XCTest
         XCTAssertEqual(Pixels(again).at(6, 1), [0, 0, 0, 0])
     }
 
+    /// A picture of 40 × 20 whose left half is red, in a file with these looks.
+    private func file(_ type: String, _ looks: [CFString: Any]) throws -> CGImageSource {
+        let p = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: .init(for: UITraitCollection(displayScale: 1))).image { c in
+            UIColor.white.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+            UIColor(red: 1, green: 0, blue: 0, alpha: 1).setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 20, height: 20))
+        }
+        let to = NSMutableData(), d = try XCTUnwrap(CGImageDestinationCreateWithData(to, type as CFString, 1, nil))
+        CGImageDestinationAddImage(d, try XCTUnwrap(p.cgImage), looks as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(d))
+        return try XCTUnwrap(CGImageSourceCreateWithData(to, nil))
+    }
+    func testAPictureSaysHowItIsToBeTurned() throws {
+        for type in ["public.jpeg", "public.png"] {
+            let s = try file(type, [kCGImagePropertyOrientation: 6, kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFDateTime: "2026:01:02 03:04:05"]])
+            let looks = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any])
+            XCTAssertEqual(looks[kCGImagePropertyOrientation] as? Int, 6)
+            XCTAssertEqual(looks[kCGImagePropertyPixelWidth] as? Int, 40)
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 20] as CFDictionary
+            let small = try XCTUnwrap(CGImageSourceCreateThumbnailAtIndex(s, 0, options))
+            XCTAssertEqual([small.width, small.height], [10, 20])
+            // A quarter to the right: what was at the left is at the top.
+            let p = Pixels(UIImage(cgImage: small))
+            XCTAssertLessThan(p.at(5, 4)[1], 20, type)
+            XCTAssertGreaterThan(p.at(5, 15)[1], 235, type)
+        }
+    }
+    func testAPictureIsReadSmallerThanItIs() throws {
+        for interlaced in [0, 1] {
+            let s = try file("public.png", [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGInterlaceType: interlaced]])
+            let looks = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any])
+            XCTAssertEqual((looks[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyPNGInterlaceType] as? Int, interlaced)
+            let small = try XCTUnwrap(CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceSubsampleFactor: 4] as CFDictionary))
+            XCTAssertEqual([small.width, small.height], [10, 5])
+            let p = Pixels(UIImage(cgImage: small))
+            XCTAssertEqual(p.at(4, 2), [255, 0, 0, 255])
+            XCTAssertEqual(p.at(5, 2), [255, 255, 255, 255])
+        }
+    }
+    func testAPictureMayBeVeryLong() {
+        let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 60_000, height: 4), format: .init(for: UITraitCollection(displayScale: 1))).image { c in
+            UIColor.black.setFill()
+            c.fill(CGRect(x: 59_990, y: 0, width: 10, height: 4))
+        })
+        XCTAssertEqual(p.width, 60_000)
+        XCTAssertEqual(p.at(59_989, 2), [0, 0, 0, 0])
+        XCTAssertEqual(p.at(59_991, 2), [0, 0, 0, 255])
+    }
+
     // MARK: SwiftUI
+
+    private struct Corner: Shape {
+        var fixed = false
+        var layoutDirectionBehavior: LayoutDirectionBehavior { fixed ? .fixed : .mirrors }
+        func path(in r: CGRect) -> Path { Path { p in p.move(to: r.origin); p.addLine(to: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath() } }
+    }
+    func testShapesAreTurnedWhereOneReadsFromTheRight() throws {
+        func seen(_ v: some View) throws -> Pixels { try picture(v.frame(width: 20, height: 20).environment(\.layoutDirection, .rightToLeft)) }
+        XCTAssertEqual(try seen(Corner()).at(2, 15), [0, 0, 0, 0])
+        XCTAssertEqual(try seen(Corner()).at(18, 15), [0, 0, 0, 255])
+        XCTAssertEqual(try seen(Corner(fixed: true)).at(2, 15), [0, 0, 0, 255])
+        XCTAssertEqual(try seen(Color.black.clipShape(Corner())).at(2, 15), [0, 0, 0, 0])
+    }
+    func testAnAccentStandsOverItsLetter() throws {
+        let one = try picture(Text("caf\u{E9}")), two = try picture(Text("cafe\u{301}"))
+        XCTAssertEqual([one.width, one.height], [two.width, two.height])
+        XCTAssertTrue(one.bytes == two.bytes)
+    }
 
     private func picture(_ v: some View, scale: CGFloat = 2) throws -> Pixels {
         let r = ImageRenderer(content: v)

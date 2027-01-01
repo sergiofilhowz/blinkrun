@@ -91,6 +91,7 @@ struct GalleryApp: App {
         ("scrolls3", { AnyView(ScrollsScreen(kind: 3).ignoresSafeArea()) }),
         ("scrolls4", { AnyView(ScrollsScreen(kind: 4).ignoresSafeArea()) }),
         ("swipeaway", { AnyView(SwipeAwayScreen(kind: 0)) }),
+        ("swipelong", { AnyView(SwipeAwayScreen(kind: 2)) }),
         ("swipeplain", { AnyView(SwipeAwayScreen(kind: 1)) }),
         ("slides", { AnyView(SlidesScreen(kind: 0)) }),
         ("cards", { AnyView(SlidesScreen(kind: 1)) }),
@@ -133,6 +134,18 @@ struct GalleryApp: App {
         ("menulong", { AnyView(MenuLongScreen()) }),
         ("uimenu", { AnyView(UIMenuScreen()) }),
         ("swipe", { AnyView(SwipeScreen()) }),
+        ("swipes", { AnyView(SwipesScreen()) }),
+        ("redacted", { AnyView(RedactedScreen()) }),
+        ("heights", { AnyView(HeightsScreen()) }),
+        ("renderer", { AnyView(RendererScreen()) }),
+        ("around", { AnyView(AroundScreen()) }),
+        ("turned", { AnyView(TurnedScreen()) }),
+        ("barground0", { AnyView(GroundsOfBarsScreen(kind: 0)) }),
+        ("barground1", { AnyView(GroundsOfBarsScreen(kind: 1)) }),
+        ("barground2", { AnyView(GroundsOfBarsScreen(kind: 2)) }),
+        ("barground3", { AnyView(GroundsOfBarsScreen(kind: 3)) }),
+        ("barground4", { AnyView(GroundsOfBarsScreen(kind: 4)) }),
+        ("barground5", { AnyView(GroundsOfBarsScreen(kind: 5)) }),
         ("searchon", { AnyView(SearchOnScreen(drawer: false)) }),
         ("searchtop", { AnyView(SearchOnScreen(drawer: true)) }),
         ("uinav", { AnyView(UIKitBarsScreen(kind: 0).ignoresSafeArea()) }),
@@ -153,6 +166,7 @@ struct GalleryApp: App {
         if name == "spaces" { return AnyView(SpacesScreen()) }
         if name.hasPrefix("ground") || name.hasPrefix("edges") { return AnyView(GroundsScreen(kind: name)) }
         #endif
+        if name.hasPrefix("searches"), let n = Int(name.dropFirst(8)) { return AnyView(SearchesScreen(kind: n)) }
         if name.hasPrefix("top") { return AnyView(TopScreen(kind: String(name.dropFirst(3)))) }
         return all.first { $0.name == name }?.view() ?? AnyView(Text(verbatim: "no screen \(name)"))
     }

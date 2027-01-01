@@ -1,3 +1,4 @@
+import std::math
 import std::testing
 
 // FNV-1a over the bytes of the px.
@@ -150,6 +151,54 @@ test "what is written without loss comes back" {
         }
     }
     testing::expect(encode_webp(0, 5, []) == null)
+}
+
+test "a PNG in seven passes comes back" {
+    for kind in 0..<4 {
+        for size in [_][2]usize([[1, 1], [5, 3], [40, 23]]) {
+            let px: List<u32> = sample_px(kind, size[0], size[1])
+            let file: List<u8> = encode_interlaced_png(u32(size[0]), u32(size[1]), px)
+            testing::expect(file[28] == 1)
+            let back: ?Picture = decode(file)
+            testing::expect(back != null)
+            if back != null {
+                testing::expect(back.pixels == px)
+            }
+        }
+    }
+}
+
+test "a picture is read smaller than it is" {
+    for kind in 0..<4 {
+        let px: List<u32> = sample_px(kind, 41, 23)
+        for file in [
+            encode_png(41, 23, px),
+            encode_interlaced_png(41, 23, px),
+            encode_jpeg(41, 23, px, 90),
+        ] {
+            let whole: ?Picture = decode(file)
+            let small: ?Picture = decode_smaller(file, 4)
+            testing::expect(whole != null && small != null)
+            if whole == null || small == null {
+                continue
+            }
+            testing::expect(small.width == 11 && small.height == 6)
+            for y in 0..<usize(6) {
+                for x in 0..<usize(11) {
+                    var sum: u32 = 0
+                    var count: u32 = 0
+                    for v in (y * 4)..<math::min(y * 4 + 4, 23) {
+                        for u in (x * 4)..<math::min(x * 4 + 4, 41) {
+                            sum += (whole.pixels[v * 41 + u] >> 8) & 0xFF
+                            count += 1
+                        }
+                    }
+                    let found: u32 = (small.pixels[y * 11 + x] >> 8) & 0xFF
+                    testing::expect(found == (sum + count / 2) / count)
+                }
+            }
+        }
+    }
 }
 
 test "a JPEG looks like what it was made of" {

@@ -9,7 +9,7 @@ public final class FontFile: @unchecked Sendable {
     /// The glyph of each letter, and how wide each glyph is.
     public let glyphs: [UInt32: UInt16], widths: [UInt16]
     let bytes: [UInt8], tables: [String: Int], lock = NSLock()
-    var cuts: [[Double]: FontCut] = [:], swaps: [String: [UInt16: UInt16]] = [:]
+    var cuts: [[Double]: FontCut] = [:], swaps: [String: [[UInt16: UInt16]]] = [:], joins: [String: Set<UInt16>] = [:]
 
     public init?(_ data: Data) {
         let bytes = [UInt8](data)
@@ -138,22 +138,32 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     }()
     lazy var cut: FontCut? = file.map { f in f.cut((descriptor.attributes[kCTFontVariationAttribute] as? NSDictionary).map { d in Dictionary(uniqueKeysWithValues: d.compactMap { k, v in (k as? AnyHashable).map { ($0, v) } }) } ?? descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any], size: size) }
     /// The features that somebody turned on, by their four letters.
-    private lazy var features: [String] = {
-        var on: [String] = []
+    private lazy var features: [String] = said.filter { $0.value != 0 }.map(\.tag)
+    /// The same with those turned off, as numbers.
+    lazy var wishes: [(tag: UInt32, value: UInt32)] = said.map { ($0.tag.utf8.reduce(0) { $0 << 8 | UInt32($1) }, $0.value) }
+    /// The letters that may look otherwise because of those beside them.
+    lazy var joiners: Set<UInt16> = {
+        guard let file else { return [] }
+        let all = file.joining(["liga", "clig", "calt", "rlig"].filter { tag in !said.contains { $0.tag == tag && $0.value == 0 } }, asked: features)
+        return all.isEmpty ? [] : Set(file.glyphs.filter { all.contains($0.value) && $0.key < 0x1_0000 }.map { UInt16($0.key) })
+    }()
+    private lazy var said: [(tag: String, value: UInt32)] = {
+        var on: [(tag: String, value: UInt32)] = []
         for one in descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? [] {
             func value(_ k: CFString) -> Any? { one[AnyHashable(k as NSString)] ?? one[AnyHashable(k as String)] }
-            let n = number(value(kCTFontOpenTypeFeatureValue)).map { Int($0) }
-            if let tag = value(kCTFontOpenTypeFeatureTag) as? String ?? (value(kCTFontOpenTypeFeatureTag) as? NSString).map({ $0 as String }), n ?? 1 != 0 { on.append(tag) }
-            // Apple's own number for how digits are spaced, and for each as wide as the others.
-            else if number(value(kCTFontFeatureTypeIdentifierKey)) == 6, number(value(kCTFontFeatureSelectorIdentifierKey)) == 0 { on.append("tnum") }
+            let n = number(value(kCTFontOpenTypeFeatureValue)).map { UInt32(max(0, $0)) }, kind = number(value(kCTFontFeatureTypeIdentifierKey)), which = number(value(kCTFontFeatureSelectorIdentifierKey))
+            if let tag = value(kCTFontOpenTypeFeatureTag) as? String ?? (value(kCTFontOpenTypeFeatureTag) as? NSString).map({ $0 as String }) { on.append((tag, n ?? 1)) }
+            // Apple's own numbers: digits as wide as each other, letters that are never one, and never changed by those beside them.
+            else if kind == 6, which == 0 { on.append(("tnum", 1)) } else if kind == 1, which == 3 { on += [("liga", 0), ("clig", 0)] } else if kind == 36, which == 1 { on.append(("calt", 0)) }
         }
         return on
     }()
     public var evenDigits: Bool { lock.withLock { features.contains("tnum") } }
+    private lazy var others: [[UInt16: UInt16]] = features.isEmpty ? [] : file?.others(features) ?? []
     /// The glyph for a letter, or the one that a feature has in its place.
     func glyph(_ c: UInt32) -> UInt16? {
         guard let file, var g = file.glyphs[c] else { return nil }
-        for one in features { if let other = file.others(one)[g] { g = other } }
+        for one in others { if let other = one[g] { g = other } }
         return g
     }
     /// What has the letters that this one lacks.

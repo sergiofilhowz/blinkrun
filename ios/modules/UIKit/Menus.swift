@@ -71,7 +71,7 @@ final class MenuStage: UIView {
         first.put(first.over, under: false)
         first.grow(from, goes: true)
         let s = source, back = Growth.back, slow = Frame.time
-        DispatchQueue.main.asyncAfter(deadline: .now() + back[0].at) {
+        Frame.after(back[0].at) {
             guard let s, s.away, Menus.now?.source !== s else { return }
             s.away = false
             // It comes to its place from where the drop was.
@@ -83,7 +83,7 @@ final class MenuStage: UIView {
             s.add(a, forKey: "menu position")
             s.add(o, forKey: "menu opacity")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Growth.leaving.last!.at) { [self] in removeFromSuperview() }
+        Frame.after(Growth.leaving.last!.at) { [self] in removeFromSuperview() }
     }
     private func add(_ p: MenuPanel) { panels.append(p); addSubview(p); setNeedsLayout() }
     override func layoutSubviews() { super.layoutSubviews(); place() }

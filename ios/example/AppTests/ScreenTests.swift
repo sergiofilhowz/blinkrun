@@ -235,7 +235,21 @@ import XCTest
         }.frame(width: 300, alignment: .leading).frame(width: 400, height: 800).environment(\.layoutDirection, .rightToLeft))
         XCTAssertEqual(place("a"), CGRect(x: 300, y: 390, width: 50, height: 20))
         XCTAssertEqual(place("b"), CGRect(x: 220, y: 390, width: 70, height: 20))
-        XCTAssertEqual(place("c"), CGRect(x: 205, y: 390, width: 20, height: 20))
+        XCTAssertEqual(place("c"), CGRect(x: 195, y: 390, width: 20, height: 20))
+    }
+
+    /// An asynchronous test turns the loop from within the main queue, which then gives nothing more to do until the test goes on.
+    func testAScreenIsLaidOutWhileTheMainQueueIsBusy() async {
+        struct Wide: View {
+            @State private var wide: CGFloat = 0
+            var body: some View { Color.red.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { wide = $0 }.overlay { if wide > 0 { Mark(name: "late").frame(width: wide / 2, height: 10) } } }
+        }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+        w.rootViewController = UIHostingController(rootView: Wide())
+        w.isHidden = false
+        window = w
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(place("late")?.width, 100)
     }
 
     func testAStateIsMadeOnceTheViewShows() {

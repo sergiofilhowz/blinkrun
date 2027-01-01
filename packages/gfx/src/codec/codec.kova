@@ -300,10 +300,10 @@ pub fn read_header(bytes: []u8) ?Header {
 // What a broken file still has shows, the rest is transparent.
 pub fn decode(bytes: []u8) ?Picture {
     if is_png(bytes) {
-        return decode_png(bytes)
+        return decode_png(bytes, 1)
     }
     if is_jpeg(bytes) {
-        return decode_jpeg(bytes)
+        return decode_jpeg(bytes, 1)
     }
     if is_webp(bytes) {
         return decode_webp(bytes)
@@ -322,6 +322,23 @@ pub fn decode(bytes: []u8) ?Picture {
         return decode_ico(bytes)
     }
     return null
+}
+
+// The same with each side so many times shorter, from 1 to 64. Of a PNG that isn't interlaced and
+// of a JPEG the px are never in memory all at once.
+pub fn decode_smaller(bytes: []u8, by: u32) ?Picture {
+    let times: u32 = math::clamp(by, 1, 64)
+    if is_png(bytes) {
+        return decode_png(bytes, times)
+    }
+    if is_jpeg(bytes) {
+        return decode_jpeg(bytes, times)
+    }
+    let whole: ?Picture = decode(bytes)
+    if whole == null || times == 1 {
+        return whole
+    }
+    return whole.gathered(times)
 }
 
 // All pictures of an animation, each whole.

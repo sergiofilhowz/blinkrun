@@ -77,7 +77,8 @@ import CoreGraphics
 }
 /// Over all the others, and only there for a finger where the keys are.
 private final class Glass: UIWindow {
-    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
+    /// Nor have the keys one once they are on their way out.
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { guard Keyboard.isThere else { return nil }; let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
 /// What stands at the bottom of the keyboard's window: the keys, or the app's own view in their place, and over them what the app wants there.
 private final class Stand: UIView {
@@ -350,7 +351,8 @@ final class KeysView: UIView {
         setNeedsDisplay()
     }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
-        let now = stays.flatMap { $0.open ? .write($0.rows[$0.row][$0.at]) : nil } ?? (pad == nil ? down : nil)
+        var now = pad == nil ? down : nil
+        if let h = stays, h.open { now = .write(h.rows[h.row][h.at]) }
         letGo()
         if let now { press(now) }
     }
@@ -422,7 +424,7 @@ final class KeysView: UIView {
         let t = traitCollection, dark = t.userInterfaceStyle == .dark, ink = CGColor(gray: dark ? 1 : 0, alpha: 1), ground = CGColor(gray: 1, alpha: dark ? 0.161 : 1)
         Looks.keys(into: list, bounds, dark: dark)
         if hasRow {
-            let ends: [CGFloat] = isLogin ? [30, 371] : [133.334, 267.334]
+            let ends: [CGFloat] = isLogin ? [30, 371] : [133, 267]
             for x in ends { list.fill(Looks.capsule(CGRect(x: x, y: 13, width: 1, height: 24)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.076 : 0.066))) }
         }
         if hasRow, isLogin {
@@ -436,8 +438,8 @@ final class KeysView: UIView {
                 if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(dark ? CGColor(gray: 1, alpha: 0.099) : CGColor(red: 242.0 / 255, green: 242.0 / 255, blue: 247.0 / 255, alpha: 1))); continue }
             }
             let isDown = k.does == down && !k.plain, blue = !isDown && k.does == .enter && Self.blue.contains(input?.returnKeyType ?? .default), on = k.does != .enter || input?.enablesReturnKeyAutomatically != true || input?.hasText == true
-            if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(blue && on ? CGColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1) : isDown ? pressed(k, dark) : ground)) }
-            let ink = blue && on ? CGColor(gray: 1, alpha: 1) : on ? ink : ink.copy(alpha: 0.3)!
+            if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(!on ? CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.398 : 0.152) : blue ? CGColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1) : isDown ? pressed(k, dark) : ground)) }
+            let ink = blue && on ? CGColor(gray: 1, alpha: 1) : on ? ink : ink.copy(alpha: 0.1)!
             switch k.does {
             case .shift: KeySign.shift(on: shift != .off, line: shift == .locked).draw(into: list, in: CGRect(x: k.r.midX - 10.33, y: k.r.midY - 8.17, width: 20, height: 17.33), ink)
             case .delete: KeySign.delete.draw(into: list, in: isPad ? CGRect(x: k.r.midX - 12, y: k.r.midY - 10.33, width: 24.67, height: 20.67) : CGRect(x: k.r.midX - 10.17, y: k.r.midY - 8.17, width: 20.67, height: 17.33), ink)

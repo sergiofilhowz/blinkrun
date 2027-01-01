@@ -36,13 +36,14 @@ public struct CAFrameRateRange: Equatable, Sendable {
     public static let `default` = CAFrameRateRange(minimum: 0, maximum: 0, preferred: 0)
 }
 
-open class CAAnimation: NSObject, CAAction, @unchecked Sendable {
+open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     open var timingFunction: CAMediaTimingFunction?, delegate: (any CAAnimationDelegate)?, isRemovedOnCompletion = true, preferredFrameRateRange = CAFrameRateRange.default
     open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = 0, speed: Float = 1, timeOffset: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
     public required override init() { super.init() }
     public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { (object as? CALayer)?.add(self, forKey: event) }
     /// A layer keeps a copy, as it does on an iPhone.
     func copied() -> CAAnimation { let new = Self(); fill(new); return new }
+    open func copy(with zone: NSZone?) -> Any { copied() }
     func fill(_ to: CAAnimation) {
         (to.timingFunction, to.delegate, to.isRemovedOnCompletion, to.preferredFrameRateRange) = (timingFunction, delegate, isRemovedOnCompletion, preferredFrameRateRange)
         (to.beginTime, to.duration, to.speed, to.timeOffset, to.repeatCount, to.repeatDuration, to.autoreverses, to.fillMode) = (beginTime, duration, speed, timeOffset, repeatCount, repeatDuration, autoreverses, fillMode)
@@ -101,7 +102,7 @@ public final class CATransaction: NSObject {
         guard let done = one.done else { return }
         // Once all that was set going in it has come to its end.
         nonisolated(unsafe) let end = done
-        if one.wait > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + one.wait) { end() } } else { done() }
+        if one.wait > 0 { Frame.after(one.wait) { end() } } else { done() }
     }
     static func waits(_ seconds: Double) { if !stack.isEmpty { stack[stack.count - 1].wait = max(stack[stack.count - 1].wait, seconds) } }
     public class func flush() { while !stack.isEmpty { commit() }; Frame.now() }

@@ -308,11 +308,6 @@ struct SheetsScreen: View {
             .onAppear { shown = true }
     }
 }
-#if BLINKRUN_IOS
-/// Not yet.
-enum SearchFieldPlacement { case automatic, navigationBarDrawer(displayMode: DisplayMode); enum DisplayMode { case always, automatic } }
-extension View { func searchable(text: Binding<String>, isPresented: Binding<Bool>? = nil, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View { self } }
-#endif
 struct SearchScreen: View {
     @State private var words = ""
     var body: some View { NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Search").searchable(text: $words, prompt: "Find a row") } }

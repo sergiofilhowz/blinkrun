@@ -252,6 +252,7 @@ extension AttributedString {
         enum Own: Hashable, Sendable { case normal, exact(CGFloat), times(CGFloat), lead(CGFloat) }
         let own: Own
         public static let normal = Self(own: .normal), variable = Self(own: .normal), tight = Self(own: .times(1.1)), loose = Self(own: .times(1.6))
+        @MainActor var pitch: TextLines.Pitch? { switch own { case .normal: nil; case .exact(let p): .exact(p); case .times(let k): .sizes(k, more: 0); case .lead(let more): .sizes(1, more: more) } }
         public static func exact(points: CGFloat) -> Self { Self(own: .exact(points)) }
         public static func multiple(factor: CGFloat) -> Self { Self(own: .times(factor)) }
         public static func leading(increase: CGFloat) -> Self { Self(own: .lead(increase)) }

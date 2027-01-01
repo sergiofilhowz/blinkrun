@@ -11,7 +11,10 @@ const VERSION: u32 = 1
 const HEADER_WORDS: usize = 6
 // Beyond this a length is taken for a mistake; a surface has at most as many px each way.
 const FARTHEST: f32 = 4_000_000.0
-const LARGEST_SIDE: u32 = 16384
+// A line of text that scrolls by is one picture, and much wider than it is high.
+const LARGEST_SIDE: u32 = 262144
+const MOST_PX: u64 = 1 << 28
+const LARGEST_TURNED: f32 = 4096.0
 
 pub enum ListError implements std::Error, std::Equality {
     // The bytes are no list.

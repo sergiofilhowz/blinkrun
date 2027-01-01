@@ -107,7 +107,7 @@ extension NSAttributedString {
         let under = Int(number(.underlineStyle)), through = Int(number(.strikethroughStyle))
         rule(under, ink(a[.underlineColor]).map { .color($0) } ?? main, y - CTFontGetUnderlinePosition(font), CTFontGetUnderlineThickness(font))
         let width = number(.strokeWidth)
-        if width <= 0 { font.write(units[range], pens: pens, x: x, y: y, ink: main, into: list) }
+        if width <= 0 { font.write(units[range], pens: pens, x: x, y: y, ink: main, spaced: number(.kern) != 0 || number(.tracking) != 0, into: list) }
         if width != 0 { font.write(units[range], pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
         rule(through, ink(a[.strikethroughColor]).map { .color($0) } ?? main, y - font.strike, CTFontGetUnderlineThickness(font))
         if shade != nil { list.restore() }

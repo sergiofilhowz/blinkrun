@@ -6,6 +6,17 @@ import std::simd
 
 const PNG_MARK: [8]u8 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
 
+// Where each pass of an interlaced picture starts, across and down, and how far apart its px are.
+const PASSES: [7][4]usize = [
+    [0, 0, 8, 8],
+    [4, 0, 8, 8],
+    [0, 4, 4, 8],
+    [2, 0, 4, 4],
+    [0, 2, 2, 4],
+    [1, 0, 2, 2],
+    [0, 1, 1, 2],
+]
+
 fn is_png(b: []u8) bool {
     return b.len() >= 8 && b[0..<8] == PNG_MARK
 }
@@ -195,24 +206,36 @@ fn (i: mut PngInfo)->read_clear(b: []u8) {
     }
 }
 
-fn decode_png(b: []u8) ?Picture {
+fn decode_png(b: []u8, by: u32) ?Picture {
     let file: ?PngFile = read_png(b)
     if file == null {
         return null
     }
-    return file.still(b)
+    return file.still(b, by)
 }
 
-fn (f: PngFile).still(b: []u8) ?Picture {
+fn (f: PngFile).still(b: []u8, by: u32) ?Picture {
     var info: PngInfo = f.info.clone()
     let tint: ?Tint = f.colors.tint(b, info.kind == 0 || info.kind == 4)
     info->settle(tint)
+    if !info.interlaced {
+        var turned: ?Tint = null
+        if info.kind != 3 {
+            turned = own tint
+        }
+        return info.read_rows(b, f.parts, info.width, info.height, by, turned)
+    }
     let picture: ?Picture = info.read_pixels(b, f.parts, info.width, info.height)
-    if picture == null || tint == null || info.kind == 3 {
-        return picture
+    if picture == null {
+        return null
     }
     var out: Picture = own picture
-    tint.turn_all(mut out.pixels)
+    if tint != null && info.kind != 3 {
+        tint.turn_all(mut out.pixels)
+    }
+    if by > 1 {
+        return out.gathered(by)
+    }
     return out
 }
 
@@ -229,7 +252,63 @@ fn (i: mut PngInfo)->settle(tint: ?Tint) {
     }
 }
 
+// So many bytes of a file are unpacked at a time.
+const PIECE: usize = 8192
+
+// Row after row, with no more than a few of them unpacked at once.
+fn (info: PngInfo).read_rows(
+    b: []u8,
+    parts: [][2]usize,
+    width: u32,
+    height: u32,
+    by: u32,
+    tint: ?Tint,
+) ?Picture {
+    if parts.len() == 0 {
+        return null
+    }
+    let size: usize = info.row_bytes(usize(width))
+    let back: usize = math::max(info.channels() * usize(info.depth) / 8, 1)
+    var z = inflate::Inflater.new(inflate::Wrapper.Deflate)
+    // The row before, when there is one, and what was unpacked after it
+    var raw = List<u8>.new()
+    var line = List<u32>.filled(usize(width), 0)
+    var all = Gathering.new(width, height, by)
+    for part in parts {
+        var from: usize = part[0]
+        for from < part[1] && all.rows < usize(height) {
+            let to: usize = math::min(from + PIECE, part[1])
+            let broken: bool = z->push(b[from..<to], mut raw).error != null
+            from = to
+            var at: usize = 0
+            if all.rows > 0 {
+                at = size + 1
+            }
+            for at + size + 1 <= raw.len() && all.rows < usize(height) {
+                let filter: u8 = raw[at]
+                unfilter(mut raw, at + 1, size, back, filter, all.rows > 0)
+                info.read_row(raw[(at + 1)..<(at + 1 + size)], mut line)
+                if tint != null {
+                    tint.turn_all(mut line)
+                }
+                all->push(line)
+                at += size + 1
+            }
+            if at > size + 1 {
+                raw->drop_first(at - size - 1)
+            }
+            if broken {
+                return all.out
+            }
+        }
+    }
+    return all.out
+}
+
 fn (info: PngInfo).read_pixels(b: []u8, parts: [][2]usize, width: u32, height: u32) ?Picture {
+    if !info.interlaced {
+        return info.read_rows(b, parts, width, height, 1, null)
+    }
     if parts.len() == 0 {
         return null
     }
@@ -246,21 +325,8 @@ fn (info: PngInfo).read_pixels(b: []u8, parts: [][2]usize, width: u32, height: u
         height: height,
         pixels: List<u32>.filled(usize(width) * usize(height), 0),
     }
-    if !info.interlaced {
-        info.read_pass(mut raw, 0, mut out, 0, 0, 1, 1)
-        return out
-    }
     var at: usize = 0
-    let starts: [7][4]usize = [
-        [0, 0, 8, 8],
-        [4, 0, 8, 8],
-        [0, 4, 4, 8],
-        [2, 0, 4, 4],
-        [0, 2, 2, 4],
-        [1, 0, 2, 2],
-        [0, 1, 1, 2],
-    ]
-    for s in starts {
+    for s in PASSES {
         at = info.read_pass(mut raw, at, mut out, s[0], s[1], s[2], s[3])
     }
     return out
@@ -488,7 +554,7 @@ fn png_frames(b: []u8) ?List<Frame> {
     }
     var out = List<Frame>.new()
     if !file.animated || file.frames.len() == 0 {
-        let still: ?Picture = file.still(b)
+        let still: ?Picture = file.still(b, 1)
         if still == null {
             return null
         }
@@ -529,7 +595,15 @@ fn png_frames(b: []u8) ?List<Frame> {
 
 // Compresses premultiplied px, fast. Without transparent ones there is no channel for alpha.
 pub fn encode_png(width: u32, height: u32, pixels: []u32) List<u8> {
-    let columns: usize = usize(width)
+    return encode_passes(width, height, pixels, false)
+}
+
+// The same in seven passes, from a coarse picture to the whole one.
+pub fn encode_interlaced_png(width: u32, height: u32, pixels: []u32) List<u8> {
+    return encode_passes(width, height, pixels, true)
+}
+
+fn encode_passes(width: u32, height: u32, pixels: []u32, interlaced: bool) List<u8> {
     let opaque: bool = is_opaque(pixels)
     let kind: u8
     let size: usize
@@ -540,40 +614,81 @@ pub fn encode_png(width: u32, height: u32, pixels: []u32) List<u8> {
         kind = 6
         size = 4
     }
-    let row: usize = columns * size
-    // Each row has its filter in front, and is told by what the one above it was, clear at first.
-    var filtered = List<u8>.filled((row + 1) * usize(height), 0)
-    var above = List<u8>.filled(row, 0)
-    var plain = List<u8>.filled(row, 0)
-    for y in 0..<usize(height) {
-        let line: []u32 = pixels[(y * columns)..<((y + 1) * columns)]
-        if opaque {
-            write_opaque(mut plain, line)
-        } else {
-            for x in 0..<columns {
-                let c: [4]u8 = u32.to_little_endian(divided(line[x]))
-                for k in 0..<4 {
-                    plain[x * 4 + k] = c[k]
-                }
-            }
+    var filtered = List<u8>.new()
+    filtered->reserve((usize(width) * size + 1) * usize(height))
+    if interlaced {
+        for s in PASSES {
+            add_pass(mut filtered, usize(width), usize(height), pixels, s, opaque)
         }
-        let to: usize = y * (row + 1)
-        filter_row(mut filtered[to..<(to + row + 1)], plain, above, size)
-        above = mem::replace(mut plain, own above)
+    } else {
+        add_pass(mut filtered, usize(width), usize(height), pixels, [0, 0, 1, 1], opaque)
     }
     var out = List<u8>.new()
     out->append(PNG_MARK)
     var header = List<u8>.new()
     header->append(u32.to_big_endian(width))
     header->append(u32.to_big_endian(height))
-    header->append([8, kind, 0, 0, 0])
+    header->append([8, kind, 0, 0, u8(interlaced)])
     add_chunk(mut out, "IHDR", header)
     add_chunk(mut out, "IDAT", deflate::zlib(filtered))
     add_chunk(mut out, "IEND", [])
     return out
 }
 
-fn write_opaque(to: mut []u8, line: []u32) {
+// The px that start at the first two of `pass` and are as far from each other as the last two say.
+// Each row has its filter in front, and is told by what the one above it was, clear at first.
+fn add_pass(
+    filtered: mut List<u8>,
+    width: usize,
+    height: usize,
+    pixels: []u32,
+    pass: [4]usize,
+    opaque: bool,
+) {
+    if pass[0] >= width || pass[1] >= height {
+        return
+    }
+    let size: usize
+    if opaque {
+        size = 3
+    } else {
+        size = 4
+    }
+    let columns: usize = (width - pass[0] + pass[2] - 1) / pass[2]
+    let rows: usize = (height - pass[1] + pass[3] - 1) / pass[3]
+    let row: usize = columns * size
+    var some = List<u32>.new()
+    var above = List<u8>.filled(row, 0)
+    var plain = List<u8>.filled(row, 0)
+    var ready = List<u8>.filled(row + 1, 0)
+    for y in 0..<rows {
+        let from: usize = (pass[1] + y * pass[3]) * width
+        let line: []u32 = pixels[from..<(from + width)]
+        if pass[2] == 1 {
+            write_line(mut plain, line, opaque)
+        } else {
+            some->clear()
+            for x in 0..<columns {
+                some->push(line[pass[0] + x * pass[2]])
+            }
+            write_line(mut plain, some, opaque)
+        }
+        filter_row(mut ready, plain, above, size)
+        filtered->append(ready[0..])
+        above = mem::replace(mut plain, own above)
+    }
+}
+
+fn write_line(to: mut []u8, line: []u32, opaque: bool) {
+    if !opaque {
+        for x in 0..<line.len() {
+            let c: [4]u8 = u32.to_little_endian(divided(line[x]))
+            for k in 0..<4 {
+                to[x * 4 + k] = c[k]
+            }
+        }
+        return
+    }
     for x in 0..<line.len() {
         let p: u32 = line[x]
         to[x * 3] = u8(p & 0xFF)
@@ -588,6 +703,9 @@ fn filter_row(to: mut []u8, row: []u8, above: []u8, back: usize) {
     let count: usize = row.len()
     if row == above {
         to[0] = 2
+        for i in 1..<(count + 1) {
+            to[i] = 0
+        }
         return
     }
     var same_left: usize = 0

@@ -51,6 +51,13 @@ import XCTest
         XCTAssertEqual(two.height, 2 * h, accuracy: 1)
     }
 
+    func testLettersStandApartAsATextAsks() {
+        func wide(_ looks: [NSAttributedString.Key: Any]) -> CGFloat { NSAttributedString(string: "apart", attributes: looks.merging([.font: UIFont.systemFont(ofSize: 17)]) { $1 }).size().width }
+        XCTAssertEqual(wide([.kern: 2]) - wide([:]), 10, accuracy: 0.01)
+        XCTAssertEqual(wide([.tracking: 3]) - wide([:]), 15, accuracy: 0.01)
+        XCTAssertEqual(wide([.kern: 2, .tracking: 3]), wide([.tracking: 3]), accuracy: 0.01)
+    }
+
     /// A limit of lines is all that is measured, however long the text is.
     func testALongTextIsMeasuredOnlyWhereItShows() {
         func size(_ t: String, _ lines: Int?) -> CGSize { UIHostingController(rootView: Text(t).font(.system(size: 16)).lineLimit(lines)).sizeThatFits(in: CGSize(width: 300, height: 1e9)) }

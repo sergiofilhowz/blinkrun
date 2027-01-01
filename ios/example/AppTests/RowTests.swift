@@ -13,7 +13,7 @@ import XCTest
         @State var mode: EditMode
         var body: some View {
             List {
-                Section { Text("Above") }
+                Section { Text("Above"); Text("Beside").swipeActions { Button("Send") { said.log.append("send") } } }
                 Section {
                     ForEach(rows, id: \.self) { i in Text("Row \(i)").swipeActions(edge: .leading) { Button("Pin") { said.log.append("pin \(i)") }.tint(.orange) } }
                         .onDelete { rows.remove(atOffsets: $0); said.log.append("delete") }
@@ -54,6 +54,33 @@ import XCTest
         XCTAssertEqual(said.log, ["move 1 5"])
         XCTAssertEqual(said.rows, [0, 2, 3, 4, 1, 5])
         XCTAssertEqual(try place("Row 1").y, to.y, accuracy: 0.5)
+    }
+    /// Near the end of what is seen the list goes by under the row, and more rows come.
+    func testAListScrollsUnderARowThatIsCarried() async throws {
+        final class Many { var rows = Array(0..<60) }
+        struct Long: View {
+            let many: Many
+            @State var rows = Array(0..<60)
+            var body: some View { List { ForEach(rows, id: \.self) { Text("Row \($0)") }.onMove { rows.move(fromOffsets: $0, toOffset: $1); many.rows = rows } }.environment(\.editMode, .constant(.active)) }
+        }
+        let many = Many()
+        window.rootViewController = UIHostingController(rootView: Long(many: many))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let from = try place("Row 1"), f = Finger(CGPoint(x: 402 - 43, y: from.y), in: window)
+        f.down()
+        for i in 1...10 { f.move(to: CGPoint(x: 402 - 43, y: from.y + (825 - from.y) * CGFloat(i) / 10)) }
+        try await Task.sleep(nanoseconds: 800_000_000)
+        f.move(to: CGPoint(x: 402 - 43, y: 500))
+        window.layoutIfNeeded()
+        let still = try place("Row 20").y
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(try place("Row 20").y, still, "away from the end it stands")
+        f.up()
+        let at = try XCTUnwrap(many.rows.firstIndex(of: 1))
+        XCTAssertGreaterThan(at, 14)
+        XCTAssertEqual(try place("Row 1").y, 500, accuracy: 27)
+        XCTAssertEqual(many.rows.filter { $0 != 1 }, Array(0..<60).filter { $0 != 1 })
     }
     func testARowIsCarriedUpAfterALongPress() async throws {
         let said = show(.inactive), from = try place("Row 3"), to = try place("Row 0"), f = Finger(from, in: window)
@@ -105,6 +132,19 @@ import XCTest
         Frame.stands = Frame.time + 2
         swipe(380, -360, at.y)
         XCTAssertEqual(said.log, ["pin 2", "delete"])
+    }
+    /// Each view that is said by itself is a row of its own.
+    func testRowsOfOneSectionArentOpenedTogether() throws {
+        let said = show(.inactive), above = try place("Above"), beside = try place("Beside")
+        swipe(380, -90, above.y)
+        Frame.stands = CACurrentMediaTime() + 2
+        let p = Pixels(window.screen.picture())
+        XCTAssertEqual(p.at(300, above.y - 20), p.at(300, beside.y - 20), "nothing to uncover, and nobody else's")
+        swipe(380, -90, beside.y)
+        Frame.stands = Frame.time + 2
+        let f = Finger(CGPoint(x: 350, y: beside.y), in: window)
+        f.down(); f.up()
+        XCTAssertEqual(said.log, ["send"])
     }
     func testALongSwipeDeletesARow() throws {
         let said = show(.inactive)

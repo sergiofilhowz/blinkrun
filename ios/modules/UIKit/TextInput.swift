@@ -562,7 +562,7 @@ extension UITextFieldDelegate {
     open func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero; return CGRect(x: r.minX, y: r.midY - s.height / 2, width: s.width, height: s.height) }
     open func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return CGRect(x: r.maxX - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height) }
     private func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
-    var vibrance: CGFloat?
+    @_spi(Modules) public var vibrance: CGFloat?
     private var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
     /// The room of the words, between what stands beside them.
     private func inner(_ r: CGRect) -> CGRect {

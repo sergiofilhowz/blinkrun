@@ -118,3 +118,22 @@ struct MoreScreen: View {
         .padding()
     }
 }
+/// What is taken out leaves a bar in its place.
+struct RedactedScreen: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("The quick brown fox jumps over the lazy dog, and then it goes home to sleep until the next day comes around.")
+            Text("Wide WWW iii").font(.headline)
+            Text("small ones").font(.caption)
+            Text("In the middle of a card, on two lines").multilineTextAlignment(.center).frame(width: 200)
+            Text("One line only").font(.largeTitle)
+            HStack { Image(systemName: "star"); Image(systemName: "star").font(.title); Image(systemName: "paperplane.fill").imageScale(.large); Label("Label", systemImage: "heart") }
+            Button("A button") {}
+            Button("Filled") {}.buttonStyle(.borderedProminent)
+            Toggle("Switch", isOn: .constant(true))
+            Text("Left in").unredacted()
+            Color.orange.frame(width: 60, height: 20)
+        }
+        .padding().redacted(reason: .placeholder)
+    }
+}

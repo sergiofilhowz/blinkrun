@@ -125,4 +125,35 @@ import XCTest
         XCTAssertIdentical(n.popViewController(animated: false), b)
         XCTAssertEqual(a.log.last, "did false")
     }
+
+    // MARK: Wheels
+
+    private final class Numbers: NSObject, UIPickerViewDataSource, UIPickerViewDelegate {
+        var picked: [Int] = []
+        func numberOfComponents(in v: UIPickerView) -> Int { 1 }
+        func pickerView(_ v: UIPickerView, numberOfRowsInComponent c: Int) -> Int { 40 }
+        func pickerView(_ v: UIPickerView, titleForRow r: Int, forComponent c: Int) -> String? { "\(r)" }
+        func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent c: Int) { picked.append(r) }
+    }
+    /// A finger anywhere on it turns it, and it stands at a row in the end. A tap brings a row to the middle.
+    func testAWheelComesToRestAtARow() async throws {
+        let v = UIPickerView(frame: CGRect(x: 0, y: 100, width: 402, height: 216)), all = Numbers()
+        (v.dataSource, v.delegate) = (all, all)
+        window.rootViewController!.view.addSubview(v)
+        window.layoutIfNeeded()
+        let f = Finger(CGPoint(x: 200, y: 280), in: window)
+        f.down()
+        for i in 1...6 { try await Task.sleep(nanoseconds: 16_000_000); f.move(to: CGPoint(x: 200, y: 280 - CGFloat(i) * 12)) }
+        f.up()
+        XCTAssertEqual(all.picked, [], "it still turns")
+        for _ in 0..<60 where all.picked.isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
+        let at = try XCTUnwrap(all.picked.first)
+        XCTAssertGreaterThan(at, 4)
+        XCTAssertEqual(v.selectedRow(inComponent: 0), at)
+        touch(200, 208 + 58)
+        for _ in 0..<20 where all.picked.count < 2 { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(all.picked, [at, at + 2])
+        touch(200, 208)
+        XCTAssertEqual(v.selectedRow(inComponent: 0), at + 2, "it is there already")
+    }
 }
