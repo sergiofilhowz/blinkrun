@@ -25,6 +25,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | fdlibm, © Sun Microsystems | `packages/jslib/src/fdlibm/fdlibm.kova` | [its own](#fdlibm) |
 | [Skia](https://skia.org) | Filling, strokes, blending, filters and noise: `packages/gfx/src`, `packages/paint` | [BSD-3-Clause](#skia) |
 | [FreeType](https://freetype.org) | The autohinter and its data (`packages/gfx/src/autofit`), the hinter of CFF fonts, by Adobe (`packages/gfx/src/sfnt/cff_hints.kova`) | [FreeType](#freetype) |
+| Adobe's [glyph list](https://github.com/adobe-type-tools/agl-aglfn) and its measures of the 14 fonts that every reader of PDF has | Names, codes and widths of letters in files of PDF, rewritten as Swift: `ios/modules/CoreGraphics/PDFNames.swift` | [BSD-3-Clause, and its own](#adobe) |
 | [Skrifa](https://github.com/googlefonts/fontations) | The interpreter for the instructions of TrueType: `packages/gfx/src/sfnt/bytecode.kova` | [MIT](#skrifa) |
 | [HarfBuzz](https://github.com/harfbuzz/harfbuzz) | The joining of Arabic letters and the order of shaping: `packages/gfx/src/shape` | [Old MIT](#harfbuzz) |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | WebP: `packages/gfx/src/codec/webp*.kova` | [BSD-3-Clause](#libwebp) |
@@ -1505,6 +1506,48 @@ FreeType Project License as well as those provided in this section,
 and you accept them fully.
 ```
 
+## Adobe
+
+The glyph list (`glyphlist.txt`, `aglfn.txt`, `zapfdingbats.txt`), Copyright 2002-2019 Adobe (http://www.adobe.com/):
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+Neither the name of Adobe nor the names of its contributors may be
+used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The measures of the fonts (AFM), Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All Rights Reserved. Only the widths of
+letters are kept, in another form:
+
+This file and the 14 PostScript(R) AFM files it accompanies may be used, copied, 
+and distributed for any purpose and without charge, with or without modification, 
+provided that all copyright notices are retained; that the AFM files are not 
+distributed without this file; that all modifications to this file or any of 
+the AFM files are prominently noted in the modified file(s); and that this 
+paragraph is not modified. Adobe Systems has no responsibility or obligation 
+to support the use of the AFM files.
+
 ## Skrifa
 
 MIT (or Apache 2.0).
@@ -1881,8 +1924,7 @@ notice and this notice are preserved.
 Portuguese (`hyph-pt.tex`):
 
 ```text
-Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida,
-2024 Leonardo Araujo and Aline Benevides
+Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions
@@ -1912,14 +1954,11 @@ WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
-British English, German, French, Spanish, Italian (which also has another licence to choose) and Dutch:
+British English, French, Italian (which also has another licence to choose), Dutch, Danish, Greek, Slovak, Ukrainian and Polish:
 
 ```text
 Copyright (C) 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal
-Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer,
-Gisbert W. Selke, Tobias Wendorf, Keno Wehr
 Copyright (C) 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer
-Copyright (C) 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX
 Copyright (C) 2008-2011 Claudio Beccari
 Copyright (C) 1996 Piet Tutelaers
 Copyright (C) 1994 Frank Jensen
@@ -2002,12 +2041,14 @@ Copyright (C) 1986, 1988, 1989 Kauko Saarinen
 Patterns may be freely distributed
 ```
 
-Catalan, Russian and Swedish (`hyph-ca.tex`, `hyph-ru.tex`, `hyph-sv.tex`) are under the [LaTeX Project Public License](https://www.latex-project.org/lppl/), version 1.2 or later. What is here is changed, in its form and not in its patterns; the files as their authors made them are in [hyph-utf8](https://github.com/hyphenation/tex-hyphen/tree/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex).
+Catalan, Russian, Swedish, and German and Spanish as they were in May 2010 (`hyph-ca.tex`, `hyph-ru.tex`, `hyph-sv.tex`, `hyph-de-1996.tex`, `hyph-es.tex`) are under the [LaTeX Project Public License](https://www.latex-project.org/lppl/), version 1.2 or later; the last two version 1 or later. What is here is changed, in its form and not in its patterns; the files as their authors made them are in [hyph-utf8](https://github.com/hyphenation/tex-hyphen/tree/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex).
 
 ```text
 Copyright (C) December 1991-January 1995, July 2003 Gonçal Badenes
 Copyright (C) 1999-2003 Alexander I. Lebedev
 Copyright (C) 1994 Jan Michael Rynning
+Copyright (C) 2007, 2008 Werner Lemberg
+Copyright (C) 1993, 1997 Javier Bezos, 2001-2009 Javier Bezos and CervanTeX, parts Francesc Carmona
 ```
 
 ## SCOWL

@@ -383,8 +383,8 @@ fn (r: mut Runner)->meta_of(info: u64) u64 {
 // ---- found by name ----
 
 // Puts the method of an object that has this name at `out`, as a function
-// `(AnyObject, Any?, Any?) -> Any?`: 0 a method, 1 reads a variable, 2 writes it. Whether there is
-// one.
+// `(AnyObject, Any?, Any?) -> Any?`: 0 a method, 1 reads a variable, 2 writes it, 3 a method that
+// is given one more. Whether there is one.
 fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 {
     let made: u64 = r->message_of(raw::get64(object), name, what)
     if made == 0 {
@@ -403,14 +403,16 @@ fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
     }
     var at: u32 = r.m.info_types.get(info) ?? 0
     for at != 0 {
-        let decl: u32 = r.m.w->objc_member(r.m.decl_of(at), name, what != 0)
+        let decl: u32 = r.m.w->objc_member(r.m.decl_of(at), name, what == 1 || what == 2)
         if decl != 0 {
             let any: u32 = r.m.w->optional(lang::T_ANY)
             let object_type: u32 = r.m.w->any_of(r.m.w.core_type(lang::W_BIG_ANY_OBJECT))
-            let type: u32 = r.m.w->function(
-                0,
-                List<u32>.from([any, 0, object_type, 0, any, 0, any, 0]),
-            )
+            var takes = List<u32>.from([any, 0, object_type, 0, any, 0, any, 0])
+            if what == 3 {
+                takes->push(any)
+                takes->push(0)
+            }
+            let type: u32 = r.m.w->function(0, own takes)
             let id: u32 = r.m->instance(
                 make::Key{
                     kind: make::Ik.Message,

@@ -525,7 +525,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         if at == 0 {
             at = node
         }
-        let text: String = w.s.wrong.clone()
+        let text: String = w.in_words(at, w.s.wrong.clone())
         w->problem(at, text)
         return T_ERROR
     }
@@ -562,7 +562,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         w->undo(all)
-        w->problem(at, text)
+        w->problem(at, w.in_words(at, text))
         return T_ERROR
     }
     for i, to in best.binds {
@@ -586,7 +586,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         out = T_ERROR
     }
     if w.s.keyed {
-        w->check_keys()
+        w->check_keys(best.notes)
     }
     for i in 0..<w.s.hidden.len() {
         let one: [2]u32 = w.s.hidden[i]
@@ -628,28 +628,15 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
 
 // Whether what the dictionaries of this expression have for keys can be one, and what its key paths
 // have for an index.
-fn (w: mut Program)->check_keys() {
+fn (w: mut Program)->check_keys(notes: []Note) {
     let hashable: u32 = w.core_type(W_BIG_HASHABLE)
+    for n in notes {
+        if n.what == Nt.Pick && w.node(n.node).kind == Nk.PathIndex {
+            w->check_indices(n)
+        }
+    }
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
-        if c.kind == Ck.Member && c.d != 0 && w.node(c.node).kind == Nk.PathIndex {
-            let call: CallInfo = w.s.calls[usize(c.d) - 1]
-            for k in 0..<usize(call.count) {
-                let whole: u32 = w->solved(w.s.args[usize(call.first) + k].type)
-                let index: u32 = w->reduce(whole, w.env)
-                if (
-                    !w.types.has(index, HAS_VAR | HAS_ERROR)
-                    && !w->satisfies(index, hashable, w.env)
-                ) {
-                    let text: String = w->show_type(index)
-                    w->problem(
-                        c.node,
-                        "subscript index of type `${text}` in a key path must be Hashable",
-                    )
-                }
-            }
-            continue
-        }
         if c.kind != Ck.Literal || c.b != LIT_DICTIONARY {
             continue
         }
@@ -660,6 +647,27 @@ fn (w: mut Program)->check_keys() {
         let key: u32 = w->reduce(w.types.part(type, 0), w.env)
         if !w->satisfies(key, hashable, w.env) {
             w->problem(c.node, "`${w->show_type(key)}` doesn't conform to `Hashable`")
+        }
+    }
+}
+
+// A key path keeps what a subscript takes, as the subscript has it, what nobody gave it as well.
+fn (w: mut Program)->check_indices(pick: Note) {
+    let hashable: u32 = w.core_type(W_BIG_HASHABLE)
+    let g: u32 = w->generics_of(pick.a)
+    let said: u32 = w->type_of(pick.a)
+    let whole: u32 = w->solved(w->substitute(said, g, w->solved(pick.b), w.env))
+    if w.types.kind(whole) != Kd.Function {
+        return
+    }
+    for i in 0..<w.types.arity(whole) {
+        let index: u32 = w->reduce(w.types.param(whole, i), w.env)
+        if !w.types.has(index, HAS_VAR | HAS_ERROR) && !w->satisfies(index, hashable, w.env) {
+            let text: String = w->show_type(index)
+            w->problem(
+                pick.node,
+                "subscript index of type `${text}` in a key path must be Hashable",
+            )
         }
     }
 }
@@ -1083,7 +1091,12 @@ fn (w: mut Program)->main_statements(node: u32) {
     for i in 0..<w.p.tree.count(list) {
         let one: u32 = w.p.tree.item(list, i)
         match w.node(one).kind {
-            Nk.Var, Nk.Function, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Macro => {}
+            Nk.Function, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Macro => {}
+            Nk.Var => {
+                if w.names_nothing(one) {
+                    at = w->statement(one, at, mut f)
+                }
+            }
             _ => at = w->statement(one, at, mut f)
         }
     }
@@ -1309,6 +1322,11 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         type = w->solve(over, goal, scope)
     }
     var element: u32 = T_ERROR
+    if w.types.kind(type) == Kd.Each {
+        // `for x in repeat each t`: once for each type of the pack
+        w.log->push(Note{ what: Nt.Type, how: 0, node: node, a: w.types.at(type).a, b: 0, c: 0 })
+        return w->for_inside(record, pattern, w.types.at(type).a, flags, scope)
+    }
     if type != T_ERROR {
         element = w->member_type(type, W_BIG_ELEMENT, w.env)
         if w.types.kind(type) == Kd.Any {
@@ -1346,6 +1364,17 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
             w->throws(error)
         }
     }
+    return w->for_inside(record, pattern, element, flags, scope)
+}
+
+// The names that a `for` has for one element, and its `where`.
+fn (w: mut Program)->for_inside(
+    record: u32,
+    pattern: u32,
+    element: u32,
+    flags: u32,
+    scope: u32,
+) u32 {
     var inside: u32 = scope
     if (flags & 1) != 0 {
         inside = w->pattern(pattern, element, scope, false, 0)
@@ -1398,7 +1427,7 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                 if inner == 0 {
                     if type != T_ERROR {
                         let text: String = w->show_type(type)
-                        w->problem(node, "`${text}` isn't optional")
+                        w->problem(node, w.said_bare(node, text))
                     }
                     inner = type
                 }
@@ -2182,7 +2211,10 @@ fn (w: mut Program)->write(notes: []Note) {
         match n.what {
             Nt.Type => w.facts[at].type = n.a
             Nt.Pick, Nt.Operator => {
-                w->check_available(n.a, n.node, w.s.ctx)
+                if n.b != 0 || w.decl(n.a).kind != Dk.Case {
+                    // (A pattern may name a case that nobody can make.)
+                    w->check_available(n.a, n.node, w.s.ctx)
+                }
                 let id: u32 = u32(w.picks.len())
                 w.picks->push(Pick{ decl: n.a, pack: n.b, base: n.c, next: 0, how: n.how })
                 if w.facts[at].pick == 0 {
@@ -2645,7 +2677,7 @@ fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
         if i >= w.first_own(decl) && w.mentions_param(p.type, one) {
             args->push(w->new_var(p.value))
         } else {
-            args->push(w.types->make(Kd.Param, one, []))
+            args->push(w->own_arg(one))
         }
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)

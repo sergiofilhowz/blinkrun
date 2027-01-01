@@ -26,9 +26,11 @@ final class Hairline: UIView {
     /// Says when what is in it may need another height.
     final class Room: UIView { weak var cell: UITableViewCell?; override func grew() { cell?.sizes() } }
     private let room = Room()
-    public let reuseIdentifier: String?
+    public internal(set) var reuseIdentifier: String?
     public var contentView: UIView { room }
     private let style: CellStyle
+    /// What a tap on it, or on the button at its end, leads to in a storyboard
+    var leads: BoardSegue?, asks: BoardSegue?
     public init(style: CellStyle, reuseIdentifier r: String?) {
         (self.style, reuseIdentifier) = (style, r)
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
@@ -45,7 +47,16 @@ final class Hairline: UIView {
         addSubview(room)
         isOpaque = false
     }
-    public required init?(coder: NSCoder) { unready("a cell out of a nib") }
+    public required init?(coder: NSCoder) {
+        (style, reuseIdentifier) = (coder.nib?.cellStyle ?? .default, coder.nib?.at["reuseIdentifier"])
+        super.init(coder: coder)
+        room.cell = self
+        room.frame = bounds
+        addSubview(room)
+        isOpaque = false
+        coder.nib?.read(self)
+    }
+    func takes(_ w: UILabel?, _ m: UILabel?, _ p: UIImageView?) { (words, more, picture) = (w, m, p) }
     open func prepareForReuse() {}
 
     // MARK: Words and picture
@@ -487,14 +498,15 @@ extension Looks {
 // MARK: Over and under a section
 
 @MainActor @preconcurrency open class UITableViewHeaderFooterView: UIView {
-    public let reuseIdentifier: String?, contentView = UIView()
+    public internal(set) var reuseIdentifier: String?
+    public let contentView = UIView()
     public init(reuseIdentifier r: String?) {
         reuseIdentifier = r
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 28))
         addSubview(contentView)
         isOpaque = false
     }
-    public required init?(coder: NSCoder) { unready("a header out of a nib") }
+    public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); sendSubviewToBack(contentView); isOpaque = false }
     open func prepareForReuse() {}
     weak var table: UITableView?
     /// Whether it is under the section, and whether the table made it, for a title.

@@ -1,0 +1,18 @@
+3 4 5 3 7 Ring<3, Int>
+40
+[5.0, 14.0, 14.0, 50.0] Matrix<2, 2> Matrix<3, 2>
+4 2
+[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+0.0
+4 by 4
+Matrix<5, 5>
+9 Ring<9, Int>
+6 node([main.Tree<3>.leaf])
+8 9 4 Box<8>
+-5 Neg<-5> false true
+true false
+6 2 InlineArray<2, InlineArray<3, Int>>
+21
+20
+2
+exit 0

@@ -1,0 +1,47 @@
+import std::testing
+
+fn asked(kind: u8, name: String) List<u8> {
+    var all = List<u8>.from([kind])
+    all->append(name.bytes())
+    return symbol(all)
+}
+
+// A number of a measure, in 16384ths of the letters' size
+fn number(answer: []u8, i: usize) i32 {
+    let at: usize = 3 + 4 * i
+    return i32.wrap(
+        u32(answer[at])
+        | (u32(answer[at + 1]) << 8)
+        | (u32(answer[at + 2]) << 16)
+        | (u32(answer[at + 3]) << 24),
+    )
+}
+
+test "a symbol is found by its name, and says how much room it takes" {
+    for name in ["0.circle", "circle", "star.fill", "xmark", "zzz"] {
+        let answer: List<u8> = asked(0, name)
+        testing::expect(answer.len() == 3 + 15 * 4)
+        testing::expect(answer[0] == 1)
+        // The usual weight's width, in letters of 1 em
+        let width: i32 = number(answer, 5)
+        testing::expect(width > 8000 && width < 30000)
+    }
+}
+
+test "a name of before leads to the one of now" {
+    let answer: List<u8> = asked(0, "doc")
+    testing::expect(answer[0] == 2)
+    testing::expect(String.over(answer[1..]) == "document")
+}
+
+test "what is no symbol has no answer" {
+    for name in ["", "circl", "circles", "no.such.symbol", "~", "!"] {
+        testing::expect(asked(0, name).len() == 0)
+    }
+}
+
+test "a drawing comes as it was written" {
+    let answer: List<u8> = asked(1, "exclamationmark")
+    testing::expect(String.over(answer) == "M 7 6 L 7 58 w 1.4 M 7 86 V 86.1 w 1.9 ")
+    testing::expect(asked(1, "no.such.symbol").len() == 0)
+}

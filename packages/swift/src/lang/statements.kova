@@ -289,13 +289,13 @@ fn (p: Parser).version(i: usize) u32 {
     var minor: u32 = 0
     var at: usize = i
     for p.byte(at) >= '0' && p.byte(at) <= '9' {
-        major = major * 10 + u32(p.byte(at) - '0')
+        major = (major * 10 + u32(p.byte(at) - '0')) % 65536
         at += 1
     }
     if p.byte(at) == '.' {
         at += 1
         for p.byte(at) >= '0' && p.byte(at) <= '9' {
-            minor = minor * 10 + u32(p.byte(at) - '0')
+            minor = (minor * 10 + u32(p.byte(at) - '0')) % 256
             at += 1
         }
     }

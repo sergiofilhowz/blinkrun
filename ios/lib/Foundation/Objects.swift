@@ -257,9 +257,10 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
     public convenience init(value: Float) { self.init(kind: "f", bits: Double(value).bitPattern) }
     public convenience init(value: Double) { self.init(kind: "d", bits: value.bitPattern) }
     public convenience init(value: CGFloat) { self.init(value: Double(value)) }
-    public required convenience init(integerLiteral value: Int) { self.init(value: value) }
-    public required convenience init(floatLiteral value: Double) { self.init(value: value) }
-    public required convenience init(booleanLiteral value: Bool) { self.init(value: value) }
+    // (`[1].map(NSNumber.init)` means `init(value:)`.)
+    @_disfavoredOverload public required convenience init(integerLiteral value: Int) { self.init(value: value) }
+    @_disfavoredOverload public required convenience init(floatLiteral value: Double) { self.init(value: value) }
+    @_disfavoredOverload public required convenience init(booleanLiteral value: Bool) { self.init(value: value) }
     public required convenience init(bytes: UnsafeRawPointer, objCType type: UnsafePointer<Int8>) {
         switch UInt8(bitPattern: type.pointee) {
         case 66: self.init(value: bytes.load(as: UInt8.self) != 0)

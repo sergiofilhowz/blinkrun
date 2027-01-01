@@ -5,7 +5,7 @@ import CoreGraphics
 
 @MainActor @preconcurrency open class UIStepper: UIControl {
     public override init(frame: CGRect) { super.init(frame: CGRect(origin: frame.origin, size: Looks.stepperSize)) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// It is as large as it is, whatever it is told.
     open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(origin: newValue.origin, size: Looks.stepperSize) } }
     private var now = 0.0, least = 0.0, most = 100.0
@@ -76,7 +76,7 @@ import CoreGraphics
     private var high: CGFloat { progressViewStyle == .bar ? 8 / 3.0 : 4 }
     /// It is never higher than it is.
     open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(x: newValue.minX, y: newValue.minY, width: newValue.width, height: high) } }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var progressViewStyle = Style.default { didSet { if progressViewStyle != oldValue { let f = frame; frame = f; invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
     private var part_: Float = 0, chase = Chase(0, 16)
     open var progress: Float { get { part_ } set { setProgress(newValue, animated: false) } }
@@ -126,7 +126,7 @@ import CoreGraphics
     @_foreign public nonisolated enum BackgroundStyle: Int, Sendable { case automatic, prominent, minimal }
     @_foreign public nonisolated enum Direction: Int, Sendable { case natural, leftToRight, rightToLeft, topToBottom, bottomToTop }
     public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var many = 0, now = 0, first = 0, own: [Int: UIImage] = [:], ownNow: [Int: UIImage] = [:]
     open var numberOfPages: Int { get { many } set { many = max(0, newValue); now = max(0, min(many - 1, now)); hides(); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
     open var currentPage: Int { get { now } set { now = max(0, min(many - 1, newValue)); setNeedsDisplay() } }
