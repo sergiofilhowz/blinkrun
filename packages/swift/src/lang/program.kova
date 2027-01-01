@@ -1,4 +1,5 @@
 import std
+import std::math
 import std::stack
 import swiftc::cc
 
@@ -286,6 +287,63 @@ pub struct Fact {
     pub flags: u32,
 }
 
+// An expression whose types took long to find
+pub struct Slow {
+    pub node: u32,
+    // In nanoseconds
+    pub took: u64,
+}
+
+const NO_FACT: Fact = Fact{ type: 0, pick: 0, flags: 0 }
+
+// Of most nodes nothing is ever said: they are of what a module declares, and only bodies that are
+// used are looked at. So there is room for some nodes next to each other once one of them has a
+// fact.
+pub struct Facts {
+    count: usize,
+    // For so many nodes at a time where their facts are, + 1, or 0
+    places: List<u32>,
+    all: List<Fact>,
+}
+
+const TOGETHER: usize = 64
+
+fn Facts.new() Facts {
+    return Facts{ count: 0, places: List<u32>.new(), all: List<Fact>.new() }
+}
+
+// How many nodes may have one
+pub fn (f: Facts).len() usize {
+    return f.count
+}
+
+pub fn (f: Facts).at(node: u32) Fact {
+    let n: usize = usize(node)
+    let place: u32 = f.places[n / TOGETHER]
+    if place == 0 {
+        return NO_FACT
+    }
+    return f.all[usize(place) - 1 + n % TOGETHER]
+}
+
+fn (f: mut Facts)->of(node: u32) mut Fact in f {
+    let n: usize = usize(node)
+    if f.places[n / TOGETHER] == 0 {
+        f.places[n / TOGETHER] = u32(f.all.len()) + 1
+        for _ in 0..<TOGETHER {
+            f.all->push(NO_FACT)
+        }
+    }
+    return f.all[usize(f.places[n / TOGETHER]) - 1 + n % TOGETHER]
+}
+
+fn (f: mut Facts)->reach(count: usize) {
+    f.count = math::max(f.count, count)
+    for f.places.len() * TOGETHER < f.count {
+        f.places->push(0)
+    }
+}
+
 // The optional that is here is unwrapped: `T!`
 pub const FACT_FORCED: u32 = 1
 
@@ -439,7 +497,10 @@ pub struct Program {
     // What was found of the body that is being checked
     log: List<Note>,
     // What is known of each node of the tree, once its body is checked
-    pub facts: List<Fact>,
+    pub facts: Facts,
+    // Expressions that took so many nanoseconds are kept, if it isn't 0.
+    pub slow_from: u64,
+    pub slow: List<Slow>,
     pub picks: List<Pick>,
     // declaration and number: what a `some` type of its is
     pub hidden: Map<u64, u32>,
@@ -632,7 +693,9 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         checked: List<Checked>.new(),
         checked_at: Map<u64, u32>.new(),
         log: List<Note>.new(),
-        facts: List<Fact>.new(),
+        facts: Facts.new(),
+        slow_from: 0,
+        slow: List<Slow>.new(),
         picks: List<Pick>.new(),
         hidden: Map<u64, u32>.new(),
         wrappers: Map<u32, u32>.new(),

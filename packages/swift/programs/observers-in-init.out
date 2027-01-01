@@ -1,0 +1,44 @@
+-- 1
+did 3
+did 4
+did 5
+s 1
+s 7
+s 8
+-- 2
+did 3 4
+did 4 5
+did 5 2
+-- 3
+will 8
+s 7
+will 2
+s 8
+-- 4
+k4 [1, 2]
+did 4 9
+k4 [1, 2, 3]
+did 9 5
+z
+did 5 6
+-- 5
+did 4
+true
+did 4
+did 9
+-- 6
+did 1 5
+did 5 6
+-- 7
+did 1 5
+B7 5
+-- 8
+-- 9
+did 4 3
+-- 10
+z 4
+z 5
+-- 11
+will [1]
+did [1]
+exit 0

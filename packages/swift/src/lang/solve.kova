@@ -285,6 +285,8 @@ pub struct Solver {
     written: usize,
     // The search of such a group has just begun.
     entered: bool,
+    // What was found last only goes together in an `Any` that nobody asked for.
+    in_any: bool,
     // The first thing that went wrong on the way that got furthest
     wrong_node: u32,
     wrong: String,
@@ -332,6 +334,9 @@ pub struct Solver {
     backward: bool,
     // What is solved goes to a type that is said
     goes: bool,
+    // It is a default value that is to say what type parameters are: that a `T: Base` is a `Base`
+    // is no answer.
+    says: bool,
     pub scope: u32,
     pub ctx: u32,
     // Where the statement of `ctx` that is being looked at begins; 0: none of them
@@ -375,6 +380,7 @@ pub fn Solver.new(base: u32) Solver {
         solved: List<Solved>.new(),
         written: 0,
         entered: false,
+        in_any: false,
         wrong_node: 0,
         wrong: "",
         wrong_kind: false,
@@ -399,6 +405,7 @@ pub fn Solver.new(base: u32) Solver {
         voids: false,
         backward: false,
         goes: false,
+        says: false,
         scope: 0,
         ctx: 0,
         place: 0,

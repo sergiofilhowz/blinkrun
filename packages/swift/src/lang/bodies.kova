@@ -1,4 +1,5 @@
 import std::mem
+import swiftc::raw
 
 // Bodies: their statements in order, each expression solved by itself, and what is found of them
 // written down.
@@ -643,6 +644,19 @@ fn (w: mut Program)->solve_name(node: u32, name: u32, scope: u32) u32 {
 
 // Goes through all that was asked for, and notes what comes of it. The type that `type` stands for.
 fn (w: mut Program)->finish(node: u32, type: u32) u32 {
+    if w.slow_from == 0 {
+        return w->find_types(node, type)
+    }
+    let from: u64 = raw::clock(false)
+    let out: u32 = w->find_types(node, type)
+    let took: u64 = raw::clock(false) - from
+    if took >= w.slow_from {
+        w.slow->push(Slow{ node: node, took: took })
+    }
+    return out
+}
+
+fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
     if w.s.wrong.len() > 0 {
         // It is wrong whatever the types turn out to be.
         var at: u32 = w.s.wrong_node
@@ -2555,10 +2569,7 @@ fn (w: mut Program)->begin_body(decl: u32) {
 
 // Writes what was found where the nodes are.
 fn (w: mut Program)->end_body() {
-    if w.facts.len() < w.p.tree.nodes.len() {
-        let count: usize = w.p.tree.nodes.len() - w.facts.len()
-        w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
-    }
+    w.facts->reach(w.p.tree.nodes.len())
     if w.sunk != 0 {
         // What goes through it now would go as deep.
         w.log->clear()
@@ -2584,10 +2595,9 @@ fn (w: mut Program)->end_body() {
 fn (w: mut Program)->write(notes: []Note) {
     for i in 0..<notes.len() {
         let n: Note = notes[i]
-        let at: usize = usize(n.node)
         w->keep_place(n)
         match n.what {
-            Nt.Type => w.facts[at].type = n.a
+            Nt.Type => w.facts->of(n.node).type = n.a
             Nt.Pick, Nt.Operator => {
                 if n.b != 0 || w.decl(n.a).kind != Dk.Case {
                     // (A pattern may name a case that nobody can make.)
@@ -2596,12 +2606,12 @@ fn (w: mut Program)->write(notes: []Note) {
                 let id: u32 = u32(w.picks.len())
                 w.picks->push(Pick{ decl: n.a, pack: n.b, base: n.c, next: 0, how: n.how })
                 if n.a != 0 && n.how != HOW_ITEM && !w.can_set(n.a) {
-                    w.facts[at].flags |= FACT_SEALED
+                    w.facts->of(n.node).flags |= FACT_SEALED
                 }
-                if w.facts[at].pick == 0 {
-                    w.facts[at].pick = id
+                if w.facts.at(n.node).pick == 0 {
+                    w.facts->of(n.node).pick = id
                 } else {
-                    var last: u32 = w.facts[at].pick
+                    var last: u32 = w.facts.at(n.node).pick
                     for w.picks[usize(last)].next != 0 {
                         last = w.picks[usize(last)].next
                     }
@@ -2610,34 +2620,34 @@ fn (w: mut Program)->write(notes: []Note) {
             }
             Nt.Body => {
                 if w.checked[usize(n.a)].builder != 0 {
-                    w.facts[at].flags |= FACT_BUILT
+                    w.facts->of(n.node).flags |= FACT_BUILT
                 }
                 let inner: List<Note> = w.checked[usize(n.a)].notes.clone()
                 w->write(inner)
             }
-            Nt.Function => w.facts[at].flags |= FACT_FUNCTION
+            Nt.Function => w.facts->of(n.node).flags |= FACT_FUNCTION
             Nt.Local => {
                 w.picks->push(
                     Pick{
                         decl: n.a,
                         pack: 0,
                         base: u32(n.how),
-                        next: w.facts[at].pick,
+                        next: w.facts.at(n.node).pick,
                         how: HOW_LOCAL,
                     },
                 )
-                w.facts[at].pick = u32(w.picks.len()) - 1
+                w.facts->of(n.node).pick = u32(w.picks.len()) - 1
             }
-            Nt.Forced => w.facts[at].flags |= FACT_FORCED
-            Nt.Splat => w.facts[at].flags |= FACT_SPLAT
+            Nt.Forced => w.facts->of(n.node).flags |= FACT_FORCED
+            Nt.Splat => w.facts->of(n.node).flags |= FACT_SPLAT
             Nt.Does => w->keep_effects(n)
             Nt.Later => {
-                w.facts[at].flags |= FACT_LATER
+                w.facts->of(n.node).flags |= FACT_LATER
                 if (u32(n.how) & EFFECT_THROWS) != 0 {
-                    w.facts[at].flags |= FACT_LATER_THROWS
+                    w.facts->of(n.node).flags |= FACT_LATER_THROWS
                 }
                 if (u32(n.how) & EFFECT_ASYNC) != 0 {
-                    w.facts[at].flags |= FACT_LATER_WAITS
+                    w.facts->of(n.node).flags |= FACT_LATER_WAITS
                 }
             }
             Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place => {}
@@ -2646,12 +2656,11 @@ fn (w: mut Program)->write(notes: []Note) {
 }
 
 fn (w: mut Program)->keep_effects(n: Note) {
-    let at: usize = usize(n.node)
     if (u32(n.how) & EFFECT_ASYNC) != 0 {
-        w.facts[at].flags |= FACT_WAITS
+        w.facts->of(n.node).flags |= FACT_WAITS
     }
     if (u32(n.how) & EFFECT_THROWS) != 0 && !w.is_never(n.a) {
-        w.facts[at].flags |= FACT_THROWS
+        w.facts->of(n.node).flags |= FACT_THROWS
         if w->said_error(n.a) != 0 {
             w.errors->put(n.node, n.a)
         }
@@ -3143,6 +3152,7 @@ fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = decl
     w.s.scope = w.outside.get(decl) ?? 0
+    w.s.says = true
     let type: u32 = w->visit(p.value)
     let g: u32 = w->generics_of(decl)
     let all: List<u32> = w.generics[usize(g)].all.clone()

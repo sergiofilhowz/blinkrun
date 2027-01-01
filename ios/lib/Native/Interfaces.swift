@@ -18,7 +18,11 @@ private var _wayOut: String? {
         if best == nil || cost < best!.1 { best = (String(words[0]), cost) }
     }
     if let best { return best.0 }
-    return (_native_text("/proc/net/ipv6_route") ?? "").split(separator: "\n").map { $0.split(separator: " ") }.first { $0.count > 9 && $0[1] == "00" && $0[0].allSatisfy { $0 == "0" } && $0[9] != "lo" }.map { String($0[9]) }
+    for line in (_native_text("/proc/net/ipv6_route") ?? "").split(separator: "\n") {
+        let words = line.split(separator: " ")
+        if words.count > 9, words[1] == "00", words[9] != "lo", words[0].allSatisfy({ $0 == "0" }) { return String(words[9]) }
+    }
+    return nil
 }
 /// The number of an interface by its name; 0 if there is none.
 public func _interfaceIndex(_ name: String) -> UInt32 {

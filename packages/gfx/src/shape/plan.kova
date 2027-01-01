@@ -21,6 +21,8 @@ struct Step {
     stage: u32,
     skip_zwnj: bool,
     skip_zwj: bool,
+    // It changes letters of one syllable only.
+    within: bool,
 }
 
 // The lookups of a script, language and set of features, in the order they run.
@@ -31,6 +33,11 @@ struct Plan {
     rtl: bool,
     down: bool,
     joins: bool,
+    // How syllables are put in order, by rules that are older than those of today, and which of the
+    // features that not every glyph has the font has.
+    shapes: u8,
+    old: bool,
+    has: u32,
     gsub: List<Step>,
     gpos: List<Step>,
     kern_table: bool,
@@ -45,6 +52,7 @@ struct Wanted {
     stage: u32,
     skip_zwnj: bool,
     skip_zwj: bool,
+    within: bool,
 }
 
 // `vert`
@@ -80,7 +88,15 @@ fn want(
         }
     }
     list->push(
-        Wanted{ tag: tag, value: value, mask: mask, stage: stage, skip_zwnj: zwnj, skip_zwj: zwj },
+        Wanted{
+            tag: tag,
+            value: value,
+            mask: mask,
+            stage: stage,
+            skip_zwnj: zwnj,
+            skip_zwj: zwj,
+            within: false,
+        },
     )
 }
 
@@ -106,7 +122,7 @@ fn script_joins(script: u32) bool {
 }
 
 // Every feature of a run, as HarfBuzz lists them for the default and the Arabic shapers.
-fn list_features(script: u32, rtl: bool, down: bool, asked: []Feature) List<Wanted> {
+fn list_features(script: u32, shapes: u8, rtl: bool, down: bool, asked: []Feature) List<Wanted> {
     var list = List<Wanted>.new()
     // rvrn, before all others.
     want(mut list, 0x7276726E, 1, MASK_ALL, 0, true, true)
@@ -138,6 +154,8 @@ fn list_features(script: u32, rtl: bool, down: bool, asked: []Feature) List<Want
         want(mut list, 0x636C6967, 1, MASK_ALL, 13, true, false)
         want(mut list, 0x6D736574, 1, MASK_ALL, 13, true, false)
         last = 13
+    } else if shapes != SHAPES_PLAIN {
+        last = list_syllable_features(mut list, shapes)
     } else {
         last = 1
     }
@@ -175,6 +193,9 @@ fn list_features(script: u32, rtl: bool, down: bool, asked: []Feature) List<Want
                 }
             }
         }
+    }
+    if shapes == SHAPES_INDIC || shapes == SHAPES_KHMER {
+        want(mut list, LIGA, 0, MASK_ALL, last, true, true)
     }
     return list
 }
@@ -214,6 +235,28 @@ fn find_script(b: []u8, list: usize, tag: u32) usize {
         if sfnt::be32(b, list + 2 + i * 6) == tag {
             return list + usize(sfnt::be16(b, list + 6 + i * 6))
         }
+    }
+    return 0
+}
+
+const FOR_ANY_SCRIPT: u32 = 0x44464C54
+
+// The tag by which the table has the script, `FOR_ANY_SCRIPT` if it has rules for others only.
+fn (t: LookupTable).chosen_script(b: []u8, script: u32) u32 {
+    for s in script_tags(script) {
+        if find_script(b, t.script_list, s) != 0 {
+            return s
+        }
+    }
+    if find_script(b, t.script_list, FOR_ANY_SCRIPT) != 0 {
+        return FOR_ANY_SCRIPT
+    }
+    // latn
+    if (
+        find_script(b, t.script_list, 0x64666C74) == 0
+        && find_script(b, t.script_list, 0x6C61746E) != 0
+    ) {
+        return FOR_ANY_SCRIPT
     }
     return 0
 }
@@ -328,6 +371,7 @@ fn (t: LookupTable).add_steps(b: []u8, feature: usize, w: Wanted, steps: mut Lis
                     stage: w.stage,
                     skip_zwnj: w.skip_zwnj,
                     skip_zwj: w.skip_zwj,
+                    within: w.within,
                 },
             )
         }
@@ -344,7 +388,15 @@ fn (t: LookupTable).list_steps(b: []u8, language: usize, list: []Wanted, coords:
         t.add_steps(
             b,
             t.feature_table(b, required, coords),
-            Wanted{ tag: 0, value: 1, mask: MASK_ALL, stage: 1, skip_zwnj: true, skip_zwj: true },
+            Wanted{
+                tag: 0,
+                value: 1,
+                mask: MASK_ALL,
+                stage: 1,
+                skip_zwnj: true,
+                skip_zwj: true,
+                within: false,
+            },
             mut steps,
         )
     }
@@ -417,13 +469,30 @@ pub fn (l: mut FaceLayout)->plan(
             return i
         }
     }
-    let list: List<Wanted> = list_features(script, rtl, down, asked)
+    let chosen: u32 = l.gsub.chosen_script(b, script)
+    var shapes: u8 = SHAPES_PLAIN
+    if chosen != FOR_ANY_SCRIPT {
+        shapes = script_shapes(script)
+        // `mymr` is for rules from before there was an order.
+        if shapes == SHAPES_MYANMAR && chosen == 0x6D796D72 {
+            shapes = SHAPES_PLAIN
+        }
+    }
+    let list: List<Wanted> = list_features(script, shapes, rtl, down, asked)
     let gsub_language: usize = l.gsub.find_language(b, script, language)
     let gpos_language: usize = l.gpos.find_language(b, script, language)
     var kerning: bool = true
     for w in list {
         if w.tag == 0x6B65726E {
             kerning = w.value != 0
+        }
+    }
+    var has: u32 = 0
+    if shapes != SHAPES_PLAIN {
+        for w in list {
+            if w.stage >= STAGE_LOCAL && l.gsub.has_feature(b, gsub_language, w.tag) {
+                has |= w.mask & ~MASK_ALL
+            }
         }
     }
     let fractions: bool = (
@@ -441,6 +510,9 @@ pub fn (l: mut FaceLayout)->plan(
             rtl: rtl,
             down: down,
             joins: script_joins(script) && !down,
+            shapes: shapes,
+            old: shapes == SHAPES_INDIC && (chosen & 0xFF) != 0x32,
+            has: has,
             gsub: l.gsub.list_steps(b, gsub_language, list, l.coords),
             gpos: l.gpos.list_steps(b, gpos_language, list, l.coords),
             kern_table: kerning
@@ -452,6 +524,16 @@ pub fn (l: mut FaceLayout)->plan(
         },
     )
     return l.plans.len() - 1
+}
+
+// The sign that joins letters in a script that is written in syllables, 0 for a plan of another.
+pub fn (l: FaceLayout).joining_sign(plan: usize) u32 {
+    match l.plans[plan].shapes {
+        SHAPES_PLAIN => return 0
+        SHAPES_KHMER => return 0x17D2
+        SHAPES_MYANMAR => return 0x1039
+        _ => return habits(l.plans[plan].script).halant
+    }
 }
 
 // Turns the characters of the buffer (their glyphs already looked up) into the glyphs to show.
@@ -472,8 +554,20 @@ pub fn (l: mut FaceLayout)->substitute_all(b: []u8, buf: mut Buffer, plan: usize
     if l.plans[plan].fractions {
         buf->mark_fractions()
     }
+    if l.plans[plan].shapes != SHAPES_PLAIN {
+        l->substitute_syllables(b, mut buf, plan)
+        return
+    }
+    l->run_stages(b, mut buf, plan, 0, u32.MAX)
+}
+
+// Runs the lookups of the stages from one on and before another.
+fn (l: mut FaceLayout)->run_stages(b: []u8, buf: mut Buffer, plan: usize, from: u32, to: u32) {
     for s in 0..<l.plans[plan].gsub.len() {
         let work: Step = l.plans[plan].gsub[s]
+        if work.stage < from || work.stage >= to {
+            continue
+        }
         let e = Engine{
             gpos: false,
             flags: 0,
@@ -481,6 +575,7 @@ pub fn (l: mut FaceLayout)->substitute_all(b: []u8, buf: mut Buffer, plan: usize
             value: work.value,
             skip_zwnj: work.skip_zwnj,
             skip_zwj: work.skip_zwj,
+            within: work.within,
             depth: 0,
             x_mult: 0,
             y_mult: 0,
@@ -492,6 +587,7 @@ pub fn (l: mut FaceLayout)->substitute_all(b: []u8, buf: mut Buffer, plan: usize
 
 fn (l: mut FaceLayout)->run_lookup(b: []u8, e: Engine, buf: mut Buffer, index: usize) {
     l->prepare(b, e.gpos, index)
+    buf.was_long = buf.info.len()
     if !e.gpos && l.gsub.lookups[index].kind == 8 {
         var i: usize = buf.info.len()
         for i > 0 {
@@ -539,15 +635,25 @@ pub fn (l: mut FaceLayout)->position_all(
         value: 1,
         skip_zwnj: false,
         skip_zwj: false,
+        within: false,
         depth: 0,
         x_mult: mult,
         y_mult: mult,
         down: buf.down,
     }
+    let shapes: u8 = l.plans[plan].shapes
+    if shapes == SHAPES_MYANMAR {
+        for i in 0..<buf.info.len() {
+            if (buf.info[i].props & PROP_MARK) != 0 {
+                buf.pos[i].advance = 0
+            }
+        }
+    }
     for s in 0..<l.plans[plan].gpos.len() {
         let work: Step = l.plans[plan].gpos[s]
         e.mask = work.mask
         e.value = work.value
+        e.skip_zwj = work.skip_zwj
         l->run_lookup(b, e, mut buf, usize(work.lookup))
     }
     if l.plans[plan].kern_table {
@@ -555,6 +661,9 @@ pub fn (l: mut FaceLayout)->position_all(
     }
     let positions: bool = l.gpos.lookups.len() > 0
     for i in 0..<buf.info.len() {
+        if shapes != SHAPES_PLAIN {
+            break
+        }
         // Without `GPOS` marks are placed by their class, whatever the font says they are.
         let placed: bool = !positions && mark_order(buf.info[i].code) != 0
         if (buf.info[i].props & PROP_MARK) != 0 || placed {
@@ -569,15 +678,15 @@ pub fn (l: mut FaceLayout)->position_all(
         }
     }
     for i in 0..<buf.info.len() {
-        buf->settle(i, 0)
-    }
-    for i in 0..<buf.info.len() {
         let info: Info = buf.info[i]
         if (info.flags & FLAG_IGNORABLE) != 0 && (info.props & PROP_SUBSTITUTED) == 0 {
             buf.pos[i].advance = 0
             buf.pos[i].x = 0
             buf.pos[i].y = 0
         }
+    }
+    for i in 0..<buf.info.len() {
+        buf->settle(i, 0)
     }
 }
 

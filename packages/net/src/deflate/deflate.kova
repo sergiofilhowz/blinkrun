@@ -1,6 +1,9 @@
 // Compression to DEFLATE (RFC 1951): matches found over hash chains, as zlib does, and for each
 // block the cheapest of its three forms.
 
+import std::math
+import std::mem
+
 const WINDOW: usize = 32768
 const WINDOW_MASK: usize = 32767
 const HASH_SIZE: usize = 32768
@@ -299,14 +302,14 @@ fn runs_of(lengths: []u8) List<Run> {
         }
         for count > 0 {
             if length == 0 && count >= 11 {
-                let n: usize = if_less(count, 138)
+                let n: usize = math::min(count, 138)
                 out->push(Run{ symbol: 18, bits: 7, value: u32(n - 11) })
                 count -= n
             } else if length == 0 && count >= 3 {
                 out->push(Run{ symbol: 17, bits: 3, value: u32(count - 3) })
                 count = 0
             } else if count >= 3 {
-                let n: usize = if_less(count, 6)
+                let n: usize = math::min(count, 6)
                 out->push(Run{ symbol: 16, bits: 2, value: u32(n - 3) })
                 count -= n
             } else {
@@ -316,13 +319,6 @@ fn runs_of(lengths: []u8) List<Run> {
         }
     }
     return out
-}
-
-fn if_less(a: usize, b: usize) usize {
-    if a < b {
-        return a
-    }
-    return b
 }
 
 // Ends the block at `to`.
@@ -400,7 +396,7 @@ fn (e: mut Encoder)->close_block(data: []u8, to: usize, last: bool) {
 fn (e: mut Encoder)->store(data: []u8, last_bit: u32) {
     var at: usize = 0
     for {
-        let n: usize = if_less(data.len() - at, 65535)
+        let n: usize = math::min(data.len() - at, 65535)
         let bit: u32
         if at + n == data.len() {
             bit = last_bit
@@ -447,7 +443,7 @@ fn (c: Chains).longest(data: []u8, at: usize, steps: u32) Match {
     if at + 3 > data.len() {
         return best
     }
-    let most: usize = if_less(data.len() - at, 258)
+    let most: usize = math::min(data.len() - at, 258)
     var candidate: u32 = c.heads[hash_at(data, at)]
     var left: u32 = steps
     for candidate != NONE && left > 0 {
@@ -475,53 +471,131 @@ fn (c: Chains).longest(data: []u8, at: usize, steps: u32) Match {
 
 const STEPS: [10]u32 = [0, 4, 6, 12, 16, 32, 128, 256, 1024, 4096]
 
-// `level` 0 to 9, as zlib's: 0 stores, 9 looks longest.
+// The data compressed, without a wrapper. `level` 0 to 9, as zlib's: 0 stores, 9 looks longest.
 pub fn deflate(data: []u8, level: u32) List<u8> {
-    var e = Encoder{
-        bits: Bits{ out: List<u8>.new(), held: 0, count: 0 },
-        symbols: List<u32>.new(),
-        literals: List<u32>.filled(286, 0),
-        distances: List<u32>.filled(30, 0),
-        from: 0,
-        fixed_literals: Code.of_lengths(fixed_lengths()),
-        fixed_distances: Code.of_lengths(List<u8>.filled(30, 5)),
+    var d = Deflater.new(level)
+    d->run(data, true)
+    return d.e.bits.out
+}
+
+// The same of data that comes in pieces. Only what a repeat can go back to is kept of it.
+pub struct Deflater {
+    e: Encoder,
+    chains: Chains,
+    level: u32,
+    // The next place of what there is now
+    at: usize,
+    room: List<u8>,
+}
+
+// How much is compressed at a time
+const PIECE: usize = 1 << 18
+
+// A place is only looked at with this much after it, before the end.
+const AHEAD: usize = 258 + 4
+
+pub fn Deflater.new(level: u32) Deflater {
+    var heads = List<u32>.new()
+    var before = List<u32>.new()
+    if level > 0 {
+        heads = List<u32>.filled(HASH_SIZE, NONE)
+        before = List<u32>.filled(WINDOW, NONE)
     }
-    if level == 0 {
-        e->store(data, 1)
-        return e.bits.out
+    return Deflater{
+        e: Encoder{
+            bits: Bits{ out: List<u8>.new(), held: 0, count: 0 },
+            symbols: List<u32>.new(),
+            literals: List<u32>.filled(286, 0),
+            distances: List<u32>.filled(30, 0),
+            from: 0,
+            fixed_literals: Code.of_lengths(fixed_lengths()),
+            fixed_distances: Code.of_lengths(List<u8>.filled(30, 5)),
+        },
+        chains: Chains{ heads: own heads, before: own before },
+        level: level,
+        at: 0,
+        room: List<u8>.new(),
     }
-    let steps: u32 = STEPS[if_less(usize(level), 9)]
+}
+
+// Appends to `out` what is ready. Most of it waits for more, or for the end.
+pub fn (d: mut Deflater)->push(piece: []u8, out: mut List<u8>) {
+    d.room->append(piece)
+    if d.room.len() - d.at < PIECE {
+        return
+    }
+    let room: List<u8> = mem::replace(mut d.room, List<u8>.new())
+    d->run(room, false)
+    out->append(mem::replace(mut d.e.bits.out, List<u8>.new()))
+    // What is kept is counted anew, and a place that is gone is none. By whole windows, since the
+    // chains go round in one.
+    let over: usize = (d.at - math::min(d.at, WINDOW)) / WINDOW * WINDOW
+    for one in mut d.chains.heads {
+        one.* = moved(one, over)
+    }
+    for one in mut d.chains.before {
+        one.* = moved(one, over)
+    }
+    d.room->append(room[over..])
+    d.at -= over
+    d.e.from = d.at
+}
+
+fn moved(place: u32, over: usize) u32 {
+    if place == NONE || usize(place) < over {
+        return NONE
+    }
+    return place - u32(over)
+}
+
+pub fn (d: mut Deflater)->finish(out: mut List<u8>) {
+    let room: List<u8> = mem::replace(mut d.room, List<u8>.new())
+    d->run(room, true)
+    out->append(mem::replace(mut d.e.bits.out, List<u8>.new()))
+}
+
+// Compresses from the place that is next, to the end if this is the last of it.
+fn (d: mut Deflater)->run(data: []u8, last: bool) {
+    if d.level == 0 {
+        d.e->store(data[d.at..], u32(last))
+        d.at = data.len()
+        if last {
+            d.e.bits->to_byte()
+        }
+        return
+    }
+    let steps: u32 = STEPS[math::min(usize(d.level), 9)]
     // A match is given up for a longer one that starts a byte later.
-    let lazy: bool = level >= 4
-    var chains = Chains{
-        heads: List<u32>.filled(HASH_SIZE, NONE),
-        before: List<u32>.filled(WINDOW, NONE),
-    }
-    var at: usize = 0
-    for at < data.len() {
-        var found: Match = chains.longest(data, at, steps)
-        chains->add(data, at)
+    let lazy: bool = d.level >= 4
+    var at: usize = d.at
+    for at < data.len() && (last || at + AHEAD <= data.len()) {
+        var found: Match = d.chains.longest(data, at, steps)
+        d.chains->add(data, at)
         if found.distance > 0 && lazy && found.length < 64 && at + 1 < data.len() {
-            let later: Match = chains.longest(data, at + 1, steps)
+            let later: Match = d.chains.longest(data, at + 1, steps)
             if later.length > found.length {
                 found = Match{ length: 0, distance: 0 }
             }
         }
         if found.distance > 0 {
-            e->copy_of(u32(found.length), u32(found.distance))
+            d.e->copy_of(u32(found.length), u32(found.distance))
             for i in 1..<found.length {
-                chains->add(data, at + i)
+                d.chains->add(data, at + i)
             }
             at += found.length
         } else {
-            e->literal(data[at])
+            d.e->literal(data[at])
             at += 1
         }
-        if e.symbols.len() >= BLOCK_SYMBOLS && at < data.len() {
-            e->close_block(data, at, false)
+        if d.e.symbols.len() >= BLOCK_SYMBOLS && at < data.len() {
+            d.e->close_block(data, at, false)
         }
     }
-    e->close_block(data, data.len(), true)
-    e.bits->to_byte()
-    return e.bits.out
+    d.at = at
+    if last {
+        d.e->close_block(data, data.len(), true)
+        d.e.bits->to_byte()
+    } else if at > d.e.from {
+        d.e->close_block(data, at, false)
+    }
 }

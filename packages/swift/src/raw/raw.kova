@@ -300,16 +300,6 @@ pub fn scale(x: f64, by: i64) f64 {
 }
 
 #c(never_blocks)
-pub fn fmod(x: f64, y: f64) f64 {
-    return c::sw_fmod(x, y)
-}
-
-#c(never_blocks)
-pub fn remainder(x: f64, y: f64) f64 {
-    return c::sw_remainder(x, y)
-}
-
-#c(never_blocks)
 pub fn fma(x: f64, y: f64, z: f64) f64 {
     return c::sw_fma(x, y, z)
 }
@@ -383,6 +373,12 @@ pub fn may_turn_at(at: u64) {
 #c(never_blocks)
 pub fn may_turn_anywhere(from: u64, to: u64) {
     c::sw_may_turn_anywhere(from, to)
+}
+
+// The program is stopped where it comes to this one.
+#c(never_blocks)
+pub fn stop_at(at: u64) {
+    c::sw_stop_only(at)
 }
 
 // The functions that are being called on a stack are stopped where they come to such a place.

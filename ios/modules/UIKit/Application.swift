@@ -52,7 +52,7 @@ public nonisolated struct Phone: Sendable {
     public var traitCollection: UITraitCollection {
         let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
         if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall, made.preferredContentSizeCategory == words { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom; $0.layoutDirection = UIApplication.way }
         made = new
         return new
     }
@@ -156,13 +156,13 @@ extension UIApplicationDelegate {
 
 @MainActor @preconcurrency open class UIApplication: UIResponder {
     @_foreign public nonisolated enum State: Int, Sendable { case active, inactive, background }
-    @_foreign public nonisolated struct LaunchOptionsKey: Hashable, Sendable {
+    @_foreign public nonisolated struct LaunchOptionsKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         private init(own: String) { rawValue = "UIApplicationLaunchOptions\(own)Key" }
         public static let url = Self(own: "URL"), sourceApplication = Self(own: "SourceApplication"), remoteNotification = Self(own: "RemoteNotification"), annotation = Self(own: "Annotation"), location = Self(own: "Location"), userActivityDictionary = Self(own: "UserActivityDictionary"), userActivityType = Self(own: "UserActivityType"), shortcutItem = Self(own: "ShortcutItem"), bluetoothCentrals = Self(own: "BluetoothCentrals"), bluetoothPeripherals = Self(own: "BluetoothPeripherals"), cloudKitShareMetadata = Self(own: "CloudKitShareMetadata")
     }
-    @_foreign public nonisolated struct OpenURLOptionsKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
+    @_foreign public nonisolated struct OpenURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
     @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
     open weak var delegate: (any UIApplicationDelegate)?
@@ -184,7 +184,9 @@ extension UIApplicationDelegate {
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var supportsMultipleScenes: Bool { Phone.current.idiom == .pad }
     open var preferredContentSizeCategory: UIContentSizeCategory { UIScreen.main.traitCollection.preferredContentSizeCategory }
-    open var userInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { .leftToRight }
+    open var userInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.way }
+    /// That of the language that the app speaks, or the one that Xcode's language "Right-to-Left" asks for.
+    static let way: UIUserInterfaceLayoutDirection = UserDefaults.standard.bool(forKey: "NSForceRightToLeftWritingDirection") || Locale.Language(identifier: Bundle.main.preferredLocalizations.first ?? "en").characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
     open var statusBarOrientation: UIInterfaceOrientation { .portrait }
     /// What the app asked to open outside, in order.
     public private(set) var opened: [URL] = []
@@ -330,10 +332,13 @@ extension UIApplication {
     deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
     weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
-    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false) }; windowScene?.has(self, true) } }
+    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false); clearChanged() }; windowScene?.has(self, true) } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false
+    private lazy var undoing = UndoManager()
+    /// The last in the chain: who has none of their own share the window's.
+    open override var undoManager: UndoManager? { undoing }
     open var canBecomeKey: Bool { true }
     public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
     /// One of no size that was said is as large as the screen.

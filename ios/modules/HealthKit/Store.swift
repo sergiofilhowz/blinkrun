@@ -17,7 +17,7 @@ final class Shelf: @unchecked Sendable {
     }
     private func write() { try? NSKeyedArchiver.archivedData(withRootObject: all.flatMap { [$0.sample, ($0.of?.uuidString ?? "") as NSString] as [Any] } as NSArray, requiringSecureCoding: true).write(to: file) }
     var now: Int { lock.withLock { changes } }
-    func add(_ s: [HKSample], of w: HKWorkout? = nil) {
+    func add(_ s: [HKSample], of w: UUID? = nil) {
         lock.withLock {
             for s in s {
                 // One with the same mark and a later version takes the other's place.
@@ -26,7 +26,7 @@ final class Shelf: @unchecked Sendable {
                     drop(i)
                 }
                 changes += 1
-                if let i = all.firstIndex(where: { $0.sample == s }) { all[i].of = w?.uuid ?? all[i].of } else { all.append(((s as? HKQuantitySample)?.given ?? s, changes, w?.uuid)) }
+                if let i = all.firstIndex(where: { $0.sample == s }) { all[i].of = w ?? all[i].of } else { all.append(((s as? HKQuantitySample)?.given ?? s, changes, w)) }
                 if let c = s as? HKCorrelation { add(Array(c.objects)) }
             }
             write()
@@ -41,7 +41,9 @@ final class Shelf: @unchecked Sendable {
         return types.count
     }
     func with(_ w: HKWorkout) -> [HKSample] { lock.withLock { all.filter { $0.of == w.uuid }.map(\.sample) } }
-    func isOf(_ s: HKSample, _ w: HKWorkout) -> Bool { lock.withLock { all.contains { $0.sample == s && $0.of == w.uuid } } }
+    func isOf(_ s: HKSample, _ w: UUID) -> Bool { lock.withLock { all.contains { $0.sample == s && $0.of == w } } }
+    /// Whether it was part of that; it stays, but for itself.
+    func part(_ s: HKSample, from w: UUID) -> Bool { lock.withLock { guard let i = all.firstIndex(where: { $0.sample == s && $0.of == w }) else { return false }; all[i].of = nil; write(); return true } }
     func find(_ t: HKObjectType?, _ p: NSPredicate?, after: Int = 0) -> [HKSample] { lock.withLock { all.filter { $0.at > after && (t == nil || $0.sample.sampleType.identifier == t!.identifier) } }.map(\.sample).filter { p?.evaluate(with: $0) ?? true } }
     func lost(_ t: HKObjectType, after: Int) -> [HKDeletedObject] { lock.withLock { gone.filter { $0.at > after && $0.type == t.identifier }.map(\.object) } }
     func listen(_ q: HKQuery) { lock.withLock { listening.append(q) } }
@@ -108,8 +110,18 @@ open class HKHealthStore: NSObject, @unchecked Sendable {
     open func delete(_ o: [HKObject]) async throws { try take(o) }
     open func deleteObjects(of t: HKObjectType, predicate p: NSPredicate, withCompletion f: @escaping @Sendable (Bool, Int, (any Error)?) -> Void) { Shelf.shared.queue.async { f(true, Shelf.shared.remove { $0.sampleType == t && p.evaluate(with: $0) }, nil) } }
     @discardableResult open func deleteObjects(of t: HKObjectType, predicate p: NSPredicate) async throws -> Int { Shelf.shared.remove { $0.sampleType == t && p.evaluate(with: $0) } }
-    open func add(_ s: [HKSample], to w: HKWorkout, completion f: @escaping @Sendable (Bool, (any Error)?) -> Void) { doing(f) { try self.check(s); Shelf.shared.add(s, of: w) } }
-    open func addSamples(_ s: [HKSample], to w: HKWorkout) async throws { try check(s); Shelf.shared.add(s, of: w) }
+    open func add(_ s: [HKSample], to w: HKWorkout, completion f: @escaping @Sendable (Bool, (any Error)?) -> Void) { doing(f) { try self.check(s); Shelf.shared.add(s, of: w.uuid) } }
+    open func addSamples(_ s: [HKSample], to w: HKWorkout) async throws { try check(s); Shelf.shared.add(s, of: w.uuid) }
+    /// How hard a workout was, or one of its activities
+    private func effort(_ s: HKSample) throws {
+        guard [HKQuantityTypeIdentifier.workoutEffortScore, .estimatedWorkoutEffortScore].contains(where: { $0.rawValue == s.sampleType.identifier }) else { throw HKError.said(.errorInvalidArgument, "Sample must be of an effort score type") }
+        try check([s])
+    }
+    open func relateWorkoutEffortSample(_ s: HKSample, with w: HKWorkout, activity a: HKWorkoutActivity?, completion f: @escaping @Sendable (Bool, (any Error)?) -> Void) { doing(f) { try self.effort(s); Shelf.shared.add([s], of: a?.uuid ?? w.uuid) } }
+    @discardableResult open func relateWorkoutEffortSample(_ s: HKSample, with w: HKWorkout, activity a: HKWorkoutActivity?) async throws -> Bool { try effort(s); Shelf.shared.add([s], of: a?.uuid ?? w.uuid); return true }
+    open func unrelateWorkoutEffortSample(_ s: HKSample, from w: HKWorkout, activity a: HKWorkoutActivity?, completion f: @escaping @Sendable (Bool, (any Error)?) -> Void) { Shelf.shared.queue.async { do { f(try self.unrelate(s, w, a), nil) } catch { f(false, error) } } }
+    @discardableResult open func unrelateWorkoutEffortSample(_ s: HKSample, from w: HKWorkout, activity a: HKWorkoutActivity?) async throws -> Bool { try unrelate(s, w, a) }
+    private func unrelate(_ s: HKSample, _ w: HKWorkout, _ a: HKWorkoutActivity?) throws -> Bool { try effort(s); return Shelf.shared.part(s, from: a?.uuid ?? w.uuid) }
 
     open func execute(_ q: HKQuery) { Shelf.shared.queue.async { q.start() } }
     open func stop(_ q: HKQuery) { q.isStopped = true; Shelf.shared.unlisten(q) }

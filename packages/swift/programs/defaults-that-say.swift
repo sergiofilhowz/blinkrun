@@ -43,3 +43,18 @@ Told<Void>().ended { print("done") }(); Told<()>().each({ print("none") }, ())
 class Box { let of: (Double) -> Double; let out: ((Int, Int) -> Bool)?; init(_ n: Int, out: ((Int, Int) -> Bool)? = nil, _ of: @escaping (Double) -> Double = { $0 }) { (self.of, self.out) = (of, out) } }
 let (w, h): (Double?, Double?) = (nil, 2)
 print(Box(1) { (w ?? $0) + (h ?? $0) }.of(5), Box(1).of(3), Box(1, out: { $0 > $1 }).out!(2, 1), Box(2) { $0 * 2 }.of(4))
+
+// That a `U: Kind` is a `Kind` is no answer: the type around says what it is.
+class Kind {}
+final class Hot: Kind {}
+struct Usage<U: Kind> { var name: String; static var general: Self { Self(name: "general") } }
+struct Measure<U: Kind> {
+    var value: Double
+    struct Style {
+        var usage: Usage<U>, width: Int
+        init(width: Int, usage: Usage<U> = .general) { (self.width, self.usage) = (width, usage) }
+        func format(_ m: Measure) -> String { "\(m.value) \(usage.name) \(width) \(U.self)" }
+    }
+    func formatted() -> String { Style(width: 2).format(self) }
+}
+print(Measure<Hot>(value: 3).formatted())

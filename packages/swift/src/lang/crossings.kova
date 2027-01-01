@@ -619,7 +619,7 @@ fn (w: mut Program)->cross_given(list: u32, called: u32, c: mut Crosser) {
         let to: u32 = w.param_of(called, list, i)
         if to != 0 {
             let type: u32 = w.params[usize(to)].type
-            if (w.facts[usize(value)].flags & FACT_LATER) != 0 {
+            if (w.facts.at(value).flags & FACT_LATER) != 0 {
                 actor = w.actor_in(type)
             } else if (
                 w.types.kind(type) == Kd.Function && (w.types.at(type).a & FUN_ESCAPING) == 0
@@ -658,7 +658,7 @@ fn (w: Program).param_of(called: u32, list: u32, i: usize) u32 {
 
 // `of`: the global actor of the parameter that it is for, where that makes a closure of it; or 0
 fn (w: mut Program)->cross_value(value: u32, called: u32, of: u32, c: mut Crosser) {
-    let flags: u32 = w.facts[usize(value)].flags
+    let flags: u32 = w.facts.at(value).flags
     let n: Node = w.node(value)
     if (flags & FACT_LATER) != 0 {
         let here: Room = w.rules.rooms[usize(c.room)]
@@ -782,7 +782,7 @@ fn (w: Program).names_among(list: u32, decl: u32) bool {
 
 fn (w: mut Program)->cross_closure(node: u32, n: Node, called: u32, c: mut Crosser) {
     w->cross_all(w.field(n.a, CL_CAPTURES), mut c)
-    let type: u32 = w.facts[usize(node)].type
+    let type: u32 = w.facts.at(node).type
     var flags: u32 = 0
     if w.types.kind(type) == Kd.Function {
         flags = w.types.at(type).a
@@ -1643,7 +1643,7 @@ fn (w: mut Program)->cross_apply(node: u32, decl: u32, who: ?Who, n: Node, c: mu
     if x.to.kind == Dm.Given {
         x = w->cross_to_given(decl, n, c.room)
     }
-    if (w.facts[usize(node)].flags & FACT_WAITS) != 0 && w.rules.rooms[usize(c.room)].waits {
+    if (w.facts.at(node).flags & FACT_WAITS) != 0 && w.rules.rooms[usize(c.room)].waits {
         if w.is_reasync(decl) {
             c.waits = true
             return
@@ -1732,14 +1732,14 @@ fn (w: mut Program)->cross_to_given(decl: u32, n: Node, room: u32) Cross {
 // reference to a function of an actor doesn't say it, nor what such a variable has.
 fn (w: mut Program)->actor_of_value(node: u32, room: u32, depth: u32) u32 {
     let n: Node = w.node(node)
-    let said: u32 = w.actor_in(w.facts[usize(node)].type)
+    let said: u32 = w.actor_in(w.facts.at(node).type)
     if said != 0 || depth > 10 {
         return said
     }
     match n.kind {
         Nk.Paren, Nk.Force, Nk.Chain, Nk.Await => return w->actor_of_value(n.a, room, depth + 1)
         Nk.Try => return w->actor_of_value(n.b, room, depth + 1)
-        Nk.Closure => return w->actor_of_closure(w.field(n.a, CL_MODS), w.facts[usize(node)].type)
+        Nk.Closure => return w->actor_of_closure(w.field(n.a, CL_MODS), w.facts.at(node).type)
         Nk.Name, Nk.Member => {}
         _ => return 0
     }
@@ -1767,7 +1767,7 @@ fn (w: mut Program)->actor_of_value(node: u32, room: u32, depth: u32) u32 {
 
 // A call of a function that a variable has, or an expression gives
 fn (w: mut Program)->cross_value_call(node: u32, n: Node, decl: u32, c: mut Crosser) {
-    let type: u32 = w.facts[usize(n.a)].type
+    let type: u32 = w.facts.at(n.a).type
     let actor: u32 = w->actor_of_value(n.a, c.room, 0)
     let here: Room = w.rules.rooms[usize(c.room)]
     var kind: u32 = 0
@@ -1775,7 +1775,7 @@ fn (w: mut Program)->cross_value_call(node: u32, n: Node, decl: u32, c: mut Cros
         kind = w.types.at(type).a
     }
     if (
-        (w.facts[usize(node)].flags & FACT_WAITS) != 0
+        (w.facts.at(node).flags & FACT_WAITS) != 0
         || (kind & FUN_ASYNC) != 0
         || ((kind & FUN_ERASED) != 0 && here.waits)
     ) {

@@ -1,0 +1,188 @@
+import std::testing
+import std::math
+
+// Numbers that are the same each time
+struct Dice {
+    state: u64,
+}
+
+fn (d: mut Dice)->roll(below: usize) usize {
+    d.state = d.state ^ (d.state << 13)
+    d.state = d.state ^ (d.state >> 7)
+    d.state = d.state ^ (d.state << 17)
+    return usize(d.state >> 33) % below
+}
+
+// Bytes that are like text, like nothing, all the same, or copies of what came before.
+fn sample(kind: usize, count: usize) List<u8> {
+    var dice = Dice{ state: (u64(kind * 7919 + count) *% 0x9E37_79B9_7F4A_7C15) | 1 }
+    var out = List<u8>.new()
+    for out.len() < count {
+        match kind {
+            0 => out->push(7)
+            1 => out->push(u8(dice->roll(256)))
+            2 => {
+                out->push(u8(97 + math::min(dice->roll(20), dice->roll(20))))
+                if dice->roll(6) == 0 {
+                    out->push(32)
+                }
+            }
+            _ => {
+                if out.len() < 40 || dice->roll(3) == 0 {
+                    out->push(u8(dice->roll(256)))
+                    continue
+                }
+                let distance: usize = 1 + dice->roll(math::min(out.len(), 300_000))
+                var length: usize = 1 + dice->roll(40)
+                if dice->roll(9) == 0 {
+                    length = 1 + dice->roll(3000)
+                }
+                for _ in 0..<length {
+                    out->push(out[out.len() - distance])
+                }
+            }
+        }
+    }
+    out->keep_first(count)
+    return out
+}
+
+const COUNTS: [16]usize = [
+    0,
+    1,
+    3,
+    4,
+    5,
+    12,
+    13,
+    14,
+    40,
+    300,
+    4095,
+    4096,
+    5000,
+    70_000,
+    200_000,
+    700_000,
+]
+
+test "lz4 is read as it was written" {
+    for kind in 0..<4 {
+        for count in COUNTS {
+            let data: List<u8> = sample(kind, count)
+            let block: List<u8> = pack_lz4(data)
+            let alone: List<u8> = try unpack_lz4(block)
+            testing::expect(alone == data)
+            var out = List<u8>.new()
+            var w = Lz4Writer.new()
+            w->push(data[..<(count / 3)], mut out)
+            w->push(data[(count / 3)..], mut out)
+            w->finish(mut out)
+            var back = List<u8>.new()
+            var r = Lz4Reader.new()
+            var at: usize = 0
+            for at < out.len() {
+                let n: usize = math::min(out.len() - at, 777)
+                try r->push(out[at..<(at + n)], mut back)
+                at += n
+            }
+            testing::expect(r.is_done())
+            testing::expect(back == data)
+        }
+    }
+}
+
+test "lzfse is read as it was written" {
+    for kind in 0..<4 {
+        for count in COUNTS {
+            let data: List<u8> = sample(kind, count)
+            var out = List<u8>.new()
+            var w = LzfseWriter.new()
+            w->push(data[..<(count / 3)], mut out)
+            w->push(data[(count / 3)..], mut out)
+            w->finish(mut out)
+            var back = List<u8>.new()
+            var r = LzfseReader.new()
+            var at: usize = 0
+            for at < out.len() {
+                let n: usize = math::min(out.len() - at, 777)
+                try r->push(out[at..<(at + n)], mut back)
+                at += n
+            }
+            testing::expect(r.is_done())
+            testing::expect(back == data)
+        }
+    }
+}
+
+test "xz is read as it was written" {
+    for kind in 0..<4 {
+        for count in COUNTS {
+            let data: List<u8> = sample(kind, count)
+            var out = List<u8>.new()
+            var w = XzWriter.new()
+            w->push(data[..<(count / 3)], mut out)
+            w->push(data[(count / 3)..], mut out)
+            w->finish(mut out)
+            var back = List<u8>.new()
+            var r = XzReader.new()
+            var at: usize = 0
+            for at < out.len() {
+                let n: usize = math::min(out.len() - at, 777)
+                try r->push(out[at..<(at + n)], mut back)
+                at += n
+            }
+            testing::expect(r.is_done())
+            testing::expect(back == data)
+        }
+    }
+}
+
+fn bytes_of(hex: String) List<u8> {
+    var out = List<u8>.new()
+    var high: u8 = 0
+    for i, c in hex.bytes() {
+        var n: u8 = c - 48
+        if c >= 'a' {
+            n = c - 87
+        }
+        if i % 2 == 0 {
+            high = n << 4
+        } else {
+            out->push(high | n)
+        }
+    }
+    return out
+}
+
+// What xz itself writes for "hello hello hello hello", with each of its sums and without one
+const BY_XZ: [4]String = [
+    "fd377a585a000000ff12d94104c01317210116000000000000000000d98cfb07e00016000b5d00341949ee8de9560ab5e0000000000127178982907906729e7a010000000000595a",
+    "fd377a585a0000016922de3604c01317210116000000000000000000d98cfb07e00016000b5d00341949ee8de9560ab5e0000000e3513d8d00012b1785cd25d59042990d010000000001595a",
+    "fd377a585a000004e6d6b44604c01317210116000000000000000000d98cfb07e00016000b5d00341949ee8de9560ab5e00000008943dbea0334e4d000012f17810849b11fb6f37d010000000004595a",
+    "fd377a585a00000ae1fb0ca104c01317210116000000000000000000d98cfb07e00016000b5d00341949ee8de9560ab5e0000000eac13dc78da3f79858440011e4db4107e9301314511e6d0073320b14c535b824000147172ee96d1c189b4b9a01000000000a595a",
+]
+
+test "xz is read as xz writes it" {
+    for hex in BY_XZ {
+        var file: List<u8> = bytes_of(hex)
+        var r = XzReader.new()
+        var out = List<u8>.new()
+        try r->push(file, mut out)
+        testing::expect(r.is_done())
+        testing::expect(out == "hello hello hello hello".bytes())
+        // A byte that is another is seen, but for what a file without a sum says, and for the one
+        // that says how the chances are found, which makes the same of so little.
+        for at in 0..<file.len() {
+            if at == 37 || (file[7] == 0 && at >= 32 && at < 55) {
+                continue
+            }
+            file[at] = file[at] ^ 1
+            var again = XzReader.new()
+            out->clear()
+            let wrong: bool = again->push(file, mut out).error != null || !again.is_done()
+            testing::expect(wrong)
+            file[at] = file[at] ^ 1
+        }
+    }
+}

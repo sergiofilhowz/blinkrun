@@ -1,3 +1,4 @@
+import net::deflate
 import std::testing
 
 fn samples() List<List<u8>> {
@@ -21,7 +22,7 @@ fn samples() List<List<u8>> {
 test "what is packed unpacks" {
     for sample in samples() {
         for level in 0..<10 {
-            let flat: List<u8> = deflate(sample, u32(level))
+            let flat: List<u8> = deflate::deflate(sample, u32(level))
             testing::expect((try inflate_raw(flat, true)) == sample)
         }
         testing::expect((try gunzip(gzip(sample, 6), true)) == sample)
@@ -31,9 +32,9 @@ test "what is packed unpacks" {
         testing::expect((try zstd_unpack(zstd_pack(sample))) == sample)
     }
     let samples_too: List<List<u8>> = samples()
-    testing::expect(deflate(samples_too[2], 6).len() < 300)
-    testing::expect(deflate(samples_too[3], 6).len() < samples_too[3].len() + 64)
-    testing::expect(deflate(samples_too[4], 6).len() * 3 < samples_too[4].len())
+    testing::expect(deflate::deflate(samples_too[2], 6).len() < 300)
+    testing::expect(deflate::deflate(samples_too[3], 6).len() < samples_too[3].len() + 64)
+    testing::expect(deflate::deflate(samples_too[4], 6).len() * 3 < samples_too[4].len())
 }
 
 test "errors and sums" {

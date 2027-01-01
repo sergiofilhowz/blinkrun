@@ -3081,6 +3081,9 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             if result == 0 {
                 result = w->kind_beside(c.b, 0)
             }
+        } else if (result == 0 || result == T_ANY) && others == 0 {
+            // `a ? 1.5 : 1 + 2`, also where that is printed
+            result = w->kind_beside(c.b, 0)
         }
         if result != 0 && result != T_ERROR {
             w->look_in(result, c.c, true, file)
@@ -3465,6 +3468,9 @@ fn (w: mut Program)->kind_beside(type: u32, depth: usize) u32 {
         let b: Bounds = w->bounds_of(to)
         if b.lower != 0 && w.types.kind(b.lower) == Kd.Nominal {
             return b.lower
+        }
+        if b.lower == 0 && (b.literals & (u32(1) << LIT_FLOAT)) != 0 {
+            return w->core_of(W_BIG_DOUBLE, [])
         }
         return w->kind_beside(to, depth + 1)
     }
@@ -4322,7 +4328,7 @@ fn (w: mut Program)->next_step() Step {
                 if best.rank > 39 && w->makes_range(c) {
                     best = Step{ kind: Sk.Operator, at: u32(i), rank: 39 }
                 } else if best.rank > 190 {
-                    let rank: u32 = w->operator_rank(c)
+                    let rank: u32 = w->operator_rank(c, best.rank)
                     if best.rank > rank {
                         best = Step{ kind: Sk.Operator, at: u32(i), rank: rank }
                     }
@@ -4581,6 +4587,9 @@ fn (w: mut Program)->next_step() Step {
         } else if b.only != 0 && b.is_direct() && info.kind == V_PLAIN {
             rank = 9
         } else if b.upper != 0 {
+            if w.s.says && b.below == 0 && !b.taken {
+                continue
+            }
             rank = 20
             if info.kind == V_PLAIN {
                 rank = 25
@@ -5025,7 +5034,7 @@ fn (w: mut Program)->makes_range(c: Con) bool {
 
 // Of the operators that wait, the one of which the most is known goes first: in `a + 1 << 16` the
 // `+` says what the 1 is.
-fn (w: mut Program)->operator_rank(c: Con) u32 {
+fn (w: mut Program)->operator_rank(c: Con, best: u32) u32 {
     if w->shifts_literal(c) {
         return 200
     }
@@ -5045,7 +5054,8 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
     }
     let goal: u32 = w->result_goal(c.b, 0)
     if goal == 0 || goal == T_ERROR {
-        if w->goes_to_unknown(c.b, 0) {
+        // That takes long to find out in a long sum, and is asked only while it can matter.
+        if best > 200 && w->goes_to_unknown(c.b, 0) {
             // `Big(8 * 3).divisor(with: 2 * 9)`: what `Big(…)` is says what the other is to be.
             return 203
         }
@@ -5139,7 +5149,7 @@ fn (w: mut Program)->operator_before(con: u32) u32 {
                 let j: usize = w.s.cons_in.at(other)
                 let one: Con = w.s.cons[j]
                 if !one.done && one.kind == Ck.Operator && w->head(one.b) == from {
-                    if w->operator_rank(one) == 190 {
+                    if w->operator_rank(one, 0) == 190 {
                         return u32(j)
                     }
                 }
@@ -6413,11 +6423,22 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
         }
         let score: u64 = w.s.score
         w.s.dearer = false
+        w.s.in_any = false
         if w->unify(v, type) && w->search() {
             w->undo(m)
             let best: ?Solution = w.s.best
             let past: u64 = u64(SC_VIA_OPTIONAL)
-            if info.kind != V_IMPLICIT || best == null || (best.score >> past) <= (score >> past) {
+            // `a ? 1.5 : b ? 2 : 0`: an `Int` in there only goes with the 1.5 in an `Any`.
+            let apart: bool = w.s.in_any && b.literals != 0 && b.lower == 0
+            w.s.in_any = w.s.in_any || (type == T_ANY && !is_any)
+            if (
+                !apart
+                && (
+                    info.kind != V_IMPLICIT
+                    || best == null
+                    || (best.score >> past) <= (score >> past)
+                )
+            ) {
                 return true
             }
             // `own ?? (on ? .up : nil)`: a `.up` of what is in the optional asks for less.

@@ -99,7 +99,23 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         carry.end()
         reshaped()
     }
-    func settle(_ h: Host) { rouse(h); sides.settle() }
+    func settle(_ h: Host) { rouse(h); letters(); sides.settle() }
+    /// Where one section says its letter, all beside it are asked for theirs: once they have a view they don't rest again.
+    private func letters() {
+        guard index != nil else { return }
+        for s in sleepers?.all ?? [] where !s.sleeping.isEmpty && s.lazyAbove === self && s.all.contains(where: { $0.boxes.contains { $0.section != nil } }) { s.wake(s.sleeping.flatMap { Array($0.from..<$0.from + $0.count) }) }
+    }
+    /// The letters at its side, each of which leads to a section that says it, and where those begin
+    private(set) var index: SideIndex?
+    private var marks: [(title: String, at: Box)] = []
+    private func mark(_ all: [(String, Box)]) {
+        marks = (env.told("indexVisibility") as Visibility?) == .hidden ? [] : all.map { (title: $0.0, at: $0.1) }
+        let titles = marks.map(\.title)
+        guard titles != index?.titles ?? [] else { return }
+        index?.removeFromSuperview()
+        index = titles.isEmpty ? nil : SideIndex(titles) { [weak self] _, i in if let self, marks.indices.contains(i) { show(marks[i].at.frame, .top) } }
+        if let scroll { index?.stands(in: scroll) }
+    }
     /// Rows that aren't in a section are one by themselves.
     override func content(_ all: [Box]) -> Box {
         var parts: [(header: [Box], rows: [Box], footer: [Box], env: EnvironmentValues?, said: [Box])] = []
@@ -114,21 +130,25 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         let kind = look, gap: CGFloat? = env.told("listRowSpacing")
         var out: [Box] = [], before: RowBox?
         var rows: [RowBox] = []
-        var many = 0
-        defer { (self.rows, self.many) = (rows, many) }
+        var many = 0, marks: [(String, Box)] = []
+        defer { (self.rows, self.many) = (rows, many); mark(marks) }
         for (n, part) in parts.enumerated() {
+            var begins: Box?
+            defer { if let t = part.env?.told("sectionIndexLabel") as Text?, let begins { marks.append((t.words, begins)) } }
             let room = rooms[n], start = room.leading, end = room.trailing, l = start + kind.inset, t = end + kind.inset
             let isPlain = kind == .plain, above = isPlain ? 0 : room.top ?? (n == 0 ? tight || !part.header.isEmpty ? 0 : 35 : half(n, to: n - 1, tied: !part.header.isEmpty))
             let below = isPlain ? 0 : room.bottom ?? (n == parts.count - 1 ? part.footer.isEmpty ? 20 : 0 : half(n, to: n + 1, tied: !part.footer.isEmpty))
             func spaced(_ b: Box, _ top: CGFloat, _ bottom: CGFloat) -> Box { top + bottom > 0 ? Padded(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0), b, self) : b }
             for h in part.header {
                 let head = HeadBox(RowRoom(EdgeInsets(top: isPlain ? 32 : 10, leading: l, bottom: 10, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: isPlain ? 22 : 0, self)
+                begins = begins ?? head
                 out.append(spaced(head, above, part.rows.isEmpty && part.footer.isEmpty ? below : 0))
             }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, said: part.said, self)
                 // Those asleep are rows like the first of them.
                 let late = b.core as? LateBox, all: Box = late.map { RunBox(row, $0, .vertical, gap ?? 0, self) } ?? row
+                begins = begins ?? all
                 if late == nil { rows.append(row) }
                 many += late?.count ?? 1
                 before?.next = row

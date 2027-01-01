@@ -254,7 +254,8 @@ extension EnvironmentValues {
     public var openWindow: OpenWindowAction { self[own: keys.window] }
     public var dismissWindow: DismissWindowAction { self[own: keys.close] }
     public var resetFocus: ResetFocusAction { self[own: keys.focus] }
-    public var undoManager: UndoManager? { self[own: keys.undo] }
+    /// The window's own, as UIKit has it
+    public var undoManager: UndoManager? { self[own: keys.undo] ?? (Thread.isMainThread ? MainActor.assumeIsolated { UIApplication.shared.keyWindow?.undoManager } : nil) }
     public var redactionReasons: RedactionReasons { get { self[own: keys.redacted] } set { self[own: keys.redacted] = newValue } }
     public var controlSize: ControlSize { get { self[own: keys.size] } set { self[own: keys.size] = newValue } }
     public var supportsMultipleWindows: Bool { self[own: keys.several] }
