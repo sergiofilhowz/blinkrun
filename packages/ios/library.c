@@ -1466,6 +1466,9 @@ static const uint8_t modules_CoreGraphics_Fax_swift[] = {
 static const uint8_t modules_CoreGraphics_Image_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Image.swift"
 };
+static const uint8_t modules_CoreGraphics_Layer_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Layer.swift"
+};
 static const uint8_t modules_CoreGraphics_OldFont_swift[] = {
 #embed "../../ios/modules/CoreGraphics/OldFont.swift"
 };
@@ -1484,17 +1487,29 @@ static const uint8_t modules_CoreGraphics_PDFFont_swift[] = {
 static const uint8_t modules_CoreGraphics_PDFKey_swift[] = {
 #embed "../../ios/modules/CoreGraphics/PDFKey.swift"
 };
+static const uint8_t modules_CoreGraphics_PDFKeys_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFKeys.swift"
+};
 static const uint8_t modules_CoreGraphics_PDFNames_swift[] = {
 #embed "../../ios/modules/CoreGraphics/PDFNames.swift"
 };
+static const uint8_t modules_CoreGraphics_PDFPages_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFPages.swift"
+};
 static const uint8_t modules_CoreGraphics_PDFPicture_swift[] = {
 #embed "../../ios/modules/CoreGraphics/PDFPicture.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFWriting_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFWriting.swift"
 };
 static const uint8_t modules_CoreGraphics_Painter_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Painter.swift"
 };
 static const uint8_t modules_CoreGraphics_Path_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Path.swift"
+};
+static const uint8_t modules_CoreGraphics_Pixels_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Pixels.swift"
 };
 static const uint8_t modules_CoreGraphics_Regions_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Regions.swift"
@@ -1543,6 +1558,9 @@ static const uint8_t modules_CoreText_Forms_swift[] = {
 };
 static const uint8_t modules_CoreText_Frames_swift[] = {
 #embed "../../ios/modules/CoreText/Frames.swift"
+};
+static const uint8_t modules_CoreText_GraphicsFont_swift[] = {
+#embed "../../ios/modules/CoreText/GraphicsFont.swift"
 };
 static const uint8_t modules_CoreText_Joined_swift[] = {
 #embed "../../ios/modules/CoreText/Joined.swift"
@@ -1655,8 +1673,29 @@ static const uint8_t modules_Network_TLS_swift[] = {
 static const uint8_t modules_Network_WebSocket_swift[] = {
 #embed "../../ios/modules/Network/WebSocket.swift"
 };
-static const uint8_t modules_PDFKit_PDFKit_swift[] = {
-#embed "../../ios/modules/PDFKit/PDFKit.swift"
+static const uint8_t modules_PDFKit_Annotation_swift[] = {
+#embed "../../ios/modules/PDFKit/Annotation.swift"
+};
+static const uint8_t modules_PDFKit_Document_swift[] = {
+#embed "../../ios/modules/PDFKit/Document.swift"
+};
+static const uint8_t modules_PDFKit_Outline_swift[] = {
+#embed "../../ios/modules/PDFKit/Outline.swift"
+};
+static const uint8_t modules_PDFKit_Page_swift[] = {
+#embed "../../ios/modules/PDFKit/Page.swift"
+};
+static const uint8_t modules_PDFKit_Selection_swift[] = {
+#embed "../../ios/modules/PDFKit/Selection.swift"
+};
+static const uint8_t modules_PDFKit_View_swift[] = {
+#embed "../../ios/modules/PDFKit/View.swift"
+};
+static const uint8_t modules_PDFKit_Words_swift[] = {
+#embed "../../ios/modules/PDFKit/Words.swift"
+};
+static const uint8_t modules_PDFKit_Writing_swift[] = {
+#embed "../../ios/modules/PDFKit/Writing.swift"
 };
 static const uint8_t modules_PhotosUI_Library_swift[] = {
 #embed "../../ios/modules/PhotosUI/Library.swift"
@@ -2086,6 +2125,9 @@ static const uint8_t modules_UIKit_OpenApp_swift[] = {
 };
 static const uint8_t modules_UIKit_Pages_swift[] = {
 #embed "../../ios/modules/UIKit/Pages.swift"
+};
+static const uint8_t modules_UIKit_Paper_swift[] = {
+#embed "../../ios/modules/UIKit/Paper.swift"
 };
 static const uint8_t modules_UIKit_Pictures_swift[] = {
 #embed "../../ios/modules/UIKit/Pictures.swift"
@@ -2794,16 +2836,21 @@ static const struct {
     {"modules/CoreGraphics/DisplayList.swift", modules_CoreGraphics_DisplayList_swift, sizeof modules_CoreGraphics_DisplayList_swift},
     {"modules/CoreGraphics/Fax.swift", modules_CoreGraphics_Fax_swift, sizeof modules_CoreGraphics_Fax_swift},
     {"modules/CoreGraphics/Image.swift", modules_CoreGraphics_Image_swift, sizeof modules_CoreGraphics_Image_swift},
+    {"modules/CoreGraphics/Layer.swift", modules_CoreGraphics_Layer_swift, sizeof modules_CoreGraphics_Layer_swift},
     {"modules/CoreGraphics/OldFont.swift", modules_CoreGraphics_OldFont_swift, sizeof modules_CoreGraphics_OldFont_swift},
     {"modules/CoreGraphics/PDFColor.swift", modules_CoreGraphics_PDFColor_swift, sizeof modules_CoreGraphics_PDFColor_swift},
     {"modules/CoreGraphics/PDFDrawing.swift", modules_CoreGraphics_PDFDrawing_swift, sizeof modules_CoreGraphics_PDFDrawing_swift},
     {"modules/CoreGraphics/PDFFile.swift", modules_CoreGraphics_PDFFile_swift, sizeof modules_CoreGraphics_PDFFile_swift},
     {"modules/CoreGraphics/PDFFont.swift", modules_CoreGraphics_PDFFont_swift, sizeof modules_CoreGraphics_PDFFont_swift},
     {"modules/CoreGraphics/PDFKey.swift", modules_CoreGraphics_PDFKey_swift, sizeof modules_CoreGraphics_PDFKey_swift},
+    {"modules/CoreGraphics/PDFKeys.swift", modules_CoreGraphics_PDFKeys_swift, sizeof modules_CoreGraphics_PDFKeys_swift},
     {"modules/CoreGraphics/PDFNames.swift", modules_CoreGraphics_PDFNames_swift, sizeof modules_CoreGraphics_PDFNames_swift},
+    {"modules/CoreGraphics/PDFPages.swift", modules_CoreGraphics_PDFPages_swift, sizeof modules_CoreGraphics_PDFPages_swift},
     {"modules/CoreGraphics/PDFPicture.swift", modules_CoreGraphics_PDFPicture_swift, sizeof modules_CoreGraphics_PDFPicture_swift},
+    {"modules/CoreGraphics/PDFWriting.swift", modules_CoreGraphics_PDFWriting_swift, sizeof modules_CoreGraphics_PDFWriting_swift},
     {"modules/CoreGraphics/Painter.swift", modules_CoreGraphics_Painter_swift, sizeof modules_CoreGraphics_Painter_swift},
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
+    {"modules/CoreGraphics/Pixels.swift", modules_CoreGraphics_Pixels_swift, sizeof modules_CoreGraphics_Pixels_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
     {"modules/CoreGraphics/Shading.swift", modules_CoreGraphics_Shading_swift, sizeof modules_CoreGraphics_Shading_swift},
     {"modules/CoreHaptics/CoreHaptics.swift", modules_CoreHaptics_CoreHaptics_swift, sizeof modules_CoreHaptics_CoreHaptics_swift},
@@ -2820,6 +2867,7 @@ static const struct {
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift},
     {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift},
+    {"modules/CoreText/GraphicsFont.swift", modules_CoreText_GraphicsFont_swift, sizeof modules_CoreText_GraphicsFont_swift},
     {"modules/CoreText/Joined.swift", modules_CoreText_Joined_swift, sizeof modules_CoreText_Joined_swift},
     {"modules/CoreText/Letters.swift", modules_CoreText_Letters_swift, sizeof modules_CoreText_Letters_swift},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift},
@@ -2857,7 +2905,14 @@ static const struct {
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift},
-    {"modules/PDFKit/PDFKit.swift", modules_PDFKit_PDFKit_swift, sizeof modules_PDFKit_PDFKit_swift},
+    {"modules/PDFKit/Annotation.swift", modules_PDFKit_Annotation_swift, sizeof modules_PDFKit_Annotation_swift},
+    {"modules/PDFKit/Document.swift", modules_PDFKit_Document_swift, sizeof modules_PDFKit_Document_swift},
+    {"modules/PDFKit/Outline.swift", modules_PDFKit_Outline_swift, sizeof modules_PDFKit_Outline_swift},
+    {"modules/PDFKit/Page.swift", modules_PDFKit_Page_swift, sizeof modules_PDFKit_Page_swift},
+    {"modules/PDFKit/Selection.swift", modules_PDFKit_Selection_swift, sizeof modules_PDFKit_Selection_swift},
+    {"modules/PDFKit/View.swift", modules_PDFKit_View_swift, sizeof modules_PDFKit_View_swift},
+    {"modules/PDFKit/Words.swift", modules_PDFKit_Words_swift, sizeof modules_PDFKit_Words_swift},
+    {"modules/PDFKit/Writing.swift", modules_PDFKit_Writing_swift, sizeof modules_PDFKit_Writing_swift},
     {"modules/PhotosUI/Library.swift", modules_PhotosUI_Library_swift, sizeof modules_PhotosUI_Library_swift},
     {"modules/PhotosUI/PhotosUI.swift", modules_PhotosUI_PhotosUI_swift, sizeof modules_PhotosUI_PhotosUI_swift},
     {"modules/QuartzCore/Animations.swift", modules_QuartzCore_Animations_swift, sizeof modules_QuartzCore_Animations_swift},
@@ -3001,6 +3056,7 @@ static const struct {
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift},
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift},
+    {"modules/UIKit/Paper.swift", modules_UIKit_Paper_swift, sizeof modules_UIKit_Paper_swift},
     {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift},
     {"modules/UIKit/Pulling.swift", modules_UIKit_Pulling_swift, sizeof modules_UIKit_Pulling_swift},

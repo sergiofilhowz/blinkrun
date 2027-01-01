@@ -216,6 +216,7 @@ fn (r: mut Recorder)->svg_gradient(
             spread: spread,
             premultiplied: false,
             matrix: m,
+            ..
         },
     )
     return Inked{ color: gfx::BLACK, gradient: u32(r.list.gradients.len()), pattern: 0 }
