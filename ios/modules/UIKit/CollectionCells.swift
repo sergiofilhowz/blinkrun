@@ -97,12 +97,12 @@ import CoreGraphics
         sizes()
         setNeedsLayout()
     }
-    private var ground: UIBackgroundConfiguration?
+    private var given: UIBackgroundConfiguration?
     /// An app said what is behind it, be that nothing.
     private(set) var ownGround = false
     open var backgroundConfiguration: UIBackgroundConfiguration? {
-        get { ownGround ? ground : backgroundColor == nil && backgroundView == nil ? usualGround : nil }
-        set { (ground, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay() }
+        get { ownGround ? given : backgroundColor == nil && backgroundView == nil ? usualGround : nil }
+        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay() }
     }
     open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { usualGround ?? .clear() }
     var usualGround: UIBackgroundConfiguration? { nil }

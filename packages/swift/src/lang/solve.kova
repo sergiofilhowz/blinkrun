@@ -803,7 +803,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 b = T_VOID
             }
-            if w.is_core(a, W_BIG_NEVER) || (b == T_VOID && a == T_VOID) {
+            if (b == T_VOID && a == T_VOID) || w->is_empty(a) {
                 return true
             }
             if c.d == NEVER_ENDS {

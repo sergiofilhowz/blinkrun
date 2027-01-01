@@ -1931,6 +1931,8 @@ fn (w: mut Program)->begin_body(decl: u32) {
     w.s.ctx = decl
     w.s.place = 0
     w.env = w->generics_of(decl)
+    w.entry_self = 0
+    w.told = w.problems.len()
 }
 
 // Writes what was found where the nodes are.
@@ -1942,6 +1944,7 @@ fn (w: mut Program)->end_body() {
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
     w->check_places()
+    w->check_ways()
 }
 
 fn (w: mut Program)->write(notes: []Note) {
@@ -1965,6 +1968,9 @@ fn (w: mut Program)->write(notes: []Note) {
                 }
             }
             Nt.Body => {
+                if w.checked[usize(n.a)].builder != 0 {
+                    w.facts[at].flags |= FACT_BUILT
+                }
                 let inner: List<Note> = w.checked[usize(n.a)].notes.clone()
                 w->write(inner)
             }
@@ -1994,6 +2000,7 @@ fn (w: mut Program)->check_defaults(decl: u32) {
         let p: ParamInfo = w.params[usize(d.info) + i]
         if p.value != 0 && p.value < VALUE_OWN {
             w->solve_default(decl, p)
+            w->keep_way(VALUE, p.value, 0)
         }
     }
 }
@@ -2087,6 +2094,7 @@ pub fn (w: mut Program)->self_scope(decl: u32) u32 {
         flags = D_SETTABLE
     }
     let made: u32 = w->local(d.node, W_SELF, type, flags | D_ARGUMENT, 15)
+    w.entry_self = made
     return w->enter(0, made)
 }
 
@@ -2114,24 +2122,29 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
         w->built_body(block, scope, mut f)
+        w->keep_way(FALLS, block, 0)
         return
     }
     if w.p.tree.count(list) == 1 {
         // One expression is what the function gives.
         let only: u32 = w.p.tree.item(list, 0)
+        w->fold(only)
         let kind: Nk = w.node(only).kind
-        if result != T_VOID {
+        if result != T_VOID && kind != Nk.Assign {
             if kind.is_value() {
                 w->solve_given(only, result, scope)
+                w->keep_way(FALLS, block, 0)
                 return
             }
             if (kind == Nk.If || kind == Nk.Switch) && w.gives_value(only) {
                 w->branches(only, scope, result)
+                w->keep_way(FALLS, block, 0)
                 return
             }
         }
     }
     w->block(block, scope, mut f)
+    w->keep_way(ENDS, block, result)
 }
 
 fn (w: Program).has_return(list: u32) bool {
@@ -2190,6 +2203,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 }
             }
             w->solve(n.b, to, inside)
+            w->keep_way(VALUE, n.b, 0)
         }
         if (d.flags & D_SYNTHETIC) != 0 {
             if w.name_of(d.name)[0] == '_' {
@@ -2242,6 +2256,10 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         w->say_self(a)
         w->check_body(inner, inside, result, builder)
         w.may_wait = waits
+        if (a.a == W_X_MODIFY || a.a == W_X_READ) && w.ways.len() > 0 {
+            // It yields, and gives nothing back.
+            w.ways[w.ways.len() - 1].how = FALLS
+        }
     }
     w->end_body()
 }

@@ -408,7 +408,13 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
     }
     for one in w->members_of(found, W_INIT) {
         w->type_of(one)
-        if w.decl(one).count == 0 {
+        let d: Decl = w.decl(one)
+        if d.count != 0 {
+            continue
+        }
+        // What an extension adds isn't asked:
+        // `extension State where Value: ExpressibleByNilLiteral`.
+        if w.decl(d.parent).kind != Dk.Extension {
             return true
         }
     }
@@ -495,7 +501,7 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
         if (f.flags & D_LAZY) != 0 {
             continue
         }
-        let has: bool = w.has_value(one) || w->wraps_nothing(one)
+        let has: bool = w->starts_alone(one)
         if !has {
             all = false
         }
@@ -598,8 +604,10 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
                 value = VALUE_OWN
             }
             let storage: u32 = w->type_of(f.info)
-            // `@State var x: Int` is given an `Int`, `@Binding var x: Int` a `Binding<Int>`.
-            if !w->wraps_value(storage) {
+            // `@State var x: Int` is given an `Int`, `@Binding var x: Int` a `Binding<Int>`. So is
+            // one that is made already, by what stands in its brackets or by its `init()`.
+            let made: bool = bind.b == 0 && (attribute.b != 0 || w->wraps_nothing(one))
+            if made || !w->wraps_value(storage) {
                 type = storage
             }
             if value == 0 && (w.wrappers.get(f.info) ?? 0) != 0 {

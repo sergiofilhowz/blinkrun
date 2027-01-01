@@ -273,6 +273,7 @@ pub fn (w: mut Program)->main_function() u32 {
         )
         w->begin_body(id)
         w->main_statements(block)
+        w->keep_way(FALLS, block, 0)
         w->end_body()
         return id
     }
