@@ -156,7 +156,7 @@ public struct OpenWindowAction { public func callAsFunction(id: String) { unread
 public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
-public struct PresentationMode { public var isPresented: Bool { false }; public mutating func dismiss() {} }
+public struct PresentationMode { public internal(set) var isPresented = false; var gone: DismissAction?; @MainActor public mutating func dismiss() { gone?() } }
 
 private nonisolated(unsafe) let keys = (
     phase: OwnKey(ScenePhase.active), scheme: OwnKey(ColorScheme.light), contrast: OwnKey(ColorSchemeContrast.standard), way: OwnKey(LayoutDirection.leftToRight), across: OwnKey(UserInterfaceSizeClass?.some(.compact)), down: OwnKey(UserInterfaceSizeClass?.some(.regular)),
@@ -204,7 +204,7 @@ extension EnvironmentValues {
     public internal(set) var dismiss: DismissAction { get { self[own: keys.dismiss] } set { self[own: keys.dismiss] = newValue } }
     public internal(set) var refresh: RefreshAction? { get { self[own: keys.refresh] } set { self[own: keys.refresh] = newValue } }
     public internal(set) var isPresented: Bool { get { self[own: keys.presented] } set { self[own: keys.presented] = newValue } }
-    public var presentationMode: Binding<PresentationMode> { .constant(self[own: keys.show]) }
+    public var presentationMode: Binding<PresentationMode> { .constant(PresentationMode(isPresented: isPresented, gone: dismiss)) }
     public var openURL: OpenURLAction { get { self[own: keys.url] } set { self[own: keys.url] = newValue } }
     public var openWindow: OpenWindowAction { self[own: keys.window] }
     public var dismissWindow: DismissWindowAction { self[own: keys.close] }
