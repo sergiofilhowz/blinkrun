@@ -764,6 +764,15 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     if round.shut != "" {
         return Failure{ message: "the app doesn't open:\n\n${round.shut}" }
     }
+    var unrun: usize = 0
+    for job in round.jobs {
+        unrun += job.tests.len()
+    }
+    if unrun > 0 {
+        // The numbers below would be those of fewer tests than were announced, and all of them
+        // good.
+        return Failure{ message: "${unrun} tests never had their turn: a fault of blinkrun's" }
+    }
     let wall: std::Duration = time::monotonic(io) - began
     var results: List<TestResult> = round.results.clone()
     results->append(round.asides.clone())
@@ -810,7 +819,8 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
             round.jobs.len() > 0
             && round.running.len() < most
             && round.shut == ""
-            && !round.waits_for_lead(false)
+            // The first may have ended before it showed anything: nobody is left to wait for then.
+            && (round.running.len() == 0 || !round.waits_for_lead(false))
         ) {
             let job: Job = round.jobs->remove_at(0)
             try o.start(b, mut r, mut round, own job, io)
