@@ -6,11 +6,20 @@ import swiftc::lang
 
 // A round in which one worker has all tests and is at the first, 0. 5 stands for what it was given
 // twice.
-fn a_round(drives: bool, past: Map<String, f64>, now: std::Instant) Round {
+fn a_round(drives: bool, apart: bool, past: Map<String, f64>, now: std::Instant) Round {
     var cases = List<lang::TestCase>.new()
     var whose = List<Whose>.new()
     for i in 0..<6 {
-        cases->push(lang::TestCase{ name: "A/${i}", group: "A", new: false, path: "", line: 0 })
+        cases->push(
+            lang::TestCase{
+                name: "A/${i}",
+                group: "A",
+                new: false,
+                path: "",
+                line: 0,
+                apart: apart,
+            },
+        )
         whose->push(Whose{ module: "T", drives: drives })
     }
     var turns: workers::Turns = workers::Turns.new()
@@ -66,7 +75,7 @@ fn a_round(drives: bool, past: Map<String, f64>, now: std::Instant) Round {
 
 test "the last tests go to who has nothing to do, each to one alone" (io: std::Io) {
     let now: std::Instant = time::monotonic(io)
-    var round: Round = a_round(false, Map<String, f64>.new(), now)
+    var round: Round = a_round(false, false, Map<String, f64>.new(), now)
     // The worker has come to 4 out of its order.
     testing::expect(workers::begins(round.running[0].turns + 4 * 4))
     let job: ?Job = round->share(now)
@@ -81,14 +90,18 @@ test "the last tests go to who has nothing to do, each to one alone" (io: std::I
     testing::expect(round->share(now) == null)
 }
 
-test "what is short stays, and what drives an app" (io: std::Io) {
+test "what is short stays, and what drives an app, and what goes one after the other" (
+    io: std::Io,
+) {
     let now: std::Instant = time::monotonic(io)
     var past = Map<String, f64>.new()
     for i in 0..<6 {
         past->put("A/${i}", 0.01)
     }
-    var short: Round = a_round(false, past, now)
+    var short: Round = a_round(false, false, past, now)
     testing::expect(short->share(now) == null)
-    var outer: Round = a_round(true, Map<String, f64>.new(), now)
+    var outer: Round = a_round(true, false, Map<String, f64>.new(), now)
     testing::expect(outer->share(now) == null)
+    var serial: Round = a_round(false, true, Map<String, f64>.new(), now)
+    testing::expect(serial->share(now) == null)
 }

@@ -37,6 +37,9 @@ fn (round: mut Round)->share(now: std::Instant) ?Job {
         if !one.begun || one.whose.drives || one.turns == 0 || one.late {
             continue
         }
+        if one.left.len() == 0 || round.cases[one.left[0]].apart {
+            continue
+        }
         var long: f64 = 0
         for which in one.left {
             long += round.guess(at, which, now)
