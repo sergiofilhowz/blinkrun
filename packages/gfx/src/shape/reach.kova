@@ -373,7 +373,6 @@ pub fn (l: mut FaceLayout)->shape_alone(
     for i, letter in letters {
         buf->add(letter, u32(i))
     }
-    buf->map_glyphs(mut face)
     var asked = List<Feature>.new()
     let set: u32
     if feature != null {
@@ -383,6 +382,7 @@ pub fn (l: mut FaceLayout)->shape_alone(
         set = 0
     }
     let plan: usize = l->plan(face.bytes(), script, 0, rtl, false, set, asked)
+    buf->map_glyphs(mut face, l.joining_sign(plan))
     l->substitute_all(face.bytes(), mut buf, plan)
     for i in buf.info {
         buf.pos->push(Position.at_advance(i32(face.advance_at(i.glyph, l.coords))))
