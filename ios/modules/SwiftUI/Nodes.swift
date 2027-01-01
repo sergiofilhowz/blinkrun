@@ -386,7 +386,10 @@ final class LazyStack: Box {
 }
 
 extension Section: Grown where Parent: View, Content: View, Footer: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { SectionNode<Parent, Content, Footer>(Self.self, up, host, env) } }
-final class SectionNode<P: View, C: View, F: View>: Node {
+@MainActor protocol Sectioned: Node {}
+final class SectionNode<P: View, C: View, F: View>: Node, Sectioned {
+    /// In another section of a list its header and its footer are rows like any other.
+    private var isInner: Bool { for n in ups().dropFirst() { if n is any Sectioned { return true }; if n is any Listing { return false } }; return false }
     private var header: Node?, rows: Node?, footer: Node?
     override var kids: [Node] { [header, rows, footer].compactMap { $0 } }
     /// Its rows, also while they are being made
@@ -396,9 +399,10 @@ final class SectionNode<P: View, C: View, F: View>: Node {
         self.env = env
         // In a list what stands over the rows and under them is written in letters of its own.
         var over = env, under = env
-        if inList {
+        if inList, !isInner {
+            (over[told: "inHead"], under[told: "inHead"]) = ([true], [true])
             let strong = env.headerProminence == .increased
-            if env.font == nil { (over.font, under.font) = (strong ? .system(size: 20, weight: .semibold) : .system(size: 17, weight: .semibold), .system(size: 13)) }
+            if env.font == nil { (over.font, under.font) = (strong ? .system(size: 20, weight: .semibold) : .headline, .footnote.leading(.tight)) }
             over.write(in: EnvironmentValues.system(strong ? .label : .secondaryLabel)); under.write(in: EnvironmentValues.system(.secondaryLabel))
         }
         if let open = v.open {
@@ -409,7 +413,7 @@ final class SectionNode<P: View, C: View, F: View>: Node {
     override func makeBoxes() -> [Box] {
         // In a list the parts look different; anywhere else they are views one after the other.
         var listed = false
-        for n in ups().dropFirst() { if n is any Listing || (n as? PartsNode)?.sections == true { listed = true; break }; if n is any Lazy { break } }
+        for n in ups().dropFirst() { if n is any Sectioned { break }; if n is any Listing || (n as? PartsNode)?.sections == true { listed = true; break }; if n is any Lazy { break } }
         return listed ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
     }
 }
