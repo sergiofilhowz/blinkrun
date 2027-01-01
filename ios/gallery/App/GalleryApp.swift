@@ -139,6 +139,7 @@ struct GalleryApp: App {
         ("heights", { AnyView(HeightsScreen()) }),
         ("renderer", { AnyView(RendererScreen()) }),
         ("around", { AnyView(AroundScreen()) }),
+        ("turned", { AnyView(TurnedScreen()) }),
         ("barground0", { AnyView(GroundsOfBarsScreen(kind: 0)) }),
         ("barground1", { AnyView(GroundsOfBarsScreen(kind: 1)) }),
         ("barground2", { AnyView(GroundsOfBarsScreen(kind: 2)) }),
