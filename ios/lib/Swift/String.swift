@@ -633,16 +633,51 @@ protocol _UnicodeEncoding {
     static func _decode<C: Collection>(_ units: C) -> String where C.Element == CodeUnit
     static func _validate<C: Collection>(_ units: C) -> String? where C.Element == CodeUnit
 }
-typealias UnicodeCodec = _UnicodeEncoding
+enum UnicodeDecodingResult: Equatable, Sendable { case scalarValue(Unicode.Scalar), emptyInput, error }
+protocol UnicodeCodec: _UnicodeEncoding {
+    init()
+    mutating func decode<I: IteratorProtocol>(_ input: inout I) -> UnicodeDecodingResult where I.Element == CodeUnit
+    static func encode(_ input: Unicode.Scalar, into processCodeUnit: (CodeUnit) -> Void)
+}
 @frozen enum Unicode {
     typealias Encoding = _UnicodeEncoding
-    enum ASCII: _UnicodeEncoding {
+    struct ASCII: UnicodeCodec, Sendable {
         typealias CodeUnit = UInt8
+        init() {}
+        mutating func decode<I: IteratorProtocol>(_ input: inout I) -> UnicodeDecodingResult where I.Element == UInt8 {
+            guard let x = input.next() else { return .emptyInput }
+            return x < 0x80 ? .scalarValue(Unicode.Scalar(x)) : .error
+        }
+        static func encode(_ input: Unicode.Scalar, into processCodeUnit: (UInt8) -> Void) { processCodeUnit(input.isASCII ? UInt8(input.value) : 0x1A) }
         static func _decode<C: Collection>(_ units: C) -> String where C.Element == UInt8 { return UTF8._decode(units) }
         static func _validate<C: Collection>(_ units: C) -> String? where C.Element == UInt8 { return units.contains(where: { $0 >= 0x80 }) ? nil : UTF8._decode(units) }
     }
-    enum UTF8: _UnicodeEncoding {
+    struct UTF8: UnicodeCodec, Sendable {
         typealias CodeUnit = UInt8
+        // What was read that belongs to the next one
+        var _ahead: UInt8?
+        init() {}
+        mutating func decode<I: IteratorProtocol>(_ input: inout I) -> UnicodeDecodingResult where I.Element == UInt8 {
+            let kept = _ahead
+            _ahead = nil
+            guard let first = kept ?? input.next() else { return .emptyInput }
+            if first < 0x80 { return .scalarValue(Unicode.Scalar(first)) }
+            if first < 0xC2 || first > 0xF4 { return .error }
+            var more = first < 0xE0 ? 1 : (first < 0xF0 ? 2 : 3)
+            var value = UInt32(first) & (first < 0xE0 ? 0x1F : (first < 0xF0 ? 0x0F : 0x07))
+            var low: UInt8 = first == 0xE0 ? 0xA0 : (first == 0xF0 ? 0x90 : 0x80)
+            var high: UInt8 = first == 0xED ? 0x9F : (first == 0xF4 ? 0x8F : 0xBF)
+            while more > 0 {
+                guard let next = input.next() else { return .error }
+                if next < low || next > high { _ahead = next; return .error }
+                value = value << 6 | UInt32(next & 0x3F)
+                low = 0x80
+                high = 0xBF
+                more -= 1
+            }
+            return .scalarValue(Unicode.Scalar(_value: value))
+        }
+        static func encode(_ input: Unicode.Scalar, into processCodeUnit: (UInt8) -> Void) { for one in String(input).utf8 { processCodeUnit(one) } }
         static func _decode<C: Collection>(_ units: C) -> String where C.Element == UInt8 {
             if let made = units.withContiguousStorageIfAvailable({ _strRepair($0._from, $0.count) }) { return made }
             return Array(units).withUnsafeBufferPointer { _strRepair($0._from, $0.count) }
@@ -655,8 +690,28 @@ typealias UnicodeCodec = _UnicodeEncoding
         static func isContinuation(_ x: UInt8) -> Bool { return x & 0xC0 == 0x80 }
         static func encode(_ x: Unicode.Scalar) -> [UInt8]? { return Array(String(x).utf8) }
     }
-    enum UTF16: _UnicodeEncoding {
+    struct UTF16: UnicodeCodec, Sendable {
         typealias CodeUnit = UInt16
+        var _ahead: UInt16?
+        init() {}
+        mutating func decode<I: IteratorProtocol>(_ input: inout I) -> UnicodeDecodingResult where I.Element == UInt16 {
+            let kept = _ahead
+            _ahead = nil
+            guard let first = kept ?? input.next() else { return .emptyInput }
+            if !isSurrogate(first) { return .scalarValue(Unicode.Scalar(_value: UInt32(first))) }
+            if !isLeadSurrogate(first) { return .error }
+            guard let next = input.next() else { return .error }
+            if !isTrailSurrogate(next) { _ahead = next; return .error }
+            return .scalarValue(Unicode.Scalar(_value: 0x10000 + ((UInt32(first) - 0xD800) << 10) + (UInt32(next) - 0xDC00)))
+        }
+        private func isSurrogate(_ x: UInt16) -> Bool { return UTF16.isSurrogate(x) }
+        private func isLeadSurrogate(_ x: UInt16) -> Bool { return UTF16.isLeadSurrogate(x) }
+        private func isTrailSurrogate(_ x: UInt16) -> Bool { return UTF16.isTrailSurrogate(x) }
+        static func encode(_ input: Unicode.Scalar, into processCodeUnit: (UInt16) -> Void) {
+            if input.value < 0x10000 { processCodeUnit(UInt16(input.value)); return }
+            processCodeUnit(leadSurrogate(input))
+            processCodeUnit(trailSurrogate(input))
+        }
         static func _decode<C: Collection>(_ units: C) -> String where C.Element == UInt16 { return _join(units, true)! }
         static func _validate<C: Collection>(_ units: C) -> String? where C.Element == UInt16 { return _join(units, false) }
         static func _join<C: Collection>(_ units: C, _ repair: Bool) -> String? where C.Element == UInt16 {
@@ -692,8 +747,15 @@ typealias UnicodeCodec = _UnicodeEncoding
         static func leadSurrogate(_ x: Unicode.Scalar) -> UInt16 { return UInt16(truncatingIfNeeded: 0xD800 + ((x.value - 0x10000) >> 10)) }
         static func trailSurrogate(_ x: Unicode.Scalar) -> UInt16 { return UInt16(truncatingIfNeeded: 0xDC00 + ((x.value - 0x10000) & 0x3FF)) }
     }
-    enum UTF32: _UnicodeEncoding {
+    struct UTF32: UnicodeCodec, Sendable {
         typealias CodeUnit = UInt32
+        init() {}
+        mutating func decode<I: IteratorProtocol>(_ input: inout I) -> UnicodeDecodingResult where I.Element == UInt32 {
+            guard let x = input.next() else { return .emptyInput }
+            guard let one = Unicode.Scalar(x) else { return .error }
+            return .scalarValue(one)
+        }
+        static func encode(_ input: Unicode.Scalar, into processCodeUnit: (UInt32) -> Void) { processCodeUnit(input.value) }
         static func _decode<C: Collection>(_ units: C) -> String where C.Element == UInt32 {
             var out = ""
             for x in units { _strAppendScalar(&out, x) }
@@ -849,6 +911,22 @@ typealias UnicodeCodec = _UnicodeEncoding
 }
 typealias UnicodeScalar = Unicode.Scalar
 typealias UTF8 = Unicode.UTF8
+// Whether there was something wrong in it
+func transcode<Input: IteratorProtocol, From: UnicodeCodec, To: UnicodeCodec>(_ input: Input, from inputEncoding: From.Type, to outputEncoding: To.Type, stoppingOnError stopOnError: Bool, into processCodeUnit: (To.CodeUnit) -> Void) -> Bool where From.CodeUnit == Input.Element {
+    var input = input
+    var codec = From()
+    var wrong = false
+    while true {
+        switch codec.decode(&input) {
+        case .scalarValue(let one): To.encode(one, into: processCodeUnit)
+        case .emptyInput: return wrong
+        case .error:
+            if stopOnError { return true }
+            wrong = true
+            To.encode(Unicode.Scalar(_value: 0xFFFD), into: processCodeUnit)
+        }
+    }
+}
 typealias UTF16 = Unicode.UTF16
 typealias UTF32 = Unicode.UTF32
 extension UInt8 {
