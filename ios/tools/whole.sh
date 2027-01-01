@@ -235,8 +235,12 @@ else
             while read -r one; do with+=(--with "$one"); done <"$out/fetch.log"
             [ -d ~/.cache/blinkrun/ios/packages ] && with+=(--with ~/.cache/blinkrun/ios/packages)
         fi
-        LC_ALL=C "$LONGE" --on "$on" --limit 900 "${with[@]+"${with[@]}"}" --get kova-out/whole -- bash -c "rm -rf kova-out/whole; exec env PACKAGES='$PACKAGES' ios/tools/whole.sh --there $*" 2>"$out/$on.err" | tee "$out/$on.lines"
-        [ "${PIPESTATUS[0]}" -eq 0 ] && return 0
+        for _ in 1 2; do
+            LC_ALL=C "$LONGE" --on "$on" --limit 900 "${with[@]+"${with[@]}"}" --get kova-out/whole -- bash -c "rm -rf kova-out/whole; exec env PACKAGES='$PACKAGES' ios/tools/whole.sh --there $*" 2>"$out/$on.err" | tee "$out/$on.lines"
+            [ "${PIPESTATUS[0]}" -eq 0 ] && return 0
+            # Packages come and go in the cache while it is sent there.
+            grep -q "vanished" "$out/$on.err" && [ ! -s "$out/$on.lines" ] || break
+        done
         grep -q BAD "$out/$on.lines" || { echo "BAD $on       what it was to do isn't done: $*"; tail -5 "$out/$on.err"; }
         return 1
     }
