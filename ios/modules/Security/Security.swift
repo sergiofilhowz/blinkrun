@@ -1,3 +1,2 @@
-// The keychain (Keychain.swift), and the names that its dictionaries have (Names.swift). What needs none (certificates, trust, what is
-// done with a key) is in Foundation, where an app finds it that imports only that.
+// All of it is in Foundation, where an app finds it that imports only that: Apple's Foundation gives on all of Security.
 @_exported import Foundation

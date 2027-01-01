@@ -143,7 +143,8 @@ public func logb(_ x: CGFloat) -> CGFloat { CGFloat(logb(x.native)) }
         return min(maxX, b.maxX) > max(minX, b.minX) && min(maxY, b.maxY) > max(minY, b.minY)
     }
     public func contains(_ p: CGPoint) -> Bool { !isEmpty && p.x >= minX && p.x < maxX && p.y >= minY && p.y < maxY }
-    public func contains(_ b: CGRect) -> Bool { union(b) == standardized }
+    /// By the edges, as a union's width may be off by the last digit.
+    public func contains(_ b: CGRect) -> Bool { b.isNull || !isNull && b.minX >= minX && b.maxX <= maxX && b.minY >= minY && b.maxY <= maxY }
     public func divided(atDistance d: CGFloat, from edge: CGRectEdge) -> (slice: CGRect, remainder: CGRect) {
         guard !isNull else { return (.null, .null) }
         var a = standardized, b = a

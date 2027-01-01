@@ -11,6 +11,13 @@ final class PathTests: XCTestCase {
         for x in stride(from: b.minX + step / 2, to: b.maxX, by: step) { for y in stride(from: b.minY + step / 2, to: b.maxY, by: step) where p.contains(CGPoint(x: x, y: y), using: rule) { n += 1 } }
         return CGFloat(n) * step * step
     }
+    func testWhatIsWithinIsContained() {
+        for i in 1...200 {
+            let r = CGRect(x: Double(i) / 7, y: Double(i) / 3, width: Double(i) / 9 + 1, height: Double(i) / 11 + 1)
+            XCTAssertTrue(r.contains(r.insetBy(dx: 0.1, dy: 0.1)), "\(i)"); XCTAssertTrue(r.contains(r)); XCTAssertFalse(r.contains(r.offsetBy(dx: 0.1, dy: 0)))
+        }
+        XCTAssertFalse(CGRect.null.contains(CGRect.zero)); XCTAssertTrue(CGRect.infinite.contains(CGRect.zero))
+    }
     func testTwoRegions() {
         let a = CGPath(rect: CGRect(x: 0, y: 0, width: 10, height: 10), transform: nil), b = CGPath(rect: CGRect(x: 5, y: 5, width: 10, height: 10), transform: nil), c = CGPath(rect: CGRect(x: 2, y: 2, width: 4, height: 4), transform: nil)
         for rule in [CGPathFillRule.winding, .evenOdd] {

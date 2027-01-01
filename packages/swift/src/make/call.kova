@@ -556,6 +556,13 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
         if whose == 0 {
             m.caller = m.node
         }
+        if (p.flags & lang::ARG_AUTOCLOSURE) != 0 && m.kind_of(type) == lang::Kd.Function {
+            // The place is known here, not where the closure is called.
+            let of: u32 = m.w.types.result(type)
+            let place: Val = m->place_value(n.a, of)
+            m.caller = whose
+            return m->by_function(lang::W_X_ALWAYS, [of], place, Val.nothing(lang::T_VOID), type)
+        }
         let v: Val = m->place_value(n.a, type)
         m.caller = whose
         return v

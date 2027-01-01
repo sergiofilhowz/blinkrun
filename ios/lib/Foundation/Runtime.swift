@@ -6,7 +6,7 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
     public init(stringLiteral name: String) { self.name = name }
     public var description: String { name }
     @discardableResult public func send(to target: AnyObject, _ a: Any? = nil, _ b: Any? = nil) -> Any? {
-        guard let call = _message(target, name, 0) else { fatalError("-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())") }
+        guard let call = _message(target, name, 0) else { _raise(.invalidArgumentException, "-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())") }
         return call(target, a, b)
     }
     public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil }
@@ -42,6 +42,10 @@ extension NSObject {
     }
     public func performSelector(onMainThread selector: Selector, with a: Any?, waitUntilDone wait: Bool) {
         if Thread.isMainThread && wait { selector.send(to: self, a) } else if wait { DispatchQueue.main.sync { _ = selector.send(to: self, a) } } else { RunLoop.main.perform(inModes: [.common]) { selector.send(to: self, a) } }
+    }
+    /// On a thread of its own, which ends with it.
+    public func performSelector(inBackground selector: Selector, with a: Any?) {
+        Thread.detachNewThread { [self] in autoreleasepool { _ = selector.send(to: self, a) } }
     }
 }
 private enum Delayed { static var waiting: [(target: NSObject, selector: Selector, given: Any?, timer: Timer)] = [] }

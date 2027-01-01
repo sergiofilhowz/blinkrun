@@ -41,22 +41,36 @@ nonisolated final class SymbolTemplate: @unchecked Sendable {
     private init?(_ bytes: [UInt8], title: String, wish: String?) {
         (self.title, self.wish) = (title, wish)
         guard let f = SVGReader.opened(bytes) else { return nil }
+        // Which form of the file it is: in the first the margins are another thing, and half a point is free on each side.
+        let mark = Array("Template v.".utf8), version = (0..<max(0, bytes.count - mark.count - 1)).first { bytes[$0] == mark[0] && bytes[$0..<$0 + mark.count].elementsEqual(mark) }.map { Int(bytes[$0 + mark.count]) - 48 } ?? 2
         func line(_ id: String) -> (CGFloat, CGFloat)? { f.ids[id].flatMap { t in SVGReader.numbers(t.has["x1"] ?? "").first.flatMap { x in SVGReader.numbers(t.has["y1"] ?? "").first.map { (x, $0) } } } }
+        /// What is inside, seen from `left` and the middle of a capital
+        func drawn(_ n: String, _ left: CGFloat, _ middle: CGFloat) -> (parts: [Part], box: CGRect)? {
+            guard let g = f.ids[n] else { return nil }
+            var parts: [Part] = [], box = CGRect.null
+            f.each(g, CGAffineTransform(translationX: -left, y: -middle)) { t, path in
+                guard !path.isEmpty else { return }
+                parts.append(Part(path: path, classes: (t.has["class"] ?? "").split(separator: " ").map(String.init)))
+                // What the file strokes counts where the file says something of its layer, though nothing of it is seen.
+                let s = f.said(t), wide = !parts.last!.classes.contains { $0.contains("-") && !f.says("." + $0).isEmpty } || s["stroke"] ?? "none" == "none" ? 0 : SVGReader.numbers(s["stroke-width"] ?? "1").first ?? 1
+                box = box.union(path.boundingBox.insetBy(dx: -wide / 2, dy: -wide / 2))
+            }
+            return parts.isEmpty ? nil : (parts, box)
+        }
+        // Files of the first two versions have the margins of one drawing only, and what is free there is free beside each.
+        var beside: (left: CGFloat, right: CGFloat)?
+        if let left = line("left-margin")?.0, let right = line("right-margin")?.0, let d = drawn("Regular-M", left, 0) { beside = (d.box.minX, right - left - d.box.maxX) }
         for s in ["S", "M", "L"] {
             guard let foot = line("Baseline-" + s)?.1 else { continue }
             let middle = line("Capline-" + s).map { ($0.1 + foot) / 2 } ?? foot - 35.23
             for w in Self.weights {
                 let n = w + "-" + s
-                guard let g = f.ids[n], let left = line("left-margin-" + n)?.0, let right = line("right-margin-" + n)?.0 else { continue }
-                var parts: [Part] = [], box = CGRect.null
-                f.each(g, CGAffineTransform(translationX: -left, y: -middle)) { t, path in
-                    guard !path.isEmpty else { return }
-                    parts.append(Part(path: path, classes: (t.has["class"] ?? "").split(separator: " ").map(String.init)))
-                    // What the file strokes counts, though the stroke itself is only for who edits it.
-                    let s = f.said(t), wide = s["stroke"] ?? "none" == "none" ? 0 : SVGReader.numbers(s["stroke-width"] ?? "1").first ?? 1
-                    box = box.union(path.boundingBox.insetBy(dx: -wide / 2, dy: -wide / 2))
+                let own = line("left-margin-" + n).flatMap { l in line("right-margin-" + n).map { (left: l.0, right: $0.0) } }
+                if let own, version != 1 {
+                    if let d = drawn(n, own.left, middle) { drawings[n] = Drawing(width: own.right - own.left, parts: d.parts, box: d.box) }
+                } else if let free = own == nil ? beside : (0.5, 0.5), let at = drawn(n, 0, middle)?.box.minX, let d = drawn(n, at - free.left, middle) {
+                    drawings[n] = Drawing(width: d.box.maxX + free.right, parts: d.parts, box: d.box)
                 }
-                if !parts.isEmpty { drawings[n] = Drawing(width: right - left, parts: parts, box: box) }
             }
         }
         guard !drawings.isEmpty else { return nil }
@@ -82,19 +96,29 @@ nonisolated final class SymbolTemplate: @unchecked Sendable {
 
     /// Whether there is a drawing for this scale; the other scales' aren't taken for it.
     func has(_ look: Symbol.Look) -> Bool { mixes || nearest(look) != nil }
+    /// The drawing of just this weight, which goes before any mixture; otherwise the usual one.
+    private func drawn(_ look: Symbol.Look) -> Drawing? { zip(Self.weights, Self.values).first { abs($0.1 - look.weight) < 0.001 }.flatMap { drawings[$0.0 + Self.scale(look)] } }
+    private static func scale(_ look: Symbol.Look) -> String { switch look.scale { case .small: "-S"; case .medium: "-M"; case .large: "-L" } }
     private func nearest(_ look: Symbol.Look) -> Drawing? {
-        let s = switch look.scale { case .small: "-S"; case .medium: "-M"; case .large: "-L" }
-        return zip(Self.weights, Self.values).filter { drawings[$0.0 + s] != nil }.min { abs($0.1 - look.weight) < abs($1.1 - look.weight) }.flatMap { drawings[$0.0 + s] }
+        let s = Self.scale(look)
+        return drawn(look) ?? drawings["Regular" + s] ?? zip(Self.weights, Self.values).filter { drawings[$0.0 + s] != nil }.min { abs($0.1 - look.weight) < abs($1.1 - look.weight) }.flatMap { drawings[$0.0 + s] }
     }
     private var three: (Drawing, Drawing, Drawing) { (drawings["Ultralight-S"]!, drawings["Regular-S"]!, drawings["Black-S"]!) }
     private func extent(_ look: Symbol.Look) -> (SymbolExtent, margin: CGFloat)? {
         // What is free above and below is as in the system's small ones, and grows only with what is mixed.
         let free = SymbolExtent.margin * 0.7837
-        guard mixes else { return nearest(look).map { ($0.extent, free) } }
-        let m = SymbolMix(look).ofSmall, (a, b, c) = three
+        guard let m = mix(look) else { return nearest(look).map { ($0.extent, free) } }
+        let (a, b, c) = three
         return (.mixed(m, a.extent, b.extent, c.extent), free * m.scale)
     }
-    func room(_ look: Symbol.Look) -> SymbolRoom { extent(look).map { SymbolRoom($0.0, margin: $0.margin, size: look.size) } ?? SymbolRoom(SymbolExtent(left: 0, width: 0, right: 0, up: 0, down: 0), margin: 0, size: 0) }
+    /// How much of the three small ones is in it, if it is mixed.
+    private func mix(_ look: Symbol.Look) -> SymbolMix? {
+        guard mixes, drawn(look) == nil else { return nil }
+        guard look.scale == .small else { return SymbolMix(look).ofSmall }
+        return abs(look.weight + 0.4) < 0.001 ? SymbolMix(thin: 1 / 3, usual: 2 / 3, bold: 0) : SymbolMix(Symbol.Look(weight: look.weight))
+    }
+    /// A margin within the outline leaves room for that, which sticks out of what it is lined up by.
+    func room(_ look: Symbol.Look) -> SymbolRoom { extent(look).map { e, free in var x = e; (x.left, x.right) = (max(0, e.left), max(0, e.right)); return SymbolRoom(x, margin: free, size: look.size, out: (x.left - e.left, x.right - e.right)) } ?? SymbolRoom(SymbolExtent(left: 0, width: 0, right: 0, up: 0, down: 0), margin: 0, size: 0) }
 
     /// What it is painted of in a room that has its size, or is stretched: each layer of a mode, from the back to the front.
     func pieces(size: CGSize, look: Symbol.Look, mode: Mode, turned: Bool) -> [SymbolPiece] {
@@ -104,8 +128,8 @@ nonisolated final class SymbolTemplate: @unchecked Sendable {
         // The outline's box is where the room has its ink.
         let t = CGAffineTransform(a: k * sx, b: 0, c: 0, d: k * sy, tx: (r.ink.minX - x.left * look.size) * sx, ty: (r.ink.maxY - x.down * look.size) * sy)
         let parts: [Part]
-        if mixes {
-            let m = SymbolMix(look).ofSmall, (a, b, c) = three
+        if let m = mix(look) {
+            let (a, b, c) = three
             parts = b.parts.indices.map { i in Part(path: Self.mixed(m, a.parts[i].path, b.parts[i].path, c.parts[i].path), classes: b.parts[i].classes) }
         } else { parts = nearest(look)!.parts }
         func together(_ some: [Part]) -> CGPath { let p = CGMutablePath(); for s in some { p.addPath(s.path, transform: t) }; return p }
@@ -118,7 +142,8 @@ nonisolated final class SymbolTemplate: @unchecked Sendable {
             guard share > 0 else { continue }
             var p = SymbolPiece(path: path, line: 0, filled: true, rank: ["primary": 0, "secondary": 1, "tertiary": 2][l.name] ?? 0)
             p.share = share
-            p.from = l.says["-sfsymbols-variable-threshold"].flatMap { SVGReader.numbers($0).first }
+            // It is lit from just there on, other than the system's.
+            p.from = l.says["-sfsymbols-variable-threshold"].flatMap { SVGReader.numbers($0).first }.map { $0 > 0 ? $0.nextDown : 0 }
             if mode == .multicolor, l.name != "tintColor" { p.dye = l.name == "white" ? .white : l.name == "black" ? .black : UIColor.ofSystem(l.name) ?? l.says["fill"].flatMap { SVGReader.color($0, CGColor(gray: 0, alpha: 1)) }.map { UIColor(cgColor: $0) } }
             out.append(p)
         }

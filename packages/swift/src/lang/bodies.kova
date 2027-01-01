@@ -53,12 +53,18 @@ const NO_SPLIT: Split = Split{ node: 0, known: [0, 0], vars: [0, 0], types: [0, 
 
 const LONG: usize = 8
 
-// The list or dictionary that an expression is, if it is long; or 0.
-fn (w: Program).long_literal(node: u32) u32 {
+// What is in the parentheses around it, if there are any.
+fn (w: Program).within(node: u32) u32 {
     var at: u32 = node
     for w.node(at).kind == Nk.Paren {
         at = w.node(at).a
     }
+    return at
+}
+
+// The list or dictionary that an expression is, if it is long; or 0.
+fn (w: Program).long_literal(node: u32) u32 {
+    let at: u32 = w.within(node)
     let n: Node = w.node(at)
     if n.kind != Nk.ArrayLiteral && n.kind != Nk.DictionaryLiteral {
         return 0
@@ -424,6 +430,21 @@ fn (w: mut Program)->solve_over(node: u32, wanted: u32, scope: u32) u32 {
         let element: u32 = w.types->make(Kd.Member, type, [W_BIG_ELEMENT])
         w->convert(w->clear(element), wanted, node)
     }
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
+// Solves what a loop goes through where it is an optional that unwraps itself: `for name in names`
+// of `var names: [String]!`.
+fn (w: mut Program)->solve_forced(node: u32, all: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    w.s.place = saved.place
+    let type: u32 = w->visit(node)
+    w->add(Program.plain(Ck.Conforms, type, w.core_type(all), 0, 0, node))
     let out: u32 = w->finish(node, type)
     w->leave(own saved)
     return out
@@ -1477,7 +1498,22 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         let wanted: u32 = w->type_at(w.node(pattern).b, w.s.ctx)
         type = w->solve_over(over, wanted, scope)
     } else {
+        let logged: usize = w.log.len()
+        let told: usize = w.problems.len()
         type = w->solve(over, goal, scope)
+        if w.unwrapped(type) != 0 {
+            let optional: u32 = type
+            w.log->keep_first(logged)
+            var all: u32 = W_BIG_SEQUENCE
+            if (flags & 2) != 0 {
+                all = W_BIG_ASYNC_SEQUENCE
+            }
+            type = w->solve_forced(over, all, scope)
+            if type == T_ERROR {
+                w.problems->keep_first(told)
+                type = optional
+            }
+        }
     }
     var element: u32 = T_ERROR
     if w.types.kind(type) == Kd.Each {
@@ -2345,6 +2381,10 @@ fn (w: mut Program)->begin_body(decl: u32) {
 
 // Writes what was found where the nodes are.
 fn (w: mut Program)->end_body() {
+    if w.facts.len() < w.p.tree.nodes.len() {
+        let count: usize = w.p.tree.nodes.len() - w.facts.len()
+        w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
+    }
     if w.sunk != 0 {
         // What goes through it now would go as deep.
         w.log->clear()
@@ -2352,10 +2392,6 @@ fn (w: mut Program)->end_body() {
         w.ways->clear()
         w.switches->clear()
         return
-    }
-    if w.facts.len() < w.p.tree.nodes.len() {
-        let count: usize = w.p.tree.nodes.len() - w.facts.len()
-        w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
@@ -2912,7 +2948,7 @@ fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
         goal = w.types.result(to)
     }
     if p.builder != 0 {
-        w->note(Nt.Builder, p.value, w->substitute(p.builder, g, pack, w.env), 0, 0, 0)
+        w->note(Nt.Builder, w.within(p.value), w->substitute(p.builder, g, pack, w.env), 0, 0, 0)
     }
     w->convert(type, w->head(goal), p.value)
     let out: u32 = w->finish(p.value, to)

@@ -77,12 +77,26 @@ extension EnvironmentValues {
         case let d as Deeper:
             guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
+            switch first {
+            case is ForegroundStyle: return dye(Deeper(level: d.level, of: foregrounds))
+            case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: foregrounds))
+            case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
+            case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
+            // The system's own, each with its name
+            case is BackgroundStyle where told["backgroundStyle"] == nil, is WindowBackgroundShapeStyle: return plain([UIColor.systemBackground, .secondarySystemBackground, .tertiarySystemBackground][min(2, d.level)])
+            case is FillShapeStyle: return plain([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill][min(3, d.level)])
+            default: break
+            }
             var under = dye(first)
             under.opacity *= [1, 0.5, 0.25, 0.18, 0.18][min(4, d.level)]
             return under
         case is BackgroundStyle: return (told["backgroundStyle"]?.first as? any ShapeStyle).map { dye($0) } ?? plain(.systemBackground)
         case is TintShapeStyle: return dye(tint_)
         case is SeparatorShapeStyle: return plain(.separator)
+        case is FillShapeStyle: return plain(.systemFill)
+        case is LinkShapeStyle: return plain(.link)
+        case is PlaceholderTextShapeStyle: return plain(.placeholderText)
+        case is WindowBackgroundShapeStyle: return plain(.systemBackground)
         case let m as Material: return Dye(own: .material(m.level))
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(gradient: g.shown(self), startPoint: .top, endPoint: .bottom))
@@ -292,6 +306,11 @@ extension Around {
     }
 }
 extension CGPoint {
+    /// Where it is once it is turned, as the one who looks sees it.
+    func after(_ t: CATransform3D) -> CGPoint {
+        let w = x * t.m14 + y * t.m24 + t.m44, k = abs(w) < 0.0001 ? 1 : 1 / w
+        return CGPoint(x: (x * t.m11 + y * t.m21 + t.m41) * k, y: (x * t.m12 + y * t.m22 + t.m42) * k)
+    }
     /// Where it was before it was turned. Nothing: the plane is seen from its edge, or nothing is left of it.
     func before(_ t: CATransform3D) -> CGPoint? {
         // x and y of the plane, out of the two lines that say where they are seen.
@@ -352,10 +371,9 @@ extension Marked {
         default: if let effect { seen(effect, pen) } else { own.write(pen) }
         }
     }
-    func beforeTurning(_ p: CGPoint) -> CGPoint? {
-        guard let t = turning.map(CATransform3DMakeAffineTransform) ?? solid.map(mirrored) ?? effect.flatMap(seenTurning) else { return p }
-        return p.before(t)
-    }
+    func beforeTurning(_ p: CGPoint) -> CGPoint? { asTurned.map { p.before($0) } ?? p }
+    /// How what is in it is turned, on the plane or in space.
+    var asTurned: CATransform3D? { turning.map(CATransform3DMakeAffineTransform) ?? solid.map(mirrored) ?? effect.flatMap(seenTurning) }
     private func seenTurning(_ e: any VisualEffect) -> CATransform3D? {
         guard let c = e as? any Affecting else { return nil }
         let v = c.affects.values, own = seenTurning(c.inner)
@@ -536,18 +554,19 @@ extension PictureBox {
         var pen = pen
         pen.node = node
         let r = pen.snap(frame)
-        guard let w = node?.ways?[3] as? MovesPicture else { return image.paint(r, env, pen) }
+        func put(_ i: Image, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { let (l, t) = i.sides(e); i.paint(CGRect(x: r.minX - l, y: r.minY, width: r.width + l + t, height: r.height), e, pen) }
+        guard let w = node?.ways?[3] as? MovesPicture else { return put(image, r, env, pen) }
         let k = w.part
         if !w.isMoving { node!.ways![3] = nil }
-        if k >= 1 { return image.paint(r, env, pen) }
+        if k >= 1 { return put(image, r, env, pen) }
         // Each as large as it is itself, both in the same middle.
         func room(_ s: CGSize) -> CGRect { pen.snap(CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)) }
         pen.list.layer()
         pen.list.layer(opacity: 1 - k, blend: .plusLighter)
-        w.image.paint(room(w.size), w.env, pen)
+        put(w.image, room(w.size), w.env, pen)
         pen.list.restore()
         pen.list.layer(opacity: k, blend: .plusLighter)
-        image.paint(room(spot.size), env, pen)
+        put(image, room(spot.size), env, pen)
         pen.list.restore()
         pen.list.restore()
     }
@@ -808,7 +827,7 @@ extension ListFilter {
         guard size.width > 0, size.height > 0 else { return nil }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.append(own)
-        return list.image(width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), scale: 1, opaque: isOpaque)
+        return list.image(width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), opaque: isOpaque, wide: colorMode == .nonLinear ? CGColorSpace.extendedSRGB : colorMode == .linear ? CGColorSpace.linearSRGB : CGColorSpace.extendedLinearSRGB)
     }
     public var uiImage: UIImage? { cgImage.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
     public func render(rasterizationScale: CGFloat = 1, renderer: (CGSize, (CGContext) -> Void) -> Void) {

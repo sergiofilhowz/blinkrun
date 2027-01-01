@@ -801,7 +801,7 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
             // `@State var x: Int` is given an `Int`, `@Binding var x: Int` a `Binding<Int>`. So is
             // one that is made already, by what stands in its brackets or by its `init()`.
             let made: bool = bind.b == 0 && (attribute.b != 0 || w->wraps_nothing(one))
-            if made || !w->wraps_value(storage) {
+            if made || !w->wraps_value(storage, f.file) {
                 type = storage
             }
             if value == 0 && (w.wrappers.get(f.info) ?? 0) != 0 {
@@ -842,8 +842,10 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
     return w.types->make(Kd.Function, 0, list)
 }
 
-// Whether a wrapper can be made of the value alone.
-fn (w: mut Program)->wraps_value(type: u32) bool {
+// Whether a wrapper can be made of the value alone, by what is seen from the file that has it: a
+// module of tests may add an `init(wrappedValue:)` to `Binding`, and the app's views don't change
+// by it.
+fn (w: mut Program)->wraps_value(type: u32, file: u32) bool {
     if w.types.kind(type) != Kd.Nominal {
         return false
     }
@@ -860,7 +862,12 @@ fn (w: mut Program)->wraps_value(type: u32) bool {
                 more = true
             }
         }
-        if d.count > 0 && !more && w.params[usize(d.info)].label == W_WRAPPED_VALUE {
+        if (
+            d.count > 0
+            && !more
+            && w.params[usize(d.info)].label == W_WRAPPED_VALUE
+            && w.visible(at, file)
+        ) {
             return true
         }
         at = d.next
@@ -1533,7 +1540,11 @@ fn (w: mut Program)->decode_text(decl: u32) String {
         before = "required "
     }
     out->append("${before}init(from decoder: any Swift.Decoder) throws {\n")
-    out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
+    if keys.len() > 0 || w.decl(decl).kind == Dk.Enum {
+        // What has nothing to read doesn't ask whether there are keys: an empty struct is read from
+        // a number, too.
+        out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
+    }
     if w.decl(decl).kind == Dk.Enum {
         out->append("switch try Swift._onlyKey(c, decoder, Self.self) {\n")
         let cases: List<u32> = w.nominal(decl).cases.clone()

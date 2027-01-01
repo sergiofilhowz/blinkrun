@@ -1,0 +1,126 @@
+O(a)
+La
+O(La)
+LLa
+O(LLa)
+LLa
+LLLa
+e
+La
+LLLa
+O(Aa)
+LAa
+LLa
+RAb
+Rc
+O(-)
+Rb
+O(Rb)
+LRb
+O(LRb)
+LRb
+LLRb
+e
+Re
+LLRb
+O(Aa)
+Rb
+LRAb
+RAb
+LRb
+O(-)
+Rb
+O(-)
+Rc
+O(Rc)
+RLc
+LRLc
+e
+Re
+LRLc
+O(Aa)
+Rb
+LRAb
+RAb
+Rc
+O(-)
+Rb
+O(-)
+Rc
+O(-)
+RR[d, e]
+LRRd
+e
+Re
+LRRd
+O(Aa)
+Rb
+LRAb
+RAb
+Rc
+O(-)
+Rb
+O(-)
+Rc
+O(-)
+RR[d, e]
+Re
+e
+Re
+RLLe
+O(Aa)
+Rb
+LRAb
+RAb
+Rc
+O(-)
+Rb
+O(-)
+Rc
+O(-)
+RR[d, e]
+Re
+e
+Re
+RLRf
+O(Aa)
+Rb
+LRAb
+RAb
+Rc
+O(-)
+Rb
+O(-)
+Rc
+O(-)
+RR[d, e]
+Re
+e
+Re
+RRg
+O(Aa)
+Rb
+LRAb
+RAb
+Rc
+Either<Either<Int, String>, Double> a(main.Either<Swift.Int, Swift.String>.a(1))
+Optional<Either<Int, String>> Optional(main.Either<Swift.Int, Swift.String>.a(1))
+Either<Either<Either<Int, String>, Either<Bool, Double>>, Character> a(main.Either<main.Either<Swift.Int, Swift.String>, main.Either<Swift.Bool, Swift.Double>>.a(main.Either<Swift.Int, Swift.String>.a(1)))
+Either<Optional<Int>, Array<Int>> a(nil)
+Either<Either<Int, String>, Double> a(main.Either<Swift.Int, Swift.String>.b("b"))
+Optional<Either<Int, String>> Optional(main.Either<Swift.Int, Swift.String>.b("b"))
+Either<Either<Either<Int, String>, Either<Bool, Double>>, Character> a(main.Either<main.Either<Swift.Int, Swift.String>, main.Either<Swift.Bool, Swift.Double>>.a(main.Either<Swift.Int, Swift.String>.b("b")))
+Either<Optional<Int>, Array<Int>> b([1])
+Either<Either<Int, String>, Double> b(2.5)
+Optional<Either<Int, String>> nil
+Either<Either<Either<Int, String>, Either<Bool, Double>>, Character> a(main.Either<main.Either<Swift.Int, Swift.String>, main.Either<Swift.Bool, Swift.Double>>.b(main.Either<Swift.Bool, Swift.Double>.a(true)))
+Either<Optional<Int>, Array<Int>> b([1])
+Either<Either<Int, String>, Double> b(2.5)
+Optional<Either<Int, String>> nil
+Either<Either<Either<Int, String>, Either<Bool, Double>>, Character> a(main.Either<main.Either<Swift.Int, Swift.String>, main.Either<Swift.Bool, Swift.Double>>.b(main.Either<Swift.Bool, Swift.Double>.b(1.5)))
+Either<Optional<Int>, Array<Int>> b([1])
+Either<Either<Int, String>, Double> b(2.5)
+Optional<Either<Int, String>> nil
+Either<Either<Either<Int, String>, Either<Bool, Double>>, Character> b("c")
+Either<Optional<Int>, Array<Int>> b([1])
+exit 0

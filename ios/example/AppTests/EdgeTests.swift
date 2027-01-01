@@ -108,7 +108,7 @@ import XCTest
         let f = Finger(CGPoint(x: 200, y: 500), in: w); f.down(); f.up()
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertTrue(nav.isNavigationBarHidden)
-        XCTAssertTrue(nav.isToolbarHidden)
+        XCTAssertFalse(nav.isToolbarHidden, "the one at the bottom stays")
     }
 
     private final class Told: UIViewController {

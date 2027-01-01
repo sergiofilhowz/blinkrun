@@ -161,7 +161,8 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         Nk.Call => return w->call_of(node, n)
         Nk.Index => return w->index_of(node, n)
         Nk.Chain => {
-            let of: u32 = w->link_of(n.a, 0)
+            // `x.f?(a: 1)`: which `f` it is the arguments say.
+            let of: u32 = w->link_of(n.a, call)
             w.s.chained = true
             return w->result_of(Ck.Unwrap, of, 0, 0, node)
         }
@@ -2446,7 +2447,8 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             }
         }
         if w.types.kind(head) == Kd.Var {
-            var goal: u32 = w->clear(w->whole_goal(head, 0))
+            let whole: u32 = w->clear(w->whole_goal(head, 0))
+            var goal: u32 = w->fitting(head, whole)
             if goal == 0 && w.node(c.node).kind == Nk.Closure {
                 // `flatMap { if …  { return [] }; return [.small] }` where a `[Size]` is wanted
                 let shape: Shape = w->shape_of(c.node)

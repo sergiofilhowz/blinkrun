@@ -62,7 +62,7 @@ nonisolated enum Ask {
                 if names.count > 1 { print("== \(name)") }
                 await until(20) { window != nil && UIApplication.shared.applicationState == .active }
                 if k == 0 { await until(60) { FileManager.default.fileExists(atPath: file("asked.go").path) } }
-                add("", to: "\(name).shown")
+                add("\(UIScreen.main.traitCollection.userInterfaceStyle.rawValue)", to: "\(name).shown")  // 1 light, 2 dark: whether the phone is as asked
                 if let question {
                     try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
                     do { try await question() } catch { say("thrown: \(error)") }

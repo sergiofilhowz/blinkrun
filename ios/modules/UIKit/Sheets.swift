@@ -24,7 +24,7 @@ final class Stage: UIView {
         if way == .sheet { addGestureRecognizer(Pulls(self)) }
     }
     required init?(coder: NSCoder) { unready() }
-    override func layoutSubviews() { super.layoutSubviews(); place() }
+    override func layoutSubviews() { super.layoutSubviews(); if mover == nil { place() } }
     /// A test finds what is under a question, but not what is under a sheet.
     var hidesBelow: Bool { !goes && way != .question }
     override var part: AskedPart? {
@@ -206,7 +206,9 @@ final class Stage: UIView {
 
     /// On its way in or out: a sheet from under the screen, a question a fifth too large and hardly to be seen. What has an arrow comes out of its end.
     private var swing: Swing?, goes = false
-    private var share: CGFloat { guard let p = swing?.part else { return goes ? 0 : 1 }; return goes ? 1 - p : p }
+    /// How much of it is there, while it goes as somebody else says
+    var mover: (() -> CGFloat)? { didSet { setNeedsLayout(); setNeedsDisplay() } }
+    private var share: CGFloat { if let mover { return mover() }; guard let p = swing?.part else { return goes ? 0 : 1 }; return goes ? 1 - p : p }
     func comes() {
         if way == .popover || isBalloon, let small = atTip {
             let s = Swing.balloon

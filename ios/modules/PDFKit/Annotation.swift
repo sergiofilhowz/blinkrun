@@ -77,9 +77,18 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
     private var leads: PDFDestination??, does: PDFAction??, writes: UIFont?
     /// Curves that were added, whose corners alone the file can say.
     private var curves: [UIBezierPath]?
-    public required init(_ d: PDFDict, _ n: Int?, _ p: PDFPage?) { (dict, id, page) = (PDFDict(d.all, d.file), n, p) }
+    public required init(_ d: PDFDict, _ n: Int?, _ p: PDFPage?) {
+        (dict, id, page) = (PDFDict(d.all, d.file), n, p)
+        // A note is an icon of one size, whatever room the file gives it.
+        if d.file != nil, d.name("Subtype") == "Text", let b = d.box("Rect") { dict.all["Rect"] = .box(CGRect(x: b.minX, y: b.maxY - 24, width: 24, height: 24)) }
+    }
     public init(bounds b: CGRect, forType t: PDFAnnotationSubtype, withProperties o: [AnyHashable: Any]?) {
-        (id, dict) = (nil, PDFDict(["Type": .name("Annot"), "Subtype": .name(Self.bare(t.rawValue)), "Rect": .box(b), "F": .whole(4)]))
+        (id, dict) = (nil, PDFDict(["Type": .name("Annot"), "Subtype": .name(Self.bare(t.rawValue)), "Rect": .box(b), "F": .whole(4), "T": .words(""), "M": PDFFile.date(Date())]))
+        switch Self.bare(t.rawValue) {
+        case "Square", "Circle", "Line", "Ink": dict.all["Border"] = .numbers([0, 0, 1])
+        case "Highlight", "Underline", "StrikeOut", "Squiggly": dict.all["QuadPoints"] = .numbers([b.minX, b.maxY, b.maxX, b.maxY, b.minX, b.minY, b.maxX, b.minY])
+        default: break
+        }
         super.init()
         for (k, v) in o ?? [:] { set(v, Self.key(k)) }
     }
@@ -150,7 +159,7 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
         default: value(field(k), k)
         }
     }
-    open var annotationKeyValues: [AnyHashable: Any] { Dictionary(uniqueKeysWithValues: dict.all.keys.compactMap { k in k == "Parent" || k == "AP" ? nil : value(forAnnotationKey: PDFAnnotationKey(rawValue: "/" + k)).map { ("/" + k as AnyHashable, $0) } }) }
+    open var annotationKeyValues: [AnyHashable: Any] { Dictionary(uniqueKeysWithValues: (Array(dict.all.keys.filter { $0 != "P" }) + (page == nil ? [] : ["P"])).compactMap { k in ["Parent", "AP", "Type"].contains(k) ? nil : value(forAnnotationKey: PDFAnnotationKey(rawValue: "/" + k)).map { ("/" + k as AnyHashable, $0) } }) }
 
     // MARK: What every one has
 
@@ -171,6 +180,8 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
     open var modificationDate: Date? { get { dict.text("M").flatMap { PDFFile.date($0) } } set { put(newValue.map { PDFFile.date($0) }, "M") } }
     open var userName: String? { get { dict.text("T") } set { put(newValue.map { .words($0) }, "T") } }
     open var popup: PDFAnnotation?
+    /// The note that a room beside it is of.
+    weak var note: PDFAnnotation?
     /// Bit 2 hides it everywhere, bit 6 on the screen, and bit 3 lets it be printed.
     private func flag(_ bit: Int) -> Bool { (dict.whole("F") ?? 0) >> (bit - 1) & 1 == 1 }
     open lazy var shouldDisplay = !flag(2) && !flag(6)
@@ -343,9 +354,12 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
             // Its room, turned as it says, is made to fill the bounds.
             let m = s.dict.matrix("Matrix") ?? .identity, box = (s.dict.box("BBox") ?? CGRect(origin: .zero, size: bounds.size)).applying(m), to = bounds
             guard box.width > 0, box.height > 0 else { return }
+            var (across, up) = (to.width / box.width, to.height / box.height)
+            // An icon keeps its shape.
+            if type == "Text" { (across, up) = (min(across, up), min(across, up)) }
             c.saveGState()
             if type == "Highlight" { c.setBlendMode(.multiply); c.beginTransparencyLayer(auxiliaryInfo: nil) }
-            c.concatenate(CGAffineTransform(a: to.width / box.width, b: 0, c: 0, d: to.height / box.height, tx: to.minX - box.minX * to.width / box.width, ty: to.minY - box.minY * to.height / box.height))
+            c.concatenate(CGAffineTransform(a: across, b: 0, c: 0, d: up, tx: to.midX - box.midX * across, ty: to.midY - box.midY * up))
             PDFDrawer(f, c).draw(form: s)
             if type == "Highlight" { c.endTransparencyLayer() }
             c.restoreGState()
@@ -381,9 +395,24 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
             for i in stride(from: 0, to: q.count - 3, by: 4) {
                 let (a, d, e, f) = (q[i], q[i + 1], q[i + 2], q[i + 3]), high = hypot(a.x - e.x, a.y - e.y)
                 switch type {
-                case "Highlight"?: c.beginPath(); c.move(to: a); c.addLine(to: d); c.addLine(to: f); c.addLine(to: e); c.closePath(); c.fillPath()
-                case "Underline"?: c.setLineWidth(max(0.5, high / 16)); c.strokeLineSegments(between: [CGPoint(x: e.x, y: e.y + high / 16), CGPoint(x: f.x, y: f.y + high / 16)])
-                default: c.setLineWidth(max(0.5, high / 16)); c.strokeLineSegments(between: [CGPoint(x: (a.x + e.x) / 2, y: (a.y + e.y) / 2), CGPoint(x: (d.x + f.x) / 2, y: (d.y + f.y) / 2)])
+                case "Highlight"?:
+                    // As a pen leaves it: a tenth of the height stays free above and below, and its ends are round.
+                    c.saveGState()
+                    let w = hypot(f.x - e.x, f.y - e.y), h = high
+                    guard w > 0, h > 0 else { c.restoreGState(); continue }
+                    c.concatenate(CGAffineTransform(a: (f.x - e.x) / w, b: (f.y - e.y) / w, c: (a.x - e.x) / h, d: (a.y - e.y) / h, tx: e.x, ty: e.y))
+                    c.beginPath()
+                    c.move(to: CGPoint(x: 0, y: h / 2))
+                    c.addCurve(to: CGPoint(x: h * 0.2, y: h * 0.9), control1: CGPoint(x: 0, y: h * 0.7), control2: CGPoint(x: h * 0.1, y: h * 0.9))
+                    c.addLine(to: CGPoint(x: w - h * 0.2, y: h * 0.9))
+                    c.addCurve(to: CGPoint(x: w, y: h / 2), control1: CGPoint(x: w - h * 0.1, y: h * 0.9), control2: CGPoint(x: w, y: h * 0.7))
+                    c.addCurve(to: CGPoint(x: w - h * 0.2, y: h * 0.1), control1: CGPoint(x: w, y: h * 0.3), control2: CGPoint(x: w - h * 0.1, y: h * 0.1))
+                    c.addLine(to: CGPoint(x: h * 0.2, y: h * 0.1))
+                    c.addCurve(to: CGPoint(x: 0, y: h / 2), control1: CGPoint(x: h * 0.1, y: h * 0.1), control2: CGPoint(x: 0, y: h * 0.3))
+                    c.fillPath()
+                    c.restoreGState()
+                case "Underline"?: c.setLineWidth(high * 0.08); c.strokeLineSegments(between: [CGPoint(x: e.x, y: e.y + high * 0.08), CGPoint(x: f.x, y: f.y + high * 0.08)])
+                default: c.setLineWidth(high * 0.08); c.strokeLineSegments(between: [CGPoint(x: (a.x + e.x) / 2, y: (a.y + e.y) / 2), CGPoint(x: (d.x + f.x) / 2, y: (d.y + f.y) / 2)])
                 }
             }
         case "Square"?, "Circle"?:
@@ -403,15 +432,15 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
         case "FreeText"?:
             if dict.all["C"] != nil { c.setFillColor(ink); c.fill(b) }
             if let rim, rim.lineWidth > 0 { c.setStrokeColor((fontColor ?? .black).cgColor); c.stroke(b.insetBy(dx: wide / 2, dy: wide / 2)) }
-            if let s = contents { letters(s, b.insetBy(dx: max(wide, 0) + 1, dy: 0), c) }
+            if let s = contents { letters(s, b.insetBy(dx: max(rim?.lineWidth ?? 0, 0) + 2, dy: max(rim?.lineWidth ?? 0, 0) + 2), c) }
         case "Link"?: if let rim, rim.lineWidth > 0, dict.all["C"] != nil { c.stroke(b.insetBy(dx: wide / 2, dy: wide / 2)) }
         case "Text"?:
-            // A sheet with a few lines
-            let r = CGRect(x: b.minX + 2, y: b.maxY - 18, width: 16, height: 14), p = CGPath(roundedRect: r, cornerWidth: 2, cornerHeight: 2, transform: nil)
-            c.setFillColor(dict.all["C"] == nil ? CGColor(red: 1, green: 0.85, blue: 0.2, alpha: 1) : ink)
-            c.addPath(p); c.fillPath()
-            c.setStrokeColor(CGColor(gray: 0, alpha: 0.6)); c.setLineWidth(0.5); c.addPath(p); c.strokePath()
-            for i in 1...3 { c.strokeLineSegments(between: [CGPoint(x: r.minX + 3, y: r.maxY - CGFloat(i) * 3.5), CGPoint(x: r.maxX - 3, y: r.maxY - CGFloat(i) * 3.5)]) }
+            // A sheet with a corner folded
+            let w = (b.width - 1) * 0.84, h = b.height - 1, r = CGRect(x: b.midX - w / 2, y: b.minY + 0.5, width: w, height: h), fold = CGPoint(x: r.maxX - w / 4, y: r.minY + h / 4)
+            c.setFillColor(ink); c.setStrokeColor(CGColor(gray: 0, alpha: 1)); c.setLineWidth(1)
+            c.addLines(between: [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.maxX, y: fold.y), CGPoint(x: fold.x, y: r.minY), CGPoint(x: r.minX, y: r.minY)])
+            c.drawPath(using: .fillStroke)
+            c.strokeLineSegments(between: [CGPoint(x: r.maxX, y: fold.y), fold, fold, CGPoint(x: fold.x, y: r.minY)])
         case "Widget"?: widget(b, wide, c)
         default: break
         }
@@ -458,8 +487,11 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
         var d = dict.file.map { w.out.copy(PDFDict(mine), from: $0) } ?? mine
         d["P"] = .ref(page, 0)
         if d["Type"] == nil { d["Type"] = .name("Annot") }
+        // Without one a reader draws a line around it.
+        if d["Border"] == nil, d["BS"] == nil { d["Border"] = .numbers([0, 0, 0]) }
         if let x = does { if let g = (x as? PDFActionGoTo)?.destination.say(w) { d["Dest"] = g } else if let a = x?.say(w) { d["A"] = .dict(PDFDict(["Type": .name("Action")].merging(a) { $1 })) } }
         if let p = popup.flatMap(w.number) { d["Popup"] = .ref(p, 0) }
+        if let p = note.flatMap(w.number) { d["Parent"] = .ref(p, 0) }
         if d["AP"] == nil, type != "Link", type != "Popup", !bounds.isEmpty {
             func form(_ state: PDFWidgetCellState? = nil) -> PDFThing {
                 let was = dict.all["AS"]

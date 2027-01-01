@@ -89,6 +89,8 @@ final class JSONReading: Decoder {
         guard kind == JSONText.whole || kind == JSONText.real else { throw mismatch(type, i, trail, key) }
         if let v = text.int(i) { guard let r = T(exactly: v) else { throw bad(i) }; return r }
         let said = text.digits(i)
+        // JSON5's `0x1p3`, which is an 8 for who wants a whole number, and no number for everybody else
+        if text.wrong[i] != nil, let r = text.written[i], text.bytes[r].contains(where: { $0 | 32 == 120 }), let v = Double(String(decoding: text.bytes[r], as: UTF8.self)), let whole = T(exactly: v) { return whole }
         if let v = T(said) { return v }
         if text.odd(i) != nil { throw bad(i) }
         // `1.0` and `1e2` are whole numbers too.
@@ -98,7 +100,7 @@ final class JSONReading: Decoder {
     }
     func double(_ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> Double {
         switch text.kind(i) {
-        case JSONText.whole, JSONText.real: guard let v = text.double(i) else { throw bad(i) }; return v
+        case JSONText.whole, JSONText.real: guard let v = text.double(i), !text.isHuge(i) else { throw bad(i) }; return v
         case JSONText.text, JSONText.escaped: if case let .convertFromString(up, down, nan) = options.nonConformingFloatDecodingStrategy { let s = try text.string(i); if s == up { return .infinity }; if s == down { return -.infinity }; if s == nan { return .nan } }
         default: break
         }
@@ -106,7 +108,7 @@ final class JSONReading: Decoder {
     }
     func float(_ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> Float {
         switch text.kind(i) {
-        case JSONText.whole, JSONText.real: if let v = text.odd(i) { return Float(v) }; guard let v = Float(text.digits(i)), v.isFinite, v != 0 || text.double(i) == 0 else { throw bad(i) }; return v
+        case JSONText.whole, JSONText.real: if let v = text.odd(i) { return Float(v) }; guard let v = Float(text.digits(i)), v.isFinite, !text.isHuge(i), v != 0 || text.double(i) == 0 else { throw bad(i) }; return v
         case JSONText.text, JSONText.escaped: if case .convertFromString = options.nonConformingFloatDecodingStrategy, let v = try? double(i, trail, key) { return Float(v) }
         default: break
         }
@@ -443,12 +445,13 @@ final class JSONObject {
 final class JSONWriting: Encoder {
     let options: JSONEncoder
     var trail: CodingTrail?, made: JSONPart?
-    /// Where what is made goes at once, for one that was given away.
+    /// Where what is made goes at once, for one that was given away; what is made for a part of it, `within` it, goes there with the whole.
     let place: ((JSONPart) -> Void)?
+    private var within = 0
     var codingPath: [any CodingKey] { CodingTrail.path(trail) }
     var userInfo: [CodingUserInfoKey: Any] { options.userInfo }
     init(_ options: JSONEncoder, _ trail: CodingTrail?, _ place: ((JSONPart) -> Void)? = nil) { (self.options, self.trail, self.place) = (options, trail, place) }
-    func put(_ p: JSONPart) { made = p; place?(p) }
+    func put(_ p: JSONPart) { made = p; if within == 0 { place?(p) } }
 
     func container<K: CodingKey>(keyedBy: K.Type) -> KeyedEncodingContainer<K> {
         let o: JSONObject
@@ -500,7 +503,8 @@ final class JSONWriting: Encoder {
     private func inside(_ trail: CodingTrail?, _ key: (any CodingKey)?, _ f: () throws -> Void) throws -> JSONPart? {
         let was = (self.trail, made)
         (self.trail, made) = (key.map { CodingTrail($0, trail) } ?? trail, nil)
-        defer { (self.trail, made) = was }
+        within += 1
+        defer { (self.trail, made) = was; within -= 1 }
         try f()
         return made
     }

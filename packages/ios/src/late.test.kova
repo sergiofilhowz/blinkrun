@@ -1,0 +1,154 @@
+import ios::workers
+import std
+import std::fs
+import std::testing
+
+// What a project file says of a target: its folder, which files it is made of, and how it is built
+fn target_text(n: usize, name: String, kind: String, settings: String) String {
+    return """
+        T${n} = {isa = PBXNativeTarget; name = ${name}; productType = "com.apple.product-type.${kind}";
+            buildConfigurationList = L${n}; buildPhases = (S${n}); fileSystemSynchronizedGroups = (G${n}); };
+        G${n} = {isa = PBXFileSystemSynchronizedRootGroup; path = ${name}; sourceTree = "<group>"; };
+        S${n} = {isa = PBXSourcesBuildPhase; files = (); };
+        L${n} = {isa = XCConfigurationList; buildConfigurations = (C${n}); defaultConfigurationName = Debug; };
+        C${n} = {isa = XCBuildConfiguration; name = Debug;
+            buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.late.${name}; ${settings} }; };
+
+        """
+}
+
+// A project of an app, its tests, and those that drive it.
+fn write_late(place: String, app: String, inside: String, outside: String, io: std::Io) !Failure {
+    let host = "$(BUILT_PRODUCTS_DIR)/App.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/App"
+    let all: String = """
+        {archiveVersion = 1; objectVersion = 77; rootObject = P; objects = {
+        P = {isa = PBXProject; buildConfigurationList = L; mainGroup = G; targets = (T1, T2, T3); };
+        G = {isa = PBXGroup; children = (G1, G2, G3); sourceTree = "<group>"; };
+        L = {isa = XCConfigurationList; buildConfigurations = (C); defaultConfigurationName = Debug; };
+        C = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+            SDKROOT = iphoneos; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+            GENERATE_INFOPLIST_FILE = YES; ENABLE_TESTABILITY = YES; PRODUCT_NAME = "$(TARGET_NAME)"; }; };
+        ${target_text(1, "App", "application", "")}
+        ${target_text(2, "AppTests", "bundle.unit-test", "TEST_HOST = \"${host}\"; BUNDLE_LOADER = \"$(TEST_HOST)\";")}
+        ${target_text(3, "AppUITests", "bundle.ui-testing", "TEST_TARGET_NAME = App;")}
+        }; }
+
+        """
+    for name in ["Late.xcodeproj", "App", "AppTests", "AppUITests"] {
+        try make_folder("${place}/${name}", io)
+    }
+    try write_whole("${place}/Late.xcodeproj/project.pbxproj", all.bytes(), io)
+    try write_whole("${place}/App/App.swift", app.bytes(), io)
+    try write_whole("${place}/AppTests/Tests.swift", inside.bytes(), io)
+    try write_whole("${place}/AppUITests/Tests.swift", outside.bytes(), io)
+}
+
+// `says` writes which process it is.
+fn late_app(place: String) String {
+    return """
+        import SwiftUI
+        func says(_ name: String) { try! String(getpid()).write(toFile: "${place}/" + name, atomically: true, encoding: .utf8) }
+        func spins() { var n = 0; while true { n &+= 1 } }
+        @main struct LateApp: App {
+            var body: some Scene { WindowGroup { Button("Spin") { says("app"); spins() } } }
+        }
+
+        """
+}
+
+const LATE_INSIDE: String = """
+    import XCTest
+    @testable import App
+    final class InsideTests: XCTestCase {
+        func testFine() {}
+        func testSpins() { says("test"); spins() }
+        func testWaits() { says("waits"); sleep(100) }
+        func testZ() {}
+    }
+
+    """
+
+const LATE_OUTSIDE: String = """
+    import XCTest
+    final class OutsideTests: XCTestCase {
+        func testSpins() { let app = XCUIApplication(); app.launch(); app.buttons["Spin"].tap(); XCTFail("it went on") }
+        func testZ() {}
+    }
+
+    """
+
+struct Ran {
+    code: i32,
+    said: String,
+}
+
+// Runs the tests of a project in a process beside this one.
+fn run_late(place: String, more: []String, io: std::Io) Ran!Failure {
+    var args: List<String> = List<String>.from([
+        "test",
+        place.clone(),
+        "--offline",
+        "--output",
+        "${place}/out",
+    ])
+    args->append(more.clone())
+    let begun: workers::Begun = workers::begin(place)
+    match begun {
+        workers::Begun.There => {
+            let cpu = io.cpu()
+            let words: Words!Failure = read_words(args, cpu)
+            if words.error != null {
+                workers::leave(100)
+            } else {
+                let code: u8!Failure = words.order.run_tests(io)
+                if code.error != null {
+                    if say("${code.error}\n", io).error != null {}
+                    workers::leave(101)
+                } else {
+                    workers::leave(i32(code))
+                }
+            }
+        }
+        workers::Begun.Here => {
+            var said = List<u8>.new()
+            for !begun.worker.read_output(mut said) {
+                workers::wait([begun.worker], -1, 1000)
+            }
+            return Ran{ code: begun.worker.end().code, said: String.from(own said) }
+        }
+        workers::Begun.None => {}
+    }
+    return Failure{ message: "no process" }
+}
+
+// The process that wrote its number there has ended.
+fn is_gone(file: String, io: std::Io) bool!Failure {
+    let pid: ?i32 = i32.parse(try read_whole(file, io))
+    return pid != null && !workers::lives(pid)
+}
+
+test "a test that never ends is stopped, and its app with it" (io: std::Io) {
+    let place: String = try fs::mkdtemp(io)
+    try write_late(place, late_app(place), LATE_INSIDE, LATE_OUTSIDE, io)
+    let ran: Ran = try run_late(place, ["--timeout", "3"], io)
+    testing::expect(ran.code == 1)
+    for name in ["app", "test", "waits"] {
+        testing::expect(try is_gone("${place}/${name}", io))
+    }
+    // Which one it was, and where it and its app were
+    for part in [
+        "InsideTests/testSpins\n\n    It took longer than it may, and was stopped after 3.",
+        "    The test was here when it was stopped:\n        in spins()",
+        "        in testWaits()  ${place}/AppTests/Tests.swift:6:",
+        "OutsideTests/testSpins\n\n    It took longer than it may, and was stopped after 3.",
+        "    The app was here when it was stopped:\n        in spins()",
+        "        in LateApp.body (closure)  ${place}/App/App.swift:5:",
+        "  3 failed, by reason:",
+        "  3 passed",
+    ] {
+        testing::expect(ran.said.contains(part))
+    }
+    testing::expect(!ran.said.contains("it went on"))
+    testing::expect(!ran.said.contains("didn't say"))
+    try fs::remove_tree(place, io)
+}
