@@ -25,6 +25,8 @@ pub struct Order {
     // NAME=value
     pub variables: List<String>,
     pub lists: bool,
+    // What packages have is checked too.
+    pub all: bool,
 }
 
 // How many tests a worker gets at most, and how many seconds of them, by what each took last time
@@ -395,9 +397,7 @@ fn (round: mut Round)->bury(at: usize, cases: []lang::TestCase, io: std::Io) !Fa
     }
 }
 
-// Runs what was ordered; the program's exit code.
-pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
-    let from: std::Instant = time::monotonic(io)
+fn (o: Order).read_plan(io: std::Io) project::Plan!Failure {
     let plan: project::Plan!project::ProjectError = project::open(
         o.project,
         o.target,
@@ -407,6 +407,13 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     if plan.error != null {
         return Failure{ message: "${plan.error}" }
     }
+    return plan
+}
+
+// Runs what was ordered; the program's exit code.
+pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
+    let from: std::Instant = time::monotonic(io)
+    let plan: project::Plan = try o.read_plan(io)
     if plan.tests.len() == 0 {
         return Failure{ message: "${o.project} has no unit tests for an iPhone" }
     }

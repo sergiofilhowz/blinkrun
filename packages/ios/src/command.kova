@@ -12,6 +12,10 @@ const HELP: String = """
 
     Commands:
       test [project] [Class[/test]…]   run the unit tests, some at a time in processes of their own
+      check [project] [Module…]        check the types of every line, without running any
+
+    Options of check:
+      --all                            the modules of packages too
 
     Options of test:
       -j, --workers <n>                processes at once (default: as many as processors)
@@ -64,6 +68,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             limit: 60s,
             variables: List<String>.new(),
             lists: false,
+            all: false,
         },
         plain: List<String>.new(),
         helps: false,
@@ -87,6 +92,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     }
                     "-g", "--grep" => w.order.pattern = try value_of(mut parser)
                     "--list" => w.order.lists = true
+                    "--all" => w.order.all = true
                     "--timeout" => {
                         w.order.limit = (
                             1s * i64(try number_of(given.name, try value_of(mut parser)))
@@ -130,6 +136,10 @@ fn run_command(args: []String, io: std::Io) u8!Failure {
         "test" => {
             w->take_project(io)
             return try w.order.run_tests(io)
+        }
+        "check" => {
+            w->take_project(io)
+            return try w.order.run_check(io)
         }
         _ => return bad_words("unknown command '${command}'")
     }

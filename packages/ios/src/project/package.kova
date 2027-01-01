@@ -426,6 +426,7 @@ fn (g: mut Graph)->add_target(
     }
     m.language = g.all[at].language()
     m.folder = folder.clone()
+    m.outside = true
     m.headers = text_at(target, "headers")
     for one in items_at(target, "swift") {
         if !is_for_us(one, traits) {

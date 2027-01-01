@@ -38,6 +38,8 @@ pub struct Module {
     pub headers: String,
     // The folder of its own, in the app's, that its resources lie in
     pub bundle: String,
+    // It is a package's.
+    pub outside: bool,
 }
 
 fn Module.of(name: String) Module {
@@ -53,6 +55,7 @@ fn Module.of(name: String) Module {
         folder: "",
         headers: "",
         bundle: "",
+        outside: false,
     }
 }
 
