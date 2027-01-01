@@ -124,7 +124,4 @@ extension UIEditMenuInteractionDelegate {
     public func dismissMenu() { Menus.close() }
 }
 
-@MainActor @preconcurrency public protocol UIContentConfiguration { func makeContentView() -> UIView & UIContentView; func updated(for state: any UIConfigurationState) -> Self }
-@MainActor @preconcurrency public protocol UIContentView: NSObjectProtocol { var configuration: any UIContentConfiguration { get set } }
-@MainActor @preconcurrency public protocol UIConfigurationState {}
 extension UIFocusSystem { public nonisolated static let didUpdateNotification = Notification.Name("UIFocusDidUpdateNotification"), movementDidFailNotification = Notification.Name("UIFocusMovementDidFailNotification") }

@@ -1,0 +1,291 @@
+import CoreGraphics
+
+// What the cells and headers of lists show, said as a value: `UIListContentConfiguration`, `UIBackgroundConfiguration` and the
+// state that they follow. Measured on Apple's simulator (iOS 27.2).
+
+@_foreign public nonisolated struct UIConfigurationStateCustomKey: RawRepresentable, Hashable, Sendable {
+    public var rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(_ v: String) { rawValue = v }
+}
+@MainActor @preconcurrency public protocol UIConfigurationState {
+    init(traitCollection: UITraitCollection)
+    var traitCollection: UITraitCollection { get set }
+    subscript(key: UIConfigurationStateCustomKey) -> AnyHashable? { get set }
+}
+/// What a view is in: pressed, chosen, off.
+@MainActor @preconcurrency public struct UIViewConfigurationState: UIConfigurationState, @preconcurrency Hashable {
+    public var traitCollection: UITraitCollection, isDisabled = false, isHighlighted = false, isSelected = false, isFocused = false, isPinned = false
+    private var more: [UIConfigurationStateCustomKey: AnyHashable] = [:]
+    public init(traitCollection t: UITraitCollection) { traitCollection = t }
+    public subscript(key: UIConfigurationStateCustomKey) -> AnyHashable? { get { more[key] } set { more[key] = newValue } }
+}
+@MainActor @preconcurrency public struct UICellConfigurationState: UIConfigurationState, @preconcurrency Hashable {
+    @_foreign("UICellConfigurationDragState") public nonisolated enum DragState: Int, Sendable { case none, lifting, dragging }
+    @_foreign("UICellConfigurationDropState") public nonisolated enum DropState: Int, Sendable { case none, notTargeted, targeted }
+    public var traitCollection: UITraitCollection, isDisabled = false, isHighlighted = false, isSelected = false, isFocused = false, isPinned = false
+    public var isEditing = false, isExpanded = false, isSwiped = false, isReordering = false, cellDragState = DragState.none, cellDropState = DropState.none
+    private var more: [UIConfigurationStateCustomKey: AnyHashable] = [:]
+    public init(traitCollection t: UITraitCollection) { traitCollection = t }
+    public subscript(key: UIConfigurationStateCustomKey) -> AnyHashable? { get { more[key] } set { more[key] = newValue } }
+}
+/// What the configurations of the system look at, in either kind of state.
+@MainActor private struct Being {
+    var off = false, down = false, on = false, edits = false, swiped = false, moves = false, traits: UITraitCollection
+    init(_ s: any UIConfigurationState) {
+        traits = s.traitCollection
+        if let c = s as? UICellConfigurationState { (off, down, on, edits, swiped, moves) = (c.isDisabled, c.isHighlighted, c.isSelected, c.isEditing, c.isSwiped, c.isReordering || c.cellDragState != .none) }
+        else if let v = s as? UIViewConfigurationState { (off, down, on) = (v.isDisabled, v.isHighlighted, v.isSelected) }
+    }
+}
+
+@MainActor @preconcurrency public protocol UIContentConfiguration { func makeContentView() -> UIView & UIContentView; func updated(for state: any UIConfigurationState) -> Self }
+@MainActor @preconcurrency public protocol UIContentView: NSObjectProtocol { var configuration: any UIContentConfiguration { get set }; func supports(_ configuration: any UIContentConfiguration) -> Bool }
+extension UIContentView { public func supports(_ c: any UIContentConfiguration) -> Bool { type(of: c) == type(of: configuration) } }
+
+/// Makes one colour of another.
+@_foreign public nonisolated struct UIConfigurationColorTransformer: @unchecked Sendable {
+    public let transform: (UIColor) -> UIColor
+    public init(_ t: @escaping (UIColor) -> UIColor) { transform = t }
+    public func callAsFunction(_ c: UIColor) -> UIColor { transform(c) }
+    public static let preferredTint = Self { _ in .tintColor }, grayscale = Self { c in let p = c.cgColor.rgba; return UIColor(white: 0.299 * p.0 + 0.587 * p.1 + 0.114 * p.2, alpha: p.3) }
+    public static let monochromeTint = Self { c in .tintColor.withAlphaComponent(c.cgColor.alpha) }
+}
+
+// MARK: Text and picture
+
+@MainActor @preconcurrency public struct UIListContentConfiguration: UIContentConfiguration, @preconcurrency Hashable {
+    @MainActor @preconcurrency public struct ImageProperties: @preconcurrency Hashable {
+        public static let standardDimension: CGFloat = .greatestFiniteMagnitude
+        public var preferredSymbolConfiguration: UIImage.SymbolConfiguration?, tintColor: UIColor?, tintColorTransformer: UIConfigurationColorTransformer?
+        public var cornerRadius: CGFloat = 0, maximumSize = CGSize.zero, reservedLayoutSize = CGSize.zero, accessibilityIgnoresInvertColors = false, strokeColor: UIColor?, strokeColorTransformer: UIConfigurationColorTransformer?, strokeWidth: CGFloat = 0
+        public func resolvedTintColor(for c: UIColor) -> UIColor { let t = tintColor ?? c; return tintColorTransformer?(t) ?? t }
+        public func resolvedStrokeColor(for c: UIColor) -> UIColor { let t = strokeColor ?? c; return strokeColorTransformer?(t) ?? t }
+        public static func == (a: Self, b: Self) -> Bool { a.preferredSymbolConfiguration === b.preferredSymbolConfiguration && a.tintColor == b.tintColor && a.cornerRadius == b.cornerRadius && a.maximumSize == b.maximumSize && a.reservedLayoutSize == b.reservedLayoutSize && a.strokeColor == b.strokeColor && a.strokeWidth == b.strokeWidth && (a.tintColorTransformer == nil) == (b.tintColorTransformer == nil) }
+        public func hash(into h: inout Hasher) { h.combine(cornerRadius); h.combine(maximumSize.width); h.combine(reservedLayoutSize.width) }
+    }
+    @MainActor @preconcurrency public struct TextProperties: @preconcurrency Hashable {
+        @_foreign("UIListContentTextAlignment") public nonisolated enum TextAlignment: Int, Sendable { case natural, center, justified }
+        @_foreign("UIListContentTextTransform") public nonisolated enum TextTransform: Int, Sendable { case none, uppercase, lowercase, capitalized }
+        public var font: UIFont, color: UIColor, colorTransformer: UIConfigurationColorTransformer?
+        public var alignment = TextAlignment.natural, lineBreakMode = NSLineBreakMode.byTruncatingTail, numberOfLines = 0, adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, allowsDefaultTighteningForTruncation = false, adjustsFontForContentSizeCategory = true, transform = TextTransform.none, showsExpansionTextWhenTruncated = false
+        init(_ f: UIFont, _ c: UIColor) { (font, color) = (f, c) }
+        public func resolvedColor() -> UIColor { colorTransformer?(color) ?? color }
+        public static func == (a: Self, b: Self) -> Bool { a.font == b.font && a.color == b.color && a.alignment == b.alignment && a.lineBreakMode == b.lineBreakMode && a.numberOfLines == b.numberOfLines && a.adjustsFontSizeToFitWidth == b.adjustsFontSizeToFitWidth && a.minimumScaleFactor == b.minimumScaleFactor && a.transform == b.transform && (a.colorTransformer == nil) == (b.colorTransformer == nil) }
+        public func hash(into h: inout Hasher) { h.combine(font.pointSize); h.combine(numberOfLines) }
+    }
+    public var image: UIImage?
+    public var imageProperties: ImageProperties = { var p = ImageProperties(); p.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body, scale: .large); return p }()
+    public var text: String? { didSet { if text != nil { attributedText = nil } } }
+    public var attributedText: NSAttributedString? { didSet { if attributedText != nil { text = nil } } }
+    public var textProperties: TextProperties
+    public var secondaryText: String? { didSet { if secondaryText != nil { secondaryAttributedText = nil } } }
+    public var secondaryAttributedText: NSAttributedString? { didSet { if secondaryAttributedText != nil { secondaryText = nil } } }
+    public var secondaryTextProperties: TextProperties
+    public var axesPreservingSuperviewLayoutMargins = UIAxis.horizontal, directionalLayoutMargins = NSDirectionalEdgeInsets(top: 15, leading: 16, bottom: 15, trailing: 8), prefersSideBySideTextAndSecondaryText = false
+    public var imageToTextPadding: CGFloat = 16, textToSecondaryTextHorizontalPadding: CGFloat = 8, textToSecondaryTextVerticalPadding: CGFloat = 4, alpha: CGFloat = 1
+    /// Which of the system's it is: what it becomes in a state.
+    private enum Role { case cell, side, head }
+    private var role = Role.cell
+    /// Pictures have a column of their own, so that the words of all rows begin at the same place.
+    fileprivate var hasColumn: Bool { imageToTextPadding != 10 }
+    private init(_ r: Role, _ text: TextProperties, _ more: TextProperties) { (role, textProperties, secondaryTextProperties) = (r, text, more) }
+
+    private static func usual(_ s: UIFont.TextStyle, _ c: UIColor, _ w: UIFont.Weight? = nil) -> TextProperties { let f = UIFont.preferredFont(forTextStyle: s); return TextProperties(w.map { UIFont.systemFont(ofSize: f.pointSize, weight: $0).leaded(s) } ?? f, c) }
+    private static func edges(_ top: CGFloat, _ lead: CGFloat, _ bottom: CGFloat) -> NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: top, leading: lead, bottom: bottom, trailing: 8) }
+    public static func cell() -> Self { Self(.cell, usual(.body, .label), usual(.subheadline, .secondaryLabel)) }
+    public static func subtitleCell() -> Self { var c = cell(); c.textToSecondaryTextVerticalPadding = 0; return c }
+    public static func valueCell() -> Self { var c = Self(.cell, usual(.body, .label), usual(.body, .secondaryLabel)); c.prefersSideBySideTextAndSecondaryText = true; return c }
+    private static func head(_ a: TextProperties, _ b: TextProperties, _ e: NSDirectionalEdgeInsets) -> Self { var c = Self(.head, a, b); c.directionalLayoutMargins = e; return c }
+    public static func header() -> Self { let t = usual(.body, .secondaryLabel, .semibold); return head(t, t, edges(10, 8, 10)) }
+    public static func footer() -> Self { let t = usual(.footnote, .secondaryLabel); return head(t, t, edges(8, 8, 6)) }
+    public static func plainHeader() -> Self { header() }
+    public static func plainFooter() -> Self { footer() }
+    public static func groupedHeader() -> Self { header() }
+    public static func groupedFooter() -> Self { footer() }
+    private static func loud(_ s: UIFont.TextStyle) -> Self { var c = head(usual(s, .label, .bold), usual(.subheadline, .secondaryLabel), edges(10, 3, 10)); c.directionalLayoutMargins.trailing = 3; return c }
+    public static func prominentInsetGroupedHeader() -> Self { loud(.title3) }
+    public static func extraProminentInsetGroupedHeader() -> Self { loud(.title2) }
+    private static func side(_ r: Role, _ a: TextProperties, _ high: CGFloat) -> Self {
+        func one(_ p: TextProperties) -> TextProperties { var p = p; (p.numberOfLines, p.adjustsFontSizeToFitWidth, p.minimumScaleFactor) = (1, true, 0.9); return p }
+        var c = Self(r, one(a), one(usual(.footnote, .secondaryLabel)))
+        (c.directionalLayoutMargins, c.imageToTextPadding) = (edges(high, 8, high), 10)
+        return c
+    }
+    public static func sidebarCell() -> Self { side(.side, usual(.body, .label), 11) }
+    public static func sidebarSubtitleCell() -> Self { var c = side(.side, usual(.body, .label), 4); c.textToSecondaryTextVerticalPadding = 0; return c }
+    public static func accompaniedSidebarCell() -> Self { sidebarCell() }
+    public static func accompaniedSidebarSubtitleCell() -> Self { sidebarSubtitleCell() }
+    public static func sidebarHeader() -> Self { side(.head, usual(.body, .secondaryLabel, .medium), 11) }
+
+    public func makeContentView() -> UIView & UIContentView { UIListContentView(configuration: self) }
+    public func updated(for state: any UIConfigurationState) -> Self {
+        let s = Being(state)
+        var c = self
+        if s.off { c.textProperties.color = .tertiaryLabel; c.secondaryTextProperties.color = .quaternaryLabel; c.imageProperties.tintColor = .tertiaryLabel }
+        else if s.on, role == .side, c.textProperties.font == UIFont.preferredFont(forTextStyle: .body) { c.textProperties.font = .systemFont(ofSize: c.textProperties.font.pointSize, weight: .medium) }
+        return c
+    }
+    public static func == (a: Self, b: Self) -> Bool {
+        a.image === b.image && a.imageProperties == b.imageProperties && a.text == b.text && a.attributedText == b.attributedText && a.textProperties == b.textProperties && a.secondaryText == b.secondaryText && a.secondaryAttributedText == b.secondaryAttributedText && a.secondaryTextProperties == b.secondaryTextProperties
+            && a.axesPreservingSuperviewLayoutMargins == b.axesPreservingSuperviewLayoutMargins && a.directionalLayoutMargins == b.directionalLayoutMargins && a.prefersSideBySideTextAndSecondaryText == b.prefersSideBySideTextAndSecondaryText && a.imageToTextPadding == b.imageToTextPadding
+            && a.textToSecondaryTextHorizontalPadding == b.textToSecondaryTextHorizontalPadding && a.textToSecondaryTextVerticalPadding == b.textToSecondaryTextVerticalPadding && a.alpha == b.alpha
+    }
+    public func hash(into h: inout Hasher) { h.combine(text); h.combine(secondaryText) }
+}
+
+@MainActor @preconcurrency open class UIListContentView: UIView, UIContentView {
+    private var own: UIListContentConfiguration
+    private let words = UILabel(), more = UILabel(), picture = UIImageView()
+    public init(configuration c: UIListContentConfiguration) { own = c; super.init(frame: .zero); show() }
+    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+    open var configuration: any UIContentConfiguration { get { own } set { guard let c = newValue as? UIListContentConfiguration else { return }; if c != own { own = c; show() } } }
+    open func supports(_ c: any UIContentConfiguration) -> Bool { c is UIListContentConfiguration }
+
+    private func put(_ v: UIView, _ on: Bool) { if on, v.superview == nil { addSubview(v) } else if !on, v.superview != nil { v.removeFromSuperview() } }
+    private func show() {
+        func say(_ l: UILabel, _ t: String?, _ rich: NSAttributedString?, _ p: UIListContentConfiguration.TextProperties) {
+            l.font = p.font
+            l.textColor = p.resolvedColor()
+            l.numberOfLines = p.numberOfLines
+            l.lineBreakMode = p.lineBreakMode
+            l.textAlignment = p.alignment == .center ? .center : p.alignment == .justified ? .justified : .natural
+            (l.adjustsFontSizeToFitWidth, l.minimumScaleFactor) = (p.adjustsFontSizeToFitWidth, p.minimumScaleFactor)
+            if let rich { l.attributedText = rich } else {
+                l.attributedText = nil
+                l.text = t.map { switch p.transform { case .none: $0; case .uppercase: $0.uppercased(); case .lowercase: $0.lowercased(); case .capitalized: $0.capitalized } }
+            }
+            put(l, !(rich?.string ?? t ?? "").isEmpty)
+        }
+        say(words, own.text, own.attributedText, own.textProperties)
+        say(more, own.secondaryText, own.secondaryAttributedText, own.secondaryTextProperties)
+        let p = own.imageProperties
+        picture.image = own.image
+        picture.preferredSymbolConfiguration = p.preferredSymbolConfiguration
+        picture.tintColor = p.tintColor == nil && p.tintColorTransformer == nil ? nil : p.resolvedTintColor(for: tintColor)
+        (picture.layer.cornerRadius, picture.clipsToBounds, picture.contentMode) = (p.cornerRadius, p.cornerRadius > 0, .scaleToFill)
+        put(picture, own.image != nil)
+        for v in [words, more, picture] as [UIView] { v.alpha = own.alpha }
+        setNeedsLayout()
+        invalidateIntrinsicContentSize()
+    }
+    private func margins() -> UIEdgeInsets {
+        let m = own.directionalLayoutMargins, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        var e = UIEdgeInsets(top: m.top, left: flip ? m.trailing : m.leading, bottom: m.bottom, right: flip ? m.leading : m.trailing)
+        if let s = superview, own.axesPreservingSuperviewLayoutMargins.contains(.horizontal) { let o = s.layoutMargins; (e.left, e.right) = (max(e.left, o.left - frame.minX), max(e.right, o.right - (s.bounds.width - frame.maxX))) }
+        return e
+    }
+    /// Where each is in this width, and how high all is.
+    private func places(_ width: CGFloat) -> (image: CGRect, text: CGRect, more: CGRect, high: CGFloat) {
+        let e = margins(), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, lead = flip ? e.right : e.left
+        var x = lead, image = CGRect.zero, column: CGFloat = 0
+        if picture.superview != nil {
+            var s = picture.intrinsicContentSize
+            let most = own.imageProperties.maximumSize, k = min(most.width > 0 ? most.width / max(s.width, 0.001) : 1, most.height > 0 ? most.height / max(s.height, 0.001) : 1, 1), room = own.imageProperties.reservedLayoutSize, standard = UIListContentConfiguration.ImageProperties.standardDimension
+            s = CGSize(width: s.width * k, height: s.height * k)
+            column = room.width == standard || room.width == 0 && own.hasColumn && picture.image?.symbolName != nil ? 24 : max(room.width, s.width)
+            image = CGRect(x: x + (column - s.width) / 2, y: 0, width: s.width, height: s.height)
+            x += column + own.imageToTextPadding
+        }
+        let right = flip ? e.left : e.right, wide = max(0, width - x - right)
+        var a = words.superview == nil ? CGSize.zero : words.sizeThatFits(CGSize(width: wide, height: 0)), b = more.superview == nil ? CGSize.zero : more.sizeThatFits(CGSize(width: wide, height: 0)), text: CGRect, second: CGRect, high: CGFloat
+        (a.width, b.width) = (min(a.width, wide), min(b.width, wide))
+        let one = words.superview == nil ? 0 : words.font.lineHeight * 1.5
+        if own.prefersSideBySideTextAndSecondaryText, a.width > 0, b.width > 0, a.width + own.textToSecondaryTextHorizontalPadding + b.width <= wide, a.height < one {
+            high = max(a.height, b.height)
+            text = CGRect(x: x, y: (high - a.height) / 2, width: a.width, height: a.height)
+            second = CGRect(x: width - right - b.width, y: (high - b.height) / 2, width: b.width, height: b.height)
+        } else {
+            let gap = a.height > 0 && b.height > 0 ? own.textToSecondaryTextVerticalPadding : 0
+            high = a.height + gap + b.height
+            text = CGRect(x: x, y: 0, width: a.width, height: a.height)
+            second = CGRect(x: x, y: a.height + gap, width: b.width, height: b.height)
+            if own.textProperties.alignment == .center { text.origin.x = x + (wide - a.width) / 2 }
+            if own.secondaryTextProperties.alignment == .center { second.origin.x = x + (wide - b.width) / 2 }
+        }
+        let all = max(high, min(image.height, high > 0 && picture.image?.symbolName != nil ? high : .infinity)) + e.top + e.bottom
+        image.origin.y = (all - e.top - e.bottom - image.height) / 2 + e.top
+        let down = (all - e.top - e.bottom - high) / 2 + e.top
+        (text.origin.y, second.origin.y) = (text.minY + down, second.minY + down)
+        if flip { for k in 0..<3 { func f(_ r: inout CGRect) { r.origin.x = width - r.maxX }; if k == 0 { f(&image) } else if k == 1 { f(&text) } else { f(&second) } } }
+        return (image, text, second, all)
+    }
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        let p = places(bounds.width), down = (bounds.height - p.high) / 2, px = max(1, traitCollection.displayScale), at = convert(CGPoint.zero, to: nil)
+        // Whole px of the screen
+        func snap(_ r: CGRect, _ up: CGFloat = 0.01) -> CGRect { CGRect(x: ((r.minX + at.x) * px + 0.01).rounded() / px - at.x, y: ((r.minY + down + at.y) * px + up).rounded() / px - at.y, width: r.width, height: r.height) }
+        (picture.frame, words.frame, more.frame) = (snap(p.image, -0.01), snap(p.text), snap(p.more))
+    }
+    open override func layoutMarginsDidChange() { super.layoutMarginsDidChange(); setNeedsLayout() }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: places(bounds.width > 0 ? bounds.width : 320).high) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: places(s.width).high) }
+    open override func systemLayoutSizeFitting(_ target: CGSize, withHorizontalFittingPriority h: UILayoutPriority, verticalFittingPriority v: UILayoutPriority) -> CGSize { CGSize(width: target.width, height: places(target.width).high) }
+    /// Where the line under the cell begins
+    var textStart: CGFloat? { words.superview != nil ? (effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.width - words.frame.maxX : words.frame.minX) : nil }
+    private func edges(of v: UIView) -> UILayoutGuide? {
+        guard v.superview != nil else { return nil }
+        let g = UILayoutGuide()
+        addLayoutGuide(g)
+        NSLayoutConstraint.activate([g.leftAnchor.constraint(equalTo: v.leftAnchor), g.rightAnchor.constraint(equalTo: v.rightAnchor), g.topAnchor.constraint(equalTo: v.topAnchor), g.bottomAnchor.constraint(equalTo: v.bottomAnchor)])
+        return g
+    }
+    public private(set) lazy var textLayoutGuide: UILayoutGuide? = edges(of: words)
+    public private(set) lazy var secondaryTextLayoutGuide: UILayoutGuide? = edges(of: more)
+    public private(set) lazy var imageLayoutGuide: UILayoutGuide? = edges(of: picture)
+}
+
+// MARK: What is under it
+
+@MainActor @preconcurrency public struct UIBackgroundConfiguration: @preconcurrency Hashable {
+    public var customView: UIView?, cornerRadius: CGFloat = 0, backgroundInsets = NSDirectionalEdgeInsets.zero, edgesAddingLayoutMarginsToBackgroundInsets: NSDirectionalRectEdge = []
+    public var backgroundColor: UIColor?, backgroundColorTransformer: UIConfigurationColorTransformer?, visualEffect: UIVisualEffect?, image: UIImage?, imageContentMode = UIView.ContentMode.scaleToFill
+    public var strokeColor: UIColor?, strokeColorTransformer: UIConfigurationColorTransformer?, strokeWidth: CGFloat = 0, strokeOutset: CGFloat = 0
+    private enum Role { case none, cell, plain, grouped, head, side, button }
+    private var role = Role.none
+    /// The colour it has as long as an app gives it none.
+    private let usual: UIColor?
+    private init(_ r: Role, _ c: UIColor?, corner: CGFloat = 0) { (role, backgroundColor, usual, cornerRadius) = (r, c, c, corner) }
+    public static func clear() -> Self { Self(.none, .clear) }
+    /// In a list it is as the list's own are; by itself as in a plain one.
+    public static func listCell() -> Self { Self(.cell, .systemBackground) }
+    public static func listPlainCell() -> Self { Self(.plain, .systemBackground) }
+    public static func listGroupedCell() -> Self { Self(.grouped, .secondarySystemGroupedBackground) }
+    public static func listHeader() -> Self { Self(.head, .clear) }
+    public static func listFooter() -> Self { Self(.head, .clear) }
+    public static func listPlainHeaderFooter() -> Self { Self(.head, .clear) }
+    public static func listGroupedHeaderFooter() -> Self { Self(.head, .clear, corner: 26) }
+    public static func listSidebarCell() -> Self { Self(.side, .clear, corner: 26) }
+    public static func listSidebarHeader() -> Self { Self(.head, .clear, corner: 26) }
+    public static func listAccompaniedSidebarCell() -> Self { Self(.side, .clear, corner: 26) }
+    func inList(grouped: Bool) -> Self { var c = self; if role == .cell, c.backgroundColor == .systemBackground { c.backgroundColor = grouped ? .secondarySystemGroupedBackground : .systemBackground }; return c }
+    public func resolvedBackgroundColor(for tint: UIColor) -> UIColor { let c = backgroundColor ?? tint; return backgroundColorTransformer?(c) ?? c }
+    public func resolvedStrokeColor(for tint: UIColor) -> UIColor { let c = strokeColor ?? tint; return strokeColorTransformer?(c) ?? c }
+    public func updated(for state: any UIConfigurationState) -> Self {
+        let s = Being(state)
+        var c = self
+        let side = role == .side
+        guard [.cell, .plain, .grouped, .side].contains(role), c.backgroundColor == usual else { return c }
+        if s.moves { c.backgroundColor = side ? .secondarySystemBackground.withAlphaComponent(0.8) : usual?.withAlphaComponent(0.8) }
+        else if s.swiped { (c.backgroundColor, c.cornerRadius) = (.systemGray5, 26) }
+        else if s.on || s.down && !side { c.backgroundColor = side ? .tertiarySystemFill : .systemGray4 }
+        return c
+    }
+    public static func == (a: Self, b: Self) -> Bool {
+        a.customView === b.customView && a.cornerRadius == b.cornerRadius && a.backgroundInsets == b.backgroundInsets && a.backgroundColor == b.backgroundColor && a.visualEffect === b.visualEffect && a.image === b.image && a.strokeColor == b.strokeColor && a.strokeWidth == b.strokeWidth && a.strokeOutset == b.strokeOutset
+            && a.edgesAddingLayoutMarginsToBackgroundInsets == b.edgesAddingLayoutMarginsToBackgroundInsets && (a.backgroundColorTransformer == nil) == (b.backgroundColorTransformer == nil)
+    }
+    public func hash(into h: inout Hasher) { h.combine(cornerRadius); h.combine(strokeWidth) }
+    /// Writes its colour, picture and edge into what a view paints.
+    func write(into list: DisplayList, _ whole: CGRect, _ v: UIView) {
+        let m = v.directionalLayoutMargins, add = edgesAddingLayoutMarginsToBackgroundInsets, i = backgroundInsets, flip = v.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let lead = i.leading + (add.contains(.leading) ? m.leading : 0), trail = i.trailing + (add.contains(.trailing) ? m.trailing : 0)
+        let e = UIEdgeInsets(top: i.top + (add.contains(.top) ? m.top : 0), left: flip ? trail : lead, bottom: i.bottom + (add.contains(.bottom) ? m.bottom : 0), right: flip ? lead : trail), r = whole.inset(by: e), n = min(cornerRadius, r.width / 2, r.height / 2), t = v.traitCollection
+        func shape(_ r: CGRect, _ n: CGFloat) -> Outline { n > 0 ? .rounded(r, n) : .rect(r) }
+        if let visualEffect { _ = visualEffect; unready("the effect of a background configuration") as Void }
+        let c = Looks.ink(resolvedBackgroundColor(for: v.tintColor), t)
+        if c.alpha > 0 { list.fill(shape(r, n), .color(c)) }
+        if let image { list.save(); list.clip(shape(r, n)); image.write(into: list, in: r, tint: Looks.ink(v.tintColor, t)); list.restore() }
+        if strokeWidth > 0 { let o = strokeOutset - strokeWidth / 2, edge = r.insetBy(dx: -o, dy: -o); list.stroke(shape(edge, max(0, n + o)), .color(Looks.ink(resolvedStrokeColor(for: v.tintColor), t)), ListLine(strokeWidth)) }
+    }
+}

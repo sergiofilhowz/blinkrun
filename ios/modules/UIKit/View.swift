@@ -233,6 +233,8 @@ import CoreGraphics
     /// Whether it is to say its constraints anew; and whether one of those in it is.
     private var saysRules = true, wantsRules = true
     open func updateConstraints() { saysRules = false }
+    /// What lies in it may need another size: for a row of a list, which is as high as its content.
+    func grew() {}
     open func needsUpdateConstraints() -> Bool { saysRules }
     open func setNeedsUpdateConstraints() { saysRules = true; needRules() }
     private func needRules() { wantsRules = true; var v = superview; while let up = v, !up.wantsRules { up.wantsRules = true; v = up.superview }; Frame.ask() }
@@ -457,7 +459,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 
 @MainActor @preconcurrency open class UIImageView: UIView {
-    open var image: UIImage?, highlightedImage: UIImage?, isHighlighted = false, preferredSymbolConfiguration: UIImage.SymbolConfiguration?
+    open var image: UIImage? { didSet { if image !== oldValue { changed() } } }
+    open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
+    open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
+    open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
+    private func changed() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+    open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
     public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -474,8 +481,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     }
 }
 @MainActor @preconcurrency open class UILabel: UIView {
-    open var text: String? { didSet { resized() } }
-    open var attributedText: NSAttributedString? { didSet { resized() } }
+    /// One of them is there: words that an app gave a look of their own, or plain ones.
+    private var plain: String?, rich: NSAttributedString?
+    open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; (plain, rich) = (newValue, nil); resized() } }
+    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { (plain, rich) = (nil, newValue); resized() } }
     open var font: UIFont! = .systemFont(ofSize: 17) { didSet { resized() } }
     open var textColor: UIColor! = .label { didSet { setNeedsDisplay() } }
     open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
@@ -483,15 +492,16 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
     open var adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, preferredMaxLayoutWidth: CGFloat = 0
     open var isEnabled = true { didSet { setNeedsDisplay() } }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (attributedText?.string ?? text, nil, .staticText) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (text, nil, .staticText) }
     private func words(_ width: CGFloat) -> CGSize {
-        let all = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
+        let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
         if all.length == 0 { return .zero }
-        let s = all.lines(width: width > 0 && width < 1e6 ? width : .infinity, atMost: numberOfLines, font: font).size, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font), s = CGSize(width: numberOfLines == 1 ? t.size.width : max(t.size.width, min(room, t.wide)), height: t.size.height), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
-    open var highlightedTextColor: UIColor?, isHighlighted = false, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
+    open var highlightedTextColor: UIColor?, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
+    open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
     open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(n == 1 ? 0 : b.width); return CGRect(x: b.minX, y: b.minY, width: min(b.width, s.width), height: min(b.height, s.height)) }
     open func drawText(in r: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -503,13 +513,13 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var vibrance: CGFloat?
     /// Whether an app draws the words in a room of its own, which `draw` then does.
     private func write(into list: DisplayList, in r: CGRect) {
-        let given = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
+        let given = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
         guard given.length > 0, r.width > 0 else { return }
         let m = NSMutableAttributedString(attributedString: given), all = NSRange(location: 0, length: m.length)
         // An alignment of the label holds where the text has none of its own.
-        if attributedText == nil { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode) = (textAlignment, numberOfLines == 1 ? .byWordWrapping : lineBreakMode == .byCharWrapping ? .byCharWrapping : .byWordWrapping); m.addAttribute(.paragraphStyle, value: p, range: all) }
+        if rich == nil { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode) = (textAlignment, numberOfLines == 1 ? .byWordWrapping : lineBreakMode == .byCharWrapping ? .byCharWrapping : .byWordWrapping); m.addAttribute(.paragraphStyle, value: p, range: all) }
         var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font)
-        if adjustsFontSizeToFitWidth, t.truncated, attributedText == nil {
+        if adjustsFontSizeToFitWidth, t.truncated, rich == nil {
             let least = minimumScaleFactor > 0 ? minimumScaleFactor : 0.05
             var k: CGFloat = 1
             while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) }
@@ -517,7 +527,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         // One line begins on a whole px.
         let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px).rounded() / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
         // A label's own shadow has hard edges.
-        let shade = attributedText == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
+        let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
         defer { if shade != nil { list.restore() } }
         if let vibrance { list.layer(blend: traitCollection.userInterfaceStyle == .dark ? .plusLighter : .difference); m.addAttribute(.foregroundColor, value: UIColor(white: vibrance, alpha: 1), range: all) }
@@ -531,12 +541,20 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : given ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
     override var wraps: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
-        let all = attributedText ?? NSAttributedString(string: text ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font)
-        guard let one = last ? l.lines.last : l.lines.first else { return (last ? 1 : 0, 0) }
-        // The words are in the middle of it.
-        return (0.5, one.baseline - l.size.height / 2)
+        // The first line stands by the top of the label and the last one by its bottom, whatever more room there is; each on a whole px.
+        let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font), px = max(1, traitCollection.displayScale)
+        guard let one = l.lines.first, let end = l.lines.last else { return (last ? 1 : 0, 0) }
+        let low = (end.baseline * px).rounded() / px
+        return last ? (1, low - (l.size.height * px - 0.001).rounded(.up) / px) : (0, l.lines.count == 1 ? low : ((low - end.baseline + one.baseline) * px).rounded() / px)
     }
     private func resized() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+}
+/// Where the words of one line stand in a control that has them in its middle.
+extension UIFont {
+    @MainActor func middle(_ px: CGFloat) -> (part: CGFloat, more: CGFloat) {
+        let l = NSAttributedString(string: " ", attributes: [.font: self]).lines(font: self), px = max(1, px), high = (l.size.height * px - 0.001).rounded(.up) / px
+        return (0.5, ((l.lines.first?.baseline ?? 0) * px).rounded() / px - (high / 2).rounded(.down))
+    }
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject {}
