@@ -39,6 +39,7 @@ import Foundation
         delegate?.download(self, didFailWithError: e, resumeData: nil)
     }
 
+    static func of(_ number: UInt32) -> WKDownload? { all[number] }
     static func hears(_ r: inout Reader) {
         let d = all[r.word()]
         let what = r.byte()
@@ -95,6 +96,8 @@ import Foundation
     func download(_ d: WKDownload, decideDestinationUsing: URLResponse, suggestedFilename: String) async -> URL?
     func download(_ d: WKDownload, willPerformHTTPRedirection: HTTPURLResponse, newRequest: URLRequest, decisionHandler: @escaping @MainActor @Sendable (WKDownload.RedirectPolicy) -> Void)
     func download(_ d: WKDownload, willPerformHTTPRedirection: HTTPURLResponse, newRequest: URLRequest) async -> WKDownload.RedirectPolicy
+    func download(_ d: WKDownload, didReceive: URLAuthenticationChallenge, completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void)
+    func download(_ d: WKDownload, respondTo: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?)
     func downloadDidFinish(_ d: WKDownload)
     func download(_ d: WKDownload, didFailWithError: any Error, resumeData: Data?)
 }
@@ -103,6 +106,8 @@ extension WKDownloadDelegate {
     public func download(_ d: WKDownload, decideDestinationUsing: URLResponse, suggestedFilename: String) async -> URL? { nil }
     public func download(_ d: WKDownload, willPerformHTTPRedirection r: HTTPURLResponse, newRequest q: URLRequest, decisionHandler done: @escaping @MainActor @Sendable (WKDownload.RedirectPolicy) -> Void) { Task { done(await download(d, willPerformHTTPRedirection: r, newRequest: q)) } }
     public func download(_ d: WKDownload, willPerformHTTPRedirection: HTTPURLResponse, newRequest: URLRequest) async -> WKDownload.RedirectPolicy { .allow }
+    public func download(_ d: WKDownload, didReceive c: URLAuthenticationChallenge, completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) { Task { let (how, with) = await download(d, respondTo: c); completionHandler(how, with) } }
+    public func download(_ d: WKDownload, respondTo: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) { (.performDefaultHandling, nil) }
     public func downloadDidFinish(_ d: WKDownload) {}
     public func download(_ d: WKDownload, didFailWithError: any Error, resumeData: Data?) {}
 }

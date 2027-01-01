@@ -88,19 +88,21 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     private enum Role { case cell, value, side, head, sideHead, foot }
     private var role = Role.cell
     /// How high a row is at least that shows it
-    var least: CGFloat { switch role { case .cell, .value: 52; case .side, .sideHead: 44; case .head, .foot: 0 } }
+    func least(_ t: UITraitCollection) -> CGFloat { switch role { case .cell, .value: let s = RowSizes(t); return s.isLarge ? 0 : s.one; case .side, .sideHead: return 44; case .head, .foot: return 0 } }
+    /// How high a picture is that stands in the first line of large words
+    fileprivate var lineHigh: CGFloat { role == .foot ? 16 : 22 }
     /// Pictures have a column of their own, so that the words of all rows begin at the same place.
     fileprivate var hasColumn: Bool { imageToTextPadding != 10 }
     private init(_ r: Role, _ text: TextProperties, _ more: TextProperties) { (role, textProperties, secondaryTextProperties) = (r, text, more) }
 
-    private static func usual(_ s: UIFont.TextStyle, _ c: UIColor, _ w: UIFont.Weight? = nil) -> TextProperties { let f = UIFont.preferredFont(forTextStyle: s); return TextProperties(w.map { UIFont.systemFont(ofSize: f.pointSize, weight: $0).leaded(s) } ?? f, c) }
+    private static func usual(_ s: UIFont.TextStyle, _ c: UIColor, _ w: UIFont.Weight? = nil) -> TextProperties { TextProperties(.of(s, w), c) }
     private static func edges(_ top: CGFloat, _ lead: CGFloat, _ bottom: CGFloat) -> NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: top, leading: lead, bottom: bottom, trailing: 8) }
     public static func cell() -> Self { Self(.cell, usual(.body, .label), usual(.subheadline, .secondaryLabel)) }
     public static func subtitleCell() -> Self { var c = cell(); c.textToSecondaryTextVerticalPadding = 0; return c }
     public static func valueCell() -> Self { var c = Self(.value, usual(.body, .label), usual(.body, .secondaryLabel)); c.prefersSideBySideTextAndSecondaryText = true; return c }
     private static func head(_ a: TextProperties, _ b: TextProperties, _ e: NSDirectionalEdgeInsets, _ r: Role = .head) -> Self { var c = Self(r, a, b); c.directionalLayoutMargins = e; return c }
     public static func header() -> Self { let t = usual(.body, .secondaryLabel, .semibold); return head(t, t, edges(10, 8, 10)) }
-    public static func footer() -> Self { let t = usual(.footnote, .secondaryLabel); return head(t, t, edges(8, 8, 6), .foot) }
+    public static func footer() -> Self { let t = TextProperties(.of(.footnote, near: true), .secondaryLabel); return head(t, t, edges(8, 8, 6), .foot) }
     public static func plainHeader() -> Self { header() }
     public static func plainFooter() -> Self { footer() }
     public static func groupedHeader() -> Self { header() }
@@ -165,8 +167,13 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
 
     private func put(_ v: UIView, _ on: Bool) { if on, v.superview == nil { addSubview(v) } else if !on, v.superview != nil { v.removeFromSuperview() } }
     private func show() {
+        // Large words have the picture in their first line.
+        let now = traitCollection
+        size = now.preferredContentSizeCategory
+        inLine = own.image != nil && now.preferredContentSizeCategory.isAccessibilityCategory && !((own.text ?? own.attributedText?.string ?? "").isEmpty)
         func say(_ l: UILabel, _ t: String?, _ rich: NSAttributedString?, _ p: UIListContentConfiguration.TextProperties) {
-            l.font = p.font
+            l.font = p.adjustsFontForContentSizeCategory ? p.font.again(now) ?? p.font : p.font
+            l.adjustsFontForContentSizeCategory = p.adjustsFontForContentSizeCategory
             l.textColor = p.resolvedColor()
             l.numberOfLines = p.numberOfLines
             l.lineBreakMode = p.lineBreakMode
@@ -183,6 +190,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         let p = own.imageProperties
         picture.image = own.image
         picture.preferredSymbolConfiguration = p.preferredSymbolConfiguration
+        words.lead = inLine ? small().width + own.imageToTextPadding : 0
         picture.tintColor = p.tintColor == nil && p.tintColorTransformer == nil ? nil : p.resolvedTintColor(for: tintColor)
         (picture.layer.cornerRadius, picture.clipsToBounds, picture.contentMode) = (p.cornerRadius, p.cornerRadius > 0, .scaleToFill)
         put(picture, own.image != nil)
@@ -199,15 +207,21 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         if let s = superview, own.axesPreservingSuperviewLayoutMargins.contains(.horizontal) { let o = s.layoutMargins; (e.left, e.right) = (max(e.left, o.left - frame.minX), max(e.right, o.right - (s.bounds.width - frame.maxX))) }
         return e
     }
+    private var inLine = false, size: UIContentSizeCategory?
+    /// As high as a line of the usual size
+    private func small() -> CGSize {
+        let s = picture.whole, k = s.height > own.lineHigh ? own.lineHigh / s.height : 1
+        return CGSize(width: (s.width * k * 3).rounded(.up) / 3, height: s.height * k)
+    }
     /// Where each is in this width, and how high all is.
     private func places(_ width: CGFloat) -> (image: CGRect, text: CGRect, more: CGRect, high: CGFloat) {
         let e = margins(), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, lead = flip ? e.right : e.left
         var x = lead, image = CGRect.zero, column: CGFloat = 0
-        if picture.superview != nil {
-            var s = picture.intrinsicContentSize
-            let most = own.imageProperties.maximumSize, k = min(most.width > 0 ? most.width / max(s.width, 0.001) : 1, most.height > 0 ? most.height / max(s.height, 0.001) : 1, 1), room = own.imageProperties.reservedLayoutSize, standard = UIListContentConfiguration.ImageProperties.standardDimension
+        if picture.superview != nil, !inLine {
+            var s = picture.whole
+            let most = own.imageProperties.maximumSize, k = min(most.width > 0 ? most.width / max(s.width, 0.001) : 1, most.height > 0 ? most.height / max(s.height, 0.001) : 1, 1), room = own.imageProperties.reservedLayoutSize, standard = UIListContentConfiguration.ImageProperties.standardDimension, usual = RowSizes(traitCollection).column
             s = CGSize(width: s.width * k, height: s.height * k)
-            column = room.width == standard || room.width == 0 && own.hasColumn && picture.image?.symbolName != nil ? 24 : max(room.width, s.width)
+            column = room.width == standard || room.width == 0 && own.hasColumn && picture.image?.symbolName != nil ? max(usual, usual == 0 ? s.width : 0) : max(room.width, s.width)
             image = CGRect(x: x + (column - s.width) / 2, y: 0, width: s.width, height: s.height)
             x += column + own.imageToTextPadding
         }
@@ -215,7 +229,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         var a = words.superview == nil ? CGSize.zero : words.sizeThatFits(CGSize(width: wide, height: 0)), b = more.superview == nil ? CGSize.zero : more.sizeThatFits(CGSize(width: wide, height: 0)), text: CGRect, second: CGRect, high: CGFloat
         (a.width, b.width) = (min(a.width, wide), min(b.width, wide))
         let one = words.superview == nil ? 0 : words.font.lineHeight * 1.5
-        if own.prefersSideBySideTextAndSecondaryText, a.width > 0, b.width > 0, a.width + own.textToSecondaryTextHorizontalPadding + b.width <= wide, a.height < one {
+        if own.prefersSideBySideTextAndSecondaryText, !traitCollection.preferredContentSizeCategory.isAccessibilityCategory, a.width > 0, b.width > 0, a.width + own.textToSecondaryTextHorizontalPadding + b.width <= wide, a.height < one {
             high = max(a.height, b.height)
             text = CGRect(x: x, y: (high - a.height) / 2, width: a.width, height: a.height)
             second = CGRect(x: width - right - b.width, y: (high - b.height) / 2, width: b.width, height: b.height)
@@ -231,6 +245,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         image.origin.y = (all - e.top - e.bottom - image.height) / 2 + e.top
         let down = (all - e.top - e.bottom - high) / 2 + e.top
         (text.origin.y, second.origin.y) = (text.minY + down, second.minY + down)
+        if inLine { let s = small(), line = words.font.lineHeight; image = CGRect(x: x, y: text.minY + (line - s.height) / 2, width: s.width, height: s.height) }
         if flip { for k in 0..<3 { func f(_ r: inout CGRect) { r.origin.x = width - r.maxX }; if k == 0 { f(&image) } else if k == 1 { f(&text) } else { f(&second) } } }
         return (image, text, second, all)
     }
@@ -244,8 +259,9 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         let over = more.superview == nil && picture.superview == nil ? max(0, p.high - bounds.height) : 0
         if over > 0 { (text.origin.y, text.size.height) = (text.minY + over / 2, max(0, text.height - over)) }
         if words.clipsToBounds != (over > 0) { words.clipsToBounds = over > 0 }
-        (picture.frame, words.frame, more.frame) = (snap(p.image, -0.01), snap(text), snap(p.more))
+        (picture.frame, words.frame, more.frame) = (snap(p.image), snap(text), snap(p.more))
     }
+    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if words.superview != nil, size != traitCollection.preferredContentSizeCategory { show() } }
     open override func layoutMarginsDidChange() { super.layoutMarginsDidChange(); setNeedsLayout() }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: places(bounds.width > 0 ? bounds.width : 320).high) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: places(s.width).high) }

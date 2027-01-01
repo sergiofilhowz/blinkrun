@@ -1165,6 +1165,9 @@ fn (f: mut FontSystem)->close_run(
         return
     }
     let glyphs_at: usize = f.cache.glyphs.len()
+    // What shows as nothing is the font's space, whatever it has for it: some draw marks of
+    // direction as boxes. A font without a space has no glyph there.
+    let blank: u32 = f.faces[usize(f.fonts[usize(font_id)].face)].face->glyph(0x20)
     var sum: i64 = 0
     for k in 0..<(to - from) {
         let i: usize = from + k
@@ -1179,9 +1182,16 @@ fn (f: mut FontSystem)->close_run(
         }
         let advance: i64 = i64(pos.advance) + spacing
         sum += advance
+        var id: u32 = info.glyph
+        if info.is_ignorable() {
+            id = blank
+            if blank == 0 {
+                continue
+            }
+        }
         f.cache.glyphs->push(
             Glyph{
-                id: info.glyph,
+                id: id,
                 cluster: info.cluster,
                 advance: f32(advance) / 65536.0,
                 x: f32(pos.x) / 65536.0,
@@ -1202,7 +1212,7 @@ fn (f: mut FontSystem)->close_run(
             rtl: options.rtl,
             advance: f32(sum) / 65536.0,
             glyphs_at: u32(glyphs_at),
-            glyph_count: u32(to - from),
+            glyph_count: u32(f.cache.glyphs.len() - glyphs_at),
         },
     )
 }

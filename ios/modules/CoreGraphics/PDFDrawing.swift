@@ -444,7 +444,7 @@ import Foundation
                 // Not straight: every px is looked up.
                 let whole = CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height), px = list.image(width: ctx.width, height: ctx.height, scale: 1).pixels, table = (0..<256).map { UInt8(max(0, min(255, ((f.of([CGFloat($0) / 255]).first ?? 0) * 255).rounded()))) }
                 let all = stride(from: 0, to: px.count, by: 4).map { table[light ? (Int(px[$0]) * 54 + Int(px[$0 + 1]) * 183 + Int(px[$0 + 2]) * 19 + 128) >> 8 : Int(px[$0 + 3])] }, through = DisplayList()
-                through.image(CGImage(width: ctx.width, height: ctx.height, space: .rgb) { Data(all.flatMap { [0, 0, 0, $0] }) }, to: whole, quality: .none)
+                through.image(CGImage(width: ctx.width, height: ctx.height, space: .rgb) { Data(all.flatMap { [0, 0, 0, $0] }) }, to: whole, by: .nearest)
                 return Veil(.drawing(through, []))
             }
             filters.append(.colors([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, z - a, a]))

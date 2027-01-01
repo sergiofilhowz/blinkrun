@@ -1,0 +1,88 @@
+import SwiftUI
+import UIKit
+import XCTest
+
+/// Screens that one reads from the right to the left.
+@MainActor final class OtherWayTests: XCTestCase {
+    private var window: UIWindow!
+    override func setUp() async throws {
+        window = .ofThePhone()
+        window.traitOverrides.layoutDirection = .rightToLeft
+    }
+    private func shows(_ c: UIViewController) { window.rootViewController = c; window.isHidden = false; window.layoutIfNeeded() }
+    private func under(_ v: UIView) -> [UIView] { v.subviews.flatMap { [$0] + under($0) } }
+    private func text(_ s: String) -> UILabel { let l = UILabel(); l.text = s; return l }
+    private func at(_ s: String) throws -> CGRect { let l = try XCTUnwrap(under(window).first { ($0 as? UILabel)?.text == s }); return l.convert(l.bounds, to: window) }
+
+    /// What is held by where words begin and end is as far from the right as it would be from the left.
+    func testWhatIsHeldByItsBeginning() {
+        let c = UIViewController(), v = c.view!
+        func box(_ f: (UIView) -> [NSLayoutConstraint]) -> UIView {
+            let b = UIView()
+            b.translatesAutoresizingMaskIntoConstraints = false
+            v.addSubview(b)
+            NSLayoutConstraint.activate(f(b) + [b.widthAnchor.constraint(equalToConstant: 60), b.heightAnchor.constraint(equalToConstant: 10), b.topAnchor.constraint(equalTo: v.topAnchor)])
+            return b
+        }
+        let begins = box { [$0.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 30)] }, ends = box { [$0.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -20)] }
+        let left = box { [$0.leftAnchor.constraint(equalTo: v.leftAnchor, constant: 30)] }
+        let least = box {
+            let near = $0.leadingAnchor.constraint(equalTo: v.leadingAnchor)
+            near.priority = .defaultLow
+            return [near, $0.leadingAnchor.constraint(greaterThanOrEqualTo: v.leadingAnchor, constant: 40)]
+        }
+        shows(c)
+        let w = v.bounds.width
+        XCTAssertEqual([begins, ends, left, least].map(\.frame.minX), [w - 90, 20, 30, w - 100])
+    }
+    func testMarginsByWhereWordsBegin() {
+        let c = UIViewController(), v = UIView(frame: CGRect(x: 0, y: 200, width: 100, height: 50))
+        c.view.addSubview(v)
+        shows(c)
+        v.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 1, leading: 40, bottom: 2, trailing: 10)
+        XCTAssertEqual(v.layoutMargins, UIEdgeInsets(top: 1, left: 10, bottom: 2, right: 40))
+    }
+    /// A bar has its first buttons and the way back at the right, and so its large title.
+    func testABar() throws {
+        let c = UIViewController(), own = text("Own"), other = text("Other")
+        for l in [own, other] { l.frame.size = CGSize(width: 50, height: 20) }
+        (c.navigationItem.leftBarButtonItem, c.navigationItem.rightBarButtonItem) = (UIBarButtonItem(customView: own), UIBarButtonItem(customView: other))
+        shows(UINavigationController(rootViewController: c))
+        XCTAssertGreaterThan(try at("Own").minX, 300)
+        XCTAssertLessThan(try at("Other").maxX, 100)
+        window.traitOverrides.layoutDirection = .leftToRight
+        window.layoutIfNeeded()
+        XCTAssertLessThan(try at("Own").maxX, 100)
+        XCTAssertGreaterThan(try at("Other").minX, 300)
+    }
+    func testAField() {
+        let c = UIViewController(), f = UITextField(frame: CGRect(x: 0, y: 100, width: 200, height: 40)), star = UIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        (f.text, f.clearButtonMode, f.leftView, f.leftViewMode) = ("Words", .always, star, .always)
+        c.view.addSubview(f)
+        shows(c)
+        XCTAssertEqual(star.frame.minX, 180)
+        XCTAssertLessThan(f.clearButtonRect(forBounds: f.bounds).maxX, 30)
+        let room = f.textRect(forBounds: f.bounds)
+        XCTAssertLessThanOrEqual(room.maxX, 180)
+        XCTAssertGreaterThan(room.minX, f.clearButtonRect(forBounds: f.bounds).maxX)
+    }
+    /// The glass of SwiftUI's bars is where their buttons are, and the field to search is there if the whole stack is asked for it.
+    func testSwiftUIsBars() async throws {
+        struct Named: View { let n: String; var body: some View { Button(n) {}.accessibilityIdentifier(n) } }
+        let v = NavigationStack {
+            List { Text("Row") }.navigationTitle("Title").toolbar {
+                ToolbarItem(placement: .topBarLeading) { Named(n: "First") }
+                ToolbarItem(placement: .topBarTrailing) { Named(n: "Last") }
+            }
+        }.searchable(text: .constant(""))
+        shows(UIHostingController(rootView: v))
+        await arrives()
+        window.layoutIfNeeded()
+        func spoken(_ o: NSObject) -> [NSObject] { [o] + ((o.accessibilityElements as? [NSObject]) ?? (o as? UIView)?.subviews ?? []).flatMap(spoken) }
+        let all = spoken(window)
+        func place(_ n: String) throws -> CGRect { try XCTUnwrap(all.first { ($0 as? any UIAccessibilityIdentification)?.accessibilityIdentifier == n }, n).accessibilityFrame }
+        XCTAssertGreaterThan(try place("First").minX, 250)
+        XCTAssertLessThan(try place("Last").maxX, 150)
+        XCTAssertTrue(all.contains { ($0 as? UITextField)?.placeholder == "Search" })
+    }
+}

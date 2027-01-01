@@ -25,7 +25,12 @@ pub enum Shown {
         width: u32,
         height: u32,
         parts: List<paint::Part>,
+        // With room for the px of the whole, where a rest came before
+        room: ?List<u32>,
     },
+    // Nothing moves for now. What was the whole screen goes back to where pictures go, or an empty
+    // one.
+    Rest,
     // Something in words, as JSON
     Word {
         text: String,
@@ -59,6 +64,9 @@ struct Viewer {
 
 struct Now {
     picture: gfx::Surface,
+    // Instead of its px, which are many, while nothing moves
+    small: List<u8>,
+    rests: bool,
     // What was painted after it, the last one at the end: only while whoever looks alone hasn't
     // been told of it
     fresh: List<paint::Part>,
@@ -72,6 +80,8 @@ struct Now {
 fn Now.new() Now {
     return Now{
         picture: gfx::Surface.new(0, 0),
+        small: List<u8>.new(),
+        rests: false,
         fresh: List<paint::Part>.new(),
         height: 0,
         number: 0,
@@ -167,6 +177,24 @@ fn (n: mut Now)->settle(spares: std::Sender<gfx::Surface>, cpu: std::Cpu) {
     n.fresh->clear()
 }
 
+// Lets go of the px until they are asked for, and returns them.
+fn (n: mut Now)->pack() gfx::Surface {
+    // Somebody is still to hear of what is newer, and then it is for `tell` to do.
+    if n.fresh.len() > 0 || n.picture.pixels.len() == 0 {
+        return gfx::Surface.new(0, 0)
+    }
+    n.small = pack(n.picture)
+    let px: List<u32> = mem::replace(mut n.picture.pixels, List<u32>.new())
+    return gfx::Surface{ width: n.picture.width, height: n.picture.height, pixels: own px }
+}
+
+fn (n: mut Now)->unpack(room: own ?List<u32>) {
+    if n.small.len() > 0 {
+        n.picture.pixels = unpack(n.small, own room ?? List<u32>.new())
+        n.small = List<u8>.new()
+    }
+}
+
 // So many parts wait at most for somebody to be told of them.
 const MOST_FRESH: usize = 8
 
@@ -174,9 +202,12 @@ fn (n: mut Now)->take(
     width: u32,
     height: u32,
     parts: own List<paint::Part>,
+    room: own ?List<u32>,
     spares: std::Sender<gfx::Surface>,
     cpu: std::Cpu,
 ) {
+    n.rests = false
+    n->unpack(own room)
     let fits: bool = n.picture.width == width && n.picture.height == height
     if !fits && (parts.len() != 1 || !parts[0].is_whole(height)) {
         return
@@ -225,8 +256,16 @@ fn (l: Live).pass_on(
         match one {
             Shown.Picture => {
                 lock mut l.now {
-                    l.now->take(one.width, one.height, own one.parts, spares, cpu)
+                    l.now->take(one.width, one.height, own one.parts, own one.room, spares, cpu)
                 }
+            }
+            Shown.Rest => {
+                var gone = gfx::Surface.new(0, 0)
+                lock mut l.now {
+                    l.now.rests = true
+                    gone = l.now->pack()
+                }
+                if spares.send(own gone, cpu).error != null {}
             }
             Shown.Word => {
                 var bytes = List<u8>.new()
@@ -342,6 +381,7 @@ fn (n: mut Now)->join(
     spares: std::Sender<gfx::Surface>,
     cpu: std::Cpu,
 ) u64 {
+    n->unpack(null)
     for v in mut n.viewers {
         // From now on each has px of its own.
         if v.alone {
@@ -389,6 +429,7 @@ fn (n: mut Now)->tell(
     if place == null {
         return false
     }
+    n->unpack(null)
     let single: bool = n.viewers.len() == 1
     let v: mut Viewer = mut n.viewers[place]
     let is_new: bool
@@ -408,6 +449,9 @@ fn (n: mut Now)->tell(
         v.under_way += 1
     }
     n->settle(spares, cpu)
+    if n.rests {
+        n->pack()
+    }
     return is_new
 }
 

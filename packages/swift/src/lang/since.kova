@@ -486,8 +486,8 @@ fn (w: Program).regions(patterns: mut List<Region>) List<Region> {
             w.add_guards(one.block, 0xFFFFFFFF, mut out)
         }
     }
-    for i in 0..<w.p.tree.nodes.len() {
-        let n: Node = w.p.tree.nodes[i]
+    for i in 0..<w.p.tree.len() {
+        let n: Node = w.p.tree.at(u32(i))
         match n.kind {
             Nk.If => w.add_regions(n.a, n.b, n.c, mut out)
             Nk.While => w.add_regions(n.a, n.b, 0, mut out)
@@ -521,7 +521,8 @@ fn (w: Program).add_guards(block: u32, to: u32, out: mut List<Region>) {
 
 // Whether something that nobody may use is around a place.
 fn (w: Program).is_in_unavailable(at: u32) bool {
-    for n in w.p.tree.nodes {
+    for i in 0..<w.p.tree.len() {
+        let n: Node = w.node(u32(i))
         if (
             n.kind == Nk.Var
             && n.at <= at

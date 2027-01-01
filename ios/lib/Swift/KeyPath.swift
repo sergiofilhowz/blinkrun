@@ -54,7 +54,9 @@ class KeyPath<Root, Value>: PartialKeyPath<Root> {
     }
     override func _joined(_ more: AnyKeyPath) -> AnyKeyPath? { return more._behind(self) }
     override func _behind<Before, Here>(_ first: KeyPath<Before, Here>) -> AnyKeyPath? { return (first as? KeyPath<Before, Root>)?.appending(path: self) }
+    /// What comes of it can write if both can, whatever is known of them here.
     func appending<More>(path: KeyPath<Value, More>) -> KeyPath<Root, More> {
+        if path is ReferenceWritableKeyPath<Value, More> || path is WritableKeyPath<Value, More> && self is WritableKeyPath<Root, Value> { return path._behind(self) as! KeyPath<Root, More> }
         let first = _read, second = path._read
         return KeyPath<Root, More>(_parts: _parts + path._parts, _read: { second(first($0)) })
     }
@@ -74,6 +76,7 @@ class WritableKeyPath<Root, Value>: KeyPath<Root, Value> {
         return (first as? ReferenceWritableKeyPath<Before, Root>)?.appending(path: self) ?? first.appending(path: self)
     }
     func appending<More>(path: WritableKeyPath<Value, More>) -> WritableKeyPath<Root, More> {
+        if let path = path as? ReferenceWritableKeyPath<Value, More> { return appending(path: path) }
         let first = _read, second = path._read, write = _write, more = path._write
         return WritableKeyPath<Root, More>(_parts: _parts + path._parts, _read: { second(first($0)) }, _write: { root, new in
             var value = first(root)

@@ -50,6 +50,8 @@ struct Page {
     spares: std::Receiver<gfx::Surface>,
     // as is still to happen with so many
     owed: u32,
+    // It has let go of the screen's px.
+    rests: bool,
 }
 
 // For an app with these variables.
@@ -164,7 +166,19 @@ fn (s: mut Screen)->paint(list: []u8, problem: mut String, io: std::Io) {
     if parts.len() == 1 && parts[0].is_whole(height) {
         s.page.owed += 1
     }
-    s.show(live::Shown.Picture{ width: width, height: height, parts: own parts }, cpu)
+    // Who makes room is who can give it back: what a thread lets go of that another one made stays
+    // where it is for a while.
+    var room: ?List<u32> = null
+    if s.page.rests {
+        var px = List<u32>.new()
+        px->reserve(usize(width) * usize(height))
+        room = own px
+        s.page.rests = false
+    }
+    s.show(
+        live::Shown.Picture{ width: width, height: height, parts: own parts, room: own room },
+        cpu,
+    )
 }
 
 // As long as it may take until one comes back, which is there by the time that the next is asked
@@ -188,6 +202,12 @@ fn (s: mut Screen)->take_spares(io: std::Io) {
 }
 
 fn (s: mut Screen)->rest(io: std::Io) {
+    if s.page != null && !s.page.rests {
+        let cpu: std::Cpu = io.cpu()
+        s.show(live::Shown.Rest, cpu)
+        s.page.rests = true
+        s.page.owed += 1
+    }
     s->take_spares(io)
     s.spare = null
     if s.easel != null {

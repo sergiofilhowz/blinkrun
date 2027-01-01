@@ -90,6 +90,8 @@ public final class CIContext: NSObject, @unchecked Sendable {
         case .RGBAf, .RGBXf: each { p, x, c in let q = (p + 16 * x).assumingMemoryBound(to: Float.self); (q[0], q[1], q[2], q[3]) = (c.x, c.y, c.z, c.w) }
         case .RGBAh, .RGBXh: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (Float16(c.x).bitPattern, Float16(c.y).bitPattern, Float16(c.z).bitPattern, Float16(c.w).bitPattern) }
         case .Rf: each { p, x, c in p.storeBytes(of: c.x, toByteOffset: 4 * x, as: Float.self) }
+        case .Rh: each { p, x, c in p.storeBytes(of: Float16(c.x).bitPattern, toByteOffset: 2 * x, as: UInt16.self) }
+        case .RGf: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: Float.self); (q[0], q[1]) = (c.x, c.y) }
         case .Lf: each { p, x, c in p.storeBytes(of: light(c), toByteOffset: 4 * x, as: Float.self) }
         default: unready("px of the format \(f.rawValue) from Core Image")
         }

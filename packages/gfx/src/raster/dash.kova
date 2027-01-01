@@ -12,6 +12,24 @@ struct Stretch {
     t: f32,
 }
 
+// How far a line may be from the curve it stands for. `round` measures that as the crow flies, and
+// not by the greater of both ways.
+struct Slack {
+    far: f32,
+    round: bool,
+}
+
+fn skia_slack(scale: f32) Slack {
+    return Slack{ far: 0.5 / scale, round: false }
+}
+
+fn (s: Slack).has(p: Point) bool {
+    if s.round {
+        return p.x * p.x + p.y * p.y <= s.far * s.far
+    }
+    return p.reach() <= s.far
+}
+
 struct Contour {
     bends: List<Bend>,
     stretches: List<Stretch>,
@@ -27,7 +45,7 @@ struct Place {
 // More dashes than this are not worth drawing: the line stays whole.
 const MOST_DASHES: f32 = 1000000.0
 
-fn (path: Path).dashed(dashes: List<f32>, offset: f32, scale: f32) ?Path {
+fn (path: Path).dashed(dashes: List<f32>, offset: f32, slack: Slack) ?Path {
     var lengths: List<f32> = dashes.clone()
     if (lengths.len() & 1) != 0 {
         for d in dashes {
@@ -71,7 +89,7 @@ fn (path: Path).dashed(dashes: List<f32>, offset: f32, scale: f32) ?Path {
     }
     var out = Path.new()
     var count: f32 = 0.0
-    for contour in path.contours(0.5 / scale) {
+    for contour in path.contours(slack) {
         count += contour.length * f32(lengths.len() / 2) / period
         if count > MOST_DASHES {
             return null
@@ -113,7 +131,7 @@ fn Contour.new() Contour {
 // path is shown.
 pub fn (path: Path).length(scale: f32) f32 {
     var sum: f32 = 0.0
-    for contour in path.contours(0.5 / scale) {
+    for contour in path.contours(skia_slack(scale)) {
         sum += contour.length
     }
     return sum
@@ -130,7 +148,7 @@ pub struct PathSpot {
 // measures for scripts far more finely than for dashes: a scale of 1000 comes within a thousandth
 // of a px of it.
 pub fn (path: Path).spot_at(distance: f32, scale: f32) ?PathSpot {
-    let contours: List<Contour> = path.contours(0.5 / scale)
+    let contours: List<Contour> = path.contours(skia_slack(scale))
     var left: f32 = math::max(distance, 0.0)
     for i, contour in contours {
         if left > contour.length && i + 1 < contours.len() {
@@ -147,7 +165,7 @@ pub fn (path: Path).spot_at(distance: f32, scale: f32) ?PathSpot {
     return null
 }
 
-fn (path: Path).contours(slack: f32) List<Contour> {
+fn (path: Path).contours(slack: Slack) List<Contour> {
     var out = List<Contour>.new()
     var contour: Contour = Contour.new()
     var start = Point{ x: 0.0, y: 0.0 }
@@ -199,7 +217,7 @@ fn (path: Path).contours(slack: f32) List<Contour> {
     return out
 }
 
-fn (k: mut Contour)->measure(bend: Bend, slack: f32) {
+fn (k: mut Contour)->measure(bend: Bend, slack: Slack) {
     let before: f32 = k.length
     let index: usize = k.bends.len()
     if bend.kind == Verb.Line {
@@ -222,7 +240,7 @@ fn (k: mut Contour)->stretch(from: Point, to: Point, bend: usize, t: f32) {
     }
 }
 
-fn (k: mut Contour)->measure_part(part: Bend, from: f32, to: f32, slack: f32, index: usize) {
+fn (k: mut Contour)->measure_part(part: Bend, from: f32, to: f32, slack: Slack, index: usize) {
     let end: Point = part.last()
     // A millionth of the curve is short enough whatever its shape.
     if to - from > 1.0e-6 && part.is_curvy(slack) {
@@ -236,12 +254,12 @@ fn (k: mut Contour)->measure_part(part: Bend, from: f32, to: f32, slack: f32, in
 }
 
 // Conics are halved by their own `t`, for halves of one count theirs differently.
-fn (k: mut Contour)->measure_conic(b: Bend, from: f32, to: f32, slack: f32, index: usize) {
+fn (k: mut Contour)->measure_conic(b: Bend, from: f32, to: f32, slack: Slack, index: usize) {
     let start: Point = b.point_at(from)
     let end: Point = b.point_at(to)
     let middle: f32 = (from + to) / 2.0
     let off: Point = b.point_at(middle) - start.mix(end, 0.5)
-    if to - from > 1.0e-6 && off.reach() > slack {
+    if to - from > 1.0e-6 && !slack.has(off) {
         k->measure_conic(b, from, middle, slack, index)
         k->measure_conic(b, middle, to, slack, index)
         return
@@ -250,14 +268,14 @@ fn (k: mut Contour)->measure_conic(b: Bend, from: f32, to: f32, slack: f32, inde
 }
 
 // Whether a curve strays from the line between its ends.
-fn (b: Bend).is_curvy(slack: f32) bool {
+fn (b: Bend).is_curvy(slack: Slack) bool {
     let p: [4]Point = b.p
     if b.kind == Verb.Cubic {
         let first: Point = p[0].mix(p[3], 1.0 / 3.0) - p[1]
         let second: Point = p[0].mix(p[3], 2.0 / 3.0) - p[2]
-        return first.reach() > slack || second.reach() > slack
+        return !slack.has(first) || !slack.has(second)
     }
-    return (b.point_at(0.5) - p[0].mix(p[2], 0.5)).reach() > slack
+    return !slack.has(b.point_at(0.5) - p[0].mix(p[2], 0.5))
 }
 
 fn (p: Point).reach() f32 {

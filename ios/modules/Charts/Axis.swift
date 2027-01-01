@@ -88,6 +88,7 @@ extension AxisContent {
     public nonisolated func font(_ f: Font?) -> some AxisContent { _ChangedAxis(content: self) { $0.font = f } }
     public nonisolated func offset(x: CGFloat = 0, y: CGFloat = 0) -> some AxisContent { _ChangedAxis(content: self) { $0.shift.width += x; $0.shift.height += y } }
     public nonisolated func offset(_ s: CGSize) -> some AxisContent { _ChangedAxis(content: self) { $0.shift.width += s.width; $0.shift.height += s.height } }
+    /// An axis is one layer as it is, and nothing can be done to one that would show it.
     public nonisolated func compositingLayer() -> some AxisContent { _ChangedAxis(content: self) { _ in } }
 }
 extension AxisMark {

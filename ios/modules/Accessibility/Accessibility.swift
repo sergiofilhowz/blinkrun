@@ -13,3 +13,17 @@ public enum AccessibilityNotification {
     public struct LayoutChanged { let to: Any?; public init(_ to: Any? = nil) { self.to = to }; public func post() { AccessibilityNotification.keep("layoutChanged", "") } }
     public struct PageScrolled { let words: String; public init(_ s: String) { words = s }; public func post() { AccessibilityNotification.keep("pageScrolled", words) } }
 }
+
+/// What people choose for everything they use, as somebody has it who never went there.
+public enum AccessibilitySettings {
+    public static var animatedImagesEnabled: Bool { true }
+    public static let animatedImagesEnabledDidChangeNotification = Notification.Name.AXAnimatedImagesEnabledDidChange
+    public static var prefersHorizontalTextLayout: Bool { false }
+    public static let prefersHorizontalTextLayoutDidChangeNotification = Notification.Name.AXPrefersHorizontalTextLayoutDidChange
+    public static var isAssistiveAccessEnabled: Bool { false }
+}
+extension Notification.Name {
+    public static let AXAnimatedImagesEnabledDidChange = Self("AXAnimatedImagesEnabledDidChangeNotification"), AXPrefersHorizontalTextLayoutDidChange = Self("AXPrefersHorizontalTextLayoutDidChangeNotification")
+}
+public func AXAnimatedImagesEnabled() -> Bool { AccessibilitySettings.animatedImagesEnabled }
+public func AXPrefersHorizontalTextLayout() -> Bool { AccessibilitySettings.prefersHorizontalTextLayout }

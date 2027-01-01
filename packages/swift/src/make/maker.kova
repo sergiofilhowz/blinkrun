@@ -132,6 +132,8 @@ pub struct Maker {
     index_now: u32,
     // The key paths that stand for an `x[i]`
     paths_to: Map<u32, u32>,
+    // Of a member that is found by two key paths, the node that stands for the second
+    deeper_to: Map<u32, u32>,
     boxed: Map<u32, bool>,
     // The variables that some `consume x` takes the value of
     consumed: Map<u32, bool>,
@@ -339,6 +341,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         indexes: Map<u32, u32>.new(),
         index_now: 0,
         paths_to: Map<u32, u32>.new(),
+        deeper_to: Map<u32, u32>.new(),
         boxed: Map<u32, bool>.new(),
         consumed: Map<u32, bool>.new(),
         scanned: List<bool>.new(),
@@ -402,6 +405,11 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         make_stub: 0,
         tells: false,
     }
+    m.insts->reserve(1 << 18)
+    m.entries->reserve(1 << 18)
+    m.layouts->reserve(1 << 18)
+    m.fields->reserve(1 << 19)
+    m.lists->reserve(1 << 20)
     m.lists->push(0)
     m.ids.int = m->core(lang::W_BIG_INT)
     m.ids.truth = m->core(lang::W_BIG_BOOL)
