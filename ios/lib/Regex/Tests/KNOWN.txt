@@ -2,7 +2,5 @@
 /[^\r]/ 12: 'a' '\13\10' 'b' | false 1
 /(?S)\s/ 11:  | false -
 /(?S)\s/ 12:  | false -
-/\p{scx=Kana}/: refused
-/\p{age=3.0}/: refused
 /\p{name=LATIN SMALL LETTER A}/: refused
 /[👍🏽]/: refused

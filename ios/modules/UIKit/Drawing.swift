@@ -24,8 +24,8 @@ extension NSAttributedString {
         HeldInk.room = CGRect(origin: p, size: t.size)
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
-            if let mode = line.ending, mode != .byClipping { cut(t, line, mode, room - line.x, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
-            if n == t.lines.count - 1, t.truncated, mode != .byClipping { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
+            if let mode = line.ending { cut(t, line, mode, room - line.x, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
+            if n == t.lines.count - 1, t.truncated { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
     }
@@ -34,26 +34,30 @@ extension NSAttributedString {
         let (m, one) = ending(t, line, mode, room, usual)
         for (n, own) in one.lines.enumerated() where n == 0 { m.write(Array(m.string.utf16), own.range, one, end: own.width, p.x, p.y, usual, color, tint, own, into: list) }
     }
-    /// What the last line has in the end, and how wide that is.
+    /// What the last line has in the end, and how wide that is. Without dots it has the letters that there is room for, and of several lines,
+    /// where words stay whole, the words.
     @_spi(Modules) @MainActor public func ending(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ usual: UIFont) -> (NSAttributedString, TextLines) {
         let whole = Array(string.utf16), end = whole[line.range].firstIndex { $0 == 10 || $0 == 0x2029 || $0 == 13 || $0 == 0x2028 } ?? line.range.upperBound, all = line.range.lowerBound..<end
-        let font = attribute(.font, at: max(all.lowerBound, min(length, end) - 1), effectiveRange: nil) as? UIFont ?? usual, dots = font.advance(0x2026), most = min(room, max(line.width, dots)) - dots
+        let font = attribute(.font, at: max(all.lowerBound, min(length, end) - 1), effectiveRange: nil) as? UIFont ?? usual, dotted = [.byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle].contains(mode), dots = dotted ? font.advance(0x2026) : 0, most = min(room, max(line.width, dots)) - dots
         var front = all.lowerBound, back = end, wide: CGFloat = 0
         if mode == .byTruncatingHead { while back > front, wide + t.advances[back - 1] <= most + 0.01 { back -= 1; wide += t.advances[back] } }
         else {
             let half = mode == .byTruncatingMiddle ? most / 2 : most
             while front < end, wide + t.advances[front] <= half + 0.01 { wide += t.advances[front]; front += 1 }
-            if mode == .byTruncatingMiddle { while back > front, wide + t.advances[back - 1] <= most + 0.01 { back -= 1; wide += t.advances[back] } } else { back = end }
+            // Each side has half the room, whatever the other one leaves of its own.
+            if mode == .byTruncatingMiddle { wide = 0; while back > front, wide + t.advances[back - 1] <= half + 0.01 { back -= 1; wide += t.advances[back] } } else { back = end }
         }
         // A letter of two units, or an accent, isn't parted from its letter; and no space is left before the dots.
         while front > all.lowerBound, front < end, t.advances[front] == 0 { front -= 1 }
         while back < end, t.advances[back] == 0 { back += 1 }
+        if mode == .byTruncatingHead { while back < end, whole[back] == 0x20 { back += 1 } }
+        if mode == .byWordWrapping, t.lines.count > 1, front < end, whole[front] != 0x20, let gap = whole[all.lowerBound..<front].lastIndex(of: 0x20) { front = gap }
         while front > all.lowerBound, whole[front - 1] == 0x20 { front -= 1 }
         let m = NSMutableAttributedString(attributedString: attributedSubstring(from: NSRange(location: all.lowerBound, length: front - all.lowerBound)))
         var looks = attributes(at: max(all.lowerBound, min(length - 1, front - (front > all.lowerBound ? 1 : 0))), effectiveRange: nil)
         looks[.attachment] = nil
-        m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
-        if mode != .byTruncatingTail, back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
+        if dotted { m.append(NSAttributedString(string: "\u{2026}", attributes: looks)) }
+        if dotted, mode != .byTruncatingTail, back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
         return (m, m.lines(font: usual))
     }
@@ -65,7 +69,7 @@ extension NSAttributedString {
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
     @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, mode: NSLineBreakMode, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
         let last = t.truncated && line.range == t.lines.last?.range
-        if let mode = line.ending ?? (last ? mode : nil), mode != .byClipping { return cut(t, line, mode, room - line.x, p, .systemFont(ofSize: 12), .color(.black), nil, into: list) }
+        if let mode = line.ending ?? (last ? mode : nil) { return cut(t, line, mode, room - line.x, p, .bare, .color(.black), nil, into: list) }
         let units = Array(string.utf16)
         var at = range.lowerBound
         while at < range.upperBound {
@@ -74,8 +78,8 @@ extension NSAttributedString {
             let to = min(range.upperBound, max(at + 1, NSMaxRange(r)))
             a[.backgroundColor] = nil
             // Letters that a delegate took out show nothing.
-            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }; i = k } }
-            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }
+            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }; i = k } }
+            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }
             at = to
         }
     }
@@ -132,7 +136,7 @@ extension NSAttributedString {
     @MainActor func drawLines(_ t: TextLines, at p: CGPoint, mode: NSLineBreakMode, room: CGFloat = .infinity) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let list = DisplayList()
-        write(t, at: p, font: .systemFont(ofSize: 12), color: .black, mode: mode, room: room, into: list)
+        write(t, at: p, font: .bare, color: .black, mode: mode, room: room, into: list)
         ctx.add(.list(list))
     }
 }
@@ -143,9 +147,9 @@ extension UIImage {
     /// Which way up it is, as files count it.
     nonisolated var exif: Int { switch imageOrientation { case .up: 1; case .upMirrored: 2; case .down: 3; case .downMirrored: 4; case .leftMirrored: 5; case .right: 6; case .rightMirrored: 7; case .left: 8 } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default) {
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default, moving: SymbolMoving? = nil, smooth: Bool = true) {
         guard !r.isEmpty else { return }
-        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality) }
+        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality, moving: moving, smooth: smooth) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
@@ -162,16 +166,16 @@ extension UIImage {
                 }
                 if said?.isMany == true { dye = .own(i) }
             }
-            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend)
+            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend, moving: moving)
         case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
-            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }; return }
-            if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }
+            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth) }; return }
+            if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth) }
             list.save()
             list.transform(CGImage.upright(exif).concatenating(CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)))
-            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil)
+            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth)
             list.restore()
         }
     }
@@ -251,6 +255,7 @@ extension UIScreen {
     /// The same as a list, with so many px to a point.
     @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {
         let list = DisplayList(), all = UIWindow.seen
+        Frame.beatsIfLate()
         for w in all { w.layoutIfNeeded() }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))

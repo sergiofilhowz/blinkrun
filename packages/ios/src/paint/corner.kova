@@ -2,22 +2,55 @@ import gfx::raster
 import std::math
 
 // The system's continuous corners: a circle whose ends run out into the sides, so that the bend
-// begins slowly. A corner of radius 1 is three curves, from 1.528665 along one side to the same
-// place on the other. Two corners share the side between them by their radii, and where that is too
-// short for one, its bend begins later, at the least where a circle's would.
+// begins slowly. Each half of a corner goes by its own side: where that has room, the bend of a
+// radius of 1 begins at 1.528665, where it is as short as the radii, at 1, and between the two in
+// between. Two corners share the side between them by their radii.
+//
+// The system has two of them. Where all corners that are round are so alike, its renderer has a
+// curve of its own, which is further out near the sides and a circle's where there is no room.
+// Where they differ, it is the curve of a path, as `UIBezierPath` has it too (`addSmoothRect`).
 
 const RUN_OUT: f32 = 1.528665
-// The two control points along a side when the bend begins at 1, and how much farther they are for
-// each radius it begins earlier.
-const FIRST: f32 = 0.96
-const SECOND: f32 = 0.82
-const FIRST_MORE: f32 = 0.24305
-const SECOND_MORE: f32 = 0.091565
-// Where the first curve ends, along the side and away from it, and the control point after that.
-const LEAVE_X: f32 = 0.631494
-const LEAVE_Y: f32 = 0.0749114
-const TURN_X: f32 = 0.372824
-const TURN_Y: f32 = 0.16906
+// Half a corner from its side to the middle, as two curves: how far from the side, and how far
+// along it from the corner. Fitted to what a corner of 54 px covers in each row, to 0.09 px.
+const WIDE: [7][2]f32 = [
+    [0.0, RUN_OUT],
+    [0.00658, 0.99467],
+    [0.01362, 0.82594],
+    [0.07825, 0.63133],
+    [0.11868, 0.508265],
+    [0.195418, 0.39021],
+    [0.292893, 0.292893],
+]
+const ROUND: [7][2]f32 = [
+    [0.0, 1.0],
+    [0.0, 0.868678],
+    [0.025866, 0.738642],
+    [0.07612, 0.617317],
+    [0.126375, 0.495991],
+    [0.200035, 0.385752],
+    [0.292893, 0.292893],
+]
+
+// The same of a path, whose first curve runs along the side itself.
+const PATH: [7][2]f32 = [
+    [0.0, RUN_OUT],
+    [0.0, 1.088493],
+    [0.0, 0.868407],
+    [0.0749114, 0.631494],
+    [0.1219857, 0.502159],
+    [0.1964637, 0.3865505],
+    [0.2892027, 0.2892027],
+]
+const PATH_SHORT: [7][2]f32 = [
+    [0.0, 1.0],
+    [0.0, 0.96],
+    [0.0, 0.82],
+    [0.0749114, 0.631494],
+    [0.1219857, 0.502159],
+    [0.1964637, 0.3865505],
+    [0.2892027, 0.2892027],
+]
 
 struct Corner {
     // The corner of the rectangle.
@@ -47,6 +80,13 @@ fn smooth_corners(round: raster::RoundRect) raster::Path {
     let width: f32 = box.right - box.left
     let height: f32 = box.bottom - box.top
     let r: [4]f32 = shape.x
+    let most: f32 = math::max(math::max(r[0], r[1]), math::max(r[2], r[3]))
+    var even: bool = true
+    for one in r {
+        if one > 0.0 && one != most {
+            even = false
+        }
+    }
     let right = raster::Point{ x: 1.0, y: 0.0 }
     let left = raster::Point{ x: -1.0, y: 0.0 }
     let down = raster::Point{ x: 0.0, y: 1.0 }
@@ -79,21 +119,57 @@ fn smooth_corners(round: raster::RoundRect) raster::Path {
         if c.radius <= 0.0 {
             continue
         }
-        add_curve(
-            mut out,
-            c.at(FIRST + FIRST_MORE * (back - 1.0), 0.0),
-            c.at(SECOND + SECOND_MORE * (back - 1.0), 0.0),
-            c.at(LEAVE_X, LEAVE_Y),
-        )
-        add_curve(mut out, c.at(TURN_X, TURN_Y), c.at(TURN_Y, TURN_X), c.at(LEAVE_Y, LEAVE_X))
-        add_curve(
-            mut out,
-            c.at(0.0, SECOND + SECOND_MORE * (ahead - 1.0)),
-            c.at(0.0, FIRST + FIRST_MORE * (ahead - 1.0)),
-            c.at(0.0, ahead),
-        )
+        let a: [7][2]f32 = half_corner(back, even)
+        let b: [7][2]f32 = half_corner(ahead, even)
+        add_curve(mut out, c.at(a[1][1], a[1][0]), c.at(a[2][1], a[2][0]), c.at(a[3][1], a[3][0]))
+        add_curve(mut out, c.at(a[4][1], a[4][0]), c.at(a[5][1], a[5][0]), c.at(a[6][1], a[6][0]))
+        add_curve(mut out, c.at(b[5][0], b[5][1]), c.at(b[4][0], b[4][1]), c.at(b[3][0], b[3][1]))
+        add_curve(mut out, c.at(b[2][0], b[2][1]), c.at(b[1][0], b[1][1]), c.at(b[0][0], b[0][1]))
     }
     out->close()
+    return out
+}
+
+// A line along such a rectangle, half of it on each side: what lies between a larger one and a
+// smaller one, whose corners bend by their own radii.
+fn smooth_ring(round: raster::RoundRect, width: f32) raster::Path {
+    var out: raster::Path = smooth_corners(grown(round.fitted(), width / 2.0))
+    let inner: raster::RoundRect = grown(round.fitted(), width / -2.0)
+    if inner.rect.right > inner.rect.left && inner.rect.bottom > inner.rect.top {
+        out->add_path(smooth_corners(inner).reversed(), raster::Matrix{ .. })
+    }
+    return out
+}
+
+fn grown(round: raster::RoundRect, by: f32) raster::RoundRect {
+    var out: raster::RoundRect = round
+    out.rect.left -= by
+    out.rect.top -= by
+    out.rect.right += by
+    out.rect.bottom += by
+    for i in 0..<4 {
+        if round.x[i] > 0.0 {
+            out.x[i] = math::max(round.x[i] + by, 0.0)
+            out.y[i] = out.x[i]
+        }
+    }
+    return out
+}
+
+// The half of a corner whose bend begins so many radii along its side.
+fn half_corner(reach: f32, even: bool) [7][2]f32 {
+    let k: f32 = (reach - 1.0) / (RUN_OUT - 1.0)
+    var out: [7][2]f32 = ROUND
+    var wide: [7][2]f32 = WIDE
+    if !even {
+        out = PATH_SHORT
+        wide = PATH
+    }
+    for i in 0..<7 {
+        for j in 0..<2 {
+            out[i][j] += (wide[i][j] - out[i][j]) * k
+        }
+    }
     return out
 }
 

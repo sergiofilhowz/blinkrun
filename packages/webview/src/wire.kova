@@ -69,7 +69,6 @@ const SAYS_FOCUS: u8 = 26
 const SAYS_CLOSED: u8 = 27
 const SAYS_ANSWER: u8 = 28
 const SAYS_COOKIES_MOVED: u8 = 29
-const SAYS_MISSING: u8 = 30
 const SAYS_KEPT: u8 = 31
 const SAYS_CHOOSES: u8 = 32
 

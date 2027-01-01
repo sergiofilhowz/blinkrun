@@ -155,6 +155,21 @@ import XCTest
         window.isHidden = true
         XCTAssertEqual(log.last, "b did appear as it comes")
     }
+    /// Once it has come it lies where it belongs, and not where its spring is when that is told to stop.
+    func testASheetThatHasComeIsInItsPlace() {
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        window.rootViewController!.present(UIHostingController(rootView: Color(red: 1, green: 0, blue: 0).ignoresSafeArea()), animated: true)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        Frame.stands = CACurrentMediaTime() + 0.6
+        defer { Frame.stands = nil; window.isHidden = true }
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 3
+        let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 402, height: 80), format: f).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) })
+        XCTAssertEqual(p.at(201, 62.1).prefix(3), [255, 0, 0])
+        XCTAssertNotEqual(p.at(201, 61.9).prefix(3), [255, 0, 0])
+    }
     /// The app takes a sheet away while a finger pulls it: the finger has nothing any more, and the sheet goes all the same.
     func testASheetGoesAwayUnderAFinger() {
         window.rootViewController = UIViewController()

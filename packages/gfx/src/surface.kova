@@ -217,23 +217,23 @@ fn mirror_place(at: i32, low: i32, high: i32) i32 {
 fn (s: mut Surface)->mirror_at(box: raster::Region) {
     let width: usize = usize(s.width)
     for y in box.top..<box.bottom {
-        let row: usize = usize(y) * width
-        for x in 0..<i32(s.width) {
-            if x < box.left || x >= box.right {
-                s.pixels[row + usize(x)] = (
-                    s.pixels[row + usize(mirror_place(x, box.left, box.right))]
-                )
-            }
+        let line: mut []u32 = mut s.pixels[(usize(y) * width)..<((usize(y) + 1) * width)]
+        for x in 0..<math::min(box.left, i32(width)) {
+            line[usize(x)] = line[usize(mirror_place(x, box.left, box.right))]
+        }
+        for x in math::max(box.right, 0)..<i32(width) {
+            line[usize(x)] = line[usize(mirror_place(x, box.left, box.right))]
         }
     }
+    var line = List<u32>.new()
     for y in 0..<i32(s.height) {
         if y >= box.top && y < box.bottom {
             continue
         }
         let from: usize = usize(mirror_place(y, box.top, box.bottom)) * width
         let to: usize = usize(y) * width
-        for x in 0..<width {
-            s.pixels[to + x] = s.pixels[from + x]
-        }
+        line->clear()
+        line->append(s.pixels[from..<(from + width)])
+        s.pixels[to..<(to + width)] = line
     }
 }

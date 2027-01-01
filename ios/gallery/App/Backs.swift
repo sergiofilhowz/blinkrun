@@ -4,7 +4,8 @@ import UIKit
 /// One screen over another, and what each is told as a finger draws the upper one away, or lets it come back.
 struct BacksScreen: View {
     enum Kind { case uikit, swiftui, edges }
-    let log = DragLog(), kind: Kind
+    let log = DragLog()
+    let kind: Kind
     var body: some View {
         VStack(spacing: 0) {
             Group {

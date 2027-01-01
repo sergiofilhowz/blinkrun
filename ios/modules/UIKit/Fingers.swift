@@ -274,7 +274,8 @@ extension UIWindow {
 @_spi(Fingers) public final class Finger: UITouch {
     private static var count = 0, all: [Finger] = []
     private weak var glass: UIWindow?
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { glass = window; super.init(); Self.count += 1; (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { glass = window; super.init(); Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
     private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {
         if p == .began { all += these }
@@ -289,11 +290,11 @@ extension UIWindow {
         if p == .ended || p == .cancelled { all.removeAll { f in these.contains { $0 === f } } }
     }
     public static func down(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .began, t) }
-    public static func move(_ f: [(Finger, CGPoint)], at t: TimeInterval? = nil) { for (one, p) in f { one.before = one.now; one.now = p }; send(f.map(\.0), .moved, t) }
+    public static func move(_ f: [(Finger, CGPoint)], at t: TimeInterval? = nil) { for (one, p) in f { one.go(p) }; send(f.map(\.0), .moved, t) }
     public static func up(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .ended, t) }
     /// When it was, if that isn't now.
     public func down(at t: TimeInterval? = nil) { send(.began, t) }
-    public func move(to p: CGPoint, at t: TimeInterval? = nil) { before = now; now = p; send(.moved, t) }
+    public func move(to p: CGPoint, at t: TimeInterval? = nil) { go(p); send(.moved, t) }
     public func up(at t: TimeInterval? = nil) { send(.ended, t) }
     public func cancel() { send(.cancelled, nil) }
 }

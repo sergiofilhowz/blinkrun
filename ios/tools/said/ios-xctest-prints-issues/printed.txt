@@ -1,0 +1,200 @@
+### PhasesF/test01
+SAID test01 goes on
+SAID test01 still
+Tests.swift:9: error: -[M.PhasesF test01] : failed - one
+Test Case '-[M.PhasesF test01]' failed
+### PhasesF/test02
+Tests.swift:10: error: -[M.PhasesF test02] : failed - one
+Test Case '-[M.PhasesF test02]' failed
+### PhasesF/test03
+Tests.swift:11: error: -[M.PhasesF test03] : failed - one
+Test Case '-[M.PhasesF test03]' failed
+### PhasesF/test04
+Tests.swift:12: error: -[M.PhasesF test04] : failed - one
+Test Case '-[M.PhasesF test04]' failed
+### PhasesF/test05
+Tests.swift:13: error: -[M.PhasesF test05] : XCTUnwrap failed: expected non-nil value of type "Int"
+Test Case '-[M.PhasesF test05]' failed
+### PhasesF/test06
+Tests.swift:14: error: -[M.PhasesF test06] : failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+Test Case '-[M.PhasesF test06]' failed
+### PhasesF/test07
+SAID test07 goes on
+Tests.swift:15: error: -[M.PhasesF test07] : Asynchronous wait failed: Exceeded timeout of 0.05 seconds, with unfulfilled expectations: "x".
+Test Case '-[M.PhasesF test07]' failed
+### PhasesF/test08
+SAID test08 goes on
+Tests.swift:16: error: -[M.PhasesF test08] : Asynchronous wait failed: Exceeded timeout of 0.05 seconds, with unfulfilled expectations: "x".
+Test Case '-[M.PhasesF test08]' failed
+### PhasesF/test09
+Tests.swift:17: error: -[M.PhasesF test09] : failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+Test Case '-[M.PhasesF test09]' failed
+### PhasesF/test10
+SAID test10 goes on
+Tests.swift:18: error: -[M.PhasesF test10] : failed - one
+Test Case '-[M.PhasesF test10]' failed
+### PhasesF/test11
+Tests.swift:19: error: -[M.PhasesF test11] : failed - one
+Test Case '-[M.PhasesF test11]' failed
+### PhasesF/test12
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:20: failed - one
+SAID test12 goes on
+Tests.swift:20: Expected failure in -[M.PhasesF test12]: failed - oneReason: (k)
+Test Case '-[M.PhasesF test12]' passed
+### PhasesG/test01
+Tests.swift:25: error: -[M.PhasesG test01] : failed - one
+SAID test01 tearDown async
+Test Case '-[M.PhasesG test01]' failed
+### PhasesG/test02
+Tests.swift:26: error: -[M.PhasesG test02] : failed - one
+SAID test02 block
+SAID test02 tearDown async
+Test Case '-[M.PhasesG test02]' failed
+### PhasesG/test03
+SAID test03 runs
+SAID test03 tearDown async
+Test Case '-[M.PhasesG test03]' passed
+### PhasesH/test01
+SAID test01 goes on
+SAID test01 record true failed - there
+Tests.swift:5: error: -[M.PhasesH test01] : failed - there
+Test Case '-[M.PhasesH test01]' failed
+### PhasesH/test02
+SAID test02 in
+XCTExpectFailure: ignoring unmatched expected failure issue
+SAID test02 record true failed - there
+Tests.swift:5: error: -[M.PhasesH test02] : failed - there
+SAID test02 record true Expected failure 'k' but none recorded
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+Tests.swift:32: error: -[M.PhasesH test02] : Expected failure 'k' but none recorded
+SAID test02 out
+Test Case '-[M.PhasesH test02]' failed
+### PhasesH/test03
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:5: failed - there
+SAID test03 goes on
+SAID test03 record true failed - there
+Tests.swift:5: Expected failure in -[M.PhasesH test03]: failed - thereReason: (k)
+Test Case '-[M.PhasesH test03]' passed
+### PhasesH/test04
+SAID test04 in
+SAID test04 out
+SAID test04 record true failed - there
+Tests.swift:5: error: -[M.PhasesH test04] : failed - there
+Test Case '-[M.PhasesH test04]' failed
+### PhasesH/test05
+SAID test05 goes on
+SAID test05 record true failed - x
+Tests.swift:35: error: -[M.PhasesH test05] : failed - x
+Test Case '-[M.PhasesH test05]' failed
+### PhasesH/test06
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:36: failed - here
+SAID test06 record true failed - here
+Tests.swift:36: Expected failure in -[M.PhasesH test06]: failed - hereReason: (k)
+SAID test06 in
+SAID test06 record true failed - out
+Tests.swift:36: error: -[M.PhasesH test06] : failed - out
+SAID test06 out
+Test Case '-[M.PhasesH test06]' failed
+### PhasesH/test07
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:37: failed - there
+SAID test07 out
+SAID test07 record true failed - there
+Tests.swift:37: Expected failure in -[M.PhasesH test07]: failed - thereReason: (k)
+Test Case '-[M.PhasesH test07]' passed
+### PhasesH/test08
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:38: failed - x
+SAID test08 record true failed - x
+Tests.swift:38: Expected failure in -[M.PhasesH test08]: failed - x
+Test Case '-[M.PhasesH test08]' passed
+### PhasesH/test09
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:39: failed - x
+SAID test09 record true failed - x
+Tests.swift:39: Expected failure in -[M.PhasesH test09]: failed - x
+Test Case '-[M.PhasesH test09]' passed
+### PhasesH/test10
+SAID test10 end
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+SAID test10 record true Expected failure 'never' but none recorded
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+Tests.swift:40: error: -[M.PhasesH test10] : Expected failure 'never' but none recorded
+Test Case '-[M.PhasesH test10]' failed
+### PhasesH/test11
+SAID test11 in
+XCTExpectFailure: ignoring unmatched expected failure issue
+SAID test11 record true Expected failure 'never' but none recorded
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+Tests.swift:41: error: -[M.PhasesH test11] : Expected failure 'never' but none recorded
+SAID test11 end
+Test Case '-[M.PhasesH test11]' failed
+### PhasesH/test12
+SAID test12 record true failed - x
+Tests.swift:42: error: -[M.PhasesH test12] : failed - x
+SAID test12 end
+Test Case '-[M.PhasesH test12]' failed
+### PhasesH/test13
+XCTExpectFailure: matcher rejected Assertion Failure at Tests.swift:43: failed - a
+SAID test13 record true failed - a
+XCTExpectFailure: matcher rejected Assertion Failure at Tests.swift:43: failed - a
+XCTExpectFailure: matcher rejected Assertion Failure at Tests.swift:43: failed - a
+Tests.swift:43: error: -[M.PhasesH test13] : failed - a
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:43: failed - b
+SAID test13 record true failed - b
+Tests.swift:43: Expected failure in -[M.PhasesH test13]: failed - bReason: (k)
+SAID test13 end
+Test Case '-[M.PhasesH test13]' failed
+### PhasesH/test14
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:44: failed - a
+SAID test14 record true failed - a
+Tests.swift:44: Expected failure in -[M.PhasesH test14]: failed - aReason: (inner)
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:44: failed - b
+SAID test14 record true failed - b
+Tests.swift:44: Expected failure in -[M.PhasesH test14]: failed - bReason: (outer)
+SAID test14 end
+Test Case '-[M.PhasesH test14]' passed
+### PhasesH/test15
+SAID test15 record true failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+XCTExpectFailure: matcher accepted Thrown Error at Tests.swift:45: failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+Tests.swift:45: Expected failure in -[M.PhasesH test15]: failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""Reason: (k)
+Test Case '-[M.PhasesH test15]' passed
+### PhasesH/test16
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:46: failed - x
+SAID test16 record true failed - x
+Tests.swift:46: Expected failure in -[M.PhasesH test16]: failed - xReason: (k)
+XCTExpectFailure: matcher accepted Thrown Error: failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+SAID test16 record true failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+Tests.swift:46: Expected failure in -[M.PhasesH test16]: failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""Reason: (k)
+SAID test16 record true failed: caught error: "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+Test Case '-[M.PhasesH test16]' passed
+### PhasesH/test17
+SAID test17 record true w
+Tests.swift:0: warning: -[M.PhasesH test17] : w
+SAID test17 end
+Test Case '-[M.PhasesH test17]' passed
+### PhasesH/test18
+SAID test18 record true w
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:0: w
+Tests.swift:0: Expected failure in -[M.PhasesH test18]: wReason: (k)
+SAID test18 end
+Test Case '-[M.PhasesH test18]' passed
+### PhasesH/test19
+Tests.swift:49: -[M.PhasesH test19] : Test skipped
+Test Case '-[M.PhasesH test19]' skipped
+### PhasesH/test20
+Tests.swift:50: -[M.PhasesH test20] : Test skipped
+Test Case '-[M.PhasesH test20]' skipped
+### PhasesH/test21
+Tests.swift:51: -[M.PhasesH test21] : Test skipped - because
+Test Case '-[M.PhasesH test21]' skipped
+### PhasesH/test22
+Tests.swift:52: -[M.PhasesH test22] : Test skipped - x
+SAID test22 block
+Test Case '-[M.PhasesH test22]' skipped
+### PhasesI/test01
+SAID test01 runs
+Test Case '-[M.PhasesI test01]' passed

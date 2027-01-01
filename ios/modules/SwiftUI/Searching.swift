@@ -8,6 +8,7 @@
 public struct SearchFieldPlacement: Sendable {
     enum Own: Sendable { case automatic, toolbar, drawer(always: Bool), other(String) }
     let own: Own
+    var isUp: Bool { if case .drawer = own { true } else { false } }
     public struct NavigationBarDrawerDisplayMode: Sendable { let always: Bool; public static let automatic = Self(always: false), always = Self(always: true) }
     public static let automatic = Self(own: .automatic), toolbar = Self(own: .toolbar), navigationBarDrawer = Self(own: .drawer(always: false))
     public static let sidebar = Self(own: .other("a sidebar")), toolbarPrincipal = Self(own: .other("the middle of a bar"))
@@ -51,6 +52,23 @@ extension View {
     public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
     @_disfavoredOverload public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
 }
+/// The field is small, a button, until somebody touches it.
+public struct SearchToolbarBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), minimize = Self(own: 1) }
+/// Whether choosing the tab to search in begins the search.
+public struct TabSearchActivation: Sendable { let own: Int; public static let automatic = Self(own: 0), searchTabSelection = Self(own: 1) }
+public struct TextInputDictationActivation: Hashable, Sendable { let own: Int; public static let onSelect = Self(own: 0), onLook = Self(own: 1) }
+public struct TextInputDictationBehavior: Hashable, Sendable {
+    let own: TextInputDictationActivation?
+    public static let automatic = Self(own: nil)
+    public static func inline(activation: TextInputDictationActivation) -> Self { Self(own: activation) }
+}
+extension View {
+    @ViewBuilder public nonisolated func searchToolbarBehavior(_ b: SearchToolbarBehavior) -> some View { if b.own == 0 { self } else { kept("searchToolbarBehavior") } }
+    @ViewBuilder public nonisolated func tabViewSearchActivation(_ a: TabSearchActivation) -> some View { if a.own == 0 { self } else { kept("tabViewSearchActivation") } }
+    public nonisolated func searchSelection(_ b: Binding<TextSelection?>) -> some View { kept("searchSelection", b) }
+    /// A phone that nobody speaks to writes nothing down either way.
+    public nonisolated func searchDictationBehavior(_ b: TextInputDictationBehavior) -> some View { self }
+}
 public struct ToolbarDefaultItemKind: Sendable, Equatable { let own: Int; public static let search = Self(own: 0), sidebarToggle = Self(own: 1), title = Self(own: 2) }
 /// Says where the field stands among the buttons.
 public struct DefaultToolbarItem: ToolbarContent, Basic {
@@ -71,6 +89,8 @@ struct Seek: Equatable {
     /// At the bottom; under the title; under it once what is below is pulled down.
     enum At { case bottom, under, pulled }
     let on: Bool, place: SearchFieldPlacement.Own
+    /// The app says itself when one searches.
+    let isOffered: Bool
     /// The place doesn't change.
     static func == (a: Seek, b: Seek) -> Bool { a.on == b.on }
 }
@@ -93,12 +113,14 @@ struct Searched<Content: View>: View {
         content
             .environment(\.isSearching, on.wrappedValue)
             .environment(\.dismissSearch, DismissSearchAction(run: ends))
-            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, ends: ends), Seek(on: on.wrappedValue, place: place.own))
+            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: place.isUp, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil))
     }
 }
 /// The field without its glass, and while it is used the button that ends that, and the scopes under it.
 struct SearchField: View {
-    let text: Binding<String>, on: Binding<Bool>, prompt: Text?, tokens: Tokens?, ends: () -> Void
+    let text: Binding<String>, on: Binding<Bool>, prompt: Text?, tokens: Tokens?
+    /// Asked for under the title: what is in it is a little otherwise there.
+    let isUp: Bool, ends: () -> Void
     @FocusState private var typing: Bool
     /// The last token is picked: what goes before the first letter takes it away.
     @State private var picked = false
@@ -114,9 +136,9 @@ struct SearchField: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
             ForEach(all) { one in TokenView(own: one.view, isPicked: picked && one.id == all.last?.id) }
-            Looking(field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text("Search")) { prompt ?? Text("Search") }.focused($typing)).kept("wipes", wipes)
+            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text("Search")) { prompt ?? Text("Search") }.focused($typing)).kept("wipes", wipes)
             if hasAny {
-                Button { text.wrappedValue = ""; if !all.isEmpty { picked = false; tokens?.drop(nil) } } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, 13.333).frame(maxHeight: .infinity) }
+                Button { text.wrappedValue = ""; if !all.isEmpty { picked = false; tokens?.drop(nil) } } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, isUp ? 14.333 : 13.333).frame(maxHeight: .infinity) }
                     .buttonStyle(QuietButtonStyle()).accessibilityLabel("Clear text").accessibilityIdentifier("")
             } else { Color.clear.frame(width: 13.333, height: 1) }
         }
@@ -127,7 +149,7 @@ struct SearchField: View {
         .onChange(of: typing) { _, now in if !now { picked = false }; if now, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
         .onChange(of: on.wrappedValue, initial: true) { _, now in if now != typing { typing = now } }
         .onChange(of: text.wrappedValue) { if picked { picked = false; tokens?.drop(all.count - 1) } }
-        if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel("close").accessibilityIdentifier("") }
+        if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel(isUp ? "Close" : "close").accessibilityIdentifier("") }
         if on.wrappedValue, let bar: AnyView = env.told("searchScopes"), let when: SearchScopeActivation = env.told("searchScopes", 1), when.own == 2 || hasAny { bar }
     }
 }
@@ -152,9 +174,9 @@ private struct ScopeBar<V: Hashable, S: View>: View {
 struct SearchFocus { let own: Doing }
 /// The field as one that is searched in.
 struct Looking<F: View>: Made {
-    let field: F
+    let hasTokens: Bool, field: F
     func made(_ n: Node) -> some View {
-        let own = field.kept("searchField", true)
+        let own = field.kept("searchField", hasTokens)
         if let f: SearchFocus = n.env.told("searchFocused") { own.kept("focused", f.own) } else { own }
     }
 }

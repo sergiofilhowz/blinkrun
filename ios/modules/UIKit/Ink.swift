@@ -28,30 +28,14 @@ extension CTFont {
     @_foreign("UIFontWidth") public nonisolated struct Width: Hashable, Sendable, RawRepresentable {
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
-        public static let condensed = Self(rawValue: -0.2), compressed = Self(rawValue: -0.4), standard = Self(rawValue: 0), expanded = Self(rawValue: 0.2)
+        public init(_ rawValue: CGFloat) { self.rawValue = rawValue }
+        public static let condensed = Self(rawValue: -0.20000000298023224), compressed = Self(rawValue: -0.30000001192092896), standard = Self(rawValue: 0), expanded = Self(rawValue: 0.20000000298023224)
     }
-    public nonisolated class func systemFont(ofSize s: CGFloat, weight w: Weight, width: Width) -> CTFont { if width != .standard { unready("letters wider or narrower than usual, UIFont.Width") as Void }; return .systemFont(ofSize: s, weight: w) }
+    public nonisolated class func systemFont(ofSize s: CGFloat, weight w: Weight, width: Width) -> CTFont { let f = UIFont.systemFont(ofSize: s, weight: w); return width == .standard ? f : f.as(wide: width.rawValue) }
+    /// With letters that are wider or narrower
+    @_spi(Modules) public nonisolated func `as`(wide w: CGFloat) -> CTFont { CTFont(descriptor.adding([kCTFontTraitsAttribute: (descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:]).merging([kCTFontWidthTrait: w]) { $1 }]), size: size, matrix: matrix) }
     public nonisolated class var smallSystemFontSize: CGFloat { 12 }
     public nonisolated class var buttonFontSize: CGFloat { 18 }
-}
-extension CTFontDescriptor {
-    public nonisolated class func preferredFontDescriptor(withTextStyle s: UIFont.TextStyle, compatibleWith t: UITraitCollection? = nil) -> CTFontDescriptor {
-        let f = UIFont.preferredFont(forTextStyle: s, compatibleWith: t)
-        return f.fontDescriptor.adding([kCTFontSizeAttribute: f.pointSize])
-    }
-    public nonisolated class func preferredFontDescriptor(withTextStyle s: UIFont.TextStyle) -> CTFontDescriptor { preferredFontDescriptor(withTextStyle: s, compatibleWith: nil) }
-    public nonisolated var pointSize: CGFloat { size ?? 0 }
-    public nonisolated var postscriptName: String { CTFont(self, size: size ?? 12).fontName }
-    public nonisolated var fontAttributes: [AttributeName: Any] { Dictionary(uniqueKeysWithValues: attributes.map { (AttributeName(rawValue: $0 as String), $1) }) }
-    public nonisolated func object(forKey k: AttributeName) -> Any? {
-        if let v = attributes[k.rawValue as NSString] { return v }
-        let f = CTFont(self, size: size ?? 12)
-        return switch k { case .name: f.fontName; case .family: f.familyName; case .size: pointSize; default: nil }
-    }
-    public nonisolated func withSize(_ s: CGFloat) -> CTFontDescriptor { adding([kCTFontSizeAttribute: s]) }
-    public nonisolated func withFamily(_ f: String) -> CTFontDescriptor { CTFontDescriptor(attributes.filter { $0.key != kCTFontNameAttribute }.merging([kCTFontFamilyNameAttribute: f]) { $1 }) }
-    public nonisolated func withFace(_ f: String) -> CTFontDescriptor { CTFontDescriptor(attributes.filter { $0.key != kCTFontNameAttribute }.merging([AttributeName.face.rawValue as NSString: f]) { $1 }) }
-    public nonisolated func matchingFontDescriptors(withMandatoryKeys k: Set<AttributeName>?) -> [CTFontDescriptor] { family.map { UIFont.fontNames(forFamilyName: $0).map { CTFontDescriptor([kCTFontNameAttribute: $0]) } } ?? [self] }
 }
 
 // MARK: Paths

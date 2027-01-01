@@ -10,7 +10,7 @@
 extension Symbol {
     /// Draws it into a room that has its size, or stretched into another.
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) { write(into: list, in: r, look: look, .one(ink), opacity: opacity, blend: blend, turned: turned) }
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ dye: SymbolDye, value: CGFloat? = nil, draws: Bool = false, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) {
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ dye: SymbolDye, value: CGFloat? = nil, draws: Bool? = nil, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false, moving: SymbolMoving? = nil) {
         guard r.width > 0, r.height > 0 else { return }
         var dye = dye, all = own.map { $0.pieces(size: r.size, look: look, mode: dye.mode, turned: turned) } ?? pieces(size: r.size, look: look)
         // One that has no colours of its own is as one of one colour.
@@ -22,28 +22,67 @@ extension Symbol {
                 for i in all.indices where all[i].colour == 0 { all[i].colour = hues[all[i].cut == .sign ? 3 : all0 ? 2 : min(2, all[i].rank)]; if all[i].cut == .sign, all[i].colour != UInt8(ascii: ".") { all[i].cut = .no; all[i].rank = 3 } }
             }
         }
-        if draws, let value { all = Self.drawn(all, value) }
+        // What a value does is known of each of the system's; a part may have steps that the whole has not.
+        if own == nil, let value { if facts.value != .steps { for i in all.indices { all[i].from = nil } }; if facts.value == .line, draws != false { all = Self.drawn(all, value) } }
+        if let moving, !moving.isEmpty { guard let m = Self.moved(all, r.size, moving) else { return }; all = m }
         list.save()
         if turned, turns { list.mirror(in: r) }
         list.transform(CGAffineTransform(translationX: r.minX, y: r.minY))
         paint(all, CGRect(origin: .zero, size: r.size), dye, value, opacity, blend, into: list)
         list.restore()
     }
-    /// The first ring of it is faint but for the part that a value has drawn, from the top on, where a symbol has no steps.
+    /// A ring is faint but for the part that a value has drawn, from the top on; what stands in a thermometer, from below; and of others the longest line, from where it begins.
     private static func drawn(_ all: [SymbolPiece], _ value: CGFloat) -> [SymbolPiece] {
-        guard !all.contains(where: { $0.from != nil }), let i = all.firstIndex(where: { isRing($0) }) else { return all }
+        let lines = all.indices.filter { all[$0].cut == .no && !all[$0].filled && all[$0].line > 0 }
+        func box(_ i: Int) -> CGRect { all[i].path.boundingBoxOfPath }
+        func isRing(_ i: Int) -> Bool { let b = box(i); return all[i].path.isClosed && b.width > 0 && abs(b.width - b.height) < 0.02 * b.width && all[i].path.steps.allSatisfy { if case .line = $0 { false } else { true } } }
+        // The quicksilver stands in something round.
+        func isColumn(_ i: Int) -> Bool { let b = box(i); return b.width == 0 && b.height > 0 && all.contains { let c = $0.path.boundingBoxOfPath; return $0.filled && $0.path.isClosed && $0.cut == .no && hypot(c.midX - b.midX, c.midY - b.maxY) < all[i].line } }
+        guard let i = lines.first(where: isRing) ?? lines.first(where: isColumn) ?? lines.max(by: { box($0).width + box($0).height < box($1).width + box($1).height }) else { return all }
         var out = all
-        let b = all[i].path.boundingBoxOfPath, p = CGMutablePath(), v = max(0, min(1, value))
+        let b = box(i), v = max(0, min(1, value)), p = CGMutablePath()
         out[i].share *= faint
-        if v > 0 { p.addArc(center: CGPoint(x: b.midX, y: b.midY), radius: b.width / 2, startAngle: -.pi / 2, endAngle: -.pi / 2 + 2 * .pi * v, clockwise: false) }
+        guard v > 0 else { return out }
+        if isRing(i) { p.addArc(center: CGPoint(x: b.midX, y: b.midY), radius: b.width / 2, startAngle: -.pi / 2, endAngle: -.pi / 2 + 2 * .pi * v, clockwise: false) } else if isColumn(i) { p.move(to: CGPoint(x: b.midX, y: b.maxY)); p.addLine(to: CGPoint(x: b.midX, y: b.maxY - b.height * v)) } else { p.addPath(all[i].path.part(from: 0, to: v)) }
         var part = all[i]
         part.path = p
-        if v > 0 { out.insert(part, at: i + 1) }
+        out.insert(part, at: i + 1)
         return out
     }
-    private static func isRing(_ p: SymbolPiece) -> Bool { let b = p.path.boundingBoxOfPath; return p.cut == .no && !p.filled && p.path.isClosed && b.width > 0 && abs(b.width - b.height) < 0.02 * b.width && p.path.steps.allSatisfy { if case .line = $0 { false } else { true } } }
-    /// Whether `symbolVariableValueMode(.draw)` is anything that is drawn here.
-    @_spi(Modules) public func draws(_ look: Look) -> Bool { own != nil ? false : pieces(size: size(look), look: look).contains { $0.from != nil || Self.isRing($0) } }
+    /// Which layer each part of it is of: what is of one rank, and of one step, moves together, and a badge with the ring that is free around it.
+    private static func layers(_ all: [SymbolPiece]) -> (of: [Int], count: Int) {
+        struct Name: Hashable { let rank: Int, from: CGFloat?, mark: Bool }
+        var seen: [Name] = [], of = [Int](repeating: 0, count: all.count), rings: [Int] = []
+        for i in all.indices {
+            let p = all[i]
+            if p.cut == .always { rings.append(i); continue }
+            // A sign in something full goes with that.
+            if p.cut != .no, i > 0 { of[i] = of[i - 1]; continue }
+            let n = Name(rank: p.rank, from: p.from, mark: false)
+            of[i] = seen.firstIndex(of: n) ?? { seen.append(n); return seen.count - 1 }()
+            for r in rings { of[r] = of[i] }
+            rings = []
+        }
+        return (of, max(1, seen.count))
+    }
+    /// What its moves make of it at this moment: nil if nothing of it is there.
+    @MainActor private static func moved(_ all: [SymbolPiece], _ s: CGSize, _ moving: SymbolMoving) -> [SymbolPiece]? {
+        let (of, count) = layers(all), poses = (0..<count).map { moving.pose($0, of: count) }, c = CGPoint(x: s.width / 2, y: s.height / 2)
+        var out: [SymbolPiece] = []
+        for i in all.indices {
+            guard let q = poses[of[i]], q.share > 0 || all[i].cut != .no, q.scale > 0.001 else { continue }
+            var p = all[i]
+            if q.scale != 1 || q.turn != 0 || q.move != .zero {
+                var t = CGAffineTransform(translationX: c.x + q.move.x * s.width, y: c.y + q.move.y * s.height).rotated(by: q.turn).scaledBy(x: q.scale, y: q.scale).translatedBy(x: -c.x, y: -c.y)
+                p.path = p.path.copy(using: &t) ?? p.path
+                p.line *= q.scale
+            }
+            if let l = q.line, !p.filled, p.line > 0 { if l.to <= l.from { continue }; p.path = p.path.part(from: l.from, to: l.to) }
+            if p.cut == .no { p.share *= q.share }
+            out.append(p)
+        }
+        return out.isEmpty ? nil : out
+    }
     /// A step of a variable value that isn't reached is still there, faintly.
     private static let faint: CGFloat = 0.3
     @MainActor private func paint(_ all: [SymbolPiece], _ room: CGRect, _ dye: SymbolDye, _ value: CGFloat?, _ opacity: CGFloat, _ blend: CGBlendMode, into list: DisplayList) {

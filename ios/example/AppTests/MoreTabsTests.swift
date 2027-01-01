@@ -86,4 +86,73 @@ import XCTest
         window.layoutIfNeeded()
         XCTAssertEqual(try XCTUnwrap(find(window)).safeAreaInsets, .zero)
     }
+    // MARK: The row itself
+    private func find(_ name: String) -> CGRect? {
+        func look(_ o: NSObject) -> CGRect? {
+            if o.accessibilityLabel == name, o.accessibilityFrame.width > 0 { return o.accessibilityFrame }
+            return (((o as? UIView)?.subviews ?? []) + (o.accessibilityElements ?? [])).lazy.compactMap { ($0 as? NSObject).flatMap(look) }.first
+        }
+        window.layoutIfNeeded()
+        return look(window)
+    }
+    /// The tab to search in always has its place in the row, the last before "More".
+    func testTheTabToSearchInStaysInTheRow() throws {
+        window.rootViewController = UIHostingController(rootView: TabView { ForEach(0..<6) { i in Tab("T\(i)", systemImage: "star") { Text("Page \(i)") } }; Tab(role: .search) { Text("Page to search in") } })
+        _ = said(Heard())
+        XCTAssertNotNil(find("T2")); XCTAssertNil(find("T3"))
+        XCTAssertGreaterThan(try XCTUnwrap(find("Search")).minX, try XCTUnwrap(find("T2")).minX)
+        XCTAssertGreaterThan(try XCTUnwrap(find("More")).minX, try XCTUnwrap(find("Search")).minX)
+        press("More")
+        _ = said(Heard())
+        let t = try XCTUnwrap(table())
+        XCTAssertEqual((0..<t.numberOfRows(inSection: 0)).map { t.cellForRow(at: [0, $0])?.textLabel?.text }, ["T3", "T4", "T5"])
+        press("Search")
+        _ = said(Heard())
+        XCTAssertNotNil(find("Page to search in"))
+    }
+    private struct Where: View {
+        @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+        var body: some View { Text(placement == .inline ? "beside" : placement == .expanded ? "over" : "nowhere") }
+    }
+    private func drag(_ from: CGFloat, _ to: CGFloat) {
+        let f = Finger(CGPoint(x: 200, y: from), in: window)
+        f.down()
+        for i in 1...10 { f.move(to: CGPoint(x: 200, y: from + (to - from) * CGFloat(i) / 10)); window.layoutIfNeeded() }
+        f.up()
+    }
+    private func rows(_ b: TabBarMinimizeBehavior) -> some View {
+        TabView { ForEach(0..<3) { i in Tab("T\(i)", systemImage: "star") { List(0..<50, id: \.self) { Text("Row \($0)") } } } }.tabBarMinimizeBehavior(b)
+    }
+    /// What an app puts over the row makes that as wide as itself, and goes beside what is left of it as somebody scrolls.
+    func testWhatIsOverTheRow() throws {
+        window.rootViewController = UIHostingController(rootView: rows(.onScrollDown).tabViewBottomAccessory { Where() })
+        _ = said(Heard())
+        let w = window.bounds
+        XCTAssertEqual(try XCTUnwrap(find("over")).midX, w.midX, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(find("over")).midY, w.maxY - 115, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(find("T0")).minX, 25, accuracy: 0.5)
+        drag(600, 300)
+        _ = said(Heard())
+        XCTAssertNil(find("T1")); XCTAssertNil(find("over"))
+        XCTAssertEqual(try XCTUnwrap(find("T0")), CGRect(x: 28, y: w.maxY - 76, width: 48, height: 48))
+        XCTAssertEqual(try XCTUnwrap(find("beside")).midX, 90 + (w.width - 118) / 2, accuracy: 0.5)
+        // Small, it only gets large again.
+        press("T0")
+        _ = said(Heard())
+        XCTAssertNotNil(find("T1")); XCTAssertNotNil(find("over"))
+    }
+    func testARowThatGetsSmall() {
+        window.rootViewController = UIHostingController(rootView: rows(.onScrollUp))
+        _ = said(Heard())
+        drag(600, 300); _ = said(Heard())
+        XCTAssertNotNil(find("T1"))
+        drag(300, 400); _ = said(Heard())
+        XCTAssertNil(find("T1"))
+        drag(600, 400); _ = said(Heard())
+        XCTAssertNotNil(find("T1"))
+        window.rootViewController = UIHostingController(rootView: rows(.automatic))
+        _ = said(Heard())
+        drag(600, 300); _ = said(Heard())
+        XCTAssertNotNil(find("T1"))
+    }
 }
