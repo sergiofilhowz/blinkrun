@@ -162,7 +162,14 @@ pub fn (m: mut Maker)->layout(type: u32) Layout {
     if known != null {
         return m.layouts[usize(known)]
     }
+    if m->sinks() {
+        return Layout.empty(type)
+    }
     let made: Layout = m->lay(type)
+    if m.sunk {
+        // It isn't known whole.
+        return made
+    }
     m.layout_at->put(type, u32(m.layouts.len()))
     m.layouts->push(made)
     return made

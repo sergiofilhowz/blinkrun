@@ -496,21 +496,23 @@ func _textOfNaN(_ negative: Bool, _ signaling: Bool, _ payload: UInt64) -> Strin
 func _rounded(_ x: Double, _ rule: FloatingPointRoundingRule) -> Double {
     switch rule {
     case .toNearestOrAwayFromZero:
-        let whole = _fround(x, 3)
+        let whole = _trunc(x)
         if (x - whole).magnitude >= 0.5 { return whole + (x < 0 ? -1.0 : 1.0) }
         return whole
-    case .toNearestOrEven: return _fround(x, 0)
-    case .up: return _fround(x, 2)
-    case .down: return _fround(x, 1)
-    case .towardZero: return _fround(x, 3)
-    case .awayFromZero: return _fround(x, x < 0 ? 1 : 2)
+    case .toNearestOrEven: return _nearest(x)
+    case .up: return _ceil(x)
+    case .down: return _floor(x)
+    case .towardZero: return _trunc(x)
+    case .awayFromZero: return x < 0 ? _floor(x) : _ceil(x)
     }
 }
-@_native("rt.round") func _fround(_ x: Double, _ mode: Int) -> Double
+@_native("fround") func _nearest(_ x: Double) -> Double
+@_native("ffloor") func _floor(_ x: Double) -> Double
+@_native("fceil") func _ceil(_ x: Double) -> Double
+@_native("ftrunc") func _trunc(_ x: Double) -> Double
 @_native("rt.scale") func _scale(_ x: Double, _ n: Int) -> Double
 @_native("rt.fmod") func _fmod(_ x: Double, _ y: Double) -> Double
 @_native("rt.remainder") func _ieeeRemainder(_ x: Double, _ y: Double) -> Double
-@_native("rt.fma") func _fma(_ x: Double, _ y: Double, _ z: Double) -> Double
 @_native("rt.text_of_int") func _textOf(_ x: Int64) -> String
 @_native("rt.text_of_uint") func _textOf(_ x: UInt64) -> String
 @_native("rt.text_of_double") func _textOf(_ x: Double) -> String

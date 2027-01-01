@@ -1,56 +1,131 @@
-import CoreGraphics
+@_spi(Modules) import CoreGraphics
+import Foundation
 
-/// One of the system's symbols. Its drawing is Apple's and isn't here: what is drawn are pictures of our own, as large as Apple's, for
-/// the names in `drawings`; every other name gets a plain frame with rounded corners.
+/// A symbol: one of the system's, or an app's own, whose name is the folder that it lies in. The system's drawings are Apple's and aren't here:
+/// what is drawn are pictures of our own, put together from parts, in the room that Apple's take. A name that we can't draw gets a plain frame.
 public nonisolated struct Symbol: Sendable {
     public enum Scale: Sendable { case small, medium, large }
     /// What it is drawn like: as if it were a letter of a font of this size and weight.
     public struct Look: Hashable, Sendable {
         public var size: CGFloat, weight: CGFloat, scale: Scale
         public init(size: CGFloat = 17, weight: CGFloat = 0, scale: Scale = .medium) { (self.size, self.weight, self.scale) = (size, weight, scale) }
-        /// How much larger a picture is than one of the usual scale.
-        var zoom: CGFloat { switch scale { case .small: 0.788; case .medium: 1; case .large: 1.28 } }
     }
     public let name: String
     public init(_ name: String) { self.name = name }
 
-    private static let table: [Substring: [CGFloat]] = Dictionary(uniqueKeysWithValues: symbolSizes.split(separator: "\n").map { l in let w = l.split(separator: " "); return (w[0], w.dropFirst().map { CGFloat(Int($0)!) }) })
-    public static func isKnown(_ name: String) -> Bool { table[Substring(name)] != nil }
-    /// Those that nobody measured are taken to be about as large as most.
-    private var row: [CGFloat] { Self.table[Substring(name)] ?? [117, 117, 23, 9, 8, 109, 108, 103, 103, 98, 98] }
-    /// By weight: 0 in the first is width, in the second height.
-    private func grown(_ look: Look, _ i: Int) -> CGFloat { let r = row; return look.weight > 0 ? 1 + (r[7 + i] / 100 - 1) * min(1.4, look.weight / 0.4) : 1 + (r[9 + i] / 100 - 1) * min(2, -look.weight / 0.4) }
+    var own: SymbolTemplate? { name.hasPrefix("/") ? SymbolTemplate.of(name) : nil }
+    var facts: SymbolFacts { SymbolFacts.of(name) ?? .usual }
+    /// The name that Apple has now for one of before.
+    var plain: String { SymbolFacts.of(name)?.name ?? name }
+    public static func isKnown(_ name: String) -> Bool { SymbolFacts.of(name) != nil }
+    /// What it is called: an app's own by its name in the catalogue.
+    public var title: String { own?.title ?? name }
+    /// How an app's own one is coloured where nobody says it
+    @_spi(Modules) public var wish: SymbolWish? { own.flatMap { $0.wish.flatMap(SymbolWish.init) } }
     /// Whether it is another picture where words go from right to left. Apple's are the same seen in a mirror, but for a digit, a tick
     /// or a stroke in a few of them; here all of it is turned over.
-    public var turns: Bool { Self.turning.contains(Substring(name)) }
-    private static let turning = Set("""
-        airplane arrow.up.forward arrow.up.forward.square arrow.uturn.backward arrow.uturn.forward battery.100 battery.25 battery.50 bell.badge bicycle bird
-        calendar calendar.badge.plus calendar.circle cart cart.fill cat chart.bar chart.bar.fill chart.line.uptrend.xyaxis chart.xyaxis.line checklist
-        chevron.backward chevron.forward decrease.indent dog exclamationmark.bubble figure.walk fish hare heart.text.square increase.indent list.bullet
-        list.bullet.indent list.clipboard list.dash list.number macwindow megaphone newspaper note.text powerplug quote.bubble
-        rectangle.and.pencil.and.ellipsis return scissors shuffle sidebar.leading speaker speaker.fill speaker.slash speaker.wave.2 speaker.wave.2.fill
-        star.leadinghalf.filled text.append text.bubble text.magnifyingglass text.quote tortoise wallet.pass
-        """.split { $0 == " " || $0 == "\n" })
-    private func round(_ x: CGFloat) -> CGFloat { (x * 3).rounded() / 3 }
-    public func size(_ look: Look) -> CGSize { let r = row, k = look.size * look.zoom / 100; return CGSize(width: round(r[0] * k * grown(look, 0)), height: round(r[1] * k * grown(look, 1))) }
-    /// How far the line that letters stand on is from the bottom: larger or bolder, its middle stays where it is.
-    public func baseline(_ look: Look) -> CGFloat { let r = row; return round(size(look).height / 2 - (r[1] / 2 - r[2]) * look.size / 100) }
-    /// What it is lined up by is as high as a line of the letters it goes with: so much of the picture is left out at the top and at the bottom.
-    public func insets(_ look: Look) -> (top: CGFloat, bottom: CGFloat) { let b = baseline(look); return (round(size(look).height - b - look.size * 1950 / 2048), round(b - look.size * 494 / 2048)) }
+    public var turns: Bool { name.hasPrefix("/") ? false : facts.turn > 0 }
 
-    /// What its lines fill of a room that has its size.
-    public func drawn(in r: CGRect) -> CGRect { let row = row; return CGRect(x: r.minX + row[3] / row[0] * r.width, y: r.minY + row[4] / row[1] * r.height, width: (row[5] - row[3]) / row[0] * r.width, height: (row[6] - row[4]) / row[1] * r.height) }
-    /// Draws it into a room that has its size, or stretched into another.
-    @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) {
-        if turned, turns {
-            list.save()
-            list.mirror(in: r)
-            write(into: list, in: r, look: look, ink, opacity: opacity, blend: blend)
-            return list.restore()
+    func room(_ look: Look) -> SymbolRoom {
+        if let own { return own.room(look) }
+        let m = SymbolMix(look), f = facts
+        return SymbolRoom(.mixed(m, f.thin, f.usual, f.bold), margin: SymbolExtent.margin * m.scale, size: look.size)
+    }
+    public func size(_ look: Look) -> CGSize { room(look).size }
+    /// How far the line that letters stand on is from the bottom.
+    public func baseline(_ look: Look) -> CGFloat { room(look).baseline }
+    /// What it is lined up by is as high as a line of the letters it goes with: so much of the picture is left out at the top and at the bottom.
+    public func insets(_ look: Look) -> (top: CGFloat, bottom: CGFloat) { let r = room(look); return (r.top, r.bottom) }
+    /// What is free around what it is painted of, in whole pixels: a test is told where it is without that.
+    public func free(_ look: Look) -> (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) { let r = room(look); return (r.margin, r.left, r.margin, r.right) }
+    /// What its lines fill of a room that has its size, or is stretched.
+    public func drawn(in r: CGRect, look: Look = Look(size: 100)) -> CGRect {
+        let m = room(look), x = r.width / max(0.01, m.size.width), y = r.height / max(0.01, m.size.height)
+        return CGRect(x: r.minX + m.ink.minX * x, y: r.minY + m.ink.minY * y, width: m.ink.width * x, height: m.ink.height * y)
+    }
+
+    /// How thick lines are, in hundredths of the letter's size, by weight: a larger scale has larger pictures, and lines that are thicker by less.
+    private func thick(_ look: Look) -> CGFloat {
+        let all: [CGFloat]
+        if ["circle", "square", "rectangle", "app", "capsule", "shield"].contains(where: { name == $0 || name.hasSuffix("." + $0) || name.hasSuffix("." + $0 + ".fill") }) {
+            all = switch look.scale { case .small: [2.2, 3.4, 5.7, 7.5, 8.7, 9.6, 10.8, 12.6, 14.2]; case .medium: [2.3, 3.7, 6.3, 8.3, 9.9, 11.2, 12.8, 15.2, 17.4]; case .large: [2.4, 3.9, 6.9, 9.1, 11.1, 12.7, 14.8, 17.8, 20.2] }
+        } else if name == "plus" || name == "minus" || name == "xmark" || name == "checkmark" || name.hasPrefix("arrow.") || name.hasPrefix("chevron.") {
+            // A sign that stands alone.
+            all = switch look.scale { case .small: [2.2, 3.5, 6, 7.9, 9.6, 10.8, 12.5, 14.9, 17.1]; case .medium: [2.4, 3.8, 6.6, 8.8, 11, 12.6, 14.8, 18, 20.9]; case .large: [2.4, 4, 7.2, 9.6, 12.2, 14.2, 16.9, 20.7, 23.9] }
+        } else {
+            all = switch look.scale { case .small: [2.2, 3.3, 5.4, 7, 8.3, 9.3, 10.6, 12.5, 14.2]; case .medium: [2.4, 3.6, 6, 7.8, 9.6, 10.9, 12.6, 15.1, 17.3]; case .large: [2.5, 3.9, 6.6, 8.6, 10.7, 12.3, 14.4, 17.5, 20] }
         }
-        let row = row, box = drawn(in: r)
-        let k = r.width / max(1, row[0]) / grown(look, 0), line = 8.5 * k
-        if writeDrawing(into: list, ink: box, per: k, look: look, ink, opacity: opacity, blend: blend) { return }
-        list.stroke(.rounded(box.insetBy(dx: line / 2, dy: line / 2), 0.22 * min(box.width, box.height), smooth: true), ink, ListLine(line), blend: blend, opacity: opacity)
+        let weights: [CGFloat] = [-0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62]
+        guard let i = weights.firstIndex(where: { look.weight <= $0 }) else { return all[8] }
+        return i == 0 ? all[0] : all[i - 1] + (all[i] - all[i - 1]) * (look.weight - weights[i - 1]) / (weights[i] - weights[i - 1])
+    }
+
+    /// Whether there is more to see than a frame.
+    @_spi(Modules) public var isDrawn: Bool { SymbolMaker(line: 8, per: 1, weight: 0).pieces(plain, in: drawn(in: CGRect(origin: .zero, size: size(Look(size: 100))))) != nil }
+
+    /// The layers of its drawing, for who compares them: the rank, the colour and from which value on it is lit.
+    @_spi(Modules) public var layers: [(rank: Int, colour: UInt8, from: CGFloat?)] { let l = Look(size: 100); return pieces(size: size(l), look: l).filter { $0.cut != .always }.map { ($0.rank, $0.colour, $0.from) } }
+
+    nonisolated(unsafe) private static var pictures: [String: UIImage] = [:]
+    /// The one picture of a name, for all who ask for it without saying more.
+    static func picture(_ n: String) -> UIImage? { lock.withLock { pictures[n] ?? UIImage(systemName: n, withConfiguration: nil).map { pictures[n] = $0; return $0 } } }
+
+    /// A picture of it as it looks there, in a colour that is given to it or in those that were asked for.
+    @_spi(Modules) public func image(_ look: Look, _ how: UIImage.SymbolConfiguration? = nil) -> UIImage { let i = UIImage(.symbol(name), points: nil, scale: 3); if let how { i.take(how) }; return i.with(look: look) }
+
+    // What was put together stays, for the next time that it is drawn.
+    private struct Made: Hashable { var name: String, size: CGSize, look: Look }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var made: [Made: [SymbolPiece]] = [:]
+    /// What it is painted of in a room of this size, at the origin.
+    func pieces(size: CGSize, look: Look) -> [SymbolPiece] {
+        let key = Made(name: name, size: size, look: look)
+        if let p = Self.lock.withLock({ Self.made[key] }) { return p }
+        let box = drawn(in: CGRect(origin: .zero, size: size), look: look), k = look.size / 100 * size.width / max(0.01, room(look).size.width), line = thick(look) * k
+        let all = SymbolMaker(line: line, per: k * SymbolMix(look).scale, weight: look.weight).pieces(plain, in: box) ?? SymbolMaker.neutral(box, line)
+        Self.lock.withLock { if Self.made.count > 300 { Self.made = [:] }; Self.made[key] = all }
+        return all
+    }
+}
+
+@_spi(Modules) public enum SymbolWish: String, Sendable { case template, hierarchical, multicolor, automatic }
+
+/// What is known of one of the system's symbols. It comes out of a table in the program, name by name.
+nonisolated struct SymbolFacts: Sendable {
+    /// The name it has now
+    var name: String
+    /// How it is where words go from right to left: 0 the same, 1 as in a mirror, 2 another picture in some part.
+    var turn = 0
+    var thin: SymbolExtent, usual: SymbolExtent, bold: SymbolExtent
+    /// About as large as most are, for what isn't known
+    static let usual: SymbolFacts = {
+        func e(_ w: CGFloat) -> SymbolExtent { SymbolExtent(left: 0.0873, width: w, right: 0.0873, up: w / 2, down: w / 2) }
+        return SymbolFacts(name: "", thin: e(0.946), usual: e(0.996), bold: e(1.066))
+    }()
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var all: [String: SymbolFacts?] = [:], drawings: [String: [UInt8]?] = [:]
+    static func of(_ name: String) -> SymbolFacts? {
+        if let f = lock.withLock({ all[name] }) { return f }
+        let f = read(name)
+        lock.withLock { all[name] = .some(f) }
+        return f
+    }
+    private static func read(_ name: String) -> SymbolFacts? {
+        guard !name.isEmpty, !name.hasPrefix("/") else { return nil }
+        let b = Painter.symbol(0, name)
+        // An old name has the one of now after a 2.
+        if b.first == 2 { return of(String(decoding: b[1...], as: UTF8.self)) }
+        guard b.count == 63 else { return nil }
+        func n(_ i: Int) -> CGFloat { let at = 3 + 4 * i; return CGFloat(Int32(bitPattern: UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24)) / 16384 }
+        func extent(_ i: Int) -> SymbolExtent { let down = n(i + 2) + SymbolMix.middle; return SymbolExtent(left: n(i + 3), width: n(i), right: n(i + 4), up: n(i + 1) - down, down: down) }
+        return SymbolFacts(name: name, turn: Int(b[2]), thin: extent(0), usual: extent(5), bold: extent(10))
+    }
+    /// How we draw it, in the language of SymbolParts.swift, if it has a drawing of its own.
+    static func drawing(_ name: String) -> [UInt8]? {
+        if let d = lock.withLock({ drawings[name] }) { return d }
+        let b = Painter.symbol(1, name), d = b.isEmpty ? nil : b
+        lock.withLock { drawings[name] = .some(d) }
+        return d
     }
 }

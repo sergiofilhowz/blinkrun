@@ -115,7 +115,7 @@ public struct GeometryReader<Content: View>: Basic { public var content: (Geomet
 // MARK: Scrolling
 
 public struct ScrollView<Content: View>: Basic { public var content: Content, axes: Axis.Set, showsIndicators: Bool; public nonisolated init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) { (self.axes, self.showsIndicators, self.content) = (axes, showsIndicators, content()) } }
-@MainActor @preconcurrency public struct ScrollViewProxy { let node: WeakNode; public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { let node = node, a = Moving.now?.animation; Moving.now?.touched = true; node.node?.host?.settled { node.node?.scrollTo(AnyHashable(id), anchor, with: a) } } }
+@MainActor @preconcurrency public struct ScrollViewProxy { let node: WeakNode; public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { let node = node, a = Moving.now?.animation; Moving.now?.touched = true; if let n = node.node, let h = n.host, let there = n.named(AnyHashable(id))?.node, h.isFresh(there), there.ups().contains(where: { $0 is any Lazy && !($0 is any Listing) }) { return }; node.node?.host?.settled { node.node?.scrollTo(AnyHashable(id), anchor, with: a) } } }
 public struct ScrollViewReader<Content: View>: Basic { public var content: (ScrollViewProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content } }
 public struct ScrollPosition: Equatable, Sendable {
     var name: AnyHashable? { id?.v }
@@ -143,8 +143,9 @@ public enum ScrollPhase: Hashable, Sendable { case idle, tracking, interacting, 
 public struct ScrollGeometry: Equatable, Sendable {
     public var contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize
     public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize) { (self.contentOffset, self.contentSize, self.contentInsets, self.containerSize) = (contentOffset, contentSize, contentInsets, containerSize) }
-    public var visibleRect: CGRect { CGRect(origin: contentOffset, size: containerSize) }
-    public var bounds: CGRect { visibleRect }
+    /// With what lies under bars, which `bounds` leaves out at its end though it begins as early.
+    public var visibleRect: CGRect { CGRect(origin: contentOffset, size: CGSize(width: containerSize.width + contentInsets.leading + contentInsets.trailing, height: containerSize.height + contentInsets.top + contentInsets.bottom)) }
+    public var bounds: CGRect { CGRect(origin: contentOffset, size: containerSize) }
 }
 public struct ScrollPhaseChangeContext { public let geometry: ScrollGeometry; public var velocity: CGVector? }
 public struct ScrollTarget: Hashable, Sendable { public var rect: CGRect, anchor: UnitPoint?; public init(rect: CGRect, anchor: UnitPoint? = nil) { (self.rect, self.anchor) = (rect, anchor) }; public func hash(into h: inout Hasher) { h.combine(rect.minX); h.combine(rect.minY); h.combine(anchor) } }

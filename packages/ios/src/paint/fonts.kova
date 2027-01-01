@@ -16,13 +16,16 @@ import text::utf16
 
 const SANS: usize = 0
 const MONO: usize = 1
+const SERIF: usize = 2
 // Outlines are kept at this size, which is large enough for `gfx` to leave them as they are.
 const KEPT_SIZE: f32 = 1024.0
 // San Francisco's capitals are 1443/2048 of the size high and Inter's 1490/2048, its small letters
 // 1078 and 1118: with this Inter's are as high.
 const SANS_SHRINK: f32 = 0.9685
 const MONO_SHRINK: f32 = 0.9925
-const FAMILIES: [2]String = ["sans", "mono"]
+const FAMILIES: [3]String = ["sans", "mono", "serif"]
+// There is none of ours with serifs: what the machine has, and the letters without them last.
+const SERIFS: [5]String = ["Liberation Serif", "Noto Serif", "DejaVu Serif", "serif", "sans"]
 // Where the shapes for small and for large letters are on Inter's axis.
 const SMALL: f32 = 14.0
 const LARGE: f32 = 32.0
@@ -179,7 +182,7 @@ fn (f: mut Fonts)->declare(family: String, file: own List<u8>) bool {
     return true
 }
 
-fn (f: mut Fonts)->add(r: mut Reader) !ListError {
+fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
     let id: u32 = r->word()
     let kind: u32 = r->word()
     let weight: f32 = math::clamp(r->number(), 1.0, 1000.0)
@@ -213,6 +216,12 @@ fn (f: mut Fonts)->add(r: mut Reader) !ListError {
             font.kind = FontKind.Stand{ family: SANS, shrink: shrink, optical: true }
         }
         2 => font.kind = FontKind.Stand{ family: MONO, shrink: MONO_SHRINK, optical: false }
+        4 => {
+            if f.folders.len() > 0 {
+                try f->open_folders(io)
+            }
+            font.kind = FontKind.Stand{ family: SERIF, shrink: 1.0, optical: false }
+        }
         _ => return ListError.Unknown{ what: "kind of font", code: kind }
     }
     f.known->put(id, font)
@@ -245,6 +254,9 @@ fn (f: mut Fonts)->select(
     pictures: bool,
 ) gfx::FontSet {
     var families = List<String>.from([family.clone()])
+    if family == FAMILIES[SERIF] {
+        families = List<String>.from(SERIFS)
+    }
     if pictures {
         families->push(EMOJI)
     }

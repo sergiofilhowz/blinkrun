@@ -41,6 +41,7 @@ struct Begins<C: View>: Basic { let content: C }
 extension Begins: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { BeginsNode<C>(Self.self, up, host, env) } }
 @MainActor protocol Beginning: Node { func begin() }
 final class BeginsNode<C: View>: OneNode, Beginning {
+    override var begins: Bool { true }
     private var view: C?, hasBegun = false
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = ((v as? Begins<C>)?.content, env, false); again() }
     override func again() { if hasBegun, let view { kid = grow(kid, view, env, self) } }
@@ -79,14 +80,16 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     var hasRow: Bool { pages == nil }
     override var kids: [Node] { [kid, row].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
+    override var opens: Bool { true }
+    override var hosts: Bool { true }
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? TabView<S, C>, env, false); host?.watch(self); again() }
 
     private var tabs: [Box] { kid?.boxes ?? [] }
     /// What is said of a tab, by the modifiers right around it.
     private static func said(_ b: Box, _ name: String) -> Marked? { sequence(first: b) { ($0 as? Around)?.own }.lazy.compactMap { $0 as? Marked }.first { $0.name == name } }
     private func tag(_ i: Int) -> S? { let b = tabs[i]; return Self.said(b, "tag")?.values.first as? S ?? (S.self == Int.self ? i as? S : nil) }
-    /// A tab that nobody gave a value goes by its picture.
-    func isNamed(_ i: Int) -> Bool { i < tabs.count && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
+    /// A tab that nobody gave a value goes by its picture, among others that do.
+    func isNamed(_ i: Int) -> Bool { i < tabs.count && tabs.count > 1 && !faces.contains { $0.own != nil } && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
@@ -120,8 +123,9 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     }
     private func pick(_ i: Int) { if let s = view?.selection { if let t = tag(i) { s.wrappedValue = t } } else { at = i }; changed(); reshaped() }
     func covers(_ n: Node) -> Bool {
-        guard pages == nil else { return false }
         let ups = Array(n.ups())
+        // Of pages the one that shows, and they are there before it is known which that is.
+        if pages != nil { let all = turned, now = last?.page ?? 0; return all.enumerated().contains { i, b in i != now && ups.contains { $0 === b.node } } }
         return tabs.enumerated().contains { i, b in i != at && ups.contains { $0 === b.node } }
     }
     func screen(of n: Node) -> Node? { pages == nil ? n.ups().prefix { $0 !== self }.last { $0.boxes.count == 1 } : nil }

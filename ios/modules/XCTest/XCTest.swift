@@ -74,13 +74,35 @@ private enum Zip {
 @MainActor public protocol XCTActivity: NSObjectProtocol { var name: String { get }; func add(_ a: XCTAttachment) }
 @MainActor private final class Doing: NSObject, XCTActivity { let name: String; init(_ n: String) { name = n }; func add(_ a: XCTAttachment) { a.keep() } }
 public final class XCTContext: NSObject {
-    @MainActor private static var depth = 0
-    @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T {
-        print(String(repeating: "    ", count: depth + 1) + n)
-        depth += 1
-        defer { depth -= 1 }
-        return try block(Doing(n))
-    }
+    /// How deep in others the activity is that goes on
+    @MainActor static var depth = 0
+    @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T { try _step(n) { try block(Doing(n)) } }
+}
+/// Something that a test does, in a line with the seconds since the test began, as in Xcode's log; what belongs to it is indented.
+@MainActor public func _step<T>(_ words: String, _ f: () throws -> T) rethrows -> T {
+    _step(words)
+    XCTContext.depth += 1
+    defer { XCTContext.depth -= 1 }
+    return try f()
+}
+@MainActor public func _step(_ words: String) {
+    print(String(format: "    t = %8.2fs ", ProcessInfo.processInfo.systemUptime - (Going.now?.began ?? 0)) + String(repeating: "    ", count: XCTContext.depth) + words)
+}
+/// The test that is on
+@MainActor public var _testNow: XCTestCase? { Going.now?.test }
+/// How the phone is lit and held for a test that is run once for each way that its app can be shown: the numbers of
+/// `XCUIDevice.Appearance` and of `UIDeviceOrientation`.
+public struct _Configuration: Sendable {
+    public let look: Int, held: Int
+    /// Those that there are for the app that is driven; none for a test inside of an app
+    @MainActor public static let all: [_Configuration] = {
+        let around = ProcessInfo.processInfo.environment
+        guard around["BLINKRUN_STAGE"] == "asks", let app = Bundle(path: around["BLINKRUN_BUNDLE"] ?? "") else { return [] }
+        let ways = app.object(forInfoDictionaryKey: "UISupportedInterfaceOrientations") as? [String] ?? [], lies = ways.contains { $0.contains("Landscape") }
+        let held = (ways.isEmpty || ways.contains("UIInterfaceOrientationPortrait") ? [1] : []) + (lies ? [3] : [])
+        return held.flatMap { h in [1, 2].map { _Configuration(look: $0, held: h) } }
+    }()
+    @MainActor public static var now: _Configuration? { Going.now?.test.configuration }
 }
 extension XCTAttachment {
     /// Written at once, into the folder of the test in the one that BLINKRUN_ATTACHMENTS names.
@@ -148,6 +170,7 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     open class var defaultTestSuite: XCTestSuite { XCTestSuite(forTestCaseClass: self) }
     /// Once upright, once turned, in light and in dark, as far as the app goes along
     open class var runsForEachTargetApplicationUIConfiguration: Bool { false }
+    var configuration: _Configuration?
     open class var defaultMetrics: [any XCTMetric] { [XCTClockMetric()] }
     open class var defaultMeasureOptions: XCTMeasureOptions { .default }
     open class var defaultPerformanceMetrics: [XCTPerformanceMetric] { [.wallClockTime] }

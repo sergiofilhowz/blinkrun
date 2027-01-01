@@ -26,10 +26,6 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     var julian: Bool { true }
 
     public init(identifier: Identifier) {
-        switch identifier {
-        case .gregorian, .iso8601, .buddhist, .republicOfChina: break
-        default: unready("the calendar \(identifier.rawValue)")
-        }
         self.identifier = identifier
         locale = Locale(identifier: identifier == .iso8601 ? "en_001" : "")
     }
@@ -65,6 +61,10 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
 
     struct Parts { var year = 0, month = 0, day = 0, ofYear = 0, weekday = 0 }
     func parts(_ day: Int) -> Parts {
+        switch identifier {
+        case .gregorian, .iso8601, .buddhist, .republicOfChina: break
+        default: unready("the calendar \(identifier.rawValue)")
+        }
         let (y, m, d) = Civil.date(day, julian: julian)
         return Parts(year: y, month: m, day: d, ofYear: day - Civil.day(y, 1, 1, julian: julian) + 1, weekday: Civil.weekday(day))
     }

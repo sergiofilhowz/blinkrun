@@ -161,7 +161,7 @@ final class EndButton: UIControl {
     private lazy var found = icon("list.bullet.circle", "results list") { [weak self] in guard let self else { return }; delegate?.searchBarResultsListButtonClicked(self) }
 
     public override init(frame: CGRect) { super.init(frame: frame); sets() }
-    public required init?(coder: NSCoder) { super.init(coder: coder); sets() }
+    public required init?(coder: NSCoder) { super.init(coder: coder); sets(); coder.nib?.read(self) }
     private func sets() {
         (searchTextField.bar, searchTextField.bed, searchTextField.clearButtonMode) = (self, .glass, .always)
         addSubview(searchTextField)
@@ -401,7 +401,7 @@ extension UISearchControllerDelegate {
 }
 @MainActor @preconcurrency open class UISearchController: UIViewController {
     @_foreign public nonisolated enum ScopeBarActivation: Int, Sendable { case automatic, manual, onTextEntry, onSearchActivation }
-    public init(searchResultsController c: UIViewController?) { searchResultsController = c; super.init(nibName: nil, bundle: nil); obscuresBackgroundDuringPresentation = c != nil; sets() }
+    public init(searchResultsController c: UIViewController?) { searchResultsController = c; super.init(nibName: nil, bundle: nil); sets() }
     public override init(nibName: String?, bundle: Bundle?) { searchResultsController = nil; super.init(nibName: nibName, bundle: bundle); sets() }
     public required init?(coder: NSCoder) { unready("a search controller out of a storyboard") }
     private func sets() { searchBar.seeker = self; searchBar.frame.size = CGSize(width: UIScreen.main.bounds.width, height: 64); searchBar.placeholder = "Search" }
@@ -409,7 +409,7 @@ extension UISearchControllerDelegate {
     public let searchResultsController: UIViewController?
     open weak var searchResultsUpdater: (any UISearchResultsUpdating)?
     open weak var delegate: (any UISearchControllerDelegate)?
-    open var obscuresBackgroundDuringPresentation = true, hidesNavigationBarDuringPresentation = true, automaticallyShowsCancelButton = true
+    open var obscuresBackgroundDuringPresentation = false, hidesNavigationBarDuringPresentation = true, automaticallyShowsCancelButton = true
     open var automaticallyShowsSearchResultsController = true
     open var automaticallyShowsScopeBar = true { didSet { scopeBarActivation = automaticallyShowsScopeBar ? .automatic : .manual } }
     open var showsSearchResultsController = false { didSet { automaticallyShowsSearchResultsController = false; shows() } }
@@ -443,13 +443,13 @@ extension UISearchControllerDelegate {
         moves { dresses() } _: { [weak self] in there(); guard let self, on else { return }; delegate?.didPresentSearchController(self) }
         updates()
     }
-    func ends(_ completion: (() -> Void)? = nil) {
+    func ends(atOnce: Bool = false, _ completion: (() -> Void)? = nil) {
         guard on else { completion?(); return }
         on = false
         delegate?.willDismissSearchController(self)
         searchBar.searchTextField.text = ""
         // So often does Apple's say it.
-        for _ in 0..<(searchBar.place == .low ? 3 : 2) { updates() }
+        if !atOnce { for _ in 0..<(searchBar.place == .low ? 3 : 2) { updates() } }
         let gone = parts(isMoving)
         moves { _ = searchBar.searchTextField.resignFirstResponder(); dresses(); updates() } _: { [weak self] in
             if let self, !on {
@@ -467,7 +467,8 @@ extension UISearchControllerDelegate {
     func reshaped() { item?.changed() }
     private func scopes() {
         guard scopeBarActivation != .manual, searchBar.scopeButtonTitles?.isEmpty == false else { return }
-        let now = on && (scopeBarActivation == .onSearchActivation || searchBar.text?.isEmpty == false)
+        // Once there they stay until the search ends, whatever is erased.
+        let now = on && (searchBar.showsScopeBar || scopeBarActivation == .onSearchActivation || searchBar.text?.isEmpty == false)
         if searchBar.showsScopeBar != now { searchBar.showsScopeBar = now }
     }
     private func dresses() {

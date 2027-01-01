@@ -10,23 +10,40 @@ fn (w: mut Program)->synthesize(decl: u32) {
     }
     w->trace(decl)
     let info: usize = usize(d.info)
+    let keeps: bool = d.kind == Dk.Actor && w.has_attribute(d.mods, W_BIG_MODEL_ACTOR)
+    if keeps {
+        w->declare_model_actor(decl)
+    }
     // `_x` and `$x` of each `@Wrapper var x`
     let own_file: u32 = d.file
     let members: List<u32> = w.wrapped_among(decl)
     for one in members {
         w->declare_storage(decl, one)
     }
-    if (d.kind == Dk.Struct || d.kind.is_class()) && !w.has_own_init(decl) {
+    if (d.kind == Dk.Struct || d.kind.is_class()) && !w.has_own_init(decl) && !keeps {
         w->declare_member_inits(decl, own_file)
     }
     if w.is_observable(decl) {
+        let fields: List<u32> = w.nominals[info].fields.clone()
+        for one in fields {
+            if (w.decl(one).flags & D_TRACKED) != 0 {
+                w->declare_untold(decl, one)
+            }
+        }
         w->add_text(decl, decl, w.observable_text(decl))
+    }
+    if w.is_model(decl) {
+        w->declare_model(decl)
     }
     for i in 0..<w.entries.len() {
         let one: u32 = w.entries[i]
         if one != 0 && w.subject(w.decl(one).parent) == decl {
             w.entries[i] = 0
-            w->declare_entry(one, decl)
+            if w.is_managed(w.decl(one).mods) {
+                w->declare_managed(one, decl)
+            } else {
+                w->declare_entry(one, decl)
+            }
         }
     }
     for i in 0..<w.nominals[info].conforms.len() {
@@ -219,7 +236,16 @@ fn (w: Program).wrapped_among(decl: u32) List<u32> {
         }
     }
     // Those of the type itself aren't among its fields.
-    let list: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+    w.add_wrapped_of_type(decl, decl, mut out)
+    for place in w.nominals[info].extensions {
+        w.add_wrapped_of_type(decl, place, mut out)
+    }
+    return out
+}
+
+// `place`: the type, or an extension of it
+fn (w: Program).add_wrapped_of_type(decl: u32, place: u32, out: mut List<u32>) {
+    let list: u32 = w.field(w.node(w.decl(place).node).c, TY_MEMBERS)
     for i in 0..<w.p.tree.count(list) {
         let n: Node = w.node(w.p.tree.item(list, i))
         if (
@@ -237,14 +263,33 @@ fn (w: Program).wrapped_among(decl: u32) List<u32> {
             }
             var at: u32 = w.members.get(pair(decl, name.a)) ?? 0
             for at != 0 {
-                if (w.decl(at).flags & (D_WRAPPED | D_STATIC)) == (D_WRAPPED | D_STATIC) {
+                let both: bool = (
+                    (w.decl(at).flags & (D_WRAPPED | D_STATIC)) == (D_WRAPPED | D_STATIC)
+                )
+                if both && w.decl(at).parent == place {
                     out->push(at)
                 }
                 at = w.decl(at).next
             }
         }
     }
-    return out
+}
+
+// `_x` of a variable that `@Observable` watches: where its value is, read and set without telling.
+fn (w: mut Program)->declare_untold(decl: u32, of: u32) {
+    let d: Decl = w.decl(of)
+    let under: u32 = w->name_untold(of)
+    let id: u32 = w->declare(Dk.Var, d.node, under, 0, d.parent, d.file, D_SYNTHETIC | D_SETTABLE)
+    w.decls[usize(id)].info = of
+    w.decls[usize(id)].access = u8(ACCESS_PRIVATE)
+    let key: u64 = pair(decl, under)
+    w.decls[usize(id)].next = w.members.get(key) ?? 0
+    w.members->put(key, id)
+}
+
+fn (w: mut Program)->name_untold(of: u32) u32 {
+    let plain: String = w.name_of(w.decl(of).name).clone()
+    return w.p.atoms->intern("_${plain}".bytes())
 }
 
 // The `_x` and the `$x` of a wrapped variable
@@ -301,6 +346,9 @@ pub fn (w: Program).wrapper_of(mods: u32) u32 {
 
 fn (w: mut Program)->type_of_wrapper(decl: u32) u32 {
     let d: Decl = w.decl(decl)
+    if (w.decl(d.info).flags & D_TRACKED) != 0 {
+        return w->type_of(d.info)
+    }
     if w.name_of(d.name)[0] == '$' {
         let storage: u32 = w->type_of(d.info)
         if storage == T_ERROR {
@@ -313,7 +361,14 @@ fn (w: mut Program)->type_of_wrapper(decl: u32) u32 {
             // `@Environment` has no `$x`: nobody can write it.
             return T_ERROR
         }
-        return w->value_of_member(decl, storage, W_PROJECTED_VALUE)
+        // A wrapper may have one for some values only, as `@UIApplicationDelegateAdaptor` of what
+        // is an `ObservableObject`: that there is none is said to who writes `$x`.
+        let told: usize = w.problems.len()
+        let type: u32 = w->value_of_member(decl, storage, W_PROJECTED_VALUE)
+        if type == T_ERROR {
+            w.problems->keep_first(told)
+        }
+        return type
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     let env: u32 = w.env
@@ -564,6 +619,11 @@ fn (w: mut Program)->wrapper_call(decl: u32, node: u32, wanted: u32, called: boo
         w->equal(value, wanted, w.decl(decl).node)
     }
     let out: u32 = w->finish(node, type)
+    if wanted == 0 && w.types.kind(out) == Kd.Nominal {
+        // `@Published var n = 1` in a structure
+        let value: u32 = w->member_named(w.types.at(out).a, W_WRAPPED_VALUE)
+        w->check_available(value, w.decl(decl).node, w.s.ctx)
+    }
     w->leave(own saved)
     return out
 }
@@ -1217,7 +1277,7 @@ fn (w: Program).key_text(decl: u32) String {
 
 // The names of the cases of the `CodingKeys` that a type has, or of all that it keeps; `made` is
 // the enum itself when there is none.
-fn (w: Program).keys_of(decl: u32, made: mut String) List<u32> {
+fn (w: mut Program)->keys_of(decl: u32, made: mut String) List<u32> {
     var out = List<u32>.new()
     let keys: u32 = w.visible_type(
         w.nested.get(pair(decl, W_BIG_CODING_KEYS)) ?? 0,
@@ -1242,8 +1302,11 @@ fn (w: Program).keys_of(decl: u32, made: mut String) List<u32> {
             out->push(w.decl(one).name)
         }
     } else {
-        for one in w.nominal(decl).fields {
-            if (w.decl(one).flags & D_LAZY) == 0 {
+        let fields: List<u32> = w.nominal(decl).fields.clone()
+        for one in fields {
+            if (w.decl(one).flags & D_TRACKED) != 0 {
+                out->push(w->name_untold(one))
+            } else if (w.decl(one).flags & D_LAZY) == 0 {
                 out->push(w.decl(one).name)
             }
         }
@@ -1267,11 +1330,22 @@ fn (w: mut Program)->is_optional_field(decl: u32) bool {
     return w.unwrapped(type) != 0
 }
 
+// What is kept under a name. Of a variable that `@Observable` watches that is `_x`.
 fn (w: Program).field_named(decl: u32, name: u32) u32 {
     for one in w.nominal(decl).fields {
-        if w.decl(one).name == name {
+        if w.decl(one).name == name && (w.decl(one).flags & D_TRACKED) == 0 {
             return one
         }
+    }
+    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if (d.flags & D_SYNTHETIC) != 0 && d.info != 0 && d.kind == Dk.Var {
+            if (w.decl(d.info).flags & D_TRACKED) != 0 {
+                return d.info
+            }
+        }
+        at = d.next
     }
     return 0
 }
@@ -1281,7 +1355,7 @@ fn (w: mut Program)->encode_text(decl: u32) String {
         return ""
     }
     var out = ""
-    let keys: List<u32> = w.keys_of(decl, mut out)
+    let keys: List<u32> = w->keys_of(decl, mut out)
     let own_ways: bool = w->has_own_ways("KeyedEncodingContainer", "encode")
     out->append("func encode(to encoder: any Swift.Encoder) throws {\n")
     out->append("var c = encoder.container(keyedBy: CodingKeys.self)\n")
@@ -1374,7 +1448,7 @@ fn (w: mut Program)->decode_text(decl: u32) String {
         return ""
     }
     var out = ""
-    let keys: List<u32> = w.keys_of(decl, mut out)
+    let keys: List<u32> = w->keys_of(decl, mut out)
     // An extension of `A.B` doesn't see a `B`.
     var type = "Self"
     if w.decl(decl).kind.is_class() {

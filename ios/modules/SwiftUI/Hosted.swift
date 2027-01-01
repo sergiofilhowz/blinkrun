@@ -333,7 +333,7 @@ final class Focuses<V: Hashable>: Doing {
         guard let node, h.view.window != nil else { return }
         let now = node.focus(h).has
         defer { had = now }
-        if now { if !had { (to.owner, to.now.value) = (node, name) } } else if to.now.quiet == name, to.asked.quiet != name, let none = FocusCell<V>.none { to.now.value = none }
+        if now { if !had { (to.owner, to.now.value) = (node, name) } } else if to.now.quiet == name, to.owner == nil || to.owner === node, to.asked.quiet != name, let none = FocusCell<V>.none { to.now.value = none }
     }
     override func leaves() { if had, to.now.quiet == name, let none = FocusCell<V>.none { to.now.value = none } }
 }

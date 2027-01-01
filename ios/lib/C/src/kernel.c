@@ -69,7 +69,12 @@ int __flags_of(int kernel) {
 // ---- files that others wait for ----
 
 static unsigned char *way_of(int file, int make) {
+#ifdef __IN_SWIFT
     unsigned char **all = (unsigned char **)(__native_errno() + 4);
+#else
+    static unsigned char *own;
+    unsigned char **all = &own;
+#endif
     if (file < 0 || file >= MOST_FILES) return 0;
     if (!*all && make) *all = (unsigned char *)__native_system(SYS_mmap, 0, MOST_FILES, 3, 0x22, -1, 0, 0);
     return *all ? *all + file : 0;

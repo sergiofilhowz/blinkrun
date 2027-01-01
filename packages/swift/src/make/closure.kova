@@ -126,9 +126,9 @@ fn (m: Maker).is_of_part(one: u32, part: u32, inside: u32, first: bool) bool {
     let n: lang::Node = m.w.node(one)
     let p: lang::Node = m.w.node(part)
     if first {
-        return n.at >= inside && n.end <= p.end
+        return m.w.p.stands_in(n, inside, p.end)
     }
-    return n.at >= p.at && n.end <= p.end
+    return m.w.p.stands_in(n, p.at, p.end)
 }
 
 // The variables and functions of a body that a closure or a function names and doesn't declare
@@ -233,7 +233,7 @@ fn (m: Maker).see_decl(out: mut List<u32>, decl: u32, whole: lang::Node) {
         return
     }
     let n: lang::Node = m.w.node(d.node)
-    let inside: bool = n.at >= whole.at && n.end <= whole.end
+    let inside: bool = m.w.p.stands_in(n, whole.at, whole.end)
     if d.kind != lang::Dk.Var || inside || out.contains(decl) {
         return
     }
@@ -892,6 +892,9 @@ fn (m: mut Maker)->bind_closure_params(node: u32, args: []Val) {
             }
         }
     }
+    if m.w.types.has_any_repeat(m.w.facts[usize(node)].type) {
+        given = m->gathered(m.w.facts[usize(node)].type, given)
+    }
     for i in 0..<m.w.p.tree.count(params) {
         let decl: u32 = m.local_at(m.w.p.tree.item(params, i))
         if decl != 0 && i < given.len() {
@@ -907,6 +910,29 @@ fn (m: mut Maker)->bind_closure_params(node: u32, args: []Val) {
         }
         at = p.next
     }
+}
+
+// `{ (a: repeat each A) in … }`: as many as there are go to one name, as a tuple.
+fn (m: mut Maker)->gathered(type: u32, given: List<Val>) List<Val> {
+    var out = List<Val>.new()
+    var next: usize = 0
+    for i in 0..<m.w.types.arity(type) {
+        let one: u32 = m.w.types.param(type, i)
+        if m.kind_of(one) != lang::Kd.Each {
+            out->push(given[next])
+            next += 1
+            continue
+        }
+        let alone: u32 = m.w.types->make(lang::Kd.Function, 0, [lang::T_VOID, 0, one, 0])
+        var parts = List<Val>.new()
+        let spread: u32 = m->here(alone)
+        for _ in 0..<m.w.types.arity(spread) {
+            parts->push(given[next])
+            next += 1
+        }
+        out->push(m->pack_up(m->here(m.w.types->make(lang::Kd.Tuple, 0, [0, one])), parts))
+    }
+    return out
 }
 
 fn (m: mut Maker)->closure_body(node: u32) Val {

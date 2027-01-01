@@ -257,9 +257,10 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
     public convenience init(value: Float) { self.init(kind: "f", bits: Double(value).bitPattern) }
     public convenience init(value: Double) { self.init(kind: "d", bits: value.bitPattern) }
     public convenience init(value: CGFloat) { self.init(value: Double(value)) }
-    public required convenience init(integerLiteral value: Int) { self.init(value: value) }
-    public required convenience init(floatLiteral value: Double) { self.init(value: value) }
-    public required convenience init(booleanLiteral value: Bool) { self.init(value: value) }
+    // (`[1].map(NSNumber.init)` means `init(value:)`.)
+    @_disfavoredOverload public required convenience init(integerLiteral value: Int) { self.init(value: value) }
+    @_disfavoredOverload public required convenience init(floatLiteral value: Double) { self.init(value: value) }
+    @_disfavoredOverload public required convenience init(booleanLiteral value: Bool) { self.init(value: value) }
     public required convenience init(bytes: UnsafeRawPointer, objCType type: UnsafePointer<Int8>) {
         switch UInt8(bitPattern: type.pointee) {
         case 66: self.init(value: bytes.load(as: UInt8.self) != 0)
@@ -309,7 +310,8 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
         return isDecimal ? decimal.int64 : Int64(bitPattern: bits)
     }
     public var uint64Value: UInt64 {
-        if isReal { return real.isNaN ? 0 : real >= 0x1p64 ? .max : real < 0 ? UInt64(bitPattern: int64Value) : UInt64(real) }
+        // By way of 128 bits: of what is too large the lower half stays, and below zero all bits are set.
+        if isReal { return real.isNaN ? 0 : real <= -1 || real.isInfinite ? .max : real < 0 ? 0 : UInt64(real.truncatingRemainder(dividingBy: 0x1p64)) }
         return isDecimal ? decimal.uint64 : bits
     }
     public var intValue: Int { Int(int64Value) }

@@ -29,6 +29,17 @@
     open override var userInfo: [String: any NSSecureCoding]? { get { super.userInfo } set { super.userInfo = newValue } }
     open override var targetContentIdentifier: Any? { get { super.targetContentIdentifier } set { super.targetContentIdentifier = newValue } }
 }
-@MainActor private var said: [UIApplicationShortcutItem]?
-extension UIApplication { public var shortcutItems: [UIApplicationShortcutItem]? { get { said } set { said = newValue } } }
-extension UIScene.ConnectionOptions { @MainActor public var shortcutItem: UIApplicationShortcutItem? { nil } }
+@MainActor private var said: [UIApplicationShortcutItem] = []
+extension UIApplication {
+    /// The system keeps them: never nil, and who said no picture finds one.
+    public var shortcutItems: [UIApplicationShortcutItem]? {
+        get { said }
+        set {
+            said = (newValue ?? []).map { one in
+                let kept = UIApplicationShortcutItem(type: one.type, localizedTitle: one.localizedTitle, localizedSubtitle: one.localizedSubtitle, icon: one.icon ?? .init(systemImageName: ""), userInfo: one.userInfo)
+                kept.targetContentIdentifier = one.targetContentIdentifier
+                return kept
+            }
+        }
+    }
+}

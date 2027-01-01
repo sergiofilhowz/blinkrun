@@ -64,6 +64,50 @@ enum Reading {
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
     func passes(_ kid: Node) -> Bool { true }
+    /// Whether the boxes of this one under it are its own, and nothing is done to each: many asleep may go up as one.
+    func joins(_ kid: Node) -> Bool { false }
+    /// In how many trees it is that are made once all around them is there, so that what is in them hears later that it came: one is in the outermost of what holds several, and one in
+    /// each place that changes by itself. 255 until somebody asks.
+    private final var wave_: UInt8 = 255
+    final var wave: UInt8 {
+        if wave_ == 255 { wave_ = outer.map(\.wave) ?? up.map { min(254, $0.wave + ($0.opens ? 1 : 0)) } ?? 0 }
+        return wave_
+    }
+    /// What is under it is such a tree: what holds several, one of which may come and go, or a view that may be another by itself.
+    var opens: Bool { false }
+    /// It is in what holds several, in a list, or in what comes and goes: another that holds several there is no tree of its own.
+    private final var held_: UInt8 = 255
+    final var isHeld: Bool {
+        if held_ == 255 { held_ = outer?.isHeld ?? up.map { $0.isHeld || $0.opens && !$0.isLoose } ?? false ? 1 : 0 }
+        return held_ == 1
+    }
+    /// Another view may come in its place, and it is as if nothing were around that.
+    var isLoose: Bool { false }
+    /// The same of who hears that a value changed: only what changes by itself counts.
+    private final var turns_: UInt8 = 255
+    final var turns: UInt8 {
+        if turns_ == 255 { turns_ = outer.map(\.turns) ?? up.map { min(254, $0.turns + ($0.comesAndGoes || $0.begins ? 1 : 0)) } ?? 0 }
+        return turns_
+    }
+    /// It changes by itself, whatever is around it.
+    var begins: Bool { false }
+    /// Where this was written, if that isn't where it is: what a modifier is given is as early as the modifier.
+    var outer: Node? { nil }
+    /// It has screens of their own in it, which go before what is around them.
+    var hosts: Bool { false }
+    /// Something that is under it, and goes up as it is, comes and goes.
+    final var changesInside: Bool {
+        func look(_ n: Node) -> Bool { n.comesAndGoes || n.kids.contains { n.passes($0) && look($0) } }
+        return kids.contains(where: look)
+    }
+    var comesAndGoes: Bool { false }
+    /// Nothing around it puts it with others.
+    final var isAlone: Bool {
+        var from: Node = self
+        while let n = from.up { if !n.passes(from) { return !n.holds }; from = n }
+        return true
+    }
+    var holds: Bool { false }
     /// What is around others comes before them, and of two beside each other the first.
     final func isBefore(_ n: Node) -> Bool {
         guard depth == n.depth else { return depth < n.depth }
@@ -261,6 +305,7 @@ final class BodyNode<V: View>: Node {
     private var start: V?
     private let kept = Kept_.of(V.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
+    override func joins(_ kid: Node) -> Bool { true }
 
     override func take(_ new: Any, _ env: EnvironmentValues) {
         let new = new as! V, old = self.env
@@ -302,4 +347,5 @@ class OneNode: Node {
 class SomeNode: Node {
     var all: [Node] = []
     override var kids: [Node] { all }
+    override func joins(_ kid: Node) -> Bool { true }
 }

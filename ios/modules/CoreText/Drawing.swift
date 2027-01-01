@@ -9,6 +9,7 @@ extension CTFont: SizedFont {
         if let file { return "\(file.postScript) \(ObjectIdentifier(file).hashValue) \(cut?.key ?? []) \(slant)" }
         return "\(system) \(cssWeight.rounded()) \(slant)"
     }
+    public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
         guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c) || text.unicodeScalars.dropFirst().first?.value == 0xFE0F else { return nil }
         return pictureBox
@@ -86,7 +87,7 @@ extension CTFont: SizedFont {
                 if i + count >= joined[next].range.upperBound { next += 1 }
                 continue
             }
-            guard let first = text.unicodeScalars.first?.value, first > 0x20, first != 0xA0, first != 0xFFFC, first != 0x2028, first != 0x2029 else { continue }
+            guard let first = text.unicodeScalars.first?.value, first > 0x20, first != 0xA0, first != 0xAD, first != 0xFFFC, first != 0x2028, first != 0x2029 else { continue }
             guard i >= done else { continue }
             let has = having(first)
             if has !== font { flush(); font = has }

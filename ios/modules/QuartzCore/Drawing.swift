@@ -55,14 +55,17 @@ extension CALayer {
         return .rounded(r, [of(.layerMinXMinYCorner), of(.layerMaxXMinYCorner), of(.layerMaxXMaxYCorner), of(.layerMinXMaxYCorner)], smooth: cornerCurve == .continuous)
     }
     /// From its own space to its superlayer's, depth and all.
-    private var toSuper3D: CATransform3D {
+    var toSuper3D: CATransform3D {
         CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
     }
     /// The part of its own space that it and those in it may draw on.
     private var reach: CGRect {
         var r = bounds
         if shadowOpacity > 0 { r = r.union((shadowPath?.boundingBoxOfPath ?? bounds).offsetBy(dx: shadowOffset.width, dy: shadowOffset.height).insetBy(dx: -3 * shadowRadius, dy: -3 * shadowRadius)) }
-        if !masksToBounds { for one in sublayers ?? [] where !one.isHidden { r = r.union(one.reach.applying(one.toSuper)) } }
+        if !masksToBounds {
+            let turns = copies.map { around($0).flat }
+            for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.reach.applying(one.toSuper).applying(t)) } }
+        }
         return r
     }
 
@@ -89,11 +92,14 @@ extension CALayer {
     /// The px of a point in the last picture, for one that is to be made between two.
     nonisolated(unsafe) static var lastScale: CGFloat = 3
     private func show(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
+        // What is drawn is kept: it is drawn for the size that the layer has, and not for one on the way there.
+        if !animations.isEmpty { displayIfNeeded() }
         let undo = animations.isEmpty || Self.isStill ? nil : enact(Frame.time)
         defer { undo?() }
         guard !isHidden, !away, opacity > 0 else { return }
         var place = toSuper3D
         if let under { place = place.then(under) }
+        if spreads { return writeLayers(into: list, scale: scale, under: place) }
         if place.isFlat {
             list.save()
             list.transform(place.flat)
@@ -110,11 +116,11 @@ extension CALayer {
         displayIfNeeded()
         var ends = 0
         if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
-        if compositingFilter != nil { unready("the compositing filter of a layer") as Void }
         if isGeometryFlipped { unready("a layer whose y goes up") as Void }
         // The end of a spring is less than what can be seen, and needs no group of its own.
         let opacity = isWrittenAbove || opacity > 0.998 ? 1 : opacity
-        if opacity < 1 || mask != nil { list.layer(opacity: CGFloat(opacity)); ends += 1 }
+        let blend = mixing
+        if opacity < 1 || mask != nil || blend != .normal { list.layer(opacity: CGFloat(opacity), blend: blend); ends += 1 }
         if shadowOpacity > 0, let c = shadowColor, !masksToBounds {
             let c = c.copy(alpha: c.alpha * CGFloat(shadowOpacity))!
             if let shadowPath { list.shadow(.path(shadowPath), shadowOffset, sigma: shadowRadius, c) }
@@ -125,18 +131,17 @@ extension CALayer {
         if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b)) }
         if masksToBounds { list.save(); list.clip(outline) }
         paint(into: list, scale: scale)
-        let all = (sublayers ?? []).filter { !$0.isWrittenAbove }.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
-        if sublayerTransform == CATransform3DIdentity { for (_, one) in all { one.write(into: list, scale: scale) } }
-        else {
-            // It turns around the anchor point.
-            let x = bounds.minX + anchorPoint.x * bounds.width, y = bounds.minY + anchorPoint.y * bounds.height
-            let t = CATransform3DMakeTranslation(-x, -y, 0).then(sublayerTransform).then(CATransform3DMakeTranslation(x, y, 0))
-            for (_, one) in all { one.write(into: list, scale: scale, under: t) }
-        }
+        writeLayers(into: list, scale: scale, under: nil)
         if masksToBounds { list.restore() }
         if borderWidth > 0, let c = borderColor, c.alpha > 0 { list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth)) }
         if let mask { list.layer(blend: .destinationIn); mask.write(into: list, scale: scale); list.restore() }
         for _ in 0..<ends { list.restore() }
+    }
+    /// A matrix that turns what is in it around its anchor point.
+    func around(_ t: CATransform3D) -> CATransform3D {
+        if t == CATransform3DIdentity { return t }
+        let x = bounds.minX + anchorPoint.x * bounds.width, y = bounds.minY + anchorPoint.y * bounds.height
+        return CATransform3DMakeTranslation(-x, -y, 0).then(t).then(CATransform3DMakeTranslation(x, y, 0))
     }
     /// The picture that a layer has, as its gravity says.
     func paintContents(into list: DisplayList) {
@@ -157,7 +162,7 @@ extension CALayer {
         let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
         let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
         let us = [from.minX, from.minX + c.minX * from.width, from.minX + c.maxX * from.width, from.maxX], vs = [from.minY, from.minY + c.minY * from.height, from.minY + c.maxY * from.height, from.maxY]
-        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { list.image(image, from: CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), to: CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), quality: quality) } }
+        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: DisplayList.stretched(CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), of: from, to: CGSize(width: r.width * contentsScale, height: r.height * contentsScale)), to: r, quality: quality) } }
     }
     /// Where something of a size goes in a room.
     public static func place(_ s: CGSize, in r: CGRect, _ g: CALayerContentsGravity) -> CGRect {
@@ -181,6 +186,43 @@ extension CALayer {
     }
 }
 
+extension CALayer {
+    /// How it is mixed with what is below, by the name of the filter that an app gave for it.
+    private var mixing: CGBlendMode {
+        guard let f = compositingFilter else { return .normal }
+        switch f as? String {
+        case "normalBlendMode": return .normal
+        case "multiplyBlendMode": return .multiply
+        case "screenBlendMode": return .screen
+        case "overlayBlendMode": return .overlay
+        case "darkenBlendMode": return .darken
+        case "lightenBlendMode": return .lighten
+        case "colorDodgeBlendMode": return .colorDodge
+        case "colorBurnBlendMode": return .colorBurn
+        case "softLightBlendMode": return .softLight
+        case "hardLightBlendMode": return .hardLight
+        case "differenceBlendMode": return .difference
+        case "exclusionBlendMode": return .exclusion
+        case "hueBlendMode": return .hue
+        case "saturationBlendMode": return .saturation
+        case "colorBlendMode": return .color
+        case "luminosityBlendMode": return .luminosity
+        case "plusL", "linearDodgeBlendMode": return .plusLighter
+        case "plusD": return .plusDarker
+        case "clear": return .clear
+        case "copy": return .copy
+        case "sourceIn": return .sourceIn
+        case "sourceOut": return .sourceOut
+        case "sourceAtop": return .sourceAtop
+        case "destOver": return .destinationOver
+        case "destIn": return .destinationIn
+        case "destOut": return .destinationOut
+        case "destAtop": return .destinationAtop
+        case "xor": return .xor
+        default: unready("the compositing filter of a layer, \(f)")
+        }
+    }
+}
 extension CAShapeLayer {
     func paintShape(into list: DisplayList) {
         guard let path, !path.isEmpty else { return }

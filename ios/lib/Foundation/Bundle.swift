@@ -73,7 +73,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     }()
     open var developmentLocalization: String? { infoDictionary?["CFBundleDevelopmentRegion"] as? String }
     open lazy var preferredLocalizations: [String] = {
-        let all = localizations.filter { $0 != "Base" }, found = Bundle.preferredLocalizations(from: all)
+        // What is in Base is in the language that the app was written in, and there is no folder for that one then.
+        let own = localizations.contains("Base") ? developmentLocalization.map { [$0] } ?? [] : []
+        let all = localizations.filter { $0 != "Base" }, found = Bundle.preferredLocalizations(from: own.filter { !all.contains($0) } + all)
         return found.isEmpty ? developmentLocalization.map { [$0] } ?? [] : found
     }()
     open class func preferredLocalizations(from all: [String]) -> [String] { preferredLocalizations(from: all, forPreferences: nil) }
@@ -209,7 +211,8 @@ public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatab
     public init(_ k: StaticString, defaultValue v: String.LocalizationValue, table: String? = nil, locale: Locale = .current, bundle: BundleDescription = .main, comment: StaticString? = nil) { (key, defaultValue, self.table, self.locale, self.bundle) = ("\(k)", v, table, locale, bundle) }
     public init(stringLiteral s: String) { self.init(String.LocalizationValue(s)) }
     public init(stringInterpolation i: String.LocalizationValue.StringInterpolation) { self.init(String.LocalizationValue(stringInterpolation: i)) }
-    var said: String { var b = Bundle.main; if case let .atURL(u) = bundle, let one = Bundle(url: u) { b = one }; return defaultValue.said(b, table, nil, key: key, locale) }
+    var home: Bundle { if case let .atURL(u) = bundle, let one = Bundle(url: u) { one } else { .main } }
+    var said: String { defaultValue.said(home, table, nil, key: key, locale, spoken: true) }
     public var localizedStringResource: LocalizedStringResource { self }
 }
 public protocol CustomLocalizedStringResourceConvertible { var localizedStringResource: LocalizedStringResource { get } }

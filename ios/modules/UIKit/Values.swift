@@ -2,9 +2,11 @@
 @_exported import CoreVideo
 @_exported import QuartzCore
 @_exported import CoreText
+@_exported @_spi(Modules) import DeveloperToolsSupport
 @_exported import UniformTypeIdentifiers
 @_exported import ImageIO
 @_exported import Security
+@_exported import Symbols
 
 // Colours, fonts, pictures and measures. The module is on the main actor by default; these aren't.
 
@@ -28,14 +30,17 @@
     public static let all: [Self] = [.extraSmall, .small, .medium, .large, .extraLarge, .extraExtraLarge, .extraExtraExtraLarge, .accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge, .accessibilityExtraExtraLarge, .accessibilityExtraExtraExtraLarge]
     public var isAccessibilityCategory: Bool { rawValue.contains("Accessibility") }
     public static func < (a: Self, b: Self) -> Bool { (all.firstIndex(of: a) ?? 3) < (all.firstIndex(of: b) ?? 3) }
-    public static let didChangeNotification = Notification.Name("UIContentSizeCategoryDidChangeNotification")
+    public static let didChangeNotification = Notification.Name("UIContentSizeCategoryDidChangeNotification"), newValueUserInfoKey = "UIContentSizeCategoryNewValueKey"
+    /// By the end of its name, or as AX1 to AX5
+    init?(short s: String) { let n = s.uppercased(), i = ["AX1", "AX2", "AX3", "AX4", "AX5"].firstIndex(of: n).map { $0 + 7 } ?? ["XS", "S", "M", "L", "XL", "XXL", "XXXL"].firstIndex(of: n); guard let i else { return nil }; self = Self.all[i] }
     /// The size of the body's text, of 17 points in the usual category.
     var body: CGFloat { [14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53][Self.all.firstIndex(of: self) ?? 3] }
 }
 
 // MARK: Traits
 
-public nonisolated protocol UITraitDefinition { associatedtype Value; static var defaultValue: Value { get } }
+public nonisolated protocol UITraitDefinition { associatedtype Value; static var defaultValue: Value { get }; static var identifier: String { get }; static var name: String { get }; static var affectsColorAppearance: Bool { get } }
+extension UITraitDefinition { public static var identifier: String { "\(Self.self)" }; public static var name: String { "\(Self.self)" }; public static var affectsColorAppearance: Bool { false } }
 public nonisolated enum UITraitUserInterfaceStyle: UITraitDefinition { public static let defaultValue = UIUserInterfaceStyle.light }
 public nonisolated enum UITraitDisplayScale: UITraitDefinition { public static let defaultValue: CGFloat = 3 }
 public nonisolated enum UITraitPreferredContentSizeCategory: UITraitDefinition { public static let defaultValue = UIContentSizeCategory.large }
@@ -90,6 +95,14 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
     public var listEnvironment: UIListEnvironment { values[UITraitListEnvironment.self] }
     public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel }
     nonisolated(unsafe) public static var current = UITraitCollection()
+    /// Whether all that the other one says is so here too
+    public func containsTraits(in t: UITraitCollection?) -> Bool { (t?.values.own ?? [:]).allSatisfy { k, v in values.own[k].map { same($0, v) } ?? false } }
+    public func replacing<T: UITraitDefinition>(_ t: T.Type, value v: T.Value) -> UITraitCollection { var all = values; all[t] = v; return UITraitCollection(all) }
+    /// What is said otherwise there, of the system's own traits and of those that an app looks for
+    public func changedTraits(from t: UITraitCollection?) -> Set<ObjectIdentifier> { Set(values.own.keys).union((t?.values.own ?? [:]).keys).filter { k in !same(values.own[k] as Any, t?.values.own[k] as Any) } }
+    private func same(_ a: Any, _ b: Any) -> Bool { if let a = a as? AnyHashable, let b = b as? AnyHashable { return a == b }; return "\(a)" == "\(b)" }
+    public override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITraitCollection else { return false }; return o === self || containsTraits(in: o) && o.containsTraits(in: self) }
+    public override var hash: Int { values.own.count }
     public func performAsCurrent(_ body: () -> Void) { let was = Self.current; Self.current = self; defer { Self.current = was }; body() }
     public static var systemTraitsAffectingColorAppearance: [any UITraitDefinition.Type] { [UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self] }
 }
@@ -119,13 +132,13 @@ extension UIViewController: UITraitChangeObservable {
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
     /// What it was made of, which is what it says of itself.
-    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat), kept(String) }
+    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat), kept(String, String) }
     private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
     private init(_ k: Kind, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, k) }
     public init(cgColor: CGColor) { (own, asked, kind) = (cgColor, nil, .core) }
     init(_ c: UIColor) { (own, asked, kind) = (c.own, c.asked, c.kind) }
-    /// A catalogue's, for light, for dark, and for both with more contrast
-    init?(_ looks: [UIColor?], _ name: String) { guard let first = looks[0] ?? looks[1] else { return nil }; (own, kind) = (nil, .kept(name)); asked = { t in looks[Catalogue.look(t)] ?? first } }
+    /// A catalogue's, for light, for dark, and for both with more contrast, by its name and the folder that it is in
+    init?(_ looks: [UIColor?], _ name: String, _ of: String) { guard let first = looks[0] ?? looks[1] else { return nil }; (own, kind) = (nil, .kept(name, of)); asked = { t in looks[Catalogue.look(t)] ?? first } }
     public convenience init?(named n: String, in b: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let c = Catalogue.of(b).colour(n) else { return nil }; self.init(c) }
     public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked) }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha), .rgb) }
@@ -163,8 +176,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     @MainActor public func setFill() { UIGraphicsGetCurrentContext()?.setFillColor(cgColor) }
     @MainActor public func setStroke() { UIGraphicsGetCurrentContext()?.setStrokeColor(cgColor) }
     @MainActor public func set() { setFill(); setStroke() }
-    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; return self === other || own != nil && own == other.own }
-    public override var hash: Int { own.hashValue }
+    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; if case .kept(let a, let b) = kind, case .kept(let c, let d) = other.kind { return a == c && b == d }; return self === other || own != nil && own == other.own }
+    public override var hash: Int { if case .kept(let n, _) = kind { n.hashValue } else { own.hashValue } }
     public override var description: String {
         func all(_ space: String, _ v: [CGFloat]) -> String { ([space] + v.map { String(format: "%g", Double($0)) }).joined(separator: " ") }
         func thing(_ name: String, _ more: String = "") -> String { "<\(name): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))\(more)>" }
@@ -177,7 +190,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
         case .asked: return thing("UIDynamicProviderColor")
         case .tint: return thing("UITintColor")
         case .named(let n): return thing(Self.plain.contains(n) ? "UIDynamicSystemColor" : "UIDynamicCatalogSystemColor", "; name = \(n)Color")
-        case .kept(let n): return thing("UIDynamicCatalogColor", "; name = \(n)")
+        case .kept(let n, _): return thing("UIDynamicCatalogColor", "; name = \(n)")
         case .paler(let from, let a): return thing("UIDynamicModifiedColor", "; alpha = \(String(format: "%g", Double(a))), baseColor = \(from)")
         }
     }
@@ -263,6 +276,7 @@ extension CTFont {
     @_foreign("UIFontWeight") public nonisolated struct Weight: Hashable, Sendable, RawRepresentable {
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
+        public init(_ rawValue: CGFloat) { self.rawValue = rawValue }
         public static let ultraLight = Self(rawValue: -0.800000011920929), thin = Self(rawValue: -0.6000000238418579), light = Self(rawValue: -0.4000000059604645), regular = Self(rawValue: 0), medium = Self(rawValue: 0.23000000417232513), semibold = Self(rawValue: 0.30000001192092896), bold = Self(rawValue: 0.4000000059604645), heavy = Self(rawValue: 0.5600000023841858), black = Self(rawValue: 0.6200000047683716)
     }
     @_foreign("UIFontTextStyle") public nonisolated struct TextStyle: Hashable, Sendable {
@@ -294,7 +308,15 @@ extension CTFont {
         v[AnyHashable(Int(wght))] = css
         return CTFont(descriptor.adding([kCTFontVariationAttribute: v]), size: size, matrix: matrix)
     }
-    public nonisolated class func preferredFont(forTextStyle style: TextStyle, compatibleWith traits: UITraitCollection? = nil) -> CTFont { system(UIFontMetrics(forTextStyle: style).scaledValue(for: style.points, compatibleWith: traits), style == .headline ? .semibold : .regular).leaded(style) }
+    public nonisolated class func preferredFont(forTextStyle style: TextStyle, compatibleWith traits: UITraitCollection? = nil) -> CTFont { system(UIFontMetrics(forTextStyle: style).scaledValue(for: style.points, compatibleWith: traits), style == .headline ? .semibold : .regular).leaded(style).grown(style.rawValue, style.points) }
+    private nonisolated func grown(_ style: String, _ from: CGFloat, _ most: CGFloat = .infinity) -> CTFont { grows = (style, from, most); return self }
+    /// As it is for other traits: a font of a text style, or one that the style's metrics made
+    nonisolated func again(_ t: UITraitCollection) -> CTFont? {
+        guard let g = grows else { return nil }
+        let s = TextStyle(rawValue: g.style), to = min(g.most, UIFontMetrics(forTextStyle: s).scaledValue(for: g.from, compatibleWith: t))
+        return to == size ? nil : withSize(to)
+    }
+    fileprivate nonisolated func scaled(_ style: TextStyle, _ most: CGFloat, _ t: UITraitCollection?) -> CTFont { CTFont(descriptor, size: min(most, UIFontMetrics(forTextStyle: style).scaledValue(for: size, compatibleWith: t)), matrix: matrix).grown(style.rawValue, size, most) }
     /// With the room between lines that a text style has.
     @_spi(Modules) public nonisolated func leaded(_ s: TextStyle) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: s.leading / s.points, CTFontDescriptor.usage: s.rawValue]), size: size) }
     /// With lines so much further from each other.
@@ -311,7 +333,7 @@ extension CTFont {
     public nonisolated var xHeight: CGFloat { xHeightOfFile }
     public nonisolated var capHeight: CGFloat { capHeightOfFile }
     public nonisolated var lineHeight: CGFloat { ascentOfFile + descentOfFile }
-    public nonisolated func withSize(_ size: CGFloat) -> CTFont { CTFont(descriptor, size: size) }
+    public nonisolated func withSize(_ size: CGFloat) -> CTFont { let f = CTFont(descriptor, size: size); f.grows = grows; return f }
     public nonisolated class var familyNames: [String] { FontShelf.families }
     public nonisolated class func fontNames(forFamilyName family: String) -> [String] { FontShelf.members(of: family) }
     public nonisolated class var systemFontSize: CGFloat { 14 }
@@ -321,7 +343,7 @@ extension CTFontDescriptor {
     @_foreign("UIFontDescriptorAttributeName") public nonisolated struct AttributeName: Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let name = Self(rawValue: "NSFontNameAttribute"), family = Self(rawValue: "NSFontFamilyAttribute"), size = Self(rawValue: "NSFontSizeAttribute"), featureSettings = Self(rawValue: "NSCTFontFeatureSettingsAttribute"), cascadeList = Self(rawValue: "NSCTFontCascadeListAttribute"), traits = Self(rawValue: "NSCTFontTraitsAttribute")
+        public static let name = Self(rawValue: "NSFontNameAttribute"), family = Self(rawValue: "NSFontFamilyAttribute"), size = Self(rawValue: "NSFontSizeAttribute"), featureSettings = Self(rawValue: "NSCTFontFeatureSettingsAttribute"), cascadeList = Self(rawValue: "NSCTFontCascadeListAttribute"), traits = Self(rawValue: "NSCTFontTraitsAttribute"), face = Self(rawValue: "NSFontFaceAttribute"), visibleName = Self(rawValue: "NSFontVisibleNameAttribute"), textStyle = Self(rawValue: "NSCTFontUIUsageAttribute"), fixedAdvance = Self(rawValue: "NSCTFontFixedAdvanceAttribute"), characterSet = Self(rawValue: "NSCTFontCharacterSetAttribute"), matrix = Self(rawValue: "NSCTFontMatrixAttribute"), symbolic = Self(rawValue: "NSCTFontSymbolicTrait")
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Dictionary(uniqueKeysWithValues: a.map { ($0.rawValue as NSString, $1) })) }
     @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024) }
@@ -360,8 +382,8 @@ public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
     public static let `default` = UIFontMetrics(forTextStyle: .body)
     /// By the body's own growth. An iPhone has a table of its own for each style, with small differences.
     public func scaledValue(for v: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> CGFloat { let c = (traits ?? .current).preferredContentSizeCategory; return c == .large ? v : (v * c.body / 17 * 3).rounded() / 3 }
-    public func scaledFont(for f: UIFont, compatibleWith traits: UITraitCollection? = nil) -> UIFont { f.withSize(scaledValue(for: f.pointSize, compatibleWith: traits)) }
-    public func scaledFont(for f: UIFont, maximumPointSize most: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> UIFont { f.withSize(min(most, scaledValue(for: f.pointSize, compatibleWith: traits))) }
+    public func scaledFont(for f: UIFont, compatibleWith traits: UITraitCollection? = nil) -> UIFont { f.scaled(style, .infinity, traits) }
+    public func scaledFont(for f: UIFont, maximumPointSize most: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> UIFont { f.scaled(style, most, traits) }
 }
 
 // MARK: Measures
@@ -398,7 +420,7 @@ extension CGRect {
 
 public nonisolated final class UIBezierPath: NSObject, @unchecked Sendable {
     private var own = CGMutablePath()
-    public var lineWidth: CGFloat = 1, lineCapStyle = CGLineCap.butt, lineJoinStyle = CGLineJoin.miter, miterLimit: CGFloat = 10, usesEvenOddFillRule = false
+    public var lineWidth: CGFloat = 1, lineCapStyle = CGLineCap.butt, lineJoinStyle = CGLineJoin.miter, miterLimit: CGFloat = 10, usesEvenOddFillRule = false, flatness: CGFloat = 0.6
     private var dash: (lengths: [CGFloat], phase: CGFloat) = ([], 0)
     public override init() { super.init() }
     public convenience init(rect: CGRect) { self.init(); own.addRect(rect) }
@@ -442,64 +464,61 @@ public nonisolated func UIGraphicsGetCurrentContext() -> CGContext? { contexts.l
 public nonisolated func UIGraphicsPushContext(_ c: CGContext) { _uncut(1); contexts.append(c) }
 public nonisolated func UIGraphicsPopContext() { contexts.removeLast(); _uncut(-1) }
 /// The marks of a drawing begun here, and its scale: nil outside of one.
-nonisolated(unsafe) private var drawings: [(CGContext, CGSize, CGFloat)] = []
-public nonisolated func UIGraphicsBeginImageContextWithOptions(_ s: CGSize, _ opaque: Bool, _ scale: CGFloat) { let k = scale == 0 ? UIScreen.main.scale : scale, c = CGContext(marksIn: CGSize(width: s.width * k, height: s.height * k), opaque: opaque); c.scaleBy(x: k, y: k); c.base = c.ctm; drawings.append((c, s, k)); UIGraphicsPushContext(c) }
+nonisolated(unsafe) private var drawings: [(CGContext, CGFloat)] = []
+public nonisolated func UIGraphicsBeginImageContextWithOptions(_ s: CGSize, _ opaque: Bool, _ scale: CGFloat) { let k = scale == 0 ? UIScreen.main.scale : scale, c = CGContext(marksIn: CGSize(width: s.width * k, height: s.height * k), opaque: opaque); c.scaleBy(x: k, y: k); c.base = c.pen.transform; drawings.append((c, k)); UIGraphicsPushContext(c) }
 public nonisolated func UIGraphicsBeginImageContext(_ s: CGSize) { UIGraphicsBeginImageContextWithOptions(s, false, 1) }
-public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? { drawings.last.map { UIImage(marks: $0.0, size: $0.1, scale: $0.2) } }
+public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? { drawings.last.map { UIImage(marks: $0.0.still, scale: $0.1) } }
 public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != nil { UIGraphicsPopContext() } }
 public nonisolated func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
-
-public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @unchecked Sendable {
-    @_foreign public enum Range: Int, Sendable { case unspecified = -1, automatic, extended, standard }
-    public var scale: CGFloat = 3, opaque = false, preferredRange = Range.automatic
-    public class func `default`() -> UIGraphicsImageRendererFormat { UIGraphicsImageRendererFormat() }
-    public class func preferred() -> UIGraphicsImageRendererFormat { UIGraphicsImageRendererFormat() }
-    public override init() { super.init() }
-    public convenience init(for traits: UITraitCollection) { self.init(); scale = traits.displayScale }
-}
-@MainActor @preconcurrency public final class UIGraphicsImageRendererContext: NSObject {
-    public let cgContext: CGContext, format: UIGraphicsImageRendererFormat
-    init(_ c: CGContext, _ f: UIGraphicsImageRendererFormat) { (cgContext, format) = (c, f) }
-    public func fill(_ r: CGRect) { cgContext.fill(r) }
-    public func stroke(_ r: CGRect) { cgContext.stroke(r) }
-    public func clip(to r: CGRect) { cgContext.clip(to: r) }
-    public var currentImage: UIImage { cgContext.makeImage().map { UIImage(cgImage: $0, scale: format.scale, orientation: .up) } ?? UIImage() }
-}
-@MainActor @preconcurrency public final class UIGraphicsImageRenderer: NSObject {
-    public let format: UIGraphicsImageRendererFormat
-    private let bounds: CGRect
-    public init(bounds: CGRect, format: UIGraphicsImageRendererFormat = .default()) { (self.bounds, self.format) = (bounds, format) }
-    public convenience init(size: CGSize, format: UIGraphicsImageRendererFormat = .default()) { self.init(bounds: CGRect(origin: .zero, size: size), format: format) }
-    private func marks(_ body: (UIGraphicsImageRendererContext) -> Void) -> CGContext {
-        let ctx = CGContext(marksIn: CGSize(width: bounds.width * format.scale, height: bounds.height * format.scale), opaque: format.opaque)
-        ctx.scaleBy(x: format.scale, y: format.scale)
-        ctx.base = ctx.ctm
-        ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
-        UIGraphicsPushContext(ctx)
-        defer { UIGraphicsPopContext() }
-        body(UIGraphicsImageRendererContext(ctx, format))
-        return ctx
-    }
-    /// The picture keeps the marks, until somebody looks at it.
-    public func image(actions: (UIGraphicsImageRendererContext) -> Void) -> UIImage { UIImage(marks: marks(actions), size: bounds.size, scale: format.scale) }
-    public func pngData(actions: (UIGraphicsImageRendererContext) -> Void) -> Data { image(actions: actions).pngData() ?? Data() }
-    public func jpegData(withCompressionQuality q: CGFloat, actions: (UIGraphicsImageRendererContext) -> Void) -> Data { image(actions: actions).jpegData(compressionQuality: q) ?? Data() }
-}
 
 public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     @_foreign public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
     @_foreign public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
     @_foreign public enum ResizingMode: Int, Sendable { case tile, stretch }
     @_foreign public enum SymbolScale: Int, Sendable { case `default` = -1, unspecified, small, medium, large }
-    @_foreign public enum SymbolWeight: Int, Sendable { case unspecified, ultraLight, thin, light, regular, medium, semibold, bold, heavy, black; var value: CGFloat { [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][rawValue] } }
-    public class Configuration: NSObject, @unchecked Sendable { public override init() { super.init() } }
+    @_foreign public enum DynamicRange: Int, Sendable { case unspecified = -1, standard, constrainedHigh, high }
+    @_foreign public enum SymbolWeight: Int, Sendable { case unspecified, ultraLight, thin, light, regular, medium, semibold, bold, heavy, black; public func fontWeight() -> UIFont.Weight { UIFont.Weight(rawValue: value) }; var value: CGFloat { [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][rawValue] } }
+    public class Configuration: NSObject, NSCopying, @unchecked Sendable {
+        public internal(set) var traitCollection: UITraitCollection?, locale: Locale?
+        public override init() { super.init() }
+        public convenience init(traitCollection t: UITraitCollection) { self.init(); traitCollection = t }
+        public convenience init(locale l: Locale?) { self.init(); locale = l }
+        public func applying(_ other: Configuration?) -> Self { self }
+        public func withTraitCollection(_ t: UITraitCollection?) -> Self { traitCollection = t; return self }
+        public func withLocale(_ l: Locale?) -> Self { locale = l; return self }
+        public func copy(with zone: NSZone?) -> Any { self }
+    }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
         public init(pointSize: CGFloat, weight: SymbolWeight = .unspecified, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
-        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(pointSize: UIFont.preferredFont(forTextStyle: s).pointSize, scale: scale) }
-        public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, scale: scale) }
+        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: scale) }
+        /// As large as the font's letters, and as bold where they aren't the usual ones: a headline's are
+        public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, weight: f.weight == 0 ? .unspecified : (1...9).compactMap(SymbolWeight.init).min { abs($0.value - f.weight) < abs($1.value - f.weight) }!, scale: scale) }
         public convenience init(scale: SymbolScale) { self.init(pointSize: 0, scale: scale) }
         public convenience init(weight: SymbolWeight) { self.init(pointSize: 0, weight: weight) }
+        public class var unspecified: SymbolConfiguration { SymbolConfiguration(pointSize: 0) }
+        /// In one colour, in one that gets weaker towards the back (the tint where none is said), or in one for each layer
+        enum Way: Equatable { case plain, tiers(UIColor?), each([UIColor]) }
+        /// And whether it is rather in the colours that it has itself
+        private(set) var way: Way?, isMany = false
+        public convenience init(hierarchicalColor c: UIColor) { self.init(pointSize: 0); way = .tiers(c) }
+        public convenience init(paletteColors c: [UIColor]) { self.init(pointSize: 0); way = c.isEmpty ? nil : .each(c) }
+        public class func preferringMulticolor() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.isMany = true; return c }
+        public class func preferringMonochrome() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .plain; return c }
+        public class func preferringHierarchical() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .tiers(nil); return c }
+        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany) }
+        public func configurationWithoutPointSize() -> Self { Self.init(0, weight, scale, way, isMany) }
+        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany) }
+        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany) }
+        required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany) = (i, m) }
+        /// What the other one says, and for the rest what this one does
+        public override func applying(_ other: Configuration?) -> Self {
+            guard let o = other as? SymbolConfiguration else { return self }
+            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain)
+        }
+        public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany } ?? false }
+        public override func isEqual(_ o: Any?) -> Bool { isEqual(to: o as? SymbolConfiguration) }
+        public override var hash: Int { Int(pointSize) &* 31 &+ weight.rawValue &* 7 &+ scale.rawValue }
         var look: Symbol.Look { over(Symbol.Look()) }
         /// What it says, and for the rest what was said before.
         func over(_ l: Symbol.Look) -> Symbol.Look { .init(size: pointSize > 0 ? pointSize : l.size, weight: weight == .unspecified ? l.weight : weight.value, scale: scale == .small ? .small : scale == .large ? .large : scale == .medium ? .medium : l.scale) }
@@ -509,7 +528,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     private let points: CGSize?
     public let scale: CGFloat, imageOrientation: Orientation, renderingMode: RenderingMode
     init(_ own: Own, points: CGSize?, scale: CGFloat, orientation: Orientation = .up, mode: RenderingMode = .automatic) { (self.own, self.points, self.scale, imageOrientation, renderingMode) = (own, points, scale, orientation, mode) }
-    convenience init(marks: CGContext, size: CGSize, scale: CGFloat) { self.init(.marks(marks), points: size, scale: scale) }
+    /// As large as its px are.
+    convenience init(marks: CGContext, scale: CGFloat) { self.init(.marks(marks), points: CGSize(width: CGFloat(marks.width) / scale, height: CGFloat(marks.height) / scale), scale: scale) }
     public override convenience init() { self.init(.none, points: .zero, scale: 1) }
     public convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, scale: 1, orientation: .up) }
     public convenience init(cgImage c: CGImage, scale: CGFloat, orientation: Orientation) {
@@ -522,28 +542,47 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         self.init(cgImage: c, scale: scale, orientation: [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left][max(1, min(8, turned)) - 1])
     }
     public convenience init?(contentsOfFile path: String) { guard let data = FileManager.default.contents(atPath: path) else { return nil }; self.init(data: data) }
-    public convenience init?(named: String, in bundle: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let i = Catalogue.of(bundle).picture(named) else { return nil }; self.init(as: i) }
+    /// What a catalogue calls it, and the bundle that is of
+    @_spi(Modules) public internal(set) var named: (name: String, bundle: String)?
+    public override var description: String {
+        let mode = switch renderingMode { case .automatic: isSymbolImage ? "automatic(template)" : "automatic(original)"; case .alwaysOriginal: "alwaysOriginal"; case .alwaysTemplate: "alwaysTemplate" }
+        func n(_ v: CGFloat) -> String { String(format: "%g", Double(v)) }
+        return "<UIImage:0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) \(named.map { "\(symbolName == nil ? "named" : "symbol")(\($0.bundle): \($0.name))" } ?? symbolName.map { "symbol(system: \($0))" } ?? "anonymous") {\(n(size.width)), \(n(size.height))} renderingMode=\(mode)>"
+    }
     /// Another one that is the same
-    convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks) = (i.symbolLook, i.tint, i.edges, i.looks) }
+    convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks, named, more) = (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) }
+    /// What few pictures have: Pictures.swift
+    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset? }
+    var more: More?
+    func with(more change: (inout More) -> Void) -> UIImage { let i = with(); var m = more ?? More(); change(&m); i.more = m; return i }
     /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same
     var looks: [UIImage]?
     /// The same as it is where these hold
     @_spi(Modules) public func seen(_ t: UITraitCollection) -> UIImage {
         guard let looks else { return self }
         let v = looks[Catalogue.look(t)], i = UIImage(v.own, points: v.points, scale: v.scale, orientation: v.imageOrientation, mode: renderingMode)
-        (i.symbolLook, i.tint, i.edges) = (symbolLook, tint, edges ?? v.edges)
+        (i.symbolLook, i.tint, i.edges, i.named, i.more) = (symbolLook, tint, edges ?? v.edges, named, more)
         return i
     }
-    /// Apple's symbols are its own and aren't here: Symbols.swift has drawings of ours for some of the names, and says how large each is.
-    public convenience init?(systemName: String, withConfiguration c: Configuration? = nil) { self.init(.symbol(systemName), points: nil, scale: 3); if let c = c as? SymbolConfiguration { symbolLook = c.look } }
+    /// Nil for a name that Apple has no symbol for. Its drawings are its own and aren't here: Symbols.swift has ours, and says how large each is.
+    public convenience init?(systemName: String, withConfiguration c: Configuration?) { guard Symbol.isKnown(systemName) else { return nil }; self.init(.symbol(systemName), points: nil, scale: 3); if let c = c as? SymbolConfiguration { say(c) } }
+    /// Two symbols are equal when nobody could see which is which.
+    public override func isEqual(_ o: Any?) -> Bool {
+        guard let o = o as? UIImage, o !== self, let n = symbolName else { return o as? UIImage === self }
+        return n == o.symbolName && symbolLook == o.symbolLook && renderingMode == o.renderingMode && tint == o.tint && more?.value == o.more?.value && more?.said?.way == o.more?.said?.way && more?.said?.isMany == o.more?.said?.isMany
+    }
+    public override var hash: Int { symbolName?.hashValue ?? super.hash }
+    func take(_ c: Configuration) { if let c = c as? SymbolConfiguration { say(c) } }
+    func take(_ a: UIImageAsset) { var m = more ?? More(); m.asset = a; more = m }
+    private func say(_ c: SymbolConfiguration) { symbolLook = c.over(symbolLook); var m = more ?? More(); m.said = m.said?.applying(c) ?? c; more = m }
     public private(set) var symbolLook = Symbol.Look()
     public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
     public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
-    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks) = (look ?? symbolLook, tint, edges, looks); return i }
-    public func withConfiguration(_ c: Configuration) -> UIImage { (c as? SymbolConfiguration).map { with(look: $0.look) } ?? self }
-    public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { with(look: c.over(symbolLook)) }
+    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); return i }
+    public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }
+    public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { let i = with(); i.say(c); return i }
     private(set) var edges: Edges?
     public var capInsets: UIEdgeInsets { edges?.caps ?? .zero }
     /// Whoever made it said how it is stretched.
@@ -553,6 +592,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// The colour it is drawn in, which `withTintColor` gave it.
     @_spi(Modules) public private(set) var tint: UIColor?
     public func withTintColor(_ c: UIColor, renderingMode m: RenderingMode = .automatic) -> UIImage { let i = with(m); i.tint = c; return i }
+    public func withTintColor(_ c: UIColor) -> UIImage { withTintColor(c, renderingMode: .automatic) }
     public func preparingThumbnail(of size: CGSize) -> UIImage? { MainActor.assumeIsolated { pixels(size, scale: scale) }.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
     public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { await MainActor.run { preparingThumbnail(of: size) } }
     public func preparingForDisplay() -> UIImage? { self }

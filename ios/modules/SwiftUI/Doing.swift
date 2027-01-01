@@ -47,10 +47,16 @@ func equals(_ a: Any, _ b: Any) -> Bool {
 
 final class KeptNode<Content: View>: Node {
     private var name = "", values: [Any] = [], kid: Node?, side: [Node] = []
+    /// Around several, what lies behind or before is there for each of them: the first has `side`, the others one more.
+    private final class Shared { var first: ObjectIdentifier?, more: [ObjectIdentifier: Node] = [:] }
+    private var shared: Shared?
     /// Kept for a transition of modifiers, which change around it.
     private var content: Content?, now: TransitionPhase?
     private var doing: Doing? { values.first as? Doing }
-    override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (doing?.others ?? []) }
+    override var comesAndGoes: Bool { name == "id" }
+    override var opens: Bool { name == "popover" || name == "id" && isAlone }
+    override var begins: Bool { name == "popover" }
+    override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
 
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Kept<Content>, old = doing
@@ -59,7 +65,9 @@ final class KeptNode<Content: View>: Node {
         if !same || self.env.stamp != env.stamp, !first, name == v.name, isStirred, onTheWay.contains(name) { for (i, new) in v.values.enumerated() where i < values.count { set(i, from: values[i], self.env, to: new, env) } }
         if name == "animation", !first, let a = v.values[0] as? Animation?, v.values.count == 1 || !equals(values[1], v.values[1]) { host?.moves(under: self, a) }
         if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !equals(values[0], v.values[0]) { host?.change(under: self, f) }
+        let other = !first && name != v.name
         (name, values, self.env) = (v.name, v.values, env)
+        if other { kid?.each { if $0 is any Sleeper { $0.reshaped() } } }
         if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
         var inner = env
         (doing.map { $0.environment(&inner) }) ?? tell(name, values, &inner, content: v.content)
@@ -74,25 +82,59 @@ final class KeptNode<Content: View>: Node {
         if name == "toolbar" || name == "searchable" { aside.dress(forBar: .automatic) }
         for one in views { if let view = one as? any View { let had = k < side.count ? side[k] : nil; let n = Self.growAny(had, view, aside, self); if k < side.count { side[k] = n } else { side.append(n) }; k += 1 } }
         while side.count > k { lose(side.removeLast()) }
+        if let s = shared { if let view = values[0] as? any View, !side.isEmpty { for (i, n) in s.more { s.more[i] = Self.growAny(n, view, aside, self) } } else { s.more.values.forEach { lose($0) }; shared = nil } }
         if !same { reshaped() }
         if doing == nil, afterwards.contains(name) { host?.watch(self) }
     }
     private static var sided: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "listRowBackground": 0, "safeAreaInset": 3, "toolbar": 0, "searchable": 0, "tabItem": 0, "accessibilityRepresentation": 0, "accessibilityChildren": 0, "accessibilityActions": 0] }
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
-    override func passes(_ from: Node) -> Bool { from === kid }
+    /// It has none yet while that is being made, which asks for it already.
+    override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
+    override func joins(_ kid: Node) -> Bool { kid === self.kid && doing == nil && (marks.contains(name) || quiet.contains(name) || inherited.contains(name) || forNext.contains(name)) }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
+        let all = kid.boxes
         if name == "background" || name == "overlay" || name == "mask", values.count > 1, let a = values[1] as? Alignment {
             let bleeds = name == "background" && values[0] is Color
-            return kid.boxes.map { b in Layered(side.flatMap(\.boxes), front: name == "overlay", a, wide: bleeds ? .all : [], b, self) }
+            share(all)
+            return all.map { b in b.core is LateBox ? b : Layered(layer(of: b), front: name == "overlay", a, wide: bleeds ? .all : [], b, self) }
         }
-        // It lies under all of the row, which puts it there.
-        if name == "listRowBackground", !side.isEmpty { return kid.boxes.map { b in Layered(side.flatMap(\.boxes), front: false, .center, b, self) } }
-        return kid.boxes.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap(\.boxes), self) }
+        // It lies under all of the row, which puts it there. A section's rows have one each.
+        if name == "listRowBackground", !side.isEmpty {
+            share(all.flatMap { $0.section?.rows ?? [$0] })
+            return all.map { b in
+                if b.core is LateBox { return b }
+                guard let s = b.section else { return Layered(layer(of: b), front: false, .center, b, self) }
+                let l = Layered([], front: false, .center, b, self)
+                for r in s.rows where !(r.core is LateBox) { l.ofRows[ObjectIdentifier(r)] = layer(of: r) }
+                return l
+            }
+        }
+        // What is only seen, touched or heard isn't needed where nobody sees, touches or hears.
+        if doing == nil, marks.contains(name), !ofRows.contains(name) { return all.map { $0.core is LateBox ? $0 : wrap(name, values, $0, side.flatMap(\.boxes), self) } }
+        return all.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap(\.boxes), self) }
     }
+    private func share(_ all: [Box]) {
+        let keys = all.compactMap { $0.core is LateBox ? nil : $0.core.node.map { ObjectIdentifier($0) } }
+        guard keys.count > 1 || shared != nil, let view = values[0] as? any View, !side.isEmpty else { return }
+        let s = shared ?? Shared(), now = Set(keys)
+        shared = s
+        if s.first == nil || !now.contains(s.first!) {
+            s.first = keys.first
+            if let k = keys.first, let n = s.more.removeValue(forKey: k) { lose(side[0]); side[0] = n }
+        }
+        for (k, n) in s.more where !now.contains(k) { s.more[k] = nil; lose(n) }
+        // They come with what they are around of, and not on their own.
+        let was = host?.isWaking == true
+        host?.isWaking = true
+        for k in keys where k != s.first && s.more[k] == nil { s.more[k] = Self.growAny(nil, view, side[0].env, self) }
+        host?.isWaking = was
+    }
+    private func layer(of b: Box) -> [Box] { let n = shared.flatMap { s in b.core.node.flatMap { s.more[ObjectIdentifier($0)] } }; return n?.boxes ?? side.flatMap(\.boxes) }
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     var acts: Bool { doing?.acts == true }
+    var tells: Bool { name == "onChange" }
     override func ended() { doing?.ended() }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         var own = kid?.preference(key)
@@ -101,8 +143,9 @@ final class KeptNode<Content: View>: Node {
         return own
     }
 }
-@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get } }
-extension Settling { var acts: Bool { false } }
+/// `tells` of a value that changed, not that a view came or went.
+@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var tells: Bool { get } }
+extension Settling { var acts: Bool { false }; var tells: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -137,14 +180,15 @@ extension EnvironmentValues {
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
     "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack",
-    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariant", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
-    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "speechSpellsOutCharacters", "searchFocused", "searchField", "privacySensitive",
+    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
+    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "privacySensitive",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
 private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
-        // A level is one below what was said around it.
+        // A level is one below what was said around it, in an `AnyShapeStyle` too.
+        let v = v.map { one -> Any in var one = one; while let a = one as? AnyShapeStyle { one = a.own }; return one }
         e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.count == 1 ? (v[0] as? HierarchicalShapeStyle).map { [Deeper(level: $0.level, of: e.foregrounds)] } ?? (v[0] as? any ShapeStyle).map { [$0] } : v
         return
     }
@@ -153,9 +197,10 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
         if let on = v[0] as? Bool, on || e.told(name) == true { e[told: name] = on ? v : nil }
         return
     }
+    if name.hasPrefix("symbol"), e.tell(symbol: name, v) { return }
     if inherited.contains(name) || forNext.contains(name) {
         // Said twice, both stay: a button's own style over the list's, an anchor for each role.
-        if name == "contentMargins" || name == "defaultScrollAnchor" || name == "onScrollPhaseChange" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = v }
+        if name == "contentMargins" || name == "listSectionMargins" || name == "defaultScrollAnchor" || name == "onScrollPhaseChange" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = v }
         return
     }
     switch name {
@@ -208,17 +253,19 @@ final class Marked: Around {
 }
 private let marks: Set<String> = [
     "labelled", "toggled", "badged", "glassed", "opens", "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "menuPart", "menuTitle", "menuInside",
-    "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
+    "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
-    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "listRowSeparator", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
-    "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
+    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
+    "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
+/// Those that a row asleep goes by too, for how long it is.
+private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "containerValue"]
+private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }
@@ -280,7 +327,7 @@ final class Appears: Doing {
     private var shown = false
     nonisolated init(_ come: (() -> Void)?, _ go: (() -> Void)?) { (self.come, self.go) = (come, go) }
     override func began(after old: Doing?) { if let old = old as? Appears { shown = old.shown } }
-    override func settle(_ h: Host) { if let node, h.appears(node) != shown { shown.toggle(); if shown { come?() } else { go?() } } }
+    override func settle(_ h: Host) { if let node, h.appears(node) != shown { shown.toggle(); if shown { come?() } else if let go { if h.goesLast(node) { h.parts(go) } else { go() } } } }
     override func ended() { if shown { shown = false; if let go { parts(go) } } }
 }
 final class Working: Doing {
@@ -293,7 +340,10 @@ final class Working: Doing {
     override func settle(_ h: Host) {
         guard let node else { return }
         let now = h.appears(node)
-        if now != shown || restart && now { restart = false; shown = now; task?.cancel(); task = now ? start() : nil }
+        guard now != shown || restart && now else { return }
+        (restart, shown) = (false, now)
+        if let old = task { if now { old.cancel() } else { h.parts { old.cancel() } } }
+        task = now ? start() : nil
     }
     override func ended() { if let task { parts { task.cancel() } }; task = nil; shown = false }
     /// Of a tree that goes with its window, and never said that it ended.
@@ -387,7 +437,8 @@ final class Measures<T: Equatable>: Doing {
 
 // MARK: An app's own modifier
 
-final class ModifierNode<Content: View, M: ViewModifier>: Node {
+final class ModifierNode<Content: View, M: ViewModifier>: Node, Modifying {
+    var by: ObjectIdentifier { ObjectIdentifier(M.self) }
     private var view: ModifiedContent<Content, M>?, kid: Node?, slots: [AnyObject?] = [], last: M.Body?
     private let kept = Kept_.of(M.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
@@ -397,6 +448,7 @@ final class ModifierNode<Content: View, M: ViewModifier>: Node {
         view = v; self.env = env; waiting_ = false
         again()
     }
+    override func joins(_ kid: Node) -> Bool { !(M.self is any GeometryEffect.Type) }
     override func makeBoxes() -> [Box] { let all = super.makeBoxes(); return (view?.modifier as? any GeometryEffect).map { e in all.map { Effected(e, $0, self) } } ?? all }
     private var waiting_ = false
     override func again() {

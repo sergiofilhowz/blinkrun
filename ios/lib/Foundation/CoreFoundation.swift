@@ -84,7 +84,65 @@ public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
 }
 public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
 
-public let kCFNotFound: CFIndex = -1
+// MARK: Words, and what languages do with them
+
+public let kCFNotFound = -1
+public typealias CFLocale = NSLocale
+public struct CFLocaleIdentifier: RawRepresentable, Hashable, @unchecked Sendable { public let rawValue: CFString; public init(_ s: CFString) { rawValue = s }; public init(rawValue s: CFString) { rawValue = s } }
+public func CFLocaleGetTypeID() -> CFTypeID { 55 }
+public func CFLocaleCopyCurrent() -> CFLocale! { Locale.current as NSLocale }
+public func CFLocaleGetSystem() -> CFLocale! { NSLocale(localeIdentifier: "") }
+public func CFLocaleCreate(_ a: CFAllocator!, _ id: CFLocaleIdentifier!) -> CFLocale! { NSLocale(localeIdentifier: id.rawValue as String) }
+public func CFLocaleGetIdentifier(_ l: CFLocale!) -> CFLocaleIdentifier! { CFLocaleIdentifier(l.localeIdentifier as CFString) }
+public func CFLocaleCopyPreferredLanguages() -> CFArray! { Locale.preferredLanguages as CFArray }
+public func CFStringIsHyphenationAvailableForLocale(_ l: CFLocale!) -> Bool { _native_hyphen_cuts([0x61], l.localeIdentifier) != nil }
+/// The last place before `at` where its word may be cut; what is outside of `limit` is no part of the word.
+public func CFStringGetHyphenationLocationBeforeIndex(_ s: CFString!, _ at: CFIndex, _ limit: CFRange, _ options: CFOptionFlags, _ l: CFLocale!, _ sign: UnsafeMutablePointer<UInt32>!) -> CFIndex {
+    let end = min(s.length, limit.location + limit.length)
+    guard at > limit.location, at <= end else { return kCFNotFound }
+    func apart(_ i: Int) -> Bool { let c = s.character(at: i); return c == 0x20 || c == 0xA0 || (9...13).contains(c) || c == 0x2028 || c == 0x2029 || c == 0x3000 }
+    var (from, to) = (at - 1, at)
+    while from > limit.location, !apart(from - 1) { from -= 1 }
+    while to < end, !apart(to) { to += 1 }
+    guard let cuts = _native_hyphen_cuts((from..<to).map { s.character(at: $0) }, l.localeIdentifier), let k = (from..<at).last(where: { cuts[$0 - from] }) else { return kCFNotFound }
+    sign?.pointee = 0x2D
+    return k
+}
+
+public let kCFStringTokenizerUnitWord: CFOptionFlags = 0, kCFStringTokenizerUnitSentence: CFOptionFlags = 1, kCFStringTokenizerUnitParagraph: CFOptionFlags = 2, kCFStringTokenizerUnitLineBreak: CFOptionFlags = 3, kCFStringTokenizerUnitWordBoundary: CFOptionFlags = 4
+public let kCFStringTokenizerAttributeLatinTranscription: CFOptionFlags = 1 << 16, kCFStringTokenizerAttributeLanguage: CFOptionFlags = 1 << 17
+public struct CFStringTokenizerTokenType: OptionSet, Sendable { public let rawValue: CFOptionFlags; public init(rawValue: CFOptionFlags) { self.rawValue = rawValue }; public static let normal = Self(rawValue: 1), hasSubTokensMask = Self(rawValue: 2), hasDerivedSubTokensMask = Self(rawValue: 4), hasHasNumbersMask = Self(rawValue: 8), hasNonLettersMask = Self(rawValue: 16), isCJWordMask = Self(rawValue: 32) }
+/// Goes from one word, sentence, paragraph or piece of a line to the next.
+public final class CFStringTokenizer: NSObject {
+    fileprivate var units: [UInt16] = [], tokens: [Range<Int>] = [], at = -1
+    fileprivate let kind: CFOptionFlags, language: String
+    fileprivate init(_ s: CFString, _ r: CFRange, _ options: CFOptionFlags, _ l: CFLocale?) { (kind, language) = (options & 0xFFFF, l?.localeIdentifier ?? ""); super.init(); set(s, r) }
+    fileprivate func set(_ s: CFString, _ r: CFRange) {
+        let text = s.substring(with: NSRange(location: r.location, length: r.length))
+        (units, at) = (Array(text.utf16), -1)
+        var ends: [Int] = []
+        switch kind {
+        case kCFStringTokenizerUnitSentence: ends = _native_breaks(text, 1).map { abs($0) }
+        case kCFStringTokenizerUnitParagraph: ends = units.indices.filter { [10, 0x2029].contains(units[$0]) || units[$0] == 13 && ($0 + 1 == units.count || units[$0 + 1] != 10) }.map { $0 + 1 }
+        case kCFStringTokenizerUnitLineBreak: let may = _native_line_breaks(units); ends = units.indices.dropFirst().filter { may[$0] }
+        default: ends = _native_breaks(text, 0)
+        }
+        if ends.last.map({ abs($0) }) != units.count { ends.append(units.count) }
+        var from = 0
+        tokens = []
+        // What is no word is passed over, unless the edges of everything are asked for.
+        for e in ends { if abs(e) > from, kind != kCFStringTokenizerUnitWord && kind != kCFStringTokenizerUnitWordBoundary || e < 0 || kind == kCFStringTokenizerUnitWordBoundary { tokens.append(r.location + from..<r.location + abs(e)) }; from = abs(e) }
+    }
+    fileprivate var type: CFStringTokenizerTokenType { tokens.indices.contains(at) ? .normal : [] }
+}
+public func CFStringTokenizerGetTypeID() -> CFTypeID { 313 }
+public func CFStringTokenizerCreate(_ a: CFAllocator!, _ s: CFString!, _ r: CFRange, _ options: CFOptionFlags, _ l: CFLocale!) -> CFStringTokenizer! { CFStringTokenizer(s, r, options, l) }
+public func CFStringTokenizerSetString(_ t: CFStringTokenizer!, _ s: CFString!, _ r: CFRange) { t.set(s, r) }
+@discardableResult public func CFStringTokenizerAdvanceToNextToken(_ t: CFStringTokenizer!) -> CFStringTokenizerTokenType { t.at = min(t.at + 1, t.tokens.count); return t.type }
+@discardableResult public func CFStringTokenizerGoToTokenAtIndex(_ t: CFStringTokenizer!, _ i: CFIndex) -> CFStringTokenizerTokenType { t.at = t.tokens.firstIndex { $0.contains(i) } ?? -1; return t.type }
+public func CFStringTokenizerGetCurrentTokenRange(_ t: CFStringTokenizer!) -> CFRange { t.tokens.indices.contains(t.at) ? CFRangeMake(t.tokens[t.at].lowerBound, t.tokens[t.at].count) : CFRangeMake(kCFNotFound, 0) }
+public func CFStringTokenizerCopyCurrentTokenAttribute(_ t: CFStringTokenizer!, _ what: CFOptionFlags) -> CFTypeRef! { unready("what a CFStringTokenizer says of a word besides where it is") }
+
 public typealias CFStringEncoding = UInt32
 public enum CFStringBuiltInEncodings: CFStringEncoding, Sendable {
     case macRoman = 0, windowsLatin1 = 0x500, isoLatin1 = 0x201, nextStepLatin = 0xB01, ASCII = 0x600, unicode = 0x100, UTF8 = 0x8000100, nonLossyASCII = 0xBFF
@@ -186,10 +244,15 @@ public enum _DarwinNotes {
     nonisolated(unsafe) private static var counts: [String: Int] = [:], ears: [Int32: (String, DispatchQueue, (Int32) -> Void)] = [:], last: Int32 = 0
     /// Who tells other processes of them
     nonisolated(unsafe) public static var also: ((String) -> Void)?
+    /// Asks the others for what they have posted, where nobody else brings it.
+    nonisolated(unsafe) public static var pull: (() -> Void)?
+    nonisolated(unsafe) private static var own: [String: Int] = [:]
+    /// How often each was posted in this process, for the others
+    public static var posted: [String: Int] { lock.withLock { own } }
     /// How often one of this name was posted
     public static func count(_ name: String) -> Int { lock.withLock { counts[name] ?? 0 } }
     public static func post(_ name: String, here: Bool = false) {
-        let who = lock.withLock { counts[name, default: 0] += 1; return ears.filter { $0.value.0 == name } }
+        let who = lock.withLock { counts[name, default: 0] += 1; if !here { own[name, default: 0] += 1 }; return ears.filter { $0.value.0 == name } }
         for (token, w) in who { w.1.async { w.2(token) } }
         RunLoop.main.perform(inModes: [.common]) { CFNotificationCenter.darwin.tell(name, nil, nil) }
         if !here { also?(name) }

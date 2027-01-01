@@ -64,10 +64,8 @@ open class XCTDarwinNotificationExpectation: XCTestExpectation, @unchecked Senda
     public typealias Handler = @Sendable () -> Bool
     public let notificationName: String
     open var handler: (() -> Bool)?
-    /// How often an app that is driven from outside has posted it
-    nonisolated(unsafe) public static var _elsewhere: ((String) -> Int)?
     private var seen = 0
-    private var all: Int { _DarwinNotes.count(notificationName) + (Self._elsewhere?(notificationName) ?? 0) }
+    private var all: Int { _DarwinNotes.count(notificationName) }
     public init(notificationName n: String) { notificationName = n; super.init(description: "Expect notification '\(n)'"); seen = all }
     override func look() { let now = all; while seen < now, !met { seen += 1; if handler?() ?? true { meet() } } }
 }
@@ -152,6 +150,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
     /// What is known by now: how it ended, or nil while it goes on.
     enum State { case met, inverted(XCTestExpectation), order(XCTestExpectation, needed: XCTestExpectation), missing([XCTestExpectation]), cut(by: XCTWaiter) }
     private static func state(_ all: [XCTestExpectation], _ order: Bool, late: Bool) -> State? {
+        if Thread.isMainThread { _DarwinNotes.pull?() }
         for e in all { e.look() }
         if let e = all.first(where: { $0.isInverted && $0.met }) { return .inverted(e) }
         let wanted = all.filter { !$0.isInverted }

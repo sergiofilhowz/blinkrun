@@ -14,6 +14,13 @@ extension Box {
     }
     /// A rectangle of the canvas, on the screen.
     func seen(_ r: CGRect) -> CGRect { canvas.flatMap { c in c.view.window.map { c.view.convert(r, to: $0) } } ?? r }
+    /// The pixels of it: a button, a switch and a row have whole ones, where words are told to the last digit.
+    func whole(_ r: CGRect) -> CGRect {
+        let k = max(1, env.displayScale)
+        func at(_ v: CGFloat) -> CGFloat { (v * k + 0.501).rounded(.down) / k }
+        let x = at(r.minX), y = at(r.minY)
+        return CGRect(x: x, y: y, width: at(r.maxX) - x, height: at(r.maxY) - y)
+    }
     /// What a box has that is more than those in it.
     var told: [NSObject]? {
         switch self {
@@ -23,7 +30,8 @@ extension Box {
             let tabs = row.spoken()
             for (i, one) in tabs.enumerated() {
                 guard let t = one as? Voiced else { continue }
-                let pictures = (t.more?.inside ?? []).filter { $0.accessibilityTraits.contains(.image) }
+                // A picture of the app's own isn't told, and where a tab has one none goes by its picture.
+                let pictures = (t.more?.inside ?? []).filter { ($0 as? Voiced)?.more?.symbol != nil }
                 var given: String?
                 for case let p as Voiced in pictures {
                     // Here it is as large as its room.
@@ -48,7 +56,7 @@ extension Box {
         case let b as RowBox:
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()
-                for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(b.frame) }
+                for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(whole(b.frame)) }
                 return cell(all, b.frame)
             }
             // It is where it was moved to, and the buttons at its side are in it.
@@ -67,7 +75,7 @@ extension Box {
     }
     /// A row of a list, unless it is out of sight. What is alone in it is as large as it is.
     private func cell(_ inside: [NSObject], _ r: CGRect) -> [NSObject] {
-        let r = seen(r)
+        let r = seen(whole(r))
         if let v = canvas?.view, v.window != nil, !v.convert(v.bounds, to: nil).intersects(r) { return [] }
         let units = inside.filter { ($0 as? Voiced)?.isMore != true }
         if units.count == 1, let v = units[0] as? Voiced, v.more?.kind != .slider, v.isAccessibilityElement { v.more = v.more ?? AskedPart(); v.more!.frame = r }
@@ -101,12 +109,13 @@ extension PressBox {
         // A label's words are as large as a button that has a shape.
         let words = inside.compactMap { $0 as? Voiced }.filter { $0.isOfLabel && !$0.accessibilityTraits.contains(.image) }
         if node?.inList != true, words.count == 1, (words[0].more?.frame ?? frame).width < frame.width - 4, inside.allSatisfy({ ($0 as? Voiced)?.isOfLabel == true }) { words[0].more = AskedPart(frame: seen(frame)) }
-        return AskedPart(.button, inside, byPlace: true)
+        // Where they begin at one place the picture is first here.
+        return AskedPart(.button, words.count == 1 ? inside.filter { $0.accessibilityTraits.contains(.image) } + inside.filter { !$0.accessibilityTraits.contains(.image) } : inside, byPlace: true)
     }
 }
 extension Marked {
     /// In a row it takes less room than it has: where it really is.
-    func high(_ h: CGFloat) -> CGRect { seen(CGRect(x: frame.minX, y: frame.midY - max(h, frame.height) / 2, width: frame.width, height: max(h, frame.height))) }
+    func high(_ h: CGFloat) -> CGRect { seen(whole(CGRect(x: frame.minX, y: frame.midY - max(h, frame.height) / 2, width: frame.width, height: max(h, frame.height)))) }
     /// Around what was turned, or made larger, there is a box that stands straight.
     func turnedToo(_ all: [NSObject]) -> [NSObject] {
         guard let t = turning else { return all }
@@ -140,8 +149,11 @@ extension Marked {
         guard !pictures.isEmpty else { return others }
         for case let v as Voiced in all { v.isOfLabel = true; v.isMore = v.accessibilityTraits.contains(.image) }
         if others.count == 1, let v = others[0] as? Voiced { v.more = AskedPart(frame: pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }) }
-        // Who begins farther to the left comes first. What the words have went through a number of 32 bits, whose last digits decide where both begin at the same place.
-        if others.count == 1, pictures.count == 1, env.layoutDirection == .leftToRight, let words = (others[0] as? Voiced)?.more?.frame, let p = pictures[0] as? Voiced, CGFloat(Float(words.minX)) <= (p.more?.frame ?? p.accessibilityFrame).minX { return others + pictures }
+        // Who begins farther to the left comes first, or else higher up. What the words have went through a number of 32 bits, whose last digits decide where both begin at the same place.
+        if others.count == 1, pictures.count == 1, env.layoutDirection == .leftToRight, let words = (others[0] as? Voiced)?.more?.frame, let p = pictures[0] as? Voiced {
+            let r = p.more?.frame ?? p.accessibilityFrame
+            if (CGFloat(Float(words.minX)), CGFloat(Float(words.minY))) < (r.minX, r.minY) { return others + pictures }
+        }
         return pictures + others
     }
     /// What the controls here are made of.

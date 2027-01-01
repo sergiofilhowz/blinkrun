@@ -19,6 +19,8 @@ public struct ObservationRegistrar: Sendable {
     public func _observed(_ key: Int) { if let now = Reading.now { now.add(heard, key) } }
     /// The variable is about to change.
     public func _changing(_ key: Int) { if !heard.waiting.isEmpty { heard.tell(key) } }
+    /// Any of them may be different.
+    public func _changingAll() { for key in Set(heard.waiting.map(\.key)) { heard.tell(key) } }
     /// It is set: to the same again, maybe.
     public func _changes<T: Equatable>(_ key: Int, _ old: T, _ new: T) { if !heard.waiting.isEmpty && old != new { heard.tell(key) } }
     public func _moves(_ key: Int, _ old: AnyObject, _ new: AnyObject) { if !heard.waiting.isEmpty && old !== new { heard.tell(key) } }
@@ -32,6 +34,9 @@ extension ObservationRegistrar: Hashable, Codable {
     public init(from decoder: any Decoder) throws { self.init() }
     public func encode(to encoder: any Encoder) throws {}
 }
+
+/// Whether anybody wants to hear of what is read now
+public var _isReading: Bool { Reading.now != nil }
 
 /// Who waits for a change of an object
 final class Heard: @unchecked Sendable {
@@ -124,5 +129,18 @@ final class Change: @unchecked Sendable {
         } onCancel: { happen() }
         // All that is set together is seen together.
         await Task.yield()
+    }
+}
+/// For who looks at the same again and again: what was read the last time isn't waited for any more.
+@_spi(Modules) public final class Hearing {
+    let own: Waiting
+    init(_ w: Waiting) { own = w }
+    deinit { own.stop() }
+    public static func track(_ h: inout Hearing?, _ apply: () -> Void, _ change: @escaping () -> Void) {
+        let (_, read) = tracked(apply)
+        if read.all.isEmpty { h = nil; return }
+        let w = Waiting(change)
+        h = Hearing(w)
+        w.wait(read.all)
     }
 }

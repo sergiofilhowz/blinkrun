@@ -12,7 +12,7 @@ import CoreGraphics
     /// Where it waits to be used again; over which others it is; whether its corners are round.
     var pool: String?, height = 0, isShaped = false, kind = UIListEnvironment.none
     public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); reuseIdentifier = coder.nib?.at["reuseIdentifier"] }
     open func prepareForReuse() {}
     open func apply(_ a: UICollectionViewLayoutAttributes) {}
     open func willTransition(from: UICollectionViewLayout, to: UICollectionViewLayout) {}
@@ -48,7 +48,16 @@ import CoreGraphics
         addSubview(room)
         isOpaque = false
     }
-    public required init?(coder: NSCoder) { unready("a cell out of a nib") }
+    public required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        room.cell = self
+        room.frame = bounds
+        addSubview(room)
+        isOpaque = false
+        coder.nib?.read(self)
+    }
+    /// What a tap on it leads to in a storyboard
+    var leads: BoardSegue?
 
     // MARK: What it is in
     open var isSelected = false { didSet { if isSelected != oldValue { marked() } } }
@@ -115,8 +124,7 @@ import CoreGraphics
         guard isStale else { return }
         isStale = false
         let s = configurationState
-        updateConfiguration(using: s)
-        configurationUpdateHandler?(self, s)
+        hears(.configuration, { ($0 as! UICollectionViewCell).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) }
     }
     open override func traitCollectionDidChange(_ was: UITraitCollection?) { super.traitCollectionDidChange(was); setNeedsUpdateConfiguration() }
     open override var backgroundColor: UIColor? { didSet { setNeedsDisplay() } }

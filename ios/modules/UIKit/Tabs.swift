@@ -19,14 +19,15 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UITabBarItem: UIBarItem {
+    private static let names = ["More", "Favorites", "Featured", "Top Rated", "Recents", "Contacts", "History", "Bookmarks", "Search", "Downloads", "Most Recent", "Most Viewed"]
     @_foreign public nonisolated enum SystemItem: Int, Sendable { case more, favorites, featured, topRated, recents, contacts, history, bookmarks, search, downloads, mostRecent, mostViewed }
     /// What the system calls it
     let kind: SystemItem?
     public override init() { kind = nil; super.init() }
     public init(title: String?, image: UIImage?, tag: Int) { kind = nil; super.init(); (self.title, self.image, self.tag) = (title, image, tag) }
     public init(title: String?, image: UIImage?, selectedImage: UIImage?) { kind = nil; super.init(); (self.title, self.image, self.selectedImage) = (title, image, selectedImage) }
-    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = ["More", "Favorites", "Featured", "Top Rated", "Recents", "Contacts", "History", "Bookmarks", "Search", "Downloads", "Most Recent", "Most Viewed"][k.rawValue] }
-    public required init?(coder: NSCoder) { unready("a tab out of a nib") }
+    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = Self.names[k.rawValue] }
+    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = Self.names[k.rawValue] }; coder.nib?.read(self) }
     open var selectedImage: UIImage? { didSet { changed() } }
     open var badgeValue: String? { didSet { changed() } }
     open var badgeColor: UIColor? { didSet { changed() } }
@@ -49,9 +50,11 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UITabBarItemStateAppearance: NSObject {
+    func says(as o: UITabBarItemStateAppearance) -> Bool { titlePositionAdjustment == o.titlePositionAdjustment && iconColor == o.iconColor && badgeBackgroundColor == o.badgeBackgroundColor && Stamps.same(titleTextAttributes, o.titleTextAttributes) && Stamps.same(badgeTextAttributes, o.badgeTextAttributes) }
     open var titleTextAttributes: [NSAttributedString.Key: Any] = [:], titlePositionAdjustment = UIOffset.zero, iconColor: UIColor?, badgePositionAdjustment = UIOffset.zero, badgeBackgroundColor: UIColor?, badgeTextAttributes: [NSAttributedString.Key: Any] = [:], badgeTitlePositionAdjustment = UIOffset.zero
 }
 @MainActor @preconcurrency open class UITabBarItemAppearance: NSObject {
+    func says(as o: UITabBarItemAppearance) -> Bool { normal.says(as: o.normal) && selected.says(as: o.selected) && disabled.says(as: o.disabled) && focused.says(as: o.focused) }
     @_foreign public nonisolated enum Style: Int, Sendable { case stacked, inline, compactInline }
     public init(style: Style = .stacked) { super.init() }
     public convenience override init() { self.init(style: .stacked) }
@@ -59,6 +62,7 @@ import CoreGraphics
     public let normal = UITabBarItemStateAppearance(), selected = UITabBarItemStateAppearance(), disabled = UITabBarItemStateAppearance(), focused = UITabBarItemStateAppearance()
 }
 @MainActor @preconcurrency open class UITabBarAppearance: UIBarAppearance {
+    open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITabBarAppearance, super.isEqual(o) else { return false }; return o === self || stackedLayoutAppearance === o.stackedLayoutAppearance || stackedLayoutAppearance.says(as: o.stackedLayoutAppearance) }
     open var stackedLayoutAppearance = UITabBarItemAppearance(), inlineLayoutAppearance = UITabBarItemAppearance(style: .inline), compactInlineLayoutAppearance = UITabBarItemAppearance(style: .compactInline)
     open var selectionIndicatorTintColor: UIColor?, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
 }
@@ -82,7 +86,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     private var ones: [One] = []
     open weak var delegate: (any UITabBarDelegate)?
     public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var own: [UITabBarItem]?
     open var items: [UITabBarItem]? { get { own } set { setItems(newValue, animated: false) } }
     open func setItems(_ all: [UITabBarItem]?, animated: Bool) {
@@ -173,6 +177,8 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     func tabBarController(_ t: UITabBarController, shouldSelectTab tab: UITab) -> Bool
     func tabBarController(_ t: UITabBarController, didSelectTab tab: UITab, previousTab: UITab?)
     func tabBarControllerSupportedInterfaceOrientations(_ t: UITabBarController) -> UIInterfaceOrientationMask
+    func tabBarController(_ t: UITabBarController, animationControllerForTransitionFrom from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)?
+    func tabBarController(_ t: UITabBarController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)?
     func tabBarControllerPreferredInterfaceOrientationForPresentation(_ t: UITabBarController) -> UIInterfaceOrientation
 }
 extension UITabBarControllerDelegate {
@@ -181,6 +187,8 @@ extension UITabBarControllerDelegate {
     public func tabBarController(_ t: UITabBarController, shouldSelectTab tab: UITab) -> Bool { true }
     public func tabBarController(_ t: UITabBarController, didSelectTab tab: UITab, previousTab: UITab?) {}
     public func tabBarControllerSupportedInterfaceOrientations(_ t: UITabBarController) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func tabBarController(_ t: UITabBarController, animationControllerForTransitionFrom from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { nil }
+    public func tabBarController(_ t: UITabBarController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? { nil }
     public func tabBarControllerPreferredInterfaceOrientationForPresentation(_ t: UITabBarController) -> UIInterfaceOrientation { .portrait }
 }
 /// A tab that makes its screen when it is asked for.
@@ -209,8 +217,9 @@ extension UITabBarControllerDelegate {
     @_foreign public nonisolated enum MinimizeBehavior: Int, Sendable { case automatic, never, onScrollDown, onScrollUp }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public convenience init(tabs: [UITab]) { self.init(nibName: nil, bundle: nil); self.tabs = tabs }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open private(set) lazy var tabBar: UITabBar = { let b = UITabBar(); b.delegate = self; b.asks = { [weak self] in self?.may($0) ?? true }; return b }()
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    open internal(set) lazy var tabBar: UITabBar = takes(UITabBar())
+    func takes(_ b: UITabBar) -> UITabBar { b.delegate = self; b.asks = { [weak self] in self?.may($0) ?? true }; return b }
     open weak var delegate: (any UITabBarControllerDelegate)?
     private var all: [UIViewController] = [], own: [UITab] = [], now = NSNotFound
     /// On a phone those that say that they are hidden are there too.
@@ -282,6 +291,7 @@ extension UITabBarControllerDelegate {
             shows()
         }
     }
+    fileprivate func comesBack(to c: UIViewController) { guard let i = (0..<count).first(where: { controller($0) === c }) else { return }; (inMore, now) = (i >= most, i < most ? i : now); tabBar.selectedItem = inMore ? moreItem : item(now) }
     open var selectedViewController: UIViewController? {
         get { inMore ? overMore ?? more : count == 0 ? seat?.shown : controller(now) }
         set { if newValue === more, count > 5 { inMore = true; shows() } else if let i = (0..<count).first(where: { controller($0) === newValue }) { selectedIndex = i } }
@@ -340,6 +350,7 @@ extension UITabBarControllerDelegate {
             let was = shown
             shown = c
             lay()
+            if let was, let c, own.seen, window != nil, let mover = own.delegate?.tabBarController(own, animationControllerForTransitionFrom: was, to: c) { return passes(was, c, mover, told) }
             var left: (() -> Void)?, there: (() -> Void)?
             func goes() { left = was?.parts(false); was?.viewIfLoaded?.removeFromSuperview() }
             if !first { goes() }
@@ -353,6 +364,32 @@ extension UITabBarControllerDelegate {
             told?()
             left?()
             there?()
+        }
+        /// As the app itself moves them. A hand may let the old one come back.
+        private func passes(_ was: UIViewController, _ c: UIViewController, _ mover: any UIViewControllerAnimatedTransitioning, _ told: (() -> Void)?) {
+            own.passing?.completeTransition(true)
+            var left: (() -> Void)?, there: (() -> Void)?
+            let p = Passing(in: room, from: was, was.view, to: c, c.view, mover: mover, hand: own.delegate?.tabBarController(own, interactionControllerFor: mover), stands: { [room] _, _ in room.bounds }) { [weak self, weak own] ok in
+                guard let self, let own else { return }
+                own.passing = nil
+                if ok {
+                    was.viewIfLoaded?.removeFromSuperview()
+                    if c.view.superview !== room { c.view.frame = room.bounds; room.addSubview(c.view) }
+                    left?(); there?()
+                } else {
+                    let back = was.coming(true), out = c.parts(true)
+                    c.viewIfLoaded?.removeFromSuperview()
+                    shown = was
+                    own.comesBack(to: was)
+                    back(); out(); left?(); there?()
+                }
+            }
+            own.passing = p
+            c.view.frame = room.bounds
+            c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            left = was.parts(true)
+            there = c.coming(true) { p.begins(); room.layoutIfNeeded() }
+            told?()
         }
         /// Whether a screen that was pushed doesn't want the bar
         private var away: Bool { own.hides || (shown as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }

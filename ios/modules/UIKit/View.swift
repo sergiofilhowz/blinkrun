@@ -40,6 +40,9 @@ import CoreGraphics
     public init(frame: CGRect) {
         layer = (Self.layerClass as! CALayer.Type).init()
         super.init()
+        begins(frame)
+    }
+    private func begins(_ frame: CGRect) {
         layer.isOpaque = !(self is UILabel)
         layer.delegate = self
         layer.frame = frame
@@ -47,7 +50,12 @@ import CoreGraphics
         layer.setNeedsDisplay()
     }
     public override convenience init() { self.init(frame: .zero) }
-    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+    public required init?(coder: NSCoder) {
+        layer = (Self.layerClass as! CALayer.Type).init()
+        super.init()
+        begins(.zero)
+        coder.nib?.read(self)
+    }
 
     // MARK: Place
     open var frame: CGRect { get { layer.frame } set { let old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old) } }
@@ -65,7 +73,8 @@ import CoreGraphics
     private func sized(from old: CGSize) {
         pulls()
         guard bounds.size != old else { return }
-        if contentMode == .redraw { setNeedsDisplay() }
+        // Words are set anew for their room, whatever the mode says.
+        if contentMode == .redraw || self is UILabel { setNeedsDisplay() }
         guard autoresizesSubviews else { return }
         for one in subviews where !one.autoresizingMask.isEmpty { one.follow(old, bounds.size) }
     }
@@ -110,6 +119,7 @@ import CoreGraphics
         if let above { layer.insertSublayer(view.layer, below: above) } else { layer.addSublayer(view.layer) }
         if !view.translatesAutoresizingMaskIntoConstraints { tiesChanged() }
         if view.wantsRules { needRules() }
+        if view.wantsProperties { needProperties() }
         if new { view.enter(window) ; didAddSubview(view); view.didMoveToSuperview() }
         setNeedsLayout()
     }
@@ -135,6 +145,7 @@ import CoreGraphics
         guard inWindow !== new else { return }
         willMove(toWindow: new)
         inWindow = new
+        if new != nil { Stamps.press(self) }
         for one in subviews { one.enter(new) }
         didMoveToWindow()
         controller?.moved(in: new != nil)
@@ -156,8 +167,9 @@ import CoreGraphics
     open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
-    open var backgroundColor: UIColor? { didSet { if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
     private var ownTint: UIColor?
+    final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
@@ -170,7 +182,7 @@ import CoreGraphics
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
-    open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; draw(bounds) }
+    open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; hears(.drawing, { $0.setNeedsDisplay() }) { draw(bounds) } }
     open func display(_ layer: CALayer) {}
     /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
     open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
@@ -195,6 +207,7 @@ import CoreGraphics
     // MARK: Layout
     open func setNeedsLayout() { layer.setNeedsLayout() }
     open func layoutIfNeeded() {
+        bringProperties()
         bringRules()
         // What ties it may be another by now, and then the views around it are to be laid out first.
         if tied != nil || !translatesAutoresizingMaskIntoConstraints { _ = ground.solved() }
@@ -206,12 +219,38 @@ import CoreGraphics
     open func layoutSublayers(of layer: CALayer) {
         guard layer === self.layer else { return }
         seen {
+            if wantsProperties { bringProperties() }
             controller?.hearsOfEdges()
-            (controller?.viewWillLayoutSubviews)?()
-            placeByConstraints()
-            layoutSubviews()
-            (controller?.viewDidLayoutSubviews)?()
+            guard looksAtModels else { return lays() }
+            hears(.layout, { $0.setNeedsLayout() }, lays)
         }
+    }
+    private func lays() {
+        (controller?.viewWillLayoutSubviews)?()
+        if rare?.corners != nil { rounds() }
+        placeByConstraints()
+        layoutSubviews()
+        (controller?.viewDidLayoutSubviews)?()
+    }
+    /// What it heard of a model: see Updates.swift. SwiftUI listens for itself.
+    final var looks_: [Int: Hearing]?
+    @_spi(Modules) open var looksAtModels: Bool { true }
+    /// Whether it is to bring what it shows up to date; and whether one of those in it is.
+    private var saysProperties = true, wantsProperties = true
+    /// What it shows is brought up to what there is, before anything is laid out, and without that.
+    open func updateProperties() {}
+    open func setNeedsUpdateProperties() { saysProperties = true; needProperties() }
+    private func needProperties() { wantsProperties = true; var v = superview; while let up = v, !up.wantsProperties { up.wantsProperties = true; v = up.superview }; Frame.ask() }
+    open func updatePropertiesIfNeeded() { bringProperties() }
+    /// Those around come before those in them.
+    func bringProperties() {
+        guard wantsProperties else { return }
+        wantsProperties = false
+        if saysProperties {
+            saysProperties = false
+            if looksAtModels { seen { hears(.properties, { $0.setNeedsUpdateProperties() }) { controller?.updateProperties(); updateProperties() } } }
+        }
+        for v in subviews { v.bringProperties() }
     }
     private func placeByConstraints() {
         guard let t = tied else { return }
@@ -248,7 +287,7 @@ import CoreGraphics
         guard wantsRules else { return }
         wantsRules = false
         for v in subviews { v.bringRules() }
-        if saysRules { saysRules = false; if let controller { controller.updateViewConstraints() } else { updateConstraints() } }
+        if saysRules { saysRules = false; hears(.rules, { $0.setNeedsUpdateConstraints() }) { if let controller { controller.updateViewConstraints() } else { updateConstraints() } } }
     }
     /// What of it stands in line with others, without its shadow and the like
     open var alignmentRectInsets: UIEdgeInsets { .zero }
@@ -274,8 +313,9 @@ import CoreGraphics
         bringRules()
         // None says anything of it.
         if tied?.held.isEmpty != false, !(self is UIStackView), !subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) {
-            let own = intrinsicContentSize, free = translatesAutoresizingMaskIntoConstraints ? bounds.size : .zero
-            func one(_ own: CGFloat, _ free: CGFloat, _ to: CGFloat, _ p: UILayoutPriority) -> CGFloat { p == .required ? to : own >= 0 ? own : free }
+            // What knows its own size keeps it, whatever is asked; words in lines are as large as they are in that width.
+            let own = wrapsWords && size.width > 0 ? sizeThatFits(size) : intrinsicContentSize, free = translatesAutoresizingMaskIntoConstraints ? bounds.size : .zero
+            func one(_ own: CGFloat, _ free: CGFloat, _ to: CGFloat, _ p: UILayoutPriority) -> CGFloat { own >= 0 ? own : p == .required ? to : free }
             return CGSize(width: one(own.width, free.width, size.width, withHorizontalFittingPriority), height: one(own.height, free.height, size.height, verticalFittingPriority))
         }
         let n = Ties(self, fit: (size, withHorizontalFittingPriority.rawValue, verticalFittingPriority.rawValue)).fitting, k = max(1, traitCollection.displayScale)
@@ -373,14 +413,17 @@ import CoreGraphics
     open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.traitsMayHaveChanged() }
     open var traitCollection: UITraitCollection {
         let from = controller?.givenTraits ?? superview?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
-        let own = traitOverrides as! TraitChanges
-        guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty || surroundings != nil else { return from }
+        let own = traitOverrides as! TraitChanges, limits = rare?.least != nil || rare?.most != nil
+        guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty || surroundings != nil || limits else { return from }
         return from.modifyingTraits { t in
             if let s = surroundings { t.userInterfaceStyle = s.style; t[UITraitLayoutDirection.self] = s.way }
             for one in own.all.values { one(&t) }
             if overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = overrideUserInterfaceStyle }
+            if limits { let s = t.preferredContentSizeCategory; if let least = rare?.least, s < least { t.preferredContentSizeCategory = least } else if let most = rare?.most, most < s { t.preferredContentSizeCategory = most } }
         }
     }
+    /// What few views have: ViewMore.swift
+    final var rare: Rare?
     /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
     @_spi(Modules) public struct Surroundings: Equatable {
         let style: UIUserInterfaceStyle, way: UIUserInterfaceLayoutDirection
@@ -411,7 +454,7 @@ import CoreGraphics
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
-        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event) else { return NSNull() }
+        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
     public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }
@@ -479,28 +522,67 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 
 @MainActor @preconcurrency open class UIImageView: UIView {
-    open var image: UIImage? { didSet { if image !== oldValue { changed() } } }
+    open var image: UIImage? { didSet { if image !== oldValue { changed(); if image?.images != nil { startAnimating() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
     open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
     open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
     private func changed() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+    /// Moves that are on: SymbolEffects.swift
+    var effects: [SymbolEffectConfiguration] = [] { didSet { setNeedsDisplay() } }
     open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
-    public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false }
+    public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image.map(Self.room) ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { startAnimating() } }
+    public convenience init(image: UIImage?, highlightedImage h: UIImage?) { self.init(image: image); highlightedImage = h }
+    open var adjustsImageSizeForAccessibilityContentSizeCategory = false
+    open var preferredImageDynamicRange = UIImage.DynamicRange.unspecified
+    open var imageDynamicRange: UIImage.DynamicRange { .standard }
+    /// What a picture takes without what its maker says is beside it
+    private static func room(_ i: UIImage) -> CGSize { i.isSymbolImage ? i.size : CGSize(width: i.size.width - i.alignmentRectInsets.left - i.alignmentRectInsets.right, height: i.size.height - i.alignmentRectInsets.top - i.alignmentRectInsets.bottom) }
+
+    // MARK: One after the other
+    open var animationImages: [UIImage]? { didSet { if runs != nil { stopAnimating() } } }
+    open var highlightedAnimationImages: [UIImage]?
+    /// 0 for a thirtieth of a second each, and over and over
+    open var animationDuration: TimeInterval = 0, animationRepeatCount = 0
+    /// When it began, and which it was that began: a later one has nothing to do with the clock of one before.
+    private var runs: (at: Double, turn: Int)?, turn = 0
+    private var frames: [UIImage]? { isHighlighted ? highlightedAnimationImages ?? animationImages ?? highlightedImage?.images ?? image?.images : animationImages ?? image?.images }
+    private var lasts: Double { let n = animationImages == nil ? shown?.duration ?? 0 : animationDuration; return n > 0 ? n : Double(frames?.count ?? 1) / 30 }
+    open var isAnimating: Bool { runs != nil }
+    open func startAnimating() {
+        guard let all = frames, !all.isEmpty else { return }
+        turn += 1
+        runs = (Frame.time, turn)
+        setNeedsDisplay()
+        step(turn)
+    }
+    open func stopAnimating() { guard runs != nil else { return }; runs = nil; setNeedsDisplay() }
+    private func step(_ own: Int) {
+        guard let all = frames, let r = runs, r.turn == own else { return }
+        let each = lasts / Double(all.count), gone = Frame.time - r.at, times = animationImages == nil ? 0 : animationRepeatCount
+        if times > 0, gone >= lasts * Double(times) - 1e-6 { return stopAnimating() }
+        Frame.after(each - gone.truncatingRemainder(dividingBy: each)) { [weak self] in guard let self, self.runs?.turn == own else { return }; self.setNeedsDisplay(); self.step(own) }
+    }
+    /// The one whose time it is
+    private var now: UIImage? { runs.flatMap { r in frames.map { $0[min($0.count - 1, Int(((Frame.time - r.at) / lasts).truncatingRemainder(dividingBy: 1) * Double($0.count) + 1e-6))] } } }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    private var shown: UIImage? { let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
-    open override var intrinsicContentSize: CGSize { shown?.size ?? super.intrinsicContentSize }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    private var shown: UIImage? { if let now, animationImages != nil { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
+    open override var intrinsicContentSize: CGSize { shown.map(Self.room) ?? super.intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        guard let i = shown else { return }
+        guard let i = now ?? shown else { return }
         // Symbols keep their proportions unless they are to fill the view.
-        let r = place(i.size)
-        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft && i.symbolName.map { Symbol($0).turns } == true
+        guard let r = i.isSymbolImage && !effects.isEmpty ? SymbolEffectConfiguration.rest(effects, place(i.size)) : place(i.size) else { return }
+        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft && (i.flipsForRightToLeftLayoutDirection || i.symbolName.map { Symbol($0).turns } == true)
         if turned { list.save(); list.mirror(in: r) }
         seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor) }
         if turned { list.restore() }
     }
 }
+@_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }
+@_foreign public nonisolated enum UILabelVibrancy: Int, Sendable { case none, automatic }
 @MainActor @preconcurrency open class UILabel: UIView {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
     open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; (plain, rich) = (newValue, nil); resized() } }
@@ -510,14 +592,28 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
     open var numberOfLines = 1 { didSet { resized() } }
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
-    open var adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, preferredMaxLayoutWidth: CGFloat = 0, adjustsFontForContentSizeCategory = false
+    open var adjustsFontSizeToFitWidth = false { didSet { setNeedsDisplay() } }
+    open var minimumScaleFactor: CGFloat = 0 { didSet { setNeedsDisplay() } }
+    open var preferredMaxLayoutWidth: CGFloat = 0 { didSet { if preferredMaxLayoutWidth != oldValue { resized() } } }
+    open var allowsDefaultTighteningForTruncation = false { didSet { setNeedsDisplay() } }
+    open var baselineAdjustment = UIBaselineAdjustment.alignBaselines { didSet { setNeedsDisplay() } }
+    open var lineBreakStrategy: NSParagraphStyle.LineBreakStrategy = .standard { didSet { resized() } }
+    /// Takes the size again that its font has for its text style, whenever people want their words in another.
+    open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
+    private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
+    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
+    /// On a phone nothing shows what was cut off, since no pointer rests on it.
+    open var showsExpansionTextWhenTruncated = false
+    open var preferredVibrancy = UILabelVibrancy.none
     open var isEnabled = true { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (text, nil, .staticText) }
+    /// How words lie that an app gave no look of their own.
+    private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
     private func words(_ width: CGFloat, most: Int? = nil) -> CGSize {
         let numberOfLines = most ?? numberOfLines
-        let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
+        let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])
         if all.length == 0 { return .zero }
-        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font), s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
@@ -538,12 +634,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         guard given.length > 0, r.width > 0 else { return }
         let m = NSMutableAttributedString(attributedString: given), all = NSRange(location: 0, length: m.length)
         // An alignment of the label holds where the text has none of its own.
-        if rich == nil { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode) = (textAlignment, numberOfLines == 1 ? .byWordWrapping : lineBreakMode == .byCharWrapping ? .byCharWrapping : .byWordWrapping); m.addAttribute(.paragraphStyle, value: p, range: all) }
-        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font)
+        if rich == nil { m.addAttribute(.paragraphStyle, value: style, range: all) }
+        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true }
         if adjustsFontSizeToFitWidth, t.truncated, rich == nil {
             let least = minimumScaleFactor > 0 ? minimumScaleFactor : 0.05
             var k: CGFloat = 1
-            while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) }
+            while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true } }
         }
         // One line begins on a whole px.
         let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px).rounded() / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
@@ -568,7 +664,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
         // The first line stands by the top of the label and the last one by its bottom, whatever more room there is; each on a whole px.
-        let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font), px = max(1, traitCollection.displayScale)
+        let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any, .paragraphStyle: style]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font) { $0.isLabel = true }, px = max(1, traitCollection.displayScale)
         guard let one = l.lines.first, let end = l.lines.last else { return (last ? 1 : 0, 0) }
         let low = (end.baseline * px).rounded() / px
         return last ? (1, low - (l.size.height * px - 0.001).rounded(.up) / px) : (0, l.lines.count == 1 ? low : ((low - end.baseline + one.baseline) * px).rounded() / px)
@@ -598,7 +694,7 @@ extension UIFont {
     open var effect: UIVisualEffect? { didSet { setNeedsDisplay() } }
     public let contentView = UIView()
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); coder.nib?.read(self) }
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, n = min(layer.cornerRadius, bounds.width / 2, bounds.height / 2)

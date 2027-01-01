@@ -26,9 +26,11 @@ final class Hairline: UIView {
     /// Says when what is in it may need another height.
     final class Room: UIView { weak var cell: UITableViewCell?; override func grew() { cell?.sizes() } }
     private let room = Room()
-    public let reuseIdentifier: String?
+    public internal(set) var reuseIdentifier: String?
     public var contentView: UIView { room }
     private let style: CellStyle
+    /// What a tap on it, or on the button at its end, leads to in a storyboard
+    var leads: BoardSegue?, asks: BoardSegue?
     public init(style: CellStyle, reuseIdentifier r: String?) {
         (self.style, reuseIdentifier) = (style, r)
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
@@ -45,7 +47,16 @@ final class Hairline: UIView {
         addSubview(room)
         isOpaque = false
     }
-    public required init?(coder: NSCoder) { unready("a cell out of a nib") }
+    public required init?(coder: NSCoder) {
+        (style, reuseIdentifier) = (coder.nib?.cellStyle ?? .default, coder.nib?.at["reuseIdentifier"])
+        super.init(coder: coder)
+        room.cell = self
+        room.frame = bounds
+        addSubview(room)
+        isOpaque = false
+        coder.nib?.read(self)
+    }
+    func takes(_ w: UILabel?, _ m: UILabel?, _ p: UIImageView?) { (words, more, picture) = (w, m, p) }
     open func prepareForReuse() {}
 
     // MARK: Words and picture
@@ -123,8 +134,7 @@ final class Hairline: UIView {
         guard isStale else { return }
         isStale = false
         let s = configurationState
-        updateConfiguration(using: s)
-        configurationUpdateHandler?(self, s)
+        hears(.configuration, { ($0 as! UITableViewCell).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) }
     }
     open override func traitCollectionDidChange(_ was: UITraitCollection?) { super.traitCollectionDidChange(was); setNeedsUpdateConfiguration() }
 
@@ -348,7 +358,8 @@ final class Hairline: UIView {
         var at = hasHandle ? w - 64 : w - 20
         if let v = edits ? editingAccessoryView : accessoryView, v.superview === self {
             let s = v.frame.size
-            put(v, CGRect(x: at - s.width, y: snap((h - s.height) / 2), width: s.width, height: s.height))
+            // Over the line under the row
+            put(v, CGRect(x: at - s.width, y: snap((h - 1 / px - s.height) / 2), width: s.width, height: s.height))
             (end, held) = (at - s.width, true)
         }
         for e in ends {
@@ -487,14 +498,15 @@ extension Looks {
 // MARK: Over and under a section
 
 @MainActor @preconcurrency open class UITableViewHeaderFooterView: UIView {
-    public let reuseIdentifier: String?, contentView = UIView()
+    public internal(set) var reuseIdentifier: String?
+    public let contentView = UIView()
     public init(reuseIdentifier r: String?) {
         reuseIdentifier = r
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 28))
         addSubview(contentView)
         isOpaque = false
     }
-    public required init?(coder: NSCoder) { unready("a header out of a nib") }
+    public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); sendSubviewToBack(contentView); isOpaque = false }
     open func prepareForReuse() {}
     weak var table: UITableView?
     /// Whether it is under the section, and whether the table made it, for a title.
@@ -540,7 +552,7 @@ extension Looks {
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
     open override func layoutSubviews() {
         super.layoutSubviews()
-        if isStale { isStale = false; let s = configurationState; updateConfiguration(using: s); configurationUpdateHandler?(self, s) }
+        if isStale { isStale = false; let s = configurationState; hears(.configuration, { ($0 as! UITableViewHeaderFooterView).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) } }
         backgroundView?.frame = bounds
         arrange()
     }

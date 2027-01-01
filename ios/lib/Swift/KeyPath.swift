@@ -33,6 +33,8 @@ class AnyKeyPath: Hashable, CustomDebugStringConvertible {
     }
     // The name of the last property, for those who look things up by it
     var _name: String { return _parts.last?.name ?? "self" }
+    // The names of all of them, `author.name`
+    var _path: String { return _parts.isEmpty ? "self" : _parts.filter { $0.what >= 0 }.map { $0.name }.joined(separator: ".") }
 }
 class PartialKeyPath<Root>: AnyKeyPath {
     override class var rootType: Any.Type { return Root.self }

@@ -36,7 +36,10 @@ private enum Associations {
         withExtendedLifetime(held) {}
     }
 }
-private func place(_ object: Any) -> Int { Int(bitPattern: Unmanaged.passUnretained(object as AnyObject).toOpaque()) }
+private func place(_ object: Any) -> Int {
+    guard type(of: object) is AnyClass else { unready("what is associated with a \(type(of: object)), which is no object") }
+    return Int(bitPattern: Unmanaged.passUnretained(object as AnyObject).toOpaque())
+}
 
 public func objc_setAssociatedObject(_ object: Any, _ key: UnsafeRawPointer, _ value: Any?, _ policy: objc_AssociationPolicy) {
     let at = place(object), new = value.map { Associated($0, policy) }

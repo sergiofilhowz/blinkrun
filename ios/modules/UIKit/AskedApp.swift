@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 @_spi(Modules) import QuartzCore
 
 // An app that a test of the interface has opened: another process, which asks what is on the screen and has fingers and keys do
@@ -85,7 +86,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         func one() -> Thing? { n.first.flatMap { Int($0) < seen.count ? seen[Int($0)] : nil } }
         switch word {
         case "see":
-            let root = Thing.app()
+            let root = rest == "board" ? Thing.board() : Thing.app()
             seen = []
             var out: [UInt8] = []
             root.write(0, &out, &seen)
@@ -93,6 +94,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         case "rest": waits = (CACurrentMediaTime(), CACurrentMediaTime()); return
         case "state": return answer("\(UIApplication.shared.applicationState.rawValue)")
         case "hit": if let p = one()?.hit() { return answer("\(Double(p.x)) \(Double(p.y))") }
+        case "over": return answer(one()?.over ?? "")
         case "show": return answer(one()?.reveal() == true ? "1" : "0")
         case "part": if let p = one()?.part_ { return answer("\(Double(p))") }
         case "wheel": return answer(one()?.turnWheel(to: rest.split(separator: " ", maxSplits: 1).last.map(String.init) ?? "") == true ? "1" : "0")
@@ -121,9 +123,16 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             var flags: UIKeyModifierFlags = []
             for (bit, flag) in [(1, UIKeyModifierFlags.alphaShift), (2, .shift), (4, .control), (8, .alternate), (16, .command)] where held & bit != 0 { flags.insert(flag) }
             press(letters, flags)
+        // What a test and the app tell each other, and what the app says of how long things took
+        case "note": _DarwinNotes.post(rest, here: true)
+        case "noted": return answer(_DarwinNotes.posted.map { "\($0.value) \($0.key)" }.joined(separator: "\n"))
+        case "signposts":
+            let of = rest.components(separatedBy: "\u{1F}")
+            return answer(of.count == 3 ? _Signposts.intervals(of[0], of[1], of[2]).map { "\($0.0) \($0.1)" }.joined(separator: "\n") : "")
         case "home": UIApplication.shared.go(away: true)
         case "back": UIApplication.shared.go(away: false)
         case "look": UIScreen.main.style = rest == "dark" ? .dark : .light
+        case "place": _WhereItIs.say(rest)
         case "turn": if let o = UIDeviceOrientation(rawValue: Int(n.first ?? 1)) { Turning.hold(o) }
         case "open": if let u = URL(string: rest) { UIApplication.shared.take(u) }
         default: break

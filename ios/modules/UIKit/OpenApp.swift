@@ -46,6 +46,14 @@ import CoreGraphics
         defer { _ = (copies, eye) }
         while true { RunLoop.main.run(until: .distantFuture) }
     }
+    /// What there is to look at until the app has a picture of its own
+    static func launch() {
+        guard isLive, let w = BoardLaunch.window() else { return }
+        w.isHidden = false
+        let list = UIScreen.main.list(scale: UIScreen.main.scale), size = Phone.current.screen
+        list.show(width: Int((size.width * UIScreen.main.scale).rounded()), height: Int((size.height * UIScreen.main.scale).rounded()))
+        w.isHidden = true
+    }
     private static var due = 0.0, isWoken = false, looks = false
     private static func look() {
         guard free, !looks else { return }
@@ -229,11 +237,12 @@ import CoreGraphics
             let until = CACurrentMediaTime() + 10
             while true { do { _ = try place(of: rest); return } catch { if CACurrentMediaTime() > until { throw error }; wait(0.05) } }
         case "look": UIScreen.main.style = rest == "dark" ? .dark : .light
+        case "place": _WhereItIs.say(rest)
         case "turn":
             guard let o = ["left": UIDeviceOrientation.landscapeLeft, "right": .landscapeRight, "up": .portrait][rest] else { throw Lost(description: "turn left, right or up") }
             Turning.hold(o)
         case "shot": write(to: rest); return
-        default: throw Lost(description: "a step is tap, double, hold, swipe, drag, type, key, wait, look, turn or shot")
+        default: throw Lost(description: "a step is tap, double, hold, swipe, drag, type, key, wait, look, turn, place or shot")
         }
         settle(0.15, most: 3)
     }

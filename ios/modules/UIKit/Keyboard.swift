@@ -9,6 +9,8 @@ import CoreGraphics
     public static var isOn = ProcessInfo.processInfo.environment["BLINKRUN_IOS_KEYS"] != "off" { didSet { if oldValue != isOn { update() } } }
     /// Over all other windows, while there is something in it.
     public private(set) static var window: UIWindow?
+    /// What the app has over the keys
+    static var over: UIView? { stand.over }
     /// Where it begins in a window, with what the app has over the keys.
     public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY, end) : end }
     /// Whoever had the focus may be gone with its window.
@@ -28,7 +30,9 @@ import CoreGraphics
         guard moves == 0 else { return }
         let first = (at?.isHidden == false ? at?.first : nil) ?? UIWindow.seen.reversed().lazy.compactMap(\.first).first
         guard again || first !== holder || first != nil else { return }
+        let goesOn = first != nil && first !== holder
         holder = first
+        defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() } }
         let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first(where: { _ in true }) }
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
@@ -83,7 +87,9 @@ private final class Glass: UIWindow {
 /// What stands at the bottom of the keyboard's window: the keys, or the app's own view in their place, and over them what the app wants there.
 private final class Stand: UIView {
     let keys = KeysView(), ears = Ears()
-    private var own: UIView?, over: UIView?
+    private var own: UIView?
+    private(set) var over: UIView?
+    override var part: AskedPart? { AskedPart(nil, subviews.filter { $0 !== over }) }
     init() { super.init(frame: .zero); ears.keys = keys }
     required init?(coder: NSCoder) { unready() }
     func fill(own: UIView?, over: UIView?) {
@@ -147,7 +153,7 @@ final class KeysView: UIView {
         return i + 1 < all.count && all[i + 1].isSecureTextEntry
     }
     /// Words are guessed over the keys, or nothing: a field that wants no correction keeps the row, and one for plain letters has none.
-    private var hasRow: Bool { !isPad && !(kind == .asciiCapable && input?.autocorrectionType == .no) }
+    private var hasRow: Bool { !isPad && Menus.list == nil && !(kind == .asciiCapable && input?.autocorrectionType == .no) }
     var high: CGFloat { lies ? isPad ? 171 : hasRow ? 224 : 182 : isPad ? 302 : hasRow ? 328 : 301 }
     /// The phone lies on its side: the keys are wide and low.
     private var lies: Bool { Phone.current.isLying }
@@ -441,6 +447,9 @@ final class KeysView: UIView {
         func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false, enabled: Bool = true) -> AskedPiece { AskedPiece(self, kind, label, name: name, cell(k.r), enabled: enabled, selected: selected) }
         // Between keys there is nothing for a finger: each goes on until the next begins.
         let left: CGFloat = isPad ? lies ? 0 : 0.333 : 2, right: CGFloat = isPad ? lies ? 6 : 6.333 : 4, up: CGFloat = isPad ? 0 : 1
+        // The button of the voice, under the keys, has words that are empty. It is there twice, or once and off where nothing is dictated.
+        func voice(_ r: CGRect, _ enabled: Bool) -> AskedPiece { AskedPiece(self, .button, "Dictate", name: "dictation", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)], enabled: enabled) }
+        let low = CGRect(x: bounds.width - 76.563, y: bounds.height - (lies ? 65.634 : 68.634), width: 68.085, height: 68.735)
         func cell(_ r: CGRect) -> CGRect {
             let next = all.lazy.map(\.r).filter { $0.minY == r.minY && $0.minX > r.minX }.map(\.minX).min()
             let end = next.flatMap { $0 - r.maxX < 8 ? $0 - left : nil } ?? r.maxX + right
@@ -454,21 +463,52 @@ final class KeysView: UIView {
             case .write(let s): one = piece(k, .key, s)
             case .shift: one = piece(k, .button, "shift", "shift", selected: shift != .off)
             case .delete: one = piece(k, .key, isPad ? "Delete" : "delete", isPad ? nil : "delete")
+            case .plane where kind == .phonePad: one = piece(k, .key, "Shift")
             case .plane(let p): one = p == .letters || plane == .letters ? piece(k, .key, p == .letters ? "letters" : "numbers", "more") : piece(k, .button, p == .more ? "symbols" : "numbers", "shift")
             case .enter:
                 let name = Self.names[input?.returnKeyType ?? .default] ?? "Return"
-                one = piece(k, .button, name.lowercased(), name == "Next" ? "Next:" : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
+                one = piece(k, .button, name.lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
             case .space: one = piece(k, .key, "space", "space")
             case .emoji: one = piece(k, .button, "Emoji", "emoji")
-            case .talk: beside.append(piece(k, .button, "Dictate", "dictation")); continue
-            case .word: beside.append(piece(k, .other, k.label)); continue
+            case .talk: beside += [voice(low, true), voice(low, true)]; continue
+            case .word: continue
             }
             if case .emoji = k.does {} else { whole = whole.union(cell(k.r)) }
             keys.append(one)
         }
         guard !whole.isNull else { return nil }
+        if isSecret || isPad || kind == .URL && plane == .letters { beside.append(voice(low, false)) }
+        let top = CGRect(x: 0, y: whole.minY - 7, width: 0, height: 0)
+        func at(_ k: NSObject) -> CGRect { (k as! AskedPiece).part!.frame! }
+        keys.sort { let a = at($0), b = at($1); return abs(a.minY - b.minY) < 8 ? a.minX < b.minX : a.minY < b.minY }
+        if isPad, !lies, kind != .phonePad, kind != .decimalPad, let zero = keys.firstIndex(where: { ($0 as! AskedPiece).accessibilityLabel == "0" }) {
+            // Nothing is beside the zero, and is a key all the same.
+            let r = convert(at(keys[zero]), from: nil)
+            keys.insert(AskedPiece(self, .key, "", CGRect(x: 4.667, y: r.minY, width: r.minX - 4.667, height: r.height)), at: zero)
+        } else if !isPad, !lies {
+            // The letters of each of the three rows have something without a size at both their ends.
+            var out: [NSObject] = []
+            for (i, one) in keys.enumerated() {
+                let row = at(one).minY, writes = { (k: NSObject) in (k as! AskedPiece).part!.kind == .key && k.accessibilityLabel?.count == 1 || k.accessibilityLabel == "ampersand" }
+                func edge(_ n: Int) -> Bool { !keys.indices.contains(n) || abs(at(keys[n]).minY - row) > 8 || !writes(keys[n]) }
+                let third = row < at(keys[0]).minY + 120 && writes(one)
+                if third, edge(i - 1) { out.append(AskedPiece(self, .key, "Padding-Left", top)) }
+                out.append(one)
+                if third, edge(i + 1) { out.append(AskedPiece(self, .key, "Padding-Right", top)) }
+            }
+            keys = out
+        }
         let r = lies ? CGRect(x: bounds.midX - 362, y: bounds.height - (isPad ? 171 : 180), width: 724, height: isPad ? 168 : 177) : CGRect(x: 0, y: whole.minY - 7, width: bounds.width, height: whole.height + (isPad ? 11 : 10))
-        return AskedPart(.other, [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys, byPlace: true)])] + beside)
+        // The words over the keys are three buttons, whether they say anything or not.
+        var guesses: [NSObject] = []
+        if hasRow {
+            let row = CGRect(x: lies ? bounds.midX - 362 : 0, y: 0, width: lies ? 724 : bounds.width, height: 44), third = row.width / 3
+            let all = isLogin ? [AskedPiece(self, .button, "Passwords", row.insetBy(dx: 30, dy: 0), in: [AskedPiece(self, .image, nil, name: "kb-autofill-key", CGRect(x: row.midX - 50.5, y: 14, width: 13, height: 23))])]
+                : words.enumerated().map { i, s in AskedPiece(self, .button, s, CGRect(x: row.minX + CGFloat(i) * third, y: 0, width: third, height: 44)) }
+            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: [AskedPiece(self, .scrollView, nil, row), AskedPiece(self, .other, "Typing Predictions", row, in: all)])
+            guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [page])]
+        }
+        return AskedPart(.other, guesses + [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])] + beside)
     }
     /// Each key is heard and found by its name.
     override var accessibilityElements: [Any]? {

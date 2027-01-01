@@ -2,6 +2,7 @@ import ios::plist
 import std
 import std::fs
 import std::path
+import std::unicode
 
 // What there is to compile, whoever wrote it down: an Xcode project or a Package.swift.
 
@@ -53,6 +54,8 @@ pub struct Module {
     // `-default-isolation MainActor`
     pub main: bool,
     pub language: [2]u32,
+    // The oldest system that it is made for, "17.0"; empty where nothing says so
+    pub oldest: String,
     // What is in C, how it is compiled, where Swift finds its headers, and which others it calls
     pub c_files: List<String>,
     pub c_flags: List<String>,
@@ -78,6 +81,7 @@ pub fn Module.of(name: String) Module {
         words: List<String>.new(),
         main: false,
         language: [5, 0],
+        oldest: "",
         c_files: List<String>.new(),
         c_flags: List<String>.new(),
         headers: "",
@@ -161,6 +165,23 @@ fn entries(folder: String, io: std::Io) List<fs::DirEntry> {
     return out
 }
 
+// A Mac's disk doesn't tell `a` from `A`, so what a project says may be written otherwise than what
+// is there: the path as it is here, or as it was when nothing is like it.
+fn as_it_is(at: String, io: std::Io) String {
+    let found: ?fs::Stat!std::IoError = fs::stat(at, io)
+    if (found.error == null && found != null) || !at.starts_with("/") || at == "/" {
+        return at.clone()
+    }
+    let around: String = as_it_is(path::dirname(at), io)
+    let name: String = unicode::lower(path::basename(at))
+    for one in entries(around, io) {
+        if unicode::lower(one.name) == name {
+            return "${around.trim_suffix("/")}/${one.name}"
+        }
+    }
+    return at.clone()
+}
+
 fn is_folder(at: String, io: std::Io) bool {
     let found: ?fs::Stat!std::IoError = fs::stat(at, io)
     if found.error != null || found == null {
@@ -178,13 +199,14 @@ fn is_file(at: String, io: std::Io) bool {
 }
 
 // Folders that are one thing, with a name of their own
-const WHOLE: [9]String = [
+const WHOLE: [10]String = [
     ".lproj",
     ".bundle",
     ".xcassets",
     ".icon",
     ".docc",
     ".xcdatamodeld",
+    ".xcdatamodel",
     ".xcmappingmodel",
     ".framework",
     ".xcframework",
@@ -245,8 +267,8 @@ pub fn info_xml(info: Map<String, plist::Value>) String {
     return plist::Value.Dict{ members: info.clone() }.xml()
 }
 
-// The project in a folder, or the one that is named: a `.xcodeproj`, the `Package.swift` beside
-// one, or a `.xcworkspace` that has one. Without one, a package.
+// The project in a folder, or the one that is named: a `.xcodeproj`, or a `.xcworkspace` that has
+// one. Without one, a package, which its `Package.swift` names where there is a project beside it.
 pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan!ProjectError {
     let here: String!std::IoError = fs::cwd(io)
     if here.error != null {
@@ -256,11 +278,11 @@ pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan
     if whole.ends_with(".xcodeproj") {
         return try read_xcode(whole, wanted, configuration, io)
     }
-    if path::basename(whole) == "Package.swift" && wanted == "" {
-        return try read_package(path::dirname(whole).clone(), io)
-    }
     if whole.ends_with(".xcworkspace") {
         return try read_workspace(whole, wanted, configuration, io)
+    }
+    if whole.ends_with("/Package.swift") && is_file(whole, io) {
+        return try read_package(path::dirname(whole), io)
     }
     let workspace: String = workspace_in(whole, io)
     if workspace != "" {

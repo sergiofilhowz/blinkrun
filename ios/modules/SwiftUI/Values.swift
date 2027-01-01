@@ -50,6 +50,8 @@ private enum EndX: AlignmentID { static func defaultValue(in d: ViewDimensions) 
 private enum MiddleY: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
 private enum EndY: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
 private enum FirstLine: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
+/// The middle of the first line of words; of what has none its own.
+enum FirstMiddle: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
 private enum LastLine: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
 public struct HorizontalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let leading = Self(Start.self), center = Self(MiddleX.self), trailing = Self(EndX.self), listRowSeparatorLeading = Self(Start.self) }
 public struct VerticalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let top = Self(Start.self), center = Self(MiddleY.self), bottom = Self(EndY.self), firstTextBaseline = Self(FirstLine.self), lastTextBaseline = Self(LastLine.self) }
@@ -127,7 +129,8 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
             return Self(lms: (x.0 + (y.0 - x.0) * k, x.1 + (y.1 - x.1) * k, x.2 + (y.2 - x.2) * k), o)
         }
     }
-    indirect enum Own: Hashable, Sendable { case ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(String, String), accent }
+    indirect enum Own: Hashable, Sendable { case ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(NamedColor), accent }
+    struct NamedColor: Hashable, Sendable, CustomStringConvertible { let name: String, bundle: Bundle?; var description: String { "NamedColor(name: \"\(name)\", bundle: \(bundle.map { "Optional(\($0))" } ?? "nil"))" } }
     let own: Own
     init(_ own: Own) { self.own = own }
     public init(_ c: UIColor) { own = .ui(c) }
@@ -135,8 +138,8 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
     public init(cgColor: CGColor) { own = .ui(UIColor(cgColor: cgColor)) }
     public init(_ c: CGColor) { self.init(cgColor: c) }
     public init(_ r: Resolved) { own = .fixed(r) }
-    public init(_ name: String, bundle: Bundle? = nil) { own = .named(name, (bundle ?? .main).bundlePath) }
-    public init(_ r: ColorResource) { own = .named(r.name, r.bundle.bundlePath) }
+    public init(_ name: String, bundle: Bundle? = nil) { own = .named(NamedColor(name: name, bundle: bundle)) }
+    public init(_ r: ColorResource) { own = .named(NamedColor(name: r.name, bundle: r.bundle)) }
     public init(_ space: RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1) { own = .fixed(Resolved(colorSpace: space, red: Float(red), green: Float(green), blue: Float(blue), opacity: Float(opacity))) }
     public init(_ space: RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) { self.init(space, red: white, green: white, blue: white, opacity: opacity) }
     public init(hue: Double, saturation: Double, brightness: Double, opacity: Double = 1) { own = .ui(UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: opacity)) }
@@ -150,12 +153,12 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
             return Resolved(red: Float(v.red), green: Float(v.green), blue: Float(v.blue), opacity: Float(v.alpha))
         case .faded(let c, let o): var r = c.resolve(in: e); r.opacity *= Float(o); return r
         case .mixed(let a, let b, let t): return Resolved.between(a.resolve(in: e), b.resolve(in: e), Float(t))
-        case .named(let name, let bundle): return Color(Bundle(path: bundle).flatMap { Catalogue.of($0).colour(name) } ?? .clear).resolve(in: e)
+        case .named(let n): return Color(Catalogue.of(n.bundle).colour(n.name) ?? .clear).resolve(in: e)
         case .accent: return Color(Catalogue.accent ?? .systemBlue).resolve(in: e)
         }
     }
     public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }
-    public var description: String { "\(own)" }
+    public var description: String { if case .named(let n) = own { "\(n)" } else { "\(own)" } }
     public var gradient: AnyGradient { AnyGradient(own: Gradient(colors: [self]), soft: true) }
     public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1), primary = Color(UIColor.label), secondary = Color(UIColor.secondaryLabel), accentColor = Color(.accent)
     public static let red = Color(UIColor.systemRed), orange = Color(UIColor.systemOrange), yellow = Color(UIColor.systemYellow), green = Color(UIColor.systemGreen), mint = Color(UIColor.systemMint), teal = Color(UIColor.systemTeal), cyan = Color(UIColor.systemCyan), blue = Color(UIColor.systemBlue), indigo = Color(UIColor.systemIndigo), purple = Color(UIColor.systemPurple), pink = Color(UIColor.systemPink), brown = Color(UIColor.systemBrown), gray = Color(UIColor.systemGray)
@@ -212,8 +215,24 @@ public struct AngularGradient: Basic, ShapeStyle, Sendable {
     public init(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(stops: stops), center: center, angle: angle) }
     public init(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) { self.init(gradient: Gradient(colors: colors), center: center, startAngle: startAngle, endAngle: endAngle) }
 }
-extension ShapeStyle where Self == LinearGradient { public static func linearGradient(_ g: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(gradient: g, startPoint: startPoint, endPoint: endPoint) }; public static func linearGradient(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(colors: colors, startPoint: startPoint, endPoint: endPoint) } }
-extension ShapeStyle where Self == RadialGradient { public static func radialGradient(_ g: Gradient, center: UnitPoint = .center, startRadius: CGFloat = 0, endRadius: CGFloat) -> Self { Self(gradient: g, center: center, startRadius: startRadius, endRadius: endRadius) } }
+extension ShapeStyle where Self == LinearGradient {
+    public static func linearGradient(_ g: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(gradient: g, startPoint: startPoint, endPoint: endPoint) }
+    public static func linearGradient(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(colors: colors, startPoint: startPoint, endPoint: endPoint) }
+    public static func linearGradient(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(stops: stops, startPoint: startPoint, endPoint: endPoint) }
+}
+extension ShapeStyle where Self == RadialGradient {
+    public static func radialGradient(_ g: Gradient, center: UnitPoint = .center, startRadius: CGFloat = 0, endRadius: CGFloat) -> Self { Self(gradient: g, center: center, startRadius: startRadius, endRadius: endRadius) }
+    public static func radialGradient(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) -> Self { Self(colors: colors, center: center, startRadius: startRadius, endRadius: endRadius) }
+    public static func radialGradient(stops: [Gradient.Stop], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) -> Self { Self(stops: stops, center: center, startRadius: startRadius, endRadius: endRadius) }
+}
+extension ShapeStyle where Self == AngularGradient {
+    public static func angularGradient(_ g: Gradient, center: UnitPoint = .center, startAngle: Angle, endAngle: Angle) -> Self { Self(gradient: g, center: center, startAngle: startAngle, endAngle: endAngle) }
+    public static func angularGradient(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self { Self(colors: colors, center: center, startAngle: startAngle, endAngle: endAngle) }
+    public static func angularGradient(stops: [Gradient.Stop], center: UnitPoint, startAngle: Angle, endAngle: Angle) -> Self { Self(gradient: Gradient(stops: stops), center: center, startAngle: startAngle, endAngle: endAngle) }
+    public static func conicGradient(_ g: Gradient, center: UnitPoint = .center, angle: Angle = .zero) -> Self { Self(gradient: g, center: center, angle: angle) }
+    public static func conicGradient(colors: [Color], center: UnitPoint, angle: Angle = .zero) -> Self { Self(colors: colors, center: center, angle: angle) }
+    public static func conicGradient(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) -> Self { Self(stops: stops, center: center, angle: angle) }
+}
 public struct ImagePaint: ShapeStyle { let image: Image, rect: CGRect, scale: CGFloat; public init(image: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) { (self.image, rect, self.scale) = (image, sourceRect, scale) } }
 extension ShapeStyle where Self == ImagePaint { public static func image(_ i: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> Self { Self(image: i, sourceRect: sourceRect, scale: scale) } }
 public enum BlendMode: Hashable, Sendable { case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity, sourceAtop, destinationOver, destinationOut, plusDarker, plusLighter }

@@ -47,7 +47,7 @@ pub fn (p: mut GlyphPoints)->clear() {
 fn (f: Face).glyph_table(glyph: u32) Table {
     let b: []u8 = f.bytes()
     let from: usize
-    let to: usize
+    var to: usize = 0
     if glyph >= f.glyph_count {
         return Table{ .. }
     }
@@ -58,7 +58,11 @@ fn (f: Face).glyph_table(glyph: u32) Table {
         from = usize(be16(b, f.loca.at + usize(glyph) * 2)) * 2
         to = usize(be16(b, f.loca.at + usize(glyph) * 2 + 2)) * 2
     }
-    if to <= from || to > f.glyf.len {
+    // As FreeType has it: what ends before it begins goes on to the end of all.
+    if to < from || to > f.glyf.len {
+        to = f.glyf.len
+    }
+    if to <= from {
         return Table{ .. }
     }
     return Table{ at: f.glyf.at + from, len: to - from }

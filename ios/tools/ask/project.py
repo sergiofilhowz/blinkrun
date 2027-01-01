@@ -3,11 +3,12 @@ ours. It runs on both machines, so it keeps to Python 3.9."""
 import json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized"}
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together"}
 SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
          "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
 NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
                "answer", "ours", "diff"}
+MOST = 12  # cases in one launch
 
 
 class Wrong(Exception):
@@ -27,6 +28,52 @@ def write(path, text):
             f.write(text)
 
 
+def limit(s):
+    """Seconds for a case. What takes longer stands in everybody's way."""
+    return min(300.0, float(s.get("limit", 60)))
+
+
+def finish(q, out, more=False):
+    """Takes away what only was there to get along with each other, but for how each case went if there's `more` to come. Gives the cases that have no answer, and writes down how each went."""
+    went = {}
+    notes = os.path.join(out, "asked.cases")
+    if os.path.exists(notes):
+        for l in read(notes).splitlines():
+            went[l.split(":")[0]] = l
+        write(os.path.join(out, "cases.txt"), "\n".join(went.get(c, c + ": nothing came of it") for c, _ in q.cases) + "\n")
+    for f in os.listdir(out):
+        if f.startswith("asked.") and not (more and f == "asked.cases") or f.endswith((".done", ".over", ".shown")):
+            os.unlink(os.path.join(out, f))
+    return [c for c, _ in q.cases if ": answered" not in went.get(c, "")]
+
+
+def join(old, new, again):
+    """The answers to the cases that were asked again, in `new`, get the rest from the `old` answer."""
+    notes = lambda d: dict((l.split(":")[0], l) for l in read(os.path.join(d, "cases.txt")).splitlines()) if os.path.exists(os.path.join(d, "cases.txt")) else {}
+    had, got = notes(old), notes(new)
+    all = list(had) + [c for c in got if c not in had]
+    for f in sorted(os.listdir(old)):
+        to, at = os.path.join(new, f), os.path.join(old, f)
+        whose = max((c for c in all + again if re.match(re.escape(c) + r"[.-]", f)), key=len, default=None)
+        if f in ("tests.txt", "log.txt", "crash.txt") and os.path.exists(to):
+            write(to, read(at) + "\n--- asked again: %s\n\n" % ", ".join(again) + read(to))
+        elif whose not in again and f not in ("cases.txt", "failed.txt") and not os.path.exists(to):
+            shutil.move(at, to)
+    if all and not (os.path.exists(os.path.join(new, "failed.txt")) and not got):  # it didn't even compile
+        now = dict(had, **got)
+        write(os.path.join(new, "cases.txt"), "\n".join(now[c] for c in all) + "\n")
+        missing = [c for c in all if ": answered" not in now[c]]
+        if missing:
+            write(os.path.join(new, "failed.txt"), "no answer, or not all of it, came of: %s\ncases.txt, tests.txt, log.txt and crash.txt may say why\n" % ", ".join(missing))
+        elif os.path.exists(os.path.join(new, "failed.txt")):
+            os.unlink(os.path.join(new, "failed.txt"))
+
+
+def allowed(cases):
+    """Seconds for a launch, if all goes as badly as it may."""
+    return sum(limit(s) for _, s in cases) + 30 * len(cases) + 30
+
+
 def split(s):
     """At the commas that aren't in brackets."""
     parts, depth = [""], 0
@@ -39,8 +86,15 @@ def split(s):
     return [p.strip() for p in parts if p.strip()]
 
 
+STATE = re.compile(r"""\b(?:static|class)\s+(?:private\(set\)\s+)?var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*=          # what a type keeps
+    | ^(?:(?:@\w+(?:\([^)]*\))?|private|fileprivate|nonisolated(?:\(unsafe\))?|public|weak)\s+)*var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*(?:=|$)   # what the file keeps
+    | \bstatic\s+let\s+\w+(?:\s*:\s*\w+)?\s*=\s*[A-Z]\w*\(\)                                   # an object that all share
+    | \bstatic\s+let\b[^\n{]*\bAsk\.name\b | ^(?:\w+\s+)*let\b[^\n]*\bAsk\.name\b                # which case it is, for good
+    | \b(?:fatalError|exit|abort|preconditionFailure)\(""", re.M | re.X)
+
+
 class Question:
-    def __init__(self, folder):
+    def __init__(self, folder, asked=False):
         self.folder, self.name = folder, os.path.basename(os.path.normpath(folder))
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", self.name):
             raise Wrong("a question's name has letters, digits and hyphens only, and begins with a letter: " + self.name)
@@ -65,7 +119,7 @@ class Question:
                 break
             head.append(line.lstrip("/").strip())
         self.take(head)
-        self.sources = sorted(f for f in os.listdir(folder) if f not in NOT_SOURCES and not f.startswith("."))
+        self.sources = sorted(f for f in os.listdir(folder) if f not in NOT_SOURCES and not f.startswith(".") and not f.endswith((".txt", ".md", ".orig", "~")))
         for f in self.sources:
             if os.path.isdir(os.path.join(folder, f)) or not f.endswith((".swift", ".m", ".mm", ".h", ".c", ".cpp", ".metal")):
                 raise Wrong(f + ": sources lie beside Question.swift, all else belongs into Resources/ or Packages/")
@@ -97,8 +151,20 @@ class Question:
             self.cases.append((m.group(1), own))
         if len({n.lower() for n, _ in self.cases}) < len(self.cases):
             raise Wrong("two cases have the same name")
+        # With only.txt some cases are asked again, and the answer that is there gets theirs.
+        at = os.path.join(folder, "only.txt")
+        self.only = re.findall(r"[\w-]+", read(at)) if os.path.exists(at) else []
+        strange = [c for c in self.only if c not in [n for n, _ in self.cases]]
+        if strange:
+            raise Wrong("only.txt names what is no case: " + ", ".join(strange))
+        if asked and self.only:
+            self.cases = [(n, s) for n, s in self.cases if n in self.only]
+            self.has["Tests"] = self.has["UITests"] = False
         for _, s in self.cases:
             self.arguments(s), float(s.get("settle", 1.5)), float(s.get("limit", 60))
+        # Cases share a launch if nothing of one can be left over for the next, or if their author says that nothing is.
+        self.together = len(self.cases) > 1 and self.kind != "app" and "apart" not in self.settings and (
+            "together" in self.settings or not self.has["Ask"] and not STATE.search(code))
         self.packages = []
         at = os.path.join(folder, "Packages")
         for p in sorted(os.listdir(at)) if os.path.isdir(at) else []:
@@ -127,6 +193,19 @@ class Question:
             all += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + SIZES[s["text"]]]
         return all + s.get("args", "").split()
 
+    def launches(self):
+        """How often the app is opened, and with which cases: those that ask for the same phone can share one. Each is a test: its name, the cases, seconds."""
+        all = []
+        for c, s in self.cases:
+            phone = (self.arguments(s), "dark" in s, s.get("turn", ""))
+            one = next((x for x in all if x[0] == phone and len(x[1]) < MOST), None) if self.together else None
+            if one:
+                one[1].append((c, s))
+            else:
+                all.append((phone, [(c, s)]))
+        each = 2.2 if self.shows else 1.0
+        return [("test_" + cs[0][0].replace("-", "_") + ("_and_%d" % (len(cs) - 1) if len(cs) > 1 else ""), cs, 4 + sum(each + float(s.get("settle", 0)) + self.has["Ask"] * 2 for _, s in cs)) for _, cs in all]
+
     def names(self):
         """What can't be there twice in one project."""
         return {n.lower() for p, products, targets in self.packages for n in [p] + products + targets} if not self.project else set()
@@ -135,20 +214,21 @@ class Question:
         """How long it will take at Apple's, more or less."""
         if self.project:
             return float(self.settings.get("limit", 240))
-        return 6 + len(self.cases) * (9 if self.shows or self.has["Ask"] else 6) + 15 * self.has["Tests"] + 25 * self.has["UITests"]
+        return 2 + sum(t for _, _, t in self.launches()) + 15 * self.has["Tests"] + 25 * self.has["UITests"]
 
 
 def swift(s):
     return json.dumps(s, ensure_ascii=False).replace("\\/", "/")
 
 
-def asking(q, case, s):
-    parts = ["question: " + swift(q.name), "bundle: " + swift(q.bundle), "name: " + swift(case), "arguments: [%s]" % ", ".join(map(swift, q.arguments(s)))]
+def asking(q, cases):
+    _, s = cases[0]
+    each = ", ".join("Asking.Case(name: %s%s, limit: %s)" % (swift(c), ", settle: %s" % float(o["settle"]) if "settle" in o else "", limit(o)) for c, o in cases)
+    parts = ["question: " + swift(q.name), "bundle: " + swift(q.bundle), "cases: [%s]" % each, "arguments: [%s]" % ", ".join(map(swift, q.arguments(s)))]
     if "dark" in s:
         parts.append("dark: true")
     if "turn" in s:
         parts.append("turn: " + swift(s["turn"]))
-    parts += ["settle: %s" % float(s.get("settle", 1.5 if q.shows else 0.3)), "limit: %s" % float(s.get("limit", 60))]
     if q.answers:
         parts.append("answers: true")
     if not q.shows:
@@ -156,23 +236,54 @@ def asking(q, case, s):
     return "Asking(%s)" % ", ".join(parts)
 
 
-MAINS = {
-    "view": """import SwiftUI
+VIEW = """import SwiftUI
 
 @main struct AskedApp: App {
     init() {%s}
     var body: some Scene { WindowGroup { Question() } }
 }
-""",
-    "controller": """import UIKit
+"""
+VIEWS = """import SwiftUI
+
+/// Which case is on the screen: each has a Question of its own, that knows nothing of the one before.
+final class AskedTurn: ObservableObject {
+    static let now = AskedTurn()
+    @Published var turn: Int? = 0
+}
+struct AskedCase: View {
+    @ObservedObject var now = AskedTurn.now
+    var body: some View { if let n = now.turn { Question().id(n) } }
+}
+@main struct AskedApp: App {
+    init() {%s}
+    var body: some Scene { WindowGroup { AskedCase() } }
+}
+"""
+CONTROLLER = """import UIKit
 
 @main final class AskedApp: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
+    /// A window for each case, which is gone when the next one comes.
+    static var window: UIWindow?
+    static weak var scene: UIWindowScene?
+    static func open() {
+        #if BLINKRUN_IOS
+        let w = UIWindow(frame: UIScreen.main.bounds)
+        Ask.own = w
+        #else
+        let w = UIWindow(windowScene: scene!)
+        #endif
+        w.rootViewController = ROOT
+        window = w
+        w.makeKeyAndVisible()
+    }
+    static func close() {
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+    }
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         #if BLINKRUN_IOS
-        window = UIWindow(frame: UIScreen.main.bounds)
-        window!.rootViewController = ROOT
-        window!.makeKeyAndVisible()
+        Self.open()
         #endif
         %s
         return true
@@ -187,19 +298,25 @@ MAINS = {
 }
 #if !BLINKRUN_IOS
 final class AskedScene: UIResponder, UIWindowSceneDelegate {
-    var window: UIWindow?
+    var window: UIWindow? { get { AskedApp.window } set {} }
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
-        guard let scene = scene as? UIWindowScene else { return }
-        let w = UIWindow(windowScene: scene)
-        w.rootViewController = ROOT
-        window = w
-        w.makeKeyAndVisible()
+        AskedApp.scene = scene as? UIWindowScene
+        AskedApp.open()
     }
 }
 #endif
-""",
-}
-RUN = " Ask.run { Ask.tell(try await question()) } "
+"""
+
+
+def main(q):
+    """The app around a question."""
+    if q.kind == "view":
+        text, turn = (VIEWS, "AskedTurn.now.turn = $0 ? Ask.turn : nil") if q.together else (VIEW, "_ in")
+    else:
+        text, turn = CONTROLLER.replace("ROOT", "Question()" if q.kind == "controller" else "UIViewController()"), "$0 ? AskedApp.open() : AskedApp.close()"
+    asks = "{ Ask.tell(try await question()) }" if q.answers else "nil"
+    return text.replace("%s", " Ask.run(waits: %s, pause: %s, next: { %s }, %s) " % ("true" if q.shows or q.has["Ask"] else "false", 1.0 if q.shows else 0.2, turn, asks))
+
 
 COMMON = {"CODE_SIGNING_ALLOWED": "NO", "CURRENT_PROJECT_VERSION": "1", "MARKETING_VERSION": "1.0", "GENERATE_INFOPLIST_FILE": "YES",
           "IPHONEOS_DEPLOYMENT_TARGET": "26.0", "PRODUCT_NAME": "$(TARGET_NAME)", "SDKROOT": "iphoneos", "TARGETED_DEVICE_FAMILY": "1",
@@ -318,6 +435,7 @@ def generate(questions, root, alone=False):
     libraries, one = [], questions[0]
     for q in questions:
         put("Asks/Asking.swift", there)
+        put("Asks/asked_try.m", read(os.path.join(HERE, "swift/try.m")))
         m = q.module
         named = "nonisolated let askedQuestion = %s\n" % swift(q.name)
         for f in q.sources:
@@ -328,18 +446,22 @@ def generate(questions, root, alone=False):
         if not alone:
             put(m + "/App/asked_log.c", '#define ASKED "%s"\n' % q.name + read(os.path.join(HERE, "swift/log.c")))
         if q.kind != "app":
-            put(m + "/App/AskedApp.swift", MAINS["view" if q.kind == "view" else "controller"].replace("%s", RUN if q.answers else "")
-                .replace("ROOT", "Question()" if q.kind == "controller" else "UIViewController()"))
+            put(m + "/App/AskedApp.swift", main(q))
         language = {"SWIFT_VERSION": q.settings.get("swift", "5") + ".0"}
         if q.settings.get("isolation") != "none":
             language["SWIFT_DEFAULT_ACTOR_ISOLATION"] = "MainActor"
-        if "optimized" in q.settings or any(float(s.get("limit", 60)) > 300 for _, s in q.cases):
+        if "optimized" in q.settings or any(float(s.get("limit", 60)) >= 300 for _, s in q.cases):
             language["SWIFT_OPTIMIZATION_LEVEL"] = "-O"
         sets = dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle, INFOPLIST_KEY_UIApplicationSceneManifest_Generation="YES", INFOPLIST_KEY_UILaunchScreen_Generation="YES",
                     INFOPLIST_KEY_UISupportedInterfaceOrientations="UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight")
         if os.path.exists(os.path.join(q.folder, "Info.plist")):
             copy(os.path.join(q.folder, "Info.plist"), m + "/Info.plist")
             sets["INFOPLIST_FILE"] = m + "/Info.plist"
+            own = open(os.path.join(q.folder, "Info.plist"), "rb").read()
+            if b"UIApplicationSceneManifest" in own or b"UIMainStoryboardFile" in own:
+                del sets["INFOPLIST_KEY_UIApplicationSceneManifest_Generation"]
+        if q.settings.get("scenes") == "none":
+            sets.pop("INFOPLIST_KEY_UIApplicationSceneManifest_Generation", None)
         if "Bridging.h" in q.sources:
             sets["SWIFT_OBJC_BRIDGING_HEADER"] = m + "/App/Bridging.h"
         products = []
@@ -356,6 +478,7 @@ def generate(questions, root, alone=False):
         if q.has["UITests"]:
             copy(os.path.join(q.folder, "UITests.swift"), m + "/UITests/UITests.swift")
             put(m + "/UITests/Asking.swift", there)
+            put(m + "/UITests/asked_try.m", read(os.path.join(HERE, "swift/try.m")))
             p.target(m + "_UITests", "ui", m + "/UITests", dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".uitests", TEST_TARGET_NAME=m), needs=[app])
         entry = ""
         if q.has["Ask"]:
@@ -364,15 +487,15 @@ def generate(questions, root, alone=False):
             else:
                 copy(os.path.join(q.folder, "Ask.swift"), m + "/Ask/Ask.swift")
                 put(m + "/Ask/Asking.swift", there)
-                body = "".join("        case %s: try %s.run(test, ask)\n" % (swift(c), asking(q, c, s)) for c, s in q.cases)
+                put(m + "/Ask/asked_try.m", read(os.path.join(HERE, "swift/try.m")))
+                body = "".join("        case %s: try %s.run(test, ask)\n" % (swift(t), asking(q, cs)) for t, cs, _ in q.launches())
                 put(m + "/Ask/Entry.swift", "import XCTest\n\n@MainActor public func entry_%s(_ test: XCTestCase, _ name: String) throws {\n    switch name {\n%s        default: break\n    }\n}\n" % (m, body.replace("        case", "    case")))
                 libraries.append(p.target(m + "_Ask", "library", m + "/Ask", dict(language, ENABLE_TESTING_SEARCH_PATHS="YES", PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".ask", SKIP_INSTALL="YES")))
                 entry = "import %s_Ask\n" % m
         body = ""
-        for c, s in q.cases:
-            call = "try entry_%s(self, %s)" % (m, swift(c)) if entry else "try %s.run(self, %s)" % (asking(q, c, s), "ask" if q.has["Ask"] else "nil")
-            allowed = float(s.get("limit", 60)) + 30
-            body += "    func test_%s() throws { executionTimeAllowance = %s; %s }\n" % (c.replace("-", "_"), allowed, call)
+        for t, cs, _ in q.launches():
+            call = "try entry_%s(self, %s)" % (m, swift(t)) if entry else "try %s.run(self, %s)" % (asking(q, cs), "ask" if q.has["Ask"] else "nil")
+            body += "    func %s() throws { executionTimeAllowance = %s; %s }\n" % (t, allowed(cs), call)
         put("Asks/%s.swift" % m, "import XCTest\n%s\n@MainActor final class %s: XCTestCase {\n%s}\n" % (entry, m, body))
     sets = {"PRODUCT_BUNDLE_IDENTIFIER": "dev.blinkrun.ask", "SWIFT_VERSION": "5.0", "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor"}
     if alone:

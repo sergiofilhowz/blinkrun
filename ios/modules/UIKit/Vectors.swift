@@ -1,4 +1,4 @@
-import CoreGraphics
+@_spi(Modules) import CoreGraphics
 import Foundation
 import Native
 
@@ -7,7 +7,10 @@ import Native
 /// A drawing in points, from the top left corner.
 nonisolated final class Vector: @unchecked Sendable {
     let size: CGSize, list: DisplayList
+    /// Its px at the sharpness of the screen: where the catalogue doesn't preserve the lines, any other size is made of these.
+    private(set) var pixels: CGImage?
     init(_ size: CGSize, _ list: DisplayList) { (self.size, self.list) = (size, list) }
+    func flatten() { let all = list, k: CGFloat = 3; pixels = CGImage(width: max(1, Int((size.width * k).rounded())), height: max(1, Int((size.height * k).rounded()))) { let l = DisplayList(); l.transform(CGAffineTransform(scaleX: k, y: k)); l.append(all); return l } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
     func write(into out: DisplayList, in r: CGRect, tint: CGColor?, blend: CGBlendMode, opacity: CGFloat) {
         guard size.width > 0, size.height > 0 else { return }
@@ -23,22 +26,22 @@ nonisolated final class Vector: @unchecked Sendable {
         if whole { out.restore() }
         out.restore()
     }
-    static func read(_ bytes: [UInt8], name: String) -> Vector? { name.lowercased().hasSuffix(".svg") ? SVGReader.read(bytes) : PDFReader.read(bytes) }
+    static func read(_ bytes: [UInt8], name: String) -> Vector? { name.lowercased().hasSuffix(".svg") ? SVGReader.read(bytes) : PDFVector.read(bytes) }
 }
 
 // MARK: SVG
 
 /// What a file of SVG is made of
-private nonisolated final class Tag {
+nonisolated final class VectorTag {
     let name: String
-    var has: [String: String], kids: [Tag] = [], words = ""
-    unowned(unsafe) let up: Tag?
-    init(_ n: String, _ h: [String: String], _ up: Tag?) { (name, has, self.up) = (n, h, up) }
+    var has: [String: String], kids: [VectorTag] = [], words = ""
+    unowned(unsafe) let up: VectorTag?
+    init(_ n: String, _ h: [String: String], _ up: VectorTag?) { (name, has, self.up) = (n, h, up) }
 }
-private nonisolated final class TagReader: NSObject, XMLParserDelegate {
-    var root: Tag?, now: Tag?, all: [Tag] = []
+nonisolated final class VectorTagReader: NSObject, XMLParserDelegate {
+    var root: VectorTag?, now: VectorTag?, all: [VectorTag] = []
     func parser(_ parser: XMLParser, didStartElement n: String, namespaceURI: String?, qualifiedName: String?, attributes has: [String: String]) {
-        let t = Tag(n.split(separator: ":").last.map(String.init) ?? n, has, now)
+        let t = VectorTag(n.split(separator: ":").last.map(String.init) ?? n, has, now)
         all.append(t)
         if let now { now.kids.append(t) } else { root = t }
         now = t
@@ -46,22 +49,32 @@ private nonisolated final class TagReader: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didEndElement: String, namespaceURI: String?, qualifiedName: String?) { now = now?.up }
     func parser(_ parser: XMLParser, foundCharacters s: String) { now?.words += s }
 }
-private nonisolated final class SVGReader {
+nonisolated final class SVGReader {
     private enum Fill { case none, color(CGColor), shade(String) }
     /// What goes from a tag to what is in it
     private struct Look {
         var fill = Fill.color(CGColor(gray: 0, alpha: 1)), stroke = Fill.none, color = CGColor(gray: 0, alpha: 1), fillOpacity: CGFloat = 1, strokeOpacity: CGFloat = 1, rule = CGPathFillRule.winding, clipRule = CGPathFillRule.winding, line = ListLine(1, miter: 4), shown = true, size: CGFloat = 16
     }
-    private var ids: [String: Tag] = [:], rules: [(name: String, says: [String: String])] = [], list = DisplayList(), room = CGSize.zero, depth = 0
-    static func read(_ bytes: [UInt8]) -> Vector? {
-        let p = XMLParser(data: Data(bytes)), r = TagReader()
+    private(set) var ids: [String: VectorTag] = [:], root: VectorTag?
+    private var rules: [(name: String, says: [String: String])] = [], list = DisplayList(), room = CGSize.zero, depth = 0
+    static func read(_ bytes: [UInt8]) -> Vector? { opened(bytes).flatMap { $0.draw($0.root!) } }
+    static func opened(_ bytes: [UInt8]) -> SVGReader? {
+        let p = XMLParser(data: Data(bytes)), r = VectorTagReader()
         p.delegate = r
         guard p.parse(), let root = r.root, root.name == "svg" else { return nil }
         let me = SVGReader()
+        me.root = root
         for t in r.all { if let id = t.has["id"], me.ids[id] == nil { me.ids[id] = t }; if t.name == "style" { me.take(t.words) } }
-        return me.draw(root)
+        return me
     }
-    private func draw(_ root: Tag) -> Vector? {
+    /// All shapes under a tag, and where they are
+    func each(_ t: VectorTag, _ m: CGAffineTransform, _ body: (VectorTag, CGPath) -> Void) {
+        let m = (t.has["transform"].map(Self.transform) ?? .identity).concatenating(m)
+        if let o = outline(t) { let p = CGMutablePath(); p.addPath(o, transform: m); body(t, p) } else { for k in t.kids { each(k, m, body) } }
+    }
+    /// What the file's style says of a class
+    func says(_ name: String) -> [String: String] { rules.filter { $0.name == name }.reduce(into: [:]) { $0.merge($1.says) { $1 } } }
+    private func draw(_ root: VectorTag) -> Vector? {
         let box = (root.has["viewBox"].map(Self.numbers)).flatMap { $0.count == 4 && $0[2] > 0 && $0[3] > 0 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
         func side(_ n: String, _ other: CGFloat?) -> CGFloat? { guard let s = root.has[n], !s.hasSuffix("%") else { return other }; return Self.length(s) }
         guard let w = side("width", box?.width), let h = side("height", box?.height), w > 0, h > 0 else { return nil }
@@ -96,14 +109,14 @@ private nonisolated final class SVGReader {
         return out
     }
     /// What holds for a tag: its attributes, the rules of the file, its own style.
-    private func said(_ t: Tag) -> [String: String] {
+    func said(_ t: VectorTag) -> [String: String] {
         var all = t.has
         let classes = Set((t.has["class"] ?? "").split(separator: " ").map { "." + String($0) })
         for (n, says) in rules where n == t.name || classes.contains(n) || n == "*" || t.has["id"].map({ n == "#" + $0 }) == true || classes.contains(where: { n == t.name + $0 }) { all.merge(says) { $1 } }
         if let s = t.has["style"] { all.merge(Self.says(s)) { $1 } }
         return all
     }
-    @discardableResult private func take(_ t: Tag, _ l: inout Look) -> [String: String] {
+    @discardableResult private func take(_ t: VectorTag, _ l: inout Look) -> [String: String] {
         let s = said(t)
         func ink(_ n: String, _ now: Fill) -> Fill {
             guard let v = s[n]?.trimmingCharacters(in: .whitespaces), v != "inherit" else { return now }
@@ -173,7 +186,7 @@ private nonisolated final class SVGReader {
 
     // MARK: Shapes
 
-    private func draw(_ t: Tag, _ above: Look) {
+    private func draw(_ t: VectorTag, _ above: Look) {
         guard !["defs", "clipPath", "mask", "symbol", "style", "title", "desc", "metadata", "linearGradient", "radialGradient", "pattern", "marker", "filter"].contains(t.name), depth < 64 else { return }
         depth += 1
         defer { depth -= 1 }
@@ -181,7 +194,7 @@ private nonisolated final class SVGReader {
         let s = take(t, &look)
         guard s["display"] != "none" else { return }
         let way = s["transform"].map(Self.transform) ?? .identity, opacity = s["opacity"].flatMap { Self.numbers($0).first.map { n in s["opacity"]!.hasSuffix("%") ? n / 100 : n } } ?? 1
-        func target(_ n: String) -> Tag? { s[n].flatMap { v in v.hasPrefix("url(") ? ids[String(v.dropFirst(4).prefix { $0 != ")" }).trimmingCharacters(in: CharacterSet(charactersIn: "#'\" "))] : nil } }
+        func target(_ n: String) -> VectorTag? { s[n].flatMap { v in v.hasPrefix("url(") ? ids[String(v.dropFirst(4).prefix { $0 != ")" }).trimmingCharacters(in: CharacterSet(charactersIn: "#'\" "))] : nil } }
         if s["filter"] != nil, s["filter"] != "none" { unready("the filter of an SVG picture") as Void }
         list.save()
         defer { list.restore() }
@@ -227,7 +240,7 @@ private nonisolated final class SVGReader {
             list.restore()
         }
     }
-    private func nested(_ t: Tag, _ r: CGRect, _ l: Look) {
+    private func nested(_ t: VectorTag, _ r: CGRect, _ l: Look) {
         let was = room
         list.save()
         list.clip(.rect(r))
@@ -237,15 +250,15 @@ private nonisolated final class SVGReader {
         room = was
     }
     /// All the shapes under a tag as one
-    private func gather(_ t: Tag, _ m: CGAffineTransform, _ p: CGMutablePath, _ rule: inout CGPathFillRule) {
+    private func gather(_ t: VectorTag, _ m: CGAffineTransform, _ p: CGMutablePath, _ rule: inout CGPathFillRule) {
         for k in t.kids {
             let s = said(k), m = (s["transform"].map(Self.transform) ?? .identity).concatenating(m)
             if (s["clip-rule"] ?? said(t)["clip-rule"]) == "evenodd" { rule = .evenOdd }
             if let o = outline(k) { p.addPath(o, transform: m) } else if k.name == "use", let o = (k.has["href"] ?? k.has["xlink:href"]).flatMap({ ids[String($0.dropFirst())] }).flatMap(outline) { p.addPath(o, transform: CGAffineTransform(translationX: measured(k.has["x"], room.width), y: measured(k.has["y"], room.height)).concatenating(m)) } else { gather(k, m, p, &rule) }
         }
     }
-    private func box(_ t: Tag) -> CGPath { let p = CGMutablePath(); var r = CGPathFillRule.winding; gather(t, .identity, p, &r); return p }
-    private func outline(_ t: Tag) -> CGPath? {
+    private func box(_ t: VectorTag) -> CGPath { let p = CGMutablePath(); var r = CGPathFillRule.winding; gather(t, .identity, p, &r); return p }
+    private func outline(_ t: VectorTag) -> CGPath? {
         func x(_ n: String) -> CGFloat { measured(t.has[n], room.width) }
         func y(_ n: String) -> CGFloat { measured(t.has[n], room.height) }
         let p = CGMutablePath()
@@ -386,322 +399,17 @@ private nonisolated final class SVGReader {
 
 // MARK: PDF
 
-/// Reads the first page of a file of PDF: its shapes, colours and pictures.
-private nonisolated final class PDFReader {
-    private indirect enum Item { case null, yes(Bool), number(CGFloat), name(String), text([UInt8]), word(String), list([Item]), dict([String: Item]), ref(Int), stream([String: Item], Range<Int>) }
-    private let b: [UInt8]
-    private var at = 0, places: [Int: Int] = [:], known: [Int: Item] = [:], packed: [Int: [UInt8]] = [:], list = DisplayList()
-    private init(_ b: [UInt8]) { self.b = b }
+/// The first page of a file, as it is cropped and turned.
+private nonisolated enum PDFVector {
     static func read(_ b: [UInt8]) -> Vector? {
-        guard b.starts(with: Array("%PDF".utf8)) else { return nil }
-        let me = PDFReader(b)
-        me.index()
-        return me.draw()
-    }
-
-    // MARK: What is in the file
-
-    /// Where each thing begins: found by reading the file through, whatever its tables say.
-    private func index() {
-        let word = Array(" obj".utf8)
-        var i = 0
-        while i + 4 <= b.count {
-            guard b[i] == 32, b[i + 1] == 111, b[i + 2] == 98, b[i + 3] == 106, Array(b[i..<i + 4]) == word else { i += 1; continue }
-            var k = i - 1
-            while k >= 0, digit(b[k]) { k -= 1 }
-            if k >= 0, k < i - 1, b[k] == 32 || b[k] == 10 || b[k] == 13 {
-                var n = k - 1
-                while n >= 0, digit(b[n]) { n -= 1 }
-                if n < k - 1, let id = Int(String(decoding: b[(n + 1)..<k], as: UTF8.self)) { places[id] = i + 4 }
-            }
-            i += 4
-        }
-        // Some lie in a stream, one after another.
-        for (_, p) in places.sorted(by: { $0.value < $1.value }) {
-            at = p
-            guard case .stream(let d, _)? = item(top: true), case .name("ObjStm")? = d["Type"], let n = whole(d["N"]), let first = whole(d["First"]) else { continue }
-            at = p
-            guard let all = bytes(item(top: true) ?? .null) else { continue }
-            let inner = PDFReader(all), count = n
-            var heads: [(Int, Int)] = []
-            for _ in 0..<count { if case .number(let id)? = inner.item(), case .number(let o)? = inner.item() { heads.append((Int(id), Int(o))) } }
-            for (id, o) in heads where places[id] == nil { inner.at = first + o; if let v = inner.item() { known[id] = v } }
-        }
-    }
-    private func digit(_ c: UInt8) -> Bool { c >= 48 && c <= 57 }
-    private func blank(_ c: UInt8) -> Bool { c == 32 || c == 10 || c == 13 || c == 9 || c == 0 || c == 12 }
-    private func mark(_ c: UInt8) -> Bool { [40, 41, 60, 62, 91, 93, 123, 125, 47, 37].contains(c) }
-    private func space() { while at < b.count { if b[at] == 37 { while at < b.count, b[at] != 10, b[at] != 13 { at += 1 } } else if blank(b[at]) { at += 1 } else { return } } }
-    private func item(top: Bool = false) -> Item? {
-        space()
-        guard at < b.count else { return nil }
-        let c = b[at]
-        switch c {
-        case 47:
-            at += 1
-            var n: [UInt8] = []
-            while at < b.count, !blank(b[at]), !mark(b[at]) { if b[at] == 35, at + 2 < b.count, let h = UInt8(String(decoding: b[(at + 1)...(at + 2)], as: UTF8.self), radix: 16) { n.append(h); at += 3 } else { n.append(b[at]); at += 1 } }
-            return .name(String(decoding: n, as: UTF8.self))
-        case 91:
-            at += 1
-            var all: [Item] = []
-            while true { space(); guard at < b.count else { return .list(all) }; if b[at] == 93 { at += 1; return .list(all) }; guard let i = item() else { return .list(all) }; all.append(i) }
-        case 40:
-            at += 1
-            var depth = 1, s: [UInt8] = []
-            while at < b.count { let c = b[at]; at += 1; if c == 92, at < b.count { s.append(b[at]); at += 1; continue }; if c == 40 { depth += 1 } else if c == 41 { depth -= 1; if depth == 0 { break } }; s.append(c) }
-            return .text(s)
-        case 60 where at + 1 < b.count && b[at + 1] == 60:
-            at += 2
-            var d: [String: Item] = [:]
-            while true {
-                space()
-                guard at < b.count else { break }
-                if b[at] == 62 { at += 2; break }
-                guard case .name(let k)? = item(), let v = item() else { break }
-                d[k] = v
-            }
-            guard top else { return .dict(d) }
-            let was = at
-            space()
-            if at + 6 <= b.count, String(decoding: b[at..<at + 6], as: UTF8.self) == "stream" {
-                at += 6
-                if at < b.count, b[at] == 13 { at += 1 }
-                if at < b.count, b[at] == 10 { at += 1 }
-                let from = at, n = whole(d["Length"]) ?? 0
-                return .stream(d, from..<min(b.count, from + max(0, n)))
-            }
-            at = was
-            return .dict(d)
-        case 60:
-            at += 1
-            var h: [UInt8] = []
-            while at < b.count, b[at] != 62 { if let v = Character(UnicodeScalar(b[at])).hexDigitValue { h.append(UInt8(v)) }; at += 1 }
-            at += 1
-            if h.count % 2 == 1 { h.append(0) }
-            return .text(stride(from: 0, to: h.count, by: 2).map { h[$0] << 4 | h[$0 + 1] })
-        case 41, 62, 93, 123, 125: at += 1; return .null
-        default:
-            let from = at
-            while at < b.count, !blank(b[at]), !mark(b[at]) { at += 1 }
-            let w = String(decoding: b[from..<at], as: UTF8.self)
-            if digit(c) || c == 43 || c == 45 || c == 46 {
-                // `3 0 R` is another thing of the file.
-                if digit(c), let id = Int(w) {
-                    let was = at
-                    space()
-                    let g = at
-                    while at < b.count, digit(b[at]) { at += 1 }
-                    if at > g { space(); if at < b.count, b[at] == 82, at + 1 >= b.count || blank(b[at + 1]) || mark(b[at + 1]) { at += 1; return .ref(id) } }
-                    at = was
-                }
-                return .number(CGFloat(Double(w) ?? 0))
-            }
-            return w == "true" ? .yes(true) : w == "false" ? .yes(false) : w == "null" ? .null : .word(w)
-        }
-    }
-    private func real(_ i: Item?) -> Item? {
-        guard case .ref(let id)? = i else { return i }
-        if let k = known[id] { return k }
-        guard let p = places[id] else { return nil }
-        let was = at
-        at = p
-        let v = item(top: true)
-        at = was
-        known[id] = v
-        return v
-    }
-    private func whole(_ i: Item?) -> Int? { if case .number(let n)? = real(i) { return Int(n) }; return nil }
-    private func number(_ i: Item?) -> CGFloat? { if case .number(let n)? = real(i) { return n }; return nil }
-    private func dict(_ i: Item?) -> [String: Item]? { switch real(i) { case .dict(let d)?: return d; case .stream(let d, _)?: return d; default: return nil } }
-    private func items(_ i: Item?) -> [Item]? { if case .list(let l)? = real(i) { return l }; return nil }
-    private func numbers(_ i: Item?) -> [CGFloat] { (items(i) ?? []).compactMap(number) }
-    private func bytes(_ i: Item) -> [UInt8]? {
-        guard case .stream(let d, let r)? = real(i) else { return nil }
-        var out = Array(b[r]), filters: [String] = []
-        switch real(d["Filter"]) { case .name(let n)?: filters = [n]; case .list(let l)?: filters = l.compactMap { if case .name(let n)? = real($0) { n } else { nil } }; default: break }
-        for (k, f) in filters.enumerated() {
-            guard f == "FlateDecode" || f == "Fl" else { unready("the filter \(f) of a PDF picture") }
-            guard let o = out.withUnsafeBytes({ _Unpacker("deflate").push($0) }) else { return nil }
-            out = o
-            let p = dict(items(d["DecodeParms"]).map { k < $0.count ? $0[k] : .null } ?? d["DecodeParms"])
-            if let p, let kind = whole(p["Predictor"]), kind > 1 { out = undo(out, kind, max(1, (whole(p["Colors"]) ?? 1) * (whole(p["BitsPerComponent"]) ?? 8) / 8), ((whole(p["Colors"]) ?? 1) * (whole(p["BitsPerComponent"]) ?? 8) * (whole(p["Columns"]) ?? 1) + 7) / 8) }
-        }
-        return out
-    }
-    /// What was written as the difference from what is beside it and above it
-    private func undo(_ d: [UInt8], _ kind: Int, _ px: Int, _ row: Int) -> [UInt8] {
-        guard kind >= 10 else { unready("the predictor \(kind) of a PDF picture") }
-        var out: [UInt8] = [], above = [UInt8](repeating: 0, count: row), i = 0
-        while i + row < d.count + 0 || i + row + 1 <= d.count {
-            let way = d[i]
-            var line = Array(d[(i + 1)..<(i + 1 + row)])
-            for x in 0..<row {
-                let a = x >= px ? Int(line[x - px]) : 0, u = Int(above[x]), c = x >= px ? Int(above[x - px]) : 0
-                let add: Int = switch way { case 1: a; case 2: u; case 3: (a + u) / 2; case 4: { let p = a + u - c, (q, r, s) = (abs(p - a), abs(p - u), abs(p - c)); return q <= r && q <= s ? a : r <= s ? u : c }(); default: 0 }
-                line[x] = UInt8(truncatingIfNeeded: Int(line[x]) + add)
-            }
-            out += line
-            above = line
-            i += row + 1
-        }
-        return out
-    }
-
-    // MARK: Drawing
-
-    private struct Look { var fill = Ink.color(CGColor(gray: 0, alpha: 1)), stroke = Ink.color(CGColor(gray: 0, alpha: 1)), fillSpace = "DeviceGray", strokeSpace = "DeviceGray", fillOpacity: CGFloat = 1, strokeOpacity: CGFloat = 1, line = ListLine(1), blend = CGBlendMode.normal, way = CGAffineTransform.identity }
-    private func draw() -> Vector? {
-        // The first page, down the tree of them from the root
-        func first(_ i: Item?, _ had: [String: Item], _ depth: Int) -> [String: Item]? {
-            guard depth < 32, var d = dict(i) else { return nil }
-            for k in ["Resources", "MediaBox", "CropBox", "Rotate"] where d[k] == nil { d[k] = had[k] }
-            if let kids = items(d["Kids"]) { for k in kids { if let p = first(k, d, depth + 1) { return p } }; return nil }
-            return d
-        }
-        var root: Item?
-        for id in Set(places.keys).union(known.keys).sorted() { if let d = dict(.ref(id)), case .name("Catalog")? = d["Type"] { root = d["Pages"] } }
-        guard let page = first(root, [:], 0) else { return nil }
-        let m = numbers(page["CropBox"] ?? page["MediaBox"])
-        guard m.count == 4 else { return nil }
-        let box = CGRect(x: min(m[0], m[2]), y: min(m[1], m[3]), width: abs(m[2] - m[0]), height: abs(m[3] - m[1]))
-        if let r = whole(page["Rotate"]), r % 360 != 0 { unready("a page of a PDF picture that is turned") }
-        var all: [UInt8] = []
-        for c in items(page["Contents"]) ?? [page["Contents"] ?? .null] { all += bytes(c) ?? []; all.append(10) }
-        list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: -box.minX, ty: box.maxY))
-        run(all, dict(page["Resources"]) ?? [:], Look(), 0)
-        return Vector(box.size, list)
-    }
-    private func run(_ code: [UInt8], _ has: [String: Item], _ first: Look, _ depth: Int) {
-        guard depth < 16 else { return }
-        let r = PDFReader(code)
-        var look = first, kept: [Look] = [], args: [Item] = [], path = CGMutablePath(), now = CGPoint.zero, clip: CGPathFillRule?, opened = 0
-        func n(_ i: Int) -> CGFloat { if i < args.count, case .number(let v) = args[i] { v } else { 0 } }
-        func all() -> [CGFloat] { args.compactMap { if case .number(let v) = $0 { v } else { nil } } }
-        func named() -> String? { if case .name(let s)? = args.last { s } else { nil } }
-        func color(_ v: [CGFloat], _ space: String) -> Ink {
-            func part(_ i: Int) -> CGFloat { v.count >= 4 ? 1 - min(1, v[i] + v[3]) : v.count == 3 ? v[i] : v.first ?? 0 }
-            return .color(CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1))
-        }
-        func faded(_ i: Ink, _ o: CGFloat) -> Ink { if o < 1, case .color(let c) = i { .color(c.copy(alpha: c.alpha * o)!) } else { i } }
-        func paint(fill: CGPathFillRule?, stroke: Bool) {
-            if !path.isEmpty {
-                if let fill { list.fill(.path(path), faded(look.fill, look.fillOpacity), rule: fill, blend: look.blend) }
-                if stroke { list.stroke(.path(path), faded(look.stroke, look.strokeOpacity), look.line, blend: look.blend) }
-                if let clip { list.clip(.path(path), clip) }
-            } else if clip != nil { list.clip(.rect(.zero)) }
-            (path, clip) = (CGMutablePath(), nil)
-        }
-        func space(_ i: Item?) -> String { switch real(i) { case .name(let s)?: return s; case .list(let l)?: if case .name(let s)? = l.first.flatMap(real) { return s }; return ""; default: return "" } }
-        func set(_ fill: Bool) {
-            if let name = named() {
-                guard let p = dict(dict(has["Pattern"])?[name]), whole(p["PatternType"]) == 2, let s = shading(p["Shading"]) else { unready("a pattern in a PDF picture") }
-                if fill { look.fill = s } else { look.stroke = s }
-                return
-            }
-            if fill { look.fill = color(all(), look.fillSpace) } else { look.stroke = color(all(), look.strokeSpace) }
-        }
-        while let i = r.item() {
-            guard case .word(let w) = i else { args.append(i); continue }
-            switch w {
-            case "q": kept.append(look); list.save(); opened += 1
-            case "Q": if let l = kept.popLast() { look = l; list.restore(); opened -= 1 }
-            case "cm": let v = all(); if v.count == 6 { let m = CGAffineTransform(a: v[0], b: v[1], c: v[2], d: v[3], tx: v[4], ty: v[5]); list.transform(m); look.way = m.concatenating(look.way) }
-            case "m": now = CGPoint(x: n(0), y: n(1)); path.move(to: now)
-            case "l": now = CGPoint(x: n(0), y: n(1)); path.addLine(to: now)
-            case "c": now = CGPoint(x: n(4), y: n(5)); path.addCurve(to: now, control1: CGPoint(x: n(0), y: n(1)), control2: CGPoint(x: n(2), y: n(3)))
-            case "v": let q = CGPoint(x: n(2), y: n(3)); path.addCurve(to: q, control1: now, control2: CGPoint(x: n(0), y: n(1))); now = q
-            case "y": now = CGPoint(x: n(2), y: n(3)); path.addCurve(to: now, control1: CGPoint(x: n(0), y: n(1)), control2: now)
-            case "h": path.closeSubpath()
-            case "re": let q = CGPoint(x: n(0), y: n(1)); path.move(to: q); path.addLine(to: CGPoint(x: q.x + n(2), y: q.y)); path.addLine(to: CGPoint(x: q.x + n(2), y: q.y + n(3))); path.addLine(to: CGPoint(x: q.x, y: q.y + n(3))); path.closeSubpath(); now = q
-            case "f", "F": paint(fill: .winding, stroke: false)
-            case "f*": paint(fill: .evenOdd, stroke: false)
-            case "B": paint(fill: .winding, stroke: true)
-            case "B*": paint(fill: .evenOdd, stroke: true)
-            case "b": path.closeSubpath(); paint(fill: .winding, stroke: true)
-            case "b*": path.closeSubpath(); paint(fill: .evenOdd, stroke: true)
-            case "S": paint(fill: nil, stroke: true)
-            case "s": path.closeSubpath(); paint(fill: nil, stroke: true)
-            case "n": paint(fill: nil, stroke: false)
-            case "W": clip = .winding
-            case "W*": clip = .evenOdd
-            case "w": look.line.width = n(0)
-            case "J": look.line.cap = CGLineCap(rawValue: Int32(n(0))) ?? .butt
-            case "j": look.line.join = CGLineJoin(rawValue: Int32(n(0))) ?? .miter
-            case "M": look.line.miter = n(0)
-            case "d": if case .list(let l)? = args.first { look.line.dash = l.compactMap(number); look.line.phase = n(1) }
-            case "g", "rg", "k": look.fill = color(all(), "")
-            case "G", "RG", "K": look.stroke = color(all(), "")
-            case "cs": look.fillSpace = space(dict(has["ColorSpace"])?[named() ?? ""] ?? args.last); look.fill = .color(CGColor(gray: 0, alpha: 1))
-            case "CS": look.strokeSpace = space(dict(has["ColorSpace"])?[named() ?? ""] ?? args.last); look.stroke = .color(CGColor(gray: 0, alpha: 1))
-            case "sc", "scn": if look.fillSpace == "Separation" || look.fillSpace == "DeviceN" || look.fillSpace == "Indexed" { unready("a colour space of a PDF picture") as Void }; set(true)
-            case "SC", "SCN": set(false)
-            case "gs":
-                guard let g = dict(dict(has["ExtGState"])?[named() ?? ""]) else { break }
-                if let a = number(g["ca"]) { look.fillOpacity = a }
-                if let a = number(g["CA"]) { look.strokeOpacity = a }
-                if let w = number(g["LW"]) { look.line.width = w }
-                if case .name(let m)? = real(g["BM"]) { look.blend = ["Normal": .normal, "Multiply": .multiply, "Screen": .screen, "Overlay": .overlay, "Darken": .darken, "Lighten": .lighten, "ColorDodge": .colorDodge, "ColorBurn": .colorBurn, "SoftLight": .softLight, "HardLight": .hardLight, "Difference": .difference, "Exclusion": .exclusion, "Hue": .hue, "Saturation": .saturation, "Color": .color, "Luminosity": .luminosity][m] ?? .normal }
-                if let m = real(g["SMask"]), case .dict = m { unready("a soft mask of a PDF picture") as Void }
-            case "sh": if let s = shading(dict(has["Shading"])?[named() ?? ""]) { list.fill(.rect(CGRect(x: -1e5, y: -1e5, width: 2e5, height: 2e5)), s, blend: look.blend, opacity: look.fillOpacity) }
-            case "Do":
-                guard let x = dict(has["XObject"])?[named() ?? ""], let d = dict(x), case .name(let kind)? = real(d["Subtype"]) else { break }
-                if kind == "Image" { picture(x, d, look.fillOpacity); break }
-                list.save()
-                let m = numbers(d["Matrix"]), b = numbers(d["BBox"])
-                if m.count == 6 { list.transform(CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5])) }
-                if b.count == 4 { list.clip(.rect(CGRect(x: min(b[0], b[2]), y: min(b[1], b[3]), width: abs(b[2] - b[0]), height: abs(b[3] - b[1])))) }
-                // What is a group is one with its opacity.
-                let group = d["Group"] != nil && look.fillOpacity < 1
-                var inner = look
-                if group { list.layer(opacity: look.fillOpacity); (inner.fillOpacity, inner.strokeOpacity) = (1, 1) }
-                run(bytes(x) ?? [], dict(d["Resources"]) ?? has, inner, depth + 1)
-                if group { list.restore() }
-                list.restore()
-            case "BT": unready("words in a PDF picture") as Void
-            case "BI": unready("a picture within the lines of a PDF picture") as Void
-            default: break
-            }
-            args = []
-        }
-        while opened > 0 { list.restore(); opened -= 1 }
-    }
-    private func picture(_ x: Item, _ d: [String: Item], _ opacity: CGFloat) {
-        guard let w = whole(d["Width"]), let h = whole(d["Height"]), w > 0, h > 0, let px = bytes(x) else { return }
-        var n = 0
-        switch real(d["ColorSpace"]) {
-        case .name("DeviceRGB")?: n = 3
-        case .name("DeviceGray")?: n = 1
-        case .list(let l)?: if case .name("ICCBased")? = l.first.flatMap(real), l.count > 1, let p = dict(l[1]) { n = whole(p["N"]) ?? 0 } else if case .name("CalRGB")? = l.first.flatMap(real) { n = 3 }
-        default: break
-        }
-        guard n == 1 || n == 3, whole(d["BitsPerComponent"]) == 8, px.count >= w * h * n else { unready("the kind of a picture in a PDF picture") }
-        let mask = d["SMask"].flatMap { m in dict(m).flatMap { whole($0["Width"]) == w && whole($0["Height"]) == h && whole($0["BitsPerComponent"]) == 8 ? bytes(m) : nil } }
-        var out = [UInt8](repeating: 255, count: w * h * 4)
-        for i in 0..<(w * h) { let a = mask.map { Int($0[i]) } ?? 255; for c in 0..<3 { out[i * 4 + c] = UInt8(Int(px[i * n + (n == 3 ? c : 0)]) * a / 255) }; out[i * 4 + 3] = UInt8(a) }
-        guard let p = CGDataProvider(data: Data(out) as CFData), let i = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return }
-        list.save()
-        list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 1))
-        list.image(i, to: CGRect(x: 0, y: 0, width: 1, height: 1), opacity: opacity)
-        list.restore()
-    }
-    private func shading(_ i: Item?) -> Ink? {
-        guard let d = dict(i), let kind = whole(d["ShadingType"]), kind == 2 || kind == 3 else { unready("a shading of a PDF picture") }
-        let c = numbers(d["Coords"]), e = (items(d["Extend"]) ?? []).map { if case .yes(let y)? = real($0) { y } else { false } }, before = e.first ?? false, after = e.last ?? false
-        var stops: [Ink.Stop] = []
-        func rgb(_ v: [CGFloat]) -> CGColor { v.count == 3 ? CGColor(srgbRed: v[0], green: v[1], blue: v[2], alpha: 1) : CGColor(gray: v.first ?? 0, alpha: 1) }
-        func take(_ f: Item?, _ a: CGFloat, _ b: CGFloat) {
-            guard let f = dict(f) else { return }
-            switch whole(f["FunctionType"]) {
-            case 2?: stops.append((rgb(numbers(f["C0"])), a)); stops.append((rgb(numbers(f["C1"])), b))
-            case 3?: let all = items(f["Functions"]) ?? [], cuts = [0] + numbers(f["Bounds"]) + [1]; for (i, g) in all.enumerated() where i + 1 < cuts.count { take(g, a + cuts[i] * (b - a), a + cuts[i + 1] * (b - a)) }
-            default: unready("a shading of a PDF picture")
-            }
-        }
-        take(d["Function"], 0, 1)
-        guard !stops.isEmpty else { return nil }
-        if kind == 2, c.count == 4 { return .linear(stops, CGPoint(x: c[0], y: c[1]), CGPoint(x: c[2], y: c[3]), before: before, after: after) }
-        if kind == 3, c.count == 6 { return .radial(stops, CGPoint(x: c[0], y: c[1]), c[2], CGPoint(x: c[3], y: c[4]), c[5], before: before, after: after) }
-        return nil
+        guard let f = PDFFile(Data(b)), !f.isLocked, let p = CGPDFDocument(f).page(at: 1) else { return nil }
+        let box = p.getBoxRect(.cropBox), size = p.rotationAngle % 180 == 0 ? box.size : CGSize(width: box.height, height: box.width), c = CGContext(marksIn: size), list = DisplayList()
+        c.fine = 3
+        c.translateBy(x: 0, y: size.height)
+        c.scaleBy(x: 1, y: -1)
+        c.concatenate(p.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: size), rotate: 0, preserveAspectRatio: true))
+        PDFDrawer(f, c).draw(page: p.page)
+        c.write(into: list)
+        return Vector(size, list)
     }
 }

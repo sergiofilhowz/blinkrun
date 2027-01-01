@@ -198,4 +198,53 @@ private final class Edited: Rows {
         XCTAssertEqual(said(t.rectForRow(at: path(0))), "0 0 402 41.333")
         XCTAssertEqual(said(t.rectForRow(at: path(1))), "0 41.333 402 82")
     }
+
+    // MARK: For a test of the interface
+    /// Every row is there for one, and what is in those that aren't seen lies at the beginning of the content, as Apple's says.
+    func testARowThatIsNotSeenIsFound() {
+        let d = Rows([(0..<30).map { "a\($0)" }, (0..<30).map { "b\($0)" }]), t = table(d)
+        d.heads = ["One", "Two"]
+        t.reloadData()
+        t.layoutIfNeeded()
+        func cells() -> [CGRect] { Asked.tree().filter { $0.kind == .cell }.map(\.frame) }
+        func words(_ w: String) -> CGRect? { Asked.tree().first { $0.kind == .staticText && $0.label == w }?.frame }
+        let seen = t.visibleCells.count, all = cells()
+        XCTAssertEqual(all.count, 60)
+        XCTAssertEqual(all[59].minY, t.convert(t.rectForRow(at: path(29, 1)), to: nil).minY)
+        XCTAssertEqual(words("b9")?.origin, t.convert(CGPoint.zero, to: nil))
+        XCTAssertEqual(words("Two").map { said($0) }, said(t.convert(t.rectForHeader(inSection: 1), to: nil)))
+        let made = d.made
+        XCTAssertEqual(cells().count, 60)
+        XCTAssertEqual(d.made, made, "one cell is enough for all of them")
+        XCTAssertLessThan(made, 20)
+        XCTAssertEqual(t.visibleCells.count, seen, "and the table has no more than before")
+        d.rows[1].removeLast()
+        t.deleteRows(at: [path(29, 1)], with: .none)
+        XCTAssertEqual(cells().count, 59)
+    }
+    // MARK: With keys
+    func testTheRowThatIsWrittenInIsOverTheKeys() async throws {
+        final class Fields: UITableViewController {
+            let fields = (0..<40).map { _ in UITextField(frame: CGRect(x: 20, y: 8, width: 300, height: 30)) }
+            override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 40 }
+            override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = UITableViewCell(); c.contentView.addSubview(fields[i.row]); return c }
+        }
+        let c = Fields(style: .plain), t = c.tableView!
+        window.rootViewController = c
+        window.layoutIfNeeded()
+        let start = t.contentOffset.y
+        c.fields[2].becomeFirstResponder()
+        try await Task.sleep(for: .milliseconds(20))
+        let keys = UIScreen.main.bounds.maxY - Keyboard.top(in: window)
+        XCTAssertGreaterThan(keys, 200)
+        XCTAssertEqual(t.adjustedContentInset.bottom, keys)
+        XCTAssertEqual(t.contentInset.bottom, 0)
+        XCTAssertEqual(t.contentOffset.y, start, "it is seen already")
+        c.fields[12].becomeFirstResponder()
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(t.convert(t.rectForRow(at: path(12)), to: nil).maxY, Keyboard.top(in: window), accuracy: 0.01)
+        c.fields[12].resignFirstResponder()
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(t.adjustedContentInset.bottom, t.safeAreaInsets.bottom)
+    }
 }

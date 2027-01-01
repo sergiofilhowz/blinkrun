@@ -116,6 +116,7 @@ fn zone_here(io: std::Io) String {
 fn (built: own Built).open(
     home: String,
     around: []String,
+    profile: String,
     shown: own ?Page,
     io: std::Io,
 ) u8!Failure {
@@ -150,6 +151,7 @@ fn (built: own Built).open(
     r.arguments->clear()
     r.arguments->push(own executable)
     r.environment = own given
+    r.profile = profile.clone()
     var screen: Screen = Screen.new(r.environment)
     screen.page = own shown
     let code: u8!std::IoError = r->run_in(mut screen, io)
@@ -159,18 +161,35 @@ fn (built: own Built).open(
     return code
 }
 
+// Where it is to be said what the app's time went to, or ""
+fn (o: Order).profile_file(io: std::Io) String!Failure {
+    if !o.profiles {
+        return ""
+    }
+    let folder: String = try absolute("${o.output}/profile", io)
+    try make_folder(folder, io)
+    return "${folder}/app.txt"
+}
+
 // A picture of the app, after steps that fingers and keys do in it
 pub fn (o: Order).run_shot(io: std::Io) u8!Failure {
+    if o.home != "" {
+        return try o.take_shot(try absolute(o.home, io), io)
+    }
+    workers::listen()
+    let homes: Homes = try make_homes(io)
+    let code: ?u8 = try homes.look_after(io)
+    if code == null {
+        return try o.take_shot(homes.path, io)
+    }
+    return code
+}
+
+fn (o: Order).take_shot(home: String, io: std::Io) u8!Failure {
     let plan: project::Plan = try o.read_app(io)
     try take_folder(o.output, io)
     let built: Built = try build_app(plan, o.output, io)
     let file: String = try absolute(o.file, io)
-    var home: String = o.home.clone()
-    let own_home: bool = home != ""
-    if !own_home {
-        home = "${env::get("TMPDIR", io) ?? "/tmp"}/blinkrun-ios-${workers::own_id()}"
-    }
-    home = try absolute(home, io)
     try make_home(home, io)
     var around: List<String> = o.variables.clone()
     around->push("BLINKRUN_STAGE=shot")
@@ -184,14 +203,8 @@ pub fn (o: Order).run_shot(io: std::Io) u8!Failure {
         steps->append("${one}\n")
     }
     around->push("BLINKRUN_STEPS=${steps}")
-    let code: u8!Failure = (own built).open(home, around, null, io)
-    if !own_home {
-        try remove_folder(home, io)
-    }
-    if code.error != null {
-        return code.error
-    }
-    return code
+    let profile: String = try o.profile_file(io)
+    return try (own built).open(home, around, profile, null, io)
 }
 
 const USUAL_PORT: u16 = 4270
@@ -247,11 +260,12 @@ fn greeting_of(plan: project::Plan, dark: bool) String {
 fn (built: own Built).open_beside(
     home: String,
     around: []String,
+    profile: String,
     shown: own Page,
     done: std::Stop,
     io: std::Io,
 ) u8!Failure {
-    let code: u8!Failure = (own built).open(home, around, own shown, io)
+    let code: u8!Failure = (own built).open(home, around, profile, own shown, io)
     done.request()
     if code.error != null {
         return code.error
@@ -301,12 +315,13 @@ pub fn (o: Order).run_live(io: std::Io) u8!Failure {
     let spares = std::Channel<gfx::Surface>.new(4)
     let page = Page{ shown: own shown.sender, spares: own spares.receiver, owed: false }
     let done = std::Stop.new()
+    let profile: String = try o.profile_file(io)
     let cpu: std::Cpu = io.cpu()
     let code: u8!Failure
     // The app has a thread for itself: it never waits for the page's loop, nor that one for it.
     // This thread is no good for it, as some of the page's tasks would be here too.
     taskgroup (cpu) {
-        code = spawn (own built).open_beside(home, around, own page, done, io)
+        code = spawn (own built).open_beside(home, around, profile, own page, done, io)
         opened.live.serve(own door, own shown.receiver, own spares.sender, done, io)
     }
     if code.error != null {

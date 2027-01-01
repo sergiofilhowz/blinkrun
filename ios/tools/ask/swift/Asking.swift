@@ -8,14 +8,17 @@ import XCTest
 
     func file(_ name: String) -> URL { folder.appendingPathComponent(name) }
     /// A line of the answer, in the file before this returns.
-    func say(_ line: String) {
-        let to = file("\(name).ask.txt")
+    func say(_ line: String) { add(line, to: "\(name).ask.txt") }
+    private func add(_ line: String, to name: String) {
+        let to = file(name)
         if !FileManager.default.fileExists(atPath: to.path) { _ = FileManager.default.createFile(atPath: to.path, contents: nil) }
         guard let f = try? FileHandle(forWritingTo: to) else { return }
         _ = try? f.seekToEnd()
         try? f.write(contentsOf: Data((line + "\n").utf8))
         try? f.close()
     }
+    /// How a case went, for whoever puts the answer together.
+    func note(_ line: String) { add(line, to: "asked.cases") }
     private func called(_ what: String) -> String { what.isEmpty ? name : "\(name)-\(what)" }
     /// The screen and the tree of its elements.
     func look(_ what: String = "") { picture(what); tree(what) }
@@ -37,50 +40,97 @@ import XCTest
     }
 }
 
-/// One case of a question, from before its app opens until it's gone.
+#if BLINKRUN_IOS
+private func attempt(_ work: () -> Void) -> Bool { work(); return true }
+#else
+@_silgen_name("asked_try") private func attempt(_ work: @convention(block) () -> Void) -> Bool
+#endif
+
+/// One launch of a question's app and the cases that it goes through.
 @MainActor struct Asking {
-    let question: String, bundle: String, name: String
-    var arguments: [String] = [], dark = false, turn = "", settle = 1.5, limit = 60.0
-    /// Whether the app has a `question()`, and whether there is something to be looked at.
+    /// `settle`: seconds until it's looked at; if nobody says so, as soon as nothing moves any more.
+    struct Case { let name: String; var settle: Double?, limit = 60.0 }
+    let question: String, bundle: String, cases: [Case]
+    var arguments: [String] = [], dark = false, turn = ""
+    /// Whether the app says itself when a case is over, and whether there is something to be looked at.
     var answers = false, shows = true
 
     func run(_ test: XCTestCase, _ ask: ((XCUIApplication, Answer) throws -> Void)?) throws {
         test.continueAfterFailure = true
-        let root = ProcessInfo.processInfo.environment["ASK_OUT"] ?? NSTemporaryDirectory()
-        let folder = URL(fileURLWithPath: root).appendingPathComponent(question)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let device = XCUIDevice.shared
-        if dark { device.appearance = .dark }
+        #if BLINKRUN_IOS
+        if dark { device.appearance = .dark }  // at Apple's it has no effect: round.py does it from outside
+        #endif
         if turn == "left" { device.orientation = .landscapeLeft } else if turn == "right" { device.orientation = .landscapeRight }
-        let app = XCUIApplication(bundleIdentifier: bundle), answer = Answer(app, name, folder)
-        app.launchEnvironment = ["ASK_CASE": name, "ASK_OUT": root]
-        app.launchArguments = arguments
         defer {
-            app.terminate()
+            #if BLINKRUN_IOS
             if dark { device.appearance = .light }
+            #endif
             if !turn.isEmpty { device.orientation = .portrait }
         }
-        let end = Date(timeIntervalSinceNow: limit)
-        app.launch()
-        Thread.sleep(forTimeInterval: settle)
-        if let ask {
-            do { try ask(app, answer) } catch { answer.say("thrown: \(error)"); XCTFail("ask threw: \(error)") }
-            wait(answer, until: end)
-        } else {
-            wait(answer, until: end)
-            if shows { answer.look() }
-        }
-        if app.state == .notRunning { answer.say("the app is gone") }
+        // Whoever crashes or hangs takes nobody along: the app opens again for those after it.
+        var left = cases[...]
+        while !left.isEmpty { left = try go(left, ask) }
     }
-    private func wait(_ answer: Answer, until end: Date) {
-        let sign = answer.file("\(name).done")
-        var turns = 0
-        while answers, !FileManager.default.fileExists(atPath: sign.path) {
-            turns += 1
-            if turns % 10 == 0, answer.app.state == .notRunning { return }
-            if Date() > end { answer.say("question() wasn't over after \(Int(limit)) s"); XCTFail("question() wasn't over after \(Int(limit)) s"); return }
-            Thread.sleep(forTimeInterval: 0.1)
+    private func go(_ cases: ArraySlice<Case>, _ ask: ((XCUIApplication, Answer) throws -> Void)?) throws -> ArraySlice<Case> {
+        let root = ProcessInfo.processInfo.environment["ASK_OUT"] ?? NSTemporaryDirectory(), files = FileManager.default
+        let folder = URL(fileURLWithPath: root).appendingPathComponent(question), open = folder.appendingPathComponent("asked.go")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? files.removeItem(at: open)
+        let app = XCUIApplication(bundleIdentifier: bundle)
+        app.launchEnvironment = ["ASK_CASES": cases.map(\.name).joined(separator: ","), "ASK_OUT": root]
+        #if BLINKRUN_IOS
+        app.launchEnvironment["BLINKRUN_HOUR"] = "9:41"
+        #endif
+        app.launchArguments = arguments
+        defer { app.terminate() }
+        app.launch()
+        try Data().write(to: open)
+        for (i, c) in zip(cases.indices, cases) {
+            let answer = Answer(app, c.name, folder), began = Date()
+            func went(_ how: String) { answer.note("\(c.name): \(how), \(Int(Date().timeIntervalSince(began) * 1000)) ms") }
+            func give(_ wrong: String) -> ArraySlice<Case> {
+                answer.say(wrong)
+                went(wrong)
+                XCTFail("\(c.name): \(wrong)")
+                return cases[(i + 1)...]
+            }
+            if shows || ask != nil, i > cases.startIndex, let wrong = wait(for: folder.appendingPathComponent("\(c.name).shown"), app, until: began.addingTimeInterval(20), 20) { return give(wrong) }
+            if let ask {
+                still(c.settle)
+                let whole = attempt { do { try ask(app, answer) } catch { answer.say("thrown: \(error)"); XCTFail("\(c.name): ask threw: \(error)") } }
+                if !whole { return give("XCTest stopped it, tests.txt says why") }
+            }
+            if answers, let wrong = wait(for: folder.appendingPathComponent("\(c.name).done"), app, until: began.addingTimeInterval(c.limit), c.limit) { return give(wrong) }
+            if ask == nil, shows { still(c.settle); answer.look() }
+            went("answered")
+            try Data().write(to: folder.appendingPathComponent("\(c.name).over"))
         }
-        try? FileManager.default.removeItem(at: sign)
+        if app.state == .notRunning { Answer(app, cases.last!.name, folder).say("the app is gone") }
+        return []
+    }
+    private func still(_ seconds: Double?) {
+        if let seconds { return Thread.sleep(forTimeInterval: seconds) }
+        guard shows else { return }
+        let end = Date(timeIntervalSinceNow: 1.5)
+        Thread.sleep(forTimeInterval: 0.5)
+        var last = XCUIScreen.main.screenshot().pngRepresentation
+        while Date() < end {
+            Thread.sleep(forTimeInterval: 0.1)
+            let now = XCUIScreen.main.screenshot().pngRepresentation
+            if now == last { return }
+            last = now
+        }
+    }
+    /// What went wrong, if it did.
+    private func wait(for sign: URL, _ app: XCUIApplication, until end: Date, _ seconds: Double) -> String? {
+        var turns = 0
+        while !FileManager.default.fileExists(atPath: sign.path) {
+            turns += 1
+            if turns % 20 == 0, app.state == .notRunning { return "the app is gone" }
+            if Date() > end { return "not over after \(Int(seconds)) s" }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))  // not a sleep: that the app is gone is heard here
+        }
+        return nil
     }
 }

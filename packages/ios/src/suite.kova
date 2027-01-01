@@ -106,6 +106,14 @@ struct Round {
     shut: String,
     cpu: std::Duration,
     memory: i64,
+    // Whether what one worker makes is made here too; that worker; and whether the first one of
+    // each kind has shown what all need: see `lead.kova`
+    learns: bool,
+    lead: ?Lead,
+    knows_tests: bool,
+    knows_app: bool,
+    // Apps that tests have asked for, who wait for that
+    asked: List<Asked>,
 }
 
 // The tests that were asked for, by their place among all.
@@ -271,10 +279,12 @@ fn (o: Order).start(
         try make_folder(folder, io)
         profile = "${folder}/${round.homes_made}-${round.cases[tests[0]].group}.txt"
     }
+    let lesson: ?run::Lesson = round->next_lesson(io)
     // An app begins at the root, where it may write nothing.
     let begun: workers::Begun = workers::begin("/")
     match begun {
         workers::Begun.Here => {
+            round->follow(begun.worker.pid, lesson, false, io)
             round.running->push(
                 Running{
                     worker: begun.worker,
@@ -310,6 +320,9 @@ fn (o: Order).start(
                 r.environment->push("BLINKRUN_AGAIN=1")
             }
             r.profile = own profile
+            if lesson != null {
+                r->teach(lesson)
+            }
             var screen = Screen.new(r.environment)
             let code: u8!std::IoError = r->run_in(mut screen, io)
             if code.error != null {
@@ -425,7 +438,7 @@ fn (round: Round).line_of(group: String) String {
 }
 
 // What a worker tells, and what it asks for.
-fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: std::Io) !Failure {
+fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
     for line in lines_of(mut round.running[at].told) {
         let parts: ?std::Cut = line.cut(" ")
         if parts == null {
@@ -434,7 +447,10 @@ fn (o: Order).hear(b: App, r: mut run::Runner, round: mut Round, at: usize, io: 
         let words: String = unescaped(parts.after)
         match parts.before {
             "open" => round.running[at].opened = true
-            "launch" => try o.launch(words, b, mut r, mut round, at, io)
+            "launch" => {
+                let pid: i32 = round.running[at].worker.pid
+                round.asked->push(Asked{ pid: pid, words: own words })
+            }
             "mark" => round->cut_at(at, words)
             "making" => {
                 // Should its process end now, it is the one to answer for it.
@@ -596,6 +612,7 @@ fn end_text(code: i32) String {
 fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
     round->close_apps(at)
     var gone: Running = round.running->remove_at(at)
+    round->end_lead(gone.worker.pid)
     let end: workers::End = gone.worker.end()
     round->count(end)
     try remove_folder(gone.home, io)
@@ -702,6 +719,8 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     for i in 0..<b.cases.len() {
         whose->push(Whose{ module: b.module_of(i), drives: i >= b.inside })
     }
+    workers::listen()
+    let homes: Homes = try make_homes(io)
     var round = Round{
         cases: b.cases.clone(),
         whose: own whose,
@@ -712,13 +731,18 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         open: own open,
         groups: 0,
         prints: o.prints,
-        homes: "${env::get("TMPDIR", io) ?? "/tmp"}/blinkrun-ios-${workers::own_id()}",
+        homes: homes.path.clone(),
         homes_made: 0,
         attachments: own attachments,
         booted: time::now(io).unix_seconds(),
         shut: "",
         cpu: 0s,
         memory: 0,
+        learns: !o.profiles,
+        lead: null,
+        knows_tests: false,
+        knows_app: false,
+        asked: List<Asked>.new(),
     }
     var most: usize = o.workers
     if round.jobs.len() < most {
@@ -729,7 +753,6 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         io,
     )
     var r: run::Runner = run::Runner.new(own built.program)
-    workers::listen()
     let began: std::Instant = time::monotonic(io)
     let done: !Failure = o.go(b, mut r, mut round, most, io)
     for i in 0..<round.running.len() {
@@ -737,15 +760,24 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         round.running[i].worker.kill()
         round.running[i].worker.end()
     }
-    try remove_folder(round.homes, io)
+    try homes.remove(io)
     if done.error != null {
         return done.error
     }
-    if workers::stopped() {
-        return 130
+    if workers::stopped() != 0 {
+        return stop_code()
     }
     if round.shut != "" {
         return Failure{ message: "the app doesn't open:\n\n${round.shut}" }
+    }
+    var unrun: usize = 0
+    for job in round.jobs {
+        unrun += job.tests.len()
+    }
+    if unrun > 0 {
+        // The numbers below would be those of fewer tests than were announced, and all of them
+        // good.
+        return Failure{ message: "${unrun} tests never had their turn: a fault of blinkrun's" }
     }
     let wall: std::Duration = time::monotonic(io) - began
     var results: List<TestResult> = round.results.clone()
@@ -782,12 +814,24 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
 const FROM_OUTSIDE: i64 = 10
 
 fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: std::Io) !Failure {
+    if r->prepare() != "" {
+        // It says so itself.
+        round.learns = false
+    }
     for round.jobs.len() > 0 || round.running.len() > 0 {
-        for round.jobs.len() > 0 && round.running.len() < most && round.shut == "" {
+        let more: bool = round->learn(mut r, io)
+        try o.open_asked(b, mut r, mut round, io)
+        for (
+            round.jobs.len() > 0
+            && round.running.len() < most
+            && round.shut == ""
+            // The first may have ended before it showed anything: nobody is left to wait for then.
+            && (round.running.len() == 0 || !round.waits_for_lead(false))
+        ) {
             let job: Job = round.jobs->remove_at(0)
             try o.start(b, mut r, mut round, own job, io)
         }
-        if round.running.len() == 0 || workers::stopped() {
+        if round.running.len() == 0 || workers::stopped() != 0 {
             return
         }
         var all = List<workers::Worker>.new()
@@ -797,14 +841,14 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
                 all->push(app.worker)
             }
         }
-        workers::wait(all, 200)
+        workers::wait(all, round.bell(), round.patience(more))
         let now: std::Instant = time::monotonic(io)
         var i: usize = 0
         for i < round.running.len() {
             let w: workers::Worker = round.running[i].worker
             // What it printed belongs to the test that was on when it told of it: told first.
             let over: bool = w.read_events(mut round.running[i].told)
-            try o.hear(b, mut r, mut round, i, io)
+            try round->hear(i, io)
             try round->tend(i, io)
             w.read_output(mut round.running[i].printed)
             if over {

@@ -267,59 +267,42 @@ final class Zone: @unchecked Sendable {
 
     // MARK: What they are called
 
-    private lazy var meta: String? = id == "GMT" ? "GMT" : LocaleTables.metas.split(separator: "\n").first { $0.drop { $0 != "=" }.dropFirst().split(separator: "|").contains { $0 == id || $0 == Zone.old[id] ?? "" || $0 == Zone.links[id] ?? "" } }.map { String($0.prefix { $0 != "=" }) }
+    /// What CLDR calls it, which is often the name that it had first.
+    private lazy var known: String = LocaleText.world("zones", id) ?? id
+    private lazy var meta: String? = id == "GMT" ? "GMT" : LocaleText.world("metas").first { $0.drop { $0 != "~" }.dropFirst().split(separator: ",").contains { $0 == known } }.map { String($0.prefix { $0 != "~" }) }
     /// What it went by then, when that was another.
     private func meta(_ t: Int) -> String? {
         for (name, end) in formers where (t + 978_307_200) / 60 < end { return name.isEmpty ? nil : name }
         return meta
     }
-    private lazy var formers: [(String, Int)] = {
-        guard let at = LocaleTables.formers.range(of: "|\(Zone.old[id] ?? id)~", options: .literal) else { return [] }
-        return LocaleTables.formers[at.upperBound...].prefix { $0 != "|" }.split(separator: ",").map { let p = $0.split(separator: "<", omittingEmptySubsequences: false); return (String(p[0]), Int(p[1])!) }
-    }()
-    /// CLDR has some places by the name that they had first.
-    private static let old: [String: String] = ["Asia/Kolkata": "Asia/Calcutta", "Asia/Ho_Chi_Minh": "Asia/Saigon", "Asia/Kathmandu": "Asia/Katmandu", "Europe/Kyiv": "Europe/Kiev", "Asia/Yangon": "Asia/Rangoon", "America/Argentina/Buenos_Aires": "America/Buenos_Aires"]
-    /// Other names of a place, that not every machine has a file for.
-    private static let links: [String: String] = Dictionary(uniqueKeysWithValues: """
-        US/Eastern America/New_York,US/Central America/Chicago,US/Mountain America/Denver,US/Pacific America/Los_Angeles,US/Alaska America/Anchorage,US/Hawaii Pacific/Honolulu,US/Arizona America/Phoenix,US/Michigan America/Detroit,\
-        EST America/Panama,MST America/Phoenix,HST Pacific/Honolulu,Canada/Eastern America/Toronto,Canada/Pacific America/Vancouver,Canada/Atlantic America/Halifax,Brazil/East America/Sao_Paulo,Brazil/West America/Manaus,\
-        GB Europe/London,Eire Europe/Dublin,Portugal Europe/Lisbon,Poland Europe/Warsaw,Turkey Europe/Istanbul,Israel Asia/Jerusalem,Iran Asia/Tehran,Egypt Africa/Cairo,Japan Asia/Tokyo,ROK Asia/Seoul,PRC Asia/Shanghai,\
-        ROC Asia/Taipei,Hongkong Asia/Hong_Kong,Singapore Asia/Singapore,NZ Pacific/Auckland,Cuba America/Havana,Jamaica America/Jamaica,Iceland Atlantic/Reykjavik,Zulu Etc/UTC,Universal Etc/UTC,Greenwich Etc/GMT,\
-        Asia/Calcutta Asia/Kolkata,Asia/Saigon Asia/Ho_Chi_Minh,Asia/Katmandu Asia/Kathmandu,Asia/Rangoon Asia/Yangon,Europe/Kiev Europe/Kyiv,America/Buenos_Aires America/Argentina/Buenos_Aires,America/Godthab America/Nuuk
-        """.split(separator: ",").map { let p = $0.split(separator: " "); return (String(p[0]), String(p[1])) })
+    private lazy var formers: [(String, Int)] = (LocaleText.world("formers", known) ?? "").split(separator: ",").map { let p = $0.split(separator: "<", omittingEmptySubsequences: false); return (String(p[0]), Int(p[1])!) }
 
     func name(_ t: Int, short: Bool, generic: Bool, _ locale: Locale, summer wanted: Bool? = nil, place: Bool = false) -> String {
         let now = at(t), summer = wanted ?? now.summer
-        let own = ["Etc/UTC": 0, "Europe/London": 1, "Europe/Dublin": 2][id]
-        if own == 0, !summer, !generic { return short ? "UTC" : locale.held.list("zOwn")[0] }
+        let from = short ? 3 : 0, slot = from + (generic ? 0 : summer ? 2 : 1)
+        if known == "Etc/UTC", short, !generic, !summer { return "UTC" }
+        // A few have a name that no other has, as British Summer Time, and then none by what they share with others.
+        if !place, let own = locale.held.find("z/" + known), !own[generic && known == "Pacific/Honolulu" ? from + 1 : slot].isEmpty { return own[generic && known == "Pacific/Honolulu" ? from + 1 : slot] }
         // Where the clock doesn't change within half a year, what it always shows is its name.
         let still = (next(t - 15_897_600) ?? .max) > t + 15_897_600
-        if own ?? 0 > 0 {
-            // `BST` is the only short one of the two.
-            if summer, !(short && own == 2), let name = locale.held.find("zOwn")?[short ? 3 : own!], !name.isEmpty { return name }
-        } else if id == "Pacific/Honolulu", short || summer {
-            if short, !summer, ["en_US", "en"].contains(locale.held.identifier.prefix { $0 != "@" }) { return "HST" }
-        } else if !place, let meta = meta(t), let all = locale.held.find("z" + meta) {
-            let from = short ? 3 : 0
+        let alone = known == "Europe/London" || known == "Europe/Dublin" || known == "Pacific/Honolulu" && (short || summer)
+        if !place, !alone, let meta = meta(t), let all = locale.held.find("z" + meta) {
             if generic, still, !all[from + 1].isEmpty { return all[from + 1] }
-            let one = all[from + (generic ? 0 : summer ? 2 : 1)]
-            if !one.isEmpty { return one }
-        } else if !short, meta == nil, id.contains("/"), !id.hasPrefix("Etc/") { unready("what \(id)'s time is called: it isn't among those in LocaleTables.swift") }
-        if generic, let id = Zone.links[id] ?? (id.contains("/") ? id : nil), !id.hasPrefix("Etc/") { return Zone.place(id, locale) }
+            if !all[slot].isEmpty { return all[slot] }
+        }
+        if generic, known.contains("/"), !known.hasPrefix("Etc/") { return Zone.place(known, locale) }
         var offset = now.offset
         if summer != now.summer, let n = next(t) { offset = at(n).offset }
         return Zone.gmtName(offset, short: short, locale)
     }
     /// By its country when that has no other, or else by its city.
     private static func place(_ id: String, _ locale: Locale) -> String {
-        var name: String?
-        if let at = LocaleTables.sole.range(of: "|" + (Zone.old[id] ?? id) + "~", options: .literal) ?? LocaleTables.sole.range(of: "|" + id + "~", options: .literal) { name = locale.held.name("Nr", String(LocaleTables.sole[at.upperBound...].prefix(2))) }
-        if name == nil {
-            guard locale.languageCode ?? "en" == "en" else { unready("what \(locale.identifier) calls \(id)") }
-            name = ["America/Sao_Paulo": "São Paulo", "Australia/Lord_Howe": "Lord Howe Island", "Antarctica/Troll": "Troll Station"][id] ?? id.split(separator: "/").last!.replacingOccurrences(of: "_", with: " ")
-        }
-        return locale.held.list("z")[3].replacingOccurrences(of: "{0}", with: name!)
+        let name = soles[id].flatMap { locale.held.name("Nr", $0) } ?? city(id, locale)
+        return locale.held.list("z")[3].replacingOccurrences(of: "{0}", with: name)
     }
+    /// The country of each zone that is its only one, by what CLDR calls the zone.
+    private static let soles = Dictionary(uniqueKeysWithValues: LocaleText.world("sole").map { let p = $0.split(separator: "~").map(String.init); return (LocaleText.world("zones", p[0]) ?? p[0], p[1]) })
+    static func city(_ id: String, _ locale: Locale) -> String { locale.held.name("zc", id) ?? id.split(separator: "/").last!.replacingOccurrences(of: "_", with: " ") }
     static func gmtName(_ s: Int, short: Bool, _ locale: Locale) -> String {
         let z = locale.held.list("z"), m = (abs(s) + 30) / 60
         let forms = z[2].split(separator: ";").map(String.init), form = s < 0 ? forms[1] : forms[0]

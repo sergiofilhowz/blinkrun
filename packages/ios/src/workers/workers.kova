@@ -6,7 +6,7 @@ import std::ptr
 // millisecond, and shares the memory of what it doesn't change.
 
 pub struct Worker {
-    pid: i32,
+    pub pid: i32,
     events: i32,
     output: i32,
 }
@@ -70,10 +70,14 @@ pub fn (w: Worker).read_output(out: mut List<u8>) bool {
     return read_from(w.output, mut out)
 }
 
-// Waits until one of them has told something, has ended, or so long.
+// Waits until one of them has told something, has ended, or so long. `bell` is another file to wait
+// for, or below 0.
 #c(never_blocks)
-pub fn wait(all: []Worker, ms: i32) {
+pub fn wait(all: []Worker, bell: i32, ms: i32) {
     var files = List<i32>.new()
+    if bell >= 0 {
+        files->push(bell)
+    }
     for one in all {
         files->push(one.events)
         files->push(one.output)
@@ -107,14 +111,70 @@ pub fn listen() {
     c::ios_listen()
 }
 
+// The signal by which somebody asked this program to stop, once it listens, or 0
 #c(never_blocks)
-pub fn stopped() bool {
-    return c::ios_stopped() != 0
+pub fn stopped() i32 {
+    return c::ios_stopped()
 }
 
 #c(never_blocks)
 pub fn own_id() i32 {
     return c::ios_own_id()
+}
+
+// Whether there is a process of this number, whosever it is
+#c(never_blocks)
+pub fn lives(pid: i32) bool {
+    return c::ios_lives(pid) != 0
+}
+
+// A folder that nobody else can hold until it is let go, or until this program and all its workers
+// have ended
+pub struct Held {
+    file: i32,
+}
+
+// Null when it is no folder of this user's, or somebody holds it.
+#c(never_blocks)
+pub fn claim(folder: String) ?Held {
+    let text: ?ptr::CString = ptr::CString.from(folder.clone())
+    if text == null {
+        return null
+    }
+    let file: i32 = c::ios_claim(text)
+    if file < 0 {
+        return null
+    }
+    return Held{ file: file }
+}
+
+#c(never_blocks)
+pub fn (h: Held).let_go() {
+    c::ios_close(h.file)
+}
+
+// Makes a folder that wasn't there, and says whether it did.
+#c(never_blocks)
+pub fn new_folder(path: String) bool {
+    let text: ?ptr::CString = ptr::CString.from(path.clone())
+    if text == null {
+        return false
+    }
+    return c::ios_new_folder(text) != 0
+}
+
+// Goes on as two: null in the one that is to do the work. The other gets how that one ended, as in
+// `End`, once it has; told to stop, it ends it. Nothing may be left to write.
+#c(never_blocks)
+pub fn stand_by() ?i32 {
+    let pid: i32 = c::ios_part()
+    if pid == 0 {
+        return null
+    }
+    if pid < 0 {
+        return 256
+    }
+    return c::ios_wait_for(pid)
 }
 
 // Holds a file until this program ends, so that two of them don't write the same folder. False when

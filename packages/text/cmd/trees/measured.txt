@@ -1,0 +1,24 @@
+# How an iPhone with iOS 27.2 cuts words otherwise than TeX's patterns do, as it was measured: 20,100 of the most usual
+# words of 19 languages were asked for. `*` is in all of them; a pattern after a `!` is one that the phone hasn't.
+* apache bangla-desh blue-tooth ca-meroon de-laware gua-temala mon-tenegro ni-caragua pa-kistan pa-raguay server sey-chelles
+* tri-nidad ve-nezuela
+de ma-laysia
+en !g3w ab-so-lute af-ghanistan ap-plications ar-chive azer-baijan backup bar-celona botswa-na buf-fer buf-fers car-ibbean
+en chicka-saw co-lumbia cu-neiform del-aware ele-ment ethio-pia eu-ropean front-end gre-nadines in-ternational ja-panese kickapoo
+en li-thuania ma-layalam ma-laysia notif-ication off-line pa-lestine pad-ding plug-in pre-paring prin-cipe pro-cessed prov-ince
+en restore sem-itic socket spa-ces spell-ing sub-pro-cess ta-jikistan vents-pils zea-land
+en_gb ethio-pia
+es desapa-ri-ción desarro-lla-do-res desarro-lla-dor desem-pa-que-ta-do desem-pa-que-tan-do desins-ta-la-do desins-ta-la-rá
+es desins-ta-lar in-ter-rum-pió se-cure uni-code
+fr ap-plications comment gre-nadines notif-ication pix-els re-stric-tions
+it botswa-na com-mo-n-weal-th li-ve-pat-ch
+nb fai-l-log hjelpe-te-ks-ten hjemme-map-pa hjemme-map-pe in-stal-l-e-re mak-s-gren-se sym-bolsk tel-l-e-re
+nl prin-cipe
+pl po-dręcz-ni-ka sk-ryp-tu
+pt eu-ropean se-cure uni-code
+ru клас-сический
+sk ak-tu-a-li-zo-va-ný ak-tu-a-li-zá-cie de-mo-kra-tic-ká fun-k-ciu gu-i-nea ho-lan-d-či-na lan-gu-a-ge ne-do-sta-tok ne-e-xis-tu-je
+sk ne-o-ča-ká-va-ný nem-či-na nó-r-či-na otvo-riť pass-wd pidži-ny pod-p-ro-ces pri-o-ri-ta pro-gram re-lea-se roz-hra-nie
+sk saam-či-na spo-je-ných sta-to-verri-de stiah-nu-tie sý-r-či-na tong-ské tri-ggers up-da-te zoz-nam zá-vis-losťa-mi záz-nam
+sk ľu-do-vo-de-mo-kra-tic-ká
+sv java-script upp-datera

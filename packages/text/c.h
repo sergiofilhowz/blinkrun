@@ -21,7 +21,7 @@ static inline uint64_t text_stack_left(void) {
 }
 
 // Tables that lie in the program as they are in `data`, and are read where they lie.
-enum { TEXT_ZONES };
+enum { TEXT_ZONES, TEXT_LOCALES, TEXT_TREES, TEXT_WORDS };
 const uint8_t *text_table(uint32_t which, size_t *length);
 
 static inline size_t text_table_length(uint32_t which) {
@@ -39,3 +39,9 @@ static inline uint64_t text_table_get(uint32_t which, size_t at, size_t bytes) {
     for (size_t i = 0; i < bytes; i++) x |= (uint64_t)from[at + i] << 8 * i;
     return x;
 }
+
+// What was unpacked of them, which stays as long as the process does. Of two threads that come with
+// the same, one is heard.
+enum { TEXT_KEPT = 32 };
+const uint8_t *text_kept(uint32_t which);
+void text_keep(uint32_t which, const uint8_t *bytes, size_t length);

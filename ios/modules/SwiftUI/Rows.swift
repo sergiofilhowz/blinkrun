@@ -19,18 +19,14 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) lazy var carry = Carry(self)
     /// The row that a finger carries to somewhere else.
     var given: ObjectIdentifier?
-    private(set) var rows: [RowBox] = [] { didSet { (byNode, byBox) = (nil, nil) } }
+    /// Those that have a view, and how many there are with the others.
+    private(set) var rows: [RowBox] = [] { didSet { byNode = nil } }
+    private(set) var many = 0
     private(set) var edits = false
-    private var byNode: [ObjectIdentifier: RowBox]?, byBox: [ObjectIdentifier: RowBox]?
-    /// The row of a view that isn't made yet
-    func row(late b: LateBox) -> RowBox? {
-        if byBox == nil {
-            var all: [ObjectIdentifier: RowBox] = [:]
-            for r in rows { if let l = sequence(first: r.of, next: { ($0 as? Around)?.own }).first(where: { $0 is LateBox }) { all[ObjectIdentifier(l)] = r } }
-            byBox = all
-        }
-        return byBox![ObjectIdentifier(b)]
-    }
+    override var opens: Bool { true }
+    override var holds: Bool { true }
+    override var hosts: Bool { true }
+    private var byNode: [ObjectIdentifier: RowBox]?
     /// The row that a view is in: as long as any of that shows, all in it is there.
     func row(of n: Node) -> RowBox? {
         if byNode == nil { byNode = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }) }
@@ -43,6 +39,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     var lazyBox: Box? { boxes.first?.inside.first }
     var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { .vertical }
+    var isRow: Bool { true }
     /// What the screen keeps free at the sides of rows that go from edge to edge: it is in them, and not beside them.
     private(set) var keeps = EdgeInsets()
     override func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool {
@@ -99,27 +96,38 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     func settle(_ h: Host) { rouse(h); sides.settle() }
     /// Rows that aren't in a section are one by themselves.
     override func content(_ all: [Box]) -> Box {
-        var parts: [(header: [Box], rows: [Box], footer: [Box], loose: Bool)] = []
+        var parts: [(header: [Box], rows: [Box], footer: [Box], env: EnvironmentValues?, said: [Box])] = []
         for b in all {
-            if let s = b.section { parts.append((s.header, s.rows, s.footer, false)) }
-            else if parts.last?.loose == true { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], true)) }
+            // What is said of a section is said of each of its rows.
+            if let s = b.section { parts.append((s.header, s.rows, s.footer, s.env, sequence(first: b, next: { ($0 as? Around)?.own }).map { $0 })) }
+            else if let last = parts.last, last.env == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [])) }
         }
-        let kind = look, gap: CGFloat? = env.told("listRowSpacing"), x = kind.side + kind.inset
+        let rooms = parts.map { SectionRoom($0.env ?? env, look) }
+        /// Two sections that want different room between them get the smaller.
+        func between(_ n: Int) -> CGFloat { min(rooms[n].gap, rooms[n + 1].gap) }
+        let kind = look, gap: CGFloat? = env.told("listRowSpacing")
         var out: [Box] = [], before: RowBox?
         var rows: [RowBox] = []
-        defer { self.rows = rows }
+        var many = 0
+        defer { (self.rows, self.many) = (rows, many) }
         for (n, part) in parts.enumerated() {
-            for h in part.header { out.append(HeadBox(RowRoom(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, gap: kind == .plain ? 22 : 0, self)) }
+            let room = rooms[n], start = room.leading, end = room.trailing, l = start + kind.inset, t = end + kind.inset
+            /// Half of the room to the section before and to the one after.
+            let above = room.top ?? (n == 0 ? tight ? 0 : 35 : between(n - 1) / 2), below = room.bottom ?? (n == parts.count - 1 ? 20 : between(n) / 2)
+            for h in part.header { out.append(HeadBox(RowRoom(EdgeInsets(top: kind == .plain ? 32 : n == 0 || room.top != nil ? 10 : max(0, above - 7.5), leading: l, bottom: 10, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: kind == .plain ? 22 : 0, self)) }
             for (i, b) in part.rows.enumerated() {
-                let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
-                rows.append(row)
+                let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, said: part.said, self)
+                // Those asleep are rows like the first of them.
+                let late = b.core as? LateBox, all: Box = late.map { RowsBox(row, $0.count, gap ?? 0, self) } ?? row
+                if late == nil { rows.append(row) }
+                many += late?.count ?? 1
                 before?.next = row
                 before = row
-                let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : n == 0 ? (tight ? 0 : 35) : 17.5
-                let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? n == parts.count - 1 ? 20 : 17.5 : 0
-                out.append(over + under + kind.side > 0 ? Padded(EdgeInsets(top: over, leading: kind.side, bottom: under, trailing: kind.side), row, self) : row)
+                let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : above
+                let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? below : 0
+                out.append(over + under + start + end > 0 ? Padded(EdgeInsets(top: over, leading: start, bottom: under, trailing: end), all, self) : all)
             }
-            for f in part.footer { out.append(HeadBox(RowRoom(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: kind.side, self)) }
+            for f in part.footer { out.append(HeadBox(RowRoom(EdgeInsets(top: 8, leading: l, bottom: 6, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: start, self)) }
         }
         lay(out.isEmpty)
         return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)
@@ -133,6 +141,14 @@ final class RowRoom: Padded {
         return EdgeInsets(top: given.top, leading: given.leading + e.leading, bottom: given.bottom, trailing: given.trailing + e.trailing)
     }
 }
+/// The rows of those without a view: nobody sees them before they have one.
+final class RowsBox: Box {
+    let first: RowBox, count: Int, gap: CGFloat
+    init(_ first: RowBox, _ count: Int, _ gap: CGFloat, _ n: Node) { (self.first, self.count, self.gap) = (first, count, gap); super.init(n) }
+    override var inside: [Box] { [first] }
+    override func measure(_ p: ProposedViewSize) -> CGSize { var s = first.size(p); s.height += CGFloat(count - 1) * (s.height + gap); return s }
+    override func place(_ g: Ground) { first.put(frame.origin, proposal, g, by: self) }
+}
 /// A row: no shorter than a finger needs, with its ground and the line under it.
 final class RowBox: Around {
     let kind: ListKind, first: Bool, last: Bool, foot: Bool
@@ -144,8 +160,8 @@ final class RowBox: Around {
     }
     /// What `listRowBackground` gave.
     private var under: [Box]?
-    /// The edges without a line.
-    private var bare: VerticalEdge.Set = []
+    /// The edges without a line, and lines of a colour of their own.
+    private var bare: VerticalEdge.Set = [], dyed: (top: Color?, bottom: Color?) = (nil, nil)
     /// What a finger can do to it, and which of the rows it is, however often its box is made.
     private(set) var deeds = Deeds()
     let key: ObjectIdentifier
@@ -159,17 +175,24 @@ final class RowBox: Around {
     var isOpen: Bool { guard let list, let c = list.choice, !isFixed, !c.many || list.edits || list.split != nil else { return false }; return value != nil }
     private lazy var isFixed = says("selectionDisabled", true)
     var isChosen: Bool { guard let list, !list.chosen.isEmpty, let value else { return false }; return list.chosen.contains(value) }
-    init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, _ n: Node) {
+    init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, said: [Box] = [], _ n: Node) {
         (self.kind, self.first, self.last, self.foot) = (kind, first, last, foot)
         var own = EdgeInsets(top: 15, leading: kind.inset, bottom: 15, trailing: kind.inset)
-        for one in sequence(first: b, next: { ($0 as? Around)?.own }) {
-            if let m = one as? Marked {
-                deeds.read(m)
-                if m.name == "listRowInsets", let i = m.values[0] as? EdgeInsets { own = i }
-                if m.name == "listRowSeparator", let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set { if v == .hidden { bare.formUnion(e) } }
+        let inner = Array(sequence(first: b, next: { ($0 as? Around)?.own }))
+        // Who is nearer to the row has the last word.
+        for one in said + inner {
+            if let l = one as? Layered, (l.node as? any Told)?.toldName == "listRowBackground" { under = l.ofRows[ObjectIdentifier(b)] ?? l.other }
+            guard let m = one as? Marked else { continue }
+            switch m.name {
+            case "listRowInsets": if let i = m.values[0] as? EdgeInsets { own = i } else if m.values.count == 2, let e = m.values[0] as? Edge.Set, let by = m.values[1] as? CGFloat { own.set(e, by) }
+            case "listRowSeparator": if let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set { if v == .hidden { bare.formUnion(e) } else { bare.subtract(e) } }
+            case "listSectionSeparator": if let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set, v == .hidden { if first, e.contains(.top) { bare.insert(.top) }; if last, e.contains(.bottom) { bare.insert(.bottom) } }
+            case "listRowSeparatorTint": if let e = m.values[1] as? VerticalEdge.Set { let c = m.values[0] as? Color; if e.contains(.top) { dyed.top = c }; if e.contains(.bottom) { dyed.bottom = c } }
+            case "listSectionSeparatorTint": if let e = m.values[1] as? VerticalEdge.Set { let c = m.values[0] as? Color; if first, e.contains(.top) { dyed.top = c }; if last, e.contains(.bottom) { dyed.bottom = c } }
+            default: break
             }
-            if under == nil, let l = one as? Layered, (l.node as? any Told)?.toldName == "listRowBackground" { under = l.other }
         }
+        for one in inner { if let m = one as? Marked { deeds.read(m) } }
         own_ = own
         of = b
         // What a `ForEach` made for it, or the view itself: as far up as there is nothing but this row.
@@ -220,7 +243,7 @@ final class RowBox: Around {
     /// Its `ForEach`, and which of that it is.
     var place: (of: Node, at: Int)? {
         var from = sequence(first: of, next: { ($0 as? Around)?.own }).reversed().first?.node
-        while let n = from, let up = n.up { if let e = up as? any Named { return e.ids.indices.first { e.node(at: $0) === n }.map { (up, $0) } }; from = up }
+        while let n = from, let up = n.up { if let e = up as? any Named { return e.all.firstIndex { $0 === n }.map { (up, e.awake[$0]) } }; from = up }
         return nil
     }
     func says(_ name: String, _ v: Bool? = nil) -> Bool {
@@ -264,7 +287,9 @@ final class RowBox: Around {
         own.write(pen)
         signs(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))
-        func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), ink) } }
+        // Between two rows a colour of the one under it counts where the one over it has none.
+        let under_ = (dyed.bottom ?? (last ? nil : next?.dyed.top)).flatMap { e.dye(AnyShapeStyle($0)).color }.map { Ink.color($0) } ?? ink
+        func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), y == r.minY ? ink : under_) } }
         if lined, kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         // The line goes with what is next to it too.
         let open = next.map { n in n.isDown || self.list?.sides.side(of: n) != nil } ?? false

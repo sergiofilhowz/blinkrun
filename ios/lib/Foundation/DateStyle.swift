@@ -40,11 +40,14 @@ extension Date {
         public func secondFraction(_ f: Symbol.SecondFraction) -> Self { with(12, f.said) }
         public func timeZone(_ f: Symbol.TimeZone = .specificName(.short)) -> Self { with(13, f.said) }
 
+        private var all: [Int: String] { fields.isEmpty ? FormatStyle(date: .numeric, time: .shortened).fields : fields }
+        private static func letters(_ f: [Int: String]) -> String { f.sorted { $0.key < $1.key }.map { $0.value }.joined() }
+        /// Both ends of a time in one text.
+        func between(_ a: Date, _ b: Date) -> String { locale.held.between(FormatStyle.letters(all)).text(a, b, used, locale) }
         private var pattern: DatePattern {
-            let all = fields.isEmpty ? FormatStyle(date: .numeric, time: .shortened).fields : fields
             // An hour alone that says no half of the day is only its number.
             if fields.count == 1, fields[9] == "J" { var p = DatePattern(locale.held.pattern("J", exact: true)); p.pieces = p.pieces.filter { if case .field = $0 { return true }; return false }; return p }
-            return DatePattern.held(locale.held.pattern(all.sorted { $0.key < $1.key }.map { $0.value }.joined(), exact: true))
+            return DatePattern.held(locale.held.pattern(FormatStyle.letters(all), exact: true))
         }
         private var used: Calendar {
             var c = calendar
@@ -315,8 +318,9 @@ struct RelativeText {
         var out: [UInt8] = [], layout = NumberLayout()
         let s = l.symbols
         (layout.point, layout.group, layout.first, layout.second, layout.leastGrouped) = (s[0], s[1], 3, 3, Int(s[8]) ?? 1)
+        layout.digits = l.digits
         layout.put(d, &out)
-        return (l.form(all, abs(n), digits: d.fraction, after: back ?? (n < 0 || n.sign == .minus) ? "-" : "+") ?? "{0}").replacingOccurrences(of: "{0}", with: words ? inWords(abs(whole), l) : String(decoding: out, as: UTF8.self))
+        return (l.form(all, abs(n), digits: d.fraction, after: back ?? (n < 0 || n.sign == .minus) ? "-" : "+") ?? "{0}").replacingOccurrences(of: "{0}", with: words ? l.inWords(abs(whole)) : String(decoding: out, as: UTF8.self))
     }
 }
 open class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
@@ -413,23 +417,3 @@ extension Date {
     }
 }
 extension FormatStyle where Self == Date.RelativeFormatStyle { public static func relative(presentation: Date.RelativeFormatStyle.Presentation, unitsStyle: Date.RelativeFormatStyle.UnitsStyle = .wide) -> Self { Self(presentation: presentation, unitsStyle: unitsStyle) } }
-
-// MARK: From one to another
-
-extension Date {
-    /// `10:00 – 11:30 AM`: what both ends have in common is said once.
-    public struct IntervalFormatStyle: Foundation.FormatStyle, Sendable {
-        public typealias DateStyle = FormatStyle.DateStyle
-        public typealias TimeStyle = FormatStyle.TimeStyle
-        public typealias Symbol = FormatStyle.Symbol
-        var style: FormatStyle
-        public init(date: DateStyle? = nil, time: TimeStyle? = nil, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) { style = FormatStyle(date: date, time: time, locale: locale, calendar: calendar, timeZone: timeZone) }
-        public func locale(_ l: Locale) -> Self { var s = self; s.style.locale = l; return s }
-        public func format(_ v: Range<Date>) -> String { unready("Date.IntervalFormatStyle") }
-    }
-}
-extension Range where Bound == Date {
-    public func formatted() -> String { Date.IntervalFormatStyle().format(self) }
-    public func formatted(date: Date.IntervalFormatStyle.DateStyle, time: Date.IntervalFormatStyle.TimeStyle) -> String { Date.IntervalFormatStyle(date: date, time: time).format(self) }
-    public func formatted<S: FormatStyle>(_ s: S) -> S.FormatOutput where S.FormatInput == Range<Date> { s.format(self) }
-}

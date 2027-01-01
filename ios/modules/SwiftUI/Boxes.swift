@@ -392,36 +392,69 @@ final class Table: Arranged {
         super.init(rows.flatMap(\.boxes), node)
     }
     override var rims: ViewSpacing { .row(.vertical, rows.map { .row(.horizontal, all[$0.cells].map(\.rims)) }) }
+    /// What is said of a cell by the modifiers right around it: how many columns it takes, where in its room it is, and along which axes it asks for none.
+    private struct Cell { let box: Box, line: Int, column: Int, span: Int, anchor: UnitPoint?, unsized: Axis.Set, across: HorizontalAlignment?, whole: Bool }
+    private lazy var cells: [Cell] = rows.enumerated().flatMap { line, r -> [Cell] in
+        var at = 0
+        return r.cells.map { i in
+            var span = 1, anchor: UnitPoint?, unsized: Axis.Set = [], across: HorizontalAlignment?
+            for one in sequence(first: all[i], next: { ($0 as? Around)?.own }) {
+                guard let m = one as? Marked else { continue }
+                switch m.name {
+                case "gridCellColumns": if span == 1, let n = m.values[0] as? Int { span = max(1, n) }
+                case "gridCellAnchor": anchor = anchor ?? m.values[0] as? UnitPoint
+                case "gridCellUnsizedAxes": if let x = m.values[0] as? Axis.Set { unsized.formUnion(x) }
+                case "gridColumnAlignment": across = across ?? m.values[0] as? HorizontalAlignment
+                default: break
+                }
+            }
+            defer { at += span }
+            return Cell(box: all[i], line: line, column: at, span: r.whole ? 1 : span, anchor: anchor, unsized: unsized, across: across, whole: r.whole)
+        }
+    }
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
-        let count = rows.filter { !$0.whole }.map(\.cells.count).max() ?? 1, gapX = layout.horizontalSpacing ?? 8
+        let inner = cells.filter { !$0.whole }, count = max(1, inner.map { $0.column + $0.span }.max() ?? 1), gapX = layout.horizontalSpacing ?? 8
         let edges = rows.map { ViewSpacing.row(.horizontal, all[$0.cells].map(\.rims)) }, gapsY = zip(edges, edges.dropFirst()).map { layout.verticalSpacing ?? $0.distance(to: $1, along: .vertical) }
-        func column(_ i: Int) -> [Box] { rows.compactMap { !$0.whole && i < $0.cells.count ? all[$0.cells.lowerBound + i] : nil } }
+        let columns = (0..<count).map { i in inner.filter { $0.column == i && $0.span == 1 && !$0.unsized.contains(.horizontal) }.map(\.box) }
         var wide = [CGFloat](repeating: 0, count: count)
         if let whole = p.width {
             var left = whole - gapX * CGFloat(count - 1), waiting = count
-            func most(_ i: Int) -> CGFloat { column(i).map { $0.size(ProposedViewSize(width: .infinity, height: nil)).width }.max() ?? 0 }
-            func least(_ i: Int) -> CGFloat { column(i).map { $0.size(ProposedViewSize(width: 0, height: nil)).width }.max() ?? 0 }
+            func most(_ i: Int) -> CGFloat { columns[i].map { $0.size(ProposedViewSize(width: .infinity, height: nil)).width }.max() ?? 0 }
+            func least(_ i: Int) -> CGFloat { columns[i].map { $0.size(ProposedViewSize(width: 0, height: nil)).width }.max() ?? 0 }
             let gives = (0..<count).map { most($0) - least($0) }
             for i in (0..<count).sorted(by: { (gives[$0], $0) < (gives[$1], $1) }) {
                 let offer = max(0, left / CGFloat(waiting))
-                wide[i] = column(i).map { $0.size(ProposedViewSize(width: offer, height: nil)).width }.max() ?? 0
+                wide[i] = columns[i].map { $0.size(ProposedViewSize(width: offer, height: nil)).width }.max() ?? 0
                 left -= wide[i]; waiting -= 1
             }
-        } else { for i in 0..<count { wide[i] = column(i).map { $0.size(.unspecified).width }.max() ?? 0 } }
+        } else { for i in 0..<count { wide[i] = columns[i].map { $0.size(.unspecified).width }.max() ?? 0 } }
+        func room(_ c: Cell) -> CGFloat { wide[c.column..<c.column + c.span].reduce(0, +) + gapX * CGFloat(c.span - 1) }
+        // One that takes several columns makes them wider where they have too little for it.
+        for c in inner where c.span > 1 && !c.unsized.contains(.horizontal) {
+            let has = room(c), free = p.width.map { max(0, $0 - wide.reduce(0, +) - gapX * CGFloat(count - 1)) }
+            let wants = c.box.size(ProposedViewSize(width: free.map { has + $0 }, height: nil)).width
+            if wants > has, wants.isFinite { for i in c.column..<c.column + c.span { wide[i] += (wants - has) / CGFloat(c.span) } }
+        }
         var whole = wide.reduce(0, +) + gapX * CGFloat(count - 1)
-        for r in rows where r.whole { for i in r.cells { let w = all[i].size(ProposedViewSize(width: p.width ?? whole, height: nil)).width; if w.isFinite { whole = max(whole, w) } } }
-        var spots: [Spot] = [], y: CGFloat = 0
+        for c in cells where c.whole && !c.unsized.contains(.horizontal) { let w = c.box.size(ProposedViewSize(width: p.width ?? whole, height: nil)).width; if w.isFinite { whole = max(whole, w) } }
+        var spots: [Spot] = [], y: CGFloat = 0, left = [CGFloat](), x: CGFloat = 0
+        for w in wide { left.append(x); x += w + gapX }
+        let across = (0..<count).map { i in inner.first { $0.column == i && $0.across != nil }?.across ?? layout.alignment.horizontal }
         for (line, r) in rows.enumerated() {
-            var x: CGFloat = 0, up: CGFloat = 0, down: CGFloat = 0
+            var up: CGFloat = 0, down: CGFloat = 0, high: CGFloat = 0
             let v = r.alignment ?? layout.alignment.vertical
-            let cells = r.cells.enumerated().map { n, i in let q = ProposedViewSize(width: r.whole ? whole : wide[n], height: nil); return (box: all[i], q: q, d: all[i].dimensions(q)) }
-            for c in cells { up = max(up, c.d[v.id]); down = max(down, c.d.height - c.d[v.id]) }
-            for (n, c) in cells.enumerated() {
-                let room = r.whole ? whole : wide[n], of = ViewDimensions(width: room, height: 0, own: { _ in nil })
-                spots.append(Spot(at: CGPoint(x: x + of[layout.alignment.horizontal.id] - c.d[layout.alignment.horizontal.id], y: y + up - c.d[v.id]), p: c.q))
-                x += room + gapX
+            let own = cells[r.cells].map { c in let q = ProposedViewSize(width: c.whole ? whole : room(c), height: nil); return (c: c, q: q, d: c.box.dimensions(q)) }
+            for o in own where !o.c.unsized.contains(.vertical) { if o.c.anchor != nil { high = max(high, o.d.height) } else { up = max(up, o.d[v.id]); down = max(down, o.d.height - o.d[v.id]) } }
+            high = max(high, up + down)
+            for o in own {
+                var (q, d) = (o.q, o.d)
+                if o.c.unsized.contains(.vertical) { q.height = high; d = o.c.box.dimensions(q) }
+                let w = o.c.whole ? whole : room(o.c), start = o.c.whole ? 0 : left[o.c.column]
+                if let a = o.c.anchor { spots.append(Spot(at: CGPoint(x: start + (w - d.width) * a.x, y: y + (high - d.height) * a.y), p: q)); continue }
+                let h = o.c.whole ? layout.alignment.horizontal : across[o.c.column], of = ViewDimensions(width: w, height: 0, own: { _ in nil })
+                spots.append(Spot(at: CGPoint(x: start + of[h.id] - d[h.id], y: o.c.unsized.contains(.vertical) ? y + (high - d.height) / 2 : y + up - d[v.id]), p: q))
             }
-            y += up + down + (line < gapsY.count ? gapsY[line] : 0)
+            y += high + (line < gapsY.count ? gapsY[line] : 0)
         }
         return (CGSize(width: whole, height: y), spots)
     }
@@ -486,6 +519,8 @@ class Padded: Around {
 /// Another view behind or before one, which alone says the size.
 final class Layered: Around {
     let other: [Box], front: Bool, alignment: Alignment, wide: Edge.Set
+    /// Around a section of a list: what lies under each of its rows.
+    var ofRows: [ObjectIdentifier: [Box]] = [:]
     init(_ other: [Box], front: Bool, _ a: Alignment, wide: Edge.Set = [], _ own: Box, _ n: Node) { (self.other, self.front, alignment, self.wide) = (other, front, a, wide); super.init(own, n) }
     override var inside: [Box] { front ? [own] + other : other + [own] }
     /// What lies over or under something in a stack is in that stack, too: a line in it stands or lies like the stack's own.
@@ -631,7 +666,7 @@ final class Fitting: Box {
     private func pick(_ p: ProposedViewSize) -> Box? {
         all.first { b in let s = b.size(.unspecified); return (!axes.contains(.horizontal) || s.width <= (p.width ?? .infinity) + 0.01) && (!axes.contains(.vertical) || s.height <= (p.height ?? .infinity) + 0.01) } ?? all.last
     }
-    private weak var shown: Box?
+    private(set) weak var shown: Box?
     override var inside: [Box] { shown.map { [$0] } ?? [] }
     override func measure(_ p: ProposedViewSize) -> CGSize { pick(p)?.size(p) ?? .zero }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { pick(p)?.line(id, p) }

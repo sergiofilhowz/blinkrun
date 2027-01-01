@@ -1,0 +1,151 @@
+// Where a word may be cut at the end of a line, by Liang's patterns as TeX has them: each says, for
+// some letters beside each other, how good a cut is between them. The highest number counts, and an
+// odd one allows it. A `.` in a pattern is the edge of a word, and so is one in a word: that is
+// what Apple does with `example.com`, which it cuts before the `c`.
+
+import std::math
+import text::trees
+import text::unicode
+import text::utf16
+
+// So many letters at least stay on each side.
+const LEAST: usize = 2
+
+// Whether the unit at `at` is one of a word's. A point or an apostrophe is, between two letters;
+// what else is no letter is between two words.
+fn inside(text: []u16, at: usize) bool {
+    let c: u32 = u32(text[at])
+    if c < 0x80 && c != 0x2E && c != 0x27 && c != 0x3A {
+        return c == 0x5F || unicode::is_digit(c) || unicode::is_letter(c)
+    }
+    if c < 0x80 || c == 0x2019 || c == 0xB7 {
+        return (
+            at > 0 && at + 1 < text.len() && is_lettered(text, at - 1) && is_lettered(text, at + 1)
+        )
+    }
+    return c == 0xAD || is_lettered(text, at)
+}
+
+fn is_lettered(text: []u16, at: usize) bool {
+    var i: usize = at
+    if (text[i] & 0xFC00) == 0xDC00 && i > 0 {
+        i -= 1
+    }
+    let c: u32 = utf16::code_point_at(text, i)
+    return unicode::is_letter(c) || unicode::is_mark(c) || unicode::is_digit(c)
+}
+
+fn cuts_with(text: []u16, all: trees::Tree) List<usize> {
+    var out = List<usize>.new()
+    var from: usize = 0
+    for from < text.len() {
+        var to: usize = from
+        for to < text.len() && inside(text, to) {
+            to += 1
+        }
+        for cut in cuts_of_one(text[from..<to], all) {
+            out->push(from + cut)
+        }
+        from = to + 1
+    }
+    return out
+}
+
+fn cuts_of_one(word: []u16, all: trees::Tree) List<usize> {
+    var out = List<usize>.new()
+    // The word between two edges, and which of its units each letter is.
+    let edge: u8 = all.sign(0x2E)
+    var signs = List<u8>.from([edge])
+    var units = List<usize>.new()
+    var i: usize = 0
+    for i < word.len() {
+        let c: u32 = utf16::code_point_at(word, i)
+        units->push(i)
+        i += 1 + usize(c > 0xFFFF)
+        signs->push(all.sign(unicode::simple_lower(c)))
+    }
+    if units.len() < 2 * LEAST {
+        return out
+    }
+    signs->push(edge)
+    var values = List<u8>.filled(signs.len() + 1, 0)
+    for from in 0..<signs.len() {
+        var node: usize = 0
+        for to in from..<signs.len() {
+            node = all.next(node, signs[to])
+            if node == 0 {
+                break
+            }
+            if all.ends(node) {
+                for k in from..=(to + 1) {
+                    values[k] = math::max(values[k], all.digit(node, k - from))
+                }
+            }
+        }
+    }
+    for k in LEAST..<(units.len() - LEAST + 1) {
+        if values[k + 1] % 2 == 1 && leads(word, units[k]) && ends(word[..<units[k]]) {
+            out->push(units[k])
+        }
+    }
+    return out
+}
+
+// An apostrophe is as good as a letter after a cut, as in `del-l'arte`, and not before one:
+// `o'clock`.
+fn leads(word: []u16, at: usize) bool {
+    var i: usize = at
+    for _ in 0..<LEAST {
+        if i >= word.len() {
+            return false
+        }
+        let c: u32 = utf16::code_point_at(word, i)
+        if !unicode::is_letter(c) && c != 0x27 && c != 0x2019 {
+            return false
+        }
+        i += 1 + usize(c > 0xFFFF)
+    }
+    return true
+}
+
+// Whether what is before a cut is more than a letter and an apostrophe.
+fn ends(word: []u16) bool {
+    return word.len() != 2 || (word[1] != 0x27 && word[1] != 0x2019)
+}
+
+// Whose patterns a language has: its own, or those of the language without its land.
+pub fn is_available(language: String) bool {
+    return place_of(language) != null
+}
+
+fn place_of(language: String) ?usize {
+    var end: usize = 0
+    for end < language.len() && language[end] >= 'a' && language[end] <= 'z' {
+        end += 1
+    }
+    var name: String = language[0..<end].clone()
+    match name {
+        "en" => {
+            if language.ends_with("GB") {
+                name = "en_gb"
+            }
+        }
+        "no" => name = "nb"
+        _ => {}
+    }
+    for i, one in trees::CUT {
+        if one == name {
+            return trees::BURMESE + 1 + i
+        }
+    }
+    return null
+}
+
+// The places in a word, in units, where a line may end with a hyphen. No language, no places.
+pub fn cuts(word: []u16, language: String) List<usize> {
+    let place: ?usize = place_of(language)
+    if place == null {
+        return List<usize>.new()
+    }
+    return cuts_with(word, trees::Tree.of(place))
+}

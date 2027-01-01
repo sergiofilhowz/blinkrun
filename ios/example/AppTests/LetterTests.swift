@@ -65,6 +65,40 @@ private struct Listening: TextRenderer {
         XCTAssertLessThanOrEqual(try XCTUnwrap(heard.layout)[0].typographicBounds.width, 100)
     }
 
+    /// A word that is too long for a line is cut with a hyphen, by the syllables of its language, if its font is that of a text style.
+    /// Where iOS 27.2 cut it in these widths.
+    func testAWordTooLongForItsLineEndsInAHyphen() throws {
+        func lines(_ words: String, _ font: Font?, _ width: CGFloat) throws -> [Int] {
+            let heard = Listening.Heard()
+            _ = try picture(Text(words).font(font).textRenderer(Listening(heard: heard)).frame(width: width))
+            return try XCTUnwrap(heard.layout).map { $0.reduce(0) { $0 + $1.count } }
+        }
+        // The hyphen is a letter of its line, as an iPhone counts them.
+        XCTAssertEqual(try lines("Accessibility", nil, 30), [3, 3, 5, 3])
+        XCTAssertEqual(try lines("Accessibility", nil, 50), [3, 6, 6])
+        XCTAssertEqual(try lines("Accessibility", .body, 60), [6, 8])
+        XCTAssertEqual(try lines("Accessibility", nil, 70), [8, 6])
+        // A soft hyphen is only seen where a line ends at it, and a word between `=` and `&` is one of its own.
+        XCTAssertEqual(try lines("Access\u{AD}ibility", nil, 50), [3, 6, 6])
+        XCTAssertEqual(try lines("Access\u{AD}ibility", .system(size: 17), 200), [13])
+        XCTAssertEqual(try lines("one=two&three=four", nil, 80), [8, 9, 1])
+        XCTAssertEqual(try lines("https://example", nil, 50).first, 7, "no letter is left alone before a sign")
+        XCTAssertNotEqual(try lines("Accessibility", .system(size: 17), 60), [5, 8])
+        // The hyphen takes its room, and is drawn.
+        func wide(_ font: Font, _ width: CGFloat) -> CGFloat { UIHostingController(rootView: Text("Accessibility").font(font)).sizeThatFits(in: CGSize(width: width, height: 500)).width }
+        let word = ("sibility" as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 17)]).width, cut = ("Acces-" as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 17)]).width
+        XCTAssertEqual(wide(.body, 60), max(word, cut), accuracy: 0.5)
+    }
+
+    /// The sign of a label stands beside the first of its lines.
+    func testTheSignOfALabelStaysByTheFirstLine() throws {
+        func top(_ words: String) throws -> Int {
+            let p = Pixels(try picture(Label { Text(words) } icon: { Color.red.frame(width: 10, height: 10) }.frame(width: 120, alignment: .leading)))
+            return try XCTUnwrap((0..<200).first { p.at(5, CGFloat($0) / 2)[1] < 100 })
+        }
+        XCTAssertEqual(try top("one"), try top("one\ntwo\nthree"))
+    }
+
     /// The same words in another look are another text, also in a part of it.
     func testAPartOfATextChangesItsLook() {
         XCTAssertEqual(Text("a") + Text("b").bold(), Text("a") + Text("b").bold())

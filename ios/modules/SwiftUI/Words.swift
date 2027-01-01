@@ -58,11 +58,20 @@ extension Font {
         var low = false, up = false
         for c in changes { if case .caps = c { (low, up) = (true, true) } else if case .lowerCaps = c { low = true } else if case .upperCaps = c { up = true } }
         guard low || up, let f = a[.font] as? UIFont else { return nil }
-        let m = NSMutableAttributedString(string: "\u{200B}", attributes: a)
+        let m = NSMutableAttributedString()
         var small = a
-        small[.font] = f.withSize(f.pointSize * 0.83)
+        small[.tall] = f
+        small[.font] = f.withSize(f.pointSize * 0.837)
         for c in s { let one = low && c.isLowercase || up && c.isUppercase; m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
         return m
+    }
+}
+extension NSAttributedString {
+    /// Whether some of it is small capitals, and so written otherwise than it was said.
+    var isInCapitals: Bool {
+        var found = false
+        enumerateAttribute(.tall, in: NSRange(location: 0, length: length)) { v, _, stop in if v != nil { found = true; stop.pointee = true } }
+        return found
     }
 }
 /// What was said of letters. Who is nearest to them is heard, and what others say of the same is not.
@@ -177,6 +186,8 @@ extension Text {
                 var b = a
                 let own = run[AttributeScopes.SwiftUIAttributes.FontAttribute.self], i = run.inlinePresentationIntent ?? []
                 if own != nil || !i.isEmpty { b[.font] = Voice(font: own, weight: i.contains(.stronglyEmphasized) ? .bold : nil, italic: i.contains(.emphasized) ? true : nil, mono: i.contains(.code) ? true : nil).around(voice).all.uiKit(e) }
+                else if let f = run[AttributeScopes.UIKitAttributes.FontAttribute.self] { b[.font] = f }
+                if let l = run.languageIdentifier { b[.language] = l }
                 if let k = run[AttributeScopes.SwiftUIAttributes.KerningAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
                 if let k = run[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] { b[.tracking] = NSNumber(value: Double(k)) }
                 if let c = run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] { b[.foregroundColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
@@ -189,9 +200,9 @@ extension Text {
             }
             return m
         case .image(let i):
-            let s = i.natural(e), at = NSTextAttachment(), below = i.symbolName.map { Symbol(e.varied($0)).baseline(e.symbolLook) } ?? 0
+            let s = i.natural(e), at = NSTextAttachment(), sign = i.sign(e), below = sign?.baseline(e.symbolLook) ?? 0
             at.bounds = CGRect(x: 0, y: -below, width: s.width, height: s.height)
-            at.image = i.symbolName.map { UIImage(systemName: $0) ?? UIImage() } ?? i.pixels(e).map { UIImage(cgImage: $0.0, scale: CGFloat($0.0.width) / $0.1.width, orientation: .up) }
+            at.image = i.symbolName != nil ? sign?.image(e.symbolLook) : i.pixels(e).map { UIImage(cgImage: $0.0, scale: CGFloat($0.0.width) / $0.1.width, orientation: .up) }
             a[.attachment] = at
             return NSAttributedString(string: "\u{FFFC}", attributes: a)
         case .date(let d, let style): return written(Text.say(d, style, e))
@@ -334,6 +345,11 @@ final class TextBox: Box {
     func plain(_ p: ProposedViewSize) -> CGSize {
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
+        // Lines that don't begin at the edge are as wide as from the first letter to the last, blanks that there is room for included.
+        if env.multilineTextAlignment != .leading, l.lines.count > 1, let w = p.width, w.isFinite {
+            let part: CGFloat = env.multilineTextAlignment == .center ? 0.5 : 1, all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * part); return (x, min(w, x + (isFull(i, l) ? one.full : one.width))) }
+            s.width = max(s.width, all.map(\.1).max()! - all.map(\.0).min()!)
+        }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if l.truncated, env.truncationMode != .tail, let w = p.width, case let (t, l) = drawn(p), let last = l.lines.last { s.width = max(l.lines.dropLast().map(\.width).max() ?? 0, t.ending(l, last, env.truncationMode == .head ? .byTruncatingHead : .byTruncatingMiddle, w, env.words).1.size.width) }
         if let least: Int = env.told("leastLines"), l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
@@ -345,6 +361,7 @@ final class TextBox: Box {
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         if id == VerticalAlignment.firstTextBaseline.id { return laid(p).lines.first?.baseline }
         if id == VerticalAlignment.lastTextBaseline.id { return laid(p).lines.last?.baseline }
+        if id == FirstMiddle.self { return laid(p).lines.first.map { $0.top + $0.height / 2 } }
         return nil
     }
 }
@@ -352,27 +369,33 @@ final class TextBox: Box {
 extension Image {
     /// The size that it has by itself.
     func natural(_ e: EnvironmentValues) -> CGSize {
-        if let n = symbolName { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return Symbol(e.varied(n)).size(e.symbolLook) }
+        if symbolName != nil { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return sign(e)?.size(e.symbolLook) ?? .zero }
         switch own {
         case .ui(let i): return i.size
         case .pixels(let c, let s): return CGSize(width: CGFloat(c.width) / s, height: CGFloat(c.height) / s)
         case .drawn(let s, _): return s
-        case .symbol(let n): return Symbol(n).size(e.symbolLook)
+        case .symbol: return .zero
         case .named: return kept?.size ?? .zero
         }
     }
-    var symbolName: String? { switch own { case .symbol(let n): n; case .ui(let i): i.symbolName; default: nil } }
-    var stretches: Bool { looks.contains { $0.0 == "resizable" } || kept?.isStretched == true }
+    private var picture: UIImage? { if case .ui(let i) = own { i } else { kept } }
+    var stretches: Bool { looks.contains { $0.0 == "resizable" } || picture?.isStretched == true }
+    /// The edges that stay as they are when the rest is stretched: it gets no smaller than those.
+    var edges: CGSize {
+        if let (c, _) = looks.last(where: { $0.0 == "resizable" })?.1 as? (EdgeInsets, ResizingMode) { return CGSize(width: c.leading + c.trailing, height: c.top + c.bottom) }
+        let c = picture?.capInsets ?? .zero
+        return CGSize(width: c.left + c.right, height: c.top + c.bottom)
+    }
 }
 final class PictureBox: Box {
     let image: Image
     init(_ i: Image, _ n: Node) { image = i; super.init(n) }
-    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env); return image.stretches ? p.replacingUnspecifiedDimensions(by: s) : s }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env); guard image.stretches else { return s }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         guard id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
-        guard let n = image.symbolName, !image.stretches else { return nil }
-        return size(p).height - Symbol(env.varied(n)).baseline(env.symbolLook)
+        guard !image.stretches, let s = image.sign(env) else { return nil }
+        return size(p).height - s.baseline(env.symbolLook)
     }
 }

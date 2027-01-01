@@ -29,23 +29,28 @@ import CoreGraphics
     /// Up to which section the places are right.
     private var sure = 0
     var cells: [IndexPath: UITableViewCell] = [:], heads: [Int: UIView] = [:], feet: [Int: UIView] = [:]
-    private var pools: [String: [UITableViewCell]] = [:], kinds: [String: UITableViewCell.Type] = [:]
-    private var headPools: [String: [UITableViewHeaderFooterView]] = [:], headKinds: [String: UITableViewHeaderFooterView.Type] = [:]
+    private var pools: [String: [UITableViewCell]] = [:], nibs: [String: UINib] = [:], kinds: [String: UITableViewCell.Type] = [:]
+    private var headPools: [String: [UITableViewHeaderFooterView]] = [:], headNibs: [String: UINib] = [:], headKinds: [String: UITableViewHeaderFooterView.Type] = [:]
     private(set) lazy var sides = Asides(self)
     private lazy var menus = RowMenus(self)
     private(set) lazy var carrier = Carrier(self)
     private var laidWidth: CGFloat = 0
 
+    /// Rows that a storyboard has all of, when no source says others
+    var still: [BoardSection]?
     public init(frame: CGRect, style: Style) {
         self.style = style
         super.init(frame: frame)
+        begins()
+    }
+    private func begins() {
         alwaysBounceVertical = true
-        backgroundColor = style == .plain ? .systemBackground : .systemGroupedBackground
+        if backgroundColor == nil { backgroundColor = style == .plain ? .systemBackground : .systemGroupedBackground }
         traitOverrides.listEnvironment = style == .plain ? .plain : style == .grouped ? .grouped : .insetGrouped
         _ = (sides, carrier)
     }
     public override convenience init(frame: CGRect) { self.init(frame: frame, style: .plain) }
-    public required init?(coder: NSCoder) { unready("a table out of a nib") }
+    public required init?(coder: NSCoder) { style = coder.nib?.tableStyle ?? .plain; super.init(coder: coder); begins(); coder.nib?.read(self) }
 
     // MARK: Who tells it
     private(set) weak var source: (any UITableViewDataSource)?
@@ -101,6 +106,7 @@ import CoreGraphics
         p.title = source?.tableView(self, titleForHeaderInSection: s)
         p.under = source?.tableView(self, titleForFooterInSection: s)
         dress(&p, s)
+        if let own = still?[s].highs, !toldSays.has("tableView:heightForRowAt:") { for (r, h) in own.enumerated() where r < p.rows.count { if let h { p.rows.set(r, h) } } }
         // An app that wants no guesses is asked for every row.
         if toldSays.has("tableView:heightForRowAt:"), estimatedRowHeight == 0 { for r in 0..<p.rows.count { p.rows.set(r, height(IndexPath(row: r, section: s)) ?? Self.row) } }
         else if toldSays.has("tableView:estimatedHeightForRowAt:") { for r in 0..<p.rows.count { let h = told!.tableView(self, estimatedHeightForRowAt: IndexPath(row: r, section: s)); if h >= 0, h != p.rows.each { p.rows.think(r, h) } } }
@@ -127,7 +133,7 @@ import CoreGraphics
     }
     /// What an app says of a row; nil where the row itself knows.
     private func height(_ i: IndexPath) -> CGFloat? {
-        let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : rowHeight
+        let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : still?[i.section].highs[i.row] ?? rowHeight
         return h >= 0 ? h : nil
     }
     func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); sure = 0; laidWidth = bounds.width } }
@@ -200,10 +206,10 @@ import CoreGraphics
     }
 
     // MARK: Cells to use again
-    open func register(_ c: AnyClass?, forCellReuseIdentifier id: String) { kinds[id] = c as? UITableViewCell.Type }
-    open func register(_ c: AnyClass?, forHeaderFooterViewReuseIdentifier id: String) { headKinds[id] = c as? UITableViewHeaderFooterView.Type }
-    open func register(_ n: UINib?, forCellReuseIdentifier: String) { unready("a cell out of a nib") as Void }
-    open func register(_ n: UINib?, forHeaderFooterViewReuseIdentifier: String) { unready("a header out of a nib") as Void }
+    open func register(_ c: AnyClass?, forCellReuseIdentifier id: String) { (kinds[id], nibs[id]) = (c as? UITableViewCell.Type, nil) }
+    open func register(_ c: AnyClass?, forHeaderFooterViewReuseIdentifier id: String) { (headKinds[id], headNibs[id]) = (c as? UITableViewHeaderFooterView.Type, nil) }
+    open func register(_ n: UINib?, forCellReuseIdentifier id: String) { (kinds[id], nibs[id]) = (nil, n) }
+    open func register(_ n: UINib?, forHeaderFooterViewReuseIdentifier id: String) { (headKinds[id], headNibs[id]) = (nil, n) }
     /// The row that is asked again what is in it, and stays the same.
     private var renewed: UITableViewCell?
     func renew(_ c: UITableViewCell, _ i: IndexPath) {
@@ -217,6 +223,7 @@ import CoreGraphics
             UIView.performWithoutAnimation { c.setSelected(false, animated: false); c.setHighlighted(false, animated: false); c.prepareForReuse() }
             return c
         }
+        if let n = nibs[id] { let c = n.one(UITableViewCell.self, "UITableViewCell", id); if c.reuseIdentifier == nil { c.reuseIdentifier = id }; return c }
         return kinds[id].map { $0.init(style: .default, reuseIdentifier: id) }
     }
     open func dequeueReusableCell(withIdentifier id: String, for: IndexPath) -> UITableViewCell {
@@ -225,7 +232,8 @@ import CoreGraphics
     }
     open func dequeueReusableHeaderFooterView(withIdentifier id: String) -> UITableViewHeaderFooterView? {
         if let h = headPools[id]?.popLast() { h.prepareForReuse(); return h }
-        let h = headKinds[id].map { $0.init(reuseIdentifier: id) }
+        let h = headKinds[id].map { $0.init(reuseIdentifier: id) } ?? headNibs[id].map { $0.one(UITableViewHeaderFooterView.self, "UITableViewHeaderFooterView", id) }
+        if let h, h.reuseIdentifier == nil { h.reuseIdentifier = id }
         h?.table = self
         return h
     }
@@ -310,6 +318,7 @@ import CoreGraphics
     var parting = 0
     /// Where a row comes from that is seen by a change, and how much of it is seen there
     var entering: ((IndexPath) -> (CGRect, CGFloat))?
+    @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); keysCame() }
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard !isTiling else { return }
@@ -469,6 +478,7 @@ import CoreGraphics
 
     // MARK: All anew
     open func reloadData() {
+        far = Far()
         clear()
         picked = []
         fetched = []
@@ -552,6 +562,7 @@ import CoreGraphics
         guard let to = told == nil ? i : told!.tableView(self, willSelectRowAt: i) else { return }
         if alone { for old in picked.sorted() where acts || old != to { if told?.tableView(self, willDeselectRowAt: old) != nil || told == nil { deselect(old) } } }
         selectRow(at: to, animated: false, scrollPosition: .none)
+        if let c = cellForRow(at: to) { c.leads?.perform(c) }
         told?.tableView(self, didSelectRowAt: to)
         if acts { told?.tableView(self, performPrimaryActionForRowAt: to) }
     }
@@ -617,7 +628,7 @@ import CoreGraphics
         guard let c = cells[i] else { return }
         if c.sign == .insert { source?.tableView(self, commit: .insert, forRowAt: i) } else { sides.reveal(i) }
     }
-    func asked(_ c: UITableViewCell) { if let i = indexPath(for: c) { told?.tableView(self, accessoryButtonTappedForRowWith: i) } }
+    func asked(_ c: UITableViewCell) { c.asks?.perform(c); if let i = indexPath(for: c) { told?.tableView(self, accessoryButtonTappedForRowWith: i) } }
 
     // MARK: Editing
     private var edits = false
@@ -641,13 +652,41 @@ import CoreGraphics
     private func room(_ i: IndexPath) -> CGFloat { guard let g = gap else { return 0 }; return i > g.from && i <= g.to ? -g.high : i < g.from && i >= g.to ? g.high : 0 }
 
     // MARK: Who asks
+    var far = Far()
+    var numbers: [Int] { parts!.map(\.rows.count) }
+    func words(_ s: Int, head: Bool) -> String? { head ? parts![s].asksHead ? nil : parts![s].title : parts![s].asksFoot ? nil : parts![s].under }
+    /// Makes rows to see what is in them and how high they are. Each of them may be the next.
+    func tell(_ rows: [IndexPath]) -> [IndexPath: FarRow] {
+        let anchor = contentOffset.y > -adjustedContentInset.top + 0.5 ? inOrder.first : nil, was = anchor.map { place($0).minY }, high = all
+        var out: [IndexPath: FarRow] = [:]
+        for i in rows {
+            let c = ready[i] ?? make(i)
+            ready[i] = c
+            measure(i)
+            ready[i] = nil
+            UIView.performWithoutAnimation { c.frame = CGRect(origin: .zero, size: place(i).size); c.isLast = style == .insetGrouped && i.row == parts![i.section].rows.count - 1; c.layoutIfNeeded() }
+            out[i] = FarRow(c, i, self)
+            put(away: c)
+        }
+        if let anchor, let was, place(anchor).minY != was { shift(place(anchor).minY - was) }
+        if all != high { tile() }
+        return out
+    }
     override open var part: AskedPart? {
         var inside: [NSObject] = []
         if let h = tableHeaderView { inside.append(h) }
-        for s in Set(cells.keys.map(\.section)).union(heads.keys).union(feet.keys).sorted() {
-            if let h = heads[s] { inside.append(h) }
-            inside += cells.keys.filter { $0.section == s }.sorted().map { cells[$0]! }
-            if let f = feet[s] { inside.append(f) }
+        if Asked.isOn, window != nil {
+            for (s, rows) in askedRows().enumerated() {
+                if let h = heads[s] ?? askedEnd(s, head: true) { inside.append(h) }
+                inside += rows
+                if let f = feet[s] ?? askedEnd(s, head: false) { inside.append(f) }
+            }
+        } else {
+            for s in Set(cells.keys.map(\.section)).union(heads.keys).union(feet.keys).sorted() {
+                if let h = heads[s] { inside.append(h) }
+                inside += cells.keys.filter { $0.section == s }.sorted().map { cells[$0]! }
+                if let f = feet[s] { inside.append(f) }
+            }
         }
         if let f = tableFooterView { inside.append(f) }
         var p = AskedPart(.table, inside)
@@ -715,19 +754,40 @@ extension UITableView: Menued {
 }
 @MainActor @preconcurrency public protocol UITableViewDragDelegate: NSObjectProtocol {}
 @MainActor @preconcurrency public protocol UITableViewDropDelegate: NSObjectProtocol {}
-@MainActor @preconcurrency open class UINib: NSObject { public init(nibName: String, bundle: Bundle?) { unready("the nib \(nibName)") } }
 
 // MARK: Its controller
 
+// The table of a controller of its own makes room for the keys, and shows the whole row that is written in. Measured: a table that an app has put into a
+// controller itself doesn't, nor does it go to a row that isn't to be seen at all.
+extension UITableView {
+    func keysCame() {
+        guard controller is UITableViewController else { return }
+        DispatchQueue.main.async { [weak self] in self?.makesRoom() }
+    }
+    private func makesRoom() {
+        guard let window else { return covered = 0 }
+        let keys = Keyboard.isThere ? max(0, convert(bounds, to: nil).maxY - Keyboard.top(in: window)) : 0
+        let row = Keyboard.isThere ? (window.first as? UIView).flatMap { $0.nearest(UITableViewCell.self) }.flatMap { $0.isDescendant(of: self) ? convert($0.bounds, from: $0) : nil } : nil
+        func lies() {
+            if covered != keys { covered = keys; setNeedsLayout(); layoutIfNeeded() }
+            guard let row, row.intersects(bounds), going == .stands else { return }
+            let i = adjustedContentInset, top = bounds.minY + i.top, end = bounds.maxY - i.bottom
+            if row.maxY > end { contentOffset.y = min(row.maxY - bounds.height + i.bottom, row.minY - i.top) } else if row.minY < top { contentOffset.y = row.minY - i.top }
+        }
+        // As the keys come.
+        if UIView.areAnimationsEnabled { UIView.animate(springDuration: 0.344, bounce: 0) { lies() } } else { lies() }
+    }
+}
 @MainActor @preconcurrency open class UITableViewController: UIViewController, UITableViewDelegate, UITableViewDataSource {
     private let look: UITableView.Style
     public init(style: UITableView.Style) { look = style; super.init(nibName: nil, bundle: nil) }
     public override init(nibName n: String?, bundle b: Bundle?) { look = .plain; super.init(nibName: n, bundle: b) }
-    public required init?(coder: NSCoder) { unready("a table controller out of a storyboard") }
+    public required init?(coder: NSCoder) { look = .plain; super.init(coder: coder); coder.nib?.read(self) }
     open var tableView: UITableView! { get { view as? UITableView } set { view = newValue } }
     open var clearsSelectionOnViewWillAppear = true
     open var refreshControl: UIRefreshControl? { didSet { tableView.refreshControl = refreshControl } }
     open override func loadView() {
+        if boards() { return }
         let t = UITableView(frame: UIScreen.main.bounds, style: look)
         (t.dataSource, t.delegate) = (self, self)
         view = t
@@ -738,7 +798,9 @@ extension UITableView: Menued {
     }
     open override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); tableView.flashScrollIndicators() }
     open override func setEditing(_ e: Bool, animated: Bool) { super.setEditing(e, animated: animated); tableView.setEditing(e, animated: animated) }
-    open func numberOfSections(in tableView: UITableView) -> Int { 1 }
-    open func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 0 }
-    open func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell { fatalError("a table controller that has rows says what is in them") }
+    open func numberOfSections(in tableView: UITableView) -> Int { tableView.still?.count ?? 1 }
+    open func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { tableView.still?[section].cells.count ?? 0 }
+    open func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell { if let s = tableView.still { return s[indexPath.section].cells[indexPath.row] }; fatalError("a table controller that has rows says what is in them") }
+    open func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { tableView.still?[section].title }
+    open func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { tableView.still?[section].under }
 }

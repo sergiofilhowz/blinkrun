@@ -129,6 +129,35 @@ import XCTest
         XCTAssertEqual(inks(), ["3 20.0 -", "1 30.0 -", "2 20.0 -", "4 20.0 blue"])
     }
 
+    /// Each paragraph lies as its own style says, and letters after a tab stand, end or have their middle where the tab is.
+    func testEachParagraphHasItsOwnStyle() {
+        let font = UIFont.systemFont(ofSize: 17), all = NSMutableAttributedString()
+        func add(_ s: String, _ set: (NSMutableParagraphStyle) -> Void) { let p = NSMutableParagraphStyle(); set(p); all.append(NSAttributedString(string: s, attributes: [.font: font, .paragraphStyle: p])) }
+        add("left\n") { _ in }
+        add("mid\n") { $0.alignment = .center; $0.paragraphSpacing = 10 }
+        add("right\n") { $0.alignment = .right; $0.tailIndent = -20 }
+        add("words that fill a line and go on\n") { $0.alignment = .justified; $0.firstLineHeadIndent = 20 }
+        let first = all.length - 33
+        add("1\t2\t3.25") { $0.tabStops = [NSTextTab(textAlignment: .center, location: 60), NSTextTab(textAlignment: .right, location: 150, options: [.columnTerminators: CharacterSet(charactersIn: ".")])] }
+        let (storage, layout, box) = stack("", width: 200)
+        box.lineFragmentPadding = 0
+        storage.setAttributedString(all)
+        func at(_ i: Int) -> CGPoint { let r = layout.lineFragmentRect(forGlyphAt: i, effectiveRange: nil), p = layout.location(forGlyphAt: i); return CGPoint(x: p.x, y: r.minY) }
+        func wide(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
+        XCTAssertEqual(at(0).x, 0)
+        XCTAssertEqual(at(5).x, (200 - wide("mid")) / 2, accuracy: 0.1)
+        XCTAssertEqual(at(9).x, 180 - wide("right"), accuracy: 0.1)
+        XCTAssertEqual(at(9).y - at(5).y, font.lineHeight + 10, accuracy: 0.1)
+        XCTAssertEqual(at(first).x, 20, accuracy: 0.1)
+        var line = NSRange()
+        _ = layout.lineFragmentRect(forGlyphAt: first, effectiveRange: &line)
+        XCTAssertEqual(at(NSMaxRange(line) - 1).x, 200, accuracy: 0.1, "the blank at the end is past the edge")
+        let tabs = all.length - 8
+        XCTAssertEqual(at(tabs + 2).x, 60 - wide("2") / 2, accuracy: 0.1)
+        XCTAssertEqual(at(tabs + 5).x, 150, accuracy: 0.1, "the point")
+        XCTAssertEqual(layout.usedRect(for: box).width, 200, accuracy: 20)
+    }
+
     /// As Apple's simulator lays them out: a space at the end of a row takes a letter at least, a row with none goes on under the shape.
     func testTextGoesAroundShapes() {
         func rows(_ shape: UIBezierPath) -> [String] {
@@ -146,5 +175,17 @@ import XCTest
         XCTAssertEqual(rows(UIBezierPath(ovalIn: CGRect(x: 240, y: 20, width: 120, height: 120))), ["0,0 The quick brown fox jumps over the ", "302,0 lazy ", "0,20 dog, and then it goes home"])
         XCTAssertEqual(rows(UIBezierPath(rect: CGRect(x: 0, y: 0, width: 360, height: 33))), ["0,33 The quick brown fox jumps over the lazy dog, ", "0,53 and then it goes home"])
         XCTAssertEqual(rows(UIBezierPath(rect: CGRect(x: 200, y: 0, width: 166, height: 20))).prefix(3), ["0,0 The quick brown fox ", "366,0 j", "0,20 umps over the lazy dog, and then it goes home"])
+    }
+    func testWordsAreWrittenAsTheyShouldBe() {
+        let c = UITextChecker(), text = "A silkworm eats mulbery leaves in Paris, recieve it"
+        func wrong(from: Int, wrap: Bool = false) -> String {
+            let r = c.rangeOfMisspelledWord(in: text, range: NSRange(location: 0, length: text.utf16.count), startingAt: from, wrap: wrap, language: "en")
+            return r.location == NSNotFound ? "none" : (text as NSString).substring(with: r)
+        }
+        XCTAssertEqual([wrong(from: 0), wrong(from: 20), wrong(from: 49), wrong(from: 49, wrap: true)], ["mulbery", "recieve", "none", "mulbery"])
+        XCTAssertEqual(c.guesses(forWordRange: NSRange(location: 0, length: 7), in: "recieve", language: "en")?.contains("receive"), true)
+        c.ignoreWord("mulbery")
+        XCTAssertEqual(wrong(from: 0), "recieve")
+        XCTAssertTrue(UITextChecker.availableLanguages.contains("en_US"))
     }
 }

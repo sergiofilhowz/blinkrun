@@ -24,6 +24,7 @@ extension NSAttributedString {
         HeldInk.room = CGRect(origin: p, size: t.size)
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
+            if let mode = line.ending, mode != .byClipping { cut(t, line, mode, room - line.x, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             if n == t.lines.count - 1, t.truncated, mode != .byClipping { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
@@ -62,8 +63,9 @@ extension NSAttributedString {
         write(Array(string.utf16), range, t, end: stop, p.x, p.y, usual, ink, tint, line, into: list)
     }
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
-    @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
-        if t.truncated, line.range == t.lines.last?.range { return cut(t, line, .byTruncatingTail, room, p, .systemFont(ofSize: 12), .color(.black), nil, into: list) }
+    @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, mode: NSLineBreakMode, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
+        let last = t.truncated && line.range == t.lines.last?.range
+        if let mode = line.ending ?? (last ? mode : nil), mode != .byClipping { return cut(t, line, mode, room - line.x, p, .systemFont(ofSize: 12), .color(.black), nil, into: list) }
         let units = Array(string.utf16)
         var at = range.lowerBound
         while at < range.upperBound {
@@ -94,6 +96,9 @@ extension NSAttributedString {
         for one in t.parts(range) { write(a, units, one.range, { t.pens[$0] }, one.from, stop: one.to, x, y, usual, color, tint, line, into: list) }
     }
     @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ pens: (Int) -> CGFloat, _ from: CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
+        var letters = units[range], pens = pens
+        // A word that was cut ends in a hyphen, which looks as its last letter does.
+        if let hyphen = line.hyphen, range.upperBound == line.range.upperBound { let own = pens; pens = { $0 == range.upperBound ? hyphen : own($0) }; letters.append(0x2D) }
         func ink(_ v: Any?) -> CGColor? { (v as? UIColor)?.cgColor ?? v.flatMap { type(of: $0) == CGColor.self ? ($0 as! CGColor) : nil } }
         func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? (a[k] as? NSUnderlineStyle).map { Double($0.rawValue) } ?? 0) }
         let font = a[.font] as? UIFont ?? usual, y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
@@ -118,8 +123,8 @@ extension NSAttributedString {
         let under = Int(number(.underlineStyle)), through = Int(number(.strikethroughStyle))
         rule(under, ink(a[.underlineColor]).map { .color($0) } ?? main, y - CTFontGetUnderlinePosition(font), CTFontGetUnderlineThickness(font))
         let width = number(.strokeWidth)
-        if width <= 0 { font.write(units[range], pens: pens, x: x, y: y, ink: main, spaced: number(.kern) != 0 || number(.tracking) != 0, into: list) }
-        if width != 0 { font.write(units[range], pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
+        if width <= 0 { font.write(letters, pens: pens, x: x, y: y, ink: main, spaced: number(.kern) != 0 || number(.tracking) != 0, into: list) }
+        if width != 0 { font.write(letters, pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
         rule(through, ink(a[.strikethroughColor]).map { .color($0) } ?? main, y - font.strike, CTFontGetUnderlineThickness(font))
         if shade != nil { list.restore() }
     }
@@ -144,12 +149,24 @@ extension UIImage {
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
-        case .symbol(let name): Symbol(name).write(into: list, in: r, look: symbolLook, .color((ink ?? .black).copy(alpha: (ink ?? .black).alpha * opacity)!), blend: blend)
-        case .lines(let v): v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
-        case .pixels, .marks:
-            guard let image = cgImage else { return }
+        case .symbol(let name):
+            let s = Symbol(name), i = Ink.color(ink ?? .black), said = more?.said
+            var dye = SymbolDye.one(i)
+            if self.tint == nil {
+                switch said?.way {
+                case .tiers(let c): dye = .tiers(c.map { .color($0.cgColor) } ?? i)
+                case .each(let all): dye = all.count == 1 ? .one(.color(all[0].cgColor)) : .each(all.map { (.color($0.cgColor), 1) })
+                case .plain: break
+                case nil: if renderingMode == .alwaysOriginal { dye = .own(i) } else if renderingMode == .alwaysTemplate { break } else if s.wish == .hierarchical { dye = .tiers(i) } else if s.wish == .multicolor { dye = .own(i) }
+                }
+                if said?.isMany == true { dye = .own(i) }
+            }
+            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend)
+        case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
+        case .pixels, .marks, .lines:
+            guard let image = if case .lines(let v) = own { v.pixels } else { cgImage } else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
-            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }; return }
+            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }; return }
             if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }
             list.save()
             list.transform(CGImage.upright(exif).concatenating(CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)))

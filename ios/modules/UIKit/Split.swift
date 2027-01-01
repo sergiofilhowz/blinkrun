@@ -61,7 +61,7 @@ extension UISplitViewControllerDelegate {
     public let style: Style
     public init(style s: Style) { style = s; super.init(nibName: nil, bundle: nil) }
     public override init(nibName: String?, bundle: Bundle?) { style = .unspecified; super.init(nibName: nibName, bundle: bundle) }
-    public required init?(coder: NSCoder) { style = .unspecified; super.init(coder: coder) }
+    public required init?(coder: NSCoder) { style = coder.nib?.columns ?? .unspecified; super.init(coder: coder); coder.nib?.read(self) }
 
     open weak var delegate: (any UISplitViewControllerDelegate)?
     open private(set) var isCollapsed = false, displayMode = DisplayMode.secondaryOnly

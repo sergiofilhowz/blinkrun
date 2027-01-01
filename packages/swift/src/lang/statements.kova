@@ -54,13 +54,14 @@ fn (p: mut Parser)->later_body() u32 {
         p->fail(at, "the end of what this opens")
         return 0
     }
-    p.at = past
-    p.tok.end = u32(past)
-    p->next()
+    p->close_at(past)
     return p->node(Nk.Body, at, at + 1, u32(past - 1), 0)
 }
 
 pub fn (p: mut Parser)->statement() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     if p.is(Tk.At) {
         return p->declaration(false)
@@ -200,6 +201,9 @@ fn (p: Parser).value_on_next_line() bool {
 }
 
 fn (p: mut Parser)->if_statement() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     p->next()
     let conditions: u32 = p->conditions()
@@ -282,13 +286,13 @@ fn (p: Parser).version(i: usize) u32 {
     var minor: u32 = 0
     var at: usize = i
     for p.byte(at) >= '0' && p.byte(at) <= '9' {
-        major = major * 10 + u32(p.byte(at) - '0')
+        major = (major * 10 + u32(p.byte(at) - '0')) % 65536
         at += 1
     }
     if p.byte(at) == '.' {
         at += 1
         for p.byte(at) >= '0' && p.byte(at) <= '9' {
-            minor = minor * 10 + u32(p.byte(at) - '0')
+            minor = (minor * 10 + u32(p.byte(at) - '0')) % 256
             at += 1
         }
     }
@@ -452,10 +456,16 @@ fn (p: mut Parser)->pattern_typed() u32 {
         return inner
     }
     let type: u32 = p->type_whole()
+    if p.tree.at(type).kind == Nk.TypeRepeat {
+        p.tree.nodes[usize(type)].b = 2
+    }
     return p->node(Nk.PatternTyped, at, inner, type, 0)
 }
 
 fn (p: mut Parser)->pattern() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     if p->take_word(W_WILD) {
         return p->node(Nk.PatternHole, at, 0, 0, 0)

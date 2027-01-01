@@ -8,6 +8,13 @@ public func _message(_ object: AnyObject, _ name: String, _ what: Int) -> ((AnyO
     return _find(&found, object, name, what) ? found : nil
 }
 
+@_native("rt.message") func _find3(_ out: inout (AnyObject, Any?, Any?, Any?) -> Any?, _ object: AnyObject, _ name: String, _ what: Int) -> Bool
+/// The method of this name, of three arguments
+public func _message3(_ object: AnyObject, _ name: String) -> ((AnyObject, Any?, Any?, Any?) -> Any?)? {
+    var found: (AnyObject, Any?, Any?, Any?) -> Any? = { _, _, _, _ in nil }
+    return _find3(&found, object, name, 3) ? found : nil
+}
+
 @_native("rt.message_holder") func _holder(_ object: AnyObject, _ name: String) -> Int
 /// The class that has the method of this name, the object's own or one above it
 public func _messageHolder(_ object: AnyObject, _ name: String) -> Any.Type? {

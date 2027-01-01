@@ -22,11 +22,11 @@ extension UIWindow {
         // A tap on the clock
         let onClock = up.count == 1 && windowScene != nil && up[0].start.y < Phone.current.statusBar && hypot(up[0].last.x - up[0].start.x, up[0].last.y - up[0].start.y) < 10 && event.timestamp - up[0].began < 0.5
         if !up.isEmpty { lift(up, event, cancelled: false) }
-        if onClock { clockTapped() }
+        if onClock { clockTapped(up[0].start.x) }
         if !off.isEmpty { lift(off, event, cancelled: true) }
     }
-    /// Brings what is scrolled on this screen back to its top, if it is the only one that wants to.
-    private func clockTapped() {
+    /// Brings what is scrolled on this screen back to its top. Of several it is the uppermost one under the finger that isn't there yet, and one around another goes first.
+    private func clockTapped(_ x: CGFloat) {
         var top = topmost, all: [UIScrollView] = []
         if let s = top?.seeks?.searchResultsController, s.viewIfLoaded?.isHidden == false { top = s }
         func look(_ v: UIView) {
@@ -35,7 +35,10 @@ extension UIWindow {
             v.subviews.forEach(look)
         }
         top?.viewIfLoaded.map(look)
-        if all.count == 1 { all[0].goesToTop() }
+        if all.count == 1 { return all[0].goesToTop() }
+        func place(_ s: UIScrollView) -> CGRect { s.convert(s.bounds, to: nil) }
+        let under = all.filter { s in let r = place(s); return s.isBelowItsTop && r.minX <= x && x < r.maxX }
+        under.enumerated().min { (place($0.element).minY, $0.offset) < (place($1.element).minY, $1.offset) }?.element.goesToTop()
     }
     /// The recognizers of these fingers, each with those that are its own.
     private func each(_ h: [Hold], _ f: (UIGestureRecognizer, [Hold]) -> Void) {
@@ -70,7 +73,7 @@ extension UIWindow {
         let named: [UIKeyboardHIDUsage: String] = [.keyboardUpArrow: UIKeyCommand.inputUpArrow, .keyboardDownArrow: UIKeyCommand.inputDownArrow, .keyboardLeftArrow: UIKeyCommand.inputLeftArrow, .keyboardRightArrow: UIKeyCommand.inputRightArrow, .keyboardEscape: UIKeyCommand.inputEscape, .keyboardDeleteOrBackspace: "\u{8}", .keyboardReturnOrEnter: "\r", .keyboardTab: "\t"]
         let input = named[k.keyCode] ?? k.charactersIgnoringModifiers.lowercased(), held = k.modifierFlags.subtracting([.alphaShift, .numericPad])
         for one in sequence(first: to, next: \.next) {
-            for c in one.keyCommands ?? [] where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
+            for c in (one.keyCommands ?? []) + ((one as? UIViewController)?.ownCommands ?? []) where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
                 // A field keeps its arrows and letters, unless the command asks to come first.
                 if first is any UITextInput, held.subtracting(.shift).isEmpty, !c.wantsPriorityOverSystemBehavior, input != UIKeyCommand.inputEscape { continue }
                 guard let action = c.action, let on = one.target(forAction: action, withSender: c) else { continue }

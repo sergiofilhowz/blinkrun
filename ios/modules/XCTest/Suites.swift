@@ -58,7 +58,9 @@ import Foundation
         for i in k?.testInvocations ?? [] {
             // Should the making of it end the process, it is this one that did
             _TestReport.tell("making", "\(Tests.name(k!))/\(Tests.plain(i.selector.name))")
-            addTest(k!.init(invocation: i))
+            let ways = k!.runsForEachTargetApplicationUIConfiguration ? _Configuration.all : []
+            if ways.isEmpty { addTest(k!.init(invocation: i)) }
+            for w in ways { let one = k!.init(invocation: NSInvocation(i.selector)); one.configuration = w; addTest(one) }
         }
     }
     /// `Class` or `Class/test`, of any module or of the one that is named before it
@@ -120,6 +122,7 @@ final class Going: @unchecked Sendable {
     let test: XCTestCase
     /// Where the class is, for what says of no line that it is there
     private let file: String
+    let began = ProcessInfo.processInfo.systemUptime
     /// What is to go wrong, the last one asked for at the end
     private var expected: [Expected] = [], skipped: XCTSkip?
     /// What it has put by: a file goes again with a test that was good, unless it is to stay
@@ -132,6 +135,9 @@ final class Going: @unchecked Sendable {
     @MainActor static func through(_ c: XCTestCase, _ run: XCTestRun) {
         let outer = now, me = Going(c), center = XCTestObservationCenter.shared, words = words(c)
         (now, c.going) = (me, me)
+        let depth = XCTContext.depth
+        XCTContext.depth = 0
+        defer { XCTContext.depth = depth }
         defer { (now, c.going) = (outer, nil) }
         if outer == nil { _TestReport.mark(); _TestReport.tell("began", Tests.name(c)) }
         run.start()
@@ -170,6 +176,7 @@ final class Going: @unchecked Sendable {
             }
         }
         ends = false
+        XCTContext.depth = 0
         while let f = test.after.popLast() { _ = attempt { try finish(f) } }
         _ = attempt { test.tearDown(); try test.tearDownWithError() }
         _ = attempt { try finish { test.tearDown(completion: $0) } }

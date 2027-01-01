@@ -73,6 +73,19 @@ public enum FontShelf {
             return nil
         }
     }
+    /// One that an app opened by itself: it answers to its names like the others.
+    static func add(_ f: FontFile) -> CTFontManagerError? {
+        lock.withLock {
+            if files[f.postScript] != nil { return .alreadyRegistered }
+            for name in [f.postScript, f.full, f.family] where files[name] == nil { files[name] = f }
+            return nil
+        }
+    }
+    static func remove(_ f: FontFile) -> Bool { lock.withLock { let all = files.filter { $0.value === f || $0.key == f.postScript }; for k in all.keys { files[k] = nil }; return !all.isEmpty } }
+    /// Those that nobody registered: only who has the font itself finds them.
+    nonisolated(unsafe) private static var loose: [String: FontFile] = [:]
+    static func hold(_ f: FontFile) { lock.withLock { if files[f.postScript] !== f { loose[f.postScript] = f } } }
+    static func held(_ name: String) -> FontFile? { lock.withLock { files[name] ?? loose[name] } }
     static func remove(_ url: URL) { lock.withLock { _ = urls.remove(url.standardizedFileURL) } }
     public static func named(_ name: String) -> FontFile? { lock.withLock { files[name] } }
     public static var families: [String] { lock.withLock { Set(files.values.map(\.family)).sorted() } }
@@ -86,7 +99,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public let file: FontFile?
     public init(_ descriptor: CTFontDescriptor, size: CGFloat, matrix: CGAffineTransform = .identity) {
         (self.descriptor, self.size, self.matrix) = (descriptor, size == 0 ? descriptor.size ?? 12 : size, matrix.isIdentity ? descriptor.matrix ?? matrix : matrix)
-        file = descriptor.name.flatMap(FontShelf.named) ?? descriptor.family.flatMap(FontShelf.named)
+        file = descriptor.name.flatMap(FontShelf.held) ?? descriptor.family.flatMap(FontShelf.named)
     }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with coder: NSCoder) { unready("encoding a font") }
@@ -104,6 +117,10 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// The room between two lines. A font of the system has none, but for those of a text style, which say it in parts of their size.
     public lazy var leadingOfFile: CGFloat = file == nil ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size } ?? 0 : scaled(0) { $0.lineGap }
     public static let leadingKey: NSString = "NSCTFontLeadingAttribute"
+    /// Whether it is that of a text style, as `.body` is.
+    public var isOfStyle: Bool { descriptor.attributes[Self.leadingKey] != nil }
+    /// The style of text whose sizes it follows, how large it is in the usual one, and how large it gets at most
+    @_spi(Modules) public var grows: (style: String, from: CGFloat, most: CGFloat)?
     public var xHeightOfFile: CGFloat {
         if let file { return CGFloat(file.xHeight) * size / CGFloat(file.unitsPerEm) }
         let w = place.light == 1 ? place.between : 0
@@ -213,12 +230,15 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public func advance(_ letter: UInt32, then next: UInt32) -> CGFloat { next == 0xFE0F && letter > 0x20 ? lock.withLock { picture.advance } : advance(letter) }
     /// How far the pen goes on for a letter.
     public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
+    /// What only says something of the letters around it: joiners, soft hyphens, marks of direction. No font shows it.
+    private static func isUnseen(_ c: UInt32) -> Bool { c == 0xAD || c == 0x61C || c >= 0x200B && ((0x200B...0x200F).contains(c) || (0x202A...0x202E).contains(c) || (0x2060...0x206F).contains(c) || (0xFE00...0xFE0F).contains(c) || c == 0xFEFF || (0xE0000...0xE01FF).contains(c)) }
     private func freshAdvance(_ c: UInt32) -> CGFloat {
+        if Self.isUnseen(c) { return 0 }
         if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
         if file != nil, let other = rest.first(where: { $0.file?.glyphs[c] != nil }) { return other.advance(c) }
         if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
         // What joins the letter before it, or says how to show it, has no width of its own.
-        if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
+        if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 { return 0 }
         if isPicture(c) { return picture.advance }
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
         if isMono, c < 0x2E80 { return sign != 0 ? CGFloat(sign) / 16_384 * size : size * 1266 / 2048 }

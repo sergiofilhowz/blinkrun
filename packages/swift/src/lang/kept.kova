@@ -1,0 +1,220 @@
+// What an app keeps: `@NSManaged` of Core Data and `@Model` of SwiftData, whose values are in no
+// field of the object. The reading, the writing and the functions that change a relationship are
+// written here in Swift; what they do is the module's.
+
+// Whether a declaration says `@NSManaged`
+fn (w: Program).is_managed(mods: u32) bool {
+    return mods != 0 && w.has_attribute(mods, W_BIG_NSMANAGED)
+}
+
+// `@NSManaged var x: T`. Where it is among what the object has is looked up once.
+fn (w: mut Program)->declare_managed(decl: u32, holder: u32) {
+    let d: Decl = w.decl(decl)
+    let name: String = w.name_of(d.name).clone()
+    let place = "_$place_${name}"
+    w->add_text(d.parent, holder, "fileprivate static let ${place} = _Place(\"${name}\")")
+    w->give_accessors(
+        d.node,
+        "get { _managed(Self.${place}) } set { _manage(Self.${place}, newValue) }",
+    )
+}
+
+// Gives a variable a getter and a setter. `node`: its `Bind`
+fn (w: mut Program)->give_accessors(node: u32, text: String) {
+    let range: [2]u32 = w.p->add("var x: Any { ${text} }")
+    let read: u32 = w.p->members_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return
+    }
+    let made: u32 = w.p.tree.item(w.node(w.p.tree.item(read, 0)).a, 0)
+    w.p.tree.nodes[usize(node)].c = w.node(made).c
+}
+
+// `@NSManaged func addToTags(_ value: Tag)`: what it does is told by its name.
+fn (w: mut Program)->give_managed_body(node: u32) {
+    let n: Node = w.node(node)
+    var given = ""
+    for one in w.p.tree.items(w.field(n.c, FN_PARAMETERS)) {
+        let p: Node = w.node(one)
+        var name: u32 = p.b
+        if name == 0 {
+            name = p.a
+        }
+        if given != "" {
+            given->append(", ")
+        }
+        given->append("`${w.name_of(name)}`")
+    }
+    let text = "func x() { _managedDo(\"${w.name_of(n.a)}\", [${given}]) }"
+    let range: [2]u32 = w.p->add(text)
+    let read: u32 = w.p->members_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return
+    }
+    let body: u32 = w.field(w.node(w.p.tree.item(read, 0)).c, FN_BODY)
+    w.p.tree.lists[usize(n.c) + 1 + FN_BODY] = body
+}
+
+// ---- SwiftData ----
+
+// `@Model class`
+pub fn (w: Program).is_model(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    return d.kind == Dk.Class && d.mods != 0 && w.has_attribute(d.mods, W_BIG_MODEL)
+}
+
+// Whether a model keeps a variable: all that don't say otherwise
+fn (w: Program).is_persisted(mods: u32) bool {
+    let out: u32 = MOD_STATIC | MOD_CLASS | MOD_LAZY
+    if mods == 0 {
+        return true
+    }
+    return (w.node(mods).a & out) == 0 && !w.has_attribute(mods, W_BIG_TRANSIENT)
+}
+
+// What `@Model` writes into a class: the reading and writing of what is kept, which is in an object
+// of Core Data, and a table of it all. A variable's place is a number, as in the table of the
+// entity, where those of a class above come first and each class has its own by their names.
+fn (w: mut Program)->declare_model(decl: u32) {
+    let info: usize = usize(w.decl(decl).info)
+    let class: String = w.name_of(w.decl(decl).name).clone()
+    var all = List<u32>.new()
+    for i in 0..<w.entries.len() {
+        let one: u32 = w.entries[i]
+        if one != 0 && w.decl(one).parent == decl {
+            w.entries[i] = 0
+            all->push(one)
+        }
+    }
+    all->sort_by(fn(a: u32, b: u32) bool {
+        return w.name_of(w.decl(a).name) < w.name_of(w.decl(b).name)
+    })
+    let above: u32 = w.nominals[info].superclass
+    let below: bool = w.types.kind(above) == Kd.Nominal && w.is_model(w.types.at(above).a)
+    var base = ""
+    var over = ""
+    var text = ""
+    if below {
+        base = "_$base_${class} + "
+        over = "override "
+        text->append("static let _$base_${class} = super._$model.count\n")
+        text->append("required init(_$object o: SwiftData._Object) { super.init(_$object: o) }\n")
+    } else {
+        text->append("@Transient final var _$object: SwiftData._Object?\n")
+        text->append("final var _$o: SwiftData._Object { _$object ?? SwiftData._begin(self) }\n")
+        text->append("required init(_$object o: SwiftData._Object) { _$object = o }\n")
+    }
+    var fields = ""
+    var starts = ""
+    for i, one in all {
+        let d: Decl = w.decl(one)
+        let bind: Node = w.node(d.node)
+        let name: String = w.name_of(d.name).clone()
+        var value = "nil"
+        if bind.b != 0 {
+            value = w.text_of(bind.b).clone()
+            var type = ""
+            if w.node(bind.a).kind == Nk.PatternTyped {
+                type = ": ${w.text_of(w.node(bind.a).b)}"
+            }
+            starts->append("do { let x${type} = ${value}\n")
+            starts->append("SwiftData._start(o, ${base}${i}, x) }\n")
+        }
+        var said = ""
+        for x in w.p.tree.items(w.node(d.mods).b) {
+            if w.node(x).a == W_BIG_ATTRIBUTE || w.node(x).a == W_BIG_RELATIONSHIP {
+                let what: String = w.text_of(x)
+                said->append("SwiftData.Schema.${what[1..].trim()}")
+                if !what.ends_with(")") {
+                    said->append("()")
+                }
+                said->append(", ")
+            }
+        }
+        fields->append(
+            "SwiftData._Field(\"${name}\", \\${class}.`${name}`, ${value}\n, [${said}]), ",
+        )
+        var does = "get { SwiftData._read(_$o, ${base}${i}) }"
+        does->append(" set { SwiftData._write(_$o, ${base}${i}, newValue) }")
+        if (d.flags & D_OBSERVED) != 0 {
+            w->declare_unwatched(decl, one, does)
+        } else {
+            w->give_accessors(d.node, does)
+        }
+    }
+    text->append("${over}class func _$start(_ o: SwiftData._Object) {\n")
+    if below {
+        text->append("super._$start(o)\n")
+    }
+    text->append("${starts}}\n")
+    text->append(
+        "private static let _$model_${class} = SwiftData._Model(${class}.self, \"${class}\", ",
+    )
+    if below {
+        text->append("above: super._$model, ")
+    }
+    text->append("[${fields}]")
+    for x in w.p.tree.items(w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)) {
+        let n: Node = w.node(x)
+        if n.kind != Nk.MacroUse || (n.a != W_BIG_UNIQUE && n.a != W_BIG_INDEX) {
+            continue
+        }
+        var label = "unique"
+        if n.a == W_BIG_INDEX {
+            label = "index"
+        }
+        text->append(", ${label}: [")
+        for one in w.p.tree.items(n.b) {
+            text->append("${w.text_of(w.node(one).b)}, ")
+        }
+        text->append("]")
+    }
+    text->append(")\n")
+    text->append("${over}class var _$model: SwiftData._Model { _$model_${class} }\n")
+    w->add_text(decl, decl, text)
+}
+
+// A variable with `willSet` or `didSet`: these run around the writing of another one that is the
+// same without them. An `init` and the two themselves go by that one.
+fn (w: mut Program)->declare_unwatched(holder: u32, decl: u32, does: String) {
+    let d: Decl = w.decl(decl)
+    let bind: Node = w.node(d.node)
+    let name = "_$plain_${w.name_of(d.name)}"
+    var text = "@Transient final var ${name}"
+    if w.node(bind.a).kind == Nk.PatternTyped {
+        text->append(": ${w.text_of(w.node(bind.a).b)}")
+    }
+    if bind.b != 0 {
+        text->append(" = ${w.text_of(bind.b)}")
+    }
+    let made: u32 = u32(w.decls.len())
+    w->add_text(holder, holder, text)
+    if made == u32(w.decls.len()) {
+        return
+    }
+    // It was read as one that is kept in the object, which it isn't either.
+    w.decls[usize(made)].flags |= D_COMPUTED | D_SETTABLE
+    let info: usize = usize(w.decl(holder).info)
+    w.nominals[info].fields->remove_at(w.nominals[info].fields.len() - 1)
+    w->give_accessors(w.decl(made).node, does)
+    w.unwatched->put(decl, made)
+    var all: List<u32> = w.p.tree.items(bind.c).clone()
+    w->give_accessors(d.node, "get { ${name} } set { ${name} = newValue }")
+    for one in w.p.tree.items(w.node(d.node).c) {
+        all->push(one)
+    }
+    w.p.tree.nodes[usize(d.node)].c = w.p.tree->list(all)
+}
+
+// What `@ModelActor` writes into an actor: a context of its own.
+fn (w: mut Program)->declare_model_actor(decl: u32) {
+    var text = "nonisolated let modelExecutor: any SwiftData.ModelExecutor\n"
+    text->append("nonisolated let modelContainer: SwiftData.ModelContainer\n")
+    text->append("init(modelContainer: SwiftData.ModelContainer) {\n")
+    text->append("let c = SwiftData.ModelContext(modelContainer)\n")
+    text->append("modelExecutor = SwiftData.DefaultSerialModelExecutor(modelContext: c)\n")
+    text->append("self.modelContainer = modelContainer }\n")
+    w->add_text(decl, decl, text)
+}
