@@ -1,0 +1,40 @@
+import std
+import std::path
+
+// What a scheme says that an app sells: the `.storekit` file that Xcode opens it with. It goes with
+// the app as `.storekit`, where nobody but StoreKit looks for it.
+fn shop_of(project: String, io: std::Io) ?Resource {
+    let folder = "${project}/xcshareddata/xcschemes"
+    for one in entries(folder, io) {
+        if !one.name.ends_with(".xcscheme") {
+            continue
+        }
+        let text: String!ProjectError = read_text("${folder}/${one.name}", io)
+        if text.error != null {
+            continue
+        }
+        let said: ?std::Cut = text.cut("<StoreKitConfigurationFileReference")
+        if said == null {
+            continue
+        }
+        let quote: ?std::Cut = said.after.cut("\"")
+        if quote == null {
+            continue
+        }
+        let end: ?std::Cut = quote.after.cut("\"")
+        if end == null {
+            continue
+        }
+        // Xcode counts from the project or from a folder in it: what is over them is where the
+        // project lies.
+        var name: String = end.before.clone()
+        for name.starts_with("../") {
+            name = name[3..].clone()
+        }
+        let at: String = path::resolve(name, path::dirname(project))
+        if name != "" && is_file(at, io) {
+            return Resource{ from: own at, to: ".storekit" }
+        }
+    }
+    return null
+}

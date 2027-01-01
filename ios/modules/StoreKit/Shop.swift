@@ -1,0 +1,81 @@
+import Foundation
+
+// What the app sells and who has bought it. The goods are those of the `.storekit` file that the app's scheme names, as Xcode's own shop
+// has them; what was bought is kept with the app, until it is deleted.
+
+/// The file as Xcode writes it.
+struct ShopFile: Decodable {
+    struct Words: Decodable { let description, displayName, locale: String }
+    struct Offer: Decodable { let internalID: String?, referenceName: String?, offerID: String?, displayPrice: String?, paymentMode: String?, subscriptionPeriod: String?, numberOfPeriods: Int? }
+    struct Good: Decodable {
+        let productID: String, displayPrice: String?, familyShareable: Bool?, localizations: [Words]?, referenceName: String?, type: String, internalID: String?
+        let recurringSubscriptionPeriod: String?, subscriptionGroupID: String?, groupNumber: Int?, introductoryOffer: Offer?, adHocOffers: [Offer]?
+    }
+    struct Group: Decodable { let id: String, name: String?, localizations: [Words]?, subscriptions: [Good]? }
+    struct Settings: Decodable { let _storefront: String?, _locale: String? }
+    let products: [Good]?, nonRenewingSubscriptions: [Good]?, subscriptionGroups: [Group]?, settings: Settings?
+}
+/// One that was bought, as it is kept.
+struct Sale: Codable, Sendable {
+    var id: UInt64, original: UInt64, product: String, type: String, group: String?, bought: Date, first: Date, period: String?, many = 1, token: UUID?, finished = false, revoked: Date?, renews = true
+    /// When it ends: a subscription that goes on ends with the time that it is in now.
+    func ends(_ now: Date = Date()) -> Date? {
+        guard let period, let p = Product.SubscriptionPeriod(period) else { return nil }
+        var end = p.after(bought)
+        while renews, end <= now { end = p.after(end) }
+        return end
+    }
+}
+final class Shop: @unchecked Sendable {
+    static let here = Shop()
+    private let lock = NSRecursiveLock()
+    let file: ShopFile?
+    private(set) var goods: [Product] = []
+    private var sales: [Sale] = []
+    private var next: UInt64 = 0
+    /// Who listens for what is bought elsewhere than where it is asked for
+    var ears: [UUID: (Sale) -> Void] = [:]
+    private static let place = NSHomeDirectory() + "/Library/.sales"
+    private init() {
+        file = FileManager.default.contents(atPath: Bundle.main.bundlePath + "/.storekit").flatMap { try? JSONDecoder().decode(ShopFile.self, from: $0) }
+        sales = FileManager.default.contents(atPath: Self.place).flatMap { try? JSONDecoder().decode([Sale].self, from: $0) } ?? []
+        next = sales.map(\.id).max().map { $0 + 1 } ?? 0
+        guard let file else { return }
+        goods = (file.products ?? []).map { Product($0, nil, self) } + (file.nonRenewingSubscriptions ?? []).map { Product($0, nil, self) } + (file.subscriptionGroups ?? []).flatMap { g in (g.subscriptions ?? []).map { Product($0, g, self) } }
+    }
+    /// The words of a good for who uses the app: in the language of the app, or as near as there is.
+    static func said(_ all: [ShopFile.Words]?) -> ShopFile.Words? {
+        guard let all else { return nil }
+        let want = Locale.current.identifier, tongue = Locale.current.language.languageCode?.identifier ?? "en"
+        return all.first { $0.locale == want } ?? all.first { $0.locale.hasPrefix(tongue) } ?? all.first { $0.locale.hasPrefix("en") } ?? all.first
+    }
+    var storefront: String { file?.settings?._storefront ?? "USA" }
+    private func keep() { try? JSONEncoder().encode(sales).write(to: URL(fileURLWithPath: Self.place)) }
+    var all: [Sale] { lock.withLock { sales } }
+    func sells(_ p: Product, many: Int, token: UUID?) -> Sale {
+        lock.withLock {
+            let first = p.type == .consumable ? nil : sales.first { $0.product == p.id || $0.group != nil && $0.group == p.subscription?.subscriptionGroupID }
+            // What can only be had once isn't bought again.
+            if p.type == .nonConsumable, let had = sales.last(where: { $0.product == p.id && $0.revoked == nil }) { return had }
+            // Another one of the same group takes the place of what was there.
+            if let g = p.subscription?.subscriptionGroupID { for i in sales.indices where sales[i].group == g { sales[i].renews = false; if let e = sales[i].ends(), e > Date() { sales[i].revoked = nil; sales[i].period = nil } } }
+            let now = Date(), s = Sale(id: next, original: first?.original ?? next, product: p.id, type: p.type.rawValue, group: p.subscription?.subscriptionGroupID, bought: now, first: first?.first ?? now, period: p.subscription?.subscriptionPeriod.code, many: many, token: token)
+            next += 1
+            sales.append(s)
+            keep()
+            return s
+        }
+    }
+    func change(_ id: UInt64, _ f: (inout Sale) -> Void) { lock.withLock { if let i = sales.firstIndex(where: { $0.id == id }) { f(&sales[i]); keep() } } }
+    func forget() { lock.withLock { sales = []; keep() } }
+    /// What still counts: everything that lasts, and the subscriptions that go on.
+    var holds: [Sale] {
+        let now = Date()
+        return all.filter { s in
+            guard s.revoked == nil, s.type != Product.ProductType.consumable.rawValue else { return false }
+            if s.group != nil { return s.period != nil && (s.ends(now) ?? now) > now }
+            return !all.contains { $0.product == s.product && $0.id > s.id && s.type == Product.ProductType.nonConsumable.rawValue }
+        }
+    }
+    func tell(_ s: Sale) { let all = lock.withLock { Array(ears.values) }; all.forEach { $0(s) } }
+}
