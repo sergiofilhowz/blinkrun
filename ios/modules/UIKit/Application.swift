@@ -432,7 +432,7 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     public class func remove(withName n: Name) { named[n]?.items = []; named[n] = nil }
     private var items_: [[String: Any]] = []
     public private(set) var changeCount = 0
-    public var items: [[String: Any]] { get { items_ } set { items_ = newValue; changeCount += 1; NotificationCenter.default.post(name: Self.changedNotification, object: self) } }
+    public var items: [[String: Any]] { get { items_.map { $0.compactMapValues { ($0 as? Promise).map { p in p.value } ?? $0 } } } set { items_ = newValue; changeCount += 1; NotificationCenter.default.post(name: Self.changedNotification, object: self) } }
     public func setItems(_ all: [[String: Any]], options: [OptionsKey: Any] = [:]) { items = all }
     public func addItems(_ all: [[String: Any]]) { items += all }
     public var numberOfItems: Int { items_.count }
@@ -440,13 +440,31 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     public func types(forItemSet: IndexSet?) -> [[String]]? { items_.map { $0.keys.sorted() } }
     public func contains(pasteboardTypes types: [String]) -> Bool { items_.contains { item in types.contains { item[$0] != nil } } }
     public func data(forPasteboardType t: String) -> Data? { items_.first.flatMap { Self.data($0[t]) } }
-    public func value(forPasteboardType t: String) -> Any? { items_.first?[t] }
-    public func values(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Any]? { (s ?? IndexSet(items_.indices)).filter(items_.indices.contains).map { items_[$0][t] ?? NSNull() } }
+    public func value(forPasteboardType t: String) -> Any? { items.first?[t] }
+    public func values(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Any]? { let items = items; return (s ?? IndexSet(items.indices)).filter(items.indices.contains).map { items[$0][t] ?? NSNull() } }
     public func data(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Data]? { (s ?? IndexSet(items_.indices)).filter(items_.indices.contains).compactMap { Self.data(items_[$0][t]) } }
     public func setData(_ d: Data, forPasteboardType t: String) { items = [[t: d]] }
     public func setValue(_ v: Any, forPasteboardType t: String) { items = [[t: v]] }
-    private static func data(_ v: Any?) -> Data? { v as? Data ?? (v as? String).map { Data($0.utf8) } ?? (v as? URL).map { Data($0.absoluteString.utf8) } }
-    private func all<T>(_ kind: UTType, _ read: (Any) -> T?) -> [T] { items_.compactMap { item in item.sorted { $0.key < $1.key }.first { UTType($0.key)?.conforms(to: kind) == true }.flatMap { read($0.value) } } }
+    /// What a provider has said it has is made once somebody reads it.
+    private final class Promise {
+        let provider: NSItemProvider, type: String
+        init(_ p: NSItemProvider, _ t: String) { (provider, type) = (p, t) }
+        private(set) lazy var data: Data? = {
+            nonisolated(unsafe) var got: Data?
+            let there = DispatchSemaphore(value: 0)
+            provider.loadDataRepresentation(forTypeIdentifier: type) { d, _ in got = d; there.signal() }
+            _ = there.wait(timeout: .now() + 5)
+            return got
+        }()
+        /// As the types that the phone knows are read
+        var value: Any? {
+            guard let data, let t = UTType(type) else { return data }
+            if type == "com.apple.uikit.color" { return try? UIColor.object(withItemProviderData: data, typeIdentifier: type) }
+            return t.conforms(to: .url) ? URL(string: String(decoding: data, as: UTF8.self)) ?? data : t.conforms(to: .text) ? String(decoding: data, as: UTF8.self) : t.conforms(to: .image) ? UIImage(data: data) ?? data : data
+        }
+    }
+    private static func data(_ v: Any?) -> Data? { (v as? Promise)?.data ?? v as? Data ?? (v as? UIImage)?.pngData() ?? (v as? String).map { Data($0.utf8) } ?? (v as? URL).map { Data($0.absoluteString.utf8) } }
+    private func all<T>(_ kind: UTType, _ read: (Any) -> T?) -> [T] { items_.compactMap { item in item.sorted { $0.key < $1.key }.first { UTType($0.key)?.conforms(to: kind) == true }.flatMap { ($0.value as? Promise).map { $0.value } ?? $0.value }.flatMap(read) } }
     public var strings: [String]? {
         get { let s = all(.text) { $0 as? String ?? ($0 as? Data).map { String(decoding: $0, as: UTF8.self) } }; return s.isEmpty ? nil : s }
         set { items = (newValue ?? []).map { [UTType.utf8PlainText.identifier: $0] } }
@@ -465,7 +483,7 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
             for (type, value) in item.sorted(by: { $0.key < $1.key }) { p.registerDataRepresentation(forTypeIdentifier: type) { done in done(Self.data(value), nil); return nil } }
             return p
         } }
-        set { items = newValue.map { p in Dictionary(uniqueKeysWithValues: p.registeredTypeIdentifiers.map { ($0, p as Any) }) } }
+        set { items = newValue.map { p in Dictionary(p.registeredTypeIdentifiers.map { ($0, Promise(p, $0) as Any) }) { a, _ in a } } }
     }
     public static let changedNotification = Notification.Name("UIPasteboardChangedNotification"), removedNotification = Notification.Name("UIPasteboardRemovedNotification")
 }

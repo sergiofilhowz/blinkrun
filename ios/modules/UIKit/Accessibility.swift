@@ -60,7 +60,6 @@ extension NSObjectProtocol {
     public init(name: String, image: UIImage? = nil, target: Any?, selector: Selector) { (self.name, self.image, self.target, self.selector) = (name, image, target as AnyObject?, selector) }
     public init(name: String, image: UIImage? = nil, actionHandler: Handler?) { (self.name, self.image, self.actionHandler, selector) = (name, image, actionHandler, Selector("")) }
 }
-@MainActor @preconcurrency public final class UIAccessibilityCustomRotor: NSObject { public var name: String; public init(name: String) { self.name = name } }
 
 /// VoiceOver's settings and what an app tells it. A test turns the settings with `UIAccessibility.settings`.
 @_foreign public enum UIAccessibility {

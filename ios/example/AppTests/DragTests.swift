@@ -320,7 +320,7 @@ import XCTest
         func dropInteraction(_ i: UIDropInteraction, canHandle s: any UIDropSession) -> Bool { s.canLoadObjects(ofClass: NSString.self) }
         func dropInteraction(_ i: UIDropInteraction, sessionDidEnter s: any UIDropSession) { said.append("enters") }
         func dropInteraction(_ i: UIDropInteraction, sessionDidUpdate s: any UIDropSession) -> UIDropProposal { UIDropProposal(operation: .copy) }
-        func dropInteraction(_ i: UIDropInteraction, performDrop s: any UIDropSession) { said.append("drops at \(Int(s.location(in: i.view!).y))"); _ = s.loadObjects(ofClass: NSString.self) { all in self.words = all.map { $0 as String } } }
+        func dropInteraction(_ i: UIDropInteraction, performDrop s: any UIDropSession) { said.append("drops at \(Int(s.location(in: i.view!).y))"); _ = s.loadObjects(ofClass: NSString.self) { all in self.words = all.map { $0 as! String } } }
     }
     func testAViewOfUIKitGivesAndTakes() {
         let ends = Ends(), from = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 100)), to = UIView(frame: CGRect(x: 0, y: 200, width: 402, height: 100)), c = UIViewController()

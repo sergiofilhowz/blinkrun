@@ -950,6 +950,9 @@ static const uint8_t lib_Foundation_Grammar_swift[] = {
 static const uint8_t lib_Foundation_HTTP2_swift[] = {
 #embed "../../ios/lib/Foundation/HTTP2.swift"
 };
+static const uint8_t lib_Foundation_ItemProvider_swift[] = {
+#embed "../../ios/lib/Foundation/ItemProvider.swift"
+};
 static const uint8_t lib_Foundation_JSON5_swift[] = {
 #embed "../../ios/lib/Foundation/JSON5.swift"
 };
@@ -2267,6 +2270,9 @@ static const uint8_t modules_TipKit_Views_swift[] = {
 static const uint8_t modules_UIKit_Accessibility_swift[] = {
 #embed "../../ios/modules/UIKit/Accessibility.swift"
 };
+static const uint8_t modules_UIKit_AccessibilityNames_swift[] = {
+#embed "../../ios/modules/UIKit/AccessibilityNames.swift"
+};
 static const uint8_t modules_UIKit_Animating_swift[] = {
 #embed "../../ios/modules/UIKit/Animating.swift"
 };
@@ -2348,6 +2354,9 @@ static const uint8_t modules_UIKit_Choosing_swift[] = {
 static const uint8_t modules_UIKit_Coasting_swift[] = {
 #embed "../../ios/modules/UIKit/Coasting.swift"
 };
+static const uint8_t modules_UIKit_Collation_swift[] = {
+#embed "../../ios/modules/UIKit/Collation.swift"
+};
 static const uint8_t modules_UIKit_Collection_swift[] = {
 #embed "../../ios/modules/UIKit/Collection.swift"
 };
@@ -2411,6 +2420,9 @@ static const uint8_t modules_UIKit_Fingers_swift[] = {
 static const uint8_t modules_UIKit_FlowLayout_swift[] = {
 #embed "../../ios/modules/UIKit/FlowLayout.swift"
 };
+static const uint8_t modules_UIKit_FocusNames_swift[] = {
+#embed "../../ios/modules/UIKit/FocusNames.swift"
+};
 static const uint8_t modules_UIKit_FontPicker_swift[] = {
 #embed "../../ios/modules/UIKit/FontPicker.swift"
 };
@@ -2447,6 +2459,9 @@ static const uint8_t modules_UIKit_MenuMore_swift[] = {
 static const uint8_t modules_UIKit_Menus_swift[] = {
 #embed "../../ios/modules/UIKit/Menus.swift"
 };
+static const uint8_t modules_UIKit_OldNames_swift[] = {
+#embed "../../ios/modules/UIKit/OldNames.swift"
+};
 static const uint8_t modules_UIKit_OpenApp_swift[] = {
 #embed "../../ios/modules/UIKit/OpenApp.swift"
 };
@@ -2455,6 +2470,12 @@ static const uint8_t modules_UIKit_Pages_swift[] = {
 };
 static const uint8_t modules_UIKit_Paper_swift[] = {
 #embed "../../ios/modules/UIKit/Paper.swift"
+};
+static const uint8_t modules_UIKit_Pasting_swift[] = {
+#embed "../../ios/modules/UIKit/Pasting.swift"
+};
+static const uint8_t modules_UIKit_PencilNames_swift[] = {
+#embed "../../ios/modules/UIKit/PencilNames.swift"
 };
 static const uint8_t modules_UIKit_PictureLibrary_swift[] = {
 #embed "../../ios/modules/UIKit/PictureLibrary.swift"
@@ -2587,6 +2608,9 @@ static const uint8_t modules_UIKit_TextDrop_swift[] = {
 };
 static const uint8_t modules_UIKit_TextInput_swift[] = {
 #embed "../../ios/modules/UIKit/TextInput.swift"
+};
+static const uint8_t modules_UIKit_TextNames_swift[] = {
+#embed "../../ios/modules/UIKit/TextNames.swift"
 };
 static const uint8_t modules_UIKit_TextScope_swift[] = {
 #embed "../../ios/modules/UIKit/TextScope.swift"
@@ -3036,6 +3060,7 @@ static const struct {
     {"lib/Foundation/Geometry.swift", lib_Foundation_Geometry_swift, sizeof lib_Foundation_Geometry_swift},
     {"lib/Foundation/Grammar.swift", lib_Foundation_Grammar_swift, sizeof lib_Foundation_Grammar_swift},
     {"lib/Foundation/HTTP2.swift", lib_Foundation_HTTP2_swift, sizeof lib_Foundation_HTTP2_swift},
+    {"lib/Foundation/ItemProvider.swift", lib_Foundation_ItemProvider_swift, sizeof lib_Foundation_ItemProvider_swift},
     {"lib/Foundation/JSON5.swift", lib_Foundation_JSON5_swift, sizeof lib_Foundation_JSON5_swift},
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift},
     {"lib/Foundation/JSONText.swift", lib_Foundation_JSONText_swift, sizeof lib_Foundation_JSONText_swift},
@@ -3475,6 +3500,7 @@ static const struct {
     {"modules/TipKit/Tips.swift", modules_TipKit_Tips_swift, sizeof modules_TipKit_Tips_swift},
     {"modules/TipKit/Views.swift", modules_TipKit_Views_swift, sizeof modules_TipKit_Views_swift},
     {"modules/UIKit/Accessibility.swift", modules_UIKit_Accessibility_swift, sizeof modules_UIKit_Accessibility_swift},
+    {"modules/UIKit/AccessibilityNames.swift", modules_UIKit_AccessibilityNames_swift, sizeof modules_UIKit_AccessibilityNames_swift},
     {"modules/UIKit/Animating.swift", modules_UIKit_Animating_swift, sizeof modules_UIKit_Animating_swift},
     {"modules/UIKit/Animators.swift", modules_UIKit_Animators_swift, sizeof modules_UIKit_Animators_swift},
     {"modules/UIKit/Appearing.swift", modules_UIKit_Appearing_swift, sizeof modules_UIKit_Appearing_swift},
@@ -3502,6 +3528,7 @@ static const struct {
     {"modules/UIKit/Cells.swift", modules_UIKit_Cells_swift, sizeof modules_UIKit_Cells_swift},
     {"modules/UIKit/Choosing.swift", modules_UIKit_Choosing_swift, sizeof modules_UIKit_Choosing_swift},
     {"modules/UIKit/Coasting.swift", modules_UIKit_Coasting_swift, sizeof modules_UIKit_Coasting_swift},
+    {"modules/UIKit/Collation.swift", modules_UIKit_Collation_swift, sizeof modules_UIKit_Collation_swift},
     {"modules/UIKit/Collection.swift", modules_UIKit_Collection_swift, sizeof modules_UIKit_Collection_swift},
     {"modules/UIKit/CollectionCells.swift", modules_UIKit_CollectionCells_swift, sizeof modules_UIKit_CollectionCells_swift},
     {"modules/UIKit/CollectionLayout.swift", modules_UIKit_CollectionLayout_swift, sizeof modules_UIKit_CollectionLayout_swift},
@@ -3523,6 +3550,7 @@ static const struct {
     {"modules/UIKit/FilePages.swift", modules_UIKit_FilePages_swift, sizeof modules_UIKit_FilePages_swift},
     {"modules/UIKit/Fingers.swift", modules_UIKit_Fingers_swift, sizeof modules_UIKit_Fingers_swift},
     {"modules/UIKit/FlowLayout.swift", modules_UIKit_FlowLayout_swift, sizeof modules_UIKit_FlowLayout_swift},
+    {"modules/UIKit/FocusNames.swift", modules_UIKit_FocusNames_swift, sizeof modules_UIKit_FocusNames_swift},
     {"modules/UIKit/FontPicker.swift", modules_UIKit_FontPicker_swift, sizeof modules_UIKit_FontPicker_swift},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift},
@@ -3535,9 +3563,12 @@ static const struct {
     {"modules/UIKit/MainLoop.swift", modules_UIKit_MainLoop_swift, sizeof modules_UIKit_MainLoop_swift},
     {"modules/UIKit/MenuMore.swift", modules_UIKit_MenuMore_swift, sizeof modules_UIKit_MenuMore_swift},
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift},
+    {"modules/UIKit/OldNames.swift", modules_UIKit_OldNames_swift, sizeof modules_UIKit_OldNames_swift},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift},
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift},
     {"modules/UIKit/Paper.swift", modules_UIKit_Paper_swift, sizeof modules_UIKit_Paper_swift},
+    {"modules/UIKit/Pasting.swift", modules_UIKit_Pasting_swift, sizeof modules_UIKit_Pasting_swift},
+    {"modules/UIKit/PencilNames.swift", modules_UIKit_PencilNames_swift, sizeof modules_UIKit_PencilNames_swift},
     {"modules/UIKit/PictureLibrary.swift", modules_UIKit_PictureLibrary_swift, sizeof modules_UIKit_PictureLibrary_swift},
     {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift},
@@ -3582,6 +3613,7 @@ static const struct {
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift},
+    {"modules/UIKit/TextNames.swift", modules_UIKit_TextNames_swift, sizeof modules_UIKit_TextNames_swift},
     {"modules/UIKit/TextScope.swift", modules_UIKit_TextScope_swift, sizeof modules_UIKit_TextScope_swift},
     {"modules/UIKit/Things.swift", modules_UIKit_Things_swift, sizeof modules_UIKit_Things_swift},
     {"modules/UIKit/Ties.swift", modules_UIKit_Ties_swift, sizeof modules_UIKit_Ties_swift},

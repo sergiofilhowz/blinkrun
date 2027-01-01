@@ -95,7 +95,7 @@ import CoreGraphics
     open var allPresses: Set<UIPress> { presses }
 }
 
-@MainActor @preconcurrency open class UIResponder: NSObject {
+@MainActor @preconcurrency open class UIResponder: NSObject, UIPasteConfigurationSupporting {
     @MainActor public override init() { super.init() }
     open var next: UIResponder? { nil }
     open var canBecomeFirstResponder: Bool { false }
@@ -151,6 +151,10 @@ import CoreGraphics
     open func copy(_ sender: Any?) {}
     open func paste(_ sender: Any?) {}
     open func pasteAndMatchStyle(_ sender: Any?) {}
+    /// What can be pasted into it and dropped on it, if the app says so
+    open var pasteConfiguration: UIPasteConfiguration?
+    open func canPaste(_ all: [NSItemProvider]) -> Bool { let ids = pasteConfiguration?.acceptableTypeIdentifiers ?? []; return all.contains { p in ids.contains { p.hasItemConformingToTypeIdentifier($0) } } }
+    open func paste(itemProviders all: [NSItemProvider]) {}
     open func select(_ sender: Any?) {}
     open func selectAll(_ sender: Any?) {}
     open func delete(_ sender: Any?) {}

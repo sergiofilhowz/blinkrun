@@ -481,7 +481,6 @@ extension UITextViewDelegate {
     open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?
     open var textDragInteraction: UIDragInteraction? { nil }
     open var textDropInteraction: UIDropInteraction? { nil }
-    open var pasteConfiguration: UIPasteConfiguration?
     public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextViewTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextViewTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextViewTextDidEndEditingNotification")
 }
 
@@ -719,10 +718,14 @@ extension UITextFieldDelegate {
         if !isFirstResponder { becomeFirstResponder() }
     }
     func empties() { text = "" }
+    /// Pictures of the app's own in place of the border, which the round one doesn't let through
+    open var background: UIImage? { didSet { setNeedsDisplay() } }
+    open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
     /// What is under its words
     func bed(into list: DisplayList) {
         let t = traitCollection, r = borderRect(forBounds: bounds)
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
+        if borderStyle != .roundedRect, let i = isEnabled ? background : disabledBackground ?? background { return i.write(into: list, in: bounds) }
         switch borderStyle {
         case .none: break
         case .roundedRect: Looks.field(into: list, in: r, enabled: isEnabled, t)
@@ -781,7 +784,6 @@ extension UITextFieldDelegate {
     open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?
     open var textDragInteraction: UIDragInteraction? { nil }
     open var textDropInteraction: UIDropInteraction? { nil }
-    open var pasteConfiguration: UIPasteConfiguration?
     public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification")
 }
 
@@ -842,4 +844,3 @@ extension UITextField: Choosable {
 }
 /// The caret, as whoever draws it.
 @MainActor @preconcurrency public protocol UITextCursorView: UIView { var isBlinking: Bool { get set }; func resetBlinkAnimation() }
-extension UITextView { public func paste(itemProviders all: [NSItemProvider]) { unready("a paste of files") as Void } }
