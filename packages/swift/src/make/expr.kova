@@ -1373,27 +1373,51 @@ fn (m: Maker).is_repeated(node: u32) bool {
     return n.kind == lang::Nk.Marked && n.a == lang::W_REPEAT
 }
 
+// How often what is repeated is there, and which of the types given are the packs it names.
+fn (m: mut Maker)->packs_of(inner: u32, found: mut List<usize>) usize {
+    let frame: Frame = m.frames[m.at]
+    let whole: u32 = frame.pack
+    found->append(m.w.packs_in(inner, frame.g))
+    if found.len() == 0 {
+        for i in 0..<usize(m.w.types.at(whole).count) {
+            if m.kind_of(m.w.types.part(whole, i)) == lang::Kd.Pack {
+                found->push(i)
+            }
+        }
+    }
+    var count: usize = 0
+    for i in found.clone() {
+        let one: u32 = m.w.types.part(whole, i)
+        if m.kind_of(one) != lang::Kd.Pack {
+            m->say("a `repeat` of a pack inside of what is done for each of it")
+            return 0
+        }
+        count = usize(m.w.types.at(one).count)
+    }
+    return count
+}
+
+// The types given, with the `k`-th in the place of each of these packs.
+fn (m: mut Maker)->at_pack(whole: u32, packs: []usize, k: usize) u32 {
+    var list: List<u32> = m.w.types.list_of(whole).clone()
+    for i in packs {
+        if k < usize(m.w.types.at(list[i]).count) {
+            list[i] = m.w.types.part(list[i], k)
+        }
+    }
+    return m.w.types->make(lang::Kd.Pack, 0, list)
+}
+
 // What `repeat x` gives: `x` once for each of the types given for a parameter pack.
 fn (m: mut Maker)->repeated(node: u32) List<Val> {
     var out = List<Val>.new()
     let inner: u32 = m.w.node(node).b
     let whole: u32 = m.frames[m.at].pack
-    var count: usize = 0
-    for i in 0..<usize(m.w.types.at(whole).count) {
-        let one: u32 = m.w.types.part(whole, i)
-        if m.kind_of(one) == lang::Kd.Pack {
-            count = usize(m.w.types.at(one).count)
-        }
-    }
+    var packs = List<usize>.new()
+    let count: usize = m->packs_of(inner, mut packs)
     let before: Each = m.each
     for k in 0..<count {
-        var list: List<u32> = m.w.types.list_of(whole).clone()
-        for i in 0..<list.len() {
-            if m.kind_of(list[i]) == lang::Kd.Pack && k < usize(m.w.types.at(list[i]).count) {
-                list[i] = m.w.types.part(list[i], k)
-            }
-        }
-        m.frames[m.at].pack = m.w.types->make(lang::Kd.Pack, 0, list)
+        m.frames[m.at].pack = m->at_pack(whole, packs, k)
         m.each = Each{ whole: whole, at: k, count: count }
         out->push(m->owed(m->take(m->expr(inner))))
     }

@@ -3323,6 +3323,13 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
         return 200
     }
     let call: CallInfo = w.s.calls[usize(c.d)]
+    if c.c == W_OP_MATCH && call.count > 0 {
+        let pattern: u32 = w->head(w.s.args[usize(call.first)].type)
+        if w.types.kind(pattern) == Kd.Var && w.info(pattern).kind == V_PLAIN {
+            // `(1...6) ~= x`: it is the pattern that says what it does, once that is known.
+            return 202
+        }
+    }
     for i in 0..<usize(call.count) {
         let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
         if w.types.kind(type) != Kd.Var && type != T_ERROR {

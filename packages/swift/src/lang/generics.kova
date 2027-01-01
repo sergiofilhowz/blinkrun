@@ -912,6 +912,65 @@ fn (w: mut Program)->rewrite_pairs(type: u32, from: usize, offset: usize, how: R
     return out
 }
 
+// Which of the parameters of `g` are packs that what is repeated names, by `each x` or `each T`;
+// those of a `repeat` within it aren't.
+pub fn (w: Program).packs_in(node: u32, g: u32) List<usize> {
+    var out = List<usize>.new()
+    w.find_packs(node, g, mut out)
+    return out
+}
+
+fn (w: Program).find_packs(node: u32, g: u32, out: mut List<usize>) {
+    if node == 0 {
+        return
+    }
+    let n: Node = w.node(node)
+    if n.kind == Nk.Marked && n.a == W_REPEAT {
+        return
+    }
+    let named: bool = n.kind == Nk.TypeEach && w.node(n.a).kind == Nk.TypeName
+    if named || (n.kind == Nk.Marked && n.a == W_EACH) {
+        for i, one in w.generics[usize(g)].all {
+            if (w.decl(one).flags & D_PACK) == 0 || out.contains(i) {
+                continue
+            }
+            if named && w.decl(one).name == w.node(n.a).a {
+                out->push(i)
+            } else if !named && usize(n.b) < w.facts.len() {
+                if w.mentions_param(w.facts[usize(n.b)].type, one) {
+                    out->push(i)
+                }
+            }
+        }
+        return
+    }
+    let parts: String = n.kind.parts_of()
+    for i, part in [3]u32([n.a, n.b, n.c]) {
+        match parts[i] {
+            'n' => w.find_packs(part, g, mut out)
+            'l' => {
+                for one in w.p.tree.items(part) {
+                    w.find_packs(one, g, mut out)
+                }
+            }
+            'r' => {
+                let record: String = n.kind.record_of()
+                for k in 0..<record.len() {
+                    let inner: u32 = w.field(part, k)
+                    if record[k] == 'n' {
+                        w.find_packs(inner, g, mut out)
+                    } else if record[k] == 'l' {
+                        for one in w.p.tree.items(inner) {
+                            w.find_packs(one, g, mut out)
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 // `repeat T` as one type for each that the packs in it have; itself while they aren't known.
 fn (w: mut Program)->spread(out: mut List<u32>, each: u32, how: Rewrite) {
     let pattern: u32 = w.types.at(each).a
@@ -921,6 +980,7 @@ fn (w: mut Program)->spread(out: mut List<u32>, each: u32, how: Rewrite) {
         if (
             (w.decl(w.generics[usize(how.g)].all[i]).flags & D_PACK) != 0
             && i < usize(w.types.at(how.args).count)
+            && w.mentions_param(pattern, w.generics[usize(how.g)].all[i])
         ) {
             let arg: u32 = w.types.part(how.args, i)
             if w.types.kind(arg) == Kd.Pack {

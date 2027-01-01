@@ -1299,6 +1299,11 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         type = w->solve(over, goal, scope)
     }
     var element: u32 = T_ERROR
+    if w.types.kind(type) == Kd.Each {
+        // `for x in repeat each t`: once for each type of the pack
+        w.log->push(Note{ what: Nt.Type, how: 0, node: node, a: w.types.at(type).a, b: 0, c: 0 })
+        return w->for_inside(record, pattern, w.types.at(type).a, flags, scope)
+    }
     if type != T_ERROR {
         element = w->member_type(type, W_BIG_ELEMENT, w.env)
         if w.types.kind(type) == Kd.Any {
@@ -1336,6 +1341,17 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
             w->throws(error)
         }
     }
+    return w->for_inside(record, pattern, element, flags, scope)
+}
+
+// The names that a `for` has for one element, and its `where`.
+fn (w: mut Program)->for_inside(
+    record: u32,
+    pattern: u32,
+    element: u32,
+    flags: u32,
+    scope: u32,
+) u32 {
     var inside: u32 = scope
     if (flags & 1) != 0 {
         inside = w->pattern(pattern, element, scope, false, 0)
