@@ -35,12 +35,17 @@ fn text_of(which: usize) ?String {
     return String.from(ptr::read_bytes(text, length))
 }
 
+#c(never_blocks)
+fn count() usize {
+    return c::ios_library_count()
+}
+
 // A file of the library of C: `include/stdio.h`. It isn't a module.
 #c(never_blocks)
 fn c_file(name: String) ?String {
     let path: String = "lib/C/${name}"
     var i: usize = 0
-    for i < c::ios_library_count() {
+    for i < count() {
         if is_named(i, path) {
             return text_of(i)
         }
@@ -60,41 +65,33 @@ pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
         return
     }
     all->give_c_library(c_file)
-    var name = ""
+    var names = List<String>.new()
+    for i in 0..<count() {
+        // `lib/Swift/Int.swift`
+        let path: String = name_of(i) ?? ""
+        let inner: ?std::Cut = path.cut("/")
+        if inner == null {
+            continue
+        }
+        let module: ?std::Cut = inner.after.cut("/")
+        if module != null && module.before != C_LIBRARY && !names.contains(module.before) {
+            names->push(module.before.clone())
+        }
+    }
+    all->give_library(names, files_of)
+}
+
+// The files of a module
+fn files_of(module: String) List<sources::File> {
     var files = List<sources::File>.new()
-    var i: usize = 0
-    for {
+    for i in 0..<count() {
         let path: ?String = name_of(i)
         if path == null {
             break
         }
-        // `lib/Swift/Int.swift`
-        var at: usize = 0
-        var module = ""
-        for part in path.split("/") {
-            if at == 1 {
-                module = part.clone()
-            }
-            at += 1
+        if path.starts_with("lib/${module}/") || path.starts_with("modules/${module}/") {
+            files->push(sources::File{ path: own path, text: text_of(i) ?? "" })
         }
-        i += 1
-        if module == C_LIBRARY {
-            continue
-        }
-        let text: ?String = text_of(i - 1)
-        if text == null {
-            continue
-        }
-        if module != name {
-            if files.len() > 0 {
-                all->add_library(name, own files)
-            }
-            files = List<sources::File>.new()
-            name = own module
-        }
-        files->push(sources::File{ path: own path, text: own text })
     }
-    if files.len() > 0 {
-        all->add_library(name, own files)
-    }
+    return files
 }
