@@ -9,7 +9,8 @@ protocol SIMDStorage {
 extension SIMDStorage {
     static var scalarCount: Int { return Self().scalarCount }
 }
-protocol SIMDScalar: BitwiseCopyable {
+// In Swift the storage of its vectors says that it is `Codable` and `Hashable`.
+protocol SIMDScalar: BitwiseCopyable, Codable, Hashable {
     associatedtype SIMDMaskScalar: SIMDScalar, FixedWidthInteger, SignedInteger where SIMDMaskScalar.SIMDMaskScalar == SIMDMaskScalar
     static var _zero: Self { get }
 }

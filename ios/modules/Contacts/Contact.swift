@@ -4,13 +4,13 @@
 
 public typealias CNKeyDescriptor = Any
 public let CNErrorDomain = "CNErrorDomain"
-public struct CNError: Error, CustomNSError, Hashable, Sendable {
-    @_foreign("CNErrorCode") public enum Code: Int, Sendable { case communicationError = 1, dataAccessError = 2, authorizationDenied = 100, noAccessableWritableContainers = 101, unauthorizedKeys = 102, featureDisabledByUser = 103, featureNotAvailable = 104, recordDoesNotExist = 200, insertedRecordAlreadyExists = 201, containmentCycle = 202, containmentScope = 203, parentRecordDoesNotExist = 204, recordIdentifierInvalid = 205, recordNotWritable = 206, parentContainerNotWritable = 207, validationMultipleErrors = 300, validationTypeMismatch = 301, validationConfigurationError = 302, predicateInvalid = 400, policyViolation = 500, clientIdentifierInvalid = 600, clientIdentifierDoesNotExist = 601, clientIdentifierCollision = 602, changeHistoryExpired = 603, changeHistoryInvalidAnchor = 604, changeHistoryInvalidFetchRequest = 605, vCardMalformed = 700, vCardSummarizationError = 701 }
-    public let code: Code
-    public init(_ c: Code) { code = c }
+public struct CNError: _BridgedStoredNSError, @unchecked Sendable {
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
+    @_foreign("CNErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = CNError; case communicationError = 1, dataAccessError = 2, authorizationDenied = 100, noAccessableWritableContainers = 101, unauthorizedKeys = 102, featureDisabledByUser = 103, featureNotAvailable = 104, recordDoesNotExist = 200, insertedRecordAlreadyExists = 201, containmentCycle = 202, containmentScope = 203, parentRecordDoesNotExist = 204, recordIdentifierInvalid = 205, recordNotWritable = 206, parentContainerNotWritable = 207, validationMultipleErrors = 300, validationTypeMismatch = 301, validationConfigurationError = 302, predicateInvalid = 400, policyViolation = 500, clientIdentifierInvalid = 600, clientIdentifierDoesNotExist = 601, clientIdentifierCollision = 602, changeHistoryExpired = 603, changeHistoryInvalidAnchor = 604, changeHistoryInvalidFetchRequest = 605, vCardMalformed = 700, vCardSummarizationError = 701 }
+    public init(_ c: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(c.rawValue), userInfo: Self.info(c).merging(userInfo) { $1 })) }
     public static var errorDomain: String { CNErrorDomain }
-    public var errorCode: Int { code.rawValue }
-    public var errorUserInfo: [String: Any] { switch code { case .authorizationDenied: [NSLocalizedDescriptionKey: "Access Denied", NSLocalizedFailureReasonErrorKey: "This application has not been granted permission to access Contacts."]; case .recordDoesNotExist: [NSLocalizedDescriptionKey: "Updated Record Does Not Exist", NSLocalizedFailureReasonErrorKey: "The save request failed because it updates a record that does not exist or has already been deleted."]; default: [:] } }
+    private static func info(_ code: Code) -> [String: Any] { switch code { case .authorizationDenied: [NSLocalizedDescriptionKey: "Access Denied", NSLocalizedFailureReasonErrorKey: "This application has not been granted permission to access Contacts."]; case .recordDoesNotExist: [NSLocalizedDescriptionKey: "Updated Record Does Not Exist", NSLocalizedFailureReasonErrorKey: "The save request failed because it updates a record that does not exist or has already been deleted."]; default: [:] } }
     public static let authorizationDenied = Code.authorizationDenied, recordDoesNotExist = Code.recordDoesNotExist, vCardMalformed = Code.vCardMalformed
 }
 @_foreign public enum CNContactType: Int, Sendable, Codable { case person, organization }

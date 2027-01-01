@@ -4,6 +4,8 @@
 @_exported import CoreText
 @_exported @_spi(Modules) import DeveloperToolsSupport
 @_exported import UniformTypeIdentifiers
+@_exported import UserNotifications
+@_exported import CoreLocation
 @_exported import ImageIO
 @_exported import Security
 @_exported import Symbols
@@ -606,3 +608,9 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
     @MainActor public func draw(at p: CGPoint, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: CGRect(origin: p, size: size), blendMode: blendMode, alpha: alpha) }
 }
+
+// MARK: What Xcode shows as a swatch or a picture in the code
+
+public func _macro_colorLiteral(red r: Float, green g: Float, blue b: Float, alpha a: Float) -> UIColor { UIColor(red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)) }
+@_disfavoredOverload public func _macro_colorLiteral(red r: Float, green g: Float, blue b: Float, alpha a: Float) -> CGColor { CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)) }
+public func _macro_imageLiteral(resourceName n: String) -> UIImage { guard let i = UIImage(named: n) else { fatalError("Unexpectedly found nil while unwrapping an Optional value: there is no picture \(n)") }; return i }

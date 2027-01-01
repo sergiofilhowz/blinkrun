@@ -60,7 +60,6 @@ final class HostingScrollView: UIScrollView {
 }
 extension ScrollView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ScrollNode(Self.self, up, host, env, { ($0 as! Self).content }) { v in let v = v as! Self; return (v.axes, v.showsIndicators) } } }
 extension List: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }
-extension Form: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }
 class ScrollNode: OneNode, Scrolls {
     private let view = HostingScrollView(frame: .zero), of: (Any) -> any View, about: (Any) -> (Axis.Set, Bool)
     private(set) var axes: Axis.Set = .vertical

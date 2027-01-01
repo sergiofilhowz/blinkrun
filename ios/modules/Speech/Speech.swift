@@ -8,7 +8,7 @@
 @_foreign public enum SFSpeechRecognitionTaskHint: Int, Sendable { case unspecified, dictation, search, confirmation }
 @_foreign public enum SFSpeechRecognitionTaskState: Int, Sendable { case starting, running, finishing, canceling, completed }
 public let SFSpeechErrorDomain = "SFSpeechErrorDomain"
-public struct SFSpeechError: Error, CustomNSError, Hashable, Sendable { @_foreign("SFSpeechErrorCode") public enum Code: Int, Sendable { case internalServiceError = 1, audioReadFailed = 2, undefinedTemplateClassName = 7, malformedSupplementalModel = 8, timeout = 11, missingParameter = 12 }; public let code: Code; public init(_ c: Code) { code = c }; public static var errorDomain: String { SFSpeechErrorDomain }; public var errorCode: Int { code.rawValue } }
+public struct SFSpeechError: _BridgedStoredNSError, @unchecked Sendable { public let _nsError: NSError; public init(_nsError e: NSError) { _nsError = e }; @_foreign("SFSpeechErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = SFSpeechError; case internalServiceError = 1, audioReadFailed = 2, undefinedTemplateClassName = 7, malformedSupplementalModel = 8, timeout = 11, missingParameter = 12 }; public static var errorDomain: String { SFSpeechErrorDomain } }
 @objc public protocol SFSpeechRecognizerDelegate: NSObjectProtocol { @objc optional func speechRecognizer(_ r: SFSpeechRecognizer, availabilityDidChange: Bool) }
 @objc public protocol SFSpeechRecognitionTaskDelegate: NSObjectProtocol {
     @objc optional func speechRecognitionDidDetectSpeech(_ t: SFSpeechRecognitionTask)

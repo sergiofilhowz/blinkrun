@@ -261,6 +261,16 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency open class UIControl: UIView {
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    /// What a finger does to a control is the control's, and nothing of who is behind it, as long as that is what the control is for.
+    open override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard isEnabled, g.view !== self else { return true }
+        switch g {
+        case let t as UITapGestureRecognizer: return t.numberOfTapsRequired > 1 || t.numberOfTouchesRequired > 1 || !(self is UIButton || self is UISwitch || self is UIStepper || self is UISegmentedControl || self is UIPageControl)
+        case is UIPanGestureRecognizer: return !(self is UISwitch)
+        case let w as UISwipeGestureRecognizer: if let s = self as? UISlider, !w.direction.isDisjoint(with: [.left, .right]) { return !s.thumbRect(forBounds: s.bounds, trackRect: s.trackRect(forBounds: s.bounds), value: s.value).contains(w.location(in: s)) }; return true
+        default: return true
+        }
+    }
     @_foreign("UIControlEvents") public nonisolated struct Event: OptionSet, Sendable, Hashable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }

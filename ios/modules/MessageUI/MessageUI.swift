@@ -3,7 +3,7 @@
 // Mail and messages from inside an app. There is no account for mail on a fresh simulator, and no messages can be sent from it.
 
 public let MFMailComposeErrorDomain = "MFMailComposeErrorDomain"
-public struct MFMailComposeError: Error, CustomNSError, Hashable, Sendable { @_foreign("MFMailComposeErrorCode") public enum Code: Int, Sendable { case saveFailed, sendFailed }; public let code: Code; public init(_ c: Code) { code = c }; public static var errorDomain: String { MFMailComposeErrorDomain }; public var errorCode: Int { code.rawValue } }
+public struct MFMailComposeError: _BridgedStoredNSError, @unchecked Sendable { public let _nsError: NSError; public init(_nsError e: NSError) { _nsError = e }; @_foreign("MFMailComposeErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = MFMailComposeError; case saveFailed, sendFailed }; public static var errorDomain: String { MFMailComposeErrorDomain } }
 @_foreign public enum MFMailComposeResult: Int, Sendable { case cancelled, saved, sent, failed }
 @_foreign public enum MessageComposeResult: Int, Sendable { case cancelled, sent, failed }
 public let MFMessageComposeViewControllerAttachmentURL = "MFMessageComposeViewControllerAttachmentURL", MFMessageComposeViewControllerAttachmentAlternateFilename = "MFMessageComposeViewControllerAttachmentAlternateFilename"

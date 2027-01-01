@@ -8,7 +8,7 @@ extension XCUIDevice {
         get { Self.held }
         set { Self.held = newValue; XCUIApplication._askAll("place \(Self.words)"); XCUIApplication._askAll("rest") }
     }
-    /// As `_Place` reads it
+    /// As `_WhereItIs` reads it
     static var words: String {
         guard let l = held?.location else { return "" }
         return [l.coordinate.latitude, l.coordinate.longitude, l.altitude, l.horizontalAccuracy, l.verticalAccuracy, l.course, l.courseAccuracy, l.speed, l.speedAccuracy].map { "\($0)" }.joined(separator: ",")
