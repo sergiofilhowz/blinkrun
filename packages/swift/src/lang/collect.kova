@@ -937,9 +937,11 @@ fn (w: Program).wraps(attribute: u32) bool {
         return false
     }
     match name {
-        W_BIG_MAIN_ACTOR, W_BIG_SENDABLE, W_BIG_OBSERVATION_IGNORED, W_BIG_OBSERVATION_TRACKED => {
-            return false
-        }
+        W_BIG_MAIN_ACTOR,
+        W_BIG_SENDABLE,
+        W_BIG_OBSERVATION_IGNORED,
+        W_BIG_OBSERVATION_TRACKED,
+        W_BIG_ANIMATABLE_IGNORED => return false
         // For Interface Builder
         W_BIG_IBOUTLET,
         W_BIG_IBINSPECTABLE,

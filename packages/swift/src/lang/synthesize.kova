@@ -35,6 +35,9 @@ fn (w: mut Program)->synthesize(decl: u32) {
     if w.is_model(decl) {
         w->declare_model(decl)
     }
+    if d.mods != 0 && w.has_attribute(d.mods, W_BIG_ANIMATABLE) {
+        w->add_text(decl, decl, w->animatable_text(decl))
+    }
     for i in 0..<w.entries.len() {
         let one: u32 = w.entries[i]
         if one != 0 && w.subject(w.decl(one).parent) == decl {
@@ -221,6 +224,54 @@ fn (w: Program).observable_text(decl: u32) String {
     out->append(" _ mutation: () throws -> R) rethrows -> R {")
     out->append(" try _$observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation) }")
     return out
+}
+
+// What `@Animatable` writes into a view or a shape: all that it has and can change, two by two, but
+// what says `@AnimatableIgnored`.
+fn (w: mut Program)->animatable_text(decl: u32) String {
+    var type = ""
+    var gets = ""
+    var sets = ""
+    var way = "newValue"
+    var names = List<String>.new()
+    var types = List<String>.new()
+    let fields: List<u32> = w.nominals[usize(w.decl(decl).info)].fields.clone()
+    for one in fields {
+        let d: Decl = w.decl(one)
+        if (
+            (d.flags & (D_LET | D_COMPUTED | D_WRAPPED | D_STATIC)) != 0
+            || (d.mods != 0 && w.has_attribute(d.mods, W_BIG_ANIMATABLE_IGNORED))
+        ) {
+            continue
+        }
+        let name: Node = w.node(w.node(d.node).a)
+        if name.kind != Nk.PatternTyped {
+            w->problem(d.node, "`@Animatable` has to be told the type of this")
+            continue
+        }
+        names->push(w.name_of(d.name).clone())
+        types->push("(${w.text_of(name.b)}).AnimatableData")
+    }
+    var ends = ""
+    for i, name in names {
+        if i + 1 == names.len() {
+            type->append(types[i])
+            gets->append("`${name}`.animatableData")
+            sets->append("`${name}`.animatableData = ${way}\n")
+        } else {
+            type->append("SwiftUI.AnimatablePair<${types[i]}, ")
+            gets->append("SwiftUI.AnimatablePair(`${name}`.animatableData, ")
+            sets->append("`${name}`.animatableData = ${way}.first\n")
+            way->append(".second")
+            ends->append(")")
+        }
+    }
+    type->append(ends.replace_all(")", ">"))
+    gets->append(ends)
+    if names.len() == 0 {
+        return ""
+    }
+    return "var animatableData: ${type} { get { ${gets} } set {\n${sets}} }"
 }
 
 // ---- wrapped variables ----
