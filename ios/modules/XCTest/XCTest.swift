@@ -36,7 +36,7 @@ public final class XCTAttachment: NSObject, @unchecked Sendable {
     public convenience init(string: String) { self.init(uniformTypeIdentifier: "public.plain-text", name: nil, payload: Data(string.utf8)) }
     public convenience init(data: Data) { self.init(uniformTypeIdentifier: "public.data", name: nil, payload: data) }
     public convenience init(data: Data, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: nil, payload: data) }
-    public convenience init(contentsOfFile u: URL) { self.init(contentsOfFile: u, uniformTypeIdentifier: u.pathExtension.isEmpty ? "public.data" : UTType(filenameExtension: u.pathExtension)?.identifier ?? "public.data") }
+    public convenience init(contentsOfFile u: URL) { self.init(contentsOfFile: u, uniformTypeIdentifier: u.pathExtension.isEmpty ? "public.data" : UTType(tag: u.pathExtension, tagClass: .filenameExtension, conformingTo: nil)?.identifier ?? "public.data") }
     public convenience init(contentsOfFile u: URL, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: u.lastPathComponent, payload: try? Data(contentsOf: u)) }
     public convenience init(contentsOfFileAtURL u: URL) { self.init(contentsOfFile: u) }
     public convenience init(contentsOfFileAtURL u: URL, uniformTypeIdentifier t: String) { self.init(contentsOfFile: u, uniformTypeIdentifier: t) }
