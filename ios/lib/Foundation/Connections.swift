@@ -9,14 +9,18 @@ final class Link {
     private static let size = 128 << 10
     /// How many requests it has served, and since when nobody uses it
     var served = 0, idle: UInt64 = 0
+    /// Not all of a request went: nobody can ask anything more over it.
+    var cut = false
     var own: _Address?, peer: _Address?
     init(_ k: String, _ f: Int32) { (key, file) = (k, f); (own, peer) = (_ownAddress(f), _peerAddress(f)) }
     deinit { close() }
-    func close() { if file >= 0 { _ = _native_close(file); file = -1 }; room?.deallocate(); room = nil; (from, to) = (0, 0) }
+    func close() { if file >= 0 { secure?.close(); _ = _native_close(file); file = -1 }; secure = nil; room?.deallocate(); room = nil; (from, to) = (0, 0) }
     /// Nobody waits for it: it needs no memory.
     func rest() { room?.deallocate(); room = nil; (from, to) = (0, 0); idle = _now(0) }
-    /// Whether the other end is still there and has said nothing that wasn't asked for
-    var isQuiet: Bool { file >= 0 && from == to && _look([(file, 1)])[0] == 0 }
+    /// Whether the other end is still there and has said nothing that wasn't asked for. A secured one may have: what its next time is to be like.
+    var isQuiet: Bool { file >= 0 && from == to && (_look([(file, 1)])[0] == 0 || secure != nil && fill() == -35) }
+    /// Whether some of what it was given is still to go
+    var owes: Bool { secure?.owes ?? false }
     var count: Int { to - from }
     var bytes: UnsafeRawBufferPointer { UnsafeRawBufferPointer(start: room.map { UnsafeRawPointer($0) + from }, count: to - from) }
     func drop(_ n: Int) { from += n; if from == to { (from, to) = (0, 0) } }

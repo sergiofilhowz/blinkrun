@@ -107,11 +107,13 @@ final class Load {
 
     private static let words: [Int: String] = [
         -1: "unknown error", -999: "cancelled", -1000: "bad URL", -1001: "The request timed out.", -1002: "unsupported URL", -1003: "A server with the specified hostname could not be found.", -1004: "Could not connect to the server.", -1005: "The network connection was lost.", -1007: "too many HTTP redirects", -1008: "resource unavailable", -1009: "The Internet connection appears to be offline.", -1011: "There was a bad response from the server.", -1015: "cannot decode raw data", -1016: "cannot decode content data", -1017: "cannot parse response", -1021: "request body stream exhausted",
-        -1022: "The resource could not be loaded because the App Transport Security policy requires the use of a secure connection.", -1100: "The requested URL was not found on this server.", -1102: "You do not have permission to access the requested resource.", -1103: "resource exceeds maximum size", -1200: "An SSL error has occurred and a secure connection to the server cannot be made.", -3000: "cannot create file", -3001: "cannot open file", -3003: "cannot write to file",
+        -1022: "The resource could not be loaded because the App Transport Security policy requires the use of a secure connection.", -1100: "The requested URL was not found on this server.", -1102: "You do not have permission to access the requested resource.", -1103: "resource exceeds maximum size", -1200: "A TLS error caused the secure connection to fail.", -3000: "cannot create file", -3001: "cannot open file", -3003: "cannot write to file",
     ]
     private var label: String { "\(task.description)" }
-    func failure(_ code: Int, stream: (Int, Int)? = nil, under: Bool = true, words: String? = nil, info: [String: Any] = [:]) -> any Error {
-        var all = info, inner: [String: Any] = [:]
+    func failure(_ code: Int, stream: (Int, Int)? = nil, under: Bool = true, words: String? = nil, info: [String: Any] = [:], below: [String: Any] = [:]) -> any Error {
+        // A WebSocket's says no more than this.
+        let under = under && !(task is URLSessionWebSocketTask), stream = task is URLSessionWebSocketTask ? nil : stream
+        var all = info, inner = below
         if let url = request.url { all["NSErrorFailingURLKey"] = url; all["NSErrorFailingURLStringKey"] = url.absoluteString }
         all[NSLocalizedDescriptionKey] = words ?? Load.words[code]
         if let stream { for (k, v) in [("_kCFStreamErrorCodeKey", stream.0), ("_kCFStreamErrorDomainKey", stream.1)] { all[k] = NSNumber(value: v); inner[k] = NSNumber(value: v) } }
@@ -122,6 +124,8 @@ final class Load {
         return NSURLError(domain: NSURLErrorDomain, code: code, userInfo: marked(all))
     }
     func marked(_ info: [String: Any]) -> [String: Any] { var all = info; all["_NSURLErrorRelatedURLSessionTaskErrorKey"] = [label]; all["_NSURLErrorFailingURLSessionTaskErrorKey"] = label; return all }
+    /// Who asked for a part of a task's work isn't told whose it was.
+    static func unmarked(_ n: NSError) -> NSError { NSURLError(domain: n.domain, code: n.code, userInfo: n.userInfo.filter { !["_NSURLErrorRelatedURLSessionTaskErrorKey", "_NSURLErrorFailingURLSessionTaskErrorKey"].contains($0.key) }) }
     private func lost() -> any Error { failure(-1005, stream: (-4, 4)) }
     private func unread() -> any Error { failure(-1017, stream: (-1, 4)) }
 
@@ -167,10 +171,9 @@ final class Load {
         if let p = partial, e != nil, !keepsFile { _ = _native_unlink(p.file) }
         task.error = e
         now?.responseEndDate = e == nil ? Date() : nil
-        metrics.taskInterval = DateInterval(start: metrics.taskInterval.start, end: Date())
-        let data = task as? URLSessionDataTask, download = task as? URLSessionDownloadTask, file = e == nil ? partial?.file : nil, all = metrics, task = held!, session = session
+        let data = task as? URLSessionDataTask, download = task as? URLSessionDownloadTask, file = e == nil ? partial?.file : nil, task = held!, session = session
         if data != nil, !uploads { session.call { task.state = .completed } }
-        tell { $0.urlSession(session, task: task, didFinishCollecting: all) }
+        collect()
         // No more is asked of it.
         let response = task.response
         if let h = data?.handler {
@@ -196,8 +199,21 @@ final class Load {
             session.call { task.state = .completed; task.progressed() }
             tell { $0.urlSession(session, task: task, didCompleteWithError: e) }
         }
+        after?()
         session.over(task)
     }
+
+    /// What was measured goes to the delegate, once.
+    func collect() {
+        guard !collected, !(task is URLSessionStreamTask) else { return }
+        collected = true
+        metrics.taskInterval = DateInterval(start: metrics.taskInterval.start, end: Date())
+        let all = metrics, task = held!, session = session
+        tell { $0.urlSession(session, task: task, didFinishCollecting: all) }
+    }
+    private var collected = false
+    /// What is done when the delegate has heard of the end
+    var after: (() -> Void)?
 
     /// One request and its answer; the next request, when the answer is to go elsewhere.
     private func load() throws -> URLRequest? {
@@ -614,12 +630,12 @@ final class Load {
             case .success(let found):
                 m.connectStartDate = Date()
                 let r = _dial(found.map { var a = $0; a.port = UInt16(n); return a }, until: until, stopped: { self.why != nil })
-                m.connectEndDate = Date()
                 switch r {
                 case .success(let f):
                     link = Link(k, f)
                     active = _now(0)
                     if secure { try self.secure(host) }
+                    m.connectEndDate = Date()
                     return false
                 case .failure(.stopped): try check(); throw failure(-999)
                 case .failure(.late): try check(); throw late
@@ -636,7 +652,88 @@ final class Load {
             active = _now(0)
         }
     }
-    private func secure(_ host: String) throws { unready("https in URLSession") }
+
+    // MARK: TLS
+
+    /// Agrees with the server on keys that nobody else has, when it is who it says it is.
+    func secure(_ host: String) throws {
+        let l = link!, m = now!, c = session.settings, start = Date(), name = host.lowercased()
+        let s = _Secure(l.file, name, task is URLSessionStreamTask ? [] : ["http/1.1"], old: c.tlsMinimumSupportedProtocolVersion != .TLSv13, new: c.tlsMaximumSupportedProtocolVersion == .TLSv13)
+        l.secure = s
+        while true {
+            let (phase, n) = s.shake()
+            switch phase {
+            case .shaking:
+                if n != -35 { throw unsafe(-9816) }
+                _ = try wait(l.file, s.owes ? 5 : 1)
+            case .judging:
+                m.negotiatedTLSProtocolVersion = tls_protocol_version_t(rawValue: s.version)
+                m.negotiatedTLSCipherSuite = tls_ciphersuite_t(rawValue: s.suite)
+                m.networkProtocolName = s.protocol.isEmpty ? nil : s.protocol
+                try believe(s, name)
+                s.trust(true)
+            case .open:
+                while s.owes { let n = s.flush(); if n < 0 { if n != -35 { throw unsafe(-9816) }; _ = try wait(l.file, 4) } }
+                (m.secureConnectionStartDate, m.secureConnectionEndDate) = (start, Date())
+                return
+            case .over, .failed:
+                let (a, heard) = s.alert
+                throw unsafe(heard ? Load.heard[Int(a)] ?? -9802 : Load.found[Int(a)] ?? -9838)
+            }
+        }
+    }
+    /// What the server's alerts are for Apple's systems, and then what is wrong with what it sent
+    private static let heard = [0: -9805, 10: -9819, 20: -9820, 21: -9821, 22: -9822, 30: -9823, 40: -9824, 41: -9825, 42: -9808, 43: -9826, 44: -9827, 45: -9828, 46: -9825, 47: -9830, 48: -9831, 49: -9832, 50: -9833, 51: -9834, 60: -9835, 70: -9836, 71: -9837, 80: -9838, 86: -9860, 90: -9839, 100: -9840, 110: -9800, 111: -9800, 112: -9800, 113: -9800, 114: -9808, 115: -9864, 116: -9829]
+    private static let found = [10: -9856, 20: -9846, 22: -9847, 47: -9830, 50: -9859, 51: -9845, 70: -9836]
+    private func unsafe(_ n: Int, _ info: [String: Any] = [:], _ below: [String: Any] = [:]) -> any Error {
+        var info = info, below = below
+        if task is URLSessionStreamTask { return NSError(domain: NSOSStatusErrorDomain, code: n, userInfo: marked(["_kCFStreamErrorCodeKey": NSNumber(value: n), "_kCFStreamErrorDomainKey": NSNumber(value: 3)])) }
+        if task is URLSessionWebSocketTask { info = [:] }
+        let host = request.url!.host()!, code = n == -9808 || n == -9813 ? -1202 : n == -9829 ? -1206 : (-9828 ... -9825).contains(n) || (-9835 ... -9831).contains(n) ? -1205 : -1200
+        if code == -1202 { info[NSLocalizedRecoverySuggestionErrorKey] = "Would you like to connect to the server anyway?" }
+        below["_kCFNetworkCFStreamSSLErrorOriginalValue"] = NSNumber(value: n)
+        below["_kCFStreamPropertySSLClientCertificateState"] = NSNumber(value: 0)
+        let words = code == -1202 ? "The certificate for this server is invalid. You might be connecting to a server that is pretending to be “\(host)” which could put your confidential information at risk."
+            : code == -1206 ? "The server “\(host)” requires a client certificate." : code == -1205 ? "The server “\(host)” did not accept the certificate." : nil
+        return failure(code, stream: (n, 3), words: words, info: info, below: below)
+    }
+    /// Whether the server's certificates are good: a delegate that is asked has the word, and else the system has.
+    private func believe(_ s: _Secure, _ host: String) throws {
+        let chain = s.certificates.compactMap { try? SecCertificate($0) }
+        guard !chain.isEmpty, chain.count == s.certificates.count else { throw unsafe(-9808) }
+        var t: SecTrust?
+        SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(true, host as CFString), &t)
+        let trust = t!, c = URLAuthenticationChallenge(URLProtectionSpace(host, port(request.url!), "https", nil, NSURLAuthenticationMethodServerTrust, trust: trust), nil, 0, nil)
+        let (what, with) = try asked(c)
+        if what == .cancelAuthenticationChallenge { throw failure(-999) }
+        if what == .useCredential, with != nil { return }
+        guard trust.refusal != nil else { return }
+        throw unsafe(-9813, ["NSErrorClientCertificateStateKey": NSNumber(value: 0), "NSErrorPeerCertificateChainKey": chain as NSArray, "NSURLErrorFailingURLPeerTrustErrorKey": trust], ["kCFStreamPropertySSLPeerCertificates": chain as NSArray, "kCFStreamPropertySSLPeerTrust": trust])
+    }
+    /// What is asked of a whole session is asked of a task when nobody answers for the session.
+    private func asked(_ c: URLAuthenticationChallenge) throws -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        let none: (URLSession.AuthChallengeDisposition, URLCredential?) = (.performDefaultHandling, nil)
+        guard task.delegate != nil || session.delegate != nil else { return none }
+        let answer = Answer<(URLSession.AuthChallengeDisposition, URLCredential?)>(), me = stack, session = session, task = task
+        let give: (URLSession.AuthChallengeDisposition, URLCredential?) -> Void = { if answer.said == nil { answer.said = ($0, $1); _wake(me) } }
+        session.call {
+            let all = ([task.delegate, session.delegate] as [(any URLSessionDelegate)?]).compactMap { $0 }, tasks = all.compactMap { $0 as? any URLSessionTaskDelegate }
+            for d in all { if Unheard.heard({ d.urlSession(session, didReceive: c, completionHandler: give) }) { return } }
+            Task {
+                for d in all { if let r = await Unheard.heard({ await d.urlSession(session, didReceive: c) }) { return give(r.0, r.1) } }
+                session.call {
+                    for d in tasks { if Unheard.heard({ d.urlSession(session, task: task, didReceive: c, completionHandler: give) }) { return } }
+                    Task {
+                        for d in tasks { if let r = await Unheard.heard({ await d.urlSession(session, task: task, didReceive: c) }) { return give(r.0, r.1) } }
+                        give(none.0, none.1)
+                    }
+                }
+            }
+        }
+        while answer.said == nil { try wait(patient: true) }
+        active = _now(0)
+        return answer.said!
+    }
 
     /// Has all these bytes go. False: the other end has answered before it took them all.
     private func send(_ bytes: UnsafeRawBufferPointer, _ tells: Int = 0) throws -> Bool {
@@ -646,10 +743,19 @@ final class Load {
             let n = l.give(bytes.baseAddress! + at, bytes.count - at)
             if n > 0 { at += n; active = _now(0); continue }
             if n != -35 { throw Broken() }
-            let came = try wait(l.file, 5)
-            if came & 4 == 0, came & 1 != 0 { return false }
+            if try !goes(l) { return false }
         }
+        while l.owes { let n = l.secure!.flush(); if n == 0 { break }; if n != -35 { throw Broken() }; if try !goes(l) { return false } }
         return true
+    }
+    /// Waits until more may be sent. False: an answer came first.
+    private func goes(_ l: Link) throws -> Bool {
+        let came = try wait(l.file, 5)
+        if came & 4 != 0 || came & 1 == 0 { return true }
+        // What came over a secured one may be for itself.
+        if l.secure != nil, l.fill() == -35 { return true }
+        l.cut = true
+        return false
     }
     private struct Broken: Error {}
     private func told(_ n: Int) {
@@ -672,6 +778,7 @@ final class Load {
             metrics.transactionMetrics.append(m)
             let used = try connect(request.url!, fresh: again)
             m.networkProtocolName = "http/1.1"
+            if used, let s = link?.secure { (m.negotiatedTLSProtocolVersion, m.negotiatedTLSCipherSuite) = (tls_protocol_version_t(rawValue: s.version), tls_ciphersuite_t(rawValue: s.suite)) }
             if let l = link { (m.localAddress, m.localPort, m.remoteAddress, m.remotePort) = (l.own?.text, l.own.map { Int($0.port) }, l.peer?.text, l.peer.map { Int($0.port) }) }
             do {
                 try sendAll(questions, noCache)
@@ -768,7 +875,7 @@ final class Load {
             // The line that says how it went, and what it is called
             var end = 0, looked = 0
             while true {
-                if l.count >= 5, !l.bytes.prefix(5).elementsEqual("HTTP/".utf8) { break }
+                if l.count >= 5, !(task is URLSessionWebSocketTask), !l.bytes.prefix(5).elementsEqual("HTTP/".utf8) { break }
                 end = Kinds.headEnd(l.bytes, from: &looked)
                 if end > 0 { break }
                 if try !more() { if l.count == 0 { throw Broken() }; break }
@@ -869,7 +976,7 @@ final class HTTPAnswer {
     /// Whether the next piece has come already
     var isHere: Bool { done || link.count > 0 || link.fill() > 0 }
     /// All of it was read, and the connection may serve another
-    var isWhole: Bool { done && keeps && framing != .untilEnd && link.count == 0 }
+    var isWhole: Bool { done && keeps && !link.cut && framing != .untilEnd && link.count == 0 }
     /// Nobody wants the rest. A little is read over; for more, a new connection is sooner there.
     func skip() throws { if case .length(let n) = framing, n > 65536 { return }; if framing == .untilEnd { return }; while try next() != nil {} }
 

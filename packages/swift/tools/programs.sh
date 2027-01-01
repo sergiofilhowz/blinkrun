@@ -5,7 +5,7 @@
 #   tools/programs.sh [name...]      SWIFT=<binary>, by default the development one; OUT=<folder>;
 #                                    JOBS=<how many at once>, by default 6
 #
-# A program whose first line is `// with X` has `programs/with/X.swift` before it.
+# A program whose first line is `// with X Y` has `programs/with/X.swift` and `Y.swift` before it.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 swift=${SWIFT:-kova-out/dev/swift}
@@ -17,11 +17,12 @@ if [ $# -eq 0 ]; then
 fi
 
 run() {
-    local file=programs/$1.swift with
+    local file=programs/$1.swift with name
     with=$(sed -n '1s|^// with ||p' "$file")
     if [ -n "$with" ]; then
         mkdir -p "$out/made"
-        cat "programs/with/$with.swift" "$file" >"$out/made/$1.swift"
+        for name in $with; do cat "programs/with/$name.swift"; done >"$out/made/$1.swift"
+        cat "$file" >>"$out/made/$1.swift"
         file=$out/made/$1.swift
     fi
     timeout -k 2 "${LIMIT:-20}" "$swift" --lib=../../ios/lib --lib=../../ios/modules "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null

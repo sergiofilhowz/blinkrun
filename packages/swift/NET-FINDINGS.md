@@ -57,3 +57,11 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    key = one.flatMap { c in if c == 0 { return nil }; return .curve(c) }
    print(key as Any)                          // `not enough is said to know the type`, for `Optional(main.Own.curve(1))`
    ```
+
+8. What a continuation gives isn't known from a `resume()` in a closure of more than one statement inside of the closure that takes it. Apps write this often:
+
+   ```swift
+   func later(_ h: () -> Void) { h() }
+   func go() async { await withCheckedContinuation { k in later { print("in"); k.resume() } } }
+   await go()                                 // `not enough is said to know the type`, for `in`; with `k.resume()` alone it is understood
+   ```

@@ -62,7 +62,16 @@ open class URLAuthenticationChallenge: NSObject, @unchecked Sendable {
     open private(set) var sender: (any URLAuthenticationChallengeSender)?
     public init(protectionSpace s: URLProtectionSpace, proposedCredential c: URLCredential?, previousFailureCount n: Int, failureResponse r: URLResponse?, error e: (any Error)?, sender: any URLAuthenticationChallengeSender) { (protectionSpace, proposedCredential, previousFailureCount, failureResponse, error, self.sender) = (s, c, n, r, e, sender) }
     public init(authenticationChallenge c: URLAuthenticationChallenge, sender: any URLAuthenticationChallengeSender) { (protectionSpace, proposedCredential, previousFailureCount, failureResponse, error, self.sender) = (c.protectionSpace, c.proposedCredential, c.previousFailureCount, c.failureResponse, c.error, sender) }
-    init(_ s: URLProtectionSpace, _ c: URLCredential?, _ n: Int, _ r: URLResponse?) { (protectionSpace, proposedCredential, previousFailureCount, failureResponse, error) = (s, c, n, r, nil) }
+    init(_ s: URLProtectionSpace, _ c: URLCredential?, _ n: Int, _ r: URLResponse?) { (protectionSpace, proposedCredential, previousFailureCount, failureResponse, error) = (s, c, n, r, nil); sender = SessionSender() }
+}
+/// A session hears what is to be done by what its delegate gives back, and not by this.
+private final class SessionSender: NSObject, URLAuthenticationChallengeSender {
+    private func none() -> Never { unready("the sender of a URLSession's challenge") }
+    func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) { none() }
+    func continueWithoutCredential(for challenge: URLAuthenticationChallenge) { none() }
+    func cancel(_ challenge: URLAuthenticationChallenge) { none() }
+    func performDefaultHandling(for challenge: URLAuthenticationChallenge) { none() }
+    func rejectProtectionSpaceAndContinue(with challenge: URLAuthenticationChallenge) { none() }
 }
 
 /// Kept in memory: what is to be permanent stays for as long as the program does.

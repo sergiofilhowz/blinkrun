@@ -370,7 +370,7 @@ fn (e: mut Engine)->hear_alert(content: []u8) !Alert {
         return
     }
     let warns: bool = content[0] == WARNING && e.version != TLS13
-    if content[1] == USER_CANCELED || (warns && content[1] != Alert.CloseNotify.code()) {
+    if (content[1] == USER_CANCELED && content[0] == WARNING) || (warns && content[1] != Alert.CloseNotify.code()) {
         try e->idle()
         return
     }
@@ -389,6 +389,10 @@ fn (e: mut Engine)->next_record() ?Opened!Alert {
     }
     var header = [5]u8.filled(0)
     header[..] = e.input[e.from..<(e.from + HEADER_LEN)]
+    // Before all else, as an iPhone: who doesn't speak TLS is most often of another version.
+    if header[1] != 3 {
+        return Alert.ProtocolVersion
+    }
     let clear: bool = e.keys == null || e.read_clear
     let parsed: Header!Refused = Header.parse(header, !clear && e.version == TLS12)
     if parsed.error != null {
