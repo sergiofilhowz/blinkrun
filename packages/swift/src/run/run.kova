@@ -861,8 +861,17 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             let place: String = r.nearest_own()
             put_kova_text(asked(0), place)
         }
-        "rt.thrown" => r.thrown = r.nearest_own()
-        "rt.thrown_at" => put_kova_text(asked(0), r.thrown)
+        "rt.thrown" => {
+            // The library throws on what came to it, where nobody of the program's is left.
+            let place: String = r.nearest_own()
+            if place != "" {
+                r.thrown = own place
+            }
+        }
+        "rt.thrown_at" => {
+            put_kova_text(asked(0), r.thrown)
+            r.thrown = ""
+        }
         "rt.opener" => {
             let module: String = text_of(asked(2), asked(3))
             return r->opener(asked(0), asked(1), module, text_of(asked(4), asked(5)))

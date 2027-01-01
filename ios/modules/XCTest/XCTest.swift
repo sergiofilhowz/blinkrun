@@ -166,7 +166,8 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public let sele
     public let name: String, kind: XCTestCase.Type
     var tests: [(name: String, way: Way)] = []
     public var isEmpty: Bool { tests.isEmpty }
-    public init(_ n: String, _ k: XCTestCase.Type) { (name, kind) = (n, k) }
+    let file: String
+    public init(_ n: String, _ k: XCTestCase.Type, _ f: String = #filePath) { (name, kind, file) = (n, k, f) }
     public mutating func add(_ n: String, _ f: @escaping @MainActor (XCTestCase) throws -> Void) { tests.append((n, .now(f))) }
     public mutating func add(later n: String, _ f: @escaping @MainActor (XCTestCase) async throws -> Void) { tests.append((n, .later(f))) }
     public var group: _TestGroup {
@@ -226,7 +227,7 @@ public enum _TestReport {
 enum Going {
     private static let lock = NSLock()
     /// `kept`: how many things it had put by
-    nonisolated(unsafe) static var name = "", kept = 0, test: XCTestCase?
+    nonisolated(unsafe) static var name = "", file = "", kept = 0, test: XCTestCase?
     /// What is to go wrong, the last one asked for at the end.
     nonisolated(unsafe) static var expected: [Expected] = []
     /// The test ends with the first thing that is wrong.
@@ -235,14 +236,14 @@ enum Going {
     static func words(_ c: XCTestCase) -> String { let n = name.split(separator: ".", maxSplits: 1); return n.count == 2 ? "-[\(n[0]) \(n[1])]" : name }
 
     /// Something is wrong there; `ends`: whatever the test says, it goes on no longer.
-    static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, ends: Bool = false) {
+    static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, detail: String? = nil, ends: Bool = false) {
         let place = file == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
-        let issue = XCTIssue(type: type, compactDescription: said, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error), had = test?.testRun?.totalFailureCount ?? 0
+        let issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error), had = test?.testRun?.totalFailureCount ?? 0
         if let test { test.record(issue) } else { tell(issue) }
         if ends || stops && (test?.testRun?.totalFailureCount ?? 0) > had, Thread.isMainThread { _leaveBody() }
     }
     /// What nobody may do: Apple's throws an exception of Objective-C, which ends the test.
-    static func breaks(_ said: String) { let (f, l) = caller(); fail(said + " (NSInternalInconsistencyException)", f, l, .uncaughtException, ends: true) }
+    static func breaks(_ said: String, _ name: String = "NSInternalInconsistencyException") { let (f, l) = caller(); fail("\(said) (\(name))", f, l, .uncaughtException, detail: "failed: caught \"\(name)\", \"\(said)\"", ends: true) }
     static func caller() -> (String, UInt) { place(_callerLine()) }
     static func place(_ s: String) -> (String, UInt) { let p = s.split(separator: ":"); return p.count > 1 ? (p.dropLast(2).joined(separator: ":"), UInt(p[p.count - 2]) ?? 0) : ("<unknown>", 0) }
     private static func tell(_ i: XCTIssue) {
@@ -253,7 +254,10 @@ enum Going {
     /// What becomes of it, once the test has let it through.
     static func take(_ issue: XCTIssue, _ c: XCTestCase) {
         var issue = issue
-        if issue.sourceCodeContext.location == nil, issue.isFailure, let at = MainActor.assumeIsolated({ c.place }) { issue.sourceCodeContext = XCTSourceCodeContext(callStack: issue.sourceCodeContext.callStack, location: at) }
+        if issue.sourceCodeContext.location == nil {
+            let at = MainActor.assumeIsolated { c.place } ?? XCTSourceCodeLocation(filePath: file, lineNumber: 0)
+            issue.sourceCodeContext = XCTSourceCodeContext(callStack: issue.sourceCodeContext.callStack, location: at)
+        }
         if issue.isFailure, issue.type != .unmatchedExpectedFailure, let e = lock.withLock({ expected }).last(where: { $0.takes(issue) }) {
             e.count += 1
             print("\(issue.sourceCodeContext.location?.words ?? "<unknown>:0"): Expected failure in \(words(c)): \(issue.compactDescription)\(e.why.map { " Reason: (\($0))" } ?? "")")
@@ -294,10 +298,11 @@ final class Expected {
     print("Test Case '\(s.name).\(name)' started")
     _TestReport.tell("began", "\(s.name)/\(name)")
     let test = s.kind.init(), run = XCTestCaseRun(test: test), center = XCTestObservationCenter.shared
-    (Going.name, Going.kept, Going.stops, Going.expected, Going.test) = ("\(s.name).\(name)", 0, false, [], test)
+    (Going.name, Going.file, Going.kept, Going.stops, Going.expected, Going.test) = ("\(s.name).\(name)", s.file, 0, false, [], test)
     kept.append(test)
     (test.invocation, test.testRun) = (NSInvocation(name), run)
     run.start()
+    _ = _thrownLine()
     center.tell { $0.testCaseWillStart(test) }
     var skipped: XCTSkip?
     func attempt(_ f: () throws -> Void) -> Bool {

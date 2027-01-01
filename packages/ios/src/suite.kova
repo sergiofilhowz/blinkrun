@@ -18,6 +18,9 @@ pub struct Order {
     // "BasketTests", "BasketTests/testOne"; none is all.
     pub wanted: List<String>,
     pub pattern: String,
+    // Which kind: those that run in the app, those that open it and drive it from outside
+    pub inner: bool,
+    pub outer: bool,
     pub output: String,
     pub workers: usize,
     // Of a test
@@ -84,13 +87,16 @@ struct Round {
 }
 
 // The tests that were asked for, by their place among all.
-fn (o: Order).chosen(cases: []lang::TestCase) List<usize>!Failure {
+fn (o: Order).chosen(cases: []lang::TestCase, inside: usize) List<usize>!Failure {
     let pattern: regex::Regex!regex::SyntaxError = regex::Regex.compile(o.pattern)
     if pattern.error != null {
         return Failure{ message: "--grep ${o.pattern}: ${pattern.error}" }
     }
     var out = List<usize>.new()
     for i, one in cases {
+        if o.inner != o.outer && o.outer != (i >= inside) {
+            continue
+        }
         if o.pattern != "" && !pattern.found_in(one.name) && !pattern.found_in(one.group) {
             continue
         }
@@ -510,7 +516,7 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     }
     let built: Built = try build_tests(plan, o.output, io)
     let b: App = built.app.clone()
-    let chosen: List<usize> = try o.chosen(b.cases)
+    let chosen: List<usize> = try o.chosen(b.cases, b.inside)
     if chosen.len() == 0 {
         return Failure{ message: "No tests found" }
     }

@@ -219,7 +219,12 @@ const HIDDEN: u32 = D_STATIC
 fn (w: mut Program)->write_class(class: u32, t: mut Testing) {
     let path: String = w.path_of(class)
     var names = List<String>.new()
-    var text = "do { var s = XCTSuite(\"${path}\", ${path}.self)\n"
+    let file: String = (
+        w.files[usize(w.decl(class).file)].path
+        .replace_all("\\", "\\\\")
+        .replace_all("\"", "\\\"")
+    )
+    var text = "do { var s = XCTSuite(\"${path}\", ${path}.self, \"${file}\")\n"
     var at: u32 = class
     var cases = List<TestCase>.new()
     var lines = List<String>.new()
