@@ -1,0 +1,140 @@
+import dom::names
+import web
+
+// What a page lets somebody choose in something of the phone's own: the options of a select, a day,
+// a time, files. The app shows it and says what came of it.
+
+const CHOOSES_OPTIONS: u8 = 0
+const CHOOSES_MOMENT: u8 = 1
+const CHOOSES_COLOR: u8 = 2
+const CHOOSES_FILES: u8 = 3
+
+const OPTION_IS_OFF: u8 = 1
+const OPTION_IS_CHOSEN: u8 = 2
+
+fn (v: mut View)->offer(frame: u32, node: u32) {
+    v.tab->ensure_layout()
+    let page: ?web::Page = v.tab.frame(frame)
+    if page == null {
+        return
+    }
+    let corner: web::Point = v.corner_of(frame)
+    var note: Note = Note.new(SAYS_CHOOSES, v.id)
+    note->word(frame)
+    note->word(node)
+    note->rect(page.rect(node), corner)
+    note->flag(page.dom.has_attribute(node, names::MULTIPLE))
+    if page.is_select(node) {
+        note->byte(CHOOSES_OPTIONS)
+        note->options(page, node)
+        v.say(note)
+        return
+    }
+    let kind: web::InputKind = page.input_kind(node)
+    if kind.is_temporal() {
+        note->byte(CHOOSES_MOMENT)
+        note->text(kind.type_name())
+        note->text(page.field_value(node))
+        for name in [names::MIN, names::MAX, names::STEP] {
+            note->text(page.dom.attribute(node, name) ?? "")
+        }
+    } else if kind == web::InputKind.Color {
+        note->byte(CHOOSES_COLOR)
+        note->text(page.field_value(node))
+    } else {
+        note->byte(CHOOSES_FILES)
+        note->text(page.dom.attribute(node, names::ACCEPT) ?? "")
+        note->flag(page.dom.has_attribute(node, names::WEBKITDIRECTORY))
+    }
+    v.say(note)
+}
+
+// Each option with the name of its group, "" for one in none.
+fn (n: mut Note)->options(page: web::Page, select: u32) {
+    let all: List<u32> = page.options_of(select)
+    n->word(u32(all.len()))
+    for option in all {
+        var marks: u8 = 0
+        if !page.can_choose(option) {
+            marks |= OPTION_IS_OFF
+        }
+        if page.selected(option) {
+            marks |= OPTION_IS_CHOSEN
+        }
+        n->byte(marks)
+        let around: u32 = page.dom.node(option).parent
+        if page.dom.is_html(around, names::OPTGROUP) {
+            n->text(page.dom.attribute(around, names::LABEL) ?? "")
+        } else {
+            n->text("")
+        }
+        n->text(page.option_label(option))
+    }
+}
+
+const CAME_NOTHING: u8 = 0
+const CAME_OPTION: u8 = 1
+const CAME_VALUE: u8 = 2
+const CAME_FILES: u8 = 3
+const CAME_NO_FILES: u8 = 4
+
+fn (v: mut View)->take_choice(r: mut Reader) {
+    let frame: u32 = r->word()
+    let node: u32 = r->word()
+    match r->byte() {
+        CAME_OPTION => {
+            let at: u32 = r->word()
+            v.tab->choose(frame, node, at)
+        }
+        CAME_VALUE => v.tab->fill(frame, node, r->text())
+        CAME_FILES => {
+            var files = List<web::FileData>.new()
+            for _ in 0..<r->word() {
+                files->push(
+                    web::FileData{
+                        name: r->text(),
+                        mime_type: r->text(),
+                        bytes: r->data(),
+                        modified: r->real(),
+                        path: r->text(),
+                    },
+                )
+            }
+            v.tab->set_files(frame, node, own files)
+        }
+        CAME_NO_FILES => v.tab->choose_nothing(frame, node)
+        // It is closed.
+        _ => v.tab->close_choice(frame, node)
+    }
+}
+
+fn (n: mut Note)->rect(r: web::Rect, corner: web::Point) {
+    n->real(r.x + corner.x)
+    n->real(r.y + corner.y)
+    n->real(r.width)
+    n->real(r.height)
+}
+
+// What a place in the window of a frame needs to be one in the page.
+fn (v: View).corner_of(frame: u32) web::Point {
+    var out: web::Point = v.tab.page.scroll_offset(v.tab.page.document)
+    var at: u32 = frame
+    let all: List<web::Frame> = v.tab.frames()
+    for at != web::MAIN_FRAME {
+        let i: ?usize = all.index_where(fn(it: web::Frame) bool {
+            return it.id == at
+        })
+        if i == null {
+            break
+        }
+        let around: ?web::Page = v.tab.frame(all[i].parent)
+        if around == null {
+            break
+        }
+        let box: web::Rect = around.rect(all[i].owner)
+        out.x += box.x
+        out.y += box.y
+        at = all[i].parent
+    }
+    return out
+}

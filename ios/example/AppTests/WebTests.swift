@@ -250,6 +250,62 @@ import WebKit
 
     /// A page's letters of the system are those of the app, and it finds no font that an iPhone hasn't.
     /// A script has the window that the app gives it at once, and each page reaches into the other.
+    @Test func rulesOfWhatPagesLoad() async throws {
+        let store = WKContentRuleListStore(url: FileManager.default.temporaryDirectory.appending(path: "rules"))!, e = Ears()
+        func rules(_ all: String...) async -> String {
+            do {
+                let l = try await store.compileContentRuleList(forIdentifier: "one/two", encodedContentRuleList: "[" + all.joined(separator: ",") + "]")!
+                e.web.configuration.userContentController.removeAllContentRuleLists()
+                e.web.configuration.userContentController.add(l)
+                return l.identifier
+            } catch { return (error as NSError).userInfo[NSHelpAnchorErrorKey] as? String ?? "\(error)" }
+        }
+        func rule(_ filter: String, _ more: String = "", does: String = "block", _ selector: String = "") -> String { "{\"trigger\":{\"url-filter\":\"\(filter)\"\(more)},\"action\":{\"type\":\"\(does)\"\(selector)}}" }
+        // Which of these the page gets
+        let all = ["/a.js", "/b/x.js", "/B.JS", "/aab", "/c?d=1", "/"]
+        for u in all { e.pages[String(u.prefix { $0 != "?" })] = "<p class=ad>Words<p id=b>More" }
+        func gets() async throws -> String { try await e.web.callAsyncJavaScript("let out = []; for (const u of all) { try { await fetch(u); out.push(u) } catch { out.push('-') } } return out.join(' ')", arguments: ["all": all], contentWorld: .page) as! String }
+        await e.open("app://here/")
+        #expect(try await gets() == "/a.js /b/x.js /B.JS /aab /c?d=1 /")
+        #expect(await rules(rule("\\\\.js$")) == "one/two")
+        #expect(try await gets() == "- - - /aab /c?d=1 /")
+        _ = await rules(rule("\\\\.js$", ",\"url-filter-is-case-sensitive\":true"), rule("^app://[a-z]+/a(ab)?$"), rule("\\\\?d=[0-9]*"))
+        #expect(try await gets() == "- - /B.JS - - /")
+        _ = await rules(rule(".*"), rule("/b", does: "ignore-previous-rules"), rule("/(b/)?x"))
+        #expect(try await gets() == "- - /B.JS - - -")
+        _ = await rules(rule(".*", ",\"if-domain\":[\"there\"]"), rule("aab", ",\"unless-domain\":[\"*here\"]"), rule("/c", ",\"resource-type\":[\"image\",\"script\"]"), rule("B", ",\"load-type\":[\"third-party\"]"))
+        #expect(try await gets() == "/a.js /b/x.js /B.JS /aab /c?d=1 /")
+        // What is hidden stays there.
+        _ = await rules(rule(".*", ",\"resource-type\":[\"document\"]", does: "css-display-none", ",\"selector\":\".ad\""))
+        await e.open("app://here/")
+        #expect(try await e.web.evaluateJavaScript("document.querySelector('.ad').offsetHeight + ' ' + (b.offsetHeight > 0)") as? String == "0 true")
+        e.heard = []
+        _ = await rules(rule("aab", ",\"resource-type\":[\"top-document\"]"))
+        await e.open("app://here/aab")
+        #expect(e.heard == ["may app://here/aab -1", "starts app://here/aab true", "fails WebKitErrorDomain 104"])
+        #expect(await rules(rule("a|b")) == "Rule list compilation failed: Invalid or unsupported regular expression.")
+        #expect(await rules(rule("a", does: "nothing")) == "Rule list compilation failed: Invalid action type.")
+        #expect(try await store.contentRuleList(forIdentifier: "one/two")?.identifier == "one/two")
+        #expect(await store.availableIdentifiers() == ["one/two"])
+        try await store.removeContentRuleList(forIdentifier: "one/two")
+        #expect(await store.availableIdentifiers() == [])
+    }
+
+    @Test func whoThePagesSayTheyAre() async throws {
+        let e = Ears { c, _ in c.applicationNameForUserAgent = "Mine/1"; c.preferences.minimumFontSize = 20 }
+        func asks(_ s: String) async throws -> String { try await e.web.evaluateJavaScript(s) as? String ?? "nothing" }
+        await e.show("<p id=p style='font-size: 9px'>small<b id=b style='font-size: 30px'>large", base: "https://example.com/")
+        #expect(try await asks("navigator.userAgent").hasSuffix("Gecko) Mine/1"))
+        #expect(try await asks("getComputedStyle(p).fontSize + ' ' + getComputedStyle(b).fontSize") == "20px 30px")
+        e.web.customUserAgent = "Nobody"
+        #expect(try await asks("navigator.userAgent") == "Nobody")
+        e.web.customUserAgent = nil
+        #expect(try await asks("navigator.userAgent").hasPrefix("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"))
+        #expect(try await asks("document.cookie = 'a=1'; document.cookie") == "a=1")
+        await e.web.configuration.websiteDataStore.httpCookieStore.setCookiePolicy(.disallow)
+        #expect(try await asks("document.cookie = 'b=2'; document.cookie") == "a=1")
+    }
+
     @Test func windowsOfPages() async throws {
         let e = Ears()
         e.pages = ["/one": "<title>One</title><a id=a target=_blank rel=opener href='app://x/two'>a</a>", "/two": "<title>Two</title><script>opener.said = 'from two'</script>"]
@@ -288,5 +344,36 @@ import WebKit
         #expect(try await wide("16px nobody") == wide("16px Times"))
         #expect(try await wide("16px Inter, Helvetica") == wide("16px Arial"))
         #expect(try await wide("16px Courier") > wide("16px Helvetica"))
+    }
+
+    /// A delegate that has the files itself
+    final class Files: NSObject, WKUIDelegate {
+        var file: URL?, asked: [String] = []
+        func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping @MainActor ([URL]?) -> Void) {
+            asked.append("\(p.allowsMultipleSelection) \(p.allowsDirectories) \(f.isMainFrame)")
+            done(file.map { [$0] })
+        }
+    }
+    @Test func filesOfTheApps() async throws {
+        let e = Ears(), d = Files()
+        e.web.uiDelegate = d
+        await e.show("""
+            <input type=file id=one><input type=file multiple id=many><script>
+            var said = []
+            for (const i of [one, many]) for (const k of ['input', 'change', 'cancel']) i.addEventListener(k, () => said.push(i.id + ' ' + k))
+            </script>
+            """)
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("letter.txt")
+        try "Dear all".write(to: u, atomically: true, encoding: .utf8)
+        d.file = u
+        _ = try await e.web.evaluateJavaScript("one.click()")
+        let text = try await e.web.callAsyncJavaScript("while (!one.files.length) await new Promise(r => setTimeout(r, 10)); const f = one.files[0]; return [f.name, f.type, f.size, await f.text(), one.value, said.join()].join(' ')", contentWorld: .page)
+        #expect(text as? String == "letter.txt text/plain 8 Dear all C:\\fakepath\\letter.txt one input,one change")
+        // None
+        d.file = nil
+        _ = try await e.web.evaluateJavaScript("said = []; many.click()")
+        let none = try await e.web.callAsyncJavaScript("await new Promise(r => setTimeout(r, 100)); return many.files.length + ' ' + said.join()", contentWorld: .page)
+        #expect(none as? String == "0 many cancel")
+        #expect(d.asked == ["false false true", "true false true"])
     }
 }

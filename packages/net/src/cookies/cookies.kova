@@ -87,10 +87,12 @@ pub struct Jar {
     // The order of the next cookie. Each removal takes a number too, so that it tells whether
     // anything has changed.
     next: u64,
+    // Nothing that a server or a page sets goes in.
+    pub is_shut: bool,
 }
 
 pub fn Jar.new() Jar {
-    return Jar{ cookies: List<Cookie>.new(), next: 1 }
+    return Jar{ cookies: List<Cookie>.new(), next: 1, is_shut: false }
 }
 
 struct Attributes {
@@ -307,6 +309,9 @@ pub fn (jar: mut Jar)->set_from_script(text: String, access: Access) !Refusal {
 }
 
 fn (jar: mut Jar)->store(line: String, access: Access, script: bool) !Refusal {
+    if jar.is_shut {
+        return Refusal.Domain
+    }
     if !takes_cookies(access.url) {
         return Refusal.Scheme
     }

@@ -433,7 +433,7 @@ extension UIViewController {
         if self is UIAlertController { return .question }
         switch modalPresentationStyle {
         case .automatic, .pageSheet, .formSheet: return .sheet
-        case .popover: let p = popoverPresentationController!; return (p.delegate?.adaptivePresentationStyle(for: p) ?? .automatic) == .none ? .popover : .sheet
+        case .popover: let p = popoverPresentationController!; return (p.delegate?.adaptivePresentationStyle(for: p, traitCollection: traitCollection) ?? .automatic) == .none ? .popover : .sheet
         default: return nil
         }
     }

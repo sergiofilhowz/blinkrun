@@ -11,6 +11,7 @@ const APP_LOOKS: u8 = 5
 const APP_STORES: u8 = 6
 const APP_LETTERS: u8 = 7
 const APP_SCROLLS_PART: u8 = 8
+const APP_WAYS: u8 = 9
 const APP_LOADS: u8 = 10
 const APP_SHOWS: u8 = 11
 const APP_GOES: u8 = 12
@@ -24,11 +25,14 @@ const APP_RUNS: u8 = 30
 const APP_SCRIPTS: u8 = 31
 const APP_LISTENS: u8 = 32
 const APP_REPLIES: u8 = 33
+const APP_RULES: u8 = 34
+const APP_USES_RULES: u8 = 35
 const APP_TOUCHES: u8 = 40
 const APP_TYPES: u8 = 41
 const APP_PRESSES: u8 = 42
 const APP_FOCUSES: u8 = 43
 const APP_PANS: u8 = 44
+const APP_CHOOSES: u8 = 45
 const APP_SNAPS: u8 = 50
 const APP_FINDS: u8 = 51
 const APP_READS: u8 = 52
@@ -37,6 +41,7 @@ const APP_SETS_COOKIE: u8 = 61
 const APP_DROPS_COOKIE: u8 = 62
 const APP_RECORDS: u8 = 63
 const APP_CLEARS: u8 = 64
+const APP_SHUTS_COOKIES: u8 = 65
 
 // To the app
 const SAYS_TILES: u8 = 1
@@ -65,6 +70,7 @@ const SAYS_CLOSED: u8 = 27
 const SAYS_ANSWER: u8 = 28
 const SAYS_COOKIES_MOVED: u8 = 29
 const SAYS_KEPT: u8 = 31
+const SAYS_CHOOSES: u8 = 32
 
 struct Reader {
     bytes: List<u8>,
