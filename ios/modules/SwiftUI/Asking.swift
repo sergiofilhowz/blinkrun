@@ -236,7 +236,7 @@ extension Marked {
             func part(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: frame.minX + x * k, y: frame.minY + y * k, width: w * k, height: h * k) }
             let at = switch n {
             case "chevron.forward": part(0.333, 1, 7, 12)
-            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - 0.667, y: frame.minY, width: frame.width + 0.667, height: frame.height)
+            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - (env.isTurned ? 0 : 0.667), y: frame.minY, width: frame.width + 0.667, height: frame.height)
             case "collapsed": part(2, 1, 7, 12)
             case "expanded": part(-1.5, 4.667, 12, 7)
             default: frame

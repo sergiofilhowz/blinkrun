@@ -109,11 +109,11 @@ struct Source {
     }
     static func image(_ c: Any) -> CGImage? {
         switch c {
-        case let i as UIImage: return i.cgImage ?? UIGraphicsImageRenderer(size: i.size).image { _ in i.draw(at: .zero) }.cgImage
+        case let i as UIImage: return i.seenImage ?? UIGraphicsImageRenderer(size: i.size).image { _ in i.draw(at: .zero) }.cgImage
         case let i as CGImage: return i
         case let n as String:
             if n.hasPrefix("/") { return UIImage(contentsOfFile: n)?.cgImage }
-            return UIImage(named: n)?.cgImage ?? Bundle.main.url(forResource: n, withExtension: nil).flatMap { UIImage(contentsOfFile: $0.path)?.cgImage }
+            return UIImage(named: n)?.seenImage ?? Bundle.main.url(forResource: n, withExtension: nil).flatMap { UIImage(contentsOfFile: $0.path)?.cgImage }
         case let u as URL: return (try? Data(contentsOf: u)).flatMap { UIImage(data: $0)?.cgImage }
         case let l as CALayer: return UIGraphicsImageRenderer(size: l.bounds.size).image { l.render(in: $0.cgContext) }.cgImage
         case let v as UIView: return UIGraphicsImageRenderer(size: v.bounds.size).image { v.layer.render(in: $0.cgContext) }.cgImage

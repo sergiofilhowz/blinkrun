@@ -940,8 +940,15 @@ extension UITextFieldDelegate {
         let l = lines(), rest = max(0, box.width - l.size.width)
         return box.minX - push + rest * side(l) + (l.lines.first.map { l.caret(min(i, $0.range.upperBound), in: $0) } ?? 0)
     }
-    /// Where its line is, from 0 at the left to 1 at the right. What is read from the right stands there.
-    private func side(_ l: TextLines) -> CGFloat { textAlignment == .center ? 0.5 : textAlignment == .right || textAlignment == .natural && l.ways != nil && l.ways!.level(ofParagraphAt: 0) & 1 == 1 ? 1 : 0 }
+    /// Where its line is, from 0 at the left to 1 at the right. What is read from the right stands there, and while there is nothing in it, all where the app is.
+    private func side(_ l: TextLines) -> CGFloat {
+        switch textAlignment {
+        case .center: 0.5
+        case .right: 1
+        case .natural: words.isEmpty && effectiveUserInterfaceLayoutDirection == .rightToLeft || l.ways != nil && l.ways!.level(ofParagraphAt: 0) & 1 == 1 ? 1 : 0
+        default: 0
+        }
+    }
     /// The parts of what is chosen, which are more than one where some of it is read from the right.
     fileprivate func spans(_ a: Int, _ b: Int) -> [CGRect] {
         let all = isSecureTextEntry ? [] : lines().parts(a..<b), own = rect(a, b)

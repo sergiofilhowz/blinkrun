@@ -154,7 +154,8 @@ extension UIImage {
         case .none: return
         case .symbol(let name):
             // By itself one is black; one that wants to have several colours has that of buttons for what it is given.
-            let s = Symbol(name), i = Ink.color(ink ?? (s.wish == .hierarchical || s.wish == .multicolor ? UIColor.systemBlue.cgColor : .black)), said = more?.said
+            let s = Symbol(name), said = more?.said, many = s.wish == .hierarchical || s.wish == .multicolor || self.tint == nil && (said?.isMany == true || said?.way == nil && renderingMode == .alwaysOriginal)
+            let i = Ink.color(ink ?? (many ? UIColor.systemBlue.cgColor : .black))
             var dye = SymbolDye.one(i)
             if self.tint == nil {
                 switch said?.way {
@@ -177,6 +178,13 @@ extension UIImage {
             list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn, smooth: smooth)
             list.restore()
         }
+    }
+    /// The shape of a symbol alone, black whatever colours it was given, and without what is free around it.
+    @MainActor func bare(_ s: Symbol) -> CGImage? {
+        let f = s.free(symbolLook), list = DisplayList()
+        list.transform(CGAffineTransform(scaleX: scale, y: scale))
+        s.write(into: list, in: CGRect(x: -f.left, y: -f.top, width: size.width, height: size.height), look: symbolLook, .one(.color(.black)), value: more?.value.map { CGFloat($0) })
+        return list.image(width: max(1, Int(((size.width - f.left - f.right) * scale).rounded())), height: max(1, Int(((size.height - f.top - f.bottom) * scale).rounded())), scale: 1)
     }
     /// Its pixels the right way up, as many as it has or as a size asks for.
     @MainActor func pixels(_ size: CGSize? = nil, scale k: CGFloat? = nil, opaque: Bool = false) -> CGImage? {
