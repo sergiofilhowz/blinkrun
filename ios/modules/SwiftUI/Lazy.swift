@@ -178,6 +178,7 @@ extension Lazy {
         if let now = scroll?.bounds {
             if looked == nil { looked = Looked(turn: h.turn, seen: now, before: now) }
             if looked!.turn != h.turn { (looked!.turn, looked!.before) = (h.turn, looked!.seen) }
+            if looked!.seen != now { h.rouses = true }
             looked!.seen = now
         }
         if sleepers?.at != h.changes {
