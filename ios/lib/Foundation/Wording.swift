@@ -1,0 +1,113 @@
+// Words that are to be translated: a key with marks for the values in it (`%lld files`), and what a table of the app has for it.
+
+/// A value between words. It stays as it is until it is known in whose language it is written.
+@_spi(Modules) public enum Between: Equatable, Codable, Sendable {
+    case words(String), whole(Int64), natural(UInt64), real(Double)
+    /// A number with its mark in the key, by how wide it is; or nil, of what isn't a number.
+    public static func number(_ v: Any) -> (mark: String, held: Between)? {
+        switch v {
+        case let n as Int: ("%lld", .whole(Int64(n)))
+        case let n as Double: ("%lf", .real(n))
+        case let n as CGFloat: ("%lf", .real(Double(n)))
+        case let n as Float: ("%f", .real(Double(n)))
+        case let n as any FixedWidthInteger & SignedInteger: (wide(n) ? "%lld" : "%d", .whole(Int64(n)))
+        case let n as any FixedWidthInteger & UnsignedInteger: (wide(n) ? "%llu" : "%u", .natural(UInt64(n)))
+        default: nil
+        }
+    }
+    private static func wide<T: FixedWidthInteger>(_ n: T) -> Bool { T.bitWidth >= 64 }
+    var count: Double? { switch self { case .words: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d } }
+    /// As a mark has it, `%.1f`, in the signs of a language.
+    public func said(_ mark: String, _ l: Locale?) -> String {
+        let kind = mark.last ?? "@"
+        switch self {
+        case .words(let s): return s
+        case .whole(let n): return "fFeEgGaA".contains(kind) ? String(format: mark, locale: l, Double(n)) : String(format: kind == "@" ? "%lld" : mark, locale: l, n)
+        case .natural(let n): return "fFeEgGaA".contains(kind) ? String(format: mark, locale: l, Double(n)) : String(format: kind == "@" ? "%llu" : mark, locale: l, n)
+        case .real(let d): return String(format: "fFeEgGaA".contains(kind) ? mark : "%lf", locale: l, d)
+        }
+    }
+}
+
+/// What a table has for a key: words with marks, and for each name in them (`%#@files@`) the forms that go with a number.
+@_spi(Modules) public struct Wording {
+    public enum Part { case own(String), value(Int, String) }
+    let format: String, forms: [String: Any]
+
+    /// Its words, and which value is between them with which mark.
+    public func parts(_ values: [Between], _ l: Locale) -> [Part] { var next = 0; return cut(format, nil, &next, values, l) }
+
+    private func cut(_ s: String, _ mine: (at: Int, mark: String)?, _ next: inout Int, _ values: [Between], _ l: Locale) -> [Part] {
+        guard s.utf8.contains(37) else { return s.isEmpty ? [] : [.own(s)] }
+        var out: [Part] = [], words = "", i = s.startIndex, mine = mine
+        func flush() { if !words.isEmpty { out.append(.own(words)); words = "" } }
+        while i < s.endIndex {
+            guard s[i] == "%" else { words.append(s[i]); i = s.index(after: i); continue }
+            var j = s.index(after: i), digits = "", at: Int?
+            if j < s.endIndex, s[j] == "%" { words += "%"; i = s.index(after: j); continue }
+            if let one = mine, s[j...].hasPrefix("arg") { flush(); out.append(.value(one.at, one.mark)); i = s.index(j, offsetBy: 3); continue }
+            let from = j
+            while j < s.endIndex, s[j].isNumber { digits.append(s[j]); j = s.index(after: j) }
+            if j < s.endIndex, s[j] == "$", let n = Int(digits) { at = n - 1; j = s.index(after: j) } else { j = from }
+            if s[j...].hasPrefix("#@"), let end = s[s.index(j, offsetBy: 2)...].firstIndex(of: "@") {
+                let name = String(s[s.index(j, offsetBy: 2)..<end]), one = at ?? next, form = forms[name] as? [String: Any] ?? [:], n = one < values.count ? values[one].count ?? 0 : 0
+                if at == nil { next += 1 }
+                flush()
+                let text = (n == 0 ? form["zero"] as? String : nil) ?? form[l.held.plural(n)] as? String ?? form["other"] as? String ?? ""
+                out += cut(text, (one, "%" + (form["NSStringFormatValueTypeKey"] as? String ?? "lld")), &next, values, l)
+                i = s.index(after: end)
+                continue
+            }
+            let body = j
+            while j < s.endIndex, !"@diuxXofFgGeEaAscCSp".contains(s[j]) { j = s.index(after: j) }
+            guard j < s.endIndex else { words += s[i...]; break }
+            let which = at ?? mine?.at ?? next
+            if at == nil { if mine == nil { next += 1 } else { mine = nil; next = max(next, which + 1) } }
+            flush()
+            out.append(.value(which, "%" + s[body...j]))
+            i = s.index(after: j)
+        }
+        flush()
+        return out
+    }
+}
+
+extension Bundle {
+    /// Whether it has tables of words at all.
+    @_spi(Modules) public var hasWords: Bool { worded }
+    /// What the table of this name has for a key, in the app's language or in the one that a language's people would read; nil if nothing.
+    @_spi(Modules) public func wording(_ key: String, _ table: String?, _ l: Locale? = nil) -> Wording? {
+        entry(key, table, l.flatMap { $0.identifier == Locale.current.identifier ? nil : Bundle.preferredLocalizations(from: localizations.filter { $0 != "Base" }, forPreferences: [$0.identifier]).first })
+    }
+}
+
+extension String {
+    /// What is between the parts of a text to be translated, as its key has them: `%lld files`.
+    public struct LocalizationValue: ExpressibleByStringInterpolation, Equatable, Codable, Sendable {
+        struct Value: Equatable, Codable, Sendable { let mark: String, held: Between }
+        var key: String
+        private var values: [Value], plain: Bool
+        public init(_ s: String) { (key, values, plain) = (s, [], true) }
+        public init(stringLiteral s: String) { self.init(s) }
+        public init(stringInterpolation i: StringInterpolation) { (key, values, plain) = (i.key, i.values, false) }
+        public struct StringInterpolation: StringInterpolationProtocol {
+            var key = "", values: [Value] = []
+            public init(literalCapacity: Int, interpolationCount: Int) { key.reserveCapacity(literalCapacity) }
+            public mutating func appendLiteral(_ s: String) { key += s.replacingOccurrences(of: "%", with: "%%") }
+            private mutating func add(_ mark: String, _ v: Between) { key += mark; values.append(Value(mark: mark, held: v)) }
+            public mutating func appendInterpolation(_ s: String) { add("%@", .words(s)) }
+            public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { add(n.mark, n.held) } else { add("%@", .words("\(v)")) } }
+            public mutating func appendInterpolation<T>(_ v: T, specifier: String) { add(specifier, Between.number(v)?.held ?? .words("\(v)")) }
+            public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == String { add("%@", .words(format.format(v))) }
+        }
+        /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none.
+        func said(_ bundle: Bundle?, _ table: String?, _ value: String?, key other: String? = nil, _ l: Locale = .current) -> String {
+            let found = (bundle ?? .main).wording(other ?? key, table)
+            if found == nil, plain { return key }
+            return (found ?? Wording(format: key, forms: [:])).parts(values.map(\.held), l).map { switch $0 {
+            case .own(let s): s
+            case .value(let i, let mark): i < values.count ? values[i].held.said(mark, l) : ""
+            } }.joined()
+        }
+    }
+}

@@ -272,7 +272,23 @@ extension Form: Filled {}
 /// To a view of its own, or to the one that the stack has for a value.
 public struct NavigationLink<Label: View, Destination: View>: Basic {
     let to: Destination?, value: AnyHashable?, label: Label
+    /// Whether it is open, where the app keeps that.
+    var open: Binding<Bool>?
     public nonisolated init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { (to, value, self.label) = (destination(), nil, label()) }
+    public nonisolated init(isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { (to, value, self.label, open) = (destination(), nil, label(), isActive) }
+    public nonisolated init(destination: Destination, isActive: Binding<Bool>, @ViewBuilder label: () -> Label) { self.init(isActive: isActive, destination: { destination }, label: label) }
+    public nonisolated init<V: Hashable>(tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.init(isActive: Binding(get: { selection.wrappedValue == tag }, set: { if $0 { selection.wrappedValue = tag } else if selection.wrappedValue == tag { selection.wrappedValue = nil } }), destination: destination, label: label) }
+    public nonisolated init<V: Hashable>(destination: Destination, tag: V, selection: Binding<V?>, @ViewBuilder label: () -> Label) { self.init(tag: tag, selection: selection, destination: { destination }, label: label) }
+}
+extension NavigationLink where Label == Text {
+    public nonisolated init(_ k: LocalizedStringKey, isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination) { self.init(isActive: isActive, destination: destination) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination) { self.init(isActive: isActive, destination: destination) { Text(s) } }
+    public nonisolated init(_ k: LocalizedStringKey, destination: Destination, isActive: Binding<Bool>) { self.init(destination: destination, isActive: isActive) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, destination: Destination, isActive: Binding<Bool>) { self.init(destination: destination, isActive: isActive) { Text(s) } }
+    public nonisolated init<V: Hashable>(_ k: LocalizedStringKey, tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination) { self.init(tag: tag, selection: selection, destination: destination) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, V: Hashable>(_ s: S, tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination) { self.init(tag: tag, selection: selection, destination: destination) { Text(s) } }
+    public nonisolated init<V: Hashable>(_ k: LocalizedStringKey, destination: Destination, tag: V, selection: Binding<V?>) { self.init(destination: destination, tag: tag, selection: selection) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, V: Hashable>(_ s: S, destination: Destination, tag: V, selection: Binding<V?>) { self.init(destination: destination, tag: tag, selection: selection) { Text(s) } }
 }
 extension NavigationLink where Destination == Never {
     public nonisolated init<P: Hashable>(value: P?, @ViewBuilder label: () -> Label) { (to, self.value, self.label) = (nil, value.map { AnyHashable($0) }, label()) }
