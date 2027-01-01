@@ -505,6 +505,8 @@ enum MemoryLayout<T> {
     static func offset(of key: PartialKeyPath<T>) -> Int? { return key._place }
 }
 
+// The value as what it is of, where the two are one type: asked by code that is written once for any
+func _specialize<T, U>(_ x: T, for: U.Type) -> U? { return T.self == U.self ? unsafeBitCast(x, to: U.self) : nil }
 func withExtendedLifetime<T, R, E: Error>(_ x: T, _ body: () throws(E) -> R) throws(E) -> R {
     defer { _keep(x) }
     return try body()

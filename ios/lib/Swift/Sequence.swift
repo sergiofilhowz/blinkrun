@@ -170,6 +170,7 @@ extension Sequence {
         }
     }
     var lazy: LazySequence<Self> { return LazySequence(_base: self) }
+    func _copyToContiguousArray() -> ContiguousArray<Element> { return ContiguousArray(self) }
 }
 extension Sequence where Element: Equatable {
     func contains(_ element: Element) -> Bool {

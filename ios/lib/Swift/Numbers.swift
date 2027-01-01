@@ -160,6 +160,8 @@ extension FixedWidthInteger {
     static func &*= (lhs: inout Self, rhs: Self) { lhs = lhs &* rhs }
     static func &>> <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { return lhs &>> Self(truncatingIfNeeded: rhs) }
     static func &<< <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { return lhs &<< Self(truncatingIfNeeded: rhs) }
+    static func &>>= <R: BinaryInteger>(lhs: inout Self, rhs: R) { lhs = lhs &>> rhs }
+    static func &<<= <R: BinaryInteger>(lhs: inout Self, rhs: R) { lhs = lhs &<< rhs }
     static func >> <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { return _shiftedRight(lhs, Int(clamping: rhs)) }
     static func << <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { return _shiftedLeft(lhs, Int(clamping: rhs)) }
     @inline(__always) static func _shiftedRight(_ x: Self, _ n: Int) -> Self {
