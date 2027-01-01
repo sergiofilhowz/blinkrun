@@ -134,7 +134,18 @@ public func dlopen(_ path: String?, _ mode: Int32) -> UnsafeMutableRawPointer! {
     guard let path else { return wholeProgram }
     return path.hasSuffix("/libAccessibility.dylib") ? accessibility : nil
 }
+// Who would have a say in where tasks run puts a function in one of these. All of them run here in one thread, in the order in
+// which they can go on, which is what such a function is for: it is kept, and never called.
+private var hooks: [String: UnsafeMutableRawPointer] = [:]
+private func hook(_ name: String) -> UnsafeMutableRawPointer {
+    if let it = hooks[name] { return it }
+    let made = UnsafeMutableRawPointer.allocate(byteCount: 16, alignment: 8)
+    memset(made, 0, 16)
+    hooks[name] = made
+    return made
+}
 public func dlsym(_ from: UnsafeMutableRawPointer!, _ name: String) -> UnsafeMutableRawPointer! {
+    if from == wholeProgram, name.hasPrefix("swift_task_enqueue"), name.hasSuffix("_hook") { return hook(name) }
     guard let from, from == accessibility else { return nil }
     let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }
     return name == "_AXSAutomationEnabled" ? unsafeBitCast(get, to: UnsafeMutableRawPointer.self) : name == "_AXSSetAutomationEnabled" ? unsafeBitCast(put, to: UnsafeMutableRawPointer.self) : nil

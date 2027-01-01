@@ -984,6 +984,47 @@ const SHOWN_NEAR: usize = 16
 
 const SHOWN_FAR: usize = 12
 
+// The name of a function of a view has the types of all the views in it: thousands of letters.
+const SHOWN_NAME: usize = 240
+
+fn shortened(name: String) String {
+    for deepest in [usize(3), 2, 1] {
+        let less: String = without_inner(name, deepest)
+        if less.len() <= SHOWN_NAME {
+            return less
+        }
+    }
+    return without_inner(name, 0)
+}
+
+// `a<b<c>>` with what stands so deep in angle brackets left out: `a<b<…>>`.
+fn without_inner(name: String, deepest: usize) String {
+    if name.len() <= SHOWN_NAME {
+        return name.clone()
+    }
+    var out = ""
+    var depth: usize = 0
+    var from: usize = 0
+    for i in 0..<name.len() {
+        if name[i] == '<' {
+            if depth == deepest {
+                out->append(name[from..<(i + 1)])
+                out->append("…")
+            }
+            depth += 1
+        } else if name[i] == '>' && depth > 0 && (i == 0 || name[i - 1] != '-') {
+            depth -= 1
+            if depth == deepest {
+                from = i
+            }
+        }
+    }
+    if depth <= deepest {
+        out->append(name[from..<name.len()])
+    }
+    return out
+}
+
 // The functions that are being called: whatever is on the stack that is an address in one of them.
 fn (r: mut Runner)->trace() String {
     var out = ""
@@ -1014,7 +1055,7 @@ fn (r: mut Runner)->trace() String {
             place = r.text_of_place(node)
         }
         let id: u32 = r.made[k].id
-        let line = "    in ${r->name_of(id)}  ${place}\n"
+        let line = "    in ${shortened(r->name_of(id))}  ${place}\n"
         count += 1
         if count <= SHOWN_NEAR {
             out->append(line)

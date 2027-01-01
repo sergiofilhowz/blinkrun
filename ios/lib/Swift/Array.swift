@@ -253,6 +253,18 @@ final class _Buffer<Element> {
         out.append(contentsOf: rhs)
         return out
     }
+    // `[nil] + all`: a list goes to one of optionals.
+    @_disfavoredOverload static func + (lhs: [Element?], rhs: [Element]) -> [Element?] {
+        var out = lhs
+        for one in rhs { out.append(one) }
+        return out
+    }
+    @_disfavoredOverload static func + (lhs: [Element], rhs: [Element?]) -> [Element?] {
+        var out: [Element?] = []
+        for one in lhs { out.append(one) }
+        out.append(contentsOf: rhs)
+        return out
+    }
     static func += (lhs: inout [Element], rhs: [Element]) { lhs.append(contentsOf: rhs) }
 }
 protocol _ArrayLike {}
