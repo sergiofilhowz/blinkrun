@@ -678,6 +678,28 @@ fn (m: mut Maker)->implied_self(self: u32, wanted: u32) Val {
     return v
 }
 
+// The type that a name without a base is a member of where there is no `self`, as in the first
+// value of a `static let`: what a class has of those above it is asked of the class that is written
+// around it.
+fn (m: mut Maker)->own_meta(of: u32) Val {
+    if !m.is_class(of) {
+        return m->meta(of)
+    }
+    var ctx: u32 = m.frames[m.at].decl
+    for ctx != 0 {
+        let holder: u32 = m.w.holder(ctx)
+        if (
+            holder != 0
+            && m.w.decl(m.w.subject(holder)).kind == lang::Dk.Class
+            && m->is_below(m.w.subject(holder), m.decl_of(of))
+        ) {
+            return m->meta(m->self_of(ctx, m.frames[m.at].pack))
+        }
+        ctx = m.w.decl(ctx).parent
+    }
+    return m->meta(of)
+}
+
 fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
     if n.a == lang::W_SUPER {
         let v: Val = m->local_value(x.self)
@@ -709,7 +731,7 @@ fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
         if x.self != 0 {
             self = m->implied_self(x.self, m->base_type(p))
         } else {
-            self = m->meta(m->base_type(p))
+            self = m->own_meta(m->base_type(p))
         }
     }
     if p.how == lang::HOW_ASKED {
@@ -1778,7 +1800,7 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
         } else if c.self != 0 {
             self = m->implied_self(c.self, r.self_type)
         } else {
-            self = m->meta(r.self_type)
+            self = m->own_meta(r.self_type)
         }
         if !m.are_quiet(n.b) || (self.shaky && !m->is_simple(p.decl)) || p.how == lang::HOW_ASKED {
             self = m->steady(self)
@@ -2023,6 +2045,12 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
             bits = (top << 32) | (low & 0xFFFFFFFF)
             high = high *% base +% (top >> 32)
             real = real * f64(base) + f64(digit)
+        }
+        // Rounded once, not with each digit.
+        if high == 0 {
+            real = f64(bits)
+        } else if base == 10 {
+            real = f64.parse(text.replace_all("_", "")) ?? real
         }
         if negative {
             high = ~high
