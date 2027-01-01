@@ -3639,16 +3639,22 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
         }
     }
     if w.are_alike_tuples(a, b) {
-        // `[(x: 1, y: 2), (3, 4)]`: names that not both have are of none.
+        // `[(x: 1, y: 2), (3, 4)]`: names that not both have are of none. Those that both have in
+        // another order are as the first has them.
+        let order: List<usize> = w.tuple_order(b, a)
         var list = List<u32>.new()
         for i in 0..<(usize(w.types.at(a).count) / 2) {
+            var k: usize = i
+            if i < order.len() {
+                k = order[i]
+            }
             var name: u32 = w.types.part(a, 2 * i)
-            if name != w.types.part(b, 2 * i) {
+            if name != w.types.part(b, 2 * k) {
                 name = 0
             }
             list->push(name)
             let one: u32 = w->head(w.types.part(a, 2 * i + 1))
-            let other: u32 = w->head(w.types.part(b, 2 * i + 1))
+            let other: u32 = w->head(w.types.part(b, 2 * k + 1))
             list->push(w->join(one, other))
         }
         return w.types->make(Kd.Tuple, 0, list)

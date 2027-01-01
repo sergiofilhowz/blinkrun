@@ -76,18 +76,21 @@ extension String {
             guard _strIsBetween(text._base, text._from, text._to, from) else { return nil }
             self = from
         }
-        init?(_ from: String.Index, within text: String.UTF16View) { self = from }
-        init?(_ from: String.Index, within text: String.UTF8View) { self = from }
-        init?(_ from: String.Index, within text: String.UnicodeScalarView) { if from._raw & 3 != 0 { return nil }; self = from }
+        // Whether a scalar begins there, or the text ends
+        private func _begins(in text: String) -> Bool { return _at == text._count || _at < text._count && text._byte(_at) & 0xC0 != 0x80 }
+        // The second half of a pair has no byte of its own, and a byte within a scalar no half.
+        init?(_ from: String.Index, within text: String.UTF16View) { guard from._at <= text._base._count, from._raw & 3 != 0 || from._begins(in: text._base) else { return nil }; self = from }
+        init?(_ from: String.Index, within text: String.UTF8View) { guard from._at <= text._base._count, from._raw & 3 == 0 else { return nil }; self = from }
+        init?(_ from: String.Index, within text: String.UnicodeScalarView) { guard from._raw & 3 == 0, from._begins(in: text._base) else { return nil }; self = from }
         @inline(__always) var _at: Int { return _bits &>> 16 }
         func hash(into hasher: inout Hasher) { hasher.combine(_raw) }
         @inline(__always) static func == (a: Index, b: Index) -> Bool { return a._raw == b._raw }
         @inline(__always) static func < (a: Index, b: Index) -> Bool { return a._raw < b._raw }
         func utf16Offset(in text: some StringProtocol) -> Int { return _strUTF16Count(text._base, text._from, _at) + (_raw & 3 != 0 ? 1 : 0) }
         func samePosition(in text: String) -> String.Index? { return String.Index(self, within: text) }
-        func samePosition(in text: String.UTF16View) -> String.Index? { return self }
-        func samePosition(in text: String.UTF8View) -> String.Index? { return self }
-        func samePosition(in text: String.UnicodeScalarView) -> String.Index? { return _raw & 3 == 0 ? self : nil }
+        func samePosition(in text: String.UTF16View) -> String.Index? { return String.Index(self, within: text) }
+        func samePosition(in text: String.UTF8View) -> String.Index? { return String.Index(self, within: text) }
+        func samePosition(in text: String.UnicodeScalarView) -> String.Index? { return String.Index(self, within: text) }
         var encodedOffset: Int { return _at }
     }
 }

@@ -168,6 +168,8 @@ fn (p: mut Parser)->begin(from: u32, to: u32) {
     p.at = usize(from)
     p.limit = usize(to)
     p.tok = NO_TOKEN
+    // What comes first is after nothing of what was read before.
+    p.tok.end = from
     p.last_end = from
     p.before = from
     p.depth = 0
