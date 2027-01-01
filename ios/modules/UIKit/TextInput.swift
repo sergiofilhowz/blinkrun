@@ -431,8 +431,8 @@ extension UITextViewDelegate {
         textContainer.size = CGSize(width: size.width > 0 && size.width < 1e6 ? max(0, size.width - i.left - i.right) : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         let used = layoutManager.usedRect(for: textContainer), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         // The older way to lay out text doesn't count what a shape has free above the first line.
-        let high = layoutManager.startsParagraphsApart ? used.maxY : used.height
-        return CGSize(width: ((used.width + i.left + i.right) * px - 0.001).rounded(.up) / px, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
+        let high = textStorage.length == 0 ? font?.lineHeight ?? used.height : layoutManager.startsParagraphsApart ? used.maxY : used.height
+        return CGSize(width: ((min(used.width, textContainer.size.width) + i.left + i.right) * px - 0.001).rounded(.up) / px + 0, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
     }
     open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : sizeThatFits(CGSize(width: bounds.width, height: 0)) }
 
@@ -616,7 +616,7 @@ extension UITextFieldDelegate {
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let shown = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, w = lines(shown).size.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let shown = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, w = lines(shown.isEmpty ? " " : shown.replacingOccurrences(of: "\n", with: " ")).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         // A font of a style brings its own room between lines, another one gets a little.
         let high = font?.lineHeight ?? 0, more = font?.leading ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
         return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, tall + 8)) : CGSize(width: w.rounded(.up), height: tall)

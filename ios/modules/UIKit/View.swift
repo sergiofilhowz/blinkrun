@@ -516,7 +516,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
         if all.length == 0 { return .zero }
-        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font), s = CGSize(width: numberOfLines == 1 ? t.size.width : max(t.size.width, min(room, t.wide)), height: t.size.height), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font), s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
