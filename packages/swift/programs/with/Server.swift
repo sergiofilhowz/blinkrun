@@ -8,7 +8,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 final class Peer: @unchecked Sendable {
     let file: Int32
     var had: [UInt8] = []
-    init(_ file: Int32) { self.file = file }
+    init(_ file: Int32) { self.file = file; var on: Int32 = 1; setsockopt(file, Int32(IPPROTO_TCP), TCP_NODELAY, &on, 4) }
     func more() -> Bool {
         var piece = [UInt8](repeating: 0, count: 65536)
         let n = recv(file, &piece, piece.count, 0)
