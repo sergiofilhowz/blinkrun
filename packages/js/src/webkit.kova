@@ -534,7 +534,7 @@ const WORDS: [172]String = [
 fn (vm: Vm).webkit_words(kind: ErrorKind, text: String) String {
     let spot: Spot = vm.spot()
     if spot.native.is_object() {
-        let words: ?String = vm.words_of_native(spot, kind, text)
+        let words: ?String = vm.words_of_native(spot, text)
         if words != null {
             return words
         }
@@ -561,6 +561,12 @@ fn (vm: Vm).webkit_words(kind: ErrorKind, text: String) String {
             return vm.evaluating("undefined is not an object", syntax::Asked.Read)
         }
         _ => {}
+    }
+    if text.starts_with("Cannot convert ") && text.ends_with(" to a BigInt") {
+        if kind == ErrorKind.Syntax {
+            return "Failed to parse String to BigInt"
+        }
+        return "Invalid argument type in ToBigInt operation"
     }
     if text.starts_with("Cannot use 'in' operator") {
         let found: syntax::Excerpt = vm.excerpt(spot, syntax::Asked.Operation)
@@ -599,16 +605,10 @@ fn (vm: Vm).webkit_words(kind: ErrorKind, text: String) String {
 
 // The same for an error that a function of ours threw and that depends on which one; null: it
 // doesn't.
-fn (vm: Vm).words_of_native(spot: Spot, kind: ErrorKind, text: String) ?String {
+fn (vm: Vm).words_of_native(spot: Spot, text: String) ?String {
     let name: String = vm.plain_function_name(spot.native.cell())
     if text == "URI malformed" && name.starts_with("encode") {
         return "String contained an illegal UTF-16 sequence."
-    }
-    if text.starts_with("Cannot convert ") && text.ends_with(" to a BigInt") {
-        if kind == ErrorKind.Syntax {
-            return "Failed to parse String to BigInt"
-        }
-        return "Invalid argument type in ToBigInt operation"
     }
     if text.starts_with("Cannot create proxy with") && spot.first.is_object() {
         return "A Proxy's 'handler' should be an Object"

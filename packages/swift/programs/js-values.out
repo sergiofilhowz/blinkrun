@@ -1,0 +1,618 @@
+# null
+  is false true false false false false false false false false
+  object <null> 
+  string null 
+  double 0.0 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool false 
+  number 0 
+  date 0.0 
+  array nil 
+  dict nil 
+# undefined
+  is true false false false false false false false false false
+  object nil 
+  string undefined 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool false 
+  number nan 
+  date nan 
+  array nil 
+  dict nil 
+# Symbol('a')
+  is false false false false false false false false true false
+  object nil 
+  string nil EXC TypeError: Cannot convert a symbol to a string
+  double nan EXC TypeError: Cannot convert a symbol to a number
+  int32 0 EXC TypeError: Cannot convert a symbol to a number
+  uint32 0 EXC TypeError: Cannot convert a symbol to a number
+  int64 0 EXC TypeError: Cannot convert a symbol to a number
+  uint64 0 EXC TypeError: Cannot convert a symbol to a number
+  bool true 
+  number nan EXC TypeError: Cannot convert a symbol to a number
+  date nil EXC TypeError: Cannot convert a symbol to a number
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# 10n
+  is false false false false false false false false false true
+  object nil 
+  string 10 
+  double 10.0 
+  int32 10 
+  uint32 10 
+  int64 10 
+  uint64 10 
+  bool true 
+  number 10 
+  date 0.009999990463256836 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# 12345678901234567890n
+  is false false false false false false false false false true
+  object nil 
+  string 12345678901234567890 
+  double 1.2345678901234567e+19 
+  int32 -350287150 
+  uint32 3944680146 
+  int64 -6101065172474983726 
+  uint64 12345678901234567890 
+  bool true 
+  number 1.234567890123457e+19 
+  date 1.2345678901234568e+16 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# -5n
+  is false false false false false false false false false true
+  object nil 
+  string -5 
+  double -5.0 
+  int32 -5 
+  uint32 4294967291 
+  int64 -5 
+  uint64 18446744073709551611 
+  bool true 
+  number -5 
+  date -0.004999995231628418 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# '12'
+  is false false false false true false false false false false
+  object 12 
+  string 12 
+  double 12.0 
+  int32 12 
+  uint32 12 
+  int64 12 
+  uint64 12 
+  bool true 
+  number 12 
+  date 0.011999964714050293 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# ''
+  is false false false false true false false false false false
+  object  
+  string  
+  double 0.0 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool false 
+  number 0 
+  date 0.0 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# true
+  is false false true false false false false false false false
+  object 1 
+  string true 
+  double 1.0 
+  int32 1 
+  uint32 1 
+  int64 1 
+  uint64 1 
+  bool true 
+  number 1 
+  date 0.001000046730041504 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# NaN
+  is false false false true false false false false false false
+  object nan 
+  string NaN 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool false 
+  number nan 
+  date nan 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# Infinity
+  is false false false true false false false false false false
+  object inf 
+  string Infinity 
+  double inf 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number inf 
+  date inf 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# -1.5
+  is false false false true false false false false false false
+  object -1.5 
+  string -1.5 
+  double -1.5 
+  int32 -1 
+  uint32 4294967295 
+  int64 -1 
+  uint64 18446744073709551615 
+  bool true 
+  number -1.5 
+  date -0.0015000104904174805 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# 4294967297
+  is false false false true false false false false false false
+  object 4294967297 
+  string 4294967297 
+  double 4294967297.0 
+  int32 1 
+  uint32 1 
+  int64 4294967297 
+  uint64 4294967297 
+  bool true 
+  number 4294967297 
+  date 4294967.297000051 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# 1e300
+  is false false false true false false false false false false
+  object 1e+300 
+  string 1e+300 
+  double 1e+300 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number 1e+300 
+  date 1e+297 
+  array nil EXC TypeError: Cannot convert primitive to NSArray
+  dict nil EXC TypeError: Cannot convert primitive to NSDictionary
+# new Date(5)
+  is false false false false false true false true false false
+  object 1970-01-01 00:00:00 +0000 
+  string Wed Dec 31 1969 21:00:00 GMT-0300 (Brasilia Standard Time) 
+  double 5.0 
+  int32 5 
+  uint32 5 
+  int64 5 
+  uint64 5 
+  bool true 
+  number 5 
+  date 0.004999995231628418 
+  array 0 
+  dict 0 
+# [1,[2]]
+  is false false false false false true true false false false
+  object (
+    1,
+        (
+        2
+    )
+) 
+  string 1,2 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 2 
+  dict 2 
+# ({a:null,b:undefined,c:[]})
+  is false false false false false true false false false false
+  object {
+    a = "<null>";
+    c =     (
+    );
+} 
+  string [object Object] 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 0 
+  dict 2 
+# (function f(){})
+  is false false false false false true false false false false
+  object {
+} 
+  string function f(){} 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 0 
+  dict 0 
+# /a/g
+  is false false false false false true false false false false
+  object {
+} 
+  string /a/g 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 0 
+  dict 0 
+# new Map([[1,2]])
+  is false false false false false true false false false false
+  object {
+} 
+  string [object Map] 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 0 
+  dict 0 
+# new Uint8Array([1,2])
+  is false false false false false true false false false false
+  object {
+    0 = 1;
+    1 = 2;
+} 
+  string 1,2 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 2 
+  dict 2 
+# new Number(5)
+  is false false false false false true false false false false
+  object {
+} 
+  string 5 
+  double 5.0 
+  int32 5 
+  uint32 5 
+  int64 5 
+  uint64 5 
+  bool true 
+  number 5 
+  date 0.004999995231628418 
+  array 0 
+  dict 0 
+# new String('s')
+  is false false false false false true false false false false
+  object {
+    0 = s;
+} 
+  string s 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 1 
+  dict 1 
+# new Boolean(false)
+  is false false false false false true false false false false
+  object {
+} 
+  string false 
+  double 0.0 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number 0 
+  date 0.0 
+  array 0 
+  dict 0 
+# Object(1n)
+  is false false false false false true false false false false
+  object {
+} 
+  string 1 
+  double 1.0 
+  int32 1 
+  uint32 1 
+  int64 1 
+  uint64 1 
+  bool true 
+  number 1 
+  date 0.001000046730041504 
+  array 0 
+  dict 0 
+# new Error('e')
+  is false false false false false true false false false false
+  object {
+} 
+  string Error: e 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 0 
+  dict 0 
+# Promise.resolve(1)
+  is false false false false false true false false false false
+  object {
+} 
+  string [object Promise] 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 0 
+  dict 0 
+# ({valueOf(){return 7}, toString(){return 'ts'}})
+  is false false false false false true false false false false
+  object {
+    toString =     {
+    };
+    valueOf =     {
+    };
+} 
+  string ts 
+  double 7.0 
+  int32 7 
+  uint32 7 
+  int64 7 
+  uint64 7 
+  bool true 
+  number 7 
+  date 0.006999969482421875 
+  array 0 
+  dict 2 
+# ({toString(){throw 1}})
+  is false false false false false true false false false false
+  object {
+    toString =     {
+    };
+} 
+  string nil EXC 1
+  double nan EXC 1
+  int32 0 EXC 1
+  uint32 0 EXC 1
+  int64 0 EXC 1
+  uint64 0 EXC 1
+  bool true 
+  number nan EXC 1
+  date nil EXC 1
+  array 0 
+  dict 1 
+# Object.create(null)
+  is false false false false false true false false false false
+  object {
+} 
+  string nil EXC TypeError: No default value
+  double nan EXC TypeError: No default value
+  int32 0 EXC TypeError: No default value
+  uint32 0 EXC TypeError: No default value
+  int64 0 EXC TypeError: No default value
+  uint64 0 EXC TypeError: No default value
+  bool true 
+  number nan EXC TypeError: No default value
+  date nil EXC TypeError: No default value
+  array 0 
+  dict 0 
+# new Proxy([1], {})
+  is false false false false false true false false false false
+  object {
+    0 = 1;
+} 
+  string 1 
+  double 1.0 
+  int32 1 
+  uint32 1 
+  int64 1 
+  uint64 1 
+  bool true 
+  number 1 
+  date 0.001000046730041504 
+  array 1 
+  dict 1 
+# globalThis.Math
+  is false false false false false true false false false false
+  object {
+} 
+  string [object Math] 
+  double nan 
+  int32 0 
+  uint32 0 
+  int64 0 
+  uint64 0 
+  bool true 
+  number nan 
+  date nan 
+  array 0 
+  dict 0 
+managed 1 
+managed number 2 
+managed undefined undefined 
+managed nil nil 
+owned 2 
+gone nil 
+depth 200 200 
+compare 9n 2 
+compare 10n 1 
+compare 11 3 
+compare 10.5 3 
+compare '10' 1 
+compare NaN 0 
+compare undefined 0 
+compare 'x' 0 
+compare Symbol() 0 EXC TypeError: Cannot convert a symbol to a number
+compare int 2 
+compare uint 3 
+compare double 1 
+big from text 16 
+big from bad nil EXC SyntaxError: Failed to parse String to BigInt
+big from int -9223372036854775808 
+big from uint 18446744073709551615 
+big from double 100000000000000000000 
+big from 1.5 nil EXC RangeError: Not an integer
+symbol true 
+symbol key 3 
+regexp /a+/gi 
+bad regexp nil 
+point (1.0, 2.0) 
+range {1, 2} 
+rect (1.0, 2.0, 3.0, 4.0) 
+size {
+    height = 4;
+    width = 3;
+} 
+invoke 3 
+invoke none undefined EXC TypeError: undefined is not an object
+get throws nil 
+has true 
+delete true 
+has false 
+defined 5 
+still 5 
+at 6 
+at none undefined 
+array ,,q 
+instance true 
+instance bad false 
+equal true 
+equal text false 
+coerced true 
+construct 5.0 
+construct none nil 
+promise [object Promise] 
+resolved 7 
+rejected no 
+name nil 
+name N 
+inspectable false 
+16 136 
+forProperty nil 
+keyed nil 
+set () 
+set keyed () 
+invoke undefined EXC 5
+invoke g undefined EXC Error: g
+call undefined EXC 5
+index undefined EXC 3
+set index () EXC 6
+null get undefined EXC TypeError: null is not an object
+null has false EXC TypeError: null is not an object
+null set () EXC TypeError: null is not an object
+null delete false EXC TypeError: null is not an object
+null at undefined EXC TypeError: null is not an object
+null call undefined EXC TypeError: null is not an object
+null invoke undefined EXC TypeError: null is not an object
+null define () EXC TypeError: Properties can only be defined on Objects.
+null instance false 
+null instance of false EXC TypeError: null is not an object
+null construct undefined EXC TypeError: null is not an object
+undefined get undefined EXC TypeError: undefined is not an object
+undefined has false EXC TypeError: undefined is not an object
+undefined set () EXC TypeError: undefined is not an object
+undefined delete false EXC TypeError: undefined is not an object
+undefined at undefined EXC TypeError: undefined is not an object
+undefined call undefined EXC TypeError: undefined is not an object
+undefined invoke undefined EXC TypeError: undefined is not an object
+undefined define () EXC TypeError: Properties can only be defined on Objects.
+undefined instance false 
+undefined instance of false EXC TypeError: undefined is not an object
+undefined construct undefined EXC TypeError: undefined is not an object
+5 get undefined 
+5 has false 
+5 set () 
+5 delete true 
+5 at undefined 
+5 call nil 
+5 invoke 5 
+5 define () EXC TypeError: Properties can only be defined on Objects.
+5 instance false 
+5 instance of false 
+5 construct nil 
+abc get 3 
+abc has true 
+abc set () 
+abc delete false 
+abc at b 
+abc call nil 
+abc invoke abc 
+abc define () EXC TypeError: Properties can only be defined on Objects.
+abc instance false 
+abc instance of false 
+abc construct nil 
+equal throws false 
+equal throws false EXC 1
+regexp nil 
+regexp flags nil 
+frozen set () 
+frozen delete false 
+key number five 
+key double x 
+key object ob 
+key throws nil 
+undefined var undefined 
+toArray of throws [] 
+toObject throws {
+    f =     {
+    };
+    n = "<null>";
+} 
+cyclic 2 
+  handler 5
+  handler 1
+  handler 2
+exit 0

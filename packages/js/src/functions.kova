@@ -184,6 +184,11 @@ pub fn (vm: mut Vm)->native_closure(id: u32, name: String, length: u32, data: Va
     return Value.object_at(vm->new_native(id, atom, length, data, 0))
 }
 
+// Whether a value is a function that a native runs.
+pub fn (vm: Vm).is_native(v: Value) bool {
+    return v.is_object() && kind_of(vm.w(v.cell())) == T_NATIVE
+}
+
 // The data of a native function made by `native_closure`.
 pub fn (vm: Vm).function_data(f: Value) Value {
     return vm.value_at(f.cell() + 3)
@@ -223,6 +228,11 @@ pub fn (vm: mut Vm)->accessor(o: Value, name: String, get_id: u32, set_id: u32) 
     } else {
         setter = UNDEFINED
     }
+    vm->accessor_of(o, name, getter, setter)
+}
+
+// The same with functions that are there.
+pub fn (vm: mut Vm)->accessor_of(o: Value, name: String, getter: Value, setter: Value) {
     let a: u32 = vm->new_accessor(getter, setter)
     let key: Key = vm->name_key(name)
     vm->put_property(o.cell(), key, Value.cell_at(a).bits, CONFIGURABLE | ACCESSOR)

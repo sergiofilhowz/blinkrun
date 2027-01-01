@@ -22,3 +22,16 @@ public func _opener(_ type: Any.Type, _ module: String, _ name: String) -> ((Any
     var found: (Any, AnyObject) -> Any? = { _, _ in nil }
     return _open(&found, type, module, name) ? found : nil
 }
+
+@_native("rt.export_name") func _exportName(_ type: Any.Type, _ i: Int) -> String
+@_native("rt.exported") func _exported(_ type: Any.Type, _ i: Int) -> Any
+/// What a class has of its own of what its protocols under `JSExport` ask for: what it is with its name in Objective-C, and what calls it
+/// (see packages/swift/src/run/exports.kova).
+public func _exports(_ type: Any.Type) -> [(String, Any)] {
+    var all: [(String, Any)] = []
+    while true {
+        let text = _exportName(type, all.count)
+        if text.isEmpty { return all }
+        all.append((text, _exported(type, all.count)))
+    }
+}
