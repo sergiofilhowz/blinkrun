@@ -67,8 +67,17 @@ final class AskedPiece: UIAccessibilityElement {
 @MainActor final class Thing {
     var who: NSObject
     var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isTurned = false, kids: [Thing] = []
+    /// Where its window begins.
+    private var corner = CGPoint.zero
     private init(_ w: NSObject) { who = w }
 
+    /// Those of a window are found in it, and told by where they are on the screen.
+    private static func all(_ w: UIWindow) -> [Thing] { of(w, true).map { $0.moved(w.frame.origin) } }
+    private func moved(_ by: CGPoint) -> Thing {
+        guard by != .zero else { return self }
+        (corner, frame, kids) = (by, frame.offsetBy(dx: by.x, dy: by.y), kids.map { $0.moved(by) })
+        return self
+    }
     static func app() -> Thing {
         Asked.isOn = true
         defer { Asked.isOn = false }
@@ -77,7 +86,7 @@ final class AskedPiece: UIAccessibilityElement {
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
         // What the app has over the keys is in a window of its own before theirs, which is there without it too.
         func over() -> Thing { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); w.kids = Keyboard.over.map { of($0, true) } ?? []; return w }
-        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + of($0, true) }
+        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }
         // What points at something comes with a window of its own, which has nothing.
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
@@ -98,6 +107,7 @@ final class AskedPiece: UIAccessibilityElement {
         t.kids = Board.pane.map { of($0, true) } ?? []
         return t
     }
+    private static func inWindow(_ o: NSObject) -> CGRect { let c = ((o as? UIAccessibilityElement)?.accessibilityContainer as? UIView)?.window?.frame.origin ?? .zero; return o.accessibilityFrame.offsetBy(dx: -c.x, dy: -c.y) }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 || Menus.took($0) } == true }
     /// It, or what is in it where it is nothing by itself.
     private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
@@ -105,7 +115,7 @@ final class AskedPiece: UIAccessibilityElement {
         guard !isGone(o) else { return [] }
         let t = Thing(o), view = o as? UIView, part = (o as? UIResponder)?.part, traits = o.accessibilityTraits, reads = o.isAccessibilityElement
         t.kind = part?.kind ?? kind(view, traits, reads)
-        t.frame = part?.frame ?? (view.map { v in v.window.map { v.convert(v.bounds, to: $0) } ?? ground.map { v.convert(v.bounds, to: $0) } ?? v.frame } ?? o.accessibilityFrame)
+        t.frame = part?.frame ?? (view.map { v in v.window.map { v.convert(v.bounds, to: $0) } ?? ground.map { v.convert(v.bounds, to: $0) } ?? v.frame } ?? inWindow(o))
         t.identifier = (o as? any UIAccessibilityIdentification)?.accessibilityIdentifier ?? part?.symbol ?? ""
         t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false
         t.isSelected = traits.contains(.selected)
@@ -228,12 +238,12 @@ final class AskedPiece: UIAccessibilityElement {
     /// Where a finger would be on it: its middle, or what shows of it.
     func hit() -> CGPoint? {
         if who is FarRow { return nil }
-        if let p = part?.point { return p }
+        if let p = part?.point { return CGPoint(x: p.x + corner.x, y: p.y + corner.y) }
         let whole = UIScreen.main.bounds
         var seen = frame.intersection(whole)
         // What lies in something that scrolls shows only within that.
         var up = (who as? UIView)?.superview ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView
-        while let v = up { if let s = v as? UIScrollView, s !== who { let i = s.adjustedContentInset, r = s.convert(s.bounds, to: nil); seen = seen.intersection(CGRect(x: r.minX + i.left, y: r.minY + i.top, width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)) }; up = v.superview }
+        while let v = up { if let s = v as? UIScrollView, s !== who { let i = s.adjustedContentInset, r = s.convert(s.bounds, to: nil).offsetBy(dx: corner.x, dy: corner.y); seen = seen.intersection(CGRect(x: r.minX + i.left, y: r.minY + i.top, width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)) }; up = v.superview }
         guard !seen.isNull, seen.width >= 1, seen.height >= 1 else { return nil }
         // A slider is touched on its thumb.
         if let k = part?.along ?? (who as? UISlider)?.along { let p = CGPoint(x: frame.minX + Thumb.middle(k, frame.width), y: seen.midY); return seen.contains(p) && isUnder(p) ? p : nil }
@@ -244,8 +254,8 @@ final class AskedPiece: UIAccessibilityElement {
     /// Nothing of another window or sheet is over it there.
     private func isUnder(_ p: CGPoint) -> Bool {
         guard let own = who as? UIView ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView, let w = own.window else { return true }
-        guard let top = UIWindow.seen.last(where: { $0.hitTest($0.convert(p, from: nil), with: nil) != nil }) else { return false }
-        guard top === w, let found = w.hitTest(w.convert(p, from: nil), with: nil) else { return false }
+        guard let top = UIWindow.under(p) else { return false }
+        guard top === w, let found = w.hitTest(w.inside(p), with: nil) else { return false }
         return found === own || found.isDescendant(of: own) || own.isDescendant(of: found)
     }
     /// Brings it to where it is seen.
@@ -254,7 +264,7 @@ final class AskedPiece: UIAccessibilityElement {
         var up = (who as? UIView)?.superview ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView, did = false
         while let v = up {
             if let s = v as? UIScrollView {
-                let r = s.convert(frame, from: nil), was = s.contentOffset
+                let r = s.convert(frame.offsetBy(dx: -corner.x, dy: -corner.y), from: nil), was = s.contentOffset
                 s.scrollRectToVisible(r, animated: false)
                 if s.contentOffset != was { did = true }
             }

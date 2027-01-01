@@ -190,6 +190,34 @@ import XCTest
         // As read off Apple's simulator.
         for (a, b) in zip(p.at(5, 50), [172, 121, 168, 255]) { XCTAssertEqual(Int(a), b, accuracy: 3) }
     }
+    /// Half of the way is where the eye has it, and the way there goes by roots of 2.2: read off Apple's simulator.
+    func testAGradientHasOneStepBetweenItsColours() throws {
+        let p = try picture(LinearGradient(colors: [Color(white: 1), Color(white: 0)], startPoint: .leading, endPoint: .trailing).frame(width: 200, height: 10))
+        for (x, v) in [(CGFloat(50), 178), (100, 99), (150, 45), (186, 5)] { XCTAssertEqual(Int(p.at(x, 5)[0]), v, accuracy: 2, "at \(x)") }
+        let device = try picture(Rectangle().fill(.linearGradient(Gradient(colors: [Color(white: 1), Color(white: 0)]).colorSpace(.device), startPoint: .leading, endPoint: .trailing)).frame(width: 200, height: 10))
+        for (x, v) in [(CGFloat(50), 191), (100, 127), (150, 63)] { XCTAssertEqual(Int(device.at(x, 5)[0]), v, accuracy: 2, "as written, at \(x)") }
+    }
+    func testGradientsAroundAMiddleAreStretchedToTheirRoom() throws {
+        func halves(_ at: CGFloat) -> [Gradient.Stop] { [.init(color: .black, location: 0), .init(color: .black, location: at), .init(color: .white, location: at), .init(color: .white, location: 1)] }
+        // Down to the right, by as much each way, where the room is twice as wide as high: 63 degrees of the square, and not 45.
+        let turn = try picture(AngularGradient(stops: halves(0.15), center: .center).frame(width: 200, height: 100))
+        XCTAssertEqual(turn.at(130, 80)[0], 255)
+        XCTAssertEqual(turn.at(190, 70)[0], 0)
+        let round = try picture(EllipticalGradient(stops: halves(0.5)).frame(width: 200, height: 100))
+        XCTAssertEqual([round.at(145, 50)[0], round.at(155, 50)[0], round.at(100, 73)[0], round.at(100, 77)[0]], [0, 255, 0, 255])
+    }
+    /// What is said to be round fades by how far its edge is, and a path by what it covers.
+    func testEdgesOfWhatIsRound() throws {
+        let box = CGRect(x: 0, y: 0, width: 20, height: 20), ring = Path { p in p.addEllipse(in: box) }
+        func corner(_ p: Path) throws -> Int { Int(try picture(p.fill(.black).frame(width: 20, height: 20), scale: 1).at(2, 2)[3]) }
+        XCTAssertEqual(try corner(Path(ellipseIn: box)), 18, accuracy: 2)
+        XCTAssertEqual(try corner(ring), 2, accuracy: 3)
+        // Where a line ends its corner is a quarter of a px.
+        let line = try picture(Rectangle().strokeBorder(.black, lineWidth: 3).frame(width: 19, height: 19).padding(0.5), scale: 1)
+        XCTAssertEqual(line.at(10, 1)[3], 255)
+        let turned = try picture(Rectangle().fill(.black).frame(width: 20, height: 10).rotationEffect(.degrees(90)).frame(width: 20, height: 20), scale: 1)
+        XCTAssertEqual([turned.at(4, 10)[3], turned.at(5, 10)[3], turned.at(14, 10)[3], turned.at(15, 10)[3]], [0, 255, 255, 0])
+    }
     func testWordsHaveTheLooksOfTheirParts() throws {
         let plain = try picture(Text("words")), bold = try picture(Text("**words**")), part = try picture(Text("\(Text("words").bold())")), red = try picture(Text("words").foregroundStyle(Color(red: 1, green: 0, blue: 0)))
         func ink(_ p: Pixels) -> Int { stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) } }

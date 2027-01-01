@@ -42,7 +42,7 @@ fn drawn_page(m: raster::Matrix, smooth: bool) Painter {
     var paint: Paint = Paint.solid(Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.77 })
     paint.smooth = smooth
     let all: raster::Rect = area(0.0, 0.0, 5.0, 2.0)
-    let sampling = Sampling{ quality: Quality.Low, apart: false, live: true }
+    let sampling = Sampling{ quality: Quality.Low, apart: false, live: true, .. }
     p->draw_image(veil(), all, all, sampling, paint)
     return p
 }

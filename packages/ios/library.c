@@ -1667,6 +1667,12 @@ static const uint8_t modules_CoreText_Cut_swift[] = {
 static const uint8_t modules_CoreText_Drawing_swift[] = {
 #embed "../../ios/modules/CoreText/Drawing.swift"
 };
+static const uint8_t modules_CoreText_FaceTables_swift[] = {
+#embed "../../ios/modules/CoreText/FaceTables.swift"
+};
+static const uint8_t modules_CoreText_Faces_swift[] = {
+#embed "../../ios/modules/CoreText/Faces.swift"
+};
 static const uint8_t modules_CoreText_Font_swift[] = {
 #embed "../../ios/modules/CoreText/Font.swift"
 };
@@ -1688,8 +1694,14 @@ static const uint8_t modules_CoreText_Letters_swift[] = {
 static const uint8_t modules_CoreText_Signs_swift[] = {
 #embed "../../ios/modules/CoreText/Signs.swift"
 };
+static const uint8_t modules_CoreText_Systems_swift[] = {
+#embed "../../ios/modules/CoreText/Systems.swift"
+};
 static const uint8_t modules_CoreText_Ways_swift[] = {
 #embed "../../ios/modules/CoreText/Ways.swift"
+};
+static const uint8_t modules_CoreText_Widths_swift[] = {
+#embed "../../ios/modules/CoreText/Widths.swift"
 };
 static const uint8_t modules_CoreTransferable_CoreTransferable_swift[] = {
 #embed "../../ios/modules/CoreTransferable/CoreTransferable.swift"
@@ -3119,6 +3131,8 @@ static const struct {
     {"modules/CoreText/CoreText.swift", modules_CoreText_CoreText_swift, sizeof modules_CoreText_CoreText_swift},
     {"modules/CoreText/Cut.swift", modules_CoreText_Cut_swift, sizeof modules_CoreText_Cut_swift},
     {"modules/CoreText/Drawing.swift", modules_CoreText_Drawing_swift, sizeof modules_CoreText_Drawing_swift},
+    {"modules/CoreText/FaceTables.swift", modules_CoreText_FaceTables_swift, sizeof modules_CoreText_FaceTables_swift},
+    {"modules/CoreText/Faces.swift", modules_CoreText_Faces_swift, sizeof modules_CoreText_Faces_swift},
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift},
     {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift},
@@ -3126,7 +3140,9 @@ static const struct {
     {"modules/CoreText/Joined.swift", modules_CoreText_Joined_swift, sizeof modules_CoreText_Joined_swift},
     {"modules/CoreText/Letters.swift", modules_CoreText_Letters_swift, sizeof modules_CoreText_Letters_swift},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift},
+    {"modules/CoreText/Systems.swift", modules_CoreText_Systems_swift, sizeof modules_CoreText_Systems_swift},
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift},
+    {"modules/CoreText/Widths.swift", modules_CoreText_Widths_swift, sizeof modules_CoreText_Widths_swift},
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift},
     {"modules/CoreVideo/CoreVideo.swift", modules_CoreVideo_CoreVideo_swift, sizeof modules_CoreVideo_CoreVideo_swift},
     {"modules/DeveloperToolsSupport/Resources.swift", modules_DeveloperToolsSupport_Resources_swift, sizeof modules_DeveloperToolsSupport_Resources_swift},

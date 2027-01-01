@@ -3,7 +3,7 @@
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
 
 /// What a finger does something to. The box says where, the node says what.
-@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var role: ButtonRole? { get }; var isDown: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
+@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var role: ButtonRole? { get }; var isMarked: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
 final class PressBox: Around, Drawn {
     var pressed: (any Pressed)? { node as? any Pressed }
     /// It is the row of the list that it is in: that hears the finger, and shows it.
@@ -23,7 +23,7 @@ extension Button: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env:
 final class ButtonNode<L: View>: OneNode, Pressed {
     private(set) var view: Button<L>?
     private var slots: [AnyObject?] = [], down = false, byStyle = false
-    var isDown: Bool { down }
+    var isMarked: Bool { down || view?.open?() == true }
     let lift = Looks.Lift()
     var isOff: Bool { !env.isEnabled || byStyle }
     var isApart: Bool { view?.isApart == true }
@@ -130,14 +130,16 @@ private struct Led<D: View>: ViewModifier {
 extension NavigationLink: Made {
     /// Outside of a stack there is nowhere to go.
     func made(_ n: Node) -> some View {
-        let to = to, value = value, open = open, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let to = to, value = value, kept = self.open, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let stack: @MainActor () -> (any Navigates)? = { [weak n] in n?.ups().lazy.compactMap { $0 as? any Navigates }.first { _ in true } }
         let go: @MainActor () -> Void = { [weak n] in
-            if let open { open.wrappedValue = true; return }
-            guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first(where: { _ in true }) else { return }
-            if let to { stack.go(nil) { to } } else { stack.go(value, nil) }
+            if let kept { kept.wrappedValue = true; return }
+            guard let n, let stack = stack() else { return }
+            if let to { stack.go(from: n, nil) { to } } else { stack.go(from: n, value, nil) }
         }
-        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
-            .modifier(Led(open: open, to: to))
+        let open: @MainActor () -> Bool = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } == true }
+        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
+            .modifier(Led(open: kept, to: to))
     }
 }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }

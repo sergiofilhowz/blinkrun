@@ -120,9 +120,10 @@ import Foundation
 extension CALayer {
     public func scroll(_ p: CGPoint) { if let (s, at) = scroller(p) { s.scroll(to: at) } }
     public func scrollRectToVisible(_ r: CGRect) { if let (s, at) = scroller(r.origin) { s.scroll(to: CGRect(origin: at, size: r.size)) } }
+    /// What the scroll layers around it leave to be seen; others that cut it don't count.
     public var visibleRect: CGRect {
         var r = bounds
-        for one in sequence(first: self, next: { $0.superlayer }) where one !== self && (one.masksToBounds || one.superlayer == nil) { r = r.intersection(convert(one.bounds, from: one)) }
+        for one in sequence(first: self, next: { $0.superlayer }) where one !== self && one is CAScrollLayer { r = r.intersection(convert(one.bounds, from: one)) }
         return r.isNull ? .zero : r
     }
     private func scroller(_ p: CGPoint) -> (CAScrollLayer, CGPoint)? { sequence(first: self) { $0.superlayer }.lazy.compactMap { $0 as? CAScrollLayer }.first.map { ($0, convert(p, to: $0)) } }
@@ -151,8 +152,6 @@ extension CALayer {
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let natural = Self(rawValue: "natural"), left = Self(rawValue: "left"), right = Self(rawValue: "right"), center = Self(rawValue: "center"), justified = Self(rawValue: "justified")
 }
-/// A colour of a module above this one.
-@_spi(Modules) public protocol CoreColored { var cgColor: CGColor { get } }
 @MainActor @preconcurrency open class CATextLayer: CALayer, @unchecked Sendable {
     open var string: Any? { didSet { setNeedsDisplay() } }
     /// A font of Core Text or of UIKit, or a name.
@@ -168,52 +167,51 @@ extension CALayer {
     public required init?(coder: NSCoder) { super.init(coder: coder) }
 
     private var words: NSAttributedString? {
-        if let s = string as? NSAttributedString {
-            // Its colours may be UIKit's.
-            let out = NSMutableAttributedString(attributedString: s), own = NSAttributedString.Key(rawValue: "NSColor"), core = NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String)
-            s.enumerateAttribute(own, in: NSRange(location: 0, length: s.length), options: []) { v, r, _ in if let c = v as? any CoreColored { out.addAttribute(core, value: c.cgColor, range: r) } }
-            return out
-        }
+        if let s = string as? NSAttributedString { return s }
         guard let s = string as? String, !s.isEmpty else { return nil }
         let font: CTFont = (self.font as? CTFont).map { CTFontCreateCopyWithAttributes($0, fontSize, nil, nil) } ?? CTFontCreateWithName((self.font as? String ?? "Helvetica") as CFString, fontSize, nil)
         return NSAttributedString(string: s, attributes: [.init(rawValue: kCTFontAttributeName as String): font, .init(rawValue: kCTForegroundColorAttributeName as String): foregroundColor ?? CGColor.black])
     }
-    private var lines: [CTLine] {
+    private func lines(in room: CGFloat) -> [CTLine] {
         guard let words else { return [] }
-        let t = CTTypesetterCreateWithAttributedString(words), n = words.length, width = Double(bounds.width), kind: CTLineTruncationType? = truncationMode == .start ? .start : truncationMode == .middle ? .middle : truncationMode == .end ? .end : nil
+        let t = CTTypesetterCreateWithAttributedString(words), n = words.length, width = Double(bounds.width), kind: CTLineTruncationType? = room == .infinity ? nil : truncationMode == .start ? .start : truncationMode == .middle ? .middle : truncationMode == .end ? .end : nil
         var out: [CTLine] = [], at = 0, high: CGFloat = 0
         while at < n {
-            let count = CTTypesetterSuggestLineBreak(t, at, isWrapped ? width : 1e7)
+            var count = CTTypesetterSuggestLineBreak(t, at, isWrapped ? width : 1e7)
             guard count > 0 else { break }
-            var line = CTTypesetterCreateLine(t, CFRange(location: at, length: count)), up: CGFloat = 0, down: CGFloat = 0, lead: CGFloat = 0
-            _ = CTLineGetTypographicBounds(line, &up, &down, &lead)
+            var line = CTTypesetterCreateLine(t, CFRange(location: at, length: count))
+            let (up, down, lead) = line.room
             high += up + down + lead
-            // The last one that there is room for has what is left.
-            let isLast = isWrapped && at + count < n && high + up + down > bounds.height
-            if let kind, !isWrapped || isLast {
-                if isLast { line = CTTypesetterCreateLine(t, CFRange(location: at, length: n - at)) }
-                line = CTLineCreateTruncatedLine(line, width, kind, nil) ?? line
-            }
-            out.append(line)
+            // The last one that there is room for has all that is left, cut or not.
+            if isWrapped, at + count < n, high + up + down > room { count = n - at; line = CTTypesetterCreateLine(t, CFRange(location: at, length: count)) }
             at += count
-            if isLast, kind != nil { break }
+            var isWhole = true
+            if let kind, !isWrapped || at == n {
+                let dots = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: words.attributes(at: kind == .start ? at - count : at - 1, effectiveRange: nil)))
+                let cut = CTLineCreateTruncatedLine(line, width, kind, dots)
+                isWhole = cut == nil || cut === line
+                line = cut ?? line
+            }
+            // The last one of a paragraph isn't spread, and neither is one that was cut.
+            if alignmentMode == .justified, isWhole, at < n { line = CTLineCreateJustifiedLine(line, 1, width) ?? line }
+            out.append(line)
         }
         return out
     }
+    /// One that wraps knows nothing of its size but the font's.
     open override func preferredFrameSize() -> CGSize {
+        if isWrapped { return CGSize(width: 1, height: fontSize) }
         var size = CGSize.zero
-        for l in lines { var up: CGFloat = 0, down: CGFloat = 0, lead: CGFloat = 0; size.width = max(size.width, CGFloat(CTLineGetTypographicBounds(l, &up, &down, &lead))); size.height += up + down + lead }
-        return size
+        for l in lines(in: .infinity) { let (up, down, lead) = l.room; size.width = max(size.width, l.width); size.height += up + down + lead }
+        return CGSize(width: (size.width - 1e-6).rounded(.up) + 1, height: (size.height - 1e-6).rounded(.up) + 0)
     }
     open override func draw(in ctx: CGContext) {
         var y = bounds.minY
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        for l in lines {
-            var l = l, up: CGFloat = 0, down: CGFloat = 0, lead: CGFloat = 0
-            _ = CTLineGetTypographicBounds(l, &up, &down, &lead)
-            if alignmentMode == .justified { l = CTLineCreateJustifiedLine(l, 1, Double(bounds.width)) ?? l }
+        for l in lines(in: bounds.height) {
+            let (up, down, lead) = l.room, wide = l.width - CGFloat(CTLineGetTrailingWhitespaceWidth(l))
             let at: CGFloat = alignmentMode == .center ? 0.5 : alignmentMode == .right || alignmentMode == .natural && Self.goesLeft(l) ? 1 : 0
-            ctx.textPosition = CGPoint(x: bounds.minX + CGFloat(CTLineGetPenOffsetForFlush(l, at, Double(bounds.width))), y: y + up)
+            ctx.textPosition = CGPoint(x: bounds.minX + (bounds.width - wide) * at, y: y + up)
             CTLineDraw(l, ctx)
             y += up + down + lead
         }

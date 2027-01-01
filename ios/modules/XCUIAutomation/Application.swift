@@ -338,8 +338,11 @@ import XCTest
         }
         return out
     }
-    /// The answer, or nil from one that is over.
+    private let turn = NSRecursiveLock()
+    /// The answer, or nil from one that is over. One thread at a time: a test may take pictures beside what it does.
     func ask(_ s: String) -> [UInt8]? {
+        turn.lock()
+        defer { turn.unlock() }
         if isOver { return nil }
         let line = Array((s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n") + "\n").utf8)
         var at = 0

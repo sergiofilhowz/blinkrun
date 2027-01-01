@@ -46,7 +46,7 @@ final class MovesInk: Moves {
         case let c as Color: c.resolve(in: e)
         case let c as Color.Resolved: c
         case let s as AnyShapeStyle: color(s.own, e)
-        case is Gradient, is AnyGradient, is LinearGradient, is RadialGradient, is AngularGradient, is Material: nil
+        case is Gradient, is AnyGradient, is LinearGradient, is RadialGradient, is EllipticalGradient, is AngularGradient, is Material: nil
         case let s as any ShapeStyle: { let d = e.dye(s); return d.blend == .normal && d.shadows.isEmpty ? d.color.map { Color.Resolved($0) } : nil }()
         default: nil
         }
@@ -74,7 +74,7 @@ final class MovesBlend: Moves {
         func of(_ g: Gradient, _ a: UnitPoint, _ b: UnitPoint) -> (stops: [Stop], from: UnitPoint, to: UnitPoint) { (g.stops.map { AnimatablePair($0.color.resolve(in: e).animatableData, $0.location) }, a, b) }
         switch s {
         case let s as AnyShapeStyle: return parts(s.own, e)
-        case let g as LinearGradient: return of(g.gradient, g.from, g.to)
+        case let g as LinearGradient: return of(g.gradient.shown(e), g.from, g.to)
         case let g as Gradient: return of(g, .top, .bottom)
         case let g as AnyGradient: return of(g.shown(e), .top, .bottom)
         default: return nil
