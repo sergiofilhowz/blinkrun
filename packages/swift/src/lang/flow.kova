@@ -824,6 +824,9 @@ fn (w: mut Program)->is_made_alone(class: u32) bool {
             if (d.flags & D_CONVENIENCE) != 0 || !w.visible(one, w.decl(w.s.ctx).file) {
                 continue
             }
+            if w.module_of(one) != w.module_of(class) && w.has_attribute(d.mods, W_X_SPI) {
+                continue
+            }
             count += 1
             var asks = false
             for i in 0..<usize(d.count) {

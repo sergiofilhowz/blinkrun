@@ -194,7 +194,9 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
             let now = ProcessInfo.processInfo.systemUptime
             if let s = Self.state(all, order, late: end <= now) { return s }
             if main, let outer = Self.waiting.first(where: { $0 !== self && $0.end <= now }) { return .cut(by: outer) }
-            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: min(end - now, 0.01)))
+            let some = min(end - now, 0.01)
+            // Another thread's loop has nothing to wait for of its own.
+            if !RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: some)) { Thread.sleep(forTimeInterval: min(some, 0.002)) }
         }
     }
     private func look(_ all: [XCTestExpectation], _ timeout: TimeInterval, _ order: Bool) async -> State {

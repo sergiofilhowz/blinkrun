@@ -1,0 +1,1585 @@
+### UDeviceTests/testDevice
+§ watcher: starts -[UDeviceTests testDevice]
+    t Start Test at DATE
+    t Set Up
+    t Getting device orientation
+§ buttons [true, true, false] pointer false hinge nil location nil appearance 1 orientation 0
+§ siri Query chain:
+ →Find: Application 'com.apple.siri'
+ | system <XCUISystem: 0x…> | device Local device | screens 1 XCUIScreen (displayID: 1, main: YES, integrated)
+§ voice over false <XCUIVoiceOverService: 0x…>
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Setting appearance mode to Dark
+    t     Wait for dev.blinkrun.probe to idle
+§ dark 2
+    t Setting appearance mode to Light
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the Target Application 'dev.blinkrun.probe'
+    t Checking existence of `"Say" Button`
+    t Find the "Say" Button
+    t Find the "Say" Button
+§ screenshot (402.0, 874.0) 3.0 <XCUIScreenshot: 0x…> element (28.0, 20.333333333333332) frame (187.0, 301.0, 28.0, 20.333333333333314) screen (402.0, 874.0)
+§ of a picture: public.png Screenshot of Target Application 'dev.blinkrun.probe'.png public.jpeg
+    t Tear Down
+Test Case '-[AppUITests.UDeviceTests testDevice]' passed
+### UDeviceTests/testKeys
+§ watcher: starts -[UDeviceTests testKeys]
+    t Start Test at DATE
+    t Set Up
+§ key F1 f704
+§ key F12 f70f
+§ key F13 f710
+§ key F14 f711
+§ key F15 f712
+§ key F16 f713
+§ key F17 f714
+§ key F18 f715
+§ key F19 f716
+§ key delete 7f
+§ key return d
+§ key enter 3
+§ key tab 9
+§ key space 20
+§ key escape 1b
+§ key up 2191
+§ key forwardDelete f728
+§ key home f729
+§ key end f72b
+§ key pageUp f72c
+§ key pageDown f72d
+§ key clear f739
+§ key help f746
+§ key capsLock f880
+§ key shift f881
+§ key control f882
+§ key option f883
+§ key command f884
+§ key rightShift f885
+§ key rightControl f886
+§ key rightOption f887
+§ key rightCommand f888
+§ key secondaryFn f889
+§ modifiers [1, 2, 4, 8, 16, 32, 1, 8] velocities -10.0 -20.0 -30.0
+§ resources [1, 2, 3, 4, 5, 6, 7, 8, 9, -1073741829, -1073741824, -1073741825, -1073741826, -1073741827, -1073741828] audits [1, 2, 4, 8, 65536, 131072, 262144, 18446744073709551615]
+    t Tear Down
+Test Case '-[AppUITests.UDeviceTests testKeys]' passed
+### ULaunchTests/testLaunch
+§ watcher: starts -[ULaunchTests testLaunch]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Getting device orientation
+    t Find the Target Application 'dev.blinkrun.probe'
+§ launch -[ULaunchTests testLaunch] orientation 1 appearance 1 frame (0.0, 0.0, 402.0, 874.0)
+    t Find the Target Application 'dev.blinkrun.probe'
+    t Added attachment named 'Launch Screen'
+    t Tear Down
+Test Case '-[AppUITests.ULaunchTests testLaunch]' passed
+### ULaunchTests/testLaunch#2
+§ watcher: starts -[ULaunchTests testLaunch]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Getting device orientation
+    t Find the Target Application 'dev.blinkrun.probe'
+§ launch -[ULaunchTests testLaunch] orientation 4 appearance 1 frame (0.0, 0.0, 874.0, 402.0)
+    t Find the Target Application 'dev.blinkrun.probe'
+    t Added attachment named 'Launch Screen'
+    t Tear Down
+Test Case '-[AppUITests.ULaunchTests testLaunch]' passed
+### ULaunchTests/testLaunch#3
+§ watcher: starts -[ULaunchTests testLaunch]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Getting device orientation
+    t Find the Target Application 'dev.blinkrun.probe'
+§ launch -[ULaunchTests testLaunch] orientation 1 appearance 2 frame (0.0, 0.0, 402.0, 874.0)
+    t Find the Target Application 'dev.blinkrun.probe'
+    t Added attachment named 'Launch Screen'
+    t Tear Down
+Test Case '-[AppUITests.ULaunchTests testLaunch]' passed
+### ULaunchTests/testLaunch#4
+§ watcher: starts -[ULaunchTests testLaunch]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Getting device orientation
+    t Find the Target Application 'dev.blinkrun.probe'
+§ launch -[ULaunchTests testLaunch] orientation 4 appearance 2 frame (0.0, 0.0, 874.0, 402.0)
+    t Find the Target Application 'dev.blinkrun.probe'
+    t Added attachment named 'Launch Screen'
+    t Tear Down
+Test Case '-[AppUITests.ULaunchTests testLaunch]' passed
+### ULifeTests/testCountOfWhatIsNotOpen
+§ watcher: starts -[ULifeTests testCountOfWhatIsNotOpen]
+    t Start Test at DATE
+    t Set Up
+    t Get number of matches for: Descendants matching type Button
+    t Get number of matches for: <XCUIElementQuery: 0x…> (retry 1)
+    t Get number of matches for: <XCUIElementQuery: 0x…> (retry 2)
+LifeTests.swift:19: error: -[AppUITests.ULifeTests testCountOfWhatIsNotOpen] : Failed to get matching snapshots: Application dev.blinkrun.probe is not running
+§ watcher: issue -[ULifeTests testCountOfWhatIsNotOpen] type 103 'Failed to get matching snapshots: Application dev.blinkrun.probe is not running' detail nil attachments []
+    t Tear Down
+Test Case '-[AppUITests.ULifeTests testCountOfWhatIsNotOpen]' failed
+### ULifeTests/testLaunchedTwice
+§ watcher: starts -[ULifeTests testLaunchedTwice]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Tap "Say" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Find the "said" StaticText
+§ said Said 0
+    t Tear Down
+Test Case '-[AppUITests.ULifeTests testLaunchedTwice]' passed
+### ULifeTests/testLife
+§ watcher: starts -[ULifeTests testLife]
+    t Start Test at DATE
+    t Set Up
+§ state at first 4
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Find the "said" StaticText
+§ state open 4 said Said 0
+    t Pressing Home button
+§ state after home 4
+    t Wait for dev.blinkrun.probe to become Running Background
+§ waits for background true or suspended 3
+    t Open dev.blinkrun.probe
+    t     Activate dev.blinkrun.probe
+    t         Wait for dev.blinkrun.probe to idle
+§ state after activate 4
+§ state after terminate 1 exists false
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+§ state after activate again 4
+    t Tear Down
+Test Case '-[AppUITests.ULifeTests testLife]' passed
+### ULifeTests/testOfWhatIsNotOpen
+§ watcher: starts -[ULifeTests testOfWhatIsNotOpen]
+    t Start Test at DATE
+    t Set Up
+    t Tap "Say" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Retrying `Tap "Say" Button` (attempt #2)
+    t         Wait for dev.blinkrun.probe to idle
+    t         Find the "Say" Button
+    t     Retrying `Tap "Say" Button` (attempt #3)
+    t         Wait for dev.blinkrun.probe to idle
+    t         Find the "Say" Button
+LifeTests.swift:18: error: -[AppUITests.ULifeTests testOfWhatIsNotOpen] : Failed to application dev.blinkrun.probe is not running
+§ watcher: issue -[ULifeTests testOfWhatIsNotOpen] type 103 'Failed to application dev.blinkrun.probe is not running' detail nil attachments []
+    t Tear Down
+Test Case '-[AppUITests.ULifeTests testOfWhatIsNotOpen]' failed
+### ULifeTests/testStranger
+§ watcher: starts -[ULifeTests testStranger]
+    t Start Test at DATE
+    t Set Up
+§ state 1
+    t Open dev.nobody.here
+    t     Launch dev.nobody.here
+LifeTests.swift:20: error: -[AppUITests.ULifeTests testStranger] : Failed to launch dev.nobody.here: The request to open "dev.nobody.here" failed. (Underlying Error: The operation couldn’t be completed. Application info provider (FBSApplicationLibrary) returned nil for "dev.nobody.here")
+§ watcher: issue -[ULifeTests testStranger] type 103 'Failed to launch dev.nobody.here: The request to open "dev.nobody.here" failed. (Underlying Error: The operation couldn’t be completed. Application info provider (FBSApplicationLibrary) returned nil for "dev.nobody.here")' detail nil attachments []
+    t Tear Down
+Test Case '-[AppUITests.ULifeTests testStranger]' failed
+### ULifeTests/testURLs
+§ watcher: starts -[ULifeTests testURLs]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Open dev.blinkrun.probe with URL probe://one
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Find the "heard" StaticText
+§ heard Heard probe://one
+    t Opening default application for URL probe://two
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "heard" StaticText
+    t Get number of matches for: Descendants matching type Alert
+§ heard Heard probe://two alerts 0
+    t Tear Down
+Test Case '-[AppUITests.ULifeTests testURLs]' passed
+### UMeasureTests/testLaunchMetricWithoutALaunch
+§ watcher: starts -[UMeasureTests testLaunchMetricWithoutALaunch]
+    t Start Test at DATE
+    t Set Up
+    t Tear Down
+Test Case '-[AppUITests.UMeasureTests testLaunchMetricWithoutALaunch]' passed
+### UMeasureTests/testLaunchPerformance
+§ watcher: starts -[UMeasureTests testLaunchPerformance]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+LifeTests.swift:79: Test Case '-[AppUITests.UMeasureTests testLaunchPerformance]' measured [Duration (AppLaunch), s] average, performanceMetricID:com.apple.dt.XCTMetric_ApplicationLaunch-AppLaunch.duration, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+    t Tear Down
+Test Case '-[AppUITests.UMeasureTests testLaunchPerformance]' passed
+### UMeasureTests/testLaunchUntilResponsive
+§ watcher: starts -[UMeasureTests testLaunchUntilResponsive]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+LifeTests.swift:80: Test Case '-[AppUITests.UMeasureTests testLaunchUntilResponsive]' measured [Duration (ApplicationFirstFramePresentationResponsive), s] average, performanceMetricID:com.apple.dt.XCTMetric_ApplicationLaunch-ApplicationFirstFramePresentationResponsive.duration, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+    t Tear Down
+Test Case '-[AppUITests.UMeasureTests testLaunchUntilResponsive]' passed
+### UMeasureTests/testScrolling
+§ watcher: starts -[UMeasureTests testScrolling]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Swipe up CollectionView (First Match)
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the CollectionView (First Match)
+    t     Check for interrupting elements affecting CollectionView
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Swipe down CollectionView (First Match)
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the CollectionView (First Match)
+    t     Check for interrupting elements affecting CollectionView
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Swipe up CollectionView (First Match)
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the CollectionView (First Match)
+    t     Check for interrupting elements affecting CollectionView
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Swipe down CollectionView (First Match)
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the CollectionView (First Match)
+    t     Check for interrupting elements affecting CollectionView
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+LifeTests.swift:84: Test Case '-[AppUITests.UMeasureTests testScrolling]' measured [Duration (Scroll_DraggingAndDeceleration), s] average, performanceMetricID:com.apple.dt.XCTMetric_OSSignpost-Scroll_DraggingAndDeceleration.duration, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+    t Tear Down
+Test Case '-[AppUITests.UMeasureTests testScrolling]' passed
+### UMeasureTests/testSignposts
+§ watcher: starts -[UMeasureTests testSignposts]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Tap "Say" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Tap "Say" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+LifeTests.swift:83: Test Case '-[AppUITests.UMeasureTests testSignposts]' measured [Duration (say), s] average, performanceMetricID:com.apple.dt.XCTMetric_OSSignpost-say.duration, baselineName: "", baselineAverage: , polarity: prefers smaller, maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.000, maxStandardDeviation: 0.000
+    t Tear Down
+Test Case '-[AppUITests.UMeasureTests testSignposts]' passed
+### VFindTests/testAmbiguous
+§ watcher: starts -[VFindTests testAmbiguous]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Tap Button (Descendants matching type Button)
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the Button (Descendants matching type Button)
+FindTests.swift:16: error: -[AppUITests.VFindTests testAmbiguous] : Failed to tap Button (Descendants matching type Button): Find single matching element. Multiple matching elements found for <XCUIElementQuery: 0x…>.
+Sparse tree of matches:
+→Application, pid: N
+  ↳Window (Main)
+    ↳Other
+      ↳Other
+        ↳Other
+          ↳Other
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button, Disabled
+            ↳Button
+§ watcher: issue -[VFindTests testAmbiguous] type 103 'Failed to tap Button (Descendants matching type Button): Find single matching element. Multiple matching elements found for <XCUIElementQuery: 0x…>.
+Sparse tree of matches:
+→Application, pid: …
+  ↳Window (Main)
+    ↳Other
+      ↳Other
+        ↳Other
+          ↳Other
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button, Disabled
+            ↳Button' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testAmbiguous]' failed
+### VFindTests/testAmbiguousRead
+§ watcher: starts -[VFindTests testAmbiguousRead]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Find the Button (Descendants matching type Button)
+FindTests.swift:17: error: -[AppUITests.VFindTests testAmbiguousRead] : Failed to get matching snapshot: Find single matching element. Multiple matching elements found for <XCUIElementQuery: 0x…>.
+Sparse tree of matches:
+→Application, pid: N
+  ↳Window (Main)
+    ↳Other
+      ↳Other
+        ↳Other
+          ↳Other
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button, Disabled
+            ↳Button
+§ watcher: issue -[VFindTests testAmbiguousRead] type 103 'Failed to get matching snapshot: Find single matching element. Multiple matching elements found for <XCUIElementQuery: 0x…>.
+Sparse tree of matches:
+→Application, pid: …
+  ↳Window (Main)
+    ↳Other
+      ↳Other
+        ↳Other
+          ↳Other
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button
+            ↳Button, Disabled
+            ↳Button' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testAmbiguousRead]' failed
+### VFindTests/testBeyond
+§ watcher: starts -[VFindTests testBeyond]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Tap Button (Element at index 99)
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the Button (Element at index 99)
+    t         Find the Button (Element at index 99) (retry 1)
+    t         Find the Button (Element at index 99) (retry 2)
+FindTests.swift:58: error: -[AppUITests.VFindTests testBeyond] : Failed to tap Button (Element at index 99): No matches found for Element at index 99 from input {(
+    Button,
+    Button,
+    Button,
+    Button,
+    Button,
+    Button,
+    Button,
+    Button, Disabled,
+    Button
+)}
+§ watcher: issue -[VFindTests testBeyond] type 103 'Failed to tap Button (Element at index 99): No matches found for Element at index 99 from input {(
+    Button,
+    Button,
+    Button,
+    Button,
+    Button,
+    Button,
+    Button,
+    Button, Disabled,
+    Button
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testBeyond]' failed
+### VFindTests/testComesLate
+§ watcher: starts -[VFindTests testComesLate]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Tap "Grow" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Grow" Button
+    t     Check for interrupting elements affecting "Grow" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Tap "Grown" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Grown" Button
+    t         Find the "Grown" Button (retry 1)
+    t         Find the "Grown" Button (retry 2)
+FindTests.swift:5: error: -[AppUITests.VFindTests testComesLate] : Failed to tap "Grown" Button: No matches found for Elements matching predicate '"Grown" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ watcher: issue -[VFindTests testComesLate] type 103 'Failed to tap "Grown" Button: No matches found for Elements matching predicate '"Grown" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testComesLate]' failed
+### VFindTests/testForms
+§ watcher: starts -[VFindTests testForms]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Get number of matches for: Descendants matching type Button
+    t Get all elements bound by index for: Descendants matching type Button
+    t Find the Button (Element at index 0)
+    t Find the "Say" Button
+    t Find the Button (Element at index 1)
+    t Find the "Later" Button
+    t Find the Button (Element at index 2)
+    t Find the "Notify" Button
+    t Find the Button (Element at index 3)
+    t Find the "Camera" Button
+§ buttons: 9 ["9 \'Say\'", "9 \'Later\'", "9 \'Notify\'", "9 \'Camera\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Descendants matching type Any
+    t Get all elements bound by index for: Descendants matching type Any
+    t Find the Any (Element at index 0)
+    t Find the Window
+    t Find the Any (Element at index 1)
+    t Find the Other
+    t Find the Any (Element at index 2)
+    t Find the Other
+    t Find the Any (Element at index 3)
+    t Find the Other
+§ any below: 20 ["4 \'\'", "1 \'\'", "1 \'\'", "1 \'\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Children matching type Any
+    t Get all elements bound by index for: Children matching type Any
+    t Find the Any (Element at index 0)
+    t Find the Window
+§ children: 1 ["4 \'\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Descendants matching type Window
+    t Get all elements bound by index for: Descendants matching type Window
+    t Find the Window (Element at index 0)
+    t Find the Window
+§ windows: 1 ["4 \'\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements matching predicate '"said" IN identifiers'
+    t Get all elements bound by index for: Elements matching predicate '"said" IN identifiers'
+    t Find the "said" Any
+    t Find the "said" StaticText
+§ by identifier: 1 ["48 \'Said 0\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements matching predicate 'elementType == 48 AND "said" IN identifiers'
+    t Get all elements bound by index for: Elements matching predicate 'elementType == 48 AND "said" IN identifiers'
+    t Find the "said" StaticText
+    t Find the "said" StaticText
+§ of a kind by identifier: 1 ["48 \'Said 0\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements matching predicate 'elementType == 48'
+    t Get all elements bound by index for: Elements matching predicate 'elementType == 48'
+    t Find the StaticText (Element at index 0)
+    t Find the "said" StaticText
+    t Find the StaticText (Element at index 1)
+    t Find the "heard" StaticText
+    t Find the StaticText (Element at index 2)
+    t Find the "Light" StaticText
+§ of a kind: 3 ["48 \'Said 0\'", "48 \'Heard nothing\'", "48 \'Light\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements matching predicate 'label BEGINSWITH "G"'
+    t Get all elements bound by index for: Elements matching predicate 'label BEGINSWITH "G"'
+    t Find the Button (Element at index 0)
+    t Find the "Grow" Button
+    t Find the Button (Element at index 1)
+    t Find the "Go" Button
+§ by words: 2 ["9 \'Grow\'", "9 \'Go\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements matching predicate 'isEnabled == 0'
+    t Get all elements bound by index for: Elements matching predicate 'isEnabled == 0'
+    t Find the Button (Element at index 0)
+    t Find the "Off" Button
+§ enabled: 1 ["9 \'Off\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements matching predicate 'enabled == 0'
+    t Get all elements bound by index for: Elements matching predicate 'enabled == 0'
+    t Find the Button (Element at index 0)
+    t Find the "Off" Button
+§ enabled of old: 1 ["9 \'Off\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements matching predicate 'elementType == 40'
+    t Get all elements bound by index for: Elements matching predicate 'elementType == 40'
+    t Find the Any (Element at index 0)
+    t Find the "Light" Switch
+    t Find the Any (Element at index 1)
+    t Find the "1" Switch
+§ by kind in words: 2 ["40 \'Light\'", "40 \'\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements containing elements matching type Button with identifier 'Say'
+    t Get all elements bound by index for: Elements containing elements matching type Button with identifier 'Say'
+    t Find the Other (Element at index 0)
+    t Find the Other
+    t Find the Other (Element at index 1)
+    t Find the Other
+    t Find the Other (Element at index 2)
+    t Find the Other
+    t Find the Other (Element at index 3)
+    t Find the Other
+§ holding: 4 ["1 \'\'", "1 \'\'", "1 \'\'", "1 \'\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Elements containing elements matching predicate 'label == "Say"'
+    t Get all elements bound by index for: Elements containing elements matching predicate 'label == "Say"'
+    t Find the Other (Element at index 0)
+    t Find the Other
+    t Find the Other (Element at index 1)
+    t Find the Other
+    t Find the Other (Element at index 2)
+    t Find the Other
+    t Find the Other (Element at index 3)
+    t Find the Other
+§ holding by words: 4 ["1 \'\'", "1 \'\'", "1 \'\'", "1 \'\'"] | <XCUIElementQuery: 0x…>
+    t Get number of matches for: Descendants matching type Switch
+    t Get all elements bound by index for: Descendants matching type Switch
+    t Find the Switch (Element at index 0)
+    t Find the "Light" Switch
+    t Find the Switch (Element at index 1)
+    t Find the "1" Switch
+§ switches: 2 ["40 \'Light\'", "40 \'\'"] | <XCUIElementQuery: 0x…>
+    t Find the Button (First Match)
+§ first Say | Button (First Match) | Button (Element at index 2) | "Say" Button | "Say" Button | Button (Elements matching predicate 'label == "Say"') | Button (First Match) | Target Application 'dev.blinkrun.probe' | "Say" Button
+    t Get all elements bound by accessibility element for: Descendants matching type Button
+§ by accessibility ["\"Say\" Button", "\"Later\" Button"]
+    t Checking existence of `Button (Element at index 99)`
+§ beyond false Button (Element at index 99)
+    t Checking existence of `"Name" TextField`
+    t Find the "name" TextField
+    t Find the "name" TextField
+§ by placeholder true value Name placeholder Name
+§ chain Find: Target Application 'dev.blinkrun.probe'
+  Output: {
+    Application, 0x…, pid: …, label: 'App'
+  }
+  ↪︎Find: Descendants matching type Button
+    Output: {
+      Button, 0x…, {{}}, label: 'Say'
+      Button, 0x…, {{}}, label: 'Later'
+      Button, 0x…, {{}}, label: 'Notify'
+      Button, 0x…, {{}}, label: 'Camera'
+      Button, 0x…, {{}}, label: 'Microphone'
+      Button, 0x…, {{}}, label: 'Grow'
+      Button, 0x…, {{}}, label: 'Go'
+      Button, 0x…, {{}}, label: 'Off', Disabled
+      Button, 0x…, {{}}, label: 'Crash'
+    }
+    ↪︎Find: Elements matching predicate 'label == "Say"'
+      Output: {
+        Button, 0x…, {{}}, label: 'Say'
+      }
+§ element Attributes: Button, 0x…, {{}}, label: 'Say'
+Element subtree:
+ →Button, 0x…, {{}}, label: 'Say'
+Path to element:
+ →Application, 0x…, pid: …, label: 'App'
+  ↳Window (Main), 0x…, {{}}
+   ↳Other, 0x…, {{}}
+    ↳Other, 0x…, {{}}
+     ↳Other, 0x…, {{}}
+      ↳Other, 0x…, {{}}
+       ↳Button, 0x…, {{}}, label: 'Say'
+Query chain:
+ →Find: Target Application 'dev.blinkrun.probe'
+  Output: {
+    Application, 0x…, pid: …, label: 'App'
+  }
+  ↪︎Find: Descendants matching type Button
+    Output: {
+      Button, 0x…, {{}}, label: 'Say'
+      Button, 0x…, {{}}, label: 'Later'
+      Button, 0x…, {{}}, label: 'Notify'
+      Button, 0x…, {{}}, label: 'Camera'
+      Button, 0x…, {{}}, label: 'Microphone'
+      Button, 0x…, {{}}, label: 'Grow'
+      Button, 0x…, {{}}, label: 'Go'
+      Button, 0x…, {{}}, label: 'Off', Disabled
+      Button, 0x…, {{}}, label: 'Crash'
+    }
+    ↪︎Find: Elements matching predicate '"Say" IN identifiers'
+      Output: {
+        Button, 0x…, {{}}, label: 'Say'
+      }
+§ coordinate "Say" Button[0.50, 0.50] -> (1.0, 2.0)
+§ tree Optional(Attributes: Application, 0x…, pid: …, label: 'App'
+Element subtree:
+ →Application, 0x…, pid: …, label: 'App'
+    Window (Main), 0x…, {{}}
+      Other, 0x…, {{}}
+        Other, 0x…, {{}}
+          Other, 0x…, {{}}
+            Other, 0x…, {{}}
+              StaticText, 0x…, {{}}, identifier: 'said', label: 'Said 0'
+              StaticText, 0x…, {{}}, identifier: 'heard', label: 'Heard nothing'
+              Button, 0x…, {{}}, label: 'Say'
+              Button, 0x…, {{}}, label: 'Later'
+              Button, 0x…, {{}}, label: 'Notify'
+              Button, 0x…, {{}}, label: 'Camera'
+              Button, 0x…, {{}}, label: 'Microphone'
+              Button, 0x…, {{}}, label: 'Grow'
+              Button, 0x…, {{}}, label: 'Go'
+              Button, 0x…, {{}}, label: 'Off', Disabled
+              Button, 0x…, {{}}, label: 'Crash'
+              TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name'
+              Switch, 0x…, {{}}, label: 'Light', value: 1
+                StaticText, 0x…, {{}}, label: 'Light'
+                Switch, 0x…, {{}}, value: 1
+Path to element:
+ →Application, 0x…, pid: …, label: 'App'
+Query chain:
+ →Find: Target Application 'dev.blinkrun.probe'
+  Output: {
+    Application, 0x…, pid: …, label: 'App'
+  }
+)
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testForms]' passed
+### VFindTests/testFrameOfNothing
+§ watcher: starts -[VFindTests testFrameOfNothing]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Find the "Nobody" Button
+    t     Find the "Nobody" Button (retry 1)
+    t     Find the "Nobody" Button (retry 2)
+FindTests.swift:15: error: -[AppUITests.VFindTests testFrameOfNothing] : Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ watcher: issue -[VFindTests testFrameOfNothing] type 103 'Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testFrameOfNothing]' failed
+### VFindTests/testLongName
+§ watcher: starts -[VFindTests testLongName]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+FindTests.swift:57: error: -[AppUITests.VFindTests testLongName] : Invalid query - string identifier 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' exceeds maximum length of 128 characters. You can work around this limitation by constructing a query with a custom NSPredicate that specifies the property (label, title, value, placeholderValue, or identifier) to match against. (NSInternalInconsistencyException)
+§ watcher: issue -[VFindTests testLongName] type 2 'Invalid query - string identifier 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' exceeds maximum length of 128 characters. You can work around this limitation by constructing a query with a custom NSPredicate that specifies the property (label, title, value, placeholderValue, or identifier) to match against. (NSInternalInconsistencyException)' detail some attachments []
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testLongName]' failed
+### VFindTests/testNeverDragged
+§ watcher: starts -[VFindTests testNeverDragged]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Press "Say" Button for 0.2 seconds, drag to "Nobody" Button with velocity of 500.00 pixels per second, and then hold for 0.0 seconds
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Synthesize event
+    t         Find the "Nobody" Button
+    t             Find the "Nobody" Button (retry 1)
+    t             Find the "Nobody" Button (retry 2)
+FindTests.swift:11: error: -[AppUITests.VFindTests testNeverDragged] : Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ watcher: issue -[VFindTests testNeverDragged] type 103 'Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testNeverDragged]' failed
+### VFindTests/testNeverRead
+§ watcher: starts -[VFindTests testNeverRead]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Find the "Nobody" Button
+    t     Find the "Nobody" Button (retry 1)
+    t     Find the "Nobody" Button (retry 2)
+FindTests.swift:8: error: -[AppUITests.VFindTests testNeverRead] : Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ watcher: issue -[VFindTests testNeverRead] type 103 'Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testNeverRead]' failed
+### VFindTests/testNeverSwiped
+§ watcher: starts -[VFindTests testNeverSwiped]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Swipe up "Nobody" Table
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Nobody" Table
+    t         Find the "Nobody" Table (retry 1)
+    t         Find the "Nobody" Table (retry 2)
+FindTests.swift:10: error: -[AppUITests.VFindTests testNeverSwiped] : Failed to swipe up "Nobody" Table: No matches found for Descendants matching type Table from input {(
+    Application, pid: N, label: 'App'
+)}
+§ watcher: issue -[VFindTests testNeverSwiped] type 103 'Failed to swipe up "Nobody" Table: No matches found for Descendants matching type Table from input {(
+    Application, pid: …, label: 'App'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testNeverSwiped]' failed
+### VFindTests/testNeverTapped
+§ watcher: starts -[VFindTests testNeverTapped]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Tap "Nobody" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Nobody" Button
+    t         Find the "Nobody" Button (retry 1)
+    t         Find the "Nobody" Button (retry 2)
+FindTests.swift:7: error: -[AppUITests.VFindTests testNeverTapped] : Failed to tap "Nobody" Button: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ watcher: issue -[VFindTests testNeverTapped] type 103 'Failed to tap "Nobody" Button: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testNeverTapped]' failed
+### VFindTests/testNeverTappedByPlace
+§ watcher: starts -[VFindTests testNeverTappedByPlace]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Tap "Nobody" Button[0.00, 0.00]
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Nobody" Button
+    t         Find the "Nobody" Button (retry 1)
+    t         Find the "Nobody" Button (retry 2)
+FindTests.swift:12: error: -[AppUITests.VFindTests testNeverTappedByPlace] : Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ watcher: issue -[VFindTests testNeverTappedByPlace] type 103 'Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testNeverTappedByPlace]' failed
+### VFindTests/testNeverTyped
+§ watcher: starts -[VFindTests testNeverTyped]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Type 'a' into "Nobody" TextField
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Nobody" TextField
+    t         Find the "Nobody" TextField (retry 1)
+    t         Find the "Nobody" TextField (retry 2)
+FindTests.swift:9: error: -[AppUITests.VFindTests testNeverTyped] : Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    TextField, identifier: 'name', placeholderValue: 'Name'
+)}
+§ watcher: issue -[VFindTests testNeverTyped] type 103 'Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    TextField, identifier: 'name', placeholderValue: 'Name'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testNeverTyped]' failed
+### VFindTests/testOff
+§ watcher: starts -[VFindTests testOff]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Find the "Off" Button
+    t Find the "Off" Button
+§ enabled false hittable true
+    t Tap "Off" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Off" Button
+    t     Check for interrupting elements affecting "Off" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+§ after
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testOff]' passed
+### VFindTests/testReadComesLate
+§ watcher: starts -[VFindTests testReadComesLate]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Tap "Grow" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Grow" Button
+    t     Check for interrupting elements affecting "Grow" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "Grown" Button
+    t     Find the "Grown" Button (retry 1)
+    t     Find the "Grown" Button (retry 2)
+FindTests.swift:6: error: -[AppUITests.VFindTests testReadComesLate] : Failed to get matching snapshot: No matches found for Elements matching predicate '"Grown" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ watcher: issue -[VFindTests testReadComesLate] type 103 'Failed to get matching snapshot: No matches found for Elements matching predicate '"Grown" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testReadComesLate]' failed
+### VFindTests/testSliderOfAButton
+§ watcher: starts -[VFindTests testSliderOfAButton]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Set normalized position of "Say" Button to 0.50
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Synthesize event
+FindTests.swift:60: error: -[AppUITests.VFindTests testSliderOfAButton] : Can only adjust position of slider elements, not valid for "Say" Button. (NSInvalidArgumentException)
+§ watcher: issue -[VFindTests testSliderOfAButton] type 2 'Can only adjust position of slider elements, not valid for "Say" Button. (NSInvalidArgumentException)' detail some attachments []
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testSliderOfAButton]' failed
+### VFindTests/testSnapshotOfNothing
+§ watcher: starts -[VFindTests testSnapshotOfNothing]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Find the "Nobody" Button
+    t     Find the "Nobody" Button (retry 1)
+    t     Find the "Nobody" Button (retry 2)
+§ threw com.apple.dt.xctest.ui-testing.error 10008 No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ the snapshot took N
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testSnapshotOfNothing]' passed
+### VFindTests/testValuesOfNothing
+§ watcher: starts -[VFindTests testValuesOfNothing]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Checking existence of `"Nobody" Button`
+    t Find the "Nobody" Button
+    t     Find the "Nobody" Button (retry 1)
+    t     Find the "Nobody" Button (retry 2)
+§ exists false hittable false
+§ values took N
+    t Find the "Nobody" Button
+    t     Find the "Nobody" Button (retry 1)
+    t     Find the "Nobody" Button (retry 2)
+FindTests.swift:14: error: -[AppUITests.VFindTests testValuesOfNothing] : Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}
+§ watcher: issue -[VFindTests testValuesOfNothing] type 103 'Failed to get matching snapshot: No matches found for Elements matching predicate '"Nobody" IN identifiers' from input {(
+    Button, label: 'Say',
+    Button, label: 'Later',
+    Button, label: 'Notify',
+    Button, label: 'Camera',
+    Button, label: 'Microphone',
+    Button, label: 'Grow',
+    Button, label: 'Go',
+    Button, label: 'Off', Disabled,
+    Button, label: 'Crash'
+)}' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testValuesOfNothing]' failed
+### VFindTests/testWheelOfAButton
+§ watcher: starts -[VFindTests testWheelOfAButton]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Set value of "Say" Button to a
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Synthesize event
+FindTests.swift:61: error: -[AppUITests.VFindTests testWheelOfAButton] : -[XCUIElement(XCUIElementTypePickerWheel) adjustToPickerWheelValue:]_block_invoke can only be called with elements of type XCUIElementTypePickerWheel, not valid for "Say" Button. (NSInvalidArgumentException)
+§ watcher: issue -[VFindTests testWheelOfAButton] type 2 '-[XCUIElement(XCUIElementTypePickerWheel) adjustToPickerWheelValue:]_block_invoke can only be called with elements of type XCUIElementTypePickerWheel, not valid for "Say" Button. (NSInvalidArgumentException)' detail some attachments []
+    t Tear Down
+Test Case '-[AppUITests.VFindTests testWheelOfAButton]' failed
+### VTypeTests/testNoFocus
+§ watcher: starts -[VTypeTests testNoFocus]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Type 'a' into "name" TextField
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "name" TextField
+    t     Check for interrupting elements affecting "name" TextField
+    t     Synthesize event
+    t         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t         Failed: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextField, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element debug description:
+Attributes: TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element subtree:
+ →TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Path to element:
+ →Application, 0x…, pid: N, label: 'App'
+  ↳Window (Main), 0x…, {{}}
+   ↳Other, 0x…, {{}}
+    ↳Other, 0x…, {{}}
+     ↳Other, 0x…, {{}}
+      ↳Other, 0x…, {{}}
+       ↳TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Query chain:
+ →Find: Target Application 'dev.blinkrun.probe'
+  Output: {
+    Application, 0x…, pid: N, label: 'App'
+  }
+  ↪︎Find: Descendants matching type TextField
+    Output: {
+      TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+    }
+    ↪︎Find: Elements matching predicate '"name" IN identifiers'
+      Output: {
+        TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+      }
+    t     Wait for dev.blinkrun.probe to idle
+    t     Retrying `Type 'a' into "name" TextField` (attempt #2)
+    t         Wait for dev.blinkrun.probe to idle
+    t         Find the "name" TextField
+    t         Check for interrupting elements affecting "name" TextField
+    t         Synthesize event
+    t             Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t             Failed: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextField, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element debug description:
+Attributes: TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element subtree:
+ →TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Path to element:
+ →Application, 0x…, pid: N, label: 'App'
+  ↳Window (Main), 0x…, {{}}
+   ↳Other, 0x…, {{}}
+    ↳Other, 0x…, {{}}
+     ↳Other, 0x…, {{}}
+      ↳Other, 0x…, {{}}
+       ↳TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Query chain:
+ →Find: Target Application 'dev.blinkrun.probe'
+  Output: {
+    Application, 0x…, pid: N, label: 'App'
+  }
+  ↪︎Find: Descendants matching type TextField
+    Output: {
+      TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+    }
+    ↪︎Find: Elements matching predicate '"name" IN identifiers'
+      Output: {
+        TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+      }
+    t         Wait for dev.blinkrun.probe to idle
+    t     Retrying `Type 'a' into "name" TextField` (attempt #3)
+    t         Wait for dev.blinkrun.probe to idle
+    t         Find the "name" TextField
+    t         Check for interrupting elements affecting "name" TextField
+    t         Synthesize event
+    t             Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t             Failed: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextField, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element debug description:
+Attributes: TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element subtree:
+ →TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Path to element:
+ →Application, 0x…, pid: N, label: 'App'
+  ↳Window (Main), 0x…, {{}}
+   ↳Other, 0x…, {{}}
+    ↳Other, 0x…, {{}}
+     ↳Other, 0x…, {{}}
+      ↳Other, 0x…, {{}}
+       ↳TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Query chain:
+ →Find: Target Application 'dev.blinkrun.probe'
+  Output: {
+    Application, 0x…, pid: N, label: 'App'
+  }
+  ↪︎Find: Descendants matching type TextField
+    Output: {
+      TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+    }
+    ↪︎Find: Elements matching predicate '"name" IN identifiers'
+      Output: {
+        TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+      }
+    t         Wait for dev.blinkrun.probe to idle
+FindTests.swift:65: error: -[AppUITests.VTypeTests testNoFocus] : Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextField, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element debug description:
+Attributes: TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element subtree:
+ →TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Path to element:
+ →Application, 0x…, pid: N, label: 'App'
+  ↳Window (Main), 0x…, {{}}
+   ↳Other, 0x…, {{}}
+    ↳Other, 0x…, {{}}
+     ↳Other, 0x…, {{}}
+      ↳Other, 0x…, {{}}
+       ↳TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Query chain:
+ →Find: Target Application 'dev.blinkrun.probe'
+  Output: {
+    Application, 0x…, pid: N, label: 'App'
+  }
+  ↪︎Find: Descendants matching type TextField
+    Output: {
+      TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+    }
+    ↪︎Find: Elements matching predicate '"name" IN identifiers'
+      Output: {
+        TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+      }
+§ watcher: issue -[VTypeTests testNoFocus] type 103 'Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextField, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element debug description:
+Attributes: TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Element subtree:
+ →TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Path to element:
+ →Application, 0x…, pid: …, label: 'App'
+  ↳Window (Main), 0x…, {{}}
+   ↳Other, 0x…, {{}}
+    ↳Other, 0x…, {{}}
+     ↳Other, 0x…, {{}}
+      ↳Other, 0x…, {{}}
+       ↳TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+Query chain:
+ →Find: Target Application 'dev.blinkrun.probe'
+  Output: {
+    Application, 0x…, pid: …, label: 'App'
+  }
+  ↪︎Find: Descendants matching type TextField
+    Output: {
+      TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+    }
+    ↪︎Find: Elements matching predicate '"name" IN identifiers'
+      Output: {
+        TextField, 0x…, {{}}, identifier: 'name', placeholderValue: 'Name', value: Name
+      }
+' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.VTypeTests testNoFocus]' failed
+### VTypeTests/testPointer
+§ watcher: starts -[VTypeTests testPointer]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+FindTests.swift:68: error: -[AppUITests.VTypeTests testPointer] : Pointer events are not supported for this device.
+§ watcher: issue -[VTypeTests testPointer] type 103 'Pointer events are not supported for this device.' detail nil attachments []
+    t Tear Down
+Test Case '-[AppUITests.VTypeTests testPointer]' failed
+### VTypeTests/testType
+§ watcher: starts -[VTypeTests testType]
+    t Start Test at DATE
+    t Set Up
+    t     Open dev.blinkrun.probe
+    t         Launch dev.blinkrun.probe
+    t             Setting up automation session
+    t             Wait for dev.blinkrun.probe to idle
+    t Tap "name" TextField
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "name" TextField
+    t     Check for interrupting elements affecting "name" TextField
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Type 'Hello' into "name" TextField
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "name" TextField
+    t     Check for interrupting elements affecting "name" TextField
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "name" TextField
+§ value Hello
+    t Type '' into "name" TextField
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "name" TextField
+    t     Check for interrupting elements affecting "name" TextField
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "name" TextField
+§ value Hell
+    t Type 'p!' into Target Application 'dev.blinkrun.probe'
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the Target Application 'dev.blinkrun.probe'
+    t     Check for interrupting elements affecting "App" Application
+    t     Synthesize event
+    t         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "name" TextField
+§ value Hellp!
+    t Get number of matches for: Descendants matching type Keyboard
+    t Get number of matches for: Descendants matching type Key
+§ keyboard 1 keys 35
+    t Type '
+' into "name" TextField
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "name" TextField
+    t     Check for interrupting elements affecting "name" TextField
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Get number of matches for: Descendants matching type Keyboard
+§ keyboard 0
+    t Tear Down
+Test Case '-[AppUITests.VTypeTests testType]' passed
+### WInterruptTests/testOwnAlertAndASwipe
+§ watcher: starts -[WInterruptTests testOwnAlertAndASwipe]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Tap "Later" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Later" Button
+    t     Check for interrupting elements affecting "Later" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Swipe up Target Application 'dev.blinkrun.probe'
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the Target Application 'dev.blinkrun.probe'
+    t     Check for interrupting elements affecting "App" Application
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "heard" StaticText
+    t Find the "said" StaticText
+§ then Heard nothing, Said 0
+    t Tear Down
+Test Case '-[AppUITests.WInterruptTests testOwnAlertAndASwipe]' passed
+### WInterruptTests/testOwnAlertAndThePhone
+§ watcher: starts -[WInterruptTests testOwnAlertAndThePhone]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Tap "Later" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Later" Button
+    t     Check for interrupting elements affecting "Later" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Tap Target Application 'dev.blinkrun.probe'
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the Target Application 'dev.blinkrun.probe'
+    t     Check for interrupting elements affecting "App" Application
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "heard" StaticText
+    t Find the "said" StaticText
+§ then Heard nothing, Said 0
+    t Tear Down
+Test Case '-[AppUITests.WInterruptTests testOwnAlertAndThePhone]' passed
+### WInterruptTests/testOwnAlertIsRead
+§ watcher: starts -[WInterruptTests testOwnAlertIsRead]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Tap "Later" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Later" Button
+    t     Check for interrupting elements affecting "Later" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Checking existence of `"said" StaticText`
+    t Find the "Say" Button
+§ read true false
+    t Find the Alert (First Match)
+§ alert Interrupted
+    t Tap "No" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "No" Button
+    t     Check for interrupting elements affecting "No" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "heard" StaticText
+    t Find the "said" StaticText
+§ then Heard no, Said 0
+    t Tear Down
+Test Case '-[AppUITests.WInterruptTests testOwnAlertIsRead]' passed
+### WInterruptTests/testOwnAlertThatIsSaidToBeGone
+§ watcher: starts -[WInterruptTests testOwnAlertThatIsSaidToBeGone]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Tap "Later" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Later" Button
+    t     Check for interrupting elements affecting "Later" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Tap "Say" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Found 1 interrupting element:
+    t         Find the "Interrupted" Alert
+    t "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+    t     Find the "Interrupted" Alert
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking liar
+§ liar called
+    t         Verifying handling...
+    t         Failed to handle interruption
+AskTests.swift:18: error: -[AppUITests.WInterruptTests testOwnAlertThatIsSaidToBeGone] : Failed to tap "Say" Button: Handler claimed to have handled "Interrupted" Alert but it's still interrupting Button, {{}}, label: 'Say'
+§ watcher: issue -[WInterruptTests testOwnAlertThatIsSaidToBeGone] type 103 'Failed to tap "Say" Button: Handler claimed to have handled "Interrupted" Alert but it's still interrupting Button, {{}}, label: 'Say'' detail nil attachments ["App UI hierarchy for dev.blinkrun.probe public.plain-text"]
+    t Tear Down
+Test Case '-[AppUITests.WInterruptTests testOwnAlertThatIsSaidToBeGone]' failed
+### WInterruptTests/testOwnAlertWithAMonitor
+§ watcher: starts -[WInterruptTests testOwnAlertWithAMonitor]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Tap "Later" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Later" Button
+    t     Check for interrupting elements affecting "Later" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Tap "Say" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Found 1 interrupting element:
+    t         Find the "Interrupted" Alert
+    t "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t     Invoking UI interruption monitors for "Interrupted" Alert from Target Application 'dev.blinkrun.probe'
+    t Invoking second
+    t             Find the "Interrupted" Alert
+    t             Find the "Interrupted" Alert
+    t             Get all elements bound by index for: Descendants matching type Button
+    t             Find the Button (Element at index 0)
+    t             Find the Button (Element at index 1)
+    t             Get all elements bound by index for: Descendants matching type StaticText
+    t             Find the StaticText (Element at index 0)
+    t             Find the StaticText (Element at index 1)
+§ monitor second: 7 'Interrupted' | "Interrupted" Alert | buttons ["No", "Yes"] texts ["Interrupted", "By the app itself"]
+    t             Checking existence of `"Yes" Button`
+    t             Tap "Yes" Button
+    t                 Wait for dev.blinkrun.probe to idle
+    t                 Find the "Yes" Button
+    t                 Check for interrupting elements affecting "Yes" Button
+    t                 Synthesize event
+    t                 Wait for dev.blinkrun.probe to idle
+    t         Verifying handling...
+    t Confirmed successful handling of interrupting element
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Find the "heard" StaticText
+    t Find the "said" StaticText
+§ then Heard yes, Said 1
+    t Tear Down
+Test Case '-[AppUITests.WInterruptTests testOwnAlertWithAMonitor]' passed
+### XActivityTests/testFails
+§ watcher: starts -[XActivityTests testFails]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+    t Tap "Say" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+AskTests.swift:72: error: -[AppUITests.XActivityTests testFails] : failed - by hand
+§ watcher: issue -[XActivityTests testFails] type 0 'failed - by hand' detail nil attachments []
+    t Tap "Say" Button
+    t     Wait for dev.blinkrun.probe to idle
+    t     Find the "Say" Button
+    t     Check for interrupting elements affecting "Say" Button
+    t     Synthesize event
+    t     Wait for dev.blinkrun.probe to idle
+    t Tear Down
+Test Case '-[AppUITests.XActivityTests testFails]' failed
+### XActivityTests/testStops
+§ watcher: starts -[XActivityTests testStops]
+    t Start Test at DATE
+    t Set Up
+    t Open dev.blinkrun.probe
+    t     Launch dev.blinkrun.probe
+    t         Setting up automation session
+    t         Wait for dev.blinkrun.probe to idle
+AskTests.swift:73: error: -[AppUITests.XActivityTests testStops] : failed - by hand
+§ watcher: issue -[XActivityTests testStops] type 0 'failed - by hand' detail nil attachments []
+    t Tear Down
+Test Case '-[AppUITests.XActivityTests testStops]' failed

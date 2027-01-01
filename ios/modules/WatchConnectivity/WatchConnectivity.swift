@@ -40,8 +40,9 @@ extension WCSessionDelegate {
     public func session(_ s: WCSession, didReceive: WCSessionFile) {}
 }
 open class WCSessionFile: NSObject, @unchecked Sendable { public let fileURL: URL, metadata: [String: Any]?; init(_ u: URL, _ m: [String: Any]?) { (fileURL, metadata) = (u, m) } }
-open class WCSessionUserInfoTransfer: NSObject, @unchecked Sendable { public let userInfo: [String: Any]; open var isTransferring: Bool { false }; open var isCurrentComplicationInfo: Bool { false }; init(_ u: [String: Any]) { userInfo = u }; open func cancel() {} }
-open class WCSessionFileTransfer: NSObject, @unchecked Sendable { public let file: WCSessionFile, progress = Progress(totalUnitCount: 1); open var isTransferring: Bool { false }; init(_ f: WCSessionFile) { file = f }; open func cancel() {} }
+// Under way for good, as its own word goes, also once its end was told.
+open class WCSessionUserInfoTransfer: NSObject, @unchecked Sendable { public let userInfo: [String: Any]; open var isTransferring: Bool { true }; open var isCurrentComplicationInfo: Bool { false }; init(_ u: [String: Any]) { userInfo = u }; open func cancel() {} }
+open class WCSessionFileTransfer: NSObject, @unchecked Sendable { public let file: WCSessionFile, progress = Progress(totalUnitCount: 1); open var isTransferring: Bool { true }; init(_ f: WCSessionFile) { file = f }; open func cancel() {} }
 open class WCSession: NSObject, @unchecked Sendable {
     private static let one = WCSession()
     open class var `default`: WCSession { one }
@@ -57,7 +58,7 @@ open class WCSession: NSObject, @unchecked Sendable {
     open var isPaired: Bool { false }
     open var isWatchAppInstalled: Bool { false }
     open var isComplicationEnabled: Bool { false }
-    open var remainingComplicationUserInfoTransfers: Int { 0 }
+    open var remainingComplicationUserInfoTransfers: Int { activationState == .activated ? 50 : 0 }
     open var watchDirectoryURL: URL? { nil }
     open var isReachable: Bool { false }
     open var hasContentPending: Bool { false }
@@ -65,7 +66,7 @@ open class WCSession: NSObject, @unchecked Sendable {
     open var receivedApplicationContext: [String: Any] { [:] }
     open var outstandingUserInfoTransfers: [WCSessionUserInfoTransfer] { [] }
     open var outstandingFileTransfers: [WCSessionFileTransfer] { [] }
-    private var wrong: WCError { WCError(activationState == .activated ? .deviceNotPaired : .sessionNotActivated) }
+    private var wrong: WCError { activationState == .activated ? WCError(.deviceNotPaired, userInfo: [NSLocalizedDescriptionKey: "Device is not paired."]) : WCError(.sessionNotActivated, userInfo: [NSLocalizedDescriptionKey: "WatchConnectivity session has not been activated."]) }
     open func sendMessage(_ m: [String: Any], replyHandler: (([String: Any]) -> Void)?, errorHandler: ((any Error) -> Void)? = nil) { nonisolated(unsafe) let f = errorHandler; queue.async { f?(self.wrong) } }
     open func sendMessageData(_ d: Data, replyHandler: ((Data) -> Void)?, errorHandler: ((any Error) -> Void)? = nil) { nonisolated(unsafe) let f = errorHandler; queue.async { f?(self.wrong) } }
     open func updateApplicationContext(_ c: [String: Any]) throws { throw wrong }

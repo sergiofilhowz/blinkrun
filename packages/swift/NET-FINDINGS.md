@@ -195,13 +195,24 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 84. ~~A URL in a text ended at a comma or a bracket, `URL.FormatStyle` kept the last `/`.~~ Done on ios-net (`programs/urls-read-and-shown`: 130 lines, one differs: `URL.FormatStyle().parseStrategy == .url` is false on Apple's).
 85. ~~`func f(_ c: Int?) -> Int?? { c.map { $0 } }` gave `.some(nil)` for `nil`; `c ?? 7 as Any` made an `Any?`.~~ Done on ios-net (`programs/optionals-in-optionals`).
 86. ~~`enum CircleCodingKeys` of a program, which names the values of a case, was passed over; errors called the key `_NamedKey`.~~ Done on ios-net (`programs/keys-of-cases`).
-87. ~~`allowsJSON5` ended the run.~~ Done on ios-net (`ios/lib/Foundation/JSON5.swift`, ios-suites' version); of 102 lines beside Apple's 9 differ, all in what is wrong or in hexadecimal beyond an `Int64`.
+87. ~~`allowsJSON5` ended the run.~~ Done on ios-net (`ios/lib/Foundation/JSON5.swift`, ios-suites' version); of 227 lines beside Apple's one differs, the order of a dictionary (`programs/json5-faults`).
 88. ~~A regex as a pattern of a `switch` was accepted.~~ Done on ios-net: Apple's has no `~=` for one.
 89. ~~A `@dynamicCallable` type couldn't be called, and calling a `@dynamicMemberLookup` one never ended (and took all memory).~~ Done on ios-net (`programs/dynamic-calls`, not measured yet).
-90. ~~`let b: A? = keep { A(2) }` with `func keep<S: AnyObject>(_ make: () -> S) -> S` was refused: `S` was taken for `A?`.~~ My own, from 85. Done on ios-net (`programs/optionals-asked-of-generics`, not measured yet): what no optional can be is what is in it.
+90. ~~`let b: A? = keep { A(2) }` with `func keep<S: AnyObject>(_ make: () -> S) -> S` was refused: `S` was taken for `A?`.~~ My own, from 85. Done on ios-net (`programs/optionals-asked-of-generics`, 43 lines as Apple's): what no optional can be is what is in it; and what a closure of one expression gives is asked before where it goes, of several statements it is the other way.
 91. ~~`Regex("a+")` whose match goes to an `Any` was a `Regex<Any>`: with `init(_:)` and `init(_:as: = …)` the second was taken.~~ Done on ios-net: one that takes just what is given comes first (45 lines beside Apple's, 2 differ).
-92. ~~An `if … else if … else` in a result builder was a chain of `buildEither`s, and an `else if` without an `else` had its own `buildOptional`.~~ Done on ios-net: a tree, and one optional around it (`programs/ways-of-builders`, not measured yet).
+92. ~~An `if … else if … else` in a result builder was a chain of `buildEither`s, and an `else if` without an `else` had its own `buildOptional`.~~ Done on ios-net: a tree, and one optional around it (`programs/ways-of-builders`: 125 lines as Apple's).
 93. ~~`\.!.name` was the operator `.!`; `\String?.?.count` didn't read.~~ Done on ios-net.
 94. ~~`read(&own.bytes, …)` where a pointer is asked for wasn't made out when what `bytes` is was known only later.~~ Done on ios-net.
 95. ~~Streams to another computer were `unready`.~~ Done on ios-net (`programs/net-streams`, not measured yet).
 96. ~~`case u:` of a `String` with a `Substring` didn't go.~~ Done on ios-net.
+97. ~~A sum of many parts of different kinds took the cube of its length, or was given up.~~ Done on ios-net (`programs/long-sums`); Apple's gives up five of its lines "in reasonable time", so what those are can't be asked.
+98. ~~What a call leaves out was chosen by the order of the declarations.~~ Done on ios-net (`programs/left-out-of-many`: 15 lines as Apple's).
+99. ~~`appending(path:)` of a `PartialKeyPath` and `x[keyPath:]` of one.~~ Done on ios-net (`programs/paths-in-part`: 12 lines as Apple's).
+100. ~~`(\S.n).appending(path: \.s)` was a `WritableKeyPath`, and `\.s.count` too, which ended the program when it was used.~~ Done on ios-net (`programs/key-path-classes`): what the first path is comes first. Known: `\E.n?.s == (\E.n).appending(path: \.?.s)` is false on Apple's and true here.
+101. ~~Of several functions of a class with one name an `override` stood for the wrong one when one takes a class below the other's.~~ Done on ios-net (`programs/overrides-by-what-they-take`).
+102. ~~`repeat f(each a)` inside of two loops over packs went over one of them only.~~ Done on ios-net (`programs/packs-everywhere`). Left: two loops, one in the other, over the same pack, which use both of their elements: not ready, and it says so.
+103. ~~A control character in a string of JSON that nobody asks for was a fault of the whole text for JSONDecoder.~~ Done on ios-net (`programs/json5-faults`).
+104. ~~`didSet` in an `init` and a `deinit`, which of them is called.~~ Done on ios-net (`programs/observers-in-init`).
+105. ~~A tick of the clock in the library's own C let another stack go on, in the middle of an allocation.~~ Done on ios-net (`programs/threads-keep`); the atomics of a program's C are whole (`programs/c-atomics`).
+106. ~~An idle pair of streams kept the processor at work, and blocks of a queue that go on for long held up the others.~~ Done on ios-net (`programs/streams-idle`).
+107. Known and left: `let l: [AnyHashable] = xs + [t]` is taken here and refused by Apple's.

@@ -1,0 +1,7 @@
+xaab [1, 2, 5] 2 5 xaab
+Optional(2) nil 3
+7 xaabac[7]
+2 Box<String>(v: "r", w: 2)
+3 Box<String>(v: "z", w: 3)
+4 Box<String>(v: "z!", w: 4)
+exit 0

@@ -423,7 +423,9 @@ fn (p: mut Parser)->case_block() u32 {
             }
         }
         out->push(p->statement())
-        p->ends_statement()
+        if !p.word(W_CASE) && !p.word(W_DEFAULT) {
+            p->ends_statement()
+        }
     }
     p.matching = matching
     let list: u32 = p.tree->list(out)

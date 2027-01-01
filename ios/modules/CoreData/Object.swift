@@ -436,6 +436,7 @@ extension NSRelationshipDescription { final var _keepsOrder: Bool { isOrdered ||
 private final class LiveSet: NSMutableSet, @unchecked Sendable {
     private var of: NSManagedObject?, at = 0
     convenience init(_ o: NSManagedObject, _ i: Int) { self.init(array: o._many(i)); (of, at) = (o, i) }
+    override var _isOurs: Bool { true }
     override func _changed() { if let of { of._set(at, of._taken(NSSet(set: self), of.entity._all[at])) } }
 }
 private final class LiveOrderedSet: NSMutableOrderedSet, @unchecked Sendable {

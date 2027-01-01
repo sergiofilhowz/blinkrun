@@ -148,6 +148,8 @@ pub struct Maker {
     // In an `await`; the functions that go to the main thread and leave it, and where it is kept
     // which stack runs and which one has that thread
     awaiting: bool,
+    // What is made now is done where one went for it
+    across: bool,
     // The frame, + 1, in which an `await` stands around what is made, or 0
     awaited: usize,
     // The condition of an expectation, which is to say what came of its parts; or 0
@@ -347,6 +349,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         frames: List<Frame>.new(),
         deferring: 0,
         awaiting: false,
+        across: false,
         awaited: 0,
         expecting: 0,
         noting: List<Watch>.new(),
