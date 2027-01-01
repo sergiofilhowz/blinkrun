@@ -58,6 +58,7 @@ final class KeptNode<Content: View>: Node {
     override var begins: Bool { name == "popover" }
     override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
 
+    private(set) var toldTurn = 0
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Kept<Content>, old = doing
         let first = name.isEmpty, same = name == v.name && alikeAll(values, v.values)
@@ -67,6 +68,7 @@ final class KeptNode<Content: View>: Node {
         if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !equals(values[0], v.values[0]) { host?.change(under: self, f) }
         let other = !first && name != v.name
         (name, values, self.env) = (v.name, v.values, env)
+        if !same { toldTurn += 1 }
         if other { kid?.each { if $0 is any Sleeper { $0.reshaped() } } }
         if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
         var inner = env
@@ -90,7 +92,6 @@ final class KeptNode<Content: View>: Node {
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
     /// It has none yet while that is being made, which asks for it already.
     override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
-    override func joins(_ kid: Node) -> Bool { kid === self.kid && doing == nil && (marks.contains(name) || quiet.contains(name) || inherited.contains(name) || forNext.contains(name)) }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
         let all = kid.boxes
@@ -179,9 +180,9 @@ extension EnvironmentValues {
 }
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
-    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "privacySensitive",
+    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "searchScopes", "scopes", "wipes", "privacySensitive",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
 private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
@@ -189,7 +190,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it, in an `AnyShapeStyle` too.
         let v = v.map { one -> Any in var one = one; while let a = one as? AnyShapeStyle { one = a.own }; return one }
-        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.count == 1 ? (v[0] as? HierarchicalShapeStyle).map { [Deeper(level: $0.level, of: e.foregrounds)] } ?? (v[0] as? any ShapeStyle).map { [$0] } : v
+        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.map { one in (one as? HierarchicalShapeStyle).map { Deeper(level: $0.level, of: e.foregrounds) } ?? one }
         return
     }
     // No weight leaves the one that was said, and not bold only takes bold away.
@@ -252,14 +253,14 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "labelled", "toggled", "badged", "glassed", "opens", "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "menuPart", "menuTitle", "menuInside",
+    "labelled", "toggled", "badged", "glassed", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
     "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
-    "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
+    "toolbarTitleMenu", "navigationSubtitle", "toolbarRemoving", "toolbarPart", "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
 /// Those that a row asleep goes by too, for how long it is.
@@ -448,7 +449,6 @@ final class ModifierNode<Content: View, M: ViewModifier>: Node, Modifying {
         view = v; self.env = env; waiting_ = false
         again()
     }
-    override func joins(_ kid: Node) -> Bool { !(M.self is any GeometryEffect.Type) }
     override func makeBoxes() -> [Box] { let all = super.makeBoxes(); return (view?.modifier as? any GeometryEffect).map { e in all.map { Effected(e, $0, self) } } ?? all }
     private var waiting_ = false
     override func again() {

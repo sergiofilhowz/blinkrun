@@ -1,0 +1,61 @@
+import std
+import std::fs
+import std::stdout
+import text::languages
+
+// Packs what languages say, for `tools/locale_table.py`, which starts it and has made the folder:
+//
+//     kova run --release cmd/languages -- <folder>
+//
+// `list` in it has a line `language near part` each; `<language>.<part>` is what is packed into
+// `<language>.<part>.packed`, where "~" has all keys and "root" is the one that all others go by.
+
+const MOST: usize = 1 << 24
+
+fn read(name: String, io: std::Io) List<u8>!std::IoError {
+    var file = try fs::FileReader.open(name, io)
+    let text: String = try file->read_all(MOST, io)
+    var out = List<u8>.new()
+    for i in 0..<text.len() {
+        out->push(text[i])
+    }
+    return out
+}
+
+fn main(args: []String, io: std::Io) !std::IoError {
+    let folder: String = args[1].clone()
+    var bytes: usize = 0
+    for line in String.from(try read("${folder}/list", io)).split("\n") {
+        var words = List<String>.new()
+        for word in line.split(" ") {
+            words->push(word.clone())
+        }
+        if words.len() < 3 {
+            continue
+        }
+        let part: String = words[2].clone()
+        let known = languages::Known{
+            all: try read("${folder}/~.${part}", io),
+            root: try read("${folder}/root.${part}", io),
+            english: try read("${folder}/en.${part}", io),
+        }
+        var its = List<u8>.new()
+        if words[1] != "-" {
+            its = try read("${folder}/${words[1]}.${part}", io)
+        }
+        let says: List<u8> = try read("${folder}/${words[0]}.${part}", io)
+        let number: ?usize = usize.parse(part)
+        if number == null {
+            continue
+        }
+        let out: List<u8> = languages::pack(words[0], number, known, own says, words[1], its)
+        var file = try fs::FileWriter.open(
+            "${folder}/${words[0]}.${part}.packed",
+            fs::IfExists.Truncate,
+            io,
+        )
+        try file->write(out, io)
+        bytes += out.len()
+    }
+    try stdout::print("${bytes} bytes\n", io)
+}

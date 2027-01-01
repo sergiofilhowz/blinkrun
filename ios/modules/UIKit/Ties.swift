@@ -57,6 +57,8 @@ struct Side {
 
     /// A view was laid out after something around it had gone by edges that it now has others of.
     static var again = false
+    /// Whether there are constraints at all
+    static var inUse = false
     private unowned let root: UIView
     /// Of a view that is asked how large it would be: to what it should come close.
     private let fit: (size: CGSize, across: Float, down: Float)?

@@ -30,6 +30,9 @@ fn (m: mut Maker)->begin() {
     m.left->clear()
     m.at = 0
     m.awaiting = false
+    m.awaited = 0
+    m.expecting = 0
+    m.noting->clear()
     m.pads->clear()
     m.placed->clear()
     m.loops->clear()

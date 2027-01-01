@@ -7,10 +7,31 @@ import CoreGraphics
 
 @_foreign public nonisolated enum UIDropOperation: UInt, Sendable { case cancel, forbidden, copy, move }
 @MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider } }
-@MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView, parameters: UIPreviewParameters; public init(view: UIView, parameters: UIPreviewParameters) { (self.view, self.parameters) = (view, parameters) }; public convenience init(view: UIView) { self.init(view: view, parameters: UIPreviewParameters()) } }
-@MainActor @preconcurrency public final class UIPreviewParameters: NSObject { public var visiblePath: UIBezierPath?, backgroundColor: UIColor?, shadowPath: UIBezierPath?; public override init() { super.init() } }
-@MainActor @preconcurrency public class UITargetedPreview: NSObject { public let view: UIView, parameters: UIPreviewParameters; public init(view: UIView, parameters: UIPreviewParameters = UIPreviewParameters()) { (self.view, self.parameters) = (view, parameters) } }
-@MainActor @preconcurrency public final class UITargetedDragPreview: UITargetedPreview {}
+@MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView, parameters: UIDragPreviewParameters; public init(view: UIView, parameters: UIDragPreviewParameters) { (self.view, self.parameters) = (view, parameters) }; public convenience init(view: UIView) { self.init(view: view, parameters: UIDragPreviewParameters()) } }
+@MainActor @preconcurrency open class UIPreviewParameters: NSObject {
+    open var visiblePath: UIBezierPath?, backgroundColor: UIColor!, shadowPath: UIBezierPath?
+    public override init() { super.init() }
+    /// Around lines of words there is a little room.
+    public init(textLineRects all: [NSValue]) { super.init(); let p = UIBezierPath(); for r in all { p.append(UIBezierPath(roundedRect: r.cgRectValue.insetBy(dx: -6, dy: -4), cornerRadius: 6)) }; visiblePath = p }
+}
+@MainActor @preconcurrency open class UIDragPreviewParameters: UIPreviewParameters {}
+/// Where a picture goes to: a place in a view, and how it is turned or how large it is there.
+@MainActor @preconcurrency open class UIPreviewTarget: NSObject {
+    public let container: UIView, center: CGPoint, transform: CGAffineTransform
+    public init(container: UIView, center: CGPoint, transform: CGAffineTransform) { (self.container, self.center, self.transform) = (container, center, transform) }
+    public convenience init(container: UIView, center: CGPoint) { self.init(container: container, center: center, transform: .identity) }
+}
+@MainActor @preconcurrency open class UIDragPreviewTarget: UIPreviewTarget {}
+@MainActor @preconcurrency open class UITargetedPreview: NSObject {
+    public let view: UIView, parameters: UIPreviewParameters, target: UIPreviewTarget
+    /// A view that is in a window is its own target.
+    public init(view: UIView, parameters: UIPreviewParameters, target: UIPreviewTarget) { (self.view, self.parameters, self.target) = (view, parameters, target) }
+    public convenience init(view: UIView, parameters: UIPreviewParameters) { self.init(view: view, parameters: parameters, target: UIPreviewTarget(container: view.superview ?? view, center: view.center)) }
+    public convenience init(view: UIView) { self.init(view: view, parameters: UIPreviewParameters()) }
+    open var size: CGSize { parameters.visiblePath?.bounds.size ?? view.bounds.size }
+    open func retargetedPreview(with t: UIPreviewTarget) -> Self { unready("a picture of a drag that goes to another place") }
+}
+@MainActor @preconcurrency open class UITargetedDragPreview: UITargetedPreview {}
 
 @MainActor @preconcurrency public protocol UIDragDropSession: NSObjectProtocol {
     var items: [UIDragItem] { get }
@@ -179,6 +200,10 @@ extension DragPicture {
     public var room = CGRect.zero, picture = DragPicture(size: .zero) { _, _, _ in }, preview: (() -> DragPicture?)?, tell: (Step) -> Void = { _ in }
     /// What opens instead if the finger stays where it is.
     public var menu: (() -> Void)?
+    /// It was let go before it went anywhere.
+    var undone: (() -> Void)?
+    public internal(set) var allowsMoveOperation = true, isRestrictedToDraggingApplication = false
+    func at(_ p: CGPoint) { at = p }
     /// The text whose words they are, and which of them; not any more once they are at another place of it.
     var words: (own: any Choosable, range: NSRange)?
     private weak var from: UIView?, window: UIWindow?
@@ -199,6 +224,7 @@ extension DragPicture {
             self.done = true
             self.figure?.ends()
             self.end()
+            self.undone?()
             self.menu?()
         }
     }
@@ -279,7 +305,7 @@ extension DragPicture {
         let (begun, all) = (begun, visited)
         Frame.after(0.5) {
             then()
-            if begun { self.tell(.ended(self.operation)) }
+            if begun { self.tell(.ended(self.operation)) } else { self.undone?() }
             for one in all { one.over(self) }
         }
     }
@@ -291,8 +317,6 @@ extension DragPicture {
 
     // MARK: What both ends ask
 
-    public var allowsMoveOperation: Bool { true }
-    public var isRestrictedToDraggingApplication: Bool { false }
     public var localDragSession: (any UIDragSession)? { self }
     public func location(in v: UIView) -> CGPoint { v.convert(at, from: nil) }
     public func hasItemsConforming(toTypeIdentifiers ids: [String]) -> Bool { items.contains { i in ids.contains { i.itemProvider.hasItemConformingToTypeIdentifier($0) } } }

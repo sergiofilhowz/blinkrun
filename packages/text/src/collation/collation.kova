@@ -2,7 +2,7 @@
 // changes to it that the languages of `intl` ask for. Every character counts for one or more
 // elements, each of a primary weight (the letter), a secondary one (the accent) and a tertiary one
 // (the case); texts compare by all primary weights first, then by all secondary ones, then by the
-// tertiary ones.
+// tertiary ones. The letters that every other language has of its own are in `orders.kova`.
 
 import std
 import std::ascii
@@ -31,17 +31,23 @@ pub struct Order {
     pub case_first: CaseFirst = CaseFirst.Off,
     pub is_numeric: bool = false,  // whether digits in a row count as one number
     pub skips_punctuation: bool = false,
+    pub letters: usize = 0,  // those of a language, which are laid out: one more than the order's number
 }
 
 // ---- elements ------------------------------------------------------------------
 
-// An element has its primary weight in the high half and the others below, 0 for none. Between two
-// primary weights, and two secondary ones, there is room for the letters of a tailoring.
-const PRIMARY_AT: u64 = 40
-const SECONDARY_AT: u64 = 20
-const COMMON: u64 = (0x20 << 20) | 2
-const SECONDARY_GAP: u64 = 8 << 16
-const TERTIARY: u64 = 0xFFFF
+// An element has its primary weight in the highest 16 bits, room between two of them in the 15
+// below, then the secondary weight in 9 bits and room in 11, the tertiary one in 5 and room in 6;
+// the last two say the case when the tertiary one doesn't, as in `tools/order_table.py`. A weight
+// is 0 for none.
+const PRIMARY_AT: u64 = 48
+const LETTER_AT: u64 = 33
+const SECONDARY_AT: u64 = 24
+const ACCENT_AT: u64 = 13
+const TERTIARY_AT: u64 = 8
+const COMMON: u64 = (0x20 << 24) | (2 << 8)
+const SECONDARY_GAP: u64 = 1 << 13
+const TERTIARY: u64 = 0x1FFC
 
 const DIGIT_ZERO: u32 = 0x30
 const MOST_DIGITS: usize = 254  // of a number; what follows is another one
@@ -50,12 +56,17 @@ const MIXED_CASE: u64 = 7  // a tertiary weight that the table has no use for
 fn unpack(entry: u32) u64 {
     let primary: u64 = u64((entry >> 14) & 0xFFFF)
     let secondary: u64 = u64((entry >> 5) & 0x1FF)
-    // The table has the secondary weight in 9 bits, here it has 4 more below it.
-    return (primary << PRIMARY_AT) | (secondary << SECONDARY_AT) | u64(entry & 0x1F)
+    return (
+        (primary << PRIMARY_AT) | (secondary << SECONDARY_AT) | (u64(entry & 0x1F) << TERTIARY_AT)
+    )
 }
 
 fn letter(primary: u32, gap: u32, tertiary: u64) u64 {
-    return (u64((primary << 8) | gap) << 32) | (0x20 << SECONDARY_AT) | tertiary
+    return (
+        (u64((primary << 15) | gap) << LETTER_AT)
+        | (0x20 << SECONDARY_AT)
+        | (tertiary << TERTIARY_AT)
+    )
 }
 
 fn mapping_of(cp: u32) u32 {
@@ -84,6 +95,9 @@ struct ElementReader {
     run_end: u32,
     held: [2]u64,  // and those that are not in it
     held_count: usize,
+    letters: Letters,
+    letter: usize,  // where the elements of one of them still to come are, and end
+    letter_end: usize,
     digits: usize,  // of a number still to come, at `digit_at`
     digit_at: usize,
     is_after_punctuation: bool,
@@ -91,13 +105,16 @@ struct ElementReader {
     skipped_count: usize,
 }
 
-fn ElementReader.start(at: usize) ElementReader {
+fn ElementReader.start(order: Order, at: usize) ElementReader {
     return ElementReader{
         at: at,
         run: 0,
         run_end: 0,
         held: [0, 0],
         held_count: 0,
+        letters: Letters{ number: order.letters },
+        letter: 0,
+        letter_end: 0,
         digits: 0,
         digit_at: 0,
         is_after_punctuation: false,
@@ -109,8 +126,11 @@ fn ElementReader.start(at: usize) ElementReader {
 // The next element, or 0 at the end.
 fn (r: mut ElementReader)->next(order: Order, text: String) u64 {
     for {
-        let element: u64
-        if r.run < r.run_end {
+        var element: u64 = 0
+        if r.letter < r.letter_end {
+            element = r.letters.element(r.letter)
+            r.letter += 2
+        } else if r.run < r.run_end {
             element = unpack(COLLATION_ELEMENTS[usize(r.run)])
             r.run += 1
         } else if r.held_count > 0 {
@@ -121,7 +141,7 @@ fn (r: mut ElementReader)->next(order: Order, text: String) u64 {
             let digit: utf16::Decoded = utf16::decode_at(text, r.digit_at)
             r.digit_at += usize(digit.length)
             r.digits -= 1
-            return (u64(1 + digit_value(digit.code_point)) << 32) | COMMON
+            return (u64(1 + digit_value(digit.code_point)) << LETTER_AT) | COMMON
         } else if r.at >= text.len() {
             return 0
         } else {
@@ -138,9 +158,13 @@ fn (r: mut ElementReader)->next(order: Order, text: String) u64 {
             }
             if primary > 0 {
                 r.is_after_punctuation = false
-            } else if r.is_after_punctuation && (element >> 32) == 0 {
+            } else if r.is_after_punctuation && (element >> LETTER_AT) == 0 {
                 continue
             }
+        }
+        // The second element of an ideograph has nothing but a number, which isn't a letter's.
+        if order.letters > 0 && ((element >> SECONDARY_AT) & 0x1FF) != 0 {
+            element = r.letters.moved(element)
         }
         return element
     }
@@ -158,6 +182,12 @@ fn (r: mut ElementReader)->character(order: Order, text: String) u64 {
     if order.is_numeric && is_decimal(cp) {
         r.at = start
         return r->number(text)
+    }
+    if order.letters > 0 {
+        let element: u64 = r->own_letter(text, cp, start)
+        if element != 0 {
+            return element
+        }
     }
     if order.tailoring != Tailoring.Root {
         let element: u64 = r->tailored(order.tailoring, text, cp)
@@ -405,7 +435,7 @@ fn (r: mut ElementReader)->tailored(tailoring: Tailoring, text: String, cp: u32)
             return letter(primary_of(u32(small)), 0x80, tertiary)
         }
         let e: u64 = u64(primary_of(u32('e'))) << PRIMARY_AT
-        r.held[0] = e | (0x20 << SECONDARY_AT) | SECONDARY_GAP | tertiary
+        r.held[0] = e | (0x20 << SECONDARY_AT) | SECONDARY_GAP | (tertiary << TERTIARY_AT)
         r.held_count = 1
         return letter(primary_of(u32(small)), 0, 8)
     }
@@ -437,7 +467,10 @@ fn (r: mut ElementReader)->tailored(tailoring: Tailoring, text: String, cp: u32)
 // The case of an element: 0 for small letters, 1 for a pair like `Ch` and 2 for capitals. Of the
 // kana those of the usual size count as capitals of the small ones.
 fn case_of(element: u64) u64 {
-    let tertiary: u64 = element & TERTIARY
+    if (element & 3) != 0 {
+        return (element & 3) - 1
+    }
+    let tertiary: u64 = (element >> TERTIARY_AT) & 31
     if tertiary == MIXED_CASE {
         return 1
     }
@@ -455,10 +488,10 @@ fn case_of(element: u64) u64 {
 // What an element counts for at a level: 1, 2 and 3 are the weights, 0 is the case.
 fn (order: Order).weight(element: u64, level: u8) u64 {
     match level {
-        1 => return element >> 32
-        2 => return (element & 0xFFFF_FFFF) >> 16
+        1 => return element >> LETTER_AT
+        2 => return (element >> ACCENT_AT) & 0xF_FFFF
         0 => {
-            if (element >> 32) == 0 && order.levels == 1 {
+            if (element >> LETTER_AT) == 0 && order.levels == 1 {
                 return 0
             }
             // Never 0, so that no element is passed over.
@@ -475,7 +508,7 @@ fn (order: Order).weight(element: u64, level: u8) u64 {
             if order.case_first == CaseFirst.Lower {
                 return (case_of(element) << 14) | tertiary
             }
-            if (element >> 16) == 0 {
+            if (element >> ACCENT_AT) == 0 {
                 return tertiary + 0x4000
             }
             return ((case_of(element) << 14) ^ 0xC000) | tertiary
@@ -484,8 +517,8 @@ fn (order: Order).weight(element: u64, level: u8) u64 {
 }
 
 fn (order: Order).compare_level(a: String, b: String, start: usize, level: u8) i32 {
-    var left = ElementReader.start(start)
-    var right = ElementReader.start(start)
+    var left = ElementReader.start(order, start)
+    var right = ElementReader.start(order, start)
     for {
         var x: u64 = 0
         var is_left_done = false
@@ -526,6 +559,9 @@ fn (order: Order).needs_decomposition(text: String) bool {
         if text[at] < 0x80 {
             at += 1
             continue
+        }
+        if order.letters > 0 {
+            return true
         }
         let decoded: utf16::Decoded = utf16::decode_at(text, at)
         if decoded.code_point > 0xFF && order.tailoring != Tailoring.Root {
@@ -572,6 +608,10 @@ pub fn (order: Order).compare(a: String, b: String) i32 {
         }
         start -= 1
     }
+    // A letter of a language's own may be any characters but a blank and what follows it.
+    for order.letters > 0 && start > 0 && a[start - 1] != ' ' {
+        start -= 1
+    }
     if order.skips_punctuation {
         start = 0
     }
@@ -591,7 +631,12 @@ fn (order: Order).compare_from(a: String, b: String, start: usize) i32 {
         return first
     }
     if order.levels > 1 {
-        let second: i32 = order.compare_level(a, b, start, 2)
+        let second: i32
+        if order.letters > 0 && Letters{ number: order.letters }.counts_from_end() {
+            second = order.compare_backwards(a, b, start)
+        } else {
+            second = order.compare_level(a, b, start, 2)
+        }
         if second != 0 {
             return second
         }

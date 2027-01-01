@@ -130,6 +130,35 @@
 }
 extension NSDiffableDataSourceSnapshot: Equatable { public static func == (a: Self, b: Self) -> Bool { a.sectionIdentifiers == b.sectionIdentifiers && a.sectionIdentifiers.allSatisfy { a.parts[$0] == b.parts[$0] } } }
 
+/// The object without types is made of it and it of that, as `snapshot as NSDiffableDataSourceSnapshot<String, NSManagedObjectID>` does
+/// with what Core Data gives.
+extension NSDiffableDataSourceSnapshot: _ObjectiveCBridgeable {
+    public func _bridgeToObjectiveC() -> NSDiffableDataSourceSnapshotReference {
+        let o = NSDiffableDataSourceSnapshotReference()
+        o._sections = sectionIdentifiers.map { ($0, itemIdentifiers(inSection: $0).map { AnyHashable($0) }) }
+        (o._reloaded, o._reloadedSections, o._reconfigured) = (reloadedItemIdentifiers, reloadedSectionIdentifiers, reconfiguredItemIdentifiers)
+        return o
+    }
+    public static func _conditionallyBridgeFromObjectiveC(_ o: NSDiffableDataSourceSnapshotReference, result: inout Self?) -> Bool {
+        var s = Self()
+        func all<T>(_ x: [AnyHashable], _ type: T.Type) -> [T]? { let out = x.compactMap { $0.base as? T }; return out.count == x.count ? out : nil }
+        for (name, items) in o._sections {
+            guard let name = name.base as? Section, let items = all(items, Item.self) else { result = nil; return false }
+            s.appendSections([name])
+            s.appendItems(items, toSection: name)
+        }
+        s.reloadSections(all(o._reloadedSections, Section.self) ?? [])
+        s.reloadItems(all(o._reloaded, Item.self) ?? [])
+        s.reconfigureItems(all(o._reconfigured, Item.self) ?? [])
+        result = s
+        return true
+    }
+    public static func _forceBridgeFromObjectiveC(_ o: NSDiffableDataSourceSnapshotReference, result: inout Self?) {
+        if !_conditionallyBridgeFromObjectiveC(o, result: &result) { fatalError("a snapshot of \(o.sectionIdentifiers.first ?? "nothing") and \(o.itemIdentifiers.first ?? "nothing") is none of \(Section.self) and \(Item.self)") }
+    }
+    public static func _unconditionallyBridgeFromObjectiveC(_ o: NSDiffableDataSourceSnapshotReference?) -> Self { var s: Self?; _forceBridgeFromObjectiveC(o!, result: &s); return s! }
+}
+
 /// The snapshot that is shown, and where its items are.
 @MainActor final class Shown<Section: Hashable, Item: Hashable> {
     var snapshot = NSDiffableDataSourceSnapshot<Section, Item>() { didSet { places = nil } }

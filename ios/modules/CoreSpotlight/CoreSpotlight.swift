@@ -5,7 +5,7 @@ import Foundation
 
 public let CSSearchableItemActionType = "com.apple.corespotlightitem", CSSearchableItemActivityIdentifier = "kCSSearchableItemActivityIdentifier", CSQueryContinuationActionType = "com.apple.corespotlightquery", CSSearchQueryString = "kCSSearchQueryString"
 public let CSIndexErrorDomain = "CSIndexErrorDomain", CSSearchQueryErrorDomain = "CSSearchQueryErrorDomain"
-public struct CSIndexError: Error, CustomNSError, Hashable, Sendable { @_foreign("CSIndexError") public enum Code: Int, Sendable { case unknownError = -1, indexUnavailableError = -1000, invalidItemError = -1001, invalidClientStateError = -1002, remoteConnectionError = -1003, quotaExceeded = -1004, indexingUnsupported = -1005, mismatchedClientState = -1006 }; public let code: Code; public init(_ c: Code) { code = c }; public static var errorDomain: String { CSIndexErrorDomain }; public var errorCode: Int { code.rawValue } }
+public struct CSIndexError: _BridgedStoredNSError, @unchecked Sendable { public let _nsError: NSError; public init(_nsError e: NSError) { _nsError = e }; @_foreign("CSIndexError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = CSIndexError; case unknownError = -1, indexUnavailableError = -1000, invalidItemError = -1001, invalidClientStateError = -1002, remoteConnectionError = -1003, quotaExceeded = -1004, indexingUnsupported = -1005, mismatchedClientState = -1006 }; public static var errorDomain: String { CSIndexErrorDomain } }
 open class CSSearchableItemAttributeSet: NSObject, NSCopying, @unchecked Sendable {
     public init(itemContentType t: String) { contentType = t }
     public init(contentType t: UTType) { contentType = t.identifier }

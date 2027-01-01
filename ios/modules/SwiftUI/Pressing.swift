@@ -76,7 +76,7 @@ extension Label: Made {
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
         if n.env[told: "inSegment"] != nil { return s is IconOnlyLabelStyle ? AnyView(AnyView(icon).kept("labelled", title)) : AnyView(title.accessibilityIdentifier((icon as? Image)?.symbolName ?? "")) }
         // In a list the pictures stand in a column of their own, in the tint.
-        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
+        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon, list: true).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
         return AnyView(AnyView(own).kept("labelled", title))
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { s.makeBody(configuration: c) }
@@ -96,7 +96,16 @@ extension Toggle: Made {
     private func erased<S: ToggleStyle>(_ s: S, _ c: ToggleStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
 /// In the tint, unless somebody chose an ink.
-struct Tinted<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let bare = n.env.foregrounds.isEmpty, tint = n.env.tinted; if bare { own.foregroundStyle(tint) } else { own } } }
+struct Tinted<V: View>: Made {
+    let own: V
+    /// A picture in a list, which has an ink of its own if somebody says it: that of the words, for one in a single colour.
+    var list = false
+    func made(_ n: Node) -> some View {
+        let said = list ? n.env[told: "listItemTint"]?.first as? ListItemTint : nil
+        let bare = n.env.foregrounds.isEmpty || said != nil, tint = said.map { $0.color.map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.label) } ?? n.env.tinted
+        if bare { own.foregroundStyle(tint) } else { own }
+    }
+}
 private struct Switch: UIViewRepresentable {
     let isOn: Binding<Bool>, tint: Color?
     final class Ear { var isOn: Binding<Bool>; init(_ b: Binding<Bool>) { isOn = b } }
@@ -127,7 +136,6 @@ extension NavigationLink: Made {
     }
 }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
-extension GroupBox: Made { func made(_ n: Node) -> some View { VStack(alignment: .leading) { label.font(.headline); content.frame(maxWidth: .infinity) }.padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
         // Where there is no room for it, it scrolls, and goes without its picture.
         ViewThatFits(in: .vertical) {

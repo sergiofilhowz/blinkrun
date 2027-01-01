@@ -1,5 +1,5 @@
 import Foundation
-@_spi(Modules) import UIKit
+@_spi(Modules) @_exported import UIKit
 
 // What is sold: its price, its words, and buying it.
 

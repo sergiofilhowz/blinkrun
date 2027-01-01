@@ -143,11 +143,17 @@ pub struct Maker {
     question_at: Map<Question, u32>,
     // ---- the function that is being made ----
     frames: List<Frame>,
+    // In how many `defer`s: an `init` sets its variables there as anybody else does
+    deferring: u32,
     // In an `await`; the functions that go to the main thread and leave it, and where it is kept
     // which stack runs and which one has that thread
     awaiting: bool,
-    // The comparison of an expectation, which is to say what it compared; or 0
+    // The frame, + 1, in which an `await` stands around what is made, or 0
+    awaited: usize,
+    // The condition of an expectation, which is to say what came of its parts; or 0
     expecting: u32,
+    // Parts of such conditions, and where what came of them is kept
+    noting: List<Watch>,
     // What is wrong with a declaration's body, by the declaration
     wrong: Map<u32, String>,
     entering: u32,
@@ -178,6 +184,8 @@ pub struct Maker {
     error_word: u32,
     loops: List<Loop>,
     node: u32,
+    // Who calls, while a value that a parameter has by itself is made of several parts
+    caller: u32,
     serial: u32,
     pub problems: List<String>,
     // The stack was running out in the body that is made.
@@ -337,8 +345,11 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         questions: List<Question>.new(),
         question_at: Map<Question, u32>.new(),
         frames: List<Frame>.new(),
+        deferring: 0,
         awaiting: false,
+        awaited: 0,
         expecting: 0,
+        noting: List<Watch>.new(),
         wrong: Map<u32, String>.new(),
         entering: 0,
         leaving: 0,
@@ -362,6 +373,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         error_word: 0,
         loops: List<Loop>.new(),
         node: 0,
+        caller: 0,
         serial: 0,
         problems: List<String>.new(),
         sunk: false,

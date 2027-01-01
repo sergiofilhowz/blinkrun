@@ -677,7 +677,15 @@ fn (p: mut Parser)->collection() u32 {
 fn (p: mut Parser)->macro_use() u32 {
     let at: u32 = p.tok.at
     let name: u32 = p.tok.atom
+    if name == W_EXPECT || name == W_REQUIRE {
+        p->keep_notes(at, p.before)
+    }
     p->next()
+    if name == W_X_SOURCE_LOCATION && !p.is(Tk.LeftParen) {
+        // One that is made of nothing is where it is made.
+        let made: u32 = p->node(Nk.Name, at, W_BIG_SOURCE_LOCATION, 0, 0)
+        return p->node(Nk.Call, at, made, 0, 0)
+    }
     if name == W_AVAILABLE || name == W_UNAVAILABLE {
         return p->available(at, u32(name == W_UNAVAILABLE))
     }

@@ -134,8 +134,8 @@ struct DatePattern {
 
     // MARK: Reading
 
-    /// What a text says, or nil; `end` is where the reading stopped. Lenient, a 30 February is 1 March.
-    func read(_ said: String, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], lenient: Bool = false, century: Date? = nil, base: Date? = nil, year: Int = 2000, end: UnsafeMutablePointer<Int>? = nil) -> Date? {
+    /// What a text says, or nil; `end` is where the reading stopped. Lenient, a 30 February is 1 March. `exact`: what is between the fields has to be just so.
+    func read(_ said: String, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], lenient: Bool = false, exact: Bool = false, century: Date? = nil, base: Date? = nil, year: Int = 2000, end: UnsafeMutablePointer<Int>? = nil) -> Date? {
         let l = locale.held, b = Array(said.utf8)
         var i = 0, c = DateComponents(), pm: Bool?, twelve = false, zone: TimeZone?, fraction = 0.0, yearIsShort = false, summer: Bool?
 
@@ -173,6 +173,8 @@ struct DatePattern {
             return plain || String(decoding: b[i..<i + u.count], as: UTF8.self).lowercased() == s.lowercased() ? u.count : 0
         }
         func list(_ k: String) -> [String]? { names[k] ?? l.find(k) }
+        /// The long names and the short ones; `exact`, those of the length that the pattern asks for.
+        func lists(_ k: [String], _ n: Int) -> [[String]?] { k.filter { !exact || $0.hasSuffix(n == 4 ? "w" : n == 6 ? "s" : "a") }.map { list($0) } }
 
         /// Text of the pattern. A mark such as `-` or `:` may be another of its sort, and lenient it may be cut short or missing.
         func literal(_ u: [UInt8], _ at: Int) -> Bool {
@@ -210,6 +212,11 @@ struct DatePattern {
         for (at, piece) in pieces.enumerated() {
             guard case let .field(f, n) = piece else {
                 guard case let .text(s) = piece else { continue }
+                if exact {
+                    guard b.count - i >= s.utf8.count, s.utf8.elementsEqual(b[i..<i + s.utf8.count]) else { end?.pointee = i; return nil }
+                    i += s.utf8.count
+                    continue
+                }
                 if !literal(Array(s.utf8), at) { end?.pointee = i; return nil }
                 continue
             }
@@ -229,7 +236,7 @@ struct DatePattern {
                 if n <= 2, i - from == 2, f == 121, v >= 0 { yearIsShort = true }
                 if f == 89 { c.yearForWeekOfYear = v } else { c.year = v }
             case 77, 76:
-                if n <= 2 { take(1...12) { c.month = $0 } } else if let k = named([list("Mw"), list("Ma"), list("Lw"), list("La")]) { c.month = k + 1 } else if lenient { take(1...12) { c.month = $0 } } else { ok = false }
+                if n <= 2 { take(1...12) { c.month = $0 } } else if let k = named(lists(["Mw", "Ma", "Lw", "La"], n)) { c.month = k + 1 } else if lenient { take(1...12) { c.month = $0 } } else { ok = false }
             case 100: take(1...31) { c.day = $0 }
             case 68: take(1...366) { c.dayOfYear = $0 }
             case 104, 75: take(0...(f == 75 ? 11 : 12)) { c.hour = f == 104 && $0 == 12 ? 0 : $0; twelve = true }
@@ -246,9 +253,9 @@ struct DatePattern {
                 while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }
             case 97, 98, 66: if let k = named([list("aw"), list("an")]) { pm = k == 1 } else { ok = false }
             case 69, 99, 101:
-                if f != 69, n <= 2 { take(1...7) { c.weekday = ($0 - 1 + cal.firstWeekday - 1) % 7 + 1 } } else if let k = named([list("Ew"), list("Ea"), list("cw"), list("ca"), list("Es")]) { c.weekday = k + 1 } else { ok = false }
+                if f != 69, n <= 2 { take(1...7) { c.weekday = ($0 - 1 + cal.firstWeekday - 1) % 7 + 1 } } else if let k = named(lists(["Ew", "Ea", "cw", "ca", "Es"], n)) { c.weekday = k + 1 } else { ok = false }
             case 71: if let k = named([list("Ga"), list("Gw"), list("Gn")]) { c.era = k } else { ok = false }
-            case 81, 113: if n <= 2 { take(1...4) { c.quarter = $0 } } else if let k = named([list("Qw"), list("Qa"), list("qw"), list("qa")]) { c.quarter = k + 1 } else { ok = false }
+            case 81, 113: if n <= 2 { take(1...4) { c.quarter = $0 } } else if let k = named(lists(["Qw", "Qa", "qw", "qa"], n)) { c.quarter = k + 1 } else { ok = false }
             case 119: take(1...53) { c.weekOfYear = $0 }
             case 87: take(1...6) { c.weekOfMonth = $0 }
             case 70: take(1...5) { c.weekdayOrdinal = $0 }

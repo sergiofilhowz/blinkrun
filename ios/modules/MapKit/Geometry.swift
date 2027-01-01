@@ -96,12 +96,11 @@ extension NSValue {
 }
 
 public let MKErrorDomain = "MKErrorDomain"
-public struct MKError: Error, CustomNSError, Hashable, Sendable {
-    @_foreign("MKError") public enum Code: UInt, Sendable { case unknown = 1, serverFailure, loadingThrottled, placemarkNotFound, directionsNotFound, decodingFailed }
-    public let code: Code
-    public init(_ c: Code, userInfo: [String: Any] = [:]) { code = c }
+public struct MKError: _BridgedStoredNSError, @unchecked Sendable {
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
+    @_foreign("MKError") public enum Code: UInt, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = MKError; case unknown = 1, serverFailure, loadingThrottled, placemarkNotFound, directionsNotFound, decodingFailed }
     public static var errorDomain: String { MKErrorDomain }
-    public var errorCode: Int { Int(code.rawValue) }
     public static let unknown = Code.unknown, serverFailure = Code.serverFailure, loadingThrottled = Code.loadingThrottled, placemarkNotFound = Code.placemarkNotFound, directionsNotFound = Code.directionsNotFound, decodingFailed = Code.decodingFailed
 }
 

@@ -23,3 +23,10 @@ print(String(cString: __dispatch_queue_get_label(queue)), String(cString: __disp
 queue.sync { print(String(cString: __dispatch_queue_get_label(nil))) }
 print(DispatchQoS.QoSClass.utility.rawValue == QOS_CLASS_UTILITY, DispatchQoS.QoSClass(rawValue: QOS_CLASS_BACKGROUND)!)
 print(Int(DispatchQoS.userInitiated.qosClass.rawValue.rawValue))
+
+let parts = NSDateComponents()
+parts.year = 2026
+parts.nanosecond = 5
+print(parts.month == NSDateComponentUndefined, parts.nanosecond, (parts as DateComponents).year!)
+parts.year = NSDateComponentUndefined
+print((parts as DateComponents).year as Any)

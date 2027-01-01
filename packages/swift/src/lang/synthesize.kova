@@ -235,17 +235,19 @@ fn (w: Program).wrapped_among(decl: u32) List<u32> {
             out->push(one)
         }
     }
-    // Those of the type itself aren't among its fields.
-    w.add_wrapped_of_type(decl, decl, mut out)
-    for place in w.nominals[info].extensions {
-        w.add_wrapped_of_type(decl, place, mut out)
+    // Those of the type itself aren't among its fields, and an extension may have them as well.
+    var parts = List<u32>.from([decl])
+    parts->append(w.nominals[info].extensions)
+    for part in parts {
+        out->append(w.wrapped_statics(decl, part))
     }
     return out
 }
 
-// `place`: the type, or an extension of it
-fn (w: Program).add_wrapped_of_type(decl: u32, place: u32, out: mut List<u32>) {
-    let list: u32 = w.field(w.node(w.decl(place).node).c, TY_MEMBERS)
+// The wrapped variables of a type itself that it or one of its extensions writes
+fn (w: Program).wrapped_statics(decl: u32, part: u32) List<u32> {
+    var out = List<u32>.new()
+    let list: u32 = w.field(w.node(w.decl(part).node).c, TY_MEMBERS)
     for i in 0..<w.p.tree.count(list) {
         let n: Node = w.node(w.p.tree.item(list, i))
         if (
@@ -263,16 +265,17 @@ fn (w: Program).add_wrapped_of_type(decl: u32, place: u32, out: mut List<u32>) {
             }
             var at: u32 = w.members.get(pair(decl, name.a)) ?? 0
             for at != 0 {
-                let both: bool = (
+                if (
                     (w.decl(at).flags & (D_WRAPPED | D_STATIC)) == (D_WRAPPED | D_STATIC)
-                )
-                if both && w.decl(at).parent == place {
+                    && w.decl(at).parent == part
+                ) {
                     out->push(at)
                 }
                 at = w.decl(at).next
             }
         }
     }
+    return out
 }
 
 // `_x` of a variable that `@Observable` watches: where its value is, read and set without telling.
@@ -557,6 +560,26 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     return w->wrapper_call(decl, attribute.c, wanted, false)
 }
 
+// The type that the name of an attribute stands for, also by a `typealias`; or 0
+fn (w: mut Program)->attribute_named(name: u32, ctx: u32, file: u32) u32 {
+    let named: u32 = w->type_named(name, ctx, file)
+    if named == 0 || w.decl(named).kind.is_type() {
+        return named
+    }
+    if w.decl(named).kind != Dk.Alias {
+        return 0
+    }
+    let open: u32 = w->open_alias(named)
+    if open != 0 {
+        return open
+    }
+    let type: u32 = w->alias_type(named)
+    if w.types.kind(type) != Kd.Nominal {
+        return 0
+    }
+    return w.types.at(type).a
+}
+
 // Whether a wrapped variable has a wrapper that is made of nothing, as `@FocusState`: by an `init`
 // that takes nothing, or needs nothing of what it takes.
 fn (w: mut Program)->wraps_nothing(field: u32) bool {
@@ -564,7 +587,7 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
     if (f.flags & D_WRAPPED) == 0 {
         return false
     }
-    let found: u32 = w->type_named(w.node(w.wrapper_of(f.mods)).a, f.parent, f.file)
+    let found: u32 = w->attribute_named(w.node(w.wrapper_of(f.mods)).a, f.parent, f.file)
     if found == 0 || w.decl(found).kind != Dk.Struct {
         return false
     }
@@ -590,7 +613,7 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
 // Whether a wrapper makes the first value that is written for a variable only when it is asked for:
 // `@State` does, by an `init(_later:)` of its own.
 fn (w: mut Program)->made_later(name: u32, ctx: u32, file: u32) bool {
-    let found: u32 = w->type_named(name, ctx, file)
+    let found: u32 = w->attribute_named(name, ctx, file)
     if found == 0 || w.decl(found).kind != Dk.Struct {
         return false
     }
@@ -1361,13 +1384,21 @@ fn (w: mut Program)->encode_text(decl: u32) String {
     out->append("var c = encoder.container(keyedBy: CodingKeys.self)\n")
     if w.decl(decl).kind == Dk.Enum {
         out->append("switch self {\n")
-        for one in w.nominal(decl).cases {
-            let name: String = w.name_of(w.decl(one).name)
+        for one in w.nominal(decl).cases.clone() {
+            let name: String = w.name_of(w.decl(one).name).clone()
             let list: u32 = w.node(w.decl(one).node).b
             let count: usize = w.p.tree.count(list)
+            if !keys.contains(w.decl(one).name) {
+                out->append(
+                    "case .`${name}`: throw Swift.EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: \"Case '${name}' cannot be encoded because it is not defined in CodingKeys.\"))\n",
+                )
+                continue
+            }
+            let said: u32 = w->keys_of_case(decl, name)
+            let by: String = w.key_type(said)
             if count == 0 {
                 out->append(
-                    "case .`${name}`: _ = c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
+                    "case .`${name}`: _ = c.nestedContainer(keyedBy: ${by}.self, forKey: .`${name}`)\n",
                 )
                 continue
             }
@@ -1376,19 +1407,22 @@ fn (w: mut Program)->encode_text(decl: u32) String {
                 if i > 0 {
                     out->append(", ")
                 }
-                out->append("let p${i}")
-            }
-            out->append(
-                "):\nvar n = c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
-            )
-            for i in 0..<count {
-                let key: String = w.part_name(list, i)
-                if own_ways {
-                    out->append(
-                        "try Swift._encode(p${i}, { try n.encode($0, forKey: .init(\"${key}\")) })\n",
-                    )
+                if w.key_of_part(said, name, w.part_name(list, i)).len() > 0 {
+                    out->append("let p${i}")
                 } else {
-                    out->append("try n._encode(p${i}, \"${key}\")\n")
+                    out->append("_")
+                }
+            }
+            out->append("):\nvar n = c.nestedContainer(keyedBy: ${by}.self, forKey: .`${name}`)\n")
+            for i in 0..<count {
+                let key: String = w.key_of_part(said, name, w.part_name(list, i))
+                if key.len() == 0 {
+                    continue
+                }
+                if own_ways {
+                    out->append("try Swift._encode(p${i}, { try n.encode($0, forKey: ${key}) })\n")
+                } else {
+                    out->append("try n._encode(p${i}, ${key})\n")
                 }
             }
         }
@@ -1434,6 +1468,41 @@ fn (w: mut Program)->has_own_ways(container: String, name: String) bool {
     return false
 }
 
+// `enum CircleCodingKeys` of a program, which says under which names the values of `circle` are
+// kept and which of them; or 0
+fn (w: mut Program)->keys_of_case(decl: u32, name: String) u32 {
+    let atom: u32 = w.p.atoms->intern("${with_capital(name)}CodingKeys".bytes())
+    let keys: u32 = w.visible_type(w.nested.get(pair(decl, atom)) ?? 0, w.decl(decl).file)
+    if keys != 0 && w.decl(keys).kind == Dk.Enum {
+        return keys
+    }
+    return 0
+}
+
+fn (w: Program).key_type(said: u32) String {
+    if said == 0 {
+        return "Swift._NamedKey"
+    }
+    return "`${w.name_of(w.decl(said).name)}`"
+}
+
+// The key of a value of the case `name`, or nothing if the program's keys don't name it.
+fn (w: Program).key_of_part(said: u32, name: String, part: String) String {
+    if said == 0 {
+        return ".init(\"${part}\", \"${with_capital(name)}CodingKeys\")"
+    }
+    for x in w.p.tree.items(w.field(w.node(w.decl(said).node).c, TY_MEMBERS)) {
+        if w.node(x).kind == Nk.EnumCase {
+            for item in w.p.tree.items(w.node(x).a) {
+                if w.name_of(w.node(item).a) == part {
+                    return ".`${part}`"
+                }
+            }
+        }
+    }
+    return ""
+}
+
 // The key of a value that a case has: its label, or `_0`
 fn (w: Program).part_name(list: u32, i: usize) String {
     let label: u32 = w.node(w.p.tree.item(list, i)).a
@@ -1468,31 +1537,41 @@ fn (w: mut Program)->decode_text(decl: u32) String {
             let name: String = w.name_of(w.decl(one).name).clone()
             let list: u32 = w.node(w.decl(one).node).b
             let count: usize = w.p.tree.count(list)
+            if !keys.contains(w.decl(one).name) {
+                continue
+            }
             out->append("case .`${name}`:\n")
             if count == 0 {
                 out->append("self = .`${name}`\n")
                 continue
             }
+            let said: u32 = w->keys_of_case(decl, name)
             out->append(
-                "let n = try c.nestedContainer(keyedBy: Swift._NamedKey.self, forKey: .`${name}`)\n",
+                "let n = try c.nestedContainer(keyedBy: ${w.key_type(said)}.self, forKey: .`${name}`)\n",
             )
             out->append("self = .`${name}`(")
+            var some = false
             for i in 0..<count {
-                if i > 0 {
+                let key: String = w.key_of_part(said, name, w.part_name(list, i))
+                if key.len() == 0 {
+                    // It has a value of its own.
+                    continue
+                }
+                if some {
                     out->append(", ")
                 }
+                some = true
                 let label: u32 = w.node(w.p.tree.item(list, i)).a
                 if label != 0 && label != W_WILD {
                     out->append("${w.name_of(label)}: ")
                 }
-                let key: String = w.part_name(list, i)
                 let whole: u32 = w->type_of(one)
                 var way = "decode"
                 if w.unwrapped(w.types.param(whole, i)) != 0 {
                     way = "decodeIfPresent"
                 }
                 if !own_ways {
-                    out->append("try n._${way}(\"${key}\")")
+                    out->append("try n._${way}(${key})")
                     continue
                 }
                 var parts = ""
@@ -1507,7 +1586,7 @@ fn (w: mut Program)->decode_text(decl: u32) String {
                     }
                 }
                 out->append(
-                    "try n.${way}(Swift._${way}Type { (e: ${type}) in guard case .`${name}`(${parts}) = e else { fatalError() }; return p }, forKey: .init(\"${key}\"))",
+                    "try n.${way}(Swift._${way}Type { (e: ${type}) in guard case .`${name}`(${parts}) = e else { fatalError() }; return p }, forKey: ${key})",
                 )
             }
             out->append(")\n")
