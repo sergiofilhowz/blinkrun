@@ -269,6 +269,8 @@ pub struct World {
     // The C library is read when the first function is made: what it has gives way to what the
     // program has.
     unopened: bool,
+    // What few ask for wasn't read yet.
+    more: bool,
     opening: bool,
     // Names that are the same everywhere: their number is that of the name
     symbols: Map<u32, u32>,
@@ -344,6 +346,7 @@ pub fn World.new() World {
         cases: List<Case>.new(),
         problems: List<Failure>.new(),
         unopened: false,
+        more: false,
         opening: false,
         symbols: Map<u32, u32>.new(),
         inside: Map<u64, u32>.new(),
