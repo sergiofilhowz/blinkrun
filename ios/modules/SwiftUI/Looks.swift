@@ -177,9 +177,9 @@ struct EvenRow: Layout {
     var high: CGFloat = 31
     func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: high) }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
+        for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count, high: high + 1); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
     }
-    static func part(_ r: CGRect, _ i: Int, _ n: Int) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = (CGFloat(i) * w).rounded(.down), b = i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: 32) }
+    static func part(_ r: CGRect, _ i: Int, _ n: Int, high: CGFloat) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = (CGFloat(i) * w).rounded(.down), b = i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: high) }
 }
 struct Segments<S: Hashable, C: View>: View {
     let selection: Binding<S>, tags: [S], content: C
@@ -199,7 +199,7 @@ struct Segments<S: Hashable, C: View>: View {
         .background {
             Sketch(mirrors: true) { r, e, pen in
                 let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: high + 1))
-                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count) }, e.traits)
+                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, e.traits)
             }
         }
         .opacity(enabled ? 1 : 0.5)
