@@ -14,16 +14,22 @@ open class Stream: NSObject, @unchecked Sendable {
         public static let fileCurrentOffsetKey = Self("kCFStreamPropertyFileCurrentOffset"), dataWrittenToMemoryStreamKey = Self("kCFStreamPropertyDataWritten"), socketSecurityLevelKey = Self("kCFStreamPropertySocketSecurityLevel"), socksProxyConfigurationKey = Self("kCFStreamPropertySOCKSProxy"), networkServiceType = Self("kCFStreamNetworkServiceType")
     }
     fileprivate var state = Status.notOpen, wrong: (any Error)?, file: Int32 = -1, waits = false
-    private var loops: [(RunLoop, RunLoop.Mode)] = [], telling = false, ended = false, watcher = 0
+    private var loops: [(RunLoop, RunLoop.Mode)] = [], telling = false, due: Event = [], ended = false, watcher = 0
+    /// Who hears on a queue doesn't on a run loop.
+    var queue: DispatchQueue? { didSet { if queue != nil, state != .notOpen { tell([]) } } }
+    private var isHeard: Bool { queue != nil || !loops.isEmpty }
     open weak var delegate: (any StreamDelegate)?
     public override init() {}
     deinit { if file >= 0 { _ = _native_close(file) } }
 
     open var streamStatus: Status { state }
     open var streamError: (any Error)? { wrong }
-    open func open() { guard state == .notOpen else { return }; state = .open; begin(); tell(state == .error ? .errorOccurred : .openCompleted) }
+    open func open() { guard state == .notOpen else { return }; state = .open; begin(); if state != .opening { tell(state == .error ? .errorOccurred : .openCompleted) } }
+    /// What they both wait for came, or won't come.
+    func connected() { if state == .opening { state = .open; tell(.openCompleted) } }
+    func broke(_ e: NSError) { if state != .notOpen, state != .closed, state != .error { (state, wrong) = (.error, e); tell(.errorOccurred) } }
     open func close() {
-        loops = []
+        (loops, queue) = ([], nil)
         if watcher != 0 { _wake(watcher) }
         if file >= 0 { _ = _native_close(file); file = -1 }
         if state != .error { state = .closed }
@@ -42,13 +48,17 @@ open class Stream: NSObject, @unchecked Sendable {
     open func remove(from loop: RunLoop, forMode mode: RunLoop.Mode) { loops.removeAll { $0.0 === loop && $0.1 == mode } }
     /// What there is to do for who holds the stream, now; nil while it would have to wait.
     fileprivate var next: Event? { nil }
-    fileprivate func tell(_ first: Event) {
-        guard let (loop, mode) = loops.first, !telling else { return }
+    func tell(_ new: Event) {
+        due.formUnion(new)
+        guard isHeard, !telling else { return }
         telling = true
-        loop.perform(inModes: [mode]) { [weak self] in
+        let hear = { @Sendable [weak self] in
             guard let self else { return }
             telling = false
-            guard !loops.isEmpty else { return }
+            guard isHeard else { return }
+            let first = due
+            due = []
+            if first == [.openCompleted, .errorOccurred] { delegate?.stream(self, handle: .openCompleted); return tell(.errorOccurred) }
             if first != [] { delegate?.stream(self, handle: first) }
             if state == .error && first != .errorOccurred { delegate?.stream(self, handle: .errorOccurred); return }
             guard first == [] || first == .openCompleted, state == .open || state == .atEnd && !ended else { return }
@@ -58,15 +68,16 @@ open class Stream: NSObject, @unchecked Sendable {
             delegate?.stream(self, handle: now)
             look()
         }
+        if let queue { queue.async(execute: hear) } else { loops[0].0.perform(inModes: [loops[0].1], block: hear) }
     }
     /// Looks again when there may be something: at once, or when the other end has done its part.
     private func look() {
-        guard state == .open || state == .atEnd && !ended, !loops.isEmpty else { return }
+        guard state == .open || state == .atEnd && !ended, isHeard else { return }
         if next != nil || !waits { return tell([]) }
         guard watcher == 0 else { return }
         let events: UInt16 = self is InputStream ? 1 : 4, file = file
         watcher = _spawn { [weak self] in
-            while let s = self, s.state == .open, !s.loops.isEmpty, _look([(file, events)])[0] == 0 { _ = _waitFiles([(file, events)]) }
+            while let s = self, s.state == .open, s.isHeard, _look([(file, events)])[0] == 0 { _ = _waitFiles([(file, events)]) }
             self?.watcher = 0
             self?.tell([])
         }
@@ -77,27 +88,34 @@ open class Stream: NSObject, @unchecked Sendable {
         i?.pointee = InputStream(pipe)
         o?.pointee = OutputStream(pipe)
     }
-    open class func getStreamsToHost(withName host: String, port: Int, inputStream i: UnsafeMutablePointer<InputStream?>?, outputStream o: UnsafeMutablePointer<OutputStream?>?) { unready("Stream.getStreamsToHost") }
+    open class func getStreamsToHost(withName host: String, port: Int, inputStream i: UnsafeMutablePointer<InputStream?>?, outputStream o: UnsafeMutablePointer<OutputStream?>?) {
+        let wire = Wire(host, port)
+        i?.pointee = InputStream(wire.come, wire)
+        o?.pointee = OutputStream(wire.go, wire)
+    }
 }
 public protocol StreamDelegate: NSObjectProtocol { func stream(_ s: Stream, handle e: Stream.Event) }
 extension StreamDelegate { public func stream(_ s: Stream, handle e: Stream.Event) {} }
 
 /// What lies between two ends that know each other.
-private final class Pair {
+final class Pair {
     let room: Int
     var held: [UInt8] = [], over = false
     let reads = _Line(), writes = _Line()
     weak var input: InputStream?, output: OutputStream?
+    /// Where one of the ends is another computer: what there is to do once something was taken out or put in
+    var taken: (() -> Void)?, given: (() -> Void)?
     init(_ n: Int) { room = n }
 }
 
 open class InputStream: Stream, @unchecked Sendable {
-    private var bytes: [UInt8] = [], at = 0, path: String?, pair: Pair?
+    private var bytes: [UInt8] = [], at = 0, path: String?, pair: Pair?, wire: Wire?
     public init(data: Data) { bytes = data.array; super.init() }
     public init?(fileAtPath p: String) { path = p; super.init() }
     public init?(url: URL) { guard url.isFileURL else { return nil }; path = url.path; super.init() }
-    fileprivate init(_ p: Pair) { pair = p; super.init(); p.input = self }
+    fileprivate init(_ p: Pair, _ w: Wire? = nil) { (pair, wire) = (p, w); super.init(); p.input = self }
     fileprivate override func begin() {
+        if let wire { state = .opening; return wire.open(self) }
         guard let path else { return }
         file = _native_open(path, 0o2000000, 0)
         if file < 0 { fail(Int(-file)); return }
@@ -105,6 +123,7 @@ open class InputStream: Stream, @unchecked Sendable {
         if !s.isEmpty, Files.type(s) != Files.fileBit { waits = true }
     }
     open func read(_ to: UnsafeMutablePointer<UInt8>, maxLength n: Int) -> Int {
+        while state == .opening { wire!.opened.wait() }
         guard state == .open || state == .atEnd else { return -1 }
         if state == .atEnd { return 0 }
         var got = 0
@@ -115,6 +134,7 @@ open class InputStream: Stream, @unchecked Sendable {
             pair.held.removeFirst(got)
             pair.writes.callAll()
             pair.output?.tell([])
+            pair.taken?()
         } else if path != nil {
             if waits { _ = _waitFile(file, 1) }
             got = _native_read(file, to, n)
@@ -138,25 +158,29 @@ open class InputStream: Stream, @unchecked Sendable {
         if let pair { return !pair.held.isEmpty ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
         return hasBytesAvailable ? .hasBytesAvailable : waits ? nil : .endEncountered
     }
-    open override func close() { super.close(); pair?.reads.callAll(); pair?.over = true; pair?.writes.callAll() }
+    open override func close() { super.close(); pair?.reads.callAll(); pair?.over = true; pair?.writes.callAll(); wire?.close(self) }
+    open override func property(forKey k: PropertyKey) -> Any? { wire?.property(k) ?? super.property(forKey: k) }
+    open override func setProperty(_ v: Any?, forKey k: PropertyKey) -> Bool { wire?.set(v, k) ?? super.setProperty(v, forKey: k) }
 }
 
 open class OutputStream: Stream, @unchecked Sendable {
     private enum Goal { case memory, buffer(UnsafeMutablePointer<UInt8>, Int), path(String, Bool), pair(Pair) }
-    private let goal: Goal
+    private let goal: Goal, wire: Wire?
     private var held: [UInt8] = [], count = 0
-    public init(toMemory: ()) { goal = .memory; super.init() }
-    public init(toBuffer b: UnsafeMutablePointer<UInt8>, capacity: Int) { goal = .buffer(b, capacity); super.init() }
-    public init?(toFileAtPath p: String, append: Bool) { goal = .path(p, append); super.init() }
-    public init?(url: URL, append: Bool) { guard url.isFileURL else { return nil }; goal = .path(url.path, append); super.init() }
-    fileprivate init(_ p: Pair) { goal = .pair(p); super.init(); p.output = self }
+    public init(toMemory: ()) { (goal, wire) = (.memory, nil); super.init() }
+    public init(toBuffer b: UnsafeMutablePointer<UInt8>, capacity: Int) { (goal, wire) = (.buffer(b, capacity), nil); super.init() }
+    public init?(toFileAtPath p: String, append: Bool) { (goal, wire) = (.path(p, append), nil); super.init() }
+    public init?(url: URL, append: Bool) { guard url.isFileURL else { return nil }; (goal, wire) = (.path(url.path, append), nil); super.init() }
+    fileprivate init(_ p: Pair, _ w: Wire? = nil) { (goal, wire) = (.pair(p), w); super.init(); p.output = self }
     open class func toMemory() -> Self { self.init(toMemory: ()) }
     fileprivate override func begin() {
+        if let wire { state = .opening; return wire.open(self) }
         guard case let .path(p, append) = goal else { return }
         file = _native_open(p, 0o2000101 | (append ? 0o2000 : 0o1000), 0o666)
         if file < 0 { fail(Int(-file)) }
     }
     open func write(_ from: UnsafePointer<UInt8>, maxLength n: Int) -> Int {
+        while state == .opening { wire!.opened.wait() }
         guard state == .open else { return -1 }
         switch goal {
         case .memory: held.append(contentsOf: UnsafeBufferPointer(start: from, count: n)); return n
@@ -170,13 +194,14 @@ open class OutputStream: Stream, @unchecked Sendable {
             if r < 0 { fail(-r); return -1 }
             return r
         case .pair(let pair):
-            while pair.held.count >= pair.room, !pair.over { pair.writes.wait() }
+            while pair.held.count >= pair.room || wire?.isReady == false, !pair.over, state == .open { pair.writes.wait() }
             if state != .open { return -1 }
             if pair.over { fail(32); return -1 }
             let now = min(n, pair.room - pair.held.count)
             pair.held.append(contentsOf: UnsafeBufferPointer(start: from, count: now))
             pair.reads.callAll()
             pair.input?.tell([])
+            pair.given?()
             return now
         }
     }
@@ -184,17 +209,19 @@ open class OutputStream: Stream, @unchecked Sendable {
         guard state == .open else { return false }
         switch goal {
         case .buffer(_, let room): return count < room
-        case .pair(let p): return p.held.count < p.room && !p.over
+        case .pair(let p): return p.held.count < p.room && !p.over && wire?.isReady != false
         default: return true
         }
     }
     open override func property(forKey k: PropertyKey) -> Any? {
         if case .memory = goal, k == .dataWrittenToMemoryStreamKey { return Data(held) }
-        return super.property(forKey: k)
+        return wire?.property(k) ?? super.property(forKey: k)
     }
+    open override func setProperty(_ v: Any?, forKey k: PropertyKey) -> Bool { wire?.set(v, k) ?? super.setProperty(v, forKey: k) }
     fileprivate override var next: Event? { hasSpaceAvailable ? .hasSpaceAvailable : nil }
     open override func close() {
         super.close()
         if case .pair(let p) = goal { p.over = true; p.reads.callAll(); p.writes.callAll(); p.input?.tell([]) }
+        wire?.close(self)
     }
 }

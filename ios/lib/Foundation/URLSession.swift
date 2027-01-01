@@ -70,7 +70,7 @@ open class URLSession: NSObject, @unchecked Sendable {
     func call(_ body: @escaping () -> Void) { if let calls { calls.async(execute: body) } else { delegateQueue.addOperation(body) } }
 
     fileprivate func add(_ t: URLSessionTask) {
-        precondition(!ending && !ended, "*** Terminating app due to uncaught exception 'NSGenericException', reason: 'Task created in a session that has been invalidated'")
+        if ending || ended { _raise(.genericException, "Task created in a session that has been invalidated") }
         last += 1
         t.taskIdentifier = last
         t.session = self

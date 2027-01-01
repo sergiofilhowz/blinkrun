@@ -232,11 +232,15 @@
             if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
             watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts) } }
-            for one in all where !one.acts && !one.node.gone { one.node.settle(self) }
+            // The rows that come into sight are made before anybody hears of how far it scrolled.
+            for one in all where !one.acts && one.node is any Lazy && !one.node.gone { one.node.settle(self) }
+            if unplaced_, round < 40 { rouses = true; continue }
+            for one in all where !one.acts && !(one.node is any Lazy) && !one.node.gone { one.node.settle(self) }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             let heard = !fresh.isEmpty
             tell(all.compactMap { $0.acts && !$0.node.gone ? $0.node : nil })
+            rouses = false
             if heard { advance() }
             // Who came is told before who went.
             let left = went; went = []
@@ -246,6 +250,8 @@
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
     }
+    /// A lazy container scrolled, or its rows got their views, since anybody was told.
+    var rouses = false
     /// Of what was made together, the last is told first; what is in a tree of its own was made after all that is around it.
     private func tell(_ all: [any Settling]) {
         if all.isEmpty { return }
@@ -254,7 +260,21 @@
             for n in all { let w = Int(n.tells ? n.turns : n.wave); while waves.count <= w { waves.append([]) }; waves[w].append(n) }
             for wave in waves { for n in wave.reversed() where !n.gone { n.settle(self) } }
         }
-        if view.window != nil { return each(all) }
+        if view.window != nil {
+            guard rouses else { return each(all) }
+            // Rows that go out of sight hear it before new ones that come. Rows of a stack that come back hear it before those that go.
+            func lazy(_ n: Node) -> Node? { n.ups().dropFirst().first { $0 is any Lazy } }
+            var new: Set<ObjectIdentifier> = [], back: [any Settling] = [], gone: [any Settling] = [], others: [any Settling] = []
+            for n in all where !n.isShown && n.born == turn { if let l = lazy(n) { new.insert(ObjectIdentifier(l)) } }
+            for n in all {
+                guard let l = lazy(n) else { others.append(n); continue }
+                if n.isShown { if appears(n) { others.append(n) } else { gone.append(n) } }
+                else if l is ListNode || new.contains(ObjectIdentifier(l)) || !appears(n) { others.append(n) }
+                else { back.append(n) }
+            }
+            each(back); each(gone); each(others)
+            return
+        }
         // All goes: screens of their own before what is around them, and the rows of a list from the first on.
         var deep: [[any Settling]] = [[]]
         for n in all { var d = 0; for up in n.ups().dropFirst() where up.hosts { d += 1 }; while deep.count <= d { deep.append([]) }; deep[d].append(n) }
@@ -336,7 +356,7 @@
     /// What has nothing to show, an empty `ForEach` say, never appears.
     func appears(_ n: Node) -> Bool { !n.boxes.isEmpty && shows(n) }
     /// On the screen: its view is in a window, and if it is in a lazy stack, near what shows of it.
-    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers).map { $0.covers(n) && !$0.lingers(n) } ?? false } }
+    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { $0.folded || ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers).map { $0.covers(n) && !$0.lingers(n) } ?? false } }
     /// Who is behind another tab or screen hears that after all who came. A page that is turned hears it first.
     func goesLast(_ n: Node) -> Bool { !n.gone && n.ups().contains { ($0 as? any Covers).map { $0.covers(n) && ($0 as? any Tabbed)?.hasRow != false } ?? false } }
     /// The room that `containerRelativeFrame` is part of.

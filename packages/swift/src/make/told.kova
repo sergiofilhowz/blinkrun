@@ -224,18 +224,15 @@ fn (m: Maker).plan_call(n: lang::Node, out: mut Plan) bool {
     return true
 }
 
-// What `#expect` is given is written like this. What is thrown isn't looked at: its parts are told
-// as what nobody evaluated, after it.
-fn (m: Maker).expected_text(argument: u32) String {
-    let n: lang::Node = m.w.node(argument)
-    let value: lang::Node = m.w.node(n.b)
-    if value.kind == lang::Nk.Closure {
-        let list: u32 = m.w.node(value.b).a
-        if value.a == 0 && m.w.p.tree.count(list) == 1 {
-            return m.w.text_of(m.w.p.tree.item(list, 0)).clone()
-        }
-        return m.w.text_of(n.b).clone()
+// What `#expect` is given is written like this, and where a closure says which errors are wanted it
+// is that closure. What is thrown isn't looked at: its parts are told as what nobody evaluated,
+// after it.
+fn (m: Maker).expected_text(list: u32) String {
+    let last: lang::Node = m.w.node(m.w.p.tree.item(list, m.w.p.tree.count(list) - 1))
+    if last.a == lang::W_THROWS && m.w.p.tree.count(list) > 1 {
+        return m.w.text_of(last.b).clone()
     }
+    let n: lang::Node = m.w.node(m.w.p.tree.item(list, 0))
     let plan: Plan = m.plan_of(n.b)
     if n.a == 0 {
         return plan.texts[0].clone()
@@ -391,6 +388,13 @@ fn (m: Maker).is_literal(node: u32) bool {
 }
 
 fn (m: mut Maker)->tell_part(one: Said, at: usize, watches: []Watch, are_quiet: bool, held: Val) {
+    if one.node != 0 {
+        let type: u32 = m->type_of_node(one.node)
+        if m.kind_of(type) == lang::Kd.Function {
+            m->tell_of(lang::W_X_EXPECTED_GAP, [m->text_value("${one.text}\u{1}(Function)")])
+            return
+        }
+    }
     let text: Val = m->text_value(one.text)
     match one.from {
         From.Whole => {

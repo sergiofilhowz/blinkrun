@@ -125,8 +125,12 @@ static inline void ios_write(int32_t file, const uint8_t *from, size_t count) {
 
 static inline void ios_close(int32_t file) { close(file); }
 
-// Ends a worker and all that it started.
+// Ends a worker and all that it started. Its number can't be another's: it is a child of this program, which
+// has it until `ios_ended`.
 static inline void ios_kill(int32_t pid) { kill(-pid, SIGKILL); }
+
+// Asks a worker alone to end, for which it may say something first.
+static inline void ios_ask_to_end(int32_t pid) { kill(pid, SIGTERM); }
 
 // How a worker ended: its exit code, or 256 and its signal. Its processor time in ms, and the most memory it had in KB.
 static inline int32_t ios_ended(int32_t pid, int64_t *ms, int64_t *memory) {

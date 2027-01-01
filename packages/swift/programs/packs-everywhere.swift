@@ -1,6 +1,7 @@
 // Parameter packs: gone through, in types, in closures, given on, in places and in requirements
 import Foundation
 func say(_ n: Int) { print("-- \(n)") }
+func say<T>(_ one: T?) { print(one as Any) }
 /// One of a pack can't be changed where it is gone through; what it holds can.
 final class Walk<I: IteratorProtocol> { var i: I; init(_ i: I) { self.i = i }; func next() -> I.Element? { i.next() }; func one() throws -> I.Element { guard let x = i.next() else { throw CancellationError() }; return x } }
 enum C1 {
@@ -74,7 +75,7 @@ enum C17 {
 }
 enum C18 {
     struct Zip<each S: Sequence>: Sequence { let all: (repeat each S); init(_ s: repeat each S) { all = (repeat each s) }; struct Iterator: IteratorProtocol { let its: (repeat Walk<(each S).Iterator>); mutating func next() -> (repeat (each S).Element)? { do { return (repeat try (each its).one()) } catch { return nil } } }; func makeIterator() -> Iterator { Iterator(its: (repeat Walk((each all).makeIterator()))) } }
-    static func k() { for x in Zip([1, 2], ["a", "b"], [true, false, true]) { print(x.0, x.1, x.2) } }
+    static func k() { var it = Zip([1, 2], ["a", "b"], [true, false, true]).makeIterator(); while let x = it.next() { print(x.0, x.1, x.2) } }
 }
 enum C19 {
     static func first<each T>(_ t: (repeat each T)) -> Int { var n = 0; for _ in repeat each t { n += 1 }; return n }
@@ -144,15 +145,15 @@ enum C32 {
     static func k() { print(I(s: (1, "a")) == I(s: (1, "a")), I(s: (1, "a")) != I(s: (2, "a"))) }
 }
 enum C33 {
-    struct I<each S: Sequence> { let its: (repeat Walk<(each S).Iterator>); init(_ s: repeat each S) { its = (repeat Walk((each s).makeIterator())) }; mutating func up() { repeat print((each its).next() as Any) } }
+    struct I<each S: Sequence> { let its: (repeat Walk<(each S).Iterator>); init(_ s: repeat each S) { its = (repeat Walk((each s).makeIterator())) }; mutating func up() { repeat say((each its).next()) } }
     static func k() { var i = I([1], "a"); i.up() }
 }
 enum C34 {
-    struct I<each S: Sequence> { let its: (repeat Walk<(each S).Iterator>); init(_ s: repeat each S) { its = (repeat Walk((each s).makeIterator())) }; mutating func up() { repeat print((each its).next() as Any) } }
+    struct I<each S: Sequence> { let its: (repeat Walk<(each S).Iterator>); init(_ s: repeat each S) { its = (repeat Walk((each s).makeIterator())) }; mutating func up() { repeat say((each its).next()) } }
     static func k() { var i = I([1], "a"); i.up(); i.up() }
 }
 enum C35 {
-    struct I<each S: Sequence> { let its: (repeat Walk<(each S).Iterator>); init(_ s: repeat each S) { its = (repeat Walk((each s).makeIterator())) }; mutating func up() { repeat print((each its).next() as Any) } }
+    struct I<each S: Sequence> { let its: (repeat Walk<(each S).Iterator>); init(_ s: repeat each S) { its = (repeat Walk((each s).makeIterator())) }; mutating func up() { repeat say((each its).next()) } }
     static func k() { var i = I([1], "a"); i.up(); i.up() }
 }
 enum C36 {
@@ -164,11 +165,11 @@ enum C37 {
     static func k() { var i = I([1], "a"); print(try! i.up() as Any) }
 }
 enum C38 {
-    struct Z<each S: Sequence> { struct J { let its: (repeat Walk<(each S).Iterator>); mutating func up() { repeat print((each its).next() as Any) } }; let all: (repeat each S); func j() -> J { J(its: (repeat Walk((each all).makeIterator()))) } }
+    struct Z<each S: Sequence> { struct J { let its: (repeat Walk<(each S).Iterator>); mutating func up() { repeat say((each its).next()) } }; let all: (repeat each S); func j() -> J { J(its: (repeat Walk((each all).makeIterator()))) } }
     static func k() { var i = Z(all: ([1], "a")).j(); i.up() }
 }
 enum C39 {
-    struct Z<each S: Sequence> { struct J { let its: (repeat Walk<(each S).Iterator>); mutating func up() { repeat print((each its).next() as Any) } }; init(_ s: repeat each S) { all = (repeat each s) }; let all: (repeat each S); func j() -> J { J(its: (repeat Walk((each all).makeIterator()))) } }
+    struct Z<each S: Sequence> { struct J { let its: (repeat Walk<(each S).Iterator>); mutating func up() { repeat say((each its).next()) } }; init(_ s: repeat each S) { all = (repeat each s) }; let all: (repeat each S); func j() -> J { J(its: (repeat Walk((each all).makeIterator()))) } }
     static func k() { var i = Z([1]).j(); i.up() }
 }
 enum C40 {
