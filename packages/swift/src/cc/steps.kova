@@ -237,6 +237,7 @@ fn (w: mut World)->declare_now(one: Node) {
     if w.t.kind(type) == Kd.Vla {
         let size: Spot = w->local_spot(u32(w.t.at(type).n), T_ULONG)
         let bytes: u32 = w->read(size).v[0]
+        w->leave_last(d)
         let at: u32 = w.m.c->unary(code::Op.Reserve, code::AS_64, 0, bytes, code::AS_64)
         let home: usize = usize(w.decls[usize(d)].value)
         w.m.c->copy_to(w.m.homes[home].base, at)
@@ -244,6 +245,45 @@ fn (w: mut World)->declare_now(one: Node) {
     }
     if one.b != 0 {
         w->set_first(d, one.b)
+        return
+    }
+    // What it holds may be from an earlier round of a loop.
+    let h: Home = w.m.homes[usize(w.decls[usize(d)].value)]
+    if h.held {
+        for i in 0..<usize(h.leaves.count) {
+            w.m.c.early->push(h.v[i])
+        }
+    } else {
+        w.m.c.early->push(h.base)
+    }
+}
+
+// An array as long as it is asked for takes the place that it had when the program came by last, or
+// a loop would use up the stack.
+fn (w: mut World)->leave_last(d: u32) {
+    let mark: u32 = w.m.homes[usize(w.decls[usize(d)].value)].v[0]
+    let before: u32 = w.m.c->label()
+    let first: u32 = w.m.c->label()
+    let after: u32 = w.m.c->label()
+    w.m.c->branch(code::NOT_EQUAL, mark, w.m.c->number(0), before, first)
+    w.m.c->put(before)
+    var back: code::Ins = code::Op.GiveBack.blank()
+    back.a = mark
+    w.m.c->push(back)
+    w.m.c->jump(after)
+    w.m.c->put(first)
+    let none: u32 = w.m.c->number(0)
+    w.m.c->copy_to(mark, w.m.c->unary(code::Op.Reserve, code::AS_64, 0, none, code::AS_64))
+    w.m.c->put(after)
+    // Those that are declared after it are in what it takes now.
+    var later = false
+    for i in 0..<w.locals.len() {
+        let other: u32 = w.locals[i]
+        if later && w.t.kind(w.decls[usize(other)].type) == Kd.Vla {
+            let home: usize = usize(w.decls[usize(other)].value)
+            w.m.c->copy_to(w.m.homes[home].v[0], w.m.c->number(0))
+        }
+        later = later || other == d
     }
 }
 

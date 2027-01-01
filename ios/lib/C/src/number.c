@@ -1,0 +1,274 @@
+// Numbers out of texts, sorting, chance, and the arithmetic of `stdlib.h`
+#include "native.h"
+#include <ctype.h>
+#include <errno.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/random.h>
+
+// The digits of a whole number: `*over` says whether it didn't fit into 64 bits.
+static unsigned long digits(const char *s, char **end, int base, int *minus, int *over) {
+    const char *begin = s;
+    while (isspace((unsigned char)*s)) s++;
+    *minus = *s == '-';
+    *over = 0;
+    if (*s == '-' || *s == '+') s++;
+    if ((!base || base == 16) && *s == '0' && (s[1] | 32) == 'x' && isxdigit((unsigned char)s[2])) {
+        s += 2;
+        base = 16;
+    }
+    if (!base) base = *s == '0' ? 8 : 10;
+    unsigned long out = 0;
+    int some = 0;
+    for (;; s++, some = 1) {
+        int c = (unsigned char)*s, d;
+        if (isdigit(c)) d = c - '0';
+        else if (isalpha(c)) d = (c | 32) - 'a' + 10;
+        else break;
+        if (d >= base) break;
+        if (__builtin_mul_overflow(out, (unsigned long)base, &out)) *over = 1;
+        if (__builtin_add_overflow(out, (unsigned long)d, &out)) *over = 1;
+    }
+    if (end) *end = (char *)(some ? s : begin);
+    return out;
+}
+
+long strtol(const char *s, char **end, int base) {
+    int minus, over;
+    unsigned long x = digits(s, end, base, &minus, &over);
+    if (over || x > (unsigned long)LONG_MAX + minus) {
+        errno = ERANGE;
+        return minus ? LONG_MIN : LONG_MAX;
+    }
+    return minus ? -x : x;
+}
+
+unsigned long strtoul(const char *s, char **end, int base) {
+    int minus, over;
+    unsigned long x = digits(s, end, base, &minus, &over);
+    if (over) {
+        errno = ERANGE;
+        return ULONG_MAX;
+    }
+    return minus ? -x : x;
+}
+
+long long strtoll(const char *s, char **end, int base) { return strtol(s, end, base); }
+unsigned long long strtoull(const char *s, char **end, int base) { return strtoul(s, end, base); }
+intmax_t strtoimax(const char *s, char **end, int base) { return strtol(s, end, base); }
+uintmax_t strtoumax(const char *s, char **end, int base) { return strtoul(s, end, base); }
+int atoi(const char *s) { return (int)strtol(s, 0, 10); }
+long atol(const char *s) { return strtol(s, 0, 10); }
+long long atoll(const char *s) { return strtol(s, 0, 10); }
+
+// `0x1.8p3`, after the `0x`
+static const char *hex_float(const char *s, double *out) {
+    unsigned long bits = 0;
+    int by = 0, some = 0, point = 0, rest = 0;
+    for (;; s++) {
+        int c = (unsigned char)*s;
+        if (c == '.' && !point) {
+            point = 1;
+            continue;
+        }
+        if (!isxdigit(c)) break;
+        some = 1;
+        int d = isdigit(c) ? c - '0' : (c | 32) - 'a' + 10;
+        if (bits >> 59) {
+            // What no longer fits only matters for how it is rounded.
+            rest |= d;
+            by += 4;
+        } else {
+            bits = bits << 4 | d;
+        }
+        if (point) by -= 4;
+    }
+    if (!some) return 0;
+    if ((*s | 32) == 'p') {
+        char *end;
+        long e = strtol(s + 1, &end, 10);
+        if (end != s + 1 && !isspace((unsigned char)s[1])) {
+            by += e > 100000 ? 100000 : e < -100000 ? -100000 : (int)e;
+            s = end;
+        }
+    }
+    *out = ldexp((double)(bits | (rest != 0)), by);
+    return s;
+}
+
+static int is_word(const char *s, const char *word) { return !strncasecmp(s, word, strlen(word)); }
+
+static double real(const char *s, char **end, int single) {
+    const char *begin = s;
+    while (isspace((unsigned char)*s)) s++;
+    int minus = *s == '-';
+    if (*s == '-' || *s == '+') s++;
+    double x = 0;
+    if (is_word(s, "inf")) {
+        s += is_word(s, "infinity") ? 8 : 3;
+        x = HUGE_VAL;
+    } else if (is_word(s, "nan")) {
+        s += 3;
+        x = __builtin_nan("");
+        if (*s == '(') {
+            const char *at = s + 1;
+            while (isalnum((unsigned char)*at) || *at == '_') at++;
+            if (*at == ')') s = at + 1;
+        }
+    } else {
+        const char *hex = 0;
+        if (*s == '0' && (s[1] | 32) == 'x') hex = hex_float(s + 2, &x);
+        if (hex) {
+            s = hex;
+        } else {
+            const char *from = s;
+            int some = 0;
+            while (isdigit((unsigned char)*s)) s++, some = 1;
+            if (*s == '.') {
+                s++;
+                while (isdigit((unsigned char)*s)) s++, some = 1;
+            }
+            if (!some) {
+                if (end) *end = (char *)begin;
+                return 0;
+            }
+            if ((*s | 32) == 'e') {
+                const char *at = s + 1;
+                if (*at == '-' || *at == '+') at++;
+                if (isdigit((unsigned char)*at)) {
+                    while (isdigit((unsigned char)*at)) at++;
+                    s = at;
+                }
+            }
+            union { unsigned long bits; double x; float f; } u;
+            u.bits = __native_parse(from, s - from, single);
+            x = single ? u.f : u.x;
+            if (x == HUGE_VAL || x == 0) {
+                // Whether it was a zero: no digit of it is another one
+                int zero = 1;
+                for (const char *at = from; at < s && (*at | 32) != 'e'; at++) {
+                    if (*at >= '1' && *at <= '9') zero = 0;
+                }
+                if (!zero) errno = ERANGE;
+            }
+        }
+    }
+    if (end) *end = (char *)s;
+    return minus ? -x : x;
+}
+
+double strtod(const char *s, char **end) { return real(s, end, 0); }
+float strtof(const char *s, char **end) { return (float)real(s, end, 1); }
+long double strtold(const char *s, char **end) { return real(s, end, 0); }
+double atof(const char *s) { return real(s, 0, 0); }
+
+int abs(int x) { return x < 0 ? -x : x; }
+long labs(long x) { return x < 0 ? -x : x; }
+long long llabs(long long x) { return x < 0 ? -x : x; }
+intmax_t imaxabs(intmax_t x) { return x < 0 ? -x : x; }
+div_t div(int a, int b) { return (div_t){a / b, a % b}; }
+ldiv_t ldiv(long a, long b) { return (ldiv_t){a / b, a % b}; }
+lldiv_t lldiv(long long a, long long b) { return (lldiv_t){a / b, a % b}; }
+imaxdiv_t imaxdiv(intmax_t a, intmax_t b) { return (imaxdiv_t){a / b, a % b}; }
+
+// ---- sorting ----
+
+typedef int (*order)(const void *, const void *);
+
+void *bsearch(const void *key, const void *list, size_t count, size_t size, order compare) {
+    size_t low = 0;
+    while (low < count) {
+        size_t middle = low + (count - low) / 2;
+        const void *at = (const char *)list + middle * size;
+        int c = compare(key, at);
+        if (!c) return (void *)at;
+        if (c < 0) count = middle;
+        else low = middle + 1;
+    }
+    return 0;
+}
+
+static void merge(char *list, char *spare, size_t count, size_t size, order compare) {
+    if (count <= 6) {
+        for (size_t i = 1; i < count; i++) {
+            size_t k = i;
+            while (k && compare(list + (k - 1) * size, list + i * size) > 0) k--;
+            if (k == i) continue;
+            memcpy(spare, list + i * size, size);
+            memmove(list + (k + 1) * size, list + k * size, (i - k) * size);
+            memcpy(list + k * size, spare, size);
+        }
+        return;
+    }
+    size_t half = count / 2;
+    merge(list, spare, half, size, compare);
+    merge(list + half * size, spare, count - half, size, compare);
+    if (compare(list + (half - 1) * size, list + half * size) <= 0) return;
+    memcpy(spare, list, half * size);
+    char *a = spare, *a_end = spare + half * size, *to = list;
+    char *b = list + half * size, *b_end = list + count * size;
+    while (a < a_end && b < b_end) {
+        char **least = compare(a, b) <= 0 ? &a : &b;
+        memcpy(to, *least, size);
+        *least += size;
+        to += size;
+    }
+    memcpy(to, a, a_end - a);
+}
+
+// It keeps equal ones in their order, as that of the C library of most systems does.
+void qsort(void *list, size_t count, size_t size, order compare) {
+    if (count < 2 || !size) return;
+    size_t room = count <= 6 ? size : count / 2 * size;
+    if (room < size) room = size;
+    char near[512];
+    char *spare = room <= sizeof near ? near : malloc(room);
+    if (!spare) abort();
+    merge(list, spare, count, size, compare);
+    if (spare != near) free(spare);
+}
+
+// ---- chance ----
+
+static unsigned long seed = 1;
+
+int rand_r(unsigned *at) {
+    unsigned long x = *at;
+    x = x * 1103515245 + 12345;
+    *at = (unsigned)x;
+    return (int)((x >> 1) & 0x7fffffff);
+}
+
+long random(void) {
+    seed = seed * 6364136223846793005UL + 1442695040888963407UL;
+    return (long)(seed >> 33);
+}
+
+void srandom(unsigned x) { seed = x; }
+int rand(void) { return (int)random(); }
+void srand(unsigned x) { seed = x; }
+
+void arc4random_buf(void *to, size_t n) {
+    while (n) {
+        size_t some = n < 256 ? n : 256;
+        if (getrandom(to, some, 0) != (ssize_t)some) abort();
+        to = (char *)to + some;
+        n -= some;
+    }
+}
+
+unsigned arc4random(void) {
+    unsigned x;
+    arc4random_buf(&x, sizeof x);
+    return x;
+}
+
+unsigned arc4random_uniform(unsigned below) {
+    if (below < 2) return 0;
+    unsigned least = -below % below, x;
+    do x = arc4random(); while (x < least);
+    return x % below;
+}

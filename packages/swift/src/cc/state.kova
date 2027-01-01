@@ -193,7 +193,7 @@ fn (w: mut World)->word_statement(out: mut List<u32>) bool {
             }
             w->needs(Tk.Semi, "`;`")
         }
-        K_ASM => w->asm_statement()
+        K_ASM => w->asm_statement(mut out)
         K_U_LABEL => {
             // Labels of a block of its own; they have to be the only ones of their name.
             for !w.is(Tk.Semi) && !w.failed() {
@@ -219,7 +219,7 @@ fn (w: mut World)->word_statement(out: mut List<u32>) bool {
 }
 
 // `asm("" ::: "memory")` only keeps a compiler from moving things around.
-fn (w: mut World)->asm_statement() {
+fn (w: mut World)->asm_statement(out: mut List<u32>) {
     w.r->next()
     for w.keyword() == K_VOLATILE || w.keyword() == K_INLINE || w.keyword() == K_GOTO {
         w.r->next()
@@ -233,15 +233,44 @@ fn (w: mut World)->asm_statement() {
             return
         }
     }
-    var depth: usize = 1
-    for depth > 0 && !w.is(Tk.End) {
-        if w.is(Tk.LeftParen) {
-            depth += 1
-        } else if w.is(Tk.RightParen) {
-            depth -= 1
+    w.r->next()
+    // What is set, then what is given: one that is given in the place of one that is set is all
+    // that such a statement does.
+    var places = List<u32>.new()
+    for part in 0..<2 {
+        if !w->takes(Tk.Colon) {
+            break
         }
+        for !w.is(Tk.Colon) && !w.is(Tk.RightParen) && !w.failed() {
+            if w->takes(Tk.LeftBracket) {
+                w.r->next()
+                w->needs(Tk.RightBracket, "`]`")
+            }
+            let how: u8 = w.r.byte(usize(w.r.tok.at) + 1)
+            w->needs(Tk.Str, "where a value goes")
+            w->needs(Tk.LeftParen, "`(`")
+            let n: u32 = w->expression()
+            w->needs(Tk.RightParen, "`)`")
+            if part == 0 {
+                places->push(n)
+                if w.at(n).op != Nk.Local {
+                    // It is asked for where it is, whatever that does.
+                    let at_it: u32 = w->address_as(n, w.t->pointer(T_VOID))
+                    out->push(w->node(Nk.Expression, T_VOID, at_it, 0))
+                }
+            } else if how >= '0' && how <= '9' && usize(how - '0') < places.len() {
+                let set: u32 = w->assign(places[usize(how - '0')], n)
+                out->push(w->node(Nk.Expression, T_VOID, set, 0))
+            }
+            if !w->takes(Tk.Comma) {
+                break
+            }
+        }
+    }
+    for !w.is(Tk.RightParen) && !w.is(Tk.End) {
         w.r->next()
     }
+    w->needs(Tk.RightParen, "`)`")
     w->needs(Tk.Semi, "`;`")
 }
 
@@ -283,6 +312,9 @@ fn (w: mut World)->switch_statement(out: mut List<u32>) {
     let n: u32 = w->condition_value()
     let type: u32 = w.promoted(n)
     let value: u32 = w->convert(n, type)
+    if w.t.size(type) > 8 {
+        w->fail("not ready: `switch` over 128 bits")
+    }
     let from: usize = w.switch_from
     let held: u32 = w.switch_type
     let mark: usize = w.waiting.len()
@@ -355,6 +387,7 @@ fn (w: mut World)->declaration(out: mut List<u32>) {
         var n: Named = w->declarator(s.type)
         n.attr->join(w->attributes())
         n.attr->join(s.attr)
+        n.type = w.modal(n.type, n.attr.mode)
         w->flush_measures(mut out)
         w->declare_local(s, n, mut out)
         if !w->takes(Tk.Comma) {

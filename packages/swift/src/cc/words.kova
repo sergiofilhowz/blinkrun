@@ -240,145 +240,154 @@ pub const K_PUSH: u32 = 103
 // `pop`
 pub const K_POP: u32 = 104
 
+// `push_macro`
+pub const K_PUSH_MACRO: u32 = 105
+
+// `pop_macro`
+pub const K_POP_MACRO: u32 = 106
+
+// `alloca`
+pub const K_ALLOCA: u32 = 107
+
 // `__VA_ARGS__`
-pub const K_U_VA_ARGS: u32 = 105
+pub const K_U_VA_ARGS: u32 = 108
 
 // `__VA_OPT__`
-pub const K_U_VA_OPT: u32 = 106
+pub const K_U_VA_OPT: u32 = 109
 
 // `__LINE__`
-pub const K_U_LINE: u32 = 107
+pub const K_U_LINE: u32 = 110
 
 // `__FILE__`
-pub const K_U_FILE: u32 = 108
+pub const K_U_FILE: u32 = 111
 
 // `__COUNTER__`
-pub const K_U_COUNTER: u32 = 109
+pub const K_U_COUNTER: u32 = 112
 
 // `__DATE__`
-pub const K_U_DATE: u32 = 110
+pub const K_U_DATE: u32 = 113
 
 // `__TIME__`
-pub const K_U_TIME: u32 = 111
+pub const K_U_TIME: u32 = 114
 
 // `__INCLUDE_LEVEL__`
-pub const K_U_INCLUDE_LEVEL: u32 = 112
+pub const K_U_INCLUDE_LEVEL: u32 = 115
 
 // `__BASE_FILE__`
-pub const K_U_BASE_FILE: u32 = 113
+pub const K_U_BASE_FILE: u32 = 116
 
 // `__has_include`
-pub const K_U_HAS_INCLUDE: u32 = 114
+pub const K_U_HAS_INCLUDE: u32 = 117
 
 // `__has_include_next`
-pub const K_U_HAS_INCLUDE_NEXT: u32 = 115
+pub const K_U_HAS_INCLUDE_NEXT: u32 = 118
 
 // `__has_attribute`
-pub const K_U_HAS_ATTRIBUTE: u32 = 116
+pub const K_U_HAS_ATTRIBUTE: u32 = 119
 
 // `__has_builtin`
-pub const K_U_HAS_BUILTIN: u32 = 117
+pub const K_U_HAS_BUILTIN: u32 = 120
 
 // `__has_feature`
-pub const K_U_HAS_FEATURE: u32 = 118
+pub const K_U_HAS_FEATURE: u32 = 121
 
 // `__has_extension`
-pub const K_U_HAS_EXTENSION: u32 = 119
+pub const K_U_HAS_EXTENSION: u32 = 122
 
 // `__has_c_attribute`
-pub const K_U_HAS_C_ATTRIBUTE: u32 = 120
+pub const K_U_HAS_C_ATTRIBUTE: u32 = 123
 
 // `__has_declspec_attribute`
-pub const K_U_HAS_DECLSPEC_ATTRIBUTE: u32 = 121
+pub const K_U_HAS_DECLSPEC_ATTRIBUTE: u32 = 124
 
 // `_Pragma`
-pub const K_X_PRAGMA: u32 = 122
+pub const K_X_PRAGMA: u32 = 125
 
 // `__func__`
-pub const K_U_FUNC: u32 = 123
+pub const K_U_FUNC: u32 = 126
 
 // `__FUNCTION__`
-pub const K_U_FUNCTION: u32 = 124
+pub const K_U_FUNCTION: u32 = 127
 
 // `__PRETTY_FUNCTION__`
-pub const K_U_PRETTY_FUNCTION: u32 = 125
+pub const K_U_PRETTY_FUNCTION: u32 = 128
 
 // `main`
-pub const K_MAIN: u32 = 126
+pub const K_MAIN: u32 = 129
 
 // `true`
-pub const K_TRUE: u32 = 127
+pub const K_TRUE: u32 = 130
 
 // `false`
-pub const K_FALSE: u32 = 128
+pub const K_FALSE: u32 = 131
 
 // `bool`
-pub const K_BOOL: u32 = 129
+pub const K_BOOL: u32 = 132
 
 // `packed`
-pub const K_PACKED: u32 = 130
+pub const K_PACKED: u32 = 133
 
 // `aligned`
-pub const K_ALIGNED: u32 = 131
+pub const K_ALIGNED: u32 = 134
 
 // `always_inline`
-pub const K_ALWAYS_INLINE: u32 = 132
+pub const K_ALWAYS_INLINE: u32 = 135
 
 // `noinline`
-pub const K_NOINLINE: u32 = 133
+pub const K_NOINLINE: u32 = 136
 
 // `noreturn`
-pub const K_NORETURN: u32 = 134
+pub const K_NORETURN: u32 = 137
 
 // `constructor`
-pub const K_CONSTRUCTOR: u32 = 135
+pub const K_CONSTRUCTOR: u32 = 138
 
 // `destructor`
-pub const K_DESTRUCTOR: u32 = 136
+pub const K_DESTRUCTOR: u32 = 139
 
 // `cleanup`
-pub const K_CLEANUP: u32 = 137
+pub const K_CLEANUP: u32 = 140
 
 // `enum_extensibility`
-pub const K_ENUM_EXTENSIBILITY: u32 = 138
+pub const K_ENUM_EXTENSIBILITY: u32 = 141
 
 // `flag_enum`
-pub const K_FLAG_ENUM: u32 = 139
+pub const K_FLAG_ENUM: u32 = 142
 
 // `swift_name`
-pub const K_SWIFT_NAME: u32 = 140
+pub const K_SWIFT_NAME: u32 = 143
 
 // `unavailable`
-pub const K_UNAVAILABLE: u32 = 141
+pub const K_UNAVAILABLE: u32 = 144
 
 // `mode`
-pub const K_MODE: u32 = 142
+pub const K_MODE: u32 = 145
 
 // `NULL`
-pub const K_NULL: u32 = 143
+pub const K_NULL: u32 = 146
 
 // `__builtin_expect`
-pub const K_U_BUILTIN_EXPECT: u32 = 144
+pub const K_U_BUILTIN_EXPECT: u32 = 147
 
 // `__builtin_constant_p`
-pub const K_U_BUILTIN_CONSTANT_P: u32 = 145
+pub const K_U_BUILTIN_CONSTANT_P: u32 = 148
 
 // `__builtin_va_start`
-pub const K_U_BUILTIN_VA_START: u32 = 146
+pub const K_U_BUILTIN_VA_START: u32 = 149
 
 // `__builtin_va_end`
-pub const K_U_BUILTIN_VA_END: u32 = 147
+pub const K_U_BUILTIN_VA_END: u32 = 150
 
 // `__builtin_va_copy`
-pub const K_U_BUILTIN_VA_COPY: u32 = 148
+pub const K_U_BUILTIN_VA_COPY: u32 = 151
 
 // `__builtin_unreachable`
-pub const K_U_BUILTIN_UNREACHABLE: u32 = 149
+pub const K_U_BUILTIN_UNREACHABLE: u32 = 152
 
 // `__builtin_alloca`
-pub const K_U_BUILTIN_ALLOCA: u32 = 150
+pub const K_U_BUILTIN_ALLOCA: u32 = 153
 
-const WORD_COUNT: usize = 150
+const WORD_COUNT: usize = 153
 
 // Up to this one a name is a keyword.
 pub const LAST_KEYWORD: u32 = 83
@@ -576,6 +585,9 @@ const WORDS: [WORD_COUNT]String = [
     "pack",
     "push",
     "pop",
+    "push_macro",
+    "pop_macro",
+    "alloca",
     "__VA_ARGS__",
     "__VA_OPT__",
     "__LINE__",

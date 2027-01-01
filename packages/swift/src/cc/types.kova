@@ -534,6 +534,7 @@ struct Part {
     align: u32,
     bits: u8,
     is_bits: bool,
+    tight: bool,
 }
 
 // Gives each field its place, as the System V ABI for x86-64 has it. `most`: no field is aligned by
@@ -551,11 +552,15 @@ fn (t: mut Types)->lay(id: u32, parts: []Part, tight: bool, most: u32, least: u3
     for i, p in parts {
         let bytes: u64 = t.size(p.type)
         var one: u32 = t.align(p.type)
-        if tight {
+        if tight || p.tight {
             one = 1
         }
         if most != 0 {
             one = math::min(one, most)
+        }
+        if bytes > 0x7FFF_FFFF {
+            // Larger than anything here can be: it isn't complete.
+            return
         }
         one = math::max(one, p.align)
         if union {
@@ -573,12 +578,13 @@ fn (t: mut Types)->lay(id: u32, parts: []Part, tight: bool, most: u32, least: u3
                 )
                 continue
             }
-            if !tight && at / unit != (at + u64(p.bits) - 1) / unit {
+            let close: bool = tight || p.tight
+            if !close && at / unit != (at + u64(p.bits) - 1) / unit {
                 at = align_up(at, unit)
             }
             // In the unit of its type, or in tight ones from the byte it begins in
             var from: u64 = at / unit * bytes
-            if tight {
+            if close {
                 from = at / 8
             }
             t.fields->push(

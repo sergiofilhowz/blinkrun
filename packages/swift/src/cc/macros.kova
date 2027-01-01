@@ -122,6 +122,8 @@ pub struct Reader {
     pub files: List<File>,
     known: Map<String, u32>,
     pub from_disk: bool,
+    // The folder of the C library, whose headers are found last
+    library: String,
     macros: List<Macro>,
     // What macros stand for
     bodies: List<Token>,
@@ -171,6 +173,8 @@ pub struct Reader {
     pub failure: ?Failure,
     // Bodies that came out of macros
     saved: List<Token>,
+    // What `#pragma push_macro` has put aside: a name, and the macro
+    pushed: List<[2]u32>,
     // `#pragma pack`: fields are aligned by no more than this, or 0
     pack: u32,
     packs: List<u32>,
@@ -188,6 +192,7 @@ fn Reader.new() Reader {
         files: List<File>.new(),
         known: Map<String, u32>.new(),
         from_disk: true,
+        library: "",
         macros: List<Macro>.new(),
         bodies: List<Token>.new(),
         chunks: List<Chunk>.new(),
@@ -226,6 +231,7 @@ fn Reader.new() Reader {
         counter: 0,
         failure: null,
         saved: List<Token>.new(),
+        pushed: List<[2]u32>.new(),
         pack: 0,
         packs: List<u32>.new(),
     }
@@ -468,6 +474,9 @@ fn (r: mut Reader)->find_file(name: String, quoted: bool, after: bool) u32 {
         if file != NO_FILE {
             return file
         }
+    }
+    if r.library.len() > 0 {
+        return r->file_at("${r.library}/include/${name}")
     }
     return NO_FILE
 }
@@ -750,7 +759,7 @@ fn (r: mut Reader)->directive() {
             K_DEFINE => r->define()
             K_UNDEF => {
                 let name: Token = r->lex()
-                if name.kind == Tk.Name && r.names.macros[usize(name.name)] != 0 {
+                if name.kind == Tk.Name {
                     r->note(name.name, Mk.Undef, r.at)
                 }
             }
@@ -795,6 +804,11 @@ fn (r: mut Reader)->directive() {
                     r->note(r->once_mark(r.file), Mk.Define, r.at)
                 } else if what.kind == Tk.Name && what.name == K_PACK {
                     r->pragma_pack()
+                } else if what.kind == Tk.Name && what.name == K_PUSH_MACRO {
+                    let name: u32 = r->name_in_quotes()
+                    r.pushed->push([name, r->macro_of(name)])
+                } else if what.kind == Tk.Name && what.name == K_POP_MACRO {
+                    r->pop_macro(r->name_in_quotes())
                 }
             }
             _ => {}
@@ -1023,6 +1037,30 @@ fn (r: mut Reader)->prepare(m: u32) {
     r.limit = limit
     r.fresh = fresh
     r.in_line = in_line
+}
+
+// `("NAME")`
+fn (r: mut Reader)->name_in_quotes() u32 {
+    r->lex()
+    let t: Token = r->lex()
+    if t.kind != Tk.Str {
+        return 0
+    }
+    let said: String = String.over(r.src[(usize(t.at) + 1)..<(usize(t.end) - 1)]).clone()
+    return r.names->intern(said)
+}
+
+fn (r: mut Reader)->pop_macro(name: u32) {
+    for i in 0..<r.pushed.len() {
+        let k: usize = r.pushed.len() - 1 - i
+        if r.pushed[k][0] != name {
+            continue
+        }
+        let was: Macro = r.macros[usize(r.pushed[k][1])]
+        r.pushed->remove_at(k)
+        r->note(name, was.kind, usize(was.at))
+        return
+    }
 }
 
 // `#pragma pack(push, 4)`, `(4)`, `(pop)`, `()`
@@ -1868,18 +1906,16 @@ fn (r: mut Reader)->pass_later(list: bool) Later {
         r->next()
         match r.tok.kind {
             Tk.LeftBrace, Tk.LeftParen, Tk.LeftBracket => depth += 1
-            Tk.RightBrace, Tk.RightParen, Tk.RightBracket => {
-                depth -= 1
-                if depth == 0 && !list {
-                    break
-                }
-            }
+            Tk.RightBrace, Tk.RightParen, Tk.RightBracket => depth -= 1
             Tk.End => break
             _ => {}
         }
         var t: Token = r.tok
         t.flags |= PLAIN
         r.saved->push(t)
+        if depth == 0 && !list {
+            break
+        }
     }
     let to: u32 = u32(r.saved.len())
     return Later{ at: from, chunk: r.chunk, time: r.now - r.start, end: to }

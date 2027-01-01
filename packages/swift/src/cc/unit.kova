@@ -29,7 +29,7 @@ pub fn (w: mut World)->add_config(paths: []String, defines: []String) u32 {
 }
 
 // What every program finds defined
-const PREDEFINED: [84]String = [
+const PREDEFINED: [146]String = [
     "__STDC__ 1",
     "__STDC_VERSION__ 201710L",
     "__STDC_HOSTED__ 1",
@@ -58,8 +58,6 @@ const PREDEFINED: [84]String = [
     "__amd64__ 1",
     "_LP64 1",
     "__LP64__ 1",
-    "__SSE__ 1",
-    "__SSE2__ 1",
     "__CHAR_BIT__ 8",
     "__BYTE_ORDER__ 1234",
     "__ORDER_LITTLE_ENDIAN__ 1234",
@@ -96,6 +94,38 @@ const PREDEFINED: [84]String = [
     "__UINT16_TYPE__ unsigned short",
     "__UINT32_TYPE__ unsigned int",
     "__UINT64_TYPE__ unsigned long",
+    "__INT_LEAST8_TYPE__ signed char",
+    "__INT_LEAST16_TYPE__ short",
+    "__INT_LEAST32_TYPE__ int",
+    "__INT_LEAST64_TYPE__ long",
+    "__UINT_LEAST8_TYPE__ unsigned char",
+    "__UINT_LEAST16_TYPE__ unsigned short",
+    "__UINT_LEAST32_TYPE__ unsigned int",
+    "__UINT_LEAST64_TYPE__ unsigned long",
+    "__INT_FAST8_TYPE__ signed char",
+    "__INT_FAST16_TYPE__ short",
+    "__INT_FAST32_TYPE__ int",
+    "__INT_FAST64_TYPE__ long",
+    "__UINT_FAST8_TYPE__ unsigned char",
+    "__UINT_FAST16_TYPE__ unsigned short",
+    "__UINT_FAST32_TYPE__ unsigned int",
+    "__UINT_FAST64_TYPE__ unsigned long",
+    "__INT8_MAX__ 127",
+    "__INT16_MAX__ 32767",
+    "__INT32_MAX__ 2147483647",
+    "__INT64_MAX__ 9223372036854775807L",
+    "__UINT8_MAX__ 255",
+    "__UINT16_MAX__ 65535",
+    "__UINT32_MAX__ 4294967295U",
+    "__UINT64_MAX__ 18446744073709551615UL",
+    "__INTMAX_MAX__ 9223372036854775807L",
+    "__UINTMAX_MAX__ 18446744073709551615UL",
+    "__INTPTR_MAX__ 9223372036854775807L",
+    "__UINTPTR_MAX__ 18446744073709551615UL",
+    "__PTRDIFF_MAX__ 9223372036854775807L",
+    "__WCHAR_MAX__ 2147483647",
+    "__INT64_C(c) c##L",
+    "__UINT64_C(c) c##UL",
     "__SCHAR_MAX__ 127",
     "__SHRT_MAX__ 32767",
     "__INT_MAX__ 2147483647",
@@ -113,8 +143,83 @@ const PREDEFINED: [84]String = [
     "__ATOMIC_ACQ_REL 4",
     "__ATOMIC_SEQ_CST 5",
     "__FLT_EVAL_METHOD__ 0",
+    "__FLT_RADIX__ 2",
+    "__FLT_MANT_DIG__ 24",
+    "__FLT_DIG__ 6",
+    "__FLT_MIN_EXP__ (-125)",
+    "__FLT_MAX_EXP__ 128",
+    "__FLT_MIN_10_EXP__ (-37)",
+    "__FLT_MAX_10_EXP__ 38",
+    "__FLT_MAX__ 3.40282347e+38F",
+    "__FLT_MIN__ 1.17549435e-38F",
+    "__FLT_EPSILON__ 1.19209290e-7F",
+    "__FLT_DENORM_MIN__ 1.40129846e-45F",
+    "__DBL_MANT_DIG__ 53",
+    "__DBL_DIG__ 15",
+    "__DBL_MIN_EXP__ (-1021)",
+    "__DBL_MAX_EXP__ 1024",
+    "__DBL_MIN_10_EXP__ (-307)",
+    "__DBL_MAX_10_EXP__ 308",
+    "__DBL_MAX__ 1.7976931348623157e+308",
+    "__DBL_MIN__ 2.2250738585072014e-308",
+    "__DBL_EPSILON__ 2.2204460492503131e-16",
+    "__DBL_DENORM_MIN__ 4.9406564584124654e-324",
+    "__LDBL_MANT_DIG__ 53",
+    "__LDBL_DIG__ 15",
+    "__LDBL_MIN_EXP__ (-1021)",
+    "__LDBL_MAX_EXP__ 1024",
+    "__LDBL_MIN_10_EXP__ (-307)",
+    "__LDBL_MAX_10_EXP__ 308",
+    "__LDBL_MAX__ 1.7976931348623157e+308L",
+    "__LDBL_MIN__ 2.2250738585072014e-308L",
+    "__LDBL_EPSILON__ 2.2204460492503131e-16L",
+    "__DECIMAL_DIG__ 17",
+    "__FINITE_MATH_ONLY__ 0",
     "__USER_LABEL_PREFIX__",
 ]
+
+// The folder with the headers and sources of the C library. Programs are read after this.
+pub fn (w: mut World)->use_library(folder: String) {
+    w.r.library = folder.clone()
+    w.unopened = true
+}
+
+// The files of the library, in `src`
+const LIBRARY: [16]String = [
+    "start",
+    "memory",
+    "string",
+    "ctype",
+    "number",
+    "format",
+    "stdio",
+    "math",
+    "wide",
+    "time",
+    "system",
+    "socket",
+    "signal",
+    "thread",
+    "fts",
+    "wchar",
+]
+
+// Reads what the library declares, once somebody may call it.
+fn (w: mut World)->open_library() {
+    if !w.unopened {
+        return
+    }
+    w.unopened = false
+    w.opening = true
+    let folder: String = w.r.library.clone()
+    let config: u32 = w->add_config(["${folder}/src"], ["_GNU_SOURCE"])
+    for name in LIBRARY {
+        if !w->read_unit("${folder}/src/${name}.c", config) {
+            panic("the C library isn't at ${folder}")
+        }
+    }
+    w.opening = false
+}
 
 // Reads the declarations of a file; false if there is none. What is wrong with it goes to
 // `problems`.

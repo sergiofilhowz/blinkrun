@@ -48,7 +48,7 @@ pub struct Runner {
 
 const ASK_EXIT: i64 = run::ASK_FIRST
 
-const ASK_UNREADY: i64 = run::ASK_FIRST + 1
+const ASK_FAIL: i64 = run::ASK_FIRST + 1
 
 pub fn Runner.new(w: own cc::World) Runner {
     let shared: u64 = raw::pages(run::STATE_BYTES, false)
@@ -92,11 +92,11 @@ fn (r: mut Runner)->native(name: String, at: u64) {
 fn (r: mut Runner)->name_natives() {
     var next: u64 = r.next
     let exit: u64 = r.ways.ask_function(ASK_EXIT, mut next)
-    let unready: u64 = r.ways.ask_function(ASK_UNREADY, mut next)
+    let fail: u64 = r.ways.ask_function(ASK_FAIL, mut next)
     let jumps: cc::Jumps = cc::make_jumps(mut next)
     r.next = next
     r->native("__native_exit", exit)
-    r->native("__native_unready", unready)
+    r->native("__native_fail", fail)
     r->native("setjmp", jumps.set)
     r->native("_setjmp", jumps.set)
     r->native("longjmp", jumps.go)
@@ -231,9 +231,9 @@ fn (r: mut Runner)->answer(io: std::Io) !std::IoError {
             r.over = true
             r.code = u8(asked(0) & 0xFF)
         }
-        ASK_UNREADY => {
-            try r->fail("not ready: ${text_at(asked(0))}", r.node_of_caller(), io)
-            r.code = 86
+        ASK_FAIL => {
+            try r->fail(text_at(asked(0)), r.node_of_caller(), io)
+            r.code = u8(asked(1) & 0xFF)
         }
         _ => {
             r.over = true

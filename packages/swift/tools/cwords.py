@@ -10,7 +10,7 @@ asm|__asm|__asm__ __attribute__|__attribute typeof|__typeof|__typeof__ __extensi
 _Null_unspecified|__null_unspecified __builtin_va_list __builtin_va_arg __builtin_offsetof|offsetof __builtin_types_compatible_p __builtin_choose_expr
 """.split()
 NAMES = """
-define undef include include_next import ifdef ifndef elif elifdef elifndef endif error warning pragma line ident defined once pack push pop
+define undef include include_next import ifdef ifndef elif elifdef elifndef endif error warning pragma line ident defined once pack push pop push_macro pop_macro alloca
 __VA_ARGS__ __VA_OPT__ __LINE__ __FILE__ __COUNTER__ __DATE__ __TIME__ __INCLUDE_LEVEL__ __BASE_FILE__ __has_include __has_include_next __has_attribute __has_builtin
 __has_feature __has_extension __has_c_attribute __has_declspec_attribute _Pragma __func__ __FUNCTION__ __PRETTY_FUNCTION__ main true false bool
 packed aligned always_inline noinline noreturn constructor destructor cleanup enum_extensibility flag_enum swift_name unavailable mode NULL

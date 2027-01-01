@@ -55,6 +55,7 @@ enum Bk implements std::Equality {
     IsFinite,
     Signbit,
     IsUnordered,
+    IsOrderedOther,
     IsLess,
     IsLessEqual,
     IsGreater,
@@ -102,7 +103,7 @@ fn builtin_named(name: String) Bk {
         "__builtin_unreachable" => return Bk.Unreachable
         "__builtin_trap", "__builtin_debugtrap", "__builtin_abort" => return Bk.Trap
         "__builtin_alloca" => return Bk.Alloca
-        "__builtin_frame_address" => return Bk.FrameAddress
+        "__builtin_frame_address", "__builtin_return_address" => return Bk.FrameAddress
         "__builtin_va_start" => return Bk.VaStart
         "__builtin_va_end" => return Bk.VaEnd
         "__builtin_va_copy" => return Bk.VaCopy
@@ -147,18 +148,21 @@ fn builtin_named(name: String) Bk {
         "__builtin_umul_overflow",
         "__builtin_umull_overflow",
         "__builtin_umulll_overflow" => return Bk.MultiplyOver
-        "__builtin_isnan", "__builtin_isnanf" => return Bk.IsNan
-        "__builtin_isinf", "__builtin_isinff" => return Bk.IsInfinite
-        "__builtin_isfinite" => return Bk.IsFinite
+        "__builtin_isnan", "__builtin_isnanf", "__builtin_isnanl" => return Bk.IsNan
+        "__builtin_isinf", "__builtin_isinff", "__builtin_isinfl" => return Bk.IsInfinite
+        "__builtin_isfinite", "__builtin_finite", "__builtin_finitef" => return Bk.IsFinite
         "__builtin_signbit", "__builtin_signbitf", "__builtin_signbitl" => return Bk.Signbit
         "__builtin_isunordered" => return Bk.IsUnordered
+        "__builtin_islessgreater" => return Bk.IsOrderedOther
         "__builtin_isless" => return Bk.IsLess
         "__builtin_islessequal" => return Bk.IsLessEqual
         "__builtin_isgreater" => return Bk.IsGreater
         "__builtin_isgreaterequal" => return Bk.IsGreaterEqual
-        "__builtin_inf", "__builtin_huge_val", "__builtin_infl" => return Bk.Infinity
+        "__builtin_inf", "__builtin_huge_val", "__builtin_infl", "__builtin_huge_vall" => {
+            return Bk.Infinity
+        }
         "__builtin_inff", "__builtin_huge_valf" => return Bk.InfinitySingle
-        "__builtin_nan" => return Bk.Nan
+        "__builtin_nan", "__builtin_nanl" => return Bk.Nan
         "__builtin_nanf" => return Bk.NanSingle
         "__atomic_load_n", "__c11_atomic_load" => return Bk.Load
         "__atomic_load" => return Bk.LoadTo
@@ -281,7 +285,8 @@ fn (bk: Bk).least() usize {
         Bk.FetchAdd, Bk.FetchSubtract, Bk.FetchAnd, Bk.FetchOr, Bk.FetchXor => return 2
         Bk.FetchNand, Bk.AddFetch, Bk.SubtractFetch, Bk.AndFetch, Bk.OrFetch => return 2
         Bk.XorFetch, Bk.NandFetch => return 2
-        Bk.IsUnordered, Bk.IsLess, Bk.IsLessEqual, Bk.IsGreater, Bk.IsGreaterEqual => return 2
+        Bk.IsUnordered, Bk.IsOrderedOther => return 2
+        Bk.IsLess, Bk.IsLessEqual, Bk.IsGreater, Bk.IsGreaterEqual => return 2
         _ => return 1
     }
 }
@@ -296,9 +301,23 @@ fn (w: mut World)->builtin_with(bk: Bk, given: List<u32>) u32 {
         b = given[1]
     }
     match bk {
-        Bk.Expect => return w->convert(a, T_LONG)
+        Bk.Expect => {
+            let value: u32 = w->convert(a, T_LONG)
+            if !w.does_something(b) {
+                return value
+            }
+            let held: u32 = w->hidden_local(T_LONG)
+            let set: u32 = w->assign(held, value)
+            return w->node(Nk.Comma, T_LONG, w->node(Nk.Comma, T_LONG, set, b), held)
+        }
         Bk.First => return a
-        Bk.Nothing, Bk.VaEnd => return w->number(0, T_INT)
+        Bk.Nothing, Bk.VaEnd => {
+            let nothing: u32 = w->number(0, T_INT)
+            if a == 0 || !w.does_something(a) {
+                return nothing
+            }
+            return w->node(Nk.Comma, T_INT, a, nothing)
+        }
         Bk.Unreachable, Bk.Trap => return w->node(Nk.Stop, T_VOID, 0, 0)
         Bk.Alloca => return w->node(Nk.Reserve, w.t->pointer(T_VOID), w->convert(a, T_ULONG), 0)
         Bk.FrameAddress => return w->node(Nk.FrameAddress, w.t->pointer(T_VOID), 0, 0)
@@ -357,7 +376,7 @@ fn (w: mut World)->builtin_with(bk: Bk, given: List<u32>) u32 {
         Bk.IsLessEqual => return w->binary(Nk.LessEqual, a, b)
         Bk.IsGreater => return w->binary(Nk.Greater, a, b)
         Bk.IsGreaterEqual => return w->binary(Nk.GreaterEqual, a, b)
-        Bk.IsNan, Bk.IsInfinite, Bk.IsFinite, Bk.Signbit, Bk.IsUnordered => {
+        Bk.IsNan, Bk.IsInfinite, Bk.IsFinite, Bk.Signbit, Bk.IsUnordered, Bk.IsOrderedOther => {
             return w->about_real(bk, a, b)
         }
         Bk.Infinity => return w->real(f64.INF, T_DOUBLE)
@@ -365,6 +384,17 @@ fn (w: mut World)->builtin_with(bk: Bk, given: List<u32>) u32 {
         Bk.Nan => return w->node_with(Nk.Real, T_DOUBLE, 0, 0, 0, 0x7FF8000000000000)
         Bk.NanSingle => return w->node_with(Nk.Real, T_FLOAT, 0, 0, 0, 0x7FF8000000000000)
         _ => return w->shared(bk, given)
+    }
+}
+
+// Whether a value isn't only asked for
+fn (w: World).does_something(n: u32) bool {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.Num, Nk.Real, Nk.Text, Nk.Local, Nk.Global, Nk.Function => return false
+        Nk.Deref, Nk.Member, Nk.AddressOf, Nk.Cast => return w.does_something(one.a)
+        Nk.Step, Nk.Add, Nk.Subtract => return w.does_something(one.a) || w.does_something(one.b)
+        _ => return true
     }
 }
 
@@ -418,7 +448,7 @@ fn (w: mut World)->overflowing(op: Nk, given: List<u32>) u32 {
 fn (w: mut World)->about_real(bk: Bk, x: u32, y: u32) u32 {
     // Of a value that is computed once
     var type: u32 = T_DOUBLE
-    if w.t.bare(w.type_of(x)) == T_FLOAT {
+    if w.t.bare(w.type_of(x)) == T_FLOAT && (y == 0 || w.t.bare(w.type_of(y)) == T_FLOAT) {
         type = T_FLOAT
     }
     let held: u32 = w->hidden_local(type)
@@ -426,8 +456,15 @@ fn (w: mut World)->about_real(bk: Bk, x: u32, y: u32) u32 {
     var out: u32 = 0
     match bk {
         Bk.IsNan => out = w->node(Nk.NotEqual, T_INT, held, held)
+        Bk.IsOrderedOther => {
+            let other: u32 = w->hidden_local(type)
+            let also: u32 = w->assign(other, y)
+            let a: u32 = w->node(Nk.Less, T_INT, held, other)
+            let b: u32 = w->node(Nk.Greater, T_INT, held, other)
+            out = w->node(Nk.Comma, T_INT, also, w->binary(Nk.Or, a, b))
+        }
         Bk.IsUnordered => {
-            let other: u32 = w->hidden_local(T_DOUBLE)
+            let other: u32 = w->hidden_local(type)
             let also: u32 = w->assign(other, y)
             let a: u32 = w->node(Nk.NotEqual, T_INT, held, held)
             let b: u32 = w->node(Nk.NotEqual, T_INT, other, other)

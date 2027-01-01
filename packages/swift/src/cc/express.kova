@@ -1061,6 +1061,10 @@ fn (w: mut World)->text_from(from: u32, size: u32, type: u32) u32 {
 fn (w: mut World)->named_value() u32 {
     let name: u32 = w.r.tok.name
     let d: u32 = w->find(name)
+    if name == K_ALLOCA && (d == 0 || w.decls[usize(d)].kind == Dk.Function) {
+        w.r->next()
+        return w->builtin(Bk.Alloca)
+    }
     if d == 0 {
         if name == K_U_FUNC || name == K_U_FUNCTION || name == K_U_PRETTY_FUNCTION {
             w.r->next()
@@ -1078,6 +1082,17 @@ fn (w: mut World)->named_value() u32 {
         if plain != null {
             w.r->next()
             return plain
+        }
+        if w.r->peek() == Tk.LeftParen {
+            // As C was once: whatever it takes, it gives an `int`.
+            var id: u32 = w.symbols.get(name) ?? 0
+            if id == 0 {
+                id = u32(w.decls.len())
+                let type: u32 = w.t->function(T_INT, [], false, true)
+                w.decls->push(Decl.blank(Dk.Function, name, type, w.r.place))
+            }
+            w.r->next()
+            return w->node(Nk.Function, w.decls[usize(id)].type, id, 0)
         }
         w->fail("there is no `${w.r.names.name(name)}`")
         return 0
@@ -1115,7 +1130,11 @@ fn (w: mut World)->library_name(name: u32) ?u32 {
     if !said.starts_with("__builtin_") {
         return null
     }
-    let d: u32 = w->find_outside(w.r.names->intern(said[10..].clone()))
+    let plain: u32 = w.r.names->intern(said[10..].clone())
+    var d: u32 = w->find_outside(plain)
+    if d == 0 {
+        d = w.symbols.get(plain) ?? 0
+    }
     if w.decls[usize(d)].kind != Dk.Function {
         return null
     }
@@ -1161,7 +1180,7 @@ fn (w: mut World)->word_value() u32 {
             w->needs(Tk.Comma, "`,`")
             let b: u32 = w->type_name()
             w->needs(Tk.RightParen, "`)`")
-            return w->number(i64(w.t.bare(a) == w.t.bare(b)), T_INT)
+            return w->number(i64(w.goes_as(a, b)), T_INT)
         }
         K_U_BUILTIN_CHOOSE_EXPR => {
             w.r->next()
@@ -1182,6 +1201,21 @@ fn (w: mut World)->word_value() u32 {
             return 0
         }
     }
+}
+
+// Whether two types are the same, or one says only less than the other
+fn (w: World).goes_as(a: u32, b: u32) bool {
+    let x: u32 = w.t.bare(a)
+    let y: u32 = w.t.bare(b)
+    if x == y {
+        return true
+    }
+    let one: Ty = w.t.at(x)
+    let two: Ty = w.t.at(y)
+    if one.kind != Kd.Array || two.kind != Kd.Array {
+        return false
+    }
+    return (one.open || two.open || one.n == two.n) && w.goes_as(one.a, two.a)
 }
 
 fn (w: mut World)->generic() u32 {

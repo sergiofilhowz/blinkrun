@@ -683,7 +683,7 @@ fn (w: mut World)->hand_more(list: u32) u32 {
         let type: u32 = w.type_of(w.items(list)[i])
         let s = Spot{ home: 0, base: w.m.block, at: at, type: w.t.bare(type), field: 0 }
         let v: Val = values[i]
-        if v.count == 1 && w.t.width(type) < code::AS_F64 {
+        if v.count == 1 && w.m.c.kinds[usize(v.v[0])] == code::AS_64 {
             // A whole word, whatever is read of it
             w.m.c->store(code::AS_64, w.m.block, at, v.v[0])
         } else {

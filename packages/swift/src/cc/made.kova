@@ -45,6 +45,8 @@ struct Made {
     targets: List<u32>,
     // The declaration that stands for the function, for messages
     is: u32,
+    // How many declarations stay when the function is made
+    told: usize,
 }
 
 // Where a local is
@@ -74,6 +76,7 @@ fn Made.new() Made {
         block_size: 0,
         targets: List<u32>.new(),
         is: 0,
+        told: 0,
     }
 }
 
@@ -104,6 +107,10 @@ fn (w: World).meant(id: u32) u32 {
 pub fn (w: mut World)->number_of(id: u32) u32 {
     let d: usize = usize(w.meant(id))
     if w.decls[d].value == 0 {
+        if d >= w.m.told {
+            // Said for the first time in the function that is being made
+            w.m.told = w.decls.len()
+        }
         w.m.functions->push(u32(d))
         w.decls[d].value = i64(w.m.functions.len())
     }
@@ -134,6 +141,7 @@ pub fn (w: World).function_name(number: u32) String {
 
 // The number of the function that other files know by a name
 pub fn (w: mut World)->function_named(name: String) ?u32 {
+    w->open_library()
     let id: ?u32 = w.symbols.get(w.r.names->intern(name))
     if id == null || w.decls[usize(id)].kind != Dk.Function {
         return null
@@ -237,12 +245,13 @@ fn (w: mut World)->not_ready(what: String) {
 // Makes the machine code of function `number`, which will stand at `at`: it is in `code_made()`
 // then. If that can't be, `null`-less: says why.
 pub fn (w: mut World)->make(number: u32, at: u64) ?String {
+    w->open_library()
     let id: u32 = w.m.functions[usize(number)]
     let name: String = w.r.names.name(w.decls[usize(id)].name).clone()
     if (w.decls[usize(id)].flags & D_DEFINED) == 0 {
         return "not ready: the function `${name}` of the C library"
     }
-    let decls: usize = w.decls.len()
+    w.m.told = w.decls.len()
     w->reset_tree()
     w.given->clear()
     let statics: usize = w.inside.len()
@@ -262,7 +271,7 @@ pub fn (w: mut World)->make(number: u32, at: u64) ?String {
         return said
     }
     if w.inside.len() == statics {
-        w.decls->keep_first(decls)
+        w.decls->keep_first(w.m.told)
     }
     return null
 }
@@ -299,6 +308,13 @@ fn (w: mut World)->lower_function(id: u32, body: u32) {
         }
     }
     w->take_arguments(id)
+    for i in 0..<w.locals.len() {
+        let d: u32 = w.locals[i]
+        if w.t.kind(w.decls[usize(d)].type) == Kd.Vla {
+            w->settle_local(d)
+            w.m.c->copy_to(w.m.homes[usize(w.decls[usize(d)].value)].v[0], w.m.c->number(0))
+        }
+    }
     w->run(body)
     let gives: u32 = w.t.at(w.decls[usize(id)].type).a
     if !w.m.c.ended() {
@@ -397,7 +413,11 @@ fn (w: mut World)->settle_local(d: u32) {
     let l: Leaves = w.t->leaves(one.type)
     let kind: Kd = w.t.kind(one.type)
     h.leaves = l
-    if (
+    if kind == Kd.Vla {
+        h.held = false
+        h.base = w.m.c->variable(code::AS_64)
+        h.v[0] = w.m.c->variable(code::AS_64)
+    } else if (
         l.count == MANY
         || (one.flags & D_ADDRESSED) != 0
         || (one.type & Q_VOLATILE) != 0
@@ -408,9 +428,6 @@ fn (w: mut World)->settle_local(d: u32) {
             u32(math::min(w.t.size(one.type), 0x7FFFFFF0)),
             math::max(w.t.align(one.type), one.align),
         )
-    } else if kind == Kd.Vla {
-        h.held = false
-        h.base = w.m.c->variable(code::AS_64)
     } else {
         for k in 0..<usize(l.count) {
             h.v[k] = w->variable_of(l.leaf[k].w)

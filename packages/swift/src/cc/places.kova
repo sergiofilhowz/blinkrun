@@ -118,6 +118,15 @@ fn (w: mut World)->address(n: u32) Where {
             }
         }
         Nk.Step => {
+            if one.c != 0 {
+                // As large as a local says
+                let from: Where = w->address(one.a)
+                let count: u32 = w->word(one.b)
+                let size: u32 = w->read(w->local_spot(one.c, T_ULONG)).v[0]
+                let more: u32 = w->op64(code::Op.Mul, count, size)
+                let start: u32 = w->address_var(from)
+                return Where{ base: w->op64(code::Op.Add, start, more), at: 0 }
+            }
             if one.c == 0 {
                 let base: Where = w->address(one.a)
                 let by: Node = w.at(one.b)

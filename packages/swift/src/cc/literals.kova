@@ -110,7 +110,9 @@ fn parse_real(text: []u8, hex: bool) ?Number {
         } else {
             let double: ?f64 = f64.parse(shown)
             if double == null {
-                return null
+                // Out of reach, as some of a `long double` are
+                n.bits = f64.to_bits(f64.INF)
+                return n
             }
             value = double
         }

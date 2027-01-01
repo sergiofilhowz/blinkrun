@@ -13,6 +13,10 @@ c fn native_system(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, _: u6
     return raw::system(n, a, b, c, d, e, f)
 }
 
+c fn native_write(file: u64, from: u64, count: u64) u64 {
+    return raw::system(1, file, from, count, 0, 0, 0)
+}
+
 c fn native_copy(to: u64, from: u64, count: u64) u64 {
     raw::move_bytes(to, from, count)
     return to
@@ -88,6 +92,7 @@ c fn native_math(what: u64, a: u64, b: u64, d: u64) u64 {
 pub fn natives() List<Native> {
     var out = List<Native>.new()
     out->push(Native{ name: "__native_system", at: raw::at8(native_system) })
+    out->push(Native{ name: "__native_write", at: raw::at3(native_write) })
     out->push(Native{ name: "memcpy", at: raw::at3(native_copy) })
     out->push(Native{ name: "memmove", at: raw::at3(native_copy) })
     out->push(Native{ name: "memset", at: raw::at3(native_fill) })

@@ -8,7 +8,8 @@ import swiftc::cc
 //
 //     kova run --release cmd/cc -- -I include -D NAME=1 main.c more.c -- arguments
 //
-//   `-E` writes what the preprocessor makes of the files instead, and `--time` how long it took.
+//   The C library is the one in the folder after `--lib=`, or the one of this repository if it
+//   runs in the folder of this package. `-E` writes what the preprocessor makes of the files instead, and `--time` how long it took.
 
 fn main(args: []String, io: std::Io) u8!std::IoError {
     var paths = List<String>.new()
@@ -18,6 +19,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var only_text = false
     var timed = false
     var look = ""
+    var library = "../../ios/lib/C"
     var i: usize = 1
     for i < args.len() {
         let one: String = args[i]
@@ -31,6 +33,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             only_text = true
         } else if one.starts_with("--look=") {
             look = one[7..].clone()
+        } else if one.starts_with("--lib=") {
+            library = one[6..].clone()
         } else if one == "--time" {
             timed = true
         } else if (one == "-I" || one == "-D") && i < args.len() {
@@ -50,6 +54,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     let begun: std::Instant = time::monotonic(io)
     var w: cc::World = cc::World.new()
+    w->use_library(library)
     let config: u32 = w->add_config(paths, defines)
     var out = ""
     for path in files {
