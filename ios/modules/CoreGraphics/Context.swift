@@ -50,7 +50,8 @@ public final class CGContext: @unchecked Sendable {
             own = .allocate(byteCount: bytesPerRow * height, alignment: 16)
             own!.initializeMemory(as: UInt8.self, repeating: 0, count: bytesPerRow * height)
             given = own
-            store(now.pixels)
+            if let packed { let list = DisplayList(); list.image(now, to: CGRect(x: 0, y: 0, width: width, height: height), quality: .none); Painter.paint(list, over: own!, width, height, row: bytesPerRow, packed) }
+            else { store(now.pixels) }
         }
         return given
     }
@@ -70,10 +71,18 @@ public final class CGContext: @unchecked Sendable {
     /// Paints what isn't yet into the memory, which its owner may have changed since.
     private func settle() {
         guard !marks.isEmpty else { return }
+        if let packed {
+            let list = DisplayList()
+            write(into: list)
+            marks = []
+            return Painter.paint(list, over: given!, width, height, row: bytesPerRow, packed)
+        }
         (painted, _) = (stored, ())
         store(pixels.pixels)
         painted = nil
     }
+    /// How a px lies in the memory, where the painter can paint right there.
+    private var packed: Painter.Packed? { Painter.isHere && each == 4 ? Painter.Packed(bitmapInfo) : nil }
     private func store(_ px: [UInt8]) {
         let to = given!.assumingMemoryBound(to: UInt8.self), alpha = CGImageAlphaInfo(rawValue: bitmapInfo.rawValue & 0x1F) ?? .none
         let first = [CGImageAlphaInfo.premultipliedFirst, .first, .noneSkipFirst].contains(alpha), little = bitmapInfo.rawValue & 0x7000 == 0x2000

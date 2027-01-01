@@ -37,7 +37,25 @@ pub fn Easel.open(folders: []String, io: std::Io) Easel!std::IoError {
     return Easel{ fonts: try Fonts.open(folders, io), pictures: Map<u32, gfx::Surface>.new() }
 }
 
-pub fn (e: mut Easel)->paint(list: []u8) gfx::Surface!ListError {
+pub fn (e: mut Easel)->paint(list: []u8, io: std::Io) gfx::Surface!ListError {
+    return try e->paint_on(null, 0, list, io)
+}
+
+// Whether a list can be painted a few rows at a time.
+pub fn is_flat(list: []u8) bool {
+    var r = Reader.over(list)
+    r.at = HEADER_WORDS
+    return !r.bad && r->is_flat()
+}
+
+// Paints over what is there already, or on an empty surface. `ground` is as wide as the list says,
+// and has its rows from `top` on.
+pub fn (e: mut Easel)->paint_on(
+    ground: own ?gfx::Surface,
+    top: u32,
+    list: []u8,
+    io: std::Io,
+) gfx::Surface!ListError {
     var r = Reader.over(list)
     if r.bad || r->word() != MAGIC {
         return ListError.Foreign
@@ -53,14 +71,21 @@ pub fn (e: mut Easel)->paint(list: []u8) gfx::Surface!ListError {
     if width > LARGEST_SIDE || height > LARGEST_SIDE {
         return ListError.TooLarge{ width: width, height: height }
     }
-    var hand = Hand{
-        painter: gfx::Painter.new(width, height),
-        levels: List<?Turned>.new(),
-        over: 0,
+    let fresh: bool = ground == null
+    var under = gfx::Surface.new(0, 0)
+    if ground != null {
+        under = own ground
+    } else {
+        under = gfx::Surface.new(width, height)
     }
-    if (flags & 1) != 0 {
+    if under.width != width || under.height > height {
+        return ListError.Foreign
+    }
+    var hand = Hand{ painter: gfx::Painter.over(own under), levels: List<?Turned>.new(), over: 0 }
+    if fresh && (flags & 1) != 0 {
         hand.painter->clear(gfx::BLACK)
     }
+    hand.painter->translate(0.0, -f32(top))
     hand.painter->scale(scale, scale)
     let all: usize = r.words.len()
     for r.at < all {
@@ -71,7 +96,7 @@ pub fn (e: mut Easel)->paint(list: []u8) gfx::Surface!ListError {
             return ListError.Short
         }
         r.end = r.at + length
-        try e->follow(mut hand, mut r, code)
+        try e->follow(mut hand, mut r, code, io)
         if r.bad || r.at != r.end || hand.over > all - r.at {
             return ListError.Malformed{ code: code }
         }
@@ -81,10 +106,23 @@ pub fn (e: mut Easel)->paint(list: []u8) gfx::Surface!ListError {
     if hand.levels.len() > 0 {
         return ListError.Unbalanced
     }
-    return hand.painter->finish()
+    return hand.painter->end()
 }
 
-fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32) !ListError {
+// Has a picture under a number, for lists to come and for who asks for its px.
+pub fn (e: mut Easel)->keep(id: u32, picture: own gfx::Surface) {
+    e.pictures->put(id, own picture)
+}
+
+pub fn (e: Easel).kept(id: u32) ?gfx::Surface in e {
+    return e.pictures.get(id)
+}
+
+pub fn (e: mut Easel)->forget(id: u32) {
+    e.pictures->remove(id)
+}
+
+fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !ListError {
     match code {
         1 => {
             h.painter->save()
@@ -104,7 +142,7 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32) !ListError {
         9 => try e.stroke(mut h, mut r)
         10 => try h->shadow(mut r)
         11 => try e.picture(mut h, mut r)
-        12 => try e->letters(mut h, mut r)
+        12 => try e->letters(mut h, mut r, io)
         13 => try e->glyphs(mut h, mut r)
         14 => {
             let g: Glass = r->glass()
@@ -123,16 +161,6 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32) !ListError {
         }
         16 => h.over = usize(r->word())
         20 => try e.fonts->add(mut r)
-        21 => try e->add_picture(mut r)
-        22 => {
-            let what: u32 = r->word()
-            let id: u32 = r->word()
-            if what == 0 {
-                e.fonts.known->remove(id)
-            } else {
-                e.pictures->remove(id)
-            }
-        }
         _ => return ListError.Unknown{ what: "operation", code: code }
     }
 }
@@ -174,7 +202,7 @@ fn (h: mut Hand)->restore() !ListError {
         return
     }
     let t: Turned = own top
-    let picture: gfx::Surface = h.painter->finish()
+    let picture: gfx::Surface = h.painter->end()
     h.painter = own t.below
     // From the px of the picture to the points it stands for.
     let k: f32 = 1.0 / t.scale
@@ -219,9 +247,13 @@ fn (h: mut Hand)->begin_layer(r: mut Reader) !ListError {
     if r.bad {
         return
     }
+    var room: ?raster::Rect = null
+    if bounds == null && filters.len() == 0 && is_bounded(blend) {
+        room = r->room(h.painter.matrix())
+    }
     h.painter->begin_layer(
         bounds,
-        gfx::LayerOptions{ opacity: opacity, blend: blend, filters: own filters, .. },
+        gfx::LayerOptions{ opacity: opacity, blend: blend, filters: own filters, room: room, .. },
     )
     h.levels->push(null)
 }
@@ -506,31 +538,6 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
     )
     h.painter->draw_image(picture, from, to, sampling, gfx::Paint.solid(gfx::BLACK))
     h.painter->restore()
-}
-
-fn (e: mut Easel)->add_picture(r: mut Reader) !ListError {
-    let id: u32 = r->word()
-    let kind: u32 = r->word()
-    let width: u32 = r->word()
-    let height: u32 = r->word()
-    let length: usize = usize(r->word())
-    let bytes: List<u8> = r->bytes(length)
-    if r.bad {
-        return
-    }
-    if kind == 1 {
-        if u64(width) * u64(height) * 4 != u64(length) {
-            r.bad = true
-            return
-        }
-        e.pictures->put(id, surface_of(width, height, bytes))
-        return
-    }
-    let picture: ?gfx::Surface = gfx::decode(bytes)
-    if picture == null {
-        return ListError.Unreadable{ what: "picture", id: id }
-    }
-    e.pictures->put(id, own picture)
 }
 
 pub fn surface_of(width: u32, height: u32, bytes: []u8) gfx::Surface {
