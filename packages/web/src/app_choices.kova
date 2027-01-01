@@ -11,6 +11,8 @@ enum Choice {
     Value {
         text: String,
     },
+    // No files.
+    Nothing,
     // Nothing more comes.
     Done,
 }
@@ -21,6 +23,11 @@ pub fn (t: mut Tab)->choose(frame: u32, node: u32, at: u32) {
 
 pub fn (t: mut Tab)->fill(frame: u32, node: u32, text: String) {
     t->take_choice(frame, node, Choice.Value{ text: text.clone() })
+}
+
+// Somebody looked at the files there are and took none.
+pub fn (t: mut Tab)->choose_nothing(frame: u32, node: u32) {
+    t->take_choice(frame, node, Choice.Nothing)
 }
 
 // The app has closed it. What it was for has the focus no more, as on a phone.
@@ -70,6 +77,9 @@ fn (p: mut Page)->take_choice(vm: mut jsvm::Vm, node: u32, it: Choice) {
             p->touch(node).touched = true
             p->fire_input_event(mut vm, node)
             p->fire_change(mut vm, node)
+        }
+        Choice.Nothing => {
+            p->fire(mut vm, Target.node(node), CLASS_EVENT, p.input.names.cancel, EVENT_BUBBLES)
         }
         Choice.Done => {
             p->close_select(mut vm, false, false)

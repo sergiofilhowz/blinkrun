@@ -85,6 +85,24 @@ final class PageTests: XCTestCase {
         app.buttons["Cherry"].tap()
         XCTAssertTrue(page.staticTexts["fruit input fruit change Cherry fruit blur"].waitForExistence(timeout: 2))
     }
+    func testSeveralOptionsAreChosenOneAfterAnother() {
+        open("choices", "Choices")
+        page.descendants(matching: .any)["Many"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Two"].waitForExistence(timeout: 2))
+        app.buttons["Two"].tap()
+        app.buttons["Three"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(page.staticTexts["many input many change Two many input many change Two,Three many blur"].waitForExistence(timeout: 2))
+    }
+    func testFilesAreTakenFromWhereThePhoneHasThem() {
+        open("choices", "Choices")
+        page.descendants(matching: .any)["File"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Choose File"].waitForExistence(timeout: 2))
+        // Plain text is no picture.
+        XCTAssertFalse(app.buttons["Photo Library"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(page.staticTexts["file blur"].waitForExistence(timeout: 2))
+    }
     func testADayIsChosenInAPicker() {
         open("choices", "Choices")
         page.descendants(matching: .any)["Day"].firstMatch.tap()

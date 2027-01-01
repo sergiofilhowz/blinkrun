@@ -345,4 +345,35 @@ import WebKit
         #expect(try await wide("16px Inter, Helvetica") == wide("16px Arial"))
         #expect(try await wide("16px Courier") > wide("16px Helvetica"))
     }
+
+    /// A delegate that has the files itself
+    final class Files: NSObject, WKUIDelegate {
+        var file: URL?, asked: [String] = []
+        func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping @MainActor ([URL]?) -> Void) {
+            asked.append("\(p.allowsMultipleSelection) \(p.allowsDirectories) \(f.isMainFrame)")
+            done(file.map { [$0] })
+        }
+    }
+    @Test func filesOfTheApps() async throws {
+        let e = Ears(), d = Files()
+        e.web.uiDelegate = d
+        await e.show("""
+            <input type=file id=one><input type=file multiple id=many><script>
+            var said = []
+            for (const i of [one, many]) for (const k of ['input', 'change', 'cancel']) i.addEventListener(k, () => said.push(i.id + ' ' + k))
+            </script>
+            """)
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("letter.txt")
+        try "Dear all".write(to: u, atomically: true, encoding: .utf8)
+        d.file = u
+        _ = try await e.web.evaluateJavaScript("one.click()")
+        let text = try await e.web.callAsyncJavaScript("while (!one.files.length) await new Promise(r => setTimeout(r, 10)); const f = one.files[0]; return [f.name, f.type, f.size, await f.text(), one.value, said.join()].join(' ')", contentWorld: .page)
+        #expect(text as? String == "letter.txt text/plain 8 Dear all C:\\fakepath\\letter.txt one input,one change")
+        // None
+        d.file = nil
+        _ = try await e.web.evaluateJavaScript("said = []; many.click()")
+        let none = try await e.web.callAsyncJavaScript("await new Promise(r => setTimeout(r, 100)); return many.files.length + ' ' + said.join()", contentWorld: .page)
+        #expect(none as? String == "0 many cancel")
+        #expect(d.asked == ["false false true", "true false true"])
+    }
 }

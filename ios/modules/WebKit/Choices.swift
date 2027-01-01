@@ -138,21 +138,20 @@ import UniformTypeIdentifiers
             p.delegate = self
             shows(p)
         }
-        opens(rows) { !isChosen }
+        opens(rows) { [self] in if !isChosen { says(4) }; return !isChosen }
     }
     private func takes(_ all: [URL]?) {
-        guard let all, !all.isEmpty else { return ends() }
-        gives(all.compactMap { u in (try? Data(contentsOf: u)).map { Given(name: u.lastPathComponent, type: UTType(filenameExtension: u.pathExtension)?.preferredMIMEType ?? "", data: $0, path: u.path) } })
+        gives((all ?? []).compactMap { u in (try? Data(contentsOf: u)).map { Given(name: u.lastPathComponent, type: UTType(filenameExtension: u.pathExtension)?.preferredMIMEType ?? "", data: $0, path: u.path) } })
     }
     struct Given { let name: String, type: String, data: Data, path: String }
     private func gives(_ all: [Given]) {
-        says(3) { n in
+        if all.isEmpty { says(4) } else { says(3) { n in
             n.word(UInt32(all.count))
             for f in all {
                 let changed = (try? FileManager.default.attributesOfItem(atPath: f.path))?[.modificationDate] as? Date ?? Date()
                 n.text(f.name); n.text(f.type); n.data([UInt8](f.data)); n.real((changed.timeIntervalSince1970 * 1000).rounded()); n.text(f.path)
             }
-        }
+        } }
         ends()
     }
 }
@@ -163,7 +162,6 @@ extension Choice: UIDocumentPickerDelegate {
 extension Choice: PHPickerViewControllerDelegate {
     func picker(_ p: PHPickerViewController, didFinishPicking all: [PHPickerResult]) {
         p.dismiss(animated: true)
-        guard !all.isEmpty else { return ends() }
         Task {
             var got: [Given] = []
             for r in all {

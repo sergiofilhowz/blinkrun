@@ -76,6 +76,7 @@ const CAME_NOTHING: u8 = 0
 const CAME_OPTION: u8 = 1
 const CAME_VALUE: u8 = 2
 const CAME_FILES: u8 = 3
+const CAME_NO_FILES: u8 = 4
 
 fn (v: mut View)->take_choice(r: mut Reader) {
     let frame: u32 = r->word()
@@ -101,6 +102,7 @@ fn (v: mut View)->take_choice(r: mut Reader) {
             }
             v.tab->set_files(frame, node, own files)
         }
+        CAME_NO_FILES => v.tab->choose_nothing(frame, node)
         // It is closed.
         _ => v.tab->close_choice(frame, node)
     }
