@@ -135,7 +135,7 @@ fn (m: mut Maker)->place_of(node: u32) Val {
         lang::Nk.Member => {
             if x.found && x.main.how == lang::HOW_ITEM {
                 let whole: Val = m->place_of(n.a)
-                return m->part_number(whole, usize(x.main.decl))
+                return m->item(whole, n.a, usize(x.main.decl))
             }
             if x.found && x.main.how == lang::HOW_DYNAMIC {
                 return m->opened_at(m->aim_dynamic(node, n, x))

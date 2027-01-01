@@ -1,0 +1,5 @@
+[1, 2] Metadata(n: 1) 2 (content: 2, metadata: main.Plain.Metadata(n: 1)) (content: "text", metadata: main.Plain.Metadata(n: 1)) 1.5 true
+(content: 7, metadata: main.Box<Swift.Int>.Metadata(t: "Int")) (content: nil, metadata: main.Box<Swift.Int>.Metadata(t: "Int")) 1 [7] (content: Int8, metadata: Metadata)
+text 1
+5 5
+exit 0

@@ -974,6 +974,9 @@ fn (w: mut Program)->run(con: u32) bool {
             if w.types.kind(a) == Kd.Each {
                 // Another pack, given on
                 a = w->head(w.types.at(a).a)
+                if w.types.kind(a) == Kd.Var {
+                    return w->later(con)
+                }
             }
             if w.types.kind(a) == Kd.Pack {
                 for k in 0..<usize(w.types.at(a).count) {

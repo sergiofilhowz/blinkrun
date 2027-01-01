@@ -175,23 +175,16 @@ fn (w: mut Program)->built_value(node: u32, scope: u32, f: mut Frame, open: bool
     w.s.blanks = open
     let type: u32 = w->visit(node)
     let call: u32 = w->made_call(node, [0], [type], [node])
-    var builder: u32 = f.builder
+    var meta: u32 = w.types->make(Kd.Meta, f.builder, [])
     if open {
-        var list: List<u32> = w.types.list_of(builder).clone()
-        for i in 0..<list.len() {
-            if list[i] == T_ERROR {
-                list[i] = w->new_var(node)
-            }
-        }
-        builder = w.types->make(Kd.Nominal, w.types.at(builder).a, list)
+        meta = w->opened_blanks(meta, node)
     }
-    let meta: u32 = w.types->make(Kd.Meta, builder, [])
     let g: u32 = w->result_of(Ck.Member, meta, W_BUILD_EXPRESSION, call + 1, node)
     let out: u32 = w->result_of(Ck.Apply, g, call, 0, node)
     let logged: usize = w.log.len()
     let given: u32 = w->finish(node, out)
     if open && given != T_ERROR {
-        f.builder = w->blanked(w->solved(builder))
+        f.builder = w->blanked(w->solved(w.types.at(meta).a))
     }
     for i in logged..<w.log.len() {
         let one: Note = w.log[i]

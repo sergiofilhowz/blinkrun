@@ -222,6 +222,30 @@ pub fn (m: mut Maker)->part_number(v: Val, i: usize) Val {
     return m->part(v, f)
 }
 
+// The item `i` of the tuple that `node` is: `.0` of an `(A, repeat each B)` with no `B` is all of
+// it, as a tuple of one is what is in it.
+fn (m: mut Maker)->item(whole: Val, node: u32, i: usize) Val {
+    let type: u32 = m.w.facts.at(node).type
+    if m.w.types.kind(type) != lang::Kd.Tuple || !m.w.types.has_any_repeat(type) {
+        return m->part_number(whole, i)
+    }
+    var more = List<u32>.new()
+    var sure: usize = 0
+    for k in 0..<(usize(m.w.types.at(type).count) / 2) {
+        let one: u32 = m.w.types.part(type, 2 * k + 1)
+        if m.w.types.kind(one) == lang::Kd.Each {
+            more->append([0, one])
+        } else {
+            sure += 1
+        }
+    }
+    let others: u32 = m.w.types->make(lang::Kd.Tuple, 0, more)
+    if sure == 1 && m->here(others) == lang::T_VOID {
+        return whole
+    }
+    return m->part_number(whole, i)
+}
+
 // The value from its parts, each given up for it.
 pub fn (m: mut Maker)->join(type: u32, parts: []Val) Val {
     let l: Layout = m->layout(type)
