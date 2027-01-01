@@ -1,0 +1,133 @@
+// `testdata/streams.h265` has pictures made for this, packed by x265 in the ways that it knows, and
+// for each of them a hash (FNV-1a over its samples) of what ffmpeg unpacks. Numbers are
+// little-endian. Each has how many parts follow, and each part its length before it: a name, the
+// hashes in the order in which the pictures are shown, what holds for all of them as HEIC has it,
+// and the pictures in the order in which they are packed.
+
+import gfx::codec
+import std
+import std::fs
+import std::testing
+
+struct Stream {
+    name: String,
+    hashes: List<u64>,
+    config: List<u8>,
+    pictures: List<List<u8>>,
+}
+
+fn read_streams(io: std::Io) List<Stream>!std::IoError {
+    var reader = try fs::FileReader.open("testdata/streams.h265", io)
+    let file: String = try reader->read_all(1 << 20, io)
+    let b: []u8 = file.bytes()
+    var at: usize = 0
+    var out = List<Stream>.new()
+    for at < b.len() {
+        let count: u32 = le32_at(b, at)
+        at += 4
+        var parts = List<List<u8>>.new()
+        for _ in 0..<count {
+            let long: usize = usize(le32_at(b, at))
+            parts->push(b[(at + 4)..<(at + 4 + long)].clone())
+            at += 4 + long
+        }
+        var hashes = List<u64>.new()
+        for i in 0..<(parts[1].len() / 8) {
+            let low: u64 = u64(le32_at(parts[1], i * 8))
+            hashes->push(low | (u64(le32_at(parts[1], i * 8 + 4)) << 32))
+        }
+        let config: List<u8> = parts[2].clone()
+        let words: List<u8> = parts[0].clone()
+        for _ in 0..<3 {
+            parts->remove_at(0)
+        }
+        out->push(
+            Stream{
+                name: String.from(own words),
+                hashes: own hashes,
+                config: own config,
+                pictures: own parts,
+            },
+        )
+    }
+    return out
+}
+
+fn le32_at(b: []u8, at: usize) u32 {
+    return u32(b[at]) | (u32(b[at + 1]) << 8) | (u32(b[at + 2]) << 16) | (u32(b[at + 3]) << 24)
+}
+
+fn (s: Samples).sum() u64 {
+    var h: u64 = 0xCBF29CE484222325
+    for l in s.layers {
+        for v in l.data {
+            h = (h ^ u64(v)) *% 0x100000001B3
+        }
+    }
+    return h
+}
+
+test "every kind of picture is unpacked to the last bit" (io: std::Io) {
+    let streams: List<Stream> = try read_streams(io)
+    testing::expect(streams.len() == 13)
+    for s in streams {
+        var reel: ?Reel = Reel.open(s.config)
+        if reel == null {
+            panic("no heads")
+        }
+        for picture in s.pictures {
+            testing::expect(reel->read(picture))
+            let samples: ?Samples = reel.last()
+            if samples == null {
+                panic("no picture")
+            }
+            testing::expect(samples.width == 96 && samples.height == 72)
+            testing::expect(s.hashes.contains(samples.sum()))
+        }
+    }
+}
+
+test "spoilt pictures never stop the program" (io: std::Io) {
+    var state: u64 = 88172645463325252
+    for s in try read_streams(io) {
+        for _ in 0..<40 {
+            var pictures: List<List<u8>> = s.pictures.clone()
+            var config: List<u8> = s.config.clone()
+            for _ in 0..<3 {
+                state ^= state << 13
+                state ^= state >> 7
+                state ^= state << 17
+                let at: usize = usize(state >> 20)
+                if state % 4 == 0 {
+                    config[at % config.len()] = u8.wrap(state >> 8)
+                } else {
+                    let n: usize = at % pictures.len()
+                    pictures[n][(at >> 4) % pictures[n].len()] = u8.wrap(state >> 8)
+                }
+            }
+            let out: ?Samples = read_last(config, pictures)
+            testing::expect(out == null || out.layers.len() > 0)
+        }
+    }
+}
+
+test "samples become the colours of a screen" {
+    // One px of light and two that share their colours, as far as they go and as television has
+    // them
+    let s = Samples{
+        width: 2,
+        height: 1,
+        bits: [8, 8],
+        full: true,
+        matrix: 6,
+        layers: List<Sheet>.from([
+            Sheet{ width: 2, height: 1, data: List<u16>.from([128, 76]) },
+            Sheet{ width: 1, height: 1, data: List<u16>.from([85]) },
+            Sheet{ width: 1, height: 1, data: List<u16>.from([255]) },
+        ]),
+    }
+    let plain = Mix{ matrix: null, full: null }
+    testing::expect(s.colors(plain).pixels == [0xFF3434FF, 0xFF0000FF])
+    let tv = Mix{ matrix: 1, full: false }
+    testing::expect(s.colors(tv).pixels == [0xFF2848FF, 0xFF000BFF])
+}
