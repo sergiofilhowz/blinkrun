@@ -39,6 +39,7 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
             sources::File{
                 path: "main.swift",
                 text: "@testable import ${plan.app}\n_open_${plan.app}()\n",
+                ..
             },
         ]),
     )
@@ -334,7 +335,7 @@ pub fn (o: Order).run_live(io: std::Io) u8!Failure {
     let address: String = "http://${host}:${door.port()}"
     let shown = std::Channel<live::Shown>.new(4)
     let spares = std::Channel<gfx::Surface>.new(16)
-    let page = Page{ shown: own shown.sender, spares: own spares.receiver, owed: 0 }
+    let page = Page{ shown: own shown.sender, spares: own spares.receiver, owed: 0, rests: false }
     let done = std::Stop.new()
     let profile: String = try o.profile_file(io)
     let cpu: std::Cpu = io.cpu()

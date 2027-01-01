@@ -97,7 +97,8 @@ fn play_app(
         }
         let part = paint::Part{ top: 0, height: 20, above: 0, picture: own picture }
         let parts = List<paint::Part>.from([own part])
-        try shown.send(Shown.Picture{ width: 30, height: 20, parts: own parts }, cpu)
+        try shown.send(Shown.Picture{ width: 30, height: 20, parts: own parts, room: null }, cpu)
+        try shown.send(Shown.Rest, cpu)
     }
     try shown.send(Shown.Word{ text: "{\"open\":\"x\"}" }, cpu)
     // What a finger does is heard as it is said.
@@ -132,7 +133,7 @@ test "a screen and who looks at it" (io: std::Io) {
     let door: net::Listener = try net::Listener.open("127.0.0.1:0", io)
     let port: u16 = door.port()
     let shown = std::Channel<Shown>.new(4)
-    let spares = std::Channel<gfx::Surface>.new(4)
+    let spares = std::Channel<gfx::Surface>.new(16)
     let done = std::Stop.new()
     let cpu: std::Cpu = io.cpu()
     taskgroup (io) {
@@ -234,7 +235,11 @@ test "each who looks has the whole screen, whoever comes and goes" (io: std::Io)
                 parts->push(change(mut all, mut chance))
             }
         }
-        now->take(all.width, all.height, own parts, spares.sender, cpu)
+        now->take(all.width, all.height, own parts, null, spares.sender, cpu)
+        if next(mut chance) % 5 == 0 {
+            now.rests = true
+            now->pack()
+        }
         if next(mut chance) % 20 == 0 && eyes.len() < 3 {
             let bells = std::Channel<Bell>.new(16)
             let id: u64 = now->join(own bells.sender, spares.sender, cpu)

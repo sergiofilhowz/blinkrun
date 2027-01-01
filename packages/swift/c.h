@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <math.h>
+#include <link.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/eventfd.h>
@@ -218,6 +219,44 @@ static inline uint64_t sw_scalars(uint64_t at, uint64_t bytes, bool pairs) {
     }
     for (; i < bytes; i++) n += ((t[i] & 0xC0) != 0x80) + (pairs && t[i] >= 0xF0);
     return n;
+}
+
+static inline uint64_t sw_address(const uint8_t *of) { return (uint64_t)of; }
+
+static inline uint64_t sw_page_size(void) { return (uint64_t)sysconf(_SC_PAGESIZE); }
+
+// Where an address of this program lies in its file, or 0
+static int sw_look_in_file(struct dl_phdr_info *of, size_t size, void *about) {
+    uint64_t *at = about;
+    (void)size;
+    for (int i = 0; i < of->dlpi_phnum; i++) {
+        const ElfW(Phdr) *p = &of->dlpi_phdr[i];
+        uint64_t from = of->dlpi_addr + p->p_vaddr;
+        if (p->p_type == PT_LOAD && !(p->p_flags & PF_W) && at[0] >= from && at[0] + at[1] <= from + p->p_filesz) {
+            at[2] = at[0] - from + p->p_offset;
+        }
+    }
+    // The first is the program itself.
+    return 1;
+}
+
+// `to` has a copy of what this program's own file has in memory at `from`, and lies in a page as that does: the file's
+// pages take the place of the copy's, all but what is before the first whole one and after the last. They are there once
+// for all who read them, and the system may have them back at any time. Where that can't be, the copy stays.
+static inline void sw_lay_own(uint64_t to, uint64_t from, uint64_t bytes) {
+    uint64_t page = sw_page_size(), first = (to + page - 1) & ~(page - 1), last = (to + bytes) & ~(page - 1);
+    uint64_t at[3] = {from, bytes, 0};
+    if (((to ^ from) & (page - 1)) != 0 || last <= first) return;
+    dl_iterate_phdr(sw_look_in_file, at);
+    if (at[2] == 0) return;
+    int was = errno, file = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    if (file >= 0) {
+        mmap((void *)first, last - first, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, file, (off_t)(at[2] + (first - to)));
+        close(file);
+        // Nobody reads it where it was copied from.
+        madvise((void *)(from + (first - to)), last - first, MADV_DONTNEED);
+    }
+    errno = was;
 }
 
 // From Kova's memory to an address, and back
