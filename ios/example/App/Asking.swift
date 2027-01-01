@@ -28,6 +28,26 @@ struct AskingView: View {
     }
 }
 
+/// What comes over a screen: a menu, a sheet and a cover.
+struct OverView: View {
+    @State private var sheet = false
+    @State private var cover = false
+    @State private var low = false
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Behind it")
+            Button("Below") {}
+            Menu("Menu") { Button("One") {}; Button("Two") {} }
+            Button("Sheet") { sheet = true }
+            Button("Cover") { cover = true }
+            Button("Low") { low = true }
+        }
+        .sheet(isPresented: $low) { Text("On the low one").presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled) }
+        .sheet(isPresented: $sheet) { Text("On the sheet") }
+        .fullScreenCover(isPresented: $cover) { Text("On the cover") }
+    }
+}
+
 /// Something to scroll, and somewhere to go from it.
 struct RowsView: View {
     var body: some View {
@@ -123,4 +143,27 @@ struct PageView: UIViewRepresentable {
         <button onclick="this.textContent = 'Found'">Far below</button>
         <script>const nobody = document.getElementById('name')</script>
         """
+}
+
+/// Bars and menus whose parts have names of the app's own
+struct ItemsView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let c = UIViewController(), heard = UILabel(frame: CGRect(x: 20, y: 400, width: 300, height: 30))
+        c.view.backgroundColor = .systemBackground
+        (heard.text, heard.accessibilityIdentifier) = ("nothing", "heard")
+        c.view.addSubview(heard)
+        func act(_ n: String) -> UIAction { let a = UIAction(title: n) { _ in heard.text = n }; a.accessibilityIdentifier = "menu." + n.lowercased(); return a }
+        let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: UIMenu(children: [act("Copy"), act("Delete")]))
+        more.accessibilityIdentifier = "more"
+        let star = UIBarButtonItem(image: UIImage(systemName: "star"), primaryAction: UIAction { _ in
+            let q = UIAlertController(title: "Sure?", message: nil, preferredStyle: .alert), yes = UIAlertAction(title: "Yes", style: .default) { _ in heard.text = "yes" }
+            yes.accessibilityIdentifier = "sure.yes"
+            q.addAction(yes)
+            c.present(q, animated: true)
+        })
+        star.accessibilityLabel = "Keep"
+        c.navigationItem.rightBarButtonItems = [more, star]
+        return UINavigationController(rootViewController: c)
+    }
+    func updateUIViewController(_ c: UINavigationController, context: Context) {}
 }

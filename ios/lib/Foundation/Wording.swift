@@ -3,6 +3,10 @@
 /// A value between words. It stays as it is until it is known in whose language it is written.
 @_spi(Modules) public enum Between: Equatable, Codable, Sendable {
     case words(String), whole(Int64), natural(UInt64), real(Double)
+    /// A number as a style writes it
+    indirect case styled(String, Between)
+    /// What a style made of a value
+    public static func of(_ words: String, _ v: Any) -> Between { number(v).map { .styled(words, $0.held) } ?? .words(words) }
     /// A number with its mark in the key, by how wide it is; or nil, of what isn't a number.
     public static func number(_ v: Any) -> (mark: String, held: Between)? {
         switch v {
@@ -16,13 +20,13 @@
         }
     }
     private static func wide<T: FixedWidthInteger>(_ n: T) -> Bool { T.bitWidth >= 64 }
-    public var isWords: Bool { if case .words = self { true } else { false } }
-    public var count: Double? { switch self { case .words: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d } }
+    public var isWords: Bool { switch self { case .words, .styled: true; default: false } }
+    public var count: Double? { switch self { case .words: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d; case .styled(_, let n): n.count } }
     /// As a mark has it, `%.1f`, in the signs of a language.
     public func said(_ mark: String, _ l: Locale?) -> String {
         let kind = mark.last ?? "@"
         switch self {
-        case .words(let s): return s
+        case .words(let s), .styled(let s, _): return s
         case .whole(let n): return "fFeEgGaA".contains(kind) ? String(format: mark, locale: l, Double(n)) : String(format: kind == "@" ? "%lld" : mark, locale: l, n)
         case .natural(let n): return "fFeEgGaA".contains(kind) ? String(format: mark, locale: l, Double(n)) : String(format: kind == "@" ? "%llu" : mark, locale: l, n)
         case .real(let d): return String(format: "fFeEgGaA".contains(kind) ? mark : "%lf", locale: l, d)
@@ -44,7 +48,7 @@ extension String {
 
     /// Whether some of it goes from right to left: words that are put into it are kept apart then.
     public static func turns(_ all: [Part], _ values: [Between]) -> Bool {
-        all.contains { switch $0 { case .own(let s): s.goesLeft; case .value(let i, _): if i < values.count, case .words(let s) = values[i] { s.goesLeft } else { false } } }
+        all.contains { switch $0 { case .own(let s): s.goesLeft; case .value(let i, _): if i < values.count, values[i].isWords { values[i].said("%@", nil).goesLeft } else { false } } }
     }
     /// Its words, and which value is between them with which mark.
     public func parts(_ values: [Between], _ l: Locale) -> [Part] { var next = 0; return cut(format, nil, &next, values, l) }
@@ -115,38 +119,49 @@ extension String {
             public mutating func appendInterpolation(_ s: String) { add("%@", .words(s)) }
             public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { add(n.mark, n.held) } else { add("%@", .words("\(v)")) } }
             public mutating func appendInterpolation<T>(_ v: T, specifier: String) { add(specifier, Between.number(v)?.held ?? .words("\(v)")) }
-            public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == String { add("%@", .words(format.format(v))) }
+            public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == String { add("%@", .of(format.format(v), v)) }
         }
-        /// The numbers among its values, each at its place.
-        var counts: [Double?] { values.map(\.held.count) }
-        /// With `marks` the words go on to be read as Markdown, in which those of values have no part.
         /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none. `spoken`: in the language of
         /// the locale, as a resource is, and not only with its numbers.
-        func said(_ bundle: Bundle?, _ table: String?, _ value: String?, key other: String? = nil, _ l: Locale = .current, spoken: Bool = false, marks: Bool = false) -> String {
+        private func parts(_ bundle: Bundle?, _ table: String?, _ other: String?, _ l: Locale, _ spoken: Bool) -> ([Wording.Part], turns: Bool) {
             let found = (bundle ?? .main).wording(other ?? key, table, spoken ? l : nil)
-            if found == nil, plain { return key }
-            let all = (found ?? Wording(format: key, forms: [:])).parts(values.map(\.held), l), turns = Wording.turns(all, values.map(\.held))
+            if found == nil, plain { return ([.own(key)], false) }
+            let held = values.map(\.held), all = (found ?? Wording(format: key, forms: [:])).parts(held, l)
+            return (all, Wording.turns(all, held))
+        }
+        private func said(_ i: Int, _ mark: String, _ l: Locale, _ turns: Bool) -> String { let s = values[i].held.said(mark, l); return turns && values[i].held.isWords ? s.isolated : s }
+        func said(_ bundle: Bundle?, _ table: String?, _ value: String?, key other: String? = nil, _ l: Locale = .current, spoken: Bool = false) -> String {
+            let (all, turns) = parts(bundle, table, other, l, spoken)
             return all.map { switch $0 {
-            case .own(let s): return s
-            case .value(let i, let mark):
-                guard i < values.count else { return "" }
-                let s = values[i].held.said(mark, l), t = marks ? s.withoutMarks : s
-                return turns && values[i].held.isWords ? t.isolated : t
+            case .own(let s): s
+            case .value(let i, let mark): i < values.count ? said(i, mark, l, turns) : ""
             } }.joined()
+        }
+        /// The same where the words go on to be read as Markdown, in which those of values have no part: letters that no text has stand for them.
+        func marked(_ bundle: Bundle?, _ table: String?, key other: String? = nil, _ l: Locale, spoken: Bool = false) -> (String, [AttributedString.Filling]) {
+            var out = "", all: [AttributedString.Filling] = []
+            let (parts, turns) = parts(bundle, table, other, l, spoken)
+            for one in parts {
+                switch one {
+                case .own(let s): out += s
+                case .value(let i, let mark) where i < values.count:
+                    out.unicodeScalars.append(UnicodeScalar(AttributedString.firstPlace + UInt32(all.count))!)
+                    all.append(AttributedString.Filling(said(i, mark, l, turns), values[i].held, i))
+                case .value: break
+                }
+            }
+            return (out, all)
         }
     }
 }
-extension String {
-    /// As it is written in Markdown so that it means itself.
-    fileprivate var withoutMarks: String { reduce(into: "") { if "\\`*_~[]()<>#&!".contains($1) { $0.append("\\") }; $0.append($1) } }
-}
 extension AttributedString {
-    private init(words s: String, _ options: FormattingOptions, _ counts: [Double?], _ language: String) {
-        if !options.isEmpty { unready("the places of values in an AttributedString(localized:)") as Void }
-        self = (try? AttributedString(markdown: s, options: MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace)))?.inflected(language, counts) ?? AttributedString(s)
+    private init(words s: (String, [Filling]), _ options: FormattingOptions, _ language: String) {
+        let read = (try? AttributedString(markdown: s.0, options: MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s.0)
+        self = read.filled(s.1, numbered: options.contains(.applyReplacementIndexAttribute)).inflected(language)
+        self[AttributeScopes.FoundationAttributes.LanguageIdentifierAttribute.self] = language
     }
     public struct FormattingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let applyReplacementIndexAttribute = Self(rawValue: 1) }
-    public init(localized v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(words: v.said(bundle, table, nil, locale ?? .current, marks: true), options, v.counts, (bundle ?? .main).tongue()) }
-    public init(localized k: StaticString, defaultValue v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(words: v.said(bundle, table, nil, key: "\(k)", locale ?? .current, marks: true), options, v.counts, (bundle ?? .main).tongue()) }
-    public init(localized r: LocalizedStringResource) { self.init(words: r.defaultValue.said(r.home, r.table, nil, key: r.key, r.locale, spoken: true, marks: true), [], r.defaultValue.counts, (r.home ?? .main).tongue(r.locale)) }
+    public init(localized v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(words: v.marked(bundle, table, locale ?? .current), options, (bundle ?? .main).tongue()) }
+    public init(localized k: StaticString, defaultValue v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(words: v.marked(bundle, table, key: "\(k)", locale ?? .current), options, (bundle ?? .main).tongue()) }
+    public init(localized r: LocalizedStringResource) { self.init(words: r.defaultValue.marked(r.home, r.table, key: r.key, r.locale, spoken: true), [], (r.home ?? .main).tongue(r.locale)) }
 }

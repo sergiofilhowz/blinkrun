@@ -37,7 +37,8 @@ final class Presents: Doing {
                 under = v
                 if sheetGround !== v { sheetGround = v }
             }
-            let scrolls = (all["presentationContentInteraction"]?[0] as? PresentationContentInteraction) == .scrolls, free = (all["presentationBackgroundInteraction"]?[0] as? PresentationBackgroundInteraction)?.most
+            let scrolls = (all["presentationContentInteraction"]?[0] as? PresentationContentInteraction) == .scrolls, beside = all["presentationBackgroundInteraction"]?[0] as? PresentationBackgroundInteraction
+            let free = beside?.always == true ? heights.filter { $0 != .large }.max { $0.uiKit.height(1000) < $1.uiKit.height(1000) } : beside?.most
             let now: [AnyHashable] = [Set(heights), chosen, line, r, scrolls, free]
             // What a finger chose is told to who keeps the choice.
             sheet.chose = choice.map { c in { id in if let to = heights.first(where: { $0.uiKit.identifier == id }), to != c.wrappedValue { c.wrappedValue = to } } }
@@ -83,11 +84,13 @@ final class Presents: Doing {
         c.modalPresentationStyle = way == .full ? .overFullScreen : way == .popover ? .popover : .pageSheet
         c.left = { [weak self] in guard let self else { return }; self.over = nil; off(); self.gone?() }
         over = c
+        // What is in it may ask to be shown otherwise on a phone. Nobody in it hears of anything before it comes.
+        if way != .full { c.loadViewIfNeeded() }
+        if way == .popover { c.view.layoutIfNeeded() }
+        let asks = way == .full ? nil : (c.view as? HostView)?.host.said(["presentationCompactAdaptation"])["presentationCompactAdaptation"], how = asks?[env.verticalSizeClass == .compact ? 1 : 0] as? PresentationAdaptation
+        if way == .sheet, how?.own == 4 { c.modalPresentationStyle = .overFullScreen }
         if way == .popover {
-            // On a phone it is a sheet, unless what is in it asks to stay what it is.
-            c.loadViewIfNeeded()
-            c.view.layoutIfNeeded()
-            let how = (c.view as? HostView)?.host.said(["presentationCompactAdaptation"])["presentationCompactAdaptation"]?[0] as? PresentationAdaptation
+            // On a phone it is a sheet, unless it is to stay what it is.
             c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .overFullScreen : .pageSheet
             if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
         }

@@ -26,6 +26,9 @@ pub struct Plan {
     pub products: List<String>,
     // The project is a package itself, the first of `packages`: all of its targets are taken.
     is_package: bool,
+    // What the app's scheme gives it when it is run, and when its tests are
+    pub launch: Given,
+    pub testing: Given,
 }
 
 fn Plan.new() Plan {
@@ -41,6 +44,8 @@ fn Plan.new() Plan {
         packages: List<Package>.new(),
         products: List<String>.new(),
         is_package: false,
+        launch: Given.new(),
+        testing: Given.new(),
     }
 }
 
