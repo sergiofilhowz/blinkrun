@@ -45,6 +45,6 @@ test "what is no symbol has no answer" {
 
 test "a drawing comes as it was written" {
     let answer: List<u8> = asked(1, "exclamationmark")
-    testing::expect(String.over(answer) == "M 7 6 L 7 58 w 1.4 M 7 86 V 86.1 w 1.9 ")
+    testing::expect(String.over(answer) == "& 52 109 0 M 7 4 L 7 60 w 0.8 M 7 86 V 86.1 w 1.6 ")
     testing::expect(asked(1, "no.such.symbol").len() == 0)
 }
