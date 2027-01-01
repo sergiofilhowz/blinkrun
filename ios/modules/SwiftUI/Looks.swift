@@ -147,11 +147,11 @@ struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevro
     private mutating func look(_ n: Node) {
         if let t = n as? any Told, t.toldName == "tag", let v = t.toldValues.first as? S { all.append((v, [n])); return }
         if let e = n as? any Named {
-            for (i, id) in e.ids.enumerated() {
+            for i in e.ids.indices {
                 guard let own = e.node(at: i) else { continue }
                 let had = all.count
                 look(own)
-                if all.count == had, let v = id.base as? S { all.append((v, [own])) }
+                if all.count == had, let v = e.picked(at: i).base as? S { all.append((v, [own])) }
             }
             return
         }

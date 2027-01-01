@@ -169,6 +169,10 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     }
     override func ended() { view = nil; (known, elements, order, sleeping, awake) = ([:], [], [], [], []) }
 }
+extension Named {
+    /// What a picker or a list takes a view for that has no tag: its name, or else its place. In `ForEach(3..<9)` a 4 is the fifth, 7.
+    func picked(at i: Int) -> AnyHashable { isNamed ? id(at: i) : AnyHashable(i) }
+}
 /// Elements with names: `node(at:)` is nil for one that hasn't been in sight.
 @MainActor protocol Named: Node {
     var ids: [AnyHashable] { get }

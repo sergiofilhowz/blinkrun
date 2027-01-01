@@ -2950,10 +2950,12 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
             return w.types->make(Kd.Meta, whole, [])
         }
     }
-    if w->may_go(a, b, NO_GENERICS) {
+    // Nothing but itself goes to a `T` of the function that this is in: `given ?? self` in an
+    // extension of P, of an `(any P)?`, is an `any P`.
+    if w.types.kind(b) != Kd.Param && w->may_go(a, b, NO_GENERICS) {
         return b
     }
-    if w->may_go(b, a, NO_GENERICS) {
+    if w.types.kind(a) != Kd.Param && w->may_go(b, a, NO_GENERICS) {
         return a
     }
     // The nearest class above both
@@ -2989,7 +2991,8 @@ fn (w: mut Program)->default_type(v: u32) u32 {
 fn (w: mut Program)->next_step() Step {
     var best = Step{ kind: Sk.Done, at: 0, rank: 1000 }
     var open = false
-    for i in 0..<w.s.cons.len() {
+    for n in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(n)
         let c: Con = w.s.cons[i]
         if c.done {
             continue
@@ -3189,7 +3192,8 @@ fn (w: mut Program)->next_step() Step {
             best = Step{ kind: Sk.Body, at: body - 1, rank: 199 }
         }
     }
-    for i in 0..<w.s.infos.len() {
+    for n in 0..<w.s.vars_in.count(w.s.infos.len()) {
+        let i: usize = w.s.vars_in.at(n)
         if w.vars[usize(w.s.base) + i] != 0 {
             continue
         }
@@ -3323,13 +3327,15 @@ fn (w: mut Program)->next_step() Step {
         }
     }
     if best.rank == 1000 {
-        for i in 0..<w.s.cons.len() {
+        for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+            let i: usize = w.s.cons_in.at(place)
             let c: Con = w.s.cons[i]
             if c.kind == Ck.Body && !c.done && c.d != 3 {
                 return Step{ kind: Sk.Infer, at: u32(i), rank: 900 }
             }
         }
-        for i in 0..<w.s.cons.len() {
+        for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+            let i: usize = w.s.cons_in.at(place)
             let c: Con = w.s.cons[i]
             if w->is_empty_literal(c) {
                 return Step{ kind: Sk.Empty, at: u32(i), rank: 950 }
@@ -3343,7 +3349,8 @@ fn (w: mut Program)->next_step() Step {
 
 // Whether there is a `.x` that waits for what it is a member of.
 fn (w: mut Program)->has_implicit() bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.kind == Ck.Implicit && !c.done {
             let base: u32 = w->head(c.a)
@@ -3375,7 +3382,8 @@ fn (w: mut Program)->is_unsaid(type: u32) bool {
 // of what `map` gives: that much is known before one of them is chosen, and where that goes may say
 // what it is of. The choice that waits, of those whose base has `v` in it.
 fn (w: mut Program)->agreed_pick(v: u32) u32 {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done || c.kind != Ck.Pick || c.b == 0 || c.now || c.d - c.c > 8 {
             continue
@@ -3438,7 +3446,8 @@ fn (w: mut Program)->agreed_result(c: Con) u32 {
 // Whether one of several things of a name goes to what has `v` in it: `x.it ?? y`, `it` being both
 // a variable and a method. Which one it is says more of `v`.
 fn (w: mut Program)->fed_by_choice(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done || c.kind != Ck.Pick || c.b != 0 {
             continue
@@ -3516,7 +3525,8 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
 // closure says more of one. The place of its condition + 1, or 0.
 fn (w: mut Program)->body_that_says(c: Con) u32 {
     let call: CallInfo = w.s.calls[usize(c.d)]
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let one: Con = w.s.cons[i]
         if one.kind != Ck.Body || one.done || one.d >= 2 {
             continue
@@ -3551,7 +3561,8 @@ fn (w: Program).is_pointer(type: u32) bool {
 // Whether this is given to something that isn't chosen yet: `options == []`, `f([.a])` with more
 // than one `f`
 fn (w: mut Program)->is_given_away(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done {
             continue
@@ -3592,7 +3603,8 @@ fn (w: mut Program)->is_widened(v: u32, lower: u32) bool {
     if lower == 0 || (kind != Nk.ArrayLiteral && kind != Nk.DictionaryLiteral) {
         return false
     }
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         var call: u32 = 0
         if !c.done && c.kind == Ck.Pick {
@@ -3623,7 +3635,8 @@ fn (w: mut Program)->is_widened(v: u32, lower: u32) bool {
 // Whether it is what a literal of a dictionary is of, and that is given away. A list goes to one of
 // wider types by itself, so it needn't wait.
 fn (w: mut Program)->is_in_given(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done || c.kind != Ck.Literal || c.b != LIT_DICTIONARY {
             continue
@@ -3641,7 +3654,8 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
     if depth > 8 || w->is_given_away(v) || w->is_told_member(v) {
         return false
     }
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done {
             continue
@@ -3681,7 +3695,8 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
 // Whether something else says what an associated type of this variable is, or what this one is as
 // one: `same(slices, [[1], [2]])` of two sequences with the same `Element`.
 fn (w: mut Program)->is_told_member(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.kind != Ck.Assoc || c.done {
             continue
@@ -3699,7 +3714,8 @@ fn (w: mut Program)->is_told_member(v: u32) bool {
 
 // Whether what a variable is an associated type of comes from something that isn't a literal
 fn (w: mut Program)->is_member_of_known(member: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.kind != Ck.Assoc || c.done || w->head(c.b) != member {
             continue
@@ -3717,7 +3733,8 @@ fn (w: mut Program)->is_member_of_known(member: u32) bool {
 
 // Whether an associated type of this variable is waited for.
 fn (w: mut Program)->is_asked_member(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.kind == Ck.Assoc && !c.done && w->head(w.types.at(c.a).a) == v {
             return true
@@ -3779,7 +3796,8 @@ fn (c: Con).said_open() String {
 }
 
 fn (w: mut Program)->say_stuck() {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if !c.done && c.node != 0 {
             w->fail(c.node, c.said_open())
@@ -3822,13 +3840,24 @@ fn (w: mut Program)->search() bool {
         return w->fail(w.s.wrong_node, "too much to try")
     }
     let step: Step = w->next_step()
+    if step.kind != Sk.Bind {
+        // What is chosen next may be what held them together.
+        w.s.rest = 0
+        w.s.rest_next = 1
+    }
     match step.kind {
         Sk.Fail => return false
         Sk.Done => {
             w->keep_solution()
             return true
         }
-        Sk.Bind => return w->try_types(step.at)
+        Sk.Bind => {
+            let each: ?bool = w->search_parts()
+            if each != null {
+                return each
+            }
+            return w->try_types(step.at)
+        }
         Sk.Pick => {
             if step.rank != 0 {
                 let each: ?bool = w->search_apart()
@@ -3872,7 +3901,8 @@ fn (w: mut Program)->search() bool {
             let type: u32 = w->agreed_result(c)
             c.now = true
             w->add(c)
-            for i in 0..<w.s.cons.len() {
+            for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+                let i: usize = w.s.cons_in.at(place)
                 let one: Con = w.s.cons[i]
                 if one.kind == Ck.Apply && !one.done && w->head(one.a) == f {
                     if !w->relate(type, w->head(one.b), Ck.Equal, c.node) {
@@ -4239,7 +4269,8 @@ fn (w: mut Program)->try_types(v: u32) bool {
     if !found && info.kind == V_PLAIN && b.lower != 0 && w.is_of_class(b.lower) {
         // `views.map { … }.withUnsafeBufferPointer { f($0.baseAddress) }`, where `f` takes those of
         // an `AnyObject`: the closure that is given them says what they are.
-        for i in 0..<w.s.cons.len() {
+        for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+            let i: usize = w.s.cons_in.at(place)
             var c: Con = w.s.cons[i]
             if c.kind != Ck.Body || c.done || c.now || w.node(c.node).kind != Nk.Closure {
                 continue
@@ -4267,7 +4298,8 @@ fn (w: mut Program)->of_names(v: u32, list: u32) u32 {
     if w.types.kind(given) != Kd.Tuple {
         return 0
     }
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.kind != Ck.Assoc || w.types.part(c.a, 0) != W_BIG_ELEMENT {
             continue

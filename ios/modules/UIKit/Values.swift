@@ -141,7 +141,9 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     init(_ c: UIColor) { (own, asked, kind) = (c.own, c.asked, c.kind) }
     /// A catalogue's, for light, for dark, and for both with more contrast, by its name and the folder that it is in
     init?(_ looks: [UIColor?], _ name: String, _ of: String) { guard let first = looks[0] ?? looks[1] else { return nil }; (own, kind) = (nil, .kept(name, of)); asked = { t in looks[Catalogue.look(t)] ?? first } }
-    public convenience init?(named n: String, in b: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let c = Catalogue.of(b).colour(n) else { return nil }; self.init(c) }
+    // Apple's has two of each such thing, not one with defaults: `names.compactMap(UIColor.init(named:))`.
+    public convenience init?(named n: String) { self.init(named: n, in: nil, compatibleWith: nil) }
+    public convenience init?(named n: String, in b: Bundle?, compatibleWith: UITraitCollection?) { guard let c = Catalogue.of(b).colour(n) else { return nil }; self.init(c) }
     public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked) }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha), .rgb) }
     public convenience init(white: CGFloat, alpha: CGFloat) { self.init(CGColor(gray: white, alpha: alpha), .gray) }
@@ -290,7 +292,8 @@ extension CTFont {
         nonisolated var points: CGFloat { [Self.largeTitle: 34, .title1: 28, .title2: 22, .title3: 20, .headline: 17, .subheadline: 15, .callout: 16, .footnote: 13, .caption1: 12, .caption2: 11][self] ?? 17 }
     }
     private nonisolated static func system(_ size: CGFloat, _ weight: Weight, _ name: String = ".SFUI-Regular") -> CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: name, kCTFontTraitsAttribute: [kCTFontWeightTrait: weight.rawValue]]), size: size) }
-    public nonisolated class func systemFont(ofSize size: CGFloat, weight: Weight = .regular) -> CTFont { system(size, weight) }
+    public nonisolated class func systemFont(ofSize size: CGFloat) -> CTFont { system(size, .regular) }
+    public nonisolated class func systemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight) }
     public nonisolated class func boldSystemFont(ofSize size: CGFloat) -> CTFont { system(size, .semibold) }
     public nonisolated class func italicSystemFont(ofSize size: CGFloat) -> CTFont { CTFont(system(size, .regular).descriptor.withSymbolicTraits(.traitItalic)!, size: size) }
     public nonisolated class func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight, ".AppleSystemUIFontMonospaced-Regular") }
@@ -309,7 +312,8 @@ extension CTFont {
         v[AnyHashable(Int(wght))] = css
         return CTFont(descriptor.adding([kCTFontVariationAttribute: v]), size: size, matrix: matrix)
     }
-    public nonisolated class func preferredFont(forTextStyle style: TextStyle, compatibleWith traits: UITraitCollection? = nil) -> CTFont { system(UIFontMetrics(forTextStyle: style).scaledValue(for: style.points, compatibleWith: traits), style == .headline ? .semibold : .regular).leaded(style).grown(style.rawValue, style.points) }
+    public nonisolated class func preferredFont(forTextStyle style: TextStyle) -> CTFont { preferredFont(forTextStyle: style, compatibleWith: nil) }
+    public nonisolated class func preferredFont(forTextStyle style: TextStyle, compatibleWith traits: UITraitCollection?) -> CTFont { system(UIFontMetrics(forTextStyle: style).scaledValue(for: style.points, compatibleWith: traits), style == .headline ? .semibold : .regular).leaded(style).grown(style.rawValue, style.points) }
     private nonisolated func grown(_ style: String, _ from: CGFloat, _ most: CGFloat = .infinity) -> CTFont { grows = (style, from, most); return self }
     /// As it is for other traits: a font of a text style, or one that the style's metrics made
     nonisolated func again(_ t: UITraitCollection) -> CTFont? {
@@ -382,8 +386,10 @@ public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
     public init(forTextStyle style: UIFont.TextStyle) { self.style = style }
     public static let `default` = UIFontMetrics(forTextStyle: .body)
     /// By the body's own growth. An iPhone has a table of its own for each style, with small differences.
-    public func scaledValue(for v: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> CGFloat { let c = (traits ?? .current).preferredContentSizeCategory; return c == .large ? v : (v * c.body / 17 * 3).rounded() / 3 }
-    public func scaledFont(for f: UIFont, compatibleWith traits: UITraitCollection? = nil) -> UIFont { f.scaled(style, .infinity, traits) }
+    public func scaledValue(for v: CGFloat) -> CGFloat { scaledValue(for: v, compatibleWith: nil) }
+    public func scaledFont(for f: UIFont) -> UIFont { scaledFont(for: f, compatibleWith: nil) }
+    public func scaledValue(for v: CGFloat, compatibleWith traits: UITraitCollection?) -> CGFloat { let c = (traits ?? .current).preferredContentSizeCategory; return c == .large ? v : (v * c.body / 17 * 3).rounded() / 3 }
+    public func scaledFont(for f: UIFont, compatibleWith traits: UITraitCollection?) -> UIFont { f.scaled(style, .infinity, traits) }
     public func scaledFont(for f: UIFont, maximumPointSize most: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> UIFont { f.scaled(style, most, traits) }
 }
 
@@ -491,8 +497,10 @@ public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @uncheck
 @MainActor @preconcurrency public final class UIGraphicsImageRenderer: NSObject {
     public let format: UIGraphicsImageRendererFormat
     private let bounds: CGRect
-    public init(bounds: CGRect, format: UIGraphicsImageRendererFormat = .default()) { (self.bounds, self.format) = (bounds, format) }
-    public convenience init(size: CGSize, format: UIGraphicsImageRendererFormat = .default()) { self.init(bounds: CGRect(origin: .zero, size: size), format: format) }
+    public convenience init(bounds: CGRect) { self.init(bounds: bounds, format: .default()) }
+    public convenience init(size: CGSize) { self.init(size: size, format: .default()) }
+    public init(bounds: CGRect, format: UIGraphicsImageRendererFormat) { (self.bounds, self.format) = (bounds, format) }
+    public convenience init(size: CGSize, format: UIGraphicsImageRendererFormat) { self.init(bounds: CGRect(origin: .zero, size: size), format: format) }
     private func marks(_ body: (UIGraphicsImageRendererContext) -> Void) -> CGContext {
         let ctx = CGContext(marksIn: CGSize(width: bounds.width * format.scale, height: bounds.height * format.scale), opaque: format.opaque)
         ctx.scaleBy(x: format.scale, y: format.scale)
@@ -570,7 +578,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation), w = CGFloat(c.width) / scale, h = CGFloat(c.height) / scale
         self.init(.pixels(c), points: turned ? CGSize(width: h, height: w) : CGSize(width: w, height: h), scale: scale, orientation: orientation)
     }
-    public convenience init?(data: Data, scale: CGFloat = 1) {
+    public convenience init?(data: Data) { self.init(data: data, scale: 1) }
+    public convenience init?(data: Data, scale: CGFloat) {
         guard let s = CGImageSourceCreateWithData(data as CFData, nil), let c = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return nil }
         let turned = Int(number((CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as NSDictionary?)?["Orientation"]) ?? 1)
         self.init(cgImage: c, scale: scale, orientation: [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left][max(1, min(8, turned)) - 1])

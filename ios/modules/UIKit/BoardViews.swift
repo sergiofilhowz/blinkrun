@@ -18,7 +18,7 @@ extension BoardCoder {
     func color(_ n: BoardNode, _ key: String) -> UIColor? {
         guard let c = n.kid(key), c.tag == "color" else { return nil }
         if let s = c["systemColor"] ?? c["cocoaTouchSystemColor"] ?? c["xcode11CocoaTouchSystemColor"] { return system(s) ?? file.resource("systemColor", s).flatMap { $0.kids.first }.flatMap(plain) }
-        if let s = c["name"] { return UIColor(named: s, in: file.bundle) ?? file.resource("namedColor", s).flatMap { $0.kids.first }.flatMap(plain) }
+        if let s = c["name"] { return UIColor(named: s, in: file.bundle, compatibleWith: nil) ?? file.resource("namedColor", s).flatMap { $0.kids.first }.flatMap(plain) }
         return plain(c)
     }
     private func system(_ n: String) -> UIColor? {
