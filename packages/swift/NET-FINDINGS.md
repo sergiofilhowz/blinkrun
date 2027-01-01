@@ -164,3 +164,14 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 63. ~~`@FocusedValue` was always `nil`; a `FocusState` said at once what was asked of it.~~ Done on ios-net (`ios/modules/SwiftUI/Focusing.swift`, `ios/example/AppTests/FocusTests.swift`), with `@FocusedBinding`, `@FocusedObject` and what an `@Observable` object says.
     Left: who pushes a page and asks for the focus of a field on it in the same breath gets it here and not on Apple's; a tab that isn't shown has its views made already; `focusable()` gets the focus without a keyboard of plastic.
+
+64. ~~`"." + text.dropFirst()` was a `Substring` and `[0] + all[1...]` an `ArraySlice`; Apple's are a `String` and an `Array`.~~ Done on ios-net (`programs/sums-of-texts`): what an operator is a member of doesn't make it the more special one, and the types that a text or a list has by itself are among those that are tried.
+    Left: `ContiguousArray` is another name of `Array`, and `contiguous + array` is an `Array`.
+
+65. ~~A tuple that a condition chooses (`c ? (a, b, c) : d ? (…) : (v.first ?? 0, …)`) was given up as soon as enough operators stood in it: "`(Optional<CGFloat>, …)` isn't `(CGFloat, …)`".~~ Done on ios-net (`programs/tuples-by-choice`): where the type says what each part is, each is solved by itself.
+
+66. ~~`override` of something that a protocol written in Swift asks for, with `NSObjectProtocol` above it, and that no class above has, was accepted.~~ Done on ios-net (`programs/refused/overrides-told`). What an extension of a class has because a protocol of Objective-C's asks for it was refused though Apple's lets it be overridden (`programs/overrides-of-extensions`).
+
+67. ~~`var x: Int { set }` and `{ get }` outside a protocol, a setter without a getter, a getter twice or beside a `willSet`, a value beside a getter, a function without a body, and one with a body in a protocol were accepted, or ended the run later.~~ Done on ios-net (`programs/refused/accessors`).
+
+68. What is `@objc optional` in a protocol of one's own isn't an optional here: `q.f?()` is refused, and `q.n` is an `Int` where Apple's is an `Int?`.
