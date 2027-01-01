@@ -1,6 +1,6 @@
 # What the compiler gets wrong, found while writing the network
 
-The shortest program for each, and what it does now. Apple's Swift 6.4 takes all of them.
+The shortest program for each, and what it does now. Apple's Swift 6.4 takes all of them but those of 12 and 17, which it refuses.
 
 1. `+` between two choices of array literals has no type, and in a function's body the compiler never comes back:
 
@@ -48,7 +48,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(s?.prefix(3) ?? "nil")               // `PrefixSequence<String>(...)` for `abc`
    ```
 
-7. What a closure of more than one statement gives to `flatMap` isn't known from what the result is given to, if its cases have short names:
+7. ~~What a closure of more than one statement gives to `flatMap` isn't known from what the result is given to, if its cases have short names~~ (right since 53cdab6):
 
    ```swift
    enum Own { case curve(Int), other }
@@ -58,7 +58,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(key as Any)                          // `not enough is said to know the type`, for `Optional(main.Own.curve(1))`
    ```
 
-8. What a continuation gives isn't known from a `resume()` in a closure of more than one statement inside of the closure that takes it. Apps write this often:
+8. ~~What a continuation gives isn't known from a `resume()` in a closure of more than one statement inside of the closure that takes it. Apps write this often~~ (right since 53cdab6):
 
    ```swift
    func later(_ h: () -> Void) { h() }
@@ -66,7 +66,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    await go()                                 // `not enough is said to know the type`, for `in`; with `k.resume()` alone it is understood
    ```
 
-9. A literal of tuples without names isn't taken for an optional list of tuples with them, when the initializer is called as `.init`:
+9. ~~A literal of tuples without names isn't taken for an optional list of tuples with them, when the initializer is called as `.init`~~ (right since 53cdab6):
 
    ```swift
    struct R { let h: [(name: String, value: String)]?; init(_ h: [(name: String, value: String)]?) { self.h = h } }
@@ -91,14 +91,14 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
    Every `ServerBootstrap(group:)`, `ClientBootstrap(group:)` and `DatagramBootstrap(group:)` of swift-nio ends this way (`self.init(validatingGroup: group)!`), there with "Could not cast value to that type".
 
-12. A tuple of places can't have one behind `?`: the compiler ends with `integer overflow` in `make/place.kova:118`:
+12. A tuple of places with one behind `?`, which Swift refuses ("cannot assign to immutable expression of type 'Int?'"): instead of saying so, the compiler ends with `integer overflow` in `make/place.kova:118`:
 
    ```swift
    class A { var n = 0 }
    let a: A? = A()
    var k = 0
    (a?.n, k) = (1, 2)
-   print(a!.n, k)                             // 1 2
+   print(a!.n, k)
    ```
 
 13. ~~A type and a function of one name, which Swift itself refuses but C's headers have (`kevent`, `stat`, `flock`).~~ Done in 3c1a16f.
