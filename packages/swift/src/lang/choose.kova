@@ -3656,7 +3656,9 @@ fn (w: mut Program)->search() bool {
             w->close(step.at)
             let base: u32 = w->head(c.a)
             let first: u32 = w->begin_choices()
-            w->look_by_protocols(base, c.c)
+            // `.blue.opacity(0.5)`: only the last one is what goes there, so the first has a type
+            // of its own
+            w->look_by_protocols(base, c.c, w->new_var(c.node))
             if w.s.choices.len() == usize(first) {
                 return w->fail(c.node, "nothing says which type `.${w.name_of(c.c)}` is of")
             }
@@ -3698,7 +3700,7 @@ fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
     return 0
 }
 
-fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
+fn (w: mut Program)->look_by_protocols(base: u32, name: u32, me: u32) {
     let file: u32 = w.decl(w.s.ctx).file
     let v: u32 = w->asked_of(base, 0)
     if v == 0 {
@@ -3711,7 +3713,7 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
         let c: Con = w.s.cons[usize(one.con)]
         if c.kind == Ck.Conforms && !c.done && w->head(c.a) == v {
             let first: usize = usize(w->begin_choices())
-            w->look_in_protocol(c.b, v, name, true, file)
+            w->look_in_protocol(c.b, me, name, true, file)
             // Only what says which type `Self` is there
             var i: usize = first
             for i < w.s.choices.len() {
@@ -3729,7 +3731,7 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
 // Whether a protocol that `base` is to conform to has a `.name` for everyone.
 fn (w: mut Program)->protocols_have(base: u32, name: u32) bool {
     let first: u32 = w->begin_choices()
-    w->look_by_protocols(base, name)
+    w->look_by_protocols(base, name, base)
     let found: bool = w.s.choices.len() > usize(first)
     for w.s.choices.len() > usize(first) {
         w.s.choices->pop()
