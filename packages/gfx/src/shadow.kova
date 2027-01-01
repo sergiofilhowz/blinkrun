@@ -122,11 +122,10 @@ fn (p: mut Painter)->blurred_shape(
         outer: region.outset(i32(mask_reach(sigma))),
         width: width + 2 * mask_reach(sigma),
         height: height + 2 * mask_reach(sigma),
-        coverage: blur_bytes(
+        coverage: blur_mask(
             shape_coverage(mut p.filler, p.path, rule, region),
             width,
             height,
-            1,
             sigma,
             sigma,
         ),

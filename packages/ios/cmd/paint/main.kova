@@ -30,7 +30,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     var reader = try fs::FileReader.open(args[1], io)
     let list: String = try reader->read_all(LARGEST, io)
-    let picture: gfx::Surface!paint::ListError = easel->paint(list.bytes())
+    let picture: gfx::Surface!paint::ListError = easel->paint(list.bytes(), io)
     if picture.error != null {
         stderr::print("${args[1]}: ${picture.error}\n", io)
         return 1
@@ -83,7 +83,7 @@ fn serve(easel: mut paint::Easel, io: std::Io) !std::IoError {
             return
         }
         var problem: String = ""
-        var answer: List<u8> = easel->answer(word_at(head, 0), request, mut problem)
+        var answer: List<u8> = easel->answer(word_at(head, 0), request, mut problem, io)
         var reply = List<u8>.new()
         if problem.len() > 0 {
             answer = problem.bytes().clone()

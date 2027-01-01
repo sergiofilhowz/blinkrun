@@ -1,7 +1,7 @@
 import std
 import std::testing
 
-fn one_of(verdict: Verdict, said: String) TestResult {
+fn (verdict: Verdict).one_of(said: String) TestResult {
     return TestResult{
         group: "ATests",
         name: "ATests/testOne",
@@ -12,19 +12,20 @@ fn one_of(verdict: Verdict, said: String) TestResult {
 }
 
 test "what is wrong, in a line" {
-    let asked: TestResult = one_of(
-        Verdict.Unready,
+    let asked: TestResult = Verdict.Unready.one_of(
         "a line before\nnot ready: /x/App.swift:23:24: there is no `SHA256` here\n    in f()\n",
     )
     testing::expect(asked.message() == "not ready: there is no `SHA256` here")
-    let wrong: TestResult = one_of(Verdict.Failed, "/x/A.swift:3: 1234 isn't 5678")
+    let wrong: TestResult = Verdict.Failed.one_of("/x/A.swift:3: 1234 isn't 5678")
     testing::expect(wrong.message() == "1234 isn't 5678")
     testing::expect(wrong.reason() == "# isn't #")
-    testing::expect(one_of(Verdict.Crashed, "").message() == "no reason given")
+    testing::expect(Verdict.Crashed.one_of("").message() == "no reason given")
 }
 
 test "for the next round and for CI" {
-    let all = List<TestResult>.from([one_of(Verdict.Failed, "a < b")])
+    let all = List<TestResult>.from([Verdict.Failed.one_of("a < b")])
     testing::expect((past_times(results_json(all)).get("ATests/testOne") ?? 0) == 0.02)
-    testing::expect(junit_xml(all).contains("name=\"testOne\" time=\"0.020\"><failure message=\"a &lt; b\""))
+    testing::expect(
+        junit_xml(all).contains("name=\"testOne\" time=\"0.020\"><failure message=\"a &lt; b\""),
+    )
 }

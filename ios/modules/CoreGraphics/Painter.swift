@@ -2,9 +2,12 @@ import Foundation
 import Native
 
 /// Where Swift hands over to Kova. Under `blinkrun ios` both are in one program and `ask` is a call. For a program that runs by itself
-/// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs.
+/// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs. The px of a picture stay with the painter,
+/// under a number; what the requests are is in packages/ios/src/paint/answer.kova and screen.kova.
 public enum Painter {
-    public enum Request: UInt32 { case paint = 1, png = 2, decode, encodePNG, encodeJPEG, header, frames, outlines }
+    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere }
+    /// Whether the painter sees this program's memory, so that an address is enough.
+    static let isHere = _native_host(0, []) != nil
     private static let lock = NSRecursiveLock()
     nonisolated(unsafe) private static var program: (to: Int32, from: Int32)?
 
@@ -75,23 +78,55 @@ public enum Painter {
 
     // MARK: Fonts and pictures that the painter has
 
-    nonisolated(unsafe) private static var numbers: [String: UInt32] = [:], hasFonts: Set<UInt32> = [], hasImages: Set<UInt32> = [], gone: [UInt32] = [], last: UInt32 = 0
+    nonisolated(unsafe) private static var numbers: [String: UInt32] = [:], hasFonts: Set<UInt32> = [], last: UInt32 = 0
     static func number(_ font: String) -> UInt32 { lock.withLock { if let n = numbers[font] { return n }; let n = UInt32(numbers.count + 1); numbers[font] = n; return n } }
-    static func nextImage() -> UInt32 { lock.withLock { last += 1; return last } }
-    static func forget(_ image: UInt32) { lock.withLock { if hasImages.remove(image) != nil { gone.append(image) } } }
+    /// The first of so many numbers for pictures.
+    static func nextImage(_ count: Int = 1) -> UInt32 { lock.withLock { last += UInt32(count); return last - UInt32(count) + 1 } }
+    static func forget(_ image: UInt32) { _ = must(.forget, four(image)) }
+    private static func must(_ request: Request, _ body: [UInt8]) -> [UInt8] {
+        var problem = ""
+        guard let out = ask(request, body, problem: &problem) else { unready("the painter: \(problem)") }
+        return out
+    }
 
-    static func paint(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool, _ request: Request = .paint) -> [UInt8] {
-        // The pixels of a picture may themselves have to be painted first.
-        for i in list.images.values where i.encoded == nil { _ = i.pixels }
-        return lock.withLock {
-            let fonts = list.fonts.filter { !hasFonts.contains($0.key) }, images = list.images.filter { !hasImages.contains($0.key) }
-            let bytes = list.bytes(width, height, scale: scale, opaque: opaque, bringing: (fonts, images), forgetting: gone)
-            gone = []
+    /// Paints it, and says under which number the picture is.
+    static func paint(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool) -> UInt32 {
+        let id = nextImage()
+        send(list, width, height, scale, opaque, .paint, four(id))
+        return id
+    }
+    private static func send(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool, _ request: Request, _ head: [UInt8]) {
+        // A picture may itself have to be painted first.
+        for i in list.images.values { i.bring() }
+        lock.withLock {
+            let fonts = list.fonts.filter { !hasFonts.contains($0.key) }
             hasFonts.formUnion(fonts.keys)
-            hasImages.formUnion(images.keys)
-            var problem = ""
-            guard let out = ask(request, bytes, problem: &problem) else { unready("the painter: \(problem)") }
-            return request == .paint ? Array(out.dropFirst(8)) : out
+            _ = must(request, head + list.bytes(width, height, scale: scale, opaque: opaque, bringing: fonts))
+        }
+    }
+    /// Where red, green, blue and the opacity are in the four bytes of a px, and what the opacity is to them.
+    struct Packed { var order: (Int, Int, Int, Int), alpha: Alpha; enum Alpha: UInt32 { case multiplied, none, apart } }
+    private static func address(_ p: UnsafeRawPointer) -> [UInt8] { let a = UInt(bitPattern: p); return four(UInt32(truncatingIfNeeded: a)) + four(UInt32(truncatingIfNeeded: a >> 32)) }
+    private static func head(_ row: Int, _ k: Packed, _ p: UnsafeRawPointer) -> [UInt8] {
+        four(UInt32(row)) + [UInt8(k.order.0), UInt8(k.order.1), UInt8(k.order.2), UInt8(k.order.3)] + four(k.alpha.rawValue) + address(p)
+    }
+    /// Paints it over the px that are at an address. Only where the painter is here.
+    static func paint(_ list: DisplayList, over p: UnsafeMutableRawPointer, _ width: Int, _ height: Int, row: Int, _ k: Packed) {
+        send(list, width, height, 1, false, .paintThere, head(row, k, p))
+    }
+    /// Has the painter keep px that lie in this program's memory.
+    static func keep(_ id: UInt32, _ width: Int, _ height: Int, _ p: UnsafeRawPointer, row: Int, _ k: Packed) { _ = must(.take, four(id) + four(UInt32(width)) + four(UInt32(height)) + head(row, k, p)) }
+    /// The same for those that have no gaps and are R G B A, multiplied by the opacity.
+    static func keep(_ id: UInt32, _ width: Int, _ height: Int, _ px: [UInt8]) {
+        if isHere { px.withUnsafeBytes { keep(id, width, height, $0.baseAddress!, row: width * 4, Packed(order: (0, 1, 2, 3), alpha: .multiplied)) } }
+        else { _ = must(.keep, four(id) + four(UInt32(width)) + four(UInt32(height)) + px) }
+    }
+    /// A picture's px: R G B A, multiplied by the opacity, without gaps between the rows.
+    static func pixels(_ id: UInt32, _ width: Int, _ height: Int) -> [UInt8] {
+        guard isHere else { return must(.pixels, four(id)) }
+        return [UInt8](unsafeUninitializedCapacity: width * height * 4) { to, made in
+            _ = must(.give, four(id) + address(UnsafeRawPointer(to.baseAddress!)))
+            made = width * height * 4
         }
     }
 
@@ -103,24 +138,20 @@ public enum Painter {
         guard let a = ask(.header, [UInt8](file), problem: &problem) else { return nil }
         return (Int(number(a, 0)), Int(number(a, 4)), Int(number(a, 8)), Int(number(a, 12)))
     }
-    static func decode(_ file: Data) -> (width: Int, height: Int, pixels: [UInt8])? {
-        var problem = ""
-        guard let a = ask(.decode, [UInt8](file), problem: &problem) else { return nil }
-        return (Int(number(a, 0)), Int(number(a, 4)), Array(a[8...]))
-    }
+    /// Has the painter keep the picture in a file; false when there is none.
+    static func keep(_ id: UInt32, file: Data) -> Bool { var problem = ""; return ask(.decode, four(id) + [UInt8](file), problem: &problem) != nil }
     /// Every picture of a file that moves, with how long it stands in seconds.
     public static func frames(_ file: Data) -> [(image: CGImage, seconds: Double)] {
+        guard let count = header(file)?.frames else { return [] }
+        let first = nextImage(max(count, 1))
         var problem = ""
-        guard let a = ask(.frames, [UInt8](file), problem: &problem) else { return [] }
-        var out: [(CGImage, Double)] = [], at = 4
-        for _ in 0..<number(a, 0) {
-            let (ms, w, h) = (number(a, at), Int(number(a, at + 4)), Int(number(a, at + 8)))
-            out.append((CGImage(rgba: Array(a[(at + 12)..<(at + 12 + 4 * w * h)]), width: w, height: h), Double(ms) / 1000))
-            at += 12 + 4 * w * h
+        guard let a = ask(.frames, four(first) + [UInt8](file), problem: &problem) else { return [] }
+        return (0..<Int(number(a, 0))).map { i in
+            let at = 4 + 12 * i
+            return (CGImage(painted: first + UInt32(i), width: Int(number(a, at + 4)), height: Int(number(a, at + 8))), Double(number(a, at)) / 1000)
         }
-        return out
     }
-    public static func png(_ i: CGImage) -> Data { var problem = ""; return Data(ask(.encodePNG, four(UInt32(i.width)) + four(UInt32(i.height)) + i.pixels, problem: &problem) ?? unready("a PNG: \(problem)")) }
+    public static func png(_ i: CGImage) -> Data { i.bring(); return Data(must(.encodePNG, four(i.listNumber))) }
     /// `quality` from 0 to 1.
-    public static func jpeg(_ i: CGImage, _ quality: CGFloat) -> Data { var problem = ""; return Data(ask(.encodeJPEG, four(UInt32((max(0, min(1, quality)) * 100).rounded())) + four(UInt32(i.width)) + four(UInt32(i.height)) + i.pixels, problem: &problem) ?? unready("a JPEG: \(problem)")) }
+    public static func jpeg(_ i: CGImage, _ quality: CGFloat) -> Data { i.bring(); return Data(must(.encodeJPEG, four(UInt32((max(0, min(1, quality)) * 100).rounded())) + four(i.listNumber))) }
 }

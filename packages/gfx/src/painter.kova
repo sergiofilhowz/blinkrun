@@ -45,6 +45,9 @@ pub struct LayerOptions {
     pub keep_below: bool = false,
     // It starts as what is to be seen there, through the layers that are open as well.
     pub see_below: bool = false,
+    // Nothing is drawn in the layer outside of this box, in px of the page: it needs no more
+    // memory.
+    pub room: ?raster::Rect = null,
     // The filters see the px inside of this box mirrored at its edges instead of what lies outside,
     // as those of CSS's `backdrop-filter` do. In the units of the current matrix.
     pub mirror: ?raster::Rect = null,
@@ -133,6 +136,16 @@ pub fn Painter.over(ground: own Surface) Painter {
 
 // Ends all layers and gives the surface away, leaving the painter on an empty one of the same size.
 pub fn (p: mut Painter)->finish() Surface {
+    let empty: Surface = Surface.new(p.target.width, p.target.height)
+    return p->leave(own empty)
+}
+
+// As `finish`, for a painter that paints nothing more.
+pub fn (p: mut Painter)->end() Surface {
+    return p->leave(Surface.new(0, 0))
+}
+
+fn (p: mut Painter)->leave(next: own Surface) Surface {
     for p.saved.len() > 0 {
         p->restore()
     }
@@ -148,8 +161,7 @@ pub fn (p: mut Painter)->finish() Surface {
     }
     p.masks->clear()
     p.gradients->clear()
-    let empty: Surface = Surface.new(p.target.width, p.target.height)
-    return mem::replace(mut p.target, own empty)
+    return mem::replace(mut p.target, own next)
 }
 
 pub fn (p: Painter).surface() Surface in p {
@@ -397,6 +409,10 @@ pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOp
             p.state.matrix,
         )
         region = held.outset(f32(reach), f32(reach)).region(region)
+    }
+    let room: ?raster::Rect = options.room
+    if room != null {
+        region = room.outset(f32(reach), f32(reach)).region(region)
     }
     if region.is_empty() {
         region = raster::Region{ left: 0, top: 0, right: 0, bottom: 0 }

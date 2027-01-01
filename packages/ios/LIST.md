@@ -25,23 +25,22 @@ An **operation** is a word that says which, a word that says how many words foll
 | 2 | restore | none. Ends the last `save`, `layer` or `turned`, with its matrix and its clip |
 | 3 | transform | `a b c d tx ty`: what follows goes through this matrix first |
 | 4 | clip | a rule, a shape: what follows is only seen inside of it |
-| 5 | layer | a blend, an opacity, `u` whether bounds follow, the bounds (`x y width height`), `u` how many filters, the filters. What follows is drawn by itself; `restore` lays it down |
+| 5 | layer | a blend, an opacity, `u` whether bounds follow, the bounds (`x y width height`), `u` how many filters, the filters. What follows is drawn by itself; `restore` lays it down. Without bounds the painter finds out by itself how much room it takes |
 | 6 | turned | `x y width height`, then 9 `f`: a matrix of three rows. What follows is drawn on a picture with these bounds, which `restore` lays down through the matrix: x is `(m0 x + m1 y + m2) / (m6 x + m7 y + m8)` |
-| 7 | backdrop | `u` how many filters, the filters, a rule, a shape: what was painted so far goes through the filters, inside of the shape. At its edge the filters see it mirrored |
+| 7 | backdrop | `u` how many filters, the filters, a rule, a shape: what was painted so far goes through the filters, inside of the shape. At its edge the filters see it mirrored. It sees through layers that are open, down to the ground |
 | 8 | fill | a rule, a blend, an opacity, a paint, a shape |
 | 9 | stroke | width, miter limit, `u` cap (0 butt, 1 round, 2 square), `u` join (0 miter, 1 round, 2 bevel), the dash's phase, `u` how many dashes, the dashes, a blend, an opacity, a paint, a shape |
 | 10 | shadow | `dx dy sigma`, a colour, `u` 1 to leave out what lies under the shape itself, a rule, a shape |
 | 11 | image | `u` the image, `x y width height` of the part of it in px, `x y width height` of where it goes, `u` quality (0 the nearest px, 1 between px, 2 the same and halved first where it is drawn small), a blend, an opacity, `u` whether a colour follows, the colour: the image is then a stencil for it |
 | 12 | letters | `u` the font, `f` size, `u` flags (1 every letter is fitted to its advance, 2 a line to draw along the letters follows), the width of that line if there is one, a blend, an opacity, a paint, `u` how many clusters, for each `u` bytes, `x y advance`, then the UTF-8 of all, filled up to a word |
 | 13 | glyphs | `u` the font, `f` size, a blend, an opacity, a paint, `u` how many, for each `u` the glyph, `x y` |
-| 14 | glass | see below |
+| 14 | glass | a glass, a shape: what was painted so far is seen through it, as by `backdrop` |
 | 15 | if light | `x y width height`, `f` a limit, `u` how many words: those that follow are left out unless what is painted there so far is brighter on the whole, from 0 to 1 |
 | 16 | go on | `u` how many words that follow are left out |
 | 20 | font | `u` the number it gets, `u` kind (0 a file, 1 the system's, 2 the system's with one width, 3 rounded, 4 with serifs), weight (`f`, 400 is regular), `f` slant (the tangent), `u` how many axes, for each `u` the tag and `f` the value, `u` bytes, the file filled up to a word |
-| 21 | picture | `u` the number it gets, `u` kind (0 a file: PNG, JPEG, GIF, WebP or BMP; 1 px as R G B A, multiplied by alpha), `u` width, `u` height (0 for a file), `u` bytes, the bytes filled up to a word |
-| 22 | forget | `u` 0 a font, 1 a picture; `u` its number |
 
-Fonts and pictures stay after the list that brought them, for all that are painted by the same painter: a file goes over once.
+Fonts stay after the list that brought them, for all that are painted by the same painter: a file goes over once. Pictures aren't in lists: the painter keeps them under the numbers that lists name, whether they came as files, as px or were painted
+there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
 
 ## What they are made of
 
@@ -62,4 +61,7 @@ Fonts and pictures stay after the list that brought them, for all that are paint
   picture goes on with the matrix alone.
 - A **blend**: `u`, the number of `CGBlendMode`, from 0 for `normal` to 27 for `plusLighter`.
 - An **opacity**: `f`, 0 to 1.
-- A **filter**: `u` kind, then 0 a blur: `f` sigma; 1 colours: 20 `f`, four rows for red, green, blue and alpha with a column for each and one that is added; 2 a shadow under all: `dx dy sigma`, a colour; 3 light becomes alpha.
+- A **filter**: `u` kind, then 0 a blur: `f` sigma; 1 colours: 20 `f`, four rows for red, green, blue and alpha with a column for each and one that is added; 2 a shadow under all: `dx dy sigma`, a colour; 3 light becomes alpha; 4 a **tone**: `f` chroma, four `f`
+  `c0…c3`, three `f` to add. With `y` the light of a colour, 0 to 1, each of its parts `x` becomes `c0 + c1 y + c2 y² + c3 y³ + chroma (x − y)` and what is added for it.
+- A **glass**: the sigma of a wide blur and of a narrow one, how much the narrow one counts, `f` chroma, `f` soft (a colour that lies far from grey counts less by it), the rest of a tone (`c0…c3`, what is added), how far in from the edge its lens reaches and how
+  far that bends at the edge, the light of the line on edges that look up or down and of the glow beside it, how dark the hair around it is at the sides and above and below, `u` 1 where what lies around it shows in the blurs too and not only what it covers.

@@ -19,14 +19,14 @@ public final class CGDataProvider: @unchecked Sendable {
     public init?(data: CFData) { self.data = data }
 }
 
-/// Pixels, 8 bits a part; or the file they are in, which is only read when somebody looks at them.
+/// A picture: pixels that somebody gave, 8 bits a part, or the file they are in, or what was painted. What is painted stays with the painter,
+/// and so does what was drawn once: this has its number there.
 public final class CGImage: Hashable, @unchecked Sendable {
     public let width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, colorSpace: CGColorSpace?, bitmapInfo: CGBitmapInfo
-    private var given: CGDataProvider?
+    private var given: CGDataProvider?, number: UInt32?, isThere = false
     public let encoded: Data?
     private let lock = NSRecursiveLock()
-    private var rgba: [UInt8]?, number: UInt32?
-    deinit { if let number { Painter.forget(number) } }
+    deinit { leave() }
     public let isMask: Bool, shouldInterpolate: Bool, renderingIntent: CGColorRenderingIntent
 
     public init?(width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool, intent: CGColorRenderingIntent) {
@@ -38,10 +38,10 @@ public final class CGImage: Hashable, @unchecked Sendable {
         (self.width, self.height, self.bitsPerComponent, self.bitsPerPixel, self.bytesPerRow, colorSpace, bitmapInfo, given, encoded) = (width, height, bitsPerComponent, bitsPerPixel, bytesPerRow, nil, [], provider, nil)
         (isMask, self.shouldInterpolate, renderingIntent) = (true, shouldInterpolate, .defaultIntent)
     }
-    /// R G B A, multiplied by the opacity, without gaps between the rows.
-    init(rgba: [UInt8], width: Int, height: Int) {
+    /// What the painter has under a number, for this picture alone.
+    init(painted number: UInt32, width: Int, height: Int) {
         (self.width, self.height, bitsPerComponent, bitsPerPixel, bytesPerRow, colorSpace, bitmapInfo, encoded) = (width, height, 8, 32, width * 4, .rgb, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), nil)
-        (isMask, shouldInterpolate, renderingIntent, self.rgba) = (false, true, .defaultIntent, rgba)
+        (isMask, shouldInterpolate, renderingIntent, self.number, isThere) = (false, true, .defaultIntent, number, true)
     }
     /// The picture in a file. Nil when it has none.
     public init?(file: Data) {
@@ -49,30 +49,50 @@ public final class CGImage: Hashable, @unchecked Sendable {
         (width, height, bitsPerComponent, bitsPerPixel, bytesPerRow, colorSpace, bitmapInfo, encoded) = (h.width, h.height, 8, 32, h.width * 4, .rgb, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), file)
         (isMask, shouldInterpolate, renderingIntent) = (false, true, .defaultIntent)
     }
-    public var dataProvider: CGDataProvider? { lock.withLock { if given == nil { given = CGDataProvider(data: Data(pixels) as CFData) }; return given } }
+    public var dataProvider: CGDataProvider? {
+        lock.withLock {
+            if given == nil {
+                given = CGDataProvider(data: Data(pixels) as CFData)
+                // One of the two is enough.
+                leave()
+            }
+            return given
+        }
+    }
     /// The number it has in lists.
     var listNumber: UInt32 { lock.withLock { if let number { return number }; let n = Painter.nextImage(); number = n; return n } }
+    private func leave() { if isThere, let number { Painter.forget(number) }; isThere = false }
+    /// Sees to it that the painter has it.
+    func bring() {
+        lock.withLock {
+            guard !isThere else { return }
+            let id = listNumber
+            if given == nil, let encoded { if !Painter.keep(id, file: encoded) { Painter.keep(id, width, height, [UInt8](repeating: 0, count: width * height * 4)) } }
+            else if Painter.isHere, let k = packed { (given!.data! as Data).withUnsafeBytes { Painter.keep(id, width, height, $0.baseAddress!, row: bytesPerRow, k) } }
+            else { Painter.keep(id, width, height, converted()) }
+            isThere = true
+        }
+    }
     /// R G B A, multiplied by the opacity, without gaps between the rows. A mask is white where it lets through.
     public var pixels: [UInt8] {
         lock.withLock {
-            if let rgba { return rgba }
-            let out: [UInt8]
-            if let encoded { out = Painter.decode(encoded)?.pixels ?? [UInt8](repeating: 0, count: width * height * 4) } else { out = converted() }
-            rgba = out
-            return out
+            if given != nil, !isThere { return converted() }
+            bring()
+            return Painter.pixels(listNumber, width, height)
         }
     }
+    /// How the four bytes of a px lie, where it has as many.
+    private var packed: Painter.Packed? {
+        guard bitsPerComponent == 8, bitsPerPixel == 32, !isMask else { return nil }
+        return Painter.Packed(bitmapInfo)
+    }
     private func converted() -> [UInt8] {
-        let from = [UInt8](given!.data! as Data), alpha = alphaInfo, order = bitmapInfo.rawValue & 0x7000
+        let from = [UInt8](given!.data! as Data), alpha = alphaInfo
         var out = [UInt8](repeating: 255, count: width * height * 4)
         func by(_ x: UInt8, _ a: UInt8) -> UInt8 { UInt8((Int(x) * Int(a) + 127) / 255) }
         switch (bitsPerComponent, bitsPerPixel) {
         case (8, 32):
-            // Where red, green, blue and the opacity are in the four bytes of a pixel.
-            let first = [CGImageAlphaInfo.premultipliedFirst, .first, .noneSkipFirst].contains(alpha), little = order == 0x2000
-            let at = first ? little ? (2, 1, 0, 3) : (1, 2, 3, 0) : little ? (3, 2, 1, 0) : (0, 1, 2, 3)
-            let whole = [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(alpha), plain = [CGImageAlphaInfo.first, .last].contains(alpha)
-            if order == 0x1000 || order == 0x3000 { unready("a CGImage with 16 bits a part") }
+            let k = Painter.Packed(bitmapInfo), at = k.order, whole = k.alpha == .none, plain = k.alpha == .apart
             for y in 0..<height {
                 var i = y * bytesPerRow, o = y * width * 4
                 for _ in 0..<width {
@@ -99,6 +119,11 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public func cropping(to rect: CGRect) -> CGImage? {
         let r = rect.integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
         guard !r.isEmpty, bitsPerPixel % 8 == 0 else { return nil }
+        if lock.withLock({ given == nil }) {
+            let list = DisplayList()
+            list.image(self, from: r, to: CGRect(x: 0, y: 0, width: r.width, height: r.height), quality: .none)
+            return list.image(width: Int(r.width), height: Int(r.height), scale: 1)
+        }
         let own = dataProvider!.data! as Data, each = bitsPerPixel / 8, row = Int(r.width) * each
         var out = Data(capacity: row * Int(r.height))
         for y in Int(r.minY)..<Int(r.maxY) { let at = own.startIndex + y * bytesPerRow + Int(r.minX) * each; out += own[at..<at + row] }
@@ -120,6 +145,15 @@ public final class CGImage: Hashable, @unchecked Sendable {
     }
 }
 
+extension Painter.Packed {
+    init(_ info: CGBitmapInfo) {
+        let a = CGImageAlphaInfo(rawValue: info.rawValue & 0x1F) ?? .none, by = info.rawValue & 0x7000
+        if by == 0x1000 || by == 0x3000 { unready("a CGImage with 16 bits a part") }
+        let first = [CGImageAlphaInfo.premultipliedFirst, .first, .noneSkipFirst].contains(a), little = by == 0x2000
+        order = first ? little ? (2, 1, 0, 3) : (1, 2, 3, 0) : little ? (3, 2, 1, 0) : (0, 1, 2, 3)
+        alpha = [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(a) ? .none : [CGImageAlphaInfo.first, .last].contains(a) ? .apart : .multiplied
+    }
+}
 extension CGImage {
     /// The transform from a picture as it lies in its file to how it is to be seen, both one unit wide and high, y down. `orientation` counts as in Exif.
     public static func upright(_ orientation: Int) -> CGAffineTransform {
