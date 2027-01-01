@@ -46,6 +46,18 @@ final class Voiced: UIAccessibilityElement {
     override func accessibilityDecrement() { step?(.decrement) }
     override func accessibilityPerformEscape() -> Bool { guard let escape else { return false }; escape(); return true }
 }
+extension Voiced: Lettered {
+    var lettering: [Lettering] { box?.lettering ?? [] }
+}
+extension Box {
+    /// Of all the words in it
+    fileprivate var lettering: [Lettering] {
+        guard let t = self as? TextBox else { return inside.flatMap(\.lettering) }
+        guard !t.env.isBlank, t.string.length > 0 else { return [] }
+        let f = t.string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? t.env.words, room = CGSize(width: t.frame.width + 0.5, height: t.frame.height + 0.5)
+        return [Lettering(size: f.pointSize, isCut: t.laid(ProposedViewSize(room)).truncated)]
+    }
+}
 extension UIAccessibilityTraits {
     init(_ t: AccessibilityTraits) {
         self = []

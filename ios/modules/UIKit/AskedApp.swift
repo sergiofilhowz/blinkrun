@@ -40,7 +40,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         ears.resume()
         let eye = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_000) { _, _ in MainActor.assumeIsolated { look() } }
         CFRunLoopAddObserver(CFRunLoopGetMain(), eye, .commonModes)
-        while true { RunLoop.main.run(until: .distantFuture) }
+        MainLoop.go()
     }
     /// A picture of the screen is asked of it as if it were to be seen: that is when things are laid out, and go on. As for who looks
     /// at an app (`OpenApp.live`), that is once the loop has done something, and while anything moves.
@@ -129,7 +129,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             Finger.down(all.compactMap { one in
                 let p = one.at, count = (before.last { hypot(p.x - $0.at.x, p.y - $0.at.y) < 30 }?.count ?? 0) + 1
                 taps.append((t, p, count))
-                guard let w = UIWindow.seen.last(where: { $0.hitTest($0.convert(p, from: nil), with: nil) != nil }) ?? UIApplication.shared.keyWindow else { return nil }
+                guard let w = UIWindow.under(p) ?? UIApplication.shared.keyWindow else { return nil }
                 let f = Finger(p, in: w, taps: count)
                 fingers[one.id] = f
                 return f

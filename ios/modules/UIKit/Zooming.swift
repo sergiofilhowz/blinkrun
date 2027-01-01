@@ -31,18 +31,18 @@ extension UIScrollView {
     /// What is in the middle stays there.
     open func setZoomScale(_ k: CGFloat, animated: Bool) {
         let to = allowed(k)
-        guard let o = delegate?.viewForZooming(in: self)?.frame.origin else { return known().scale = to }
+        guard let o = zoomed?.frame.origin else { return known().scale = to }
         let by = to / zoomScale, c = CGPoint(x: middle.x - o.x, y: middle.y - o.y)
         rescale(to, CGPoint(x: (contentOffset.x + c.x) * by - c.x, y: (contentOffset.y + c.y) * by - c.y), animated ? 0.3 : 0)
     }
     /// What is in `r` comes to the middle, as large as it can be.
     open func zoom(to r: CGRect, animated: Bool) {
         let to = allowed(min(bounds.width / r.width, bounds.height / r.height))
-        let o = delegate?.viewForZooming(in: self)?.frame.origin ?? .zero
+        let o = zoomed?.frame.origin ?? .zero
         rescale(to, CGPoint(x: r.midX * to + o.x - middle.x, y: r.midY * to + o.y - middle.y), animated ? 0.3 : 0)
     }
     private func rescale(_ to: CGFloat, _ p: CGPoint, _ seconds: Double) {
-        guard let v = delegate?.viewForZooming(in: self), to != zoomScale else { return }
+        guard let v = zoomed, to != zoomScale else { return }
         guard seconds > 0, window != nil, UIView.areAnimationsEnabled else { return settle(to, p, v) }
         delegate?.scrollViewWillBeginZooming(self, with: v)
         UIView.animate(withDuration: seconds, delay: 0, options: .curveEaseInOut, animations: { self.settle(to, p, v) }) { _ in self.delegate?.scrollViewDidEndZooming(self, with: v, atScale: self.zoomScale) }
@@ -80,7 +80,7 @@ extension UIScrollView {
     func pinched(_ g: UIPinchGestureRecognizer, _ step: UIGestureRecognizer.State) {
         switch step {
         case .began:
-            guard let v = delegate?.viewForZooming(in: self) else { return }
+            guard let v = zoomed else { return }
             let z = known(), c = between(g), o = v.frame.origin
             (z.held, z.goes, z.waited, z.ready, z.back) = (true, false, 0, g.isFar, false)
             z.last = c
@@ -89,7 +89,7 @@ extension UIScrollView {
             stops()
             delegate?.scrollViewWillBeginZooming(self, with: v)
         case .changed:
-            guard let z = zoom, z.held, let v = delegate?.viewForZooming(in: self) else { return }
+            guard let z = zoom, z.held, let v = zoomed else { return }
             if g.numberOfTouches < 2 { return freed() }
             if !z.goes {
                 guard z.ready else { z.waited += 1; z.ready = g.isFar; return }
@@ -107,7 +107,7 @@ extension UIScrollView {
     }
     /// The fingers are gone, or one of them.
     private func freed() {
-        guard let z = zoom, z.held, let v = delegate?.viewForZooming(in: self) else { return }
+        guard let z = zoom, z.held, let v = zoomed else { return }
         let to = allowed(z.scale), scale = z.scale
         if to == scale { let p = snap(contentOffset); if p != contentOffset { contentOffset = p } }
         z.held = false

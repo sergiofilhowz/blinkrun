@@ -28,7 +28,45 @@ import Foundation
             guard t.label.contains("."), ["png", "jpg", "jpeg", "gif", "pdf", "svg", "heic"].contains(end) else { return nil }
             return ("Label not human-readable", "The accessibilityLabel of this \(t.made) is not human-readable.")
         }
+        if types & (1 << 16 | 1 << 17) != 0 {
+            let now = Self.letters(), (big, most) = grown()
+            look(1 << 16) { t in
+                guard let k = now.keys[ObjectIdentifier(t.who)], let a = now.all[k], let b = big[k], let c = most[k], a.count == b.count, a.count == c.count, !a.isEmpty else { return nil }
+                let grows = a.indices.filter { c[$0].size > a[$0].size + 0.01 }, ends = grows.filter { c[$0].size < b[$0].size + 0.01 }
+                if grows.isEmpty { return ("Dynamic Type font sizes are unsupported", "User will not be able to change the font size of this \(t.made)") }
+                return grows.count == a.count && ends.isEmpty ? nil : ("Dynamic Type font sizes are partially unsupported", "User will not be able to change the font size of this \(t.made)")
+            }
+            look(1 << 17) { t in
+                guard let k = now.keys[ObjectIdentifier(t.who)], let c = most[k], c.contains(where: \.isCut) else { return nil }
+                return ("Text clipped", "Text of this \(t.made) may be clipped at larger Dynamic Type sizes.")
+            }
+        }
         return out
+    }
+
+    /// Which one of those that say the same of themselves: what shows it may be another object when all is laid out again.
+    private struct Key: Hashable { let kind: UInt, identifier: String, label: String, n: Int }
+    /// The letters of all that is there now
+    private static func letters() -> (all: [Key: [Lettering]], keys: [ObjectIdentifier: Key]) {
+        var all: [Key: [Lettering]] = [:], keys: [ObjectIdentifier: Key] = [:], n: [Key: Int] = [:]
+        func go(_ t: Thing) {
+            let plain = Key(kind: t.kind.rawValue, identifier: t.identifier, label: t.label, n: 0), k = Key(kind: plain.kind, identifier: plain.identifier, label: plain.label, n: n[plain, default: 0])
+            n[plain, default: 0] += 1
+            if t.isAudited, let l = t.who as? any Lettered { all[k] = l.lettering; keys[ObjectIdentifier(t.who)] = k }
+            t.kids.forEach(go)
+        }
+        go(Thing.app())
+        return (all, keys)
+    }
+    /// The same with the largest letters but one, and with the largest that people may ask for. The app is asked for them as by Settings, and then for its own again.
+    private static func grown() -> ([Key: [Lettering]], [Key: [Lettering]]) {
+        let screen = UIScreen.main, own = screen.words
+        func at(_ c: UIContentSizeCategory) -> [Key: [Lettering]] {
+            UIView.performWithoutAnimation { screen.words = c; for w in UIWindow.seen { w.layoutIfNeeded() } }
+            return letters().all
+        }
+        defer { UIView.performWithoutAnimation { screen.words = own; for w in UIWindow.seen { w.layoutIfNeeded() } } }
+        return (at(.accessibilityExtraExtraLarge), at(.accessibilityExtraExtraExtraLarge))
     }
 
     /// Letters of 18 pt, or bold ones of 14, need three times the light of what is behind them, smaller ones four and a half.
@@ -76,6 +114,22 @@ import Foundation
         static func ratio(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
     }
 }
+/// Some words: how large their letters are, and whether all of them are to be seen
+@_spi(Modules) public struct Lettering { let size: CGFloat, isCut: Bool; public init(size: CGFloat, isCut: Bool) { (self.size, self.isCut) = (size, isCut) } }
+/// What has words, for an audit
+@_spi(Modules) @MainActor public protocol Lettered: NSObject { var lettering: [Lettering] { get } }
+extension UILabel: Lettered {
+    public var lettering: [Lettering] {
+        guard let t = text, !t.isEmpty, let font else { return [] }
+        let all = sizeThatFits(CGSize(width: bounds.width, height: .infinity)), k = adjustsFontSizeToFitWidth && numberOfLines == 1 ? max(minimumScaleFactor, min(1, bounds.width / max(1, all.width))) : 1
+        return [Lettering(size: font.pointSize, isCut: all.width * k > bounds.width + 0.5 || all.height * k > bounds.height + 0.5)]
+    }
+}
+extension UIButton: Lettered { public var lettering: [Lettering] { currentTitle == nil && currentAttributedTitle == nil && configuration?.title == nil ? [] : titleLabel?.lettering ?? [] } }
+// What is written in them may be longer than they are.
+extension UITextField: Lettered { public var lettering: [Lettering] { (font?.pointSize).map { [Lettering(size: $0, isCut: false)] } ?? [] } }
+extension UITextView: Lettered { public var lettering: [Lettering] { text.isEmpty ? [] : (font?.pointSize).map { [Lettering(size: $0, isCut: false)] } ?? [] } }
+
 extension Thing {
     /// Who can't see hears of it, or a finger is for it.
     fileprivate var isAudited: Bool { who.isAccessibilityElement || isTouched }

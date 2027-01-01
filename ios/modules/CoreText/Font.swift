@@ -94,35 +94,53 @@ public enum FontShelf {
 
 /// A font at a size. UIKit's `UIFont` is this same class: on an iPhone each is taken for the other.
 public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
-    public let descriptor: CTFontDescriptor, size: CGFloat, matrix: CGAffineTransform
-    /// Nil for the system's own font, which isn't on this machine.
+    public private(set) var descriptor: CTFontDescriptor
+    public let size: CGFloat, matrix: CGAffineTransform
+    /// Nil for the iPhone's own fonts, which aren't on this machine.
     public let file: FontFile?
+    /// Which of those that it has by name this is. Nil for the system's.
+    public let face: Face?
+    /// Whether it is the font that the system writes with.
+    public var isSystem: Bool { file == nil && face == nil }
+    /// What words are written with that have no font.
+    public static let bare = CTFont(CTFontDescriptor([kCTFontNameAttribute: "Helvetica"]), size: 12)
     public init(_ descriptor: CTFontDescriptor, size: CGFloat, matrix: CGAffineTransform = .identity) {
-        (self.descriptor, self.size, self.matrix) = (descriptor, size == 0 ? descriptor.size ?? 12 : size, matrix.isIdentity ? descriptor.matrix ?? matrix : matrix)
-        file = descriptor.name.flatMap(FontShelf.held) ?? descriptor.family.flatMap(FontShelf.named)
+        (self.descriptor, self.size, self.matrix) = (descriptor.sizeless, size == 0 ? descriptor.size ?? 12 : size, matrix.isIdentity ? descriptor.matrix ?? matrix : matrix)
+        file = descriptor.name.flatMap(FontShelf.held) ?? descriptor.file
+        face = file == nil ? descriptor.face : nil
+        // It says what it found, whatever was asked for.
+        if let name = file?.postScript ?? face?.postScript { self.descriptor = self.descriptor.named(name) } else if descriptor.name != nil || descriptor.family != nil { self.descriptor = self.descriptor.nameless }
     }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with coder: NSCoder) { unready("encoding a font") }
     public init?(coder: NSCoder) { unready("decoding a font") }
     public override func isEqual(_ other: Any?) -> Bool { (other as? CTFont).map { $0.descriptor == descriptor && $0.size == size && $0.matrix == matrix } ?? false }
     public override var hash: Int { var h = Hasher(); h.combine(descriptor); h.combine(size); return h.finalize() }
-    public func needed(_ what: String) -> FontFile {
-        guard let file else { unready("\(what) of the font \(descriptor.name ?? descriptor.family ?? "of the system")") }
-        return file
+    public override var description: String {
+        let s = descriptor.signs, c = Int((size * 100).rounded())
+        return "<UICTFont: 0x\(String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16))> font-family: \"\(isSystem && descriptor.style != nil ? descriptor.use! : names.postScript)\"; font-weight: \(s & 2 != 0 ? "bold" : "normal"); font-style: \(s & 1 != 0 ? "italic" : "normal"); font-size: \(c / 100).\(c % 100 < 10 ? "0" : "")\(c % 100)pt"
     }
     /// The heights of the iPhone's own fonts, which are numbers that anybody may measure: in 2048ths of the size.
-    private func scaled(_ system: Int, _ of: (FontFile) -> Int) -> CGFloat { file.map { CGFloat(of($0)) * size / CGFloat($0.unitsPerEm) } ?? CGFloat(system) * size / 2048 }
-    public var ascentOfFile: CGFloat { scaled(1950) { $0.ascent } }
-    public var descentOfFile: CGFloat { scaled(494) { -$0.descent } }
-    /// The room between two lines. A font of the system has none, but for those of a text style, which say it in parts of their size.
-    public lazy var leadingOfFile: CGFloat = file == nil ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size } ?? 0 : scaled(0) { $0.lineGap }
+    private func scaled(_ system: Int, _ own: KeyPath<Face, CGFloat>, _ of: (FontFile) -> Int) -> CGFloat {
+        if let face { return face[keyPath: own] * size }
+        return file.map { CGFloat(of($0)) * size / CGFloat($0.unitsPerEm) } ?? CGFloat(system) * size / 2048
+    }
+    public var ascentOfFile: CGFloat { scaled(1950, \.up) { $0.ascent } }
+    /// Of these Core Text says that they stand lower than UIKit does, and its frames and text layers put them lower still: 15 and 5 hundredths of their height.
+    private var isOld: Bool { face.map { ["Helvetica", "Courier", "Times"].contains($0.family) } ?? false }
+    public var ascentOfCore: CGFloat { isOld ? ascentOfFile - (ascentOfFile + descentOfFile) * 15 / 115 : ascentOfFile }
+    public var ascentOfFrames: CGFloat { isOld ? ascentOfFile + (ascentOfFile + descentOfFile) * 5 / 115 : ascentOfFile }
+    public var descentOfFile: CGFloat { scaled(494, \.down) { -$0.descent } }
+    /// The room between two lines. A font of the system has none, but for those of a text style and those that are told how much.
+    public lazy var leadingOfFile: CGFloat = isSystem ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size } ?? ownLeading : scaled(0, \.lead) { $0.lineGap }
     public static let leadingKey: NSString = "NSCTFontLeadingAttribute"
     /// Whether it is that of a text style, as `.body` is.
-    public var isOfStyle: Bool { descriptor.attributes[Self.leadingKey] != nil }
+    public var isOfStyle: Bool { descriptor.style != nil || descriptor.attributes[Self.leadingKey] != nil }
     /// The style of text whose sizes it follows, how large it is in the usual one, and how large it gets at most
     @_spi(Modules) public var grows: (style: String, from: CGFloat, most: CGFloat)?
     public var xHeightOfFile: CGFloat {
         if let file { return CGFloat(file.xHeight) * size / CGFloat(file.unitsPerEm) }
+        if let face { return face.small * size }
         let w = place.light == 1 ? place.between : 0
         switch system {
         case .mono: return size * (1083 + 30 * min(1, w / 0.767)) / 2048
@@ -130,14 +148,16 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         default: return size * ((1078 + 46 * w) * (1 - place.large) + (1040 + 64 * w) * place.large) / 2048
         }
     }
-    public var capHeightOfFile: CGFloat { scaled(1443) { $0.capHeight } }
+    public var capHeightOfFile: CGFloat { scaled(1443, \.capitals) { $0.capHeight } }
 
     /// Which of the system's own fonts it is, by the name that UIKit gives it.
     public enum System: UInt32, Sendable { case usual = 1, mono, rounded, serif }
-    public lazy var system: System = { let n = descriptor.name ?? ""; return n.contains("Mono") ? .mono : n.contains("Rounded") ? .rounded : n.contains("Serif") || n.contains("NewYork") ? .serif : .usual }()
-    public var isMono: Bool { file == nil && system == .mono }
+    public lazy var system: System = descriptor.own?.design ?? .usual
+    public var isMono: Bool { face?.isWide ?? (file == nil && system == .mono) }
     /// As the traits say it: 0 is regular and 0.4 bold.
-    public var weight: CGFloat { number((descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any])?[kCTFontWeightTrait]).map { CGFloat($0) } ?? 0 }
+    public lazy var weight: CGFloat = face?.weight ?? (isSystem ? descriptor.ownWeight : 0)
+    /// How much wider its letters are than usual, a share of them as the traits say it
+    public lazy var width: CGFloat = face?.width ?? (isSystem ? descriptor.ownWidth : 0)
     /// The same as style sheets count it, from 100 to 900 with 400 for regular.
     public var cssWeight: CGFloat { Self.between(weight, [(-0.8, 100), (-0.6, 200), (-0.4, 300), (0, 400), (0.23, 500), (0.3, 600), (0.4, 700), (0.56, 800), (0.62, 900)]) }
     static func between(_ x: CGFloat, _ all: [(CGFloat, CGFloat)]) -> CGFloat {
@@ -146,13 +166,16 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return all[all.count - 1].1
     }
     /// Where among the tables of widths this font is: `light` and `light + 1` by weight, and by size how much of the large letters and what comes to each.
-    private lazy var place: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat) = {
+    lazy var place = placed(width: 0)
+    /// Letters of another width are heavier at the same weight.
+    lazy var widePlace = placed(width: width)
+    private func placed(width: CGFloat) -> (light: Int, between: CGFloat, large: CGFloat, more: CGFloat) {
         // The letters with serifs have nothing lighter than regular.
-        let w = Self.between(system == .serif ? max(0, weight) : weight, [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.183), (0.3, 1.317), (0.4, 1.5), (0.56, 1.767), (0.62, 2)])
+        let w = Self.between(system == .serif ? max(0, weight) : weight, width != 0 ? [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.235), (0.3, 1.407), (0.4, 1.593), (0.56, 1.81), (0.62, 2)] : [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.183), (0.3, 1.317), (0.4, 1.5), (0.56, 1.767), (0.62, 2)])
         let sizes = system == .serif ? Letters.serifSizes : system == .rounded ? Letters.roundedSizes : Letters.systemSizes
         let i = w >= 1 ? 1 : 0
         return (i, w - CGFloat(i), Self.between(size, sizes.map { ($0.size, $0.large) }), Self.between(size, sizes.map { ($0.size, $0.more) }))
-    }()
+    }
     lazy var cut: FontCut? = file.map { f in f.cut((descriptor.attributes[kCTFontVariationAttribute] as? NSDictionary).map { d in Dictionary(uniqueKeysWithValues: d.compactMap { k, v in (k as? AnyHashable).map { ($0, v) } }) } ?? descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any], size: size) }
     /// The features that somebody turned on, by their four letters.
     private lazy var features: [String] = said.filter { $0.value != 0 }.map(\.tag)
@@ -175,22 +198,27 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         }
         return on
     }()
+    /// Whether its file has other forms of its letters for a feature, by its four letters
+    public func has(feature tag: String) -> Bool { file?.others([tag]).isEmpty == false }
     public var evenDigits: Bool { lock.withLock { features.contains("tnum") } }
-    private lazy var others: [[UInt16: UInt16]] = features.isEmpty ? [] : file?.others(features) ?? []
+    private lazy var swaps: [[UInt16: UInt16]] = features.isEmpty ? [] : file?.others(features) ?? []
     /// The glyph for a letter, or the one that a feature has in its place.
     func glyph(_ c: UInt32) -> UInt16? {
         guard let file, var g = file.glyphs[c] else { return nil }
-        for one in others { if let other = one[g] { g = other } }
+        for one in swaps { if let other = one[g] { g = other } }
         return g
     }
     /// What has the letters that this one lacks.
-    var fallback: CTFont?
+    var fallback: CTFont?, others: [String: CTFont] = [:]
     lazy var rest: [CTFont] = (descriptor.attributes[kCTFontCascadeListAttribute] as? [CTFontDescriptor] ?? []).map { CTFont($0, size: size) }
     /// How much farther than its width the pen goes after a letter, for the one that comes next.
     public func kern(_ a: UInt32, _ b: UInt32) -> CGFloat {
+        if let face { return face.kern(a, b) * size }
         if file == nil {
+            if width != 0 { return widerKern(a, b) * size }
             guard system != .mono, let k = Letters.pairs[a << 16 | b & 0xFFFF], a < 0x1_0000, b < 0x1_0000 else { return 0 }
-            let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = system == .serif ? 0 : p.large
+            // Large letters that lean are as far from each other as small ones.
+            let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = system == .serif || slant != matrix.c ? 0 : p.large
             func at(_ i: Int) -> CGFloat { CGFloat(k[i]) * (1 - l) + CGFloat(k[i + 1]) * l }
             return (at(0) * (1 - w) + at(2) * w) * size / 2048
         }
@@ -203,7 +231,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public internal(set) var isForeign = false
     /// How far the pen goes on for an emoji, and how far from it the picture is.
     lazy var picture: (advance: CGFloat, from: CGFloat) = {
-        let all = Signs.pictures, other = file != nil || isForeign, k = all.firstIndex { $0.size >= size } ?? all.count - 1, b = all[k], a = b.size == size || k == 0 || size > b.size ? b : all[k - 1]
+        let all = Signs.pictures, other = !isSystem || isForeign, k = all.firstIndex { $0.size >= size } ?? all.count - 1, b = all[k], a = b.size == size || k == 0 || size > b.size ? b : all[k - 1]
         // In whole points at the sizes that were measured; those beyond them keep what the last has for its size.
         guard a.size != b.size else { let s = size / b.size; return ((other ? b.other : b.system) * s, (other ? b.fromOther : b.from) * s) }
         let t = (size - a.size) / (b.size - a.size)
@@ -216,7 +244,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     }
     /// A part of the size that is measured for some sizes.
     private func part(_ all: [(size: CGFloat, part: CGFloat)]) -> CGFloat {
-        guard file == nil, !isForeign else { return 1 }
+        guard isSystem, !isForeign else { return 1 }
         let k = all.firstIndex { $0.size >= size } ?? all.count - 1
         return k == 0 || size >= all[k].size ? all[k].part : all[k - 1].part + (all[k].part - all[k - 1].part) * (size - all[k - 1].size) / (all[k].size - all[k - 1].size)
     }
@@ -235,7 +263,10 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     private func freshAdvance(_ c: UInt32) -> CGFloat {
         if Self.isUnseen(c) { return 0 }
         if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
-        if file != nil, let other = rest.first(where: { $0.file?.glyphs[c] != nil }) { return other.advance(c) }
+        if !isSystem, let other = rest.first(where: { !$0.isSystem && $0.has(c) }) { return other.advance(c) }
+        if let w = face?.advance(c) { return w * size }
+        if file == nil, let w = blank(c) { return w * size }
+        if let one = instead(c) { return one.advance(c) }
         if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
         // What joins the letter before it, or says how to show it, has no width of its own.
         if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 { return 0 }
@@ -243,7 +274,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
         if isMono, c < 0x2E80 { return sign != 0 ? CGFloat(sign) / 16_384 * size : size * 1266 / 2048 }
         if c == 0xA0 { return freshAdvance(0x20) }
-        if let w = Self.width(c, system == .serif ? Letters.serif : Letters.system, system == .serif ? Letters.latin : Letters.ranges, place) ?? (system == .serif ? Self.width(c, Letters.system, Letters.ranges, place) : nil) { return (w + leaning(c)) * size }
+        if let w = Self.width(c, system == .serif ? Letters.serif : Letters.system, system == .serif ? Letters.latin : Letters.ranges, place) ?? (system == .serif ? Self.width(c, Letters.system, Letters.ranges, place) : nil) { return (wider(c, w) + leaning(c)) * size }
         if let w = Self.width(c, Forms.hebrew, [0x5D0, 0x5F5], place) { return isMono ? size * 0.6 : w * size }
         if (0x60C..<0x6D6).contains(c) { return isMono ? size * 0.6 : formed(Int(c - 0x60C)) }
         if sign != 0 { return CGFloat(sign) / 16_384 * size }
@@ -252,6 +283,21 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if (0x3041..<0x3100).contains(c) { return size * part(Signs.kana) }
         if (0x2E80..<0xA4D0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFF00..<0xFF61).contains(c) || (0x20000..<0x40000).contains(c) { return size * part(Signs.squares) }
         return size * 0.6
+    }
+    /// The white ones between letters, by what each is a part of: the em, a digit, a full stop, the usual space. What comes to each letter of the system's font at a size comes to them too.
+    private func blank(_ c: UInt32) -> CGFloat? {
+        if c == 0x1680 { return 922 / 2048 }
+        if c == 0x180E { return 0.389 }
+        guard let i = Blanks.place(c) else { return nil }
+        if system == .mono { return 1233 / 2048 }
+        if system == .serif { return Blanks.part(i, Blanks.serif) }
+        // The tables have in them what comes to small letters at 17 points and to large ones at 28.
+        let large = place.large, more = (place.more - 52 * (1 - large) + 28 * large) / 2048
+        // A digit that is as wide as the others, which are wider the heavier they are.
+        if i == 7 { return (place.light == 1 ? (1290 + 170 * place.between) * (1 - large) + (1238 + 174 * place.between) * large : 1290 - 52 * large + (place.between - 1) * 36) / 2048 + more }
+        if system == .rounded { return Blanks.part(i, Blanks.rounded) + more }
+        func like(_ c: UInt32) -> CGFloat { freshAdvance(c) / size }
+        return i == 8 ? like(0x2E) : i == 9 || i == 11 ? (like(0x20) - more) / 2 + more : i == 10 ? (like(0x20) - more) / 4 + more : Blanks.part(i, Blanks.usual) + more
     }
     /// How much wider a letter is because it leans, as a part of the size. Only the usual letters are others then.
     private func leaning(_ c: UInt32) -> CGFloat {
@@ -267,7 +313,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return (Self.width(UInt32(i), Forms.arabic, [0, UInt32(Forms.arabic.count / 6)], p) ?? 0) * size
     }
     /// Out of the six tables, one after the other: small letters, then large ones, each ultra light, regular and black.
-    private static func width(_ c: UInt32, _ all: [UInt16], _ ranges: [UInt32], _ p: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat)) -> CGFloat? {
+    static func width(_ c: UInt32, _ all: [UInt16], _ ranges: [UInt32], _ p: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat)) -> CGFloat? {
         let count = all.count / 6
         var before = 0
         for i in stride(from: 0, to: ranges.count, by: 2) {
@@ -284,6 +330,15 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     }
 }
 
+/// U+2000 to U+200A, U+202F and U+205F in 2048ths of the size: in the system's font, in the one of it that is rounded, and in Times New Roman and Helvetica, which write them for fonts that lack them.
+/// Digits, full stops and parts of a space are as the letters are and stand as 0.
+enum Blanks {
+    static let usual = [1024, 2048, 1024, 2048, 682, 512, 340, 0, 0, 0, 0, 0, 455], rounded = [1024, 2048, 1166, 2008, 683, 512, 341, 0, 520, 410, 114, 410, 512]
+    static let serif = [1024, 2048, 1024, 2048, 683, 512, 341, 1024, 512, 410, 171, 410, 569], plain = [1024, 2048, 569, 1706, 682, 569, 341, 1139, 215, 90, 30, 285, 569]
+    static func place(_ c: UInt32) -> Int? { (0x2000...0x200A).contains(c) ? Int(c - 0x2000) : c == 0x202F ? 11 : c == 0x205F ? 12 : nil }
+    static func part(_ i: Int, _ all: [Int]) -> CGFloat { CGFloat(all[i]) / 2048 }
+}
+
 public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendable {
     public let attributes: [NSString: Any]
     public init(_ attributes: [NSString: Any]) { self.attributes = attributes }
@@ -292,6 +347,19 @@ public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendab
     public init?(coder: NSCoder) { unready("decoding a font") }
     public var name: String? { attributes[kCTFontNameAttribute] as? String }
     public var family: String? { attributes[kCTFontFamilyNameAttribute] as? String }
+    public var file: FontFile? { name.flatMap(FontShelf.named) ?? family.flatMap(FontShelf.named) }
+    /// Which font of the system's own it is.
+    lazy var own: (design: CTFont.System, weight: CGFloat)? = foundOwn
+    /// A name that nothing has is Helvetica's, and one that begins with a dot Times New Roman's.
+    public var face: Face? {
+        guard file == nil, own == nil else { return nil }
+        if let name { return name.hasPrefix(".") ? Faces.named("TimesNewRomanPSMT") : Faces.named(name) ?? family.flatMap(Faces.family) ?? Faces.named("Helvetica") }
+        guard let one = Faces.family(family ?? "Helvetica") else { return Faces.named("Helvetica") }
+        if let style = attributes[Self.style] as? String, let it = Faces.members(of: one.family).first(where: { $0.style == style }) { return it }
+        guard let t = attributes[kCTFontTraitsAttribute] as? [NSString: Any] else { return one }
+        let signs = UInt32(number(t[kCTFontSymbolicTrait]) ?? 0), w = number(t[kCTFontWeightTrait]).map { CGFloat($0) }
+        return Faces.meant(one, weight: w ?? (signs & 2 != 0 ? 0.4 : 0), traits: signs) ?? one
+    }
     public var size: CGFloat? { number(attributes[kCTFontSizeAttribute]).map { CGFloat($0) } }
     /// How the letters are turned, as a value or as its bytes.
     var matrix: CGAffineTransform? {
@@ -299,7 +367,15 @@ public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendab
         if let d = v as? NSData, d.length == MemoryLayout<CGAffineTransform>.size { return (d as Data).withUnsafeBytes { $0.loadUnaligned(as: CGAffineTransform.self) } }
         return (v as? NSValue)?.held as? CGAffineTransform
     }
+    /// The same of the font that it found
+    func named(_ n: String) -> CTFontDescriptor {
+        let other: Set<NSString> = [kCTFontFamilyNameAttribute, kCTFontTraitsAttribute, Self.style]
+        return name == n && !attributes.keys.contains(where: other.contains) ? self : CTFontDescriptor(attributes.filter { !other.contains($0.key) }).adding([kCTFontNameAttribute: n])
+    }
+    /// A font has its size beside its descriptor, and gives one that has it in it.
+    var sizeless: CTFontDescriptor { attributes[kCTFontSizeAttribute] == nil ? self : CTFontDescriptor(attributes.filter { $0.key != kCTFontSizeAttribute }) }
     public func adding(_ more: [NSString: Any]) -> CTFontDescriptor { CTFontDescriptor(attributes.merging(more) { $1 }) }
+    public override var description: String { "UICTFontDescriptor <0x\(String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16))> = \((attributes as NSDictionary).description)" }
     public override func isEqual(_ other: Any?) -> Bool { (other as? CTFontDescriptor).map { ($0.attributes as NSDictionary).isEqual(attributes as NSDictionary) } ?? false }
     public override var hash: Int { Set(attributes.keys).hashValue ^ (name ?? family ?? "").hashValue }
 }

@@ -10,7 +10,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ios=${IOS:-../ios/kova-out/release/ios}
 from=${SUITES:-$HOME/.cache/blinkrun/ios/suites}
 out=${OUT:-$HOME/.cache/blinkrun/suites}
-mkdir -p "$from" "$out"
+mkdir -p "$from" "$out/tmp"
+# A test of swift-system's wants it elsewhere than in /tmp, as it is on a Mac.
+export TMPDIR=${TMPDIR:-$out/tmp}
 bad=0
 count=0
 while IFS='|' read -r _ package version tests pass fail _; do

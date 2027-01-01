@@ -535,7 +535,15 @@ fn (p: mut Parser)->condition_one(i: usize) Answer {
         W_X_ENDIAN,
         W_X_POINTER_BIT_WIDTH,
         W_OBJECT_FORMAT => yes = p.config.target.contains(name)
-        W_CAN_IMPORT => yes = p.config.modules.contains(name)
+        W_CAN_IMPORT => {
+            yes = p.config.modules.contains(name)
+            // `SceneKit.ModelIO` is what one has for another: both have to be there.
+            let end_of: usize = p.word_end(from)
+            if yes && p.byte(end_of) == '.' {
+                let other: u32 = p->intern_range(end_of + 1, p.word_end(end_of + 1))
+                yes = p.config.modules.contains(other)
+            }
+        }
         W_HAS_FEATURE, W_HAS_ATTRIBUTE => yes = p.config.is_set(p.config.features, name, at)
         _ => p->fail(u32(at), "a condition of #if that is known")
     }

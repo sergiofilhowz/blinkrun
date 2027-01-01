@@ -162,3 +162,38 @@ final class MovingTests: XCTestCase {
         XCTAssertLessThan(there, 3)
     }
 }
+
+/// What is hard to use for who can't see or touch well
+final class AuditTests: XCTestCase {
+    private let app = XCUIApplication()
+    override func setUp() { app.launchArguments = ["-screen", "audited"]; app.launch() }
+    private func found(_ types: XCUIAccessibilityAuditType) throws -> [String] {
+        var all: [String] = []
+        try app.performAccessibilityAudit(for: types) { all.append("\($0.element?.label ?? "-"): \($0.compactDescription)"); return true }
+        return all.sorted()
+    }
+    func testEachKindByItself() throws {
+        XCTAssertEqual(try found(.contrast), ["Nearly: Contrast nearly passed", "Too light: Contrast failed"])
+        XCTAssertEqual(try found(.hitRegion), ["Small: Hit area is too small"])
+        XCTAssertEqual(try found(.sufficientElementDescription), ["photo.png: Label not human-readable"])
+        XCTAssertEqual(try found(.textClipped), ["No room for more: Text clipped"])
+        XCTAssertEqual(try found(.dynamicType), ["Stays: Dynamic Type font sizes are unsupported"])
+    }
+    /// The app has its own letters again after that.
+    func testAllOfThem() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screen", "asking"]
+        app.launch()
+        let usual = app.staticTexts["heard"].frame
+        try app.performAccessibilityAudit { _ in true }
+        XCTAssertEqual(app.staticTexts["heard"].frame, usual)
+    }
+    /// Each is a failure of its own where nobody says that it is none.
+    func testWhatNobodyTakesFails() throws {
+        var all: [String] = []
+        let o = XCTExpectedFailure.Options()
+        o.issueMatcher = { all.append($0.compactDescription); return true }
+        try XCTExpectFailure("as it has two", options: o) { try app.performAccessibilityAudit(for: .contrast) }
+        XCTAssertEqual(all.sorted(), ["Contrast failed", "Contrast nearly passed"])
+    }
+}

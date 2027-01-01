@@ -283,6 +283,8 @@ open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
     open func measure(_ block: () -> Void) { measureMetrics([.wallClockTime], automaticallyStartMeasuring: true, for: block) }
     open func measureMetrics(_ metrics: [XCTPerformanceMetric], automaticallyStartMeasuring auto: Bool, for block: () -> Void) {
         if older != nil { Going.breaks("Cannot measure metrics while already measuring metrics.") }
+        // Within a newer one it goes well only once: it stops what isn't its own, and the next turn hears of that.
+        if let wrong = measuring?.before { Going.breaks(wrong.rawValue) }
         mayMeasure()
         if metrics.isEmpty { Going.breaks("Invalid parameter not satisfying: [metrics count] > 0") }
         if let odd = metrics.first(where: { $0 != .wallClockTime }) { Going.breaks("Unknown metric: \(odd.rawValue)") }
@@ -307,9 +309,11 @@ open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
         mayMeasure()
         if metrics.isEmpty { Going.breaks("Invalid parameter not satisfying: metrics.count != 0") }
         if options.iterationCount < 0 { Going.breaks("Invalid parameter not satisfying: iterationCount > 0") }
+        var before: Measuring.Wrong?
         let place = Going.caller(), turns = (0...options.iterationCount).map { _ in
-            let one = Measuring(metrics.map { $0.copy(with: nil) as! any XCTMetric }, options.invocationOptions)
+            let one = Measuring(metrics.map { $0.copy(with: nil) as! any XCTMetric }, options.invocationOptions, before)
             measuring = one
+            defer { before = one.wrong }
             one.turn(block)
             return one
         }

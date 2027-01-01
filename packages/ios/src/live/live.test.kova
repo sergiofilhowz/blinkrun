@@ -5,6 +5,7 @@ import net::headers
 import net::http1
 import net::ws
 import std
+import std::math
 import std::net
 import std::testing
 
@@ -165,4 +166,97 @@ fn welcomes(host: String, origin: String) bool {
     return is_welcome(
         http1::RequestHead{ method: "GET", target: "/", modern: true, headers: h, length: 0 },
     )
+}
+
+// Who looks, and what they have by what they were told
+struct Onlooker {
+    id: u64,
+    has: gfx::Surface,
+    // So that it can be told when there is a picture
+    bells: std::Receiver<Bell>,
+}
+
+fn (o: mut Onlooker)->hear(now: mut Now, spares: std::Sender<gfx::Surface>, cpu: std::Cpu) {
+    var bytes = List<u8>.new()
+    if now->tell(o.id, mut bytes, spares, cpu) {
+        o.has = read_film(o.has, bytes)
+    }
+}
+
+// Some rows of a screen, or all, which are others afterwards: as the painter gives them, in a
+// picture that may have more rows than count
+fn change(all: mut gfx::Surface, chance: mut u64) paint::Part {
+    let width: usize = usize(all.width)
+    let height: usize = usize(all.height)
+    var top: usize = 0
+    var count: usize = height
+    var above: usize = 0
+    if next(mut chance) % 3 > 0 {
+        top = usize(next(mut chance)) % (height - 4)
+        count = 1 + usize(next(mut chance)) % 4
+        above = math::min(top, usize(next(mut chance)) % 3)
+    }
+    for y in top..<(top + count) {
+        let px: u32 = next(mut chance) | BLACK
+        for x in 0..<width {
+            all.pixels[y * width + x] = px +% u32(x % 3)
+        }
+    }
+    let from: usize = (top - above) * width
+    let to: usize = (top + count) * width
+    return paint::Part{
+        top: u32(top),
+        height: u32(count),
+        above: u32(above),
+        picture: gfx::Surface{
+            width: all.width,
+            height: u32(above + count),
+            pixels: all.pixels[from..<to].clone(),
+        },
+    }
+}
+
+test "each who looks has the whole screen, whoever comes and goes" (io: std::Io) {
+    let cpu: std::Cpu = io.cpu()
+    let spares = std::Channel<gfx::Surface>.new(2000)
+    var chance: u64 = 11
+    var now: Now = Now.new()
+    var all: gfx::Surface = screen(20, 30)
+    var eyes = List<Onlooker>.new()
+    for turn in 0..<1500 {
+        var parts = List<paint::Part>.new()
+        if turn % 200 == 0 {
+            all = screen(20 + u32(turn / 200), 30 - u32(turn / 200))
+            parts->push(paint::Part{ top: 0, height: all.height, above: 0, picture: all.clone() })
+        } else {
+            parts->push(change(mut all, mut chance))
+            if next(mut chance) % 4 == 0 {
+                parts->push(change(mut all, mut chance))
+            }
+        }
+        now->take(all.width, all.height, own parts, spares.sender, cpu)
+        if next(mut chance) % 20 == 0 && eyes.len() < 3 {
+            let bells = std::Channel<Bell>.new(16)
+            let id: u64 = now->join(own bells.sender, spares.sender, cpu)
+            eyes->push(Onlooker{ id: id, has: gfx::Surface.new(0, 0), bells: own bells.receiver })
+        }
+        if next(mut chance) % 30 == 0 && eyes.len() > 0 {
+            let gone: Onlooker = eyes->remove_at(usize(next(mut chance)) % eyes.len())
+            now->leave(gone.id, spares.sender, cpu)
+        }
+        for i in 0..<eyes.len() {
+            // One doesn't hear of each picture.
+            if next(mut chance) % 3 == 0 {
+                eyes[i]->hear(mut now, spares.sender, cpu)
+                testing::expect(eyes[i].has.width == all.width)
+                testing::expect(eyes[i].has.pixels == all.pixels)
+            }
+        }
+        testing::expect(now.fresh.len() <= MOST_FRESH)
+        if eyes.len() == 1 && now.viewers[0].alone {
+            testing::expect(now.viewers[0].film.pixels.len() == 0)
+        } else {
+            testing::expect(now.fresh.len() == 0)
+        }
+    }
 }

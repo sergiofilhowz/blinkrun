@@ -168,7 +168,7 @@ fn (vm: mut Vm)->new_native(id: u32, name: u32, length: u32, data: Value, flags:
     vm->put(c + 1, 0)
     vm->put(c + 2, pair(id, length))
     vm->put(c + 3, data.bits)
-    vm->put(c + 4, pair(name, vm.realm))
+    vm->put(c + 4, pair(name, vm.home_of(vm.realm)))
     return c
 }
 
@@ -279,6 +279,13 @@ pub fn (vm: Vm).arg(args: Args, i: u32) Value {
         return UNDEFINED
     }
     return vm.on_stack(args.base + i)
+}
+
+// Another value in the place of an argument that was given.
+pub fn (vm: mut Vm)->set_arg(args: Args, i: u32, v: Value) {
+    if i < args.count {
+        wr(vm.stack->at(), args.base + i, v.bits)
+    }
 }
 
 // All arguments from `from` on.
@@ -478,8 +485,8 @@ fn (vm: mut Vm)->call_native(
     count: u32,
     constructing: bool,
 ) Value!Thrown {
-    if vm.realms.len() > 0 && high(vm.w(c + 4)) != vm.realm {
-        let here: u32 = vm->enter_realm(high(vm.w(c + 4)))
+    if vm.realms.len() > 0 && vm.realm_of(c) != vm.realm {
+        let here: u32 = vm->enter_realm(vm.realm_of(c))
         let r: Value!Thrown = vm->call_native(mut host, c, at, count, constructing)
         vm->enter_realm(here)
         if r.error != null {

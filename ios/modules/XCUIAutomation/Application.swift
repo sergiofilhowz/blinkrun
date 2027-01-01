@@ -15,7 +15,7 @@ import XCTest
     let bundle: String
     let isOwn: Bool
     /// The phone's own, which has what it asks over an app
-    private var isBoard: Bool { bundle == "com.apple.springboard" }
+    var isBoard: Bool { bundle == "com.apple.springboard" }
     /// What the app calls itself
     var name: String { isOwn ? Bundle(path: ProcessInfo.processInfo.environment["BLINKRUN_BUNDLE"] ?? "")?.bundleIdentifier ?? bundle : bundle }
     override var words: String { "\(isOwn ? "Target Application" : "Application") '\(name)'" }
@@ -376,8 +376,11 @@ import XCTest
         }
         return out
     }
-    /// The answer, or nil from one that is over.
+    private let turn = NSRecursiveLock()
+    /// The answer, or nil from one that is over. One thread at a time: a test may take pictures beside what it does.
     func ask(_ s: String) -> [UInt8]? {
+        turn.lock()
+        defer { turn.unlock() }
         if isOver { return nil }
         let line = Array((s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n") + "\n").utf8)
         var at = 0

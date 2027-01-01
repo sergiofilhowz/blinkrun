@@ -335,12 +335,42 @@ extension StringProtocol {
     func collate(_ other: some StringProtocol, _ o: String.CompareOptions, _ locale: Locale) -> ComparisonResult {
         let a = String(self), b = String(other)
         if a.utf8.elementsEqual(b.utf8) { return .orderedSame }
-        let folds = o.contains(.caseInsensitive)
-        let r = _native_collate(folds ? folded(a, .caseInsensitive) : a, folds ? folded(b, .caseInsensitive) : b, locale.held.order, o.native | (o.contains(.numeric) ? 8 : 0))
-        if r != 0 { return r < 0 ? .orderedAscending : .orderedDescending }
-        guard o.contains(.forcedOrdering) else { return .orderedSame }
-        let finer = _native_collate(a, b, locale.held.order, 8)
+        let turkish = o.contains(.caseInsensitive) && ["tr", "az"].contains(locale.held.language ?? "")
+        let (i, j, over) = turkish ? a.parting(b, o, true) : a.quickly(b, o) ?? a.parting(b, o, false)
+        let r = over ?? _native_collate(i > 0 ? String(a.utf8.dropFirst(i))! : a, j > 0 ? String(b.utf8.dropFirst(j))! : b, locale.held.order, o.native | (o.contains(.numeric) ? 8 : 0))
+        let forced = o.contains(.forcedOrdering)
+        if r != 0, over == nil || !forced { return r < 0 ? .orderedAscending : .orderedDescending }
+        guard forced else { return .orderedSame }
+        let finer = _native_collate(a, b, locale.held.order, 8 | 32)
         return finer < 0 ? .orderedAscending : finer > 0 ? .orderedDescending : a.tied(b)
+    }
+    /// `parting` of two texts of ASCII only.
+    private func quickly(_ b: String, _ o: String.CompareOptions) -> (Int, Int, Int32?)? {
+        withBytes(String(self)) { x in withBytes(b) { y in
+            guard isASCII(x), isASCII(y) else { return nil }
+            let least = min(x.count, y.count), anyCase = o.contains(.caseInsensitive)
+            var i = 0
+            while i < least, x[i] == y[i] || anyCase && lower(x[i]) == lower(y[i]) { i += 1 }
+            if i == least { return (i, i, x.count == y.count ? 0 : x.count < y.count ? -1 : 1) }
+            return (max(0, i - 1), max(0, i - 1), nil)
+        } }
+    }
+    /// Where two texts go apart, one letter back, as how many bytes of each are the same; the third is who comes first when that is settled already.
+    private func parting(_ b: String, _ o: String.CompareOptions, _ turkish: Bool) -> (Int, Int, Int32?) {
+        let x = Array(unicodeScalars), y = Array(b.unicodeScalars), marks = o.contains(.diacriticInsensitive), folds = o.folds
+        func isMark(_ c: Unicode.Scalar) -> Bool { c.value >= 0x300 && [.nonspacingMark, .enclosingMark].contains(c.properties.generalCategory) }
+        func plain(_ c: Unicode.Scalar) -> String { turkish && (c == "I" || c == "\u{130}") && o.contains(.caseInsensitive) ? c == "I" ? "\u{131}" : "i" : folded(String(c), o) }
+        func same(_ c: Unicode.Scalar, _ d: Unicode.Scalar) -> Bool { c == d || folds && c.value < 0x10000 && d.value < 0x10000 && !(marks && isMark(c)) && plain(c) == plain(d) }
+        var i = 0, j = 0, last = (0, 0)
+        while true {
+            if marks, i > 0 { while i < x.count, isMark(x[i]) { i += 1 }; while j < y.count, isMark(y[j]) { j += 1 } }
+            if i == x.count || j == y.count { return (i, j, i == x.count ? j == y.count ? 0 : -1 : 1) }
+            if !same(x[i], y[j]) { break }
+            if !isMark(x[i]) { last = (i, j) }
+            i += 1; j += 1
+        }
+        if folds, !turkish, i < x.count, j < y.count, !isMark(x[i]), !isMark(y[j]), folded(String(String.UnicodeScalarView(x[i...])), o) == folded(String(String.UnicodeScalarView(y[j...])), o), !(x[i...].contains { $0.value > 0xFFFF }) { return (i, j, 0) }
+        return (x[..<last.0].reduce(0) { $0 + UTF8.width($1) }, y[..<last.1].reduce(0) { $0 + UTF8.width($1) }, nil)
     }
     public func caseInsensitiveCompare<T: StringProtocol>(_ other: T) -> ComparisonResult {
         // A letter comes before the same with a mark, whatever follows: by the letters and marks apart.
