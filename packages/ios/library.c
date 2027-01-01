@@ -1961,6 +1961,15 @@ static const uint8_t modules_PassKit_Passes_swift[] = {
 static const uint8_t modules_PassKit_Payments_swift[] = {
 #embed "../../ios/modules/PassKit/Payments.swift"
 };
+static const uint8_t modules_PencilKit_Canvas_swift[] = {
+#embed "../../ios/modules/PencilKit/Canvas.swift"
+};
+static const uint8_t modules_PencilKit_Drawing_swift[] = {
+#embed "../../ios/modules/PencilKit/Drawing.swift"
+};
+static const uint8_t modules_PencilKit_Tools_swift[] = {
+#embed "../../ios/modules/PencilKit/Tools.swift"
+};
 static const uint8_t modules_Photos_Changes_swift[] = {
 #embed "../../ios/modules/Photos/Changes.swift"
 };
@@ -3502,6 +3511,9 @@ static const struct {
     {"modules/PDFKit/Writing.swift", modules_PDFKit_Writing_swift, sizeof modules_PDFKit_Writing_swift},
     {"modules/PassKit/Passes.swift", modules_PassKit_Passes_swift, sizeof modules_PassKit_Passes_swift},
     {"modules/PassKit/Payments.swift", modules_PassKit_Payments_swift, sizeof modules_PassKit_Payments_swift},
+    {"modules/PencilKit/Canvas.swift", modules_PencilKit_Canvas_swift, sizeof modules_PencilKit_Canvas_swift},
+    {"modules/PencilKit/Drawing.swift", modules_PencilKit_Drawing_swift, sizeof modules_PencilKit_Drawing_swift},
+    {"modules/PencilKit/Tools.swift", modules_PencilKit_Tools_swift, sizeof modules_PencilKit_Tools_swift},
     {"modules/Photos/Changes.swift", modules_Photos_Changes_swift, sizeof modules_Photos_Changes_swift},
     {"modules/Photos/Images.swift", modules_Photos_Images_swift, sizeof modules_Photos_Images_swift},
     {"modules/Photos/Photos.swift", modules_Photos_Photos_swift, sizeof modules_Photos_Photos_swift},

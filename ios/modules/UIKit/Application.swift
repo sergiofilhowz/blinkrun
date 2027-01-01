@@ -336,6 +336,9 @@ extension UIApplication {
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false
+    private lazy var undoing = UndoManager()
+    /// The last in the chain: who has none of their own share the window's.
+    open override var undoManager: UndoManager? { undoing }
     open var canBecomeKey: Bool { true }
     public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
     /// One of no size that was said is as large as the screen.
