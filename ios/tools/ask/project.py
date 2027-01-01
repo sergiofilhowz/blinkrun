@@ -65,7 +65,7 @@ class Question:
                 break
             head.append(line.lstrip("/").strip())
         self.take(head)
-        self.sources = sorted(f for f in os.listdir(folder) if f not in NOT_SOURCES and not f.startswith("."))
+        self.sources = sorted(f for f in os.listdir(folder) if f not in NOT_SOURCES and not f.startswith(".") and not f.endswith((".txt", ".md", ".orig", "~")))
         for f in self.sources:
             if os.path.isdir(os.path.join(folder, f)) or not f.endswith((".swift", ".m", ".mm", ".h", ".c", ".cpp", ".metal")):
                 raise Wrong(f + ": sources lie beside Question.swift, all else belongs into Resources/ or Packages/")
@@ -173,6 +173,7 @@ MAINS = {
         window = UIWindow(frame: UIScreen.main.bounds)
         window!.rootViewController = ROOT
         window!.makeKeyAndVisible()
+        Ask.own = window
         #endif
         %s
         return true

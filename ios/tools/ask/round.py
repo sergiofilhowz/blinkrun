@@ -3,7 +3,7 @@ for a slot and keeps it for as long as this goes on, so that several builds and 
 
 What is in incoming/ when the slot is ours goes along, and what comes while there is time left, too. Each question's answer is put together
 in out/<name>/, and is whole when out/<name>.whole is there. What had no time left goes back to incoming/."""
-import glob, json, os, re, shutil, signal, subprocess, sys, time
+import glob, json, os, re, shutil, signal, subprocess, sys, threading, time
 
 BUILD = os.path.expanduser("~/claude-builds/blinkrun-ask")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -64,7 +64,12 @@ def over(*_):
 
 
 def simctl(*args, limit=120):
-    return run(["/usr/bin/xcrun", "simctl"] + list(args), limit=limit)
+    """Not by `run`: the simulator opens while something else is built."""
+    try:
+        r = subprocess.run(["/usr/bin/xcrun", "simctl"] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
+        return r.returncode, r.stdout.decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        return 124, "simctl %s took longer than %d s" % (args[0], limit)
 
 
 def device():
@@ -78,8 +83,7 @@ def device():
     return said.strip().split()[-1], True
 
 
-def boot():
-    u, fresh = device()
+def boot(u, fresh):
     for turn in range(2 if fresh else 1):
         simctl("boot", u)
         simctl("bootstatus", u, "-b", limit=300)
@@ -91,7 +95,7 @@ def boot():
     simctl("ui", u, "appearance", "light")
     simctl("ui", u, "content_size", "large")
     simctl("status_bar", u, "override", "--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4")
-    return u
+    say("the simulator is open")
 
 
 def xcodebuild(*args):
@@ -210,7 +214,7 @@ def results(bundle):
                         why.append(c.get("name", ""))
                     reasons(c)
             reasons(n)
-            all.append((where, n.get("name"), n.get("result"), n.get("duration", ""), why))
+            all.append((where, n.get("name"), n.get("result"), n.get("durationInSeconds") or 0, why))
         else:
             for c in n.get("children", []):
                 go(c, where + [n.get("name", "")] if n.get("nodeType") not in ("Test Plan", "Device", "Test Plan Configuration") else where)
@@ -220,7 +224,7 @@ def results(bundle):
 
 
 def told(tests):
-    return "".join("%-8s %s %s%s\n" % (r, "/".join(w + [n]), d, "".join("\n         " + x.replace("\n", "\n         ") for x in y)) for w, n, r, d, y in tests)
+    return "".join("%-8s %s %.3f s%s\n" % (r, "/".join(w + [n]), d, "".join("\n         " + x.replace("\n", "\n         ") for x in y)) for w, n, r, d, y in tests)
 
 
 def crashes(since, name):
@@ -243,6 +247,7 @@ def whole(q):
 
 def chunk(questions):
     """Runs some of those that are built, in one go."""
+    opening.join()
     began, only = time.time(), []
     for q in questions:
         simctl("uninstall", UDID, q.bundle)
@@ -282,12 +287,13 @@ def chunk(questions):
             write(os.path.join(to, "failed.txt"), "nothing came of: %s\ntests.txt, log.txt and crash.txt may say why\n" % ", ".join(nothing))
         simctl("uninstall", UDID, q.bundle)
         whole(q)
-        DURATIONS[q.name] = sum(float(re.sub(r"[^0-9.]", "", d) or 0) * (60 if "m" in d and "ms" not in d else 1) for _, _, _, d, _ in mine) or q.seconds()
+        DURATIONS[q.name] = sum(d for _, _, _, d, _ in mine) or q.seconds()
     say("%d questions in %d s, exit code %d: %s" % (len(questions), time.time() - began, code, ", ".join("%s %d/%d" % (q.name, sum(t[2] == "Passed" for t in all if t[0] and t[0][-1] == q.module), len(q.cases)) for q in questions)))
 
 
 def project(q):
     """A whole project, with its own tests."""
+    opening.join()
     began, to, bundle = time.time(), os.path.join(OUT, q.name), os.path.join(BUILD, "project.xcresult")
     os.makedirs(to, exist_ok=True)
     shutil.rmtree(bundle, ignore_errors=True)
@@ -420,8 +426,9 @@ if __name__ == "__main__":
     memory = os.path.join(BUILD, "durations.json")
     DURATIONS = json.loads(read(memory)) if os.path.exists(memory) else {}
     say("the slot is ours")
-    UDID = boot()
-    say("the simulator is open")
+    UDID, fresh = device()
+    opening = threading.Thread(target=boot, args=(UDID, fresh), daemon=True)
+    opening.start()
     try:
         rest = []
         while True:
