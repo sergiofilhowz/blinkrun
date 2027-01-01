@@ -67,7 +67,9 @@ func _print<T>(_ value: T, _ out: inout String) { _printAny(value, &out) }
 func _debugPrint<T>(_ value: T, _ out: inout String) { _debugPrintAny(value, &out) }
 
 func _printAny(_ value: Any, _ out: inout String) {
-    if _reflectKind(value) == 6 { _structure(value, &out); return }
+    let kind = _reflectKind(value)
+    if kind == 6 { _structure(value, &out); return }
+    if kind == 2, let box = value as? __SwiftValue { _debugPrintAny(box._held, &out); return }
     if let text = value as? String { out.append(text); return }
     if let one = value as? any CustomStringConvertible { out.append(one.description); return }
     if let one = value as? any TextOutputStreamable { one.write(to: &out); return }
@@ -75,7 +77,9 @@ func _printAny(_ value: Any, _ out: inout String) {
     _structure(value, &out)
 }
 func _debugPrintAny(_ value: Any, _ out: inout String) {
-    if _reflectKind(value) == 6 { _structure(value, &out, true); return }
+    let kind = _reflectKind(value)
+    if kind == 6 { _structure(value, &out, true); return }
+    if kind == 2, let box = value as? __SwiftValue { _debugPrintAny(box._held, &out); return }
     if let one = value as? any CustomDebugStringConvertible { out.append(one.debugDescription); return }
     if let one = value as? any CustomStringConvertible { out.append(one.description); return }
     if let one = value as? any TextOutputStreamable { one.write(to: &out); return }
@@ -91,6 +95,8 @@ func _debugPrintAny(_ value: Any, _ out: inout String) {
 @_native("rt.reflect_case") func _reflectCase(_ value: Any) -> String
 // How many parts are of the classes `level` steps above and higher: -1 if there is no such class
 @_native("rt.reflect_above") func _reflectAbove(_ value: Any, _ level: Int) -> Int
+// What `@objc(Name)` says a class is called, or nothing
+@_native("rt.objc_class") func _objcClass(_ type: Any.Type) -> String
 @_native("rt.reflect_class") func _reflectClass(_ value: Any, _ level: Int) -> Any.Type
 
 // Kinds: 0 nothing to say (functions), 1 struct, 2 class, 3 enum, 4 tuple, 5 a type, 6 optional

@@ -1,0 +1,17 @@
+true true
+true true
+false true
+false true
+false true
+false true
+true true
+true true
+hi dbg dbg main.S(a: 1, b: "x") main.K
+main.S(a: 1, b: "x") dbg dbg
+[main.S(a: 1, b: "x")] ["a": dbg]
+(
+    "main.S(a: 1, b: \"x\")",
+    dbg
+)
+main.S(a: 1, b: "x") true __SwiftValue
+exit 0

@@ -1,6 +1,13 @@
-print(Int.Type.self, Any.Type.self, AnyObject.Type.self, String.Type.Type.self, [Int].Type.self, Int?.Type.self)
-let t: Any.Type = Any.self; print(t)
-func f(_ a: Any.Type) { print(a, a == Int.self, a == Int.Type.self) }; f(Int.Type.self); f(Int.self)
-struct G<T> { static func k() { print(T.Type.self, T.self, G<T>.Type.self, Self.Type.self) } }; G<Int>.k(); G<String.Type>.k()
-print(type(of: Int.self), type(of: type(of: 3)), type(of: Int.self) == Int.Type.self)
-print(unsafeBitCast(unsafeBitCast(Int.self as Any.Type, to: Int.self), to: Any.Type.self))
+class A { class var name: String { "A" } }; class B: A { override class var name: String { "B" } }
+protocol P { static var n: Int { get } }
+extension Int: P { static var n: Int { 7 } }
+struct S: P { static let n = 8 }
+let a: A.Type = B.self, b: Any.Type = B.self, c: any P.Type = S.self, d: AnyClass = A.self
+print(type(of: a), type(of: b), type(of: c), type(of: d), type(of: A.self), type(of: Int.self))
+for x in [a, b, c, d, Int.self, String.self as Any.Type, type(of: B())] as [Any] { print(x, type(of: x), x is A.Type, x is Any.Type, (x as? any P.Type)?.n ?? -1, (x as? A.Type)?.name ?? "no") }
+func g<T>(_ x: T) -> String { "\(T.self) \(type(of: x)) \(x)" }
+print(g(a), g(b), g(c), g(Int.self))
+print(type(of: type(of: 1)), type(of: type(of: a)))
+let list: [Any.Type] = [Int.self, B.self]
+print(list.map { $0 == Int.self }, type(of: list), type(of: list[1]))
+dump(b); print(String(describing: c), String(reflecting: c))

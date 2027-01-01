@@ -404,7 +404,7 @@ enum OldStyle {
         case let v as NSData: return v.description
         case let v as [Any]: return list(v, pad, indent, "(", ")")
         case let v as [AnyHashable: Any]: return pairs(v, pad, indent)
-        default: return quoted(Formatted.shown(v, nil))
+        default: return quoted(v is NSObject || !(boxed(v) is NSObject?) || !(boxed(v) is SwiftValue?) ? Formatted.shown(v, nil) : String(reflecting: v))
         }
     }
     private static func pairs(_ v: [AnyHashable: Any], _ pad: String, _ indent: Int) -> String {

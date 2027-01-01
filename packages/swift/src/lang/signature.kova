@@ -328,6 +328,14 @@ pub fn (w: mut Program)->show_whole(type: u32, modules: bool) String {
     return out
 }
 
+// The name that `@objc(Name)` gives a class, or nothing.
+pub fn (w: Program).objc_class(type: u32) String {
+    if w.types.kind(type) != Kd.Nominal {
+        return ""
+    }
+    return w.objc_given(w.decl(w.types.at(type).a))
+}
+
 // Whether a type is one that Apple has in C or Objective-C, and so goes by its name there: one that
 // says so, and the classes under `NSObject` of the modules that come with blinkrun.
 pub fn (w: mut Program)->is_foreign(decl: u32) bool {
@@ -448,6 +456,12 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, how: u32) {
             out->append(")")
         }
         Kd.Function => {
+            if (t.a & FUN_C) != 0 {
+                out->append("@convention(c) ")
+            }
+            if (t.a & FUN_BLOCK) != 0 {
+                out->append("@convention(block) ")
+            }
             out->append("(")
             for i in 0..<w.types.arity(type) {
                 if i > 0 {

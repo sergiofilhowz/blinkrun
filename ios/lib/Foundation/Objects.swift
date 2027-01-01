@@ -23,6 +23,8 @@ extension NSMutableCopying { public func mutableCopy() -> Any { mutableCopy(with
 
 /// The name that Apple has for a class: that of a class of Foundation goes without its module.
 func className(_ type: Any.Type) -> String {
+    let given = _objcClass(type)
+    if !given.isEmpty { return given }
     let name = String(reflecting: type), own = String(reflecting: NSObject.self)
     let module = own.utf8.count - "NSObject".utf8.count
     return name.utf8.starts(with: own.utf8.prefix(module)) ? String(decoding: name.utf8.dropFirst(module), as: UTF8.self) : name
@@ -122,7 +124,7 @@ final class SwiftValue: NSObject, NSCopying {
         return a == b
     }
     override var hash: Int { (held as? AnyHashable)?.hashValue ?? super.hash }
-    override var description: String { String(describing: held) }
+    override var description: String { String(reflecting: held) }
 }
 
 // MARK: Values in an object

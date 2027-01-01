@@ -163,6 +163,7 @@ fn (w: mut Program)->solve_once(node: u32, to: u32, scope: u32, backward: mut bo
     let type: u32 = w->visit(node)
     if to != 0 {
         w->convert(type, w->open_hidden(to), node)
+        w.s.goes = true
     }
     let out: u32 = w->finish(node, type)
     backward.* = w.s.backward && !w.forward
@@ -398,7 +399,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             w.s.wrong_node = node_then
         }
     }
-    let best: ?Solution = mem::replace(mut w.s.best, null)
+    var best: ?Solution = mem::replace(mut w.s.best, null)
     if !found || best == null {
         if text.len() == 0 {
             text = "this can't be made out"
@@ -423,6 +424,10 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         }
     }
     var out: u32 = w->solved(type)
+    if (w.s.goes || !w.types.has(out, HAS_VAR)) && w->fill_empty() {
+        out = w->solved(type)
+        w->solve_notes(mut best.notes)
+    }
     if w.types.has(out, HAS_VAR) && w.has_own_var(out) {
         w->problem(node, "`${w->show_type(out)}`: not enough is said to know the type")
         out = T_ERROR
@@ -450,6 +455,38 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         }
     }
     return out
+}
+
+// `print([], [:])`: nothing says of what they are, and where they go takes anything. Whether there
+// was one of those.
+fn (w: mut Program)->fill_empty() bool {
+    var some = false
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Literal || (c.b != LIT_ARRAY && c.b != LIT_DICTIONARY) {
+            continue
+        }
+        var first: u32 = T_ANY
+        if c.b == LIT_DICTIONARY {
+            first = w->core_of(W_BIG_ANY_HASHABLE, [])
+            some = w->fill_var(c.d, T_ANY) || some
+        }
+        some = w->fill_var(c.c, first) || some
+    }
+    return some
+}
+
+fn (w: mut Program)->fill_var(part: u32, with: u32) bool {
+    let v: u32 = w->solved(part)
+    if w.types.kind(v) != Kd.Var {
+        return false
+    }
+    let at: usize = usize(w.types.at(v).a)
+    if at < usize(w.s.base) || at >= w.vars.len() || w.vars[at] != 0 {
+        return false
+    }
+    w.vars[at] = with
+    return true
 }
 
 // Whether a variable of the expression that is being solved is in a type.
