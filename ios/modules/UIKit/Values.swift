@@ -6,6 +6,7 @@
 @_exported import UniformTypeIdentifiers
 @_exported import ImageIO
 @_exported import Security
+@_exported import UserNotifications
 
 // Colours, fonts, pictures and measures. The module is on the main actor by default; these aren't.
 
