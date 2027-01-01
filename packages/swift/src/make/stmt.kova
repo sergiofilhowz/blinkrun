@@ -8,12 +8,16 @@ import swiftc::lang
 pub fn (m: mut Maker)->block(node: u32) {
     let mark: u32 = m.mark()
     let list: u32 = m.w.node(node).a
+    let depth: usize = m.levels.len()
+    m.levels->push(Level{ block: node, at: 0, mark: mark })
     for i in 0..<m.w.p.tree.count(list) {
         if m.c.ended() {
             break
         }
+        m.levels[depth].at = i
         m->statement(m.w.p.tree.item(list, i))
     }
+    m.levels->keep_first(depth)
     m->close(mark)
 }
 
@@ -39,8 +43,14 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
                 m->return_from(none)
             }
         }
-        // Of `_read`: what it gives; `open_modify` sees to the others.
-        lang::Nk.Yield => m->return_from(n)
+        lang::Nk.Yield => {
+            if m.is_opening() {
+                m->yield_place(n)
+            } else {
+                // Of `_read`: what it gives; `open_modify` sees to the others.
+                m->return_from(n)
+            }
+        }
         lang::Nk.Throw => {
             let mark: u32 = m.mark()
             let thrown: Val = m->expr(n.a)
