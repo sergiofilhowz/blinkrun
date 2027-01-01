@@ -11,16 +11,25 @@ import CoreGraphics
 @_foreign public nonisolated enum UIAccessibilityNavigationStyle: Int, Sendable { case automatic, separate, combined }
 public protocol UIAccessibilityIdentification: NSObjectProtocol { @MainActor @preconcurrency var accessibilityIdentifier: String? { get set } }
 
-/// What every object of an app answers to VoiceOver. Views and elements have these as their own, which a class may change;
-/// any other object says nothing.
+/// What an app says of an object that is on no screen by itself: an item of a bar, an action
+final class Told {
+    var label: String?, value: String?, hint: String?, name: String?, traits: UIAccessibilityTraits?, isRead: Bool?
+    private nonisolated(unsafe) static let key = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+    static func of(_ o: Any) -> Told? { objc_getAssociatedObject(o, key) as? Told }
+    static func say(_ o: Any, _ f: (Told) -> Void) { let t = of(o) ?? Told(); f(t); objc_setAssociatedObject(o, key, t, .OBJC_ASSOCIATION_RETAIN) }
+}
+extension UIMenuElement: UIAccessibilityIdentification { public var accessibilityIdentifier: String? { get { Told.of(self)?.name } set { Told.say(self) { $0.name = newValue } } } }
+extension UIAlertAction: UIAccessibilityIdentification { public var accessibilityIdentifier: String? { get { Told.of(self)?.name } set { Told.say(self) { $0.name = newValue } } } }
+
+/// What every object of an app answers to VoiceOver. Views and elements have these as their own, which a class may change.
 extension NSObjectProtocol {
     @MainActor private var heard: UIResponder? { self as? UIResponder }
-    @MainActor public var isAccessibilityElement: Bool { get { heard?.isAccessibilityElement ?? false } set { heard?.isAccessibilityElement = newValue } }
-    @MainActor public var accessibilityLabel: String? { get { heard?.accessibilityLabel } set { heard?.accessibilityLabel = newValue } }
-    @MainActor public var accessibilityHint: String? { get { heard?.accessibilityHint } set { heard?.accessibilityHint = newValue } }
-    @MainActor public var accessibilityValue: String? { get { heard?.accessibilityValue } set { heard?.accessibilityValue = newValue } }
+    @MainActor public var isAccessibilityElement: Bool { get { if let heard { return heard.isAccessibilityElement }; return Told.of(self)?.isRead ?? false } set { if let heard { heard.isAccessibilityElement = newValue } else { Told.say(self) { $0.isRead = newValue } } } }
+    @MainActor public var accessibilityLabel: String? { get { if let heard { return heard.accessibilityLabel }; if let i = self as? UIBarItem { return i.accessibilityLabel }; return Told.of(self)?.label } set { if let heard { heard.accessibilityLabel = newValue } else { Told.say(self) { $0.label = newValue } } } }
+    @MainActor public var accessibilityHint: String? { get { if let heard { return heard.accessibilityHint }; if let i = self as? UIBarItem { return i.accessibilityHint }; return Told.of(self)?.hint } set { if let heard { heard.accessibilityHint = newValue } else { Told.say(self) { $0.hint = newValue } } } }
+    @MainActor public var accessibilityValue: String? { get { if let heard { return heard.accessibilityValue }; if let i = self as? UIBarItem { return i.accessibilityValue }; return Told.of(self)?.value } set { if let heard { heard.accessibilityValue = newValue } else { Told.say(self) { $0.value = newValue } } } }
     @MainActor public var accessibilityIdentifier: String? { heard?.accessibilityIdentifier }
-    @MainActor public var accessibilityTraits: UIAccessibilityTraits { get { heard?.accessibilityTraits ?? [] } set { heard?.accessibilityTraits = newValue } }
+    @MainActor public var accessibilityTraits: UIAccessibilityTraits { get { if let heard { return heard.accessibilityTraits }; return Told.of(self)?.traits ?? [] } set { if let heard { heard.accessibilityTraits = newValue } else { Told.say(self) { $0.traits = newValue } } } }
     @MainActor public var accessibilityFrame: CGRect { get { heard?.accessibilityFrame ?? .zero } set { heard?.accessibilityFrame = newValue } }
     @MainActor public var accessibilityActivationPoint: CGPoint { get { heard?.accessibilityActivationPoint ?? .zero } set { heard?.accessibilityActivationPoint = newValue } }
     @MainActor public var accessibilityElements: [Any]? { get { heard?.accessibilityElements } set { heard?.accessibilityElements = newValue } }
@@ -60,7 +69,6 @@ extension NSObjectProtocol {
     public init(name: String, image: UIImage? = nil, target: Any?, selector: Selector) { (self.name, self.image, self.target, self.selector) = (name, image, target as AnyObject?, selector) }
     public init(name: String, image: UIImage? = nil, actionHandler: Handler?) { (self.name, self.image, self.actionHandler, selector) = (name, image, actionHandler, Selector("")) }
 }
-@MainActor @preconcurrency public final class UIAccessibilityCustomRotor: NSObject { public var name: String; public init(name: String) { self.name = name } }
 
 /// VoiceOver's settings and what an app tells it. A test turns the settings with `UIAccessibility.settings`.
 @_foreign public enum UIAccessibility {
