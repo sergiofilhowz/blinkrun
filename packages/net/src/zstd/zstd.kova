@@ -1,4 +1,5 @@
-// Decompression of Zstandard (RFC 8878) from pieces of any size, without dictionaries.
+// Decompression of Zstandard (RFC 8878) from pieces of any size. Of dictionaries, only plain text
+// that both sides have.
 
 import std
 
@@ -114,6 +115,8 @@ pub struct ZstdDecoder {
     // A frame has ended and none has begun.
     between_frames: bool,
     seen_frame: bool,
+    // What matches of a frame's beginning may reach back to.
+    known: List<u8>,
     // The last output, for matches that reach behind this piece's.
     window: List<u8>,
     // Symbol and length of a Huffman code, by its first `huffman_log` bits.
@@ -136,6 +139,7 @@ pub fn ZstdDecoder.new() ZstdDecoder {
         has_checksum: false,
         between_frames: true,
         seen_frame: false,
+        known: List<u8>.new(),
         window: List<u8>.new(),
         huffman: List<u16>.new(),
         huffman_log: 0,
@@ -305,6 +309,7 @@ fn (z: mut ZstdDecoder)->frame_header() bool!ZstdError {
     }
     z.window_size = usize(window)
     z.window->clear()
+    z.window->append(z.known)
     z.has_checksum = (descriptor & 4) != 0
     z.huffman_log = 0
     z.literal_table = FseTable.empty()
@@ -971,6 +976,21 @@ fn (z: ZstdDecoder).repeat(
 pub fn unpack(bytes: []u8) ?List<u8> {
     var z: ZstdDecoder = ZstdDecoder.new()
     var out = List<u8>.new()
+    if z->push(bytes, mut out).error != null || !z.is_done() {
+        return null
+    }
+    return out
+}
+
+// The same of one that was packed with a text as its dictionary, and lacks a frame's first four
+// bytes.
+pub fn unpack_with(known: []u8, bytes: []u8) ?List<u8> {
+    var z: ZstdDecoder = ZstdDecoder.new()
+    z.known->append(known)
+    var out = List<u8>.new()
+    if z->push([0x28, 0xB5, 0x2F, 0xFD], mut out).error != null {
+        return null
+    }
     if z->push(bytes, mut out).error != null || !z.is_done() {
         return null
     }

@@ -1,0 +1,188 @@
+import CoreGraphics
+
+/// How the parts of a name lie, where the whole name has no drawing.
+nonisolated struct SymbolMaker {
+    /// How thick lines are, in points, how large a letter would be, and how bold it is.
+    let line: CGFloat, per: CGFloat, weight: CGFloat
+    private static let around: Set<Substring> = ["circle", "square", "rectangle", "capsule", "triangle", "diamond", "octagon", "hexagon", "pentagon", "shield", "seal", "app"]
+
+    /// What an ink box of a name is in hundredths of the letter's size, for how large parts are beside each other.
+    private func ink(_ name: String) -> CGSize { let b = Symbol(name).ink; return CGSize(width: b.width * 100 * per, height: b.height * 100 * per) }
+    private func drawn(_ name: some StringProtocol) -> SymbolSketch? { SymbolSketch.read(name, weight: stem) }
+    /// The weight of letters whose lines are as thick, when a capital is as high as seven tenths of a small circle.
+    private var stem: CGFloat { max(-0.4, min(0.62, weight + 0.15)) }
+
+    func pieces(_ name: String, in box: CGRect, depth: Int = 0) -> [SymbolPiece]? {
+        guard depth < 6, !name.isEmpty else { return nil }
+        func part(_ n: String, _ b: CGRect) -> [SymbolPiece]? { pieces(n, in: b, depth: depth + 1) }
+        func put(_ s: SymbolSketch) -> [SymbolPiece] { s.pieces(in: box, line: line, part) }
+        if let s = drawn(name) { return put(s) }
+        let now = Symbol(name).plain
+        if now != name { return part(now, box) }
+        // The form for writing from right to left, by its own name, and the one of a language: the digits, or the mark, in its letters.
+        if name.hasSuffix(".rtl") { return part(String(name.dropLast(4)), CGRect(x: -box.maxX, y: box.minY, width: box.width, height: box.height)).map(Self.mirror) }
+        let words = name.split(separator: ".", omittingEmptySubsequences: false)
+        if let p = spoken(words, box, depth) { return p }
+        // x.badge.y
+        if let r = name.range(of: ".badge", options: .backwards), r.upperBound == name.endIndex || name[r.upperBound] == "." { return badge(String(name[..<r.lowerBound]), String(name[r.upperBound...].dropFirst()), box, depth) }
+        if let r = name.range(of: ".trianglebadge.exclamationmark") { return badge(String(name[..<r.lowerBound]) + String(name[r.upperBound...]), "exclamationmark.triangle.fill", box, depth) }
+        if words.last == "slash", words.count > 1 { return slashed(name, String(name.dropLast(6)), box, depth) }
+        if name.hasSuffix(".slash.fill") { return slashed(name, name.dropLast(11) + ".fill", box, depth) }
+        if let e = ring(words, box, depth) { return e }
+        if words.last == "fill", words.count > 1, let p = part(String(name.dropLast(5)), box) { return Self.filled(p, line) }
+        if let t = letters(words) { return put(t) }
+        if let two = pair(name, box, depth) { return two }
+        return nil
+    }
+    private static func mirror(_ all: [SymbolPiece]) -> [SymbolPiece] {
+        all.map { p in let q = CGMutablePath(); q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0)); var p = p; p.path = q; return p }
+    }
+    /// The first letters of a language, as the forms of `character` and of a book show them, and where its digits start.
+    private static let scripts: [Substring: (letters: String, zero: UInt32)] = [
+        "ar": ("\u{636}", 0x660), "hi": ("\u{905}", 0x966), "he": ("\u{5d0}", 0), "ja": ("\u{3042}", 0), "ko": ("\u{ac00}", 0), "th": ("\u{e01}", 0xe50), "zh": ("\u{6587}", 0), "bn": ("\u{985}", 0x9e6), "gu": ("\u{a85}", 0xae6),
+        "kn": ("\u{c85}", 0xce6), "ml": ("\u{d05}", 0xd66), "mni": ("\u{abc0}", 0xabf0), "mr": ("\u{905}", 0x966), "or": ("\u{b05}", 0xb66), "pa": ("\u{a05}", 0xa66), "sat": ("\u{1c5a}", 0x1c50), "si": ("\u{d85}", 0),
+        "ta": ("\u{b85}", 0), "te": ("\u{c05}", 0xc66), "el": ("\u{3b1}", 0), "ru": ("\u{430}", 0), "km": ("\u{1780}", 0x17e0), "my": ("\u{1000}", 0x1040), "am": ("\u{1200}", 0)]
+    private func spoken(_ words: [Substring], _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+        for (i, w) in words.enumerated() where i > 0 {
+            guard let s = Self.scripts[w] else { continue }
+            let what = words[i - 1], text = what.allSatisfy { $0.isNumber } && s.zero > 0 ? String(String.UnicodeScalarView(what.unicodeScalars.map { Unicode.Scalar($0.value - 48 + s.zero)! })) : what == "character" || what == "a" ? s.letters : nil
+            let rest = words[..<i] + words[(i + 1)...]
+            // Where nothing of ours can write it, and where what changes isn't a letter, it is as in English.
+            let sign = text.map { t in Array("T\(t) 50 50 70 f".utf8).withUnsafeBufferPointer { SymbolSketch($0, weight: stem) } }
+            guard i == 1, let sign, sign.writes else { return pieces(rest.joined(separator: "."), in: box, depth: depth + 1) }
+            if rest.count == 1 { return sign.pieces(in: box, line: line) { _, _ in nil } }
+            return ring(Array(rest), box, depth, sign) ?? pieces(rest.joined(separator: "."), in: box, depth: depth + 1)
+        }
+        return nil
+    }
+    /// A number, or a letter.
+    private func letters(_ words: [Substring]) -> SymbolSketch? {
+        guard words.count == 1, let w = words.first, w.utf8.count <= 2, w.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) || w.utf8.count == 1 else { return nil }
+        return Array("T\(w.uppercased()) 50 50 70 f".utf8).withUnsafeBufferPointer { SymbolSketch($0, weight: stem) }
+    }
+
+    /// What stands for a name that has no drawing: a frame of its size.
+    static func neutral(_ box: CGRect, _ line: CGFloat) -> [SymbolPiece] {
+        let p = CGMutablePath(), r = 0.22 * min(box.width, box.height)
+        p.addSmoothRect(box.insetBy(dx: line / 2, dy: line / 2), radii: [r, r, r, r])
+        return [SymbolPiece(path: p, line: line, filled: false)]
+    }
+
+    // MARK: Around it
+
+    /// Something in something else: the longest end of the name that is a shape, or whose drawing says where others go.
+    private func ring(_ words: [Substring], _ box: CGRect, _ depth: Int, _ sign: SymbolSketch? = nil) -> [SymbolPiece]? {
+        var words = words, full = false
+        if words.last == "fill" { words.removeLast(); full = true }
+        guard words.count > 1 else { return nil }
+        for i in 1..<words.count {
+            let shape = words[i...].joined(separator: "."), simple = i == words.count - 1 && Self.around.contains(words[i])
+            guard simple || shape == "rectangle.portrait" || drawn(shape)?.inside != nil else { continue }
+            guard !["on", "and", "in", "below"].contains(words[i - 1]) else { return nil }
+            let name = words[..<i].joined(separator: ".")
+            guard let outside = pieces(full ? shape + ".fill" : shape, in: box, depth: depth + 1) else { continue }
+            // How large it is in there: smaller than by itself, and never at the edge.
+            var s = ink(name), at = CGPoint(x: box.midX, y: box.midY), k: CGFloat
+            if let h = drawn(shape)?.hole(in: box) {
+                at = CGPoint(x: h.midX, y: h.midY)
+                k = min(0.62, h.width / max(0.01, s.width), h.height / max(0.01, s.height))
+            } else {
+                let room: (CGFloat, CGFloat, CGFloat) = switch shape { case "triangle": (0.36, 0.5, 0.1); case "diamond": (0.5, 0.5, 0); case "shield": (0.56, 0.5, -0.03); case "capsule": (0.7, 0.55, 0); default: (0.6, 0.58, 0) }
+                at.y += box.height * room.2
+                k = min(0.57, box.width * room.0 / max(0.01, s.width), box.height * room.1 / max(0.01, s.height))
+            }
+            s = CGSize(width: s.width * k, height: s.height * k)
+            let small = CGRect(x: at.x - s.width / 2, y: at.y - s.height / 2, width: s.width, height: s.height)
+            guard let inside = sign?.pieces(in: small, line: line, { _, _ in nil }) ?? pieces(name, in: small, depth: depth + 1) else { continue }
+            var out = outside
+            for i in out.indices { out[i].rank += 1 }
+            return out + inside.map { p in var p = p; if full, p.cut == .no { p.cut = .alone }; return p }
+        }
+        return nil
+    }
+
+    // MARK: Filled
+
+    /// What is closed is filled, and what was drawn in it is taken out.
+    static func filled(_ all: [SymbolPiece], _ line: CGFloat) -> [SymbolPiece] {
+        var out: [SymbolPiece] = [], bodies: [CGRect] = []
+        for p in all {
+            var p = p
+            let b = p.box
+            if p.cut == .no, bodies.contains(where: { $0.insetBy(dx: line * 0.4, dy: line * 0.4).contains(b) }) { p.cut = .alone; if !p.filled { p.line *= 0.9 }; p.rank = 0 } else if p.cut == .no, !p.filled, p.path.isClosed { p.filled = true; bodies.append(b) }
+            out.append(p)
+        }
+        return out
+    }
+
+    // MARK: A stroke through it
+
+    private func slashed(_ name: String, _ bare: String, _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+        // What is below is as large as by itself, in the middle; where the stroke is longer it goes past it.
+        let s = ink(bare), b = CGRect(x: box.midX - min(s.width, box.width) / 2, y: box.midY - min(s.height, box.height) / 2, width: min(s.width, box.width), height: min(s.height, box.height))
+        guard let below = pieces(bare, in: b, depth: depth + 1) else { return nil }
+        let long = max(b.width, b.height) * 0.47, r = min(long, min(box.width, box.height) / 2 - line / 2)
+        let p = CGMutablePath(), cut = CGMutablePath(), d = line * 1.15
+        p.move(to: CGPoint(x: box.midX - r, y: box.midY - r)); p.addLine(to: CGPoint(x: box.midX + r, y: box.midY + r))
+        cut.move(to: CGPoint(x: box.midX - r + d * 0.7, y: box.midY - r - d * 0.7)); cut.addLine(to: CGPoint(x: box.midX + r + d * 0.7, y: box.midY + r - d * 0.7))
+        return below.map { p in var p = p; p.rank = max(1, p.rank); return p } + [SymbolPiece(path: p, line: line * 3, filled: false, cut: .always), SymbolPiece(path: p, line: line, filled: false)]
+    }
+
+    // MARK: A badge
+
+    private func badge(_ base: String, _ mark: String, _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+        var base = base, mark = mark
+        if mark == "fill" { base += ".fill"; mark = "" } else if mark.hasSuffix(".fill"), !Symbol.isKnown(mark) { mark = String(mark.dropLast(5)) }
+        let s = ink(base), w = min(s.width, box.width), h = min(s.height, box.height), up = mark.isEmpty
+        let b = CGRect(x: box.minX, y: up ? box.maxY - h : box.minY, width: w, height: h)
+        guard let below = pieces(base, in: b, depth: depth + 1) else { return nil }
+        let r = min(0.24 * 100 * per, box.width * 0.3), c = CGPoint(x: box.maxX - r, y: up ? box.minY + r : box.maxY - r)
+        let disc = CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r), transform: nil)
+        var out = below.map { p in var p = p; p.rank = max(1, p.rank); return p }
+        out.append(SymbolPiece(path: disc, line: line * 1.5, filled: true, cut: .always))
+        if mark.isEmpty { return out + [SymbolPiece(path: disc, line: 0, filled: true)] }
+        // A sign is cut out of a disc; what is more than a sign stands by itself.
+        let m = ink(mark), k = r * 1.05 / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play"]
+        let small = CGRect(x: c.x - m.width * k / 2, y: c.y - m.height * k / 2, width: m.width * k, height: m.height * k)
+        if signs.contains(mark) {
+            out.append(SymbolPiece(path: disc, line: 0, filled: true))
+            return out + (pieces(mark, in: small, depth: depth + 1) ?? []).map { p in var p = p; p.cut = .always; return p }
+        }
+        let g = CGRect(x: c.x - m.width * k * 0.95, y: c.y - m.height * k * 0.95, width: m.width * k * 1.9, height: m.height * k * 1.9)
+        return out + (pieces(mark, in: g, depth: depth + 1) ?? [SymbolPiece(path: disc, line: 0, filled: true)])
+    }
+
+    // MARK: Two beside or behind each other
+
+    /// `a.on.b` is b behind, to the left and above; `a.and.b` are beside each other, or above each other where the box is high.
+    private func pair(_ name: String, _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+        let full = name.hasSuffix(".fill")
+        for (word, behind) in [(".on.", true), (".and.", false)] {
+            guard let r = name.range(of: word) else { continue }
+            var a = String(name[..<r.lowerBound]), b = String(name[r.upperBound...])
+            if full, !a.hasSuffix(".fill"), Symbol.isKnown(a + ".fill") { a += ".fill" }
+            if !Symbol.isKnown(b), full { b = String(b.dropLast(5)) }
+            guard Symbol.isKnown(a), Symbol.isKnown(b) else { continue }
+            let p = ink(a), q = ink(b)
+            if behind {
+                // As large as leaves a step of a quarter between them.
+                let k = min(1, box.width * 0.8 / p.width, box.height * 0.8 / p.height), l = min(1, box.width * 0.8 / q.width, box.height * 0.8 / q.height)
+                let front = CGRect(x: box.maxX - p.width * k, y: box.maxY - p.height * k, width: p.width * k, height: p.height * k)
+                guard let under = pieces(b, in: CGRect(x: box.minX, y: box.minY, width: q.width * l, height: q.height * l), depth: depth + 1), let over = pieces(a, in: front, depth: depth + 1) else { return nil }
+                return under.map { p in var p = p; p.rank += 1; return p } + Self.rim(over, line) + over
+            }
+            let beside = (p.width + q.width) / max(p.height, q.height) < box.width / box.height * 2.4, gap = line * 1.1
+            let k = beside ? (box.width - gap) / (p.width + q.width) : (box.height - gap) / (p.height + q.height)
+            let one = CGSize(width: min(box.width, p.width * k), height: min(box.height, p.height * k)), two = CGSize(width: min(box.width, q.width * k), height: min(box.height, q.height * k))
+            let first = beside ? CGRect(x: box.minX, y: box.midY - one.height / 2, width: one.width, height: one.height) : CGRect(x: box.midX - one.width / 2, y: box.minY, width: one.width, height: one.height)
+            let second = beside ? CGRect(x: box.maxX - two.width, y: box.midY - two.height / 2, width: two.width, height: two.height) : CGRect(x: box.midX - two.width / 2, y: box.maxY - two.height, width: two.width, height: two.height)
+            guard let x = pieces(a, in: first, depth: depth + 1), let y = pieces(b, in: second, depth: depth + 1) else { return nil }
+            return x + y.map { p in var p = p; p.rank += 1; return p }
+        }
+        return nil
+    }
+    /// What has to go from behind something so that there is a gap around it.
+    static func rim(_ all: [SymbolPiece], _ line: CGFloat) -> [SymbolPiece] {
+        all.compactMap { p in p.cut == .no ? SymbolPiece(path: p.path, line: p.line + 1.5 * line, filled: p.filled || p.path.isClosed, cut: .always, counts: false) : nil }
+    }
+}

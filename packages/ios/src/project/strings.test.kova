@@ -1,0 +1,76 @@
+import std::testing
+
+const WORDS: String = r"""
+    {
+      "sourceLanguage" : "en",
+      "strings" : {
+        "Plain" : { "localizations" : { "fr" : { "stringUnit" : { "state" : "translated", "value" : "Simple" } } } },
+        "Open" : { "localizations" : { "fr" : { "stringUnit" : { "state" : "new", "value" : "" } } } },
+        "Tab.Nearby" : { "extractionState" : "manual", "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Near \"you\"" } } } },
+        "Line.Title" : { "extractionState" : "manual", "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Line %(line)@ to %(stop)@, %(line)@: 100%%" } } } },
+        "Files" : { "extractionState" : "manual", "localizations" : { "en" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "%(name)@ has one file" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "%(name)@ has %(count)lld files" } } } } } } },
+        "Both" : { "extractionState" : "manual", "localizations" : { "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "%#@files@ in %#@folders@" },
+          "substitutions" : {
+            "files" : { "argNum" : 2, "formatSpecifier" : "lld", "variations" : { "plural" : { "other" : { "stringUnit" : { "state" : "translated", "value" : "%arg files" } } } } },
+            "folders" : { "argNum" : 1, "formatSpecifier" : "lf", "variations" : { "plural" : { "other" : { "stringUnit" : { "state" : "translated", "value" : "%arg folders" } } } } } } } } },
+        "Press" : { "localizations" : { "en" : { "variations" : { "device" : {
+          "mac" : { "stringUnit" : { "state" : "translated", "value" : "Click" } },
+          "iphone" : { "stringUnit" : { "state" : "translated", "value" : "Tap" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "Press" } } } } } } }
+      },
+      "version" : "1.0"
+    }
+    """
+
+fn table_at(path: String) String {
+    let all: Catalogue!ProjectError = Catalogue.of("Words.xcstrings", WORDS)
+    if all.error != null {
+        return "${all.error}"
+    }
+    for one in all.tables_of() {
+        if one.path == path {
+            return one.text.clone()
+        }
+    }
+    return ""
+}
+
+test "a catalogue is a table for each language" {
+    let en: String = table_at("en.lproj/Words.strings")
+    testing::expect(en.contains("<key>Tab.Nearby</key>"))
+    testing::expect(en.contains("Near"))
+    testing::expect(en.contains("Line %1$@ to %2$@, %1$@: 100%%"))
+    testing::expect(en.contains("<string>Tap</string>"))
+    testing::expect(!en.contains("Files"))
+    let fr: String = table_at("fr.lproj/Words.strings")
+    testing::expect(fr.contains("<string>Simple</string>"))
+    testing::expect(!fr.contains("Open"))
+}
+
+test "what a number changes is in a table of rules" {
+    let en: String = table_at("en.lproj/Words.stringsdict")
+    testing::expect(en.contains("<string>%2$#@value@</string>"))
+    testing::expect(en.contains("<string>%1$@ has %2$lld files</string>"))
+    testing::expect(en.contains("<string>%2$#@files@ in %1$#@folders@</string>"))
+    testing::expect(en.contains("<string>%arg folders</string>"))
+    testing::expect(en.contains("NSStringPluralRuleType"))
+}
+
+test "a key that was written by hand has a name in Swift" {
+    let all: Catalogue!ProjectError = Catalogue.of("Words.xcstrings", WORDS)
+    if all.error != null {
+        testing::expect(false)
+        return
+    }
+    let names: String = all.names_of("")
+    testing::expect(names.contains("static var tabNearby: Foundation.LocalizedStringResource {"))
+    testing::expect(names.contains("defaultValue: \"Near \\\"you\\\"\", table: \"Words\""))
+    testing::expect(names.contains("static func lineTitle(line: String, stop: String) ->"))
+    testing::expect(names.contains("\"Line \\(line) to \\(stop), \\(line): 100%\""))
+    testing::expect(names.contains("static func files(name: String, count: Int) ->"))
+    testing::expect(names.contains("static func both(folders: Double, files: Int) ->"))
+    testing::expect(!names.contains("plain"))
+}

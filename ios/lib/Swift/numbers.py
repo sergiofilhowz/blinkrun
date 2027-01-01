@@ -4,6 +4,9 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 INTS = [('Int', 64, True), ('UInt', 64, False), ('Int8', 8, True), ('UInt8', 8, False), ('Int16', 16, True), ('UInt16', 16, False),
         ('Int32', 32, True), ('UInt32', 32, False), ('Int64', 64, True), ('UInt64', 64, False)]
+# A `Float16` goes by way of a `Double`, which holds all that could decide its last digit.
+FUSED = ['@_native("fused") func addingProduct(_ lhs: {name}, _ rhs: {name}) -> {name}',
+         'func addingProduct(_ lhs: {name}, _ rhs: {name}) -> {name} {{ return {name}(Double(self).addingProduct(Double(lhs), Double(rhs))) }}']
 FLOATS = [('Double', 64, 'UInt64', 11, 52), ('Float', 32, 'UInt32', 8, 23), ('Float16', 16, 'UInt16', 5, 10), ('CGFloat', 64, 'UInt64', 11, 52)]
 
 out = ['// Written by numbers.py', '']
@@ -203,7 +206,7 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     func truncatingRemainder(dividingBy other: {name}) -> {name} {{ return {name}(_fmod(Double(self), Double(other))) }}
     mutating func formRemainder(dividingBy other: {name}) {{ self = remainder(dividingBy: other) }}
     mutating func formTruncatingRemainder(dividingBy other: {name}) {{ self = truncatingRemainder(dividingBy: other) }}
-    func addingProduct(_ lhs: {name}, _ rhs: {name}) -> {name} {{ return {name}(_fma(Double(lhs), Double(rhs), Double(self))) }}
+    {FUSED[name == 'Float16'].format(name=name)}
     mutating func addProduct(_ lhs: {name}, _ rhs: {name}) {{ self = addingProduct(lhs, rhs) }}
     func rounded(_ rule: FloatingPointRoundingRule) -> {name} {{ return {name}(_rounded(Double(self), rule)) }}
     mutating func round(_ rule: FloatingPointRoundingRule) {{ self = rounded(rule) }}

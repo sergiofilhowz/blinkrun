@@ -71,6 +71,7 @@ let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: 
         return s.utf8.dropFirst(end).allSatisfy { $0 == 32 || $0 == 10 || $0 == 9 } ? d : nil
     }
     open override func string(for v: Any?) -> String? { (v as? Date).map(string(from:)) }
+    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return false }; out?.pointee = d as NSDate; return true }
     open class func localizedString(from d: Date, dateStyle: Style, timeStyle: Style) -> String { let f = DateFormatter(); (f.dateStyle, f.timeStyle) = (dateStyle, timeStyle); return f.string(from: d) }
     open override func copy(with zone: NSZone? = nil) -> Any {
         let f = DateFormatter()
@@ -95,6 +96,8 @@ let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: 
     open var veryShortStandaloneWeekdaySymbols: [String]! { get { names("cn", "En") } set { ownNames["cn"] = newValue } }
     open var quarterSymbols: [String]! { get { names("Qw", "Qw") } set { ownNames["Qw"] = newValue } }
     open var shortQuarterSymbols: [String]! { get { names("Qa", "Qa") } set { ownNames["Qa"] = newValue } }
+    open var standaloneQuarterSymbols: [String]! { get { names("qw", "Qw") } set { ownNames["qw"] = newValue } }
+    open var shortStandaloneQuarterSymbols: [String]! { get { names("qa", "Qa") } set { ownNames["qa"] = newValue } }
     open var eraSymbols: [String]! { get { names("Ga", "Ga") } set { ownNames["Ga"] = newValue } }
     open var longEraSymbols: [String]! { get { names("Gw", "Ga") } set { ownNames["Gw"] = newValue } }
     open var amSymbol: String! { get { names("aw", "aw")[0] } set { ownNames["aw"] = [newValue ?? "", pmSymbol] } }
@@ -115,6 +118,7 @@ open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
 
     open class func string(from d: Date, timeZone: TimeZone, formatOptions: Options = .withInternetDateTime) -> String { let f = ISO8601DateFormatter(); (f.timeZone, f.formatOptions) = (timeZone, formatOptions); return f.string(from: d) }
     open override func string(for v: Any?) -> String? { (v as? Date).map(string(from:)) }
+    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return false }; out?.pointee = d as NSDate; return true }
     open func string(from d: Date) -> String { ISO8601DateFormatter.text(d, timeZone, formatOptions, strict: false) }
     /// `strict`: a year before the first has a minus, and isn't said as one of the other era.
     static func text(_ d: Date, _ timeZone: TimeZone, _ o: Options, strict: Bool) -> String {

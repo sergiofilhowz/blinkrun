@@ -844,6 +844,7 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
             e.asm->real(one.w, 0x510F, r, from)
             e->keep_real(one.dst, r)
         }
+        Op.FloatFma => e->fused(c, one)
         Op.FloatNeg, Op.FloatAbs => {
             // By its bits
             let from: u8 = e->real(c, one.a, 15)
@@ -1257,6 +1258,31 @@ fn (e: mut Emitter)->real_math(c: Code, one: Ins, op: u32, either: bool) {
         e.asm->move_real(r, x)
         e.asm->real(one.w, op, r, y)
     }
+    e->keep_real(one.dst, r)
+}
+
+fn (e: mut Emitter)->fused(c: Code, one: Ins) {
+    e.asm->move_real(15, e->real(c, one.c, 15))
+    let x: u8 = e->real(c, one.a, 14)
+    // With neither in a register, one more is needed than there is to spare.
+    var spare: u8 = 14
+    if x == 14 && one.a != one.b {
+        let place: i32 = e.flow.at[usize(one.b)]
+        if place < 0 || place >= 16 {
+            spare = 13
+            e.asm->bits_of(AS_F64, R_10, 13)
+        }
+    }
+    var y: u8 = x
+    if one.a != one.b {
+        y = e->real(c, one.b, spare)
+    }
+    e.asm->fused(one.w, 15, x, y)
+    if spare == 13 {
+        e.asm->from_bits(AS_F64, 13, R_10)
+    }
+    let r: u8 = e.result(one.dst, 15)
+    e.asm->move_real(r, 15)
     e->keep_real(one.dst, r)
 }
 

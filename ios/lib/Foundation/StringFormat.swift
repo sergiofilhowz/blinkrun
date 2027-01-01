@@ -34,6 +34,14 @@ enum Formatted {
 
     static func text(_ format: String, _ args: [any CVarArg], _ locale: Locale?, _ list: CVaListPointer? = nil) -> String {
         var format = format
+        // Out of a table of rules
+        if !Plurals.rules.isEmpty, let rule = Plurals.rules[format] {
+            let words = list.flatMap { UnsafePointer<UInt64>(bitPattern: $0._address) }
+            format = Plurals.open(format, rule, locale) { k in
+                guard let v = words.map({ Word(bits: $0[k]) as any CVarArg }) ?? (k < args.count ? args[k] : nil) else { return 0 }
+                return (v as? any BinaryFloatingPoint).map { Double($0) } ?? (v as? NSNumber)?.doubleValue ?? Double(whole(v, 8).signed)
+            }
+        }
         return format.withUTF8 { f in
             guard f.contains(37) else { return String(decoding: f, as: UTF8.self) }
             var out: [UInt8] = [], i = 0, next = 0
@@ -49,7 +57,7 @@ enum Formatted {
             func arg(_ k: Int) -> (any CVarArg)? { words.map { Word(bits: $0[k]) } ?? (k < args.count ? args[k] : nil) }
             func take() -> (any CVarArg)? { defer { next += 1 }; return arg(next) }
             while i < n {
-                if f[i] != 37 { out.append(f[i]); i += 1; continue }
+                if f[i] != 37 { let from = i; while i < n, f[i] != 37 { i += 1 }; out += f[from..<i]; continue }
                 i += 1
                 var s = Spec(), which: Int?
                 // `%2$@` takes the second.
@@ -180,31 +188,39 @@ enum Formatted {
         else { out += [UInt8](repeating: 32, count: room); out += text }
     }
     private static func integer(_ v: UInt64, _ minus: Bool?, _ radix: UInt64, _ upper: Bool, _ s: Spec, _ locale: Locale?, _ out: inout [UInt8]) {
+        if let w = locale?.held.wholes, radix == 10 {
+            // As a number of the language's: zeros are digits as any other, and are grouped too.
+            let least = max(s.precision ?? 1, s.zeros ? s.width : 0)
+            func put(_ out: inout [UInt8]) {
+                if minus == true { out += w.minus } else if minus != nil, s.plus { out += w.plus }
+                if v != 0 || least > 0 { w.put(v, least: least, &out) }
+            }
+            if s.width == 0 { return put(&out) }
+            var text: [UInt8] = []
+            put(&text)
+            return pad(text, s, &out)
+        }
         var digits: [UInt8] = [], left = v
         while left > 0 { let d = UInt8(left % radix); digits.append(upper ? upperHex(d) : lowerHex(d)); left /= radix }
         while digits.count < s.precision ?? 1 { digits.append(48) }
         if s.alternate, radix == 8, digits.last != 48 { digits.append(48) }
         var text: [UInt8] = minus == true ? [45] : minus != nil && s.plus ? [43] : minus != nil && s.space ? [32] : []
         if s.alternate, radix == 16, v != 0 || s.precision == nil && !upper && minus == nil && v == 0 && s.size == 4 && false { text += [48, upper ? 88 : 120] }
-        if let l = locale?.held, radix == 10 {
-            // As a number of the language's: zeros are digits as any other, and are grouped too.
-            if s.zeros { while digits.count < s.width { digits.append(48) } }
-            return pad(signed(text, l) + grouped(digits.reversed(), l), s, &out)
-        }
         let at = text.count
         text += digits.reversed()
         pad(text, s, &out, zeros: s.zeros && s.precision == nil ? at : nil)
     }
     private static func grouped(_ digits: [UInt8], _ l: LocaleData) -> [UInt8] {
-        let p = NumberPattern(l.symbols[9])
+        let w = l.wholes
         var layout = NumberLayout(), out: [UInt8] = []
-        (layout.first, layout.second, layout.group, layout.leastGrouped, layout.least) = (p.first, p.second, l.symbols[1], Int(l.symbols[8]) ?? 1, digits.count)
+        (layout.first, layout.second, layout.group, layout.leastGrouped, layout.least) = (w.first, w.second, l.symbols[1], w.leastGrouped, digits.count)
+        layout.digits = w.digits
         var n = NumberDigits(0)
         (n.digits, n.point) = (digits.map { $0 - 48 }, digits.count)
         layout.put(n, &out)
         return out
     }
-    private static func signed(_ sign: [UInt8], _ l: LocaleData) -> [UInt8] { sign == [45] ? Array(l.symbols[4].utf8) : sign == [43] ? Array(l.symbols[3].utf8) : [] }
+    private static func signed(_ sign: [UInt8], _ l: LocaleData) -> [UInt8] { sign == [45] ? l.wholes.minus : sign == [43] ? l.wholes.plus : [] }
     private static func real(_ v: Double, _ c: UInt8, _ s: Spec, _ locale: Locale?, _ out: inout [UInt8]) {
         let l = c | 32 == 97 ? nil : locale?.held
         var sign: [UInt8] = v.isNaN ? [] : v.sign == .minus ? [45] : s.plus ? [43] : s.space ? [32] : []
@@ -222,7 +238,7 @@ enum Formatted {
             let e = c | 32 == 101 ? d.point - 1 : 0
             if c | 32 == 101 { d.point = 1 }
             text += grouped(d.point > 0 ? (0..<d.point).map(digit) : [48], l)
-            if p > 0 { text += Array(l.symbols[0].utf8) + (0..<p).map { digit(d.point + $0) } }
+            if p > 0 { text += Array(l.symbols[0].utf8) + l.ownDigits((0..<p).map { digit(d.point + $0) }) }
             if c | 32 == 101 { text += power(e, true) }
             return pad(text, s, &out)
         }
