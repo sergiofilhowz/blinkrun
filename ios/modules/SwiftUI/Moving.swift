@@ -22,6 +22,7 @@ class Moves {
         let w: Moves
         if let c = MovesInk.color(old, was) { w = MovesInk(c) }
         else if let g = MovesBlend.parts(old, was) { w = MovesBlend(g) }
+        else if let m = MovesNet.net(old) { w = MovesNet(m, was) }
         else if let v = old as? any Animatable { func open<T: Animatable>(_ v: T) -> Moves { MovesOf(v) }; w = open(v) }
         else { return nil }
         return w.go(to: new, e, a) && w.isMoving ? w : nil
@@ -46,7 +47,7 @@ final class MovesInk: Moves {
         case let c as Color: c.resolve(in: e)
         case let c as Color.Resolved: c
         case let s as AnyShapeStyle: color(s.own, e)
-        case is Gradient, is AnyGradient, is LinearGradient, is RadialGradient, is EllipticalGradient, is AngularGradient, is Material: nil
+        case is Gradient, is AnyGradient, is LinearGradient, is RadialGradient, is EllipticalGradient, is AngularGradient, is MeshGradient, is Material: nil
         case let s as any ShapeStyle: { let d = e.dye(s); return d.blend == .normal && d.shadows.isEmpty ? d.color.map { Color.Resolved($0) } : nil }()
         default: nil
         }

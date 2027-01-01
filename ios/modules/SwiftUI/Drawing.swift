@@ -107,6 +107,7 @@ extension EnvironmentValues {
         case let g as RadialGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .radial(stops, r.at(g.center, self), g.from, r.at(g.center, self), g.to) })
         case let g as EllipticalGradient: let stops = stops(g.gradient); return stretched { s, t in .radial(stops, s.at(g.center, self), g.from, s.at(g.center, self), g.to, t) }
         case let g as AngularGradient: let stops = around(g.gradient, g.from, g.to); return stretched { s, t in .angular(stops, s.at(g.center, self), g.from.radians, t) }
+        case let g as MeshGradient: return Dye(own: .room { r in g.ink(r, self) })
         case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.rect, p.scale) })
         default:
             let own = s.resolve(in: self) as any ShapeStyle
