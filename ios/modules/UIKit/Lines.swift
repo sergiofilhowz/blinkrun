@@ -308,7 +308,7 @@ import CoreGraphics
                 least = -1
                 if let c = spot <= at || sparse ? cut(spot > at ? spot : at, i, asked: asked) : nil { close(at, c.at, c.end, indent, last: false, hyphen: c.sign); at = c.at }
                 else if spot > at { close(at, spot, spotWidth, indent, last: false); at = spot }
-                else { breaksWords = breaksWords || !way.byLetter; while i < n, i > at, advances[i] == 0 { i -= 1 }; i = max(i, at + 1); close(at, i, seen, indent, last: false); at = i }
+                else { breaksWords = breaksWords || !way.byLetter; while i < n, i > at, advances[i] == 0 || Breaks.belongs(units[i]) { i -= 1 }; i = max(i, at + 1); close(at, i, seen, indent, last: false); at = i }
                 fresh = false
                 continue
             }

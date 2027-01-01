@@ -366,7 +366,7 @@ extension CTTypesetter {
             }
             if i == most, most < u.count { continue }
             if i == u.count || byLetter || spot == start { spot = i }
-            while spot > start, spot < most, wide[spot - start] == 0, u[spot] != 0x20 { spot -= 1 }
+            while spot > start, spot < most, wide[spot - start] == 0 || Breaks.belongs(u[spot]), u[spot] != 0x20 { spot -= 1 }
             return max(1, spot - start)
         }
     }
