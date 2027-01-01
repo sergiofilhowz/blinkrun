@@ -13,7 +13,7 @@ extension NSData {
     }
     public func decompressed(using algorithm: CompressionAlgorithm) throws -> Self {
         let unpacker = _Unpacker(algorithm.name)
-        guard let made = unpacker.push(UnsafeRawBufferPointer(start: bytes, count: length)), unpacker.isOver else { throw CocoaError(CocoaError.Code(rawValue: 5377)) }
+        guard let made = unpacker.push(UnsafeRawBufferPointer(start: bytes, count: length)), unpacker.isOver, !unpacker.hasMore else { throw CocoaError(CocoaError.Code(rawValue: 5377)) }
         return Self(data: Data(made))
     }
 }

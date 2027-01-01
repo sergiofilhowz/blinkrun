@@ -438,6 +438,11 @@ pub fn XzReader.new() XzReader {
     }
 }
 
+// Whether something came after its end
+pub fn (r: XzReader).has_more() bool {
+    return r.input.len() > 0
+}
+
 pub fn (r: XzReader).is_done() bool {
     return r.stage == XzStage.Done
 }
@@ -907,7 +912,8 @@ pub fn XzWriter.new() XzWriter {
     }
 }
 
-const XZ_SUM: u8 = 4
+// None, as an iPhone writes it
+const XZ_SUM: u8 = 0
 
 pub fn (w: mut XzWriter)->push(piece: []u8, out: mut List<u8>) {
     w.input->append(piece)

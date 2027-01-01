@@ -121,7 +121,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         case "show": return answer(one()?.reveal() == true ? "1" : "0")
         case "part": if let p = one()?.part_ { return answer("\(Double(p))") }
         case "wheel": return answer(one()?.turnWheel(to: rest.split(separator: " ", maxSplits: 1).last.map(String.init) ?? "") == true ? "1" : "0")
-        case "picture": return answer(UIScreen.main.picture().pngData().map { [UInt8]($0) } ?? [])
+        case "picture": return answer(UIScreen.main.shot().pngData().map { [UInt8]($0) } ?? [])
         // When, and for each finger its number and where it is
         case "down", "move", "up":
             let t = n[0], all = stride(from: 1, to: n.count - 2, by: 3).map { (id: Int(n[$0]), at: CGPoint(x: n[$0 + 1], y: n[$0 + 2])) }
