@@ -15,6 +15,8 @@ open class Stream: NSObject, @unchecked Sendable {
     }
     fileprivate var state = Status.notOpen, wrong: (any Error)?, file: Int32 = -1, waits = false
     private var loops: [(RunLoop, RunLoop.Mode)] = [], telling = false, due: Event = [], ended = false, watcher = 0
+    /// That there are bytes, or room for some, is said once, and again when somebody has read or written.
+    private var said = false
     /// Who hears on a queue doesn't on a run loop.
     var queue: DispatchQueue? { didSet { if queue != nil, state != .notOpen { tell([]) } } }
     private var isHeard: Bool { queue != nil || !loops.isEmpty }
@@ -63,18 +65,20 @@ open class Stream: NSObject, @unchecked Sendable {
             if state == .error && first != .errorOccurred { delegate?.stream(self, handle: .errorOccurred); return }
             guard first == [] || first == .openCompleted, state == .open || state == .atEnd && !ended else { return }
             if first != [] { return look() }
-            guard let now = next else { return look() }
-            if now == .endEncountered { (state, ended) = (.atEnd, true) }
+            guard let now = next, !said || now == .endEncountered else { return look() }
+            if now == .endEncountered { (state, ended) = (.atEnd, true) } else { said = true }
             delegate?.stream(self, handle: now)
             look()
         }
         if let queue { queue.async(execute: hear) } else { loops[0].0.perform(inModes: [loops[0].1], block: hear) }
     }
-    /// Looks again when there may be something: at once, or when the other end has done its part.
+    /// Somebody has read, or written.
+    fileprivate func acted() { if said { said = false; tell([]) } }
+    /// Looks again when there may be something: at once, or when a file has more. The other end of a pair tells of itself what it did.
     private func look() {
         guard state == .open || state == .atEnd && !ended, isHeard else { return }
-        if next != nil || !waits { return tell([]) }
-        guard watcher == 0 else { return }
+        if let next, !said || next == .endEncountered { return tell([]) }
+        guard waits, !said, watcher == 0 else { return }
         let events: UInt16 = self is InputStream ? 1 : 4, file = file
         watcher = _spawn { [weak self] in
             while let s = self, s.state == .open, s.isHeard, _look([(file, events)])[0] == 0 { _ = _waitFiles([(file, events)]) }
@@ -126,6 +130,7 @@ open class InputStream: Stream, @unchecked Sendable {
         while state == .opening { wire!.opened.wait() }
         guard state == .open || state == .atEnd else { return -1 }
         if state == .atEnd { return 0 }
+        defer { acted() }
         var got = 0
         if let pair {
             while pair.held.isEmpty, !pair.over { pair.reads.wait(); if state != .open { return -1 } }
@@ -182,6 +187,7 @@ open class OutputStream: Stream, @unchecked Sendable {
     open func write(_ from: UnsafePointer<UInt8>, maxLength n: Int) -> Int {
         while state == .opening { wire!.opened.wait() }
         guard state == .open else { return -1 }
+        defer { acted() }
         switch goal {
         case .memory: held.append(contentsOf: UnsafeBufferPointer(start: from, count: n)); return n
         case .buffer(let to, let room):
