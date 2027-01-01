@@ -65,12 +65,30 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         let hidden = (env.told("scrollContentBackground") as Visibility?) == .hidden
         ground = hidden || env.told["onGlass"] != nil ? nil : look.ground
         host?.watch(self)
+        choice = (v as? any Choosing)?.choice
         _ = (sides, carry)
         again()
     }
+    private(set) var choice: Choice?, chosen: Set<AnyHashable> = []
+    /// The row that a finger is on, to choose it.
+    private(set) var down: ObjectIdentifier?
+    func press(_ k: ObjectIdentifier?) { if down != k { down = k; paints() } }
+    private func paints() { host?.redrawn(); scroll?.setNeedsDisplay() }
+    func choose(_ k: ObjectIdentifier) {
+        guard let choice, let v = rows.first(where: { $0.key == k })?.value else { return }
+        var all = choice.now()
+        if choice.many, edits { if all.remove(v) == nil { all.insert(v) } } else { all = [v] }
+        choice.set(all)
+        // Chosen again, it leads there again.
+        if all == chosen { split?.chose(in: self) }
+    }
     override func again() {
         var now = false
-        reading { now = env.editMode?.wrappedValue.isEditing == true }
+        reading {
+            now = env.editMode?.wrappedValue.isEditing == true
+            let all = choice?.now() ?? []
+            if all != chosen { chosen = all; paints(); split?.stepped() }
+        }
         guard now != edits else { return }
         edits = now
         signs.go(now ? 1 : 0)
@@ -131,10 +149,16 @@ final class RowBox: Around {
     /// What a finger can do to it, and which of the rows it is, however often its box is made.
     private(set) var deeds = Deeds()
     let key: ObjectIdentifier
-    fileprivate let of: Box
+    let of: Box
     private var list: ListNode? { node as? ListNode }
     /// The sign that takes it away, and the handle.
     private let deletes: Bool, moves: Bool
+    /// What is chosen with it, and whether a finger can do that now. While the list is edited a circle shows it.
+    private(set) lazy var value: AnyHashable? = (list?.choice).flatMap { value($0) }
+    private let asks: Bool
+    var isOpen: Bool { guard let list, let c = list.choice, !isFixed, !c.many || list.edits || list.split != nil else { return false }; return value != nil }
+    private lazy var isFixed = says("selectionDisabled", true)
+    var isChosen: Bool { guard let list, !list.chosen.isEmpty, let value else { return false }; return list.chosen.contains(value) }
     init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, _ n: Node) {
         (self.kind, self.first, self.last, self.foot) = (kind, first, last, foot)
         var own = EdgeInsets(top: 15, leading: kind.inset, bottom: 15, trailing: kind.inset)
@@ -153,8 +177,9 @@ final class RowBox: Around {
         while let one = from, let up = one.up, up !== n, !(up is any Named), up.kids.count < 2 { from = up }
         key = ObjectIdentifier(from ?? n)
         let edits = (n as? ListNode)?.edits == true
-        (deletes, moves) = (edits && deeds.deletes, edits && deeds.moves)
-        if deletes { own.leading += 40 }
+        asks = edits && (n as? ListNode)?.choice?.many == true
+        (deletes, moves) = (edits && deeds.deletes && !asks, edits && deeds.moves)
+        if deletes || asks { own.leading += 40 }
         if moves { own.trailing += 37 }
         super.init(Flexible(.init(most: .infinity), .init(least: n.env.defaultMinListRowHeight), .leading, RowRoom(own, b, n), n), n)
     }
@@ -184,8 +209,10 @@ final class RowBox: Around {
     /// The finger is on it.
     private var isDown: Bool {
         func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.showsRow && p.pressed?.isDown == true }; return b.inside.contains(where: look) }
-        return look(own)
+        return list?.down == key || look(own)
     }
+    /// Where the circle is that says whether it is chosen.
+    private var circle: CGPoint? { asks ? CGPoint(x: turned ? frame.maxX - insets.leading - 12.167 : frame.minX + insets.leading + 12.167, y: frame.midY) : nil }
     /// Where the sign is that takes it away.
     var sign: CGRect? { deletes ? CGRect(x: turned ? frame.maxX - insets.leading - 23 : frame.minX + insets.leading + 1.333, y: frame.midY - 10.833, width: 21.667, height: 21.667) : nil }
     /// Where the handle is that it is carried by.
@@ -196,16 +223,17 @@ final class RowBox: Around {
         while let n = from, let up = n.up { if let e = up as? any Named { return e.ids.indices.first { e.node(at: $0) === n }.map { (up, $0) } }; from = up }
         return nil
     }
-    func says(_ name: String) -> Bool {
-        func look(_ b: Box) -> Bool { (b as? Marked)?.name == name || b.inside.contains(where: look) }
+    func says(_ name: String, _ v: Bool? = nil) -> Bool {
+        func look(_ b: Box) -> Bool { if let m = b as? Marked, m.name == name { return v == nil || m.values[0] as? Bool == v }; return b.inside.contains(where: look) }
         return look(own)
     }
     func delete() { if let f = deeds.delete, let i = place?.at { withAnimation { f(IndexSet(integer: i)) } } }
     private func signs(_ pen: Pen) {
-        guard let list, deletes || moves else { return }
+        guard let list, deletes || moves || asks else { return }
         let part = list.signs.now(), k: CGFloat = turned ? -1 : 1, mid = pen.snap(frame.midY)
         pen.list.layer(opacity: part)
         if let sign { Looks.minus(into: pen.list, at: CGPoint(x: sign.midX - k * 40 * (1 - part), y: mid), env.traits) }
+        if let circle { Looks.choice(into: pen.list, at: CGPoint(x: circle.x - k * 40 * (1 - part), y: mid), on: isChosen, tint: Looks.ink(UIColor(cgColor: env.tintInk), env.traits), env.traits) }
         if let handle { let x = handle.midX + k * 40 * (1 - part); Looks.handle(into: pen.list, at: CGPoint(x: pen.snap(x), y: mid), env.traits) }
         pen.list.restore()
     }
@@ -232,7 +260,7 @@ final class RowBox: Around {
             return
         }
         if let under { for one in under { one.write(pen) } } else if kind != .plain { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
-        if isDown { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
+        if isDown || isChosen { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
         own.write(pen)
         signs(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))

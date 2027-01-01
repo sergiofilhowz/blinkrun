@@ -184,9 +184,9 @@ public final class AVAudioApplication: NSObject, @unchecked Sendable {
     public static let shared = AVAudioApplication()
     /// What the person says when asked. A test sets it.
     nonisolated(unsafe) public static var answer = recordPermission.granted
-    public private(set) var recordPermission = recordPermission.undetermined
-    @discardableResult public class func requestRecordPermission() async -> Bool { if shared.recordPermission == .undetermined { shared.recordPermission = answer }; return shared.recordPermission == .granted }
-    public class func requestRecordPermission(completionHandler: @escaping (Bool) -> Void) { if shared.recordPermission == .undetermined { shared.recordPermission = answer }; completionHandler(shared.recordPermission == .granted) }
+    public var recordPermission: recordPermission { switch _Permissions.status("microphone") { case .undetermined: .undetermined; case .denied: .denied; case .granted: .granted } }
+    @discardableResult public class func requestRecordPermission() async -> Bool { await withCheckedContinuation { c in requestRecordPermission { c.resume(returning: $0) } } }
+    public class func requestRecordPermission(completionHandler f: @escaping (Bool) -> Void) { _Permissions.ask("microphone", "Would Like to Access the Microphone", reason: "NSMicrophoneUsageDescription", otherwise: answer == .granted, f) }
     public private(set) var isInputMuted = false
     public func setInputMuted(_ m: Bool) throws { isInputMuted = m }
 }

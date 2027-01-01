@@ -108,15 +108,22 @@ private struct Switch: UIViewRepresentable {
 }
 extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.openURL; return Button(action: { open(url) }) { label }.kept("kind", Kind.link) } }
 extension ShareLink: Made { func made(_ n: Node) -> some View { Button(action: { unready("the sheet that shares") as Void }) { label } } }
+/// The screen of a link whose being open the app keeps.
+private struct Led<D: View>: ViewModifier {
+    let open: Binding<Bool>?, to: D?
+    func body(content: Content) -> some View { if let open, let to { content.navigationDestination(isPresented: open) { to } } else { content } }
+}
 extension NavigationLink: Made {
     /// Outside of a stack there is nowhere to go.
     func made(_ n: Node) -> some View {
-        let to = to, value = value, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let to = to, value = value, open = open, still = n.env.told["inStack"] == nil || to == nil && value == nil
         let go: @MainActor () -> Void = { [weak n] in
+            if let open { open.wrappedValue = true; return }
             guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first(where: { _ in true }) else { return }
             if let to { stack.go(nil) { to } } else { stack.go(value, nil) }
         }
-        if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still) } else { Button(action: go) { label }.disabled(still) }
+        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
+            .modifier(Led(open: open, to: to))
     }
 }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
@@ -166,15 +173,16 @@ final class Filling_: Box {
 /// Controls that are drawings, and the values that fingers and a voice move.
 extension ProgressView: Made {
     func made(_ n: Node) -> some View {
-        let size = n.env.controlSize, circle = value == nil || n.env.told["progressViewStyle"]?.first is CircularProgressViewStyle
+        let size = n.env.controlSize, style = n.env.told["progressViewStyle"]?.first, circle = value == nil || style is CircularProgressViewStyle
+        let tint = ((style as? CircularProgressViewStyle)?.tint ?? (style as? LinearProgressViewStyle)?.tint).map { AnyShapeStyle($0) }
         if circle {
             let d: CGFloat = size == .mini || size == .small ? 14 : size == .large || size == .extraLarge ? 37 : 20
-            VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), e.ownTint.flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }.kept("sign", "bar"); if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }.kept("one", Kind.activityIndicator, label as Any, "1", value != nil)
+            VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), (tint ?? e.ownTint).flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }.kept("sign", "bar"); if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }.kept("one", Kind.activityIndicator, label as Any, "1", value != nil)
         } else {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%").kept("sign", "bar")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%").kept("sign", "bar")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
             .kept("one", Kind.progressIndicator, label as Any, "\(Int(part * 100))%")

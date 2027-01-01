@@ -34,6 +34,14 @@ enum Formatted {
 
     static func text(_ format: String, _ args: [any CVarArg], _ locale: Locale?, _ list: CVaListPointer? = nil) -> String {
         var format = format
+        // Out of a table of rules
+        if !Plurals.rules.isEmpty, let rule = Plurals.rules[format] {
+            let words = list.flatMap { UnsafePointer<UInt64>(bitPattern: $0._address) }
+            format = Plurals.open(format, rule, locale) { k in
+                guard let v = words.map({ Word(bits: $0[k]) as any CVarArg }) ?? (k < args.count ? args[k] : nil) else { return 0 }
+                return (v as? any BinaryFloatingPoint).map { Double($0) } ?? (v as? NSNumber)?.doubleValue ?? Double(whole(v, 8).signed)
+            }
+        }
         return format.withUTF8 { f in
             guard f.contains(37) else { return String(decoding: f, as: UTF8.self) }
             var out: [UInt8] = [], i = 0, next = 0
@@ -363,14 +371,18 @@ enum Digits {
 
 public func NSLog(_ format: String, _ args: any CVarArg...) { log(Formatted.text(format, args, nil)) }
 public func NSLogv(_ format: String, _ args: CVaListPointer) { log(Formatted.text(format, [], nil, args)) }
+/// A moment as it is in front of a line of the log: `2026-12-31 23:59:59.999`
+public func _logged(_ d: Date) -> String {
+    let at = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: d)
+    func two(_ n: Int?) -> String { String(n! + 100).dropFirst().description }
+    return "\(at.year!)-\(two(at.month))-\(two(at.day)) \(two(at.hour)):\(two(at.minute)):\(two(at.second)).\(String(at.nanosecond! / 1_000_000 + 1000).dropFirst())"
+}
 /// One write for a line, so that those of others don't get into it
 private func log(_ text: String) {
     if text.isEmpty { return }
     var thread: UInt64 = 0
     pthread_threadid_np(nil, &thread)
-    let at = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: Date())
-    func two(_ n: Int?) -> String { String(n! + 100).dropFirst().description }
-    let day = "\(at.year!)-\(two(at.month))-\(two(at.day)) \(two(at.hour)):\(two(at.minute)):\(two(at.second)).\(String(at.nanosecond! / 1_000_000 + 1000).dropFirst())"
+    let day = _logged(Date())
     var line = "\(day) \(ProcessInfo.processInfo.processName)[\(getpid()):\(thread)] \(text)"
     if !line.hasSuffix("\n") { line += "\n" }
     line.withUTF8 { _ = write(2, $0.baseAddress, $0.count) }

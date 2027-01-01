@@ -229,6 +229,8 @@ extension LabeledContent where Label == Text {
 extension LabeledContent where Label == Text, Content == Text {
     public nonisolated init<S: StringProtocol>(_ k: LocalizedStringKey, value: S) { self.init(content: { Text(value) }) { Text(k) } }
     @_disfavoredOverload public nonisolated init<A: StringProtocol, B: StringProtocol>(_ s: A, value: B) { self.init(content: { Text(value) }) { Text(s) } }
+    public nonisolated init<F: FormatStyle>(_ k: LocalizedStringKey, value: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(content: { Text(value, format: format) }) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, F: FormatStyle>(_ s: S, value: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(content: { Text(value, format: format) }) { Text(s) } }
 }
 extension EnvironmentValues {
     /// A segment has words or a picture, which look as the system has them whatever they say of themselves.

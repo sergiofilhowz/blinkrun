@@ -41,7 +41,7 @@ extension UISearchBarDelegate {
     /// Glass of its own; only a ground, as it comes out under a title; or nothing, where its bar was told of pictures.
     enum Ground { case glass, flat, none }
     var bed = Ground.flat { didSet { if bed != oldValue { setNeedsDisplay() } } }
-    weak var bar: UISearchBar?
+    weak var bar: UISearchBar? { didSet { leftView?.frame.size.width = (bar == nil ? 61 : 62) / 3.0 } }
     /// How much of its words is seen, while it gets its height.
     var clear: CGFloat = 1 { didSet { if clear != oldValue { setNeedsDisplay(); leftView?.alpha = clear; rightView?.alpha = clear } } }
     public override init(frame: CGRect) { super.init(frame: frame); sets() }
@@ -49,9 +49,10 @@ extension UISearchBarDelegate {
     private func sets() {
         let glass = UIImageView(image: UIImage(systemName: "magnifyingglass")!.with(look: Symbol.Look(size: 17, scale: .medium)).withRenderingMode(.alwaysTemplate))
         glass.tintColor = .label
-        glass.frame.size = CGSize(width: 62 / 3.0, height: 58 / 3.0)
+        glass.frame.size = CGSize(width: 61 / 3.0, height: 58 / 3.0)
         glass.accessibilityLabel = "Search"
         (leftView, leftViewMode, clearButtonMode) = (glass, .always, .whileEditing)
+        borderStyle = .roundedRect
         returnKeyType = .search
         enablesReturnKeyAutomatically = true
     }
@@ -66,25 +67,30 @@ extension UISearchBarDelegate {
     private var moved: (left: UIOffset, clear: UIOffset, words: UIOffset) { bar.map { ($0.shift(.search), $0.shift(.clear), $0.searchTextPositionAdjustment) } ?? (.zero, .zero, .zero) }
     open override func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero, m = moved.left; return CGRect(x: r.minX + 12 + m.horizontal, y: r.minY + down(s.height) + m.vertical, width: s.width, height: s.height) }
     open override func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return CGRect(x: r.maxX - (bar?.rightEnd ?? 8) - s.width, y: r.minY + (r.height - s.height) / 2, width: s.width, height: s.height) }
-    open override func clearButtonRect(forBounds r: CGRect) -> CGRect { let m = moved.clear; return CGRect(x: r.maxX - 103 / 3.0 + m.horizontal, y: r.minY + down(20) + m.vertical, width: 20, height: 20) }
+    open override func clearButtonRect(forBounds r: CGRect) -> CGRect { let m = moved.clear; return CGRect(x: r.maxX - (bar?.place == .low ? 100 : 103) / 3.0 + m.horizontal, y: r.minY + down(20) + m.vertical, width: 20, height: 20) }
     override func inner(_ r: CGRect) -> CGRect {
         let left = (leftView == nil || leftViewMode == .never ? r.minX + 12 : leftViewRect(forBounds: r).maxX + 7) + moved.words.horizontal
         let right = rightView != nil && shows(rightViewMode) ? rightViewRect(forBounds: r).minX : clears ? clearButtonRect(forBounds: r).minX - 29 / 3.0 : r.maxX - 7
-        return CGRect(x: left, y: r.minY + 2 + moved.words.vertical, width: max(0, right - left), height: r.height - 4)
+        return CGRect(x: left, y: r.minY + 2 + moved.words.vertical, width: max(0, right - left + moved.words.horizontal), height: r.height - 4)
     }
-    open override var intrinsicContentSize: CGSize { CGSize(width: super.sizeThatFits(.zero).width + 47, height: 36) }
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 28) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize {
+        let words = (text?.isEmpty == false ? text : prompted) ?? "", f = font ?? .systemFont(ofSize: 17)
+        return CGSize(width: inner(CGRect(x: 0, y: 0, width: 300, height: 34)).minX + (NSAttributedString(string: words, attributes: [.font: f]).size().width * 3).rounded(.up) / 3 + 21, height: 34)
+    }
     override var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 17), .label) }
 
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+    override func bed(into list: DisplayList) {
         let dark = traitCollection.userInterfaceStyle == .dark
         switch bed {
         case .glass: Looks.glass(into: list, Looks.capsule(bounds), dark: dark)
         case .flat: list.fill(Looks.capsule(bounds), .color(Looks.ink(backgroundColor ?? .tertiarySystemFill, traitCollection)))
         case .none: break
         }
+    }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         // On glass the prompt is made of what is under it.
-        vibrance = bed == .glass ? dark ? 0.35 : 0.44 : nil
+        vibrance = bed == .glass ? traitCollection.userInterfaceStyle == .dark ? 0.35 : 0.44 : nil
         if clear < 1 { list.layer(opacity: clear) }
         super.paint(layer, into: list, scale: scale)
         if clear < 1 { list.restore() }
@@ -113,6 +119,8 @@ extension UISearchBarDelegate {
     }
     override func may(_ s: String, in r: NSRange) -> Bool { bar?.may(s, in: r) != false && super.may(s, in: r) }
     override func changedByHand() { super.changedByHand(); bar?.changed() }
+    // So often does Apple's say it: that there is nothing in it, that it changed, and that somebody writes again.
+    override func empties() { super.empties(); if bar?.seeker?.isActive == true { bar?.seeker?.updates() } }
     open override func insertText(_ s: String) { if s == "\n", bar?.may(s, in: chosen) == false { return }; super.insertText(s); if s == "\n" { bar?.searched() } }
 }
 @MainActor @preconcurrency public protocol UISearchSuggestion: NSObjectProtocol {}
@@ -175,7 +183,7 @@ final class EndButton: UIControl {
     }
 
     // MARK: What it says
-    open var text: String? { get { searchTextField.text } set { searchTextField.text = newValue; seeker?.updates() } }
+    open var text: String? { get { searchTextField.text } set { searchTextField.text = newValue; seeker?.typed() } }
     open var placeholder: String? { get { searchTextField.placeholder } set { searchTextField.placeholder = newValue } }
     open var prompt: String? { didSet { asks.text = prompt; shaped() } }
     open var barPosition: UIBarPosition { delegate?.position(for: self) ?? .any }
@@ -266,15 +274,17 @@ final class EndButton: UIControl {
     var open_: CGFloat = 54 { didSet { if open_ != oldValue { setNeedsLayout() } } }
     /// As high as it is in a bar
     var barHigh: CGFloat { BarSize.field + (hasScopes ? BarSize.scopes : 0) }
+    /// What it leaves free at its sides where it stands for a title, for the buttons beside it
+    var beside: (left: CGFloat, right: CGFloat)? { didSet { setNeedsLayout(); setNeedsDisplay() } }
     private var high: CGFloat { place == .bar ? barHigh : 64 + (prompt == nil ? 0 : 34) + (hasScopes ? 47 : 0) }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: high) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: high) }
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard place != .low else { return }
-        let bar = place == .bar, side: CGFloat = bar ? 16 : 8, top: CGFloat = bar ? 0 : 10 + (prompt == nil ? 0 : 34), w = bounds.width, tall = bar ? max(0, min(44, open_ - 10)) : 44, m = searchFieldBackgroundPositionAdjustment
-        if ends { if end.superview !== self { addSubview(end) }; end.alpha = 1; end.frame = CGRect(x: w - side - 44, y: top, width: 44, height: 44); end.isEnabled = bar || searchTextField.isEditing } else { end.removeFromSuperview(); end.frame = .zero }
-        searchTextField.frame = CGRect(x: side + m.horizontal, y: top + m.vertical, width: max(0, w - 2 * side - (ends ? 55 : 0)), height: tall)
+        let bar = place == .bar, side: CGFloat = bar ? 16 : 8, (left, right) = beside ?? (side, side), top: CGFloat = bar ? 0 : seeker?.isSoughtInPlace == true ? 4 : 10 + (prompt == nil ? 0 : 34), w = bounds.width, tall = bar ? max(0, min(44, open_ - 10)) : 44, m = searchFieldBackgroundPositionAdjustment
+        if ends { if end.superview !== self { addSubview(end) }; end.alpha = 1; end.frame = CGRect(x: w - right - 44, y: top, width: 44, height: 44); end.isEnabled = bar || searchTextField.isEditing } else { end.removeFromSuperview(); end.frame = .zero }
+        searchTextField.frame = CGRect(x: left + m.horizontal, y: top + m.vertical, width: max(0, w - left - right - (ends ? 55 : 0)), height: tall)
         searchTextField.clear = max(0, min(1, (tall - 34) / 10))
         if hasScopes {
             if scopes.superview !== self { addSubview(scopes) }
@@ -287,7 +297,7 @@ final class EndButton: UIControl {
         } else { asks.removeFromSuperview() }
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        guard place == .own else { return }
+        guard place == .own, beside == nil else { return }
         if let i = backgroundImage { if i.size != .zero { i.write(into: list, in: bounds, tint: nil) }; return }
         guard searchBarStyle != .minimal else { return }
         let px = 1 / scale, line = traitCollection.userInterfaceStyle == .dark ? CGColor(red: 84 / 255, green: 84 / 255, blue: 88 / 255, alpha: 0.477) : CGColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255, alpha: 0.113)
@@ -309,7 +319,8 @@ final class EndButton: UIControl {
     func ended() { if place == .own { end.isEnabled = false }; delegate?.searchBarTextDidEndEditing(self) }
     func may(_ s: String, in r: NSRange) -> Bool { delegate?.searchBar(self, shouldChangeTextIn: r, replacementText: s) != false }
     func changed() { delegate?.searchBar(self, textDidChange: text ?? ""); seeker?.typed() }
-    func searched() { delegate?.searchBarSearchButtonClicked(self) }
+    /// The keys go with it in a search of a screen, and stay with a bar that is by itself.
+    func searched() { delegate?.searchBarSearchButtonClicked(self); if seeker?.isActive == true { searchTextField.resignFirstResponder() } }
     func cancelled() { delegate?.searchBarCancelButtonClicked(self); seeker?.ends() }
     private var isLow: Bool { place == .low }
     open override var canBecomeFirstResponder: Bool { searchTextField.canBecomeFirstResponder }
@@ -390,10 +401,10 @@ extension UISearchControllerDelegate {
 }
 @MainActor @preconcurrency open class UISearchController: UIViewController {
     @_foreign public nonisolated enum ScopeBarActivation: Int, Sendable { case automatic, manual, onTextEntry, onSearchActivation }
-    public init(searchResultsController c: UIViewController?) { searchResultsController = c; super.init(nibName: nil, bundle: nil); sets() }
+    public init(searchResultsController c: UIViewController?) { searchResultsController = c; super.init(nibName: nil, bundle: nil); obscuresBackgroundDuringPresentation = c != nil; sets() }
     public override init(nibName: String?, bundle: Bundle?) { searchResultsController = nil; super.init(nibName: nibName, bundle: bundle); sets() }
     public required init?(coder: NSCoder) { unready("a search controller out of a storyboard") }
-    private func sets() { searchBar.seeker = self; searchBar.frame.size = CGSize(width: UIScreen.main.bounds.width, height: 64) }
+    private func sets() { searchBar.seeker = self; searchBar.frame.size = CGSize(width: UIScreen.main.bounds.width, height: 64); searchBar.placeholder = "Search" }
     public let searchBar = UISearchBar()
     public let searchResultsController: UIViewController?
     open weak var searchResultsUpdater: (any UISearchResultsUpdating)?
@@ -405,7 +416,7 @@ extension UISearchControllerDelegate {
     open var scopeBarActivation = ScopeBarActivation.automatic
     open var ignoresSearchSuggestionsForSearchBarPlacementStacked = false
     open var searchSuggestions: [any UISearchSuggestion]? { didSet { if searchSuggestions?.isEmpty == false { unready("the suggestions of a search") } } }
-    open var searchBarPlacement: UINavigationItem.SearchBarPlacement { item?.searchBarPlacement ?? .automatic }
+    open var searchBarPlacement: UINavigationItem.SearchBarPlacement { item?.searchBarPlacement ?? .stacked }
 
     private(set) lazy var seat = LowSeat(searchBar)
     /// Whose navigation item it is, if any's.
@@ -414,29 +425,41 @@ extension UISearchControllerDelegate {
     open var isActive: Bool { get { on } set { if newValue { begins(byHand: false) } else { ends() } } }
     /// The screen that it is searched in
     private var home: UIViewController? { item?.owner ?? sequence(first: searchBar as UIResponder, next: \.next).lazy.compactMap { $0 as? UIViewController }.first { _ in true } }
+    private var isMoving: Bool { home?.viewIfLoaded?.window?.isHidden == false && UIView.areAnimationsEnabled }
     private func moves(_ change: () -> Void, _ after: @escaping () -> Void) {
-        guard let v = home?.viewIfLoaded, v.window?.isHidden == false, UIView.areAnimationsEnabled else { change(); return after() }
+        guard isMoving else { change(); return after() }
         let all = (home?.navigationController ?? home)!.view!
         all.layoutIfNeeded()
         // As the keys come.
         UIView.animate(springDuration: 0.344, bounce: 0, animations: { change(); all.layoutIfNeeded() }) { _ in after() }
     }
     func begins(byHand: Bool) {
+        if on, byHand { return updates() }
         guard !on else { return }
         delegate?.presentSearchController(self)
         delegate?.willPresentSearchController(self)
         on = true
-        moves { dresses() } _: { [weak self] in guard let self, on else { return }; delegate?.didPresentSearchController(self) }
+        let there = enters()
+        moves { dresses() } _: { [weak self] in there(); guard let self, on else { return }; delegate?.didPresentSearchController(self) }
         updates()
     }
-    func ends() {
-        guard on else { return }
+    func ends(_ completion: (() -> Void)? = nil) {
+        guard on else { completion?(); return }
         on = false
         delegate?.willDismissSearchController(self)
         searchBar.searchTextField.text = ""
         // So often does Apple's say it.
         for _ in 0..<(searchBar.place == .low ? 3 : 2) { updates() }
-        moves { _ = searchBar.searchTextField.resignFirstResponder(); dresses(); updates() } _: { [weak self] in guard let self, !on else { return }; delegate?.didDismissSearchController(self) }
+        let gone = parts(isMoving)
+        moves { _ = searchBar.searchTextField.resignFirstResponder(); dresses(); updates() } _: { [weak self] in
+            if let self, !on {
+                viewIfLoaded?.removeFromSuperview()
+                gone()
+                if home?.seeks === self { home?.seeks = nil }
+                delegate?.didDismissSearchController(self)
+            }
+            completion?()
+        }
     }
     func updates() { searchResultsUpdater?.updateSearchResults(for: self); if on { shows() } }
     func typed() { if scopeBarActivation != .manual { scopes() }; updates() }
@@ -459,27 +482,40 @@ extension UISearchControllerDelegate {
 
     // MARK: What is found
     private final class Veil: UIControl {
+        var shades = false
+        override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self && !shades ? nil : v }
         override var part: AskedPart? { AskedPart(.other, subviews) }
-        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? ("Activate to dismiss", nil, []) : nil }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn && shades ? ("Activate to dismiss", nil, []) : nil }
     }
     open override func loadView() { let v = Veil(frame: UIScreen.main.bounds); v.addAction(UIAction { [weak self] _ in self?.ends() }, for: .touchUpInside); view = v }
-    /// Over the screen, under its bars: a shade as long as nothing is typed, then what was found.
-    func shows() {
-        guard let home, let over = home.navigationController.map({ $0.seat(of: home) }) ?? home.viewIfLoaded else { return }
-        let found = searchResultsController, sees = on && found != nil && (automaticallyShowsSearchResultsController ? searchBar.text?.isEmpty == false : showsSearchResultsController), shades = on && obscuresBackgroundDuringPresentation
-        guard sees || shades else {
-            if let found, found.parent === self { found.leaves() }
-            viewIfLoaded?.removeFromSuperview()
-            return
+    /// It is over the screen that is searched, under its bars, as one that is presented there. What is found is in it from the beginning.
+    private func enters() -> () -> Void {
+        guard let home, let over = home.navigationController.map({ $0.seat(of: home) }) ?? home.viewIfLoaded else { return {} }
+        home.seeks = self
+        let found = searchResultsController
+        if let found, found.parent !== self { addChild(found); found.moving = true }
+        func lies() {
+            view.frame = over.bounds
+            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            if let found, found.view.superview !== view { found.view.frame = view.bounds; found.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(found.view) }
+            shows()
+            over.addSubview(view)
         }
-        if view.superview !== over { view.frame = over.bounds; view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; over.addSubview(view) }
-        view.backgroundColor = nil
-        if let found, sees, found.viewIfLoaded?.superview !== view {
-            addChild(found)
-            found.moving = true
-            found.view.frame = view.bounds
-            found.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            if view.window != nil { found.coming(false) { view.addSubview(found.view) }() } else { view.addSubview(found.view); found.moved() }
-        } else if !sees, let found, found.parent === self { found.leaves() }
+        guard over.window != nil else { lies(); found?.moved(); return {} }
+        return coming(isMoving, enters: lies)
     }
+    /// Another screen comes over the one that is searched, and goes again.
+    func goes() { guard on else { return }; let gone = parts(false); viewIfLoaded?.removeFromSuperview(); gone() }
+    func isBack() { if on { enters()() } }
+    /// As long as nothing is typed it is a shade at most, and then what was found.
+    private func shows() {
+        guard let v = viewIfLoaded as? Veil else { return }
+        let sees = on && searchResultsController != nil && (automaticallyShowsSearchResultsController ? searchBar.text?.isEmpty == false : showsSearchResultsController)
+        v.shades = on && obscuresBackgroundDuringPresentation
+        v.isHidden = !sees && !v.shades
+        searchResultsController?.viewIfLoaded?.isHidden = !sees
+    }
+    /// Its bar is in the page, and the bar over that is away.
+    var isSoughtInPlace: Bool { on && item == nil && hidesNavigationBarDuringPresentation }
+    open override var presentingViewController: UIViewController? { home.flatMap { $0.seeks === self ? $0 : nil } ?? super.presentingViewController }
 }

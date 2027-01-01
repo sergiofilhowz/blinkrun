@@ -38,10 +38,13 @@ import CoreGraphics
     open func setBadgeTextAttributes(_ a: [NSAttributedString.Key: Any]?, for s: UIControl.State) { badges[s] = a; changed() }
     open func badgeTextAttributes(for s: UIControl.State) -> [NSAttributedString.Key: Any]? { badges[s] }
     var words: String { title ?? "" }
+    /// A `UITab` stands in a bar with the filled one of its symbol, where there is one.
+    var fills = false
     /// The picture, a symbol as large as those of tabs are.
     func picture(_ on: Bool) -> UIImage? {
         let own = (on ? selectedImage : nil) ?? image ?? kind.map { UIImage(systemName: ["ellipsis", "star", "star", "star", "clock", "person.crop.circle", "clock", "book", "magnifyingglass", "arrow.down.circle", "clock", "list.number"][$0.rawValue])! }
-        return own.map { $0.symbolName != nil && $0.symbolLook == Symbol.Look() ? $0.with(look: Phone.current.isLying ? Looks.tabPictureLying : Looks.tabPicture) : $0 }
+        let it = own.flatMap { i in fills ? i.symbolName.flatMap { Symbol.isKnown($0 + ".fill") ? UIImage(systemName: $0 + ".fill")!.with(i.renderingMode, look: i.symbolLook) : nil } : nil } ?? own
+        return it.map { $0.symbolName != nil && $0.symbolLook == Symbol.Look() ? $0.with(look: Phone.current.isLying ? Looks.tabPictureLying : Looks.tabPicture) : $0 }
     }
 }
 
@@ -195,7 +198,7 @@ extension UITabBarControllerDelegate {
     open var viewController: UIViewController? { if made == nil { made = make?(self); dress() }; return made }
     let item = UITabBarItem()
     private func dress() { (item.title, item.image, item.badgeValue, item.isEnabled) = (title, image, badgeValue, isEnabled); made?.tabBarItem = item }
-    func dressed() -> UITabBarItem { dress(); return item }
+    func dressed() -> UITabBarItem { item.fills = true; dress(); return item }
 }
 @MainActor @preconcurrency open class UISearchTab: UITab {
     public init(title: String = "Search", image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }

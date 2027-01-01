@@ -81,7 +81,7 @@ import CoreGraphics
         /// As high as the letters at a place are, before it is known what else the row has.
         func height(_ i: Int) -> CGFloat { let f = fonts.first { $0.end > i } ?? fonts.last; return f.map { $0.ascent + $0.descent } ?? 0 }
         func begin() { if let around = way.around, row.isEmpty { (top, row) = around(top, height(at)) } }
-        let n = units.count
+        let n = units.count, may = way.byLetter || way.width == .infinity && way.around == nil ? [] : Breaks.all(units)
         while true {
             // One line: as many letters as fit, back to the last place where it may break.
             begin()
@@ -100,7 +100,7 @@ import CoreGraphics
                     seen = pen
                 }
                 i += 1
-                if !way.byLetter, i < n, Breaks.may(units, i) { spot = i; spotWidth = seen }
+                if i < may.count, may[i] { spot = i; spotWidth = seen }
             }
             if !wrapped { pens[i] = pen }
             if way.lines > 0, lines.count == way.lines - 1, wrapped || (ended && i + 1 < n) {

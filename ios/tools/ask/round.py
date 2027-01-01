@@ -1,0 +1,439 @@
+"""One slot of the Mac's queue, used well. It runs there, as `timeout <seconds> python3 round.py xcodebuild round`: the queue's own `timeout` waits
+for a slot and keeps it for as long as this goes on, so that several builds and tests in a row count as the one that they are.
+
+What is in incoming/ when the slot is ours goes along, and what comes while there is time left, too. Each question's answer is put together
+in out/<name>/, and is whole when out/<name>.whole is there. What had no time left goes back to incoming/."""
+import glob, json, os, re, shutil, signal, subprocess, sys, time
+
+BUILD = os.path.expanduser("~/claude-builds/blinkrun-ask")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+from project import Question, Wrong, generate, read, write
+
+BEGAN = time.time()
+SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
+INCOMING, OUT, WORK, ROOT, DERIVED = (os.path.join(BUILD, x) for x in ("incoming", "out", "work", "project", "DerivedData"))
+PRODUCTS = os.path.join(DERIVED, "Build/Products/Debug-iphonesimulator")
+DEVICE = "claude-blinkrun-ask iPhone 17"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+REPORTS = os.path.expanduser("~/Library/Logs/DiagnosticReports")
+running = None
+
+
+def say(s):
+    print("%4d s  %s" % (time.time() - BEGAN, s), flush=True)
+
+
+def passed():
+    return time.time() - BEGAN
+
+
+def run(args, log=None, limit=None, env=None):
+    """Runs to its end, or to the end of its time; gives the exit code and what it said."""
+    global running
+    limit = max(5, min(limit or HARD, HARD - passed()))
+    to = open(log, "wb") if log else subprocess.PIPE
+    p = running = subprocess.Popen(args, stdout=to, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=dict(os.environ, **(env or {})), cwd=BUILD)
+    try:
+        said = p.communicate(timeout=limit)[0]
+    except subprocess.TimeoutExpired:
+        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
+            p.send_signal(s)
+            try:
+                said = p.communicate(timeout=20)[0]
+                break
+            except subprocess.TimeoutExpired:
+                said = b""
+        p.returncode = 124
+    running = None
+    if log:
+        to.close()
+        with open(log, encoding="utf-8", errors="replace") as f:
+            return p.returncode, f.read()
+    return p.returncode, (said or b"").decode(errors="replace")
+
+
+def over(*_):
+    if running:
+        running.send_signal(signal.SIGINT)
+        try:
+            running.wait(15)
+        except subprocess.TimeoutExpired:
+            running.kill()
+    sys.exit(143)
+
+
+def simctl(*args, limit=120):
+    return run(["/usr/bin/xcrun", "simctl"] + list(args), limit=limit)
+
+
+def device():
+    code, said = simctl("list", "devices", "-j")
+    for d in [d for all in json.loads(said)["devices"].values() for d in all]:
+        if d["name"] == DEVICE:
+            return d["udid"], False
+    code, said = simctl("create", DEVICE, "iPhone 17", RUNTIME)
+    if code:
+        raise SystemExit("no simulator: " + said)
+    return said.strip().split()[-1], True
+
+
+def boot():
+    u, fresh = device()
+    for turn in range(2 if fresh else 1):
+        simctl("boot", u)
+        simctl("bootstatus", u, "-b", limit=300)
+        if turn == 0 and fresh:
+            simctl("spawn", u, "defaults", "write", "-g", "AppleLocale", "en_US")
+            simctl("spawn", u, "defaults", "write", "-g", "AppleLanguages", "-array", "en-US")
+            simctl("spawn", u, "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true")
+            simctl("shutdown", u)
+    simctl("ui", u, "appearance", "light")
+    simctl("ui", u, "content_size", "large")
+    simctl("status_bar", u, "override", "--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4")
+    return u
+
+
+def xcodebuild(*args):
+    return ["xcodebuild"] + list(args) + ["-jobs", "8", "-derivedDataPath", DERIVED, "-skipPackagePluginValidation", "-skipMacroValidation", "CODE_SIGNING_ALLOWED=NO"]
+
+
+def plain(text, q):
+    """Without the places of this machine."""
+    for place, to in ((os.path.join(ROOT, q.module, "App") + "/", ""), (os.path.join(ROOT, q.module) + "/", ""), (os.path.join(WORK, q.name) + "/", ""), (ROOT + "/", ""),
+                      (BUILD + "/", ""), (os.path.expanduser("~"), "~")):
+        text = text.replace(place, to)
+    return text
+
+
+def errors(log, q):
+    """What the compiler, the linker and the others said of this question, each with the lines that go with it."""
+    got, lines, i = [], log.splitlines(), 0
+    mine = "/%s/" % q.module
+    while i < len(lines):
+        l = lines[i]
+        if re.search(r"(^|: |\s)(fatal )?error: ", l) and (mine in l or "'%s" % q.module in l or "/%s" % q.module in l):
+            part = [l]
+            while i + 1 < len(lines) and lines[i + 1].strip() and not re.match(r"/|[A-Z][A-Za-z]+ .*\(in target|note: |\*\* ", lines[i + 1]) and len(part) < 12:
+                i += 1
+                part.append(lines[i])
+            if part not in got:
+                got.append(part)
+        elif re.match(r"(Ld|PhaseScriptExecution|CompileC|CompileAssetCatalog\w*|CompileStoryboard|CompileXIB|DataModelCompile|MomcCompile|CpResource|SwiftEmitModule|ProcessInfoPlistFile|CopyStringsFile|CompileMetalFile) .*in target '%s(_\w+)?' " % q.module, l):
+            part = []
+            j = i + 1
+            while j < len(lines) and lines[j].strip():
+                if not lines[j].startswith("    "):
+                    part.append(lines[j])
+                j += 1
+            if any(re.search(r"error|Undefined|duplicate", p) for p in part) and part not in got:
+                got.append(part[:40])
+        i += 1
+    return plain("\n\n".join("\n".join(p) for p in got), q)
+
+
+def guilty(log, questions):
+    """Whose targets or files a build fell over."""
+    at = log.find("The following build commands failed:")
+    named = set(re.findall(r"in target '([^']+)'", log[at:])) if at >= 0 else set()
+    for l in log.splitlines():
+        if re.search(r"(^|: |\s)(fatal )?error: ", l):
+            named |= set(re.findall(r"in target '([^']+)'", l)) | set(re.findall(r"/project/(Q_\w+)/", l))
+            named |= set(re.findall(r"\b(Q_\w+)\b", l))
+    return [q for q in questions if any(n == q.module or n in (q.module + "_Ask", q.module + "_Tests", q.module + "_UITests") for n in named)]
+
+
+def fail(q, why):
+    to = os.path.join(OUT, q.name)
+    os.makedirs(to, exist_ok=True)
+    write(os.path.join(to, "failed.txt"), why.strip() + "\n")
+    say("%s failed: %s" % (q.name, why.strip().splitlines()[0][:160] if why.strip() else "?"))
+
+
+def build(questions):
+    """Builds all that can be built, and gives those."""
+    left = list(questions)
+    while left:
+        generate(left, ROOT)
+        code, log = run(xcodebuild("build-for-testing", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-IDEBuildingContinueBuildingAfterErrors=YES"),
+                        os.path.join(BUILD, "build.log"), limit=600)
+        if code == 0:
+            return left
+        bad = guilty(log, left)
+        if not bad:
+            if len(left) == 1:
+                fail(left[0], plain("\n".join(log.splitlines()[-60:]), left[0]))
+                return []
+            say("nobody in particular fails the build, so by halves: " + " | ".join(log.strip().splitlines()[-3:])[:400])
+            half = len(left) // 2
+            good = build(left[:half]) + build(left[half:])
+            return build(good) if len(good) > half else good
+        for q in bad:
+            fail(q, errors(log, q) or "\n".join(l for l in log[log.find("The following build commands failed:"):].splitlines() if q.module in l))
+        left = [q for q in left if q not in bad]
+    return []
+
+
+def crash(path):
+    """What matters of a crash report."""
+    try:
+        head, _, body = read(path).partition("\n")
+        b = json.loads(body)
+    except (ValueError, OSError):
+        return ""
+    lines = ["%s %s" % (json.loads(head).get("app_name"), json.loads(head).get("timestamp")), "exception: " + json.dumps(b.get("exception")), "termination: " + json.dumps(b.get("termination"))]
+    lines += ["said: " + json.dumps(b["asi"])] if "asi" in b else []
+    images = b.get("usedImages", [])
+    for name, frames in [("last exception", b.get("lastExceptionBacktrace"))] + [("thread %d" % i, t.get("frames")) for i, t in enumerate(b.get("threads", [])) if t.get("triggered")]:
+        if frames:
+            lines += [name] + ["  %-28s %s%s" % (images[f["imageIndex"]].get("name", "?") if f.get("imageIndex", -1) < len(images) else "?", f.get("symbol", hex(f.get("imageOffset", 0))),
+                                                " + %s" % f["symbolLocation"] if "symbolLocation" in f else "") + (" (%s:%s)" % (f["sourceFile"], f.get("sourceLine")) if "sourceFile" in f else "") for f in frames[:60]]
+    return "\n".join(lines) + "\n"
+
+
+def results(bundle):
+    """Each test of a bundle of results: where, what it's called, how it went, why not."""
+    code, said = run(["/usr/bin/xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle], limit=180)
+    try:
+        nodes = json.loads(said[said.index("{"):])["testNodes"]
+    except (ValueError, KeyError):
+        return [], said
+    all = []
+
+    def go(n, where):
+        if n.get("nodeType") == "Test Case":
+            why = []
+
+            def reasons(m):
+                for c in m.get("children", []):
+                    if c.get("nodeType") in ("Failure Message", "Runtime Warning"):
+                        why.append(c.get("name", ""))
+                    reasons(c)
+            reasons(n)
+            all.append((where, n.get("name"), n.get("result"), n.get("duration", ""), why))
+        else:
+            for c in n.get("children", []):
+                go(c, where + [n.get("name", "")] if n.get("nodeType") not in ("Test Plan", "Device", "Test Plan Configuration") else where)
+    for n in nodes:
+        go(n, [])
+    return all, said
+
+
+def told(tests):
+    return "".join("%-8s %s %s%s\n" % (r, "/".join(w + [n]), d, "".join("\n         " + x.replace("\n", "\n         ") for x in y)) for w, n, r, d, y in tests)
+
+
+def crashes(since, name):
+    got = ""
+    for f in sorted(glob.glob(os.path.join(REPORTS, name + "-*.ips"))):
+        if os.path.getmtime(f) >= since:
+            got += crash(f) + "\n"
+    return got
+
+
+def whole(q):
+    """The answer is complete, as far as there is one."""
+    to = os.path.join(OUT, q.name)
+    os.makedirs(to, exist_ok=True)
+    for f in glob.glob(os.path.join(to, "*.done")):
+        os.unlink(f)
+    shutil.rmtree(os.path.join(WORK, q.name), ignore_errors=True)
+    write(os.path.join(OUT, q.name + ".whole"), "")
+
+
+def chunk(questions):
+    """Runs some of those that are built, in one go."""
+    began, only = time.time(), []
+    for q in questions:
+        simctl("uninstall", UDID, q.bundle)
+        code, said = simctl("install", UDID, os.path.join(PRODUCTS, q.module + ".app"))
+        if code:
+            fail(q, "it can't be installed: " + said)
+        only += ["-only-testing:Asks/" + q.module] + ["-only-testing:%s_%s" % (q.module, k) for k in ("Tests", "UITests") if q.has[k]]
+    bundle, log = os.path.join(BUILD, "test.xcresult"), os.path.join(BUILD, "test.log")
+    shutil.rmtree(bundle, ignore_errors=True)
+    longest = max(float(s.get("limit", 60)) for q in questions for _, s in q.cases)
+    code, said = run(xcodebuild("test-without-building", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-resultBundlePath", bundle,
+                                "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", str(int(longest + 90)),
+                                "-collect-test-diagnostics", "never", *only), log, env={"TEST_RUNNER_ASK_OUT": OUT})
+    all, _ = results(bundle)
+    for q in questions:
+        to = os.path.join(OUT, q.name)
+        os.makedirs(to, exist_ok=True)
+        mine = [t for t in all if t[0] and (t[0][-1] == q.module or t[0][0].split(".")[0].startswith(q.module + "_"))]
+        write(os.path.join(to, "tests.txt"), told(mine) or "no test of it ran\n")
+        text, at = "", 0
+        for m in re.finditer(r"(?ms)^Test Case '-\[(?:Asks\.)?%s (\w+)\]' started.*?^Test Case '-\[(?:Asks\.)?%s \1\]' \w+ .*?$" % (q.module, q.module), said):
+            text += m.group(0) + "\n"
+        for m in re.finditer(r"(?ms)^Test Suite '%s_\w+\.xctest' started.*?^Test Suite '%s_\w+\.xctest' \w+ at .*?$" % (q.module, q.module), said):
+            text += m.group(0) + "\n"
+        for f in sorted(glob.glob(os.path.join(to, "*.log"))):
+            printed = read(f)
+            if printed.strip():
+                text += "\n--- the app printed, in %s:\n%s" % (os.path.basename(f)[:-4], printed)
+            os.unlink(f)
+        write(os.path.join(to, "log.txt"), plain(text or "\n".join(said.splitlines()[-80:]), q))
+        fell = crashes(began, q.module)
+        if fell:
+            write(os.path.join(to, "crash.txt"), plain(fell, q))
+        files = [f for f in os.listdir(to) if f not in ("tests.txt", "log.txt", "crash.txt", "failed.txt")]
+        nothing = [c for c, _ in q.cases if not any(f.startswith((c + ".", c + "-")) for f in files)]
+        if nothing and not os.path.exists(os.path.join(to, "failed.txt")):
+            write(os.path.join(to, "failed.txt"), "nothing came of: %s\ntests.txt, log.txt and crash.txt may say why\n" % ", ".join(nothing))
+        simctl("uninstall", UDID, q.bundle)
+        whole(q)
+        DURATIONS[q.name] = sum(float(re.sub(r"[^0-9.]", "", d) or 0) * (60 if "m" in d and "ms" not in d else 1) for _, _, _, d, _ in mine) or q.seconds()
+    say("%d questions in %d s, exit code %d: %s" % (len(questions), time.time() - began, code, ", ".join("%s %d/%d" % (q.name, sum(t[2] == "Passed" for t in all if t[0] and t[0][-1] == q.module), len(q.cases)) for q in questions)))
+
+
+def project(q):
+    """A whole project, with its own tests."""
+    began, to, bundle = time.time(), os.path.join(OUT, q.name), os.path.join(BUILD, "project.xcresult")
+    os.makedirs(to, exist_ok=True)
+    shutil.rmtree(bundle, ignore_errors=True)
+    only = ["-only-testing:" + x.strip() for x in q.settings.get("only", "").split(",") if x.strip()]
+    args = xcodebuild("test", "-project", os.path.join(q.project, q.settings["project"]), "-scheme", q.settings["scheme"], "-destination", "id=" + UDID, "-resultBundlePath", bundle,
+                      "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", "180", *only)
+    args[args.index(DERIVED)] = os.path.join(BUILD, "DerivedProjects", q.name)
+    code, said = run(args, os.path.join(BUILD, "project.log"), limit=float(q.settings.get("limit", 20 * 60)), env={"TEST_RUNNER_ASK_OUT": OUT})
+    all, raw = results(bundle)
+    write(os.path.join(to, "log.txt"), plain(said, q))
+    write(os.path.join(to, "tests.txt"), told(all) or "no test ran\n")
+    if all:
+        write(os.path.join(to, "tests.json"), raw)
+        for w, n, r, d, y in all:
+            if "activit" in "/".join(w + [n]).lower():
+                _, said = run(["/usr/bin/xcrun", "xcresulttool", "get", "test-results", "activities", "--test-id", "%s/%s" % (w[-1], n), "--path", bundle], limit=60)
+                write(os.path.join(to, "activities-%s-%s.json" % (w[-1], re.sub(r"\W", "", n))), said)
+        run(["/usr/bin/xcrun", "xcresulttool", "export", "attachments", "--path", bundle, "--output-path", os.path.join(to, "attachments")], limit=120)
+    else:
+        lines = said.splitlines()
+        wrong = [i for i, l in enumerate(lines) if "error:" in l]
+        write(os.path.join(to, "failed.txt"), plain("\n".join(l for i in wrong for l in lines[i:i + 6]) or "\n".join(lines[-60:]), q))
+    fell = "".join(crashes(began, n) for n in {os.path.basename(a)[:-4] for a in glob.glob(os.path.join(BUILD, "DerivedProjects", q.name, "Build/Products/Debug-iphonesimulator/*.app"))})
+    if fell:
+        write(os.path.join(to, "crash.txt"), plain(fell, q))
+    whole(q)
+    DURATIONS[q.name] = time.time() - began
+    say("%s: %d tests in %d s, exit code %d" % (q.name, len(all), time.time() - began, code))
+
+
+def expected(q):
+    return DURATIONS.get(q.name) or q.seconds()
+
+
+def take():
+    """What is complete and waits. From here on it's ours: what comes under the same name is another question."""
+    got = []
+    for name in sorted(os.listdir(INCOMING), key=lambda n: os.path.getmtime(os.path.join(INCOMING, n))):
+        if name.startswith("."):
+            continue
+        to = os.path.join(WORK, name)
+        shutil.rmtree(to, ignore_errors=True)
+        os.rename(os.path.join(INCOMING, name), to)
+        for old in (os.path.join(OUT, name), os.path.join(OUT, name + ".whole")):
+            shutil.rmtree(old, ignore_errors=True) if os.path.isdir(old) else os.path.exists(old) and os.unlink(old)
+        try:
+            got.append(Question(to))
+        except (Wrong, ValueError) as e:
+            os.makedirs(os.path.join(OUT, name), exist_ok=True)
+            write(os.path.join(OUT, name, "failed.txt"), "not a question yet: %s\n" % e)
+            write(os.path.join(OUT, name + ".whole"), "")
+    return got
+
+
+def back(questions):
+    """There was no time for these."""
+    for q in questions:
+        to = os.path.join(INCOMING, q.name)
+        shutil.rmtree(os.path.join(OUT, q.name), ignore_errors=True)
+        if os.path.exists(to):  # a newer one is there already
+            shutil.rmtree(os.path.join(WORK, q.name), ignore_errors=True)
+        else:
+            write(os.path.join(WORK, q.name, ".late"), "")
+            os.rename(os.path.join(WORK, q.name), to)
+            os.utime(to, (0, 0))
+    if questions:
+        say("for the next round: " + ", ".join(q.name for q in questions))
+
+
+def groups(questions):
+    """Together in one project is what has no names of packages in common."""
+    all = []
+    for q in questions:
+        for g, names in all:
+            if not names & q.names():
+                g.append(q)
+                names |= q.names()
+                break
+        else:
+            all.append(([q], set(q.names())))
+    return [g for g, _ in all]
+
+
+def work(questions):
+    """Answers what there's time for, and gives the rest."""
+    rest, first = [], True
+    late = [q for q in questions if q.project and os.path.exists(os.path.join(q.folder, ".late"))][:1]
+    for q in late:
+        project(q)
+        first = False
+    for group in groups([q for q in questions if not q.project]):
+        if passed() > SOFT:
+            rest += group
+            continue
+        began = time.time()
+        good = build(group)
+        say("built %d of %d in %d s" % (len(good), len(group), time.time() - began))
+        for q in group:
+            if q not in good:
+                whole(q)
+        good.sort(key=expected)
+        while good:
+            some = [good.pop(0)]
+            while good and sum(map(expected, some)) + expected(good[0]) < 200:
+                some.append(good.pop(0))
+            if not first and passed() + sum(map(expected, some)) > SOFT + 60:
+                rest += some + good
+                break
+            chunk(some)
+            first = False
+    for q in [q for q in questions if q.project and q not in late]:
+        if not first and passed() + expected(q) > SOFT + 60:
+            rest.append(q)
+        else:
+            project(q)
+            first = False
+    return rest
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, over)
+    signal.signal(signal.SIGHUP, over)
+    for d in (INCOMING, OUT, WORK):
+        os.makedirs(d, exist_ok=True)
+    for name in os.listdir(WORK):  # of a round that was cut off
+        if os.path.exists(os.path.join(INCOMING, name)):
+            shutil.rmtree(os.path.join(WORK, name))
+        else:
+            os.rename(os.path.join(WORK, name), os.path.join(INCOMING, name))
+    memory = os.path.join(BUILD, "durations.json")
+    DURATIONS = json.loads(read(memory)) if os.path.exists(memory) else {}
+    say("the slot is ours")
+    UDID = boot()
+    say("the simulator is open")
+    try:
+        rest = []
+        while True:
+            questions = take()
+            if not questions:
+                break
+            say("%d questions: %s" % (len(questions), ", ".join(q.name for q in questions)))
+            rest = work(questions)
+            if rest or passed() > 9 * 60:
+                break
+        back(rest)
+    finally:
+        write(memory, json.dumps(DURATIONS, indent=1, sort_keys=True))
+        simctl("shutdown", UDID)
+        say("the slot is free")

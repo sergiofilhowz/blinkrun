@@ -57,7 +57,13 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { (space as? UIView)?.convert(r, to: self) ?? r }
 }
 
-@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
+@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable {
+    case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown
+    public var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown }
+    public var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }
+    public var isFlat: Bool { self == .faceUp || self == .faceDown }
+    public var isValidInterfaceOrientation: Bool { isPortrait || isLandscape }
+}
 @MainActor @preconcurrency public final class UIDevice: NSObject {
     @_foreign public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
     public static let current = UIDevice()
@@ -254,10 +260,20 @@ extension UIApplication {
         // The first screen: what was asked for once it shows is done, too.
         for _ in 0..<3 { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        // Without this an app that begins in one of them would show a black screen, as if that were its first.
+        if app.opened_ == nil, scene.windows.isEmpty {
+            if let board = firstScene?["UISceneStoryboardFile"] ?? Bundle.main.infoDictionary?["UIMainStoryboardFile"] { unready("the storyboard \(board), which the app begins in") as Void }
+            if let name = firstScene?["UISceneDelegateClassName"] { unready("the delegate of a scene, \(name), which the app's Info.plist names") as Void }
+        }
         OpenApp.go()
     }
 }
 extension UIApplication {
+    /// What the app's Info.plist says of the scene that it opens with.
+    static var firstScene: [String: Any]? {
+        let all = (Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any])?["UISceneConfigurations"] as? [String: Any]
+        return (all?["UIWindowSceneSessionRoleApplication"] as? [[String: Any]])?.first
+    }
     /// An app whose `@main` is its delegate: what adapt.py writes for one calls this.
     public static func open(_ own: any UIApplicationDelegate) { shared.own = own; open { _ in nil } }
 }
