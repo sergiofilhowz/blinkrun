@@ -6,14 +6,18 @@ open class XCTestExpectation: NSObject, @unchecked Sendable {
     open var expectationDescription: String
     private let lock = NSLock()
     private var said = 0, place = 0
-    open var expectedFulfillmentCount = 1 { didSet { if expectedFulfillmentCount < 1 { Going.breaks("API violation - expected fulfillment count must be greater than 0") } } }
+    open var expectedFulfillmentCount = 1 { didSet { if expectedFulfillmentCount < 1 { Going.breaks("API violation - fulfillment count must be greater than 0.") } } }
     open var isInverted = false, assertForOverFulfill = false
     /// Somebody waits for it, or has.
     fileprivate(set) var isAwaited = false
     /// Where it was made
     let made: String
     nonisolated(unsafe) private static var order = 0
-    public init(description d: String = "") { (expectationDescription, made) = (d, _callerLine()) }
+    public init(description d: String = "no description provided") { (expectationDescription, made) = (d, _callerLine()) }
+    open override var description: String { expectationDescription }
+    open override var debugDescription: String { expectationDescription }
+    /// Somebody begins to wait.
+    func begin() {}
     /// Asked for while somebody waits.
     func look() {}
     /// Nobody waits any longer.
@@ -36,12 +40,13 @@ open class XCTNSPredicateExpectation: XCTestExpectation, @unchecked Sendable {
     public typealias Handler = @Sendable () -> Bool
     public let predicate: NSPredicate, object: Any?
     open var handler: (() -> Bool)?
-    private var last = 0.0
-    public init(predicate: NSPredicate, object: Any?) { (self.predicate, self.object) = (predicate, object); super.init(description: "Expect predicate `\(predicate.predicateFormat)` for object \(object.map { "\($0)" } ?? "(null)")") }
+    /// When it is asked next: a second after somebody began to wait, and each second from there on
+    private var next = Double.infinity
+    public init(predicate: NSPredicate, object: Any?) { (self.predicate, self.object) = (predicate, object); super.init(description: "Expect predicate `\(predicate.predicateFormat)`\(object.map { " for object \($0)" } ?? "")") }
+    override func begin() { next = ProcessInfo.processInfo.systemUptime + 1 }
     override func look() {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard !met, now - last >= 0.1 || last == 0 else { return }
-        last = now
+        guard !met, ProcessInfo.processInfo.systemUptime >= next else { return }
+        next += 1
         if predicate.evaluate(with: object), handler?() ?? true { meet() }
     }
 }
@@ -68,7 +73,7 @@ open class XCTDarwinNotificationExpectation: XCTestExpectation, @unchecked Senda
     open var handler: (() -> Bool)?
     private var seen = 0
     private var all: Int { _DarwinNotes.count(notificationName) }
-    public init(notificationName n: String) { notificationName = n; super.init(description: "Expect notification '\(n)'"); seen = all }
+    public init(notificationName n: String) { notificationName = n; super.init(description: "Expect Darwin notification '\(n)'"); seen = all }
     override func look() { let now = all; while seen < now, !met { seen += 1; if handler?() ?? true { meet() } } }
 }
 /// It is met by a change of a key.
@@ -147,14 +152,17 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
     open weak var delegate: (any XCTWaiterDelegate)?
     /// Where a test waits, when it says so, and for how long
     var place: (String, UInt)?, timeout: TimeInterval = 0
+    /// Nobody's stack waits, or somebody has to be told first: what goes wrong is heard as if another thread had found it.
+    var isLater = false
     public init(delegate: (any XCTWaiterDelegate)?) { self.delegate = delegate }
-    public override init() {}
+    public convenience override init() { self.init(delegate: nil) }
 
     /// What is known by now: how it ended, or nil while it goes on.
     enum State { case met, inverted(XCTestExpectation), order(XCTestExpectation, needed: XCTestExpectation), missing([XCTestExpectation]), cut(by: XCTWaiter) }
     private static func state(_ all: [XCTestExpectation], _ order: Bool, late: Bool) -> State? {
         if Thread.isMainThread { _DarwinNotes.pull?() }
-        for e in all { e.look() }
+        // What is found only when it is too late doesn't count.
+        if !late { for e in all { e.look() } }
         if let e = all.first(where: { $0.isInverted && $0.met }) { return .inverted(e) }
         let wanted = all.filter { !$0.isInverted }
         if order {
@@ -166,8 +174,10 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
     }
     private func begin(_ all: [XCTestExpectation], _ t: TimeInterval) {
         timeout = t
+        if Set(all.map(ObjectIdentifier.init)).count < all.count { Going.breaks("API violation - each expectation can appear only once in the 'expectations' parameter.") }
         end = t.isFinite ? ProcessInfo.processInfo.systemUptime + t : .infinity
         for e in all {
+            e.begin()
             if e.isAwaited { Going.breaks("API violation - expectations can only be waited on once, `\(e.expectationDescription)` has already been waited on") }
             e.isAwaited = true
         }
@@ -188,6 +198,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
         }
     }
     private func look(_ all: [XCTestExpectation], _ timeout: TimeInterval, _ order: Bool) async -> State {
+        isLater = true
         begin(all, timeout)
         defer { for e in all { e.end() } }
         while true {
@@ -205,7 +216,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
         case .cut(let outer): delegate?.nestedWaiter(self, wasInterruptedByTimedOutWaiter: outer); return .interrupted
         }
     }
-    private func over(_ all: [XCTestExpectation], _ s: State) -> Result { fulfilledExpectations = all.filter(\.met).sorted { $0.turn < $1.turn }; return over(s) }
+    private func over(_ all: [XCTestExpectation], _ s: State) -> Result { fulfilledExpectations += all.filter(\.met).sorted { $0.turn < $1.turn }; return over(s) }
     @discardableResult open func wait(for all: [XCTestExpectation]) -> Result { wait(for: all, timeout: .infinity, enforceOrder: false) }
     @discardableResult open func wait(for all: [XCTestExpectation], timeout: TimeInterval) -> Result { wait(for: all, timeout: timeout, enforceOrder: false) }
     @discardableResult open func wait(for all: [XCTestExpectation], enforceOrder: Bool) -> Result { wait(for: all, timeout: .infinity, enforceOrder: enforceOrder) }

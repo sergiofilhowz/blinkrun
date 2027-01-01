@@ -12,6 +12,8 @@ names=("$@")
 if [ $# -eq 0 ]; then
     for file in programs/nio/*.swift; do names+=("$(basename "$file" .swift)"); done
 fi
+# In flight mode (src/raw/flight.kova) nobody is there to refuse what goes to a port of nobody's: there is no way to it.
+there() { if [ "${BLINKRUN_NETWORK:-}" = off ]; then sed 's/^refused 61$/refused 51/' "programs/nio/$1.out"; else cat "programs/nio/$1.out"; fi; }
 bad=0
 for name in "${names[@]}"; do
     timeout -k 2 "${LIMIT:-30}" "${SWIFT:-kova-out/dev/swift}" --lib=../../ios/lib --lib=../../ios/modules \
@@ -19,10 +21,10 @@ for name in "${names[@]}"; do
         --lib="$from/swift-nio/Sources" --lib="$from/swift-atomics/Sources" --lib="$from/swift-collections/Sources" \
         "programs/nio/$name.swift" >"$out/nio-$name.out" 2>"$out/nio-$name.err" </dev/null
     echo "exit $?" >>"$out/nio-$name.out"
-    if ! cmp -s "programs/nio/$name.out" "$out/nio-$name.out"; then
+    if ! there "$name" | cmp -s - "$out/nio-$name.out"; then
         bad=$((bad + 1))
         echo "=== $name"
-        diff "programs/nio/$name.out" "$out/nio-$name.out" | head -20
+        there "$name" | diff - "$out/nio-$name.out" | head -20
         head -5 "$out/nio-$name.err"
     fi
 done

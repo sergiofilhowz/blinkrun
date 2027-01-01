@@ -250,7 +250,21 @@ fn (w: mut Program)->is_loose(protocol: u32, file: u32, depth: u32) bool {
     if w.has_attribute(d.mods, W_PRECONCURRENCY) || w.is_late_import(file, protocol) {
         return true
     }
-    for one in w.p.tree.items(w.field(w.node(d.node).c, TY_INHERITS)).clone() {
+    var asked = List<u32>.new()
+    if d.kind == Dk.Protocol && d.node != 0 {
+        asked->append(w.p.tree.items(w.field(w.node(d.node).c, TY_INHERITS)))
+    } else if d.node != 0 && w.node(d.node).kind == Nk.TypeAlias {
+        // `typealias Serving = Finding & Sending`
+        let under: u32 = w.field(w.node(d.node).c, AL_TYPE)
+        if w.node(under).kind == Nk.TypeAll {
+            asked->append(w.p.tree.items(w.node(under).a))
+        } else {
+            asked->push(under)
+        }
+    } else {
+        return false
+    }
+    for one in asked {
         let n: Node = w.node(one)
         if w.is_named_sendable(one) {
             return false

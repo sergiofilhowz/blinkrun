@@ -54,9 +54,17 @@ fn (m: mut Maker)->begin() {
 pub fn (m: mut Maker)->make(id: u32) {
     let before: usize = m.problems.len()
     m.sunk = false
-    m->make_code(id)
-    let decl: u32 = m.insts[usize(id)].key.decl
-    var text: String = (m.wrong.get(decl) ?? "").clone()
+    let key: Key = m.insts[usize(id)].key
+    match key.kind {
+        Ik.Body, Ik.Getter, Ik.Setter, Ik.Address => m->check(key.decl)
+        _ => {}
+    }
+    var text: String = (m.wrong.get(key.decl) ?? "").clone()
+    if text.len() == 0 {
+        // Of what is refused nobody knows enough to make it.
+        m->make_code(id)
+        text = (m.wrong.get(key.decl) ?? "").clone()
+    }
     if text.len() == 0 && m.problems.len() > before {
         text = m.problems[before].clone()
     }
@@ -2253,6 +2261,10 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
     }
     for decl in all {
         m->check(decl)
+        if (m.w.decl(decl).flags & lang::D_WRAPPED) != 0 {
+            // What makes it is put together then.
+            m->check(m.w.decl(decl).info)
+        }
     }
     m->check(key.decl)
     m->look(block)

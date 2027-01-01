@@ -40,6 +40,8 @@
         case 34, 39: try string(&t)
         case 123: try pairs(&t, bare: false)
         case 91: try list(&t)
+        // Too short for a word, whatever it is: `nan`
+        case 110 where n - i < 4, 116 where n - i < 4, 102 where n - i < 5: throw end("Unexpected end of file during JSON parse.", i)
         case 116: try word("true", JSONText.yes, &t)
         case 102: try word("false", JSONText.no, &t)
         case 110: try word("null", JSONText.null, &t)
@@ -154,7 +156,7 @@
         i += 1
     }
     private func hex(_ at: Int, _ count: Int, _ to: Int, _ quote: Int) throws -> UInt32 {
-        guard at + count <= to else { throw end("Unterminated string", quote) }
+        guard at + count <= (old ? to : n) else { throw end("Unterminated string", quote) }
         var v: UInt32 = 0
         for k in at..<at + count {
             guard let d = hexDigit(b[k]) else {
@@ -220,7 +222,11 @@
             while end < n, isDigit(end) || b[end] == 43 || b[end] == 45 || b[end] == 46 || b[end] | 32 >= 97 && b[end] | 32 <= 122 { end += 1 }
             do {
                 try exact(&t)
-                if i < end { throw fault(odd(i, " in number"), i) }
+                if i < end {
+                    // C's `0x1.8` and `0x1p3`: read as one, and then it is none.
+                    if i > from + 2, b[i] == 46 || b[i] | 32 == 112, b[from..<i].contains(where: { $0 | 32 == 120 }) { throw fault("Number \(String(decoding: b[from..<end], as: UTF8.self)) is not representable in Swift.", nil) }
+                    throw fault(odd(i, " in number"), i)
+                }
             } catch let fault as JSONFault {
                 t.removeLast(t.count - at)
                 more.removeLast(more.count - had)
@@ -236,7 +242,7 @@
         func starts(_ at: Int) -> Bool { isDigit(at) || at < n && (b[at] == 46 || b[at] == 73 || b[at] == 78) }
         func nothing(_ text: String) -> JSONFault {
             let more = i < n && (b[i] | 32 >= 97 && b[i] | 32 <= 122 || b[i] == 43 || b[i] == 45)
-            return more ? fault(text, i, odd(i, " in number"), i) : fault(text, i, odd(i - 1, " at end of number"), i - 1)
+            return more ? fault(text, i, odd(i, " in number"), i) : fault(text, i < n ? i : i - 1, odd(i - 1, " at end of number"), i - 1)
         }
         if plus {
             i += 1
@@ -264,7 +270,7 @@
             while i < n, let d = hexDigit(b[i]) { over = over || v >> 60 != 0; v = v << 4 | UInt64(d); i += 1 }
             if i == digits {
                 let at = i < n && b[i] | 32 >= 97 && b[i] | 32 <= 122 ? i : i - 1
-                throw fault("Hex number without next digit", i, odd(at, " in number"), at)
+                throw i < n ? fault("Hex number without next digit", i, odd(at, " in number"), at) : fault("Hex number without next digit (EoF)", i - 1, odd(at, " in number"), at)
             }
             if over || minus && v > 1 << 63 { throw fault("Hex number with underflow or overflow", i, "Number \(String(decoding: b[from..<i], as: UTF8.self)) is not representable in Swift.", nil) }
             return write(sign + Array(String(v).utf8), JSONText.whole, &t)
@@ -276,7 +282,7 @@
         if i < n, b[i] == 46 {
             i += 1
             while isDigit(i) { i += 1 }
-            if i == whole + 1, whole == start { throw fault("Decimal point with no digits", whole, odd(whole), i) }
+            if i == whole + 1, whole == start { throw fault(i < n ? "Decimal point with no digits" : "Decimal point before EoF", whole, odd(whole), i) }
         }
         // `5.` is a whole number.
         let broken = i, point = i == whole + 1 ? i : whole

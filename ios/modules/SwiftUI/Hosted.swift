@@ -13,6 +13,11 @@ final class HostedBox: Box {
     var fits: ((CGSize) -> Void)?
     override func place(_ g: Ground) {
         surround(view, g)
+        if let bare = g.bare {
+            let clear = bare.intersection(g.safe)
+            let e = UIEdgeInsets(top: max(0, clear.minY - frame.minY), left: max(0, clear.minX - frame.minX), bottom: max(0, frame.maxY - clear.maxY), right: max(0, frame.maxX - clear.maxX))
+            view.keepsClear(of: e == .zero ? nil : e)
+        } else { view.keepsClear(of: nil) }
         if let edge { surround(edge.view, g); g.canvas.add(edge.view, frame, g) }
         // It begins on a whole px.
         let k = max(1, env.displayScale), all = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame, f = CGRect(x: (all.minX * k + 1e-4).rounded() / k, y: (all.minY * k + 1e-4).rounded() / k, width: all.width, height: all.height)

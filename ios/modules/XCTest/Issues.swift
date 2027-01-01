@@ -9,10 +9,14 @@ public final class XCTSourceCodeLocation: NSObject, @unchecked Sendable {
     public convenience init(filePath: String, lineNumber: Int) { self.init(fileURL: URL(fileURLWithPath: filePath), lineNumber: lineNumber) }
     public convenience init(filePath: StaticString = #filePath, lineNumber: UInt = #line) { self.init(filePath: "\(filePath)", lineNumber: Int(lineNumber)) }
     var words: String { "\(fileURL.path):\(lineNumber)" }
+    /// Nobody knows where, and it is said like that
+    static let unknown = XCTSourceCodeLocation(filePath: "<unknown>", lineNumber: 0)
+    public override var description: String { "XCTSourceCodeLocation \(fileURL):\(lineNumber)" }
 }
 public final class XCTSourceCodeSymbolInfo: NSObject, @unchecked Sendable {
     public let imageName: String, symbolName: String, location: XCTSourceCodeLocation?
     public init(imageName: String, symbolName: String, location: XCTSourceCodeLocation?) { (self.imageName, self.symbolName, self.location) = (imageName, symbolName, location) }
+    public override var description: String { "XCTSourceCodeSymbolInfo \(imageName).\(symbolName) @ \(location.map { "\($0.fileURL.path):\($0.lineNumber)" } ?? "(null)")" }
 }
 public final class XCTSourceCodeFrame: NSObject, @unchecked Sendable {
     public let address: UInt64
@@ -20,6 +24,7 @@ public final class XCTSourceCodeFrame: NSObject, @unchecked Sendable {
     public var symbolicationError: (any Error)? { nil }
     public init(address: UInt64, symbolInfo: XCTSourceCodeSymbolInfo?) { (self.address, self.symbolInfo) = (address, symbolInfo) }
     public convenience init(address: UInt64) { self.init(address: address, symbolInfo: nil) }
+    public override var description: String { "XCTSourceCodeFrame: 0x\(String(address, radix: 16))" }
     /// Apple's has both names, which Swift allows only where they differ.
     public func symbolInfo(_ none: Void = ()) throws -> XCTSourceCodeSymbolInfo { guard let known: XCTSourceCodeSymbolInfo = symbolInfo else { throw CocoaError(.featureUnsupported) }; return known }
 }
@@ -27,8 +32,12 @@ public final class XCTSourceCodeContext: NSObject, @unchecked Sendable {
     public let callStack: [XCTSourceCodeFrame], location: XCTSourceCodeLocation?
     public init(callStack: [XCTSourceCodeFrame], location: XCTSourceCodeLocation?) { (self.callStack, self.location) = (callStack, location) }
     public convenience init(callStackAddresses a: [NSNumber], location: XCTSourceCodeLocation?) { self.init(callStack: a.map { XCTSourceCodeFrame(address: $0.uint64Value) }, location: location) }
-    public convenience init(location: XCTSourceCodeLocation?) { self.init(callStack: [], location: location) }
-    public convenience override init() { self.init(callStack: [], location: nil) }
+    /// Of all that called it only the line in the tests is known.
+    public convenience init(location: XCTSourceCodeLocation?) {
+        let (f, l) = Going.caller(), here = f == "<unknown>" ? location : XCTSourceCodeLocation(filePath: f, lineNumber: Int(l))
+        self.init(callStack: [XCTSourceCodeFrame(address: 0, symbolInfo: here.map { XCTSourceCodeSymbolInfo(imageName: Tests.module, symbolName: "", location: $0) })], location: location)
+    }
+    public convenience override init() { self.init(location: nil) }
 }
 
 open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
@@ -41,13 +50,13 @@ open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
             case .thrownError: "Thrown Error"
             case .uncaughtException: "Uncaught Exception"
             case .performanceRegression: "Performance Regression"
-            case .system: "System"
+            case .system: "System Error"
             case .unmatchedExpectedFailure: "Unmatched Expected Failure"
             case ._automation: "UI Automation Failure"
             }
         }
     }
-    public enum Severity: Int, Comparable, Sendable { case warning = 4, error = 8; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
+    @_foreign("XCTIssueSeverity") public enum Severity: Int, Comparable, Sendable { case warning = 4, error = 8; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
     fileprivate var issue: XCTIssue
     fileprivate init(_ i: XCTIssue) { issue = i }
     public init(type t: IssueType, compactDescription c: String, detailedDescription d: String?, sourceCodeContext s: XCTSourceCodeContext, associatedError e: (any Error)?, attachments a: [XCTAttachment], severity: Severity) {
@@ -88,6 +97,10 @@ public struct XCTIssue: Hashable, CustomStringConvertible, @unchecked Sendable {
         (self.type, self.compactDescription, self.detailedDescription, self.sourceCodeContext) = (type, compactDescription, detailedDescription, sourceCodeContext)
         (self.associatedError, self.attachments, self.severity) = (associatedError, attachments, severity)
     }
+    /// What said that it would go wrong
+    var isMet: Expected?
+    /// The test has had its say, and it was found off the main thread
+    var isRecorded = false, isElsewhere = false
     public var isFailure: Bool { severity >= .error }
     public mutating func add(_ a: XCTAttachment) { attachments.append(a) }
     public var description: String { "\(type.words)\(sourceCodeContext.location.map { " at \($0.fileURL.lastPathComponent):\($0.lineNumber)" } ?? ""): \(compactDescription)" }
@@ -112,7 +125,12 @@ public final class XCTExpectedFailure: NSObject, @unchecked Sendable {
     public private(set) var startDate: Date?, stopDate: Date?
     fileprivate(set) var failed = 0, odd = 0, skipped = 0, done = 0
     public required init(test: XCTest) { self.test = test }
-    open func start() { startDate = Date() }
+    open func start() {
+        if startDate != nil { Going.breaks("Invalid attempt to start a test run that has already been started: \(self)") }
+        startDate = Date()
+    }
+    open override var description: String { "<\(type(of: self)): \(_address(self)), Started: \(startDate.map { "\($0)" } ?? "(null)"), Stopped: \(stopDate.map { "\($0)" } ?? "(null)"), Test: \(here { test.description })>" }
+    open override var debugDescription: String { description }
     open func stop() { stopDate = Date(); done = 1 }
     open func record(_ i: XCTIssue) { guard i.isFailure else { return }; if i.type == .assertionFailure || i.type == .performanceRegression { failed += 1 } else { odd += 1 } }
     func skip() { skipped = 1 }
@@ -139,8 +157,8 @@ open class XCTestSuiteRun: XCTestRun, @unchecked Sendable {
     open func addTestRun(_ r: XCTestRun) { testRuns.append(r) }
     open override var executionCount: Int { testRuns.reduce(0) { $0 + $1.executionCount } }
     open override var skipCount: Int { testRuns.reduce(0) { $0 + $1.skipCount } }
-    open override var failureCount: Int { testRuns.reduce(0) { $0 + $1.failureCount } }
-    open override var unexpectedExceptionCount: Int { testRuns.reduce(0) { $0 + $1.unexpectedExceptionCount } }
+    open override var failureCount: Int { testRuns.reduce(failed) { $0 + $1.failureCount } }
+    open override var unexpectedExceptionCount: Int { testRuns.reduce(odd) { $0 + $1.unexpectedExceptionCount } }
     open override var testDuration: TimeInterval { testRuns.reduce(0) { $0 + $1.testDuration } }
 }
 // MARK: Who wants to hear of it
@@ -181,20 +199,13 @@ extension XCTestObservation {
     func tell(_ f: @MainActor (any XCTestObservation) -> Void) { for o in all { here { f(o) } } }
 }
 public let XCTestErrorDomain = "com.apple.XCTestErrorDomain"
-public struct XCTestError: Error, CustomNSError, Hashable, @unchecked Sendable {
-    public enum Code: Int, Sendable {
-        case timeoutWhileWaiting, failureWhileWaiting
-        public static func ~= (c: Self, e: any Error) -> Bool { let e = e as NSError; return e.domain == XCTestErrorDomain && e.code == c.rawValue }
-    }
-    public let code: Code, userInfo: [String: Any]
-    public init(_ c: Code, userInfo: [String: Any] = [:]) { (code, self.userInfo) = (c, userInfo) }
-    public static func == (a: Self, b: Self) -> Bool { a as NSError == b as NSError }
-    public func hash(into h: inout Hasher) { h.combine(code) }
+@_foreign("related decl 'e' for XCTestErrorCode") public struct XCTestError: _BridgedStoredNSError, @unchecked Sendable {
+    @_foreign("XCTestErrorCode") public enum Code: Int, _ErrorCodeProtocol, Sendable { public typealias _ErrorType = XCTestError; case timeoutWhileWaiting, failureWhileWaiting }
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
     public static var timeoutWhileWaiting: Code { .timeoutWhileWaiting }
     public static var failureWhileWaiting: Code { .failureWhileWaiting }
     public static var errorDomain: String { XCTestErrorDomain }
-    public var errorCode: Int { code.rawValue }
-    public var errorUserInfo: [String: Any] { userInfo }
 }
 public typealias XCWaitCompletionHandler = ((any Error)?) -> Void
 /// Whether tests are run in this process

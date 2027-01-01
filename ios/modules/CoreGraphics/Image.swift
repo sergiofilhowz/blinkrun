@@ -44,8 +44,16 @@ public final class CGDataProvider: @unchecked Sendable {
 /// and so does what was drawn once: this has its number there.
 public final class CGImage: Hashable, @unchecked Sendable {
     public let width: Int, height: Int
-    private(set) var kind: PixelKind
-    public private(set) var bytesPerRow: Int
+    private var known: PixelKind?, row: Int
+    /// What a file says of its px is read once somebody asks.
+    var kind: PixelKind {
+        if let known { return known }
+        return lock.withLock {
+            if known == nil { let k = encoded.flatMap { PictureFile($0)?.frames.first?.kind } ?? .painted; (known, row) = (k, (width * k.each + 7) / 8) }
+            return known!
+        }
+    }
+    public var bytesPerRow: Int { _ = kind; return row }
     public var bitsPerComponent: Int { kind.bits }
     public var bitsPerPixel: Int { kind.each }
     public var colorSpace: CGColorSpace? { kind.space }
@@ -53,6 +61,9 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     public let encoded: Data?
+    /// What kind of file it was read from.
+    @_spi(Modules) public var from: String?
+    public var utType: CFString? { from.map { $0 as CFString } }
     /// So many times shorter is each side than in the file.
     private var times = 1
     private let lock = NSRecursiveLock()
@@ -61,30 +72,36 @@ public final class CGImage: Hashable, @unchecked Sendable {
 
     public init?(width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool, intent: CGColorRenderingIntent) {
         guard width > 0, height > 0, bytesPerRow * 8 >= width * bitsPerPixel, provider.isLate || provider.data!.length >= bytesPerRow * (height - 1) + (width * bitsPerPixel + 7) / 8 else { return nil }
-        (self.width, self.height, self.bytesPerRow, given, encoded) = (width, height, bytesPerRow, provider, nil)
-        kind = PixelKind(bits: bitsPerComponent, each: bitsPerPixel, info: bitmapInfo, space: space, decode: decode.map { Array(UnsafeBufferPointer(start: $0, count: 2 * space.numberOfComponents)) })
+        (self.width, self.height, row, given, encoded) = (width, height, bytesPerRow, provider, nil)
+        known = PixelKind(bits: bitsPerComponent, each: bitsPerPixel, info: bitmapInfo, space: space, decode: decode.map { Array(UnsafeBufferPointer(start: $0, count: 2 * space.numberOfComponents)) })
         (isMask, self.shouldInterpolate, renderingIntent) = (false, shouldInterpolate, intent)
     }
     public init?(maskWidth width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool) {
-        (self.width, self.height, self.bytesPerRow, given, encoded) = (width, height, bytesPerRow, provider, nil)
-        kind = PixelKind(bits: bitsPerComponent, each: bitsPerPixel, info: [], space: nil, isMask: true, decode: decode.map { [$0[0], $0[1]] })
+        (self.width, self.height, row, given, encoded) = (width, height, bytesPerRow, provider, nil)
+        known = PixelKind(bits: bitsPerComponent, each: bitsPerPixel, info: [], space: nil, isMask: true, decode: decode.map { [$0[0], $0[1]] })
         (isMask, self.shouldInterpolate, renderingIntent) = (true, shouldInterpolate, .defaultIntent)
     }
     /// Px that are made when it is drawn: red, green, blue and the opacity that they are multiplied by.
-    convenience init(width: Int, height: Int, space: CGColorSpace, made: @escaping () -> Data) { self.init(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(made), decode: nil, shouldInterpolate: true, intent: .defaultIntent)! }
+    @_spi(Modules) public convenience init(width: Int, height: Int, space: CGColorSpace, made: @escaping () -> Data) { self.init(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(made), decode: nil, shouldInterpolate: true, intent: .defaultIntent)! }
     /// What the painter has under a number, for this picture alone.
-    init(painted number: UInt32, width: Int, height: Int) {
-        (self.width, self.height, bytesPerRow, kind, encoded) = (width, height, PixelKind.painted.row(width), .painted, nil)
+    init(painted number: UInt32, width: Int, height: Int, _ k: PixelKind = .painted) {
+        (self.width, self.height, row, known, encoded) = (width, height, k.row(width), k, nil)
         (isMask, shouldInterpolate, renderingIntent, self.number, isThere) = (false, true, .defaultIntent, number, true)
     }
     /// What a list shows, painted when somebody asks for its px.
     @_spi(Modules) public convenience init(width: Int, height: Int, drawn: @escaping () -> DisplayList) { self.init(painted: Painter.nextImage(), width: width, height: height); (self.drawn, isThere) = (drawn, false) }
     /// The picture in a file, with each side so many times shorter if that is asked for: the whole of it is never in memory then. Nil when it has none.
     public init?(file: Data, times: Int = 1) {
-        guard let h = Painter.header(file) else { return nil }
+        guard let h = Painter.header(file) else {
+            // The painter has no use for it: its px are made here.
+            guard let f = PictureFile(file), let one = f.frames.first, let p = f.pixels(0) else { return nil }
+            (width, height, row, known, given, encoded) = (one.width, one.height, one.width * one.kind!.each / 8, one.kind, p, nil)
+            (isMask, shouldInterpolate, renderingIntent) = (false, true, .defaultIntent)
+            return
+        }
         self.times = max(1, min(64, times))
         let (w, high) = ((h.width + self.times - 1) / self.times, (h.height + self.times - 1) / self.times)
-        (width, height, bytesPerRow, kind, encoded) = (w, high, PixelKind.painted.row(w), .painted, file)
+        (width, height, row, encoded) = (w, high, 0, file)
         (isMask, shouldInterpolate, renderingIntent) = (false, true, .defaultIntent)
     }
     public var dataProvider: CGDataProvider? {
@@ -102,7 +119,18 @@ public final class CGImage: Hashable, @unchecked Sendable {
         }
     }
     /// What was just painted is said to lie in memory like this, if somebody looks.
-    func lies(_ k: PixelKind, row: Int) { (kind, bytesPerRow) = (k, row) }
+    func lies(_ k: PixelKind, row: Int) { (known, self.row) = (k, row) }
+    /// One of which more is to come.
+    @_spi(Modules) public func isPart() { let k = kind; if k.space?.model == .rgb, k.each == 32 { lies(PixelKind(bits: 8, each: 32, info: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), space: k.space), row: row) } }
+    /// One drawn anew from another lies as a small picture does: colours after the opacity, and none but it where there are no colours.
+    @_spi(Modules) public func asThumbnail(of i: CGImage) -> CGImage {
+        let k = i.kind, clear = ![CGImageAlphaInfo.none, .noneSkipLast, .noneSkipFirst].contains(k.alpha), gray = k.space?.model == .monochrome, o = i === self ? redrawn(anew: true) : self, deep = k.bits == 16
+        let to = gray ? PixelKind(bits: k.bits, each: k.bits * (clear ? 2 : 1), info: CGBitmapInfo(rawValue: (clear ? CGImageAlphaInfo.premultipliedLast : .none).rawValue | (deep ? 0x1000 : 0)), space: k.space)
+            : PixelKind(bits: k.bits, each: 4 * k.bits, info: CGBitmapInfo(rawValue: (deep ? clear ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast : clear ? .premultipliedFirst : .noneSkipFirst).rawValue | (deep ? 0x1000 : 0)), space: k.space?.model == .rgb ? k.space : .rgb)
+        o.lies(to, row: ((o.width * to.each + 7) / 8 + 15) / 16 * 16)
+        return o
+    }
+    private func redrawn(anew: Bool) -> CGImage { let list = DisplayList(); list.image(self, to: CGRect(x: 0, y: 0, width: width, height: height), quality: .none); return list.image(width: width, height: height, scale: 1) }
     /// The file that it is as it is.
     var file: Data? { times == 1 ? encoded : nil }
     /// The number it has in lists.
@@ -197,6 +225,13 @@ extension CGImage {
         case 8: CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 1)
         default: .identity
         }
+    }
+    /// On a colour that shows through it.
+    @_spi(Modules) public func laid(on c: CGColor) -> CGImage {
+        let list = DisplayList(), whole = CGRect(x: 0, y: 0, width: width, height: height)
+        list.fill(.rect(whole), .color(c))
+        list.image(self, to: whole, quality: .none)
+        return list.image(width: width, height: height, scale: 1, opaque: true)
     }
     /// The picture with another number of px, counted before it is turned.
     public func redrawn(width w: Int, height h: Int, orientation: Int) -> CGImage {

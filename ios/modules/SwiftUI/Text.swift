@@ -94,8 +94,8 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
 
     /// Words that look alike: 1 bold, 2 italic, 4 code, 8 struck out, added up. Or another text, as it is.
     struct Inline: Equatable { var said = "", look = 0, link: String?, text: Text? }
-    func inlines(_ l: Locale) -> [Inline] { Self.inlines(told(l), l) }
-    private static func inlines(_ all: [Piece], _ l: Locale) -> [Inline] {
+    func inlines(_ l: Locale) -> [Inline] {
+        let all = told(l)
         // Words that can't have a mark of Markdown in them are as they are.
         func isMarked(_ s: String) -> Bool { s.utf8.contains { $0 < 0x80 && ($0 == 0x2A || $0 == 0x5F || $0 == 0x60 || $0 == 0x7E || $0 == 0x5B || $0 == 0x5C || $0 == 0x3C || $0 == 0x26 || $0 == 0x40) } || s.contains("://") || s.contains("www.") }
         guard all.contains(where: { if case .own(let s) = $0 { isMarked(s) } else if case .text = $0 { true } else { false } }) else {
@@ -106,7 +106,12 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         for one in all { if case .own(let s) = one { words += s } else { words.unicodeScalars.append(UnicodeScalar(0xF0000 + UInt32(held.count))!); held.append(one) } }
         func place(_ u: UnicodeScalar) -> Piece? { let n = Int(u.value) - 0xF0000; return held.indices.contains(n) ? held[n] : nil }
         func said(_ s: String) -> String { s.unicodeScalars.reduce(into: "") { if case .value(let mark, let v)? = place($1) { $0 += v.said(mark, l) } else { $0.unicodeScalars.append($1) } } }
-        guard let read = try? AttributedString(markdown: words, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return [Inline(said: said(words))] }
+        guard var read = try? AttributedString(markdown: words, options: .init(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return [Inline(said: said(words))] }
+        // `^[3 cup](inflect: true)`: words that go with a number, which has to be there to be counted.
+        if words.contains("^["), read.runs.contains(where: { $0.inflect != nil }) {
+            read = read.runs.reduce(into: AttributedString()) { $0 += AttributedString(said(String(read[$1.range].characters)), attributes: $1.attributes) }
+            read = read.inflected((bundle ?? .main).tongue(l), pieces.compactMap { switch $0 { case .own: nil; case .value(_, let v): .some(v.count); case .text: .some(nil) } })
+        }
         var out: [Inline] = []
         for run in read.runs {
             let how = run.inlinePresentationIntent ?? [], link = run.link.map { said($0.absoluteString.removingPercentEncoding ?? $0.absoluteString) == said($0.absoluteString) ? $0.absoluteString : said($0.absoluteString.removingPercentEncoding!) }

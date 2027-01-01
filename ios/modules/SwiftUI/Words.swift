@@ -236,7 +236,7 @@ final class TextBox: Box {
     /// The words with letters as large as they should be, and smaller by some part.
     private var words: [(k: CGFloat, of: NSAttributedString)] = [], laid: [(width: CGFloat, lines: Int, k: CGFloat, of: TextLines)] = [], fits: [(p: ProposedViewSize, k: CGFloat, width: CGFloat, lines: Int, tight: NSAttributedString?)] = []
     init(_ t: Text, _ n: Node) { text = t; super.init(n) }
-    override func forget() { super.forget(); (words, laid, fits) = ([], [], []) }
+    override func forget() { super.forget(); (words, laid, fits, plain) = ([], [], [], nil) }
     var string: NSAttributedString { string(1) }
     /// Without any letter there is nothing that says a font, and then it's the one of all texts that say none.
     private var usual: UIFont { string(1).length == 0 ? .bare : env.words }
@@ -257,10 +257,22 @@ final class TextBox: Box {
         words.append((k, t))
         return t
     }
+    /// No paragraph of it says how it lies in its room, and nothing in it is as large as that lets it be.
+    private var isPlain: Bool {
+        if let plain { return plain }
+        let t = string(1)
+        var is_ = true
+        t.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, _, stop in if a[.paragraphStyle] != nil || a[.attachment] != nil { is_ = false; stop.pointee = true } }
+        plain = is_
+        return is_
+    }
+    private var plain: Bool?
     /// `tight`: the words with letters nearer to each other, which are kept as letters of a size less than none.
     private func lines(_ width: CGFloat, _ most: Int, _ k: CGFloat = 1, tight: NSAttributedString? = nil) -> TextLines {
         let k = tight == nil ? k : -1
         if let l = laid.first(where: { $0.width == width && $0.lines == most && $0.k == k }) { return l.of }
+        // Where there is more room than it needs its lines are those that it has in any room.
+        if tight == nil, let l = laid.first(where: { $0.width == .infinity && $0.lines == 0 && $0.k == k })?.of, l.whole.width <= width, most == 0 || l.lines.count <= most, isPlain { return l }
         let l = (tight ?? string(k)).measured(width: width, atMost: most, font: usual, way)
         if laid.count > 5 { laid.removeFirst() }
         laid.append((width, most, k, l))
@@ -380,6 +392,12 @@ extension Image {
         case .named: return kept?.size ?? .zero
         }
     }
+    /// What of a symbol sticks out at the left and at the right, as a badge does: nothing keeps clear of that.
+    func sides(_ e: EnvironmentValues) -> (CGFloat, CGFloat) {
+        guard !stretches, !e.isBlank, let s = sign(e) else { return (0, 0) }
+        let i = s.insets(e.symbolLook)
+        return e.isTurned && s.turns ? (i.right, i.left) : (i.left, i.right)
+    }
     private var picture: UIImage? { if case .ui(let i) = own { i } else { kept } }
     var stretches: Bool { looks.contains { $0.0 == "resizable" } || picture?.isStretched == true }
     /// The edges that stay as they are when the rest is stretched: it gets no smaller than those.
@@ -392,7 +410,7 @@ extension Image {
 final class PictureBox: Box {
     let image: Image
     init(_ i: Image, _ n: Node) { image = i; super.init(n) }
-    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env); guard image.stretches else { return s }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env), (l, t) = image.sides(env); guard image.stretches else { return CGSize(width: s.width - l - t, height: s.height) }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {

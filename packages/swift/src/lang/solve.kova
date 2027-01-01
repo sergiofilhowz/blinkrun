@@ -284,8 +284,21 @@ pub struct Solver {
     // Whether no way makes it right, as with a name that isn't there
     wrong_sure: bool,
     steps: usize,
+    // Where the conditions and the variables lie of the group that is solved now
+    cons_in: Reach,
+    vars_in: Reach,
+    // For how many variables more it isn't asked whether the conditions are of one piece, and for
+    // how many after the next time
+    rest: usize,
+    rest_next: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
+    // The nodes of what is written to
+    places: List<u32>,
+    // Something has been looked up by a `WritableKeyPath`.
+    writes: bool,
+    // What lists are of that take whatever goes there from others
+    wide: List<u32>,
     // `.blue.opacity(0.5)` has been tried as a chain that stays in one type (1), and as one that
     // ends in another (2).
     chain: u8,
@@ -339,7 +352,14 @@ pub fn Solver.new(base: u32) Solver {
         wrong_kind: false,
         wrong_sure: false,
         steps: 0,
+        cons_in: EVERYWHERE,
+        vars_in: EVERYWHERE,
+        rest: 0,
+        rest_next: 1,
         loose: false,
+        places: List<u32>.new(),
+        writes: false,
+        wide: List<u32>.new(),
         chain: 0,
         exact: false,
         numbers: false,
@@ -361,6 +381,9 @@ pub fn Solver.new(base: u32) Solver {
 }
 
 // ---- how much a way asks for: the first of these counts most ----
+
+// One with a type that nothing says
+pub const SC_OPEN: u32 = 62
 
 // One that is `unavailable`: only what it is there for when there is nothing else
 const SC_BARRED: u32 = 58
@@ -570,6 +593,9 @@ pub fn (w: mut Program)->add_for(result: u32, con: Con) {
 pub const OF_A_CAST: u32 = 1
 // The same when it is what `T: Base` asks of `T`.
 pub const OF_A_BOUND: u32 = 2
+
+// The same of what a closure gives, which may never come back.
+const OF_A_BODY: u32 = 3
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -834,6 +860,9 @@ fn (w: mut Program)->run(con: u32) bool {
             if c.kind == Ck.Convert && c.c == OF_A_CAST && w->stands_for_held(a, b) {
                 return true
             }
+            if c.kind == Ck.Convert && c.c == OF_A_BODY && w->is_empty(a) {
+                return true
+            }
             return w->fail_between(c.node, c.a, c.b)
         }
         Ck.Conforms => {
@@ -947,7 +976,7 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             if w.types.kind(open) == Kd.Var {
                 let bounds: Bounds = w->bounds_of(open)
-                let above: u32 = bounds.upper
+                var above: u32 = bounds.upper
                 if above == 0 && !c.now && w.types.kind(a) != Kd.Var {
                     // Where that goes may still have to be asked.
                     w.s.cons[usize(con)].now = true
@@ -956,6 +985,7 @@ fn (w: mut Program)->run(con: u32) bool {
                     w.s.work->insert_at(0, con)
                     return true
                 }
+                above = w->fitting(open, above)
                 if above != 0 && w.unwrapped(above) != 0 && !w.types.has(above, HAS_VAR) {
                     if !w->unify(open, above) {
                         return false
@@ -1009,7 +1039,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 b = w->head(w.unwrapped(b))
             }
             if w->must_wait(a, b, Ck.Convert) {
-                w->convert(a, b, c.node)
+                w->add(Program.plain(Ck.Convert, a, b, OF_A_BODY, 0, c.node))
                 return true
             }
             if w->relate(a, b, Ck.Convert, c.node) {
@@ -1129,6 +1159,15 @@ fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
             return !(of == Kd.Function || (kind == V_KEY_PATH && of == Kd.Nominal))
         }
         return true
+    }
+    if from == Kd.Inout && to != Kd.Inout {
+        // `read(&own.bytes)` where a pointer is asked for: a list goes there as what is in it, so
+        // what `bytes` is comes first.
+        let of: u32 = w->head(w.types.at(a).a)
+        if w.types.kind(of) == Kd.Var {
+            let source: u32 = w.info(of).source
+            return source != 0 && !w.s.cons[usize(source - 1)].done
+        }
     }
     if from == Kd.Meta && to == Kd.Meta {
         // `type(of: x)` for an `Any.Type`: what `x` is says its own type.
@@ -1565,6 +1604,42 @@ fn (w: mut Program)->check_conforms(type: u32, protocol: u32, node: u32) bool {
     return w->ask_requirements(of, pack, node)
 }
 
+// What a variable that goes to `type` is: that, or what is in it where no optional is what the
+// variable is asked to be. `func keep<S: AnyObject>(_ make: () -> S) -> S` for an `A?` makes an
+// `A`.
+pub fn (w: mut Program)->fitting(v: u32, type: u32) u32 {
+    var out: u32 = type
+    for {
+        if out == 0 || w.unwrapped(out) == 0 || w.types.has(out, HAS_VAR) || w->meets(v, out) {
+            return out
+        }
+        out = w->head(w.unwrapped(out))
+    }
+}
+
+// Whether a type conforms to all that a variable is asked to, also by what hasn't been looked at
+// yet.
+fn (w: mut Program)->meets(v: u32, type: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Conforms && w->head(c.a) == v && !w->satisfies(type, c.b, w.env) {
+            return false
+        }
+        if c.kind == Ck.Convert && w->head(c.a) == v && w.unwrapped(type) != 0 {
+            // `<T: Base>`: an optional is of no class.
+            let to: u32 = w->head(c.b)
+            if w.is_class_type(to) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn (w: Program).is_class_type(type: u32) bool {
+    return w.types.kind(type) == Kd.Nominal && w.decl(w.types.at(type).a).kind.is_class()
+}
+
 // Asks for what one level of generic parameters wants of its arguments.
 fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
     for i in 0..<w.generics[usize(of)].requirements.len() {
@@ -1642,7 +1717,10 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                 if p == q {
                     continue
                 }
-                if w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) && w.is_wide(q) {
+                if w.types.kind(q) == Kd.Var && w.s.wide.contains(q) {
+                    w->cost(SC_UPCAST)
+                    w->add(Program.plain(Ck.Convert, p, q, 0, 0, node))
+                } else if w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) && w.is_wide(q) {
                     // `let all: [Any] = Array(numbers)`: of `Any`, or of what goes there
                     w->add(Program.plain(Ck.Element, p, q, 0, 0, node))
                 } else if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {

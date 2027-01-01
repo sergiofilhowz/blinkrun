@@ -15,6 +15,8 @@ pub struct Module {
     // What it imports
     needs: List<String>,
     wanted: bool,
+    // Only its name is here: `files_of` has its files.
+    only_named: bool,
 }
 
 // How a module is compiled, where it isn't as all others are
@@ -44,6 +46,8 @@ pub struct Sources {
     // Modules in C
     pub c: cc::World,
     targets: List<Target>,
+    // The files of a module of the library, for when somebody imports it
+    files_of: ?fn(String) List<File>,
 }
 
 // A target in C. It may have several modules, those in its module map.
@@ -79,6 +83,7 @@ pub fn Sources.new() Sources {
         system: "iOS",
         c: own c,
         targets: List<Target>.new(),
+        files_of: null,
     }
 }
 
@@ -110,6 +115,16 @@ pub fn (s: mut Sources)->add_library(name: String, files: own List<File>) {
     s->add_module_with(name, own files, Ways{ words: List<String>.from(PLAIN), library: true, .. })
 }
 
+// The modules that come with blinkrun when they aren't in a folder. Most programs want few of them,
+// so what is in one is only asked for when it's wanted.
+pub fn (s: mut Sources)->give_library(names: []String, files_of: own fn(String) List<File>) {
+    s.files_of = files_of
+    for name in names {
+        s->add_library(name, List<File>.new())
+        s.modules[s.modules.len() - 1].only_named = true
+    }
+}
+
 pub fn (s: mut Sources)->add_module(name: String, files: own List<File>) {
     s->add_module_with(name, own files, Ways{ words: List<String>.from(PLAIN), .. })
 }
@@ -135,6 +150,7 @@ pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, wa
             ways: own ways,
             needs: own needs,
             wanted: false,
+            only_named: false,
         },
     )
 }
@@ -220,6 +236,20 @@ fn (s: mut Sources)->show_c(name: String) ?usize {
         Ways{ .. },
     )
     return s.modules.len() - 1
+}
+
+// Whether a word is anywhere in the text of a module.
+pub fn (s: Sources).mentions(name: String, word: String) bool {
+    let i: ?usize = s.index_of(name)
+    if i == null {
+        return false
+    }
+    for file in s.modules[i].files {
+        if file.text.contains(word) {
+            return true
+        }
+    }
+    return false
 }
 
 fn (s: Sources).index_of(name: String) ?usize {
@@ -319,6 +349,14 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
         return
     }
     s.modules[i].wanted = true
+    let files_of: ?fn(String) List<File> = s.files_of
+    if s.modules[i].only_named && files_of != null {
+        s.modules[i].only_named = false
+        s.modules[i].files = files_of(name)
+        for one in s.modules[i].files {
+            imports_of(one.text, mut s.modules[i].needs)
+        }
+    }
     for one in s.modules[i].needs.clone() {
         s->want(one, mut order)
     }
@@ -412,6 +450,10 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     }
     for i in 0..<s.c.module_count() {
         config.modules->add(atoms->intern(s.c.module_name(i).bytes()))
+    }
+    // What they have is in `Swift` here.
+    for word in ["_Concurrency", "_StringProcessing"] {
+        config.modules->add(atoms->intern(word.bytes()))
     }
     var order = List<usize>.new()
     s->want("Swift", mut order)

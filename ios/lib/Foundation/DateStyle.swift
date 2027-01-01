@@ -225,18 +225,19 @@ extension Date {
         public let format: String
         public var locale: Locale?, timeZone: TimeZone, calendar: Calendar, isLenient: Bool, twoDigitStartDate: Date
         public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar = Calendar(identifier: .gregorian), isLenient: Bool = true, twoDigitStartDate: Date = Date(timeIntervalSince1970: 0)) { (self.format, self.locale, self.timeZone, self.calendar, self.isLenient, self.twoDigitStartDate) = (format.said, locale, timeZone, calendar, isLenient, twoDigitStartDate) }
+        /// The date that a text starts with: what comes after it isn't looked at.
         public func parse(_ s: String) throws -> Date {
-            guard let (end, d) = start(s, lenient: isLenient), end == s.utf8.count else {
+            guard let (_, d) = start(s) else {
                 var c = calendar
                 c.timeZone = timeZone
                 throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the preferred format of the locale, such as \(DatePattern.held(format).text(.now, c, locale ?? Locale(identifier: "")))."])
             }
             return d
         }
-        func start(_ s: String, lenient: Bool, exact: Bool = false) -> (end: Int, value: Date)? {
+        func start(_ s: String) -> (end: Int, value: Date)? {
             var c = calendar, end = 0
             c.timeZone = timeZone
-            return DatePattern.held(format).read(s, c, locale ?? Locale(identifier: ""), lenient: lenient, exact: exact, century: twoDigitStartDate, year: 1970, end: &end).map { (end, $0) }
+            return DatePattern.held(format).read(s, c, locale ?? Locale(identifier: ""), lenient: isLenient, exact: !isLenient, century: twoDigitStartDate, year: 1970, end: &end).map { (end, $0) }
         }
     }
 }
@@ -293,18 +294,21 @@ extension Date {
     /// `Tue, 15 Nov 1994 08:12:31 GMT`
     public struct HTTPFormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
         public init() {}
-        private static let pattern = DatePattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'"), short = DatePattern("dd MMM yyyy HH:mm:ss 'GMT'")
+        private static let pattern = DatePattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'")
+        private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         private var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .gmt; return c }
         public func format(_ d: Date) -> String { HTTPFormatStyle.pattern.text(d, calendar, Locale(identifier: "en_US_POSIX")) }
         public var parseStrategy: Self { self }
         public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s) else { throw unformatted(s, format(.now)) }; return d }
-        /// The name of the day may be missing, and nothing else.
+        /// The name of the day may be missing or that of another, and nothing else. A 31 February is 3 March, and a leap second the one before.
         func start(_ s: String) -> (end: Int, value: Date)? {
             let u = Array(s.utf8.prefix(29)), from = u.count > 3 && u[3] == 44 ? 5 : 0
             guard u.count >= from + 24, zip(from..., "00 MMM 0000 00:00:00 GMT".utf8).allSatisfy({ i, want in want == 48 ? u[i] >= 48 && u[i] <= 57 : want == 77 || u[i] == want }) else { return nil }
-            var end = 0
-            guard let d = (from > 0 ? HTTPFormatStyle.pattern : HTTPFormatStyle.short).read(s, calendar, Locale(identifier: "en_US_POSIX"), end: &end), end == from + 24 else { return nil }
-            return (end, d)
+            func number(_ at: Int, _ count: Int = 2) -> Int { u[(from + at)...].prefix(count).reduce(0) { $0 * 10 + Int($1) - 48 } }
+            func name(_ at: Int) -> String { String(decoding: u[at..<at + 3], as: UTF8.self) }
+            let day = number(0), hour = number(12), minute = number(15), second = number(18)
+            guard let month = HTTPFormatStyle.months.firstIndex(of: name(from + 3)), from == 0 || u[4] == 32 && HTTPFormatStyle.days.contains(name(0)), 1...31 ~= day, hour < 24, minute < 60, second <= 60 else { return nil }
+            return calendar.date(from: DateComponents(year: number(7, 4), month: month + 1, day: day, hour: hour, minute: minute, second: min(second, 59))).map { (from + 24, $0) }
         }
     }
 }

@@ -590,13 +590,14 @@ import CoreGraphics
         guard let i = indexPathForRow(at: p), let c = cells[i], c.frame.contains(p) else { return super.touchesBegan(t, with: e) }
         if edits, let s = c.signPlace, !allowsMultipleSelectionDuringEditing, c.sign != .none, s.insetBy(dx: -14, dy: -16).contains(convert(p, to: c)) { sign = i; return }
         guard picks, c.sign == .none || edits else { return }
-        down = i
+        (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
         let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { menus.touched(i, at: p) }; light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
+    private var downAt = CGPoint.zero
     /// The sign that a finger is on, and the open row that one elsewhere puts back
     private var sign: IndexPath?
     private weak var shuts: Aside?
@@ -626,7 +627,8 @@ import CoreGraphics
         light()
         guard let i = down else { return }
         dim(animated: false)
-        choose(i)
+        // Rows that went from under the finger, as a bar went that it tapped away, aren't chosen.
+        if contentOffset == downAt { choose(i) }
     }
     open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { _ = putBack(); sign = nil; dim(animated: true) }
     /// The sign at the start of an edited row

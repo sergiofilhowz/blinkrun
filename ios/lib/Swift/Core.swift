@@ -310,6 +310,8 @@ func === (lhs: AnyObject?, rhs: AnyObject?) -> Bool {
 func !== (lhs: AnyObject?, rhs: AnyObject?) -> Bool { return !(lhs === rhs) }
 
 func ~= <T: Equatable>(a: T, b: T) -> Bool { return a == b }
+func ~= (a: Substring, b: String) -> Bool { return a == b }
+func ~= (a: String, b: Substring) -> Bool { return a == b }
 
 func min<T: Comparable>(_ x: T, _ y: T) -> T { return y < x ? y : x }
 func max<T: Comparable>(_ x: T, _ y: T) -> T { return y >= x ? y : x }
@@ -594,6 +596,9 @@ protocol _ObjectiveCBridgeable {
     @discardableResult static func _conditionallyBridgeFromObjectiveC(_ source: _ObjectiveCType, result: inout Self?) -> Bool
     static func _unconditionallyBridgeFromObjectiveC(_ source: _ObjectiveCType?) -> Self
 }
+
+// `_ place: @autoclosure () -> String = #function`, where nothing is said
+func _always<T>(_ x: T) -> () -> T { return { x } }
 
 // A value that nothing else stands for, as an object
 final class __SwiftValue: CustomStringConvertible {

@@ -112,7 +112,7 @@ struct SearchField: View {
     var body: some View {
         let all = tokens?.all() ?? [], hasAny = !text.wrappedValue.isEmpty || !all.isEmpty
         HStack(spacing: 0) {
-            Image(systemName: "magnifyingglass").imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
+            Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
             ForEach(all) { one in TokenView(own: one.view, isPicked: picked && one.id == all.last?.id) }
             Looking(field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text("Search")) { prompt ?? Text("Search") }.focused($typing)).kept("wipes", wipes)
             if hasAny {
