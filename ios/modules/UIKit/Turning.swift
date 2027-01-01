@@ -32,12 +32,12 @@ extension Phone {
         settle()
     }
 
-    /// The ways that the app names in its Info.plist
+    /// The ways that the app names in its Info.plist. One that names none stands in any but on its head.
     static let said: UIInterfaceOrientationMask = {
         let named: [String: UIInterfaceOrientationMask] = ["UIInterfaceOrientationPortrait": .portrait, "UIInterfaceOrientationPortraitUpsideDown": .portraitUpsideDown, "UIInterfaceOrientationLandscapeLeft": .landscapeLeft, "UIInterfaceOrientationLandscapeRight": .landscapeRight]
         let info = Bundle.main.infoDictionary ?? [:], list = (info["UISupportedInterfaceOrientations~iphone"] ?? info["UISupportedInterfaceOrientations"]) as? [String] ?? []
         let all = list.reduce(into: UIInterfaceOrientationMask()) { $0.formUnion(named[$1] ?? []) }
-        return all.isEmpty ? .portrait : all
+        return all.isEmpty ? .allButUpsideDown : all
     }()
     /// The ways that the app may stand: what it says of itself, its delegate for the window, and the controller that covers the window.
     private static func ways(_ w: UIWindow?) -> UIInterfaceOrientationMask {

@@ -215,7 +215,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
     let more: String = t.settings.get(
         "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS",
     )
-    m.extends_assets = more != "NO"
+    m.extends_assets = more == "YES"
     m->take_features(t.settings)
     m->take_flags(words_of(t.settings.get("OTHER_SWIFT_FLAGS")))
     let o: plist::Value = x.object(t.id)
