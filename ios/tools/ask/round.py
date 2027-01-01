@@ -718,18 +718,19 @@ class Errands:
         with self.lock:
             while True:
                 fits = [e for e in self.all if e[0].settings.get("phone", "" if phone.trial else phone.letter) == phone.letter]
-                # Who measures time has the machine to itself: on the first phone, before all others.
-                if phone is not PHONES[0]:
-                    if not self.gone and (self.alone or any(e[3] and e[0].settings.get("phone", PHONES[0].letter) == PHONES[0].letter for e in self.all)):
+                # Who is named comes first, on both phones. Then who measures time, on the first one, while the other stands still; then all others.
+                one = PHONES[0]
+                quiet = [e for e in self.all if e[3] and e[0].settings.get("phone", one.letter) == one.letter and (self.first or passed() + one.ahead + cost(e) <= self.until)]
+                urgent = [e for e in quiet if named(e[0]) is not None]
+                fits = [e for e in fits if not e[3]]
+                fits = [e for e in fits if named(e[0]) is not None] or fits
+                if quiet and not self.gone and (urgent or not fits or named(fits[0][0]) is None) or self.alone:
+                    if phone.busy:  # it asks ahead
+                        return None
+                    if phone is not one or any(p is not phone for p in self.at.values()):
                         self.lock.wait(2)
                         continue
-                    fits = [e for e in fits if not e[3]]
-                elif any(e[3] for e in fits):
-                    quiet = [e for e in fits if e[3] and (self.first or passed() + phone.ahead + cost(e) <= self.until)]
-                    if not quiet:  # too late for them
-                        self.all = [e for e in self.all if not e[3]]
-                        continue
-                    fits = quiet
+                    fits = urgent or quiet
                 if not fits or phone.resting or phone.falls > 2 or passed() > HARD - 60:
                     return None
                 free = [e for e in fits if self.at.get(e[0].name, phone) is phone]
