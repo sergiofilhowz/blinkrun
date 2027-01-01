@@ -1,0 +1,129 @@
+import SwiftUI
+import UIKit
+
+/// Screens that `ios/tools/speed.sh` measures, one at a time.
+@main
+struct SpeedApp: App {
+    var body: some Scene { WindowGroup { screen } }
+
+    @ViewBuilder private var screen: some View {
+        switch ProcessInfo.processInfo.environment["SCREEN"] ?? "rows" {
+        case "moves": MovesScreen()
+        case "buttons": ButtonsScreen()
+        case "words": WordsScreen()
+        case "type": TypeScreen()
+        case "table": TableScreen().ignoresSafeArea()
+        default: RowsScreen()
+        }
+    }
+}
+
+/// A long list, to be scrolled; nobody touching it, it rests.
+struct RowsScreen: View {
+    private struct Row: Identifiable { let id: Int }
+    private let rows = (0..<10_000).map(Row.init)
+
+    var body: some View {
+        NavigationStack {
+            List(rows) { row in
+                HStack {
+                    Image(systemName: row.id % 3 == 0 ? "star.fill" : "folder").foregroundStyle(row.id % 3 == 0 ? .yellow : .blue)
+                    VStack(alignment: .leading) {
+                        Text("Row \(row.id)").font(.headline)
+                        Text("What there is to say about number \(row.id)").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("\(row.id * 7 % 100) %").monospacedDigit()
+                }
+            }
+            .navigationTitle("Rows")
+        }
+    }
+}
+
+/// The same in UIKit
+struct TableScreen: UIViewControllerRepresentable {
+    final class Table: UITableViewController {
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        }
+        override func tableView(_ t: UITableView, numberOfRowsInSection section: Int) -> Int { 10_000 }
+        override func tableView(_ t: UITableView, cellForRowAt at: IndexPath) -> UITableViewCell {
+            let cell = t.dequeueReusableCell(withIdentifier: "row", for: at)
+            var content = cell.defaultContentConfiguration()
+            (content.text, content.secondaryText, content.image) = ("Row \(at.row)", "What there is to say about number \(at.row)", UIImage(systemName: "folder"))
+            cell.contentConfiguration = content
+            return cell
+        }
+    }
+    func makeUIViewController(context: Context) -> Table { Table() }
+    func updateUIViewController(_ c: Table, context: Context) {}
+}
+
+/// Something turns, something moves and something changes its colour, for ever.
+struct MovesScreen: View {
+    @State private var on = false
+
+    var body: some View {
+        VStack(spacing: 40) {
+            Image(systemName: "gearshape.fill").font(.system(size: 80)).rotationEffect(.degrees(on ? 360 : 0))
+            Circle().fill(on ? .red : .blue).frame(width: 60, height: 60).offset(x: on ? 120 : -120)
+            RoundedRectangle(cornerRadius: 20).fill(Color.green.gradient).frame(width: on ? 300 : 100, height: 100).opacity(on ? 1 : 0.4)
+            ProgressView()
+            ForEach(0..<8) { Text("Line \($0) rests") }
+        }
+        .onAppear { withAnimation(.linear(duration: 2).repeatForever()) { on = true } }
+    }
+}
+
+enum Words {
+    static let said = ["the", "phone", "shows", "what", "nobody", "has", "written", "before", "and", "somebody", "reads", "it", "slowly", "under", "an", "old", "tree", "while", "rain", "falls"]
+    /// The same each time, of so many words
+    static func text(_ count: Int) -> String {
+        var (out, n) = ("", 7)
+        for i in 0..<count {
+            n = (n &* 1_103_515_245 &+ 12345) & 0x7FFF_FFFF
+            out += said[(n >> 8) % said.count]
+            out += i % 90 == 89 ? ".\n\n" : " "
+        }
+        return out
+    }
+}
+
+/// A text of 20,000 words, in pieces as an app would show a book
+struct WordsScreen: View {
+    private let text = Words.text(20_000)
+
+    var body: some View { ScrollView { Text(text).padding() } }
+}
+
+/// A page of text that somebody writes at the end of
+struct TypeScreen: View {
+    @State private var text = Words.text(300)
+    @FocusState private var writes: Bool
+
+    var body: some View { TextEditor(text: $text).focused($writes).padding().onAppear { writes = true } }
+}
+
+/// What the tests of the interface press
+struct ButtonsScreen: View {
+    @State private var count = 0
+    @State private var name = ""
+    @State private var late = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Text("\(count)").accessibilityIdentifier("count")
+                Button("More") { count += 1 }
+                Button("Less") { count -= 1 }
+                TextField("Name", text: $name)
+                NavigationLink("Next page") { Text("Another page") }
+                Button("Later") { Task { try? await Task.sleep(for: .milliseconds(700)); late = true } }
+                if late { Text("Here it is") }
+            }
+            .navigationTitle("Buttons")
+        }
+    }
+}

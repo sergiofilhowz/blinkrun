@@ -161,14 +161,14 @@ private struct Inside: View {
         wait(0.2)
         XCTAssertEqual(said(), ["two to three"])
         XCTAssertEqual(holder, "three")
-        // That it goes is heard once it comes again.
+        // With the view the focus goes, and doesn't come back with it.
         model.three = false
         wait(0.2)
-        XCTAssertEqual(said(), [])
+        XCTAssertEqual(said(), ["three to none"])
         XCTAssertNil(holder)
         model.three = true
         wait(0.2)
-        XCTAssertEqual(said(), ["three to none"])
+        XCTAssertEqual(said(), [])
         XCTAssertNil(holder)
     }
     /// Who had it gets it back after a sheet.
