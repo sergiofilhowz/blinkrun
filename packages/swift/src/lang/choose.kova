@@ -2584,6 +2584,8 @@ struct Bounds {
     open_below: bool,
     // What comes is of types that have nothing above them both
     torn: bool,
+    // Somebody takes it, as well as its `T: Base` asking for something
+    taken: bool,
 }
 
 // A literal of a list among what goes into a type, also through another choice; or 0.
@@ -2662,6 +2664,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
         tables: 0,
         open_below: false,
         torn: false,
+        taken: false,
     }
     let info: VarInfo = w.info(v)
     if info.source != 0 && !w.s.cons[usize(info.source - 1)].done {
@@ -2731,6 +2734,9 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                         }
                     }
                 } else if a == v {
+                    if c.c != OF_A_BOUND {
+                        out.taken = true
+                    }
                     if w.types.kind(b) == Kd.Var {
                         if w.info(b).kind != V_LITERAL {
                             out.open = true
@@ -3182,7 +3188,7 @@ fn (w: mut Program)->next_step() Step {
             // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
             rank = 189
         }
-        if rank == 25 && b.below == 0 && w->is_said_later(v) {
+        if rank == 25 && b.below == 0 && !b.taken && w->is_said_later(v) {
             // `f({ [n] in make(n) }())` where `f` takes a `Box<T>` of a `T: Base`: the closure says
             // which.
             rank = 505
