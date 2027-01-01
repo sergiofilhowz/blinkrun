@@ -15,6 +15,7 @@
 @_native("rt.fold") func _fold(_ text: String, _ what: Int) -> String
 @_native("rt.collate") func _collate(_ a: String, _ b: String, _ language: String, _ ignore: Int) -> Int
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
+@_native("rt.line_breaks") func _lineBreaks(_ at: Int, _ count: Int, _ into: Int) -> Int
 @_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.host_take") func _hostTake(_ to: Int)
 @_native("rt.script") func _script(_ kind: Int, _ at: Int, _ count: Int) -> Int
@@ -223,6 +224,12 @@ public func _native_breaks(_ text: String, _ kind: Int32) -> [Int] {
     let room = ends.count
     let n = ends.withUnsafeMutableBytes { _breaks(text, Int(kind), Int(bitPattern: $0.baseAddress!), room) }
     return Array(ends[..<n])
+}
+/// For each UTF-16 unit of a text, whether a line of it may end before it.
+public func _native_line_breaks(_ u: [UInt16]) -> [Bool] {
+    var may = [Bool](repeating: false, count: u.count)
+    if u.count > 1 { u.withUnsafeBytes { a in may.withUnsafeMutableBytes { _ = _lineBreaks(Int(bitPattern: a.baseAddress!), u.count, Int(bitPattern: $0.baseAddress!)) } } }
+    return may
 }
 
 
