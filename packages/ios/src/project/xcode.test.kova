@@ -1,0 +1,33 @@
+import std
+import std::testing
+
+test "a setting names others" {
+    var low = Map<String, String>.new()
+    low->put("CONFIGURATION", "Debug")
+    low->put("TARGET_NAME", "My App-2")
+    low->put("PRODUCT_NAME", "$(TARGET_NAME)")
+    low->put("WORDS", "A")
+    var high = Map<String, String>.new()
+    high->put("WORDS", "B $(inherited)")
+    high->put("WORDS[sdk=macosx*]", "no")
+    high->put("ID", "x.$(PRODUCT_NAME:rfc1034identifier)")
+    high->put("MODULE", "$(PRODUCT_NAME:c99extidentifier)")
+    high->put("ICON", "plain")
+    high->put("ICON[sdk=iphone*]", "\${NONE:default=phone}")
+    high->put("INNER", "$(WORDS_$(CONFIGURATION))")
+    high->put("WORDS_Debug", "deep")
+    high->put("SELF", "$(SELF)")
+    let s = Settings{ layers: List<Map<String, String>>.from([own low, own high]) }
+    testing::expect(s.get("WORDS") == "B A")
+    testing::expect(s.get("ID") == "x.My-App-2")
+    testing::expect(s.get("MODULE") == "My_App_2")
+    testing::expect(s.get("ICON") == "phone")
+    testing::expect(s.get("INNER") == "deep")
+    testing::expect(s.get("SELF") == "")
+}
+
+test "patterns" {
+    testing::expect(fits("iphonesimulator27.0", "iphone*"))
+    testing::expect(fits("iphonesimulator27.0", "*simulator*"))
+    testing::expect(!fits("iphonesimulator27.0", "macosx*"))
+}

@@ -24,6 +24,8 @@ extension UIGestureRecognizerDelegate {
     private final class Told { weak var target: AnyObject?; let action: Selector; init(_ t: AnyObject?, _ a: Selector) { (target, action) = (t, a) } }
     private var told: [Told] = []
     weak var on: UIView?
+    /// Told like a target, for the module's own.
+    var ear: (() -> Void)?
     var fingers: [UITouch] = [], mustFail: [UIGestureRecognizer] = [], later: Timer?
 
     public init(target: Any?, action: Selector?) { super.init(); if let target, let action { addTarget(target, action: action) } }
@@ -36,6 +38,7 @@ extension UIGestureRecognizerDelegate {
             changed(\UIGestureRecognizer.state, from: oldValue, to: state)
             guard state != .possible, state != .failed, oldValue != state || state == .changed else { return }
             for one in told { if let target = one.target { one.action.send(to: target, self) } }
+            ear?()
         }
     }
     open weak var delegate: (any UIGestureRecognizerDelegate)?
@@ -86,6 +89,19 @@ public nonisolated struct UIScrollTypeMask: OptionSet, Sendable { public let raw
     open func translation(in view: UIView?) -> CGPoint { moved }
     open func setTranslation(_ p: CGPoint, in view: UIView?) { moved = p }
     open func velocity(in view: UIView?) -> CGPoint { speed }
+    private var before = CGPoint.zero, step = CGPoint.zero, seen = CGPoint.zero, time: TimeInterval = 0
+    func starts(_ p: CGPoint, _ t: TimeInterval) { (speed, before, step, seen, time) = (.zero, .zero, .zero, p, t) }
+    /// As fast as its last step, by a fifth, and for the rest as the one before.
+    func sees(_ p: CGPoint, _ t: TimeInterval) {
+        // What comes at the same moment is the same step.
+        guard t - time > 0.004 else { return }
+        let now = CGPoint(x: (p.x - seen.x) / (t - time), y: (p.y - seen.y) / (t - time)), was = step == .zero ? now : step
+        before = speed == .zero ? now : speed
+        speed = CGPoint(x: 0.2 * now.x + 0.8 * was.x, y: 0.2 * now.y + 0.8 * was.y)
+        (step, seen, time) = (now, p, t)
+    }
+    /// The speed that it leaves something with; none, after a rest.
+    func left(_ t: TimeInterval) -> CGPoint { t - time > 0.1 ? .zero : CGPoint(x: 0.25 * speed.x + 0.75 * before.x, y: 0.25 * speed.y + 0.75 * before.y) }
 }
 @MainActor @preconcurrency open class UIScreenEdgePanGestureRecognizer: UIPanGestureRecognizer { open var edges: UIRectEdge = [] }
 @MainActor @preconcurrency open class UIPinchGestureRecognizer: UIGestureRecognizer {

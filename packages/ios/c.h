@@ -1,0 +1,120 @@
+#ifndef BLINKRUN_IOS_C_H
+#define BLINKRUN_IOS_C_H
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+// The font files that come with the program: 0 the one with proportions, 1 the one without. NULL past the last.
+const uint8_t *ios_font(uint32_t which, size_t *length);
+
+// The files of the library in Swift that is built in, by number: where each lies in ios/, and its text. See tools/embed.py.
+size_t ios_library_count(void);
+const uint8_t *ios_library_name(size_t which, size_t *length);
+const uint8_t *ios_library_text(size_t which, size_t *length);
+
+// ---- workers: copies of this program that go on with what it has read
+
+// What a worker tells of comes out of `events`, what its program prints out of `output`.
+typedef struct {
+  int32_t pid, events, output;
+} ios_worker;
+
+// Starts one. Gives 1 to who goes on as before, 0 to the worker, whose `events` is where it tells, and -1 when there is no room.
+// A worker works in a folder of its own, and ends with the program that started it.
+static inline int32_t ios_begin(ios_worker *w, const char *folder) {
+  int events[2], output[2];
+  if (pipe2(events, O_CLOEXEC) < 0) return -1;
+  if (pipe2(output, O_CLOEXEC) < 0) {
+    close(events[0]), close(events[1]);
+    return -1;
+  }
+  pid_t parent = getpid(), pid = fork();
+  if (pid < 0) {
+    close(events[0]), close(events[1]), close(output[0]), close(output[1]);
+    return -1;
+  }
+  if (pid == 0) {
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    if (getppid() != parent) _exit(1);
+    setpgid(0, 0);
+    signal(SIGINT, SIG_DFL);
+    signal(SIGTERM, SIG_DFL);
+    int nothing = open("/dev/null", O_RDONLY);
+    dup2(nothing, 0), dup2(output[1], 1), dup2(output[1], 2);
+    w->pid = 0, w->events = fcntl(events[1], F_DUPFD, 3), w->output = -1;
+    if (chdir(folder) < 0) _exit(1);
+    return 0;
+  }
+  setpgid(pid, pid);
+  close(events[1]), close(output[1]);
+  fcntl(events[0], F_SETFL, O_NONBLOCK), fcntl(output[0], F_SETFL, O_NONBLOCK);
+  w->pid = pid, w->events = events[0], w->output = output[0];
+  return 1;
+}
+
+// Waits until one of the files has something, or until `ms` have passed. How many have.
+static inline int32_t ios_wait(const int32_t *files, size_t count, int32_t ms) {
+  struct pollfd all[1024];
+  if (count > 1024) count = 1024;
+  for (size_t i = 0; i < count; i++) all[i] = (struct pollfd){.fd = files[i], .events = POLLIN};
+  return poll(all, count, ms);
+}
+
+// Reads what there is: how many bytes, 0 at the end, -1 when there is nothing yet.
+static inline int64_t ios_read(int32_t file, uint8_t *to, size_t most) {
+  for (;;) {
+    ssize_t n = read(file, to, most);
+    if (n >= 0) return n;
+    if (errno == EAGAIN) return -1;
+    if (errno != EINTR) return 0;
+  }
+}
+
+static inline void ios_write(int32_t file, const uint8_t *from, size_t count) {
+  while (count > 0) {
+    ssize_t n = write(file, from, count);
+    if (n <= 0) {
+      if (n < 0 && errno == EINTR) continue;
+      return;
+    }
+    from += n, count -= (size_t)n;
+  }
+}
+
+static inline void ios_close(int32_t file) { close(file); }
+
+// Ends a worker and all that it started.
+static inline void ios_kill(int32_t pid) { kill(-pid, SIGKILL); }
+
+// How a worker ended: its exit code, or 256 and its signal. Its processor time in ms, and the most memory it had in KB.
+static inline int32_t ios_ended(int32_t pid, int64_t *ms, int64_t *memory) {
+  int status = 0;
+  struct rusage used;
+  while (wait4(pid, &status, 0, &used) < 0)
+    if (errno != EINTR) return 256;
+  *ms = (used.ru_utime.tv_sec + used.ru_stime.tv_sec) * 1000 + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1000;
+  *memory = used.ru_maxrss;
+  return WIFSIGNALED(status) ? 256 + WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+static inline void ios_exit(int32_t code) { _exit(code); }
+
+static inline int32_t ios_own_id(void) { return getpid(); }
+
+// Whether somebody asked this program to stop, once `ios_listen` was called.
+extern volatile sig_atomic_t ios_told_to_stop;
+void ios_listen(void);
+static inline int32_t ios_stopped(void) { return ios_told_to_stop; }
+
+#endif

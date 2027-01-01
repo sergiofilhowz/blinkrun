@@ -17,14 +17,14 @@ public struct Angle: Hashable, Comparable, Sendable, Animatable {
     public static func -= (a: inout Angle, b: Angle) { a = a - b }
     public static func * (a: Angle, k: Double) -> Angle { Angle(radians: a.radians * k) }
     public static func / (a: Angle, k: Double) -> Angle { Angle(radians: a.radians / k) }
-    public var animatableData: Double { get { radians } set { radians = newValue } }
+    public var animatableData: Double { get { radians * 128 } set { radians = newValue / 128 } }
 }
 public struct UnitPoint: Hashable, Sendable, Animatable {
     public var x: CGFloat, y: CGFloat
     public init() { (x, y) = (0, 0) }
     public init(x: CGFloat, y: CGFloat) { (self.x, self.y) = (x, y) }
     public static let zero = Self(), center = Self(x: 0.5, y: 0.5), leading = Self(x: 0, y: 0.5), trailing = Self(x: 1, y: 0.5), top = Self(x: 0.5, y: 0), bottom = Self(x: 0.5, y: 1), topLeading = Self(x: 0, y: 0), topTrailing = Self(x: 1, y: 0), bottomLeading = Self(x: 0, y: 1), bottomTrailing = Self(x: 1, y: 1)
-    public var animatableData: AnimatablePair<CGFloat, CGFloat> { get { AnimatablePair(x, y) } set { (x, y) = (newValue.first, newValue.second) } }
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> { get { AnimatablePair(x * 128, y * 128) } set { (x, y) = (newValue.first / 128, newValue.second / 128) } }
 }
 public enum Axis: Int8, CaseIterable, Sendable { case horizontal, vertical; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let horizontal = Self(rawValue: 1), vertical = Self(rawValue: 2) } }
 public enum Edge: Int8, CaseIterable, Sendable {
@@ -76,7 +76,7 @@ extension ShapeStyle {
 }
 public struct ShadowStyle: Equatable, Sendable { let color: Color, radius: CGFloat, x: CGFloat, y: CGFloat, inner: Bool; public static func drop(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: false) }; public static func inner(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.55), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: true) } }
 public struct HierarchicalShapeStyle: ShapeStyle { let level: Int; public static let primary = Self(level: 0), secondary = Self(level: 1), tertiary = Self(level: 2), quaternary = Self(level: 3), quinary = Self(level: 4) }
-extension ShapeStyle where Self == HierarchicalShapeStyle { public static var primary: Self { .primary }; public static var secondary: Self { .secondary }; public static var tertiary: Self { .tertiary }; public static var quaternary: Self { .quaternary } }
+extension ShapeStyle where Self == HierarchicalShapeStyle { public static var primary: Self { .primary }; public static var secondary: Self { .secondary }; public static var tertiary: Self { .tertiary }; public static var quaternary: Self { .quaternary }; public static var quinary: Self { .quinary } }
 public struct ForegroundStyle: ShapeStyle { public init() {} }
 public struct BackgroundStyle: ShapeStyle { public init() {} }
 public struct TintShapeStyle: ShapeStyle { public init() {} }
@@ -105,7 +105,27 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
         public var cgColor: CGColor { CGColor(srgbRed: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(opacity)) }
         public var description: String { "#" + [red, green, blue, opacity].map { String(format: "%02X", Int((max(0, min(1, $0)) * 255).rounded())) }.joined() }
         public typealias Resolved = Never
-        public var animatableData: AnimatablePair<Float, AnimatablePair<Float, AnimatablePair<Float, Float>>> { get { AnimatablePair(linearRed, AnimatablePair(linearGreen, AnimatablePair(linearBlue, opacity))) } set { (linearRed, linearGreen, linearBlue, opacity) = (newValue.first, newValue.second.first, newValue.second.second.first, newValue.second.second.second) } }
+        /// By how the eye takes it: the roots of what its three kinds of cells get, which is Oklab before its hues are told apart. As much
+        /// of it as can be seen, and in 128ths, as Apple's has it.
+        public var animatableData: AnimatablePair<Float, AnimatablePair<Float, AnimatablePair<Float, Float>>> {
+            get { let c = lms, k = 128 * opacity; return AnimatablePair(c.0 * k, AnimatablePair(c.1 * k, AnimatablePair(c.2 * k, k))) }
+            set { self = Self(way: newValue) }
+        }
+        init(way v: AnimatableData) { let o = v.second.second.second, k = o > 0 ? 1 / o : 0; self.init(lms: (v.first * k, v.second.first * k, v.second.second.first * k), max(0, min(1, o / 128))) }
+        private func root(_ x: Float) -> Float { x < 0 ? -pow(-x, 1.0 / 3) : pow(x, 1.0 / 3) }
+        var lms: (Float, Float, Float) {
+            (root(0.4122214708 * linearRed + 0.5363325363 * linearGreen + 0.0514459929 * linearBlue), root(0.2119034982 * linearRed + 0.6806995451 * linearGreen + 0.1073969566 * linearBlue), root(0.0883024619 * linearRed + 0.2817188376 * linearGreen + 0.6299787005 * linearBlue))
+        }
+        init(lms v: (Float, Float, Float), _ o: Float) {
+            let l = v.0 * v.0 * v.0, m = v.1 * v.1 * v.1, s = v.2 * v.2 * v.2
+            self.init(colorSpace: .sRGBLinear, red: 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, green: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, blue: -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s, opacity: o)
+        }
+        /// Between two by how the eye takes them.
+        static func between(_ a: Self, _ b: Self, _ t: Float) -> Self {
+            // One that can't be seen has no say in the colour.
+            let x = a.lms, y = b.lms, o = a.opacity + (b.opacity - a.opacity) * t, k = o > 0 ? b.opacity * t / o : t
+            return Self(lms: (x.0 + (y.0 - x.0) * k, x.1 + (y.1 - x.1) * k, x.2 + (y.2 - x.2) * k), o)
+        }
     }
     indirect enum Own: Hashable, Sendable { case ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(String), accent }
     let own: Own
@@ -125,17 +145,17 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
         switch own {
         case .fixed(let r): return r
         case .ui(let c):
-            let v = c.resolvedColor(with: UITraitCollection { $0.userInterfaceStyle = e.colorScheme == .dark ? .dark : .light }).cgColor.rgba
+            let v = c.resolvedColor(with: e.traits).cgColor.rgba
             return Resolved(red: Float(v.red), green: Float(v.green), blue: Float(v.blue), opacity: Float(v.alpha))
         case .faded(let c, let o): var r = c.resolve(in: e); r.opacity *= Float(o); return r
-        case .mixed: unready("two colours mixed")
+        case .mixed(let a, let b, let t): return Resolved.between(a.resolve(in: e), b.resolve(in: e), Float(t))
         case .named(let name): unready("the colour \(name) of the assets")
         case .accent: return Color(UIColor.systemBlue).resolve(in: e)
         }
     }
     public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }
     public var description: String { "\(own)" }
-    public var gradient: AnyGradient { AnyGradient(Gradient(colors: [self])) }
+    public var gradient: AnyGradient { AnyGradient(own: Gradient(colors: [self]), soft: true) }
     public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1), primary = Color(UIColor.label), secondary = Color(UIColor.secondaryLabel), accentColor = Color(.accent)
     public static let red = Color(UIColor.systemRed), orange = Color(UIColor.systemOrange), yellow = Color(UIColor.systemYellow), green = Color(UIColor.systemGreen), mint = Color(UIColor.systemMint), teal = Color(UIColor.systemTeal), cyan = Color(UIColor.systemCyan), blue = Color(UIColor.systemBlue), indigo = Color(UIColor.systemIndigo), purple = Color(UIColor.systemPurple), pink = Color(UIColor.systemPink), brown = Color(UIColor.systemBrown), gray = Color(UIColor.systemGray)
 }
@@ -160,7 +180,17 @@ public struct Gradient: Hashable, ShapeStyle, Sendable {
     public init(stops: [Stop]) { self.stops = stops }
     public init(colors: [Color]) { stops = colors.enumerated().map { Stop(color: $1, location: colors.count < 2 ? 0 : CGFloat($0) / CGFloat(colors.count - 1)) } }
 }
-public struct AnyGradient: Hashable, ShapeStyle, Sendable { let own: Gradient; public init(_ g: Gradient) { own = g } }
+public struct AnyGradient: Hashable, ShapeStyle, Sendable {
+    let own: Gradient, soft: Bool
+    init(own: Gradient, soft: Bool) { (self.own, self.soft) = (own, soft) }
+    public init(_ g: Gradient) { (own, soft) = (g, false) }
+    /// A colour's own gradient begins lighter and has come to the colour at 0.7 of the way. How much lighter was read off Apple's pictures of four colours, and holds for each of them within 2 of 255.
+    func shown(_ e: EnvironmentValues) -> Gradient {
+        guard soft, let c = own.stops.first?.color.resolve(in: e) else { return own }
+        func up(_ v: Float) -> Double { Double(1 - 0.82 * pow(max(0, 1 - v), 1.19)) }
+        return Gradient(stops: [Gradient.Stop(color: Color(red: up(c.red), green: up(c.green), blue: up(c.blue), opacity: Double(c.opacity)), location: 0), Gradient.Stop(color: Color(c), location: 0.7), Gradient.Stop(color: Color(c), location: 1)])
+    }
+}
 public struct LinearGradient: Basic, ShapeStyle, Sendable {
     let gradient: Gradient, from: UnitPoint, to: UnitPoint
     public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) { (self.gradient, from, to) = (gradient, startPoint, endPoint) }
@@ -187,7 +217,8 @@ public struct ImagePaint: ShapeStyle { let image: Image, rect: CGRect, scale: CG
 extension ShapeStyle where Self == ImagePaint { public static func image(_ i: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> Self { Self(image: i, sourceRect: sourceRect, scale: scale) } }
 public enum BlendMode: Hashable, Sendable { case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity, sourceAtop, destinationOver, destinationOut, plusDarker, plusLighter }
 public struct FillStyle: Hashable, Sendable { public var isEOFilled: Bool, isAntialiased: Bool; public init(eoFill: Bool = false, antialiased: Bool = true) { (isEOFilled, isAntialiased) = (eoFill, antialiased) } }
-public struct StrokeStyle: Hashable, Sendable {
+public struct StrokeStyle: Hashable, Sendable, Animatable {
+    public var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> { get { AnimatablePair(lineWidth, AnimatablePair(miterLimit, dashPhase)) } set { (lineWidth, miterLimit, dashPhase) = (newValue.first, newValue.second.first, newValue.second.second) } }
     public var lineWidth: CGFloat, lineCap: CGLineCap, lineJoin: CGLineJoin, miterLimit: CGFloat, dash: [CGFloat], dashPhase: CGFloat
     public init(lineWidth: CGFloat = 1, lineCap: CGLineCap = .butt, lineJoin: CGLineJoin = .miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0) { (self.lineWidth, self.lineCap, self.lineJoin, self.miterLimit, self.dash, self.dashPhase) = (lineWidth, lineCap, lineJoin, miterLimit, dash, dashPhase) }
 }

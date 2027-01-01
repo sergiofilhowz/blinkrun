@@ -1,3 +1,4 @@
+@_spi(Modules) import QuartzCore
 import CoreGraphics
 
 @MainActor @preconcurrency public protocol UIScrollViewDelegate: NSObjectProtocol {
@@ -45,23 +46,77 @@ extension UIScrollViewDelegate {
             let old = bounds.origin
             bounds.origin = newValue
             changed(\UIScrollView.contentOffset, from: old, to: newValue)
-            if newValue != old { setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
+            if newValue != old { bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }
     }
-    open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize) } }
+    open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place() } }
     open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { adjustedContentInsetDidChange() } } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
-    open var adjustedContentInset: UIEdgeInsets {
+    open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
+    /// Without the room that a refresh control takes for as long as it turns.
+    private var restingInset: UIEdgeInsets {
+        // Only the ways it goes, but for a screen with bars, which are over it in any case.
         let safe = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets, across = contentInsetAdjustmentBehavior == .always || contentSize.width > bounds.width
-        return UIEdgeInsets(top: contentInset.top + safe.top, left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + safe.bottom, right: contentInset.right + (across ? safe.right : 0))
+        let down = contentInsetAdjustmentBehavior == .always || contentSize.height > bounds.height || alwaysBounceVertical || contentInsetAdjustmentBehavior == .automatic && underBars
+        return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + (down ? safe.bottom : 0), right: contentInset.right + (across ? safe.right : 0))
     }
+    private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil } }; return false }
+    /// What of the room around it goes with the content, as a large title does.
+    @_spi(Modules) public var loose = UIEdgeInsets.zero
     open func adjustedContentInsetDidChange() {}
+    private var wasInset = UIEdgeInsets.zero
+    /// What is at the top stays there when a bar comes or goes.
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        let i = restingInset, was = wasInset
+        refreshControl?.place(in: self, top: i.top - loose.top)
+        guard contentInsetAdjustmentBehavior != .never, i != was else { return }
+        wasInset = i
+        if abs(contentOffset.y + was.top) < 0.5 { contentOffset.y = -i.top }
+        if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
+        adjustedContentInsetDidChange()
+    }
     open func setContentOffset(_ p: CGPoint, animated: Bool) {
         guard animated, window != nil, UIView.areAnimationsEnabled else { stops(); contentOffset = p; if animated { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self) } }; return }
         // Slowly, faster, slowly.
-        glide(0.3, along: { let k = min(1, $0 / 0.3); return k * k * (3 - 2 * k) }) { p }
+        glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }) { p }
     }
-    private var gliding: Timer?
+    private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
+    private var coasting: Timer?
+    private var bars: ScrollBars?
+    /// Where the content would be if it gave way to the finger altogether.
+    var pulled = CGPoint.zero
+    @_spi(Modules) public internal(set) var going = Going.stands {
+        didSet {
+            guard going != oldValue else { return }
+            if going == .held || going == .coasts { if bars == nil { bars = ScrollBars(self) }; bars?.show() } else { bars?.rest() }
+            went(from: oldValue, to: going)
+        }
+    }
+    /// For a scroll view that somebody waits for.
+    @_spi(Modules) open func went(from: Going, to: Going) {}
+    /// Where it comes to rest, for one that only rests at some places.
+    @_spi(Modules) open func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { to }
+    /// Goes on without a finger.
+    func coasts(_ x: Coast, _ y: Coast) {
+        var x = x, y = y, last = contentOffset
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, self.coasting === t else { return t.invalidate() }
+                let now = self.contentOffset, ends = self.ends, k = max(1, self.traitCollection.displayScale)
+                x.shift(now.x - last.x); y.shift(now.y - last.y)
+                x.step(Frame.time, ends.x, bounces: self.bounces && self.bouncesHorizontally); y.step(Frame.time, ends.y, bounces: self.bounces && self.bouncesVertically)
+                last = CGPoint(x: (x.at * k).rounded() / k, y: (y.at * k).rounded() / k)
+                let over = x.stands && y.stands
+                if over { self.coasting?.invalidate(); self.coasting = nil; self.going = .stands; self.setNeedsLayout() }
+                if last != now { self.contentOffset = last }
+                if over { self.delegate?.scrollViewDidEndDecelerating(self) }
+            }
+        }
+        coasting = t
+        going = .coasts
+        RunLoop.main.add(t, forMode: .common)
+    }
     /// Goes on for `seconds` to where `to` says, which may be another place at each step; `along`: how far it is, of 1. Whoever
     /// moves the content meanwhile moves the way that is left with it, but for a finger, which stops it.
     @_spi(Modules) public func glide(_ seconds: Double, along: @escaping (Double) -> Double, to: @escaping () -> CGPoint?, done: (() -> Void)? = nil) {
@@ -85,7 +140,11 @@ extension UIScrollViewDelegate {
         gliding = t
         RunLoop.main.add(t, forMode: .common)
     }
-    @_spi(Modules) public func stops() { gliding?.invalidate(); gliding = nil }
+    @_spi(Modules) public func stops() {
+        gliding?.invalidate(); gliding = nil
+        coasting?.invalidate(); coasting = nil
+        if going == .coasts { going = .stands }
+    }
     open func scrollRectToVisible(_ r: CGRect, animated: Bool) {
         let i = adjustedContentInset, seen = bounds.inset(by: i)
         var to = contentOffset
@@ -97,12 +156,19 @@ extension UIScrollViewDelegate {
     }
     open var isScrollEnabled = true, isPagingEnabled = false, isDirectionalLockEnabled = false, bounces = true, alwaysBounceVertical = false, alwaysBounceHorizontal = false, bouncesZoom = true, bouncesVertically = true, bouncesHorizontally = true, transfersVerticalScrollingToParent = true, transfersHorizontalScrollingToParent = true
     open var showsVerticalScrollIndicator = true, showsHorizontalScrollIndicator = true, indicatorStyle = IndicatorStyle.default, verticalScrollIndicatorInsets = UIEdgeInsets.zero, horizontalScrollIndicatorInsets = UIEdgeInsets.zero, automaticallyAdjustsScrollIndicatorInsets = true, scrollIndicatorInsets = UIEdgeInsets.zero
-    open func flashScrollIndicators() {}
-    open var decelerationRate = DecelerationRate.normal, delaysContentTouches = true, canCancelContentTouches = true, scrollsToTop = true, keyboardDismissMode = KeyboardDismissMode.none, refreshControl: UIRefreshControl?
-    var hand = false { didSet { if hand { stops() } } }
+    open func flashScrollIndicators() { if bars == nil { bars = ScrollBars(self) }; bars?.show(); bars?.rest() }
+    open var decelerationRate = DecelerationRate.normal, delaysContentTouches = true, canCancelContentTouches = true, scrollsToTop = true, keyboardDismissMode = KeyboardDismissMode.none
+    open var refreshControl: UIRefreshControl? {
+        didSet {
+            guard refreshControl !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let refreshControl { insertSubview(refreshControl, at: 0); setNeedsLayout() }
+        }
+    }
+    var hand = false { didSet { if hand { stops(); going = .held } } }
     open var isTracking: Bool { hand }
     open var isDragging: Bool { hand }
-    open var isDecelerating: Bool { false }
+    open var isDecelerating: Bool { coasting != nil }
     open var isScrollAnimating: Bool { gliding != nil }
     open var minimumZoomScale: CGFloat = 1, maximumZoomScale: CGFloat = 1
     open var zoomScale: CGFloat = 1 { didSet { if zoomScale != oldValue { delegate?.viewForZooming(in: self)?.transform = CGAffineTransform(scaleX: zoomScale, y: zoomScale); delegate?.scrollViewDidZoom(self) } } }
@@ -173,29 +239,15 @@ extension UIScrollViewDelegate {
     open override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { isHighlighted = false; cancelTracking(with: event); sendActions(for: .touchCancel) }
     private func near(_ t: UITouch) -> Bool { bounds.insetBy(dx: -70, dy: -70).contains(t.location(in: self)) }
     private func tapped() {
-        if let s = self as? UISwitch { s.isOn.toggle(); sendActions(for: .valueChanged) }
+        if let s = self as? UISwitch { s.setOn(!s.isOn, animated: true); sendActions(for: .valueChanged) }
         if let f = self as? UITextField { _ = f.becomeFirstResponder() }
+        if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
         sendActions(for: .touchUpInside); sendActions(for: .primaryActionTriggered)
     }
     open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }
+    public func performPrimaryAction() { tapped() }
+    public private(set) lazy var contextMenuInteraction: UIContextMenuInteraction? = UIContextMenuInteraction(own: { [weak self] in (self as? UIButton).flatMap { $0.showsMenuAsPrimaryAction ? nil : $0.menu } })
 }
-@MainActor @preconcurrency open class UIButton: UIControl {
-    public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
-    private var titles: [State: String] = [:], images: [State: UIImage] = [:], colors: [State: UIColor] = [:]
-    public let titleLabel: UILabel? = UILabel(), imageView: UIImageView? = UIImageView()
-    open var menu: UIMenu?, showsMenuAsPrimaryAction = false, buttonType = ButtonType.custom
-    public convenience init(type: ButtonType) { self.init(frame: .zero); buttonType = type }
-    public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { titles[.normal] = primaryAction.title; addAction(primaryAction, for: .primaryActionTriggered) } }
-    open func setTitle(_ t: String?, for s: State) { titles[s] = t }
-    open func setImage(_ i: UIImage?, for s: State) { images[s] = i }
-    open func setTitleColor(_ c: UIColor?, for s: State) { colors[s] = c }
-    open func title(for s: State) -> String? { titles[s] ?? titles[.normal] }
-    open var currentTitle: String? { title(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (currentTitle, nil, isEnabled ? .button : [.button, .notEnabled]) }
-}
-@MainActor @preconcurrency open class UIRefreshControl: UIControl { public private(set) var isRefreshing = false; open func beginRefreshing() { isRefreshing = true }; open func endRefreshing() { isRefreshing = false } }
-@MainActor @preconcurrency open class UISwitch: UIControl { open var isOn = false, onTintColor: UIColor?; open func setOn(_ on: Bool, animated: Bool) { isOn = on }; override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, isOn ? "1" : "0", [.button, .toggleButton]) } }
-
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
 @MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }
 extension UIPickerViewDelegate { public func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String? { nil }; public func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) {} }

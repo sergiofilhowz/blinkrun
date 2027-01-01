@@ -1,0 +1,209 @@
+import CoreGraphics
+@_spi(Modules) import QuartzCore
+
+// What the system's own controls look like, in the sizes and colours that Apple's simulator shows (iOS 27.2). A view of UIKit and
+// the control of SwiftUI that is made of it write the same.
+
+@_spi(Modules) @MainActor public enum Looks {
+    public static func ink(_ c: UIColor, _ t: UITraitCollection, _ share: CGFloat = 1) -> CGColor { let c = c.resolvedColor(with: t).cgColor; return share == 1 ? c : c.copy(alpha: c.alpha * share)! }
+    /// Ends as round as they can be, with the system's softer curve.
+    public static func capsule(_ r: CGRect) -> Outline { let n = min(r.width, r.height) / 2; return .rounded(r, [n, n, n, n], smooth: true) }
+    /// Half of it is left where a control is off.
+    private static func dimmed(_ list: DisplayList, _ on: Bool, _ draw: () -> Void) { if on { draw() } else { list.layer(opacity: 0.5); draw(); list.restore() } }
+
+    /// What each material does with what lies below it: 0 ultra thin, thin, regular, thick, ultra thick, 5 a bar's, and UIKit's old 6 extra light, 7 light, 8 dark.
+    public static func material(_ level: Int, dark: Bool) -> [ListFilter] {
+        switch level {
+        case 0: [.blur(22.5), .tone(ListTone(0.549, dark ? [0.122, 0.491, 0.109, -0.028] : [0.346, 0.64, 0.022, -0.05]))]
+        case 1: [.blur(29.5), .tone(ListTone(0.54, dark ? [0.12, 0.429, -0.243, 0.183] : [0.555, 0.589, -0.325, 0.141]))]
+        case 2: [.blur(29.5), .tone(ListTone(0.375, dark ? [0.12, 0.474, -0.575, 0.306] : [0.776, 0.099, 0.347, -0.259]))]
+        case 5: [.blur(22.5), .tone(ListTone(dark ? 0.497 : 0.275, dark ? [0.075, 0.89, -1.196, 0.575] : [0.699, 0.474, 0.229, -0.434]))]
+        case 6: [.blur(20), .saturation(1.8), .colors(mixed(0.97, 0.82))]
+        case 7: [.blur(30), .saturation(1.8), .colors(mixed(1, 0.3))]
+        case 8: [.blur(20), .saturation(1.8), .colors(mixed(0.11, 0.73))]
+        default: [.blur(43), .tone(ListTone(0.18, dark ? [0.122, 0.183, -0.218, 0.058] : [0.916, 0.006, 0.206, -0.169]))]
+        }
+    }
+    private static func mixed(_ grey: CGFloat, _ share: CGFloat) -> [CGFloat] { let k = 1 - share, g = grey * share; return [k, 0, 0, 0, g, 0, k, 0, 0, g, 0, 0, k, 0, g, 0, 0, 0, 1, 0] }
+    /// What a piece of glass is there for: a bar or a button, or something that comes over a screen, which is brighter, mixes more of
+    /// what is below and next to it, and has a wider shadow.
+    public enum Glazing { case bar, sheet, question, balloon, menu }
+    /// The system's glass with its shadow. A tint takes the place of the glass's own tone. `open`: what lies next to it shows in it too.
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, as what: Glazing = .bar, open: Bool = false, dark: Bool) {
+        if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
+        else if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
+        var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, share: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), line: 0.31, glow: 0.133, side: 0.3, cap: 0)
+            : dark ? ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(1.027, [0.135, 0.769, -0.024, -0.181]), line: 0.145, glow: 0.055, side: 0.8, cap: 0.35)
+            : ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(0.847, [0.545, 0.438, 0.011, -0.012]), line: 0.2, glow: 0.07, side: 0.325, cap: 0.1)
+        g.open = open
+        if what != .bar {
+            g.tone = dark ? ListTone(1.08, [what == .sheet ? 0.1255 : 0.1275, 0.733, 0, 0]) : ListTone(0.96, [what == .sheet ? 0.457 : 0.48, 0.751, -0.237, 0])
+            (g.wide, g.narrow, g.share, g.open, g.line, g.glow) = (what == .balloon ? 70 : 59, 10, 0.5, true, 0.12, 0)
+        }
+        // Its edge shows what is there, where that of a bar is a lens.
+        let plain = what != .bar && !(what == .balloon && dark)
+        if plain { g.reach = dark ? 2 : 3.5 }
+        if what == .menu || what == .balloon && !dark {
+            g.tone = dark ? ListTone(1.3, [0.1237, 0.6542, -0.1421, 0]) : ListTone(1.05, [0.48, 0.8132, -0.37, 0.0708])
+            (g.wide, g.narrow, g.share, g.soft) = dark ? (45, 11.2, 0.655, 1.59) : (75, 11.7, 0.45, 0.05)
+        }
+        if let c = tint?.rgba, c.3 > 0 { g.soft = 0; g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
+        // The lens is strong in large pieces, and small ones have none.
+        let small = min(s.bounds.width, s.bounds.height)
+        g.bend = (plain ? dark ? -30 : -48 : 54) * max(0, min(1, (small - 52) / 68))
+        list.glass(g, in: s)
+    }
+
+    /// The glass of a loupe, over what it makes larger.
+    static func lens(into list: DisplayList, _ s: Outline, dark: Bool) {
+        var g = ListGlass(wide: 0, narrow: 0, share: 1, tone: dark ? ListTone(1, [0.063, 0.937, 0, 0]) : ListTone(1, [0.03, 0.965, 0, 0]), line: 0.18, glow: 0.05, side: 0.3, cap: 0)
+        (g.reach, g.bend) = (13.5, 22)
+        list.glass(g, in: s)
+    }
+    /// A piece of glass that a finger may be on: it is larger then, always by as much, and bright around the finger.
+    @MainActor public final class Lift {
+        public init() {}
+        /// Where the finger is, as the piece is drawn.
+        public var at = CGPoint.zero
+        private var down = false, was: CGFloat = 0, swing: Swing?
+        private var part: CGFloat { let to: CGFloat = down ? 1 : 0; return swing.map { was + (to - was) * $0.part } ?? to }
+        public var isUp: Bool { down || swing?.isMoving == true }
+        public func press(_ d: Bool) { if d != down { (was, down, swing) = (part, d, .toggle) } }
+        /// Draws what lies on the piece `r`, and the light over it. `held`: this is what the finger is on.
+        public func paint(_ r: CGRect, dark: Bool, tinted: Bool, bar: Bool = false, held: Bool = true, into list: DisplayList, _ own: () -> Void) {
+            let part = part
+            guard abs(part) > 0.001, r.width > 0 else { return own() }
+            let k = 1 + 16 * part / r.width
+            list.save()
+            list.transform(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX * (1 - k), ty: r.midY * (1 - k)))
+            own()
+            if held {
+                list.save()
+                list.clip(Looks.capsule(r))
+                let far: CGFloat = 110, on = max(0, min(1, part))
+                func light(_ most: CGFloat, _ all: CGFloat) -> Ink { .radial((0...10).map { i in let d = far * CGFloat(i) / 10; return (CGColor(gray: 1, alpha: on * (all + most * exp(-d * d / 3300))), CGFloat(i) / 10) }, at, 0, at, far / k) }
+                list.fill(.rect(r), light(tinted || bar ? 0.3 : 0.33, 0))
+                if tinted || bar {
+                    list.layer(blend: .plusLighter)
+                    list.fill(.rect(r), light(0.07, tinted ? 0 : 0.07))
+                    list.restore()
+                }
+                list.restore()
+            }
+            list.restore()
+        }
+    }
+
+    /// The light around a finger on a menu or a question, over all that is on that.
+    final class Glow: UIView {
+        private let alpha_: CGFloat, spread: CGFloat
+        private var at: CGPoint?
+        init(_ a: CGFloat, spread: CGFloat) { (alpha_, self.spread) = (a, spread); super.init(frame: .zero) }
+        required init?(coder: NSCoder) { unready() }
+        /// `p`: in the window; none takes it away.
+        func show(_ p: CGPoint?, on v: UIView, _ corners: CGFloat) {
+            guard let p else { at = nil; return removeFromSuperview() }
+            v.addSubview(self)
+            frame = v.bounds
+            (layer.cornerRadius, layer.cornerCurve) = (corners, .continuous)
+            at = convert(p, from: nil)
+            setNeedsDisplay()
+        }
+        override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { nil }
+        override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+            guard let at else { return }
+            let far = 2.4 * spread, stops: [Ink.Stop] = (0...10).map { i in let d = far * CGFloat(i) / 10; return (CGColor(gray: 1, alpha: alpha_ * exp(-d * d / (2 * spread * spread))), CGFloat(i) / 10) }
+            list.fill(.rounded(bounds, layer.cornerRadius, smooth: true), .radial(stops, at, 0, at, far))
+        }
+    }
+
+    public static let switchSize = CGSize(width: 63, height: 28)
+    public static func toggle(into list: DisplayList, at p: CGPoint, on: Bool, _ swing: Swing? = nil, enabled: Bool, tint: CGColor?, thumb: CGColor? = nil, _ t: UITraitCollection) {
+        dimmed(list, enabled) {
+            let r = CGRect(origin: p, size: switchSize)
+            list.fill(capsule(r), .color(ink(.tertiaryLabel, t)))
+            // The thumb is there before the track has all of its colour, and of the colour's going nothing is seen for long.
+            let part = swing?.part ?? 1, at = on ? part : 1 - part, full = swing.map { on ? 1 - pow(1 - $0.part(from: 0, to: 0.4, even: true), 1.5) : 1 - $0.part(from: 0, to: 0.2, even: true) } ?? (on ? 1 : 0)
+            if full > 0 { let c = tint ?? ink(.systemGreen, t); list.fill(capsule(r), .color(full < 1 ? c.copy(alpha: c.alpha * full)! : c)) }
+            list.fill(capsule(CGRect(x: p.x + 2 + 22 * at, y: p.y + 2, width: 37, height: 24)), .color(thumb ?? .white))
+        }
+    }
+    /// 31 points high; the part of the track up to the thumb has the tint.
+    public static func slider(into list: DisplayList, in r: CGRect, part: CGFloat, enabled: Bool, tint: CGColor, _ t: UITraitCollection) {
+        dimmed(list, enabled) {
+            let part = max(0, min(1, part)), track = CGRect(x: r.minX, y: r.midY - 3, width: r.width, height: 6), x = (r.width - 37) * part
+            list.save()
+            list.clip(capsule(track))
+            list.fill(.rect(track), .color(CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.1)))
+            // It ends under the middle of the thumb, but at both ends it is all or nothing.
+            if part > 0 { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: part == 1 ? r.width : x + 18.5, height: 6)), .color(tint)) }
+            list.restore()
+            let thumb = capsule(CGRect(x: r.minX + x.rounded(), y: r.minY + 4, width: 37, height: 24))
+            list.shadow(thumb, CGSize(width: 0, height: 1), sigma: 5, CGColor(gray: 0, alpha: 0.14))
+            list.fill(thumb, .color(.white))
+        }
+    }
+    /// The ground of a field with a rounded border.
+    public static func field(into list: DisplayList, in r: CGRect, enabled: Bool, _ t: UITraitCollection) {
+        let shape = Outline.rounded(r, 5), px = 1 / max(1, t.displayScale), dark = t.userInterfaceStyle == .dark
+        list.fill(shape, .color(dark ? CGColor(gray: enabled ? 0 : 0.11, alpha: 1) : CGColor(gray: enabled ? 1 : 0.98, alpha: 1)))
+        list.stroke(.rounded(r.insetBy(dx: px / 2, dy: px / 2), 5 - px / 2), .color(CGColor(gray: dark ? 1 : 0, alpha: enabled ? 0.2 : 0.17)), ListLine(px))
+    }
+    /// The tint that the app gave, or the system's own for this, which isn't that of its buttons.
+    static func caretInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(red: 66.0 / 255, green: 107.0 / 255, blue: 242.0 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
+    /// The ground of what is chosen, and the ink of its two handles. Those of the system's blue are darker than it.
+    static func choice(_ v: UIView) -> CGColor {
+        let dark = v.traitCollection.userInterfaceStyle == .dark
+        return isBlue(v) ? CGColor(srgbRed: 0, green: 0.345, blue: 0.69, alpha: dark ? 0.33 : 0.2) : ink(v.tintColor, v.traitCollection, dark ? 0.33 : 0.2)
+    }
+    static func handleInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(srgbRed: 20 / 255, green: 111 / 255, blue: 225 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
+    private static func isBlue(_ v: UIView) -> Bool { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor }
+    /// The line where the next letter goes. A real one comes and goes; this one is there.
+    public static func caret(into list: DisplayList, in r: CGRect, _ color: CGColor) { list.fill(capsule(CGRect(x: r.minX - 1, y: r.minY, width: 2, height: r.height)), .color(color)) }
+    public static let stepperSize = CGSize(width: 94, height: 32)
+    public static func stepper(into list: DisplayList, at p: CGPoint, less: Bool, more: Bool, _ t: UITraitCollection) {
+        let r = CGRect(x: p.x + 2 / 3, y: p.y, width: 93, height: 32), line = ListLine(1.77, cap: .round)
+        list.fill(capsule(r), .color(ink(.quaternaryLabel, t, 0.5)))
+        list.fill(capsule(CGRect(x: p.x + 140 / 3, y: p.y + 4, width: 1, height: 24)), .color(ink(.tertiaryLabel, t)))
+        func bar(_ x: CGFloat, _ on: Bool, up: Bool) {
+            let c = ink(on ? .label : .tertiaryLabel, t), y = p.y + 16 + 0.12, m = CGMutablePath(), n = 6.5 - 0.88
+            m.move(to: CGPoint(x: x - n, y: y)); m.addLine(to: CGPoint(x: x + n, y: y))
+            if up { m.move(to: CGPoint(x: x, y: y - n)); m.addLine(to: CGPoint(x: x, y: y + n)) }
+            // Two lines that cross are one shape, whatever shows through them.
+            list.layer(opacity: c.alpha)
+            list.stroke(.path(m), .color(c.copy(alpha: 1)!), line)
+            list.restore()
+        }
+        bar(p.x + 23.5, less, up: false)
+        bar(p.x + 70.2, more, up: true)
+    }
+    public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, _ t: UITraitCollection) {
+        list.fill(capsule(r), .color(ink(.systemFill, t)))
+        let w = r.width * max(0, min(1, part))
+        if w > 0 { list.fill(capsule(CGRect(x: r.minX, y: r.minY, width: w, height: r.height)), .color(tint)) }
+    }
+    /// Eight strokes, one brighter than the next. It is seen at one moment of its turn, always the same.
+    public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {
+        let k = min(r.width, r.height), large = k > 28, out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
+        // Round once a second, from one of the eight to the next.
+        let step = Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
+        Frame.moves = true
+        for i in 0..<8 {
+            let a = CGFloat(i + step) * .pi / 4 - .pi / 2, p = CGMutablePath()
+            p.move(to: CGPoint(x: r.midX + cos(a) * (out - long + wide / 2), y: r.midY + sin(a) * (out - long + wide / 2)))
+            p.addLine(to: CGPoint(x: r.midX + cos(a) * (out - wide / 2), y: r.midY + sin(a) * (out - wide / 2)))
+            list.stroke(.path(p), .color(color.copy(alpha: color.alpha * [0.27, 0.27, 0.27, 0.417, 0.56, 0.705, 0.85, 0.27][i])!), ListLine(wide, cap: .round))
+        }
+    }
+    /// The round well of a colour picker, 28 points wide.
+    public static func well(into list: DisplayList, in r: CGRect, _ color: CGColor, _ t: UITraitCollection) {
+        let c = CGPoint(x: r.midX, y: r.midY)
+        func round(_ n: CGFloat) -> Outline { .ellipse(CGRect(x: c.x - n, y: c.y - n, width: 2 * n, height: 2 * n)) }
+        list.fill(round(14), .angular(ring.enumerated().map { ($1, CGFloat($0) / 24) } + [(ring[0], 1)], c, 0))
+        // Paler towards the middle.
+        list.fill(round(14), .radial([(CGColor(gray: 1, alpha: 0.17), 0), (CGColor(gray: 1, alpha: 0), 1)], c, 11, c, 13.8))
+        list.fill(round(11), .color(ink(.systemBackground, t)))
+        list.fill(round(9), .color(color))
+    }
+    private static let ring: [CGColor] = [0xE83632, 0xD93C6D, 0xC5389F, 0xB733D0, 0x9D38D8, 0x803ADF, 0x6339E8, 0x576CE8, 0x4498E8, 0x37C0E5, 0x37CFC6, 0x3ADAA2, 0x36E783, 0x54E867, 0x6BE849, 0x82E737, 0xA0E439, 0xC1E438, 0xE3E234, 0xE8CF3B, 0xE8B638, 0xE89F38, 0xE88338, 0xE8633A].map { CGColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
+}

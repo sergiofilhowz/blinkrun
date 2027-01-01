@@ -124,18 +124,20 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
 public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
 public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
-public struct EditMode: Equatable, Sendable { public static let active = Self(), inactive = Self() }
+public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
 public struct PresentationMode { public var isPresented: Bool { false }; public mutating func dismiss() {} }
 
 private nonisolated(unsafe) let keys = (
     phase: OwnKey(ScenePhase.active), scheme: OwnKey(ColorScheme.light), contrast: OwnKey(ColorSchemeContrast.standard), way: OwnKey(LayoutDirection.leftToRight), across: OwnKey(UserInterfaceSizeClass?.some(.compact)), down: OwnKey(UserInterfaceSizeClass?.some(.regular)),
     type: OwnKey(DynamicTypeSize.large), scale: OwnKey(CGFloat(3)), locale: OwnKey(Locale.current), calendar: OwnKey(Calendar.current), zone: OwnKey(TimeZone.current), weight: OwnKey(LegibilityWeight?.none),
     enabled: OwnKey(true), focused: OwnKey(false), font: OwnKey(Font?.none), limit: OwnKey(Int?.none), spacing: OwnKey(CGFloat(0)), least: OwnKey(CGFloat(1)), align: OwnKey(TextAlignment.leading), truncation: OwnKey(Text.TruncationMode.tail), scrolls: OwnKey(true), dismiss: OwnKey(DismissAction()), refresh: OwnKey(RefreshAction?.none), presented: OwnKey(false),
-    url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(CGFloat(44)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
+    url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(CGFloat(52)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
 private struct Settings: Equatable { var motion: Bool?, transparency: Bool?, voice: Bool?, differentiate: Bool?, switcher: Bool?, invert: Bool?, animated: Bool? }
+private nonisolated(unsafe) let editing = OwnKey(Binding<EditMode>?.none)
 private nonisolated(unsafe) let settings = OwnKey(Settings())
 private func now(_ get: @MainActor (UIAccessibility.Type) -> Bool) -> Bool { MainActor.assumeIsolated { get(UIAccessibility.self) } }
 extension EnvironmentValues {
+    public var editMode: Binding<EditMode>? { get { self[own: editing] } set { self[own: editing] = newValue } }
     public var scenePhase: ScenePhase { get { self[own: keys.phase] } set { self[own: keys.phase] = newValue } }
     public var colorScheme: ColorScheme { get { self[own: keys.scheme] } set { self[own: keys.scheme] = newValue } }
     public var colorSchemeContrast: ColorSchemeContrast { get { self[own: keys.contrast] } set { self[own: keys.contrast] = newValue } }

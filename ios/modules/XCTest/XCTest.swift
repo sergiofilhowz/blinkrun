@@ -108,13 +108,54 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public let sele
     public init(_ n: String, _ k: XCTestCase.Type) { (name, kind) = (n, k) }
     public mutating func add(_ n: String, _ f: @escaping @MainActor (XCTestCase) throws -> Void) { tests.append((n, .now(f))) }
     public mutating func add(later n: String, _ f: @escaping @MainActor (XCTestCase) async throws -> Void) { tests.append((n, .later(f))) }
+    public var group: _TestGroup {
+        var all = _TestGroup(name, begin: { kind.setUp() }, end: { kind.tearDown() })
+        for t in tests { all.tests.append(("\(name)/\(t.name)", { _ = run(self, t.name, t.way) })) }
+        return all
+    }
+}
+
+/// Tests that go together, a class or a suite, whoever's they are: each says by itself what became of it, to `_TestReport`.
+@MainActor public struct _TestGroup {
+    public let name: String
+    let begin: () -> Void, end: () -> Void
+    public var tests: [(name: String, run: () -> Void)] = []
+    public init(_ n: String, begin: @escaping () -> Void = {}, end: @escaping () -> Void = {}) { (name, self.begin, self.end) = (n, begin, end) }
+}
+/// What `blinkrun ios test` is told while the tests run: a line for each thing, through the file that BLINKRUN_TELL has the number of.
+public enum _TestReport {
+    nonisolated(unsafe) private static let to = ProcessInfo.processInfo.environment["BLINKRUN_TELL"].flatMap { Int32($0) }
+    public static func tell(_ what: String, _ words: String = "") {
+        guard let to else { return }
+        let line = Array("\(what) \(words.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n"))\n".utf8)
+        var at = 0
+        while at < line.count { let n = line[at...].withUnsafeBytes { write(to, $0.baseAddress!, $0.count) }; if n <= 0 { return }; at += n }
+    }
+}
+/// Runs the tests that the arguments name, in the order of the groups, inside of the app that `app` opens.
+@MainActor public func _runTests(_ groups: [_TestGroup], app: () -> Void) -> Never {
+    setenv("XCTestConfigurationFilePath", "blinkrun", 0)
+    setvbuf(stdout, nil, _IOLBF, 0)
+    signal(SIGPIPE, SIG_IGN)
+    app()
+    _TestReport.tell("open")
+    let wanted = Set(CommandLine.arguments.dropFirst())
+    for g in groups {
+        let tests = g.tests.filter { wanted.contains($0.name) }
+        if tests.isEmpty { continue }
+        g.begin()
+        for t in tests { t.run() }
+        g.end()
+    }
+    _TestReport.tell("done")
+    exit(0)
 }
 
 /// The test that is on.
 enum Going {
     private static let lock = NSLock()
     nonisolated(unsafe) static var name = "", failures = 0
-    static func fail(_ said: String, _ file: String, _ line: UInt) { lock.withLock { failures += 1 }; print("\(file):\(line): error: \(name) : \(said)") }
+    static func fail(_ said: String, _ file: String, _ line: UInt) { lock.withLock { failures += 1 }; print("\(file):\(line): error: \(name) : \(said)"); _TestReport.tell("wrong", "\(file):\(line): \(said)") }
 }
 
 /// `--list` says which tests there are; `Class/test,Class/test…` or a file of them after `@` runs those, and nothing runs them all.
@@ -155,6 +196,7 @@ public func XCTMain(_ suites: [XCTSuite], app: () -> Void = {}) -> Never {
 @MainActor private func run(_ s: XCTSuite, _ name: String, _ way: XCTSuite.Way) -> Bool {
     (Going.name, Going.failures) = ("\(s.name).\(name)", 0)
     print("Test Case '\(s.name).\(name)' started")
+    _TestReport.tell("began", "\(s.name)/\(name)")
     let began = ProcessInfo.processInfo.systemUptime, test = s.kind.init()
     kept.append(test)
     test.invocation = NSInvocation(name)
@@ -175,6 +217,8 @@ public func XCTMain(_ suites: [XCTSuite], app: () -> Void = {}) -> Never {
     test.goes = {}
     if let skipped { print("\(skipped.file):\(skipped.line): \(Going.name) : Test skipped\(skipped.message.map { " - \($0)" } ?? "")") }
     let how = Going.failures > 0 ? "failed" : skipped != nil ? "skipped" : "passed"
+    if let why = skipped?.message, how == "skipped" { _TestReport.tell("why", why) }
+    _TestReport.tell(how)
     print("Test Case '\(Going.name)' \(how) (\(String(format: "%.3f", ProcessInfo.processInfo.systemUptime - began)) seconds)")
     return how != "failed"
 }

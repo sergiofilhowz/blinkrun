@@ -43,6 +43,8 @@ pub struct LayerOptions {
     // layers of pages this way that do nothing but fade, for their text to keep the colours of
     // subpixels.
     pub keep_below: bool = false,
+    // It starts as what is to be seen there, through the layers that are open as well.
+    pub see_below: bool = false,
     // The filters see the px inside of this box mirrored at its edges instead of what lies outside,
     // as those of CSS's `backdrop-filter` do. In the units of the current matrix.
     pub mirror: ?raster::Rect = null,
@@ -419,7 +421,9 @@ pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOp
         u32(region.right - region.left),
         u32(region.bottom - region.top),
     )
-    if options.keep_below {
+    if options.see_below {
+        fresh = p.seen_in(region)
+    } else if options.keep_below {
         let shared: raster::Region = region.intersect(p.area)
         let count: usize = usize(math::max(shared.right - shared.left, 0))
         for y in shared.top..<shared.bottom {
@@ -441,7 +445,7 @@ pub fn (p: mut Painter)->begin_layer(bounds: ?raster::Rect, options: own LayerOp
             right: math::round(b.right),
             bottom: math::round(b.bottom),
         }.region(region)
-        if options.keep_below {
+        if options.keep_below || options.see_below {
             mirror = mirror.intersect(p.area)
         }
     }
@@ -609,6 +613,65 @@ pub fn (p: mut Painter)->put_pixels(x: i32, y: i32, width: u32, height: u32, pix
             pixels[from..<(from + usize(count))],
         )
     }
+}
+
+// A copy of the px in a part of the surface or layer; what lies outside of it is clear.
+pub fn (p: Painter).pixels_in(part: raster::Region) Surface {
+    let width: u32 = u32(math::max(part.right - part.left, 0))
+    let height: u32 = u32(math::max(part.bottom - part.top, 0))
+    var out = Surface.new(width, height)
+    let left: i32 = math::max(part.left, p.area.left)
+    let right: i32 = math::min(part.right, p.area.right)
+    if left >= right {
+        return out
+    }
+    let count: usize = usize(right - left)
+    for y in math::max(part.top, p.area.top)..<math::min(part.bottom, p.area.bottom) {
+        let from: usize = p.place(left, y)
+        let to: usize = usize(y - part.top) * usize(width) + usize(left - part.left)
+        copy_pixels(mut out.pixels[to..<(to + count)], p.target.pixels[from..<(from + count)])
+    }
+    return out
+}
+
+// What is to be seen in a part: under the open layer there is what it lies on, and so on down. How
+// opaque they will be laid, and how they mix, only shows once they end.
+pub fn (p: Painter).seen_in(part: raster::Region) Surface {
+    if p.layers.len() == 0 {
+        return p.pixels_in(part)
+    }
+    let width: u32 = u32(math::max(part.right - part.left, 0))
+    let height: u32 = u32(math::max(part.bottom - part.top, 0))
+    var out = Surface.new(width, height)
+    for l in p.layers {
+        out->lay_over(part, l.target, l.area)
+    }
+    out->lay_over(part, p.target, p.area)
+    return out
+}
+
+fn (out: mut Surface)->lay_over(part: raster::Region, target: Surface, area: raster::Region) {
+    let left: i32 = math::max(part.left, area.left)
+    let right: i32 = math::min(part.right, area.right)
+    if left >= right {
+        return
+    }
+    let wide: usize = usize(area.right - area.left)
+    for y in math::max(part.top, area.top)..<math::min(part.bottom, area.bottom) {
+        let from: usize = usize(y - area.top) * wide + usize(left - area.left)
+        let to: usize = usize(y - part.top) * usize(out.width) + usize(left - part.left)
+        for i in 0..<usize(right - left) {
+            let ink: u32 = target.pixels[from + i]
+            if (ink >> 24) != 0 {
+                out.pixels[to + i] = over(ink, out.pixels[to + i])
+            }
+        }
+    }
+}
+
+// Whether what is drawn lies on a layer of its own for now.
+pub fn (p: Painter).in_layer() bool {
+    return p.layers.len() > 0
 }
 
 // Where px (x, y) of the page lies in the target.

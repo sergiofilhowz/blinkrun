@@ -95,6 +95,9 @@ fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
             if w.has_attribute(mods, W_AUTOCLOSURE) {
                 flags |= ARG_AUTOCLOSURE
             }
+            if w.has_attribute(mods, W_X_INHERIT_ACTOR_CONTEXT) {
+                type = w->with_flags(type, FUN_INHERITS)
+            }
         }
         read->push(
             ParamInfo{

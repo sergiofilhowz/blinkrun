@@ -1,0 +1,197 @@
+import gfx
+import gfx::raster
+import std
+import std::testing
+
+// Writes lists as Swift does.
+struct Maker {
+    bytes: List<u8>,
+    // Where the length of the operation being written goes.
+    mark: usize,
+}
+
+fn Maker.new(width: u32, height: u32, scale: f32) Maker {
+    var m = Maker{ bytes: List<u8>.new(), mark: 0 }
+    m->words([MAGIC, VERSION, width, height, f32.to_bits(scale), 0])
+    return m
+}
+
+fn (m: mut Maker)->words(all: []u32) {
+    for w in all {
+        m.bytes->append(u32.to_little_endian(w))
+    }
+}
+
+fn (m: mut Maker)->begin(code: u32) {
+    m->words([code, 0])
+    m.mark = m.bytes.len()
+}
+
+fn (m: mut Maker)->end() {
+    let length: [4]u8 = u32.to_little_endian(u32((m.bytes.len() - m.mark) / 4))
+    for i in 0..<4 {
+        m.bytes[m.mark - 4 + i] = length[i]
+    }
+}
+
+fn (m: mut Maker)->op(code: u32, words: []u32) {
+    m->begin(code)
+    m->words(words)
+    m->end()
+}
+
+fn n(x: f32) u32 {
+    return f32.to_bits(x)
+}
+
+fn (m: mut Maker)->red_box(x: f32, y: f32, width: f32, height: f32) {
+    m->begin(8)
+    m->words([0, 0, n(1.0), 0, n(1.0), 0, 0, n(1.0)])
+    m->words([0, n(x), n(y), n(width), n(height)])
+    m->end()
+}
+
+fn (m: Maker).problem(io: std::Io) ListError {
+    var easel: Easel!std::IoError = Easel.open([], io)
+    if easel.error != null {
+        panic("no easel")
+    }
+    let s: gfx::Surface!ListError = easel->paint(m.bytes)
+    if s.error == null {
+        panic("it was painted")
+    }
+    return s.error
+}
+
+fn (m: Maker).painted(io: std::Io) gfx::Surface {
+    var easel: Easel!std::IoError = Easel.open([], io)
+    if easel.error != null {
+        panic("no easel")
+    }
+    let s: gfx::Surface!ListError = easel->paint(m.bytes)
+    if s.error != null {
+        panic("${s.error}")
+    }
+    return s
+}
+
+fn alpha(s: gfx::Surface, x: u32, y: u32) u32 {
+    return s.pixel(x, y) >> 24
+}
+
+test "a rectangle is as many px large as the scale says" (sim: testing::World) {
+    var m = Maker.new(12, 12, 3.0)
+    m->red_box(1.0, 1.0, 2.0, 2.0)
+    let s: gfx::Surface = m.painted(sim.io())
+    testing::expect(s.pixel(3, 3) == 0xFF0000FF)
+    testing::expect(s.pixel(8, 8) == 0xFF0000FF)
+    testing::expect(s.pixel(2, 3) == 0)
+    testing::expect(s.pixel(9, 8) == 0)
+}
+
+test "a layer fades all that is in it at once" (sim: testing::World) {
+    var m = Maker.new(4, 4, 1.0)
+    m->op(5, [0, n(0.5), 0, 0])
+    m->red_box(0.0, 0.0, 3.0, 4.0)
+    m->red_box(1.0, 0.0, 3.0, 4.0)
+    m->op(2, [])
+    let s: gfx::Surface = m.painted(sim.io())
+    testing::expect(s.pixel(0, 0) == s.pixel(2, 2))
+    testing::expect(alpha(s, 2, 2) == 128)
+}
+
+test "what is turned out of the plane gets narrower" (sim: testing::World) {
+    var m = Maker.new(20, 20, 1.0)
+    // Around the vertical line at 10, by 60 degrees: half as wide.
+    m->op(
+        6,
+        [
+            n(0.0),
+            n(0.0),
+            n(20.0),
+            n(20.0),
+            n(0.5),
+            n(0.0),
+            n(5.0),
+            n(0.0),
+            n(1.0),
+            n(0.0),
+            n(0.0),
+            n(0.0),
+            n(1.0),
+        ],
+    )
+    m->red_box(0.0, 0.0, 20.0, 20.0)
+    m->op(2, [])
+    let s: gfx::Surface = m.painted(sim.io())
+    testing::expect(s.pixel(10, 10) == 0xFF0000FF)
+    testing::expect(s.pixel(6, 10) == 0xFF0000FF)
+    testing::expect(s.pixel(3, 10) == 0)
+    testing::expect(s.pixel(16, 10) == 0)
+}
+
+test "letters fill the places the list gives them" (sim: testing::World) {
+    var m = Maker.new(60, 30, 1.0)
+    m->op(20, [1, 1, n(400.0), n(0.0), 0, 0])
+    m->begin(12)
+    m->words([1, n(20.0), 1, 0, n(1.0), 0, 0, 0, 0, n(1.0), 2])
+    m->words([1, n(2.0), n(20.0), n(14.0), 1, n(30.0), n(20.0), n(14.0), 0x00004848])
+    m->end()
+    let s: gfx::Surface = m.painted(sim.io())
+    var columns = List<bool>.new()
+    for x in u32(0)..<60 {
+        var ink: bool = false
+        for y in u32(0)..<30 {
+            ink = ink || alpha(s, x, y) > 200
+        }
+        columns->push(ink)
+    }
+    testing::expect(columns[4] || columns[5])
+    testing::expect(!columns[20])
+    testing::expect(columns[32] || columns[33])
+    testing::expect(!columns[45])
+    // A capital is 14 px high at this size.
+    testing::expect(alpha(s, 4, 5) < 200 && s.pixel(4, 21) == 0)
+}
+
+test "what isn't a list, or not all of one, is refused" (sim: testing::World) {
+    var short = Maker.new(4, 4, 1.0)
+    short->words([8, 40, 0])
+    testing::expect(short.problem(sim.io()) == ListError.Short)
+    var long = Maker.new(4, 4, 1.0)
+    long->op(1, [7])
+    testing::expect(long.problem(sim.io()) == ListError.Malformed{ code: 1 })
+    var strange = Maker.new(4, 4, 1.0)
+    strange->op(99, [])
+    testing::expect(strange.problem(sim.io()) == ListError.Unknown{ what: "operation", code: 99 })
+    var open = Maker.new(4, 4, 1.0)
+    open->op(1, [])
+    testing::expect(open.problem(sim.io()) == ListError.Unbalanced)
+    testing::expect(Maker{ bytes: List<u8>.new(), mark: 0 }.problem(sim.io()) == ListError.Foreign)
+}
+
+// Its places are those the system gives for the same rectangles.
+test "continuous corners bend where the system's do" {
+    let wide = raster::RoundRect.even(
+        raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 },
+        10.0,
+    )
+    let p: raster::Path = smooth_corners(wide)
+    testing::expect(close_to(p.points[0], 0.0, 15.2866))
+    testing::expect(close_to(p.points[1], 0.0, 10.8849))
+    testing::expect(close_to(p.points[2], 0.0, 8.68407))
+    testing::expect(close_to(p.points[3], 0.749114, 6.31494))
+    testing::expect(close_to(p.points[9], 15.2866, 0.0))
+    let tight = raster::RoundRect.even(
+        raster::Rect{ left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 },
+        40.0,
+    )
+    let q: raster::Path = smooth_corners(tight)
+    testing::expect(close_to(q.points[0], 0.0, 50.0))
+    testing::expect(close_to(q.points[1], 0.0, 40.8305))
+    testing::expect(close_to(q.points[2], 0.0, 33.7156))
+}
+
+fn close_to(p: raster::Point, x: f32, y: f32) bool {
+    return (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) < 0.0001
+}

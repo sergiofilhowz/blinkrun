@@ -103,7 +103,7 @@ public struct AVAudioTimePitchAlgorithm: Hashable, Sendable { public let rawValu
     open func addPeriodicTimeObserver(forInterval: CMTime, queue: DispatchQueue?, using: @escaping @Sendable (CMTime) -> Void) -> Any { NSObject() }
     open func removeTimeObserver(_ o: Any) {}
 }
-@MainActor @preconcurrency open class AVPlayerLayer: CALayer, @unchecked Sendable { open var player: AVPlayer?, videoGravity = AVLayerVideoGravity.resizeAspect; open var isReadyForDisplay: Bool { false }; open var videoRect: CGRect { .zero } }
+@MainActor @preconcurrency open class AVPlayerLayer: CALayer, @unchecked Sendable { open override func paint(into list: DisplayList, scale: CGFloat) { if player != nil { unready("the picture of an AVPlayer") } }; open var player: AVPlayer?, videoGravity = AVLayerVideoGravity.resizeAspect; open var isReadyForDisplay: Bool { false }; open var videoRect: CGRect { .zero } }
 public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
     /// The last picture it was given.
@@ -118,7 +118,7 @@ open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
     open func displayedPixelBuffer() -> CVPixelBuffer? { last?.imageBuffer }
     open func copyDisplayedPixelBuffer() -> CVPixelBuffer? { last?.imageBuffer }
 }
-@MainActor @preconcurrency open class AVSampleBufferDisplayLayer: CALayer, @unchecked Sendable { public let sampleBufferRenderer = AVSampleBufferVideoRenderer(); open var videoGravity = AVLayerVideoGravity.resizeAspect, preventsDisplaySleepDuringVideoPlayback = true, preventsCapture = false; open var isReadyForDisplay: Bool { sampleBufferRenderer.last != nil } }
+@MainActor @preconcurrency open class AVSampleBufferDisplayLayer: CALayer, @unchecked Sendable { open override func paint(into list: DisplayList, scale: CGFloat) { unready("the picture of an AVSampleBufferDisplayLayer") }; public let sampleBufferRenderer = AVSampleBufferVideoRenderer(); open var videoGravity = AVLayerVideoGravity.resizeAspect, preventsDisplaySleepDuringVideoPlayback = true, preventsCapture = false; open var isReadyForDisplay: Bool { sampleBufferRenderer.last != nil } }
 public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
 public final class AVCaptureDevice: NSObject, @unchecked Sendable { public class func authorizationStatus(for: AVMediaType) -> AVAuthorizationStatus { .notDetermined }; public class func requestAccess(for: AVMediaType) async -> Bool { false } }
 

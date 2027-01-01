@@ -78,6 +78,9 @@ pub enum Op implements std::Equality {
     CallCell,
     // imm: address of a C function
     CallC,
+    // Goes to the main thread or leaves it, by `cc`, if it isn't so already; a: for `TO_EITHER`,
+    // whether it is the first; imm and c: the functions that do it
+    Hop,
     // a: object; `cc`: + 1 if it may be 0, + 2 if it is a text that may be all in its words
     Retain,
     Release,
@@ -149,6 +152,18 @@ pub const NOT_GREATER: u8 = 14
 
 pub const GREATER: u8 = 15
 
+// `cc` of a call: it waits, and what it calls goes where it belongs by itself, or stays here.
+pub const GOES: u8 = 1
+
+pub const STAYS: u8 = 2
+
+// `cc` of a `Hop`
+pub const TO_MAIN: u8 = 1
+
+pub const OFF_MAIN: u8 = 2
+
+pub const TO_EITHER: u8 = 3
+
 // What stops a program
 pub const TRAP_NONE: u32 = 0
 
@@ -211,6 +226,8 @@ pub struct Code {
     pub labels: u32,
     pub depth: u32,
     pub marks: List<Mark>,
+    // There is a `Hop` in it
+    pub hops: bool,
     // Variables that are one number: which, and that they are
     known: List<i64>,
     is_known: List<bool>,
@@ -227,6 +244,7 @@ pub fn Code.new() Code {
         labels: 1,
         depth: 0,
         marks: List<Mark>.new(),
+        hops: false,
         known: List<i64>.new(),
         is_known: List<bool>.new(),
         early: List<u32>.new(),
@@ -241,6 +259,7 @@ pub fn (c: mut Code)->reset() {
     c.lists->clear()
     c.slots->clear()
     c.marks->clear()
+    c.hops = false
     c.known->clear()
     c.is_known->clear()
     c.early->clear()
@@ -292,6 +311,9 @@ pub fn (c: mut Code)->place(node: u32) {
 }
 
 pub fn (c: mut Code)->push(ins: Ins) {
+    if ins.op == Op.Hop {
+        c.hops = true
+    }
     c.ins->push(ins)
 }
 

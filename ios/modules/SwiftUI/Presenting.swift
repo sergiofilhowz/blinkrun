@@ -19,6 +19,30 @@ final class Presents: Doing {
         var left: (() -> Void)?
         init(_ id: AnyHashable, _ v: AnyView) { self.id = id; super.init(rootView: v) }
         required init?(coder: NSCoder) { unready() }
+        private var said: [AnyHashable] = [], under: HostView?
+        /// What the views in it say about the sheet.
+        func dress() {
+            guard isViewLoaded, let h = (view as? HostView)?.host, let sheet = sheetPresentationController else { return }
+            let all = h.said(["presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "interactiveDismissDisabled"])
+            isModalInPresentation = all["interactiveDismissDisabled"]?[0] as? Bool ?? false
+            let heights = Array(all["presentationDetents"]?[0] as? Set<PresentationDetent> ?? [.large]), chosen = (all["presentationDetents"]?.dropFirst().first as? Binding<PresentationDetent>)?.wrappedValue
+            let line = all["presentationDragIndicator"]?[0] as? Visibility ?? .automatic, r = (all["presentationCornerRadius"]?[0]).flatMap { number($0) }.map { CGFloat($0) }
+            if let s = all["presentationBackground"]?[0] as? any ShapeStyle {
+                let v = under ?? HostView(frame: view.bounds)
+                v.host.show(Rectangle().fill(AnyShapeStyle(s)).ignoresSafeArea())
+                under = v
+                if sheetGround !== v { sheetGround = v }
+            }
+            let now: [AnyHashable] = [Set(heights), chosen, line, r]
+            guard now != said else { return }
+            said = now
+            sheet.detents = heights.map(\.uiKit)
+            sheet.selectedDetentIdentifier = chosen.map { $0.uiKit.identifier }
+            sheet.prefersGrabberVisible = line == .visible || line == .automatic && heights.count > 1
+            sheet.preferredCornerRadius = r
+            sheet.invalidateDetents()
+        }
+        override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); dress() }
         override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); if presentingViewController == nil || view.window != nil { let f = left; left = nil; f?() } }
     }
     override func began(after old: Doing?) { if let old = old as? Presents { over = old.over }; asked = false }
@@ -27,11 +51,14 @@ final class Presents: Doing {
         guard let node, !asked, h.view.window != nil else { return }
         asked = true
         let shown = reading { now() }
-        if let over, over.id != shown?.id { self.over = nil; over.left = nil; over.presentingViewController?.dismiss(animated: true); gone?() }
+        if let over, over.id != shown?.id { self.over = nil; over.left = nil; let gone = gone; if let from = over.presentingViewController { from.dismiss(animated: true) { gone?() } } else { gone?() } }
         guard let shown else { return }
-        let env = node.env, off = off, tells: (inout EnvironmentValues) -> Void = { e in
+        let env = node.env, off = off, full = way == .full, tells: (inout EnvironmentValues) -> Void = { e in
             let (scheme, wide, tall) = (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass)
             e = env
+            // Where it comes from says nothing of what it is in.
+            for name in ["inList", "inStack", "inBar", "largeTitle", "onGlass"] { e[told: name] = nil }
+            e[told: "barTop"] = full ? nil : [CGFloat(16)]
             (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass, e.isPresented) = (scheme, wide, tall, true)
             e.dismiss = DismissAction { off() }
         }
@@ -42,11 +69,55 @@ final class Presents: Doing {
         c.modalPresentationStyle = way == .full ? .fullScreen : way == .popover ? .popover : .pageSheet
         c.left = { [weak self] in guard let self else { return }; self.over = nil; off(); self.gone?() }
         over = c
+        if way == .popover {
+            // On a phone it is a sheet, unless what is in it asks to stay what it is.
+            c.loadViewIfNeeded()
+            c.view.layoutIfNeeded()
+            let how = (c.view as? HostView)?.host.said(["presentationCompactAdaptation"])["presentationCompactAdaptation"]?[0] as? PresentationAdaptation
+            c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .fullScreen : .pageSheet
+            if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)) }
+        }
         from.present(c, animated: true)
+        c.dress()
     }
     override func ended() { if let over { self.over = nil; over.left = nil; over.presentingViewController?.dismiss(animated: false) } }
 }
+/// A popover stays one on a phone too.
+private final class Stays: NSObject, UIPopoverPresentationControllerDelegate {
+    static let own = Stays()
+    func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle { .none }
+}
+extension PresentationDetent {
+    @MainActor var uiKit: UISheetPresentationController.Detent {
+        let v = value
+        return switch own {
+        case 0: .medium()
+        case 1: .large()
+        case 2: .custom(identifier: .init("part \(v)")) { ($0.maximumDetentValue * v * 3).rounded() / 3 }
+        default: .custom(identifier: .init("high \(v)")) { _ in v }
+        }
+    }
+}
+extension Node {
+    /// The part of a view that it takes.
+    func reach(in v: UIView) -> CGRect {
+        var r = CGRect.null
+        for b in boxes { if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) } }
+        return r
+    }
+}
 extension Host {
+    /// What modifiers of these names say, the outermost of each; those in the rows of a list aren't asked.
+    func said(_ names: Set<String>) -> [String: [Any]] {
+        var out: [String: [Any]] = [:]
+        func look(_ n: Node) {
+            if let t = n as? any Told, names.contains(t.toldName), out[t.toldName] == nil { out[t.toldName] = t.toldValues }
+            if out.count == names.count || n is any Lazy { return }
+            n.kids.forEach(look)
+        }
+        look(root)
+        return out
+    }
     /// Who presents: the controller of these views, or the window's.
     var presenter: UIViewController? { controller ?? sequence(first: view as UIResponder) { $0.next }.lazy.compactMap { $0 as? UIViewController }.first(where: { _ in true }) ?? view.window?.rootViewController }
 }
@@ -72,6 +143,8 @@ final class Alerts: Doing {
         var all: [any Pressed] = []
         func look(_ n: Node) { if let p = n as? any Pressed { all.append(p) } else { n.kids.forEach(look) } }
         look(buttons!)
+        fields(buttons!).forEach { c.add($0.field) }
+        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.reach(in: h.view)) }
         for p in all {
             let name = p.boxes.flatMap { $0.spoken() }.compactMap(\.accessibilityLabel).joined(separator: " ")
             let a = UIAlertAction(title: name, style: p.role == .cancel ? .cancel : p.role == .destructive ? .destructive : .default) { [weak self] _ in self?.alert = nil; on.wrappedValue = false; p.fire() }
@@ -83,6 +156,8 @@ final class Alerts: Doing {
         alert = c
         from.present(c, animated: true)
     }
+    /// The fields among its views go into the question.
+    private func fields(_ n: Node) -> [FieldNode] { (n as? FieldNode).map { [$0] } ?? n.kids.flatMap(fields) }
     override func ended() { others.forEach { $0.end() }; if let alert { self.alert = nil; alert.presentingViewController?.dismiss(animated: false) } }
 }
 

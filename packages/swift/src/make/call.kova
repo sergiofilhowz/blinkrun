@@ -46,7 +46,8 @@ pub fn (m: mut Maker)->pass(out: mut List<u32>, v: Val) {
     }
 }
 
-fn (m: mut Maker)->emit_call(t: Target, args: own List<u32>, result: u32, throws: bool) Val {
+// `how`: `FUN_ASYNC`, `FUN_THROWS` and `FUN_STAYS` of what is called
+fn (m: mut Maker)->emit_call(t: Target, args: own List<u32>, result: u32, how: u32) Val {
     var out: Val = Val.nothing(result)
     let l: Layout = m->layout(result)
     var given = List<u32>.new()
@@ -85,16 +86,34 @@ fn (m: mut Maker)->emit_call(t: Target, args: own List<u32>, result: u32, throws
         }
         Tk.Runtime => i.imm = i64(t.cell)
     }
-    if throws {
+    if (how & lang::FUN_THROWS) != 0 {
         m->calm()
         i.dst = m->way_out()
+    }
+    let waits: bool = (how & lang::FUN_ASYNC) != 0
+    if waits {
+        i.cc = code::GOES
+        if (how & lang::FUN_STAYS) != 0 {
+            i.cc = code::STAYS
+        }
     }
     m.c->place(m.node)
     m.c->push(i)
     if result == m.ids.never {
         m.c->trap(code::TRAP_ENDED)
     }
+    if waits {
+        m->come_home()
+    }
     return out
+}
+
+fn (m: mut Maker)->how_of(decl: u32, type: u32) u32 {
+    let flags: u32 = m.w.types.at(type).a & (lang::FUN_THROWS | lang::FUN_ASYNC)
+    if (flags & lang::FUN_ASYNC) != 0 && m.w->home_of(decl) == lang::Home.Caller {
+        return flags | lang::FUN_STAYS
+    }
+    return flags
 }
 
 // A function of the runtime, with words; what it gives in `count` words.
@@ -182,6 +201,15 @@ pub fn is_static(d: lang::Decl) bool {
 // types, `self` the value, or the place of it where it may be changed.
 pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     let d: lang::Decl = m.w.decl(r.decl)
+    let way: u8 = m->crossing(r.decl)
+    if way != 0 {
+        m->hop(way, 0)
+        m.awaiting = false
+        let v: Val = m->steady(m->call(r, own args, self))
+        m.awaiting = true
+        m->come_home()
+        return v
+    }
     if m.is_open_self(r.decl, r.self_type) {
         return m->call_unknown(r, own args, self, Ik.Body)
     }
@@ -231,7 +259,7 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
         _ => {}
     }
     let result: u32 = m.w.types.result(type)
-    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    let how: u32 = m->how_of(r.decl, type)
     let native: String = m.native_of(d.mods)
     if native.len() > 0 {
         return m->finish_call(m->native(native, r, args, self, result), r.mark)
@@ -245,7 +273,7 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
             list->push(m->local_context(r.decl))
             let id: u32 = m->instance(Key.of(Ik.Body, r.decl, r.pack))
             let t = Target{ kind: Tk.Entry, at: id, cell: 0, word: 0 }
-            return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+            return m->finish_call(m->emit_call(t, own list, result, how), r.mark)
         }
     }
     var kind: Ik = Ik.Body
@@ -253,7 +281,7 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
         kind = Ik.Getter
     }
     if !r.above && m->may_be_overridden(r.decl) {
-        return m->call_overridden(r, own args, self, result, throws, kind)
+        return m->call_overridden(r, own args, self, result, how, kind)
     }
     if m->is_inlined(r.decl) {
         return m->expand(r, args, self, result, kind)
@@ -266,7 +294,7 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     var key: Key = Key.of(kind, r.decl, r.pack)
     key.type = m.self_key(r.self_type)
     let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
-    return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+    return m->finish_call(m->emit_call(t, own list, result, how), r.mark)
 }
 
 // A member of a class above it is made for the class that has it.
@@ -334,7 +362,7 @@ fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u
     if (d.flags & lang::D_SYNTHETIC) != 0 && !m.is_class(r.self_type) {
         return m->join_fields(r, args)
     }
-    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    let how: u32 = m->how_of(r.decl, type)
     var list = List<u32>.new()
     if m.is_class(r.self_type) {
         for a in args {
@@ -345,14 +373,14 @@ fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u
             var key: Key = Key.of(Ik.New, r.decl, r.pack)
             key.type = r.self_type
             let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
-            return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+            return m->finish_call(m->emit_call(t, own list, result, how), r.mark)
         }
         // `type(of: x).init()`
         let q: u32 = m->question(
             Question{ kind: Qk.New, decl: r.decl, pack: r.pack, type: r.self_type },
         )
         let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: self.v[0] }
-        return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+        return m->finish_call(m->emit_call(t, own list, result, how), r.mark)
     }
     if m->is_inlined(r.decl) {
         return m->expand(r, args, Val.nothing(lang::T_VOID), result, Ik.Body)
@@ -363,7 +391,7 @@ fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u
     var key: Key = Key.of(Ik.Body, r.decl, r.pack)
     key.type = r.self_type
     let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
-    return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+    return m->finish_call(m->emit_call(t, own list, result, how), r.mark)
 }
 
 // The `init` that nobody wrote: each field gets what is given, or its own first value.
@@ -401,6 +429,16 @@ fn (m: mut Maker)->join_fields(r: Request, args: []Val) Val {
 // What a field is kept as, made of the value that the `init` was given for it.
 fn (m: mut Maker)->field_from(f: FieldAt, v: Val, r: Request) Val {
     let d: lang::Decl = m.w.decl(f.decl)
+    if v.type != f.type && m.kind_of(v.type) == lang::Kd.Function {
+        var kept: u32 = f.type
+        if m.kind_of(kept) == lang::Kd.Stored {
+            kept = m.w.types.at(kept).a
+        }
+        if m.w.types.result(v.type) == kept {
+            // `@ViewBuilder let content: V`
+            return m->to_kept(m->call_value(v, List<Val>.new(), r.mark), f.type)
+        }
+    }
     if (d.flags & lang::D_WRAPPED) != 0 && v.type != f.type {
         // `@State var x: Int`, given an `Int`
         return m->wrap_value(f.decl, f.type, r.self_type, v)
@@ -553,8 +591,8 @@ fn (m: mut Maker)->call_open(r: Request, args: own List<Val>, self: Val) Val {
     )
     let bare: u32 = m.c->operate(code::Op.And, code::AS_64, word, m.c->number(-2), 0)
     let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: bare }
-    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
-    let v: Val = m->emit_call(t, own list, m.w.types.result(type), throws)
+    let how: u32 = m->how_of(r.decl, type)
+    let v: Val = m->emit_call(t, own list, m.w.types.result(type), how)
     return m->finish_call(v, r.mark)
 }
 
@@ -567,7 +605,7 @@ fn (m: mut Maker)->call_unknown(r: Request, args: own List<Val>, self: Val, kind
     let d: lang::Decl = m.w.decl(r.decl)
     let type: u32 = m->type_by_any(r.decl, r.pack, r.self_type)
     let result: u32 = m.w.types.result(type)
-    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    let how: u32 = m->how_of(r.decl, type)
     var ask: Qk = Qk.Witness
     if kind == Ik.Getter || d.kind == lang::Dk.Subscript {
         ask = Qk.WitnessGetter
@@ -576,7 +614,7 @@ fn (m: mut Maker)->call_unknown(r: Request, args: own List<Val>, self: Val, kind
     for a in args {
         m->pass(mut list, a)
     }
-    return m->finish_call(m->ask_any(ask, r, own list, self, result, throws), r.mark)
+    return m->finish_call(m->ask_any(ask, r, own list, self, result, how), r.mark)
 }
 
 // Calls what an `any`, or the type that is in it, has for a requirement.
@@ -586,7 +624,7 @@ fn (m: mut Maker)->ask_any(
     args: own List<u32>,
     self: Val,
     result: u32,
-    throws: bool,
+    how: u32,
 ) Val {
     var list: List<u32> = own args
     let q: u32 = m->question(Question{ kind: ask, decl: r.decl, pack: r.pack, type: r.self_type })
@@ -595,9 +633,11 @@ fn (m: mut Maker)->ask_any(
         let one: Val = m->loaded(self)
         word = one.v[0]
         list->push(word)
-    } else if self.form == Vf.Memory && m.is_changing(r.decl, ask) {
-        word = m.c->load(code::AS_64, self.base, self.at + 8)
-        list->push(m->address_of(self))
+    } else if m.is_changing(r.decl, ask) {
+        // The place of it is what it takes, also where it is an object in a name that stays.
+        let at: Val = m->in_memory(self)
+        word = m.c->load(code::AS_64, at.base, at.at + 8)
+        list->push(m->address_of(at))
     } else {
         let one: Val = m->loaded(self)
         word = one.v[1]
@@ -605,7 +645,7 @@ fn (m: mut Maker)->ask_any(
     }
     let bare: u32 = m.c->operate(code::Op.And, code::AS_64, word, m.c->number(-2), 0)
     let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: bare }
-    return m->emit_call(t, own list, result, throws)
+    return m->emit_call(t, own list, result, how)
 }
 
 // Whether a member changes the value it is of.
@@ -627,7 +667,7 @@ fn (m: mut Maker)->call_overridden(
     args: own List<Val>,
     self: Val,
     result: u32,
-    throws: bool,
+    how: u32,
     kind: Ik,
 ) Val {
     var ask: Qk = Qk.Method
@@ -648,7 +688,7 @@ fn (m: mut Maker)->call_overridden(
     }
     let q: u32 = m->question(Question{ kind: ask, decl: r.decl, pack: r.pack, type: r.self_type })
     let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: word }
-    return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+    return m->finish_call(m->emit_call(t, own list, result, how), r.mark)
 }
 
 // Whether a class below the one that has a member may have its own.
@@ -711,7 +751,7 @@ fn (m: mut Maker)->is_inlined(decl: u32) bool {
 
 fn (m: mut Maker)->wants_inline(decl: u32) bool {
     let d: lang::Decl = m.w.decl(decl)
-    if (d.flags & (lang::D_SYNTHETIC | lang::D_LOCAL)) != 0 || d.node == 0 {
+    if (d.flags & (lang::D_SYNTHETIC | lang::D_LOCAL | lang::D_ASYNC)) != 0 || d.node == 0 {
         return false
     }
     if m.w.has_attribute(d.mods, lang::W_X_TRANSPARENT) {

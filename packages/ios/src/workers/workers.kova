@@ -1,0 +1,118 @@
+import c
+import std
+import std::ptr
+
+// Copies of this program that go on with all that it has read: a worker begins in less than a
+// millisecond, and shares the memory of what it doesn't change.
+
+pub struct Worker {
+    pid: i32,
+    events: i32,
+    output: i32,
+}
+
+pub enum Begun {
+    // For the one who started it
+    Here {
+        worker: Worker,
+    },
+    // For the worker: the file that it tells by
+    There {
+        tell: i32,
+    },
+    None,
+}
+
+// How a worker ended
+pub struct End {
+    // Its exit code, or 256 and the signal that ended it
+    pub code: i32,
+    pub cpu: std::Duration,
+    // The most memory that it had, in KB
+    pub memory: i64,
+}
+
+// Starts a worker in a folder of its own. Nothing may be left to write in what the two share.
+#c(never_blocks)
+pub fn begin(folder: String) Begun {
+    let text: ?ptr::CString = ptr::CString.from(folder.clone())
+    if text == null {
+        return Begun.None
+    }
+    var w = c::ios_worker.zero()
+    match c::ios_begin(mut w, text) {
+        1 => return Begun.Here{ worker: Worker{ pid: w.pid, events: w.events, output: w.output } }
+        0 => return Begun.There{ tell: w.events }
+        _ => return Begun.None
+    }
+}
+
+const MOST: usize = 1 << 16
+
+// Adds what there is to read, and says whether the end was reached.
+#c(never_blocks)
+fn read_from(file: i32, out: mut List<u8>) bool {
+    var some: List<u8> = List<u8>.filled(MOST, 0)
+    for {
+        let n: i64 = c::ios_read(file, mut some, MOST)
+        if n <= 0 {
+            return n == 0
+        }
+        out->append(some[..<usize(n)])
+    }
+}
+
+pub fn (w: Worker).read_events(out: mut List<u8>) bool {
+    return read_from(w.events, mut out)
+}
+
+pub fn (w: Worker).read_output(out: mut List<u8>) bool {
+    return read_from(w.output, mut out)
+}
+
+// Waits until one of them has told something, has ended, or so long.
+#c(never_blocks)
+pub fn wait(all: []Worker, ms: i32) {
+    var files = List<i32>.new()
+    for one in all {
+        files->push(one.events)
+        files->push(one.output)
+    }
+    c::ios_wait(files, files.len(), ms)
+}
+
+#c(never_blocks)
+pub fn (w: Worker).kill() {
+    c::ios_kill(w.pid)
+}
+
+// Waits for the end of one whose files have ended, and lets its files go.
+#c(never_blocks)
+pub fn (w: Worker).end() End {
+    c::ios_close(w.events)
+    c::ios_close(w.output)
+    var ms: i64 = 0
+    var memory: i64 = 0
+    let code: i32 = c::ios_ended(w.pid, mut ms, mut memory)
+    return End{ code: code, cpu: 1ms * ms, memory: memory }
+}
+
+#c(never_blocks)
+pub fn leave(code: i32) {
+    c::ios_exit(code)
+}
+
+#c(never_blocks)
+pub fn listen() {
+    c::ios_listen()
+}
+
+#c(never_blocks)
+pub fn stopped() bool {
+    return c::ios_stopped() != 0
+}
+
+#c(never_blocks)
+pub fn own_id() i32 {
+    return c::ios_own_id()
+}

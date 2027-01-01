@@ -441,7 +441,7 @@ fn (p: mut Parser)->condition_one(i: usize) Answer {
         // `$Embedded`: a feature
         end = p.word_end(at + 1)
         let feature: u32 = p->intern_range(at + 1, end)
-        return Answer{ at: end, yes: p.config.features.contains(feature) }
+        return Answer{ at: end, yes: p.config.is_set(p.config.features, feature, at) }
     }
     if end == at {
         p->fail(u32(at), "a condition of #if")
@@ -453,12 +453,17 @@ fn (p: mut Parser)->condition_one(i: usize) Answer {
         if word == W_TRUE {
             return Answer{ at: end, yes: true }
         }
-        return Answer{ at: end, yes: p.config.flags.contains(word) }
+        return Answer{ at: end, yes: p.config.is_set(p.config.flags, word, at) }
     }
     let from: usize = p.past_blanks(open + 1)
     let past: usize = p.past_group(open)
     if word == W_SWIFT || word == W_COMPILER || word == W_X_COMPILER_VERSION {
-        return Answer{ at: past, yes: p.version_holds(from) }
+        var version: [2]u32 = [6, 4]
+        let own_one: usize = p.config.more_at(at)
+        if word == W_SWIFT && own_one > 0 {
+            version = p.config.more[own_one - 1].language
+        }
+        return Answer{ at: past, yes: p.version_holds(from, version) }
     }
     let name: u32 = p->intern_range(from, p.word_end(from))
     var yes = false
@@ -471,14 +476,14 @@ fn (p: mut Parser)->condition_one(i: usize) Answer {
         W_X_POINTER_BIT_WIDTH,
         W_OBJECT_FORMAT => yes = p.config.target.contains(name)
         W_CAN_IMPORT => yes = p.config.modules.contains(name)
-        W_HAS_FEATURE, W_HAS_ATTRIBUTE => yes = p.config.features.contains(name)
+        W_HAS_FEATURE, W_HAS_ATTRIBUTE => yes = p.config.is_set(p.config.features, name, at)
         _ => p->fail(u32(at), "a condition of #if that is known")
     }
     return Answer{ at: past, yes: yes }
 }
 
-// `>=6.0` or `<6.0`, as Swift 6.4 answers.
-fn (p: Parser).version_holds(i: usize) bool {
+// `>=6.0` or `<6.0`, for what has that version.
+fn (p: Parser).version_holds(i: usize, version: [2]u32) bool {
     let less: bool = p.byte(i) == '<'
     var at: usize = i + 1
     if p.byte(at) == '=' {
@@ -500,7 +505,7 @@ fn (p: Parser).version_holds(i: usize) bool {
         }
         at += 1
     }
-    let reached: bool = parts[0] < 6 || (parts[0] == 6 && parts[1] <= 4)
+    let reached: bool = parts[0] < version[0] || (parts[0] == version[0] && parts[1] <= version[1])
     return reached != less
 }
 

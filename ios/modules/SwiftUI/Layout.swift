@@ -5,7 +5,6 @@ public struct ProposedViewSize: Equatable, Sendable {
     public static let zero = Self(width: 0, height: 0), unspecified = Self(width: nil, height: nil), infinity = Self(width: .infinity, height: .infinity)
     public func replacingUnspecifiedDimensions(by s: CGSize = CGSize(width: 10, height: 10)) -> CGSize { CGSize(width: width ?? s.width, height: height ?? s.height) }
 }
-public struct ViewSpacing: Sendable { public init() {}; public static let zero = Self(); public func distance(to: ViewSpacing, along: Axis) -> CGFloat { 8 }; public mutating func formUnion(_ o: ViewSpacing, edges: Edge.Set = .all) {}; public func union(_ o: ViewSpacing, edges: Edge.Set = .all) -> ViewSpacing { self } }
 public protocol LayoutValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// One of the views that a layout places. The tree will answer for it.
 @MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func dimensions(_ p: ProposedViewSize) -> ViewDimensions; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get } }
@@ -38,7 +37,7 @@ public protocol Layout: Animatable {
 extension Layout {
     public static var layoutProperties: LayoutProperties { LayoutProperties() }
     public func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = makeCache(subviews: subviews) }
-    public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { ViewSpacing() }
+    public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { .over(subviews.map(\.spacing)) }
     public func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { nil }
     public func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { nil }
     public func callAsFunction<V: View>(@ViewBuilder _ content: () -> V) -> some View { LaidOut(layout: self, content: content()) }
@@ -150,10 +149,33 @@ public struct ScrollGeometry: Equatable, Sendable {
 }
 public struct ScrollPhaseChangeContext { public let geometry: ScrollGeometry; public var velocity: CGVector? }
 public struct ScrollTarget: Hashable, Sendable { public var rect: CGRect, anchor: UnitPoint?; public init(rect: CGRect, anchor: UnitPoint? = nil) { (self.rect, self.anchor) = (rect, anchor) }; public func hash(into h: inout Hasher) { h.combine(rect.minX); h.combine(rect.minY); h.combine(anchor) } }
-@dynamicMemberLookup public struct ScrollTargetBehaviorContext { public let originalTarget: ScrollTarget, velocity: CGVector, contentSize: CGSize, containerSize: CGSize, axes: Axis.Set; public subscript<T>(dynamicMember p: KeyPath<EnvironmentValues, T>) -> T { EnvironmentValues()[keyPath: p] } }
+@dynamicMemberLookup public struct ScrollTargetBehaviorContext { public let originalTarget: ScrollTarget, velocity: CGVector, contentSize: CGSize, containerSize: CGSize, axes: Axis.Set; let env: EnvironmentValues; public subscript<T>(dynamicMember p: KeyPath<EnvironmentValues, T>) -> T { env[keyPath: p] } }
 public protocol ScrollTargetBehavior { typealias TargetContext = ScrollTargetBehaviorContext; func updateTarget(_ t: inout ScrollTarget, context: TargetContext) }
-public struct PagingScrollTargetBehavior: ScrollTargetBehavior { public init() {}; public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { unready("scrolling by pages") as Void } }
-public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public struct LimitBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), alwaysByOne = Self(own: 2), alwaysByFew = Self(own: 3), never = Self(own: 4) }; let limit: LimitBehavior; public init(limitBehavior: LimitBehavior = .automatic) { limit = limitBehavior }; public init(limitBehavior: LimitBehavior = .automatic, anchor: UnitPoint?) { limit = limitBehavior }; public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { unready("scrolling by views") as Void } }
+public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
+    public init() {}
+    /// The page that it goes towards, which is at most the next one.
+    public func updateTarget(_ t: inout ScrollTarget, context c: TargetContext) {
+        func page(_ now: CGFloat, _ to: CGFloat, _ room: CGFloat) -> CGFloat { let n = now / room; return room * max(n.rounded(.down), min((to / room).rounded(), n.rounded(.up))) }
+        if c.axes.contains(.horizontal), c.containerSize.width > 0 { t.rect.origin.x = page(c.originalTarget.rect.minX, t.rect.minX, c.containerSize.width) }
+        if c.axes.contains(.vertical), c.containerSize.height > 0 { t.rect.origin.y = page(c.originalTarget.rect.minY, t.rect.minY, c.containerSize.height) }
+    }
+}
+public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public struct LimitBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), alwaysByOne = Self(own: 2), alwaysByFew = Self(own: 3), never = Self(own: 4) }; let limit: LimitBehavior; public init(limitBehavior: LimitBehavior = .automatic) { limit = limitBehavior }; public init(limitBehavior: LimitBehavior = .automatic, anchor: UnitPoint?) { limit = limitBehavior }
+    /// The scroll view that asks knows where its targets are.
+    @MainActor static var aligns: (() -> [CGPoint])?
+    /// To the start of the target that starts nearest to where it would go; if there is a limit, no more targets away than that.
+    public func updateTarget(_ t: inout ScrollTarget, context c: TargetContext) {
+        let to = t.rect.origin, all = MainActor.assumeIsolated { Self.aligns?() ?? [] }, across = c.axes.contains(.horizontal)
+        func far(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(across ? a.x - b.x : 0, c.axes.contains(.vertical) ? a.y - b.y : 0) }
+        func nearest(_ p: CGPoint) -> Int? { all.indices.min { far(all[$0], p) < far(all[$1], p) } }
+        guard var i = nearest(to) else { return }
+        if limit.own == 1 || limit.own == 2 || limit.own == 3, let from = nearest(c.originalTarget.rect.origin) {
+            let most = limit.own == 2 ? 1 : max(1, all.filter { across ? $0.x >= 0 && $0.x < c.containerSize.width : $0.y >= 0 && $0.y < c.containerSize.height }.count)
+            i = max(from - most, min(i, from + most))
+        }
+        t.rect.origin = all[i]
+    }
+}
 extension ScrollTargetBehavior where Self == PagingScrollTargetBehavior { public static var paging: Self { Self() } }
 extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior { public static var viewAligned: Self { Self() }; public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior) -> Self { Self(limitBehavior: limitBehavior) }; public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior = .automatic, anchor: UnitPoint?) -> Self { Self(limitBehavior: limitBehavior, anchor: anchor) } }
 public struct ScrollBounceBehavior: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), basedOnSize = Self(own: 2) }

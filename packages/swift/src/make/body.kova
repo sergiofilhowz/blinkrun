@@ -24,6 +24,7 @@ fn (m: mut Maker)->begin() {
     )
     m.top = 0
     m.at = 0
+    m.awaiting = false
     m.pads->clear()
     m.placed->clear()
     m.loops->clear()
@@ -40,6 +41,24 @@ fn (m: mut Maker)->begin() {
 }
 
 pub fn (m: mut Maker)->make(id: u32) {
+    let before: usize = m.problems.len()
+    m->make_code(id)
+    let decl: u32 = m.insts[usize(id)].key.decl
+    var text: String = (m.wrong.get(decl) ?? "").clone()
+    if text.len() == 0 && m.problems.len() > before {
+        text = m.problems[before].clone()
+    }
+    if text.len() > 0 {
+        // What isn't understood isn't done in part.
+        m->begin()
+        m->push_frame(0, lang::NO_GENERICS, m->empty_pack(), lang::T_VOID)
+        m.frames[0].inst = id
+        m->entry([])
+        m->unready(text)
+    }
+}
+
+fn (m: mut Maker)->make_code(id: u32) {
     m->begin()
     let key: Key = m.insts[usize(id)].key
     match key.kind {
@@ -258,6 +277,9 @@ fn (m: mut Maker)->make_member(id: u32, key: Key) {
         list->push(context)
     }
     m->entry(list)
+    if (d.flags & lang::D_ASYNC) != 0 {
+        m->begin_async()
+    }
     if context != 0 {
         m.frames[frame].context = context
         m->open_context(d.node, context)
@@ -586,6 +608,9 @@ fn (m: mut Maker)->make_init(key: Key, self_type: u32) {
         let out: Val = m->take_result(mut list, result)
         let args: List<Val> = m->take_params(mut list, type)
         m->entry(list)
+        if (d.flags & lang::D_ASYNC) != 0 {
+            m->begin_async()
+        }
         m->bind_params(key.decl, args)
         m.frames[m.at].result = result
         m.frames[m.at].out = out
@@ -596,6 +621,9 @@ fn (m: mut Maker)->make_init(key: Key, self_type: u32) {
     let args: List<Val> = m->take_params(mut list, type)
     let self: Val = m->take_param(mut list, self_type, false)
     m->entry(list)
+    if (d.flags & lang::D_ASYNC) != 0 {
+        m->begin_async()
+    }
     if (d.flags & lang::D_SYNTHETIC) == 0 {
         m->bind_params(key.decl, args)
     }
@@ -1065,7 +1093,7 @@ fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val, whole: u32) u3
         }
     }
     let type: u32 = m->type_of_decl(r.decl, r.pack, own_type)
-    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    let how: u32 = m->how_of(r.decl, type)
     var all = List<Val>.new()
     all->append(args)
     for k in args.len()..<m.w.types.arity(type) {
@@ -1081,7 +1109,7 @@ fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val, whole: u32) u3
         result = m.ids.truth
     }
     let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
-    let v: Val = m->emit_call(t, own list, result, throws)
+    let v: Val = m->emit_call(t, own list, result, how)
     return v.v[0]
 }
 
@@ -1303,6 +1331,15 @@ fn (m: mut Maker)->make_walk(id: u32, key: Key) {
     m.c->give([])
 }
 
+// A function that only calls another one, and waits for it if it is `async`
+fn (m: mut Maker)->pass_on(waits: bool) {
+    if waits {
+        m.frames[m.at].home = lang::Home.Caller
+        m->begin_async()
+        m.awaiting = true
+    }
+}
+
 // ---- closures ----
 
 fn (m: mut Maker)->make_closure(id: u32, key: Key) {
@@ -1319,11 +1356,16 @@ fn (m: mut Maker)->make_closure(id: u32, key: Key) {
     let context: u32 = m.c->variable(code::AS_64)
     list->push(context)
     m->entry(list)
+    m.frames[frame].home = m.homes.get(key.node) ?? lang::Home.Anywhere
+    if (m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0 {
+        m->begin_async()
+    }
     m->open_context(key.node, context)
     m.frames[frame].result = result
     m.frames[frame].out = out
     m.frames[frame].exit = m.c->label()
     if key.kind == Ik.Later {
+        m.awaiting = m.frames[frame].awaits
         let v: Val = m->take(m->expr_to(key.node, result))
         m->close(0)
         m->give(v, out)
@@ -1345,6 +1387,7 @@ fn (m: mut Maker)->make_plain(id: u32, key: Key) {
     let context: u32 = m.c->variable(code::AS_64)
     list->push(context)
     m->entry(list)
+    m->pass_on((m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0)
     if key.kind == Ik.Held {
         let held: Val = Val.memory(key.type, context, i64(m->box_at(key.type)))
         m->give(m->take(held.shaken()), out)
@@ -1404,6 +1447,7 @@ fn (m: mut Maker)->make_convert(id: u32, key: Key) {
     let context: u32 = m.c->variable(code::AS_64)
     list->push(context)
     m->entry(list)
+    m->pass_on((m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0)
     let f: Val = m->loaded(Val.memory(key.type, context, i64(m->box_at(key.type))))
     var args = List<Val>.new()
     let arity: usize = m.w.types.arity(key.type)
@@ -1543,6 +1587,7 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
         held = m->take_param(mut list, any, changes)
     }
     m->entry(list)
+    m->pass_on((d.flags & lang::D_ASYNC) != 0)
     for i in 0..<args.len() {
         let to: u32 = args[i].node
         if !args[i].place && args[i].type != to {
@@ -1622,6 +1667,7 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
         self = m->take_param(mut list, key.b, m->by_place(key.decl, Ik.Body, 0, key.b))
     }
     m->entry(list)
+    m->pass_on((d.flags & lang::D_ASYNC) != 0)
     var changed = List<usize>.new()
     let given: List<Val> = args.clone()
     for i in 0..<args.len() {
@@ -1723,13 +1769,26 @@ fn (m: mut Maker)->make_initial(id: u32, key: Key) {
 }
 
 // The program itself: the statements of its main file.
+//
+// Where they wait for something they are a task, `b`: 1, that the main thread goes on beside.
 fn (m: mut Maker)->make_main(id: u32, key: Key) {
     m->push_frame(key.decl, lang::NO_GENERICS, m->empty_pack(), 0)
     m.frames[0].inst = id
     m.frames[0].exit = m.c->label()
-    m->entry([])
     let block: u32 = m.w.decl(key.decl).node
     let list: u32 = m.w.node(block).a
+    if key.b == 0 && m.w.waits(list) {
+        m->entry([])
+        m->serve(key)
+        return
+    }
+    if key.b == 1 {
+        m->entry([m.c->variable(code::AS_64)])
+        m.frames[0].home = lang::Home.Main
+        m->begin_async()
+    } else {
+        m->entry([])
+    }
     var all = List<u32>.new()
     for node in m.w.p.tree.items(list) {
         if m.w.node(node).kind == lang::Nk.Var {
@@ -1777,6 +1836,38 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
     }
     m->close(0)
     m.c->give([])
+}
+
+fn (m: mut Maker)->serve(key: Key) {
+    var of: u32 = 0
+    for i in 0..<m.w.modules.len() {
+        let found: u32 = m.w.global_named(u32(i), lang::W_X_SERVE_MAIN)
+        if found != 0 && (of == 0 || u32(i) != m.w.core_module()) {
+            of = found
+        }
+    }
+    var body: Key = key
+    body.b = 1
+    let whole: u32 = m.w->type_of(of)
+    let type: u32 = m.w.types.param(whole, 0)
+    let id: usize = usize(m->instance(body))
+    let at: u32 = m.c->number(i64(m.entries[id]))
+    var args = List<Val>.new()
+    args->push(Val.words(type, [at, m.c->number(0)]))
+    m->call(Request.of(of, m->empty_pack(), 0, m.mark()), own args, Val.nothing(lang::T_VOID))
+    m.c->give([])
+}
+
+// Whether what an instance is made of belongs to the main thread.
+pub fn (m: mut Maker)->is_for_main(key: Key) bool {
+    match key.kind {
+        Ik.Closure, Ik.Later => {
+            return (m.homes.get(key.node) ?? lang::Home.Anywhere) == lang::Home.Main
+        }
+        Ik.Body, Ik.Plain, Ik.Bound => return m.w->home_of(key.decl) == lang::Home.Main
+        Ik.Main => return true
+        _ => return false
+    }
 }
 
 // ---- types while running ----

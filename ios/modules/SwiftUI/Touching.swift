@@ -184,6 +184,8 @@ extension Box {
             }
         }
         if let s = self as? ScrollNode.ScrollBox { return s.frame.contains(p) || (s.node as? ScrollNode)?.scroll?.frame.contains(p) == true ? s : nil }
+        // A button in a bar is all of its room.
+        if let s = self as? ScreenBox, let c = s.cell(at: p) { return c.hit(CGPoint(x: c.frame.midX, y: c.frame.midY), e) }
         switch self {
         case is TextBox, is PictureBox: return frame.contains(p) ? self : nil
         case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
@@ -221,7 +223,8 @@ extension Box {
             // Where the button is now: it may have moved from under the finger, or be gone.
             let near = p.host?.shows(p) != false && (p.boxes.first ?? b).frame.insetBy(dx: -40, dy: -40).contains(at.at)
             switch at.phase {
-            case .down, .moved: p.press(near); return .waiting
+            case .down: p.lift.at = at.at; p.press(near); return .waiting
+            case .moved: p.press(near); return .waiting
             case .up: p.press(false); if near { p.fire(); return .done }; return .failed
             case .cancelled: p.press(false); return .failed
             case .waited: return .waiting
@@ -258,6 +261,13 @@ extension Box {
                     usual.append(spatial(there))
                 }
                 else if let f = m.values.last as? () -> Void { usual.append(rival(TapGesture(count: count).onEnded { f() }, "")) }
+            case "contextMenu":
+                let own = m.values[0] as! any View
+                if m.values.count > 1 { unready("the preview of a menu that an app makes") as Void }
+                usual.append(rival(LongPressGesture(minimumDuration: 0.5).onEnded { [weak m] _ in
+                    guard let n = m?.node else { return }
+                    n.open(own, lift: { [weak n] list, scale in for one in n?.boxes ?? [] { one.write(Pen(list: list, scale: scale)) } })
+                }, ""))
             case "onLongPressGesture":
                 let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
                 let r = rival(LongPressGesture(minimumDuration: m.values[0] as! Double, maximumDistance: m.values[1] as! CGFloat).onChanged { _ in pressing?(true) }.onEnded { _ in f(); pressing?(false) }, "")

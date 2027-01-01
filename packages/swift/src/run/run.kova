@@ -75,7 +75,6 @@ pub fn Runner.new(w: own lang::Program) Runner {
     }
     raw::be_here(shared)
     take_heap()
-    set_kept(SEED, raw::chance())
     let room: u64 = raw::pages(CODE_BYTES + DATA_BYTES + DOOR_BYTES, true)
     if room == 0 {
         panic("there is no memory for the program's code")
@@ -84,13 +83,21 @@ pub fn Runner.new(w: own lang::Program) Runner {
     let ways: Ways = make_ways(mut next)
     var b = Builder{
         c: code::Code.new(),
-        e: code::Emitter.new(code::Stubs{ trap: ways.trap, release: 0, dispatch: 0 }),
+        e: code::Emitter.new(
+            code::Stubs{ trap: ways.trap, release: 0, dispatch: 0, current_at: 0, main_at: 0 },
+        ),
         at: next,
     }
     let heap: Heap = b->make_heap()
     next = b.at
     let release: u64 = make_release(mut next, heap.release)
-    let stubs = code::Stubs{ trap: ways.trap, release: release, dispatch: ways.dispatch }
+    let stubs = code::Stubs{
+        trap: ways.trap,
+        release: release,
+        dispatch: ways.dispatch,
+        current_at: shared + CURRENT,
+        main_at: shared + MAIN_AT,
+    }
     b.e = code::Emitter.new(stubs)
     b.at = next
     let begin: u64 = b->make_begin()
@@ -131,6 +138,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
         messages: Map<String, u64>.new(),
     }
     r.m.make_stub = ways.make
+    r.m.current_at = shared + CURRENT
+    r.m.main_at = shared + MAIN_AT
     // A little stack for the one step from there to here
     let spare: u64 = raw::pages(65536, false)
     set_kept(WATCHED + 16, ways.wrong)
@@ -218,6 +227,15 @@ c fn co_serial(_: u64) u64 {
     return kept(SERIAL)
 }
 
+c fn main_at(_: u64) u64 {
+    return kept(MAIN_AT)
+}
+
+c fn set_main_at(stack: u64) u64 {
+    set_kept(MAIN_AT, stack)
+    return 0
+}
+
 // The job is kept by who set it, for as long as it is here.
 c fn co_job(_: u64) u64 {
     let job: u64 = kept(JOB)
@@ -233,7 +251,7 @@ c fn co_set_job(job: u64) u64 {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [32]String = [
+const ASKS: [33]String = [
     "trap",
     "unready",
     "try_failed",
@@ -266,6 +284,7 @@ const ASKS: [32]String = [
     "rt.flush",
     "rt.exit",
     "rt.given",
+    "rt.is_main",
 ]
 
 fn (r: mut Runner)->name_functions() {
@@ -315,6 +334,8 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.reflect_kind", raw::at2(reflect_kind))
     r->name("rt.co_current", raw::at1(co_current))
     r->name("rt.co_serial", raw::at1(co_serial))
+    r->name("rt.main_at", raw::at1(main_at))
+    r->name("rt.set_main_at", raw::at1(set_main_at))
     r->name("rt.co_job", raw::at1(co_job))
     r->name("rt.co_set_job", raw::at1(co_set_job))
     for i, name in ASKS {
@@ -379,6 +400,8 @@ fn asked(i: u64) u64 {
 
 // Runs the program's main file until it ends, and gives what the process is to end with.
 pub fn (r: mut Runner)->run_main(io: std::Io) u8!std::IoError {
+    // Here and not before: a program may be forked from one that has only read its text.
+    set_kept(SEED, raw::chance())
     let main: u32 = r.m.w->main_function()
     if main == 0 {
         panic("the program has no main file")
@@ -395,6 +418,7 @@ pub fn (r: mut Runner)->run_main(io: std::Io) u8!std::IoError {
     let id: u32 = r.m->instance(make::Key.of(make::Ik.Main, main, 0))
     let at: u64 = r->make(id)
     r->new_stack(MAIN_STACK, at, 0)
+    set_kept(MAIN_AT, 1)
     r.go_to(1)
     for !r.over {
         raw::enter(r.ways.enter, raw::here(), 0)
@@ -518,6 +542,7 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             r.ready->push(u32(kept(CURRENT)))
             try r->go_on(io)
         }
+        "rt.is_main" => return u64(r->is_main(asked(0), asked(1)))
         "rt.flush" => try r->flush(io)
         "rt.exit" => {
             try r->flush(io)
@@ -616,6 +641,30 @@ fn (r: Runner).node_at(at: u64) u32 {
         node = r.marks[i].node
     }
     return node
+}
+
+// Whether a function, `at` its code and with what it holds, belongs to the main thread.
+fn (r: mut Runner)->is_main(at: u64, held: u64) bool {
+    var to: u64 = at
+    if raw::get8(at) == 0xE9 && r.made_at(at) == null {
+        // A door that leads to what was made since
+        to = u64.wrap(i64.wrap(at) + 5 + i64(i32.wrap(i64(raw::get32(at + 1)))))
+    }
+    var id: u32 = 0
+    let k: ?usize = r.made_at(to)
+    if k != null {
+        id = r.made[k].id
+    } else if raw::get8(at) == 0x41 {
+        id = raw::get32(at + 2)
+    } else {
+        return false
+    }
+    let key: make::Key = r.m.insts[usize(id)].key
+    if key.kind == make::Ik.Convert && held != 0 {
+        let of: u64 = held + u64(r.m->box_at(key.type))
+        return r.m.w.is_for_main(key.type) || r->is_main(raw::get64(of), raw::get64(of + 8))
+    }
+    return r.m->is_for_main(key)
 }
 
 fn (r: Runner).made_at(at: u64) ?usize {

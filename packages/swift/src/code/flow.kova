@@ -469,6 +469,63 @@ fn (f: mut Flow)->mark_reached(c: Code) {
     }
 }
 
+// ---- the main thread ----
+
+// Whether it matters on which thread this is, given whether it matters for what follows.
+fn (i: Ins).minds_thread(after: bool) bool {
+    match i.op {
+        Op.Hop => return false
+        Op.Call, Op.CallTo, Op.CallCell => return i.cc != GOES
+        Op.CallC => return true
+        Op.Load, Op.Store, Op.StoreConst, Op.Clear => return after || (i.a & SLOT) == 0
+        Op.Copy => return after || (i.a & SLOT) == 0 || (i.b & SLOT) == 0
+        _ => return after
+    }
+}
+
+// Who goes to a thread and does nothing there doesn't go.
+fn (f: mut Flow)->drop_hops(c: mut Code) {
+    var minds = List<bool>.filled(f.blocks.len(), false)
+    var changed = true
+    for changed {
+        changed = false
+        var b: usize = f.blocks.len()
+        for b > 0 {
+            b -= 1
+            if f.blocks[b].reached && !minds[b] && f->minds_before(mut c, b, minds, false) {
+                minds[b] = true
+                changed = true
+            }
+        }
+    }
+    for b in 0..<f.blocks.len() {
+        if f.blocks[b].reached {
+            f->minds_before(mut c, b, minds, true)
+        }
+    }
+}
+
+fn (f: mut Flow)->minds_before(c: mut Code, b: usize, minds: []bool, drop: bool) bool {
+    f.work->clear()
+    f->push_next(c, b)
+    var now = false
+    for n in f.work {
+        if usize(n) < minds.len() && minds[usize(n)] {
+            now = true
+        }
+    }
+    var i: usize = usize(f.blocks[b].to)
+    for i > usize(f.blocks[b].from) {
+        i -= 1
+        let one: Ins = c.ins[i]
+        if drop && one.op == Op.Hop && !now {
+            c.ins[i] = Op.Nop.blank()
+        }
+        now = one.minds_thread(now)
+    }
+    return now
+}
+
 // ---- tidying ----
 
 // Where a variable is written once and by a move of another such one, that one is read instead;
@@ -735,6 +792,7 @@ fn (f: mut Flow)->find_spans(c: Code) {
                     f->hint_list(c, one.c, false)
                     f->hint_list(c, one.b, true)
                 }
+                Op.Hop => f.calls->push(2 * i)
                 Op.Return => f->hint_list(c, one.c, true)
                 Op.Entry => f->hint_list(c, one.c, false)
                 Op.Move => {
@@ -832,6 +890,9 @@ fn crosses(places: []u32, s: Span) bool {
 pub fn (f: mut Flow)->give_registers(c: mut Code) {
     f->find_blocks(c)
     f->mark_reached(c)
+    if c.hops {
+        f->drop_hops(mut c)
+    }
     f->tidy(mut c)
     f->find_alive(c)
     f->find_spans(c)

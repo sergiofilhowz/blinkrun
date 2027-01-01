@@ -26,7 +26,11 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     public nonisolated struct AnimationOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let layoutSubviews = Self(rawValue: 1), allowUserInteraction = Self(rawValue: 2), beginFromCurrentState = Self(rawValue: 4), `repeat` = Self(rawValue: 8), autoreverse = Self(rawValue: 16), curveEaseInOut = Self([]), curveEaseIn = Self(rawValue: 1 << 16), curveEaseOut = Self(rawValue: 2 << 16), curveLinear = Self(rawValue: 3 << 16), transitionCrossDissolve = Self(rawValue: 5 << 20)
+        public static let layoutSubviews = Self(rawValue: 1), allowUserInteraction = Self(rawValue: 2), beginFromCurrentState = Self(rawValue: 4), `repeat` = Self(rawValue: 8), autoreverse = Self(rawValue: 16)
+        public static let overrideInheritedDuration = Self(rawValue: 32), overrideInheritedCurve = Self(rawValue: 64), allowAnimatedContent = Self(rawValue: 128), showHideTransitionViews = Self(rawValue: 256), overrideInheritedOptions = Self(rawValue: 512)
+        public static let curveEaseInOut = Self([]), curveEaseIn = Self(rawValue: 1 << 16), curveEaseOut = Self(rawValue: 2 << 16), curveLinear = Self(rawValue: 3 << 16)
+        public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
+        public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
     }
     public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
 
@@ -36,8 +40,11 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     public init(frame: CGRect) {
         layer = (Self.layerClass as! CALayer.Type).init()
         super.init()
+        layer.isOpaque = !(self is UILabel)
         layer.delegate = self
         layer.frame = frame
+        layer.contentsScale = UIScreen.main.scale
+        layer.setNeedsDisplay()
     }
     public override convenience init() { self.init(frame: .zero) }
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
@@ -122,8 +129,11 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
         inWindow = new
         for one in subviews { one.enter(new) }
         didMoveToWindow()
+        controller?.moved(in: new != nil)
         if new != nil { setNeedsLayout(); traitsMayHaveChanged() }
     }
+    /// The first of this kind among the views that it is in.
+    final func nearest<V: UIView>(_ kind: V.Type) -> V? { var at = superview; while let v = at { if let v = v as? V { return v }; at = v.superview }; return nil }
     open func isDescendant(of view: UIView) -> Bool { sequence(first: self) { $0.superview }.contains { $0 === view } }
     open func viewWithTag(_ tag: Int) -> UIView? { self.tag == tag ? self : subviews.lazy.compactMap { $0.viewWithTag(tag) }.first }
     open func didAddSubview(_ view: UIView) {}
@@ -138,27 +148,44 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
-    open var backgroundColor: UIColor? { didSet { layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    open var backgroundColor: UIColor? { didSet { if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
     private var ownTint: UIColor?
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
-    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, mask: UIView?, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified
+    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified
+    open var mask: UIView? { didSet { layer.mask = mask?.layer } }
     open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { traitCollection.layoutDirection }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
     open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; draw(bounds) }
     open func display(_ layer: CALayer) {}
-    open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? { NSNull() }
-    @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool { unready("the pixels of a view") }
-    open func snapshotView(afterScreenUpdates: Bool) -> UIView? { unready("the pixels of a view") }
+    /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
+    open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
+    /// False where there is nothing to be seen, as in a view of no size.
+    @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool {
+        guard let ctx = UIGraphicsGetCurrentContext(), !bounds.isEmpty, !rect.isEmpty else { return false }
+        layer.layoutIfNeeded()
+        let list = DisplayList(), k = CGSize(width: rect.width / bounds.width, height: rect.height / bounds.height)
+        list.transform(CGAffineTransform(a: k.width, b: 0, c: 0, d: k.height, tx: rect.minX - bounds.minX * k.width, ty: rect.minY - bounds.minY * k.height))
+        list.clip(.rect(bounds))
+        layer.writeOwn(into: list, scale: max(1, abs(ctx.ctm.a)))
+        ctx.add(.list(list))
+        return true
+    }
+    open func snapshotView(afterScreenUpdates: Bool) -> UIView? {
+        guard !bounds.isEmpty else { return nil }
+        let k = window?.screen.scale ?? UIScreen.main.scale, v = UIImageView(image: UIImage(cgImage: picture(scale: k), scale: k, orientation: .up))
+        v.frame = CGRect(origin: .zero, size: bounds.size)
+        return v
+    }
 
     // MARK: Layout
     open func setNeedsLayout() { layer.setNeedsLayout() }
     open func layoutIfNeeded() { layer.layoutIfNeeded() }
     open func layoutSubviews() {}
-    open func layoutSublayers(of layer: CALayer) { if layer === self.layer { placeByConstraints(); layoutSubviews(); (controller?.viewDidLayoutSubviews)?() } }
+    open func layoutSublayers(of layer: CALayer) { if layer === self.layer { seen { placeByConstraints(); layoutSubviews(); (controller?.viewDidLayoutSubviews)?() } } }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
     open func sizeToFit() { bounds.size = sizeThatFits(bounds.size) }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
@@ -183,10 +210,17 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     /// The part of the window's own safe area that falls on this view.
     open var safeAreaInsets: UIEdgeInsets {
         guard let window, window !== self else { return .zero }
+        // In a sheet it is what the sheet says.
+        if let panel = nearest(Panel.self) {
+            let all = panel.bounds.inset(by: panel.safe), own = convert(bounds, to: panel)
+            return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: 0, bottom: max(0, min(own.height, own.maxY - all.maxY)), right: 0)
+        }
         let all = window.bounds.inset(by: window.safeAreaInsets), own = convert(bounds, to: window)
         return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: max(0, min(own.width, all.minX - own.minX)), bottom: max(0, min(own.height, own.maxY - all.maxY)), right: max(0, min(own.width, own.maxX - all.maxX)))
     }
     open func safeAreaInsetsDidChange() {}
+    /// The keyboard came, went or has another height. Views that make room for it are laid out again.
+    @_spi(Modules) open func keyboardMoved() { for v in subviews { v.keyboardMoved() } }
 
     // MARK: Fingers
     open var isUserInteractionEnabled = true, isMultipleTouchEnabled = false, isExclusiveTouch = false
@@ -222,10 +256,13 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection
         lastTraits = now
+        // One that was made before it was anywhere has the colours of nowhere.
+        if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
         if let was, was !== now {
-            layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor
-            traitCollectionDidChange(was)
-            for one in watches where one.traits.contains(where: { differs($0, was, now) }) { one.told(self, was) }
+            now.performAsCurrent {
+                traitCollectionDidChange(was)
+                for one in watches where one.traits.contains(where: { differs($0, was, now) }) { one.told(self, was) }
+            }
         }
         for one in subviews { one.traitsMayHaveChanged() }
     }
@@ -236,15 +273,14 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watches.append(w); return w }
     public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
 
-    // MARK: Movement: the end is there at once
-    public class func animate(withDuration: TimeInterval, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) { animations(); if let completion { DispatchQueue.main.asyncAfter(deadline: .now() + withDuration + delay) { completion(true) } } }
-    public class func animate(withDuration: TimeInterval, animations: @escaping () -> Void) { animations() }
-    public class func animate(withDuration: TimeInterval, delay: TimeInterval, usingSpringWithDamping: CGFloat, initialSpringVelocity: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) { animate(withDuration: withDuration, delay: delay, options: options, animations: animations, completion: completion) }
-    public class func transition(with view: UIView, duration: TimeInterval, options: AnimationOptions = [], animations: (() -> Void)?, completion: ((Bool) -> Void)? = nil) { animate(withDuration: duration, options: options, animations: animations ?? {}, completion: completion) }
+    /// What moves only when its layer is told so by `Motion`.
+    open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
+        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event) else { return NSNull() }
+        return a
+    }
     public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }
     public private(set) static var areAnimationsEnabled = true
     public class func setAnimationsEnabled(_ on: Bool) { areAnimationsEnabled = on }
-    public class var inheritedAnimationDuration: TimeInterval { 0 }
 
     open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0) } ?? frame } set { givenFrame = newValue } }
     private var givenFrame: CGRect?
@@ -307,10 +343,25 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open override var intrinsicContentSize: CGSize { image?.size ?? super.intrinsicContentSize }
+    private var shown: UIImage? { let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
+    open override var intrinsicContentSize: CGSize { shown?.size ?? super.intrinsicContentSize }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        guard let i = shown else { return }
+        // Symbols keep their proportions unless they are to fill the view.
+        let r = place(i.size)
+        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor) }
+    }
 }
 @MainActor @preconcurrency open class UILabel: UIView {
-    open var text: String?, attributedText: NSAttributedString?, font: UIFont! = .systemFont(ofSize: 17), textColor: UIColor! = .label, textAlignment = NSTextAlignment.natural, numberOfLines = 1, lineBreakMode = NSLineBreakMode.byTruncatingTail, adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, isEnabled = true, preferredMaxLayoutWidth: CGFloat = 0
+    open var text: String? { didSet { setNeedsDisplay() } }
+    open var attributedText: NSAttributedString? { didSet { setNeedsDisplay() } }
+    open var font: UIFont! = .systemFont(ofSize: 17) { didSet { setNeedsDisplay() } }
+    open var textColor: UIColor! = .label { didSet { setNeedsDisplay() } }
+    open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
+    open var numberOfLines = 1 { didSet { setNeedsDisplay() } }
+    open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
+    open var adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, preferredMaxLayoutWidth: CGFloat = 0
+    open var isEnabled = true { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (attributedText?.string ?? text, nil, .staticText) }
     private func words(_ width: CGFloat) -> CGSize {
         let all = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
@@ -319,23 +370,68 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
+    open var highlightedTextColor: UIColor?, isHighlighted = false, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
+    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(n == 1 ? 0 : b.width); return CGRect(x: b.minX, y: b.minY, width: min(b.width, s.width), height: min(b.height, s.height)) }
+    open func drawText(in r: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        let list = DisplayList()
+        write(into: list, in: r)
+        ctx.add(.list(list))
+    }
+    /// On glass, pale words take the same from every colour that is below, or add it in the dark: how much.
+    var vibrance: CGFloat?
+    /// Whether an app draws the words in a room of its own, which `draw` then does.
+    private func write(into list: DisplayList, in r: CGRect) {
+        let given = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
+        guard given.length > 0, r.width > 0 else { return }
+        let m = NSMutableAttributedString(attributedString: given), all = NSRange(location: 0, length: m.length)
+        // An alignment of the label holds where the text has none of its own.
+        if attributedText == nil { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode) = (textAlignment, numberOfLines == 1 ? .byWordWrapping : lineBreakMode == .byCharWrapping ? .byCharWrapping : .byWordWrapping); m.addAttribute(.paragraphStyle, value: p, range: all) }
+        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font)
+        if adjustsFontSizeToFitWidth, t.truncated, attributedText == nil {
+            let least = minimumScaleFactor > 0 ? minimumScaleFactor : 0.05
+            var k: CGFloat = 1
+            while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) }
+        }
+        let px = 1 / max(1, traitCollection.displayScale), y = r.minY + (((r.height - t.size.height) / 2) / px).rounded() * px, color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
+        // A label's own shadow has hard edges.
+        let shade = attributedText == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
+        if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
+        defer { if shade != nil { list.restore() } }
+        if let vibrance { list.layer(blend: traitCollection.userInterfaceStyle == .dark ? .plusLighter : .difference); m.addAttribute(.foregroundColor, value: UIColor(white: vibrance, alpha: 1), range: all) }
+        defer { if vibrance != nil { list.restore() } }
+        seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, mode: lineBreakMode, room: r.width, into: list) }
+    }
+    /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.
+    open override func draw(_ rect: CGRect) { drawText(in: rect) }
     open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width) }
 }
 public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject {}
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect { public typealias Style = UIBlurEffectStyle; public let style: Style; public init(style: Style) { self.style = style; super.init() } }
+/// The glass of the system's bars and buttons.
+@MainActor @preconcurrency open class UIGlassEffect: UIVisualEffect {
+    public nonisolated enum Style: Int, Sendable { case regular, clear }
+    public let style: Style
+    open var tintColor: UIColor?, isInteractive = false
+    public init(style: Style = .regular) { self.style = style; super.init() }
+}
+/// Glasses that lie near each other, as one.
+@MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() } }
 @MainActor @preconcurrency open class UIVisualEffectView: UIView {
-    open var effect: UIVisualEffect?
+    open var effect: UIVisualEffect? { didSet { setNeedsDisplay() } }
     public let contentView = UIView()
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
-}
-@MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
-    public nonisolated enum Style: Int, Sendable { case medium = 100, large }
-    open var style = Style.medium, hidesWhenStopped = true, color: UIColor! = .gray
-    public private(set) var isAnimating = false
-    public init(style: Style) { self.style = style; super.init(frame: .zero) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open func startAnimating() { isAnimating = true; isHidden = false }
-    open func stopAnimating() { isAnimating = false; isHidden = hidesWhenStopped }
+    open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let dark = traitCollection.userInterfaceStyle == .dark, n = min(layer.cornerRadius, bounds.width / 2, bounds.height / 2)
+        var radii = [n, n, n, n]
+        for (i, c) in [CACornerMask.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner, .layerMinXMaxYCorner].enumerated() where !layer.maskedCorners.contains(c) { radii[i] = 0 }
+        let shape: Outline = n > 0 ? .rounded(bounds, radii, smooth: layer.cornerCurve == .continuous) : .rect(bounds)
+        if let e = effect as? UIBlurEffect {
+            let level = switch e.style { case .extraLight: 6; case .light: 7; case .dark: 8; case .regular: dark ? 8 : 7; case .prominent: dark ? 8 : 6; case .systemUltraThinMaterial: 0; case .systemThinMaterial: 1; case .systemMaterial: 2; case .systemThickMaterial: 3; case .systemChromeMaterial: 5 }
+            list.backdrop(Looks.material(level, dark: dark), in: shape)
+        } else if let e = effect as? UIGlassEffect { Looks.glass(into: list, shape, clear: e.style == .clear, tint: e.tintColor?.resolvedColor(with: traitCollection).cgColor, dark: dark) }
+    }
 }

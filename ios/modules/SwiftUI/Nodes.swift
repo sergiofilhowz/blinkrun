@@ -31,7 +31,7 @@ final class PassNode<V: View>: OneNode {
         // What a closure of it reads is watched, as in a body.
         var inner: (any View)?
         Reading.by(self) { withObservationTracking { inner = of(view, self) } onChange: { [weak self] in self?.changedFromAnywhere() } }
-        if let inner { kid = growAny(kid, inner, env) } else if kid != nil { kid?.end(); kid = nil; reshaped() }
+        if let inner { kid = growAny(kid, inner, env) } else if let old = kid { lose(old); kid = nil; reshaped() }
     }
 }
 extension AnyView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
@@ -40,8 +40,6 @@ extension _ViewModifier_Content: Grown { static func newNode(_ up: Node?, _ host
 extension PlaceholderContentView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { _, n in n.env[told: "placeholder"]?.first as? any View } } }
 extension Optional: Grown where Wrapped: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v } } }
 extension Group: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content } } }
-extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content } } }
-extension ControlGroup: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in HStack { v.content } } } }
 extension EmptyView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { Node(Self.self, up, host, env) } }
 
 /// The same view as before isn't asked for again.
@@ -62,10 +60,11 @@ final class EitherNode<A: View, B: View>: OneNode {
     override func take(_ v: Any, _ env: EnvironmentValues) {
         self.env = env
         switch (v as! _ConditionalContent<A, B>).storage {
-        case .trueContent(let a): if first == false { kid?.end(); kid = nil }; first = true; kid = grow(kid, a, env, self)
-        case .falseContent(let b): if first == true { kid?.end(); kid = nil }; first = false; kid = grow(kid, b, env, self)
+        case .trueContent(let a): if first == false { drop(false) }; first = true; kid = grow(kid ?? back(true, A.self), a, env, self)
+        case .falseContent(let b): if first == true { drop(true) }; first = false; kid = grow(kid ?? back(false, B.self), b, env, self)
         }
     }
+    private func drop(_ side: Bool) { if let kid { lose(kid, side); reshaped() }; kid = nil }
 }
 extension TupleView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TupleNode<T>(Self.self, up, host, env) } }
 final class TupleNode<T>: SomeNode {
@@ -90,6 +89,8 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     private var guesses: [(p: ProposedViewSize, size: CGSize)] = []
     /// The names of what it shows, for whoever scrolls to one or picks one.
     var ids: [AnyHashable] { order.map { AnyHashable($0.id) } }
+    /// The numbers of a range that never changes are no names.
+    var isNamed: Bool { view?.unnamed != true }
     override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! ForEach<Data, ID, Content>); self.env = env; waiting = false; again() }
     private func made(_ one: Data.Element, _ old: Node?) -> Node {
         var content: Content?
@@ -106,18 +107,20 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
             names.append(name)
             let had = known.removeValue(forKey: name)
             guard !late || had != nil else { continue }
-            let n = made(one, had)
+            let n = made(one, had ?? back(AnyHashable(name), Content.self))
             fresh[name] = n; all.append(n)
         }
         // One at least has its view: the others are taken to be as long.
         if late, all.isEmpty, let first = elements.first { let n = made(first, nil); fresh[names[0]] = n; all = [n] }
-        for gone in known.values { gone.end() }
+        for (name, gone) in known { lose(gone, AnyHashable(name)) }
         let moved = names != order || all.count != self.all.count || !zip(all, self.all).allSatisfy { $0 === $1 }
         (known, order, self.all) = (fresh, names, all)
         if moved { reshaped() }
     }
     func wake(_ late: [Int]) {
         var some = false
+        host?.isWaking = true
+        defer { host?.isWaking = false }
         for i in late where order.indices.contains(i) && known[order[i]] == nil { known[order[i]] = made(elements[i], nil); some = true }
         guard some else { return }
         all = order.compactMap { known[$0] }
@@ -147,7 +150,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     override func ended() { view = nil; (known, elements, order, sleeping) = ([:], [], [], []) }
 }
 /// Elements with names: `node(at:)` is nil for one that hasn't been in sight.
-@MainActor protocol Named: Node { var ids: [AnyHashable] { get }; var all: [Node] { get }; func node(at i: Int) -> Node? }
+@MainActor protocol Named: Node { var ids: [AnyHashable] { get }; var isNamed: Bool { get }; var all: [Node] { get }; func node(at i: Int) -> Node? }
 extension EachNode: Named {}
 
 extension ModifiedContent: Grown where Content: View, Modifier: ViewModifier { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ModifierNode<Content, Modifier>(Self.self, up, host, env) } }
@@ -262,13 +265,19 @@ final class SectionNode<P: View, C: View, F: View>: Node {
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Section<P, C, F>
         self.env = env
-        header = grow(header, v.header, env, self); rows = grow(rows, v.content, env, self); footer = grow(footer, v.footer, env, self)
+        // In a list what stands over the rows and under them is written in letters of its own.
+        var over = env, under = env
+        if inList {
+            if env.font == nil { (over.font, under.font) = (.system(size: 17, weight: .semibold), .system(size: 13)) }
+            over.write(in: EnvironmentValues.system(.secondaryLabel)); under.write(in: EnvironmentValues.system(.secondaryLabel))
+        }
+        header = grow(header, v.header, over, self); rows = grow(rows, v.content, env, self); footer = grow(footer, v.footer, under, self)
     }
     override func makeBoxes() -> [Box] {
         // In a list the parts look different; anywhere else they are views one after the other.
-        var inList = false
-        for n in ups().dropFirst() { if n is any Listing { inList = true; break }; if n is any Lazy { break } }
-        return inList ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
+        var listed = false
+        for n in ups().dropFirst() { if n is any Listing { listed = true; break }; if n is any Lazy { break } }
+        return listed ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
     }
 }
 @MainActor protocol Listing: Node {}
@@ -343,13 +352,16 @@ final class TimelineNode<S: TimelineSchedule, Content: View>: OneNode {
     func box(_ n: Node) -> Box
     /// Whether `box`, the one before it had, is as good for this one, which takes as much room.
     func takes(_ box: Box) -> Bool
+    /// What of it goes to another, on its node.
+    func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues)
 }
-extension Leaf { func takes(_ box: Box) -> Bool { false } }
+extension Leaf { func takes(_ box: Box) -> Bool { false }; func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {} }
 extension Leaf { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LeafNode<Self>(Self.self, up, host, env) } }
 final class LeafNode<V: Leaf>: Node {
     private(set) var view: V!
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! V, same = view.map { alike($0, v) } ?? false, old = self.env.stamp
+        if let view, isStirred, !same || old != env.stamp { view.begins(self, self.env, to: v, env) }
         (view, self.env) = (v, env)
         if !same { if old != env.stamp || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.stamp { resize() }
     }
@@ -357,6 +369,7 @@ final class LeafNode<V: Leaf>: Node {
 }
 extension Spacer: Leaf { func box(_ n: Node) -> Box { SpacerBox(minLength, n) } }
 extension Divider: Leaf { func box(_ n: Node) -> Box { LineBox(n) } }
+extension Leaf where Self: ShapeStyle { func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) { n.set(0, from: self, was, to: new, e) } }
 extension Color: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension LinearGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension RadialGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
@@ -366,10 +379,35 @@ extension Canvas: Leaf {
     func takes(_ box: Box) -> Bool { (box as? InkBox)?.take(renderer) != nil }
 }
 extension _ShapeView: Leaf {
+    func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
+        n.set(0, from: style, was, to: new.style, e)
+        n.set(1, from: shape, was, to: new.shape, e)
+        if let line, let to = new.line { n.set(2, from: line, was, to: to, e) }
+    }
     func box(_ n: Node) -> Box {
         let s = shape, fill = fill, line = line
         return Filling(n, outline: { room, p in line.map { s.path(in: room).strokedPath($0).contains(p) } ?? s.path(in: room).contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
     }
 }
-extension Text: Leaf { func box(_ n: Node) -> Box { TextBox(self, n) } }
-extension Image: Leaf { func box(_ n: Node) -> Box { PictureBox(self, n) } }
+extension Text: Leaf {
+    func box(_ n: Node) -> Box { TextBox(self, n) }
+    func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
+        n.set(0, from: ForegroundStyle(), was, to: ForegroundStyle(), e)
+        guard let b = n.old?.first as? TextBox, b.canvas != nil, !b.string.isEqual(to: new.attributed(e)) else { return }
+        let how: ContentTransition = e.told("contentTransition") ?? .interpolate
+        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }
+        else if let a = n.host?.motion(for: n), how.own == 3 {
+            let before = (was.told("contentTransition") as ContentTransition?)?.value, down = how.value.flatMap { v in before.map { v < $0 } } ?? how.down
+            n.ways = n.ways ?? [:]
+            n.ways![3] = MovesDigits(b, was, a, new.attributed(e).string, down: down)
+        } else { n.ways?[3] = nil }
+    }
+}
+extension Image: Leaf {
+    func box(_ n: Node) -> Box { PictureBox(self, n) }
+    func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
+        n.set(0, from: ForegroundStyle(), was, to: ForegroundStyle(), e)
+        guard !alike(own, new.own), let b = n.old?.first as? PictureBox, b.canvas != nil else { return }
+        if let a = n.host?.motion(for: n), e.told("contentTransition") != ContentTransition.identity { n.ways = n.ways ?? [:]; n.ways![3] = MovesPicture(b, was, a) } else { n.ways?[3] = nil }
+    }
+}

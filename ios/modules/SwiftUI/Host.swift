@@ -1,3 +1,5 @@
+@_spi(Modules) import UIKit
+
 // A tree in a view of UIKit: it is asked again when something it read changes, and laid out when its view is.
 
 @MainActor final class Host {
@@ -11,51 +13,193 @@
     var fingers: [ObjectIdentifier: Touching] = [:], held: [Touching] = []
     /// The view with the focus, when it isn't a field's.
     weak var focused: Node?
+    /// For one picture, in no window: its canvases are drawn all the same.
+    var still = false
     /// How many bodies were asked for and boxes put, for whoever measures.
     var bodies = 0, puts = 0
-    private var late: [Node] = [], watching: [WeakNode] = [], unplaced_ = true, busy = false
-    private var last: (CGRect, CGRect)?
+    /// What changed together, and how it is to get there.
+    private struct Batch { let how: Moving?; var nodes: [Node] }
+    private var late: [Batch] = [], watching: [WeakNode] = [], unplaced_ = true, busy = false
+    var isBusy: Bool { busy }
+    private var last: (CGRect, CGRect, CGFloat?)?
+    /// The buttons that the app wants over the keys.
+    private var keysRow: KeysRow?
+    var overKeys: UIView? { keysRow }
     /// What else its views see: a sheet can be dismissed.
     var more: (inout EnvironmentValues) -> Void = { _ in }
+    /// In a sheet that lets something through, where grounds of the system are pieces of glass too.
+    var onGlass = false
 
     init(_ view: UIView) { own = view; canvas = Board(view); root = RootNode(RootNode.self, nil, self, EnvironmentValues()) }
 
     func show(_ v: any View) { root.show(v, environment()); unplaced() }
+    /// Whether its lists are being edited, where nobody else says so.
+    private let editing: Binding<EditMode> = { let own = Cell(EditMode.inactive); return Binding(get: { own.value }, set: { own.value = $0 }) }()
     func environment() -> EnvironmentValues {
         var e = EnvironmentValues(traits: view.traitCollection)
+        e.editMode = editing
         more(&e)
+        if onGlass { e[told: "onGlass"] = [true] }
         return e
     }
     func traitsChanged() { root.show(nil, environment()) }
-    func wait(_ n: Node) { late.append(n); view.setNeedsLayout() }
+    func wait(_ n: Node) {
+        let m = Moving.now
+        if let last = late.last, Moving.alike(last.how, m) { late[late.count - 1].nodes.append(n) } else { late.append(Batch(how: m, nodes: [n])) }
+        view.setNeedsLayout()
+    }
+    /// Something is about to change in another way than what waits: that goes first.
+    func part() { if !busy, let last = late.last, !Moving.alike(last.how, Moving.now) { pass() } }
     func unplaced() { unplaced_ = true; if !busy { view.setNeedsLayout() } }
     func watch(_ n: Node) { if !n.watched { n.watched = true; watching.append(WeakNode(node: n)) } }
     func count() { puts += 1 }
 
-    /// Asks again those that something changed for, from the top down.
-    func renew() {
-        var turns = 0
-        while !late.isEmpty, turns < 10_000 {
+    /// Asks again those that something changed for, from the top down: all that changed in one way.
+    @discardableResult func renew() -> Bool {
+        guard !late.isEmpty else { return false }
+        (motion, isStill, overrides) = (late[0].how?.animation, late[0].how?.isStill == true, [:])
+        turn += 1
+        var turns = 0, all: [Node] = []
+        while !late[0].nodes.isEmpty, turns < 10_000 {
             turns += 1
-            let at = late.indices.min { late[$0].depth < late[$1].depth }!
-            late.remove(at: at).renew()
+            all = late[0].nodes
+            late[0].nodes.remove(at: all.indices.min { all[$0].depth < all[$1].depth }!).renew()
         }
-        late.removeAll { $0.gone }
+        late.removeFirst()
+        for i in late.indices { late[i].nodes.removeAll { $0.gone } }
+        late.removeAll { $0.nodes.isEmpty }
+        return true
     }
+
+    // MARK: How it gets there
+    /// Counts the times that something was changed, for boxes to know where they were before.
+    private(set) var turn = 0
     /// How what has changed since the last frame changes.
-    var motion: Animation?
+    private(set) var motion: Animation?
+    /// The keyboard comes or goes, and what it moves goes with it.
+    var sways = false
+    private(set) var isStill = false
+    /// What `animation` and `transaction` say for those under them, in this turn.
+    private var overrides: [ObjectIdentifier: Animation?] = [:]
+    var stirs: Bool { busy && (motion != nil || !overrides.isEmpty) }
+    func motion(for n: Node) -> Animation? {
+        guard busy else { return nil }
+        if !overrides.isEmpty { for one in n.ups() { if let a = overrides[ObjectIdentifier(one)] { return a } } }
+        return motion
+    }
+    func moves(under n: Node, _ a: Animation?) { if busy, !isStill { overrides[ObjectIdentifier(n)] = .some(a) } }
+    func change(under n: Node, _ f: (inout Transaction) -> Void) {
+        guard busy else { return }
+        var t = Transaction(animation: motion(for: n))
+        t.disablesAnimations = isStill
+        let was = t.animation
+        f(&t)
+        let now = t.disablesAnimations && !isStill ? nil : t.animation
+        if now != was { overrides[ObjectIdentifier(n)] = .some(now) }
+    }
+    /// Nodes that have to be asked again for every picture.
+    private var beating: [WeakNode] = [], beats: Timer?
+    func beat(_ n: Node) {
+        beating.append(WeakNode(node: n))
+        guard beats == nil else { return }
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, !self.beating.isEmpty else { t.invalidate(); self?.beats = nil; return }
+                let all = self.beating
+                self.beating = []
+                for one in all { one.node?.changed() }
+            }
+        }
+        beats = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+    /// Those that come in with something around them, which is to go once they have been in their place.
+    private var arriving: [WeakNode] = []
+    func settled(_ n: Node) { arriving.append(WeakNode(node: n)) }
+    /// Views that are new under one that isn't, and those that are gone and still seen.
+    private var entered: [Node] = [], flowing = false
+    var leaving: [Leaving] = []
+    /// Rows that come into sight aren't new to anybody.
+    var isWaking = false
+    func enters(_ n: Node, under up: Node) { if busy, !isWaking, up.born != turn { entered.append(n) } }
+    func leave(_ l: Leaving, _ wait: Double) {
+        leaving.append(l)
+        flowing = true
+        guard wait.isFinite else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak l] in
+            guard let self, let l, let i = leaving.firstIndex(where: { $0 === l }) else { return }
+            leaving.remove(at: i)
+            l.node.end()
+            view.setNeedsDisplay()
+        }
+    }
+    /// Where the sources are, now and when all was last put in its place.
+    private var matching: [WeakMatch] = [], places: [MatchName: (at: CGRect, canvas: Board)] = [:]
+    private struct WeakMatch { weak var box: Matching? }
+    func matches(_ b: Matching) { matching.append(WeakMatch(box: b)) }
+    private func match(_ new: [Node]) {
+        guard !matching.isEmpty || !places.isEmpty else { return }
+        let all = matching.compactMap(\.box), was = places
+        matching = []
+        places = [:]
+        for b in all where b.isSource { if let c = b.canvas { places[b.name] = (b.spot, c) } }
+        for b in all where !b.isSource { if let at = places[b.name], at.canvas === b.canvas { b.follow(at.at) } }
+        guard stirs else { return }
+        // One that takes the place of another comes from there, and that one goes where the new one is.
+        let fresh = Set(new.flatMap { n in var all: [ObjectIdentifier] = []; n.each { all.append(ObjectIdentifier($0)) }; return all })
+        for b in all where b.isSource { if let n = b.node, fresh.contains(ObjectIdentifier(n)), let at = was[b.name], at.canvas === b.canvas { b.each(b.spot, at.at) { $0.before = $1 } } }
+        for l in leaving {
+            func visit(_ b: Box) {
+                if let b = b as? Matching, let n = b.node, let at = places[b.name], at.canvas === b.canvas {
+                    let a = motion(for: n)
+                    b.each(b.spot, at.at) { one, r in let g = one.going ?? Going(one.spot); g.flow.go(to: r.animatableData, a); one.going = g }
+                } else { for one in b.inside { visit(one) } }
+            }
+            for b in l.boxes { visit(b) }
+        }
+    }
+    /// All is in its place: what is elsewhere than before is sent there, and what is new comes in.
+    private func stir() {
+        let new = entered
+        entered = []
+        for n in new where !n.gone {
+            let a = n.up.flatMap { motion(for: $0) }
+            for b in n.boxes where b.canvas != nil && b.coming == nil {
+                let c = Coming(b.transition.parts(goes: false, a), goes: false)
+                if c.isMoving { b.coming = c; flowing = true }
+            }
+        }
+        if !arriving.isEmpty {
+            let all = arriving, a = motion
+            arriving = []
+            Moving.now = Moving(a)
+            for one in all { if let n = one.node, !n.gone { n.changed() } }
+            Moving.now = nil
+        }
+        match(new)
+        guard stirs || flowing else { return }
+        flowing = flowing || stirs
+        func visit(_ b: Box) { guard b.canvas != nil else { return }; b.moved(self); for one in b.inside { visit(one) } }
+        visit(shown)
+    }
     /// All that has to be done before a frame shows, again while something it does changes something else.
-    func pass() {
+    func pass() { view.seen { go() } }
+    private func go() {
         guard !busy else { return }
         busy = true
-        defer { busy = false; motion = nil }
+        defer { busy = false; (motion, overrides, isStill) = (nil, [:], false) }
+        turn += 1
+        if sways, motion == nil { motion = .interpolatingSpring(stiffness: 333.31, damping: 36.514) }
+        sways = false
         for _ in 0..<60 {
             renew()
-            let whole = view.bounds, safe = whole.inset(by: safeInsets)
-            if unplaced_ || last.map({ $0 != (whole, safe) }) ?? true { unplaced_ = false; last = (whole, safe); place(whole, safe) }
+            let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
+            // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
+            let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
+            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
             watching.removeAll { $0.node == nil || $0.node!.gone }
             for one in watching { if let n = one.node as? any Settling, !n.gone { n.settle(self) } }
-            if late.isEmpty, !unplaced_ { if after.isEmpty { return draw() }; let all = after; after = []; for f in all { f() } }
+            if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
     }
     /// The canvases that are to be drawn, once all is in its place.
@@ -64,32 +208,55 @@
     private func draw() { let all = blank; blank = []; blank += all.filter { !$0.draw(self) } }
     var regions = SafeAreaRegions.all
     var safeInsets: UIEdgeInsets { regions.contains(.container) ? view.safeAreaInsets : .zero }
+    /// Where the keyboard begins, in this view.
+    private var keysTop: CGFloat? {
+        guard regions.contains(.keyboard), let w = view.window, w !== Keyboard.window, Keyboard.isThere else { return nil }
+        return view.convert(CGPoint(x: 0, y: Keyboard.top(in: w)), from: w).y
+    }
+    /// Who has the focus in this tree has the buttons over the keys that the views on the screen want there; and it is brought into sight.
+    private func overKeysLook() {
+        guard let w = view.window, w !== Keyboard.window, let first = w.holder, let here = first as? UIView, here.isDescendant(of: view) else { keysRow = nil; return }
+        let items = Notes(keysOf: root).items, had = keysRow
+        if items.isEmpty { keysRow = nil } else { let r = keysRow ?? KeysRow(self); r.fill(items, root); keysRow = r }
+        if had !== keysRow { first.reloadInputViews() }
+        guard lastTop != keysTop || lastFocus !== first else { return }
+        (lastTop, lastFocus) = (keysTop, first)
+        for v in sequence(first: here, next: \.superview) { if let s = v as? HostingScrollView, s.isScrollEnabled { s.scrollRectToVisible(here.convert(here.bounds.insetBy(dx: 0, dy: -8), to: s), animated: false) }; if v === view { break } }
+    }
+    private var lastTop: CGFloat?
+    private weak var lastFocus: UIResponder?
     /// The boxes as they were last put in their places. They stay until the next time, so that where something is can be asked while what heard of it already changes the tree.
     private var placed: Box?
     /// What is on the screen: a change shows once it is in its place.
     var shown: Box { placed ?? root.box }
     /// What a screen reader finds: nothing is read before it was put in its place.
     func read() -> [NSObject] { if placed == nil, !busy { view.layoutIfNeeded() }; return shown.spoken() }
-    private func place(_ whole: CGRect, _ safe: CGRect) {
+    private func place(_ whole: CGRect, _ safe: CGRect, _ own: CGFloat?) {
         canvas.start()
         placed = root.box
         let p = ProposedViewSize(safe.size), s = root.box.size(p)
         // Smaller or larger than its room, it is in the middle of it.
-        root.box.put(CGPoint(x: safe.midX - s.width / 2, y: safe.midY - s.height / 2), p, Ground(canvas: canvas, whole: whole, safe: safe), by: nil)
+        root.box.put(CGPoint(x: safe.midX - s.width / 2, y: safe.midY - s.height / 2), p, Ground(canvas: canvas, whole: whole, safe: safe, own: own), by: nil)
         canvas.settle()
     }
-    func size(_ p: ProposedViewSize) -> CGSize { renew(); return root.box.size(p) }
+    func size(_ p: ProposedViewSize) -> CGSize { while renew() {}; return root.box.size(p) }
+    func paint(into list: DisplayList, scale: CGFloat) {
+        let pen = Pen(list: list, scale: scale)
+        view.seen { Box.drawn { gone(pen); shown.write(pen) } }
+    }
+    /// Those that go are under those that stay.
+    func gone(_ pen: Pen) { for l in leaving where l.was(in: nil) { for one in l.boxes { one.write(pen) } } }
 
     /// What has nothing to show, an empty `ForEach` say, never appears.
     func appears(_ n: Node) -> Bool { !n.boxes.isEmpty && shows(n) }
     /// On the screen: its view is in a window, and if it is in a lazy stack, near what shows of it.
-    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? false } }
+    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers)?.covers(n) ?? false } }
     /// The room that `containerRelativeFrame` is part of.
     func room(for box: Box) -> CGSize {
         if let from = box.node { for n in from.ups() { if let s = n as? any Scrolls, let v = s.scroll, v.bounds.width > 0 { return v.bounds.inset(by: v.adjustedContentInset).size } } }
         return view.bounds.inset(by: safeInsets).size
     }
-    func end() { root.end(); placed = nil }
+    func end() { for l in leaving { l.node.end() }; leaving = []; root.end(); placed = nil }
     /// Something scrolled: those that ask where they are, or whether they are seen, look again.
     func scrolled() { guard !busy else { return }; view.setNeedsLayout() }
     private var after: [() -> Void] = []
@@ -128,6 +295,7 @@ extension EnvironmentValues {
 
 final class HostView: UIView {
     private(set) lazy var host = Host(self)
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     override var canBecomeFirstResponder: Bool { host.focused != nil }
     @discardableResult override func resignFirstResponder() -> Bool { let was = isFirstResponder, ok = super.resignFirstResponder(); if was, ok { host.focused = nil; setNeedsLayout() }; return ok }
     override func pressesBegan(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .down); if !rest.isEmpty { super.pressesBegan(rest, with: e) } }
@@ -148,6 +316,8 @@ final class HostView: UIView {
     override var intrinsicContentSize: CGSize { host.size(.unspecified) }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); host.traitsChanged() }
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
+    override func keyboardMoved() { super.keyboardMoved(); if Keyboard.sways, window != nil { host.sways = true }; setNeedsLayout() }
+    override var inputAccessoryView: UIView? { host.overKeys }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { host.pass() } else { host.traitsChanged(); setNeedsLayout() } }
 }
 public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let preferredContentSize = Self(rawValue: 1), intrinsicContentSize = Self(rawValue: 2) }
@@ -170,16 +340,31 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
         own.host.show(rootView)
         view = own
     }
+    @_spi(Modules) open override func stands(onGlass: Bool, over ground: Bool) {
+        super.stands(onGlass: onGlass, over: ground)
+        own.backgroundColor = onGlass || ground ? nil : .systemBackground
+        let seen = onGlass && !ground
+        if own.host.onGlass != seen { own.host.onGlass = seen; own.host.traitsChanged() }
+    }
+    /// The scheme that its views want is that of the whole window, or of the sheet that they are in.
+    private func scheme() {
+        guard own.window != nil else { return }
+        let said = own.host.said(["preferredColorScheme"])["preferredColorScheme"]?.first as? ColorScheme, want: UIUserInterfaceStyle = said == .dark ? .dark : said == .light ? .light : .unspecified, on: UIView = presentingViewController == nil && parent == nil ? own.window! : own
+        if on.overrideUserInterfaceStyle != want, want != .unspecified || wanted { on.overrideUserInterfaceStyle = want; wanted = want != .unspecified }
+    }
+    private var wanted = false
+    open override var prefersStatusBarHidden: Bool { (isViewLoaded ? own.host.said(["statusBarHidden"])["statusBarHidden"]?.first as? Bool : nil) ?? super.prefersStatusBarHidden }
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []
     public var safeAreaRegions = SafeAreaRegions.all { didSet { if isViewLoaded { own.host.regions = safeAreaRegions; own.host.unplaced() } } }
-    open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
+    open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); scheme(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
 }
 final class HostContent: UIView, UIContentView {
     private lazy var host = Host(self)
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     var configuration: any UIContentConfiguration { didSet { show() } }
-    init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero); show() }
+    init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero); host.regions = .container; show() }
     required init?(coder: NSCoder) { unready() }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }

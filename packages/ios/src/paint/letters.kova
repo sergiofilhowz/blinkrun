@@ -1,0 +1,206 @@
+import gfx
+import gfx::raster
+import std::math
+import std::utf8
+
+struct Cluster {
+    bytes: usize,
+    x: f32,
+    y: f32,
+    advance: f32,
+}
+
+// How much a letter that stands in for another is squeezed or stretched to be as wide: farther than
+// this it would be another letter, and it is set in the middle instead.
+const NARROWEST: f32 = 0.7
+const WIDEST: f32 = 1.35
+
+fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader) !ListError {
+    let id: u32 = r->word()
+    let size: f32 = math::clamp(r->number(), 0.0, 10_000.0)
+    let flags: u32 = r->word()
+    var stroke = raster::Stroke{ width: 0.0, join: raster::Join.Round, .. }
+    if (flags & 2) != 0 {
+        stroke.width = r->number()
+    }
+    let blend: gfx::Blend = try r->blend()
+    let opacity: f32 = r->share()
+    let paint: gfx::Paint = try e.paint_of(mut h, mut r, blend, opacity)
+    let count: usize = r->count(4)
+    var clusters = List<Cluster>.new()
+    var length: usize = 0
+    for _ in 0..<count {
+        let bytes: usize = usize(r->word())
+        length += math::min(bytes, 1 << 20)
+        let x: f32 = r->number()
+        let y: f32 = r->number()
+        clusters->push(Cluster{ bytes: bytes, x: x, y: y, advance: r->number() })
+    }
+    let text: List<u8> = r->bytes(length)
+    if r.bad {
+        return
+    }
+    let font: ?ListFont = e.fonts.known.get(id)
+    if font == null {
+        return ListError.Missing{ what: "font", id: id }
+    }
+    let look: ListFont = font
+    let set: gfx::FontSet = e.fonts->set_for(look, size)
+    var grow: f32 = size / KEPT_SIZE
+    let kind: FontKind = look.kind
+    match kind {
+        FontKind.File => {}
+        FontKind.Stand => grow *= kind.shrink
+    }
+    // All letters of a run are one shape, so that where two of them meet nothing shines through.
+    var whole = raster::Path.new()
+    var at: usize = 0
+    for c in clusters {
+        let bytes: []u8 = text[at..<(at + c.bytes)]
+        at += c.bytes
+        let word: String = utf8::replace_invalid(bytes)
+        let letter: Letter = e.fonts->letter(set, word)
+        if letter.pictures {
+            e.fonts->lay_picture(mut h, set, word, size, c, paint)
+            continue
+        }
+        let natural: f32 = letter.advance * grow
+        var wide: f32 = 1.0
+        var shift: f32 = 0.0
+        if (flags & 1) != 0 && natural > 0.0 && c.advance > 0.0 {
+            wide = c.advance / natural
+            if wide < NARROWEST || wide > WIDEST {
+                wide = math::clamp(wide, NARROWEST, WIDEST)
+                shift = (c.advance - natural * wide) / 2.0
+            }
+        }
+        whole->add_path(
+            letter.path,
+            raster::Matrix{
+                a: grow * wide,
+                b: 0.0,
+                c: -look.slant * grow,
+                d: grow,
+                e: c.x + shift,
+                f: c.y,
+            },
+        )
+    }
+    if whole.is_empty() {
+        return
+    }
+    if stroke.width > 0.0 {
+        h.painter->stroke_path(whole, stroke, paint)
+    } else {
+        h.painter->fill_path(whole, raster::FillRule.NonZero, paint)
+    }
+}
+
+// An emoji: its picture, as large as the size says and in the middle of its place.
+fn (f: mut Fonts)->lay_picture(
+    h: mut Hand,
+    set: gfx::FontSet,
+    text: String,
+    size: f32,
+    c: Cluster,
+    paint: gfx::Paint,
+) {
+    var runs = List<gfx::GlyphRun>.new()
+    f.system->shape(set, size, text, gfx::TextOptions{ .. }, mut runs)
+    var natural: f32 = 0.0
+    for run in runs {
+        natural += run.advance
+    }
+    var pen: f32 = c.x
+    if c.advance > 0.0 {
+        pen += (c.advance - natural) / 2.0
+    }
+    for run in runs {
+        h.painter->draw_glyphs(mut f.system, run, pen, c.y, paint, false)
+        pen += run.advance
+    }
+}
+
+fn (e: mut Easel)->glyphs(h: mut Hand, r: mut Reader) !ListError {
+    let id: u32 = r->word()
+    let size: f32 = math::clamp(r->number(), 0.0, 10_000.0)
+    let blend: gfx::Blend = try r->blend()
+    let opacity: f32 = r->share()
+    let paint: gfx::Paint = try e.paint_of(mut h, mut r, blend, opacity)
+    let font: ?ListFont = e.fonts.known.get(id)
+    if font == null {
+        return ListError.Missing{ what: "font", id: id }
+    }
+    let look: ListFont = font
+    if look.kind != FontKind.File {
+        return ListError.Unreadable{ what: "glyphs of a font of the system", id: id }
+    }
+    var whole = raster::Path.new()
+    let grow: f32 = size / KEPT_SIZE
+    for _ in 0..<r->count(3) {
+        let glyph: u32 = r->word()
+        let x: f32 = r->number()
+        let y: f32 = r->number()
+        let shape: raster::Path = e.fonts->glyph(look.set, glyph)
+        whole->add_path(
+            shape,
+            raster::Matrix{ a: grow, b: 0.0, c: -look.slant * grow, d: grow, e: x, f: y },
+        )
+    }
+    if !r.bad && !whole.is_empty() {
+        h.painter->fill_path(whole, raster::FillRule.NonZero, paint)
+    }
+}
+
+// The shape of a glyph by its number in the font's own file.
+fn (f: mut Fonts)->glyph(set: gfx::FontSet, glyph: u32) raster::Path {
+    let run = gfx::GlyphRun{
+        font: f.system.first_font(set),
+        size: KEPT_SIZE,
+        start: 0,
+        end: 0,
+        rtl: false,
+        advance: 0.0,
+        glyphs: List<gfx::Glyph>.from([
+            gfx::Glyph{ id: glyph, cluster: 0, advance: 0.0, x: 0.0, y: 0.0, safe_to_break: true },
+        ]),
+        ..
+    }
+    return f.system->run_path(run, 0.0, 0.0)
+}
+
+// The shape of a glyph of a font that a list brought, at a size and with y going up: for each step
+// its kind, as in the shapes of lists, then its points. Null when there is no such font.
+pub fn (e: mut Easel)->outline(font: u32, size: f32, glyph: u32) ?List<u32> {
+    let known: ?ListFont = e.fonts.known.get(font)
+    if known == null || known.kind != FontKind.File {
+        return null
+    }
+    let shape: raster::Path = e.fonts->glyph(known.set, glyph)
+    let grow: f32 = size / KEPT_SIZE
+    let slant: f32 = known.slant
+    var out = List<u32>.new()
+    var at: usize = 0
+    for verb in shape.verbs {
+        let step: [2]u32 = step_of(verb)
+        out->push(step[0])
+        for _ in 0..<step[1] {
+            let p: raster::Point = shape.points[at]
+            at += 1
+            out->push(f32.to_bits((p.x - slant * p.y) * grow))
+            out->push(f32.to_bits(-p.y * grow))
+        }
+    }
+    return out
+}
+
+// The kind of a step in a list, and how many points it has.
+fn step_of(verb: raster::Verb) [2]u32 {
+    match verb {
+        raster::Verb.Move => return [0, 1]
+        raster::Verb.Line => return [1, 1]
+        raster::Verb.Quad => return [2, 2]
+        raster::Verb.Cubic => return [3, 3]
+        _ => return [4, 0]
+    }
+}

@@ -1,0 +1,311 @@
+import std
+import std::json
+import std::regex
+import std::serde
+
+// What became of the tests: for programs, for CI, and the reasons of what failed.
+
+pub enum Verdict implements std::Equality {
+    Passed,
+    Failed,
+    Skipped,
+    // It asked for something that isn't there yet.
+    Unready,
+    Crashed,
+    // It took longer than it may.
+    Late,
+    // Its turn never came.
+    Unrun,
+}
+
+pub fn (v: Verdict).name() String {
+    match v {
+        Verdict.Passed => return "pass"
+        Verdict.Failed => return "fail"
+        Verdict.Skipped => return "skipped"
+        Verdict.Unready => return "unready"
+        Verdict.Crashed => return "crash"
+        Verdict.Late => return "late"
+        Verdict.Unrun => return "unrun"
+    }
+}
+
+pub fn (v: Verdict).is_bad() bool {
+    return v != Verdict.Passed && v != Verdict.Skipped
+}
+
+pub struct TestResult {
+    pub group: String,
+    pub name: String,
+    pub verdict: Verdict,
+    // What it said of it, or what its process said last
+    pub said: String,
+    pub took: std::Duration,
+}
+
+pub fn (t: TestResult).title() String {
+    if t.name.starts_with("${t.group}/") {
+        return t.name.clone()
+    }
+    return "${t.group}: ${t.name}"
+}
+
+// What is wrong, in a line.
+pub fn (t: TestResult).message() String {
+    var first = ""
+    for line in t.said.lines() {
+        if first == "" && line.trim() != "" {
+            first = line.trim().clone()
+        }
+        if line.starts_with("not ready: ") || line.contains("Fatal error") {
+            first = line.trim().clone()
+            break
+        }
+    }
+    if first == "" {
+        first = "no reason given"
+    }
+    // Where it was asked for stays in the whole.
+    return "${without_place(first):.300}"
+}
+
+// A line without the `file.swift:12:3: ` before it.
+fn without_place(line: String) String {
+    let at: ?usize = line.index_of(".swift:")
+    if at == null {
+        return line.clone()
+    }
+    let rest: ?std::Cut = line[(at + 7)..].cut(": ")
+    if rest == null || rest.after == "" {
+        return line.clone()
+    }
+    if line.starts_with("not ready: ") {
+        return "not ready: ${rest.after}"
+    }
+    return rest.after.clone()
+}
+
+// The same without the numbers that differ from test to test.
+pub fn (t: TestResult).reason() String {
+    let varying = regex::Regex.new("[0-9]{3,}|0x\\w+")
+    return varying.replace_all(t.message(), "#")
+}
+
+// The groups that there are, in the order that they come in.
+pub fn groups_of(all: []TestResult) List<String> {
+    var seen = Set<String>.new()
+    var out = List<String>.new()
+    for one in all {
+        if !seen.contains(one.group) {
+            seen->add(one.group.clone())
+            out->push(one.group.clone())
+        }
+    }
+    return out
+}
+
+// ---- for programs
+
+fn number(value: f64) json::Value {
+    return json::Value.Number{ text: "${value:.3}" }
+}
+
+fn seconds(d: std::Duration) f64 {
+    return milliseconds(d) / 1000.0
+}
+
+pub fn results_json(all: []TestResult) String {
+    var out = Map<String, json::Value>.new()
+    for one in all {
+        var row = Map<String, json::Value>.new()
+        row->put("group", json::Value.Text{ value: one.group.clone() })
+        row->put("result", json::Value.Text{ value: one.verdict.name() })
+        row->put("seconds", number(seconds(one.took)))
+        if one.said != "" {
+            row->put("said", json::Value.Text{ value: one.said.clone() })
+        }
+        out->put(one.name.clone(), json::Value.Object{ members: own row })
+    }
+    let text: String!serde::SerializeError = json::serialize_indented(
+        json::Value.Object{ members: own out },
+        1,
+    )
+    if text.error != null {
+        return "{}"
+    }
+    return text
+}
+
+// How long each test took in the round that left this file.
+pub fn past_times(text: String) Map<String, f64> {
+    var out = Map<String, f64>.new()
+    let read: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if read.error != null {
+        return out
+    }
+    match read {
+        json::Value.Object => {
+            for e in read.members.entries() {
+                let took: ?json::Value = e.value.get("seconds")
+                if took != null {
+                    out->put(e.key.clone(), f64.parse(took.number() ?? "") ?? 0)
+                }
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+// ---- for CI
+
+fn escaped(text: String) String {
+    var out = ""
+    for b in text.bytes() {
+        match b {
+            '&' => out->append("&amp;")
+            '<' => out->append("&lt;")
+            '>' => out->append("&gt;")
+            '"' => out->append("&quot;")
+            '\t', '\n' => out->push(b)
+            _ => {
+                if b < ' ' {
+                    out->push('?')
+                } else {
+                    out->push(b)
+                }
+            }
+        }
+    }
+    return out
+}
+
+pub fn junit_xml(all: []TestResult) String {
+    var out = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<testsuites>\n"
+    for group in groups_of(all) {
+        var count: usize = 0
+        var took: std::Duration = 0s
+        for one in all {
+            if one.group == group {
+                count += 1
+                took += one.took
+            }
+        }
+        out->append(
+            "<testsuite name=\"${escaped(group)}\" tests=\"${count}\" time=\"${seconds(took):.3}\">\n",
+        )
+        for one in all {
+            if one.group != group {
+                continue
+            }
+            let name: String = escaped(one.name.trim_prefix("${group}/"))
+            out->append(
+                "<testcase classname=\"${escaped(group)}\" name=\"${name}\" time=\"${seconds(one.took):.3}\">",
+            )
+            if one.verdict == Verdict.Skipped {
+                out->append("<skipped message=\"${escaped(one.message())}\"/>")
+            } else if one.verdict.is_bad() {
+                out->append(
+                    "<failure message=\"${escaped(one.message())}\" type=\"${one.verdict.name()}\">${escaped(one.said)}</failure>",
+                )
+            }
+            out->append("</testcase>\n")
+        }
+        out->append("</testsuite>\n")
+    }
+    out->append("</testsuites>\n")
+    return out
+}
+
+// ---- for who waits
+
+const SHOWN: usize = 10
+
+const SHOWN_LINES: usize = 16
+
+struct Reason {
+    text: String,
+    // What the first of them says, numbers and all
+    message: String,
+    titles: List<String>,
+}
+
+// What failed, by reason, the most frequent first.
+fn reasons_of(all: []TestResult) List<Reason> {
+    var out = List<Reason>.new()
+    for one in all {
+        if !one.verdict.is_bad() {
+            continue
+        }
+        let text: String = one.reason()
+        var found = false
+        for reason in mut out {
+            if reason.text == text {
+                reason.titles->push(one.title())
+                found = true
+            }
+        }
+        if !found {
+            out->push(
+                Reason{
+                    text: own text,
+                    message: one.message(),
+                    titles: List<String>.from([one.title()]),
+                },
+            )
+        }
+    }
+    out->sort_by(fn(a: Reason, b: Reason) bool {
+        return a.titles.len() > b.titles.len()
+    })
+    return out
+}
+
+// The words at the end of a round.
+pub fn summary(all: []TestResult, wall: std::Duration) String {
+    var out = "\n"
+    var passed: usize = 0
+    var skipped: usize = 0
+    var bad: usize = 0
+    for one in all {
+        if one.verdict == Verdict.Passed {
+            passed += 1
+        } else if one.verdict == Verdict.Skipped {
+            skipped += 1
+        } else {
+            bad += 1
+            if bad > SHOWN {
+                continue
+            }
+            out->append("\n  ${bad}) ${one.title()}\n\n")
+            if one.verdict == Verdict.Late {
+                out->append("    It took longer than it may\n")
+            }
+            for n, line in one.said.lines() {
+                if n < SHOWN_LINES {
+                    out->append("    ${line.trim_end()}\n")
+                }
+            }
+        }
+    }
+    if bad > 0 {
+        out->append("\n  ${bad} failed, by reason:\n")
+        for reason in reasons_of(all) {
+            // A single one hides nothing by its numbers.
+            var said: String = reason.text.clone()
+            if reason.titles.len() == 1 {
+                said = reason.message.clone()
+            }
+            out->append("\n    ${reason.titles.len()} × ${said}\n")
+            for title in reason.titles {
+                out->append("        ${title}\n")
+            }
+        }
+        out->append("\n")
+    }
+    if skipped > 0 {
+        out->append("  ${skipped} skipped\n")
+    }
+    out->append("  ${passed} passed (${duration_text(wall)})\n")
+    return out
+}

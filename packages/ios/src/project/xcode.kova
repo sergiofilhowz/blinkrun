@@ -1,0 +1,627 @@
+import ios::plist
+import std
+import std::path
+
+// An Xcode project: which targets there are, what each is made of and how it is compiled.
+
+const APPLICATION: String = "com.apple.product-type.application"
+
+const UNIT_TESTS: String = "com.apple.product-type.bundle.unit-test"
+
+const UI_TESTS: String = "com.apple.product-type.bundle.ui-testing"
+
+const EXTENSION: String = "com.apple.product-type.app-extension"
+
+// Of an upcoming feature as Xcode calls it in a setting, and as the compiler does
+const APPROACHABLE: [5]String = [
+    "DisableOutwardActorInference",
+    "GlobalActorIsolatedTypesUsability",
+    "InferIsolatedConformances",
+    "InferSendableFromCaptures",
+    "NonisolatedNonsendingByDefault",
+]
+
+struct Xcode {
+    objects: Map<String, plist::Value>,
+    // The group that each file and group is in
+    parents: Map<String, String>,
+    // The folder that paths begin in
+    folder: String,
+    name: String,
+    root: plist::Value,
+    configuration: String,
+}
+
+struct Target {
+    id: String,
+    name: String,
+    kind: String,
+    settings: Settings,
+}
+
+fn (x: Xcode).object(id: String) plist::Value {
+    let found: ?plist::Value = x.objects.get(id)
+    if found == null {
+        return plist::Value.dict()
+    }
+    return found.clone()
+}
+
+fn Xcode.open(file: String, configuration: String, io: std::Io) Xcode!ProjectError {
+    let text: String = try read_text("${file}/project.pbxproj", io)
+    let v: plist::Value!plist::PlistError = plist::parse(text)
+    if v.error != null {
+        return wrong("${file}/project.pbxproj: ${v.error}")
+    }
+    let objects: ?plist::Value = v.get("objects")
+    if objects == null {
+        return wrong("${file} has no objects")
+    }
+    var x = Xcode{
+        objects: objects.members(),
+        parents: Map<String, String>.new(),
+        folder: path::dirname(file).clone(),
+        name: path::trim_extension(path::basename(file)).clone(),
+        root: plist::Value.dict(),
+        configuration: configuration.clone(),
+    }
+    x.root = x.object(v.text_at("rootObject"))
+    let inner: String = x.root.text_at("projectDirPath")
+    if inner != "" {
+        x.folder = path::resolve(inner, x.folder)
+    }
+    for e in objects.members().entries() {
+        for child in e.value.texts_at("children") {
+            x.parents->put(child.clone(), e.key.clone())
+        }
+    }
+    return x
+}
+
+// Where a file or a group is; empty for what the build makes.
+fn (x: Xcode).place_of(id: String) String {
+    let o: plist::Value = x.object(id)
+    let own_path: String = o.text_at("path")
+    match o.text_at("sourceTree") {
+        "<group>" => {
+            var around: String = x.folder.clone()
+            let parent: ?String = x.parents.get(id)
+            if parent != null {
+                around = x.place_of(parent)
+            }
+            if around == "" {
+                return ""
+            }
+            if own_path == "" {
+                return around
+            }
+            return path::resolve(own_path, around)
+        }
+        "SOURCE_ROOT" => return path::resolve(own_path, x.folder)
+        "<absolute>" => return own_path
+        "" => return x.folder.clone()
+        _ => return ""
+    }
+}
+
+// The settings that a list of configurations has for the one that is built, those of its file
+// below.
+fn (x: Xcode).layers_of(
+    list: String,
+    out: mut List<Map<String, String>>,
+    io: std::Io,
+) !ProjectError {
+    let l: plist::Value = x.object(list)
+    var chosen = ""
+    for id in l.texts_at("buildConfigurations") {
+        let name: String = x.object(id).text_at("name")
+        if (
+            name == x.configuration
+            || (chosen == "" && name == l.text_at("defaultConfigurationName"))
+        ) {
+            chosen = id.clone()
+        }
+    }
+    let c: plist::Value = x.object(chosen)
+    var file: String = ""
+    if c.text_at("baseConfigurationReference") != "" {
+        file = x.place_of(c.text_at("baseConfigurationReference"))
+    } else if c.text_at("baseConfigurationReferenceAnchor") != "" {
+        file = path::resolve(
+            c.text_at("baseConfigurationReferenceRelativePath"),
+            x.place_of(c.text_at("baseConfigurationReferenceAnchor")),
+        )
+    }
+    if file != "" {
+        out->push(try read_config(file, 0, io))
+    }
+    out->push(layer_of(c.get("buildSettings") ?? plist::Value.dict()))
+}
+
+fn (x: Xcode).target(id: String, io: std::Io) Target!ProjectError {
+    let o: plist::Value = x.object(id)
+    let name: String = o.text_at("name")
+    var first = Map<String, String>.new()
+    for pair in [
+        ["CONFIGURATION", x.configuration],
+        ["SRCROOT", x.folder],
+        ["SOURCE_ROOT", x.folder],
+        ["PROJECT_DIR", x.folder],
+        ["PROJECT_NAME", x.name],
+        ["TARGET_NAME", name],
+        ["TARGETNAME", name],
+        ["PLATFORM_NAME", "iphonesimulator"],
+        ["SDKROOT", "iphonesimulator"],
+        ["CURRENT_ARCH", ARCH],
+        ["ARCHS", ARCH],
+        ["PRODUCT_NAME", "$(TARGET_NAME)"],
+        ["PRODUCT_MODULE_NAME", "$(PRODUCT_NAME:c99extidentifier)"],
+        ["EXECUTABLE_NAME", "$(PRODUCT_NAME)"],
+        ["DEVELOPMENT_LANGUAGE", x.root.text_at("developmentRegion")],
+        ["SWIFT_VERSION", "5.0"],
+    ] {
+        first->put(pair[0].clone(), pair[1].clone())
+    }
+    var layers = List<Map<String, String>>.new()
+    layers->push(own first)
+    try x.layers_of(x.root.text_at("buildConfigurationList"), mut layers, io)
+    try x.layers_of(o.text_at("buildConfigurationList"), mut layers, io)
+    return Target{
+        id: id.clone(),
+        name: own name,
+        kind: o.text_at("productType"),
+        settings: Settings{ layers: own layers },
+    }
+}
+
+fn (t: Target).module_name() String {
+    return t.settings.get("PRODUCT_MODULE_NAME")
+}
+
+// Words between spaces, those between quotes as one.
+fn words_of(text: String) List<String> {
+    var out = List<String>.new()
+    var word = ""
+    var quoted = false
+    for b in text.bytes() {
+        if b == '"' {
+            quoted = !quoted
+        } else if b == ' ' && !quoted {
+            if word != "" {
+                out->push(word.clone())
+                word->clear()
+            }
+        } else {
+            word->push(b)
+        }
+    }
+    if word != "" {
+        out->push(own word)
+    }
+    return out
+}
+
+fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
+    var m = Module{
+        name: t.module_name(),
+        files: List<String>.new(),
+        resources: List<Resource>.new(),
+        words: words_of(t.settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")),
+        main: t.settings.get("SWIFT_DEFAULT_ACTOR_ISOLATION") == "MainActor",
+        language: language_of(t.settings.get("SWIFT_VERSION")),
+    }
+    if t.settings.is_on("SWIFT_APPROACHABLE_CONCURRENCY") {
+        for one in APPROACHABLE {
+            m.words->push(one.clone())
+        }
+    }
+    m->take_features(t.settings)
+    m->take_flags(words_of(t.settings.get("OTHER_SWIFT_FLAGS")))
+    let o: plist::Value = x.object(t.id)
+    for phase in o.texts_at("buildPhases") {
+        let p: plist::Value = x.object(phase)
+        if (
+            p.text_at("isa") != "PBXSourcesBuildPhase"
+            && p.text_at("isa") != "PBXResourcesBuildPhase"
+        ) {
+            continue
+        }
+        for file in p.texts_at("files") {
+            x.take_reference(x.object(file).text_at("fileRef"), mut m)
+        }
+    }
+    for id in o.texts_at("fileSystemSynchronizedGroups") {
+        let folder: String = x.place_of(id)
+        if !is_folder(folder, io) {
+            return wrong("${t.name}: there is no folder ${folder}")
+        }
+        m->take_folder(folder, "", x.exceptions(id, t.id), io)
+    }
+    // What other targets' folders lend it
+    for e in x.objects.entries() {
+        if (
+            e.value.text_at("isa") == "PBXFileSystemSynchronizedRootGroup"
+            && !o.texts_at("fileSystemSynchronizedGroups").contains(e.key)
+        ) {
+            for name in x.exceptions(e.key, t.id).items() {
+                let at: String = path::resolve(name, x.place_of(e.key))
+                m->take(at, path::basename(at))
+            }
+        }
+    }
+    return m
+}
+
+// The files of a folder that aren't of the target that has it, or that are of one that has it not.
+fn (x: Xcode).exceptions(group: String, target: String) Set<String> {
+    var out = Set<String>.new()
+    for id in x.object(group).texts_at("exceptions") {
+        let e: plist::Value = x.object(id)
+        if (
+            e.text_at("isa") == "PBXFileSystemSynchronizedBuildFileExceptionSet"
+            && e.text_at("target") == target
+        ) {
+            for name in e.texts_at("membershipExceptions") {
+                out->add(name.clone())
+            }
+        }
+    }
+    return out
+}
+
+fn (x: Xcode).take_reference(id: String, m: mut Module) {
+    let o: plist::Value = x.object(id)
+    match o.text_at("isa") {
+        "PBXVariantGroup" => {
+            // The same file in several languages: each is in a folder of its language.
+            for child in o.texts_at("children") {
+                let at: String = x.place_of(child)
+                let language: String = path::basename(path::dirname(at)).clone()
+                if language.ends_with(".lproj") {
+                    m.resources->push(
+                        Resource{ from: at.clone(), to: "${language}/${path::basename(at)}" },
+                    )
+                } else {
+                    m->take(at, path::basename(at))
+                }
+            }
+        }
+        "PBXFileReference", "XCVersionGroup" => {
+            let at: String = x.place_of(id)
+            if at != "" {
+                m->take(at, path::basename(at))
+            }
+        }
+        _ => {}
+    }
+}
+
+fn language_of(text: String) [2]u32 {
+    let parts: ?std::Cut = text.cut(".")
+    if parts == null {
+        return [u32.parse(text) ?? 5, 0]
+    }
+    return [u32.parse(parts.before) ?? 5, u32.parse(parts.after) ?? 0]
+}
+
+// `SWIFT_UPCOMING_FEATURE_INFER_ISOLATED_CONFORMANCES = YES`
+const FEATURES: [10][2]String = [
+    ["CONCISE_MAGIC_FILE", "ConciseMagicFile"],
+    ["EXISTENTIAL_ANY", "ExistentialAny"],
+    ["FORWARD_TRAILING_CLOSURES", "ForwardTrailingClosures"],
+    ["MEMBER_IMPORT_VISIBILITY", "MemberImportVisibility"],
+    ["INTERNAL_IMPORTS_BY_DEFAULT", "InternalImportsByDefault"],
+    ["DISABLE_OUTWARD_ACTOR_ISOLATION", "DisableOutwardActorInference"],
+    ["GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY", "GlobalActorIsolatedTypesUsability"],
+    ["INFER_ISOLATED_CONFORMANCES", "InferIsolatedConformances"],
+    ["INFER_SENDABLE_FROM_CAPTURES", "InferSendableFromCaptures"],
+    ["NONISOLATED_NONSENDING_BY_DEFAULT", "NonisolatedNonsendingByDefault"],
+]
+
+fn (m: mut Module)->take_features(s: Settings) {
+    for pair in FEATURES {
+        match s.get("SWIFT_UPCOMING_FEATURE_${pair[0]}") {
+            "YES" => m.words->push(pair[1].clone())
+            "NO" => {
+                let gone: String = pair[1].clone()
+                m.words->keep_where(fn(one: String) bool {
+                    return one != gone
+                })
+            }
+            _ => {}
+        }
+    }
+}
+
+// `-D NAME`, `-enable-upcoming-feature NAME`, `-default-isolation MainActor`
+pub fn (m: mut Module)->take_flags(words: []String) {
+    for i, word in words {
+        if word.starts_with("-D") && word.len() > 2 {
+            m.words->push(word[2..].clone())
+        }
+        if i + 1 == words.len() {
+            break
+        }
+        match word {
+            "-D", "-enable-upcoming-feature", "-enable-experimental-feature" => {
+                m.words->push(words[i + 1].clone())
+            }
+            "-default-isolation" => m.main = words[i + 1] == "MainActor"
+            _ => {}
+        }
+    }
+}
+
+// ---- Info.plist
+
+// What the settings say of an app, and then its own file.
+fn (x: Xcode).info(t: Target, io: std::Io) Map<String, plist::Value>!ProjectError {
+    var out = Map<String, plist::Value>.new()
+    let s: Settings = t.settings.clone()
+    for pair in [
+        ["CFBundleIdentifier", "PRODUCT_BUNDLE_IDENTIFIER"],
+        ["CFBundleName", "PRODUCT_NAME"],
+        ["CFBundleExecutable", "EXECUTABLE_NAME"],
+        ["CFBundleShortVersionString", "MARKETING_VERSION"],
+        ["CFBundleVersion", "CURRENT_PROJECT_VERSION"],
+        ["CFBundleDevelopmentRegion", "DEVELOPMENT_LANGUAGE"],
+        ["MinimumOSVersion", "IPHONEOS_DEPLOYMENT_TARGET"],
+    ] {
+        let value: String = s.get(pair[1])
+        if value != "" {
+            out->put(pair[0].clone(), plist::Value.text(value))
+        }
+    }
+    out->put("CFBundlePackageType", plist::Value.text("APPL"))
+    out->put("CFBundleInfoDictionaryVersion", plist::Value.text("6.0"))
+    out->put("LSRequiresIPhoneOS", plist::Value.yes(true))
+    var families = List<plist::Value>.new()
+    for one in s.get("TARGETED_DEVICE_FAMILY").split(",") {
+        if one.trim() != "" {
+            families->push(plist::Value.Other{ tag: "integer", value: one.trim().clone() })
+        }
+    }
+    if families.len() > 0 {
+        out->put("UIDeviceFamily", plist::Value.Array{ items: own families })
+    }
+    if s.is_on("GENERATE_INFOPLIST_FILE") {
+        var names = Set<String>.new()
+        for layer in s.layers {
+            for e in layer.entries() {
+                if e.key.starts_with("INFOPLIST_KEY_") {
+                    names->add(
+                        (e.key.cut("[") ?? std::Cut{ before: e.key, after: "" }).before.clone(),
+                    )
+                }
+            }
+        }
+        for name in names.items() {
+            generate(name[14..].clone(), s.get(name), mut out)
+        }
+    }
+    let file: String = s.get("INFOPLIST_FILE")
+    if file != "" {
+        let at: String = path::resolve(file, x.folder)
+        let v: plist::Value!plist::PlistError = plist::parse(try read_text(at, io))
+        if v.error != null {
+            return wrong("${at}: ${v.error}")
+        }
+        for e in v.members().entries() {
+            out->put(e.key.clone(), expanded(e.value, s))
+        }
+    }
+    return out
+}
+
+fn expanded(v: plist::Value, s: Settings) plist::Value {
+    match v {
+        plist::Value.Text => {
+            return plist::Value.Text{ value: s.filled(v.value, "", s.layers.len(), 0) }
+        }
+        plist::Value.Array => {
+            var items = List<plist::Value>.new()
+            for one in v.items {
+                items->push(expanded(one, s))
+            }
+            return plist::Value.Array{ items: own items }
+        }
+        plist::Value.Dict => {
+            var members = Map<String, plist::Value>.new()
+            for e in v.members.entries() {
+                members->put(e.key.clone(), expanded(e.value, s))
+            }
+            return plist::Value.Dict{ members: own members }
+        }
+        _ => return v.clone()
+    }
+}
+
+const LISTS: [3]String = [
+    "UISupportedInterfaceOrientations",
+    "UIRequiredDeviceCapabilities",
+    "UIBackgroundModes",
+]
+
+fn generate(name: String, value: String, out: mut Map<String, plist::Value>) {
+    if value == "" {
+        return
+    }
+    if name == "UIApplicationSceneManifest_Generation" {
+        if value == "YES" {
+            var scene = Map<String, plist::Value>.new()
+            scene->put("UIApplicationSupportsMultipleScenes", plist::Value.yes(true))
+            scene->put("UISceneConfigurations", plist::Value.dict())
+            out->put("UIApplicationSceneManifest", plist::Value.Dict{ members: own scene })
+        }
+        return
+    }
+    if name == "UILaunchScreen_Generation" {
+        if value == "YES" {
+            out->put("UILaunchScreen", plist::Value.dict())
+        }
+        return
+    }
+    var key: String = name.clone()
+    if name.ends_with("_iPhone") {
+        key = "${name.trim_suffix("_iPhone")}~iphone"
+    } else if name.ends_with("_iPad") {
+        key = "${name.trim_suffix("_iPad")}~ipad"
+    }
+    for one in LISTS {
+        if key == one || key.starts_with("${one}~") {
+            var items = List<plist::Value>.new()
+            for word in words_of(value) {
+                items->push(plist::Value.text(word))
+            }
+            out->put(own key, plist::Value.Array{ items: own items })
+            return
+        }
+    }
+    if value == "YES" || value == "NO" {
+        out->put(own key, plist::Value.yes(value == "YES"))
+    } else {
+        out->put(own key, plist::Value.text(value))
+    }
+}
+
+// ---- the whole
+
+// Whether a target is for an iPhone, as its settings say.
+fn (t: Target).is_for_iphone() bool {
+    let platforms: String = t.settings.get("SUPPORTED_PLATFORMS")
+    if platforms != "" {
+        return platforms.contains("iphone")
+    }
+    let sdk: String = t.settings.get("SDKROOT")
+    return sdk == "" || sdk == "auto" || sdk.starts_with("iphone")
+}
+
+// The targets that one depends on, in the same project, each once and after what it needs itself.
+fn (x: Xcode).needed(id: String, out: mut List<String>) {
+    for one in x.object(id).texts_at("dependencies") {
+        let target: String = x.object(one).text_at("target")
+        if target != "" && !out.contains(target) {
+            x.needed(target, mut out)
+            if !out.contains(target) {
+                out->push(target.clone())
+            }
+        }
+    }
+}
+
+// What a `.xcodeproj` has for an iPhone: one app, by name when there are several, its tests, and
+// what both are made of.
+pub fn read_xcode(
+    file: String,
+    wanted: String,
+    configuration: String,
+    io: std::Io,
+) Plan!ProjectError {
+    let x: Xcode = try Xcode.open(file, configuration, io)
+    var apps = List<Target>.new()
+    var tests = List<Target>.new()
+    var left = List<String>.new()
+    for id in x.root.texts_at("targets") {
+        let t: Target = try x.target(id, io)
+        if !t.is_for_iphone() {
+            continue
+        }
+        match t.kind {
+            APPLICATION => {
+                if wanted == "" || wanted == t.name {
+                    apps->push(own t)
+                }
+            }
+            UNIT_TESTS => tests->push(own t)
+            UI_TESTS => {
+                left->push("${t.name}: tests that drive the app from outside aren't run yet")
+            }
+            EXTENSION => left->push("${t.name}: an extension isn't run yet")
+            _ => {}
+        }
+    }
+    if apps.len() == 0 && wanted != "" {
+        return wrong("${file} has no app target ${wanted}")
+    }
+    if apps.len() > 1 {
+        var names = ""
+        for one in apps {
+            names->append(" ${one.name}")
+        }
+        return wrong("${file} has several apps, say which by --target:${names}")
+    }
+    var plan = Plan{
+        app: "",
+        product: "",
+        tests: List<String>.new(),
+        modules: List<Module>.new(),
+        info: Map<String, plist::Value>.new(),
+        left: own left,
+        packages: List<Package>.new(),
+        products: List<String>.new(),
+    }
+    var ids = List<String>.new()
+    for t in apps {
+        plan.app = t.module_name()
+        plan.product = t.settings.get("PRODUCT_NAME")
+        plan.info = try x.info(t, io)
+        x.needed(t.id, mut ids)
+        ids->push(t.id.clone())
+    }
+    for t in tests {
+        let host: String = t.settings.get("TEST_HOST")
+        if host != "" && plan.product != "" && !host.contains("/${plan.product}.app/") {
+            continue
+        }
+        plan.tests->push(t.module_name())
+        x.needed(t.id, mut ids)
+        if !ids.contains(t.id) {
+            ids->push(t.id.clone())
+        }
+    }
+    for id in ids {
+        let t: Target = try x.target(id, io)
+        match t.kind {
+            EXTENSION, UI_TESTS, "" => continue
+            _ => {}
+        }
+        plan.modules->push(try x.module(t, io))
+        x.take_products(id, mut plan)
+    }
+    try x.take_packages(mut plan, io)
+    return plan
+}
+
+fn (x: Xcode).take_products(target: String, plan: mut Plan) {
+    for id in x.object(target).texts_at("packageProductDependencies") {
+        let name: String = x.object(id).text_at("productName")
+        if !plan.products.contains(name) {
+            plan.products->push(own name)
+        }
+    }
+}
+
+// The packages that the project names, at the versions of its Package.resolved.
+fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) !ProjectError {
+    for id in x.root.texts_at("packageReferences") {
+        let o: plist::Value = x.object(id)
+        var one = Package{ folder: "", address: "", revision: "", version: "" }
+        if o.text_at("isa") == "XCLocalSwiftPackageReference" {
+            one.folder = path::resolve(o.text_at("relativePath"), x.folder)
+        } else {
+            one.address = o.text_at("repositoryURL")
+        }
+        plan.packages->push(own one)
+    }
+    for e in x.objects.entries() {
+        // A package's folder that is among the files
+        if e.value.text_at("isa") == "PBXFileReference" {
+            let at: String = x.place_of(e.key)
+            if at != "" && is_file("${at}/Package.swift", io) {
+                plan.packages->push(
+                    Package{ folder: own at, address: "", revision: "", version: "" },
+                )
+            }
+        }
+    }
+}

@@ -482,7 +482,11 @@ fn (p: mut Parser)->call_closures(kind: Nk, at: u32, called: u32, given: u32, fl
         trailing = 1
         for p.is(Tk.Name) && p->label_of_closure() {
             let label_at: u32 = p.tok.at
-            let label: u32 = p.tok.atom
+            // `f { … } _: { … }`
+            var label: u32 = p.tok.atom
+            if label == W_WILD {
+                label = 0
+            }
             p->next()
             p->next()
             let more: u32 = p->closure()

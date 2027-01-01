@@ -882,6 +882,9 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         }
         if n.b != 0 {
             flags |= w.flags_of(n.b)
+            if (w.node(n.b).a & MOD_ASYNC) != 0 {
+                flags |= D_ASYNC
+            }
         }
         if (flags & D_WEAK) != 0 && type != 0 && w.unwrapped(type) == 0 {
             type = w->optional(type)
@@ -1377,6 +1380,15 @@ pub fn (w: mut Program)->check(decl: u32) {
             w->end_body()
         }
         Dk.Subscript, Dk.Var => w->check_accessors(decl)
+        Dk.Case => {
+            // `case line(width: Double = 1)`
+            if d.node != 0 && (d.flags & D_SYNTHETIC) == 0 && w.node(d.node).b != 0 {
+                w->type_of(decl)
+                w->begin_body(decl)
+                w->check_defaults(decl)
+                w->end_body()
+            }
+        }
         _ => {}
     }
 }

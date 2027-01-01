@@ -1,0 +1,106 @@
+import gfx::raster
+import std::math
+
+// The system's continuous corners: a circle whose ends run out into the sides, so that the bend
+// begins slowly. A corner of radius 1 is three curves, from 1.528665 along one side to the same
+// place on the other. Two corners share the side between them by their radii, and where that is too
+// short for one, its bend begins later, at the least where a circle's would.
+
+const RUN_OUT: f32 = 1.528665
+// The two control points along a side when the bend begins at 1, and how much farther they are for
+// each radius it begins earlier.
+const FIRST: f32 = 0.96
+const SECOND: f32 = 0.82
+const FIRST_MORE: f32 = 0.24305
+const SECOND_MORE: f32 = 0.091565
+// Where the first curve ends, along the side and away from it, and the control point after that.
+const LEAVE_X: f32 = 0.631494
+const LEAVE_Y: f32 = 0.0749114
+const TURN_X: f32 = 0.372824
+const TURN_Y: f32 = 0.16906
+
+struct Corner {
+    // The corner of the rectangle.
+    x: f32,
+    y: f32,
+    // The way back along the side before it, and on along the side after it.
+    back: raster::Point,
+    ahead: raster::Point,
+    radius: f32,
+}
+
+// So many radii back and ahead of the corner.
+fn (c: Corner).at(back: f32, ahead: f32) raster::Point {
+    return raster::Point{
+        x: c.x + (c.back.x * back + c.ahead.x * ahead) * c.radius,
+        y: c.y + (c.back.y * back + c.ahead.y * ahead) * c.radius,
+    }
+}
+
+fn add_curve(p: mut raster::Path, a: raster::Point, b: raster::Point, to: raster::Point) {
+    p->cubic_to(a.x, a.y, b.x, b.y, to.x, to.y)
+}
+
+fn smooth_corners(round: raster::RoundRect) raster::Path {
+    let shape: raster::RoundRect = round.fitted()
+    let box: raster::Rect = shape.rect
+    let width: f32 = box.right - box.left
+    let height: f32 = box.bottom - box.top
+    let r: [4]f32 = shape.x
+    let right = raster::Point{ x: 1.0, y: 0.0 }
+    let left = raster::Point{ x: -1.0, y: 0.0 }
+    let down = raster::Point{ x: 0.0, y: 1.0 }
+    let up = raster::Point{ x: 0.0, y: -1.0 }
+    let corners: [4]Corner = [
+        Corner{ x: box.left, y: box.top, back: down, ahead: right, radius: r[0] },
+        Corner{ x: box.right, y: box.top, back: left, ahead: down, radius: r[1] },
+        Corner{ x: box.right, y: box.bottom, back: up, ahead: left, radius: r[2] },
+        Corner{ x: box.left, y: box.bottom, back: right, ahead: up, radius: r[3] },
+    ]
+    var out = raster::Path.new()
+    for i, c in corners {
+        let before: f32
+        let after: f32
+        if i % 2 == 0 {
+            before = height
+            after = width
+        } else {
+            before = width
+            after = height
+        }
+        let back: f32 = reach_on(before, c.radius, r[(i + 3) % 4])
+        let ahead: f32 = reach_on(after, c.radius, r[(i + 1) % 4])
+        let from: raster::Point = c.at(back, 0.0)
+        if i == 0 {
+            out->move_to(from.x, from.y)
+        } else {
+            out->line_to(from.x, from.y)
+        }
+        if c.radius <= 0.0 {
+            continue
+        }
+        add_curve(
+            mut out,
+            c.at(FIRST + FIRST_MORE * (back - 1.0), 0.0),
+            c.at(SECOND + SECOND_MORE * (back - 1.0), 0.0),
+            c.at(LEAVE_X, LEAVE_Y),
+        )
+        add_curve(mut out, c.at(TURN_X, TURN_Y), c.at(TURN_Y, TURN_X), c.at(LEAVE_Y, LEAVE_X))
+        add_curve(
+            mut out,
+            c.at(0.0, SECOND + SECOND_MORE * (ahead - 1.0)),
+            c.at(0.0, FIRST + FIRST_MORE * (ahead - 1.0)),
+            c.at(0.0, ahead),
+        )
+    }
+    out->close()
+    return out
+}
+
+// How far along a side the bend of a corner goes, in its radii.
+fn reach_on(side: f32, radius: f32, other: f32) f32 {
+    if radius <= 0.0 {
+        return 0.0
+    }
+    return math::clamp(side / (radius + other), 1.0, RUN_OUT)
+}

@@ -1,0 +1,89 @@
+import std
+import std::fs
+import std::path
+
+// Why a command can't go on, in words for the person who gave it.
+pub struct Failure implements std::Error, std::Format {
+    pub message: String,
+}
+
+pub fn (f: Failure).format(out: mut String) {
+    out->append(f.message)
+}
+
+fn failed(what: String, why: std::IoError) Failure {
+    return Failure{ message: "${what}: ${why}" }
+}
+
+pub fn is_there(file: String, io: std::Io) bool {
+    let found: ?fs::Stat!std::IoError = fs::stat(file, io)
+    if found.error != null {
+        return false
+    }
+    return found != null
+}
+
+pub fn make_folder(folder: String, io: std::Io) !Failure {
+    let made: !std::IoError = fs::mkdir(folder, io)
+    if made.error != null {
+        return failed(folder, made.error)
+    }
+}
+
+pub fn remove_folder(folder: String, io: std::Io) !Failure {
+    let gone: !std::IoError = fs::remove_tree(folder, io)
+    if gone.error != null {
+        return failed(folder, gone.error)
+    }
+}
+
+const LONGEST: usize = 2 << 30
+
+pub fn read_whole(file: String, io: std::Io) String!Failure {
+    var input: fs::FileReader!std::IoError = fs::FileReader.open(file, io)
+    if input.error != null {
+        return failed(file, input.error)
+    }
+    let text: String!std::IoError = input->read_all(LONGEST, io)
+    if text.error != null {
+        return failed(file, text.error)
+    }
+    return text
+}
+
+// Nobody ever sees half of it.
+pub fn write_whole(file: String, bytes: []u8, io: std::Io) !Failure {
+    var draft: fs::Draft!std::IoError = fs::Draft.open_mode(file, 0o644, io)
+    if draft.error != null {
+        return failed(file, draft.error)
+    }
+    let written: !std::IoError = draft->write(bytes, io)
+    if written.error != null {
+        return failed(file, written.error)
+    }
+    let done: !std::IoError = (own draft).finish(io)
+    if done.error != null {
+        return failed(file, done.error)
+    }
+}
+
+// The names in a folder, none when it isn't there.
+pub fn names_in(folder: String, io: std::Io) List<String> {
+    var out = List<String>.new()
+    let found: ?List<fs::DirEntry>!std::IoError = fs::readdir(folder, io)
+    if found.error != null || found == null {
+        return out
+    }
+    for entry in found {
+        out->push(entry.name.clone())
+    }
+    return out
+}
+
+pub fn absolute(file: String, io: std::Io) String!Failure {
+    let here: String!std::IoError = fs::cwd(io)
+    if here.error != null {
+        return failed("this folder", here.error)
+    }
+    return path::resolve(file, here)
+}

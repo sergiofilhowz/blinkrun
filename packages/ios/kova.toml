@@ -1,0 +1,13 @@
+name    = "ios"
+version = "0.1.0"
+public  = ["paint"]
+
+[c]
+sources = ["fonts/fonts.c", "library.c", "workers.c"]
+
+[deps]
+gfx    = { path = "../gfx" }
+swiftc = { path = "../swift" }
+
+[release]
+checks = true

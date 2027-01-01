@@ -61,13 +61,18 @@ struct Home {
     base: u32,
 }
 
+// C asks for no more of these than a place to stop.
+fn no_stubs(trap: u64) code::Stubs {
+    return code::Stubs{ trap: trap, release: 0, dispatch: 0, current_at: 0, main_at: 0 }
+}
+
 fn Made.new() Made {
     return Made{
         room: Room{ doors: 0, data: 0, data_end: 0 },
         functions: List<u32>.new(),
         natives: Map<u32, u64>.new(),
         c: code::Code.new(),
-        e: code::Emitter.new(code::Stubs{ trap: 0, release: 0, dispatch: 0 }),
+        e: code::Emitter.new(no_stubs(0)),
         homes: List<Home>.new(),
         waiting: List<u32>.new(),
         out_of: 0,
@@ -87,7 +92,7 @@ fn Made.new() Made {
 // four bytes after the call that say what went wrong.
 pub fn (w: mut World)->be_at(room: Room, trap: u64) {
     w.m.room = room
-    w.m.e = code::Emitter.new(code::Stubs{ trap: trap, release: 0, dispatch: 0 })
+    w.m.e = code::Emitter.new(no_stubs(trap))
 }
 
 // A function that isn't in C: what it takes and gives are words.

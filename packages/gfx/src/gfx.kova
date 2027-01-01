@@ -315,6 +315,11 @@ pub fn (f: FontSystem).coords(id: u32) []f32 in f {
     return f.places[usize(f.fonts[usize(id)].variation)]
 }
 
+// The font a set takes letters from first.
+pub fn (f: FontSystem).first_font(set: FontSet) u32 {
+    return f.sets[usize(set)].primary
+}
+
 // The file a font of the system comes from, empty for one of a page.
 pub fn (f: FontSystem).font_path(id: u32) String in f {
     return f.faces[usize(f.fonts[usize(id)].face)].path

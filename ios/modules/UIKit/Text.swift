@@ -1,6 +1,6 @@
 import CoreGraphics
 
-// What a text is written with, and the classes that lay it out. The lines and the glyphs aren't made yet.
+// What a text is written with, and the classes that lay it out.
 
 public nonisolated enum NSTextAlignment: Int, Sendable { case left, center, right, justified, natural }
 public nonisolated enum NSWritingDirection: Int, Sendable { case natural = -1, leftToRight, rightToLeft }
@@ -71,9 +71,24 @@ extension NSString {
 extension NSAttributedString {
     @MainActor public func size() -> CGSize { lines().size }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size())) }
-    /// Written down among the marks of the context that is drawn in, for whoever makes pixels of them; without one it draws nothing, as on an iPhone.
-    @MainActor public func draw(in r: CGRect) { UIGraphicsGetCurrentContext()?.add(.words(NSAttributedString(attributedString: self), r)) }
-    @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) { draw(in: r) }
+    /// Lines that don't fit into the room aren't drawn.
+    @MainActor public func draw(in r: CGRect) {
+        guard UIGraphicsGetCurrentContext() != nil, length > 0 else { return }
+        let mode = (attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode ?? .byWordWrapping, cut = mode != .byWordWrapping && mode != .byCharWrapping
+        var t = lines(width: r.width > 0 ? r.width : .infinity, atMost: cut ? 1 : 0)
+        if r.height > 0, let fit = Optional(t.lines.prefix { $0.top + $0.height <= r.height + 0.5 }.count), fit < t.lines.count, fit > 0 { t = lines(width: r.width, atMost: fit); return drawLines(t, at: r.origin, mode: .byClipping, room: r.width) }
+        drawLines(t, at: r.origin, mode: mode, room: r.width)
+    }
+    @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) {
+        guard options.contains(.usesLineFragmentOrigin) else {
+            // One line, that stands on the point.
+            let one = lines(atMost: 1)
+            return drawLines(one, at: CGPoint(x: r.minX, y: r.minY - (one.lines.first?.baseline ?? 0)), mode: .byClipping)
+        }
+        guard options.contains(.truncatesLastVisibleLine), r.height > 0 else { return draw(in: r) }
+        let all = lines(width: r.width), fit = max(1, all.lines.prefix { $0.top + $0.height <= r.height + 0.5 }.count)
+        drawLines(fit < all.lines.count ? lines(width: r.width, atMost: fit) : all, at: r.origin, mode: .byTruncatingTail, room: r.width)
+    }
     @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect {
         // Without the lines' own origin it is one line, above and below its baseline.
         guard options.contains(.usesLineFragmentOrigin) else { let one = lines(atMost: 1); return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: one.size.width, height: one.size.height) }
@@ -316,8 +331,27 @@ public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public
         var stop = ObjCBool(false)
         for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where !l.text.lines[n].range.isEmpty { f(l.rects[n], l.used[n], c, NSRange(l.text.lines[n].range), &stop); if stop.boolValue { return } }
     }
-    open func drawBackground(forGlyphRange: NSRange, at: CGPoint) {}
-    open func drawGlyphs(forGlyphRange: NSRange, at: CGPoint) { unready("drawing a text") as Void }
-    open func showCGGlyphs(_ g: UnsafePointer<CGGlyph>, positions: UnsafePointer<CGPoint>, count: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any], in: CGContext) { unready("drawing a text") as Void }
+    open func drawBackground(forGlyphRange r: NSRange, at p: CGPoint) {
+        guard let ctx = UIGraphicsGetCurrentContext(), let storage = textStorage, r.length > 0 else { return }
+        storage.enumerateAttribute(.backgroundColor, in: r) { v, part, _ in
+            guard let c = v as? UIColor else { return }
+            ctx.saveGState()
+            ctx.setFillColor(c.cgColor)
+            for one in self.pieces(part, toTheEdge: false) { ctx.fill(one.offsetBy(dx: p.x, dy: p.y)) }
+            ctx.restoreGState()
+        }
+    }
+    open func drawGlyphs(forGlyphRange r: NSRange, at p: CGPoint) {
+        guard let ctx = UIGraphicsGetCurrentContext(), let storage = textStorage, r.length > 0 else { return }
+        let l = lines, list = DisplayList()
+        guard !l.rects.isEmpty else { return }
+        for n in line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l) {
+            let one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r))
+            guard to > from else { continue }
+            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad + one.x, y: p.y + l.rects[n].minY + l.bases[n]), room: l.size.width - 2 * pad, hides: properties, into: list)
+        }
+        ctx.add(.list(list))
+    }
+    open func showCGGlyphs(_ g: UnsafePointer<CGGlyph>, positions p: UnsafePointer<CGPoint>, count: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any], in ctx: CGContext) { CTFontDrawGlyphs(font, g, p, count, ctx) }
     open func setTemporaryAttributes(_ a: [NSAttributedString.Key: Any], forCharacterRange: NSRange) {}
 }

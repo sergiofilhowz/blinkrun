@@ -487,7 +487,7 @@ fn (m: mut Maker)->aim_dynamic(node: u32, n: lang::Node, x: Names) Aim {
 
 // ---- macros ----
 
-fn (m: mut Maker)->macro_use(_: u32, n: lang::Node, _: Names, type: u32) Val {
+fn (m: mut Maker)->macro_use(node: u32, n: lang::Node, x: Names, type: u32) Val {
     match n.a {
         lang::W_FILE,
         lang::W_FILE_ID,
@@ -496,7 +496,8 @@ fn (m: mut Maker)->macro_use(_: u32, n: lang::Node, _: Names, type: u32) Val {
         lang::W_LINE,
         lang::W_COLUMN,
         lang::W_DSOHANDLE,
-        lang::W_ISOLATION => return m->place_value(n.a, type)
+        lang::W_ISOLATION,
+        lang::W_X_SOURCE_TEXT => return m->place_value(n.a, type)
         lang::W_SELECTOR => {
             var at: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
             for m.w.node(at).kind == lang::Nk.Cast || m.w.node(at).kind == lang::Nk.Paren {
@@ -511,8 +512,68 @@ fn (m: mut Maker)->macro_use(_: u32, n: lang::Node, _: Names, type: u32) Val {
                 return m->text_literal(name, type)
             }
         }
+        lang::W_EXPECT, lang::W_REQUIRE => {
+            if x.found {
+                return m->expectation(node, n, x)
+            }
+        }
         _ => {}
     }
     m->unready("`#${m.w.name_of(n.a)}`")
     return Val.nothing(type)
+}
+
+// `#expect(a == b)`: a call of the function that stands for it. What both sides were is told if it doesn't hold.
+fn (m: mut Maker)->expectation(node: u32, n: lang::Node, x: Names) Val {
+    let before: u32 = m.expecting
+    m.expecting = 0
+    if m.w.p.tree.count(n.b) > 0 {
+        let first: lang::Node = m.w.node(m.w.p.tree.item(n.b, 0))
+        if first.a == 0 && m.w.node(first.b).kind == lang::Nk.Infix {
+            m.expecting = first.b
+        }
+    }
+    let name = lang::Node{ kind: lang::Nk.Name, at: n.at, end: n.end, a: n.a, b: 0, c: 0 }
+    let v: Val = m->call_named(node, n, name, x, m.mark())
+    m.expecting = before
+    return v
+}
+
+// Where the operator of an expectation said no: what it was given.
+fn (m: mut Maker)->tell_sides(node: u32, nodes: []u32, args: []Val, v: Val) Val {
+    let n: lang::Node = m.w.node(node)
+    var decl: u32 = 0
+    for i in 0..<m.w.modules.len() {
+        let found: u32 = m.w.global_named(u32(i), lang::W_X_SIDES)
+        if found != 0 {
+            decl = found
+        }
+    }
+    if decl == 0 || nodes.len() != 2 || v.type != m.ids.truth {
+        return v
+    }
+    let held: Val = m->solid(v)
+    let no: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m.c->branch_number(code::NOT_EQUAL, held.v[0], 0, done, no)
+    m.c->put(no)
+    let mark: u32 = m.mark()
+    var all = List<Val>.new()
+    var types = List<u32>.new()
+    for one in args {
+        types->push(one.type)
+        all->push(one)
+    }
+    for i, one in nodes {
+        if i == 1 {
+            all->push(m->text_value(m.w.name_of(n.c).clone()))
+        }
+        all->push(m->text_value(m.w.text_of(one).clone()))
+    }
+    let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, types)
+    m->call(Request.of(decl, pack, 0, mark), own all, Val.nothing(lang::T_VOID))
+    m->close(mark)
+    m.c->jump(done)
+    m.c->put(done)
+    return held
 }

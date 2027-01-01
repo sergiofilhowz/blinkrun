@@ -132,6 +132,10 @@ def bundle(plan, base, out, program):
                 shutil.copytree(more, os.path.join(there, os.path.basename(more)), dirs_exist_ok=True)
             else:
                 shutil.copy(more, there)
+    # Kova's half of the pixels, until both are one program: `kova build --release` in packages/ios makes it.
+    paint = os.path.join(IOS, '..', 'packages', 'ios', 'kova-out', 'release', 'paint')
+    if os.path.exists(paint):
+        shutil.copy(paint, there)
     info = {'CFBundleName': [t['name'] for t in plan['targets'] if not t.get('runs')][-1], 'CFBundleShortVersionString': '1.0', 'CFBundleVersion': '1'}
     for part in plan['info'] if isinstance(plan.get('info'), list) else [plan.get('info', {})]:
         if isinstance(part, str):

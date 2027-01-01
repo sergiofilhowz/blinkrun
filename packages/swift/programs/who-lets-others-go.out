@@ -1,0 +1,32 @@
+empty keeps
+main empty keeps
+inherits keeps
+done value keeps
+done result lets others
+continuation at once keeps
+unsafe continuation at once keeps
+continuation by a task lets others
+stream next lets others
+stream for lets others
+stream to the end lets others
+own sequence lets others
+empty group lets others
+group of one lets others
+yield lets others
+sleep 0 lets others
+handler keeps
+local keeps
+run lets others
+actor lets others
+actor async lets others
+actor value lets others
+actor loose keeps
+actor loose async keeps
+async let lets others
+measure keeps
+closure keeps
+sendable closure keeps
+["block", "resumed"]
+["block", "got 1", "got 2"]
+["now", "here", "1", "2 high", "3 low", "4", "later"]
+exit 0

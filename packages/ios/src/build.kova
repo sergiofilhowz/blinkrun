@@ -1,0 +1,133 @@
+import ios::library
+import ios::project
+import std
+import std::fs
+import std::path
+import swiftc::lang
+import swiftc::sources
+
+// From a project to a program in memory: nothing is written but the app's folder, which holds what
+// isn't code.
+
+struct Built {
+    program: lang::Program,
+    app: App,
+}
+
+struct App {
+    cases: List<lang::TestCase>,
+    // The folder that is the app on an iPhone, and the program in it, which isn't there
+    folder: String,
+    executable: String,
+}
+
+// Reads what the plan names, and the modules that it imports.
+fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
+    var all: sources::Sources = sources::Sources.new()
+    for m in plan.modules {
+        var files = List<sources::File>.new()
+        for at in m.files {
+            let one: sources::File!std::IoError = sources::File.read(at, io)
+            if one.error != null {
+                return failed(at, one.error)
+            }
+            files->push(one.clone())
+        }
+        let ways = sources::Ways{ main: m.main, words: m.words.clone(), language: m.language }
+        all->add_module_with(m.name, own files, own ways)
+    }
+    let read: !std::IoError = library::add_to(mut all, io)
+    if read.error != null {
+        return failed("the modules of an iPhone", read.error)
+    }
+    return all
+}
+
+// A program that runs the tests of a plan. What is wrong with its text is a failure.
+fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
+    var all: sources::Sources = try sources_of(plan, io)
+    let text: String = sources::program_of_tests(plan.app, plan.tests)
+    all->add_module(
+        "main",
+        List<sources::File>.from([sources::File{ path: "main.swift", text: own text }]),
+    )
+    var w: lang::Program = all->program(["main"])
+    w->link()
+    if plan.app != "" && !w->add_opening(w->module_named(plan.app)) {
+        return Failure{ message: "${plan.app} has no `@main`, so there is no app to open" }
+    }
+    var cases = List<lang::TestCase>.new()
+    for name in plan.tests {
+        cases->append(w->add_tests(w->module_named(name)))
+    }
+    if w.problems.len() > 0 {
+        return Failure{ message: problems_of(w, 50) }
+    }
+    let folder: String = try lay_app(plan, output, io)
+    var executable: String = plan.product.clone()
+    if executable == "" {
+        executable = "Tests"
+    }
+    let app = App{ cases: own cases, folder: folder.clone(), executable: "${folder}/${executable}" }
+    return Built{ program: own w, app: own app }
+}
+
+// What is wrong with a program, in lines, at most so many.
+fn problems_of(w: lang::Program, most: usize) String {
+    var out = ""
+    for i, p in w.problems {
+        if i == most {
+            out->append("\n… and ${w.problems.len() - most} more")
+            break
+        }
+        if i > 0 {
+            out->append("\n")
+        }
+        out->append("${w.place_of(p.at)}: ${p.text}")
+    }
+    return out
+}
+
+// ---- the folder that an app is
+
+// Lays down what isn't code, where an app looks for it.
+fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
+    var name: String = plan.product.clone()
+    if name == "" {
+        name = "Tests"
+    }
+    let folder: String = try absolute("${output}/${name}.app", io)
+    if is_there(folder, io) {
+        try remove_folder(folder, io)
+    }
+    try make_folder(folder, io)
+    for m in plan.modules {
+        for one in m.resources {
+            try copy(one.from, "${folder}/${one.to}", io)
+        }
+    }
+    let info: String = project::info_xml(plan.info)
+    try write_whole("${folder}/Info.plist", info.bytes(), io)
+    return folder
+}
+
+// Copies a file or a folder; a folder that is there already gets what is missing.
+fn copy(from: String, to: String, io: std::Io) !Failure {
+    let found: ?fs::Stat!std::IoError = fs::stat(from, io)
+    if found.error != null {
+        return failed(from, found.error)
+    }
+    if found == null {
+        return Failure{ message: "the project names ${from}, which isn't there" }
+    }
+    if found.kind == fs::Kind.Dir {
+        try make_folder(to, io)
+        for name in names_in(from, io) {
+            try copy("${from}/${name}", "${to}/${name}", io)
+        }
+        return
+    }
+    try make_folder(path::dirname(to), io)
+    let bytes: String = try read_whole(from, io)
+    try write_whole(to, bytes.bytes(), io)
+}

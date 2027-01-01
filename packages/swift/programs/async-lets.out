@@ -1,0 +1,19 @@
+sum 120 true
+three 3 3
+Optional(5) [1, 2]
+end of typed
+gone 1
+gone 2
+1
+caught Bad(n: 1)
+leaves
+unused: cancelled true
+early: cancelled true
+early threw Bad(n: 7)
+151
+loop 0 0
+loop 2 10
+optional nil
+[1, 2]
+[3, 6, 12] [1, 2]
+exit 0
