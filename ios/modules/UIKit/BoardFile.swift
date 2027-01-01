@@ -15,7 +15,7 @@ nonisolated final class BoardNode {
     init(_ t: String, _ a: [(name: String, value: String, isRead: Bool)], _ f: BoardFile) { (tag, attributes, file) = (t, a, f) }
 
     subscript(_ name: String) -> String? { for i in attributes.indices where attributes[i].name == name { attributes[i].isRead = true; return attributes[i].value }; return nil }
-    private var isSeen = false
+    var isSeen = false
     /// What nobody asked for
     var unread: [String] { attributes.filter { !$0.isRead }.map(\.name) + kids.filter { !$0.isSeen }.map { $0.key ?? $0.tag } }
     var id: String { self["id"] ?? "" }

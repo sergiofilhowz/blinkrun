@@ -659,7 +659,13 @@ fn (p: mut Parser)->inherits() u32 {
     }
     var out = List<u32>.new()
     for {
-        out->push(p->type_whole())
+        let at: u32 = p.tok.at
+        if p->take_word(W_CLASS) {
+            // `protocol P: class`, as it was said before there was `AnyObject`
+            out->push(p->node(Nk.TypeName, at, W_BIG_ANY_OBJECT, 0, 0))
+        } else {
+            out->push(p->type_whole())
+        }
         if !p->take(Tk.Comma) {
             break
         }

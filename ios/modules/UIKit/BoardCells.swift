@@ -13,6 +13,7 @@ extension BoardCoder {
     func read(_ t: UITableView) {
         let n = at
         if let h = n.number("rowHeight") { t.rowHeight = h }
+        if let c = n.whole("sectionIndexMinimumDisplayRowCount") { t.sectionIndexMinimumDisplayRowCount = c }
         if let h = n.number("estimatedRowHeight") { t.estimatedRowHeight = h }
         if let h = n.number("sectionHeaderHeight") { t.sectionHeaderHeight = h }
         if let h = n.number("sectionFooterHeight") { t.sectionFooterHeight = h }
@@ -37,6 +38,8 @@ extension BoardCoder {
     private static let marks = ["none", "disclosureIndicator", "detailDisclosureButton", "checkmark", "detailButton"]
     var cellStyle: UITableViewCell.CellStyle { pick(at["style"], ["IBUITableViewCellStyleDefault", "IBUITableViewCellStyleValue1", "IBUITableViewCellStyleValue2", "IBUITableViewCellStyleSubtitle"]).flatMap { UITableViewCell.CellStyle(rawValue: $0) } ?? .default }
     func read(_ c: UITableViewCell) {
+        // How high a prototype is there is only for who draws it.
+        _ = at["rowHeight"]
         let n = at
         if let b = n.kid("contentView") {
             within(b, c.contentView) { read(c.contentView) }

@@ -304,8 +304,8 @@ extension BoardCoder {
             case ("barButtonItem", "backBarButtonItem"): i.backBarButtonItem = object(k) as? UIBarButtonItem
             case ("barButtonItem", "leftBarButtonItem"): i.leftBarButtonItem = object(k) as? UIBarButtonItem
             case ("barButtonItem", "rightBarButtonItem"): i.rightBarButtonItem = object(k) as? UIBarButtonItem
-            case ("leftBarButtonItems", _): i.leftBarButtonItems = k.kids.compactMap { object($0) as? UIBarButtonItem }
-            case ("rightBarButtonItems", _): i.rightBarButtonItems = k.kids.compactMap { object($0) as? UIBarButtonItem }
+            case ("leftBarButtonItems", _): k.isSeen = true; i.leftBarButtonItems = k.kids.compactMap { object($0) as? UIBarButtonItem }
+            case ("rightBarButtonItems", _): k.isSeen = true; i.rightBarButtonItems = k.kids.compactMap { object($0) as? UIBarButtonItem }
             case (_, "titleView"): i.titleView = object(k) as? UIView
             default: break
             }

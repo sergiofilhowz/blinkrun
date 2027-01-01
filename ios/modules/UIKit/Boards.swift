@@ -146,6 +146,7 @@ extension NSCoder { var nib: BoardCoder? { self as? BoardCoder } }
     /// What an element stands for, made by its class.
     @discardableResult func object(_ raw: BoardNode, _ creator: UIStoryboard.Creator? = nil) -> NSObject? {
         let (n, gone) = raw.settled(traits)
+        raw.isSeen = true
         without.formUnion(gone)
         let up = at
         at = n
