@@ -815,10 +815,20 @@ fn (w: mut Program)->ask_by_signature(node: u32, of: u32, pack: u32, ctx: u32) {
     }
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
-        if r.kind != Rk.Conforms {
+        if r.kind == Rk.Inherits {
             continue
         }
         let a: u32 = w->reduce(w->substitute(r.a, of, pack, g), g)
+        if r.kind == Rk.Same {
+            // `func chain<A, B>(_: A, _: B) -> Chain<A, B>`, which wants the same elements of both
+            let b: u32 = w->reduce(w->substitute(r.b, of, pack, g), g)
+            if a != b && a != T_ERROR && b != T_ERROR && w.types.has(a, HAS_PARAM) {
+                w->require_same(g, a, b)
+                w.reduced->clear()
+                w.bounds->clear()
+            }
+            continue
+        }
         var root: u32 = a
         for w.types.kind(root) == Kd.Member {
             root = w.types.at(root).a

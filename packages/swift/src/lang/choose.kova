@@ -3199,7 +3199,7 @@ fn (w: mut Program)->is_in_given(v: u32) bool {
 // Whether nothing that isn't chosen yet may say what a part of a literal is: what is in
 // `f(["a": ["b": 1]])` may be a type of `f`'s that is written so.
 fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
-    if depth > 8 || w->is_given_away(v) {
+    if depth > 8 || w->is_given_away(v) || w->is_told_member(v) {
         return false
     }
     for i in 0..<w.s.cons.len() {
@@ -3239,7 +3239,44 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
     return true
 }
 
-// Whether a member of this variable is waited for Whether an associated type of it is waited for.
+// Whether something else says what an associated type of this variable is, or what this one is as
+// one: `same(slices, [[1], [2]])` of two sequences with the same `Element`.
+fn (w: mut Program)->is_told_member(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done {
+            continue
+        }
+        let member: u32 = w->head(c.b)
+        if member != v && w->head(w.types.at(c.a).a) != v {
+            continue
+        }
+        if w.types.kind(member) != Kd.Var || w->is_member_of_known(member) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether what a variable is an associated type of comes from something that isn't a literal
+fn (w: mut Program)->is_member_of_known(member: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done || w->head(c.b) != member {
+            continue
+        }
+        let base: u32 = w->head(w.types.at(c.a).a)
+        if w.types.kind(base) == Kd.Var {
+            let b: Bounds = w->bounds_of(base)
+            if b.below > b.lists + b.tables {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether an associated type of this variable is waited for.
 fn (w: mut Program)->is_asked_member(v: u32) bool {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
