@@ -278,7 +278,7 @@ extension NSLayoutManagerDelegate {
         guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), rects: [], used: [], bases: [], size: .zero, whole: .zero, count: 0) }
         let storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = size.width <= 0 || size.width > 1e6, count = storage.length
         let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .systemFont(ofSize: 12), hidden: hidden(storage)) { way in
-            way.sides = writes
+            (way.sides, way.isNewer, way.usualHyphens) = (writes, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
             if c.exclusionPaths.isEmpty { return }
             let shapes = c.exclusionPaths.map { Obstacle($0.cgPath, evenOdd: $0.usesEvenOddFillRule) }
             (way.pad, way.sharesRows) = (pad, !startsParagraphsApart)
@@ -469,7 +469,7 @@ extension NSLayoutManagerDelegate {
                 let top = (p.y + l.rects[k].minY) * px
                 y = ((top + 0.01).rounded(.down) + y * px - top + 0.02).rounded(.up) / px
             }
-            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad + one.x, y: y), room: l.size.width - 2 * pad, hides: properties, into: list)
+            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad + one.x, y: y), room: l.size.width - 2 * pad, mode: textContainers.first?.lineBreakMode == .byWordWrapping ? .byTruncatingTail : textContainers.first?.lineBreakMode ?? .byTruncatingTail, hides: properties, into: list)
         }
         ctx.add(.list(list))
     }

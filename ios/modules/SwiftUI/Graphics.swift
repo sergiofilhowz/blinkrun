@@ -126,7 +126,7 @@ public struct GraphicsContext: @unchecked Sendable {
     public func draw(_ i: Image, at p: CGPoint, anchor: UnitPoint = .center) { draw(resolve(i), at: p, anchor: anchor) }
     public func draw(_ s: ResolvedSymbol, in r: CGRect) { add(.symbol(s, r)) }
     public func draw(_ s: ResolvedSymbol, at p: CGPoint, anchor: UnitPoint = .center) { draw(s, in: CGRect(x: p.x - s.size.width * anchor.x, y: p.y - s.size.height * anchor.y, width: s.size.width, height: s.size.height)) }
-    public func draw(_ l: Text.Layout.Line, options: Text.Layout.DrawingOptions = []) { add(.letters(l.of, l.of.line.range, l.moved)) }
+    public func draw(_ l: Text.Layout.Line, options: Text.Layout.DrawingOptions = []) { add(.letters(l.of, l.of.all, l.moved)) }
     public func draw(_ l: Text.Layout.Run, options: Text.Layout.DrawingOptions = []) { add(.letters(l.line.of, l.units, l.line.moved)) }
     public func draw(_ l: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = []) { add(.letters(l.run.line.of, l.units, l.run.line.moved)) }
     private func inner(_ content: (inout GraphicsContext) throws -> Void) rethrows -> [Drawn] { var c = GraphicsContext(); (c.environment, c.book) = (environment, book); try content(&c); return c.marks.all }

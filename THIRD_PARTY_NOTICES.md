@@ -32,8 +32,8 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | [Brotli](https://github.com/google/brotli) | The static dictionary and its transforms: `brotli/tables.kova` in `packages/net/src` and `packages/gfx/src` | [MIT](#brotli) |
 | Unicode's Character Database 16, CLDR 47, UTS #46, emoji data and [ICU](https://icu.unicode.org) | Tables and rules in `packages/text`, `packages/gfx/src/ucd`, `packages/net/src/idna` | [Unicode v3](#unicode) |
 | Unicode's CLDR 48, as [ICU](https://github.com/unicode-org/icu/releases) 78.3 has it in text | What is said in every language: `packages/text/data/locales.bin` | [Unicode v3](#unicode) |
-| [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/src/segment/*_words.kova`, `dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
-| [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of English, German, French, Spanish, Italian, Portuguese and Dutch may be cut: `packages/text/src/hyphens/*_table.kova` | [MIT, BSD-3-Clause and their own](#hyphenation-patterns) |
+| [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/data/trees.bin`, `packages/text/src/segment/dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
+| [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of 18 languages may be cut: `packages/text/data/trees.bin` | [MIT, BSD-3-Clause, LPPL and their own](#hyphenation-patterns) |
 | The [tz database](https://www.iana.org/time-zones) 2026f, as Debian packs it | Every time zone: `packages/text/data/zones.bin` | Public domain |
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
@@ -1777,7 +1777,7 @@ authorization of the copyright holder.
 
 ## Words of Lao and Burmese
 
-From ICU, written in another form by `packages/text/tools/word_tables.py`. The dictionaries of Thai and Khmer have [Unicode's licence](#unicode); these two have more.
+From ICU, written in another form by `packages/text/cmd/trees`. The dictionaries of Thai and Khmer have [Unicode's licence](#unicode); these two have more.
 
 Lao:
 
@@ -1865,7 +1865,7 @@ Burmese:
 
 ## Hyphenation patterns
 
-From hyph-utf8. Each language's patterns are their own authors' work, written in another form by `packages/text/tools/hyphen_tables.py`.
+From hyph-utf8. Each language's patterns are their own authors' work, written in another form by `packages/text/cmd/trees`.
 
 American English (`hyph-en-us.tex`):
 
@@ -1921,6 +1921,11 @@ Copyright (C) 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer
 Copyright (C) 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX
 Copyright (C) 2008-2011 Claudio Beccari
 Copyright (C) 1996 Piet Tutelaers
+Copyright (C) 1994 Frank Jensen
+Copyright (C) 2008-2011 Dimitrios Filippou
+Copyright (C) 1992 Jana Chlebíková
+Copyright (C) 1998-2001 Maksym Polyakov
+Copyright (C) 1987-1995 Hanna Kołodziejska, Bogusław Jackowski, Marek Ryćko
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -1939,6 +1944,69 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+Croatian (`hyph-hr.tex`):
+
+```text
+Copyright (C) 1994, 1996, 2011, 2015 Igor Marinović
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this file and any associated documentation
+(the "Data Files") to deal in the Data Files
+without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, and/or sell copies of
+the Data Files, and to permit persons to whom the Data Files
+are furnished to do so, provided that
+(a) this copyright and permission notice appear with all copies
+of the Data Files,
+(b) this copyright and permission notice appear in associated
+documentation, and
+(c) there is clear notice in each modified Data File
+as well as in the documentation associated with the Data File(s)
+that the data has been modified.
+
+THE DATA FILES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT OF THIRD PARTY RIGHTS.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
+NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
+DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THE DATA FILES.
+
+Except as contained in this notice, the name of a copyright holder
+shall not be used in advertising or otherwise to promote the sale,
+use or other dealings in these Data Files without prior
+written authorization of the copyright holder.
+```
+
+Norwegian (`hyph-no.tex`):
+
+```text
+Copyright (C) 2004, 2005 Rune Kleveland, Ole Michael Selberg
+
+Copying and distribution of this file, with or without modification,
+is permitted in any medium without royalty provided the copyright
+notice and this notice are preserved.
+```
+
+Finnish (`hyph-fi.tex`):
+
+```text
+Copyright (C) 1986, 1988, 1989 Kauko Saarinen
+
+Patterns may be freely distributed
+```
+
+Catalan, Russian and Swedish (`hyph-ca.tex`, `hyph-ru.tex`, `hyph-sv.tex`) are under the [LaTeX Project Public License](https://www.latex-project.org/lppl/), version 1.2 or later. What is here is changed, in its form and not in its patterns; the files as their authors made them are in [hyph-utf8](https://github.com/hyphenation/tex-hyphen/tree/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex).
+
+```text
+Copyright (C) December 1991-January 1995, July 2003 Gonçal Badenes
+Copyright (C) 1999-2003 Alexander I. Lebedev
+Copyright (C) 1994 Jan Michael Rynning
 ```
 
 ## W3C
