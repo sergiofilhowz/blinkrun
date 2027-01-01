@@ -15,6 +15,10 @@ public func CATransform3DMakeScale(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> 
 public func CATransform3DMakeAffineTransform(_ t: CGAffineTransform) -> CATransform3D { CATransform3D(t) }
 public func CATransform3DGetAffineTransform(_ t: CATransform3D) -> CGAffineTransform { t.flat }
 public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t == CATransform3DIdentity }
+extension NSValue {
+    public convenience init(caTransform3D t: CATransform3D) { self.init(holding: t) }
+    public var caTransform3DValue: CATransform3D { held as? CATransform3D ?? CATransform3DIdentity }
+}
 
 @_foreign public struct CALayerContentsGravity: Hashable, Sendable {
     public let rawValue: String

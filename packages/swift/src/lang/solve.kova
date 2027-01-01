@@ -2205,5 +2205,47 @@ fn (w: mut Program)->goes_in_call(f: u32, from: u32, to: u32, node: u32) bool {
             return false
         }
     }
+    if w->names_parts_anew(from, to) {
+        let a: u32 = w->head(from)
+        let b: u32 = w->head(to)
+        for i in 0..<(usize(w.types.at(a).count) / 2) {
+            let p: u32 = w.types.part(a, 2 * i + 1)
+            let q: u32 = w.types.part(b, 2 * i + 1)
+            if !w->relate_heads(p, q, Ck.Convert, node) {
+                return false
+            }
+        }
+        return true
+    }
     return w->relate_heads(from, to, Ck.Convert, node)
+}
+
+// `(key: K, value: V)` for a function that takes a `(key: K, all: V)`: other names are the same to
+// it, unless one of them is that of another part.
+fn (w: mut Program)->names_parts_anew(from: u32, to: u32) bool {
+    let a: u32 = w->head(from)
+    let b: u32 = w->head(to)
+    if (
+        w.types.kind(a) != Kd.Tuple
+        || w.types.kind(b) != Kd.Tuple
+        || w.types.at(a).count != w.types.at(b).count
+    ) {
+        return false
+    }
+    var other = false
+    let count: usize = usize(w.types.at(a).count) / 2
+    for i in 0..<count {
+        let p: u32 = w.types.part(a, 2 * i)
+        let q: u32 = w.types.part(b, 2 * i)
+        if p == q || p == 0 || q == 0 {
+            continue
+        }
+        other = true
+        for k in 0..<count {
+            if w.types.part(a, 2 * k) == q {
+                return false
+            }
+        }
+    }
+    return other
 }

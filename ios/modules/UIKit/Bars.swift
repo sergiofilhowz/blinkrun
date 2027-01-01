@@ -184,6 +184,7 @@ final class BarButton: UIControl {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var prefersLargeTitles = false { didSet { changed() } }
     open var isTranslucent = true { didSet { if isTranslucent != oldValue { superview?.setNeedsLayout() } } }
+    open var barStyle = UIBarStyle.default { didSet { overrideUserInterfaceStyle = barStyle == .black ? .dark : .unspecified } }
     open var barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?, largeTitleTextAttributes: [NSAttributedString.Key: Any]?
     open var standardAppearance = UINavigationBarAppearance(), scrollEdgeAppearance: UINavigationBarAppearance?, compactAppearance: UINavigationBarAppearance?
     /// What holds now: what the topmost item says, or else the bar
@@ -389,6 +390,7 @@ final class BarButton: UIControl {
     open var items: [UIBarButtonItem]? { didSet { dressed = false; setNeedsLayout() } }
     open func setItems(_ all: [UIBarButtonItem]?, animated: Bool) { items = all }
     open var isTranslucent = true { didSet { if isTranslucent != oldValue { superview?.setNeedsLayout() } } }
+    open var barStyle = UIBarStyle.default { didSet { overrideUserInterfaceStyle = barStyle == .black ? .dark : .unspecified } }
     open var barTintColor: UIColor?, standardAppearance = UIToolbarAppearance(), scrollEdgeAppearance: UIToolbarAppearance?
     private var pieces: [BarPiece?] = [], dressed = false
     /// The field of a search, and which of the pieces it stands for. While one searches there is nothing else.

@@ -2187,7 +2187,7 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
                 continue
             }
             let type: u32 = w->written(w.field(p.c, PA_TYPE))
-            if !w->relate_heads(list[2 * i + 2], type, Ck.Convert, w.p.tree.item(params, i)) {
+            if !w->goes_in_call(into, list[2 * i + 2], type, w.p.tree.item(params, i)) {
                 return w->fail_between(w.p.tree.item(params, i), list[2 * i + 2], type)
             }
             list[2 * i + 2] = type

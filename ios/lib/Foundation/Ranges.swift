@@ -1,4 +1,5 @@
 public let NSNotFound = Int.max
+let NSIntegerMax = Int.max, NSIntegerMin = Int.min, NSUIntegerMax = UInt.max
 public typealias NSRangePointer = UnsafeMutablePointer<NSRange>
 
 /// Where something is in a text (in UTF-16 units) or a list, as Objective-C says it.

@@ -299,8 +299,9 @@ fn (w: mut Program)->solve_tested(node: u32, scope: u32) u32 {
     return out
 }
 
-// Solves a value for `let x: Set = […]`, whose type says only a part; the whole of it.
-fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
+// Solves a value for `let x: Set = […]`, whose type says only a part; the whole of it. With
+// `tested` it is an optional of that: `if let r: Range = …`.
+fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32, tested: bool) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
@@ -312,8 +313,16 @@ fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
     let into: u32 = w->type_at(written, w.s.ctx)
     w.open_holes = holes
     w->note_vars()
-    w->convert(type, into, node)
-    let out: u32 = w->finish(node, into)
+    var out: u32 = 0
+    if tested {
+        let whole: u32 = w->optional(into)
+        w->convert(type, whole, node)
+        let given: u32 = w->finish(node, whole)
+        out = w.unwrapped(given)
+    } else {
+        w->convert(type, into, node)
+        out = w->finish(node, into)
+    }
     w->leave(own saved)
     if w.types.kind(out) == Kd.Nominal {
         let list: List<u32> = w.types.list_of(out).clone()
@@ -1236,8 +1245,46 @@ fn (w: mut Program)->join_way(type: u32, node: u32, ways: mut Ways) {
 fn (w: mut Program)->block(node: u32, scope: u32, f: mut Frame) {
     let list: u32 = w.node(node).a
     var at: u32 = w->hoist(list, scope)
+    var named = List<[2]u32>.new()
     for i in 0..<w.p.tree.count(list) {
-        at = w->statement(w.p.tree.item(list, i), at, mut f)
+        let one: u32 = w.p.tree.item(list, i)
+        let after: u32 = w->statement(one, at, mut f)
+        w.names_between(one, at, after, mut named)
+        at = after
+    }
+    w->see_later(list, named)
+}
+
+// What a `let` or `var` of a body names, with where it is
+fn (w: Program).names_between(node: u32, before: u32, after: u32, named: mut List<[2]u32>) {
+    if w.node(node).kind != Nk.Var {
+        return
+    }
+    var at: u32 = after
+    for at != before && at != 0 {
+        named->push([w.node(node).at, w.scopes[usize(at)].decl])
+        at = w.scopes[usize(at)].before
+    }
+}
+
+// A function of a body sees what the body names after it too.
+fn (w: mut Program)->see_later(list: u32, named: List<[2]u32>) {
+    if named.len() == 0 {
+        return
+    }
+    for i in 0..<w.p.tree.count(list) {
+        let node: u32 = w.p.tree.item(list, i)
+        if w.node(node).kind != Nk.Function {
+            continue
+        }
+        let decl: u32 = w->declare_local(node)
+        var scope: u32 = w.outside.get(decl) ?? 0
+        for one in named {
+            if one[0] > w.node(node).at {
+                scope = w->enter(scope, one[1])
+            }
+        }
+        w.outside->put(decl, scope)
     }
 }
 
@@ -1602,14 +1649,31 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
             Nk.ConditionLet => {
                 var pattern: Node = w.node(n.a)
                 var wanted: u32 = 0
+                var whole: u32 = 0
                 var name: u32 = n.a
                 if pattern.kind == Nk.PatternTyped {
-                    wanted = w->optional(w->type_at(pattern.b, w.s.ctx))
+                    let here = Where{
+                        ctx: w.s.ctx,
+                        file: w.decl(w.s.ctx).file,
+                        some: Some.No,
+                        whose: 0,
+                    }
+                    if n.b != 0 && w->leaves_open(pattern.b, here) {
+                        whole = w->solve_partly(n.b, pattern.b, at, true)
+                        if whole == 0 {
+                            whole = T_ERROR
+                        }
+                        whole = w->optional(whole)
+                    } else {
+                        wanted = w->optional(w->type_at(pattern.b, w.s.ctx))
+                    }
                     name = pattern.a
                     pattern = w.node(pattern.a)
                 }
                 var type: u32 = 0
-                if n.b == 0 {
+                if whole != 0 {
+                    type = whole
+                } else if n.b == 0 {
                     // `if let x`
                     type = w->solve_name(node, pattern.a, at)
                     w->keep_name(node)
@@ -1794,7 +1858,7 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
             if w.node(pattern.b).kind == Nk.TypeOf {
                 type = w->solve(w.node(pattern.b).a, 0, at)
             } else if b.b != 0 && w->leaves_open(pattern.b, here) {
-                type = w->solve_partly(b.b, pattern.b, at)
+                type = w->solve_partly(b.b, pattern.b, at, false)
                 partly = true
             } else {
                 type = w->resolve(pattern.b, here)
@@ -3095,7 +3159,7 @@ fn (w: mut Program)->type_of_value(decl: u32, node: u32, written: u32) u32 {
     // declaration.
     var type: u32 = 0
     if written != 0 {
-        type = w->solve_partly(node, written, scope)
+        type = w->solve_partly(node, written, scope, false)
     } else {
         type = w->solve_for(w.node(d.node).a, node, 0, scope)
     }

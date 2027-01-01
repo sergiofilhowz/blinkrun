@@ -42,6 +42,8 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     init?<T>(_ from: UnsafeMutablePointer<T>?) { guard let one = from else { return nil }; self.init(_address: one._address) }
     init(_ from: UnsafeRawPointer) { self.init(_address: from._address) }
     init(_ from: UnsafeMutableRawPointer) { self.init(_address: from._address) }
+    init?(_ from: UnsafeRawPointer?) { guard let one = from else { return nil }; self.init(_address: one._address) }
+    init?(_ from: UnsafeMutableRawPointer?) { guard let one = from else { return nil }; self.init(_address: one._address) }
     func distance(to other: OpaquePointer) -> Int { return other._address - _address }
     func advanced(by n: Int) -> OpaquePointer { return OpaquePointer(_address: _address + n) }
 }

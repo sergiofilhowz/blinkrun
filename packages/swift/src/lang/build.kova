@@ -47,6 +47,7 @@ fn (w: mut Program)->build(
 fn (w: mut Program)->built(block: u32, scope: u32, f: mut Frame) u32 {
     let list: u32 = w.node(block).a
     var at: u32 = w->hoist(list, scope)
+    var named = List<[2]u32>.new()
     var parts = List<u32>.new()
     for i in 0..<w.p.tree.count(list) {
         let node: u32 = w.p.tree.item(list, i)
@@ -56,9 +57,12 @@ fn (w: mut Program)->built(block: u32, scope: u32, f: mut Frame) u32 {
         ) {
             parts->push(w->built_part(node, at, mut f))
         } else {
-            at = w->statement(node, at, mut f)
+            let after: u32 = w->statement(node, at, mut f)
+            w.names_between(node, at, after, mut named)
+            at = after
         }
     }
+    w->see_later(list, named)
     if w->builder_has(f.builder, W_BUILD_PARTIAL_BLOCK) && parts.len() > 0 {
         var whole: u32 = w->build(block, f.builder, W_BUILD_PARTIAL_BLOCK, [W_FIRST], [parts[0]], 1)
         for i in 1..<parts.len() {
