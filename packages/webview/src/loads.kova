@@ -212,7 +212,6 @@ fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest,
     e.say_note(note)
 }
 
-const SAYS_NO: u8 = 0
 const SAYS_YES: u8 = 1
 
 // What the app has decided.
