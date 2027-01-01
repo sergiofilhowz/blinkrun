@@ -75,6 +75,14 @@ import XCTest
         XCTAssertEqual(gap(list(b.listSectionSpacing(90))), usual + 55, accuracy: 0.5)
         XCTAssertEqual(gap(List { Section { Text("A") }.listSectionSpacing(.compact); b.listSectionSpacing(60) }), usual + 1, accuracy: 0.5)
     }
+    /// What needs more room than a row has goes out at both of its sides, and the list stays as wide as it is.
+    func testARowThatIsTooNarrowForWhatIsInIt() {
+        show(List { HStack(spacing: 0) { box("left", 200); box("right", 250) }; Text("A") })
+        let all = read()
+        XCTAssertEqual(all["left"]!.minX, window.bounds.midX - 225, accuracy: 0.5)
+        XCTAssertEqual(all["right"]!.maxX, window.bounds.midX + 225, accuracy: 0.5)
+        XCTAssertEqual(all["A"]!.minX, 36, accuracy: 0.5)
+    }
     func testWhatIsSaidOfASectionIsSaidOfItsRows() {
         show(List { Section { Text("A"); Text("B").listRowInsets(.leading, 50) }.listRowInsets(EdgeInsets(top: 0, leading: 30, bottom: 0, trailing: 0)); Text("C") })
         let all = read()
