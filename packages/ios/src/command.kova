@@ -9,7 +9,7 @@ const HELP: String = """
 
     Compiles an iPhone app's Swift, runs it and its tests on Linux: no Mac, no Xcode, nothing of Apple's.
     The project is a .xcodeproj or the folder that has one (default: this folder).
-A folder with a Package.swift and no project is one too: its libraries, and their tests without an app.
+    A folder with a Package.swift and no project is one too: its libraries, and their tests without an app.
 
     Its packages are fetched from their public repositories the first time, which needs no git, and stay in
     ~/.cache/blinkrun. BLINKRUN_IOS_PACKAGES=<folder> names a folder that has them instead.

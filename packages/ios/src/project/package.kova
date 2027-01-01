@@ -512,12 +512,14 @@ fn (g: mut Graph)->add_target(
         }
     }
     m->walk(folder, by, io)
-    if m.files.len() == 0 && m.c_files.len() > 0 {
-        var headers: String = text_at(target, "headers")
-        if headers == "" {
-            headers = "include"
-        }
-        m.headers = path::resolve(headers, folder)
+    var headers: String = text_at(target, "headers")
+    if headers == "" {
+        headers = "include"
+    }
+    headers = path::resolve(headers, folder)
+    // One that is in C++ has headers in C all the same.
+    if m.files.len() == 0 && (m.c_files.len() > 0 || is_folder(headers, io)) {
+        m.headers = own headers
         m.c_flags->push("-I${m.headers}")
         for one in sees.folders {
             m.c_flags->push("-I${one}")
