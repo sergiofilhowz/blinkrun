@@ -5,9 +5,13 @@ import CoreGraphics
 @_foreign public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertical, flipHorizontal, crossDissolve, partialCurl }
 
 @MainActor @preconcurrency open class UIViewController: UIResponder, UITraitEnvironment {
-    public init(nibName: String?, bundle: Bundle?) { super.init() }
+    public init(nibName: String?, bundle: Bundle?) { super.init(); if nibName != nil || bundle != nil { nib = (nibName, bundle) } }
+    /// What it was told of a nib, and where it is in a storyboard
+    var nib: (name: String?, bundle: Bundle?), scene: BoardSeat?
+    /// Nothing is kept of a screen from one time to the next.
+    open var restorationIdentifier: String?
     public override convenience init() { self.init(nibName: nil, bundle: nil) }
-    public required init?(coder: NSCoder) { unready("a controller out of a nib") }
+    public required init?(coder: NSCoder) { super.init(); coder.nib?.read(self) }
     private var made: UIView?
     open var view: UIView! {
         get {
@@ -18,7 +22,7 @@ import CoreGraphics
     }
     open var viewIfLoaded: UIView? { made }
     open var isViewLoaded: Bool { made != nil }
-    open func loadView() { made = UIView(frame: UIScreen.main.bounds) }
+    open func loadView() { if !boards() { made = UIView(frame: UIScreen.main.bounds) } }
     open func loadViewIfNeeded() { _ = view }
     open func viewDidLoad() {}
     /// Whether what it shows is edited
@@ -349,7 +353,7 @@ import CoreGraphics
     }
     open var hidesBottomBarWhenPushed = false
     open func setToolbarItems(_ all: [UIBarButtonItem]?, animated: Bool) { toolbarItems = all }
-    open private(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
+    open internal(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
     open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
     static var someWantMore = false
@@ -359,7 +363,7 @@ import CoreGraphics
     open var additionalSafeAreaInsets = UIEdgeInsets.zero { didSet { if additionalSafeAreaInsets != oldValue { Self.someWantMore = true; viewIfLoaded?.clearChanged(); viewSafeAreaInsetsDidChange() } } }
 
     open var activePresentationController: UIPresentationController? { presentingViewController == nil ? nil : presentationController }
-    open var restorationIdentifier: String?, restorationClass: (any UIViewControllerRestoration.Type)?
+    open var restorationClass: (any UIViewControllerRestoration.Type)?
     open func encodeRestorableState(with c: NSCoder) {}
     open func decodeRestorableState(with c: NSCoder) {}
     open func applicationFinishedRestoringState() {}
@@ -370,8 +374,6 @@ import CoreGraphics
     private(set) var ownCommands: [UIKeyCommand] = []
     open func addKeyCommand(_ k: UIKeyCommand) { ownCommands.append(k) }
     open func removeKeyCommand(_ k: UIKeyCommand) { ownCommands.removeAll { $0 === k } }
-    open var nibName: String? { nil }
-    open var nibBundle: Bundle? { nil }
 
     open var interfaceOrientation: UIInterfaceOrientation { viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
     open var prefersInterfaceOrientationLocked: Bool { false }
@@ -463,6 +465,7 @@ import CoreGraphics
     open var rightBarButtonItem: UIBarButtonItem? { get { rightBarButtonItems?.first } set { rightBarButtonItems = newValue.map { [$0] } } }
     public override init() { super.init() }
     public init(title: String) { super.init(); self.title = title }
+    public required init?(coder: NSCoder) { super.init(); coder.nib?.read(self) }
     open func setLeftBarButton(_ i: UIBarButtonItem?, animated: Bool) { leftBarButtonItem = i }
     open func setRightBarButton(_ i: UIBarButtonItem?, animated: Bool) { rightBarButtonItem = i }
     open func setLeftBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { leftBarButtonItems = i }
@@ -484,6 +487,7 @@ import CoreGraphics
     /// It only says where a search field goes.
     var isSeat = false
     public override init() { kind = nil; super.init() }
+    public required init?(coder: NSCoder) { kind = coder.nib?.barButton; super.init(); coder.nib?.read(self) }
     public init(title: String?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.title, self.style, self.target, self.action) = (title, style, target as AnyObject?, action) }
     public init(title: String? = nil, image: UIImage? = nil, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = nil; super.init(); (self.title, self.image, self.primaryAction, self.menu) = (title ?? primaryAction?.title, image ?? primaryAction?.image, primaryAction, menu) }
     public init(image: UIImage?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.image, self.style, self.target, self.action) = (image, style, target as AnyObject?, action) }

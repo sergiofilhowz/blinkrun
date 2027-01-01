@@ -7,7 +7,12 @@ nonisolated struct SymbolMaker {
     private static let around: Set<Substring> = ["circle", "square", "rectangle", "capsule", "triangle", "diamond", "octagon", "hexagon", "pentagon", "shield", "seal", "app"]
 
     /// What an ink box of a name is in hundredths of the letter's size, for how large parts are beside each other.
-    private func ink(_ name: String) -> CGSize { let b = Symbol(name).ink; return CGSize(width: b.width * 100 * per, height: b.height * 100 * per) }
+    private func ink(_ name: String) -> CGSize {
+        if let u = SymbolFacts.of(name)?.usual { return CGSize(width: u.width * 100 * per, height: (u.up + u.down) * 100 * per) }
+        // What is no symbol by itself, such as a number of a circle, is as large as it is drawn.
+        let s = (drawn(name) ?? letters(name.split(separator: ".")))?.natural ?? CGSize(width: 99.6, height: 99.6)
+        return CGSize(width: s.width * per, height: s.height * per)
+    }
     private func drawn(_ name: some StringProtocol) -> SymbolSketch? { SymbolSketch.read(name, weight: stem) }
     /// The weight of letters whose lines are as thick, when a capital is as high as seven tenths of a small circle.
     private var stem: CGFloat { max(-0.4, min(0.62, weight + 0.15)) }
@@ -48,7 +53,7 @@ nonisolated struct SymbolMaker {
             let what = words[i - 1], text = what.allSatisfy { $0.isNumber } && s.zero > 0 ? String(String.UnicodeScalarView(what.unicodeScalars.map { Unicode.Scalar($0.value - 48 + s.zero)! })) : what == "character" || what == "a" ? s.letters : nil
             let rest = words[..<i] + words[(i + 1)...]
             // Where nothing of ours can write it, and where what changes isn't a letter, it is as in English.
-            let sign = text.map { t in Array("T\(t) 50 50 70 f".utf8).withUnsafeBufferPointer { SymbolSketch($0, weight: stem) } }
+            let sign = text.map { SymbolSketch(Array("T\($0) 50 50 70 f".utf8), weight: stem) }
             guard i == 1, let sign, sign.writes else { return pieces(rest.joined(separator: "."), in: box, depth: depth + 1) }
             if rest.count == 1 { return sign.pieces(in: box, line: line) { _, _ in nil } }
             return ring(Array(rest), box, depth, sign) ?? pieces(rest.joined(separator: "."), in: box, depth: depth + 1)
@@ -58,7 +63,7 @@ nonisolated struct SymbolMaker {
     /// A number, or a letter.
     private func letters(_ words: [Substring]) -> SymbolSketch? {
         guard words.count == 1, let w = words.first, w.utf8.count <= 2, w.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) || w.utf8.count == 1 else { return nil }
-        return Array("T\(w.uppercased()) 50 50 70 f".utf8).withUnsafeBufferPointer { SymbolSketch($0, weight: stem) }
+        return SymbolSketch(Array("T\(w.uppercased()) 50 50 70 f".utf8), weight: stem)
     }
 
     /// What stands for a name that has no drawing: a frame of its size.
@@ -93,7 +98,9 @@ nonisolated struct SymbolMaker {
             }
             s = CGSize(width: s.width * k, height: s.height * k)
             let small = CGRect(x: at.x - s.width / 2, y: at.y - s.height / 2, width: s.width, height: s.height)
-            guard let inside = sign?.pieces(in: small, line: line, { _, _ in nil }) ?? pieces(name, in: small, depth: depth + 1) else { continue }
+            // What is in it has lines that are a little thinner.
+            let inner = SymbolMaker(line: line * 0.87, per: per, weight: weight)
+            guard let inside = sign?.pieces(in: small, line: inner.line, { _, _ in nil }) ?? inner.pieces(name, in: small, depth: depth + 1) else { continue }
             var out = outside
             for i in out.indices { out[i].rank += 1 }
             return out + inside.map { p in var p = p; if full, p.cut == .no { p.cut = .alone }; return p }

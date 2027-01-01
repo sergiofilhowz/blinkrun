@@ -112,7 +112,7 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
     public let inputViewStyle: Style
     open var allowsSelfSizing = false
     public init(frame: CGRect, inputViewStyle: Style) { self.inputViewStyle = inputViewStyle; super.init(frame: frame) }
-    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+    public required init?(coder: NSCoder) { inputViewStyle = .default; super.init(coder: coder) }
 }
 /// The old menu of a selection: what the app adds to it, for who can do it.
 @MainActor @preconcurrency public final class UIMenuItem: NSObject { public var title: String, action: Selector; public init(title: String, action: Selector) { (self.title, self.action) = (title, action) } }
@@ -195,11 +195,28 @@ extension UITextViewDelegate {
     @_spi(Modules) public var isField = false
     public let textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
+    /// Where it is only read, each paragraph is found by itself.
+    override open var part: AskedPart? {
+        guard Asked.isOn, !isEditable, !isField, textStorage.length > 0 else { return super.part }
+        let all = textStorage.string as NSString
+        var at = 0, pieces: [NSObject] = []
+        while at < all.length {
+            var end = 0, last = 0
+            all.getParagraphStart(nil, end: &end, contentsEnd: &last, for: NSRange(location: at, length: 0))
+            let own = NSRange(location: at, length: last - at), inset = textContainerInset
+            if own.length > 0 { pieces.append(AskedPiece(self, .textView, all.substring(with: own), layoutManager.boundingRect(forGlyphRange: own, in: textContainer).offsetBy(dx: inset.left, dy: inset.top))) }
+            at = end
+        }
+        return AskedPart(nil, pieces)
+    }
     public init(frame: CGRect, textContainer given: NSTextContainer?) {
         textContainer = given ?? NSTextContainer(size: CGSize(width: frame.width, height: .greatestFiniteMagnitude))
         layoutManager = textContainer.layoutManager ?? NSLayoutManager()
         textStorage = layoutManager.textStorage ?? NSTextStorage()
         super.init(frame: frame)
+        begins()
+    }
+    private func begins() {
         textContainer.widthTracksTextView = true
         if textContainer.layoutManager == nil { layoutManager.startsParagraphsApart = true; layoutManager.addTextContainer(textContainer) }
         layoutManager.writes = true
@@ -209,7 +226,12 @@ extension UITextViewDelegate {
     private var choosing: Choosing!
     public override convenience init(frame: CGRect) { self.init(frame: frame, textContainer: nil) }
     public convenience init(usingTextLayoutManager newer: Bool) { self.init(frame: .zero, textContainer: nil); layoutManager.startsParagraphsApart = newer }
-    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+    public required init?(coder: NSCoder) {
+        (textContainer, layoutManager, textStorage) = (NSTextContainer(size: CGSize(width: 0, height: .greatestFiniteMagnitude)), NSLayoutManager(), NSTextStorage())
+        super.init(coder: coder)
+        begins()
+        coder.nib?.read(self)
+    }
 
     private var told: (any UITextViewDelegate)? { delegate as? any UITextViewDelegate }
     private var marked: NSRange?, picked = NSRange(location: 0, length: 0)
@@ -490,6 +512,8 @@ extension UITextFieldDelegate {
     public func textField(_ f: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
 }
 @MainActor @preconcurrency open class UITextField: UIControl, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     @_foreign("UITextBorderStyle") public nonisolated enum BorderStyle: Int, Sendable { case none, line, bezel, roundedRect }
     @_foreign public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
     open weak var delegate: (any UITextFieldDelegate)?

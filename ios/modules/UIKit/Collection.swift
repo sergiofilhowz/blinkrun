@@ -21,12 +21,15 @@ import CoreGraphics
         plan = l
         super.init(frame: frame)
         backgroundColor = .systemBackground
-        l.collectionView = self
-        l.isStale = true
+        begins()
+    }
+    private func begins() {
+        plan.collectionView = self
+        plan.isStale = true
         clipsToBounds = true
         dyes()
     }
-    public required init?(coder: NSCoder) { unready("a collection out of a nib") }
+    public required init?(coder: NSCoder) { plan = coder.nib?.collectionLayout ?? UICollectionViewFlowLayout(); super.init(coder: coder); begins(); coder.nib?.read(self) }
     /// A list has a ground of its own.
     private func dyes() { if plan.kind != kind { kind = plan.kind; traitOverrides.listEnvironment = kind }; if let c = plan.ground { backgroundColor = c; isPlanDyed = true } else if isPlanDyed { backgroundColor = .systemBackground; isPlanDyed = false } }
     private var isPlanDyed = false, kind = UIListEnvironment.none
@@ -82,11 +85,11 @@ import CoreGraphics
     open override func landing(_ to: CGPoint, from: CGPoint, _ v: CGPoint) -> CGPoint { plan.targetContentOffset(forProposedContentOffset: to, withScrollingVelocity: CGPoint(x: v.x / 1000, y: v.y / 1000)) }
 
     // MARK: Cells to use again
-    private var kinds: [String: UICollectionViewCell.Type] = [:], pools: [String: [UICollectionReusableView]] = [:], otherKinds: [String: UICollectionReusableView.Type] = [:]
-    open func register(_ c: AnyClass?, forCellWithReuseIdentifier id: String) { kinds[id] = c as? UICollectionViewCell.Type }
-    open func register(_ n: UINib?, forCellWithReuseIdentifier: String) { unready("a cell out of a nib") as Void }
-    open func register(_ c: AnyClass?, forSupplementaryViewOfKind k: String, withReuseIdentifier id: String) { otherKinds[k + "\n" + id] = c as? UICollectionReusableView.Type }
-    open func register(_ n: UINib?, forSupplementaryViewOfKind: String, withReuseIdentifier: String) { unready("a header out of a nib") as Void }
+    private var kinds: [String: UICollectionViewCell.Type] = [:], pools: [String: [UICollectionReusableView]] = [:], nibs: [String: UINib] = [:], otherKinds: [String: UICollectionReusableView.Type] = [:]
+    open func register(_ c: AnyClass?, forCellWithReuseIdentifier id: String) { kinds[id] = c as? UICollectionViewCell.Type; nibs["\n" + id] = nil }
+    open func register(_ n: UINib?, forCellWithReuseIdentifier id: String) { nibs["\n" + id] = n; kinds[id] = nil }
+    open func register(_ c: AnyClass?, forSupplementaryViewOfKind k: String, withReuseIdentifier id: String) { otherKinds[k + "\n" + id] = c as? UICollectionReusableView.Type; nibs[k + "\n" + id] = nil }
+    open func register(_ n: UINib?, forSupplementaryViewOfKind k: String, withReuseIdentifier id: String) { nibs[k + "\n" + id] = n; otherKinds[k + "\n" + id] = nil }
     /// The one that is asked again what is in it, and stays the same; and where the one that is asked for now is to be.
     private var renewed: UICollectionReusableView?, wanted: UICollectionViewLayoutAttributes?
     private func take<V: UICollectionReusableView>(_ pool: String, _ id: String, _ make: (CGRect) -> V) -> V {
@@ -108,33 +111,35 @@ import CoreGraphics
         return v
     }
     open func dequeueReusableCell(withReuseIdentifier id: String, for i: IndexPath) -> UICollectionViewCell {
+        if let n = nibs["\n" + id] { return take("\n" + id, id) { _ in n.one(UICollectionViewCell.self, "UICollectionReusableView", id) } }
         guard let k = kinds[id] else { fatalError("could not dequeue a view of kind: UICollectionElementKindCell with identifier \(id) - must register a nib or a class for the identifier or connect a prototype cell in a storyboard") }
         return take("\n" + id, id) { k.init(frame: $0) }
     }
     open func dequeueReusableSupplementaryView(ofKind k: String, withReuseIdentifier id: String, for i: IndexPath) -> UICollectionReusableView {
+        if let n = nibs[k + "\n" + id] { return take(k + "\n" + id, id) { _ in n.one(UICollectionReusableView.self, "UICollectionReusableView", id) } }
         guard let t = otherKinds[k + "\n" + id] else { fatalError("could not dequeue a view of kind: \(k) with identifier \(id) - must register a nib or a class for the identifier or connect a prototype cell in a storyboard") }
         return take(k + "\n" + id, id) { t.init(frame: $0) }
     }
     /// A kind of cell, with what is put in it.
     public struct CellRegistration<Cell: UICollectionViewCell, Item> {
         public typealias Handler = (Cell, IndexPath, Item) -> Void
-        let id = UUID().uuidString, handler: Handler
-        public init(handler h: @escaping Handler) { handler = h }
-        public init(cellNib: UINib, handler h: @escaping Handler) { handler = h; unready("a cell out of a nib") as Void }
+        let id = UUID().uuidString, handler: Handler, nib: UINib?
+        public init(handler h: @escaping Handler) { (handler, nib) = (h, nil) }
+        public init(cellNib n: UINib, handler h: @escaping Handler) { (handler, nib) = (h, n) }
     }
     public struct SupplementaryRegistration<Supplementary: UICollectionReusableView> {
         public typealias Handler = (Supplementary, String, IndexPath) -> Void
-        let id = UUID().uuidString, kind: String, handler: Handler
-        public init(elementKind k: String, handler h: @escaping Handler) { (kind, handler) = (k, h) }
-        public init(supplementaryNib: UINib, elementKind k: String, handler h: @escaping Handler) { (kind, handler) = (k, h); unready("a header out of a nib") as Void }
+        let id = UUID().uuidString, kind: String, handler: Handler, nib: UINib?
+        public init(elementKind k: String, handler h: @escaping Handler) { (kind, handler, nib) = (k, h, nil) }
+        public init(supplementaryNib n: UINib, elementKind k: String, handler h: @escaping Handler) { (kind, handler, nib) = (k, h, n) }
     }
     open func dequeueConfiguredReusableCell<Cell: UICollectionViewCell, Item>(using r: CellRegistration<Cell, Item>, for i: IndexPath, item: Item?) -> Cell {
-        let c = take("\n" + r.id, r.id) { Cell.init(frame: $0) }
+        let c = take("\n" + r.id, r.id) { f -> Cell in if let n = r.nib { return n.one(Cell.self, "UICollectionReusableView", r.id) }; return Cell.init(frame: f) }
         if let item { UIView.performWithoutAnimation { r.handler(c, i, item) } }
         return c
     }
     open func dequeueConfiguredReusableSupplementary<Supplementary: UICollectionReusableView>(using r: SupplementaryRegistration<Supplementary>, for i: IndexPath) -> Supplementary {
-        let v = take(r.kind + "\n" + r.id, r.id) { Supplementary.init(frame: $0) }
+        let v = take(r.kind + "\n" + r.id, r.id) { f -> Supplementary in if let n = r.nib { return n.one(Supplementary.self, "UICollectionReusableView", r.id) }; return Supplementary.init(frame: f) }
         UIView.performWithoutAnimation { r.handler(v, r.kind, i) }
         return v
     }
@@ -433,6 +438,7 @@ import CoreGraphics
         if told?.collectionView(self, shouldSelectItemAt: i) != false {
             if alone { for old in picked.sorted() where acts || old != i { deselectItem(at: old, animated: false); told?.collectionView(self, didDeselectItemAt: old) } }
             selectItem(at: i, animated: false, scrollPosition: [])
+            if let c = cellForItem(at: i) { c.leads?.perform(c) }
             told?.collectionView(self, didSelectItemAt: i)
         }
         if acts { told?.collectionView(self, performPrimaryActionForItemAt: i) }
@@ -983,7 +989,7 @@ extension UICollectionView: Menued {
     private var first: UICollectionViewLayout?
     public init(collectionViewLayout l: UICollectionViewLayout) { first = l; super.init(nibName: nil, bundle: nil) }
     public override init(nibName n: String?, bundle b: Bundle?) { super.init(nibName: n, bundle: b) }
-    public required init?(coder: NSCoder) { unready("a collection controller out of a storyboard") }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var own: UICollectionView?
     open var collectionView: UICollectionView! { get { _ = view; return own } set { own = newValue; if let newValue, newValue.superview == nil { view = newValue } } }
     open var collectionViewLayout: UICollectionViewLayout { own?.collectionViewLayout ?? first! }
@@ -992,6 +998,7 @@ extension UICollectionView: Menued {
     open var useLayoutToLayoutNavigationTransitions = false { didSet { if useLayoutToLayoutNavigationTransitions { unready("a push from one layout to another") as Void } } }
     private var hold: UILongPressGestureRecognizer?
     open override func loadView() {
+        if boards() { own = viewIfLoaded as? UICollectionView ?? own; return }
         guard let first else { fatalError("UICollectionView must be initialized with a non-nil layout parameter") }
         let c = UICollectionView(frame: UIScreen.main.bounds, collectionViewLayout: first)
         (c.dataSource, c.delegate) = (self, self)
@@ -1032,7 +1039,7 @@ extension UICollectionView: Menued {
     public let currentLayout: UICollectionViewLayout, nextLayout: UICollectionViewLayout
     open var transitionProgress: CGFloat = 0
     public init(currentLayout a: UICollectionViewLayout, nextLayout b: UICollectionViewLayout) { (currentLayout, nextLayout) = (a, b); super.init() }
-    public required init?(coder: NSCoder) { unready("a layout out of a nib") }
+    public required init?(coder: NSCoder) { unready("a layout between two others, out of a nib") }
     private var values: [String: CGFloat] = [:]
     open func updateValue(_ v: CGFloat, forAnimatedKey k: String) { values[k] = v }
     open func value(forAnimatedKey k: String) -> CGFloat { values[k] ?? 0 }

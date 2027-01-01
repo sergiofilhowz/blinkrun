@@ -242,6 +242,15 @@ pub fn (w: Program).declared_by(bind: u32) List<u32> {
     return out
 }
 
+// Whether `let _ = …` is all that this says: what it does is done, and nobody can ask for it later.
+pub fn (w: Program).names_nothing(node: u32) bool {
+    var names = List<u32>.new()
+    for bind in w.p.tree.items(w.node(node).a) {
+        w.names_of(w.node(bind).a, false, mut names)
+    }
+    return names.len() == 0
+}
+
 // Whether a variable is one of the main file, whose statements set it when they get there.
 pub fn (w: Program).is_main(decl: u32) bool {
     let d: Decl = w.decl(decl)

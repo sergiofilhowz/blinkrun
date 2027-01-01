@@ -19,9 +19,27 @@ struct Fate {
     // There is a `try` around it, and an `await`.
     tried: bool,
     awaited: bool,
+    // Why nobody takes it, if that isn't what the function around it says: `IN_…`
+    within: u8,
 }
 
-const NO_FATE: Fate = Fate{ throws: NOBODY, kind: 0, waits: false, tried: false, awaited: false }
+const IN_CATCH: u8 = 1
+
+const IN_LATER: u8 = 2
+
+const IN_DEFER: u8 = 3
+
+// The value that something begins with
+const IN_VALUE: u8 = 4
+
+const NO_FATE: Fate = Fate{
+    throws: NOBODY,
+    kind: 0,
+    waits: false,
+    tried: false,
+    awaited: false,
+    within: 0,
+}
 
 struct Tries {
     fate: Fate,
@@ -46,9 +64,19 @@ fn (w: mut Program)->check_tries() {
             f.fate.kind = w->said_error(way.kind)
         }
         let d: Decl = w.decl(w.s.ctx)
+        if way.how == VALUE {
+            f.fate.within = IN_VALUE
+        }
         if way.how == VALUE && d.mods != 0 && (w.node(d.mods).a & MOD_ASYNC) != 0 {
             // `async let` of a program's first file
-            f.fate = Fate{ throws: TAKEN, kind: 0, waits: true, tried: true, awaited: true }
+            f.fate = Fate{
+                throws: TAKEN,
+                kind: 0,
+                waits: true,
+                tried: true,
+                awaited: true,
+                within: 0,
+            }
         }
         if d.name != W_MAIN || (d.flags & D_SYNTHETIC) == 0 {
             w->look(way.node, mut f)
@@ -56,7 +84,7 @@ fn (w: mut Program)->check_tries() {
         }
         // The variables of a program's first file are everyone's, and looked at by themselves.
         for one in w.p.tree.items(w.node(way.node).a).clone() {
-            if w.node(one).kind != Nk.Var {
+            if w.node(one).kind != Nk.Var || w.names_nothing(one) {
                 w->look(one, mut f)
             }
         }
@@ -121,26 +149,85 @@ fn (w: mut Program)->said_error(type: u32) u32 {
 // given.
 fn (w: mut Program)->thrown_at(node: u32, called: u32, error: u32, ours: bool, f: mut Tries) {
     f.ours = f.ours || ours
+    let who: String = w.told_throwing(node, called)
     if f.fate.throws == NOBODY {
-        if f.fate.tried {
-            w->problem(node, "nobody takes what ${w.called_so(called)} throws")
-        } else {
-            let who: String = w.called_so(called)
-            w->problem(node, "${who} may throw: it has no `try`, and nobody takes what it throws")
-        }
+        w->problem(node, w.said_unhandled(who, f.fate))
     } else if !f.fate.tried {
-        w->problem(node, "${w.called_so(called)} may throw, and has no `try`")
+        if w.node(node).kind == Nk.For {
+            w->problem(node, "for-in loop can throw, but is not marked with 'try'")
+        } else if who == "operator" {
+            w->problem(node, "operator can throw but expression is not marked with 'try'")
+        } else {
+            w->problem(node, "${who} can throw but is not marked with 'try'")
+        }
     } else {
         w->taken_at(node, error, ours, f)
     }
 }
 
-fn (w: Program).called_so(called: u32) String {
-    let name: u32 = w.decl(called).name
-    if called == 0 || name == 0 {
-        return "this"
+// What does something at a place: `call`, `property access`
+fn (w: Program).told_throwing(node: u32, called: u32) String {
+    let d: Decl = w.decl(called)
+    match w.node(node).kind {
+        Nk.Infix, Nk.Prefix, Nk.Postfix => return "operator"
+        Nk.Call => return "call"
+        Nk.Index => return "subscript access"
+        _ => {}
     }
-    return "`${w.name_of(name)}`"
+    if d.kind == Dk.Var {
+        if d.mods != 0 && (w.node(d.mods).a & MOD_ASYNC) != 0 {
+            return "reading 'async let'"
+        }
+        return "property access"
+    }
+    return "call"
+}
+
+fn (w: Program).said_unhandled(who: String, fate: Fate) String {
+    if fate.within == IN_VALUE {
+        return "${who} can throw, but errors cannot be thrown out of ${w.told_start()}"
+    }
+    if fate.within == IN_DEFER {
+        return "${who} can throw, but errors cannot be thrown out of a defer body"
+    }
+    var text = "${who} can throw, but "
+    if !fate.tried {
+        text->append("it is not marked with 'try' and ")
+    }
+    if fate.within == IN_CATCH {
+        text->append("the enclosing catch is not exhaustive")
+    } else if fate.within == IN_LATER {
+        text->append("it is executed in a non-throwing autoclosure")
+    } else {
+        text->append("the error is not handled")
+    }
+    return text
+}
+
+// The same of a `throw`
+fn (w: Program).said_thrown(fate: Fate) String {
+    match fate.within {
+        IN_VALUE => return "errors cannot be thrown out of ${w.told_start()}"
+        IN_DEFER => return "errors cannot be thrown out of a defer body"
+        IN_CATCH => return "error is not handled because the enclosing catch is not exhaustive"
+        IN_LATER => return "error is not handled because it is thrown in a non-throwing autoclosure"
+        _ => return "error is not handled because the enclosing function is not declared 'throws'"
+    }
+}
+
+// What the value that is looked at is the first of
+fn (w: Program).told_start() String {
+    let d: Decl = w.decl(w.s.ctx)
+    if d.kind != Dk.Var {
+        return "a default argument"
+    }
+    if w.holder(w.s.ctx) == 0 || (d.flags & D_STATIC) != 0 {
+        return "a global variable initializer"
+    }
+    if (d.flags & D_LAZY) != 0 {
+        return "a lazy variable initializer"
+    }
+    return "a property initializer"
 }
 
 // Whether somebody who takes something takes this.
@@ -179,13 +266,34 @@ fn if_none(type: u32, other: u32) u32 {
 }
 
 fn (w: mut Program)->waits_at(node: u32, called: u32, f: Tries) {
-    let who: String = w.called_so(called)
+    let who: String = w.told_throwing(node, called)
     if !f.fate.waits {
-        w->problem(node, "${who} waits, where nothing may wait: that takes something `async`")
+        if who == "reading 'async let'" {
+            w->problem(node, w.said_no_wait("'async let'", f.fate))
+        } else {
+            w->problem(node, w.said_no_wait("'async' ${who}", f.fate))
+        }
     } else if !f.fate.awaited && !w.whole {
         // Where all is checked, that is told with what an actor makes wait: `cross`.
-        w->problem(node, "${who} waits, and has no `await`")
+        w->problem(node, "expression is 'async' but is not marked with 'await'")
     }
+}
+
+// That something waits where nothing may
+fn (w: Program).said_no_wait(what: String, fate: Fate) String {
+    if fate.within == IN_VALUE {
+        if what == "'await'" {
+            return "'await' operation cannot occur in ${w.told_start()}"
+        }
+        return "${what} cannot occur in ${w.told_start()}"
+    }
+    if fate.within == IN_DEFER {
+        return "'async' defer must appear within an 'async' context"
+    }
+    if fate.within == IN_LATER {
+        return "${what} in an autoclosure that does not support concurrency"
+    }
+    return "${what} in a function that does not support concurrency"
 }
 
 // What a call, or an operator, does. `given`: whether one of the functions that it is given throws.
@@ -395,10 +503,7 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
         Nk.Await => {
             let before: Fate = f.fate
             if !f.fate.waits {
-                w->problem(
-                    node,
-                    "`await` is for where something may wait: that takes something `async`",
-                )
+                w->problem(node, w.said_no_wait("'await'", f.fate))
             }
             f.fate.waits = true
             f.fate.awaited = true
@@ -415,7 +520,7 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
             w->look(n.a, mut f)
             f.ours = true
             if f.fate.throws == NOBODY {
-                w->problem(node, "nobody takes what is thrown here")
+                w->problem(node, w.said_thrown(f.fate))
             } else {
                 let error: u32 = w.facts[usize(n.a)].type
                 w->taken_at(node, error, true, f)
@@ -433,6 +538,7 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
         Nk.Defer => {
             let before: Fate = f.fate
             f.fate.throws = NOBODY
+            f.fate.within = IN_DEFER
             w->look(n.a, mut f)
             f.fate = before
             return false
@@ -499,6 +605,7 @@ fn (w: mut Program)->look_value(node: u32, f: mut Tries) bool {
     let before: Fate = f.fate
     f.fate.throws = NOBODY
     f.fate.kind = 0
+    f.fate.within = IN_LATER
     if (flags & FACT_LATER_THROWS) != 0 {
         f.fate.throws = TAKEN
     }
@@ -576,6 +683,9 @@ fn (w: mut Program)->look_do(node: u32, n: Node, f: mut Tries) {
         f.fate.throws = TAKEN
         f.fate.kind = error
     }
+    if f.fate.throws == NOBODY && w.p.tree.count(n.b) > 0 {
+        f.fate.within = IN_CATCH
+    }
     w->look(n.a, mut f)
     f.fate = before
     if f.fate.throws == PASSED_ON && !f.ours {
@@ -633,10 +743,7 @@ fn (w: mut Program)->look_for(node: u32, n: Node, f: mut Tries) {
     w->look(w.field(n.a, FOR_OVER), mut f)
     let flags: u32 = w.field(n.a, FOR_FLAGS)
     if (flags & 2) != 0 && !f.fate.waits {
-        w->problem(
-            node,
-            "`for await` is for where something may wait: that takes something `async`",
-        )
+        w->problem(node, w.said_no_wait("'async'", f.fate))
     }
     if (w.facts[usize(node)].flags & FACT_THROWS) != 0 {
         let tried: bool = f.fate.tried
@@ -659,13 +766,17 @@ fn (w: mut Program)->look_var(n: Node, f: mut Tries) {
         let before: Fate = f.fate
         if (mods & MOD_ASYNC) != 0 {
             if !f.fate.waits {
-                w->problem(
-                    b.a,
-                    "`async let` is for where something may wait: that takes something `async`",
-                )
+                w->problem(b.a, w.said_no_wait("'async let'", f.fate))
             }
             // What it does is done beside this, and told to who asks for it.
-            f.fate = Fate{ throws: TAKEN, kind: 0, waits: true, tried: true, awaited: true }
+            f.fate = Fate{
+                throws: TAKEN,
+                kind: 0,
+                waits: true,
+                tried: true,
+                awaited: true,
+                within: 0,
+            }
             if w->look(b.b, mut f) {
                 w->keep_lets(b.a, mut f)
             }

@@ -19,14 +19,15 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UITabBarItem: UIBarItem {
+    private static let names = ["More", "Favorites", "Featured", "Top Rated", "Recents", "Contacts", "History", "Bookmarks", "Search", "Downloads", "Most Recent", "Most Viewed"]
     @_foreign public nonisolated enum SystemItem: Int, Sendable { case more, favorites, featured, topRated, recents, contacts, history, bookmarks, search, downloads, mostRecent, mostViewed }
     /// What the system calls it
     let kind: SystemItem?
     public override init() { kind = nil; super.init() }
     public init(title: String?, image: UIImage?, tag: Int) { kind = nil; super.init(); (self.title, self.image, self.tag) = (title, image, tag) }
     public init(title: String?, image: UIImage?, selectedImage: UIImage?) { kind = nil; super.init(); (self.title, self.image, self.selectedImage) = (title, image, selectedImage) }
-    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = ["More", "Favorites", "Featured", "Top Rated", "Recents", "Contacts", "History", "Bookmarks", "Search", "Downloads", "Most Recent", "Most Viewed"][k.rawValue] }
-    public required init?(coder: NSCoder) { unready("a tab out of a nib") }
+    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = Self.names[k.rawValue] }
+    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = Self.names[k.rawValue] }; coder.nib?.read(self) }
     open var selectedImage: UIImage? { didSet { changed() } }
     open var badgeValue: String? { didSet { changed() } }
     open var badgeColor: UIColor? { didSet { changed() } }
@@ -85,7 +86,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     private var ones: [One] = []
     open weak var delegate: (any UITabBarDelegate)?
     public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var own: [UITabBarItem]?
     open var items: [UITabBarItem]? { get { own } set { setItems(newValue, animated: false) } }
     open func setItems(_ all: [UITabBarItem]?, animated: Bool) {
@@ -217,8 +218,9 @@ extension UITabBarControllerDelegate {
     @_foreign public nonisolated enum MinimizeBehavior: Int, Sendable { case automatic, never, onScrollDown, onScrollUp }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public convenience init(tabs: [UITab]) { self.init(nibName: nil, bundle: nil); self.tabs = tabs }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open private(set) lazy var tabBar: UITabBar = { let b = UITabBar(); b.delegate = self; b.asks = { [weak self] in self?.may($0) ?? true }; return b }()
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    open internal(set) lazy var tabBar: UITabBar = takes(UITabBar())
+    func takes(_ b: UITabBar) -> UITabBar { b.delegate = self; b.asks = { [weak self] in self?.may($0) ?? true }; return b }
     open weak var delegate: (any UITabBarControllerDelegate)?
     private var all: [UIViewController] = [], own: [UITab] = [], now = NSNotFound
     /// On a phone those that say that they are hidden are there too.

@@ -205,17 +205,51 @@ fn is_after_class(atom: u32) bool {
     }
 }
 
-// Whether what follows is `(*, unavailable` or `(iOS, unavailable`.
+// Whether what follows, `(iOS, …)`, says that nobody may use this here: `unavailable`, or
+// `obsoleted` in a version that is as old as any app may still ask for.
 fn (p: Parser).says_unavailable() bool {
-    let rest: String = p.src[usize(p.tok.at)..]
-    let first: ?usize = rest.index_of(",")
-    if first == null {
-        return false
+    let rest: String = p.src[(usize(p.tok.at) + 1)..]
+    var whose = ""
+    var from: usize = 0
+    var depth: usize = 0
+    var quoted = false
+    for i, c in rest.bytes() {
+        if c == '"' {
+            quoted = !quoted
+        }
+        if quoted {
+            continue
+        }
+        depth += usize(u32(c == '('))
+        if c != ')' && (c != ',' || depth > 0) {
+            continue
+        }
+        let part: String = rest[from..<i].trim()
+        from = i + 1
+        if whose == "" {
+            whose = part.clone()
+            if whose != "*" && whose != "iOS" && whose != "swift" {
+                return false
+            }
+        } else if part == "unavailable" {
+            return true
+        } else if part.starts_with("obsoleted") {
+            let number: String = part[((part.index_of(":") ?? 0) + 1)..].trim()
+            let major: usize = usize.parse(number[..<(number.index_of(".") ?? number.len())]) ?? 99
+            return major <= OLDEST_IOS && (whose == "iOS" || major <= 5)
+        }
+        if c == ')' {
+            if depth == 0 {
+                return false
+            }
+            depth -= 1
+        }
     }
-    let whose: String = rest[1..<first].trim()
-    let what: String = rest[(first + 1)..].trim_start()
-    return (whose == "*" || whose == "iOS") && what.starts_with("unavailable")
+    return false
 }
+
+// The first iOS that Xcode still makes apps for: what ended by then is gone for all of them.
+const OLDEST_IOS: usize = 15
 
 pub fn (p: mut Parser)->attribute() u32 {
     let at: u32 = p.tok.at
@@ -659,7 +693,13 @@ fn (p: mut Parser)->inherits() u32 {
     }
     var out = List<u32>.new()
     for {
-        out->push(p->type_whole())
+        let at: u32 = p.tok.at
+        if p->take_word(W_CLASS) {
+            // `protocol P: class`, as it was said before there was `AnyObject`
+            out->push(p->node(Nk.TypeName, at, W_BIG_ANY_OBJECT, 0, 0))
+        } else {
+            out->push(p->type_whole())
+        }
         if !p->take(Tk.Comma) {
             break
         }

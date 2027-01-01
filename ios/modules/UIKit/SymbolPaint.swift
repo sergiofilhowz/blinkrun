@@ -1,9 +1,10 @@
-import CoreGraphics
+@_spi(Modules) import CoreGraphics
 
 /// The colours of a symbol.
 @_spi(Modules) public enum SymbolDye {
     /// One for all of it, one that is weaker for what stands behind, one for each rank, or its own colours and this for the rest
     case one(Ink), tiers(Ink), each([Ink]), own(Ink)
+    var mode: SymbolTemplate.Mode { switch self { case .one: .monochrome; case .tiers, .each: .hierarchical; case .own: .multicolor } }
 }
 
 extension Symbol {
@@ -11,7 +12,7 @@ extension Symbol {
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) { write(into: list, in: r, look: look, .one(ink), opacity: opacity, blend: blend, turned: turned) }
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ dye: SymbolDye, value: CGFloat? = nil, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) {
         guard r.width > 0, r.height > 0 else { return }
-        let all = pieces(size: r.size, look: look)
+        let all = own.map { $0.pieces(size: r.size, look: look, mode: dye.mode, turned: turned) } ?? pieces(size: r.size, look: look)
         list.save()
         if turned, turns { list.mirror(in: r) }
         list.transform(CGAffineTransform(translationX: r.minX, y: r.minY))
@@ -24,13 +25,13 @@ extension Symbol {
         var plain = false
         if case .one = dye { plain = true }
         func look(_ p: SymbolPiece) -> (ink: Ink, share: CGFloat) {
-            var share: CGFloat = 1
-            if let value, let s = p.step, value <= CGFloat(s.at - 1) / CGFloat(s.of) { share = Self.faint }
+            var share = p.share
+            if let value, let f = p.from, value <= f { share *= Self.faint }
             switch dye {
             case .one(let i): return (i, share)
             case .tiers(let i): return (i, share * [1, 0.5, 0.25][min(2, p.rank)])
             case .each(let l): return (l[min(l.count - 1, p.rank)], share)
-            case .own(let i): return (Self.colour(p.colour).map { .color($0) } ?? i, share)
+            case .own(let i): return ((p.dye?.cgColor ?? Self.colour(p.colour)).map { .color($0) } ?? i, share)
             }
         }
         // Where there is one colour for all, what stands in front of something full is taken out of it.
@@ -45,7 +46,7 @@ extension Symbol {
             if cuts(p) { put(p, .color(.black), 1, .destinationOut, into: list); i += 1; continue }
             // What is of one rank is one thing, also where its lines cross.
             var j = i + 1
-            while j < all.count, !cuts(all[j]), all[j].rank == p.rank, all[j].colour == p.colour, all[j].step?.at == p.step?.at { j += 1 }
+            while j < all.count, !cuts(all[j]), all[j].rank == p.rank, all[j].colour == p.colour, all[j].from == p.from, all[j].dye === p.dye, all[j].share == p.share { j += 1 }
             var (ink, share) = look(p)
             if case .color(let c) = ink, c.alpha < 1 { share *= c.alpha; ink = .color(c.copy(alpha: 1)!) }
             if !apart { share *= opacity }

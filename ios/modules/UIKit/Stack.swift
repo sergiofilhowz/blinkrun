@@ -22,7 +22,7 @@ import CoreGraphics
 
     public override init(frame: CGRect) { super.init(frame: frame) }
     public convenience init(arrangedSubviews v: [UIView]) { self.init(frame: .zero); for one in v { addArrangedSubview(one) } }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
 
     open func addArrangedSubview(_ v: UIView) { insertArrangedSubview(v, at: arrangedSubviews.filter { $0 !== v }.count) }
     open func insertArrangedSubview(_ v: UIView, at i: Int) {

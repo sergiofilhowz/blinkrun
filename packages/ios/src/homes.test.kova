@@ -1,0 +1,176 @@
+import ios::workers
+import std
+import std::fs
+import std::process
+import std::testing
+import std::time
+
+// A process that has come and gone, so that there is none of its number
+fn gone_pid() i32 {
+    let begun: workers::Begun = workers::begin("/")
+    match begun {
+        workers::Begun.Here => {
+            begun.worker.end()
+            return begun.worker.pid
+        }
+        workers::Begun.There => workers::leave(0)
+        workers::Begun.None => {}
+    }
+    return 0
+}
+
+test "whose folder it is" {
+    testing::expect(owner_of("blinkrun-ios-4162244") == 4162244)
+    for name in [
+        "blinkrun-ios-",
+        "blinkrun-ios-0",
+        "blinkrun-ios-012",
+        "blinkrun-ios--12",
+        "blinkrun-ios-+12",
+        "blinkrun-ios-12 ",
+        "blinkrun-ios-12.old",
+        "blinkrun-ios-12-mine",
+        "blinkrun-ios-99999999999",
+        "blinkrun-ios-speed",
+        "my-blinkrun-ios-12",
+        "blinkrun-12",
+    ] {
+        testing::expect(owner_of(name) == null)
+    }
+}
+
+test "what those that were killed have left goes, and nothing else" (io: std::Io) {
+    let place: String = try fs::mkdtemp(io)
+    let dead: i32 = gone_pid()
+    testing::expect(dead > 0 && !workers::lives(dead))
+    let left: String = "${place}/blinkrun-ios-${dead}"
+    try make_folder("${left}/1/Documents", io)
+    try write_whole("${left}/1/Documents/kept.txt", "kept".bytes(), io)
+    // Nobody else's goes by a link that lies in it.
+    try make_folder("${place}/mine", io)
+    try write_whole("${place}/mine/a.txt", "a".bytes(), io)
+    try fs::symlink("${place}/mine", "${left}/1/link", io)
+    let stay: List<String> = List<String>.from([
+        // Of one that runs, whosever it is
+        "blinkrun-ios-1",
+        "blinkrun-ios-${workers::own_id()}",
+        "blinkrun-ios-${dead}.old",
+        "blinkrun-ios-0${dead}",
+        "blinkrun-iosx-${dead}",
+    ])
+    for name in stay {
+        try make_folder("${place}/${name}/1", io)
+    }
+    clear_away(place, io)
+    testing::expect(!is_there(left, io))
+    for name in stay {
+        testing::expect(is_there("${place}/${name}/1", io))
+    }
+    testing::expect(is_there("${place}/mine/a.txt", io))
+    // A file or a link of such a name isn't ours either.
+    try write_whole(left, "a file".bytes(), io)
+    clear_away(place, io)
+    testing::expect(is_there(left, io))
+    try fs::remove(left, io)
+    try fs::symlink("${place}/mine", left, io)
+    clear_away(place, io)
+    testing::expect(is_there("${left}/a.txt", io))
+    try fs::remove_tree(place, io)
+}
+
+test "what somebody holds stays, even when he can't be seen" (io: std::Io) {
+    let place: String = try fs::mkdtemp(io)
+    let left: String = "${place}/blinkrun-ios-${gone_pid()}"
+    try make_folder("${left}/1", io)
+    let held: ?workers::Held = workers::claim(left)
+    testing::expect(held != null)
+    clear_away(place, io)
+    testing::expect(is_there("${left}/1", io))
+    if held != null {
+        held.let_go()
+    }
+    clear_away(place, io)
+    testing::expect(!is_there(left, io))
+    try fs::remove_tree(place, io)
+}
+
+test "the homes of a process are new ones" (io: std::Io) {
+    let place: String = try fs::mkdtemp(io)
+    // One of the same number was killed long ago.
+    try make_folder("${place}/blinkrun-ios-${workers::own_id()}/1/Documents", io)
+    let homes: Homes = try homes_in(place, io)
+    testing::expect(homes.path == "${place}/blinkrun-ios-${workers::own_id()}")
+    testing::expect(names_in(homes.path, io).len() == 0)
+    try homes.remove(io)
+    testing::expect(names_in(place, io).len() == 0)
+    try fs::remove_tree(place, io)
+}
+
+// Takes homes as a picture does, in a process beside this one, and gives the signal to the one that
+// waits for their end.
+fn ended_by(signal: String, place: String, io: std::Io) i32!Failure {
+    let begun: workers::Begun = workers::begin("/")
+    match begun {
+        workers::Begun.There => {
+            workers::listen()
+            let homes: Homes!Failure = homes_in(place, io)
+            if homes.error != null {
+                workers::leave(1)
+            } else {
+                let code: ?u8!Failure = homes.look_after(io)
+                if code.error != null {
+                    workers::leave(2)
+                } else if code != null {
+                    workers::leave(i32(code))
+                } else {
+                    try write_whole("${homes.path}/open", "".bytes(), io)
+                    for {
+                        workers::wait([], -1, 60000)
+                    }
+                }
+            }
+        }
+        workers::Begun.Here => {
+            let pid: i32 = begun.worker.pid
+            let home: String = "${place}/blinkrun-ios-${pid}"
+            for !is_there("${home}/open", io) {
+                if time::sleep(1ms, io).error != null {}
+            }
+            // While it runs nobody takes it for a left one.
+            clear_away(place, io)
+            testing::expect(is_there("${home}/open", io))
+            let told: process::Output!std::IoError = (
+                process::Command
+                .new("kill", ["-${signal}", "${pid}"])
+                .run(process::Stdin.Empty, io)
+            )
+            testing::expect(told.error == null)
+            let end: workers::End = begun.worker.end()
+            let left: List<String> = names_in(place, io)
+            if signal == "KILL" {
+                // The next one does it then, as soon as the one that used them has ended too.
+                testing::expect(left.len() == 1)
+                for _ in 0..<5000 {
+                    clear_away(place, io)
+                    if !is_there(home, io) {
+                        break
+                    }
+                    if time::sleep(1ms, io).error != null {}
+                }
+            }
+            testing::expect(names_in(place, io).len() == 0)
+            return end.code
+        }
+        workers::Begun.None => {}
+    }
+    return 0
+}
+
+test "who is told to stop leaves nothing" (io: std::Io) {
+    let place: String = try fs::mkdtemp(io)
+    testing::expect(try ended_by("TERM", place, io) == 143)
+    testing::expect(try ended_by("INT", place, io) == 130)
+    testing::expect(try ended_by("HUP", place, io) == 129)
+    testing::expect(try ended_by("KILL", place, io) == 256 + 9)
+    try fs::remove_tree(place, io)
+}

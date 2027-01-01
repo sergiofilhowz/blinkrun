@@ -71,7 +71,7 @@ nonisolated struct Kept: Hashable { let kind: String?, isPlate: Bool, path: Inde
 @MainActor @preconcurrency open class UICollectionViewLayout: NSObject, NSCoding {
     public internal(set) weak var collectionView: UICollectionView?
     public override init() { super.init() }
-    public required init?(coder: NSCoder) { super.init() }
+    public required init?(coder: NSCoder) { super.init(); coder.nib?.read(self) }
     open func encode(with coder: NSCoder) {}
     open class var layoutAttributesClass: AnyClass { UICollectionViewLayoutAttributes.self }
     open class var invalidationContextClass: AnyClass { UICollectionViewLayoutInvalidationContext.self }
