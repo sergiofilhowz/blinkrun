@@ -309,7 +309,8 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
         return isDecimal ? decimal.int64 : Int64(bitPattern: bits)
     }
     public var uint64Value: UInt64 {
-        if isReal { return real.isNaN ? 0 : real >= 0x1p64 ? .max : real < 0 ? UInt64(bitPattern: int64Value) : UInt64(real) }
+        // By way of 128 bits: of what is too large the lower half stays, and below zero all bits are set.
+        if isReal { return real.isNaN ? 0 : real <= -1 || real.isInfinite ? .max : real < 0 ? 0 : UInt64(real.truncatingRemainder(dividingBy: 0x1p64)) }
         return isDecimal ? decimal.uint64 : bits
     }
     public var intValue: Int { Int(int64Value) }

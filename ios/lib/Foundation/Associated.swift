@@ -19,7 +19,20 @@ struct Associated {
     var value: Any? { kept ?? loose }
 }
 private let associations = NSLock()
-private func holder(_ object: Any) -> NSObject { object as? NSObject ?? unready("what is associated with a \(type(of: object)), which is no NSObject") }
+/// An object of Swift's own has no place for them: who holds them in its place goes with it.
+private final class Held: NSObject { }
+nonisolated(unsafe) private var besides = NSMapTable<AnyObject, Held>.weakToStrongObjects()
+private func holder(_ object: Any) -> NSObject {
+    if let object = object as? NSObject { return object }
+    guard type(of: object) is AnyClass else { unready("what is associated with a \(type(of: object)), which is no object") }
+    let object = object as AnyObject
+    associations.lock()
+    defer { associations.unlock() }
+    if let held = besides.object(forKey: object) { return held }
+    let held = Held()
+    besides.setObject(held, forKey: object)
+    return held
+}
 
 public func objc_setAssociatedObject(_ object: Any, _ key: UnsafeRawPointer, _ value: Any?, _ policy: objc_AssociationPolicy) {
     let to = holder(object), new = value.map { Associated($0, policy) }
