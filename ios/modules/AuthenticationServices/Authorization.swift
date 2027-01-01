@@ -1,4 +1,5 @@
 @_exported import Foundation
+@_spi(Modules) import SafariServices
 import SwiftUI
 @_exported import UIKit
 
@@ -91,17 +92,59 @@ public final class ASAuthorizationPlatformPublicKeyCredentialRegistration: NSObj
 public protocol ASWebAuthenticationPresentationContextProviding: NSObjectProtocol { @MainActor func presentationAnchor(for: ASWebAuthenticationSession) -> ASPresentationAnchor }
 open class ASWebAuthenticationSession: NSObject, @unchecked Sendable {
     public typealias CompletionHandler = (URL?, (any Error)?) -> Void
-    public struct Callback: Sendable { let scheme: String?, host: String?, path: String?; public static func customScheme(_ s: String) -> Self { Self(scheme: s, host: nil, path: nil) }; public static func https(host: String, path: String) -> Self { Self(scheme: nil, host: host, path: path) }; public func matchesURL(_ u: URL) -> Bool { scheme.map { u.scheme == $0 } ?? (u.scheme == "https" && u.host() == host && u.path() == path) } }
-    private let end: CompletionHandler, url: URL
+    public struct Callback: Sendable { let scheme: String?, host: String?, path: String?; public static func customScheme(_ s: String) -> Self { Self(scheme: s, host: nil, path: nil) }; public static func https(host: String, path: String) -> Self { Self(scheme: nil, host: host, path: path) }; public func matchesURL(_ u: URL) -> Bool { scheme.map { u.scheme?.lowercased() == $0.lowercased() } ?? (u.scheme == "https" && u.host() == host && u.path() == path) } }
+    private let end: CompletionHandler, url: URL, callback: Callback?
     open weak var presentationContextProvider: (any ASWebAuthenticationPresentationContextProviding)?
     open var prefersEphemeralWebBrowserSession = false, additionalHeaderFields: [String: String]?
-    public init(url: URL, callbackURLScheme: String?, completionHandler f: @escaping CompletionHandler) { (self.url, end) = (url, f) }
-    public init(url: URL, callback: Callback, completionHandler f: @escaping CompletionHandler) { (self.url, end) = (url, f) }
-    open var canStart: Bool { presentationContextProvider != nil }
-    private var isGoing = false
+    public init(url: URL, callbackURLScheme: String?, completionHandler f: @escaping CompletionHandler) { (self.url, callback, end) = (url, callbackURLScheme.map { .customScheme($0) }, f) }
+    public init(url: URL, callback: Callback, completionHandler f: @escaping CompletionHandler) { (self.url, self.callback, end) = (url, callback, f) }
+    open var canStart: Bool { presentationContextProvider != nil && step == .new }
+    private enum Step { case new, asks, shows, over }
+    private var step = Step.new
+    private var page: UINavigationController?
+    /// Safari asks before the page sees its cookies, and shows it on a sheet over the app until the page goes to the address that the app waits for.
     @discardableResult open func start() -> Bool {
-        guard presentationContextProvider != nil else { let f = end; DispatchQueue.main.async { f(nil, ASWebAuthenticationSessionError(.presentationContextNotProvided)) }; return false }
-        unready("signing in on a page of the web (ASWebAuthenticationSession)")
+        guard let by = presentationContextProvider else { let f = end; DispatchQueue.main.async { f(nil, ASWebAuthenticationSessionError(.presentationContextNotProvided)) }; return false }
+        guard step == .new, ["http", "https"].contains(url.scheme?.lowercased()) else { return false }
+        step = .asks
+        MainActor.assumeIsolated {
+            let anchor = by.presentationAnchor(for: self)
+            guard !prefersEphemeralWebBrowserSession, let ask = _Permissions.show else { return shows(anchor) }
+            let info = Bundle.main.infoDictionary, name = info?["CFBundleDisplayName"] as? String ?? info?["CFBundleName"] as? String ?? ""
+            ask("sign in", "“\(name)” Wants to Use “\(url.host() ?? "")” to Sign In", "This allows the app and website to share information about you.", ["Cancel", "Continue"]) { n in
+                MainActor.assumeIsolated { if self.step == .asks { if n == 1 { self.shows(anchor) } else { self.ends(nil) } } }
+            }
+        }
+        return true
     }
-    open func cancel() { guard isGoing else { return }; isGoing = false; end(nil, ASWebAuthenticationSessionError(.canceledLogin)) }
+    @MainActor private func shows(_ on: ASPresentationAnchor) {
+        guard var over = on.rootViewController else { step = .over; return end(nil, ASWebAuthenticationSessionError(.presentationContextInvalid)) }
+        while let next = over.presentedViewController { over = next }
+        step = .shows
+        let c = PageScreen(prefersEphemeralWebBrowserSession ? .none : .safari), bars = UINavigationController(rootViewController: c)
+        c.ending = .cancel
+        c.ends = { self.ends(nil) }
+        c.takes = { u in guard self.awaits(u) else { return false }; self.ends(u); return true }
+        bars.setToolbarHidden(false, animated: false)
+        bars.isModalInPresentation = true
+        page = bars
+        var r = URLRequest(url: url)
+        for (k, v) in additionalHeaderFields ?? [:] { r.setValue(v, forHTTPHeaderField: k) }
+        c.web.load(r)
+        over.present(bars, animated: true)
+    }
+    /// Without a scheme of its own it is any that the app has.
+    private func awaits(_ u: URL) -> Bool {
+        if let callback { return callback.matchesURL(u) }
+        let all = Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] ?? []
+        return all.contains { ($0["CFBundleURLSchemes"] as? [String] ?? []).contains { $0.lowercased() == u.scheme?.lowercased() } }
+    }
+    @MainActor private func ends(_ u: URL?) {
+        guard step == .asks || step == .shows else { return }
+        step = .over
+        page?.dismiss(animated: true)
+        page = nil
+        end(u, u == nil ? ASWebAuthenticationSessionError(.canceledLogin) : nil)
+    }
+    open func cancel() { MainActor.assumeIsolated { ends(nil) } }
 }

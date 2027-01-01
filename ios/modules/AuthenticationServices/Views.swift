@@ -84,7 +84,25 @@ public struct AuthorizationController: Sendable {
 }
 public struct WebAuthenticationSession: Sendable {
     public enum BrowserSession: Sendable { case ephemeral, shared }
-    @MainActor public func authenticate(using url: URL, callbackURLScheme: String, preferredBrowserSession: BrowserSession? = nil) async throws -> URL { unready("signing in on a page of the web (WebAuthenticationSession)") }
-    @MainActor public func authenticate(using url: URL, callback: ASWebAuthenticationSession.Callback, preferredBrowserSession: BrowserSession? = nil, additionalHeaderFields: [String: String]) async throws -> URL { unready("signing in on a page of the web (WebAuthenticationSession)") }
+    private final class Anchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+        func presentationAnchor(for: ASWebAuthenticationSession) -> ASPresentationAnchor { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor() }
+        var session: ASWebAuthenticationSession?
+    }
+    @MainActor private func signs(_ url: URL, _ c: ASWebAuthenticationSession.Callback, _ how: BrowserSession?, _ fields: [String: String]?) async throws -> URL {
+        let anchor = Anchor()
+        defer { anchor.session = nil }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (k: CheckedContinuation<URL, any Error>) in
+                let s = ASWebAuthenticationSession(url: url, callback: c) { u, e in if let u { k.resume(returning: u) } else { k.resume(throwing: e ?? ASWebAuthenticationSessionError(.canceledLogin)) } }
+                s.presentationContextProvider = anchor
+                s.prefersEphemeralWebBrowserSession = how == .ephemeral
+                s.additionalHeaderFields = fields
+                anchor.session = s
+                if !s.start() { k.resume(throwing: ASWebAuthenticationSessionError(.presentationContextInvalid)) }
+            }
+        } onCancel: { DispatchQueue.main.async { anchor.session?.cancel() } }
+    }
+    @MainActor public func authenticate(using url: URL, callbackURLScheme: String, preferredBrowserSession: BrowserSession? = nil) async throws -> URL { try await signs(url, .customScheme(callbackURLScheme), preferredBrowserSession, nil) }
+    @MainActor public func authenticate(using url: URL, callback: ASWebAuthenticationSession.Callback, preferredBrowserSession: BrowserSession? = nil, additionalHeaderFields: [String: String]) async throws -> URL { try await signs(url, callback, preferredBrowserSession, additionalHeaderFields) }
 }
 extension EnvironmentValues { public var authorizationController: AuthorizationController { AuthorizationController() }; public var webAuthenticationSession: WebAuthenticationSession { WebAuthenticationSession() } }
