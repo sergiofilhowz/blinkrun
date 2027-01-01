@@ -466,11 +466,11 @@ pub fn (m: Module).symbols(shows: bool, io: std::Io) ?String {
         out->append("import SwiftUI\n")
     }
     if m.bundle != "" {
-        out->append("private let resourceBundle = Foundation.Bundle.module\n")
+        out->append("nonisolated private let resourceBundle = Foundation.Bundle.module\n")
     } else {
-        out->append("private class ResourceBundleClass {}\n")
+        out->append("nonisolated private class ResourceBundleClass {}\n")
         out->append(
-            "private let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
+            "nonisolated private let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
         )
     }
     out->append("nonisolated extension UIKit.ColorResource {\n")

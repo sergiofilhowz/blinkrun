@@ -926,6 +926,9 @@ static const uint8_t lib_Foundation_FormatStyle_swift[] = {
 static const uint8_t lib_Foundation_Geometry_swift[] = {
 #embed "../../ios/lib/Foundation/Geometry.swift"
 };
+static const uint8_t lib_Foundation_Grammar_swift[] = {
+#embed "../../ios/lib/Foundation/Grammar.swift"
+};
 static const uint8_t lib_Foundation_HTTP2_swift[] = {
 #embed "../../ios/lib/Foundation/HTTP2.swift"
 };
@@ -2299,6 +2302,7 @@ static const struct {
     {"lib/Foundation/Files.swift", lib_Foundation_Files_swift, sizeof lib_Foundation_Files_swift},
     {"lib/Foundation/FormatStyle.swift", lib_Foundation_FormatStyle_swift, sizeof lib_Foundation_FormatStyle_swift},
     {"lib/Foundation/Geometry.swift", lib_Foundation_Geometry_swift, sizeof lib_Foundation_Geometry_swift},
+    {"lib/Foundation/Grammar.swift", lib_Foundation_Grammar_swift, sizeof lib_Foundation_Grammar_swift},
     {"lib/Foundation/HTTP2.swift", lib_Foundation_HTTP2_swift, sizeof lib_Foundation_HTTP2_swift},
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift},
     {"lib/Foundation/JSONText.swift", lib_Foundation_JSONText_swift, sizeof lib_Foundation_JSONText_swift},
