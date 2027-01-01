@@ -175,6 +175,18 @@ pub fn (w: mut Program)->link() {
         if !w.files[f].sees.contains(w.core) {
             w.files[f].sees->push(w.core)
         }
+        // A `Formatter` of a package's goes before the one in Foundation.
+        var sees: List<u32> = List<u32>.new()
+        for library in [false, true] {
+            for m in w.files[f].sees {
+                if w.modules[usize(m)].library == library {
+                    sees->push(m)
+                }
+            }
+        }
+        if !w.modules[usize(w.files[f].module)].library {
+            w.files[f].sees = own sees
+        }
     }
     w->find_reach()
     w->order_groups()

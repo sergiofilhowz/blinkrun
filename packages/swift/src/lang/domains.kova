@@ -210,7 +210,7 @@ fn (w: Program).is_old(decl: u32) bool {
 }
 
 // The global actor that the type of a function names, or 0
-fn (w: Program).actor_in(type: u32) u32 {
+pub fn (w: Program).actor_in(type: u32) u32 {
     let t: Ty = w.types.at(type)
     if t.kind != Kd.Function {
         return 0

@@ -2159,7 +2159,22 @@ fn (w: mut Program)->throws(type: u32) {
 // What the calls of an expression throw out of it
 fn (w: mut Program)->thrown_by(from: usize) {
     for i in from..<w.log.len() {
-        if w.log[i].what != Nt.Throws {
+        var error: u32 = w.log[i].a
+        if w.log[i].what == Nt.Pick {
+            // A variable whose getter throws
+            let d: Decl = w.decl(w.log[i].a)
+            if (d.kind != Dk.Var && d.kind != Dk.Subscript) || (d.flags & D_THROWS) == 0 {
+                continue
+            }
+            let id: u32 = w.log[i].a
+            error = w->getter_error(id, d)
+            if error != 0 {
+                error = w->substitute(error, w->generics_of(id), w.log[i].b, w.env)
+            }
+            if w.is_never(error) {
+                continue
+            }
+        } else if w.log[i].what != Nt.Throws {
             continue
         }
         let at: u32 = w.node(w.log[i].node).at
@@ -2174,7 +2189,7 @@ fn (w: mut Program)->thrown_by(from: usize) {
             }
         }
         if !quiet {
-            w->throws(w.log[i].a)
+            w->throws(error)
         }
     }
 }
@@ -3085,7 +3100,12 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
         w->say_self(a)
         w.entry_accessor = w.p.tree.item(list, i)
+        w.throwing = 0
+        if w.field(a.c, AC_THROWS) != 0 {
+            w.throwing = w->type_at(w.field(a.c, AC_THROWS), decl)
+        }
         w->check_body(inner, inside, result, builder)
+        w.throwing = 0
         w.may_wait = waits
         if (a.a == W_X_MODIFY || a.a == W_X_READ) && w.ways.len() > 0 {
             // It yields, and gives nothing back.

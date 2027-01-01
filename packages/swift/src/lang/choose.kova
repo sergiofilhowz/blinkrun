@@ -2427,7 +2427,8 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
     if decl != 0 && !w->fill_defaults(decl, pack, f, fits, c.node) {
         return false
     }
-    if w.catching && (w.types.at(f).a & FUN_THROWS) != 0 {
+    // (What the getter of a subscript throws is in no type: who reads the notes asks it.)
+    if w.catching && (w.types.at(f).a & FUN_THROWS) != 0 && w.decl(decl).kind != Dk.Subscript {
         w->note(Nt.Throws, c.node, w.types.part(f, 1), 0, 0, 0)
     }
     let does: u8 = effects_of(w.types.at(f).a)

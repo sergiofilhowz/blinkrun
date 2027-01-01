@@ -774,7 +774,8 @@ extension Actor {
     // An executor of its own says it: that of a queue knows who is on the queue without having come to the actor.
     nonisolated func _isHere() {
         if _actorHere() == unsafeBitCast(self, to: Int.self) { return }
-        if let e = _Actors.executor(self), _Actors.hosts[_serial()]?.executor !== e, e.isIsolatingCurrentContext() != true { e.checkIsolated() }
+        guard let e = _Actors.executor(self) else { fatalError("Incorrect actor executor assumption; Expected same executor as \(self).") }
+        if _Actors.hosts[_serial()]?.executor !== e, e.isIsolatingCurrentContext() != true { e.checkIsolated() }
     }
 }
 typealias AnyActor = Actor

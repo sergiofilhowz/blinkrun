@@ -713,6 +713,9 @@ fn (m: Maker).home_of_closure(node: u32, type: u32, around: lang::Home) lang::Ho
     if (flags & lang::FUN_MAIN) != 0 {
         return lang::Home.Main
     }
+    if (flags >> lang::FUN_ACTORS) != 0 {
+        return lang::Home.Actor
+    }
     if (flags & lang::FUN_STAYS) != 0 {
         return lang::Home.Caller
     }
@@ -793,6 +796,17 @@ fn (m: mut Maker)->call_value(f: Val, args: List<Val>, mark: u32) Val {
         m.across = false
         m->come_home()
         return v
+    }
+    if waited && (flags >> lang::FUN_ACTORS) != 0 {
+        let actor: u32 = m->shared_actor(m.w.actor_in(type))
+        if actor != 0 {
+            m->go_to_actor(actor, lang::W_X_ENTER_ACTOR)
+            m.awaiting = false
+            let v: Val = m->steady(m->call_value(f, args, mark))
+            m.awaiting = true
+            m->come_home()
+            return v
+        }
     }
     let given: List<Val> = m->give_to(type, args)
     if f.form == Vf.Closure && m->opens(f) {
