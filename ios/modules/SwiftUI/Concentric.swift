@@ -114,18 +114,17 @@ extension Capsule: RoundedRectangularShape { public nonisolated func corners(in 
 extension Circle: RoundedRectangularShape { public nonisolated func corners(in size: CGSize?) -> Corners? { size.map { Corners(min($0.width, $0.height) / 2) } } }
 
 /// A rectangle whose corners have the same middle as those of what it lies in.
-public struct ConcentricRectangle: RoundedRectangularShape {
-    var all: Corners, isUniform: Bool
+public struct ConcentricRectangle: Shape {
+    var all: RoundedRectangularShapeCorners, isUniform: Bool
     public nonisolated init() { self.init(corners: .concentric) }
-    public nonisolated init(corners c: Edge.Corner.Style, isUniform: Bool = false) { (all, self.isUniform) = (Corners(topLeading: c, topTrailing: c, bottomLeading: c, bottomTrailing: c), isUniform) }
-    public nonisolated init(topLeadingCorner a: Edge.Corner.Style = .fixed(0), topTrailingCorner b: Edge.Corner.Style = .fixed(0), bottomLeadingCorner c: Edge.Corner.Style = .fixed(0), bottomTrailingCorner d: Edge.Corner.Style = .fixed(0)) { (all, isUniform) = (Corners(topLeading: a, topTrailing: b, bottomLeading: c, bottomTrailing: d), false) }
+    public nonisolated init(corners c: Edge.Corner.Style, isUniform: Bool = false) { (all, self.isUniform) = (RoundedRectangularShapeCorners(topLeading: c, topTrailing: c, bottomLeading: c, bottomTrailing: c), isUniform) }
+    public nonisolated init(topLeadingCorner a: Edge.Corner.Style = .fixed(0), topTrailingCorner b: Edge.Corner.Style = .fixed(0), bottomLeadingCorner c: Edge.Corner.Style = .fixed(0), bottomTrailingCorner d: Edge.Corner.Style = .fixed(0)) { (all, isUniform) = (RoundedRectangularShapeCorners(topLeading: a, topTrailing: b, bottomLeading: c, bottomTrailing: d), false) }
     public nonisolated init(uniformTopCorners t: Edge.Corner.Style, bottomLeadingCorner l: Edge.Corner.Style = .fixed(0), bottomTrailingCorner r: Edge.Corner.Style = .fixed(0)) { self.init(topLeadingCorner: t, topTrailingCorner: t, bottomLeadingCorner: l, bottomTrailingCorner: r) }
     public nonisolated init(uniformBottomCorners b: Edge.Corner.Style, topLeadingCorner l: Edge.Corner.Style = .fixed(0), topTrailingCorner r: Edge.Corner.Style = .fixed(0)) { self.init(topLeadingCorner: l, topTrailingCorner: r, bottomLeadingCorner: b, bottomTrailingCorner: b) }
     public nonisolated init(uniformTopCorners t: Edge.Corner.Style, uniformBottomCorners b: Edge.Corner.Style) { self.init(topLeadingCorner: t, topTrailingCorner: t, bottomLeadingCorner: b, bottomTrailingCorner: b) }
     public nonisolated init(uniformLeadingCorners l: Edge.Corner.Style, topTrailingCorner t: Edge.Corner.Style = .fixed(0), bottomTrailingCorner b: Edge.Corner.Style = .fixed(0)) { self.init(topLeadingCorner: l, topTrailingCorner: t, bottomLeadingCorner: l, bottomTrailingCorner: b) }
     public nonisolated init(uniformTrailingCorners r: Edge.Corner.Style, topLeadingCorner t: Edge.Corner.Style = .fixed(0), bottomLeadingCorner b: Edge.Corner.Style = .fixed(0)) { self.init(topLeadingCorner: t, topTrailingCorner: r, bottomLeadingCorner: b, bottomTrailingCorner: r) }
     public nonisolated init(uniformLeadingCorners l: Edge.Corner.Style, uniformTrailingCorners r: Edge.Corner.Style) { self.init(topLeadingCorner: l, topTrailingCorner: r, bottomLeadingCorner: l, bottomTrailingCorner: r) }
-    public nonisolated func corners(in size: CGSize?) -> Corners? { all }
     public nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors }
     public nonisolated func path(in r: CGRect) -> Path {
         let now = Within.now, most = max(0, min(r.width, r.height) / 2)
