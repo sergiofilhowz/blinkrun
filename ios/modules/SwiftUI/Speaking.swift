@@ -153,7 +153,14 @@ extension Marked {
             }
             return [voice { v in if how == .combine { Self.merge(inside, into: v) } }]
         case "accessibilityRepresentation", "accessibilityChildren": let all = (node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []; return all.isEmpty ? own.spoken() : all
-        case "gauge": return [voice { ($0.accessibilityLabel, $0.accessibilityValue) = (words(values[0]), words(values[1]) ?? values[2] as? String) }]
+        case "gauge":
+            let all = (values[1] as! [any View]).compactMap { words($0) }.filter { !$0.isEmpty }, inside = own.spoken()
+            return [voice { v in
+                // A picture has no words of its own, but it is called something.
+                if all.isEmpty { Self.merge(inside, into: v); v.accessibilityTraits.subtract([.image, .staticText]); v.more = (inside.first as? Voiced)?.more?.symbol.map { AskedPart(symbol: $0) } } else { v.accessibilityLabel = all.joined(separator: ", ") }
+                v.accessibilityValue = values[0] as? String
+                if Asked.isOn, all.count > 1 { v.more = AskedPart(nil, all.map { piece(.staticText, $0, at: .zero) }) }
+            }]
         case "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named": return Asked.isOn ? kinds() : own.spoken()
         case "glassed" where Asked.isOn:
             // One thing on glass is as large as the glass.
