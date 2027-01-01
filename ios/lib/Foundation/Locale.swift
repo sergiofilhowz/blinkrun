@@ -238,10 +238,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
             if let s = script, s.identifier != usual[1], LocaleData.likely(l.identifier, nil, components.region?.identifier)[1] != s.identifier || l == "sr" || l == "zh" && components.region == nil { return root }
             guard let r = components.region else { return components.script == nil ? root : Language(languageCode: l) }
             if l == "nb" || l == "nn" || l == "no" { return Language(languageCode: "no") }
-            for one in LocaleText.world("kin") where one.hasPrefix(l.identifier + "_") {
-                let kv = one.split(separator: "~")
-                if kv[1].split(separator: ",").contains(where: { $0 == r.identifier }) { return Language(languageCode: l, region: Region(String(kv[0].dropFirst(l.identifier.utf8.count + 1)))) }
-            }
+            if let near = LocaleData.kin(l.identifier, r.identifier) { return Language(languageCode: l, region: Region(near)) }
             return Language(languageCode: l, script: components.script)
         }
         public func hasCommonParent(with o: Language) -> Bool { languageCode == o.languageCode && script == o.script }
@@ -402,6 +399,14 @@ final class LocaleData: @unchecked Sendable {
         let whole = (region.flatMap { find(language + "_" + $0) } ?? script.flatMap { find(language + "_" + $0) }) ?? find(language) ?? [language, "", ""]
         return [language, script ?? whole[1], region ?? (whole.count > 2 ? whole[2] : "")]
     }
+    /// The place whose way of a language is nearest to that of another: `001` for most of English, `419` for Spanish in the Americas.
+    static func kin(_ language: String, _ region: String) -> String? {
+        for one in LocaleText.world("kin") where one.hasPrefix(language + "_") {
+            let kv = one.split(separator: "~")
+            if kv[1].split(separator: ",").contains(where: { $0 == region }) { return String(kv[0].dropFirst(language.utf8.count + 1)) }
+        }
+        return nil
+    }
     /// Its region, or where its language is mostly spoken.
     var place: String { keywords["rg"].map { String($0.prefix(2)).uppercased() } ?? region ?? LocaleData.likely(language ?? "en", script, nil)[2] }
 
@@ -414,10 +419,8 @@ final class LocaleData: @unchecked Sendable {
         var names: [String] = []
         if let region { if !full[1].isEmpty { names.append("\(language)_\(full[1])_\(region)") }; if script == nil || script == LocaleData.likely(language, nil, region)[1] { names.append("\(language)_\(region)") } }
         if !full[1].isEmpty, full[1] != LocaleData.likely(language, nil, nil)[1] { names.append("\(language)_\(full[1])") }
-        // English outside of the Americas, Spanish in them, and Portuguese everywhere but in Brazil have ways in common.
-        if language == "en", let region, !["US", "PH", "PR", "GU", "AS", "VI", "UM", "MP", "MH"].contains(region) { names.append("en_001") }
-        if language == "es", let region, !["ES", "GQ", "PH", "IC", "EA"].contains(region) { names.append("es_419") }
-        if language == "pt", let region, region != "BR" { names.append("pt_PT") }
+        // The English of most of the world, Latin America's Spanish and the Portuguese outside of Brazil have ways in common.
+        if let region, let near = LocaleData.kin(language, region) { names.append("\(language)_\(near)") }
         // What is written in another script than most of it takes nothing from it.
         if [LocaleData.likely(language, nil, nil)[1], LocaleData.likely(language, nil, region)[1]].contains(where: { $0 == full[1] || $0 == "Aran" && full[1] == "Arab" }) { names.append(language) }
         for n in names { if let one = LocaleText.world("aliases", n) ?? (LocaleText.names.contains(n) ? n : nil) { return LocaleText.chain(one) } }

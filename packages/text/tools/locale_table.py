@@ -28,8 +28,8 @@ cup-metric deciliter fluid-ounce fluid-ounce-imperial gallon gallon-imperial lit
 
 data = icu.Data(sys.argv[1]); target = os.path.abspath(sys.argv[3])
 # Places that Apple has and CLDR hasn't, by whom they take from; what is otherwise there was measured.
-ADDED = {n: up for up, all in (x.split(': ') for x in '''en_001: en_AL en_AR en_BD en_BG en_BN en_BR en_CL en_CN en_CO en_CV en_GR en_MM en_MX en_RU en_SA en_TH en_TW
-en: en_KR en_TR
+ADDED = {n: up for up, all in (x.split(': ') for x in '''en_001: en_AL en_AR en_BD en_BG en_BN en_BR en_CV en_GR en_MM en_RU en_TH
+en: en_CL en_CN en_CO en_KR en_MX en_SA en_TR en_TW
 es_419: es_AG es_BB es_BM es_BQ es_BS es_CW es_DM es_GD es_GY es_HT es_KN es_KY es_LC es_TC es_TT es_VC es_VG es_VI
 es: es_003 es_CA'''.split('\n')) for n in all.split()}
 def chain(n): return [n, *chain(ADDED[n])] if n in ADDED else data.chain(n)
