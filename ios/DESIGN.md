@@ -34,7 +34,7 @@ source ─ syntax ─→ tree ─ names ─→ declarations ─ check ─→ typ
 - **`lower`**: the typed tree of a body, once for each set of type arguments: **every generic is specialized**, so no value is ever handled without knowing its type, and no witness table is passed around. It is possible because the
   compiler is there at run time: a call that opens an `any P` asks for the instance of the type that is inside, and the place of the call remembers it.
 - **`x64`**: IR over virtual registers, a linear scan, code.
-- **`c`**: C11 with GNU's additions to the same IR. Its headers are ours.
+- **`cc`**: C11 with GNU's additions to the same IR. Its headers and its library are ours.
 
 ### Values
 
@@ -62,6 +62,22 @@ One thread of the system runs all of Swift. A `Task`, a `Thread` and a block on 
 a timer or a socket lets others run. A loop asks now and then whether it has had its share, so that one that waits for another isn't there for ever.
 
 So a run is the same each time, a snapshot of the process is a `fork`, and the tests of an app share the memory of all that was compiled before them.
+
+### C
+
+`packages/swift/src/cc` is in the same way lazy: a file is read for its declarations, a header once for all files that find the same macros in it, and a function is parsed and made when its door is first called. QuickJS (60,000 lines) is
+read in 6 ms.
+
+- **Calls** are those of Swift, so a C function and a Swift one call each other and take each other's addresses with nothing in between. A struct goes in its words as Swift's goes in its leaves, a union in words of its alignment.
+  What goes by `...` stands in memory, 8 bytes or more for each, and the address of that is the last argument; a `va_list` is the address of the next one.
+- **The library** is `ios/lib/C`: headers in `include`, the functions behind them in `src`, in C, over the system's own calls and the few natives of `src/native.h`. It is read like any other source, so what nobody calls costs nothing. The
+  headers of the machine are never looked at. What a header declares and nobody has written says its name when it is called, and the process ends with 86.
+- **A module** in C comes to Swift as text: `World.swift_of` writes a source in Swift that says what the headers have, as Clang's importer shows it. Two attributes are ours, `@_c("name")` and `@_layout(size, align, …)`; the top of
+  `importer.kova` says what they mean.
+- It behaves like Clang on Linux for x86-64, with `-fwrapv -fno-strict-aliasing`: no value is undefined that the machine has an answer for. `long double` is a `double`. Vectors, complex numbers, functions within functions and assembly
+  aren't there.
+
+`packages/swift/cmd/cc` runs a program from `.c` files, and `packages/swift/tools/programs-c.sh` compares what programs write with what they wrote when GCC had compiled them.
 
 ### What fails
 
