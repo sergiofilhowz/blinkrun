@@ -6,10 +6,10 @@
 
 /// A number on its way to another, by the spring that rows move by. It may be sent elsewhere at any moment, and keeps its speed.
 struct Chase {
-    private static let k: CGFloat = 12.566
+    private let k: CGFloat
     private(set) var at: CGFloat, to: CGFloat
     private var speed: CGFloat = 0, time = 0.0
-    init(_ v: CGFloat) { (at, to) = (v, v) }
+    init(_ v: CGFloat, _ k: CGFloat = 12.566) { (at, to, self.k) = (v, v, k) }
     /// There at once: a finger has it.
     mutating func put(_ v: CGFloat) { (at, to, speed) = (v, v, 0) }
     mutating func go(_ v: CGFloat, speed s: CGFloat? = nil) { _ = now(); to = v; if let s { speed = s } }
@@ -18,8 +18,8 @@ struct Chase {
         let t = Frame.time, dt = CGFloat(max(0, t - time))
         time = t
         guard !rests else { return at }
-        let off = at - to, push = speed + Self.k * off, left = exp(-Self.k * dt)
-        (at, speed) = (to + (off + push * dt) * left, (speed - Self.k * push * dt) * left)
+        let off = at - to, push = speed + k * off, left = exp(-k * dt)
+        (at, speed) = (to + (off + push * dt) * left, (speed - k * push * dt) * left)
         if abs(at - to) < 0.002, abs(speed) < 0.05 { (at, speed) = (to, 0) } else { Frame.moves = true }
         return at
     }
@@ -231,6 +231,9 @@ final class SidePan: UIPanGestureRecognizer {
         guard let list, let v = list.scroll, g === pan, list.env.isEnabled else { return false }
         let d = pan.translation(in: v), at = pan.location(in: v), p = CGPoint(x: at.x - d.x, y: at.y - d.y)
         guard abs(d.x) > abs(d.y), let row = row(at: p) else { return false }
+        // One that came to rest since the last picture is gone too.
+        for s in all { _ = s.aside.now() }
+        settle()
         if let s = side(of: row) { s.from = s.aside.now(); s.held = true; return true }
         guard !list.edits, let s = make(row, (d.x < 0) != row.turned ? .trailing : .leading) else { return false }
         close()

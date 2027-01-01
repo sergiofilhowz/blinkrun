@@ -15,6 +15,7 @@ enum ListKind {
 final class ListNode: ScrollNode, Listing, Lazy, Settling {
     /// What the rows have at their sides, and the rows.
     private(set) lazy var sides = Sides(self)
+    private(set) lazy var carry = Carry(self)
     private(set) var rows: [RowBox] = [], edits = false
     /// How much of the signs of an edited list shows.
     var signs = Chase(0)
@@ -30,7 +31,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         let hidden = (env.told("scrollContentBackground") as Visibility?) == .hidden
         scroll?.backgroundColor = hidden || env.told["onGlass"] != nil ? nil : look.ground
         host?.watch(self)
-        _ = sides
+        _ = (sides, carry)
         again()
     }
     override func again() {
@@ -40,6 +41,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         edits = now
         signs.go(now ? 1 : 0)
         sides.close()
+        carry.end()
         reshaped()
     }
     func settle(_ h: Host) { rouse(h); sides.settle() }
@@ -127,22 +129,30 @@ final class RowBox: Around {
     }
     /// Where the sign is that takes it away.
     var sign: CGRect? { deletes ? CGRect(x: turned ? frame.maxX - insets.leading - 23 : frame.minX + insets.leading + 1.333, y: frame.midY - 10.833, width: 21.667, height: 21.667) : nil }
-    /// Which of its `ForEach` it is.
-    private var index: Int? {
+    /// Where the handle is that it is carried by.
+    var handle: CGRect? { moves ? CGRect(x: turned ? frame.minX + insets.trailing + 0.667 : frame.maxX - insets.trailing - 22, y: frame.midY - 5.333, width: 21.333, height: 10.667) : nil }
+    /// Its `ForEach`, and which of that it is.
+    var place: (of: Node, at: Int)? {
         var from = sequence(first: of, next: { ($0 as? Around)?.own }).reversed().first?.node
-        while let n = from, let up = n.up { if let e = up as? any Named { return e.ids.indices.first { e.node(at: $0) === n } }; from = up }
+        while let n = from, let up = n.up { if let e = up as? any Named { return e.ids.indices.first { e.node(at: $0) === n }.map { (up, $0) } }; from = up }
         return nil
     }
-    func delete() { if let f = deeds.delete, let i = index { withAnimation { f(IndexSet(integer: i)) } } }
+    func says(_ name: String) -> Bool {
+        func look(_ b: Box) -> Bool { (b as? Marked)?.name == name || b.inside.contains(where: look) }
+        return look(own)
+    }
+    func delete() { if let f = deeds.delete, let i = place?.at { withAnimation { f(IndexSet(integer: i)) } } }
     private func signs(_ pen: Pen) {
         guard let list, deletes || moves else { return }
         let part = list.signs.now(), k: CGFloat = turned ? -1 : 1, mid = pen.snap(frame.midY)
         pen.list.layer(opacity: part)
         if let sign { Looks.minus(into: pen.list, at: CGPoint(x: sign.midX - k * 40 * (1 - part), y: mid), env.traits) }
-        if moves { let x = (turned ? frame.minX + insets.trailing + 11.333 : frame.maxX - insets.trailing - 11.333) + k * 40 * (1 - part); Looks.handle(into: pen.list, at: CGPoint(x: pen.snap(x), y: mid), env.traits) }
+        if let handle { let x = handle.midX + k * 40 * (1 - part); Looks.handle(into: pen.list, at: CGPoint(x: pen.snap(x), y: mid), env.traits) }
         pen.list.restore()
     }
-    func look(_ pen: Pen) {
+    func look(_ pen: Pen) { if let c = list?.carry, c.isOn { c.look(self, pen) } else { face(pen, first: first, last: last, lined: true) } }
+    /// Itself, as the first or the last of its section, and with the line under it.
+    func face(_ pen: Pen, first: Bool, last: Bool, lined: Bool) {
         let side = list?.sides.side(of: self), e = env, isDown = side == nil && isDown, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
         if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: false)) }
         if let side {
@@ -160,9 +170,9 @@ final class RowBox: Around {
         signs(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), ink) } }
-        if kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
+        if lined, kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         let open = next.map { n in self.list?.sides.side(of: n) != nil } ?? false
-        if !isDown, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
+        if lined, !isDown, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
             if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }
         }

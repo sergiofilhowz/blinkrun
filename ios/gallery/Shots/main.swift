@@ -7,7 +7,7 @@ import SwiftUI
 // The gallery's screens as pictures: `Shots FOLDER [dark] [NAME ...]` writes FOLDER/NAME.png for each, and says how long it took.
 // `NAME:step,step` does something first: a step is the label of what a finger taps, `hold=label` a long press, `press=label` a finger that
 // is still down in the picture, `twice=label` two taps, `left=label` and `right=label` a swipe, and `XxY` instead of a label is a place, and `wait` nothing
-// for a moment; `flick=AxBxCxDxSPEED` and `pull=AxBxCxDxSPEED` go from A, B to C, D. `NAME:film=SECONDS` makes many, one after the other. With `NAME~more:…` the picture is called NAMEmore. A space in a label is written as `_`.
+// for a moment; `flick=AxBxCxDxSPEED` and `pull=AxBxCxDxSPEED` go from A, B to C, D, `carry=` after a long press, and `drop` lets go. `film=SECONDS` as the last makes many, one after the other. With `NAME~more:…` the picture is called NAMEmore. A space in a label is written as `_`.
 
 @MainActor func wait(_ s: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
 /// All that lie on the screen, the keyboard over the others.
@@ -29,18 +29,20 @@ import SwiftUI
     if what == "wait" { wait(0.3); return nil }
     let two = what.split(separator: "x").compactMap { Double($0) }, at = two.count == 2 ? CGPoint(x: two[0], y: two[1]) : place(of: what, in: window)
     // From, to, and points in a second: a finger that lets go as fast as it is, or one that stays there.
-    if kind == "flick" || kind == "pull" {
+    if kind == "flick" || kind == "pull" || kind == "carry" {
         let n = what.split(separator: "x").compactMap { Double($0) }
         guard n.count == 5 else { print("\(s) is no way for a finger"); return nil }
-        let a = CGPoint(x: n[0], y: n[1]), b = CGPoint(x: n[2], y: n[3]), far = hypot(b.x - a.x, b.y - a.y), f = Finger(a, in: window), from = CACurrentMediaTime()
+        let a = CGPoint(x: n[0], y: n[1]), b = CGPoint(x: n[2], y: n[3]), far = hypot(b.x - a.x, b.y - a.y), f = Finger(a, in: window)
         f.down()
+        if kind == "carry" { wait(1.5) }
+        let from = CACurrentMediaTime()
         while true {
             wait(1.0 / 60)
             let k = min(1, (CACurrentMediaTime() - from) * n[4] / far)
             f.move(to: CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k))
             if k >= 1 { break }
         }
-        if kind == "pull" { wait(0.1); return f }
+        if kind != "flick" { wait(0.1); return f }
         f.up()
         return nil
     }
@@ -79,9 +81,10 @@ import SwiftUI
         wait(0.05)
         let laid = Date()
         var down: [Finger] = []
-        for s in parts.count > 1 ? parts[1].split(separator: ",") : [] { if let f = step(String(s), in: window) { down.append(f) } }
+        let steps = parts.count > 1 ? parts[1].split(separator: ",") : []
+        for s in steps where !s.hasPrefix("film=") { if s == "drop" { down.forEach { $0.up() }; down = [] } else if let f = step(String(s), in: window) { down.append(f) } }
         // A film: pictures as fast as they come, each with the moment it is of.
-        if let last = parts.last, last.hasPrefix("film="), let long = Double(last.dropFirst(5)) {
+        if let last = steps.last, last.hasPrefix("film="), let long = Double(last.dropFirst(5)) {
             let from = CACurrentMediaTime()
             var n = 0
             while CACurrentMediaTime() - from < long {
