@@ -506,11 +506,16 @@ fn (t: Target).is_for_iphone() bool {
 }
 
 // The targets that one depends on, in the same project, each once and after what it needs itself.
-fn (x: Xcode).needed(id: String, out: mut List<String>) {
+// Not what it only brings along for another machine, as the app for a watch.
+fn (x: Xcode).needed(id: String, out: mut List<String>, io: std::Io) !ProjectError {
     for one in x.object(id).texts_at("dependencies") {
         let target: String = x.object(one).text_at("target")
         if target != "" && !out.contains(target) {
-            x.needed(target, mut out)
+            let t: Target = try x.target(target, io)
+            if !t.is_for_iphone() {
+                continue
+            }
+            try x.needed(target, mut out, io)
             if !out.contains(target) {
                 out->push(target.clone())
             }
@@ -589,7 +594,7 @@ fn read_xcode_with(
         plan.app = t.module_name()
         plan.product = t.settings.get("PRODUCT_NAME")
         plan.info = try x.info(t, io)
-        x.needed(t.id, mut ids)
+        try x.needed(t.id, mut ids, io)
         ids->push(t.id.clone())
     }
     for t in tests {
@@ -609,7 +614,7 @@ fn read_xcode_with(
         var info: Map<String, plist::Value> = try x.info(t, io)
         info->put("CFBundlePackageType", plist::Value.text("BNDL"))
         plan.bundles->put(t.module_name(), own info)
-        x.needed(t.id, mut ids)
+        try x.needed(t.id, mut ids, io)
         if !ids.contains(t.id) {
             ids->push(t.id.clone())
         }

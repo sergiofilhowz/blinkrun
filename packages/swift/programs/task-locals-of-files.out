@@ -1,0 +1,5 @@
+3 4 5 nil
+x []
+[1, 2] nil
+TaskLocal<Array<Int>>(defaultValue: []) 3
+exit 0

@@ -105,6 +105,14 @@ fn (w: mut Program)->check_cover(node: u32) {
         return
     }
     let left: String = c.left[0].clone()
+    // What C has more values of than names, as the curve of the keyboard, is no error to leave out.
+    if (
+        left.starts_with("._")
+        && w.types.kind(type) == Kd.Nominal
+        && w->is_foreign(w.types.at(type).a)
+    ) {
+        return
+    }
     if left == "_" {
         w->problem(node, "switch must be exhaustive: add a default case")
     } else {

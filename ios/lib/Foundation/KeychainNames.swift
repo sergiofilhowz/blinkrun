@@ -1,5 +1,3 @@
-import Foundation
-
 // What the keychain's dictionaries have for names and values, which are an iPhone's.
 
 nonisolated(unsafe) public let kSecAttrAccessControl = "accc" as CFString, kSecAttrAccessGroup = "agrp" as CFString, kSecAttrAccessGroupToken = "com.apple.token" as CFString, kSecAttrAccessible = "pdmn" as CFString

@@ -75,7 +75,7 @@ import CoreGraphics
     }
     /// Once more when the thumb rests, after it is told that the finger has gone; that is when it has ended for who listens.
     private var ends: (() -> Void)?, isMoving = false, later: CGFloat?
-    private func comes(to p: CGFloat) { now = minimumValue + Float(p) * long; changes(); if isContinuous { says() } }
+    private func comes(to p: CGFloat) { now = ticked(minimumValue + Float(trackConfiguration.map { max($0.enabledRange.lowerBound, min($0.enabledRange.upperBound, Float(p))) } ?? Float(p)) * long); changes(); if isContinuous { says() } }
     func says() { tell(.valueChanged, nil); tell(.primaryActionTriggered, nil) }
     func goesOn(_ end: @escaping () -> Void) -> Bool { if thumb.isSliding { ends = end }; return thumb.isSliding }
     open override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -100,12 +100,29 @@ import CoreGraphics
     open var maximumValue: Float = 1 { didSet { if minimumValue > maximumValue { minimumValue = maximumValue }; held() } }
     private func held() { now = max(minimumValue, min(maximumValue, now)); changes() }
     open var isContinuous = true
+    /// Ticks, a value that is neither more nor less, and the part that may be used. Measured: a value goes to the nearest tick, one beyond the part
+    /// that may be used comes back into it as this is set, and nothing of it is drawn.
+    open var trackConfiguration: TrackConfiguration? { didSet { if let t = trackConfiguration, now > minimumValue + t.enabledRange.upperBound * long { now = minimumValue + t.enabledRange.upperBound * long }; changes() } }
+    private func ticked(_ v: Float) -> Float {
+        guard let t = trackConfiguration, t.allowsTickValuesOnly, long > 0, let one = t.ticks.min(by: { abs(minimumValue + $0.position * long - v) < abs(minimumValue + $1.position * long - v) }) else { return v }
+        return minimumValue + one.position * long
+    }
+    public nonisolated struct TrackConfiguration: Hashable {
+        public nonisolated struct Tick: Hashable {
+            public var position: Float, title: String?, image: UIImage?
+            public init(position: Float, title: String? = nil, image: UIImage? = nil) { (self.position, self.title, self.image) = (position, title, image) }
+        }
+        public var allowsTickValuesOnly: Bool, neutralValue: Float, enabledRange: ClosedRange<Float>, ticks: [Tick]
+        public init(allowsTickValuesOnly: Bool = true, neutralValue: Float = 0, enabledRange: ClosedRange<Float> = 0...1, ticks: [Tick]) { (self.allowsTickValuesOnly, self.neutralValue, self.enabledRange, self.ticks) = (allowsTickValuesOnly, neutralValue, enabledRange, ticks) }
+        /// Ticks at the same distance from each other, at the ends too
+        public init(allowsTickValuesOnly: Bool = true, neutralValue: Float = 0, enabledRange: ClosedRange<Float> = 0...1, numberOfTicks n: Int) { self.init(allowsTickValuesOnly: allowsTickValuesOnly, neutralValue: neutralValue, enabledRange: enabledRange, ticks: n == 1 ? [Tick(position: 0.5)] : (0..<max(0, n)).map { Tick(position: Float($0) / Float(n - 1)) }) }
+    }
     open var sliderStyle = Style.default { didSet { changes() } }
     open var minimumTrackTintColor: UIColor? { didSet { changes() } }
     open var maximumTrackTintColor: UIColor? { didSet { changes() } }
     open var thumbTintColor: UIColor? { didSet { changes() } }
     open func setValue(_ v: Float, animated: Bool) {
-        let v = max(minimumValue, min(maximumValue, v)), from = shown ?? share
+        let v = ticked(max(minimumValue, min(maximumValue, v))), from = shown ?? share
         rests(); moves?.invalidate(); (moves, shown) = (nil, nil)
         guard v != now else { return }
         now = v

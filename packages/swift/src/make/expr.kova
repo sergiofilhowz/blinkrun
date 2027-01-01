@@ -53,6 +53,10 @@ pub fn (m: Maker).names_of(node: u32) Names {
 }
 
 pub fn (m: mut Maker)->expr(node: u32) Val {
+    let kept: u32 = m.indexes.get(node) ?? 0
+    if kept != 0 && m.index_now != node && m.find(kept) != null {
+        return m->local_value(kept)
+    }
     let before: u32 = m.node
     m.node = node
     let x: Names = m.names_of(node)
@@ -672,6 +676,28 @@ fn (m: mut Maker)->implied_self(self: u32, wanted: u32) Val {
     return v
 }
 
+// The type that a name without a base is a member of where there is no `self`, as in the first
+// value of a `static let`: what a class has of those above it is asked of the class that is written
+// around it.
+fn (m: mut Maker)->own_meta(of: u32) Val {
+    if !m.is_class(of) {
+        return m->meta(of)
+    }
+    var ctx: u32 = m.frames[m.at].decl
+    for ctx != 0 {
+        let holder: u32 = m.w.holder(ctx)
+        if (
+            holder != 0
+            && m.w.decl(m.w.subject(holder)).kind == lang::Dk.Class
+            && m->is_below(m.w.subject(holder), m.decl_of(of))
+        ) {
+            return m->meta(m->self_of(ctx, m.frames[m.at].pack))
+        }
+        ctx = m.w.decl(ctx).parent
+    }
+    return m->meta(of)
+}
+
 fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
     if n.a == lang::W_SUPER {
         let v: Val = m->local_value(x.self)
@@ -703,7 +729,7 @@ fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
         if x.self != 0 {
             self = m->implied_self(x.self, m->base_type(p))
         } else {
-            self = m->meta(m->base_type(p))
+            self = m->own_meta(m->base_type(p))
         }
     }
     if p.how == lang::HOW_ASKED {
@@ -789,7 +815,7 @@ fn (m: mut Maker)->read_pick(p: lang::Pick, self: Val, type: u32, above: bool) V
     let base: u32 = m->owner_type(p, pack)
     match d.kind {
         lang::Dk.Var => {
-            if m.w.holder(p.decl) == 0 {
+            if m.w.holder(p.decl) == 0 && !goes_by_wrapper(d) {
                 return m->read_global(p.decl)
             }
             return m->read_member(p.decl, pack, self, base, above)
@@ -1132,6 +1158,14 @@ pub fn (m: mut Maker)->say_set(decl: u32, self: Val, self_type: u32, new: Val) {
     m->tell(decl, lang::W_X_MOVES, self, self_type, [before, after])
 }
 
+// Whether a variable is wrapped, or is the `_x` or the `$x` of one that is.
+fn goes_by_wrapper(d: lang::Decl) bool {
+    return (
+        (d.flags & lang::D_WRAPPED) != 0
+        || ((d.flags & lang::D_SYNTHETIC) != 0 && d.kind == lang::Dk.Var && d.info != 0)
+    )
+}
+
 // Where a wrapped variable is kept
 fn (m: mut Maker)->read_storage(of: u32, self: Val, self_type: u32) Val {
     if is_static(m.w.decl(of)) || m.w.holder(of) == 0 {
@@ -1255,6 +1289,9 @@ fn (m: mut Maker)->index(node: u32, n: lang::Node, x: Names, type: u32) Val {
     if !x.found {
         m->say("nothing is known of this subscript")
         return Val.nothing(type)
+    }
+    if x.main.how == lang::HOW_DYNAMIC {
+        return m->dynamic_member(node, 0, x, m->link(n.a))
     }
     let mark: u32 = m.mark()
     let p: lang::Pick = x.main
@@ -1780,7 +1817,7 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
         } else if c.self != 0 {
             self = m->implied_self(c.self, r.self_type)
         } else {
-            self = m->meta(r.self_type)
+            self = m->own_meta(r.self_type)
         }
         if !m.are_quiet(n.b) || (self.shaky && !m->is_simple(p.decl)) || p.how == lang::HOW_ASKED {
             self = m->steady(self)
@@ -2021,6 +2058,12 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
             bits = (top << 32) | (low & 0xFFFFFFFF)
             high = high *% base +% (top >> 32)
             real = real * f64(base) + f64(digit)
+        }
+        // Rounded once, not with each digit.
+        if high == 0 {
+            real = f64(bits)
+        } else if base == 10 {
+            real = f64.parse(text.replace_all("_", "")) ?? real
         }
         if negative {
             high = ~high

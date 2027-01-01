@@ -330,6 +330,9 @@ fn (w: Program).path_written(node: u32) u32 {
         let main: Pick = w.picked_at(part)
         if main.decl != 0 && main.how != HOW_ITEM {
             out = w.path_step(main.decl, out)
+            if !w.can_set(main.decl) {
+                out = W_BIG_KEY_PATH
+            }
         }
         if w.node(part).kind == Nk.PathChain {
             return W_BIG_KEY_PATH

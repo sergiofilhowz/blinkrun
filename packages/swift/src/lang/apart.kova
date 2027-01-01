@@ -150,9 +150,12 @@ fn (w: Program).apart_groups() Groups {
     for i in 0..<count {
         j.all->push(u32(i))
     }
+    let cons: Reach = w.s.cons_in
+    let vars: Reach = w.s.vars_in
     var of = List<u32>.new()
     var types = List<u32>.new()
-    for c in w.s.cons {
+    for n in 0..<cons.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[cons.at(n)]
         j.first = 0
         if !c.done {
             types->clear()
@@ -163,12 +166,12 @@ fn (w: Program).apart_groups() Groups {
         }
         of->push(j.first)
     }
-    var out = Groups{ cons: own of, vars: List<u32>.filled(count, 0), count: 0 }
+    var out = Groups{ cons: own of, vars: List<u32>.new(), count: 0 }
     // The number of each group, by the variable that stands for it
     var numbers = List<u32>.filled(count, 0)
     for i in 0..<out.cons.len() {
         if out.cons[i] == 0 {
-            if !w.s.cons[i].done {
+            if !w.s.cons[cons.at(i)].done {
                 // One without a variable goes with the first.
                 out.cons[i] = 1
                 out.count = math::max(out.count, 1)
@@ -182,10 +185,39 @@ fn (w: Program).apart_groups() Groups {
         }
         out.cons[i] = numbers[r]
     }
-    for i in 0..<count {
-        out.vars[i] = numbers[usize(root_of(mut j.all, u32(i)))]
+    for n in 0..<vars.count(count) {
+        out.vars->push(numbers[usize(root_of(mut j.all, u32(vars.at(n))))])
     }
     return out
+}
+
+// The part of a list that is looked at: from `first` up to `last`, and what was put to its end
+// since. What a group has lies close together, so that a hundred of them don't ask each other.
+pub struct Reach {
+    first: usize,
+    last: usize,
+    tail: usize,
+}
+
+pub const EVERYWHERE: Reach = Reach{ first: 0, last: 0, tail: 0 }
+
+fn (r: Reach).count(all: usize) usize {
+    return r.last - r.first + all - r.tail
+}
+
+fn (r: Reach).at(n: usize) usize {
+    if n < r.last - r.first {
+        return r.first + n
+    }
+    return n - (r.last - r.first) + r.tail
+}
+
+// From the first to the last of a group, whose places are in order
+fn reach_of(group: []u32, all: usize) Reach {
+    if group.len() == 0 {
+        return Reach{ first: 0, last: 0, tail: all }
+    }
+    return Reach{ first: usize(group[0]), last: usize(group[group.len() - 1]) + 1, tail: all }
 }
 
 fn add_scores(a: u64, b: u64) u64 {
@@ -218,10 +250,17 @@ const MOST_WRITTEN: usize = 2_000_000
 // another choice: a wrong part of a long sum is wrong whichever `+` stands before it. Null if each
 // leaves something open. Before anything but a choice (`for_type`) it isn't worth it unless much is
 // open.
-fn (w: mut Program)->search_apart(for_type: bool) ?bool {
+//
+// `step` is what would be done next if there were no groups: its group is the first, for where that
+// step can't be right, it is known before all the others are solved for nothing.
+fn (w: mut Program)->search_apart(step: Step) ?bool {
+    let for_type: bool = step.kind != Sk.Pick
+    let whole_cons: Reach = w.s.cons_in
+    let whole_vars: Reach = w.s.vars_in
     var open: usize = 0
     var all: usize = 0
-    for c in w.s.cons {
+    for n in 0..<whole_cons.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[whole_cons.at(n)]
         if !c.done {
             all += 1
             open += usize(u32(c.kind == Ck.Pick || c.kind == Ck.Operator))
@@ -245,25 +284,38 @@ fn (w: mut Program)->search_apart(for_type: bool) ?bool {
         cons->push(List<u32>.new())
         vars->push(List<u32>.new())
     }
-    for i, of in g.cons {
+    var sought: usize = w.s.infos.len()
+    if step.kind == Sk.Bind {
+        sought = usize(w.types.at(step.at).a - w.s.base)
+    }
+    var first: usize = 1
+    for n, of in g.cons {
         if of != 0 {
-            cons[usize(of)]->push(u32(i))
+            cons[usize(of)]->push(u32(whole_cons.at(n)))
+            if step.kind != Sk.Bind && whole_cons.at(n) == usize(step.at) {
+                first = usize(of)
+            }
         }
     }
-    for i, of in g.vars {
+    for n, of in g.vars {
+        let i: usize = whole_vars.at(n)
         if of != 0 && w.vars[usize(w.s.base) + i] == 0 {
             vars[usize(of)]->push(u32(i))
+            if i == sought {
+                first = usize(of)
+            }
         }
     }
     let kept: ?Solution = mem::replace(mut w.s.best, null)
     let before: Mark = w.mark()
-    for i, of in g.cons {
-        if of != 0 {
-            w->close(u32(i))
+    for group in cons {
+        for i in group {
+            w->close(i)
         }
     }
     var away = List<usize>.new()
-    for i in 0..<w.s.infos.len() {
+    for n in 0..<whole_vars.count(w.s.infos.len()) {
+        let i: usize = whole_vars.at(n)
         if !w.s.infos[i].apart {
             w.s.infos[i].apart = true
             away->push(i)
@@ -271,8 +323,16 @@ fn (w: mut Program)->search_apart(for_type: bool) ?bool {
     }
     var parts = List<Solved>.new()
     var orders = List<List<u32>>.new()
+    var turns = List<usize>.new()
     var found = true
-    for k in 1..=g.count {
+    for turn in 1..=g.count {
+        var k: usize = turn
+        if turn == 1 {
+            k = first
+        } else if turn <= first {
+            k = turn - 1
+        }
+        turns->push(k)
         for i in cons[k] {
             w.s.cons[usize(i)].done = false
         }
@@ -291,6 +351,8 @@ fn (w: mut Program)->search_apart(for_type: bool) ?bool {
     for i in away {
         w.s.infos[i].apart = false
     }
+    w.s.cons_in = whole_cons
+    w.s.vars_in = whole_vars
     w->undo(before)
     w.s.best = own kept
     if !found {
@@ -303,7 +365,7 @@ fn (w: mut Program)->search_apart(for_type: bool) ?bool {
             continue
         }
         w.s.score = add_scores(w.s.score, part.score)
-        for con in cons[i + 1] {
+        for con in cons[turns[i]] {
             w->close(con)
         }
         for k, type in part.binds {
@@ -352,6 +414,8 @@ fn (w: mut Program)->solve_group(now: Writing, cons: []u32, vars: []u32) Solved 
     }
     let m: Mark = w.mark()
     w.s.score = 0
+    w.s.cons_in = reach_of(cons, w.s.cons.len())
+    w.s.vars_in = reach_of(vars, w.s.infos.len())
     w.s.entered = true
     let found: bool = w->search()
     w.s.entered = false
