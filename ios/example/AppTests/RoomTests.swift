@@ -113,6 +113,43 @@ import XCTest
         XCTAssertEqual(said.count, 2)
         low.isHidden = true
     }
+    /// The app takes a sheet away while a finger pulls it: the finger has nothing any more, and the sheet goes all the same.
+    func testASheetGoesAwayUnderAFinger() {
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let before = window.subviews.count
+        window.rootViewController!.present(UIHostingController(rootView: Color.red), animated: false)
+        window.layoutIfNeeded()
+        let f = Finger(CGPoint(x: 200, y: 300), in: window)
+        f.down()
+        for i in 1...4 { f.move(to: CGPoint(x: 200, y: 300 + 15 * i)) }
+        window.rootViewController!.dismiss(animated: true)
+        for i in 5...40 { f.move(to: CGPoint(x: 200, y: 300 + 8 * i)); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        f.up()
+        XCTAssertNil(window.rootViewController!.presentedViewController)
+        XCTAssertEqual(window.subviews.count, before)
+    }
+    /// The finger keeps what it has touched, and whoever listens to it, when the whole screen is another one.
+    func testAScreenGoesAwayUnderAFinger() {
+        let rows = List { ForEach(0..<30, id: \.self) { n in Text("row \(n)").swipeActions { Button("Go") {} } } }, words = Binding.constant("some words")
+        let all: [(AnyView, CGPoint, CGFloat)] = [
+            (AnyView(rows), CGPoint(x: 300, y: 300), -6), (AnyView(rows), CGPoint(x: 300, y: 300), 0),
+            (AnyView(DatePicker("", selection: .constant(Date())).datePickerStyle(.wheel)), CGPoint(x: 201, y: 451), 0),
+            (AnyView(TextEditor(text: words)), CGPoint(x: 60, y: 90), 0), (AnyView(Slider(value: .constant(0.5))), CGPoint(x: 201, y: 451), -6),
+        ]
+        for (v, at, across) in all {
+            autoreleasepool { show(v) }
+            let f = Finger(at, in: window)
+            func move(_ i: Int) { f.move(to: CGPoint(x: at.x + across * CGFloat(i), y: at.y + (across == 0 ? 6 : 0) * CGFloat(i))); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+            f.down()
+            for i in 1...4 { move(i) }
+            window.rootViewController = UIViewController()
+            window.layoutIfNeeded()
+            for i in 5...8 { move(i) }
+            f.up()
+        }
+    }
     /// The row of tabs is as dark as the tab that shows says, and then its tab has no tint.
     func testATabSaysHowDarkItsRowIs() {
         func look(_ dark: Binding<Bool>) -> some View {
