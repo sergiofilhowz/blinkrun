@@ -1,0 +1,11 @@
+Ink: ink blue
+Wash: wash of ink blue
+Ink: ink dark dark blue
+Wash: wash of ink redgreen
+Faded<Faded<Ink>>: ink blue faded 0.5 faded 0.5
+ink blue faded 0.25
+ink blue faded 0.25 faded 0.5
+wash of ink blue with ink ab faded 1.0 ×2
+ink blue
+dark green blue
+exit 0

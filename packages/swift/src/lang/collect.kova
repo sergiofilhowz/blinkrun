@@ -410,6 +410,7 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
         flags |= D_REQUIREMENT
     }
     if !w.modules[usize(w.files[usize(file)].module)].library {
+        w->check_optional(node, n.b, parent)
         match n.kind {
             Nk.Subscript => {
                 if (w.field(n.c, FN_KIND) & 4) != 0 {
@@ -543,6 +544,7 @@ fn (w: Program).accessor_flags(list: u32) u32 {
 fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) {
     if !w.modules[usize(w.files[usize(file)].module)].library || w.whole {
         let asked: bool = w.decl(parent).kind == Dk.Protocol
+        w->check_optional(node, w.node(node).b, parent)
         w->check_vars(node, asked, w.is_observable(w.subject(parent)))
     }
     let n: Node = w.node(node)
@@ -651,6 +653,20 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
         w->problem(bind, "what has a getter isn't kept, and has no value to begin with")
     } else if gets != 0 && w.node(n.a).kind != Nk.PatternTyped {
         w->problem(bind, "what has a getter says its type")
+    }
+}
+
+// `optional` is of Objective-C, and for what a protocol asks for.
+fn (w: mut Program)->check_optional(node: u32, mods: u32, parent: u32) {
+    if mods == 0 || (w.node(mods).a & MOD_OPTIONAL) == 0 {
+        return
+    }
+    if w.decl(parent).kind != Dk.Protocol {
+        w->problem(node, "only what a protocol asks for is `optional`")
+    } else if w.decl(parent).mods == 0 || !w.has_attribute(w.decl(parent).mods, W_OBJC) {
+        w->problem(node, "only what an `@objc` protocol asks for is `optional`")
+    } else if !w.has_attribute(mods, W_OBJC) {
+        w->problem(node, "what is `optional` says `@objc` too")
     }
 }
 

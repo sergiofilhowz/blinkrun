@@ -386,7 +386,7 @@ extension Box {
             guard b.canvas === box.canvas else { continue }
             if b === row {
                 // Nobody in the row took it: it is for all the buttons that have no style of their own, wherever they are in it.
-                if !kept { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) }; kept = true }
+                if !kept { if row!.isOpen, let list = row!.node as? ListNode { usual.append(Rival(press: Chooser(list, row!), row!, row: true)) } else { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) } }; kept = true }
                 // So is a menu that something in it has.
                 if !menus, let m = row!.menu { menu(m) }
                 inRow = false
@@ -557,7 +557,7 @@ extension Host {
         var new: [(Touching, CGPoint, Date)] = []
         for (f, now) in all {
             let p = f.location(in: v), id = ObjectIdentifier(f)
-            let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil) }
+            let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil || $0.isOpen) }
             guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row else { continue }
             let with = fingers.values.first { $0.joins(p, b) }, t = Touching(b, p, self, row: row, now)
             if let with { seconds[id] = with; t.isSecond() }

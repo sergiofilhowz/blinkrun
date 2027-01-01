@@ -64,9 +64,17 @@ enum Reading {
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
     func passes(_ kid: Node) -> Bool { true }
+    /// What is around others comes before them, and of two beside each other the first.
+    final func isBefore(_ n: Node) -> Bool {
+        guard depth == n.depth else { return depth < n.depth }
+        var a: Node = self, b = n
+        while a !== b, let x = a.up, let y = b.up { if x === y { return x.kids.first { $0 === a || $0 === b } === a }; (a, b) = (x, y) }
+        return false
+    }
     /// Out of the tree, for good.
     func end() {
         guard !gone else { return }
+        if watched { ((self as? any Told)?.toldValues.first as? Doing)?.leaves() }
         gone = true
         for kid in kids { kid.end() }
         ended()

@@ -1,0 +1,20 @@
+import std::testing
+
+test "where a workspace says that something is" {
+    testing::expect(located("group:Core", "/a/Libs", "/a") == "/a/Libs/Core")
+    testing::expect(located("group:../Other", "/a/Libs", "/a") == "/a/Other")
+    testing::expect(located("container:App.xcodeproj", "/a/Libs", "/a") == "/a/App.xcodeproj")
+    testing::expect(located("absolute:/b/c", "/a/Libs", "/a") == "/b/c")
+    // Of a group without a folder of its own, what is in it lies where the group does.
+    testing::expect(located("", "/a/Libs", "/a") == "/a/Libs")
+    testing::expect(located("developer:Tools", "/a/Libs", "/a") == "")
+}
+
+test "an attribute of a workspace's tag" {
+    // Xcode writes blanks around the sign, others don't.
+    testing::expect(
+        attribute("FileRef\n   location = \"group:A &amp; B\">", "location") == "group:A & B",
+    )
+    testing::expect(attribute("FileRef location=\"group:A\"/>", "location") == "group:A")
+    testing::expect(attribute("Group name = \"Libs\">", "location") == "")
+}

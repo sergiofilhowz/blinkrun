@@ -285,6 +285,7 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
     for i in 0..<w.p.tree.count(list) {
         let r: Node = w.node(w.p.tree.item(list, i))
         if w.is_plain_bound(r) {
+            w.wants_value = true
             let bare: u32 = w->read_type(r.a, at)
             if bare != T_ERROR {
                 w->constrain(g, bare, r.b, at)
@@ -296,11 +297,13 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
         if w.is_plain_bound(r) {
             continue
         }
+        w.wants_value = true
         let left: u32 = w->read_type(r.a, at)
         if left == T_ERROR {
             continue
         }
         if r.c != 0 {
+            w.wants_value = true
             let right: u32 = w->read_type(r.b, at)
             w->require_same(g, left, right)
             w->follow_same(g, left)
@@ -850,13 +853,13 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
 // `$n.Element` can't be known before `$n` is: another variable stands for it until then.
 fn (w: mut Program)->var_for_member(base: u32, name: u32) u32 {
     let member: u32 = w.types->make(Kd.Member, base, [name])
-    let known: ?u32 = w.member_vars.get(member)
+    let known: ?u32 = w.s.member_vars.get(member)
     if known != null {
         return known
     }
     let made: u32 = w->fresh_var()
-    w.member_vars->put(member, made)
-    w.new_members->push(member)
+    w.s.member_vars->put(member, made)
+    w.s.new_members->push(member)
     return made
 }
 
@@ -1712,6 +1715,13 @@ pub fn (w: Program).mentions(type: u32, part: u32) bool {
                 }
             }
         }
+        Kd.Opaque => {
+            for i in 1..<usize(t.count) {
+                if w.mentions(w.types.part(type, i), part) {
+                    return true
+                }
+            }
+        }
         Kd.Tuple => {
             for i in 0..<(usize(t.count) / 2) {
                 if w.mentions(w.types.part(type, 2 * i + 1), part) {
@@ -1725,6 +1735,16 @@ pub fn (w: Program).mentions(type: u32, part: u32) bool {
             }
             for i in 0..<w.types.arity(type) {
                 if w.mentions(w.types.param(type, i), part) {
+                    return true
+                }
+            }
+        }
+        Kd.Any => {
+            if t.a != 0 && w.mentions(t.a, part) {
+                return true
+            }
+            for i in 0..<(usize(t.count) / 2) {
+                if w.mentions(w.types.part(type, 2 * i + 1), part) {
                     return true
                 }
             }

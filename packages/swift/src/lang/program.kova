@@ -388,9 +388,8 @@ pub struct Program {
     pub env: u32,
     // The expression being solved
     pub s: Solver,
-    // `$n.Element` and the variable that stands for it
-    member_vars: Map<u32, u32>,
-    new_members: List<u32>,
+    // Whether it is solved only for what it says of something else
+    learning: bool,
     // The declarations with an `@objc(name)`, once somebody has asked What the `#keyPath` of a node
     // says
     pub key_texts: Map<u32, String>,
@@ -469,6 +468,8 @@ pub struct Program {
     forwards: Set<u32>,
     // `Array` without arguments and `_` are variables, not mistakes
     open_holes: bool,
+    // The type that is read next may be a value: one of `<…>`
+    wants_value: bool,
     core: u32,
     // The types that are being reduced, and the first of them that what is being worked out asked
     // for again: what rests on one that isn't done yet isn't kept.
@@ -537,8 +538,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         vars: List<u32>.new(),
         env: NO_GENERICS,
         s: Solver.new(0),
-        member_vars: Map<u32, u32>.new(),
-        new_members: List<u32>.new(),
+        learning: false,
         key_texts: Map<u32, String>.new(),
         objc_read: false,
         objc_named: List<u32>.new(),
@@ -583,6 +583,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         beside: Map<u32, u64>.new(),
         forwards: Set<u32>.new(),
         open_holes: false,
+        wants_value: false,
         core: 0,
         reducing: List<u64>.new(),
         cut: NO_CUT,

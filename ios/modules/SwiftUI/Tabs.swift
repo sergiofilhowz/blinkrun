@@ -35,7 +35,20 @@ public struct DefaultTabLabel: View {
     let role: TabRole?
     public var body: some View { if role == .search { SwiftUI.Label("Search", systemImage: "magnifyingglass") } }
 }
-extension Tab: Made { func made(_ n: Node) -> some View { let l = label; if let value { content.tabItem { l }.tag(value) } else { content.tabItem { l } } } }
+extension Tab: Made { func made(_ n: Node) -> some View { let l = label, room = Begins(content: content); if let value { room.tabItem { l }.tag(value) } else { room.tabItem { l } } } }
+/// What is in a tab: it begins when the tab shows for the first time, and is there from then on.
+struct Begins<C: View>: Basic { let content: C }
+extension Begins: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { BeginsNode<C>(Self.self, up, host, env) } }
+@MainActor protocol Beginning: Node { func begin() }
+final class BeginsNode<C: View>: OneNode, Beginning {
+    private var view: C?, hasBegun = false
+    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = ((v as? Begins<C>)?.content, env, false); again() }
+    override func again() { if hasBegun, let view { kid = grow(kid, view, env, self) } }
+    func begin() { if !hasBegun { hasBegun = true; again(); reshaped() } }
+    override func makeBoxes() -> [Box] { let all = kid?.boxes ?? []; return [all.count == 1 ? all[0] : Stack(.vertical, HorizontalAlignment.center.id, nil, all, self)] }
+    override func ended() { view = nil }
+}
+extension Node { var beginning: (any Beginning)? { self as? any Beginning ?? kids.lazy.compactMap(\.beginning).first } }
 
 public struct TabView<Selection: Hashable, Content: View>: Basic {
     let selection: Binding<Selection>?, content: Content
@@ -72,19 +85,19 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     /// What is said of a tab, by the modifiers right around it.
     private static func said(_ b: Box, _ name: String) -> Marked? { sequence(first: b) { ($0 as? Around)?.own }.lazy.compactMap { $0 as? Marked }.first { $0.name == name } }
     private func tag(_ i: Int) -> S? { let b = tabs[i]; return Self.said(b, "tag")?.values.first as? S ?? (S.self == Int.self ? i as? S : nil) }
-    /// A tab that nobody gave a value goes by its picture.
-    func isNamed(_ i: Int) -> Bool { i < tabs.count && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
+    /// A tab that nobody gave a value goes by its picture, among others that do.
+    func isNamed(_ i: Int) -> Bool { i < tabs.count && tabs.count > 1 && !faces.contains { $0.own != nil } && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
         if let item = said(b, "tabItem"), let s = item.node as? any Sided { s.beside.forEach(look) }
-        if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : "\($0)" } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.key }
+        if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : "\($0)" } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.words(.current) }
         return f
     }
     override func again() {
         guard let view else { return }
         var inner = env
-        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack"] { inner[told: name] = nil }
+        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "column"] { inner[told: name] = nil }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
         if pages != nil {
             open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
@@ -96,6 +109,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
         let was = at
         reading { if let s = view.selection?.wrappedValue { at = tabs.indices.first { tag($0) == s } ?? 0 } }
         at = max(0, min(at, tabs.count - 1))
+        if tabs.indices.contains(at) { tabs[at].node?.beginning?.begin() }
         if faces.count > 5 { unready("more tabs than five") as Void }
         var e = env
         scheme = said.scheme

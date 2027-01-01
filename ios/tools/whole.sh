@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# Checks the whole of `blinkrun ios`, all parts at the same time, and prints one line for each.
+#
+#   ios/tools/whole.sh [--suites] [--since COMMIT] [--note NAME] [part...]
+#
+#   embedded   packages/ios/library.c has every file of ios/lib and ios/modules
+#   types      the types of every line of our modules
+#   example    the tests of ios/example, each that is announced being in what is reported
+#   programs, c, refused, offline     the scripts of these names in packages/swift/tools
+#   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
+#              (default: origin/ios-stage-1)
+#   suites     the packages of SUITES.md: only when it is named, or with --suites
+#
+# What each part wrote is in kova-out/whole/<part>.log. With --note, when all is well, the last line says how the tests of the
+# example do beside those of the last time it was given, in processor time, memory and the program's size: both programs run
+# the same tests at the same moment, three times each, so that whatever else the machine does weighs on both. That
+# goes to ios/tools/SPEED.md under NAME.
+#
+# LONGE=<command> runs parts elsewhere: `longe --on vps|vps2 [--with PATH] [--get PATH] -- COMMAND…` has to run COMMAND in a
+# copy of this worktree. Programs that talk to each other stay here, as the address of a machine belongs to what they write.
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+root=$PWD
+out=$root/kova-out/whole
+parts=() suites= since=origin/ios-stage-1 note= there=
+while [ $# -gt 0 ]; do case $1 in
+    --suites) suites=1; shift ;;
+    --since) since=$2; shift 2 ;;
+    --note) note=$2; shift 2 ;;
+    --there) there=1; shift ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) parts+=("$1"); shift ;;
+esac; done
+if [ ${#parts[@]} -eq 0 ]; then parts=(embedded types example programs c refused offline tests ${suites:+suites}); fi
+[ -n "$there" ] || rm -rf "$out"
+mkdir -p "$out"
+swift=$root/packages/swift/kova-out/release
+ios=$root/packages/ios/kova-out/release/ios
+
+# The programs are built once, for whichever parts of this machine want them.
+build() { (cd "packages/$1" && for one in "${@:2}"; do kova build --release "cmd/$one" || exit 1; done) >"$out/build-$1.log" 2>&1; }
+wants() { [[ " ${parts[*]} " =~ \ ($1)\  ]]; }
+
+# Each test that a round announces has to be in all that it reports. One that gets lost is missed by nobody else: two bundles with a
+# class and a test of the same names once made 17 of 19.
+counted() {
+    python3 - "$1" "$2" <<'END'
+import json, re, sys
+log, folder = sys.argv[1:]
+said = open(log, errors='replace').read()
+announced = re.search(r'^Running (\d+) tests? ', said, re.M)
+if not announced:
+    sys.exit(f'{log}: no round was announced')
+announced = int(announced.group(1))
+found = {'in its last lines': sum(int(n) for n in re.findall(r'^  (\d+) (?:passed|skipped|failed)\b', said, re.M)),
+         'in results.json': len(json.load(open(f'{folder}/results.json'))),
+         'in junit.xml': len(re.findall(r'<testcase\b', open(f'{folder}/junit.xml', errors='replace').read()))}
+lost = [f'{n} {where}' for where, n in found.items() if n != announced]
+if lost:
+    sys.exit(f'LOST: {log} announced {announced} tests, and there are {", ".join(lost)}')
+END
+}
+
+part() {
+    case $1 in
+    embedded)
+        cp packages/ios/library.c "$out/library.c"
+        python3 packages/ios/tools/embed.py
+        cmp "$out/library.c" packages/ios/library.c ;;
+    types) "$swift/check" --lib=ios/lib --lib=ios/modules ;;
+    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-4}" --output "$out/example"
+        local code=$?
+        counted "$out/example.log" "$out/example" && return $code ;;
+    programs)
+        SWIFT=$swift/swift JOBS=${JOBS:-4} packages/swift/tools/programs.sh && return 0
+        # Some measure time, which a busy machine has less of: what differs is run again by itself, and it is told.
+        local again
+        again=$(sed -n 's/^=== //p' "$out/programs.log")
+        [ "$(wc -w <<<"$again")" -le 5 ] || return 1
+        # shellcheck disable=SC2086
+        SWIFT=$swift/swift JOBS=1 packages/swift/tools/programs.sh $again && echo "0 differ, but only the second time: "$again ;;
+    c) CC=$swift/cc packages/swift/tools/programs-c.sh ;;
+    refused) IN=$swift packages/swift/tools/refused.sh ;;
+    offline) SWIFT=$swift/swift CC=$swift/cc packages/swift/tools/offline.sh ;;
+    tests) for one in $PACKAGES; do
+            echo "== $one"
+            (cd "packages/$one" && kova check --release . && kova test .) || return 1
+        done ;;
+    suites) BLINKRUN_NETWORK=off IOS=$ios JOBS=${JOBS:-4} OUT=$out/suites packages/swift/tools/suites.sh
+        local code=$? one
+        for one in "$out"/suites/*.log; do counted "$one" "${one%.log}" || code=1; done
+        return $code ;;
+    speed) speed ;;
+    *) echo "there is no part $1"; return 2 ;;
+    esac
+}
+
+# The last program and this one over the tests that the last one had. What is here is the last one from now on.
+speed() {
+    local last=$root/kova-out/last who i one
+    local pids=()
+    if [ ! -x "$last/ios" ]; then
+        mkdir -p "$last"
+        cp "$ios" "$last/ios"
+        cp -r ios/example "$last/example"
+    fi
+    for i in 1 2 3; do for who in last now; do
+        one=$ios
+        [ $who = last ] && one=$last/ios
+        BLINKRUN_NETWORK=off "$one" test "$last/example" --offline -j 4 --output "$out/speed/$who-$i" >"$out/speed-$who-$i.log" 2>&1 &
+        pids+=($!)
+    done; done
+    for one in "${pids[@]}"; do wait "$one"; done
+    # The least of three is the one that others disturbed least.
+    least() { grep -h 'of processor' "$out/speed-$1"-*.log | sed 's/^ *//; s/s of processor,//' | sort -n | awk -v n="$2" '{if (NR == 1 || $n < least) least = $n} END{print least}'; }
+    awk -v p="$(least last 1)" -v q="$(least now 1)" -v m="$(least last 2)" -v n="$(least now 2)" -v s="$(stat -c %s "$last/ios")" -v t="$(stat -c %s "$ios")" '
+        BEGIN {
+            printf "%+.1f %% processor (%s s), %+.1f %% memory (%s MB), %+.1f %% size (%.1f MB)", (q/p-1)*100, q, (n/m-1)*100, n, (t/s-1)*100, t/1e6
+            print (q > p*1.05 || n > m*1.05 || t > s*1.05) ? " GROWN" : ""
+        }'
+    rm -rf "$last/example" "$out/speed"
+    cp "$ios" "$last/ios"
+    cp -r ios/example "$last/example"
+}
+
+# What a part says of itself, out of what it wrote.
+words() {
+    local log=$out/$1.log
+    case $1 in
+    embedded) grep ' files$' "$log" ;;
+    types) grep -o '^[0-9]* files, .* problems' "$log" ;;
+    example) grep -E '^  [0-9]+ (passed|failed|skipped|not ready)|of processor' "$log" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g' ;;
+    tests) awk '/^== /{name=$2} /^[0-9]+ tests: /{printf "%s%s %d of %d", comma, name, $3, $1; comma=", "}' "$log" ;;
+    offline) tail -1 "$log" ;;
+    suites) grep 'packages, .* differ$' "$log" ;;
+    speed) tail -1 "$log" ;;
+    *) grep ' differ$' "$log" ;;
+    esac
+}
+
+run() {
+    local from=$EPOCHREALTIME state=ok to
+    part "$1" >"$out/$1.log" 2>&1 </dev/null || state=BAD
+    to=$EPOCHREALTIME
+    printf '%-3s %-9s %6.1f s  %s\n' "$state" "$1" "$(((${to/[.,]/} - ${from/[.,]/}) / 100000))e-1" "$(words "$1" | tail -1)"
+    [ $state = ok ] && return 0
+    wrong "$1" | head -12 | sed 's/^/      /'
+    return 1
+}
+
+# The names of what went wrong in a part, or how it ended.
+wrong() {
+    case $1 in
+    types) grep -m8 '^[^ ]*:[0-9]*:[0-9]*: ' "$out/$1.log" ;;
+    example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
+    programs|c|refused) grep '^===' "$out/$1.log" ;;
+    suites) grep -E 'is written down|LOST' "$out/$1.log" ;;
+    tests) grep -E '^fail|error\[' "$out/$1.log" ;;
+    esac | grep . || tail -5 "$out/$1.log"
+}
+
+# All parts of this machine; the first lines are theirs, as each ends.
+local_parts() {
+    local one bad=0 pids=()
+    if wants 'types|programs|c|refused|offline'; then build swift swift cc check & pids+=($!); fi
+    if wants 'example|suites|speed'; then build ios ios & pids+=($!); fi
+    for one in "${pids[@]+"${pids[@]}"}"; do wait "$one" || { echo "BAD build     see kova-out/whole/build-*.log"; grep -h -m5 'error' "$out"/build-*.log; return 1; }; done
+    pids=()
+    for one in "${parts[@]}"; do run "$one" & pids+=($!); done
+    for one in "${pids[@]}"; do wait "$one" || bad=1; done
+    return $bad
+}
+
+if [ -z "${PACKAGES:-}" ]; then
+    PACKAGES=$({ echo ios; echo swift; git diff --name-only "$since" -- packages | cut -d/ -f2; } | sort -u | while read -r one; do [ -f "packages/$one/kova.toml" ] && echo "$one"; done | paste -sd ' ')
+fi
+export PACKAGES
+
+bad=0
+if [ -z "${LONGE:-}" ] || [ -n "$there" ]; then
+    local_parts || bad=1
+else
+    all=("${parts[@]}")
+    of() { local one; for one in "${all[@]}"; do [[ " $1 " == *" $one "* ]] && printf '%s ' "$one"; done; }
+    away() {
+        local on=$1 with=() one; shift
+        [ $# -gt 0 ] || return 0
+        if [[ " $* " == *" suites "* ]]; then
+            # There is no network there: what is missing is fetched here.
+            FETCH=1 packages/swift/tools/suites.sh >"$out/fetch.log" 2>&1 || { echo "BAD fetch     see kova-out/whole/fetch.log"; return 1; }
+            while read -r one; do with+=(--with "$one"); done <"$out/fetch.log"
+            [ -d ~/.cache/blinkrun/ios/packages ] && with+=(--with ~/.cache/blinkrun/ios/packages)
+        fi
+        LC_ALL=C "$LONGE" --on "$on" --limit 900 "${with[@]+"${with[@]}"}" --get kova-out/whole -- bash -c "rm -rf kova-out/whole; exec env PACKAGES='$PACKAGES' ios/tools/whole.sh --there $*" 2>"$out/$on.err" | tee "$out/$on.lines"
+        [ "${PIPESTATUS[0]}" -eq 0 ] && return 0
+        grep -q BAD "$out/$on.lines" || { echo "BAD $on       what it was to do isn't done: $*"; tail -5 "$out/$on.err"; }
+        return 1
+    }
+    pids=()
+    # shellcheck disable=SC2046
+    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused tests') & pids+=($!); }
+    # shellcheck disable=SC2207
+    parts=($(of 'embedded programs offline'))
+    if [ ${#parts[@]} -gt 0 ]; then local_parts || bad=1; fi
+    for one in "${pids[@]}"; do wait "$one" || bad=1; done
+    parts=("${all[@]}")
+fi
+
+if [ -n "$note" ] && [ $bad -eq 0 ]; then
+    parts=(speed)
+    if [ -n "${LONGE:-}" ]; then away vps speed; else local_parts; fi || exit 1
+    table=ios/tools/SPEED.md
+    [ -f $table ] || cat >$table <<'END'
+# Time, memory and size, join by join
+
+Written by `ios/tools/whole.sh --note`. Tests, time and memory are those of `ios/example`; what comes after them is measured against
+the program of the line above, both over the same tests at the same moment. Seconds of two lines don't compare: the machine does other work too.
+
+| Date | What came in | Tests | Time | Memory of a process | Program | Against the line above |
+|---|---|---:|---:|---:|---:|---|
+END
+    awk -v date="$(date +%F\ %H:%M)" -v note="$note" -v size="$(stat -c %s "$out/../last/ios" 2>/dev/null)" -v than="$(words speed)" '
+        / passed \(/ {tests = $1; time = $3; gsub(/[()]/, "", time)}
+        /of processor/ {memory = $4 " MB"}
+        END {match(than, /[0-9.]+ MB\)( GROWN)?$/); program = substr(than, RSTART, RLENGTH); sub(/\).*/, "", program)
+            gsub(/ \([^)]*\)/, "", than); print "| " date " | " note " | " tests " | " time " | " memory " | " program " | " than " |"}' "$out/example.log" >>$table
+    tail -1 $table
+fi
+exit $bad

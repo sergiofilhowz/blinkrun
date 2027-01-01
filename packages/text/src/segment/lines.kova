@@ -24,7 +24,7 @@ const OPENS: u8 = 2  // an opening quotation mark, Pi
 const CLOSES: u8 = 4  // a closing one, Pf
 const JOINER_LAST: u8 = 8
 const UNASSIGNED_PICTURE: u8 = 16
-const HYPHEN: u8 = 32  // U+2010
+const HYPHEN: u8 = 32  // U+2010, and for an iPhone all of class HH
 const DOTTED_CIRCLE: u8 = 64
 
 // A character with the marks that follow it (LB9).
@@ -38,7 +38,7 @@ fn (u: Unit).has(what: u8) bool {
     return (u.traits & what) != 0
 }
 
-fn traits_of(c: u32, class: u8) u8 {
+fn traits_of(c: u32, class: u8, custom: Custom) u8 {
     var traits: u8 = 0
     if unicode::is_east_asian(c) {
         traits |= EAST_ASIAN
@@ -50,7 +50,7 @@ fn traits_of(c: u32, class: u8) u8 {
             _ => {}
         }
     }
-    if c == 0x2010 {
+    if c == 0x2010 || (custom == Custom.Phone && is_hyphen(c)) {
         traits |= HYPHEN
     }
     if c == 0x25CC {
@@ -62,10 +62,46 @@ fn traits_of(c: u32, class: u8) u8 {
     return traits
 }
 
+// Whose rules: those of ICU 77, or those of an iPhone. Apple has Unicode 17, where a dash is a
+// hyphen too and some signs have another class, and quotation marks of its own: “ and ‘ open, ”
+// closes, and ’ is as good as a letter, whatever is beside them. Small kana begin no line. (A table
+// of 20,856 pairs that was asked of iOS 27.2 comes out the same.)
+pub enum Custom implements std::Equality {
+    Icu,
+    Phone,
+}
+
+// The signs that iOS has in another class.
+fn phone_class(c: u32, class: u8) u8 {
+    if class == LB_CJ {
+        return LB_NS
+    }
+    match c {
+        0x2018, 0x201C => return LB_OP
+        0x201D => return LB_CL
+        0x034F => return LB_CM
+        0x2800 => return LB_BA
+        0x1F777..=0x1F77A, 0x1FA54..=0x1FA57 => return LB_AL
+        _ => return class
+    }
+}
+
+// Class HH of Unicode 17, which is BA before it.
+fn is_hyphen(c: u32) bool {
+    match c {
+        0x058A, 0x05BE, 0x1400, 0x2010, 0x2012, 0x2013 => return true
+        0x2E17, 0x2E40, 0x2E5D, 0x10D6E, 0x10EAD => return true
+        _ => return false
+    }
+}
+
 // LB1: the classes that depend on more than the character. Small kana may start a line, as in ICU
 // without `lb=strict`.
-fn resolved_class(c: u32) u8 {
-    let class: u8 = unicode::line_break_class(c)
+fn resolved_class(c: u32, custom: Custom) u8 {
+    var class: u8 = unicode::line_break_class(c)
+    if custom == Custom.Phone {
+        class = phone_class(c, class)
+    }
     match class {
         LB_AI, LB_SG, LB_XX => return LB_AL
         LB_CJ => return LB_ID
@@ -87,12 +123,12 @@ fn takes_marks(class: u8) bool {
     }
 }
 
-fn units_of<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<Unit> {
+fn units_of<T>(text: []T, read: fn([]T, usize) utf16::Decoded, custom: Custom) List<Unit> {
     var units = List<Unit>.new()
     var at: usize = 0
     for at < text.len() {
         let c: utf16::Decoded = read(text, at)
-        var class: u8 = resolved_class(c.code_point)
+        var class: u8 = resolved_class(c.code_point, custom)
         let joiner: bool = class == LB_ZWJ
         if joiner || class == LB_CM {
             if units.len() > 0 {
@@ -108,7 +144,7 @@ fn units_of<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<Unit> {
             }
             class = LB_AL
         }
-        var traits: u8 = traits_of(c.code_point, class)
+        var traits: u8 = traits_of(c.code_point, class, custom)
         if joiner {
             traits |= JOINER_LAST
         }
@@ -199,7 +235,7 @@ fn holds_number(units: []Unit, at: usize) bool {
 
 // True when a line may be broken between units `at - 1` and `at`. `solid` is the last unit before
 // `at` that is no space, `regional` how many regional indicators stand just before `at`.
-fn breaks_between(units: []Unit, at: usize, solid: ?usize, regional: usize) bool {
+fn breaks_between(units: []Unit, at: usize, solid: ?usize, regional: usize, custom: Custom) bool {
     let before: Unit = units[at - 1]
     let after: Unit = units[at]
     let a: u8 = before.class
@@ -278,7 +314,8 @@ fn breaks_between(units: []Unit, at: usize, solid: ?usize, regional: usize) bool
     if a == LB_CB || b == LB_CB {
         return true
     }
-    if (a == LB_HY || before.has(HYPHEN)) && b == LB_AL {
+    let phone: bool = custom == Custom.Phone
+    if (a == LB_HY || before.has(HYPHEN)) && (b == LB_AL || (phone && b == LB_HL)) {
         if at < 2 || begins_after(units[at - 2].class) || units[at - 2].class == LB_CB {
             return false
         }
@@ -287,7 +324,10 @@ fn breaks_between(units: []Unit, at: usize, solid: ?usize, regional: usize) bool
         return false
     }
     if b != LB_HL && at >= 2 && units[at - 2].class == LB_HL {
-        if a == LB_HY || (a == LB_BA && !before.has(EAST_ASIAN)) {
+        if a == LB_HY || (phone && before.has(HYPHEN)) {
+            return false
+        }
+        if !phone && a == LB_BA && !before.has(EAST_ASIAN) {
             return false
         }
     }
@@ -384,13 +424,19 @@ fn letters_hold(units: []Unit, at: usize, regional: usize) bool {
     return false
 }
 
-fn standard_breaks<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<usize> {
-    let units: List<Unit> = units_of(text, read)
+fn standard_breaks<T>(text: []T, read: fn([]T, usize) utf16::Decoded, custom: Custom) List<usize> {
+    let units: List<Unit> = units_of(text, read, custom)
     var out = List<usize>.new()
+    let meetings: List<usize> = word_meetings(text, read)
+    var met: usize = 0
     var solid: ?usize = null
     var regional: usize = 0
     for i, unit in units {
-        if i > 0 && breaks_between(units, i, solid, regional) {
+        for met < meetings.len() && meetings[met] < unit.start {
+            met += 1
+        }
+        let words_meet: bool = met < meetings.len() && meetings[met] == unit.start
+        if i > 0 && (words_meet || breaks_between(units, i, solid, regional, custom)) {
             out->push(unit.start)
         }
         if unit.class != LB_SP {
@@ -407,7 +453,12 @@ fn standard_breaks<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<usize
 
 // Every place inside a text where UAX #14 allows a line to end, and those where it asks for it.
 pub fn standard_line_breaks(units: []u16) List<usize> {
-    return standard_breaks(units, unit_at)
+    return standard_breaks(units, unit_at, Custom.Icu)
+}
+
+// The same as an iPhone has it.
+pub fn phone_line_breaks(units: []u16) List<usize> {
+    return standard_breaks(units, unit_at, Custom.Phone)
 }
 
 // ---- Blink's layer -------------------------------------------------------------
@@ -460,13 +511,13 @@ fn ascii_breaks(earlier: u8, last: u8, c: u8) bool {
 
 // Two latin1 characters are judged without what stands around them, but after a hyphen.
 fn latin1_breaks(last: u32, c: u32) bool {
-    let before: u8 = resolved_class(last)
-    let after: u8 = resolved_class(c)
+    let before: u8 = resolved_class(last, Custom.Icu)
+    let after: u8 = resolved_class(c, Custom.Icu)
     let pair: [2]Unit = [
-        Unit{ start: 0, class: before, traits: traits_of(last, before) },
-        Unit{ start: 1, class: after, traits: traits_of(c, after) },
+        Unit{ start: 0, class: before, traits: traits_of(last, before, Custom.Icu) },
+        Unit{ start: 1, class: after, traits: traits_of(c, after, Custom.Icu) },
     ]
-    return breaks_between(pair, 1, 0, 0)
+    return breaks_between(pair, 1, 0, 0, Custom.Icu)
 }
 
 fn is_breakable_space(c: u32) bool {
@@ -519,7 +570,7 @@ fn blink_breaks<T>(text: []T, read: fn([]T, usize) utf16::Decoded, rules: LineRu
                 breaks = latin1_breaks(last, c) && !is_breakable_space(last)
             } else {
                 if !looked {
-                    standard = standard_breaks(text, read)
+                    standard = standard_breaks(text, read, Custom.Icu)
                     looked = true
                 }
                 for next < standard.len() && standard[next] < at {

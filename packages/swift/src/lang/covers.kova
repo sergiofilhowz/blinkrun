@@ -520,5 +520,6 @@ fn (w: mut Program)->way_left(
 
 // `@available(*, unavailable)`: nobody can write it.
 fn (w: Program).is_unavailable(decl: u32) bool {
-    return w.is_never_there(w.decl(decl).mods)
+    let mods: u32 = w.decl(decl).mods
+    return mods != 0 && w.has_attribute(mods, W_UNAVAILABLE)
 }

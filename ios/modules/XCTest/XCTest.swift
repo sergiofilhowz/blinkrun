@@ -1,14 +1,14 @@
 import Foundation
 
-// Tests as an iPhone runs them: on the main thread, one at a time, a new object for each. The compiler writes down which there
-// are (swift/src/lang/tests.kova), as there is no Objective-C runtime to ask.
+// Tests as an iPhone runs them: on the main thread, one at a time, a new object for each. How they are put together and begun is
+// in Suites.swift.
 
 // MARK: What is to go wrong
 
 private func expect(_ why: String?, _ o: XCTExpectedFailure.Options) -> Expected? {
     guard o.isEnabled else { return nil }
     let e = Expected(why, o.isStrict, o.issueMatcher)
-    Going.expected.append(e)
+    Going.expect(e)
     return e
 }
 private func options(_ enabled: Bool?, _ strict: Bool?, _ f: ((XCTIssue) -> Bool)?) -> XCTExpectedFailure.Options {
@@ -23,7 +23,7 @@ public func XCTExpectFailure<R>(_ why: String? = nil, options o: XCTExpectedFail
 public func XCTExpectFailure<R>(_ why: String? = nil, enabled: Bool? = nil, strict: Bool? = nil, failingBlock f: () throws -> R, issueMatcher: ((XCTIssue) -> Bool)? = nil) rethrows -> R { try within(why, options(enabled, strict, issueMatcher), f) }
 private func within<R>(_ why: String?, _ o: XCTExpectedFailure.Options, _ f: () throws -> R) rethrows -> R {
     guard let e = expect(why, o) else { return try f() }
-    defer { Going.expected.removeAll { $0 === e }; Going.missed(e) }
+    defer { Going.over(e) }
     return try f()
 }
 public final class XCTAttachment: NSObject, @unchecked Sendable {
@@ -38,67 +38,155 @@ public final class XCTAttachment: NSObject, @unchecked Sendable {
     public convenience init(data: Data, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: nil, payload: data) }
     public convenience init(contentsOfFile u: URL) { self.init(contentsOfFile: u, uniformTypeIdentifier: "public.data") }
     public convenience init(contentsOfFile u: URL, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: u.lastPathComponent, payload: try? Data(contentsOf: u)) }
+    /// As one file, a zip, in which nothing is made smaller
+    public convenience init(compressedContentsOfDirectory u: URL) { self.init(uniformTypeIdentifier: "public.zip-archive", name: u.lastPathComponent + ".zip", payload: Zip.of(u)) }
     public convenience init(image: UIImage, quality: ImageQuality = .original) { self.init(uniformTypeIdentifier: quality == .original ? "public.png" : "public.jpeg", name: nil, payload: quality == .original ? image.pngData() : image.jpegData(compressionQuality: quality == .medium ? 0.7 : 0.3)) }
     public convenience init(plistObject o: Any) { self.init(uniformTypeIdentifier: "com.apple.property-list", name: nil, payload: try? PropertyListSerialization.data(fromPropertyList: o, format: .binary, options: 0)) }
     public convenience init(archivableObject o: any NSSecureCoding, uniformTypeIdentifier t: String = "public.data") { self.init(uniformTypeIdentifier: t, name: nil, payload: try? NSKeyedArchiver.archivedData(withRootObject: o, requiringSecureCoding: true)) }
 }
+/// A folder in one file
+private enum Zip {
+    private static let table: [UInt32] = (0..<256).map { var c = UInt32($0); for _ in 0..<8 { c = c & 1 == 1 ? 0xEDB8_8320 ^ c >> 1 : c >> 1 }; return c }
+    private static func sum(_ d: Data) -> UInt32 { var c = UInt32.max; for b in d { c = table[Int((c ^ UInt32(b)) & 0xFF)] ^ c >> 8 }; return ~c }
+    static func of(_ folder: URL) -> Data? {
+        guard let names = FileManager.default.enumerator(atPath: folder.path) else { return nil }
+        var out = Data(), list = Data(), count = 0
+        func put(_ d: inout Data, _ n: Int, _ size: Int) { for i in 0..<size { d.append(UInt8(truncatingIfNeeded: n >> (8 * i))) } }
+        for case let n as String in names {
+            let u = folder.appendingPathComponent(n), isFolder = (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            guard let d = isFolder ? Data() : try? Data(contentsOf: u) else { continue }
+            let name = Data((folder.lastPathComponent + "/" + n + (isFolder ? "/" : "")).utf8), at = out.count
+            // Names are in UTF-8, nothing is packed, and all is from the first day that there is
+            var head = Data()
+            for (v, size) in [(20, 2), (0x800, 2), (0, 2), (0, 2), (0x21, 2), (Int(sum(d)), 4), (d.count, 4), (d.count, 4), (name.count, 2), (0, 2)] { put(&head, v, size) }
+            put(&out, 0x0403_4B50, 4); out += head + name + d
+            put(&list, 0x0201_4B50, 4); put(&list, 20, 2); list += head
+            put(&list, 0, 2); put(&list, 0, 2); put(&list, 0, 2); put(&list, isFolder ? 0x10 : 0, 4); put(&list, at, 4)
+            list += name
+            count += 1
+        }
+        let at = out.count
+        out += list
+        put(&out, 0x0605_4B50, 4); put(&out, 0, 4); put(&out, count, 2); put(&out, count, 2); put(&out, list.count, 4); put(&out, at, 4); put(&out, 0, 2)
+        return out
+    }
+}
 @MainActor public protocol XCTActivity: NSObjectProtocol { var name: String { get }; func add(_ a: XCTAttachment) }
 @MainActor private final class Doing: NSObject, XCTActivity { let name: String; init(_ n: String) { name = n }; func add(_ a: XCTAttachment) { a.keep() } }
 public final class XCTContext: NSObject {
-    @MainActor private static var depth = 0
-    @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T {
-        print(String(repeating: "    ", count: depth + 1) + n)
-        depth += 1
-        defer { depth -= 1 }
-        return try block(Doing(n))
-    }
+    /// How deep in others the activity is that goes on
+    @MainActor static var depth = 0
+    @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T { try _step(n) { try block(Doing(n)) } }
+}
+/// Something that a test does, in a line with the seconds since the test began, as in Xcode's log; what belongs to it is indented.
+@MainActor public func _step<T>(_ words: String, _ f: () throws -> T) rethrows -> T {
+    _step(words)
+    XCTContext.depth += 1
+    defer { XCTContext.depth -= 1 }
+    return try f()
+}
+@MainActor public func _step(_ words: String) {
+    print(String(format: "    t = %8.2fs ", ProcessInfo.processInfo.systemUptime - (Going.now?.began ?? 0)) + String(repeating: "    ", count: XCTContext.depth) + words)
+}
+/// The test that is on
+@MainActor public var _testNow: XCTestCase? { Going.now?.test }
+/// How the phone is lit and held for a test that is run once for each way that its app can be shown: the numbers of
+/// `XCUIDevice.Appearance` and of `UIDeviceOrientation`.
+public struct _Configuration: Sendable {
+    public let look: Int, held: Int
+    /// Those that there are for the app that is driven; none for a test inside of an app
+    @MainActor public static let all: [_Configuration] = {
+        let around = ProcessInfo.processInfo.environment
+        guard around["BLINKRUN_STAGE"] == "asks", let app = Bundle(path: around["BLINKRUN_BUNDLE"] ?? "") else { return [] }
+        let ways = app.object(forInfoDictionaryKey: "UISupportedInterfaceOrientations") as? [String] ?? [], lies = ways.contains { $0.contains("Landscape") }
+        let held = (ways.isEmpty || ways.contains("UIInterfaceOrientationPortrait") ? [1] : []) + (lies ? [3] : [])
+        return held.flatMap { h in [1, 2].map { _Configuration(look: $0, held: h) } }
+    }()
+    @MainActor public static var now: _Configuration? { Going.now?.test.configuration }
 }
 extension XCTAttachment {
-    /// Written where BLINKRUN_ATTACHMENTS says, if it says so.
+    /// Written at once, into the folder of the test in the one that BLINKRUN_ATTACHMENTS names.
     func keep() {
-        guard let to = ProcessInfo.processInfo.environment["BLINKRUN_ATTACHMENTS"], let payload else { return }
-        let end = ["public.png": "png", "public.jpeg": "jpg", "public.plain-text": "txt", "com.apple.property-list": "plist"][uniformTypeIdentifier] ?? "data"
-        let folder = URL(fileURLWithPath: to).appendingPathComponent(Going.name.replacingOccurrences(of: "/", with: "."))
+        guard let to = ProcessInfo.processInfo.environment["BLINKRUN_ATTACHMENTS"], let me = Going.now, let payload else { return }
+        let end = ["public.png": "png", "public.jpeg": "jpg", "public.plain-text": "txt", "com.apple.property-list": "plist", "public.json": "json", "public.zip-archive": "zip"][uniformTypeIdentifier] ?? "data"
+        let folder = URL(fileURLWithPath: to).appendingPathComponent(MainActor.assumeIsolated { (Tests.several ? Tests.module + "." : "") + Tests.name(me.test) }.replacingOccurrences(of: "/", with: "."))
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        Going.kept += 1
-        try? payload.write(to: folder.appendingPathComponent("\(Going.kept) \((name ?? "attachment").replacingOccurrences(of: "/", with: "-")).\(end)"))
+        var called = (name ?? "Attachment").replacingOccurrences(of: "/", with: "-")
+        if called.hasSuffix(".\(end)") { called.removeLast(end.count + 1) }
+        // A test may be run again, and the files of both stay.
+        var n = me.kept.count + 1
+        func place() -> URL { folder.appendingPathComponent("\(n) \(called).\(end)") }
+        while FileManager.default.fileExists(atPath: place().path) { n += 1 }
+        let file = place()
+        if (try? payload.write(to: file)) != nil { me.kept.append((file, lifetime == .keepAlways)) }
     }
 }
-public final class NSInvocation: NSObject, @unchecked Sendable { public let selector: Selector; init(_ n: String) { selector = Selector(n) } }
+/// Which method a test is. It has no target and no arguments to ask for.
+public final class NSInvocation: NSObject, @unchecked Sendable { public var selector: Selector; init(_ s: Selector) { selector = s } }
 
 // MARK: A test
 
 @MainActor @preconcurrency open class XCTest: NSObject {
     open func setUp() async throws {}
+    /// Who overrides neither this one nor the one above waits for nothing.
+    open func setUp(completion: @escaping ((any Error)?) -> Void) { after(completion) { try await self.setUp() } }
     open func setUpWithError() throws {}
     open func setUp() {}
     open func tearDown() async throws {}
+    open func tearDown(completion: @escaping ((any Error)?) -> Void) { after(completion) { try await self.tearDown() } }
     open func tearDownWithError() throws {}
     open func tearDown() {}
+    private func after(_ completion: @escaping ((any Error)?) -> Void, _ f: @escaping @MainActor () async throws -> Void) {
+        Task { @MainActor in do { try await f(); completion(nil) } catch { completion(error) } }
+    }
     open var name: String { "" }
-    open var testCaseCount: Int { 1 }
-    open var testRunClass: AnyClass? { XCTestCaseRun.self }
+    open var testCaseCount: Int { 0 }
+    open var testRunClass: AnyClass? { XCTestRun.self }
     public internal(set) var testRun: XCTestRun?
+    /// Does what the test is, and keeps how it went in `run`.
+    open func perform(_ run: XCTestRun) {}
+    open func run() {
+        let r = ((testRunClass as? XCTestRun.Type) ?? XCTestRun.self).init(test: self)
+        testRun = r
+        perform(r)
+    }
 }
-@MainActor @preconcurrency open class XCTestCase: XCTest {
+@MainActor @preconcurrency open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
     public required override init() { super.init() }
-    public fileprivate(set) var invocation: NSInvocation?
-    open override var name: String { "-[\(type(of: self)) \(invocation?.selector.name ?? "")]" }
-    open var continueAfterFailure = true { didSet { Going.stops = !continueAfterFailure } }
+    public init(invocation i: NSInvocation?) { invocation = i; super.init() }
+    public init(selector s: Selector) { invocation = NSInvocation(s); super.init() }
+    open var invocation: NSInvocation?
+    /// The name of its method, without what Objective-C adds for one that throws or is waited for
+    var method: String { invocation.map { Tests.plain($0.selector.name) } ?? "" }
+    open override var name: String { "-[\(type(of: self)) \(method)]" }
+    open override var testCaseCount: Int { 1 }
+    open override var testRunClass: AnyClass? { XCTestCaseRun.self }
+    open var continueAfterFailure = true
     open var executionTimeAllowance: TimeInterval = 600
     open class func setUp() {}
     open class func tearDown() {}
+    open class var testInvocations: [NSInvocation] { Tests.of(self)?.tests.map { NSInvocation(Selector($0.name)) } ?? [] }
+    /// The tests of the class as they are run: who overrides it says which, and may give them more than a name.
+    open class var defaultTestSuite: XCTestSuite { XCTestSuite(forTestCaseClass: self) }
+    /// Once upright, once turned, in light and in dark, as far as the app goes along
+    open class var runsForEachTargetApplicationUIConfiguration: Bool { false }
+    var configuration: _Configuration?
     open class var defaultMetrics: [any XCTMetric] { [XCTClockMetric()] }
     open class var defaultMeasureOptions: XCTMeasureOptions { .default }
     open class var defaultPerformanceMetrics: [XCTPerformanceMetric] { [.wallClockTime] }
-    fileprivate var goes: () -> Void = {}
+    /// How it goes, for as long as it does
+    var going: Going?
+    open override func perform(_ run: XCTestRun) { testRun = run; Going.through(self, run) }
     /// The whole of a test: what comes before it, itself, and what comes after.
-    nonisolated open func invokeTest() { MainActor.assumeIsolated { goes() } }
+    nonisolated open func invokeTest() { MainActor.assumeIsolated { going?.all() } }
     /// Something is wrong with it. Who overrides this may change what is said, or keep it to itself.
     nonisolated open func record(_ issue: XCTIssue) { Going.take(issue, self) }
+    public func recordFailure(withDescription d: String, inFile f: String, atLine l: Int, expected: Bool) {
+        record(XCTIssue(type: expected ? .assertionFailure : .uncaughtException, compactDescription: d, sourceCodeContext: XCTSourceCodeContext(location: XCTSourceCodeLocation(filePath: f, lineNumber: l))))
+    }
     /// Where something went wrong that doesn't say so itself
     var place: XCTSourceCodeLocation?
-    fileprivate var after: [() async throws -> Void] = [], open: [XCTestExpectation] = []
+    var after: [() async throws -> Void] = [], open: [XCTestExpectation] = []
     public func addTeardownBlock(_ f: @escaping () async throws -> Void) { after.append(f) }
     public func addTeardownBlock(_ f: @escaping () throws -> Void) { after.append { try f() } }
     public func add(_ a: XCTAttachment) { a.keep() }
@@ -118,14 +206,21 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public let sele
     public func expectation<T: NSObject, V: Equatable>(that k: KeyPath<T, V>, on o: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], willEqual v: V) -> XCTKeyPathExpectation<T, V> { opened(XCTKeyPathExpectation(keyPath: k, observedObject: o, options: options, expectedValue: v)) }
     public func expectation<T: NSObject, V>(that k: KeyPath<T, V>, on o: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], willSatisfy f: XCTKeyPathExpectation<T, V>.SynchronousFilter? = nil) -> XCTKeyPathExpectation<T, V> { opened(XCTKeyPathExpectation(keyPath: k, observedObject: o, options: options, filter: f)) }
     @_disfavoredOverload public func expectation<T: NSObject, V>(that k: KeyPath<T, V>, on o: T, options: NSKeyValueObservingOptions = [.initial, .new, .old], willSatisfy f: XCTKeyPathExpectation<T, V>.AsynchronousFilter?) -> XCTKeyPathExpectation<T, V> { opened(XCTKeyPathExpectation(keyPath: k, observedObject: o, options: options, filter: f)) }
-    private func say(_ s: XCTWaiter.State, _ timeout: TimeInterval, _ file: StaticString, _ line: UInt) { if let wrong = XCTWaiter.wrong(s, timeout) { Going.fail(wrong, "\(file)", line) } }
-    public func wait(for all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false, file: StaticString = #filePath, line: UInt = #line) { say(XCTWaiter.watch(all, timeout, enforceOrder), timeout, file, line) }
+    private func waiter(_ file: StaticString, _ line: UInt) -> XCTWaiter { let w = XCTWaiter(delegate: self); w.place = ("\(file)", line); return w }
+    public func wait(for all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false, file: StaticString = #filePath, line: UInt = #line) { _ = waiter(file, line).wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
     public func waitForExpectations(timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line, handler: (((any Error)?) -> Void)? = nil) {
-        let all = open.filter { !$0.isAwaited }, s = XCTWaiter.watch(all, timeout, false)
-        switch s { case .met: handler?(nil); case .missing: handler?(XCTestError(.timeoutWhileWaiting)); default: handler?(XCTestError(.failureWhileWaiting)) }
-        say(s, timeout, file, line)
+        let w = waiter(file, line), r = w.look(open.filter { !$0.isAwaited }, timeout, false)
+        switch r { case .met: handler?(nil); case .missing: handler?(XCTestError(.timeoutWhileWaiting)); default: handler?(XCTestError(.failureWhileWaiting)) }
+        _ = w.over(r)
     }
-    public func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false, file: StaticString = #filePath, line: UInt = #line) async { say(await XCTWaiter.watch(all, timeout, enforceOrder), timeout, file, line) }
+    public func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false, file: StaticString = #filePath, line: UInt = #line) async { _ = await waiter(file, line).fulfillment(of: all, timeout: timeout, enforceOrder: enforceOrder) }
+    private nonisolated func say(_ w: XCTWaiter, _ said: String) { let (f, l) = w.place ?? Going.caller(); Going.fail("Asynchronous wait failed: " + said, f, l) }
+    nonisolated open func waiter(_ w: XCTWaiter, didTimeoutWithUnfulfilledExpectations all: [XCTestExpectation]) {
+        say(w, "Exceeded timeout of \(String(format: "%g", w.timeout)) seconds, with unfulfilled expectations: \(all.map { "\"\($0.expectationDescription)\"" }.joined(separator: ", ")).")
+    }
+    nonisolated open func waiter(_ w: XCTWaiter, fulfillmentDidViolateOrderingConstraintsFor e: XCTestExpectation, requiredExpectation r: XCTestExpectation) { say(w, "Fulfilled expectations out of order: \"\(e.expectationDescription)\" before \"\(r.expectationDescription)\".") }
+    nonisolated open func waiter(_ w: XCTWaiter, didFulfillInvertedExpectation e: XCTestExpectation) { say(w, "Fulfilled inverted expectation \"\(e.expectationDescription)\".") }
+    nonisolated open func nestedWaiter(_ w: XCTWaiter, wasInterruptedByTimedOutWaiter outer: XCTWaiter) { say(w, "Interrupted by timeout of containing waiter") }
 
     // MARK: Measuring
 
@@ -158,187 +253,4 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public let sele
             Measuring.tell(one.displayName, one.unitSymbol, one.identifier, one.polarity, turns.compactMap { i < $0.count ? $0[i].doubleValue : nil }, place, Going.words(self))
         }
     }
-}
-
-/// The tests of a class, as the compiler writes them down.
-@MainActor @preconcurrency public struct XCTSuite {
-    public enum Way { case now(@MainActor (XCTestCase) throws -> Void), later(@MainActor (XCTestCase) async throws -> Void) }
-    public let name: String, kind: XCTestCase.Type
-    var tests: [(name: String, way: Way)] = []
-    public var isEmpty: Bool { tests.isEmpty }
-    let file: String
-    public init(_ n: String, _ k: XCTestCase.Type, _ f: String = #filePath) { (name, kind, file) = (n, k, f) }
-    public mutating func add(_ n: String, _ f: @escaping @MainActor (XCTestCase) throws -> Void) { tests.append((n, .now(f))) }
-    public mutating func add(later n: String, _ f: @escaping @MainActor (XCTestCase) async throws -> Void) { tests.append((n, .later(f))) }
-    public var group: _TestGroup {
-        let suite = XCTestSuite(name: name), run = XCTestSuiteRun(test: suite), center = XCTestObservationCenter.shared
-        suite.testRun = run
-        var all = _TestGroup(name, begin: { run.start(); center.tell { $0.testSuiteWillStart(suite) }; kind.setUp() }, end: { kind.tearDown(); run.stop(); center.tell { $0.testSuiteDidFinish(suite) } })
-        for t in tests {
-            all.tests.append(("\(name)/\(t.name)", { let c = _run(self, t.name, t.way); suite.addTest(c); if let r = c.testRun { run.addTestRun(r) } }))
-        }
-        return all
-    }
-}
-
-/// Tests that go together, a class or a suite, whoever's they are: each says by itself what became of it, to `_TestReport`.
-@MainActor public struct _TestGroup {
-    public let name: String
-    let begin: () -> Void, end: () -> Void
-    public var tests: [(name: String, run: () -> Void)] = []
-    public init(_ n: String, begin: @escaping () -> Void = {}, end: @escaping () -> Void = {}) { (name, self.begin, self.end) = (n, begin, end) }
-}
-/// What `blinkrun ios test` is told while the tests run: a line for each thing, through the file that BLINKRUN_TELL has the number of.
-public enum _TestReport {
-    nonisolated(unsafe) private static let to = ProcessInfo.processInfo.environment["BLINKRUN_TELL"].flatMap { Int32($0) }
-    public static func tell(_ what: String, _ words: String = "") {
-        guard let to else { return }
-        let line = Array("\(what) \(words.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n"))\n".utf8)
-        var at = 0
-        while at < line.count { let n = line[at...].withUnsafeBytes { write(to, $0.baseAddress!, $0.count) }; if n <= 0 { return }; at += n }
-    }
-}
-/// Runs the tests that the arguments name, in the order of the groups, inside of the app that `app` opens. Those of the interface
-/// open it themselves, as another process: that one is `asked`, and the one that `asks` has no app in it.
-@MainActor public func _runTests(_ groups: [_TestGroup], app: () -> Void) -> Never {
-    let stage = ProcessInfo.processInfo.environment["BLINKRUN_STAGE"]
-    setvbuf(stdout, nil, _IOLBF, 0)
-    if stage == "asked" { app(); exit(0) }
-    setenv("XCTestConfigurationFilePath", "", 0)
-    signal(SIGPIPE, SIG_IGN)
-    if stage != "asks" { app() }
-    _TestReport.tell("open")
-    let bundle = ProcessInfo.processInfo.environment["BLINKRUN_BUNDLE"].flatMap { Bundle(path: $0) } ?? .main
-    XCTestObservationCenter.shared.tell { $0.testBundleWillStart(bundle) }
-    let wanted = Set(CommandLine.arguments.dropFirst())
-    for g in groups {
-        let tests = g.tests.filter { wanted.contains($0.name) }
-        if tests.isEmpty { continue }
-        g.begin()
-        for t in tests { t.run() }
-        g.end()
-    }
-    XCTestObservationCenter.shared.tell { $0.testBundleDidFinish(bundle) }
-    _TestReport.tell("done")
-    exit(0)
-}
-
-/// The test that is on.
-enum Going {
-    private static let lock = NSLock()
-    /// `kept`: how many things it had put by
-    nonisolated(unsafe) static var name = "", file = "", kept = 0, test: XCTestCase?
-    /// What is to go wrong, the last one asked for at the end.
-    nonisolated(unsafe) static var expected: [Expected] = []
-    /// The test ends with the first thing that is wrong.
-    nonisolated(unsafe) static var stops = false
-    /// As Apple's names a test in what it writes
-    static func words(_ c: XCTestCase) -> String { let n = name.split(separator: ".", maxSplits: 1); return n.count == 2 ? "-[\(n[0]) \(n[1])]" : name }
-
-    /// Something is wrong there; `ends`: whatever the test says, it goes on no longer.
-    static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, detail: String? = nil, ends: Bool = false) {
-        let place = file == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
-        let issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error), had = test?.testRun?.totalFailureCount ?? 0
-        if let test { test.record(issue) } else { tell(issue) }
-        if ends || stops && (test?.testRun?.totalFailureCount ?? 0) > had, Thread.isMainThread { _leaveBody() }
-    }
-    /// What nobody may do: Apple's throws an exception of Objective-C, which ends the test.
-    static func breaks(_ said: String, _ name: String = "NSInternalInconsistencyException") { let (f, l) = caller(); fail("\(said) (\(name))", f, l, .uncaughtException, detail: "failed: caught \"\(name)\", \"\(said)\"", ends: true) }
-    static func caller() -> (String, UInt) { place(_callerLine()) }
-    static func place(_ s: String) -> (String, UInt) { let p = s.split(separator: ":"); return p.count > 1 ? (p.dropLast(2).joined(separator: ":"), UInt(p[p.count - 2]) ?? 0) : ("<unknown>", 0) }
-    private static func tell(_ i: XCTIssue) {
-        let at = i.sourceCodeContext.location?.words ?? "<unknown>:0"
-        print("\(at): \(i.isFailure ? "error" : "warning"): \(name) : \(i.compactDescription)")
-        if i.isFailure { _TestReport.tell("wrong", "\(at): \(i.compactDescription)") }
-    }
-    /// What becomes of it, once the test has let it through.
-    static func take(_ issue: XCTIssue, _ c: XCTestCase) {
-        var issue = issue
-        if issue.sourceCodeContext.location == nil {
-            let at = MainActor.assumeIsolated { c.place } ?? XCTSourceCodeLocation(filePath: file, lineNumber: 0)
-            issue.sourceCodeContext = XCTSourceCodeContext(callStack: issue.sourceCodeContext.callStack, location: at)
-        }
-        if issue.isFailure, issue.type != .unmatchedExpectedFailure, let e = lock.withLock({ expected }).last(where: { $0.takes(issue) }) {
-            e.count += 1
-            print("\(issue.sourceCodeContext.location?.words ?? "<unknown>:0"): Expected failure in \(words(c)): \(issue.compactDescription)\(e.why.map { " Reason: (\($0))" } ?? "")")
-            let done = XCTExpectedFailure(e.why, issue)
-            return XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: done) }
-        }
-        lock.withLock { MainActor.assumeIsolated { c.testRun }?.record(issue) }
-        let told = issue
-        XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: told) }
-        tell(issue)
-    }
-    /// Something was to go wrong and didn't.
-    static func missed(_ e: Expected) {
-        guard e.strict, e.count == 0 else { return }
-        test?.place = place(e.made).0 == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: place(e.made).0, lineNumber: Int(place(e.made).1))
-        fail("Expected failure\(e.why.map { " '\($0)'" } ?? "") but none recorded", "<unknown>", 0, .unmatchedExpectedFailure)
-        test?.place = nil
-    }
-}
-final class Expected {
-    let why: String?, strict: Bool, takes: (XCTIssue) -> Bool, made = _callerLine()
-    var count = 0
-    init(_ w: String?, _ s: Bool, _ t: @escaping (XCTIssue) -> Bool) { (why, strict, takes) = (w, s, t) }
-}
-
-/// Lets the main thread's work go on until the task is done.
-@MainActor private func finish(_ f: @escaping @MainActor () async throws -> Void) throws {
-    var ended: Result<Void, any Error>?
-    Task { @MainActor in
-        do { try await f(); ended = .success(()) } catch { ended = .failure(error) }
-    }
-    while ended == nil { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1)) }
-    try ended!.get()
-}
-/// Each test's own object lives until the last test is over, as in Apple's: what it made may still be asked for by work that goes on.
-@MainActor private var kept: [XCTestCase] = []
-@MainActor func _run(_ s: XCTSuite, _ name: String, _ way: XCTSuite.Way) -> XCTestCase {
-    print("Test Case '\(s.name).\(name)' started")
-    _TestReport.tell("began", "\(s.name)/\(name)")
-    let test = s.kind.init(), run = XCTestCaseRun(test: test), center = XCTestObservationCenter.shared
-    (Going.name, Going.file, Going.kept, Going.stops, Going.expected, Going.test) = ("\(s.name).\(name)", s.file, 0, false, [], test)
-    kept.append(test)
-    (test.invocation, test.testRun) = (NSInvocation(name), run)
-    run.start()
-    _ = _thrownLine()
-    center.tell { $0.testCaseWillStart(test) }
-    var skipped: XCTSkip?
-    func attempt(_ f: () throws -> Void) -> Bool {
-        do { try f(); return true } catch let one as XCTSkip { skipped = skipped ?? one } catch is Unwrapped {} catch {
-            test.place = { $0.0 == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: $0.0, lineNumber: Int($0.1)) }(Going.place(_thrownLine()))
-            Going.fail("failed: caught error: \"\(error)\"", "<unknown>", 0, .thrownError, error: error)
-            test.place = nil
-        }
-        return false
-    }
-    test.goes = {
-        // Without `continueAfterFailure` what is wrong ends what is being done, and what comes after the test is done still.
-        _runBody {
-            if attempt({ try finish { try await test.setUp() }; try test.setUpWithError(); test.setUp() }) {
-                _ = attempt { switch way { case .now(let f): try f(test); case .later(let f): try finish { try await f(test) } } }
-                for e in test.open where !e.isAwaited { let p = Going.place(e.made); Going.fail("Failed due to unwaited expectation '\(e.expectationDescription)'.", p.0, p.1, .uncaughtException) }
-            }
-        }
-        Going.stops = false
-        while let f = test.after.popLast() { _ = attempt { try finish(f) } }
-        _ = attempt { test.tearDown(); try test.tearDownWithError() }
-        _ = attempt { try finish { try await test.tearDown() } }
-        let left = Going.expected
-        Going.expected = []
-        left.forEach(Going.missed)
-    }
-    test.invokeTest()
-    test.goes = {}
-    if skipped != nil { run.skip() }
-    run.stop()
-    center.tell { $0.testCaseDidFinish(test) }
-    if let it = skipped?.skippedTestContext { print("\(it.file):\(it.line): \(Going.words(test)) : Test skipped\(it.said)\(it.message.map { " - \($0)" } ?? "")") }
-    let how = run.totalFailureCount > 0 ? "failed" : skipped != nil ? "skipped" : "passed"
-    if let why = skipped?.message, how == "skipped" { _TestReport.tell("why", why) }
-    _TestReport.tell(how)
-    print("Test Case '\(Going.name)' \(how) (\(String(format: "%.3f", run.totalDuration)) seconds)")
-    Going.test = nil
-    return test
 }

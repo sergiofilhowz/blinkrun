@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Runs other people's apps, each at the commit below, and prints the rows of the table in ios/APPS.md: what `check` finds, whether the
+# first screen comes, and how many tests pass. Nothing of an app is run but by blinkrun, which keeps it without a network.
+#
+#   ios/tools/apps.sh [name...]      IOS=<binary>, by default the one that packages/ios builds for release;
+#                                    APPS=<folder>, where the apps are fetched to; OUT=<folder>, for the pictures and what was said;
+#                                    JOBS=<how many processes at once>, by default 4; LIMIT=<seconds for a step>, by default 300;
+#                                    DO="check shot test", or some of them
+set -u
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+ios=${IOS:-$PWD/packages/ios/kova-out/release/ios}
+from=${APPS:-$HOME/.cache/blinkrun/ios/apps}
+out=${OUT:-$(mktemp -d)}
+steps=${DO:-check shot test}
+limit=${LIMIT:-300}
+mkdir -p "$from" "$out"
+
+# name | repository | commit | project | target, where there are several
+apps='
+food-truck | apple/sample-food-truck | 3954a769e99f3cc53297d94f2b960ceb2665b3d6 | Food Truck.xcodeproj | Food Truck
+backyard-birds | apple/sample-backyard-birds | 1843d5655bf884b501e2889ad9862ec58978fdbe | Backyard Birds.xcodeproj | Backyard Birds
+countries | nalexn/clean-architecture-swiftui | 9eca97b8cfff96a14084b564b1fefd949c93d232 | CountriesSwiftUI.xcodeproj |
+image-search | denissimon/iOS-MVVM-Clean-Architecture | ca615607e29c762df4ea54fd657e3cb58fafabcd | ImageSearch.xcodeproj |
+feeds4u | EvgenyKarkan/Feeds4U | 847193e1d9afabdb98ae11eebf4f6bcc9f723ecf | iFeed/iFeed.xcodeproj |
+epoxy | airbnb/epoxy-ios | aaf4016583215975f213d5659230b4d4c2707621 | Epoxy.xcworkspace |
+charts | jordibruin/Swift-Charts-Examples | 5134bcfff65ce169ef0b23412d95daef383ea537 | Swift Charts Examples.xcodeproj |
+metropolist | alexislours/metropolist | 6e73a4a7d007b4f0a13b2aeba0c95863b224aa89 | metropolist/metropolist.xcodeproj |
+pocketdex | brillcp/PocketDex | a2ab35d5513e4e27d83f6988c0525a5a8aba98fb | PokedexUI.xcodeproj |
+petnote | XunMengWinter/PetNote-oss | ed28632f49470b05c40a291edd8323b495946b66 | mymx-oss.xcodeproj |
+unwrap | twostraws/Unwrap | dc43a07b6324281990cf7672db8a53226f212ded | Unwrap.xcodeproj |
+project39 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project39/Project39.xcodeproj |
+onboard | ollitapa/OnBoard | 7ee36dd21763964ccd629f2685d3c8e4c7caa186 | OnBoard.xcodeproj |
+strength-training | danielkuhlwein/strength-training | bc1cee57ab077d94c2d5229d4a1276126906c5a7 | strength-training.xcodeproj | strength-training
+'
+
+trim() { sed 's/^ *//; s/ *$//' <<<"$1"; }
+
+# One commit without its history, and nothing that its settings would have git run
+fetch() {
+    local folder=$1 repository=$2 commit=$3
+    [ "$(git -C "$folder" rev-parse HEAD 2>/dev/null)" = "$commit" ] && return 0
+    mkdir -p "$folder"
+    git -C "$folder" init -q &&
+        git -C "$folder" -c core.hooksPath=/dev/null fetch -q --depth 1 "https://github.com/$repository.git" "$commit" &&
+        git -C "$folder" -c core.hooksPath=/dev/null -c advice.detachedHead=false -c filter.lfs.smudge=cat -c filter.lfs.process= \
+            -c filter.lfs.required=false checkout -q -f FETCH_HEAD
+}
+
+# Whether a picture shows something between the status bar and the home bar. An app can end well and have shown nothing.
+shows() {
+    python3 -I - "$1" <<'END'
+import struct, sys, zlib
+
+data = open(sys.argv[1], "rb").read()
+at, packed = 8, b""
+while at < len(data):
+    size, kind = struct.unpack(">I4s", data[at : at + 8])
+    body = data[at + 8 : at + 8 + size]
+    if kind == b"IHDR":
+        wide, high, depth, colour = struct.unpack(">IIBB", body[:10])
+    elif kind == b"IDAT":
+        packed += body
+    at += size + 12
+assert depth == 8 and colour in (2, 6)
+step = 3 if colour == 2 else 4
+raw, row = zlib.decompress(packed), bytearray(wide * step)
+seen = set()
+for y in range(high):
+    start = y * (wide * step + 1)
+    how, line = raw[start], bytearray(raw[start + 1 : start + 1 + wide * step])
+    for i in range(len(line)):
+        a = line[i - step] if i >= step else 0
+        b, c = row[i], row[i - step] if i >= step else 0
+        if how == 1:
+            line[i] = (line[i] + a) & 255
+        elif how == 2:
+            line[i] = (line[i] + b) & 255
+        elif how == 3:
+            line[i] = (line[i] + (a + b) // 2) & 255
+        elif how == 4:
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+            line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+    row = line
+    if high * 7 // 100 < y < high * 95 // 100:
+        seen.update(line[i : i + 3].hex() for i in range(0, len(line), step))
+        if len(seen) > 1:
+            sys.exit(0)
+sys.exit(1)
+END
+}
+
+one() {
+    local name=$1 repository=$2 commit=$3 project=$4 target=$5
+    local folder=$from/$(basename "$repository") log=$out/$name
+    fetch "$folder" "$repository" "$commit" || {
+        echo "| $name | not fetched |"
+        return
+    }
+    local at="$folder/$project" which=() check=- shot=- tests=-
+    [ -n "$target" ] && which=(--target "$target")
+    if [[ " $steps " == *" check "* ]]; then
+        timeout -k 5 "$limit" "$ios" check "$at" "${which[@]}" --output "$log.out" >"$log.check" 2>&1 </dev/null
+        check=$(sed -n 's/.* bod[a-z]*, \([0-9]*\) problems\{0,1\} (.*/\1/p' "$log.check" | tail -1)
+        check=${check:-cannot be read}
+    fi
+    if [[ " $steps " == *" shot "* ]]; then
+        BLINKRUN_NETWORK=off timeout -k 5 "$limit" "$ios" shot "$at" "wait 2" "${which[@]}" --offline --output "$log.out" -o "$log.png" \
+            >"$log.shot" 2>&1 </dev/null
+        local code=$?
+        shot="yes"
+        if [ "$code" -ne 0 ]; then shot="no ($code)"; elif ! shows "$log.png"; then shot="empty"; fi
+    fi
+    if [[ " $steps " == *" test "* ]]; then
+        BLINKRUN_NETWORK=off timeout -k 5 "$limit" "$ios" test "$at" "${which[@]}" --unit --offline -j "${JOBS:-4}" --output "$log.out" \
+            >"$log.test" 2>&1 </dev/null
+        local passed all
+        passed=$(sed -n 's/^  \([0-9]*\) passed (.*/\1/p' "$log.test" | tail -1)
+        all=$(sed -n 's/^Running \([0-9]*\) tests.*/\1/p' "$log.test" | head -1)
+        tests="${passed:-0} of ${all:-?}"
+        grep -q "has no tests for an iPhone" "$log.test" && tests="has none"
+    fi
+    echo "| [$name](https://github.com/$repository) | ${commit:0:7} | $check | $shot | $tests |"
+}
+
+while IFS='|' read -r name repository commit project target; do
+    name=$(trim "$name")
+    [ -n "$name" ] || continue
+    if [ $# -gt 0 ] && [[ " $* " != *" $name "* ]]; then continue; fi
+    one "$name" "$(trim "$repository")" "$(trim "$commit")" "$(trim "$project")" "$(trim "$target")"
+done <<<"$apps"
+echo "$out"

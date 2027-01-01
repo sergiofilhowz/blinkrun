@@ -1,0 +1,22 @@
+import std::testing
+
+test "every zone that is packed can be read" {
+    for name in zone_names() {
+        let file: List<u8> = zone_file(name) ?? List<u8>.new()
+        testing::expect(Zone.read(name, file) != null)
+    }
+    testing::expect(zone_file("America/Nowhere") == null)
+    testing::expect(zone_file("") == null)
+    testing::expect(zone_file("America") == null)
+}
+
+test "a packed zone says what the database says" {
+    let paulo: Zone = Zone.named("America/Sao_Paulo") ?? Zone.utc()
+    // The last day of its last summer, and a year later
+    testing::expect(paulo.offset_at(1_550_368_799_000.0).seconds == -7200)
+    testing::expect(paulo.offset_at(1_550_368_800_000.0).seconds == -10800)
+    testing::expect(paulo.offset_at(1_579_000_000_000.0).seconds == -10800)
+    // An old name, and a rule that goes on for ever
+    let east: Zone = Zone.named("US/Eastern") ?? Zone.utc()
+    testing::expect(east.offset_at(4_090_000_000_000.0).seconds == -14400)
+}

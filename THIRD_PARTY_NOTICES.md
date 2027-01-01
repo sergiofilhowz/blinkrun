@@ -31,6 +31,9 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | [libjpeg-turbo](https://libjpeg-turbo.org) | Arithmetic and tables of JPEG: `packages/gfx/src/codec/jpeg*.kova` | [IJG](#libjpeg-turbo) |
 | [Brotli](https://github.com/google/brotli) | The static dictionary and its transforms: `brotli/tables.kova` in `packages/net/src` and `packages/gfx/src` | [MIT](#brotli) |
 | Unicode's Character Database 16, CLDR 47, UTS #46, emoji data and [ICU](https://icu.unicode.org) | Tables and rules in `packages/text`, `packages/gfx/src/ucd`, `packages/net/src/idna` | [Unicode v3](#unicode) |
+| [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/src/segment/*_words.kova`, `dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
+| [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of English, German, French, Spanish, Italian, Portuguese and Dutch may be cut: `packages/text/src/hyphens/*_table.kova` | [MIT, BSD-3-Clause and their own](#hyphenation-patterns) |
+| The [tz database](https://www.iana.org/time-zones) 2026f, as Debian packs it | Every time zone: `packages/text/data/zones.bin` | Public domain |
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
 | [Inter](https://github.com/rsms/inter), © 2020 The Inter Project Authors, and [Geist Mono](https://github.com/vercel/geist-font), © 2024 The Geist Project Authors | The letters that stand in for an iPhone's own, unchanged as Google Fonts has them: `packages/ios/fonts` | [OFL 1.1](#sil-open-font-license) |
@@ -1769,6 +1772,172 @@ Except as contained in this notice, the name of a copyright holder shall
 not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
+```
+
+## Words of Lao and Burmese
+
+From ICU, written in another form by `packages/text/tools/word_tables.py`. The dictionaries of Thai and Khmer have [Unicode's licence](#unicode); these two have more.
+
+Lao:
+
+```text
+Copyright (C) 2016 and later: Unicode, Inc. and others.
+License & terms of use: http://www.unicode.org/copyright.html
+Copyright (c) 2015 International Business Machines Corporation
+and others. All Rights Reserved.
+
+Project: https://github.com/rober42539/lao-dictionary
+Dictionary: https://github.com/rober42539/lao-dictionary/laodict.txt
+License: https://github.com/rober42539/lao-dictionary/LICENSE.txt
+         (copied below)
+
+    This file is derived from the above dictionary version of Nov 22, 2020
+ ----------------------------------------------------------------------
+ Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell.
+ All rights reserved.
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+
+ Redistributions of source code must retain the above copyright notice, this
+ list of conditions and the following disclaimer. Redistributions in binary
+ form must reproduce the above copyright notice, this list of conditions and
+ the following disclaimer in the documentation and/or other materials
+ provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+OF THE POSSIBILITY OF SUCH DAMAGE.
+ --------------------------------------------------------------------------
+```
+
+Burmese:
+
+```text
+ Copyright (c) 2014 International Business Machines Corporation
+ and others. All Rights Reserved.
+
+ This list is part of a project hosted at:
+   github.com/kanyawtech/myanmar-karen-word-lists
+
+ --------------------------------------------------------------------------
+ Copyright (c) 2013, LeRoy Benjamin Sharon
+ All rights reserved.
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions
+ are met: Redistributions of source code must retain the above
+ copyright notice, this list of conditions and the following
+ disclaimer.  Redistributions in binary form must reproduce the
+ above copyright notice, this list of conditions and the following
+ disclaimer in the documentation and/or other materials provided
+ with the distribution.
+
+   Neither the name Myanmar Karen Word Lists, nor the names of its
+   contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
+ CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+ INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
+ BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+ TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+ TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
+ THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ SUCH DAMAGE.
+ --------------------------------------------------------------------------
+```
+
+## Hyphenation patterns
+
+From hyph-utf8. Each language's patterns are their own authors' work, written in another form by `packages/text/tools/hyphen_tables.py`.
+
+American English (`hyph-en-us.tex`):
+
+```text
+Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken
+
+Copying and distribution of this file, with or without modification,
+are permitted in any medium without royalty provided the copyright
+notice and this notice are preserved.
+```
+
+Portuguese (`hyph-pt.tex`):
+
+```text
+Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida,
+2024 Leonardo Araujo and Aline Benevides
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+* Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the
+  distribution.
+* Neither the name of the University of Campinas, of the University
+  of Minho nor the names of its contributors may be used to endorse
+  or promote products derived from this software without specific
+  prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL PEDRO J. DE
+REZENDE OR J.JOAO DIAS ALMEIDA BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY
+WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
+British English, German, French, Spanish, Italian (which also has another licence to choose) and Dutch:
+
+```text
+Copyright (C) 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal
+Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer,
+Gisbert W. Selke, Tobias Wendorf, Keno Wehr
+Copyright (C) 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer
+Copyright (C) 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX
+Copyright (C) 2008-2011 Claudio Beccari
+Copyright (C) 1996 Piet Tutelaers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## W3C

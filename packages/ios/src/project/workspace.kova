@@ -1,0 +1,124 @@
+import std
+import std::path
+
+// An Xcode workspace: projects and packages side by side. A project in one finds the packages that
+// lie beside it without naming them, so what Xcode builds from the workspace can't be read from the
+// project alone.
+
+struct Workspace {
+    projects: List<String>,
+    // Folders with a Package.swift
+    packages: List<String>,
+}
+
+// What an attribute of a tag says.
+fn attribute(tag: String, name: String) String {
+    let from: ?std::Cut = tag.cut("${name} = \"")
+    if from != null {
+        let value: ?std::Cut = from.after.cut("\"")
+        if value != null {
+            return value.before.replace_all("&amp;", "&").clone()
+        }
+    }
+    let close: ?std::Cut = tag.cut("${name}=\"")
+    if close != null {
+        let value: ?std::Cut = close.after.cut("\"")
+        if value != null {
+            return value.before.replace_all("&amp;", "&").clone()
+        }
+    }
+    return ""
+}
+
+// `group:Sources/Core` is in the folder of the group around it, `container:` in that of the
+// workspace.
+fn located(location: String, group: String, folder: String) String {
+    let parts: ?std::Cut = location.cut(":")
+    if parts == null {
+        return group.clone()
+    }
+    match parts.before {
+        "group" => return path::resolve(parts.after, group)
+        "container" => return path::resolve(parts.after, folder)
+        "absolute" => return parts.after.clone()
+        _ => return ""
+    }
+}
+
+fn Workspace.open(file: String, io: std::Io) Workspace!ProjectError {
+    let text: String = try read_text("${file}/contents.xcworkspacedata", io)
+    let folder: String = path::dirname(file).clone()
+    var out = Workspace{ projects: List<String>.new(), packages: List<String>.new() }
+    var groups = List<String>.from([folder.clone()])
+    for part in text.split("<") {
+        let tag: String = part.trim().clone()
+        if tag.starts_with("/Group") {
+            groups->pop()
+            continue
+        }
+        let is_group: bool = tag.starts_with("Group")
+        if !is_group && !tag.starts_with("FileRef") {
+            continue
+        }
+        let around: String = groups.get_last().clone() ?? folder.clone()
+        let at: String = located(attribute(tag, "location"), around, folder)
+        if is_group {
+            groups->push(own at)
+        } else if at.ends_with(".xcodeproj") {
+            // One that a tool is to make, like that of CocoaPods, may not be there.
+            if is_file("${at}/project.pbxproj", io) {
+                out.projects->push(own at)
+            }
+        } else if at != "" && is_file("${at}/Package.swift", io) {
+            out.packages->push(own at)
+        }
+    }
+    return out
+}
+
+// The workspace of a folder, if there is one.
+fn workspace_in(folder: String, io: std::Io) String {
+    for one in entries(folder, io) {
+        if one.name.ends_with(".xcworkspace") {
+            return "${folder}/${one.name}"
+        }
+    }
+    return ""
+}
+
+// The project of a workspace that has the app, with the packages beside it.
+fn read_workspace(
+    file: String,
+    wanted: String,
+    configuration: String,
+    io: std::Io,
+) Plan!ProjectError {
+    let w: Workspace = try Workspace.open(file, io)
+    var with_app = List<String>.new()
+    var names = ""
+    for one in w.projects {
+        for app in try apps_in(one, configuration, io) {
+            names->append(" ${app}")
+            if (wanted == "" || wanted == app) && !with_app.contains(one) {
+                with_app->push(one.clone())
+            }
+        }
+    }
+    if with_app.len() > 1 {
+        return wrong("${file} has several apps, say which by --target:${names}")
+    }
+    let pins: String = "${file}/xcshareddata/swiftpm/Package.resolved"
+    if with_app.len() == 1 {
+        return try read_xcode_with(with_app[0], wanted, configuration, w.packages, pins, io)
+    }
+    if wanted != "" {
+        return wrong("${file} has no app ${wanted}")
+    }
+    if w.projects.len() == 1 {
+        return try read_xcode_with(w.projects[0], "", configuration, w.packages, pins, io)
+    }
+    if w.projects.len() == 0 && w.packages.len() == 1 {
+        return try read_package(w.packages[0], io)
+    }
+    return wrong("${file} has no app for an iPhone: name one of its projects")
+}

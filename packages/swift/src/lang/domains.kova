@@ -299,11 +299,6 @@ fn (w: mut Program)->said_domain(decl: u32, d: Decl) ?Domain {
         }
         return null
     }
-    if d.kind == Dk.Class && w.name_of(w.modules[usize(w.module_of(decl))].name) == "XCTest" {
-        // Our tests and what is above them run on the main thread, whatever they say. Apple's
-        // classes don't promise it.
-        return null
-    }
     // `@MainActor(unsafe)`
     let attribute: u32 = w.attribute_of(d.mods, name)
     let loose: bool = attribute != 0 && w.node(attribute).b != 0
@@ -362,6 +357,11 @@ fn (w: mut Program)->find_domain(decl: u32) Domain {
         Dk.Function, Dk.Init, Dk.Deinit, Dk.Subscript, Dk.Var => {}
         Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor, Dk.Protocol => {}
         _ => return NO_DOMAIN
+    }
+    if d.kind == Dk.Class && w.name_of(w.modules[usize(w.module_of(decl))].name) == "XCTest" {
+        // Our tests and what is above them run on the main thread, whatever they say. Apple's
+        // classes don't promise it.
+        return NO_DOMAIN
     }
     let holder: u32 = w.holder(decl)
     let said: ?Domain = w->said_domain(decl, d)

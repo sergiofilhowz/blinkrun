@@ -265,23 +265,12 @@ fn (w: mut Program)->type_by_extension(at: u32, subject: u32, name: u32, file: u
         for i in 0..<w.p.tree.count(list) {
             let r: Node = w.node(w.p.tree.item(list, i))
             let left: Node = w.node(r.a)
-            let right: Node = w.node(r.b)
-            if (
-                r.c != 0
-                || left.kind != Nk.TypeName
-                || left.a != W_BIG_SELF
-                || left.c != 0
-                || right.kind != Nk.TypeName
-                || right.c != 0
-            ) {
+            if r.c != 0 || left.kind != Nk.TypeName || left.a != W_BIG_SELF || left.c != 0 {
                 continue
             }
-            let protocol: u32 = w->type_named(right.a, w.decl(at).parent, file)
-            if protocol != 0 && w.decl(protocol).kind == Dk.Protocol {
-                let found: u32 = w->nested_type(protocol, name, file)
-                if found != 0 {
-                    return found
-                }
+            let found: u32 = w->type_by_bound(r.b, name, w.decl(at).parent, file)
+            if found != 0 {
+                return found
             }
         }
         return 0
@@ -301,6 +290,35 @@ fn (w: mut Program)->type_by_extension(at: u32, subject: u32, name: u32, file: u
             one = w.decl(one).next
         }
         around = w.decl(place).parent
+    }
+    return 0
+}
+
+// The type `name` in what `Self` is said to be: `P`, `P & Q`, or another name of either.
+fn (w: mut Program)->type_by_bound(node: u32, name: u32, ctx: u32, file: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind == Nk.TypeAll {
+        for i in 0..<w.p.tree.count(n.a) {
+            let found: u32 = w->type_by_bound(w.p.tree.item(n.a, i), name, ctx, file)
+            if found != 0 {
+                return found
+            }
+        }
+        return 0
+    }
+    if n.kind != Nk.TypeName || n.c != 0 {
+        return 0
+    }
+    let bound: u32 = w->type_named(n.a, ctx, file)
+    if bound == 0 {
+        return 0
+    }
+    let d: Decl = w.decl(bound)
+    if d.kind == Dk.Protocol {
+        return w->nested_type(bound, name, file)
+    }
+    if d.kind == Dk.Alias {
+        return w->type_by_bound(w.field(w.node(d.node).c, AL_TYPE), name, d.parent, d.file)
     }
     return 0
 }
@@ -420,15 +438,29 @@ fn (w: Program).count_at(node: u32) i64 {
     return i64.wrap(out)
 }
 
-fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
+pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
     let n: Node = w.node(node)
+    let may_be_value: bool = w.wants_value
+    w.wants_value = false
     match n.kind {
-        Nk.TypeName => return w->read_name(node, n, at)
+        Nk.TypeName => {
+            let type: u32 = w->read_name(node, n, at)
+            if !may_be_value && w.is_value(type) {
+                w->problem(
+                    node,
+                    "`${w.name_of(w.decl(w.types.at(type).a).name)}` is a value, and a type is wanted here",
+                )
+                return T_ERROR
+            }
+            return type
+        }
         Nk.IntLiteral => return w.types->count(w.count_at(node))
         Nk.TypeArray => {
             let of: u32 = w->read_type(n.a, at)
             if n.b != 0 {
+                w.wants_value = true
                 let count: u32 = w->read_type(n.b, at)
+                w.wants_value = false
                 return w->core_of(W_BIG_INLINE_ARRAY, [count, of])
             }
             return w->array(of)
@@ -668,6 +700,7 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
         return T_ANY
     }
     let found: u32 = w->type_named(n.a, at.ctx, at.file)
+    w->check_available(found, node, at.ctx)
     if found == 0 {
         var more = ""
         if n.a == W_BIG_ENTRY {
@@ -678,6 +711,32 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
         return T_ERROR
     }
     return w->apply_name(node, found, 0, n.b, at)
+}
+
+// Whether it is a number, or a parameter that stands for one.
+fn (w: Program).is_value(type: u32) bool {
+    let t: Ty = w.types.at(type)
+    return t.kind == Kd.Count || (t.kind == Kd.Param && (w.decl(t.a).flags & D_LET) != 0)
+}
+
+// Whether there is a value wherever `g` has one among its parameters, and a type at the others.
+fn (w: mut Program)->are_values(args: u32, g: u32, around: usize, list: List<u32>) bool {
+    for i in around..<list.len() {
+        let param: Decl = w.decl(w.generics[usize(g)].all[i])
+        let wanted: bool = (param.flags & D_LET) != 0
+        let kind: Kd = w.types.kind(list[i])
+        if kind == Kd.Error || kind == Kd.Var || wanted == w.is_value(list[i]) {
+            continue
+        }
+        let text: String = w->show_type(list[i])
+        var said = "`${w.name_of(param.name)}` is a type, and `${text}` a value"
+        if wanted {
+            said = "`${w.name_of(param.name)}` is a value, and `${text}` a type"
+        }
+        w->problem(w.p.tree.item(args, i - around), said)
+        return false
+    }
+    return true
 }
 
 // `decl<args>`, `base` being the type it was found in, or 0.
@@ -739,7 +798,12 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
     let given: usize = w.p.tree.count(args)
     if given > 0 {
         for i in 0..<given {
+            w.wants_value = true
             list->push(w->read_type(w.p.tree.item(args, i), at))
+            w.wants_value = false
+        }
+        if own_count == given && !w->are_values(args, g, total - own_count, list) {
+            return T_ERROR
         }
         if own_count > 0 {
             w->pack_args(mut list, g, total - own_count)

@@ -33,6 +33,8 @@ public func NSStringFromClass(_ type: AnyClass) -> String { className(type) }
 
 open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConvertible, CustomDebugStringConvertible {
     public init() {}
+    /// What others hung onto it: `objc_setAssociatedObject`.
+    final var associated: [UnsafeRawPointer: Associated]?
 
     open func isEqual(_ object: Any?) -> Bool {
         guard let object = object as? NSObject else { return false }

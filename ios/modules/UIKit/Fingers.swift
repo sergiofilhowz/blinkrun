@@ -27,8 +27,8 @@ extension UIWindow {
     }
     /// Brings what is scrolled on this screen back to its top, if it is the only one that wants to.
     private func clockTapped() {
-        var top = rootViewController, all: [UIScrollView] = []
-        while let c = top, let next = c.presentedViewController, next !== c { top = next }
+        var top = topmost, all: [UIScrollView] = []
+        if let s = top?.seeks?.searchResultsController, s.viewIfLoaded?.isHidden == false { top = s }
         func look(_ v: UIView) {
             guard !v.isHidden, v.alpha > 0.01, v.convert(v.bounds, to: nil).intersects(bounds) else { return }
             if let s = v as? UIScrollView, s.scrollsToTop { all.append(s) }
@@ -70,7 +70,7 @@ extension UIWindow {
         let named: [UIKeyboardHIDUsage: String] = [.keyboardUpArrow: UIKeyCommand.inputUpArrow, .keyboardDownArrow: UIKeyCommand.inputDownArrow, .keyboardLeftArrow: UIKeyCommand.inputLeftArrow, .keyboardRightArrow: UIKeyCommand.inputRightArrow, .keyboardEscape: UIKeyCommand.inputEscape, .keyboardDeleteOrBackspace: "\u{8}", .keyboardReturnOrEnter: "\r", .keyboardTab: "\t"]
         let input = named[k.keyCode] ?? k.charactersIgnoringModifiers.lowercased(), held = k.modifierFlags.subtracting([.alphaShift, .numericPad])
         for one in sequence(first: to, next: \.next) {
-            for c in one.keyCommands ?? [] where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
+            for c in (one.keyCommands ?? []) + ((one as? UIViewController)?.ownCommands ?? []) where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
                 // A field keeps its arrows and letters, unless the command asks to come first.
                 if first is any UITextInput, held.subtracting(.shift).isEmpty, !c.wantsPriorityOverSystemBehavior, input != UIKeyCommand.inputEscape { continue }
                 guard let action = c.action, let on = one.target(forAction: action, withSender: c) else { continue }
