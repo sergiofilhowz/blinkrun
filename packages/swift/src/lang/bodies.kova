@@ -2469,7 +2469,9 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             w->keep_way(VALUE, n.b, 0)
         }
         if (d.flags & D_SYNTHETIC) != 0 {
-            if w.name_of(d.name)[0] == '_' {
+            // `_x` of what `@Observable` watches has no wrapper: `x` says what it begins with.
+            let watched: bool = (w.decl(d.info).flags & D_TRACKED) != 0
+            if w.name_of(d.name)[0] == '_' && !watched {
                 w->solve_wrapper(decl)
             }
             w->end_body()
