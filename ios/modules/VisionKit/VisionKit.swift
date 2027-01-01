@@ -30,9 +30,10 @@
     }
     public enum ScanningUnavailable: LocalizedError, Hashable, Sendable { case unsupported, cameraRestricted; public var errorDescription: String? { self == .unsupported ? "This device doesn’t support data scanning." : "The camera can’t be used." } }
     public static var isSupported: Bool { false }
-    public static var isAvailable: Bool { false }
+    public static var isAvailable: Bool { true }
     public static var scannerUnavailable: ScanningUnavailable? { .unsupported }
-    public static var supportedTextRecognitionLanguages: [String] { [] }
+    public static var supportedTextRecognitionLanguages: [String] { languages }
+    nonisolated static var languages: [String] { (try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? [] }
     public weak var delegate: (any DataScannerViewControllerDelegate)?
     public let recognizedDataTypes: Set<RecognizedDataType>, qualityLevel: QualityLevel, recognizesMultipleItems: Bool, isHighFrameRateTrackingEnabled: Bool, isPinchToZoomEnabled: Bool, isGuidanceEnabled: Bool, isHighlightingEnabled: Bool
     public private(set) var isScanning = false
@@ -82,7 +83,7 @@ public final class ImageAnalyzer: @unchecked Sendable {
     public struct Configuration: Sendable { public let analysisTypes: AnalysisTypes; public var locales: [String] = []; public init(_ t: AnalysisTypes) { analysisTypes = t } }
     public init() {}
     public static var isSupported: Bool { false }
-    public static var supportedTextRecognitionLanguages: [String] { [] }
+    public static var supportedTextRecognitionLanguages: [String] { DataScannerViewController.languages }
     private var none: NSError { NSError(domain: "com.apple.VisionKit.ImageAnalyzer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Image analysis isn’t supported on this device."]) }
     public func analyze(_ i: UIImage, configuration c: Configuration) async throws -> ImageAnalysis { throw none }
     public func analyze(_ i: UIImage, orientation o: UIImage.Orientation, configuration c: Configuration) async throws -> ImageAnalysis { throw none }

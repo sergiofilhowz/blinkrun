@@ -1,0 +1,7 @@
+A
+nil nil false 1 nil nil nil nil nil nil
+B x
+Optional(5) Optional("q") true 5 Optional(8) Optional(4) Optional(1) Optional("w") Optional("t") Optional(3)
+B x
+Optional(6) Optional("qc") true 5 Optional(8) Optional(4) Optional(1) Optional("w") Optional("t") Optional(3)
+exit 0
