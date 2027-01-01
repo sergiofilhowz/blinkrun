@@ -1,4 +1,5 @@
 import std::testing
+import text::plain
 
 fn message_of(selector: String) String {
     let r: Selector!SelectorError = parse_selector(selector)
@@ -9,12 +10,12 @@ fn message_of(selector: String) String {
 }
 
 test "white space folds as in JavaScript" {
-    testing::expect(fold_spaces("  a \n\t b  ") == "a b")
-    testing::expect(fold_spaces("a\u{A0}\u{2003}b\u{200B}c\u{AD}") == "a bc")
-    testing::expect(fold_spaces(" \u{200B} ") == "")
-    testing::expect(fold_spaces("né  è") == "né è")
-    testing::expect(trim_text("\u{FEFF}\u{3000}x y\u{2028}") == "x y")
-    testing::expect(trim_text(" \u{A0} ") == "")
+    testing::expect(plain::fold_spaces("  a \n\t b  ") == "a b")
+    testing::expect(plain::fold_spaces("a\u{A0}\u{2003}b\u{200B}c\u{AD}") == "a bc")
+    testing::expect(plain::fold_spaces(" \u{200B} ") == "")
+    testing::expect(plain::fold_spaces("né  è") == "né è")
+    testing::expect(plain::trim_text("\u{FEFF}\u{3000}x y\u{2028}") == "x y")
+    testing::expect(plain::trim_text(" \u{A0} ") == "")
     testing::expect(quote_json("a\"\\\n\u{1}é") == "\"a\\\"\\\\\\n\\u0001é\"")
     let back: ?JsonString = read_json("\"\\ud83d\\ude00\\u0041\\/\" x", 0)
     testing::expect(back != null && back.text == "😀A/" && back.end == 22)

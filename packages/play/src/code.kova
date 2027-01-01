@@ -1,8 +1,8 @@
 import jsvm
 import keys::hash
 import play::coding
-import play::os
 import play::library
+import play::os
 
 // Modules, scripts and what the realm asks of its engine.
 

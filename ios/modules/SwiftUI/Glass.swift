@@ -14,13 +14,15 @@ public struct DefaultGlassEffectShape: Shape { public nonisolated init() {}; pub
 extension View {
     public nonisolated func glassEffect(_ g: Glass = .regular, in s: some Shape = DefaultGlassEffectShape()) -> some View { background(GlassPlate(glass: g, shape: AnyShape(s))).kept("glassed") }
     public nonisolated func glassEffectID<ID: Hashable & Sendable>(_ id: ID?, in space: Namespace.ID) -> some View { self }
-    public nonisolated func glassEffectUnion<ID: Hashable & Sendable>(id: ID?, namespace: Namespace.ID) -> some View { self }
+    /// Glasses of one union are one piece, as large as all of them.
+    public nonisolated func glassEffectUnion<ID: Hashable & Sendable>(id: ID?, namespace: Namespace.ID) -> some View { kept("glassUnion", id.map { [AnyHashable($0), AnyHashable(namespace)] } as Any) }
 }
-/// Glasses inside of it flow into each other where they are near; here each keeps its own shape.
+/// Glasses inside of it flow into each other where they are near, and lie below all else that is in it.
 @MainActor @preconcurrency public struct GlassEffectContainer<Content: View>: View {
-    let content: Content
-    public nonisolated init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { self.content = content() }
-    public var body: some View { content }
+    let content: Content, spacing: CGFloat?
+    public nonisolated init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { (self.content, self.spacing) = (content(), spacing) }
+    /// How near is near where nobody says it isn't measured yet.
+    public var body: some View { content.kept("glassPool", spacing ?? 8) }
 }
 struct GlassPlate: Leaf, Painted {
     let glass: Glass, shape: AnyShape

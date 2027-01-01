@@ -23,12 +23,17 @@ fn (p: mut Page)->put_question(kind: DialogKind, message: String, value: String)
     if !p.options.in_app {
         return ask(p.ask_token, kind, message, value, [])
     }
+    return ask(p.ask_token, kind, message, value, p->take_earlier())
+}
+
+// What the outside hasn't heard yet, before a question.
+fn (p: mut Page)->take_earlier() List<PageEvent> {
     var earlier = List<PageEvent>.new()
     if p.above.len() > 0 {
         earlier->append(mem::replace(mut p.above[0].tab.page.events, List<PageEvent>.new()))
     }
     earlier->append(mem::replace(mut p.events, List<PageEvent>.new()))
-    return ask(p.ask_token, kind, message, value, earlier)
+    return earlier
 }
 
 pub fn (p: mut Page)->window_alert(message: ?String) {

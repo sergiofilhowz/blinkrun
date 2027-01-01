@@ -1,5 +1,5 @@
-import net::site
 import jsvm
+import net::site
 import play::browser
 import play::os
 import play::wire

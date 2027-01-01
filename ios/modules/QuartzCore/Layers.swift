@@ -70,6 +70,8 @@ extension CALayerDelegate {
 /// The turn in which what is on the screen is laid out: after what asked for it, and 120 times a second at most. UIKit says what
 /// `pass` is once a window shows. It lays out; pixels are only made for who asks for them.
 @_spi(Modules) public enum Frame {
+    /// Something goes on by itself for as long as it is there, as a game does, and nobody waits for that to end.
+    nonisolated(unsafe) public static var plays = false
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false
@@ -210,6 +212,8 @@ extension CALayerDelegate {
     open var shadowOffset = CGSize(width: 0, height: -3) { didSet { if shadowOffset != oldValue { turned("shadowOffset", oldValue) } } }
     open var shadowRadius: CGFloat = 3 { didSet { if shadowRadius != oldValue { turned("shadowRadius", oldValue) } } }
     open var shadowPath: CGPath?
+    /// Draws what is in it, with something before and after that.
+    @_spi(Modules) public var around: ((CALayer, DisplayList, (DisplayList) -> Void) -> Void)?
     open var mask: CALayer?, compositingFilter: Any?, filters: [Any]?, name: String?, style: [AnyHashable: Any]?
     open var contents: Any? { didSet { if (contents as AnyObject?) !== (oldValue as AnyObject?) { turned("contents", oldValue) } } }
     open var contentsScale: CGFloat = 1, contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1), contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1), contentsGravity = CALayerContentsGravity.resize
@@ -316,7 +320,8 @@ extension CALayerDelegate {
     open var speed: Float = 1 { didSet { if speed != oldValue { watchAll() } } }
     open var timeOffset: CFTimeInterval = 0 { didSet { if timeOffset != oldValue { watchAll() } } }
     open var beginTime: CFTimeInterval = 0 { didSet { if beginTime != oldValue { watchAll() } } }
-    open var duration: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+    open var duration: CFTimeInterval = .infinity { didSet { setNeedsLayout() } }
+    open var repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
 
     open func add(_ animation: CAAnimation, forKey key: String?) {
         let own = animation.copied()

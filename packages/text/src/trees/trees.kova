@@ -39,6 +39,105 @@ pub const CUT: [19]String = [
     "uk",
 ]
 
+// The words of Thai that only an iPhone's words are told by, the most frequent ones of Chinese, and
+// what is known of Japanese, which is no tree.
+pub const MORE_THAI: usize = 23
+pub const CHINESE: usize = 24
+const JAPANESE: usize = 25
+
+// A letter of Han is so many signs, and each has so many kinds.
+pub const HAN_SIGNS: u8 = 28
+
+pub fn signs_of_han(c: u16) [3]u8 {
+    // Two of them stand elsewhere.
+    var n: u16 = 20_992
+    if c == 0x3007 {
+        n += 1
+    } else if c != 0x3005 {
+        n = c -% 0x4E00
+    }
+    let kinds = u16(HAN_SIGNS)
+    return [u8(n / kinds / kinds), u8(n / kinds % kinds), u8(n % kinds)]
+}
+
+// What is weighed to tell whether a word of Japanese ends, as TinySegmenter calls it: letters (W),
+// their kinds (C) and whether the places before ended one (P), by ones, twos and threes.
+pub const WEIGHED: [42]String = [
+    "UP1",
+    "UP2",
+    "UP3",
+    "BP1",
+    "BP2",
+    "UW1",
+    "UW2",
+    "UW3",
+    "UW4",
+    "UW5",
+    "UW6",
+    "BW1",
+    "BW2",
+    "BW3",
+    "TW1",
+    "TW2",
+    "TW3",
+    "TW4",
+    "UC1",
+    "UC2",
+    "UC3",
+    "UC4",
+    "UC5",
+    "UC6",
+    "BC1",
+    "BC2",
+    "BC3",
+    "TC1",
+    "TC2",
+    "TC3",
+    "TC4",
+    "UQ1",
+    "UQ2",
+    "UQ3",
+    "BQ1",
+    "BQ2",
+    "BQ3",
+    "BQ4",
+    "TQ1",
+    "TQ2",
+    "TQ3",
+    "TQ4",
+]
+
+// From here on are the letters that stand for none, before a text and after it.
+pub const NOTHING: u16 = 0xE000
+
+pub fn number_of(kind: usize, letters: []u16) u32 {
+    var n: u32 = 0x811C_9DC5 ^ u32(kind)
+    for c in letters {
+        n = (n *% 0x0100_0193) ^ u32(c)
+    }
+    return n *% 0x9E37_79B1
+}
+
+pub fn weight(kind: usize, letters: []u16) i32 {
+    let wanted: u32 = number_of(kind, letters)
+    let from = usize(stored(4 * JAPANESE, 4))
+    var low: usize = 0
+    var high: usize = (usize(stored(4 * JAPANESE + 4, 4)) - from) / 6
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let one: u32 = stored(from + 6 * middle, 4)
+        if one == wanted {
+            return i32(stored(from + 6 * middle + 4, 2)) - 32_768
+        }
+        if one < wanted {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return 0
+}
+
 // No letter of a language has this number.
 pub const NO_SIGN: u8 = 127
 
@@ -116,6 +215,10 @@ pub fn (t: Tree).sign(letter: u32) u8 {
     return NO_SIGN
 }
 
+pub fn (t: Tree).letter(sign: u8) u32 {
+    return u32(ptr::read(ptr::add(t.letters, usize(sign))))
+}
+
 // Where a letter leads to from a node: 0 if nowhere.
 pub fn (t: Tree).next(node: usize, sign: u8) usize {
     var child: usize = usize(ptr::read(ptr::add(t.starts, node / EVERY)))
@@ -128,6 +231,19 @@ pub fn (t: Tree).next(node: usize, sign: u8) usize {
         }
     }
     return 0
+}
+
+// The last of a node's letters, if it has any.
+pub fn (t: Tree).last(node: usize) ?u8 {
+    let count: usize = usize(ptr::read(ptr::add(t.many, node)))
+    if count == 0 {
+        return null
+    }
+    var child: usize = usize(ptr::read(ptr::add(t.starts, node / EVERY))) + count
+    for i in (node / EVERY * EVERY)..<node {
+        child += usize(ptr::read(ptr::add(t.many, i)))
+    }
+    return ptr::read(ptr::add(t.signs, child - 1)) & 127
 }
 
 pub fn (t: Tree).ends(node: usize) bool {

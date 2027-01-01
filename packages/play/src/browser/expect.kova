@@ -1,10 +1,11 @@
+import aria
 import dom
 import dom::names
 import jsvm
-import play::aria
 import play::clone
 import play::selector
 import play::syntax
+import text::plain
 import web
 
 // Playwright's web assertions: what an element, or a list of them, must be. Pure reading of a page.
@@ -95,7 +96,7 @@ fn (e: Expectation).judge(
     let d: dom::Dom = look.tree()
     match e.expression {
         "to.have.attribute" => {
-            let name: dom::Atom = d.atoms.find(syntax::lower_case(e.argument))
+            let name: dom::Atom = d.atoms.find(plain::lower_case(e.argument))
             if name != 0 && d.has_attribute(node, name) {
                 return said(true, "attribute present")
             }
@@ -135,7 +136,7 @@ fn (e: Expectation).judge(
             if tag == aria::TAG_INPUT || tag == aria::TAG_TEXTAREA {
                 is_empty = look.value(node) == ""
             } else {
-                is_empty = syntax::trim_text(d.text_content(node)) == ""
+                is_empty = plain::trim_text(d.text_content(node)) == ""
             }
             if is_empty {
                 return said(true, "empty")
@@ -197,7 +198,7 @@ fn (e: Expectation).judge(
             return Verdict{ matches: template.is_in(tree), received: received->data(), .. }
         }
         "to.have.attribute.value" => {
-            let name: dom::Atom = d.atoms.find(syntax::lower_case(e.argument))
+            let name: dom::Atom = d.atoms.find(plain::lower_case(e.argument))
             if name == 0 || !d.has_attribute(node, name) {
                 return Verdict{ matches: false, received: Data.Null, .. }
             }

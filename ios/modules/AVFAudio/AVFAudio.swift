@@ -8,8 +8,8 @@ public typealias AVAudioFramePosition = Int64
 public typealias AVAudioChannelCount = UInt32
 public typealias AVAudioNodeBus = Int
 public typealias AVAudioPacketCount = UInt32
-@_foreign public enum AVAudioCommonFormat: UInt, Sendable { case otherFormat, pcmFormatFloat32, pcmFormatFloat64, pcmFormatInt16, pcmFormatInt32; var bytes: Int { [0, 4, 8, 2, 4][Int(rawValue)] } }
-public let AVFormatIDKey = "AVFormatIDKey", AVSampleRateKey = "AVSampleRateKey", AVNumberOfChannelsKey = "AVNumberOfChannelsKey", AVEncoderBitRateKey = "AVEncoderBitRateKey", AVEncoderAudioQualityKey = "AVEncoderAudioQualityKey", AVLinearPCMBitDepthKey = "AVLinearPCMBitDepthKey", AVLinearPCMIsFloatKey = "AVLinearPCMIsFloatKey", AVLinearPCMIsBigEndianKey = "AVLinearPCMIsBigEndianKey", AVLinearPCMIsNonInterleaved = "AVLinearPCMIsNonInterleaved"
+@_foreign public enum AVAudioCommonFormat: UInt, Sendable { case otherFormat, pcmFormatFloat32, pcmFormatFloat64, pcmFormatInt16, pcmFormatInt32; var bytes: Int { [0, 4, 8, 2, 4][Int(rawValue)] }; var word: String { ["Other", "Float32", "Float64", "Int16", "Int32"][Int(rawValue)] } }
+public let AVAudioFileTypeKey = "AVAudioFileTypeKey", AVFormatIDKey = "AVFormatIDKey", AVSampleRateKey = "AVSampleRateKey", AVNumberOfChannelsKey = "AVNumberOfChannelsKey", AVEncoderBitRateKey = "AVEncoderBitRateKey", AVEncoderAudioQualityKey = "AVEncoderAudioQualityKey", AVLinearPCMBitDepthKey = "AVLinearPCMBitDepthKey", AVLinearPCMIsFloatKey = "AVLinearPCMIsFloatKey", AVLinearPCMIsBigEndianKey = "AVLinearPCMIsBigEndianKey", AVLinearPCMIsNonInterleaved = "AVLinearPCMIsNonInterleaved"
 
 public final class AVAudioFormat: NSObject, @unchecked Sendable {
     public let commonFormat: AVAudioCommonFormat, sampleRate: Double, channelCount: AVAudioChannelCount, isInterleaved: Bool
@@ -19,6 +19,7 @@ public final class AVAudioFormat: NSObject, @unchecked Sendable {
     public var settings: [String: Any] { [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: Int(channelCount)] }
     var description_: AudioStreamBasicDescription { let b = UInt32(commonFormat.bytes) * (isInterleaved ? channelCount : 1); return AudioStreamBasicDescription(mSampleRate: sampleRate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: (commonFormat == .pcmFormatInt16 || commonFormat == .pcmFormatInt32 ? 4 : 1) | 8 | (isInterleaved ? 0 : 32), mBytesPerPacket: b, mFramesPerPacket: 1, mBytesPerFrame: b, mChannelsPerFrame: channelCount, mBitsPerChannel: UInt32(commonFormat.bytes * 8), mReserved: 0) }
     public var streamDescription: UnsafePointer<AudioStreamBasicDescription> { let p = UnsafeMutablePointer<AudioStreamBasicDescription>.allocate(capacity: 1); p.initialize(to: description_); return UnsafePointer(p) }
+    public override var description: String { "<AVAudioFormat 0x\(String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16)): \(channelCount < 10 ? " " : "")\(channelCount) ch, \(String(repeating: " ", count: max(0, 6 - String(Int(sampleRate)).count)))\(Int(sampleRate)) Hz, \(commonFormat.word)\(channelCount < 2 ? "" : isInterleaved ? ", interleaved" : ", deinterleaved")>" }
     public override func isEqual(_ o: Any?) -> Bool { guard let o = o as? AVAudioFormat else { return false }; return description_ == o.description_ }
     public override var hash: Int { sampleRate.hashValue }
 }
@@ -182,7 +183,7 @@ public final class AVAudioSession: NSObject, @unchecked Sendable {
     public static let interruptionNotification = Notification.Name("AVAudioSessionInterruptionNotification"), routeChangeNotification = Notification.Name("AVAudioSessionRouteChangeNotification"), mediaServicesWereResetNotification = Notification.Name("AVAudioSessionMediaServicesWereResetNotification"), mediaServicesWereLostNotification = Notification.Name("AVAudioSessionMediaServicesWereLostNotification"), silenceSecondaryAudioHintNotification = Notification.Name("AVAudioSessionSilenceSecondaryAudioHintNotification")
 }
 public final class AVAudioApplication: NSObject, @unchecked Sendable {
-    public enum recordPermission: Int, Sendable { case undetermined, denied, granted }
+    public enum recordPermission: Int, Sendable { case undetermined = 0x756E6474, denied = 0x64656E79, granted = 0x67726E74 }
     public static let shared = AVAudioApplication()
     /// What the person says when asked. A test sets it.
     nonisolated(unsafe) public static var answer = recordPermission.granted

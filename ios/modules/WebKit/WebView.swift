@@ -64,16 +64,14 @@ struct Stand {
         guard !isOpen else { return }
         isOpen = true
         Pages.views[id] = Pages.Held(view: self)
-        let c = configuration, size = room, screen = UIScreen.main.bounds.size
+        let c = configuration
+        Pages.tellLetters()
         c.websiteDataStore.opens(agent)
         var n = Note(.opens, id)
         n.word(c.websiteDataStore.id)
-        for x in [size.width, size.height, screen.width, screen.height, pixels] { n.real(x) }
+        n.word(c.window)
         n.flag(isOpaque)
-        n.text(agent)
-        n.text(Locale.preferredLanguages.first ?? "en-US")
-        n.text(TimeZone.current.identifier)
-        n.flag(c.defaultWebpagePreferences.allowsContentJavaScript)
+        n.adds(ways)
         n.word(UInt32(c.schemes.count))
         for s in c.schemes.keys.sorted() { n.text(s) }
         Pages.tell(n)
@@ -81,6 +79,18 @@ struct Stand {
         scripts()
         listens()
         looksElsewhere()
+    }
+    /// How its pages are to be
+    private var ways: Note {
+        var n = Note()
+        let size = room, screen = UIScreen.main.bounds.size
+        for x in [size.width, size.height, screen.width, screen.height, pixels] { n.real(x) }
+        n.text(agent)
+        n.text(Locale.preferredLanguages.first ?? "en-US")
+        n.text(TimeZone.current.identifier)
+        n.flag(configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+        return n
     }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
@@ -134,8 +144,10 @@ struct Stand {
     private func wears() { scroll.backgroundColor = under ?? (isOpaque ? base ?? .systemBackground : .clear) }
     private var seen = (CGRect.zero, CGFloat(0))
     /// Nothing is painted of a page that is in no window.
+    /// Whether something of it still moves after the finger has left
+    var isCoasting: Bool { scroll.isDecelerating || content.parts.values.contains { $0.isDecelerating } }
     func looksElsewhere() {
-        guard isOpen else { return }
+        guard isOpen, !isResizing else { return }
         let zoom = scroll.zoomScale, i = scroll.adjustedContentInset, b = scroll.bounds
         // The page is where the part is that no bar is over; its picture goes on under them.
         let at = CGRect(x: (b.minX + i.left) / zoom, y: (b.minY + i.top) / zoom, width: window == nil ? 0 : b.width / zoom, height: window == nil ? 0 : b.height / zoom)
@@ -145,12 +157,15 @@ struct Stand {
     }
     /// The page is as large as it says, at the scale that it says, as long as nobody has made it larger.
     private var scale: CGFloat = 1
+    /// What the scroll view does on the way to another size is nothing that the page hears of.
+    private var isResizing = false
     private func takesSize(_ r: inout Reader) {
         let size = CGSize(width: r.real(), height: r.real()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
         let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         // Where the page couldn't go yet when it was told, it can now perhaps.
         let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - room.height / was) || seen.0.minX > max(0, before.width - room.width / was)
         self.scale = scale
+        isResizing = true
         let k = stays ? max(least, min(was, most)) : scale
         content.transform = .identity
         content.bounds = CGRect(origin: .zero, size: size)
@@ -163,6 +178,7 @@ struct Stand {
         // At another scale of its own the page shows the same corner as before, not the same middle.
         if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - room.width)) - i.left, y: max(0, min(corner.y * k, scroll.contentSize.height - room.height)) - i.top) }
         if isShort { seen = (.zero, 0) }
+        isResizing = false
         looksElsewhere()
     }
 
@@ -207,6 +223,7 @@ struct Stand {
         case .scroll:
             let i = scroll.adjustedContentInset, k = scroll.zoomScale
             scroll.setContentOffset(CGPoint(x: r.real() * k - i.left, y: r.real() * k - i.top), animated: false)
+        case .parts: content.takesParts(&r)
         case .action: decides(&r)
         case .response: shows(&r)
         case .starts:
@@ -311,18 +328,18 @@ struct Stand {
     open func stopLoading() { if isOpen { tells(.stops) { _ in } } }
 
     private func decides(_ r: inout Reader) {
-        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), url = r.text()
+        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), isWindow = r.flag(), url = r.text()
         var q = URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!)
         q.httpMethod = r.text()
         let body = r.data()
         if !body.isEmpty { q.httpBody = Data(body) }
         for (k, v) in r.fields() { q.setValue(v, forHTTPHeaderField: k) }
         q.mainDocumentURL = frame == 1 ? q.url : URL(string: stand.url)
-        let isOurs = frame == 1 && stand.asked != nil && trips[id]?.number == stand.asked!.number, to = self.frame(frame, frame == 1 ? nil : frames[frame]?.url?.absoluteString ?? "")
-        if frame == 1, !isOurs { trip(id).number = 0; turns { $0.coming = url } }
-        frames[frame] = q
-        let type: [WKNavigationType] = [.other, .linkActivated, .formSubmitted, .backForward, .reload]
-        let a = WKNavigationAction(to, to, type[Int(cause)], q, false)
+        let isOurs = frame == 1 && !isWindow && stand.asked != nil && trips[id]?.number == stand.asked!.number, to = self.frame(frame, frame == 1 ? nil : frames[frame]?.url?.absoluteString ?? "")
+        if frame == 1, !isOurs, !isWindow { trip(id).number = 0; turns { $0.coming = url } }
+        if !isWindow { frames[frame] = q }
+        let a = WKNavigationAction(to, isWindow ? nil : to, Self.types[Int(cause)], q, false)
+        if isWindow { wished = a }
         func say(_ p: WKNavigationActionPolicy) {
             if p == .download { unready("a download out of a web page") as Void }
             if p != .allow, isOurs { turns { $0.asked = nil } }
@@ -365,11 +382,24 @@ struct Stand {
         default: let o = Owed<String?>("webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:", d) { say($0 != nil, $0 ?? "") }; d.webView(self, runJavaScriptTextInputPanelWithPrompt: text, defaultText: given, initiatedByFrame: frame(1)) { o.say($0) }
         }
     }
+    private static let types: [WKNavigationType] = [.other, .linkActivated, .formSubmitted, .backForward, .reload]
+    /// The last link or form that wanted a window, which comes next if it may
+    private var wished: WKNavigationAction?
+    /// The page stands still until the app has made a view for its window, or none.
     private func opensAnother(_ r: inout Reader) {
-        let from = frame(r.word()), url = r.text(), f = WKWindowFeatures(r.text())
+        let from = frame(r.word()), tab = r.word(), cause = r.byte(), url = r.text(), f = WKWindowFeatures(r.text())
         let c = configuration.copy() as! WKWebViewConfiguration
-        let a = WKNavigationAction(from, nil, .other, URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!), false)
-        if let w = uiDelegate?.webView(self, createWebViewWith: c, for: a, windowFeatures: f), !url.isEmpty, !w.isOpen { w.load(a.request) }
+        c.window = tab
+        let a = cause == 0 ? nil : wished
+        wished = nil
+        var n = Note()
+        if let w = uiDelegate?.webView(self, createWebViewWith: c, for: a ?? WKNavigationAction(from, nil, .other, URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!), false), windowFeatures: f) {
+            if w.configuration.window != tab { NSException(name: .internalInconsistencyException, reason: "Returned WKWebView was not created with the given configuration.", userInfo: nil).raise() }
+            w.opens()
+            n.flag(true)
+            n.adds(w.ways)
+        } else { n.flag(false) }
+        Pages.answer(n.bytes)
     }
 
     // MARK: Scripts
@@ -445,6 +475,17 @@ struct Stand {
         tells(.finds) { o in o.word(n); o.text(s); o.flag(c.backwards); o.flag(c.caseSensitive); o.flag(c.wraps) }
     }
     open func find(_ s: String, configuration c: WKFindConfiguration = .init()) async throws -> WKFindResult { await withCheckedContinuation { k in find(s, configuration: c) { k.resume(returning: $0) } } }
+
+    override open var part: AskedPart? { AskedPart(.webView, [scroll]) }
+    /// What is in the page for who hears it or tests it; nil while it stands still.
+    func recites() -> [PagePiece]? {
+        guard isOpen else { return [] }
+        let number = Pages.number()
+        var n = Note(.reads, id)
+        n.word(number)
+        guard var r = Pages.ask(n, number) else { return nil }
+        return PagePiece.all(&r, in: content)
+    }
 
     // MARK: What isn't there yet
 
