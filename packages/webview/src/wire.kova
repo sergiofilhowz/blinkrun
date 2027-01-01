@@ -38,6 +38,7 @@ const APP_CLEARS: u8 = 64
 const SAYS_TILES: u8 = 1
 const SAYS_SIZE: u8 = 2
 const SAYS_SCROLL: u8 = 3
+const SAYS_STARTS: u8 = 9
 const SAYS_ACTION: u8 = 10
 const SAYS_RESPONSE: u8 = 11
 const SAYS_BEGUN: u8 = 12

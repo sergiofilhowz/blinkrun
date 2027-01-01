@@ -4,12 +4,22 @@ import web
 // be left. All other pages stand as well, and the app goes on.
 
 // `web` calls this with the token that the page was given: the line to the app.
-fn ask_app(line: u64, kind: web::DialogKind, message: String, value: String) web::DialogAnswer {
+fn ask_app(
+    line: u64,
+    kind: web::DialogKind,
+    message: String,
+    value: String,
+    earlier: []web::PageEvent,
+) web::DialogAnswer {
+    let view: u32 = whose_turn(line)
+    for event in earlier {
+        tell_event(line, view, event)
+    }
     if kind == web::DialogKind.BeforeUnload {
         // A web view asks nobody.
         return web::DialogAnswer{ accept: true, .. }
     }
-    var note: Note = Note.new(SAYS_DIALOG, 0)
+    var note: Note = Note.new(SAYS_DIALOG, view)
     match kind {
         web::DialogKind.Alert => note->byte(0)
         web::DialogKind.Confirm => note->byte(1)

@@ -73,7 +73,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
     /// Px that are made when it is drawn: red, green, blue and the opacity that they are multiplied by.
     convenience init(width: Int, height: Int, space: CGColorSpace, made: @escaping () -> Data) { self.init(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(made), decode: nil, shouldInterpolate: true, intent: .defaultIntent)! }
     /// What the painter has under a number, for this picture alone.
-    init(painted number: UInt32, width: Int, height: Int) {
+    @_spi(Modules) public init(painted number: UInt32, width: Int, height: Int) {
         (self.width, self.height, bytesPerRow, kind, encoded) = (width, height, PixelKind.painted.row(width), .painted, nil)
         (isMask, shouldInterpolate, renderingIntent, self.number, isThere) = (false, true, .defaultIntent, number, true)
     }

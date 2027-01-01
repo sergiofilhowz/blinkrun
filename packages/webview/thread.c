@@ -9,7 +9,7 @@ struct kv_pages {
   pthread_cond_t moved;
   int bell;
   bool begun, over, silent, has_answer;
-  uint32_t pictures;
+  uint32_t pictures, turn;
   uint8_t *said, *answer;
   size_t n_said, room, n_answer;
   void *line;
@@ -74,6 +74,10 @@ void kv_pages_begun(uint64_t pages) {
   pthread_cond_broadcast(&p->moved);
   pthread_mutex_unlock(&p->lock);
 }
+
+void kv_pages_turns(uint64_t pages, uint32_t view) { ((kv_pages *)(uintptr_t)pages)->turn = view; }
+
+uint32_t kv_pages_turn(uint64_t pages) { return ((kv_pages *)(uintptr_t)pages)->turn; }
 
 void kv_pages_free(uint64_t pages) {
   kv_pages *p = (kv_pages *)(uintptr_t)pages;

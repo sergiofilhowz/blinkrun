@@ -64,6 +64,14 @@ pub struct InitScript {
     pub only_on_top: bool = false,
 }
 
+// A name that an app listens to, in one of its worlds of scripts.
+pub struct AppHandler implements std::Equality {
+    pub name: String,
+    // The app has an answer to each message.
+    pub answers: bool = false,
+    pub world: u32 = 0,
+}
+
 // How a tab is. Every field can change later, with the function of its name.
 pub struct TabOptions {
     // How long the page may go on with its tasks before the outside has its turn, by the machine's
@@ -99,8 +107,8 @@ pub struct TabOptions {
     // The page is in a web view of an app, where it meets WebKit's ways and no Chromium's. Who
     // shows it is asked before every navigation, see given.kova.
     pub in_app: bool = false,
-    // The names of `window.webkit.messageHandlers`.
-    pub app_handlers: List<String> = List<String>.new(),
+    // What is in `window.webkit.messageHandlers`.
+    pub app_handlers: List<AppHandler> = List<AppHandler>.new(),
 }
 
 pub const MAIN_FRAME: u32 = 1
@@ -357,6 +365,16 @@ pub enum PageEvent {
         call: u32,
         args: jsvm::Value,
     },
+    // `webkit.messageHandlers.<name>.postMessage(value)`, the value as `tree_of` writes it. With a
+    // `call` the app answers, by `tab->answer`.
+    AppMessage {
+        frame: u32,
+        url: String,
+        world: u32,
+        name: String,
+        call: u32,
+        value: List<u8>,
+    },
     WorkerStarted {
         frame: u32,
         worker: u32,
@@ -382,10 +400,12 @@ pub struct DialogAnswer {
 }
 
 // Asks the outside while the script waits: `page.ask`, with `page.ask_token` as the first argument.
-pub type AskFn = fn(u64, DialogKind, String, String) DialogAnswer
+// In a web view of an app it also gets what the page has told of and nobody has taken, so that the
+// app hears of it all in its order.
+pub type AskFn = fn(u64, DialogKind, String, String, []PageEvent) DialogAnswer
 
 // Nobody listens: dialogs are dismissed, and leaving is allowed.
-pub fn ask_nobody(_: u64, kind: DialogKind, _: String, _: String) DialogAnswer {
+pub fn ask_nobody(_: u64, kind: DialogKind, _: String, _: String, _: []PageEvent) DialogAnswer {
     return DialogAnswer{ accept: kind == DialogKind.BeforeUnload, .. }
 }
 

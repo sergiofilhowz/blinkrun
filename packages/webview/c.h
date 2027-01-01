@@ -29,6 +29,9 @@ typedef void (*kv_has_line)(void *line);
 void kv_pages_start(uint64_t pages, kv_has_line nobody, void *line);
 void kv_pages_begun(uint64_t pages);
 void kv_pages_free(uint64_t pages);
+// Whose turn it is among the pages; only their own thread asks.
+void kv_pages_turns(uint64_t pages, uint32_t view);
+uint32_t kv_pages_turn(uint64_t pages);
 
 // A descriptor that can be read from while something waits for the app.
 int32_t kv_pages_bell(uint64_t pages);

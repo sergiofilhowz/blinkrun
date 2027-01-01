@@ -157,15 +157,35 @@ fn say(pages: u64, notes: []u8, pictures: u32) {
     c::kv_pages_say(pages, notes, notes.len(), pictures)
 }
 
+fn say_note(pages: u64, note: Note) {
+    say(pages, note.framed(), 0)
+}
+
+// With its length before it.
+fn (note: Note).framed() List<u8> {
+    var out = List<u8>.from(u32.to_little_endian(u32(note.bytes.len())))
+    out->append(note.bytes)
+    return out
+}
+
 // Asks the app, and stands still until it has answered; empty when nobody does.
 #c(never_blocks)
 fn ask(pages: u64, note: Note) List<u8> {
-    var out = List<u8>.from(u32.to_little_endian(u32(note.bytes.len())))
-    out->append(note.bytes)
-    say(pages, out, 0)
+    say(pages, note.framed(), 0)
     var answer = List<u8>.filled(c::kv_pages_answered(pages), 0)
     c::kv_pages_take_answer(pages, mut answer, answer.len())
     return answer
+}
+
+// Whose turn it is among the pages.
+#c(never_blocks)
+fn turns(pages: u64, view: u32) {
+    c::kv_pages_turns(pages, view)
+}
+
+#c(never_blocks)
+fn whose_turn(pages: u64) u32 {
+    return c::kv_pages_turn(pages)
 }
 
 #c(never_blocks)

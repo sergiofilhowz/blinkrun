@@ -433,9 +433,7 @@ fn (p: mut Page)->lets_leave(vm: mut jsvm::Vm) bool {
     if !asked || !p.input.was_touched() {
         return true
     }
-    let ask: AskFn = p.ask
-    let answer: DialogAnswer = ask(p.ask_token, DialogKind.BeforeUnload, "", "")
-    return answer.accept
+    return p->put_question(DialogKind.BeforeUnload, "", "").accept
 }
 
 // ---- the answer --------------------------------------------------------------------------------------------------------------

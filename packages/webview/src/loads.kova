@@ -157,7 +157,7 @@ fn (e: mut Engine)->ask_before(store: u32, id: u32) {
     let request: web::FetchRequest = flight.request.clone()
     let view: u32 = flight.view
     let question: u32 = e->ask_question(Question.Action{ store: store, id: id })
-    e->tell_action(question, view, request, request.ask.url.href())
+    e.tell_action(question, view, request, request.ask.url.href())
 }
 
 fn cause_number(cause: web::NavigationCause) u8 {
@@ -170,23 +170,14 @@ fn cause_number(cause: web::NavigationCause) u8 {
     }
 }
 
-fn (e: mut Engine)->tell_action(
-    question: u32,
-    view: u32,
-    request: web::FetchRequest,
-    address: String,
-) {
-    let it: ?mut View = mut e.views->get(view)
+fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest, address: String) {
+    let it: ?View = e.views.get(view)
     if it == null {
         return
     }
     var note: Note = Note.new(SAYS_ACTION, view)
     note->word(question)
-    if request.frame == web::MAIN_FRAME {
-        note->word(it->number_of(request.id))
-    } else {
-        note->word(0)
-    }
+    note->word(request.id)
     note->byte(cause_number(request.cause))
     note->word(request.frame)
     note->text(address)
@@ -225,6 +216,13 @@ fn (e: mut Engine)->decide(r: mut Reader) {
         Question.Action => e->decide_action(question.store, question.id, is_yes)
         Question.Redirect => {
             if is_yes {
+                let flight: ?Flight = e.flight(question.store, question.id)
+                if flight != null && flight.frame == web::MAIN_FRAME {
+                    var note: Note = Note.new(SAYS_MOVED, flight.view)
+                    note->word(question.id)
+                    note->text(question.request.url.href())
+                    e.say_note(note)
+                }
                 e->send(question.store, question.id, own question.request)
             } else {
                 e->break_off(question.store, question.id, "net::ERR_ABORTED")
@@ -267,12 +265,9 @@ fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool) {
             return false
         }
         if frame == web::MAIN_FRAME {
-            let at: ?usize = v.trip_at(id)
-            if at != null {
-                v.trips[at].has_begun = true
-                v->tell_state()
-                v->tell_trip(SAYS_BEGUN, v.trips[at].number)
-            }
+            var note: Note = Note.new(SAYS_BEGUN, v.id)
+            note->word(id)
+            v.say(note)
         }
         return v.tab->go_on(frame, id)
     })
@@ -301,6 +296,7 @@ fn (e: mut Engine)->in_page(id: u32, work: fn(mut View) bool) bool {
         return false
     }
     store->lend(mut view.tab, mut e.machine)
+    turns(e.line.pages, id)
     let done: bool = work(mut view)
     view->look_around()
     store->take_back(mut view.tab, mut e.machine)
@@ -595,7 +591,7 @@ fn (e: mut Engine)->hear_head(
             let question: u32 = e->ask_question(
                 Question.Redirect{ store: store, id: id, request: own step.request },
             )
-            e->tell_action(question, view, request, address)
+            e.tell_action(question, view, request, address)
         }
         fetch::Step.Answer => {
             let is_whole: bool = step.answer.body != null

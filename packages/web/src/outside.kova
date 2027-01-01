@@ -45,17 +45,20 @@ fn (p: mut Page)->call_internal_outside(
     if internal != INTERNAL_OUTSIDE {
         return jsvm::UNDEFINED
     }
-    let given: jsvm::Value = vm->array(vm.args_from(args, 0))
-    return p->call_outside(mut vm, vm.text(vm.function_data(vm.callee(args))), given)
-}
-
-fn (p: mut Page)->call_outside(vm: mut jsvm::Vm, name: String, given: jsvm::Value) jsvm::Value {
     let promise: jsvm::Value = vm->promise()
     let id: u32 = p.outside.next_call
     p.outside.next_call += 1
     p.outside.calls->push(OutsideCall{ id: id, promise: promise })
+    let given: jsvm::Value = vm->array(vm.args_from(args, 0))
     p.told->push(given)
-    p.events->push(PageEvent.Called{ frame: p.frame, name: name.clone(), call: id, args: given })
+    p.events->push(
+        PageEvent.Called{
+            frame: p.frame,
+            name: vm.text(vm.function_data(vm.callee(args))),
+            call: id,
+            args: given,
+        },
+    )
     return promise
 }
 

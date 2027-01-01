@@ -230,12 +230,12 @@ fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
         return
     }
     store->lend(mut view.tab, mut e.machine)
+    turns(e.line.pages, id)
     view->turn(e.template)
     store->take_back(mut view.tab, mut e.machine)
     let letters: List<web::Letter> = store.shared->take_mail()
     let store_id: u32 = view.store
-    // What it has said goes before what comes of its wishes.
-    let out: List<u8> = mem::replace(mut view.out, List<u8>.new())
+    let tiles: ?Note = mem::replace(mut view.tiles, null)
     let moved: List<Moved> = mem::replace(mut view.moved, List<Moved>.new())
     var asked: List<web::IoRequest> = mem::replace(mut view.asked, List<web::IoRequest>.new())
     let is_closed: bool = view.is_closed
@@ -253,7 +253,9 @@ fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
     if !is_closed {
         e.views->put(id, own view)
     }
-    e.say(own out, own moved, cpu)
+    if tiles != null {
+        e.show(tiles, own moved, cpu)
+    }
     for let wish = asked->pop_first() {
         e->ask_outside(store_id, id, own wish)
     }
@@ -263,22 +265,18 @@ fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
 }
 
 // Pictures go ahead of the words that speak of them.
-fn (e: Engine).say(out: own List<u8>, moved: own List<Moved>, cpu: std::Cpu) {
+fn (e: Engine).show(tiles: Note, moved: own List<Moved>, cpu: std::Cpu) {
     let count: u32 = u32(moved.len())
     for let one = moved->pop_first() {
         if e.line.pictures.send(own one, cpu).error != null {
             return
         }
     }
-    if out.len() > 0 {
-        say(e.line.pages, out, count)
-    }
+    say(e.line.pages, tiles.framed(), count)
 }
 
 fn (e: Engine).say_note(note: Note) {
-    var out = List<u8>.from(u32.to_little_endian(u32(note.bytes.len())))
-    out->append(note.bytes)
-    say(e.line.pages, out, 0)
+    say_note(e.line.pages, note)
 }
 
 // ---- from the app ------------------------------------------------------------------------------
@@ -351,14 +349,12 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             inbox: List<List<u8>>.new(),
             inbound: List<web::IoEvent>.new(),
             letters: List<web::Letter>.new(),
-            out: List<u8>.new(),
+            pages: e.line.pages,
             moved: List<Moved>.new(),
+            tiles: null,
             asked: List<web::IoRequest>.new(),
             schemes: own schemes,
-            replies: List<String>.new(),
             calls: List<Call>.new(),
-            trips: List<Trip>.new(),
-            next_trip: OWN_TRIPS,
             extra: Map<u32, List<String>>.new(),
             tiling: web::Tiling.new(FIRST_PICTURE | (id << 20)),
             seen: web::Rect{ x: 0, y: 0, width: 0, height: 0 },
@@ -366,8 +362,12 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             screen_scale: scale,
             is_opaque: is_opaque,
             said: Said{ .. },
+            journey: List<web::JourneyStop>.new(),
+            at_stop: 0,
             titles: Map<u32, String>.new(),
-            wants_frame_at: 0,
+            at: web::Point{ x: 0, y: 0 },
+            focus: 0,
+            is_by_finger: false,
             is_closed: false,
         },
     )

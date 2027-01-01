@@ -2315,8 +2315,17 @@ static const uint8_t modules_VideoToolbox_VideoToolbox_swift[] = {
 static const uint8_t modules_WebKit_Pages_swift[] = {
 #embed "../../ios/modules/WebKit/Pages.swift"
 };
+static const uint8_t modules_WebKit_Showing_swift[] = {
+#embed "../../ios/modules/WebKit/Showing.swift"
+};
 static const uint8_t modules_WebKit_WebKit_swift[] = {
 #embed "../../ios/modules/WebKit/WebKit.swift"
+};
+static const uint8_t modules_WebKit_WebView_swift[] = {
+#embed "../../ios/modules/WebKit/WebView.swift"
+};
+static const uint8_t modules_WebKit_Wire_swift[] = {
+#embed "../../ios/modules/WebKit/Wire.swift"
 };
 static const uint8_t modules_WebRTC_WebRTC_swift[] = {
 #embed "../../ios/modules/WebRTC/WebRTC.swift"
@@ -3143,7 +3152,10 @@ static const struct {
     {"modules/UserNotifications/UserNotifications.swift", modules_UserNotifications_UserNotifications_swift, sizeof modules_UserNotifications_UserNotifications_swift},
     {"modules/VideoToolbox/VideoToolbox.swift", modules_VideoToolbox_VideoToolbox_swift, sizeof modules_VideoToolbox_VideoToolbox_swift},
     {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift},
+    {"modules/WebKit/Showing.swift", modules_WebKit_Showing_swift, sizeof modules_WebKit_Showing_swift},
     {"modules/WebKit/WebKit.swift", modules_WebKit_WebKit_swift, sizeof modules_WebKit_WebKit_swift},
+    {"modules/WebKit/WebView.swift", modules_WebKit_WebView_swift, sizeof modules_WebKit_WebView_swift},
+    {"modules/WebKit/Wire.swift", modules_WebKit_Wire_swift, sizeof modules_WebKit_Wire_swift},
     {"modules/WebRTC/WebRTC.swift", modules_WebRTC_WebRTC_swift, sizeof modules_WebRTC_WebRTC_swift},
     {"modules/WidgetKit/Views.swift", modules_WidgetKit_Views_swift, sizeof modules_WidgetKit_Views_swift},
     {"modules/WidgetKit/Widgets.swift", modules_WidgetKit_Widgets_swift, sizeof modules_WidgetKit_Widgets_swift},

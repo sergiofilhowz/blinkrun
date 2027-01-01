@@ -1,8 +1,10 @@
+import dom::names
 import layout
 import net::chromium
 import net::fetch
 import net::headers
 import net::url
+import std
 import std::math
 
 // A page in a web view of an app: documents that the app has itself, its word before every
@@ -185,6 +187,77 @@ pub fn (t: mut Tab)->stop() {
 // Whether the history has a step so many from the one the tab is at.
 pub fn (p: Page).leads(delta: i32) bool {
     return p.trail.step_at(delta) != null
+}
+
+// A place in the history of a tab.
+pub struct JourneyStop implements std::Equality {
+    pub item: u32,
+    // Entries of one document have one number.
+    pub document: u32,
+    pub url: String,
+}
+
+// All of them, the oldest first, as a browser lists them: by what the top frame shows.
+pub fn (p: Page).journey() List<JourneyStop> {
+    var out = List<JourneyStop>.new()
+    for step in p.trail.steps {
+        let item: u32 = step.item_of(p.frame)
+        let at: ?usize = p.history.find(item)
+        if at != null {
+            let entry: HistoryEntry = p.history.entries[at]
+            out->push(
+                JourneyStop{
+                    item: item,
+                    document: entry.document,
+                    url: entry.address.href().clone(),
+                },
+            )
+        }
+    }
+    return out
+}
+
+// Which of them is shown.
+pub fn (p: Page).journey_at() usize {
+    return p.trail.at
+}
+
+// What a field wants of the phone's keyboard.
+pub struct FieldAsks {
+    // The type of an input, "textarea", or "" for other content that can be edited.
+    pub kind: String,
+    pub mode: String,
+    pub enter: String,
+    pub capitals: String,
+    pub corrects: bool,
+    pub has_text: bool,
+    // In the page.
+    pub box: Rect,
+}
+
+pub fn (p: Page).field_asks(node: u32) FieldAsks {
+    var kind: String = ""
+    var has_text: bool = true
+    if p.is_text_area(node) {
+        kind = "textarea"
+        has_text = p.field_value(node).len() > 0
+    } else if p.is_input(node) {
+        kind = p.input_kind(node).type_name()
+        has_text = p.field_value(node).len() > 0
+    }
+    let at: Point = p.scroll_offset(p.document)
+    var box: Rect = p.rect(node)
+    box.x += at.x
+    box.y += at.y
+    return FieldAsks{
+        kind: own kind,
+        mode: lower_ascii(p.dom.attribute(node, names::INPUTMODE) ?? ""),
+        enter: lower_ascii(p.dom.attribute(node, names::ENTERKEYHINT) ?? ""),
+        capitals: lower_ascii(p.dom.attribute(node, names::AUTOCAPITALIZE) ?? ""),
+        corrects: lower_ascii(p.dom.attribute(node, names::AUTOCORRECT) ?? "") != "off",
+        has_text: has_text,
+        box: box,
+    }
 }
 
 // The smallest and the largest scale that the page lets itself be shown at.
