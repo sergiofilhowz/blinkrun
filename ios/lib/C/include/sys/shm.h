@@ -5,7 +5,7 @@
 #define SHMLBA 4096
 typedef unsigned short shmatt_t;
 #pragma pack(push, 4)
-struct shmid_ds {
+struct __shmid_ds_new {
     struct ipc_perm shm_perm;
     size_t shm_segsz;
     pid_t shm_lpid;
@@ -18,6 +18,7 @@ struct shmid_ds {
 };
 #pragma pack(pop)
 void *shmat(int, const void *, int);
-int shmctl(int, int, struct shmid_ds *);
+#define shmid_ds __shmid_ds_new
+int shmctl(int, int, struct __shmid_ds_new *);
 int shmdt(const void *);
 int shmget(key_t, size_t, int);

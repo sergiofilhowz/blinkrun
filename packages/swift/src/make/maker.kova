@@ -153,6 +153,10 @@ pub struct Maker {
     // Fields that the `init` of a frame has set
     set: Set<u64>,
     ends: List<End>,
+    // Values that aren't copied: where they are, which were taken, and with a `break`
+    spots: List<Spot>,
+    gone: List<u32>,
+    left: List<Left>,
     top: u32,
     pads: List<u32>,
     placed: List<u32>,
@@ -298,6 +302,9 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         binds: Map<u64, Bind>.new(),
         set: Set<u64>.new(),
         ends: List<End>.new(),
+        spots: List<Spot>.new(),
+        gone: List<u32>.new(),
+        left: List<Left>.new(),
         top: 0,
         pads: List<u32>.new(),
         placed: List<u32>.new(),
@@ -478,7 +485,8 @@ fn (m: mut Maker)->reveal(type: u32) u32 {
             if m.w.types.kind(base) == lang::Kd.Any {
                 return m->reveal(m.w->bound_member(base, name))
             }
-            return m->reveal(m.w->member_type(base, name, lang::NO_GENERICS))
+            let asker: u32 = m.w->asker_of(type, lang::NO_GENERICS)
+            return m->reveal(m.w->member_asked(base, name, lang::NO_GENERICS, asker))
         }
         lang::Kd.Meta, lang::Kd.Inout, lang::Kd.Each => {
             let of: u32 = m->reveal(t.a)

@@ -6,19 +6,17 @@ public typealias time_t = Int
 public typealias suseconds_t = Int32
 public typealias useconds_t = UInt32
 public typealias clock_t = UInt
-public struct timespec: Sendable {
+@_foreign public struct timespec: Sendable {
     public var tv_sec: Int, tv_nsec: Int
     public init() { (tv_sec, tv_nsec) = (0, 0) }
     public init(tv_sec: Int, tv_nsec: Int) { (self.tv_sec, self.tv_nsec) = (tv_sec, tv_nsec) }
 }
-public struct timeval: Sendable {
+@_foreign @_layout(16, 8) public struct timeval: Sendable {
     public var tv_sec: Int, tv_usec: suseconds_t
-    /// C's structure ends where the next one would begin.
-    private var pad: Int32 = 0
     public init() { (tv_sec, tv_usec) = (0, 0) }
     public init(tv_sec: Int, tv_usec: suseconds_t) { (self.tv_sec, self.tv_usec) = (tv_sec, tv_usec) }
 }
-public struct clockid_t: RawRepresentable, Hashable, Sendable {
+@_foreign public struct clockid_t: RawRepresentable, Hashable, Sendable {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
     public init(_ rawValue: UInt32) { self.rawValue = rawValue }

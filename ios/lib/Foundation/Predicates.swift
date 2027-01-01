@@ -1,0 +1,458 @@
+// Conditions in words, `label BEGINSWITH 'a' AND size > %d`: read, asked of objects by the names of their properties, and written
+// down again as Apple's are.
+
+open class NSExpression: NSObject, @unchecked Sendable {
+    public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, subquery = 13, aggregate = 14, anyKey, block = 19, conditional }
+    indirect enum Own { case constant(Any?), object, variable(String), path(NSExpression?, String), list([NSExpression]), sum(String, NSExpression, NSExpression), item(NSExpression, NSExpression), called(String, [NSExpression]), block((Any?, [Any], NSMutableDictionary?) -> Any, [NSExpression]?) }
+    let own: Own
+    init(_ o: Own) { own = o; super.init() }
+    public convenience init(forConstantValue v: Any?) { self.init(.constant(v)) }
+    public convenience init(forKeyPath p: String) { self.init(.path(nil, p)) }
+    public convenience init(forVariable v: String) { self.init(.variable(v)) }
+    public convenience init(forAggregate all: [Any]) { self.init(.list(all.map { $0 as? NSExpression ?? NSExpression(forConstantValue: $0) })) }
+    public convenience init(block: @escaping (Any?, [Any], NSMutableDictionary?) -> Any, arguments: [NSExpression]?) { self.init(.block(block, arguments)) }
+    public convenience init(format: String, _ with: CVarArg...) { self.init(format: format, argumentArray: with) }
+    public convenience init(format: String, argumentArray: [Any]) { var r = _Reader(format, argumentArray); let e = r.sums(); r.end(); self.init(e.own) }
+    public class func expressionForEvaluatedObject() -> NSExpression { NSExpression(.object) }
+
+    open var expressionType: ExpressionType {
+        switch own { case .constant: .constantValue; case .object: .evaluatedObject; case .variable: .variable; case .path: .keyPath; case .list: .aggregate; case .block: .block; default: .function }
+    }
+    open var constantValue: Any? { if case .constant(let v) = own { return v }; return nil }
+    open var keyPath: String { if case .path(nil, let p) = own { return p }; return "" }
+    open var variable: String { if case .variable(let v) = own { return v }; return "" }
+    open var collection: Any { if case .list(let all) = own { return all }; return [] }
+    open func expressionValue(with object: Any?, context: NSMutableDictionary?) -> Any? { value(object, context as? [String: Any]) }
+
+    func value(_ object: Any?, _ bound: [String: Any]?) -> Any? {
+        switch own {
+        case .constant(let v): return v is NSNull ? nil : v
+        case .object: return object
+        case .variable(let v):
+            guard let found = bound?[v] else { fatalError("Can't get value for '\(v)' in bindings") }
+            return found
+        case .path(let of, let p): return Self.follow(of.map { $0.value(object, bound) } ?? object, p)
+        case .list(let all): return all.map { $0.value(object, bound) ?? NSNull() }
+        case .sum(let sign, let a, let b):
+            let (l, r) = (a.value(object, bound), b.value(object, bound))
+            if let x = l as? Int, let y = r as? Int, let whole = ["+": x + y, "-": x - y, "*": x * y][sign] { return whole }
+            guard let x = _Judge.number(l), let y = _Judge.number(r) else { return nil }
+            switch sign { case "+": return x + y; case "-": return x - y; case "*": return x * y; case "/": return x / y; default: return pow(x, y) }
+        case .item(let of, let at):
+            let from = of.value(object, bound), key = at.value(object, bound)
+            if !(from is NSDictionary), let all = _Judge.list(from) {
+                if let word = key as? String { return word == "FIRST" ? all.first : word == "LAST" ? all.last : word == "SIZE" ? all.count : nil }
+                guard let i = _Judge.number(key), i >= 0, Int(i) < all.count else { return nil }
+                return all[Int(i)]
+            }
+            return (key as? String).flatMap { Self.follow(from, $0) }
+        case .called(let name, let with):
+            let given = with.map { $0.value(object, bound) }, all = given.first.flatMap { _Judge.list($0) } ?? given.compactMap { $0 }
+            let numbers = all.compactMap { _Judge.number($0) }, one = given.first.flatMap { _Judge.number($0) } ?? 0
+            switch name {
+            case "count": return all.count
+            case "sum": return numbers.reduce(0, +)
+            case "average": return numbers.isEmpty ? nil : numbers.reduce(0, +) / Double(numbers.count)
+            case "min": return numbers.min()
+            case "max": return numbers.max()
+            case "abs": return abs(one)
+            case "ceiling": return one.rounded(.up)
+            case "floor": return one.rounded(.down)
+            case "trunc": return one.rounded(.towardZero)
+            case "sqrt": return one.squareRoot()
+            case "ln": return log(one)
+            case "log": return log10(one)
+            case "exp": return exp(one)
+            case "uppercase": return (given.first as? String)?.uppercased()
+            case "lowercase": return (given.first as? String)?.lowercased()
+            case "length": return (given.first as? String)?.utf16.count
+            case "now": return Date()
+            default: fatalError("the function \(name) of a predicate isn't here yet")
+            }
+        case .block(let f, let with): return f(object, (with ?? []).map { $0.value(object, bound) ?? NSNull() }, nil)
+        }
+    }
+    /// A path from something: of each thing in it when that is a list.
+    private static func follow(_ from: Any?, _ path: String) -> Any? {
+        var now = from, words = path.split(separator: ".").map(String.init)[...]
+        while let word = words.popFirst() {
+            if word == "@count" { return _Judge.list(now)?.count }
+            if word.hasPrefix("@") {
+                let all = (_Judge.list(now) ?? []).compactMap { words.isEmpty ? $0 : follow($0, words.joined(separator: ".")) }
+                return NSExpression(.called(["@avg": "average"][word] ?? String(word.dropFirst()), [NSExpression(.constant(all))])).value(nil, nil)
+            }
+            if !(now is NSDictionary), let all = _Judge.list(now) { now = all.map { follow($0, word) ?? NSNull() } } else { now = one(now, word) }
+            if now == nil { return nil }
+        }
+        return now
+    }
+    private static func one(_ of: Any?, _ key: String) -> Any? {
+        switch of {
+        case nil: return nil
+        case let d as [String: Any]: return d[key].flatMap { $0 is NSNull ? nil : $0 }
+        case let d as NSDictionary: return d.object(forKey: key).flatMap { $0 is NSNull ? nil : $0 }
+        case let o as NSObject: return o.value(forKey: key)
+        case let s as String where key == "length": return s.utf16.count
+        default: fatalError("[\(type(of: of!)) valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).")
+        }
+    }
+    open override var description: String {
+        switch own {
+        case .constant(let v): return Self.written(v)
+        case .object: return "SELF"
+        case .variable(let v): return "$\(v)"
+        case .path(let of, let p): return (of.map { "\($0)." } ?? "") + p
+        case .list(let all): return "{\(all.map(\.description).joined(separator: ", "))}"
+        case .sum(let sign, let a, let b):
+            func part(_ e: NSExpression) -> String { if case .sum = e.own { return "(\(e))" }; return "\(e)" }
+            return "\(part(a)) \(sign) \(part(b))"
+        case .item(let of, let at): return "\(of)[\(at)]"
+        case .called(let name, let with): return "\(name)(\(with.map(\.description).joined(separator: ", ")))"
+        case .block: return "BLOCK"
+        }
+    }
+    static func written(_ v: Any?) -> String {
+        switch v {
+        case nil: "nil"
+        case is NSNull: "nil"
+        case let s as String: "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        case let b as Bool: b ? "1" : "0"
+        case let d as Date: "CAST(\(d.timeIntervalSinceReferenceDate), \"NSDate\")"
+        default: _Judge.list(v).map { "{\($0.map { written($0) }.joined(separator: ", "))}" } ?? "\(v!)"
+        }
+    }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSExpression)?.description == description }
+    open override var hash: Int { description.hash }
+}
+
+open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
+    private let asked: ((Any?, [String: Any]?) -> Bool)?, always: Bool?, read: NSPredicate?
+    public init(value: Bool) { (asked, always, read) = (nil, value, nil); super.init() }
+    public init(block: @escaping @Sendable (Any?, [String: Any]?) -> Bool) { (asked, always, read) = (block, nil, nil); super.init() }
+    public convenience init(format: String, _ with: CVarArg...) { self.init(format: format, argumentArray: with) }
+    public init(format: String, argumentArray: [Any]?) { var r = _Reader(format, argumentArray ?? []); let p = r.any(); r.end(); (asked, always, read) = (nil, nil, p); super.init() }
+    override init() { (asked, always, read) = (nil, nil, nil); super.init() }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    /// What was read from a text, as what it is: a comparison, or several.
+    fileprivate var itself: NSPredicate { read?.itself ?? self }
+
+    open var predicateFormat: String { read?.predicateFormat ?? (always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? "BLOCKPREDICATE") }
+    open func evaluate(with object: Any?) -> Bool { evaluate(with: object, substitutionVariables: nil) }
+    open func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool { read?.evaluate(with: object, substitutionVariables: bound) ?? asked?(object, bound) ?? always ?? false }
+    open func withSubstitutionVariables(_ v: [String: Any]) -> Self { self }
+    open override var description: String { predicateFormat }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSPredicate).map { $0 === self || asked == nil && $0.predicateFormat == predicateFormat } ?? false }
+    open override var hash: Int { predicateFormat.hash }
+}
+open class NSCompoundPredicate: NSPredicate, @unchecked Sendable {
+    public enum LogicalType: UInt, Sendable { case not, and, or }
+    public let compoundPredicateType: LogicalType
+    private let parts: [NSPredicate]
+    open var subpredicates: [Any] { parts }
+    public init(type: LogicalType, subpredicates: [NSPredicate]) { (compoundPredicateType, parts) = (type, subpredicates); super.init() }
+    public convenience init(andPredicateWithSubpredicates all: [NSPredicate]) { self.init(type: .and, subpredicates: all) }
+    public convenience init(orPredicateWithSubpredicates all: [NSPredicate]) { self.init(type: .or, subpredicates: all) }
+    public convenience init(notPredicateWithSubpredicate one: NSPredicate) { self.init(type: .not, subpredicates: [one]) }
+    open override func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool {
+        switch compoundPredicateType {
+        case .not: !(parts.first?.evaluate(with: object, substitutionVariables: bound) ?? true)
+        case .and: parts.allSatisfy { $0.evaluate(with: object, substitutionVariables: bound) }
+        case .or: parts.contains { $0.evaluate(with: object, substitutionVariables: bound) }
+        }
+    }
+    open override var predicateFormat: String {
+        func one(_ p: NSPredicate) -> String {
+            guard let c = p.itself as? NSCompoundPredicate, c.compoundPredicateType == .not || c.parts.count > 1, c.compoundPredicateType != compoundPredicateType else { return p.predicateFormat }
+            return "(\(p.predicateFormat))"
+        }
+        if compoundPredicateType == .not { return "NOT \(parts.first.map(one) ?? "")" }
+        if parts.isEmpty { return compoundPredicateType == .and ? "TRUEPREDICATE" : "FALSEPREDICATE" }
+        return parts.map(one).joined(separator: compoundPredicateType == .and ? " AND " : " OR ")
+    }
+}
+open class NSComparisonPredicate: NSPredicate, @unchecked Sendable {
+    public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let caseInsensitive = Self(rawValue: 1), diacriticInsensitive = Self(rawValue: 2), normalized = Self(rawValue: 4) }
+    public enum Modifier: UInt, Sendable { case direct, all, any }
+    public enum Operator: UInt, Sendable { case lessThan, lessThanOrEqualTo, greaterThan, greaterThanOrEqualTo, equalTo, notEqualTo, matches, like, beginsWith, endsWith, `in`, customSelector, contains = 99, between }
+    public let leftExpression: NSExpression, rightExpression: NSExpression, comparisonPredicateModifier: Modifier, predicateOperatorType: Operator, options: Options
+    public init(leftExpression l: NSExpression, rightExpression r: NSExpression, modifier: Modifier, type: Operator, options: Options = []) {
+        (leftExpression, rightExpression, comparisonPredicateModifier, predicateOperatorType, self.options) = (l, r, modifier, type, options)
+        super.init()
+    }
+    open override func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool {
+        let a = leftExpression.value(object, bound), b = rightExpression.value(object, bound), judge = _Judge(how: predicateOperatorType, options: options)
+        switch comparisonPredicateModifier {
+        case .direct: return judge.holds(a, b)
+        case .all: return (_Judge.list(a) ?? []).allSatisfy { judge.holds($0, b) }
+        case .any: return (_Judge.list(a) ?? []).contains { judge.holds($0, b) }
+        }
+    }
+    static let signs: [Operator: String] = [.lessThan: "<", .lessThanOrEqualTo: "<=", .greaterThan: ">", .greaterThanOrEqualTo: ">=", .equalTo: "==", .notEqualTo: "!=", .matches: "MATCHES", .like: "LIKE", .beginsWith: "BEGINSWITH", .endsWith: "ENDSWITH", .in: "IN", .contains: "CONTAINS", .between: "BETWEEN"]
+    open override var predicateFormat: String {
+        let marks = (options.contains(.caseInsensitive) ? "c" : "") + (options.contains(.diacriticInsensitive) ? "d" : "") + (options.contains(.normalized) ? "n" : "")
+        let who = [Modifier.all: "ALL ", .any: "ANY "][comparisonPredicateModifier] ?? ""
+        return "\(who)\(leftExpression) \(Self.signs[predicateOperatorType] ?? "?")\(marks.isEmpty ? "" : "[\(marks)]") \(rightExpression)"
+    }
+}
+
+/// How two things compare.
+struct _Judge {
+    let how: NSComparisonPredicate.Operator, options: NSComparisonPredicate.Options
+    static func number(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue ?? (v as? String).flatMap { Double($0) } }
+    static func list(_ v: Any?) -> [Any]? {
+        switch v {
+        case let a as [Any]: a
+        case let a as NSArray: a.map { $0 }
+        case let s as NSSet: s.allObjects
+        case let s as Set<AnyHashable>: s.map { $0.base }
+        case let d as NSDictionary: d.allValues
+        default: nil
+        }
+    }
+    private func text(_ v: Any?) -> String? {
+        guard var s = v as? String ?? (v as? NSNumber)?.stringValue else { return nil }
+        if options.contains(.diacriticInsensitive) { s = s.folding(options: .diacriticInsensitive, locale: nil) }
+        return options.contains(.caseInsensitive) ? s.lowercased() : s
+    }
+    private func order(_ a: Any?, _ b: Any?) -> Int? {
+        if let x = a as? String, let y = b as? String { let (x, y) = (text(x)!, text(y)!); return x == y ? 0 : x < y ? -1 : 1 }
+        if let x = a as? Date, let y = b as? Date { return x == y ? 0 : x < y ? -1 : 1 }
+        if a is NSNumber || b is NSNumber, let x = Self.number(a), let y = Self.number(b) { return x == y ? 0 : x < y ? -1 : 1 }
+        return nil
+    }
+    private func same(_ a: Any?, _ b: Any?) -> Bool {
+        if a == nil || b == nil || a is NSNull || b is NSNull { return (a == nil || a is NSNull) && (b == nil || b is NSNull) }
+        if let o = order(a, b) { return o == 0 }
+        if let x = Self.list(a), let y = Self.list(b) { return x.count == y.count && zip(x, y).allSatisfy { same($0, $1) } }
+        if let x = a as? AnyHashable, let y = b as? AnyHashable { return x == y }
+        return (a as AnyObject) === (b as AnyObject)
+    }
+    func holds(_ a: Any?, _ b: Any?) -> Bool {
+        switch how {
+        case .equalTo: return same(a, b)
+        case .notEqualTo: return !same(a, b)
+        case .lessThan: return order(a, b).map { $0 < 0 } ?? false
+        case .lessThanOrEqualTo: return order(a, b).map { $0 <= 0 } ?? false
+        case .greaterThan: return order(a, b).map { $0 > 0 } ?? false
+        case .greaterThanOrEqualTo: return order(a, b).map { $0 >= 0 } ?? false
+        case .between: return Self.list(b).map { $0.count == 2 && (order(a, $0[0]) ?? -1) >= 0 && (order(a, $0[1]) ?? 1) <= 0 } ?? false
+        case .in:
+            if let all = Self.list(b) { return all.contains { same(a, $0) } }
+            guard let x = text(a), let y = text(b) else { return false }
+            return !x.isEmpty && y.contains(x)
+        case .contains:
+            if let all = Self.list(a) { return all.contains { same($0, b) } }
+            guard let x = text(a), let y = text(b) else { return false }
+            return !y.isEmpty && x.contains(y)
+        case .beginsWith: if let x = text(a), let y = text(b) { return !y.isEmpty && x.hasPrefix(y) }; return false
+        case .endsWith: if let x = text(a), let y = text(b) { return !y.isEmpty && x.hasSuffix(y) }; return false
+        case .like, .matches:
+            guard let x = a as? String, var p = b as? String else { return false }
+            if how == .like { p = p.map { $0 == "*" ? "(?s:.*)" : $0 == "?" ? "(?s:.)" : NSRegularExpression.escapedPattern(for: String($0)) }.joined() }
+            let s = options.contains(.diacriticInsensitive) ? x.folding(options: .diacriticInsensitive, locale: nil) : x
+            guard let r = try? NSRegularExpression(pattern: "(?:\(p))\\z", options: options.contains(.caseInsensitive) ? .caseInsensitive : []) else { fatalError("Can't do regex matching, reason: (Can't open pattern \(p))") }
+            return r.firstMatch(in: s, options: .anchored, range: NSRange(location: 0, length: s.utf16.count)) != nil
+        case .customSelector: return false
+        }
+    }
+}
+
+/// Reads a condition.
+struct _Reader {
+    private enum Word: Equatable { case name(String), text(String), number(Double, Bool), sign(String), hole(String), variable(String), end }
+    private var words: [Word] = [], at = 0, given: [Any], used = 0
+    private let whole: String
+    init(_ s: String, _ g: [Any]) { (whole, given) = (s, g); split() }
+    private func wrong() -> Never { fatalError("Unable to parse the format string \"\(whole)\"") }
+    private mutating func split() {
+        let c = Array(whole)
+        var i = 0
+        func isName(_ x: Character) -> Bool { x.isLetter || x.isNumber || x == "_" }
+        while i < c.count {
+            let x = c[i]
+            if x.isWhitespace { i += 1; continue }
+            if x == "\"" || x == "'" {
+                var s = ""
+                i += 1
+                while i < c.count, c[i] != x {
+                    if c[i] == "\\", i + 1 < c.count { i += 1; s.append(["n": "\n", "t": "\t", "r": "\r"][c[i]] ?? c[i]) } else { s.append(c[i]) }
+                    i += 1
+                }
+                if i == c.count { wrong() }
+                i += 1
+                words.append(.text(s))
+            } else if x.isNumber {
+                var s = ""
+                while i < c.count, c[i].isNumber || c[i] == "." || c[i] == "e" || c[i] == "E" || ((c[i] == "-" || c[i] == "+") && (s.last == "e" || s.last == "E")) { s.append(c[i]); i += 1 }
+                guard let v = Double(s) else { wrong() }
+                words.append(.number(v, !s.contains { ".eE".contains($0) }))
+            } else if x == "%" {
+                var s = ""
+                i += 1
+                while i < c.count, "lhqztj0123456789.".contains(c[i]) { s.append(c[i]); i += 1 }
+                if i == c.count { wrong() }
+                s.append(c[i])
+                i += 1
+                words.append(.hole(s))
+            } else if x == "$" {
+                var s = ""
+                i += 1
+                while i < c.count, isName(c[i]) { s.append(c[i]); i += 1 }
+                words.append(.variable(s))
+            } else if isName(x) || x == "@" || x == "#" {
+                // A name after `#` is no word of the language.
+                var s = x == "#" ? "" : String(x)
+                i += 1
+                while i < c.count, isName(c[i]) { s.append(c[i]); i += 1 }
+                words.append(.name(x == "#" ? "\u{0}" + s : s))
+            } else {
+                let two = i + 1 < c.count ? String(c[i...i + 1]) : ""
+                if ["==", "!=", "<>", "<=", "=<", ">=", "=>", "&&", "||", "**", ":="].contains(two) { words.append(.sign(two)); i += 2 } else { words.append(.sign(String(x))); i += 1 }
+            }
+        }
+        words.append(.end)
+    }
+    private func isWord(_ s: String) -> Bool { if case .name(let n) = words[at] { return n.uppercased() == s }; return false }
+    private mutating func take(word s: String) -> Bool { if isWord(s) { at += 1; return true }; return false }
+    private mutating func take(_ s: String) -> Bool { if words[at] == .sign(s) { at += 1; return true }; return false }
+    mutating func end() { if words[at] != .end { wrong() } }
+
+    mutating func any() -> NSPredicate {
+        var all = [both()]
+        while take(word: "OR") || take("||") { all.append(both()) }
+        return all.count == 1 ? all[0] : NSCompoundPredicate(orPredicateWithSubpredicates: all)
+    }
+    private mutating func both() -> NSPredicate {
+        var all = [one()]
+        while take(word: "AND") || take("&&") { all.append(one()) }
+        return all.count == 1 ? all[0] : NSCompoundPredicate(andPredicateWithSubpredicates: all)
+    }
+    private mutating func one() -> NSPredicate {
+        if take(word: "NOT") || take("!") { return NSCompoundPredicate(notPredicateWithSubpredicate: one()) }
+        if take(word: "TRUEPREDICATE") { return NSPredicate(value: true) }
+        if take(word: "FALSEPREDICATE") { return NSPredicate(value: false) }
+        if case .hole("@") = words[at], used < given.count, let p = given[used] as? NSPredicate { at += 1; used += 1; return p }
+        if words[at] == .sign("(") {
+            // A condition, or a sum that is compared with something
+            var deep = 0, j = at, isSum = false
+            repeat {
+                if words[j] == .sign("(") { deep += 1 } else if words[j] == .sign(")") { deep -= 1 } else if words[j] == .end { wrong() }
+                j += 1
+            } while deep > 0
+            switch words[j] {
+            case .sign(let s): isSum = !["&&", "||", ")", ","].contains(s)
+            case .name(let n): isSum = !["AND", "OR"].contains(n.uppercased())
+            default: break
+            }
+            if !isSum { at += 1; let p = any(); if !take(")") { wrong() }; return p }
+        }
+        return comparison()
+    }
+    private mutating func comparison() -> NSPredicate {
+        var modifier = NSComparisonPredicate.Modifier.direct, none = false
+        if take(word: "ANY") || take(word: "SOME") { modifier = .any } else if take(word: "ALL") { modifier = .all } else if take(word: "NONE") { (modifier, none) = (.any, true) }
+        let left = sums(), how: NSComparisonPredicate.Operator
+        switch words[at] {
+        case .sign(let s):
+            guard let h: NSComparisonPredicate.Operator = ["=": .equalTo, "==": .equalTo, "!=": .notEqualTo, "<>": .notEqualTo, "<": .lessThan, "<=": .lessThanOrEqualTo, "=<": .lessThanOrEqualTo, ">": .greaterThan, ">=": .greaterThanOrEqualTo, "=>": .greaterThanOrEqualTo][s] else { wrong() }
+            how = h
+        case .name(let n):
+            guard let h: NSComparisonPredicate.Operator = ["BEGINSWITH": .beginsWith, "ENDSWITH": .endsWith, "CONTAINS": .contains, "LIKE": .like, "MATCHES": .matches, "IN": .in, "BETWEEN": .between][n.uppercased()] else { wrong() }
+            how = h
+        default: wrong()
+        }
+        at += 1
+        var options: NSComparisonPredicate.Options = []
+        if words[at] == .sign("["), case .name(let marks) = words[at + 1], words[at + 2] == .sign("]") {
+            if marks.contains("c") { options.insert(.caseInsensitive) }
+            if marks.contains("d") { options.insert(.diacriticInsensitive) }
+            if marks.contains("n") { options.insert(.normalized) }
+            at += 3
+        }
+        let p = NSComparisonPredicate(leftExpression: left, rightExpression: sums(), modifier: modifier, type: how, options: options)
+        return none ? NSCompoundPredicate(notPredicateWithSubpredicate: p) : p
+    }
+    mutating func sums() -> NSExpression {
+        var e = products()
+        while true {
+            if take("+") { e = NSExpression(.sum("+", e, products())) } else if take("-") { e = NSExpression(.sum("-", e, products())) } else { return e }
+        }
+    }
+    private mutating func products() -> NSExpression {
+        var e = powers()
+        while true {
+            if take("*") { e = NSExpression(.sum("*", e, powers())) } else if take("/") { e = NSExpression(.sum("/", e, powers())) } else { return e }
+        }
+    }
+    private mutating func powers() -> NSExpression { let e = member(); return take("**") ? NSExpression(.sum("**", e, powers())) : e }
+    /// Something, and what is asked of it: `a.b[2].c`
+    private mutating func member() -> NSExpression {
+        var e = thing()
+        while true {
+            if take(".") {
+                let more: String
+                switch words[at] {
+                case .name(let n): more = n.replacingOccurrences(of: "\u{0}", with: "")
+                case .hole("K"): more = next() as? String ?? ""
+                default: wrong()
+                }
+                at += 1
+                switch e.own {
+                case .path(let of, let p): e = NSExpression(.path(of, p + "." + more))
+                case .object: e = NSExpression(.path(nil, more))
+                default: e = NSExpression(.path(e, more))
+                }
+            } else if words[at] == .sign("["), case .path = e.own {
+                at += 1
+                let i: NSExpression
+                if case .name(let n) = words[at], ["FIRST", "LAST", "SIZE"].contains(n.uppercased()) { at += 1; i = NSExpression(.constant(n.uppercased())) } else { i = sums() }
+                if !take("]") { wrong() }
+                e = NSExpression(.item(e, i))
+            } else { return e }
+        }
+    }
+    private mutating func next() -> Any? {
+        if used >= given.count { fatalError("Insufficient arguments for conversion characters specified in format string.") }
+        used += 1
+        return given[used - 1]
+    }
+    private mutating func thing() -> NSExpression {
+        let word = words[at]
+        at += 1
+        switch word {
+        case .text(let s): return NSExpression(.constant(s))
+        case .number(let v, let isWhole): return NSExpression(.constant(isWhole && abs(v) < 1e15 ? Int(v) : v))
+        case .variable(let v): return NSExpression(.variable(v))
+        case .hole("K"): return NSExpression(.path(nil, next() as? String ?? ""))
+        case .hole: let v = next(); return v as? NSExpression ?? NSExpression(.constant(v))
+        case .sign("-"):
+            if case .number(let v, let isWhole) = words[at] { at += 1; return NSExpression(.constant(isWhole && v < 1e15 ? -Int(v) : -v)) }
+            return NSExpression(.sum("-", NSExpression(.constant(0)), member()))
+        case .sign("("): let e = sums(); if !take(")") { wrong() }; return e
+        case .sign("{"):
+            var all: [NSExpression] = []
+            while !take("}") { all.append(sums()); if !take(","), words[at] != .sign("}") { wrong() } }
+            return NSExpression(.list(all))
+        case .name(let n):
+            switch n.uppercased() {
+            case "SELF": return NSExpression(.object)
+            case "TRUE", "YES": return NSExpression(.constant(true))
+            case "FALSE", "NO": return NSExpression(.constant(false))
+            case "NIL", "NULL": return NSExpression(.constant(nil))
+            default: break
+            }
+            if words[at] == .sign("(") {
+                at += 1
+                var all: [NSExpression] = []
+                while !take(")") { all.append(sums()); if !take(","), words[at] != .sign(")") { wrong() } }
+                return NSExpression(.called(n, all))
+            }
+            return NSExpression(.path(nil, n.replacingOccurrences(of: "\u{0}", with: "")))
+        default: wrong()
+        }
+    }
+}
+
+extension NSArray { public func filtered(using p: NSPredicate) -> [Any] { self.filter { p.evaluate(with: $0) } } }
+extension NSMutableArray { public func filter(using p: NSPredicate) { let left = filtered(using: p); removeAllObjects(); addObjects(from: left) } }
+extension NSSet { public func filtered(using p: NSPredicate) -> Set<AnyHashable> { Set(allObjects.filter { p.evaluate(with: $0) }.compactMap { $0 as? AnyHashable }) } }

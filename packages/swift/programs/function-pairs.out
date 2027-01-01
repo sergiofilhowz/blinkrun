@@ -1,0 +1,11 @@
+Optional(2) nil
+[4, 6] ["a1", "b2"] ["k9"]
+["y", "y", "true"] ["none", "", "false"]
+two
+Optional(true)
+["a1", "b2"] ["a1"] [3] [3]
+[7] [3] 3
+["0a", "1b"]
+[123] (3, 1)
+true
+exit 0

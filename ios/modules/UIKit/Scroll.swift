@@ -95,6 +95,10 @@ extension UIScrollViewDelegate {
     }
     /// For a scroll view that somebody waits for.
     @_spi(Modules) open func went(from: Going, to: Going) {}
+    /// Each thing in it is a row by itself.
+    @_spi(Modules) open var isRows: Bool { false }
+    /// The finger that moved so far is for something that lies in it.
+    @_spi(Modules) open func isOthers(_ d: CGPoint) -> Bool { false }
     /// Where it comes to rest, for one that only rests at some places.
     @_spi(Modules) open func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { to }
     /// Goes on without a finger.

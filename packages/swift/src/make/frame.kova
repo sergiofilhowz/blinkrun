@@ -19,6 +19,8 @@ pub enum Ew implements std::Equality {
     // Around it all
     Base,
     Drop,
+    // The fields of an object that aren't copied, where its `init` doesn't end
+    Fields,
     // The value may not have been made yet: then it is all zeros.
     DropSafe,
     // An object whose `init` didn't end
@@ -62,6 +64,8 @@ struct Loop {
     fall: u32,
     // Only who says its name means it: an `if` or a `do`
     named: bool,
+    // How much had been taken of what isn't copied
+    gone: usize,
 }
 
 // How the body of an `init` goes about its `self`
@@ -108,6 +112,8 @@ pub struct Frame {
     pub marked: bool,
     // The name of the `self` that is made
     pub self_decl: u32,
+    // Which of the object's fields that aren't copied are there, in its `init`: a `Spot`, or 0
+    pub spot: u32,
     // What a function inside of another one holds, or 0
     pub context: u32,
     // Where what it does is done, whether it is `async`, and whether it was called from the main
@@ -147,6 +153,7 @@ pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) 
             whole: 0,
             marked: false,
             self_decl: 0,
+            spot: 0,
             context: 0,
             home: home,
             awaits: false,
@@ -326,8 +333,21 @@ pub fn (m: mut Maker)->close_frame(frame: usize) {
 
 fn (m: mut Maker)->do_end(e: End) {
     match e.what {
-        Ew.Drop => m->let_go(e.val, false)
-        Ew.DropSafe => m->let_go(e.val, true)
+        Ew.Drop => {
+            if e.val.whose != 0 {
+                m->end_spot(e.val, false)
+            } else {
+                m->let_go(e.val, false)
+            }
+        }
+        Ew.DropSafe => {
+            if e.val.whose != 0 {
+                m->end_made(e.val)
+            } else {
+                m->let_go(e.val, true)
+            }
+        }
+        Ew.Fields => m->end_made(e.val)
         Ew.Unmake => {
             let object: u32 = e.val.v[0]
             let whole: u32 = m.c->label()

@@ -528,10 +528,7 @@ pub fn read_xcode(
                     apps->push(own t)
                 }
             }
-            UNIT_TESTS => tests->push(own t)
-            UI_TESTS => {
-                left->push("${t.name}: tests that drive the app from outside aren't run yet")
-            }
+            UNIT_TESTS, UI_TESTS => tests->push(own t)
             EXTENSION => left->push("${t.name}: an extension isn't run yet")
             _ => {}
         }
@@ -557,11 +554,19 @@ pub fn read_xcode(
         ids->push(t.id.clone())
     }
     for t in tests {
-        let host: String = t.settings.get("TEST_HOST")
-        if host != "" && plan.product != "" && !host.contains("/${plan.product}.app/") {
-            continue
+        if t.kind == UI_TESTS {
+            let driven: String = t.settings.get("TEST_TARGET_NAME")
+            if apps.len() == 0 || (driven != "" && driven != apps[0].name) {
+                continue
+            }
+            plan.driving->push(t.module_name())
+        } else {
+            let host: String = t.settings.get("TEST_HOST")
+            if host != "" && plan.product != "" && !host.contains("/${plan.product}.app/") {
+                continue
+            }
+            plan.tests->push(t.module_name())
         }
-        plan.tests->push(t.module_name())
         x.needed(t.id, mut ids)
         if !ids.contains(t.id) {
             ids->push(t.id.clone())
@@ -570,7 +575,7 @@ pub fn read_xcode(
     for id in ids {
         let t: Target = try x.target(id, io)
         match t.kind {
-            EXTENSION, UI_TESTS, "" => continue
+            EXTENSION, "" => continue
             _ => {}
         }
         plan.modules->push(try x.module(t, io))

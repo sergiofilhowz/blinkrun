@@ -99,6 +99,8 @@ pub struct Runner {
     // The JavaScript of the program, if it has any
     scripts: jscore::Scripts,
     hosted: bool,
+    // The line of the last `throw`, where a test wants to know it
+    thrown: String,
     // What the program ends with
     code: u8,
     over: bool,
@@ -122,6 +124,8 @@ pub struct Runner {
     turn_ticks: u32,
     c_doors: u64,
     c_hung: u32,
+    // How many variables of each thread all stacks have
+    each_known: usize,
     unpackers: List<Unpacker>,
     secures: List<?tls::Engine>,
 }
@@ -132,6 +136,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         panic("there is no memory for the program")
     }
     raw::be_here(shared)
+    begin_streams(shared + cc::AT_STREAMS)
     take_heap()
     let all: u64 = CODE_BYTES + DATA_BYTES + DOOR_BYTES + C_DOOR_BYTES + C_DATA_BYTES
     let room: u64 = raw::pages(all, true)
@@ -205,6 +210,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         said: List<u8>.new(),
         scripts: jscore::Scripts.new(),
         hosted: false,
+        thrown: "",
         code: 0,
         over: false,
         names: Map<u32, String>.new(),
@@ -219,6 +225,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         turn_ticks: 0,
         c_doors: 0,
         c_hung: 0,
+        each_known: 0,
         unpackers: List<Unpacker>.new(),
         secures: List<?tls::Engine>.new(),
     }
@@ -373,8 +380,20 @@ c fn co_set_job(job: u64) u64 {
     return 0
 }
 
+// Standard input, output and errors, as `FILE` of `C/include/stdio.h` has them: the two that are
+// written keep nothing back.
+fn begin_streams(at: u64) {
+    raw::set32(at + 44, 1)
+    for file in u32(1)..<3 {
+        let one: u64 = at + 96 * u64(file)
+        raw::set32(one, file)
+        raw::set32(one + 40, 1)
+        raw::set32(one + 56, 2)
+    }
+}
+
 // What the compiler answers, each by its place here
-const ASKS: [51]String = [
+const ASKS: [55]String = [
     "trap",
     "unready",
     "try_failed",
@@ -419,6 +438,7 @@ const ASKS: [51]String = [
     "rt.host_take",
     "rt.script",
     "c.write",
+    "rt.put",
     "c.exit",
     "c.fail",
     "c.stack",
@@ -426,6 +446,9 @@ const ASKS: [51]String = [
     "rt.co_room",
     "meta_of",
     "rt.objc_class",
+    "rt.where",
+    "rt.thrown",
+    "rt.thrown_at",
 ]
 
 fn (r: mut Runner)->name_functions() {
@@ -559,6 +582,7 @@ fn (r: mut Runner)->make_c(number: u32, io: std::Io) u64!std::IoError {
     }
     raw::put(at, r.m.w.c.code_made())
     r->hang_doors()
+    r->spread_each()
     let door: u64 = r.c_doors + 16 * u64(number)
     raw::set8(door, 0xE9)
     raw::set32(door + 1, u32.wrap(at -% (door + 5)))
@@ -717,6 +741,7 @@ fn (r: mut Runner)->answer(host: mut Host, io: std::Io) !std::IoError {
             }
             let wrong: ?String = r.m.w.c->set_waiting()
             r->hang_doors()
+            r->spread_each()
             if wrong != null {
                 try r->fail(wrong, r.node_of_caller(), io)
                 r.code = 86
@@ -786,7 +811,7 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
                 try err->write(text_of(asked(0), asked(1)).bytes(), io)
             } else {
                 raw::take(b.at, b.count, mut r.out)
-                if r.out.len() > 32768 {
+                if r.out.len() > MOST_KEPT {
                     try r->flush(io)
                 }
             }
@@ -832,6 +857,21 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             put_kova_text(asked(0), case)
         }
         "rt.message_holder" => return r->message_holder(asked(0), text_of(asked(1), asked(2)))
+        "rt.where" => {
+            let place: String = r.nearest_own()
+            put_kova_text(asked(0), place)
+        }
+        "rt.thrown" => {
+            // The library throws on what came to it, where nobody of the program's is left.
+            let place: String = r.nearest_own()
+            if place != "" {
+                r.thrown = own place
+            }
+        }
+        "rt.thrown_at" => {
+            put_kova_text(asked(0), r.thrown)
+            r.thrown = ""
+        }
         "rt.opener" => {
             let module: String = text_of(asked(2), asked(3))
             return r->opener(asked(0), asked(1), module, text_of(asked(4), asked(5)))
@@ -888,9 +928,12 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             return 1
         }
         "rt.set_variable" => r->set_variable(text_to_zero(asked(0)))
-        "c.write" => {
+        "c.write", "rt.put" => {
             if asked(0) == 1 {
                 raw::take(asked(1), asked(2), mut r.out)
+                if r.out.len() > MOST_KEPT {
+                    try r->flush(io)
+                }
                 return asked(2)
             }
             try r->flush(io)
@@ -947,6 +990,9 @@ fn text_to_zero(at: u64) String {
     }
     return String.from(own bytes)
 }
+
+// So many bytes of output are written at once.
+const MOST_KEPT: usize = 32768
 
 fn (r: mut Runner)->flush(io: std::Io) !std::IoError {
     if r.out.len() == 0 {
@@ -1184,6 +1230,48 @@ fn without_inner(name: String, deepest: usize) String {
         out->append(name[from..<name.len()])
     }
     return out
+}
+
+// The line of the nearest function being called that isn't of the library, or "".
+fn (r: Runner).nearest_own() String {
+    let me: usize = usize(kept(CURRENT)) - 1
+    let end: u64 = r.stacks[me].at + r.stacks[me].bytes
+    var at: u64 = (kept(TASK_STACK) + 7) & ~u64(7)
+    for at < end {
+        let x: u64 = raw::get64(at)
+        at += 8
+        if r.made_at(x) == null || x < r.made[0].at {
+            continue
+        }
+        let k: usize = r.made_at(x) ?? 0
+        var i: usize = usize(r.marks_of[k])
+        var to: usize = r.marks.len()
+        if k + 1 < r.made.len() {
+            to = usize(r.marks_of[k + 1])
+        }
+        for i < to && u64(r.marks[i].from) + r.made[k].at < x {
+            i += 1
+        }
+        // What is of the library may be in a function that isn't: the call is before it.
+        for i > usize(r.marks_of[k]) {
+            i -= 1
+            let node: u32 = r.marks[i].node
+            if node != 0 && (node & IN_C) == 0 && r.is_own(node) {
+                return r.text_of_place(node)
+            }
+        }
+    }
+    return ""
+}
+
+fn (r: Runner).is_own(node: u32) bool {
+    let at: u32 = r.m.w.node(node).at
+    for f in r.m.w.files {
+        if at >= f.from && at <= f.to {
+            return !r.m.w.modules[usize(f.module)].library
+        }
+    }
+    return false
 }
 
 // The functions that are being called: whatever is on the stack that is an address in one of them.

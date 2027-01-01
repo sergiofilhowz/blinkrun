@@ -20,6 +20,8 @@ enum Feeling<V> { case waiting, changed(V), ended(V), failed }
     var wants: TimeInterval? { nil }
     /// Whether a change says that it is this one. A long press tells that a finger is down, and may still be a tap.
     var sure: Bool { true }
+    /// Whether it is a drag that has a finger which moved so far: what is under it doesn't scroll then.
+    func drags(_ far: CGFloat) -> Bool { false }
     func follow(_ p: Point) -> Feeling<V> { .failed }
     func stop() {}
 }
@@ -34,9 +36,10 @@ extension Gesture {
     }
 }
 @MainActor private final class Following<V>: Feel<V> {
-    let f: (Point) -> Feeling<V>, time: () -> TimeInterval?, end: () -> Void, certain: () -> Bool
-    init(wants: @escaping () -> TimeInterval? = { nil }, sure: @escaping () -> Bool = { true }, end: @escaping () -> Void = {}, _ f: @escaping (Point) -> Feeling<V>) { (self.f, time, self.end, certain) = (f, wants, end, sure) }
+    let f: (Point) -> Feeling<V>, time: () -> TimeInterval?, end: () -> Void, certain: () -> Bool, pulls: (CGFloat) -> Bool
+    init(wants: @escaping () -> TimeInterval? = { nil }, sure: @escaping () -> Bool = { true }, drags: @escaping (CGFloat) -> Bool = { _ in false }, end: @escaping () -> Void = {}, _ f: @escaping (Point) -> Feeling<V>) { (self.f, time, self.end, pulls, certain) = (f, wants, end, drags, sure) }
     override var sure: Bool { certain() }
+    override func drags(_ far: CGFloat) -> Bool { pulls(far) }
     override var wants: TimeInterval? { time() }
     override func follow(_ p: Point) -> Feeling<V> { f(p) }
     override func stop() { end() }
@@ -73,7 +76,7 @@ extension DragGesture: Felt {
     func feel() -> Feel<Value> {
         let (least, s) = (minimumDistance, space.coordinateSpace)
         var on = false
-        return Following { p in
+        return Following(drags: { on || $0 >= least }) { p in
             let v = Value(time: p.time, location: p.place(p.at, s), startLocation: p.place(p.start, s), velocity: p.speed)
             switch p.phase {
             case .cancelled: return .failed
@@ -91,7 +94,7 @@ extension RotateGesture: Felt { func feel() -> Feel<Value> { Following { $0.phas
 extension Heard: Felt {
     func feel() -> Feel<Value> {
         let inner = own.felt(), name = name, call = call
-        return Following(wants: { inner.wants }, sure: { inner.sure }, end: { inner.stop() }) { p in
+        return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, end: { inner.stop() }) { p in
             let f = inner.follow(p)
             if name == "onChanged", case .changed(let v) = f { (call as! (G.Value) -> Void)(v) }
             if name == "onChanged", case .ended(let v) = f, v is Bool == false, G.Value.self != Void.self, p.phase == .down { (call as! (G.Value) -> Void)(v) }
@@ -101,13 +104,13 @@ extension Heard: Felt {
     }
 }
 extension MappedGesture: Felt {
-    func feel() -> Feel<Value> { let inner = own.felt(), map = map; return Following(wants: { inner.wants }, sure: { inner.sure }, end: { inner.stop() }) { p in switch inner.follow(p) { case .waiting: .waiting; case .failed: .failed; case .changed(let v): .changed(map(v)); case .ended(let v): .ended(map(v)) } } }
+    func feel() -> Feel<Value> { let inner = own.felt(), map = map; return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, end: { inner.stop() }) { p in switch inner.follow(p) { case .waiting: .waiting; case .failed: .failed; case .changed(let v): .changed(map(v)); case .ended(let v): .ended(map(v)) } } }
 }
 extension GestureStateGesture: Felt {
     func feel() -> Feel<Value> {
         let inner = own.felt(), cell = state.own, usual = state.first, change = change
         func back() { cell.value = usual }
-        return Following(wants: { inner.wants }, sure: { inner.sure }, end: { inner.stop(); back() }) { p in
+        return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, end: { inner.stop(); back() }) { p in
             let f = inner.follow(p)
             switch f {
             case .changed(let v): var now = cell.quiet, t = Transaction(); change(v, &now, &t); cell.value = now
@@ -122,7 +125,7 @@ extension SimultaneousGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
         var x: A.Value?, y: B.Value?, doneA = false, doneB = false, any = false, sure = false
-        return Following(wants: { [a.wants, b.wants].compactMap { $0 }.min() }, sure: { sure || any }, end: { a.stop(); b.stop() }) { p in
+        return Following(wants: { [a.wants, b.wants].compactMap { $0 }.min() }, sure: { sure || any }, drags: { a.drags($0) || b.drags($0) }, end: { a.stop(); b.stop() }) { p in
             var told = false
             if !doneA { switch a.follow(p) { case .waiting: break; case .failed: doneA = true; case .changed(let v): x = v; told = true; sure = sure || a.sure; case .ended(let v): x = v; told = true; doneA = true; any = true } }
             if !doneB { switch b.follow(p) { case .waiting: break; case .failed: doneB = true; case .changed(let v): y = v; told = true; sure = sure || b.sure; case .ended(let v): y = v; told = true; doneB = true; any = true } }
@@ -135,7 +138,7 @@ extension SequenceGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
         var x: A.Value?
-        return Following(wants: { x == nil ? a.wants : b.wants }, sure: { x != nil || a.sure }, end: { a.stop(); b.stop() }) { p in
+        return Following(wants: { x == nil ? a.wants : b.wants }, sure: { x != nil || a.sure }, drags: { x == nil ? a.drags($0) : b.drags($0) }, end: { a.stop(); b.stop() }) { p in
             guard let x else {
                 switch a.follow(p) {
                 case .waiting: return .waiting
@@ -152,7 +155,7 @@ extension ExclusiveGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
         var gone = false, chosen = false, kept: Feeling<B.Value>?
-        return Following(wants: { gone ? b.wants : a.wants ?? b.wants }, sure: { gone ? b.sure : a.sure }, end: { a.stop(); b.stop() }) { p in
+        return Following(wants: { gone ? b.wants : a.wants ?? b.wants }, sure: { gone ? b.sure : a.sure }, drags: { a.drags($0) || b.drags($0) }, end: { a.stop(); b.stop() }) { p in
             if !gone {
                 switch a.follow(p) { case .changed(let v): chosen = true; return .changed(.first(v)); case .ended(let v): return .ended(.first(v)); case .failed: gone = true; if chosen { return .failed }; case .waiting: break }
             }
@@ -243,14 +246,14 @@ extension Box {
     let box: Box, alone: Bool, press: (any Pressed)?
     /// One of the buttons that a row of a list is: those of one row hear a finger together.
     var row = false
-    var feel: ((Point) -> State), stop: () -> Void, wants: () -> TimeInterval?
+    var feel: ((Point) -> State), stop: () -> Void, wants: () -> TimeInterval?, drags: (CGFloat) -> Bool = { _ in false }
     enum State { case waiting, on, done, failed }
     var state = State.waiting
     init<G: Gesture>(_ g: G, _ b: Box, alone: Bool) {
         let f = g.felt()
         (box, self.alone, press) = (b, alone, nil)
         feel = { switch f.follow($0) { case .waiting: .waiting; case .changed: f.sure ? .on : .waiting; case .ended: .done; case .failed: .failed } }
-        (stop, wants) = ({ f.stop() }, { f.wants })
+        (stop, wants, drags) = ({ f.stop() }, { f.wants }, { f.drags($0) })
     }
     init(press p: any Pressed, _ b: Box, row: Bool = false) {
         (box, alone, press, self.row) = (b, true, p, row)
@@ -274,17 +277,30 @@ extension Box {
     private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), speed = CGSize.zero, timer: Timer?, lifted = false
     private weak var host: Host?
     var over: Bool { rivals.isEmpty }
+    /// Somebody here drags with it, and wants it for himself.
+    func drags(_ far: CGFloat) -> Bool { rivals.contains { $0.alone && ($0.state == .waiting || $0.state == .on) && $0.drags(far) } }
     /// `row`: of a list, that the finger is on.
     init(_ box: Box, _ p: CGPoint, _ h: Host, row: RowBox? = nil) {
         (start, last, host) = (p, p, h)
         var high: [Rival] = [], usual: [Rival] = []
         // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
-        var kept = false, inRow = row != nil
+        var kept = false, inRow = row != nil, menus = false
+        func menu(_ m: Marked) -> Rival {
+            let own = m.values[0] as! any View
+            if m.values.count > 1 { unready("the preview of a menu that an app makes") as Void }
+            return Rival(LongPressGesture(minimumDuration: 0.5).onEnded { [weak m, weak list = row?.node as? ListNode, key = row?.key] _ in
+                guard let n = m?.node else { return }
+                // In a list it is the whole row that is held.
+                n.open(own, held: { [weak n] in key == nil ? n?.boxes.first : list?.rows.first { $0.key == key } })
+            }, m, alone: true)
+        }
         for b in sequence(first: box, next: \.over) {
             guard b.canvas === box.canvas else { continue }
             if b === row {
                 // Nobody in the row took it: it is for all the buttons that have no style of their own, wherever they are in it.
                 if !kept { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) }; kept = true }
+                // So is a menu that something in it has.
+                if !menus, let m = row!.menu { usual.append(menu(m)) }
                 inRow = false
             }
             if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
@@ -304,12 +320,7 @@ extension Box {
                 }
                 else if let f = m.values.last as? () -> Void { usual.append(rival(TapGesture(count: count).onEnded { f() }, "")) }
             case "contextMenu":
-                let own = m.values[0] as! any View
-                if m.values.count > 1 { unready("the preview of a menu that an app makes") as Void }
-                usual.append(rival(LongPressGesture(minimumDuration: 0.5).onEnded { [weak m] _ in
-                    guard let n = m?.node else { return }
-                    n.open(own, lift: { [weak n] list, scale in for one in n?.boxes ?? [] { one.write(Pen(list: list, scale: scale)) } })
-                }, ""))
+                if !menus { usual.append(menu(m)); menus = true }
             case "onLongPressGesture":
                 let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
                 let r = rival(LongPressGesture(minimumDuration: m.values[0] as! Double, maximumDistance: m.values[1] as! CGFloat).onChanged { _ in pressing?(true) }.onEnded { _ in f(); pressing?(false) }, "")
@@ -375,6 +386,7 @@ extension Host {
         if !t.over { held.append(t) }
         return true
     }
+    func drags(_ far: CGFloat) -> Bool { fingers.values.contains { $0.drags(far) } }
     func finger(_ f: UITouch, _ v: UIView, _ top: Box) {
         let p = f.location(in: v)
         switch f.phase {
@@ -382,7 +394,7 @@ extension Host {
             held.removeAll { $0.over }
             // The second tap of two goes on with those that wait for it.
             if let waiting = held.last, f.tapCount > 1 { waiting.go(.down, p); fingers[ObjectIdentifier(f)] = waiting; return }
-            let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && !$0.buttons.isEmpty }
+            let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil) }
             guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row else { return }
             let t = Touching(b, p, self, row: row)
             // Two fingers on one button press nobody.

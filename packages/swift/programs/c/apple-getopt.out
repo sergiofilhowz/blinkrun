@@ -1,0 +1,106 @@
+0 [ab:c] -a -b x -c rest: a@2 b=x@4 c@5 | 5 flag 0 | rest
+0 [ab:c] -acbx rest -a: a@1 c@1 b=x@2 | 2 flag 0 | rest -a
+0 [ab:c] first -a second -c: | 1 flag 0 | first -a second -c
+0 [ab:c] -a -- -c: a@2 | 3 flag 0 | -c
+0 [ab:c] -a - -c: a@2 | 2 flag 0 | - -c
+tool: illegal option -- z
+0 [ab:c] -z -a: ?(122)@2 a@3 | 3 flag 0 |
+tool: option requires an argument -- b
+0 [ab:c] -b: ?(98)@3 | 3 flag 0 |
+0 [:ab:c] -b: :(98)@3 | 3 flag 0 |
+0 [:ab:c] -z -a: ?(122)@2 a@3 | 3 flag 0 |
+0 [ab::c] -b -bx -a: b@2 b=x@3 a@4 | 4 flag 0 |
+0 [+ab:c] first -a: | 1 flag 0 | first -a
+0 [-ab:c] first -a second: | 1 flag 0 | first -a second
+0 [a] : | 1 flag 0 |
+0 [a] -a '': a@2 | 2 flag 0 | 
+0 [ab:c] -z -b: ?(122)@2 ?(98)@4 | 4 flag 0 |
+1 [ab:c] -a -b x -c rest: a@2 b=x@4 c@5 | 5 flag 0 | rest
+1 [ab:c] -acbx rest -a: a@1 c@1 b=x@2 a@4 | 3 flag 0 | rest
+1 [ab:c] first -a second -c: a@3 c@5 | 3 flag 0 | first second
+1 [ab:c] -a -- -c: a@2 | 3 flag 0 | -c
+1 [ab:c] -a - -c: a@2 c@4 | 3 flag 0 | -
+tool: invalid option -- z
+1 [ab:c] -z -a: ?(122)@2 a@3 | 3 flag 0 |
+tool: option requires an argument -- b
+1 [ab:c] -b: ?(98)@2 | 2 flag 0 |
+1 [:ab:c] -b: :(98)@2 | 2 flag 0 |
+1 [:ab:c] -z -a: ?(122)@2 a@3 | 3 flag 0 |
+1 [ab::c] -b -bx -a: b@2 b=x@3 a@4 | 4 flag 0 |
+1 [+ab:c] first -a: | 1 flag 0 | first -a
+1 [-ab:c] first -a second: =first@2 a@3 =second@4 | 4 flag 0 |
+1 [a] : | 1 flag 0 |
+1 [a] -a '': a@2 | 2 flag 0 | 
+1 [ab:c] -z -b: ?(122)@2 ?(98)@3 | 3 flag 0 |
+2 [ab:c] -a -b x -c rest: a@2 b=x@4 c@5 | 5 flag 0 | rest
+2 [ab:c] -acbx rest -a: a@1 c@1 b=x@2 a@4 | 3 flag 0 | rest
+2 [ab:c] first -a second -c: a@3 c@5 | 3 flag 0 | first second
+2 [ab:c] -a -- -c: a@2 | 3 flag 0 | -c
+2 [ab:c] -a - -c: a@2 c@4 | 3 flag 0 | -
+tool: unrecognized option `-z'
+2 [ab:c] -z -a: ?(0)@2 a@3 | 3 flag 0 |
+tool: option requires an argument -- b
+2 [ab:c] -b: ?(98)@2 | 2 flag 0 |
+2 [:ab:c] -b: :(98)@2 | 2 flag 0 |
+2 [:ab:c] -z -a: ?(0)@2 a@3 | 3 flag 0 |
+2 [ab::c] -b -bx -a: b@2 b=x@3 a@4 | 4 flag 0 |
+2 [+ab:c] first -a: | 1 flag 0 | first -a
+2 [-ab:c] first -a second: =first@2 a@3 =second@4 | 4 flag 0 |
+2 [a] : | 1 flag 0 |
+2 [a] -a '': a@2 | 2 flag 0 | 
+2 [ab:c] -z -b: ?(0)@2 ?(98)@3 | 3 flag 0 |
+1 [vs:] --size=3 --verbose name: s=3#0@2 v#1@3 | 3 flag 0 | name
+1 [vs:] --size 3 x --verbose: s=3#0@3 v#1@5 | 4 flag 0 | x
+tool: option `--size' requires an argument
+1 [vs:] --size: ?(115)@2 | 2 flag 0 |
+1 [:vs:] --size: :(115)@2 | 2 flag 0 |
+tool: option `--verbose' doesn't allow an argument
+1 [vs:] --verbose=1: ?(118)@2 | 2 flag 0 |
+1 [vs:] --verb: v#1@2 | 2 flag 0 |
+tool: option `--ve' is ambiguous
+1 [vs:] --ve: ?(0)@2 | 2 flag 0 |
+1 [vs:] --si: i#5@2 | 2 flag 0 |
+tool: unrecognized option `--nothing'
+1 [vs:] --nothing -v: ?(0)@2 v@3 | 3 flag 0 |
+1 [vs:] --maybe --maybe=x x: m#2@2 m=x#2@3 | 3 flag 0 | x
+1 [vs:] --flagged: 0#3@2 | 2 flag 7 |
+1 [vs:] -size 4 -v: s=ize@2 v@4 | 3 flag 0 | 4
+tool: invalid option -- e
+tool: invalid option -- r
+tool: invalid option -- b
+tool: invalid option -- o
+1 [vs:] -verbose -s5: v@1 ?(101)@1 ?(114)@1 ?(98)@1 ?(111)@1 s=e@2 s=5@3 | 3 flag 0 |
+tool: invalid option -- n
+tool: invalid option -- o
+tool: invalid option -- t
+tool: invalid option -- h
+tool: invalid option -- i
+tool: invalid option -- n
+tool: invalid option -- g
+1 [vs:] -nothing: ?(110)@1 ?(111)@1 ?(116)@1 ?(104)@1 ?(105)@1 ?(110)@1 ?(103)@2 | 2 flag 0 |
+1 [vs:] a b -v c -s 1 d -- e -v: v@4 s=1@7 | 5 flag 0 | a b c d e -v
+tool: unrecognized option `-W no'
+1 [vW;] -W size=3 -W verbose -W no: s=3#0@3 v#1@5 ?(0)@7 | 7 flag 0 |
+2 [vs:] --size=3 --verbose name: s=3#0@2 v#1@3 | 3 flag 0 | name
+2 [vs:] --size 3 x --verbose: s=3#0@3 v#1@5 | 4 flag 0 | x
+tool: option `--size' requires an argument
+2 [vs:] --size: ?(115)@2 | 2 flag 0 |
+2 [:vs:] --size: :(115)@2 | 2 flag 0 |
+tool: option `--verbose' doesn't allow an argument
+2 [vs:] --verbose=1: ?(118)@2 | 2 flag 0 |
+2 [vs:] --verb: v#1@2 | 2 flag 0 |
+tool: option `--ve' is ambiguous
+2 [vs:] --ve: ?(0)@2 | 2 flag 0 |
+2 [vs:] --si: i#5@2 | 2 flag 0 |
+tool: unrecognized option `--nothing'
+2 [vs:] --nothing -v: ?(0)@2 v@3 | 3 flag 0 |
+2 [vs:] --maybe --maybe=x x: m#2@2 m=x#2@3 | 3 flag 0 | x
+2 [vs:] --flagged: 0#3@2 | 2 flag 7 |
+2 [vs:] -size 4 -v: s=4#0@3 v@4 | 4 flag 0 |
+2 [vs:] -verbose -s5: v#1@2 s=5@3 | 3 flag 0 |
+tool: unrecognized option `-nothing'
+2 [vs:] -nothing: ?(0)@2 | 2 flag 0 |
+2 [vs:] a b -v c -s 1 d -- e -v: v@4 s=1@7 | 5 flag 0 | a b c d e -v
+tool: unrecognized option `-W no'
+2 [vW;] -W size=3 -W verbose -W no: s=3#0@3 v#1@5 ?(0)@7 | 7 flag 0 |
+exit 0

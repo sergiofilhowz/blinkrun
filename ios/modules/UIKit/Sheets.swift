@@ -24,6 +24,25 @@ final class Stage: UIView {
     }
     required init?(coder: NSCoder) { unready() }
     override func layoutSubviews() { super.layoutSubviews(); place() }
+    override var part: AskedPart? {
+        guard let c = shown, let view = c.viewIfLoaded else { return nil }
+        // A tap beside what is shown sends it away.
+        func region(_ r: CGRect) -> AskedPiece {
+            let p = plate.frame, free = p.minY > safeAreaInsets.top + 20 ? CGPoint(x: bounds.midX, y: (safeAreaInsets.top + p.minY) / 2) : CGPoint(x: bounds.midX, y: (p.maxY + bounds.maxY) / 2)
+            return AskedPiece(self, .other, "dismiss popup", name: "PopoverDismissRegion", r, point: convert(free, to: nil))
+        }
+        switch way {
+        case .question:
+            let q = (view as! QuestionView).asked
+            return AskedPart(.other, isBalloon ? [region(bounds), AskedPiece(self, .popover, plate.frame, in: [q])] : [q])
+        case .popover: return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, plate.frame, in: [view])])
+        case .sheet:
+            guard isGlass, let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
+            var all: [NSObject] = [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))]
+            if s.detents.count > 1 || s.prefersGrabberVisible { all.append(AskedPiece(plate, .button, "Sheet Grabber", value: s.now?.identifier == .large ? "Expanded" : "Half screen", CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24))) }
+            return AskedPart(.other, all + [view])
+        }
+    }
     override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
 
     /// Lets a part of what is below through, as glass.
@@ -283,6 +302,17 @@ final class QuestionView: UIView {
     var wide: CGFloat { isBalloon ? 240 : 320 }
     private let title = UILabel(), words = UILabel()
     private var buttons: [Answer] = [], plates: [CGRect] = []
+    /// Its words and fields scroll, and so do its answers.
+    var asked: AskedPiece {
+        let end = (buttons.first?.frame.minY ?? bounds.maxY) - 16
+        var high: [NSObject] = [title, words].filter { !$0.isHidden }
+        if let r = plates.first {
+            let cells = (c.textFields ?? []).enumerated().map { i, f in AskedPiece(self, .cell, CGRect(x: r.minX, y: r.minY + 48 * CGFloat(i), width: r.width, height: 48), in: [f]) }
+            high.append(AskedPiece(self, .collectionView, CGRect(x: 0, y: r.minY, width: bounds.width, height: r.height + 4), in: cells))
+        }
+        let parts = [AskedPiece(self, .scrollView, CGRect(x: 0, y: 0, width: bounds.width, height: end), in: high), AskedPiece(self, .scrollView, CGRect(x: 0, y: end, width: bounds.width, height: bounds.height - end), in: buttons)]
+        return AskedPiece(self, isSheet ? .sheet : .alert, c.title ?? c.message, in: parts)
+    }
     init(_ c: UIAlertController) {
         self.c = c
         super.init(frame: .zero)

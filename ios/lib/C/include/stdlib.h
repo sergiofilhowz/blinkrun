@@ -60,7 +60,7 @@ int posix_memalign(void **, size_t, size_t);
 void *valloc(size_t);
 
 _Noreturn void abort(void);
-int atexit(void (*)(void));
+int atexit(void (*_Nonnull)(void));
 _Noreturn void exit(int);
 _Noreturn void _Exit(int);
 _Noreturn void quick_exit(int);
@@ -71,12 +71,12 @@ int unsetenv(const char *);
 int putenv(char *);
 int system(const char *);
 
-void *bsearch(const void *, const void *, size_t, size_t, int (*)(const void *, const void *));
-void qsort(void *, size_t, size_t, int (*)(const void *, const void *));
-void qsort_r(void *, size_t, size_t, void *, int (*)(void *, const void *, const void *));
-int heapsort(void *, size_t, size_t, int (*)(const void *, const void *));
-int mergesort(void *, size_t, size_t, int (*)(const void *, const void *));
-void psort(void *, size_t, size_t, int (*)(const void *, const void *));
+void *bsearch(const void *, const void *, size_t, size_t, int (*_Nonnull)(const void *, const void *));
+void qsort(void *, size_t, size_t, int (*_Nonnull)(const void *, const void *));
+void qsort_r(void *, size_t, size_t, void *, int (*_Nonnull)(void *, const void *, const void *));
+int heapsort(void *, size_t, size_t, int (*_Nonnull)(const void *, const void *));
+int mergesort(void *, size_t, size_t, int (*_Nonnull)(const void *, const void *));
+void psort(void *, size_t, size_t, int (*_Nonnull)(const void *, const void *));
 int radixsort(const unsigned char **, int, const unsigned char *, unsigned);
 int sradixsort(const unsigned char **, int, const unsigned char *, unsigned);
 

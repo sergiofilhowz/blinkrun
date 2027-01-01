@@ -466,7 +466,7 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
         w->look_up(base, c.c, HOW_PLAIN)
     }
     if w.s.choices.len() == usize(first) && w.types.kind(base) == Kd.Meta {
-        // `T.Element`
+        // `T.Element`, or what a type answers a protocol without saying it
         let of: u32 = w->head(w.types.at(base).a)
         let type: u32 = w->type_of_param(of, c.c)
         if type != 0 {
@@ -1186,8 +1186,11 @@ fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
     return true
 }
 
-// One of the library's own that nobody can call
+// One of the library's own, or of C's, that nobody can call
 fn (w: Program).is_plain_value(decl: u32) bool {
+    if w.modules[usize(w.module_of(decl))].c != 0 {
+        return true
+    }
     match w.decl(decl).name {
         W_BIG_STRING, W_BIG_INT, W_BIG_BOOL, W_BIG_DOUBLE, W_BIG_ARRAY, W_BIG_DICTIONARY => {
             return w.core_type(w.decl(decl).name) == decl
@@ -1317,7 +1320,23 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
             }
             return w.decl(y.a).kind.is_class() && w->as_type(w->clear(a), y.a, w.env) != 0
         }
-        Kd.Function => return x.kind == Kd.Function && x.count == y.count
+        Kd.Function => {
+            if x.kind != Kd.Function || x.count == y.count {
+                return x.kind == Kd.Function
+            }
+            if w.types.arity(b) != 1 || w.types.arity(a) < 2 {
+                return false
+            }
+            // One of two parameters where one of a pair is asked for: `pairs.first(where: fits)`
+            let whole: u32 = w->head(w.types.param(b, 0))
+            return (
+                w.types.kind(whole) != Kd.Nominal
+                && (
+                    w.types.kind(whole) != Kd.Tuple
+                    || usize(w.types.at(whole).count) / 2 == w.types.arity(a)
+                )
+            )
+        }
         Kd.Tuple => return x.kind == Kd.Tuple && x.count == y.count
         Kd.Meta => {
             if x.kind != Kd.Meta {
@@ -1811,6 +1830,11 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             if kind == V_LITERAL {
                 literal = type
                 type = w->default_type(type)
+            } else if kind == V_KEY_PATH {
+                // `\.a == \.b`: what a path is by itself
+                let from: Con = w.s.cons[usize(w.info(type).source - 1)]
+                type = w->core_of(w.path_kind(from.node), [from.c, from.d])
+                others += 1
             } else {
                 let b: Bounds = w->bounds_of(type)
                 type = b.lower
@@ -2489,8 +2513,13 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Element => {
-                if best.rank > 6 {
-                    best = Step{ kind: Sk.Element, at: u32(i), rank: 6 }
+                // Once it is known not to be the same, all that may say what it is comes first.
+                var rank: u32 = 6
+                if c.d != 0 {
+                    rank = 465
+                }
+                if best.rank > rank {
+                    best = Step{ kind: Sk.Element, at: u32(i), rank: rank }
                 }
             }
             Ck.Bridge => {
@@ -2660,6 +2689,10 @@ fn (w: mut Program)->next_step() Step {
         ) {
             // `let all: [any P] = [a, b]`: each goes to an `any P`, and not all of them after.
             rank = 8
+        }
+        if rank == 250 && info.kind == V_PLAIN && best.rank > 189 && w->is_asked_member(v) {
+            // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
+            rank = 189
         }
         if info.kind == V_LITERAL && rank > 28 && w->is_member_base(i) {
             // `"a,b".split(…)`: nothing else says what it is.
@@ -2915,7 +2948,17 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
     return true
 }
 
-// Whether a member of this variable is waited for
+// Whether a member of this variable is waited for Whether an associated type of it is waited for.
+fn (w: mut Program)->is_asked_member(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Assoc && !c.done && w->head(w.types.at(c.a).a) == v {
+            return true
+        }
+    }
+    return false
+}
+
 fn (w: mut Program)->is_member_base(variable: usize) bool {
     var at: u32 = w.s.infos[variable].wait
     for at != 0 {
@@ -3018,6 +3061,13 @@ fn (w: mut Program)->search() bool {
         Sk.Element => {
             // The same, or else something that goes there
             let c: Con = w.s.cons[usize(step.at)]
+            var again: Con = c
+            if c.d != 0 {
+                w->close(step.at)
+                again.now = true
+                w->add(again)
+                return w->search()
+            }
             let m: Mark = w.mark()
             w->close(step.at)
             if w->relate(w->clear(c.a), c.b, Ck.Equal, c.node) && w->search() {
@@ -3026,8 +3076,7 @@ fn (w: mut Program)->search() bool {
             }
             w->undo(m)
             w->close(step.at)
-            var again: Con = c
-            again.now = true
+            again.d = 1
             w->add(again)
             return w->search()
         }

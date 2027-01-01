@@ -97,3 +97,16 @@ extension NSAttributedString.Key {
 /// Read line by line, as a page of a book.
 @MainActor @preconcurrency public protocol UIAccessibilityReadingContent { func accessibilityLineNumber(for p: CGPoint) -> Int; func accessibilityContent(forLineNumber: Int) -> String?; func accessibilityFrame(forLineNumber: Int) -> CGRect; func accessibilityPageContent() -> String?; func accessibilityAttributedContent(forLineNumber: Int) -> NSAttributedString?; func accessibilityAttributedPageContent() -> NSAttributedString? }
 extension UIAccessibilityReadingContent { public func accessibilityAttributedContent(forLineNumber n: Int) -> NSAttributedString? { accessibilityContent(forLineNumber: n).map { NSAttributedString(string: $0) } }; public func accessibilityAttributedPageContent() -> NSAttributedString? { accessibilityPageContent().map { NSAttributedString(string: $0) } } }
+extension UIColor {
+    /// What somebody who hears the screen is told of it, by its hue and how light and how grey it is.
+    public var accessibilityName: String {
+        var (h, s, b, a) = (CGFloat.zero, CGFloat.zero, CGFloat.zero, CGFloat.zero)
+        getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        if a == 0 { return "clear" }
+        if b < 0.12 { return "black" }
+        if s < 0.1 { return b > 0.95 ? "white" : b > 0.7 ? "light gray" : b > 0.35 ? "gray" : "dark gray" }
+        let names: [(CGFloat, String)] = [(0.03, "red"), (0.11, "orange"), (0.18, "yellow"), (0.44, "green"), (0.53, "cyan"), (0.7, "blue"), (0.8, "purple"), (0.95, "pink"), (1.01, "red")]
+        let name = names.first { h < $0.0 }!.1
+        return b < 0.45 ? "dark \(name)" : s < 0.4 ? "light \(name)" : name
+    }
+}

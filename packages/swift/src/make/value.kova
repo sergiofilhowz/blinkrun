@@ -33,6 +33,8 @@ pub struct Val {
     pub node: u32,
     pub frame: usize,
     pub bare: bool,
+    // Where it is, if it is of a type that isn't copied and something here has it; or 0: `Spot`
+    pub whose: u32,
     // Of a type that has a name only where it is written, a `T`: an optional isn't known to be one.
     pub sealed: bool,
 }
@@ -51,6 +53,7 @@ pub fn Val.nothing(type: u32) Val {
         node: 0,
         frame: 0,
         bare: false,
+        whose: 0,
         sealed: false,
     }
 }
@@ -131,6 +134,7 @@ pub fn (m: mut Maker)->loaded(v: Val) Val {
     }
     var out: Val = Val.words(v.type, list)
     out.end = v.end
+    out.whose = v.whose
     out.shaky = v.shaky && !l.plain
     return out
 }
@@ -179,6 +183,7 @@ pub fn (m: mut Maker)->in_memory(v: Val) Val {
     m->store_bits(v, to.base, 0)
     var out: Val = to
     out.end = v.end
+    out.whose = v.whose
     out.shaky = v.shaky
     return out
 }
@@ -193,6 +198,7 @@ pub fn (m: mut Maker)->part(v: Val, f: FieldAt) Val {
     if l.size == 0 {
         return out
     }
+    out.whose = m->spot_in(v.whose, f.at, f.type)
     if v.form == Vf.Memory {
         out.form = Vf.Memory
         out.base = v.base
@@ -224,6 +230,9 @@ pub fn (m: mut Maker)->join(type: u32, parts: []Val) Val {
             m->forget(p)
         }
         return Val.nothing(type)
+    }
+    if parts.len() == 0 && l.sole {
+        return m->owed(Val.words(type, [m.c->number(0)]))
     }
     if l.words {
         var list = List<u32>.new()
@@ -282,6 +291,15 @@ pub fn (m: mut Maker)->walk(v: Val, what: Walk, safe: bool) {
     }
     let l: Layout = m->layout(v.type)
     if l.plain {
+        return
+    }
+    if l.sole && what == Walk.Keep {
+        m->unready("a copy of a value that isn't `Copyable`")
+        return
+    }
+    if l.sole && m->own_end(v.type) != 0 {
+        let id: u32 = m->instance(Key.for_type(Ik.EndAt, v.type, 0))
+        m->call_plain(id, [m->address_of(m->in_memory(v))])
         return
     }
     match l.kind {
@@ -372,6 +390,16 @@ fn (m: mut Maker)->walk_enum(v: Val, l: Layout, what: Walk, safe: bool) {
         Ek.None, Ek.Tag => {}
         Ek.Niche, Ek.Single => {
             // The others are all zeros but for the number that says so.
+            if l.sole {
+                let yes: u32 = m.c->label()
+                let done: u32 = m.c->label()
+                m->when_case(v, usize(l.full), yes, done)
+                m.c->put(yes)
+                m->walk(m->held(v, l, usize(l.full)), what, false)
+                m.c->jump(done)
+                m.c->put(done)
+                return
+            }
             let held: Val = m->held(v, l, usize(l.full))
             m->walk(held, what, true)
         }
@@ -437,6 +465,9 @@ pub fn (m: mut Maker)->take(v: Val) Val {
         return m->take(m->solid(v))
     }
     let l: Layout = m->layout(v.type)
+    if l.sole {
+        return m->move_out(v)
+    }
     if l.plain {
         if v.form == Vf.Memory && !l.words && v.shaky {
             let to: Val = m->room(v.type)
@@ -470,7 +501,7 @@ pub fn (m: mut Maker)->take(v: Val) Val {
 
 // A value that stays as it is until the end of what is made now, whoever changes what.
 pub fn (m: mut Maker)->steady(v: Val) Val {
-    if v.form == Vf.Closure || v.end != 0 || !v.shaky {
+    if v.form == Vf.Closure || v.end != 0 || !v.shaky || m->layout(v.type).sole {
         return v
     }
     return m->owed(m->take(v))
@@ -487,6 +518,12 @@ pub fn (m: mut Maker)->owed(v: Val) Val {
     if l.plain {
         return out
     }
+    if l.sole {
+        out.whose = m->new_spot(v.type, true)
+        out.end = m->push_end(Ew.Drop, out)
+        m.spots[usize(out.whose)].end = out.end
+        return out
+    }
     out.end = m->push_end(Ew.Drop, v)
     return out
 }
@@ -497,7 +534,11 @@ pub fn (m: mut Maker)->forget(v: Val) {
         m->cancel(v.end)
         var out: Val = v
         out.end = 0
-        m->let_go(out, false)
+        if v.whose != 0 {
+            m->end_spot(v, false)
+        } else {
+            m->let_go(out, false)
+        }
     }
 }
 
@@ -508,6 +549,10 @@ pub fn (m: mut Maker)->put(v: Val, base: u32, at: i64) {
         return
     }
     let l: Layout = m->layout(v.type)
+    if l.sole && v.end == 0 {
+        m->store_bits(m->move_out(v), base, at)
+        return
+    }
     if v.end != 0 {
         m->cancel(v.end)
         m->store_bits(v, base, at)
@@ -589,6 +634,7 @@ pub fn (m: mut Maker)->held(v: Val, l: Layout, i: usize) Val {
     if of.size == 0 || v.form == Vf.Nothing {
         return out
     }
+    out.whose = m->spot_in(v.whose, u32(i), one.type)
     if v.form == Vf.Memory {
         out.form = Vf.Memory
         out.base = v.base

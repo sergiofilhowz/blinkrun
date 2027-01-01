@@ -114,6 +114,9 @@ pub const ARG_ISOLATED: u32 = 8
 // `repeat each T`: one parameter here, a tuple of all that is given for it
 pub const ARG_PACK: u32 = 16
 
+// `consuming`: who is called keeps it.
+pub const ARG_CONSUMED: u32 = 32
+
 // What there is somewhere inside of a type
 pub const HAS_VAR: u8 = 1
 

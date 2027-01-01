@@ -452,11 +452,21 @@ fn (w: mut Program)->declare_nested(list: u32, parent: u32, subject: u32, file: 
             Nk.TypeAlias => id = w->declare_plain(item, parent, file)
             Nk.Associated => {
                 id = w->declare_plain(item, parent, file)
+                w->note_asked(w.decl(id).name, w.files[usize(file)].module)
                 w.nominals[usize(w.decl(subject).info)].associated->push(id)
             }
             _ => continue
         }
         w->nest(subject, id)
+    }
+}
+
+fn (w: mut Program)->note_asked(name: u32, module: u32) {
+    let first: u32 = w.asked_in.get(name) ?? 0
+    if first == 0 {
+        w.asked_in->put(name, module + 1)
+    } else if first != module + 1 {
+        w.shared->add(name)
     }
 }
 

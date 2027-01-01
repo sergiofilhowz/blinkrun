@@ -770,6 +770,17 @@ static int is_limit(int which) {
     errno = EINVAL;
     return 0;
 }
+// The kernel here counts the other way around, from 1 to 40. A thread's is a hint to hold it back: none is held back here.
+int getpriority(int which, id_t who) {
+    if (which == PRIO_DARWIN_THREAD || which == PRIO_DARWIN_PROCESS) return 0;
+    if (which > PRIO_DARWIN_PROCESS) __not_ready("getpriority", which);
+    long n = CALL2(getpriority, which, who);
+    return n < 0 ? -1 : 20 - (int)n;
+}
+int setpriority(int which, id_t who, int to) {
+    if (which >= PRIO_DARWIN_THREAD && to) __not_ready("setpriority", which);
+    return which >= PRIO_DARWIN_THREAD ? 0 : (int)CALL3(setpriority, which, who, to);
+}
 int getrlimit(int which, struct rlimit *to) {
     if (!is_limit(which) || CALL2(getrlimit, limits[which], to)) return -1;
     if (to->rlim_cur > RLIM_INFINITY) to->rlim_cur = RLIM_INFINITY;

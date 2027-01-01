@@ -4,22 +4,11 @@ import Native
 
 // MARK: Folders
 
-private typealias Sixteen = (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar)
-private typealias Many = (Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen, Sixteen)
-public struct dirent {
-    public typealias Name = (Part, Part, Part, Part)
-    public struct Part { private var all: Many = _zero() }
-    public var d_ino: UInt64 = 0, d_seekoff: UInt64 = 0, d_reclen: UInt16 = 0, d_namlen: UInt16 = 0, d_type: UInt8 = 0
-    public var d_name: Name = (Part(), Part(), Part(), Part())
-    /// C's structure ends where the next one would begin.
-    private var pad: (UInt8, UInt8, UInt8) = (0, 0, 0)
-    public init() {}
+@_foreign @_layout(1048, 8) public struct dirent {
+    public var d_ino: UInt64, d_seekoff: UInt64, d_reclen: UInt16, d_namlen: UInt16, d_type: UInt8, d_name: _Text1024
+    public init() { self = _zeros() }
 }
-private func _zero() -> Many {
-    let s: Sixteen = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-    return (s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s)
-}
-public struct DIR {
+@_foreign public struct DIR {
     public var __dd_fd: Int32 = -1, __dd_loc = 0, __dd_size = 0, __dd_buf: UnsafeMutablePointer<CChar>!, __dd_len: Int32 = 0, __dd_seek = 0
     /// The one that `readdir` gives, which is as good as the next call
     fileprivate var one: UnsafeMutablePointer<dirent>!
@@ -91,7 +80,7 @@ public func mkdtemp(_ name: UnsafeMutablePointer<CChar>!) -> UnsafeMutablePointe
 
 // MARK: Users
 
-public struct passwd {
+@_foreign public struct passwd {
     public var pw_name: UnsafeMutablePointer<CChar>!, pw_passwd: UnsafeMutablePointer<CChar>!, pw_uid: uid_t = 0, pw_gid: gid_t = 0, pw_change = 0
     public var pw_class: UnsafeMutablePointer<CChar>!, pw_gecos: UnsafeMutablePointer<CChar>!, pw_dir: UnsafeMutablePointer<CChar>!, pw_shell: UnsafeMutablePointer<CChar>!, pw_expire = 0
     public init() {}
@@ -125,23 +114,23 @@ public func getpwnam_r(_ name: UnsafePointer<CChar>!, _ to: UnsafeMutablePointer
 
 // MARK: Interfaces
 
-public struct ifaddrs {
+@_foreign public struct ifaddrs {
     public var ifa_next: UnsafeMutablePointer<ifaddrs>!, ifa_name: UnsafeMutablePointer<CChar>!, ifa_flags: UInt32 = 0
     public var ifa_addr: UnsafeMutablePointer<sockaddr>!, ifa_netmask: UnsafeMutablePointer<sockaddr>!, ifa_dstaddr: UnsafeMutablePointer<sockaddr>!, ifa_data: UnsafeMutableRawPointer!
     public init() {}
 }
-public struct timeval32 {
+@_foreign public struct timeval32 {
     public var tv_sec: Int32 = 0, tv_usec: Int32 = 0
     public init() {}
 }
-public struct if_data {
+@_foreign public struct if_data {
     public var ifi_type: UInt8 = 0, ifi_typelen: UInt8 = 0, ifi_physical: UInt8 = 0, ifi_addrlen: UInt8 = 0, ifi_hdrlen: UInt8 = 0, ifi_recvquota: UInt8 = 0, ifi_xmitquota: UInt8 = 0, ifi_unused1: UInt8 = 0
     public var ifi_mtu: UInt32 = 0, ifi_metric: UInt32 = 0, ifi_baudrate: UInt32 = 0, ifi_ipackets: UInt32 = 0, ifi_ierrors: UInt32 = 0, ifi_opackets: UInt32 = 0, ifi_oerrors: UInt32 = 0, ifi_collisions: UInt32 = 0
     public var ifi_ibytes: UInt32 = 0, ifi_obytes: UInt32 = 0, ifi_imcasts: UInt32 = 0, ifi_omcasts: UInt32 = 0, ifi_iqdrops: UInt32 = 0, ifi_noproto: UInt32 = 0, ifi_recvtiming: UInt32 = 0, ifi_xmittiming: UInt32 = 0
     public var ifi_lastchange = timeval32(), ifi_unused2: UInt32 = 0, ifi_hwassist: UInt32 = 0, ifi_reserved1: UInt32 = 0, ifi_reserved2: UInt32 = 0
     public init() {}
 }
-public struct sockaddr_dl {
+@_foreign public struct sockaddr_dl {
     public var sdl_len: UInt8 = 0, sdl_family: UInt8 = 0, sdl_index: UInt16 = 0, sdl_type: UInt8 = 0, sdl_nlen: UInt8 = 0, sdl_alen: UInt8 = 0, sdl_slen: UInt8 = 0
     public var sdl_data: (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     public init() {}

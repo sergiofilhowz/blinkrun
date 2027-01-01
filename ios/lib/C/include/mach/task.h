@@ -13,13 +13,13 @@ kern_return_t task_suspend(task_read_t target_task);
 kern_return_t task_resume(task_read_t target_task);
 kern_return_t task_get_special_port(task_inspect_t task, int which_port, mach_port_t *special_port);
 kern_return_t task_set_special_port(task_t task, int which_port, mach_port_t special_port);
-kern_return_t task_get_exception_ports(task_t task, exception_mask_t exception_mask, exception_mask_t *masks, mach_msg_type_number_t *masksCnt,
-    exception_handler_t *old_handlers, exception_behavior_t *old_behaviors, thread_state_flavor_t *old_flavors);
+kern_return_t task_get_exception_ports(task_t task, exception_mask_t exception_mask, exception_mask_array_t masks, mach_msg_type_number_t *masksCnt,
+    exception_handler_array_t old_handlers, exception_behavior_array_t old_behaviors, exception_flavor_array_t old_flavors);
 kern_return_t task_set_exception_ports(task_t task, exception_mask_t exception_mask, mach_port_t new_port, exception_behavior_t behavior,
     thread_state_flavor_t new_flavor);
 kern_return_t task_swap_exception_ports(task_t task, exception_mask_t exception_mask, mach_port_t new_port, exception_behavior_t behavior,
-    thread_state_flavor_t new_flavor, exception_mask_t *masks, mach_msg_type_number_t *masksCnt, exception_handler_t *old_handlers,
-    exception_behavior_t *old_behaviors, thread_state_flavor_t *old_flavors);
+    thread_state_flavor_t new_flavor, exception_mask_array_t masks, mach_msg_type_number_t *masksCnt, exception_handler_array_t old_handlers,
+    exception_behavior_array_t old_behaviors, exception_flavor_array_t old_flavors);
 kern_return_t task_policy_set(task_policy_set_t task, task_policy_flavor_t flavor, task_policy_t policy_info, mach_msg_type_number_t policy_infoCnt);
 kern_return_t task_policy_get(task_policy_get_t task, task_policy_flavor_t flavor, task_policy_t policy_info, mach_msg_type_number_t *policy_infoCnt,
     boolean_t *get_default);

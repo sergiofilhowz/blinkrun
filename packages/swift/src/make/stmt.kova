@@ -42,7 +42,12 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
         lang::Nk.Yield => m->return_from(n)
         lang::Nk.Throw => {
             let mark: u32 = m.mark()
-            m->throw_value(m->expr(n.a))
+            let thrown: Val = m->expr(n.a)
+            if m.w.notes_throws {
+                let none: List<Val> = List<Val>.new()
+                m->ask_runtime("rt.thrown", none, lang::T_VOID)
+            }
+            m->throw_value(thrown)
             m->close(mark)
         }
         lang::Nk.Break, lang::Nk.Continue => m->leave_loop(n)
@@ -255,8 +260,9 @@ fn (m: mut Maker)->declare(decl: u32, v: Val, changes: bool) {
     }
     let place: Val = m->room(type)
     m->put(kept, place.base, 0)
-    m->owed(place)
-    m->bind(decl, place, false)
+    var held: Val = m->owed(place)
+    held.end = 0
+    m->bind(decl, held, false)
 }
 
 // Names that get their value later, or `nil` for now.
@@ -285,6 +291,10 @@ fn (m: mut Maker)->declare_late(pattern: u32, type: u32) {
         return
     }
     var place: Val = Val.nothing(kept)
+    if l.sole && (m.boxed.get(decl) ?? false) {
+        m->unready("a value that isn't copied, in a closure before it is there")
+        return
+    }
     if m.boxed.get(decl) ?? false {
         let boxed: u32 = m.w.types->make(lang::Kd.Stored, kept, [lang::STORED_BOXED])
         let at: u32 = m->box_at(kept)
@@ -294,7 +304,11 @@ fn (m: mut Maker)->declare_late(pattern: u32, type: u32) {
         place = Val.memory(kept, object, i64(at))
     } else {
         place = m->room(kept)
-        if !l.plain {
+        if l.sole {
+            place.whose = m->new_spot(kept, false)
+            let end: u32 = m->push_end(Ew.Drop, place)
+            m.spots[usize(place.whose)].end = end
+        } else if !l.plain {
             m->clear_place(place, l)
             m->push_end(Ew.DropSafe, place)
         }
@@ -372,6 +386,7 @@ fn (m: mut Maker)->leave_loop(n: lang::Node) {
         if n.kind == lang::Nk.Continue {
             m.c->jump(l.again)
         } else {
+            m->break_with(l.node, l.gone)
             m.c->jump(l.out)
         }
         return
@@ -438,10 +453,15 @@ fn (m: mut Maker)->conditions(list: u32, no: u32, mark: u32) {
                     return
                 }
                 m->need_case(v, CASE_SOME, mark, no)
-                m->bind_names(name, m->inside(v), n.c != 0)
+                var one: Val = m->inside(v)
+                if m->layout(one.type).sole {
+                    one = m->owed(m->take(one))
+                }
+                m->bind_names(name, one, n.c != 0)
             }
             lang::Nk.ConditionCase => {
                 let v: Val = m->steady(m->loaded(m->solid(m->expr(n.b))))
+                m->set_apart(v)
                 m->pattern(n.a, v, false, mark, no)
             }
             lang::Nk.Available => {
@@ -496,6 +516,8 @@ fn (m: mut Maker)->if_statement(node: u32, n: lang::Node, name: u32) {
     let mark: u32 = m.mark()
     let other: u32 = m.c->label()
     let done: u32 = m.c->label()
+    let before: usize = m.gone.len()
+    var taken = List<u32>.new()
     var ends = false
     if name != 0 {
         m->push_loop(node, name, done, 0, mark)
@@ -507,6 +529,7 @@ fn (m: mut Maker)->if_statement(node: u32, n: lang::Node, name: u32) {
     m->block(n.b)
     m->close(mark)
     m->cut(mark)
+    m->took(mut taken, before)
     if n.c == 0 {
         m.c->jump(other)
         m.c->put(other)
@@ -517,6 +540,7 @@ fn (m: mut Maker)->if_statement(node: u32, n: lang::Node, name: u32) {
         }
         m.c->put(other)
         m->statement(n.c)
+        m->took(mut taken, before)
         if !m.c.ended() {
             m.c->jump(done)
             ends = true
@@ -528,6 +552,7 @@ fn (m: mut Maker)->if_statement(node: u32, n: lang::Node, name: u32) {
     if ends {
         m.c->put(done)
     }
+    m->meet(taken, node)
 }
 
 fn (m: mut Maker)->guard(n: lang::Node) {
@@ -542,7 +567,9 @@ fn (m: mut Maker)->guard(n: lang::Node) {
     m.c->jump(on)
     m->cut(mark)
     m.c->put(other)
+    let before: usize = m.gone.len()
     m->block(n.b)
+    m.gone->keep_first(before)
     m.c->trap(code::TRAP_ENDED)
     m.top = top
     if !over {
@@ -574,7 +601,16 @@ pub fn (m: mut Maker)->may_turn() {
 
 fn (m: mut Maker)->push_loop(node: u32, name: u32, out: u32, again: u32, top: u32) {
     m.loops->push(
-        Loop{ node: node, name: name, out: out, again: again, top: top, fall: 0, named: false },
+        Loop{
+            node: node,
+            name: name,
+            out: out,
+            again: again,
+            top: top,
+            fall: 0,
+            named: false,
+            gone: m.gone.len(),
+        },
     )
 }
 
@@ -593,9 +629,10 @@ fn (m: mut Maker)->while_loop(node: u32, n: lang::Node, name: u32) {
     m->close(mark)
     m->cut(mark)
     m.c->jump(top)
-    m.loops->pop()
+    m->loop_ends()
     m.c.depth -= 1
     m.c->put(out)
+    m->meet([], node)
 }
 
 fn (m: mut Maker)->repeat_loop(node: u32, n: lang::Node, name: u32) {
@@ -613,9 +650,10 @@ fn (m: mut Maker)->repeat_loop(node: u32, n: lang::Node, name: u32) {
     m.c->jump(again)
     m.c->put(again)
     m->condition(n.b, top, out)
-    m.loops->pop()
+    m->loop_ends()
     m.c.depth -= 1
     m.c->put(out)
+    m->meet([], node)
 }
 
 // Calls what a protocol of the standard library asks for by this name.
@@ -695,9 +733,10 @@ fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
     }
     m->cut(inside)
     m.c->jump(top)
-    m.loops->pop()
+    m->loop_ends()
     m.c.depth -= 1
     m.c->put(out)
+    m->meet([], node)
     m->close(mark)
 }
 
@@ -712,6 +751,7 @@ fn (m: mut Maker)->switch_statement(node: u32, n: lang::Node, name: u32) {
         m->cut(mark)
         return
     }
+    m->set_apart(v)
     let inside: u32 = m.mark()
     m->push_loop(node, name, out, 0, inside)
     let loop: usize = m.loops.len() - 1
@@ -720,7 +760,8 @@ fn (m: mut Maker)->switch_statement(node: u32, n: lang::Node, name: u32) {
     for _ in 0..<(count + 1) {
         bodies->push(m.c->label())
     }
-    var ends = false
+    let before: usize = m.gone.len()
+    var taken = List<u32>.new()
     for i in 0..<count {
         let c: lang::Node = m.w.node(m.w.p.tree.item(n.b, i))
         let next: u32 = m.c->label()
@@ -729,6 +770,7 @@ fn (m: mut Maker)->switch_statement(node: u32, n: lang::Node, name: u32) {
         m->block(c.b)
         m->close(inside)
         m->cut(inside)
+        m->took(mut taken, before)
         if !m.c.ended() {
             m.c->jump(out)
         }
@@ -739,10 +781,8 @@ fn (m: mut Maker)->switch_statement(node: u32, n: lang::Node, name: u32) {
     m.c->put(bodies[count])
     m.c->trap(code::TRAP_ENDED)
     m.loops->pop()
-    ends = true
-    if ends {
-        m.c->put(out)
-    }
+    m.c->put(out)
+    m->meet(taken, node)
     m->close(mark)
 }
 
@@ -997,6 +1037,7 @@ fn (m: mut Maker)->case_pattern(
         return
     }
     var held: Val = m->held(one, l, i)
+    m->name_parts(one, held)
     if m.kind_of(of.type) == lang::Kd.Stored {
         held = m->unboxed(held)
         held.shaky = false

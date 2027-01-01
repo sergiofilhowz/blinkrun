@@ -315,6 +315,13 @@ pub fn (c: mut Code)->place(node: u32) {
     c.marks->push(Mark{ from: u32(c.ins.len()), node: node })
 }
 
+// The line of a call whose function comes here whole: it stays, though what follows is that
+// function's.
+pub fn (c: mut Code)->place_of_call(node: u32) {
+    c->place(node)
+    c.marks->push(Mark{ from: u32(c.ins.len()), node: node })
+}
+
 pub fn (c: mut Code)->push(ins: Ins) {
     if ins.op == Op.Hop {
         c.hops = true

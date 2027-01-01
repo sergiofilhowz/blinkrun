@@ -87,6 +87,8 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public required convenience init(stringLiteral value: String) { self.init(string: value) }
     public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
     public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }
+    public convenience init(format: String, arguments: CVaListPointer) { self.init(string: Formatted.text(format, [], nil, arguments)) }
+    public convenience init(format: String, locale: Any?, arguments: CVaListPointer) { self.init(string: Formatted.text(format, [], locale as? Locale, arguments)) }
     public convenience init(format: String, arguments: [any CVarArg]) { self.init(string: String(format: format, arguments: arguments)) }
     public convenience init(format: String, locale: Locale?, arguments: [any CVarArg]) { self.init(string: String(format: format, locale: locale, arguments: arguments)) }
     public convenience init?(data: Data, encoding: UInt) { guard let s = String(data: data, encoding: .init(rawValue: encoding)) else { return nil }; self.init(string: s) }

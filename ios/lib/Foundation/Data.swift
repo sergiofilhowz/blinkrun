@@ -242,7 +242,7 @@ extension Data {
         let end: [UInt8] = options.contains(.endLineWithCarriageReturn) ? options.contains(.endLineWithLineFeed) ? [13, 10] : [13] : options.contains(.endLineWithLineFeed) ? [10] : [13, 10]
         return (n + (n - 1) / line * end.count, line, end)
     }
-    private func base64(_ options: Base64EncodingOptions, _ size: (all: Int, line: Int, end: [UInt8]), into out: UnsafeMutableBufferPointer<UInt8>) {
+    @_mayTurn private func base64(_ options: Base64EncodingOptions, _ size: (all: Int, line: Int, end: [UInt8]), into out: UnsafeMutableBufferPointer<UInt8>) {
         let pads = !options.contains(.omitPaddingCharacter)
         Self.digits(options).withUnsafeBufferPointer { digits in
             withUnsafeBytes { x in
@@ -250,10 +250,14 @@ extension Data {
                 let n = x.count
                 if size.line == 0 {
                     // Whole groups in one go: most of any text is this.
-                    while i + 2 < n {
-                        let v = Int(x[i]) << 16 | Int(x[i + 1]) << 8 | Int(x[i + 2])
-                        out[o] = digits[v >> 18]; out[o + 1] = digits[v >> 12 & 63]; out[o + 2] = digits[v >> 6 & 63]; out[o + 3] = digits[v & 63]
-                        i += 3; o += 4
+                    let to = UnsafeMutableRawPointer(out.baseAddress!), digits = digits.baseAddress!
+                    while i + 8 <= n {
+                        let v = UInt64(bigEndian: x.loadUnaligned(fromByteOffset: i, as: UInt64.self))
+                        var t: UInt64 = 0
+                        t = UInt64(digits[Int(v &>> 58)]) | UInt64(digits[Int(v &>> 52 & 63)]) &<< 8 | UInt64(digits[Int(v &>> 46 & 63)]) &<< 16 | UInt64(digits[Int(v &>> 40 & 63)]) &<< 24
+                        t |= UInt64(digits[Int(v &>> 34 & 63)]) &<< 32 | UInt64(digits[Int(v &>> 28 & 63)]) &<< 40 | UInt64(digits[Int(v &>> 22 & 63)]) &<< 48 | UInt64(digits[Int(v &>> 16 & 63)]) &<< 56
+                        to.storeBytes(of: t, toByteOffset: o, as: UInt64.self)
+                        i += 6; o += 8
                     }
                 }
                 while i < n {
@@ -298,7 +302,7 @@ extension Data {
         all[61] = 64
         return all
     }()
-    private static func fromBase64(_ x: UnsafeBufferPointer<UInt8>, _ lenient: Bool) -> [UInt8]? {
+    @_mayTurn private static func fromBase64(_ x: UnsafeBufferPointer<UInt8>, _ lenient: Bool) -> [UInt8]? {
         let n = x.count
         if n > 0, n < 4 { return nil }
         var fine = true
@@ -306,12 +310,14 @@ extension Data {
             values.withUnsafeBufferPointer { values in
                 var i = 0, o = 0, bits = 0, have = 0, pads = 0
                 // Four at a time while all are of the alphabet.
-                while i + 4 <= n {
-                    let a = values[Int(x[i])], b = values[Int(x[i + 1])], c = values[Int(x[i + 2])], d = values[Int(x[i + 3])]
-                    if (a | b | c | d) & 0xC0 != 0 { break }
-                    let v = Int(a) << 18 | Int(b) << 12 | Int(c) << 6 | Int(d)
-                    out[o] = UInt8(truncatingIfNeeded: v >> 16); out[o + 1] = UInt8(truncatingIfNeeded: v >> 8); out[o + 2] = UInt8(truncatingIfNeeded: v)
-                    i += 4; o += 3
+                if n >= 4 {
+                    let from = x.baseAddress!, to = out.baseAddress!, of = values.baseAddress!
+                    while i + 4 <= n {
+                        let a = of[Int(from[i])], b = of[Int(from[i + 1])], c = of[Int(from[i + 2])], d = of[Int(from[i + 3])]
+                        if (a | b | c | d) & 0xC0 != 0 { break }
+                        to[o] = a &<< 2 | b &>> 4; to[o + 1] = b &<< 4 | c &>> 2; to[o + 2] = c &<< 6 | d
+                        i += 4; o += 3
+                    }
                 }
                 while i < n {
                     let v = values[Int(x[i])]

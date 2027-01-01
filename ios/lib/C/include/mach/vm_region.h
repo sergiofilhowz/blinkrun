@@ -3,6 +3,7 @@
 #include <mach/message.h>
 #include <mach/vm_behavior.h>
 #pragma pack(push, 4)
+typedef unsigned long long memory_object_offset_t;
 typedef int *vm_region_info_t;
 typedef int *vm_region_info_64_t;
 typedef int vm_region_flavor_t;
@@ -12,7 +13,7 @@ struct vm_region_basic_info_64 {
     vm_inherit_t inheritance;
     boolean_t shared;
     boolean_t reserved;
-    uint64_t offset;
+    memory_object_offset_t offset;
     vm_behavior_t behavior;
     unsigned short user_wired_count;
 };

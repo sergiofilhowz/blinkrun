@@ -13,7 +13,7 @@ def files():
         for folder, inner, names in os.walk(os.path.join(IOS, place)):
             inner[:] = sorted(one for one in inner if one != 'Tests')
             for name in sorted(names):
-                if name.endswith(('.swift', '.c', '.h')):
+                if name.endswith(('.swift', '.c', '.h', '.names')):
                     yield os.path.relpath(os.path.join(folder, name), IOS)
 
 

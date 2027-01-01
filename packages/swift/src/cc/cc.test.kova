@@ -196,3 +196,17 @@ test "a struct that Swift would lay out in another way says how" {
     testing::expect(out.contains("@_layout(16, 8) public struct s {"))
     testing::expect(out.contains("@_layout(5, 1, 0, 1) public struct p {"))
 }
+
+test "a table of the C library finds the names that a text in Swift has" {
+    let lines = "// Of the library: time\ntime.h tm time strftime\nsys/stat.h stat\nerr.h warn\n"
+    var t: Table = Table.new(lines.clone())
+    testing::expect(t.count == 0)
+    t->ask("""
+        // stat is only said here
+        let a = tm(), times = 2 // warn
+        """)
+    testing::expect(t.count == 2)
+    testing::expect(t.is_asked("tm") && t.is_asked("warn"))
+    testing::expect(!t.is_asked("time") && !t.is_asked("stat") && !t.is_asked("library"))
+    testing::expect(t.headers() == ["time.h", "err.h"])
+}

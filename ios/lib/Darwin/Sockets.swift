@@ -10,17 +10,17 @@ public typealias in_addr_t = UInt32
 public typealias socklen_t = UInt32
 public typealias nfds_t = UInt32
 
-public struct sockaddr {
+@_foreign public struct sockaddr {
     public var sa_len: UInt8, sa_family: sa_family_t
     public var sa_data: (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar)
     public init() { (sa_len, sa_family, sa_data) = (0, 0, (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) }
 }
-public struct in_addr {
+@_foreign public struct in_addr {
     public var s_addr: in_addr_t
     public init() { s_addr = 0 }
     public init(s_addr: in_addr_t) { self.s_addr = s_addr }
 }
-public struct sockaddr_in {
+@_foreign public struct sockaddr_in {
     public var sin_len: UInt8, sin_family: sa_family_t, sin_port: in_port_t, sin_addr: in_addr
     public var sin_zero: (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar)
     public init() { (sin_len, sin_family, sin_port, sin_addr, sin_zero) = (0, 0, 0, in_addr(), (0, 0, 0, 0, 0, 0, 0, 0)) }
@@ -28,7 +28,7 @@ public struct sockaddr_in {
         (self.sin_len, self.sin_family, self.sin_port, self.sin_addr, self.sin_zero) = (sin_len, sin_family, sin_port, sin_addr, sin_zero)
     }
 }
-public struct in6_addr {
+@_foreign public struct in6_addr {
     public struct __Unnamed_union___u6_addr {
         public var __u6_addr32: (UInt32, UInt32, UInt32, UInt32)
         public init() { __u6_addr32 = (0, 0, 0, 0) }
@@ -41,29 +41,24 @@ public struct in6_addr {
     public init() { __u6_addr = .init() }
     public init(__u6_addr: __Unnamed_union___u6_addr) { self.__u6_addr = __u6_addr }
 }
-public struct sockaddr_in6 {
+@_foreign public struct sockaddr_in6 {
     public var sin6_len: UInt8, sin6_family: sa_family_t, sin6_port: in_port_t, sin6_flowinfo: UInt32, sin6_addr: in6_addr, sin6_scope_id: UInt32
     public init() { (sin6_len, sin6_family, sin6_port, sin6_flowinfo, sin6_addr, sin6_scope_id) = (0, 0, 0, 0, in6_addr(), 0) }
     public init(sin6_len: UInt8, sin6_family: sa_family_t, sin6_port: in_port_t, sin6_flowinfo: UInt32, sin6_addr: in6_addr, sin6_scope_id: UInt32) {
         (self.sin6_len, self.sin6_family, self.sin6_port, self.sin6_flowinfo, self.sin6_addr, self.sin6_scope_id) = (sin6_len, sin6_family, sin6_port, sin6_flowinfo, sin6_addr, sin6_scope_id)
     }
 }
-public struct sockaddr_storage {
+@_foreign public struct sockaddr_storage {
     public var ss_len: UInt8, ss_family: sa_family_t
-    private typealias Three = (UInt64, UInt64, UInt64)
-    private var pad: UInt32 = 0, rest: (Three, Three, Three, Three, Three) = ((0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0))
-    public init() { (ss_len, ss_family) = (0, 0) }
+    public var __ss_pad1: (CChar, CChar, CChar, CChar, CChar, CChar), __ss_align: Int64, __ss_pad2: _Text112
+    public init() { self = _zeros() }
 }
-public struct sockaddr_un {
-    public typealias Eight = (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar)
-    public var sun_len: UInt8, sun_family: sa_family_t
-    public var sun_path: (Eight, Eight, Eight, Eight, Eight, Eight, Eight, Eight, Eight, Eight, Eight, Eight, Eight)
-    public init() {
-        let e: Eight = (0, 0, 0, 0, 0, 0, 0, 0)
-        (sun_len, sun_family, sun_path) = (0, 0, (e, e, e, e, e, e, e, e, e, e, e, e, e))
-    }
+@_foreign public struct sockaddr_un {
+    public var sun_len: UInt8, sun_family: sa_family_t, sun_path: _Text104
+    public init() { self = _zeros() }
+    public init(sun_len: UInt8, sun_family: sa_family_t, sun_path: _Text104) { (self.sun_len, self.sun_family, self.sun_path) = (sun_len, sun_family, sun_path) }
 }
-public struct addrinfo {
+@_foreign public struct addrinfo {
     public var ai_flags: Int32, ai_family: Int32, ai_socktype: Int32, ai_protocol: Int32, ai_addrlen: socklen_t
     public var ai_canonname: UnsafeMutablePointer<CChar>!, ai_addr: UnsafeMutablePointer<sockaddr>!, ai_next: UnsafeMutablePointer<addrinfo>!
     public init() { (ai_flags, ai_family, ai_socktype, ai_protocol, ai_addrlen, ai_canonname, ai_addr, ai_next) = (0, 0, 0, 0, 0, nil, nil, nil) }
@@ -71,12 +66,12 @@ public struct addrinfo {
         (self.ai_flags, self.ai_family, self.ai_socktype, self.ai_protocol, self.ai_addrlen, self.ai_canonname, self.ai_addr, self.ai_next) = (ai_flags, ai_family, ai_socktype, ai_protocol, ai_addrlen, ai_canonname, ai_addr, ai_next)
     }
 }
-public struct pollfd {
+@_foreign public struct pollfd {
     public var fd: Int32, events: Int16, revents: Int16
     public init() { (fd, events, revents) = (0, 0, 0) }
     public init(fd: Int32, events: Int16, revents: Int16) { (self.fd, self.events, self.revents) = (fd, events, revents) }
 }
-public struct linger {
+@_foreign public struct linger {
     public var l_onoff: Int32, l_linger: Int32
     public init() { (l_onoff, l_linger) = (0, 0) }
     public init(l_onoff: Int32, l_linger: Int32) { (self.l_onoff, self.l_linger) = (l_onoff, l_linger) }
@@ -455,3 +450,65 @@ public func getnameinfo(_ address: UnsafePointer<sockaddr>!, _ size: socklen_t, 
     if let service, room2 > 0, !put("\(a.port)", service, Int(room2)) { return EAI_OVERFLOW }
     return 0
 }
+
+// Who asked for an address before there was `getaddrinfo` gets one at a time, until the next call.
+
+@_foreign public struct hostent {
+    public var h_name: UnsafeMutablePointer<CChar>!, h_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, h_addrtype: Int32, h_length: Int32, h_addr_list: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!
+    public init() { self = _zeros() }
+    public init(h_name: UnsafeMutablePointer<CChar>!, h_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, h_addrtype: Int32, h_length: Int32, h_addr_list: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!) {
+        (self.h_name, self.h_aliases, self.h_addrtype, self.h_length, self.h_addr_list) = (h_name, h_aliases, h_addrtype, h_length, h_addr_list)
+    }
+}
+@_foreign public struct protoent {
+    public var p_name: UnsafeMutablePointer<CChar>!, p_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, p_proto: Int32
+    public init() { self = _zeros() }
+    public init(p_name: UnsafeMutablePointer<CChar>!, p_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, p_proto: Int32) { (self.p_name, self.p_aliases, self.p_proto) = (p_name, p_aliases, p_proto) }
+}
+public var h_errno: Int32 = 0
+private typealias Names = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
+private func list(_ all: [UnsafeMutablePointer<CChar>]) -> Names {
+    let out = Names.allocate(capacity: all.count + 1)
+    for (i, one) in all.enumerated() { (out + i).initialize(to: one) }
+    (out + all.count).initialize(to: nil)
+    return out
+}
+private let host = UnsafeMutablePointer<hostent>.allocate(capacity: 1), proto = UnsafeMutablePointer<protoent>.allocate(capacity: 1)
+private var hostRoom: [UnsafeMutableRawPointer] = [], protoRoom: Names?
+public func gethostbyname(_ name: UnsafePointer<CChar>!) -> UnsafeMutablePointer<hostent>! { return gethostbyname2(name, AF_INET) }
+public func gethostbyname2(_ name: UnsafePointer<CChar>!, _ family: Int32) -> UnsafeMutablePointer<hostent>! {
+    var hints = addrinfo(), found: UnsafeMutablePointer<addrinfo>?
+    (hints.ai_family, hints.ai_socktype) = (family, SOCK_STREAM)
+    let text = String(cString: name)
+    var number = in_addr()
+    // `1.2` is one too, by the old rules.
+    let isNumber = family == AF_INET && inet_aton(name, &number) != 0
+    let wrong = text.isEmpty || family == AF_INET && text.contains(":") ? EAI_NONAME : getaddrinfo(isNumber ? UnsafePointer(inet_ntoa(number)) : name, nil, &hints, &found)
+    guard wrong == 0 else { h_errno = wrong == EAI_AGAIN ? 2 : wrong == EAI_NONAME ? 1 : 3; return nil }
+    defer { freeaddrinfo(found) }
+    hostRoom.forEach { $0.deallocate() }
+    let (size, at) = family == AF_INET6 ? (16, 8) : (4, 4)
+    var all: [UnsafeMutablePointer<CChar>] = [], next = found
+    while let one = next {
+        let room = UnsafeMutablePointer<CChar>.allocate(capacity: size)
+        memcpy(room, UnsafeRawPointer(one.pointee.ai_addr) + at, size)
+        all.append(room)
+        next = one.pointee.ai_next
+    }
+    let (addresses, aliases) = (list(all), list([]))
+    hostRoom = all.map { UnsafeMutableRawPointer($0) } + [UnsafeMutableRawPointer(addresses), UnsafeMutableRawPointer(aliases)]
+    let shown = !isNumber && _Address(text) == nil ? text.lowercased() : text
+    host.initialize(to: hostent(h_name: lasting(shown), h_aliases: aliases, h_addrtype: family, h_length: Int32(size), h_addr_list: addresses))
+    h_errno = 0
+    return host
+}
+private func protocolWhere(_ fits: ([String], Int32) -> Bool) -> UnsafeMutablePointer<protoent>! {
+    let all: [([String], Int32)] = [(["ip", "IP"], 0), (["icmp", "ICMP"], 1), (["igmp", "IGMP"], 2), (["tcp", "TCP"], 6), (["udp", "UDP"], 17), (["ipv6", "IPV6"], 41), (["ipv6-icmp", "IPV6-ICMP", "icmp6"], 58)]
+    guard let (names, n) = all.first(where: { fits($0.0, $0.1) }) else { return nil }
+    protoRoom?.deallocate()
+    protoRoom = list(names.dropFirst().map(lasting))
+    proto.initialize(to: protoent(p_name: lasting(names[0]), p_aliases: protoRoom, p_proto: n))
+    return proto
+}
+public func getprotobyname(_ name: UnsafePointer<CChar>!) -> UnsafeMutablePointer<protoent>! { let name = String(cString: name); return protocolWhere { names, _ in names.contains(name) } }
+public func getprotobynumber(_ number: Int32) -> UnsafeMutablePointer<protoent>! { return protocolWhere { $1 == number } }

@@ -43,6 +43,10 @@ fn (m: mut Maker)->path_parts(node: u32, root: u32) List<Part> {
     var at: u32 = root
     for i in 0..<m.w.p.tree.count(n.b) {
         let part: u32 = m.w.p.tree.item(n.b, i)
+        if m.is_bare(part) {
+            // Still the type: `\Darwin.timeval.tv_sec`
+            continue
+        }
         let x: Names = m.names_of(part)
         out->push(
             Part{ kind: m.w.node(part).kind, node: part, pick: x.main, found: x.found, base: at },

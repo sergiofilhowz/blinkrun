@@ -61,7 +61,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var out: [Box] = [], before: RowBox?
         rows = []
         for (n, part) in parts.enumerated() {
-            for h in part.header { out.append(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self)) }
+            for h in part.header { out.append(HeadBox(Padded(EdgeInsets(top: kind == .plain ? 32 : 10, leading: x, bottom: 10, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind.side, self)) }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
                 rows.append(row)
@@ -71,7 +71,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? 17.5 : 0
                 out.append(over + under + kind.side > 0 ? Padded(EdgeInsets(top: over, leading: kind.side, bottom: under, trailing: kind.side), row, self) : row)
             }
-            for f in part.footer { out.append(Padded(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self)) }
+            for f in part.footer { out.append(HeadBox(Padded(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: kind.side, self)) }
         }
         lay(out.isEmpty)
         return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)
@@ -131,6 +131,13 @@ final class RowBox: Around {
     /// The buttons that it is: those with no style of their own, also where they can't be seen. They all hear a finger on any part of it.
     var buttons: [PressBox] {
         func look(_ b: Box) -> [PressBox] { if let p = b as? PressBox { return p.isRow && p.env.isEnabled && p.pressed?.isOff == false ? [p] : [] }; return b.inside.flatMap(look) }
+        return look(own)
+    }
+    /// What a finger uncovered at an end of it
+    var side: RowSide? { list?.sides.side(of: self) }
+    /// The first menu of something in it
+    var menu: Marked? {
+        func look(_ b: Box) -> Marked? { if let m = b as? Marked, m.name == "contextMenu", m.env.isEnabled { return m }; return b.inside.lazy.compactMap(look).first }
         return look(own)
     }
     /// The finger is on it.

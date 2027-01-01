@@ -29,6 +29,12 @@ public func XCTSkipUnless(_ on: @autoclosure () throws -> Bool, _ m: @autoclosur
 
 struct Unwrapped: Error, CustomStringConvertible { let description: String }
 
+/// What a test of the interface couldn't do: it ends with that, whatever it says of going on.
+public func _XCTAutomationFail(_ m: String) { let (f, l) = Going.caller(); Going.fail(m, f, l, ._automation, ends: true) }
+/// Something around the test went wrong; it goes on.
+public func _XCTSystemFail(_ m: String) { let (f, l) = Going.caller(); Going.fail(m, f, l, .system) }
+/// What nobody may do, in the words of the exception that Apple's throws.
+public func _XCTException(_ m: String, _ name: String) { Going.breaks(m, name) }
 public func XCTFail(_ m: String = "", file: StaticString = #filePath, line: UInt = #line) { Going.fail("failed" + (m.isEmpty ? "" : " - \(m)"), "\(file)", line) }
 
 /// One assertion: `wrong` says what is wrong, or nil.

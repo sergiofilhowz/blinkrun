@@ -212,7 +212,11 @@ fn (op: Nk).holds(a: u64, b: u64, signed: bool) bool {
 fn (w: mut World)->known_place(n: u32) u64 {
     let one: Node = w.at(n)
     match one.op {
-        Nk.Global => return w->address_of_global(one.a)
+        Nk.Global => {
+            if w->place_in_each(one.a) == null {
+                return w->address_of_global(one.a)
+            }
+        }
         Nk.Text => return w->address_of_text(one.a)
         Nk.Function => return w->door_of(one.a)
         Nk.Member => return w->known_place(one.a) +% u64.wrap(one.v)

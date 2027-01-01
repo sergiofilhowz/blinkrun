@@ -12,5 +12,5 @@ bool os_unfair_lock_trylock(os_unfair_lock_t);
 void os_unfair_lock_unlock(os_unfair_lock_t);
 void os_unfair_lock_assert_owner(const os_unfair_lock *);
 void os_unfair_lock_assert_not_owner(const os_unfair_lock *);
-typedef enum : uint32_t { OS_UNFAIR_LOCK_FLAG_NONE = 0, OS_UNFAIR_LOCK_FLAG_ADAPTIVE_SPIN = 0x40000 } os_unfair_lock_flags_t;
+typedef enum : uint32_t { OS_UNFAIR_LOCK_FLAG_NONE = 0, OS_UNFAIR_LOCK_FLAG_ADAPTIVE_SPIN = 0x40000 } os_unfair_lock_flags_t, __os_unfair_lock_flags_t;
 void os_unfair_lock_lock_with_flags(os_unfair_lock_t, os_unfair_lock_flags_t);

@@ -37,6 +37,8 @@ typedef struct {
     mach_msg_type_name_t disposition : 8;
     mach_msg_descriptor_type_t type : 8;
 } mach_msg_port_descriptor_t;
+typedef unsigned int mach_msg_trailer_type_t;
+typedef unsigned int mach_msg_trailer_size_t;
 typedef struct {
     unsigned int val[2];
 } security_token_t;
@@ -44,8 +46,8 @@ typedef struct {
     unsigned int val[8];
 } audit_token_t;
 typedef struct {
-    unsigned int msgh_trailer_type;
-    mach_msg_size_t msgh_trailer_size;
+    mach_msg_trailer_type_t msgh_trailer_type;
+    mach_msg_trailer_size_t msgh_trailer_size;
 } mach_msg_trailer_t;
 #pragma pack(pop)
 #define MACH_MSGH_BITS_REMOTE_MASK 0x0000001f

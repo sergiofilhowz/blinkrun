@@ -1,0 +1,11 @@
+T(of: "A") true [1, 2] 1.5 p q
+[2, 3] 3.0 true 1
+((extension in A):Swift.Int.T(of: "A"), true, nil) ([1, 2], 1.5, nil) true
+A true [1, 2] 1.5 p q
+T Array<Int> Character [16, 1] [16, 8]
+4 5 9
+[[1, 2]] A true
+3 4 true false
+3 5 false false
+AtomicOptionalRepresentation Place<Optional<UnsafeRawPointer>>
+exit 0

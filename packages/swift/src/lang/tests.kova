@@ -100,6 +100,18 @@ pub fn (w: mut Program)->add_opening(module: u32) bool {
     return false
 }
 
+// Every file of a module that sees one module sees another one, too.
+pub fn (w: mut Program)->open_beside(module: u32, seen: String, name: String) {
+    let of: u32 = w->module_named(seen)
+    let more: u32 = w->module_named(name)
+    for i in 0..<w.files.len() {
+        if w.files[i].module == module && w.files[i].sees.contains(of) {
+            w.files[i].sees->push(more)
+            w.files[i].opened->push(more)
+        }
+    }
+}
+
 // Reads declarations of a file that aren't written there.
 fn (w: mut Program)->add_to_file(file: u32, text: String, new: bool) {
     let range: [2]u32 = w.p->add(text)
@@ -207,7 +219,12 @@ const HIDDEN: u32 = D_STATIC
 fn (w: mut Program)->write_class(class: u32, t: mut Testing) {
     let path: String = w.path_of(class)
     var names = List<String>.new()
-    var text = "do { var s = XCTSuite(\"${path}\", ${path}.self)\n"
+    let file: String = (
+        w.files[usize(w.decl(class).file)].path
+        .replace_all("\\", "\\\\")
+        .replace_all("\"", "\\\"")
+    )
+    var text = "do { var s = XCTSuite(\"${path}\", ${path}.self, \"${file}\")\n"
     var at: u32 = class
     var cases = List<TestCase>.new()
     var lines = List<String>.new()

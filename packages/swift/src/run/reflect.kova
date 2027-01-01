@@ -138,11 +138,16 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
                 return out
             }
             var l: make::Layout = r.m->layout(type)
+            var hidden = false
             if r.m.is_class(type) {
                 l = r.m->class_fields(type)
+                hidden = there && r->is_objc(type)
             }
             for i in 0..<usize(l.fields) {
                 let f: make::FieldAt = r.m.field_at(l, i)
+                if hidden && r.m.w.modules[usize(r.m.w.module_of(f.decl))].library {
+                    continue
+                }
                 let name: u32 = r.m.w.decl(f.decl).name
                 out->push(Part{ name: name, type: f.type, at: at + u64(f.at) })
             }
@@ -150,6 +155,18 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
         _ => {}
     }
     return out
+}
+
+// Whether a class comes from `NSObject`. What the library's own of those keep, which are written in
+// Objective-C on Apple's, Swift knows nothing of there.
+fn (r: mut Runner)->is_objc(type: u32) bool {
+    var at: u32 = type
+    var above: u32 = r.m->plain_above(at)
+    for above != 0 {
+        at = above
+        above = r.m->plain_above(at)
+    }
+    return r.m.w.name_of(r.m.w.decl(r.m.decl_of(at)).name) == "NSObject"
 }
 
 // The label of the one value that a case holds, or 0
@@ -208,7 +225,7 @@ fn (r: mut Runner)->reflect_above(_: u64, high: u64, level: u64) i64 {
     if type == 0 {
         return -1
     }
-    return i64(r.m->class_fields(type).fields)
+    return i64(r->parts_of(type, 0, true).len())
 }
 
 fn (r: mut Runner)->reflect_class(_: u64, high: u64, level: u64) u64 {

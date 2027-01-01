@@ -1,0 +1,5 @@
+2 35 5
+arm64 114 Darwin
+0 __C.rlimit
+0 false
+exit 0

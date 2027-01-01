@@ -553,7 +553,7 @@ fn (m: mut Maker)->call_c(name: String, r: Request, args: []Val, result: u32) Va
     return m->emit_call(t, own list, result, 0)
 }
 
-fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
+pub fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
     let l: Layout = m->layout(result)
     var list = List<u32>.new()
     var out: Val = Val.nothing(result)
@@ -699,7 +699,13 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
     let l: Layout = m->layout(t)
     let none: Val = Val.nothing(lang::T_VOID)
     match name {
-        "size" => return m->int(i64(l.size)).as_type(result)
+        "size" => {
+            if l.sole && l.fields == 0 {
+                return m->int(0).as_type(result)
+            }
+            return m->int(i64(l.size)).as_type(result)
+        }
+        "sole" => return Val.words(result, [m.c->number(i64(l.sole))])
         "stride" => return m->int(i64(l.stride())).as_type(result)
         "align" => return m->int(i64(l.align)).as_type(result)
         "plain" => return Val.words(result, [m.c->number(i64(l.plain))])

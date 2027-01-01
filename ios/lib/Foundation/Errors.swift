@@ -247,7 +247,7 @@ public protocol _BridgedNSError: Error {
 public protocol _ErrorCodeProtocol: Equatable {
     associatedtype _ErrorType: _BridgedStoredNSError where _ErrorType.Code == Self
 }
-public protocol _BridgedStoredNSError: _BridgedNSError, CustomNSError, Hashable, CustomStringConvertible, CustomDebugStringConvertible, ObjectBridged where _ObjectiveCType == NSError {
+public protocol _BridgedStoredNSError: _BridgedNSError, CustomNSError, Hashable, ObjectBridged where _ObjectiveCType == NSError {
     associatedtype Code: _ErrorCodeProtocol, RawRepresentable where Code.RawValue: FixedWidthInteger, Code._ErrorType == Self
     init(_nsError: NSError)
 }
@@ -271,8 +271,6 @@ extension _BridgedStoredNSError {
     public var userInfo: [String: Any] { _nsError.userInfo }
     public var errorUserInfo: [String: Any] { _nsError.userInfo }
     public var localizedDescription: String { _nsError.localizedDescription }
-    public var description: String { _nsError.description }
-    public var debugDescription: String { _nsError.description }
     public static func == (a: Self, b: Self) -> Bool { a._nsError.isEqual(b._nsError) }
     public func hash(into h: inout Hasher) { h.combine(_nsError.hash) }
 }

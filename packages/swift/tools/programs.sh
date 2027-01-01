@@ -16,10 +16,12 @@ if [ $# -eq 0 ]; then
     for file in programs/*.swift; do names+=("$(basename "$file" .swift)"); done
 fi
 
-# What a program has in C is in the folder `programs/<name>.c`.
+# What a program has in C is in the folder `programs/<name>.c`, and modules in Swift that it imports are
+# in `programs/<name>.lib`, each in a folder of its name.
 run() {
     local c=()
     [ -d "programs/$1.c" ] && c=("--c=programs/$1.c")
+    [ -d "programs/$1.lib" ] && c+=("--lib=programs/$1.lib")
     local file=programs/$1.swift with name
     with=$(sed -n '1s|^// with ||p' "$file")
     if [ -n "$with" ]; then

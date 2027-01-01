@@ -118,6 +118,8 @@ typealias ConcurrentValue = Sendable
 @_native("align") func _align<T>(_ type: T.Type) -> Int
 // Whether a copy of it is its bytes, and its end asks for nothing
 @_native("plain") func _isPlain<T>(_ type: T.Type) -> Bool
+@_native("sole") func _isSole<T>(_ type: T.Type) -> Bool
+@_native("address") func _place<T>(_ value: T) -> Int
 // A copy of what is at an address
 @_native("load") func _load<T>(_ at: Int) -> T
 // What is there, which isn't there after
@@ -297,7 +299,7 @@ func swap<T>(_ a: inout T, _ b: inout T) {
     a = b
     b = kept
 }
-func exchange<T>(_ item: inout T, with new: T) -> T {
+func exchange<T>(_ item: inout T, with new: consuming T) -> T {
     let old = item
     item = new
     return old

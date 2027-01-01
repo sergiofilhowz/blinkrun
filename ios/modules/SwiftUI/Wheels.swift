@@ -58,7 +58,8 @@ final class LentBox: Around {}
 struct Turning<Selection: Hashable>: UIViewRepresentable {
     let selection: Binding<Selection>, tags: [Selection], rows: WheelRows
     final class Link: NSObject, UIPickerViewDataSource, UIPickerViewDelegate {
-        var tags: [Selection] = [], picked: ((Selection) -> Void)?
+        var tags: [Selection] = [], picked: ((Selection) -> Void)?, rows: WheelRows?
+        func pickerView(_ v: UIPickerView, titleForRow r: Int, forComponent: Int) -> String? { rows?.boxes[r]?()?.spoken().compactMap(\.accessibilityLabel).joined(separator: ", ") }
         func numberOfComponents(in v: UIPickerView) -> Int { 1 }
         func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int { tags.count }
         func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent: Int) { if tags.indices.contains(r) { picked?(tags[r]) } }
@@ -68,6 +69,7 @@ struct Turning<Selection: Hashable>: UIViewRepresentable {
     func updateUIView(_ v: UIPickerView, context: Context) {
         let link = context.coordinator
         link.picked = { [selection] in selection.wrappedValue = $0 }
+        link.rows = rows
         if link.tags != tags { link.tags = tags; v.reloadAllComponents() }
         if let r = tags.firstIndex(of: selection.wrappedValue), r != v.selectedRow(inComponent: 0) { v.selectRow(r, inComponent: 0, animated: v.window != nil) }
     }
@@ -79,12 +81,6 @@ enum Tags {
     @MainActor static func of<S: Hashable>(_ content: some View, _ n: Node) -> [S] {
         let top = grow(nil, content, n.env, n)
         defer { top.end() }
-        var all: [S] = []
-        func look(_ n: Node) {
-            if let t = n as? any Told, t.toldName == "tag", let v = t.toldValues.first as? S { all.append(v); return }
-            n.kids.forEach(look)
-        }
-        look(top)
-        return all
+        return Options<S>(under: top).all.map(\.tag)
     }
 }

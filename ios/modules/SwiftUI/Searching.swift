@@ -75,15 +75,16 @@ struct SearchField: View {
             Looking(field: TextField(text: text, prompt: prompt ?? Text("Search")) { prompt ?? Text("Search") }.focused($typing))
             if !text.wrappedValue.isEmpty {
                 Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, 13.333).frame(maxHeight: .infinity) }
-                    .buttonStyle(QuietButtonStyle()).accessibilityLabel("Clear text")
+                    .buttonStyle(QuietButtonStyle()).accessibilityLabel("Clear text").accessibilityIdentifier("")
             } else { Color.clear.frame(width: 13.333, height: 1) }
         }
+        .kept("sought", prompt as Any)
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .onTapGesture { typing = true }
         .onChange(of: typing) { _, now in if now, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
         .onChange(of: on.wrappedValue, initial: true) { _, now in if now != typing { typing = now } }
-        if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel("Close") }
+        if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel("close").accessibilityIdentifier("") }
     }
 }
 /// What the app keeps of who has the focus, for the field to be bound to.

@@ -247,7 +247,9 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
             var e = env
             e[told: "barScheme"] = heads[over.count].scheme.map { [$0] }
             e.dress(forBar: .leading)
-            back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel("Back"), e, self)
+            // It is called by the screen that it leads to.
+            let to = Notes(under: over.count > 1 ? over[over.count - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? "Back"
+            back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
         }
         if was !== top { reshaped() }
     }
@@ -409,6 +411,20 @@ final class ScreenBox: Box, Drawn {
     private var lone: [Piece] = []
     private var pieces: [Piece] { lead + trail + low.compactMap { $0 } + lone }
     override var inside: [Box] { own + [big, title].compactMap { $0 } + middle + pieces.flatMap(\.cells) }
+    /// For a test: what is on the screen, the bar at the top with what it has, and what is in the one at the bottom.
+    var asked: (content: [NSObject], bar: (name: String, frame: CGRect, inside: [NSObject])?, low: [NSObject]) {
+        // A button is as large as its room on the glass.
+        func said(_ p: [Piece]) -> [NSObject] {
+            p.flatMap { p in zip(p.cells, p.rooms.count == p.cells.count ? p.rooms.map { $0 } : p.cells.map { _ in .null }).flatMap { c, r in
+                let all = c.spoken()
+                if all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button { v.more!.frame = canvas.flatMap { b in b.view.window.map { b.view.convert(r.insetBy(dx: 0, dy: (r.height - 36) / 2), to: $0) } } }
+                return all
+            } }
+        }
+        let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { ($0.rooms.first?.minY ?? 0) > frame.midY }, over = extra.filter { ($0.rooms.first?.minY ?? 0) <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < Self.tall - 10
+        let r = CGRect(x: frame.minX, y: frame.minY + over_, width: frame.width, height: Self.high + (isBig ? Self.tall : 0))
+        return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? "", r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + middle.flatMap { $0.spoken() } + said(trail + over)) : nil, said(low + under))
+    }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
     private var over_: CGFloat { env.told("barTop") ?? canvas?.view.roomOverBar ?? 0 }

@@ -13,6 +13,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private var goal: Int?
     override init(frame: CGRect) { super.init(frame: frame); delegate = self; contentInsetAdjustmentBehavior = .never; showsVerticalScrollIndicator = false }
     required init?(coder: NSCoder) { nil }
+    override var part: AskedPart? { AskedPart(.pickerWheel, [], frame: superview.map { p in p.convert(CGRect(x: frame.minX, y: 0, width: frame.width, height: p.bounds.height), to: nil) }) }
+    override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
     override func layoutSubviews() { super.layoutSubviews(); let n = rows; if contentSize.width != bounds.width { rows = n } }
 
     /// The row it goes to, or that is the nearest to its middle.
@@ -85,6 +87,15 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open func selectedRow(inComponent c: Int) -> Int { let all = fill(); return all.indices.contains(c) && numberOfRows(inComponent: c) > 0 ? all[c][0].row : -1 }
     open func reloadAllComponents() { asked = true; setNeedsLayout() }
     open func reloadComponent(_ c: Int) { reloadAllComponents() }
+    override open var part: AskedPart? { AskedPart(.picker, fill().compactMap(\.first)) }
+    fileprivate func words(_ w: Wheel, _ r: Int) -> String? { columns.firstIndex { $0[0] === w }.flatMap { delegate?.pickerView(self, titleForRow: r, forComponent: $0) } }
+    /// Goes to the row with those words, for a test: as a finger would, and whoever listens hears of it.
+    func turn(_ w: Wheel, to v: String) -> Bool {
+        let now = w.row, all = (0..<max(0, w.rows)).sorted { abs($0 - now) < abs($1 - now) }
+        guard let r = all.first(where: { words(w, $0) == v }) else { return false }
+        w.turn(by: r - now)
+        return true
+    }
     private static let turn: CGFloat = 0.35875
     /// How large the drum is that the rows lie on.
     private var around: CGFloat { band < 33 ? 85 : 89 }
@@ -205,6 +216,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         func numberOfComponents(in v: UIPickerView) -> Int { parts.count }
         func pickerView(_ v: UIPickerView, numberOfRowsInComponent c: Int) -> Int { picker?.count(parts[c]) ?? 0 }
         func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent c: Int) { picker?.turned(parts[c]) }
+        func pickerView(_ v: UIPickerView, titleForRow r: Int, forComponent c: Int) -> String? { picker.map { $0.said($0.words(parts[c], r), parts[c]) } }
     }
     /// Wheels that go round do so this many times.
     private static let laps = 100
@@ -246,6 +258,15 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         let key = "\(template)|\(day.rawValue)|\(time.rawValue)|\(own.locale?.identifier ?? "")|\(own.timeZone.identifier)"
         let f = formats[key] ?? { let f = DateFormatter(); (f.calendar, f.locale, f.timeZone) = (own, own.locale ?? .current, own.timeZone); if template.isEmpty { (f.dateStyle, f.timeStyle) = (day, time) } else { f.setLocalizedDateFormatFromTemplate(template) }; formats[key] = f; return f }()
         return f.string(from: d)
+    }
+    /// A time is read with what it counts.
+    private func said(_ s: String, _ p: Part) -> String { switch p { case .day: s.split(separator: " ").count == 3 ? s.replacing(" ", with: ", ", maxReplacements: 1) : s; case .hour: halves ? s + " o’clock" : s; case .minute: s + " minutes"; default: s } }
+    override open var part: AskedPart? {
+        let all = [time, day].compactMap { $0 }
+        if let month = subviews.first(where: { $0 is MonthView }) as? MonthView { return AskedPart(.datePicker, month.asked) }
+        if all.isEmpty || isInline { return AskedPart(.datePicker) }
+        if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? "Date Picker" : "Time Picker", value: words(day: all[0] === day), all[0].frame, enabled: isEnabled)]) }
+        return AskedPart(.datePicker, [AskedPiece(self, .button, "Date and Time Picker", value: "\(words(day: false)), \(words(day: true))", in: [day!, time!], enabled: isEnabled)])
     }
     private func words(_ p: Part, _ r: Int) -> String {
         switch p {

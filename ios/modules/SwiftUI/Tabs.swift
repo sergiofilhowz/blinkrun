@@ -209,11 +209,13 @@ final class PagesBox: Around, Drawn {
     /// How many; only known once the pages have their places.
     let dots: () -> Int
     init(_ own: Box, dots: @escaping () -> Int, _ n: Node) { self.dots = dots; super.init(own, n) }
+    /// The page that shows
+    var at: Int { node?.firstScroll?.scroll.map { v in v.bounds.width > 0 ? max(0, min(dots() - 1, Int((v.contentOffset.x / v.bounds.width).rounded()))) : 0 } ?? 0 }
     func look(_ pen: Pen) {
         own.write(pen)
         let dots = dots()
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
-        let at = max(0, min(dots - 1, Int((v.contentOffset.x / v.bounds.width).rounded())))
+        let at = at
         for i in 0..<dots {
             let d: CGFloat = 7, x = ((frame.midX + (CGFloat(i) - CGFloat(dots - 1) / 2) * 17.5 - d / 2) * pen.scale).rounded() / pen.scale, y = ((frame.maxY - 28.33) * pen.scale).rounded() / pen.scale
             pen.list.fill(.path(CGPath(ellipseIn: CGRect(x: x, y: y, width: d, height: d), transform: nil)), .color(CGColor(gray: 1, alpha: i == at ? 1 : 0.45)))

@@ -11,10 +11,11 @@ import CoreGraphics
     public static var isOpen: Bool { now != nil }
     /// Opens a menu at a part of a view. What was held stays in the light, drawn by `lift` in the view's own places, and the rest of the
     /// screen gets darker. The rows of a menu that opens upwards begin at the bottom, unless their order is `fixed`.
-    public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 16, lift: ((DisplayList, CGFloat) -> Void)? = nil, gone: (() -> Void)? = nil) {
+    public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 16, lift: ((DisplayList, CGFloat) -> Void)? = nil, lifted: (() -> [NSObject])? = nil, gone: (() -> Void)? = nil) {
         guard let w = v.window else { gone?(); return }
         close()
         let s = MenuStage(m, v.convert(r, to: w), in: w)
+        s.lifted = lifted
         if let lift { let zero = v.convert(CGPoint.zero, to: w); s.lift = { list, scale in list.save(); list.transform(CGAffineTransform(translationX: zero.x, y: zero.y)); lift(list, scale); list.restore() } }
         // What it came out of isn't seen until it is gone.
         let away = lift == nil && who === v ? v.layer : nil
@@ -46,6 +47,8 @@ final class MenuStage: UIView {
     private var corner: CGPoint?
     private var panels: [MenuPanel] = [], cells: MenuCells?
     var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }
+    /// What was held, for a test: it is there twice then.
+    var lifted: (() -> [NSObject])?
     var gone: (() -> Void)?
     weak var who: AnyObject?
     var fixed = false, margin: CGFloat = 16
@@ -58,6 +61,13 @@ final class MenuStage: UIView {
         if inRow { let c = MenuCells(m, self); cells = c; addSubview(c) } else { add(MenuPanel(m, self)) }
     }
     required init?(coder: NSCoder) { unready() }
+    /// The rows of the one on top are the cells of a list as high as the screen.
+    override var part: AskedPart? {
+        guard cells == nil, let p = panels.last else { return nil }
+        let r = p.over
+        let list = AskedPiece(self, .collectionView, CGRect(x: r.minX.rounded(.down), y: r.minY, width: r.width, height: bounds.height), in: p.asked)
+        return AskedPart(.other, lift == nil ? [list] : [list, AskedPiece(self, .other, "Preview", from, in: lifted?() ?? [])])
+    }
     /// It grows out of what it comes from like a drop, and back into it. What it came out of isn't seen until then.
     private weak var source: CALayer?
     func comes(out of: CALayer?) {
@@ -278,6 +288,7 @@ final class MenuPanel: UIView {
     }
     /// Where it is when no other covers it.
     private(set) var over = CGRect.zero
+    fileprivate var asked: [NSObject] { parts.compactMap { p in p.view.map { v in if let r = v as? MenuRow, !r.leadsBack { return AskedPiece(v, .cell, v.bounds, in: [v]) }; return v } } }
     /// Puts it there; one that another covers is a little smaller, and pale.
     func put(_ r: CGRect, under: Bool) {
         over = r
@@ -367,6 +378,16 @@ final class MenuRow: UIControl {
         if own?.isOn == true { t.insert(.selected) }
         if !isEnabled { t.insert(.notEnabled) }
         return (title, own?.subtitle, t)
+    }
+    var leadsBack: Bool { own == nil }
+    override var part: AskedPart? {
+        var all: [NSObject] = []
+        func picture(_ n: String, _ label: String?, _ size: CGSize, _ x: CGFloat) { all.append(AskedPiece(self, .image, label, name: n, CGRect(x: x - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height))) }
+        if let own, own.isOn { picture("checkmark", "selected", CGSize(width: 13.333, height: 12.333), 27.667) }
+        if let n = own?.image?.symbolName { picture(n, SymbolWords.of(n), Symbol(n).size(Symbol.Look(size: 17)), left + 12) }
+        if own is UIMenu { picture("chevron.forward", "Forward", CGSize(width: 9.333, height: 12.667), bounds.maxX - 31) }
+        if own == nil { picture("chevron.forward", "Forward", CGSize(width: 12.667, height: 9.333), bounds.maxX - 31) }
+        return AskedPart(.button, all, symbol: own?.image?.symbolName)
     }
     override var isHighlighted: Bool {
         didSet {

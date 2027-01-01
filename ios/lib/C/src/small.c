@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <fnmatch.h>
 #include <fts.h>
+#include <getopt.h>
 #include <libgen.h>
 #include <libkern/OSAtomic.h>
 #include <limits.h>
@@ -533,6 +534,165 @@ int getsubopt(char **at, char *const *names, char **value) {
         if (!strcmp(suboptarg, names[i])) return i;
     return -1;
 }
+
+// What is left of an argument with several letters, and the ones before `optind` that are no options, for those of long
+// names, which go on behind them
+static const char *letters = "";
+static int from, to;
+static int wrong(const char *shorts, int letter, const char *format, int n, const char *what) {
+    optopt = letter;
+    if (opterr && *shorts != ':') {
+        fprintf(stderr, "%s: ", getprogname());
+        fprintf(stderr, format, n, what);
+        fputc('\n', stderr);
+    }
+    return '?';
+}
+static int lacks(const char *shorts, int letter, const char *format, int n, const char *what) {
+    return wrong(shorts, letter, format, n, what) && *shorts == ':' ? ':' : '?';
+}
+// One with a letter, of `letters`. `names` is 0 for `getopt`.
+static int letter(int argc, char *const *argv, const char *shorts, const struct option *names) {
+    int c = *letters++;
+    const char *at = c == ':' ? 0 : strchr(shorts, c);
+    if (!at) {
+        if (!*letters) optind++;
+        return wrong(shorts, c, names ? "invalid option -- %.*s" : "illegal option -- %.*s", 1, letters - 1);
+    }
+    optarg = 0;
+    if (at[1] != ':') {
+        if (!*letters) optind++;
+        return c;
+    }
+    const char *own = letters - 1;
+    if (*letters) optarg = (char *)letters;
+    else if (at[2] != ':') {
+        if (++optind >= argc) {
+            letters = "";
+            if (!names) optind++;
+            return lacks(shorts, c, "option requires an argument -- %.*s", 1, own);
+        }
+        optarg = argv[optind];
+    }
+    letters = "";
+    optind++;
+    return c;
+}
+// One with a name, or the beginning of one that no other has; -1 if it may be a letter and is no name.
+static int named(char *const *argv, const char *shorts, const struct option *names, int *which, const char *name, const char *dashes, int may_be_letter) {
+    const char *value = strchr(name, '=');
+    int n = value ? (int)(value - name) : (int)strlen(name), found = -1, before = (int)strlen(dashes);
+    char shown[256];
+    snprintf(shown, sizeof shown, "%s%s", dashes, name);
+    optarg = 0;
+    for (int i = 0; names[i].name; i++) {
+        if (strncmp(name, names[i].name, n)) continue;
+        if (strlen(names[i].name) == n) {
+            found = i;
+            break;
+        }
+        if (may_be_letter && n == 1) continue;
+        found = found == -1 ? i : -2;
+    }
+    if (found == -2) {
+        optind++;
+        return wrong(shorts, 0, "option `%.*s' is ambiguous", before + n, shown);
+    }
+    if (found == -1) {
+        if (may_be_letter) return -1;
+        optind++;
+        return wrong(shorts, 0, "unrecognized option `%.*s'", (int)sizeof shown, shown);
+    }
+    const struct option *one = &names[found];
+    int letter = one->flag ? 0 : one->val;
+    optind++;
+    if (one->has_arg == no_argument && value) return lacks(shorts, letter, "option `%.*s' doesn't allow an argument", before + n, shown);
+    if (value && one->has_arg != no_argument) optarg = (char *)value + 1;
+    else if (one->has_arg == required_argument) {
+        optarg = argv[optind];
+        if (!optarg) return lacks(shorts, letter, "option `%.*s' requires an argument", (int)sizeof shown, shown);
+        optind++;
+    }
+    if (which) *which = found;
+    if (!one->flag) return one->val;
+    *one->flag = one->val;
+    return 0;
+}
+// Puts what has been read since before those that are no options.
+static void turn(char **argv) {
+    for (; to < optind; from++, to++) {
+        char *one = argv[to];
+        memmove(argv + from + 1, argv + from, (to - from) * sizeof *argv);
+        argv[from] = one;
+    }
+}
+static int next_option(int argc, char *const *argv, const char *shorts, const struct option *names, int *which, int only) {
+    if (!optind) optind = optreset = 1;
+    if (optreset) letters = "", from = to = 0;
+    optreset = 0;
+    int stops = *shorts == '+' || getenv("POSIXLY_CORRECT"), all = *shorts == '-';
+    if (*shorts == '+' || all) shorts++;
+    while (!*letters) {
+        if (to > from) turn((char **)argv);
+        char *one = optind < argc ? argv[optind] : 0;
+        int is_end = one && !strcmp(one, "--");
+        if (!one || is_end) {
+            optind += is_end;
+            if (to > from) {
+                turn((char **)argv);
+                optind = from;
+            }
+            from = to = 0;
+            return -1;
+        }
+        if (*one != '-' || !one[1]) {
+            if (all) {
+                optarg = one;
+                optind++;
+                return 1;
+            }
+            if (stops) return -1;
+            if (to == from) from = optind;
+            to = ++optind;
+            continue;
+        }
+        int is_long = one[1] == '-', may_be_letter = !is_long && one[1] != ':' && strchr(shorts, one[1]);
+        if (is_long || only) {
+            int c = named(argv, shorts, names, which, one + 1 + is_long, is_long ? "--" : "-", may_be_letter);
+            if (c != -1) return c;
+        }
+        letters = one + 1;
+    }
+    const char *w = *letters == 'W' ? strchr(shorts, 'W') : 0;
+    if (!w || w[1] != ';') return letter(argc, argv, shorts, names);
+    const char *name = letters + 1;
+    if (!*name) {
+        if (++optind >= argc) {
+            letters = "";
+            return lacks(shorts, 'W', "option requires an argument -- %.*s", 1, "W");
+        }
+        name = argv[optind];
+    }
+    letters = "";
+    return named(argv, shorts, names, which, name, "-W ", 0);
+}
+int getopt(int argc, char *const *argv, const char *shorts) {
+    if (optreset || !*letters) {
+        optreset = 0;
+        letters = "";
+        const char *one = optind < argc ? argv[optind] : 0;
+        if (!one || *one != '-' || !one[1]) return -1;
+        if (!strcmp(one, "--")) {
+            optind++;
+            return -1;
+        }
+        letters = one + 1;
+    }
+    return letter(argc, argv, shorts, 0);
+}
+int getopt_long(int argc, char *const *argv, const char *shorts, const struct option *names, int *which) { return next_option(argc, argv, shorts, names, which, 0); }
+int getopt_long_only(int argc, char *const *argv, const char *shorts, const struct option *names, int *which) { return next_option(argc, argv, shorts, names, which, 1); }
+
 static const char digits64[] = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 long a64l(const char *s) {
     unsigned x = 0;
@@ -1054,6 +1214,198 @@ int strcasecmp_l(const char *a, const char *b, locale_t of) { return strcasecmp(
 int strncasecmp_l(const char *a, const char *b, size_t n, locale_t of) { return strncasecmp(a, b, n); }
 char *strcasestr_l(const char *in, const char *what, locale_t of) { return strcasestr(in, what); }
 size_t strftime_l(char *to, size_t n, const char *form, const struct tm *t, locale_t of) { return strftime(to, n, form, t); }
+
+// What `strptime` has found so far
+struct reading {
+    struct tm *to;
+    int century, year, week, first_day, has_month, has_day, has_weekday, has_yearday, is_gmt;
+};
+// A number of so many digits at most, in a range
+static const char *digits(const char *s, int most, int low, int high, int *to) {
+    int n = 0;
+    if (!isdigit((unsigned char)*s)) return 0;
+    for (; most > 0 && isdigit((unsigned char)*s); most--) n = n * 10 + *s++ - '0';
+    *to = n;
+    return n < low || n > high ? 0 : s;
+}
+// A year may have a sign, and no more than that.
+static const char *signed_digits(const char *s, int most, int *to) {
+    int minus = *s == '-', n = 0;
+    if (*s == '-' || *s == '+') s++, most--;
+    else if (!isdigit((unsigned char)*s)) return 0;
+    for (; most > 0 && isdigit((unsigned char)*s); most--) n = n * 10 + *s++ - '0';
+    *to = minus ? -n : n;
+    return s;
+}
+// A day or a month by its whole name or the short one
+static const char *name_of(const char *s, int count, int *to) {
+    for (int whole = 1; whole >= 0; whole--)
+        for (int i = 0; i < count; i++) {
+            struct tm t = {.tm_wday = i, .tm_mon = i};
+            char name[16];
+            size_t n = strftime(name, sizeof name, count == 7 ? whole ? "%A" : "%a" : whole ? "%B" : "%b", &t);
+            if (!strncasecmp(s, name, n)) {
+                *to = i;
+                return s + n;
+            }
+        }
+    return 0;
+}
+static const char *read_time(const char *s, const char *form, struct reading *r) {
+    struct tm *t = r->to;
+    while (s && *form) {
+        char c = *form++;
+        if (isspace((unsigned char)c)) {
+            while (isspace((unsigned char)*s)) s++;
+            continue;
+        }
+        if (c != '%') {
+            if (*s++ != c) return 0;
+            continue;
+        }
+        while (*form == 'E' || *form == 'O' || isdigit((unsigned char)*form)) form++;
+        int n = 0;
+        switch (c = *form ? *form++ : 0) {
+        case '%':
+            if (*s++ != '%') return 0;
+            break;
+        case 'n': case 't':
+            while (isspace((unsigned char)*s)) s++;
+            break;
+        case '+': s = read_time(s, "%a %b %e %H:%M:%S %Z %Y", r); break;
+        case 'c': s = read_time(s, "%a %b %e %H:%M:%S %Y", r); break;
+        case 'D': case 'x': s = read_time(s, "%m/%d/%y", r); break;
+        case 'F': s = read_time(s, "%Y-%m-%d", r); break;
+        case 'R': s = read_time(s, "%H:%M", r); break;
+        case 'r': s = read_time(s, "%I:%M:%S %p", r); break;
+        case 'T': case 'X': s = read_time(s, "%H:%M:%S", r); break;
+        case 'A': case 'a':
+            s = name_of(s, 7, &t->tm_wday);
+            r->has_weekday = 1;
+            break;
+        case 'B': case 'b': case 'h':
+            s = name_of(s, 12, &t->tm_mon);
+            r->has_month = 1;
+            break;
+        case 'C': s = signed_digits(s, 2, &r->century); break;
+        case 'Y':
+            if (!*s || isspace((unsigned char)*s)) break;
+            if ((s = signed_digits(s, 4, &n))) r->century = n / 100, r->year = n % 100;
+            break;
+        case 'y':
+            if (!*s || isspace((unsigned char)*s)) break;
+            if ((s = signed_digits(s, 2, &n))) r->year = n < 0 ? n + 100 : n;
+            if (n < 0) r->century = 19;
+            break;
+        case 'd': case 'e':
+            s = digits(s, 2, 0, 31, &t->tm_mday);
+            r->has_day = 1;
+            break;
+        case 'H': case 'k': s = digits(s, 2, 0, 23, &t->tm_hour); break;
+        case 'I': case 'l': s = digits(s, 2, 0, 12, &t->tm_hour); break;
+        case 'j':
+            if ((s = digits(s, 3, 1, 366, &n))) t->tm_yday = n - 1;
+            r->has_yearday = 1;
+            break;
+        case 'M': s = digits(s, 2, 0, 59, &t->tm_min); break;
+        case 'm':
+            if ((s = digits(s, 2, 1, 12, &n))) t->tm_mon = n - 1;
+            r->has_month = 1;
+            break;
+        case 'p':
+            if (strncasecmp(s, "AM", 2) && strncasecmp(s, "PM", 2) || t->tm_hour > 12) return 0;
+            if (*s == 'p' || *s == 'P') t->tm_hour += t->tm_hour == 12 ? 0 : 12;
+            else if (t->tm_hour == 12) t->tm_hour = 0;
+            s += 2;
+            break;
+        case 'S': s = digits(s, 2, 0, 60, &t->tm_sec); break;
+        case 's': {
+            char *end;
+            int before = errno;
+            errno = 0;
+            time_t at = strtol(s, &end, 10);
+            if (errno == ERANGE) return 0;
+            errno = before;
+            s = end;
+            gmtime_r(&at, t);
+            r->century = (t->tm_year + 1900) / 100, r->year = t->tm_year % 100;
+            r->has_month = r->has_day = r->has_weekday = r->has_yearday = r->is_gmt = 1;
+            break;
+        }
+        case 'U': case 'W':
+            s = digits(s, 2, 0, 53, &r->week);
+            r->first_day = c == 'W';
+            break;
+        case 'u': case 'w':
+            if ((s = digits(s, 1, c == 'u', c == 'u' ? 7 : 6, &n))) t->tm_wday = n % 7;
+            r->has_weekday = 1;
+            break;
+        case 'V': s = digits(s, 2, 1, 53, &n); break;
+        case 'Z': {
+            while (isupper((unsigned char)s[n])) n++;
+            int summer = n && strlen(tzname[1]) == n && !strncmp(s, tzname[1], n);
+            if (n == 3 && !strncmp(s, "GMT", 3)) r->is_gmt = 1;
+            else if (n && strlen(tzname[0]) == n && !strncmp(s, tzname[0], n)) t->tm_isdst = 0;
+            else if (summer) t->tm_isdst = 1;
+            else return 0;
+            s += n;
+            break;
+        }
+        case 'z': {
+            int sign = *s == '-' ? -1 : 1;
+            if (*s != '-' && *s != '+') return 0;
+            for (int i = 1; i <= 4; i++)
+                if (!isdigit((unsigned char)s[i])) return 0;
+            digits(s + 1, 4, 0, 9999, &n);
+            s += 5;
+            t->tm_hour -= sign * (n / 100);
+            t->tm_min -= sign * (n % 100);
+            r->is_gmt = 1;
+            break;
+        }
+        default: return 0;
+        }
+    }
+    return s;
+}
+static int is_leap(int year) { return year % 4 == 0 && year % 100 != 0 || year % 400 == 0; }
+// The weekday with which a year begins
+static int first_of(int year) { return ((year - 1) * 365L + (year - 1) / 4 - (year - 1) / 100 + (year - 1) / 400 + 1) % 7; }
+char *strptime(const char *s, const char *form, struct tm *to) {
+    static const short before[2][13] = {{0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365}, {0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366}};
+    const int none = -100000;
+    struct reading r = {to, none, none, -1};
+    tzset();
+    s = read_time(s, form, &r);
+    if (!s) return 0;
+    if (r.century != none || r.year != none) {
+        int y = r.year == none ? 0 : r.year;
+        to->tm_year = r.century == none ? y < 69 ? y + 100 : y : r.century * 100 + y - 1900;
+        int year = to->tm_year + 1900;
+        const short *days = before[is_leap(year)];
+        if (!r.has_yearday && r.has_month && r.has_day) {
+            to->tm_yday = days[to->tm_mon] + to->tm_mday - 1;
+            r.has_yearday = 1;
+        } else if (!r.has_yearday && r.week >= 0) {
+            if (!r.has_weekday) to->tm_wday = r.first_day;
+            to->tm_yday = (7 - first_of(year) + r.first_day) % 7 + (r.week - 1) * 7 + (to->tm_wday - r.first_day + 7) % 7;
+            if (to->tm_yday < 0) return 0;
+            r.has_yearday = r.has_weekday = 1;
+        }
+        if (r.has_yearday) {
+            int m = 0;
+            while (m < 11 && to->tm_yday >= days[m + 1]) m++;
+            if (!r.has_month) to->tm_mon = m;
+            if (!r.has_day) to->tm_mday = to->tm_yday - days[to->tm_mon] + 1;
+            if (!r.has_weekday) to->tm_wday = (first_of(year) + to->tm_yday) % 7;
+        }
+    }
+    if (r.is_gmt) {
+        time_t at = timegm(to);
+        localtime_r(&at, to);
+    }
+    return (char *)s;
+}
 char *strptime_l(const char *s, const char *form, struct tm *to, locale_t of) { return strptime(s, form, to); }
 int isalnum_l(int c, locale_t of) { return isalnum(c); }
 int isalpha_l(int c, locale_t of) { return isalpha(c); }

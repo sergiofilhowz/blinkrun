@@ -210,11 +210,12 @@ extension UIWindow {
 @_spi(Fingers) public final class Finger: UITouch {
     private weak var glass: UIWindow?
     public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { glass = window; super.init(); (now, before, self.taps) = (p, p, taps) }
-    private func send(_ p: Phase) { step = p; time = ProcessInfo.processInfo.systemUptime; let e = UIEvent(); e.touches = [self]; glass?.sendEvent(e) }
-    public func down() { send(.began) }
-    public func move(to p: CGPoint) { before = now; now = p; send(.moved) }
-    public func up() { send(.ended) }
-    public func cancel() { send(.cancelled) }
+    private func send(_ p: Phase, _ at: TimeInterval?) { step = p; time = at ?? ProcessInfo.processInfo.systemUptime; let e = UIEvent(); e.touches = [self]; glass?.sendEvent(e) }
+    /// When it was, if that isn't now.
+    public func down(at t: TimeInterval? = nil) { send(.began, t) }
+    public func move(to p: CGPoint, at t: TimeInterval? = nil) { before = now; now = p; send(.moved, t) }
+    public func up(at t: TimeInterval? = nil) { send(.ended, t) }
+    public func cancel() { send(.cancelled, nil) }
 }
 /// A key of a keyboard, for a test: down, and up again.
 @_spi(Fingers) extension UIWindow {
