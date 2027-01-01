@@ -133,7 +133,7 @@ int sigsuspend(const sigset_t *);
 int sigwait(const sigset_t *, int *);
 int sigaltstack(const stack_t *, stack_t *);
 int siginterrupt(int, int);
-void psignal(unsigned int, const char *);
+void psignal(int, const char *);
 int pthread_kill(pthread_t, int);
 int pthread_sigmask(int, const sigset_t *, sigset_t *);
 struct sigvec;

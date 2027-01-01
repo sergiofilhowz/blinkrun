@@ -126,7 +126,14 @@ static long seconds_of(const struct tm *t) {
            t->tm_min * 60L + t->tm_sec;
 }
 
+// Before 1900 there is nothing, once all but the seconds is where it belongs.
+static int is_too_old(const struct tm *t) {
+    struct tm one = *t;
+    one.tm_sec = 0;
+    return seconds_of(&one) < -2208988800;
+}
 time_t timegm(struct tm *t) {
+    if (is_too_old(t)) return -1;
     long out = seconds_of(t);
     if (!gmtime_r(&out, t)) return -1;
     return out;
@@ -365,7 +372,7 @@ struct tm *localtime_r(const time_t *t, struct tm *to) {
 
 time_t mktime(struct tm *t) {
     tzset();
-    if (t->tm_year < 0) {
+    if (is_too_old(t)) {
         if (t->tm_isdst < 0) t->tm_isdst = 0;
         return -1;
     }

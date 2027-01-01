@@ -31,7 +31,7 @@ typedef struct thread_extended_policy thread_extended_policy_data_t, *thread_ext
 typedef struct thread_time_constraint_policy thread_time_constraint_policy_data_t, *thread_time_constraint_policy_t;
 typedef struct thread_precedence_policy thread_precedence_policy_data_t, *thread_precedence_policy_t;
 typedef struct thread_affinity_policy thread_affinity_policy_data_t, *thread_affinity_policy_t;
-#define THREAD_STANDARD_POLICY_COUNT ((mach_msg_type_number_t)0)
+#define THREAD_STANDARD_POLICY_COUNT 0
 #define THREAD_EXTENDED_POLICY_COUNT ((mach_msg_type_number_t)(sizeof(thread_extended_policy_data_t) / sizeof(integer_t)))
 #define THREAD_TIME_CONSTRAINT_POLICY_COUNT ((mach_msg_type_number_t)(sizeof(thread_time_constraint_policy_data_t) / sizeof(integer_t)))
 #define THREAD_PRECEDENCE_POLICY_COUNT ((mach_msg_type_number_t)(sizeof(thread_precedence_policy_data_t) / sizeof(integer_t)))

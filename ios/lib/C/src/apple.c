@@ -3,6 +3,7 @@
 #include "kernel.h"
 #include "waiting.h"
 #include <crt_externs.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libkern/OSAtomic.h>
@@ -20,7 +21,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/param.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/utsname.h>
@@ -276,14 +279,6 @@ void sys_icache_invalidate(void *at, size_t n) {}
 void sys_dcache_flush(void *at, size_t n) {}
 
 // The one heap, under any name
-struct _malloc_zone_t {
-    const char *name;
-};
-static struct _malloc_zone_t zone = {"DefaultMallocZone"};
-malloc_zone_t *malloc_default_zone(void) { return &zone; }
-malloc_zone_t *malloc_default_purgeable_zone(void) { return &zone; }
-malloc_zone_t *malloc_create_zone(vm_size_t size, unsigned how) { return calloc(1, sizeof(malloc_zone_t)); }
-malloc_zone_t *malloc_zone_from_ptr(const void *at) { return at ? &zone : 0; }
 void *malloc_zone_malloc(malloc_zone_t *z, size_t n) { return malloc(n); }
 void *malloc_zone_calloc(malloc_zone_t *z, size_t count, size_t n) { return calloc(count, n); }
 void *malloc_zone_valloc(malloc_zone_t *z, size_t n) { return valloc(n); }
@@ -301,9 +296,28 @@ void malloc_zone_batch_free(malloc_zone_t *z, void **all, unsigned count) {
 // The blocks of a zone go with it there, and here nobody knows which they are.
 void malloc_destroy_zone(malloc_zone_t *z) { __not_ready("malloc_destroy_zone", 0); }
 size_t malloc_zone_pressure_relief(malloc_zone_t *z, size_t goal) { return 0; }
-void malloc_set_zone_name(malloc_zone_t *z, const char *name) { z->name = name ? strdup(name) : 0; }
-const char *malloc_get_zone_name(malloc_zone_t *z) { return z->name; }
-bool malloc_zone_check(malloc_zone_t *z) { return 1; }
+void malloc_set_zone_name(malloc_zone_t *z, const char *name) { z->zone_name = name ? strdup(name) : 0; }
+const char *malloc_get_zone_name(malloc_zone_t *z) { return z->zone_name; }
+boolean_t malloc_zone_check(malloc_zone_t *z) { return 1; }
+
+static size_t zone_size(malloc_zone_t *z, const void *at) { return malloc_size(at); }
+static void zone_free_sized(malloc_zone_t *z, void *at, size_t n) { free(at); }
+static boolean_t zone_claims(malloc_zone_t *z, void *at) { return malloc_size(at) != 0; }
+#define ZONE(name) \
+    { \
+        .size = zone_size, .malloc = malloc_zone_malloc, .calloc = malloc_zone_calloc, .valloc = malloc_zone_valloc, .free = malloc_zone_free, .realloc = malloc_zone_realloc, \
+        .destroy = malloc_destroy_zone, .zone_name = name, .batch_malloc = malloc_zone_batch_malloc, .batch_free = malloc_zone_batch_free, .version = 16, .memalign = malloc_zone_memalign, \
+        .free_definite_size = zone_free_sized, .pressure_relief = malloc_zone_pressure_relief, .claimed_address = zone_claims, \
+    }
+static malloc_zone_t zone = ZONE("DefaultMallocZone"), another = ZONE(0);
+malloc_zone_t *malloc_default_zone(void) { return &zone; }
+malloc_zone_t *malloc_default_purgeable_zone(void) { return &zone; }
+malloc_zone_t *malloc_create_zone(vm_size_t size, unsigned how) {
+    malloc_zone_t *z = malloc(sizeof *z);
+    if (z) *z = another;
+    return z;
+}
+malloc_zone_t *malloc_zone_from_ptr(const void *at) { return at ? &zone : 0; }
 
 // ---- the program ----
 
@@ -620,38 +634,106 @@ static int answer(const struct question *q, void *to, size_t *room) {
     if (!q->size) return give(q->text, strlen(q->text) + 1, to, room);
     return give(&q->value, q->size, to, room);
 }
-// This process only: an app sees no other.
-static int this_process(void *to, size_t *room) {
+static void boot_time(struct timeval *boot) {
+    struct timeval now;
+    gettimeofday(&now, 0);
+    boot->tv_sec = now.tv_sec - (time_t)(mach_absolute_time() / 1000000000);
+    boot->tv_usec = 0;
+}
+// What the kernel tells of a process, in Apple's words; 0 where there is none.
+static int describe(pid_t pid, struct kinfo_proc *k) {
+    char path[40], text[1024];
+    snprintf(path, sizeof path, "/proc/%d/stat", pid);
+    int file = open(path, O_RDONLY);
+    if (file < 0) return 0;
+    struct stat owner;
+    fstat(file, &owner);
+    ssize_t n = read(file, text, sizeof text - 1);
+    close(file);
+    // The name, in brackets, may have anything in it: the state and the numbers follow its last one.
+    char *after = 0, state;
+    if (n > 0) text[n] = 0, after = strrchr(text, ')');
+    if (!after) return 0;
+    *after = 0;
+    int from, group, session, terminal, front, nice;
+    unsigned long long start;
+    if (sscanf(after + 1, " %c %d %d %d %d %d %*u %*u %*u %*u %*u %*u %*u %*d %*d %*d %d %*d %*d %llu", &state, &from, &group, &session, &terminal, &front, &nice, &start) != 8) return 0;
+    memset(k, 0, sizeof *k);
+    struct extern_proc *p = &k->kp_proc;
+    struct eproc *e = &k->kp_eproc;
+    boot_time(&p->p_starttime);
+    p->p_starttime.tv_sec += start / 100;
+    p->p_starttime.tv_usec = start % 100 * 10000;
+    p->p_pid = pid;
+    p->p_stat = state == 'T' || state == 't' ? SSTOP : state == 'Z' ? SZOMB : SRUN;
+    p->p_flag = P_LP64 | P_EXEC;
+    p->p_priority = 40;
+    p->p_nice = nice;
+    strlcpy(p->p_comm, pid == getpid() ? getprogname() : strchr(text, '(') + 1, sizeof p->p_comm);
+    snprintf(path, sizeof path, "/proc/%d/status", pid);
+    if ((file = open(path, O_RDONLY)) >= 0) {
+        n = read(file, text, sizeof text - 1);
+        close(file);
+        text[n > 0 ? n : 0] = 0;
+        const char *by = strstr(text, "\nTracerPid:");
+        if (by && atoi(by + 11)) p->p_flag |= P_TRACED;
+    }
+    e->e_ppid = from;
+    e->e_pgid = group;
+    e->e_tdev = terminal ? terminal : NODEV;
+    e->e_tpgid = terminal ? front : 0;
+    e->e_flag = (terminal ? EPROC_CTTY : 0) | (session == pid ? EPROC_SLEADER : 0);
+    if (terminal) p->p_flag |= P_CONTROLT;
+    e->e_pcred.p_ruid = e->e_pcred.p_svuid = e->e_ucred.cr_uid = owner.st_uid;
+    e->e_pcred.p_rgid = e->e_pcred.p_svgid = e->e_ucred.cr_groups[0] = owner.st_gid;
+    e->e_ucred.cr_ngroups = 1;
+    return 1;
+}
+static int of_processes(const int *mib, u_int count, void *to, size_t *room) {
+    if (count == 2) return refused(ENOENT);
+    int what = mib[2], who = count > 3 ? mib[3] : 0;
+    if (count != 4 && !(count == 3 && what == KERN_PROC_ALL)) return refused(EINVAL);
+    if (what == KERN_PROC_SESSION || what < 0 || what > KERN_PROC_RUID) return refused(ENOENT);
     struct kinfo_proc k;
-    memset(&k, 0, sizeof k);
-    k.kp_proc.p_pid = getpid();
-    k.kp_proc.p_stat = SRUN;
-    k.kp_proc.p_flag = P_LP64;
-    strlcpy(k.kp_proc.p_comm, getprogname(), sizeof k.kp_proc.p_comm);
-    k.kp_eproc.e_ppid = getppid();
-    k.kp_eproc.e_pgid = getpgrp();
-    k.kp_eproc.e_pcred.p_ruid = k.kp_eproc.e_pcred.p_svuid = getuid();
-    k.kp_eproc.e_pcred.p_rgid = k.kp_eproc.e_pcred.p_svgid = getgid();
-    k.kp_eproc.e_ucred.cr_uid = geteuid();
-    k.kp_eproc.e_ucred.cr_ngroups = 1;
-    k.kp_eproc.e_ucred.cr_groups[0] = getegid();
-    return give(&k, sizeof k, to, room);
+    int before = errno;
+    size_t n = 0, all = to && room ? *room / sizeof k : 0;
+    DIR *list = what == KERN_PROC_PID ? 0 : opendir("/proc");
+    for (struct dirent *d = 0; what == KERN_PROC_PID ? !n : (list && (d = readdir(list)));) {
+        pid_t pid = d ? atoi(d->d_name) : who;
+        if (pid <= 0 || !describe(pid, &k)) {
+            if (!d) break;
+            continue;
+        }
+        const struct eproc *e = &k.kp_eproc;
+        // Who only asks how much room it takes is told of all.
+        if (to && (what == KERN_PROC_PGRP && e->e_pgid != who || what == KERN_PROC_TTY && (!who || e->e_tdev != who) ||
+                (what == KERN_PROC_UID || what == KERN_PROC_RUID) && e->e_ucred.cr_uid != who))
+            continue;
+        if (to && n == all) {
+            if (list) closedir(list);
+            *room = 0;
+            return refused(ENOMEM);
+        }
+        if (to) memcpy((char *)to + n * sizeof k, &k, sizeof k);
+        n++;
+    }
+    if (list) closedir(list);
+    errno = before;
+    // Room for some that may start in the meantime
+    if (room) *room = (to ? n : n + 5) * sizeof k;
+    return 0;
 }
 static int since(void *to, size_t *room) {
-    struct timeval now, boot;
-    gettimeofday(&now, 0);
-    boot.tv_sec = now.tv_sec - (time_t)(mach_absolute_time() / 1000000000);
-    boot.tv_usec = 0;
+    struct timeval boot;
+    boot_time(&boot);
     return give(&boot, sizeof boot, to, room);
 }
 int sysctl(int *mib, u_int count, void *to, size_t *room, void *new, size_t new_size) {
     if (new) return refused(EPERM);
     if (count < 2) return refused(count ? EISDIR : EINVAL);
     if (mib[0] == CTL_KERN && mib[1] == KERN_BOOTTIME) return since(to, room);
-    if (mib[0] == CTL_KERN && mib[1] == KERN_PROC) {
-        if (count == 4 && mib[2] == KERN_PROC_PID && mib[3] == getpid()) return this_process(to, room);
-        __not_ready("sysctl of other processes", count > 2 ? mib[2] : 0);
-    }
+    if (mib[0] == CTL_KERN && mib[1] == KERN_PROC) return of_processes(mib, count, to, room);
+    if (mib[0] == CTL_KERN && (mib[1] == KERN_PROCARGS || mib[1] == KERN_PROCARGS2)) __not_ready("sysctl KERN_PROCARGS", 0);
     if (count == 2)
         for (size_t i = 0; i < sizeof questions / sizeof *questions; i++)
             if (questions[i].a == mib[0] && questions[i].b == mib[1]) return answer(&questions[i], to, room);
@@ -662,7 +744,7 @@ static const char *const unanswered[] = {
     "hw.physmem", "hw.usermem", "hw.l1dcachesize", "hw.l1icachesize", "hw.l2cachesize", "hw.cpufamily", "hw.cpusubfamily", "hw.target", "hw.targettype",
     "hw.nperflevels", "hw.perflevel0.physicalcpu", "hw.perflevel1.physicalcpu", "hw.perflevel0.logicalcpu", "hw.perflevel1.logicalcpu", "kern.maxproc",
     "kern.maxfiles", "kern.maxfilesperproc", "kern.maxprocperuid", "kern.ipc.somaxconn", "kern.ipc.maxsockbuf", "kern.uuid", "kern.bootsessionuuid",
-    "kern.waketime", "kern.sleeptime", "kern.proc.pid", "kern.proc.all", "machdep.cpu.brand_string", "machdep.cpu.core_count", "vm.swapusage", "vm.loadavg",
+    "kern.waketime", "kern.sleeptime", "machdep.cpu.brand_string", "machdep.cpu.core_count", "vm.swapusage", "vm.loadavg",
     "vm.page_free_count", "kern.memorystatus_vm_pressure_level", "kern.monotonicclock_usecs",
 };
 static const struct question *named(const char *name) {
@@ -679,6 +761,7 @@ static const struct question *named(const char *name) {
 int sysctlbyname(const char *name, void *to, size_t *room, void *new, size_t new_size) {
     if (new) return refused(EPERM);
     if (!strcmp(name, "kern.boottime")) return since(to, room);
+    if (!strncmp(name, "kern.proc.", 10)) return refused(EINVAL);
     const struct question *q = named(name);
     return q ? answer(q, to, room) : refused(ENOENT);
 }

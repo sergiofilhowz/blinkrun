@@ -39,7 +39,7 @@ typedef unsigned int mach_port_srights_t;
 #define MACH_PORT_TYPE_PORT_RIGHTS (MACH_PORT_TYPE_SEND_RIGHTS | MACH_PORT_TYPE_RECEIVE)
 #define MACH_PORT_TYPE_PORT_OR_DEAD (MACH_PORT_TYPE_PORT_RIGHTS | MACH_PORT_TYPE_DEAD_NAME)
 #define MACH_PORT_TYPE_ALL_RIGHTS (MACH_PORT_TYPE_PORT_OR_DEAD | MACH_PORT_TYPE_PORT_SET)
-#define MACH_PORT_QLIMIT_DEFAULT ((mach_port_msgcount_t)5)
-#define MACH_PORT_QLIMIT_MAX ((mach_port_msgcount_t)1024)
+#define MACH_PORT_QLIMIT_DEFAULT (5)
+#define MACH_PORT_QLIMIT_MAX (1024)
 typedef integer_t *mach_port_info_t;
 typedef int mach_port_flavor_t;

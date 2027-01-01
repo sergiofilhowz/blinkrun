@@ -69,7 +69,8 @@ int fflush(FILE *f) {
         return 0;
     }
     if (!f->_buffer) return 0;
-    if (f->_writes) return empty(f);
+    // One that is read and written holds what was read while there is an end to it.
+    if (f->_end == f->_buffer) return f->_writes ? empty(f) : 0;
     // What was read ahead is given back.
     if (f->_at < f->_end) lseek(f->_file, f->_at - f->_end, SEEK_CUR);
     f->_at = f->_end = f->_buffer;
@@ -78,7 +79,7 @@ int fflush(FILE *f) {
 
 void __flush_all(void) {
     for (FILE *f = files; f; f = f->_next) {
-        if (f->_writes && f->_buffer) empty(f);
+        if (f->_writes && f->_buffer && f->_end == f->_buffer) empty(f);
     }
 }
 
@@ -273,6 +274,7 @@ static FILE *add(int file, int reads, int writes) {
     f->_writes = writes;
     f->_next = files;
     files = f;
+    if (writes) __ends_with_c();
     return f;
 }
 

@@ -195,6 +195,10 @@ fn (w: mut World)->room_for(bytes: u64, align: u64) u64 {
 // calls `__streams`
 pub const AT_STREAMS: u64 = 16640
 
+// Where C's `exit` is, from there, once C has something to do before a program in Swift ends: see
+// `__ends_with_c`.
+pub const AT_END: u64 = 16928
+
 fn (w: mut World)->address_of_global(id: u32) u64 {
     let d: usize = usize(w.meant(id))
     if w.decls[d].value != 0 {

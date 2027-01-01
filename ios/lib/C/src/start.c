@@ -20,7 +20,8 @@ char **environ;
 char **__arguments;
 int __argument_count;
 // Of `small.c`, which is read only for its functions
-char *suboptarg;
+char *suboptarg, *optarg;
+int optind = 1, opterr = 1, optopt, optreset;
 
 int main(int argc, char **argv, char **envp);
 
@@ -84,12 +85,21 @@ struct at_end {
 
 static struct at_end *at_ends;
 
+// Swift's `exit`, and the end of a program in Swift, go by C's when there is something to do here. `AT_END` in made.kova
+// is where it looks.
+void __ends_with_c(void) {
+#ifdef __IN_SWIFT
+    *(void (**)(int))((char *)__native_errno() + 16640) = exit;
+#endif
+}
+
 int atexit(void (*call)(void)) {
     struct at_end *one = malloc(sizeof *one);
     if (!one) return -1;
     one->next = at_ends;
     one->call = call;
     at_ends = one;
+    __ends_with_c();
     return 0;
 }
 

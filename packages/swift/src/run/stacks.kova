@@ -1,5 +1,6 @@
 import std
 import std::math
+import swiftc::cc
 import swiftc::raw
 
 // The one thread of the program goes from stack to stack: a task, a thread and a block on a queue
@@ -413,6 +414,15 @@ fn (r: mut Runner)->ring() {
 
 fn (r: mut Runner)->stack_ended(io: std::Io) !std::IoError {
     let me: u32 = u32(kept(CURRENT))
+    let end: u64 = raw::get64(raw::here() + cc::AT_END)
+    if me == 1 && end != 0 {
+        // C has files that hold something, or calls for the end: it ends the program.
+        raw::set64(raw::here() + cc::AT_END, 0)
+        let id: u32 = r->new_stack(TASK_STACK_BYTES, C_ROOM, end, 0)
+        r.ready->push(id)
+        try r->go_on(io)
+        return
+    }
     if me == 1 {
         // The main task has ended, and the program with it.
         r.over = true
