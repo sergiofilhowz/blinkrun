@@ -1296,6 +1296,9 @@ fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
     if w.types.kind(type) != Kd.Function || !w->fit(call, c.decl, type) {
         return type == T_ERROR
     }
+    if !w->is_form_meant(c, call) {
+        return false
+    }
     let info: CallInfo = w.s.calls[usize(call)]
     let g: u32 = w->generics_of(c.decl)
     let fits: List<u32> = w.s.fits.clone()
@@ -3436,6 +3439,8 @@ fn (w: mut Program)->next_step() Step {
                 } else if w.decl(w.s.choices[usize(c.c)].decl).name == W_OP_COALESCE {
                     // Which of the two depends on where it goes: `all["x"] = [a ?? "", b]`.
                     rank += 10
+                } else if best.rank > rank && w->takes_open_sum(c) {
+                    rank = 202
                 }
                 if rank < best.rank {
                     best = Step{ kind: Sk.Pick, at: u32(i), rank: rank }
@@ -3867,6 +3872,53 @@ fn (w: mut Program)->agreed_pick(v: u32) u32 {
         }
     }
     return 0xFFFFFFFF
+}
+
+// Whether an `init` is given what an operator makes that isn't chosen yet, and takes what that is
+// by itself: in `String(3 + 4 * 2)` there are a dozen that may be meant as long as nobody knows
+// that it is an `Int`. (`CGRect(…, height: 61 / 3)` beside `CGFloat`s takes no `Int`, and says what
+// the numbers are.)
+fn (w: mut Program)->takes_open_sum(c: Con) bool {
+    if w.decl(w.s.choices[usize(c.c)].decl).kind != Dk.Init {
+        return false
+    }
+    let call: CallInfo = w.s.calls[usize(c.b - 1)]
+    for i in 0..<usize(call.count) {
+        let given: u32 = w->head(w.s.args[usize(call.first) + i].type)
+        if w.types.kind(given) == Kd.Var && w->is_open_sum(given) && w->takes_whole(c, i) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->is_open_sum(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Operator && !c.done && w->head(c.b) == v {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether one of these functions takes an `Int` for an argument, or anything.
+fn (w: mut Program)->takes_whole(c: Con, arg: usize) bool {
+    for k in c.c..<c.d {
+        let one: Choice = w.s.choices[usize(k)]
+        if one.decl == 0 || !w->plausible(one, c.b - 1) || arg >= w.s.fits.len() {
+            continue
+        }
+        let type: u32 = w->type_of(one.decl)
+        if w.types.kind(type) != Kd.Function {
+            continue
+        }
+        let wanted: u32 = w.types.param(type, usize(w.s.fits[arg]))
+        if w.types.kind(wanted) == Kd.Param || w.is_core(wanted, W_BIG_INT) {
+            return true
+        }
+    }
+    return false
 }
 
 // What all functions give that may still be chosen here, if that is the same; or 0.
@@ -4962,11 +5014,18 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             ways->push(k)
         }
     }
+    w->drop_same(mut ways)
     let mixed: bool = w.waits_differ(ways)
     if ways.len() == 1 {
         w->close(con)
         let one: Choice = w.s.choices[usize(ways[0])]
-        return w->take(c.a, one, c.node, c.b) && w->search()
+        if !w->take(c.a, one, c.node, c.b) {
+            return false
+        }
+        if c.b != 0 && !w->narrow_form(one, c.a, c.b - 1, c.node) {
+            return false
+        }
+        return w->search()
     }
     w.whole_first(mut ways, c.b)
     var found = false
@@ -5005,6 +5064,7 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             ) {
                 beaten = true
             }
+            beaten = beaten || w->is_same_open(other, choice)
         }
         for x in whole {
             let other: Choice = w.s.choices[usize(x)]
@@ -5041,6 +5101,43 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         w->undo(m)
     }
     return found
+}
+
+// An operator is looked for in what stands on both sides of it and in where it goes. When it was,
+// those may not have been known to be of one type: `[$0] + [1]` for an `[Int]`.
+fn (w: mut Program)->drop_same(ways: mut List<u32>) {
+    var i: usize = 1
+    for i < ways.len() {
+        let one: Choice = w.s.choices[usize(ways[i])]
+        var said = false
+        for k in ways[..<i] {
+            let other: Choice = w.s.choices[usize(k)]
+            if one.decl != 0 && other.decl == one.decl && other.how == one.how {
+                said = said || w->clear(other.base) == w->clear(one.base)
+            }
+        }
+        if said {
+            ways->remove_at(i)
+        } else {
+            i += 1
+        }
+    }
+}
+
+// Whether `choice` is what `other` is, of a type of the same name that isn't all known: for the `+`
+// of `[a] + [b]` there is the one of what `a` is in and the one of what `b` is in.
+fn (w: mut Program)->is_same_open(other: Choice, choice: Choice) bool {
+    if choice.decl == 0 || other.decl != choice.decl || other.how != choice.how {
+        return false
+    }
+    let x: u32 = w->clear(other.base)
+    let y: u32 = w->clear(choice.base)
+    return (
+        w.types.kind(x) == Kd.Nominal
+        && w.types.kind(y) == Kd.Nominal
+        && w.types.at(x).a == w.types.at(y).a
+        && (w.types.has(x, HAS_VAR) || w.types.has(y, HAS_VAR))
+    )
 }
 
 // Those that are given all that they take come before those that something is left out of.
@@ -5178,7 +5275,7 @@ fn (w: mut Program)->keep_solution() {
     w->solve_notes(mut notes)
     var score: u64 = w.s.score
     for n in notes {
-        if n.what == Nt.Pick && w.types.has(n.b, HAS_VAR) && w.has_own_var(n.b) {
+        if n.what == Nt.Pick && w.types.has(n.b, HAS_VAR) && w.has_sought_var(n.b) {
             // Nothing says what some `T` of it is, as with the `any(_:)` for a mask of whatever. It
             // stays what is said to be wrong if there is no other.
             score |= 1 << u64(SC_OPEN)
@@ -5196,6 +5293,21 @@ fn (w: mut Program)->keep_solution() {
         return
     }
     w.s.best = own made
+}
+
+// Whether a type has a variable in it that is looked for now. Those of a group that is solved by
+// itself (`search_apart`) say nothing of this one.
+fn (w: Program).has_sought_var(type: u32) bool {
+    for i, info in w.s.infos {
+        if (
+            !info.apart
+            && w.vars[usize(w.s.base) + i] == 0
+            && w.occurs_number(w.s.base + u32(i), type)
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 // Where two ways that are as good differ by nothing but a label that nobody has written: with
