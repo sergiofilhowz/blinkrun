@@ -245,6 +245,50 @@ c fn rt_resize(at: u64, bytes: u64) u64 {
     return 0
 }
 
+// How much is in use: 0: blocks, 1: bytes of them, 2: bytes that the blocks are cut from. It goes
+// through all there is, as nobody counts along.
+c fn rt_in_use(what: u64) u64 {
+    let chunks: u64 = kept(CHUNK_NEXT)
+    if what == 2 {
+        return chunks * CHUNK
+    }
+    var blocks: u64 = 0
+    var bytes: u64 = 0
+    var n: u64 = 0
+    for n < chunks {
+        let size: u64 = class_bytes(class_at(kept(HEAP) + n * CHUNK))
+        if size > CHUNK / 2 {
+            blocks += 1
+            bytes += rt_size(kept(HEAP) + n * CHUNK)
+            n += (size + CHUNK - 1) / CHUNK
+        } else {
+            blocks += CHUNK / size
+            bytes += CHUNK / size * size
+            n += 1
+        }
+    }
+    for class in 1..<ASIDE_CLASSES {
+        // What nobody has had yet, and what was given back
+        let size: u64 = class_bytes(class)
+        let fresh: u64 = FRESH + class * 16
+        let left: u64 = (kept(fresh + 8) - kept(fresh)) / size
+        blocks -= left
+        bytes -= left * size
+        for list in [FREE, ASIDE] {
+            var at: u64 = kept(list + class * 8)
+            for at != 0 {
+                blocks -= 1
+                bytes -= rt_size(at)
+                at = raw::get64(at)
+            }
+        }
+    }
+    if what == 0 {
+        return blocks
+    }
+    return bytes
+}
+
 // ---- what is called at every turn: made as the program is ----
 
 struct Heap {

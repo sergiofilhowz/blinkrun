@@ -123,6 +123,8 @@ pub struct Maker {
     // What stands for the `@autoclosure` around a closure
     around: Map<u32, u32>,
     boxed: Map<u32, bool>,
+    // The variables that some `consume x` takes the value of
+    consumed: Map<u32, bool>,
     scanned: List<bool>,
     // Calls in the runtime by their name
     pub runtime: Map<String, u64>,
@@ -152,6 +154,8 @@ pub struct Maker {
     binds: Map<u64, Bind>,
     // Fields that the `init` of a frame has set
     set: Set<u64>,
+    // The same where something may have thrown before, and they may have had a value
+    sure: Set<u64>,
     ends: List<End>,
     // Values that aren't copied: where they are, which were taken, and with a `break`
     spots: List<Spot>,
@@ -171,6 +175,7 @@ pub struct Maker {
     must: bool,
     writes: List<u32>,
     all_writes: List<Write>,
+    forks: List<Fork>,
     // An operator's chain is there already.
     chaining: bool,
     // Functions that are being put in place of their calls
@@ -282,6 +287,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         staying: Map<u32, bool>.new(),
         around: Map<u32, u32>.new(),
         boxed: Map<u32, bool>.new(),
+        consumed: Map<u32, bool>.new(),
         scanned: List<bool>.new(),
         runtime: Map<String, u64>.new(),
         ids: Ids{ int: 0, truth: 0, string: 0, double: 0, never: 0, any_error: 0 },
@@ -301,6 +307,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         at: 0,
         binds: Map<u64, Bind>.new(),
         set: Set<u64>.new(),
+        sure: Set<u64>.new(),
         ends: List<End>.new(),
         spots: List<Spot>.new(),
         gone: List<u32>.new(),
@@ -318,6 +325,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         must: false,
         writes: List<u32>.new(),
         all_writes: List<Write>.new(),
+        forks: List<Fork>.new(),
         chaining: false,
         active: List<u32>.new(),
         inlined: Map<u32, bool>.new(),
@@ -420,7 +428,9 @@ pub fn (m: mut Maker)->check(decl: u32) {
     // What is inside of it is seen by it.
     for m.w.inner.len() > 0 {
         let inner: u32 = m.w.inner->pop() ?? 0
-        if !m.w.decl(inner).kind.is_type() {
+        if m.w.decl(inner).kind.is_type() {
+            m.w->check_local_type(inner)
+        } else {
             m->check(inner)
         }
     }

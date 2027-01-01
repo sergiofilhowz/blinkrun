@@ -40,6 +40,19 @@ still differs, is in [PIXELS.md](PIXELS.md). What can't be the same:
   Who has the font may name it with `--system-font`.
 - **Emoji and scripts other than Latin, Greek and Cyrillic** are drawn with a font of the machine, and where there is none it is told once.
 
+## How fast it is
+
+The unit tests of a real app, of 535 Swift files and 3,826 tests, from nothing built to the last answer, once on each side on January 1, 2027:
+
+| | blinkrun, on Linux | Apple's simulator |
+|---|---|---|
+| Before the first test | 7 s, to read all the sources | 59 s, to build |
+| The tests | 39 s | 216 s, in 5 simulators at once |
+| All of it | **46 s** | **275 s** |
+| Pass, fail, are left out | 3,761, 6, 59 | 3,758, 8, 60 |
+
+The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 Pro of 18 cores there. All processes together take at most 513 MB here; what the simulators take wasn't measured.
+
 ## What it doesn't do
 
 - **Turn the device.** The screen is upright.

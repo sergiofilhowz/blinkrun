@@ -7,6 +7,7 @@ pub fn (w: Program).module_of(decl: u32) u32 {
 // Checks all that these modules declare. How many bodies there were.
 pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     var count: usize = 0
+    w.whole = true
     // Types first: opening them declares their members, which come after them.
     var id: u32 = 1
     for id < u32(w.decls.len()) {
@@ -32,6 +33,8 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
         }
         w->check(one)
         w->check_repeat(one)
+        w->check_owed_by(one)
+        w->check_override(one)
         count += 1
         // What is local to it, and local to that
         for w.inner.len() > 0 {
@@ -50,20 +53,36 @@ fn (w: mut Program)->check_inner(id: u32) usize {
     }
     let first: u32 = u32(w.decls.len())
     w->open(id)
+    w->check_owed_by(id)
+    w->check_override(id)
     var count: usize = 0
     for one in first..<u32(w.decls.len()) {
         if w.decl(one).kind.is_type() {
             w->open(one)
         }
+        w->check_owed_by(one)
+        w->check_override(one)
         w->check(one)
         count += 1
     }
     return count
 }
 
+// What a type that is declared in a function owes, where the function is made to run.
+pub fn (w: mut Program)->check_local_type(id: u32) {
+    w->open(id)
+    for one in id..<u32(w.decls.len()) {
+        if one == id || w.decl(one).parent == id {
+            w->check_owed_by(one)
+            w->check_override(one)
+        }
+    }
+}
+
 // ---- what is declared twice ----
 
-// What is declared twice in a module, next to its types.
+// What is wrong with the declarations of a module before any of them is used: what is declared
+// twice, and what a type doesn't have though it says so.
 pub fn (w: mut Program)->check_repeats(modules: []u32) {
     for one in u32(1)..<u32(w.decls.len()) {
         let d: Decl = w.decl(one)
@@ -82,6 +101,7 @@ pub fn (w: mut Program)->check_repeats(modules: []u32) {
             w->check_blocks(from, usize(w.files[i].block))
         }
     }
+    w->check_owed(modules)
 }
 
 // Says of a declaration that there is one like it before.
@@ -170,6 +190,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     }
     if type_of_x && type_of_y {
         return w.holds_for(a) == w.holds_for(b)
+    }
+    if type_of_x != type_of_y && w.modules[usize(w.module_of(a))].library {
+        // C has both a `struct stat` and a function of that name.
+        return false
     }
     if type_of_x {
         return y.beside_type()

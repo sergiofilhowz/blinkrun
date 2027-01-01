@@ -19,29 +19,29 @@ open class Dimension: Unit, @unchecked Sendable {
     open class func baseUnit() -> Self { unready("the base unit of \(self)") }
     static func of(_ s: String, _ k: Double, _ c: Double = 0) -> Self { Self(symbol: s, converter: UnitConverterLinear(coefficient: k, constant: c)) }
 }
-public final class UnitLength: Dimension, @unchecked Sendable {
-    public override class func baseUnit() -> UnitLength { meters }
+open class UnitLength: Dimension, @unchecked Sendable {
+    open override class func baseUnit() -> Self { of("m", 1) }
     public static var kilometers: UnitLength { of("km", 1000) }; public static var meters: UnitLength { of("m", 1) }; public static var centimeters: UnitLength { of("cm", 0.01) }; public static var millimeters: UnitLength { of("mm", 0.001) }
     public static var inches: UnitLength { of("in", 0.0254) }; public static var feet: UnitLength { of("ft", 0.3048) }; public static var yards: UnitLength { of("yd", 0.9144) }; public static var miles: UnitLength { of("mi", 1609.344) }
 }
-public final class UnitMass: Dimension, @unchecked Sendable {
-    public override class func baseUnit() -> UnitMass { kilograms }
+open class UnitMass: Dimension, @unchecked Sendable {
+    open override class func baseUnit() -> Self { of("kg", 1) }
     public static var kilograms: UnitMass { of("kg", 1) }; public static var grams: UnitMass { of("g", 0.001) }; public static var milligrams: UnitMass { of("mg", 0.000001) }; public static var pounds: UnitMass { of("lb", 0.453592) }; public static var ounces: UnitMass { of("oz", 0.0283495) }
 }
-public final class UnitDuration: Dimension, @unchecked Sendable {
-    public override class func baseUnit() -> UnitDuration { seconds }
+open class UnitDuration: Dimension, @unchecked Sendable {
+    open override class func baseUnit() -> Self { of("s", 1) }
     public static var hours: UnitDuration { of("hr", 3600) }; public static var minutes: UnitDuration { of("min", 60) }; public static var seconds: UnitDuration { of("s", 1) }; public static var milliseconds: UnitDuration { of("ms", 0.001) }
 }
-public final class UnitTemperature: Dimension, @unchecked Sendable {
-    public override class func baseUnit() -> UnitTemperature { kelvin }
+open class UnitTemperature: Dimension, @unchecked Sendable {
+    open override class func baseUnit() -> Self { of("K", 1) }
     public static var kelvin: UnitTemperature { of("K", 1) }; public static var celsius: UnitTemperature { of("°C", 1, 273.15) }; public static var fahrenheit: UnitTemperature { of("°F", 0.55555555555556, 255.37222222222427) }
 }
-public final class UnitAngle: Dimension, @unchecked Sendable {
-    public override class func baseUnit() -> UnitAngle { degrees }
+open class UnitAngle: Dimension, @unchecked Sendable {
+    open override class func baseUnit() -> Self { of("°", 1) }
     public static var degrees: UnitAngle { of("°", 1) }; public static var radians: UnitAngle { of("rad", 180 / .pi) }
 }
-public final class UnitInformationStorage: Dimension, @unchecked Sendable {
-    public override class func baseUnit() -> UnitInformationStorage { bits }
+open class UnitInformationStorage: Dimension, @unchecked Sendable {
+    open override class func baseUnit() -> Self { of("bit", 1) }
     public static var bits: UnitInformationStorage { of("bit", 1) }; public static var bytes: UnitInformationStorage { of("B", 8) }; public static var kilobytes: UnitInformationStorage { of("kB", 8000) }; public static var megabytes: UnitInformationStorage { of("MB", 8e6) }; public static var gigabytes: UnitInformationStorage { of("GB", 8e9) }
 }
 public struct Measurement<UnitType: Unit>: Comparable, Hashable, @unchecked Sendable, CustomStringConvertible {

@@ -498,6 +498,12 @@ extension TextBox {
         let r = CGRect(x: pen.snap(room.minX), y: pen.snap(room.minY), width: room.width, height: room.height)
         // Words that are taken out leave a bar as wide as each line, from the letters' foot to a capital's head.
         if e.isBlank {
+            var (r, lines) = (r, lines)
+            // What is private keeps its room, and the cover lies in the middle of that.
+            if !e.isTakenOut {
+                lines = blank(text).measured(width: r.width, atMost: 0, font: e.words)
+                r = CGRect(x: pen.snap(r.midX - lines.wide / 2), y: pen.snap(r.midY - lines.size.height / 2), width: lines.wide, height: lines.size.height)
+            }
             let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, round = high / 6, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
             for (i, one) in lines.lines.enumerated() {
                 let w = isFull(i, lines) ? r.width : one.width, bar = pen.snap(CGRect(x: r.minX + (r.width - w) * k, y: pen.snap(r.minY + one.baseline) - high, width: w, height: high))
@@ -595,6 +601,8 @@ extension Image {
 }
 extension EnvironmentValues {
     /// Taken out: as all is, or as what is private.
+    /// What is private is covered as it is; for a placeholder there are no words at all.
+    var isTakenOut: Bool { redactionReasons.contains(.placeholder) }
     var isBlank: Bool { redactionReasons.contains(.placeholder) || redactionReasons.contains(.privacy) && told("privacySensitive") == true }
     /// The room of a symbol that is taken out, whichever it is, and the square that it leaves there.
     var blankSymbol: (room: CGFloat, side: CGFloat) {

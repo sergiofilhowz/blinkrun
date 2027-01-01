@@ -235,10 +235,10 @@ extension UIScreen {
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))
         for w in all { w.layer.write(into: list, scale: scale) }
-        if Dragging.now != nil { unready("the picture that goes with a finger that drags") }
         let front = all.last { $0.windowLevel == .normal }
         Looks.status(into: list, front, width: bounds.width)
         Looks.line(into: list, front, bounds)
+        DragFigure.write(into: list, scale: scale)
         return list
     }
 }

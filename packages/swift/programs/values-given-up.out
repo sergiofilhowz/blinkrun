@@ -1,0 +1,20 @@
+0
+bye 0
+after x
+1 2
+bye 1
+p changed
+bye 2
+q changed 3 4
+bye 4
+bye 3
+moved 5
+bye 5
+gone
+2
+bye 6
+bye 7
+array gone
+bye 9
+end
+exit 0

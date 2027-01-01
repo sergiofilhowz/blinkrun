@@ -75,7 +75,7 @@ final class SidePan: UIPanGestureRecognizer {
         for s in row.deeds.swipes where s.edge == edge {
             guard let me = s.node as? any Growing else { continue }
             var e = s.node.env
-            for name in ["inList", "buttonStyle", "foregroundStyle", "labelStyle", "font", "tint"] { e[told: name] = nil }
+            for name in ["inList", "inForm", "buttonStyle", "foregroundStyle", "labelStyle", "font", "tint"] { e[told: name] = nil }
             let n = me.growOther(nil, s.view, e)
             full = full && s.full
             nodes.append(n)

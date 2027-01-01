@@ -1,0 +1,11 @@
+<96> <-3> <-99> <-101> <25> <-56> <-4> <0> <-1>
+-107 <13> <-1> true (quotient: <-14>, remainder: <2>)
+<127> <-128> <44> <-3>
+<12> <-128> nil Optional(<-128>) nil <9007199254740994>
+Optional(<-128>) nil <127> nil
+<72057594037927936> <5> <1> <-56> <122> true
+true true true [<-3>, <-2>, <-1>, <0>, <1>, <2>, <3>] [<1>, <4>, <7>]
+-ff <0> 128 [<-7>, <3>, <100>] <100>
+-64 128 (quotient: -128, remainder: 0) 157 8 (quotient: 200, remainder: 0) -1073741824 2147483648 (quotient: -2147483648, remainder: 0) 18446744073709551610 5 (quotient: 18446744073709551615, remainder: 0) -4611686018427387904 9223372036854775808 (quotient: -9223372036854775808, remainder: 0) -1 18446744073709551601 (quotient: -3, remainder: 0) <-1> 18446744073709551601 (quotient: <-3>, remainder: <0>)
+(quotient: 255, remainder: 9) (quotient: 50, remainder: -5) (quotient: 1844674407370955160, remainder: -9) (quotient: 5, remainder: 11)
+exit 0

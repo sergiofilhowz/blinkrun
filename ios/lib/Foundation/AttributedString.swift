@@ -265,6 +265,7 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
 
     /// Only so that `..<i` and `i...` can be made whole.
     struct Places: RandomAccessCollection {
+        typealias Indices = DefaultIndices<Places>
         let count: Int
         var startIndex: Index { Index(at: 0) }
         var endIndex: Index { Index(at: count) }

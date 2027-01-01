@@ -40,7 +40,7 @@ extension UISearchBarDelegate {
 @MainActor @preconcurrency open class UISearchTextField: UITextField {
     /// Glass of its own; only a ground, as it comes out under a title; or nothing, where its bar was told of pictures.
     enum Ground { case glass, flat, none }
-    var ground = Ground.flat { didSet { if ground != oldValue { setNeedsDisplay() } } }
+    var bed = Ground.flat { didSet { if bed != oldValue { setNeedsDisplay() } } }
     weak var bar: UISearchBar?
     /// How much of its words is seen, while it gets its height.
     var clear: CGFloat = 1 { didSet { if clear != oldValue { setNeedsDisplay(); leftView?.alpha = clear; rightView?.alpha = clear } } }
@@ -78,13 +78,13 @@ extension UISearchBarDelegate {
 
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark
-        switch ground {
+        switch bed {
         case .glass: Looks.glass(into: list, Looks.capsule(bounds), dark: dark)
         case .flat: list.fill(Looks.capsule(bounds), .color(Looks.ink(backgroundColor ?? .tertiarySystemFill, traitCollection)))
         case .none: break
         }
         // On glass the prompt is made of what is under it.
-        vibrance = ground == .glass ? dark ? 0.35 : 0.44 : nil
+        vibrance = bed == .glass ? dark ? 0.35 : 0.44 : nil
         if clear < 1 { list.layer(opacity: clear) }
         super.paint(layer, into: list, scale: scale)
         if clear < 1 { list.restore() }
@@ -154,7 +154,7 @@ final class EndButton: UIControl {
     public override init(frame: CGRect) { super.init(frame: frame); sets() }
     public required init?(coder: NSCoder) { super.init(coder: coder); sets() }
     private func sets() {
-        (searchTextField.bar, searchTextField.ground, searchTextField.clearButtonMode) = (self, .glass, .always)
+        (searchTextField.bar, searchTextField.bed, searchTextField.clearButtonMode) = (self, .glass, .always)
         addSubview(searchTextField)
         end.addAction(UIAction { [weak self] _ in self?.cancelled() }, for: .primaryActionTriggered)
         scopes.isScopes = true
@@ -189,7 +189,7 @@ final class EndButton: UIControl {
     open func setBackgroundImage(_ i: UIImage?, for p: UIBarPosition, barMetrics: UIBarMetrics) { pictures[p] = i; backgroundImage = i }
     open func backgroundImage(for p: UIBarPosition, barMetrics: UIBarMetrics) -> UIImage? { pictures[p] }
     private var fieldPicture: UIImage?
-    open func setSearchFieldBackgroundImage(_ i: UIImage?, for s: UIControl.State) { if s == .normal { fieldPicture = i; searchTextField.ground = i == nil ? .glass : .none; if let i, i.size != .zero { unready("a picture under the field of a search bar") } } }
+    open func setSearchFieldBackgroundImage(_ i: UIImage?, for s: UIControl.State) { if s == .normal { fieldPicture = i; searchTextField.bed = i == nil ? .glass : .none; if let i, i.size != .zero { unready("a picture under the field of a search bar") } } }
     open func searchFieldBackgroundImage(for s: UIControl.State) -> UIImage? { s == .normal ? fieldPicture : nil }
     private var icons: [Icon: UIImage] = [:]
     open func setImage(_ i: UIImage?, for k: Icon, state: UIControl.State) {
@@ -263,7 +263,9 @@ final class EndButton: UIControl {
     var hasScopes: Bool { showsScopeBar && scopes.numberOfSegments > 0 }
     /// In a bar: how much of the field's room there is, and how high the whole is.
     var open_: CGFloat = 54 { didSet { if open_ != oldValue { setNeedsLayout() } } }
-    private var high: CGFloat { place == .bar ? 54 + (hasScopes ? 36 : 0) : 64 + (prompt == nil ? 0 : 34) + (hasScopes ? 47 : 0) }
+    /// As high as it is in a bar
+    var barHigh: CGFloat { BarSize.field + (hasScopes ? BarSize.scopes : 0) }
+    private var high: CGFloat { place == .bar ? barHigh : 64 + (prompt == nil ? 0 : 34) + (hasScopes ? 47 : 0) }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: high) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: high) }
     open override func layoutSubviews() {
@@ -275,7 +277,7 @@ final class EndButton: UIControl {
         searchTextField.clear = max(0, min(1, (tall - 34) / 10))
         if hasScopes {
             if scopes.superview !== self { addSubview(scopes) }
-            scopes.frame = CGRect(x: side, y: bar ? 54 : top + 61, width: w - 2 * side, height: bar ? 36 : 32)
+            scopes.frame = CGRect(x: side, y: bar ? BarSize.field : top + 61, width: w - 2 * side, height: bar ? BarSize.scopes : 32)
         } else { scopes.removeFromSuperview() }
         if prompt != nil, !bar {
             if asks.superview !== self { addSubview(asks) }
@@ -331,7 +333,7 @@ final class LowSeat: UIView {
         guard bar.place == .low else { return }
         let f = bar.searchTextField, sought = bar.showsCancelButton, h = bounds.height
         if f.superview !== self { addSubview(f) }
-        f.ground = .none
+        f.bed = .none
         f.clear = 1
         f.frame = CGRect(x: 0, y: 10, width: bounds.width - (sought ? 60 : 0), height: 28)
         if sought {
@@ -457,7 +459,7 @@ extension UISearchControllerDelegate {
         guard let home, let over = home.navigationController.map({ $0.seat(of: home) }) ?? home.viewIfLoaded else { return }
         let found = searchResultsController, sees = on && found != nil && (automaticallyShowsSearchResultsController ? searchBar.text?.isEmpty == false : showsSearchResultsController), shades = on && obscuresBackgroundDuringPresentation
         guard sees || shades else {
-            if let found, found.parent === self { let away = found.parts(false); found.viewIfLoaded?.removeFromSuperview(); found.removeFromParent(); away() }
+            if let found, found.parent === self { found.leaves() }
             viewIfLoaded?.removeFromSuperview()
             return
         }
@@ -465,11 +467,10 @@ extension UISearchControllerDelegate {
         view.backgroundColor = nil
         if let found, sees, found.viewIfLoaded?.superview !== view {
             addChild(found)
+            found.moving = true
             found.view.frame = view.bounds
             found.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.addSubview(found.view)
-            found.didMove(toParent: self)
-            if view.window != nil { found.appear() }
-        } else if !sees, let found, found.parent === self { let away = found.parts(false); found.viewIfLoaded?.removeFromSuperview(); found.removeFromParent(); away() }
+            if view.window != nil { found.coming(false) { view.addSubview(found.view) }() } else { view.addSubview(found.view); found.moved() }
+        } else if !sees, let found, found.parent === self { found.leaves() }
     }
 }

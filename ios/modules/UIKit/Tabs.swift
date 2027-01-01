@@ -107,15 +107,15 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     open override func tintColorDidChange() { super.tintColorDidChange(); ones.forEach { $0.setNeedsDisplay() } }
 
     // MARK: Where
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: 49 + (window == nil ? 0 : safeAreaInsets.bottom)) }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 49 + (window?.safeAreaInsets.bottom ?? Phone.current.safeArea.bottom)) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tabs + (window == nil ? 0 : safeAreaInsets.bottom)) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: BarSize.tabs + (window?.safeAreaInsets.bottom ?? Phone.current.safeArea.bottom)) }
     /// The piece of glass
     private var plate = CGRect.zero
     open override func layoutSubviews() {
         super.layoutSubviews()
         let (one, step) = Looks.tabs(ones.map(\.item.words)), n = CGFloat(ones.count), px = max(1, traitCollection.displayScale), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let wide = n > 0 ? one + step * (n - 1) + 8 : 0
-        plate = CGRect(x: ((bounds.width - wide) / 2 * px).rounded() / px, y: 0, width: wide, height: 62)
+        plate = CGRect(x: ((bounds.width - wide) / 2 * px).rounded() / px, y: 0, width: wide, height: BarSize.tabsGlass)
         for (i, o) in ones.enumerated() { o.frame = CGRect(x: plate.minX + 4 + step * CGFloat(flip ? ones.count - 1 - i : i), y: 4, width: one, height: 54) }
         if !moves { chase.put(at(selectedItem)) }
     }
@@ -215,7 +215,7 @@ extension UITabBarControllerDelegate {
         own = []
         all = c ?? []
         customizableViewControllers = all
-        for one in children where !all.contains(one) && one !== more { leaves(one) }
+        for one in children where !all.contains(one) && one !== more { one.leaves() }
         for one in all where one.parent !== self { addChild(one); one.didMove(toParent: self) }
         now = all.isEmpty ? NSNotFound : was.flatMap { all.firstIndex(of: $0) } ?? 0
         dress()
@@ -239,7 +239,6 @@ extension UITabBarControllerDelegate {
         get { shown.indices.contains(now) ? shown[now] : nil }
         set { if let i = shown.firstIndex(where: { $0 === newValue }) { selectedIndex = i } }
     }
-    private func leaves(_ c: UIViewController) { c.willMove(toParent: nil); let gone = c.parts(false); c.viewIfLoaded?.removeFromSuperview(); c.removeFromParent(); gone(); c.didMove(toParent: nil) }
 
     open var mode = Mode.automatic, tabBarMinimizeBehavior = MinimizeBehavior.automatic, customizationIdentifier: String?, customizableViewControllers: [UIViewController]?
     open var isTabBarHidden: Bool { get { hides } set { setTabBarHidden(newValue, animated: false) } }
@@ -308,27 +307,29 @@ extension UITabBarControllerDelegate {
         required init?(coder: NSCoder) { unready() }
         func show(_ c: UIViewController?) {
             guard shown !== c || c?.viewIfLoaded?.superview !== room else { return }
-            let gone = shown.map { $0.parts(false) }
-            shown?.viewIfLoaded?.removeFromSuperview()
+            let was = shown, left = was?.parts(false)
+            was?.viewIfLoaded?.removeFromSuperview()
             shown = c
-            gone?()
-            setNeedsLayout()
-            guard let c else { return }
+            lay()
+            guard let c else { left?(); return }
             if c.parent == nil { own.addChild(c); c.didMove(toParent: own) }
-            c.view.frame = bounds
+            c.view.frame = room.bounds
             c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            layoutIfNeeded()
-            room.addSubview(c.view)
-            if window != nil { c.appear() }
+            let there = own.seen ? c.coming(false) { room.addSubview(c.view) } : nil
+            if !own.seen { room.addSubview(c.view) }
+            left?()
+            there?()
         }
         /// Whether a screen that was pushed doesn't want the bar
         private var away: Bool { own.hides || (shown as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            let safe = safeAreaInsets, bar = own.tabBar, high = 49 + safe.bottom, away = away
-            bar.frame = CGRect(x: 0, y: away ? bounds.height : bounds.height - high, width: bounds.width, height: high)
+        /// What its bar leaves of the screen
+        private var clear: UIEdgeInsets { var i = safeAreaInsets; if !away, !own.tabBar.isHidden { i.bottom += BarSize.tabs }; return i }
+        override func layoutSubviews() { super.layoutSubviews(); lay() }
+        private func lay() {
+            let high = BarSize.tabs + safeAreaInsets.bottom
+            own.tabBar.frame = CGRect(x: 0, y: away ? bounds.height : bounds.height - high, width: bounds.width, height: high)
             room.frame = bounds
-            room.safe = UIEdgeInsets(top: safe.top, left: safe.left, bottom: away || bar.isHidden ? safe.bottom : high, right: safe.right)
+            room.safe = clear
             shown?.viewIfLoaded?.frame = room.bounds
         }
     }

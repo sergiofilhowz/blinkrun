@@ -115,6 +115,8 @@ fn (r: mut Runner)->spread_each() {
 
 fn (r: mut Runner)->go_to(id: u32) {
     r.switches += 1
+    // What was missed was the turn of the one that leaves.
+    raw::turns_missed()
     let s: Stack = r.stacks[usize(id) - 1]
     set_kept(TASK_STACK, s.pointer)
     set_kept(JOB, s.job)
@@ -184,7 +186,7 @@ const AT_A_STOP: u64 = 1 << 63
 // A program with more than one stack, and with code of its own that isn't the library's, has them
 // take turns.
 fn (r: mut Runner)->mind_turns() {
-    if r.stacks.len() < 2 || (!r.own_c && r.turns.len() == 0) {
+    if r.stacks.len() < 2 || (!r.own_c && !r.has_turns) {
         return
     }
     // A process that was made out of another one has no clock yet.
@@ -196,9 +198,6 @@ fn (r: mut Runner)->mind_turns() {
     raw::take_turns(r.code_from, r.end, r.m.runtime.get("c.turn") ?? 0)
 }
 
-// How much of the stack is looked at for functions that are being called
-const LOOKED_AT: u64 = 128 << 10
-
 // The main stack gives way only where it has gone on for so long: 2 ms each.
 const MAIN_TURNS: u32 = 10
 
@@ -209,12 +208,7 @@ fn (r: mut Runner)->take_turn(said: u64, io: std::Io) !std::IoError {
     let at: u64 = said & ~AT_A_STOP
     var now: bool = at != said
     if !now {
-        if r.turn_of == r.switches {
-            r.turn_ticks += 1
-        } else {
-            r.turn_of = r.switches
-            r.turn_ticks = 1
-        }
+        r->count_turns(1)
         let k: ?usize = r.made_at(at)
         if k == null {
             return
@@ -222,12 +216,11 @@ fn (r: mut Runner)->take_turn(said: u64, io: std::Io) !std::IoError {
         let id: u32 = r.made[k].id
         now = (id & IN_C) != 0 && !r.m.w.c.is_of_library(id & ~IN_C)
     }
-    if kept(UNCUT) != 0 || (kept(CURRENT) == 1 && !r.own_c && r.turn_ticks < MAIN_TURNS) {
-        return
+    let missed: u32 = raw::turns_missed()
+    if missed > 0 {
+        r->count_turns(missed)
     }
-    r->ring()
-    r->look_soon()
-    if r.first == r.ready.len() {
+    if !r->is_turn_over() {
         return
     }
     if now {
@@ -238,42 +231,41 @@ fn (r: mut Runner)->take_turn(said: u64, io: std::Io) !std::IoError {
     }
 }
 
-fn (r: Runner).stop_soon() {
-    raw::clear_stops()
-    let me: usize = usize(kept(CURRENT)) - 1
-    let end: u64 = math::min(r.stacks[me].at + r.stacks[me].bytes, kept(TASK_STACK) + LOOKED_AT)
-    var at: u64 = (kept(TASK_STACK) + 7) & ~u64(7)
-    for at < end {
-        let x: u64 = raw::get64(at)
-        at += 8
-        if x < r.code_from || x >= r.next {
-            continue
-        }
-        let k: ?usize = r.made_at(x)
-        if k == null {
-            continue
-        }
-        var i: usize = r.turn_after(r.made[k].at)
-        for i < r.turns.len() && r.turns[i] < r.made[k].end {
-            raw::stop_at(r.turns[i])
-            i += 1
-        }
+fn (r: mut Runner)->count_turns(n: u32) {
+    if r.turn_of == r.switches {
+        r.turn_ticks += n
+    } else {
+        r.turn_of = r.switches
+        r.turn_ticks = n
     }
 }
 
-// The first place for a turn from an address on
-fn (r: Runner).turn_after(at: u64) usize {
-    var low: usize = 0
-    var high: usize = r.turns.len()
-    for low < high {
-        let middle: usize = (low + high) / 2
-        if r.turns[middle] < at {
-            low = middle + 1
-        } else {
-            high = middle
-        }
+// Whether the stack is to leave, and another waits for its turn
+fn (r: mut Runner)->is_turn_over() bool {
+    if kept(UNCUT) != 0 || (kept(CURRENT) == 1 && !r.own_c && r.turn_ticks < MAIN_TURNS) {
+        return false
     }
-    return low
+    r->ring()
+    r->look_soon()
+    return r.first < r.ready.len()
+}
+
+// The time for a turn came while the library worked or somebody was answered: the stack that goes
+// on is stopped at the next place for a turn.
+fn (r: mut Runner)->mind_missed() {
+    let missed: u32 = raw::turns_missed()
+    if missed == 0 {
+        return
+    }
+    r->count_turns(missed)
+    if r->is_turn_over() {
+        r.stop_soon()
+    }
+}
+
+fn (r: Runner).stop_soon() {
+    let me: usize = usize(kept(CURRENT)) - 1
+    raw::stop_soon(kept(TASK_STACK), r.stacks[me].at + r.stacks[me].bytes)
 }
 
 // The one time that a stack is to be woken at; 0: at none.

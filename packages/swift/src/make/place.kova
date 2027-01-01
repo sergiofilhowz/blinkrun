@@ -14,6 +14,8 @@ pub struct Write {
     // Of `_modify`: the statement it stopped at, and its frame
     stopped: u32,
     frame: usize,
+    // The `Fork` that this is, + 1, or 0
+    fork: u32,
     // How many ends there were before it, and the one it has: who throws puts it back too.
     mark: u32,
     tag: u32,
@@ -27,9 +29,23 @@ fn Write.of(r: Request, self: Val, args: own List<Val>, temp: Val) Write {
         temp: temp,
         stopped: 0,
         frame: 0,
+        fork: 0,
         mark: 0,
         tag: 0,
     }
+}
+
+// The ways of an `if` in a `_modify`, each of which yields a place: a variable says which it was,
+// and each has what is to be done at the end of it, if that is the one.
+pub struct Fork {
+    which: u32,
+    ways: List<Way>,
+}
+
+struct Way {
+    // The one that was opened last comes last
+    ends: List<End>,
+    writes: List<u32>,
 }
 
 // Where a value goes.
@@ -325,6 +341,68 @@ fn (m: Maker).yielded(accessor: u32, n: lang::Node, node: u32, only: bool) u32 {
     return 0
 }
 
+// Whether a part of a `_modify` yields somewhere.
+fn (m: Maker).has_yield(node: u32) bool {
+    let n: lang::Node = m.w.node(node)
+    if n.kind == lang::Nk.Yield {
+        return true
+    }
+    if n.kind == lang::Nk.Closure || n.kind == lang::Nk.Function {
+        return false
+    }
+    let parts: String = n.kind.parts_of()
+    return (
+        m.part_has_yield(n.kind, parts[0], n.a)
+        || m.part_has_yield(n.kind, parts[1], n.b)
+        || m.part_has_yield(n.kind, parts[2], n.c)
+    )
+}
+
+fn (m: Maker).part_has_yield(kind: lang::Nk, what: u8, value: u32) bool {
+    if value == 0 {
+        return false
+    }
+    match what {
+        'n' => return m.has_yield(value)
+        'l' => {
+            for one in m.w.p.tree.items(value) {
+                if m.has_yield(one) {
+                    return true
+                }
+            }
+        }
+        'r' => {
+            let fields: String = kind.record_of()
+            for i in 0..<m.w.p.tree.count(value) {
+                if m.part_has_yield(kind, fields[i], m.w.p.tree.item(value, i)) {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return false
+}
+
+// Whether each way of an `if` yields once, as the last that it does.
+fn (m: Maker).is_fork(node: u32) bool {
+    let n: lang::Node = m.w.node(node)
+    if n.kind == lang::Nk.If {
+        return n.c != 0 && m.is_fork(n.b) && m.is_fork(n.c)
+    }
+    let count: usize = m.w.p.tree.count(n.a)
+    if n.kind != lang::Nk.Block || count == 0 {
+        return false
+    }
+    for i in 0..<(count - 1) {
+        if m.has_yield(m.w.p.tree.item(n.a, i)) {
+            return false
+        }
+    }
+    let last: u32 = m.w.p.tree.item(n.a, count - 1)
+    return m.w.node(last).kind == lang::Nk.Yield || m.is_fork(last)
+}
+
 // Whether a variable or a subscript has a `_modify` that can stand here: one that yields once,
 // whatever happens. A `mutate` has one `return`, as Apple's compiler asks.
 fn (m: mut Maker)->modifies(r: Request) bool {
@@ -335,9 +413,14 @@ fn (m: mut Maker)->modifies(r: Request) bool {
     let block: u32 = m->block_of(m.w.field(m.w.node(at).c, lang::AC_BODY))
     var count: usize = 0
     let list: u32 = m.w.node(block).a
-    let only: bool = m.w.p.tree.count(list) == 1
-    for one in m.w.p.tree.items(list) {
-        count += usize(m.yielded(at, m.w.node(one), one, only) != 0)
+    let all: usize = m.w.p.tree.count(list)
+    for i in 0..<all {
+        let one: u32 = m.w.p.tree.item(list, i)
+        if m.yielded(at, m.w.node(one), one, all == 1) != 0 || (i + 1 == all && m.is_fork(one)) {
+            count += 1
+        } else if m.has_yield(one) {
+            count += 2
+        }
     }
     if count != 1 && m.accessor(r.decl, lang::W_SET) == 0 {
         m->unready("a `_modify` that yields in one of several places")
@@ -377,6 +460,13 @@ fn (m: mut Maker)->open_modify(r: Request, args: []Val, self: Val) Val {
         let one: u32 = m.w.p.tree.item(list, i)
         let n: lang::Node = m.w.node(one)
         let place: u32 = m.yielded(accessor, n, one, m.w.p.tree.count(list) == 1)
+        if place == 0 && m.is_fork(one) {
+            var w: Write = Write.of(r, self, List<Val>.new(), Val.nothing(0))
+            w.stopped = one
+            w.frame = frame
+            out = m->open_fork(own w, one, mark)
+            break
+        }
         if place != 0 {
             var w: Write = Write.of(r, self, List<Val>.new(), Val.nothing(0))
             w.stopped = one
@@ -392,6 +482,115 @@ fn (m: mut Maker)->open_modify(r: Request, args: []Val, self: Val) Val {
     m.node = node
     out.shaky = true
     return out
+}
+
+// Goes the way that an `if` goes, and opens the place that is yielded there.
+fn (m: mut Maker)->open_fork(w: own Write, node: u32, mark: u32) Val {
+    let which: u32 = m.c->variable(code::AS_64)
+    let address: u32 = m.c->variable(code::AS_64)
+    m.c->copy_to(which, m.c->number(0))
+    m.c->copy_to(address, m.c->number(0))
+    let at: u32 = u32(m.forks.len())
+    m.forks->push(Fork{ which: which, ways: List<Way>.new() })
+    let done: u32 = m.c->label()
+    let type: u32 = m->open_way(node, at, address, m.top, m.writes.len(), done)
+    m.c->put(done)
+    var one: Write = own w
+    one.fork = at + 1
+    m->push_write(own one, mark)
+    m.ends[usize(m.top)].what = Ew.Fork
+    m.ends[usize(m.top)].node = at
+    return Val.memory(type, address, 0)
+}
+
+// `base`: the end that was the last before the `if`; `writes`: how many there were. What the way
+// has opened is taken off again, and kept for when it is its turn.
+fn (m: mut Maker)->open_way(
+    node: u32,
+    fork: u32,
+    address: u32,
+    base: u32,
+    writes: usize,
+    done: u32,
+) u32 {
+    let n: lang::Node = m.w.node(node)
+    if n.kind == lang::Nk.If {
+        let top: u32 = m.top
+        let count: usize = m.writes.len()
+        let other: u32 = m.c->label()
+        m->nest()
+        m->conditions(n.a, other, m.mark())
+        let type: u32 = m->open_way(n.b, fork, address, base, writes, done)
+        m.top = top
+        m.writes->keep_first(count)
+        m.c->put(other)
+        m->open_way(n.c, fork, address, base, writes, done)
+        return type
+    }
+    let last: usize = m.w.p.tree.count(n.a) - 1
+    for i in 0..<last {
+        m->statement(m.w.p.tree.item(n.a, i))
+    }
+    let end: u32 = m.w.p.tree.item(n.a, last)
+    if m.w.node(end).kind != lang::Nk.Yield {
+        return m->open_way(end, fork, address, base, writes, done)
+    }
+    let place: Val = m->in_memory(m->open_place(m.w.node(end).a))
+    m.c->copy_to(address, m->address_of(place))
+    m.c->copy_to(m.forks[usize(fork)].which, m.c->number(i64(m.forks[usize(fork)].ways.len())))
+    var way = Way{ ends: List<End>.new(), writes: m.writes[writes..].clone() }
+    var at: u32 = m.top
+    for at != base {
+        way.ends->push(m.ends[usize(at)])
+        at = m.ends[usize(at)].below
+    }
+    way.ends->reverse()
+    m.forks[usize(fork)].ways->push(own way)
+    m.c->jump(done)
+    m.top = base
+    m.writes->keep_first(writes)
+    return place.type
+}
+
+// Does what is to be done at the end of the way that was gone. `well`: nobody has thrown, so that
+// what comes after a `yield` is done too.
+fn (m: mut Maker)->end_fork(at: u32, well: bool) {
+    let f: Fork = m.forks[usize(at)].clone()
+    let done: u32 = m.c->label()
+    let top: u32 = m.top
+    let mark: u32 = m.mark()
+    let count: usize = m.writes.len()
+    m->nest()
+    for k, way in f.ways {
+        let no: u32 = m.c->label()
+        if k + 1 < f.ways.len() {
+            let yes: u32 = m.c->label()
+            m.c->branch_number(code::EQUAL, f.which, i64(k), yes, no)
+            m.c->put(yes)
+        }
+        for e in way.ends {
+            var one: End = e
+            one.below = m.top
+            one.entry = 0
+            if one.what != Ew.Catch {
+                one.way = 0
+            }
+            m.top = u32(m.ends.len())
+            m.ends->push(one)
+        }
+        if well {
+            m.writes->append(way.writes)
+            m->write_back(count)
+        }
+        m->close(mark)
+        m.c->jump(done)
+        m.top = top
+        m.writes->keep_first(count)
+        if k + 1 < f.ways.len() {
+            m.c->put(no)
+        }
+    }
+    m.c->put(done)
 }
 
 // What `borrow` gives of what can't be copied: it is looked at where it is. Nothing of ours unless
@@ -431,6 +630,9 @@ fn (m: mut Maker)->end_modify(w: Write) {
     let at: usize = m.at
     let node: u32 = m.node
     m.at = w.frame
+    if w.fork != 0 {
+        m->end_fork(w.fork - 1, true)
+    }
     let accessor: u32 = m.yields(w.r.decl)
     let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
     let list: u32 = m.w.node(block).a

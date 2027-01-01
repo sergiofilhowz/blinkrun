@@ -167,7 +167,19 @@ fn (w: mut Program)->look_at(
         at = d.next
     }
     if by_type {
-        let inner: u32 = w.visible_type(w.nested.get(pair(decl, name)) ?? 0, file)
+        var inner: u32 = w.visible_type(w.nested.get(pair(decl, name)) ?? 0, file)
+        if inner != 0 && w.decl(inner).next != 0 && w.is_conditional(w.decl(inner).parent) {
+            // Of those that several extensions have, the one for this type
+            at = w.nested.get(pair(decl, name)) ?? 0
+            for at != 0 {
+                let d: Decl = w.decl(at)
+                if d.kind.names_type() && w.visible(at, file) && w->place_fits(type, d.parent) {
+                    inner = at
+                    break
+                }
+                at = d.next
+            }
+        }
         if inner != 0 && w.decl(inner).kind != Dk.Associated && !w.has_choice(inner, type) {
             w.s.choices->push(Choice{ decl: inner, base: type, how: HOW_STATIC })
         }
@@ -349,6 +361,7 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
             if (
                 (w.decl(own_one).flags & D_OVERRIDE) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
+                && ((w.decl(own_one).flags ^ w.decl(above).flags) & D_STATIC) == 0
             ) {
                 if (
                     w.same_labels(own_one, above)
@@ -2380,6 +2393,7 @@ enum Sk implements std::Equality {
     Element,
     Agreed,
     Infer,
+    Empty,
 }
 
 struct Step {
@@ -2968,10 +2982,32 @@ fn (w: mut Program)->next_step() Step {
                 return Step{ kind: Sk.Infer, at: u32(i), rank: 900 }
             }
         }
+        for i in 0..<w.s.cons.len() {
+            let c: Con = w.s.cons[i]
+            if w->is_empty_literal(c) {
+                return Step{ kind: Sk.Empty, at: u32(i), rank: 950 }
+            }
+        }
         w->say_stuck()
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// Whether it is a `[]` or a `[:]` of which nothing says what it has.
+fn (w: mut Program)->is_empty_literal(c: Con) bool {
+    if c.kind != Ck.Literal || (c.b != LIT_ARRAY && c.b != LIT_DICTIONARY) {
+        return false
+    }
+    if w.p.tree.count(w.node(c.node).a) > 0 {
+        return false
+    }
+    return w->is_unsaid(c.c) || (c.b == LIT_DICTIONARY && w->is_unsaid(c.d))
+}
+
+fn (w: mut Program)->is_unsaid(type: u32) bool {
+    let now: u32 = w->head(type)
+    return w.types.kind(now) == Kd.Var
 }
 
 // `x.map { y }.flatMapError { … }` with more than one `flatMapError`, all of which give a `Future`
@@ -3199,7 +3235,7 @@ fn (w: mut Program)->is_in_given(v: u32) bool {
 // Whether nothing that isn't chosen yet may say what a part of a literal is: what is in
 // `f(["a": ["b": 1]])` may be a type of `f`'s that is written so.
 fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
-    if depth > 8 || w->is_given_away(v) {
+    if depth > 8 || w->is_given_away(v) || w->is_told_member(v) {
         return false
     }
     for i in 0..<w.s.cons.len() {
@@ -3239,7 +3275,44 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
     return true
 }
 
-// Whether a member of this variable is waited for Whether an associated type of it is waited for.
+// Whether something else says what an associated type of this variable is, or what this one is as
+// one: `same(slices, [[1], [2]])` of two sequences with the same `Element`.
+fn (w: mut Program)->is_told_member(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done {
+            continue
+        }
+        let member: u32 = w->head(c.b)
+        if member != v && w->head(w.types.at(c.a).a) != v {
+            continue
+        }
+        if w.types.kind(member) != Kd.Var || w->is_member_of_known(member) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether what a variable is an associated type of comes from something that isn't a literal
+fn (w: mut Program)->is_member_of_known(member: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done || w->head(c.b) != member {
+            continue
+        }
+        let base: u32 = w->head(w.types.at(c.a).a)
+        if w.types.kind(base) == Kd.Var {
+            let b: Bounds = w->bounds_of(base)
+            if b.below > b.lists + b.tables {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether an associated type of this variable is waited for.
 fn (w: mut Program)->is_asked_member(v: u32) bool {
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
@@ -3396,6 +3469,21 @@ fn (w: mut Program)->search() bool {
             w->infer_inside(c)
             c.d = 3
             w->add(c)
+            return w->search()
+        }
+        Sk.Empty => {
+            // `[].map { _ in 1 }`: whatever it would have
+            let c: Con = w.s.cons[usize(step.at)]
+            var first: u32 = T_ANY
+            if c.b == LIT_DICTIONARY {
+                first = w->core_of(W_BIG_ANY_HASHABLE, [])
+                if w->is_unsaid(c.d) && !w->unify(c.d, T_ANY) {
+                    return false
+                }
+            }
+            if w->is_unsaid(c.c) && !w->unify(c.c, first) {
+                return false
+            }
             return w->search()
         }
         Sk.Body => {
@@ -3635,6 +3723,12 @@ fn (w: mut Program)->try_types(v: u32) bool {
             ways->push(other_type)
         }
     }
+    if ways.len() > 0 && w.is_core(ways[0], W_BIG_ARRAY) {
+        let named: u32 = w->of_names(v, ways[0])
+        if named != 0 {
+            ways->insert_at(0, named)
+        }
+    }
     if info.kind == V_LITERAL {
         let other: u32 = w->default_type(v)
         if other != 0 && !ways.contains(other) {
@@ -3705,7 +3799,67 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
         w->undo(m)
     }
+    if !found && info.kind == V_PLAIN && b.lower != 0 && w.is_of_class(b.lower) {
+        // `views.map { … }.withUnsafeBufferPointer { f($0.baseAddress) }`, where `f` takes those of
+        // an `AnyObject`: the closure that is given them says what they are.
+        for i in 0..<w.s.cons.len() {
+            var c: Con = w.s.cons[i]
+            if c.kind != Ck.Body || c.done || c.now || w.node(c.node).kind != Nk.Closure {
+                continue
+            }
+            let given: u32 = w->clear(c.a)
+            if w.mentions(given, v) && w->is_single(c.node) {
+                w->close(u32(i))
+                c.now = true
+                w->add(c)
+                return w->search()
+            }
+        }
+    }
     return found
+}
+
+fn (w: Program).is_of_class(type: u32) bool {
+    return w.types.kind(type) == Kd.Nominal && w.decl(w.types.at(type).a).kind.is_class()
+}
+
+// An array of tuples as what is asked of the elements of `v` has them, with names or without:
+// `[(String, Int)]` goes where the elements are to be `(key: K, value: V)`. 0: they are as asked.
+fn (w: mut Program)->of_names(v: u32, list: u32) u32 {
+    let given: u32 = w->head(w.types.part(list, 0))
+    if w.types.kind(given) != Kd.Tuple {
+        return 0
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || w.types.part(c.a, 0) != W_BIG_ELEMENT {
+            continue
+        }
+        let of: u32 = w->head(w.types.at(c.a).a)
+        let asked: u32 = w->head(c.b)
+        if of != v || w.types.kind(asked) != Kd.Tuple || !w.names_differ(given, asked) {
+            continue
+        }
+        return w->array(asked)
+    }
+    return 0
+}
+
+// Whether two tuples of as many parts are the same but for names that only one of them has
+fn (w: Program).names_differ(a: u32, b: u32) bool {
+    if w.types.at(a).count != w.types.at(b).count {
+        return false
+    }
+    var differ = false
+    for i in 0..<(usize(w.types.at(a).count) / 2) {
+        let p: u32 = w.types.part(a, 2 * i)
+        let q: u32 = w.types.part(b, 2 * i)
+        if p != q && p != 0 && q != 0 {
+            return false
+        }
+        differ = differ || p != q
+    }
+    return differ
 }
 
 fn (w: mut Program)->try_choices(con: u32) bool {

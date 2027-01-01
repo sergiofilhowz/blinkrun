@@ -1,6 +1,6 @@
 // Written by numbers.py
 
-@frozen @_native("f64") struct Double: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, CVarArg, Codable {
+@frozen @_native("f64") struct Double: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, CVarArg, Codable, _ExpressibleByBuiltinIntegerLiteral {
     typealias FloatLiteralType = Double
     typealias IntegerLiteralType = Double
     typealias RawExponent = UInt
@@ -22,7 +22,7 @@
     @_native("to_bits") var bitPattern: UInt64 { get }
     init?<T: BinaryInteger>(exactly source: T) {
         let made = Double(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source { return nil }
+        if T(exactly: made) != source { return nil }
         self = made
     }
     init?<T: BinaryFloatingPoint>(exactly source: T) {
@@ -148,7 +148,7 @@
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }
 }
 
-@frozen @_native("f32") struct Float: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, CVarArg, Codable {
+@frozen @_native("f32") struct Float: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, CVarArg, Codable, _ExpressibleByBuiltinIntegerLiteral {
     typealias FloatLiteralType = Float
     typealias IntegerLiteralType = Float
     typealias RawExponent = UInt
@@ -170,7 +170,7 @@
     @_native("to_bits") var bitPattern: UInt32 { get }
     init?<T: BinaryInteger>(exactly source: T) {
         let made = Float(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source { return nil }
+        if T(exactly: made) != source { return nil }
         self = made
     }
     init?<T: BinaryFloatingPoint>(exactly source: T) {
@@ -296,7 +296,7 @@
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }
 }
 
-@frozen @_native("f16") struct Float16: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, Codable {
+@frozen @_native("f16") struct Float16: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, TextOutputStreamable, Codable, _ExpressibleByBuiltinIntegerLiteral {
     typealias FloatLiteralType = Float16
     typealias IntegerLiteralType = Float16
     typealias RawExponent = UInt
@@ -318,7 +318,7 @@
     @_native("same") var bitPattern: UInt16 { get }
     init?<T: BinaryInteger>(exactly source: T) {
         let made = Float16(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source { return nil }
+        if T(exactly: made) != source { return nil }
         self = made
     }
     init?<T: BinaryFloatingPoint>(exactly source: T) {
@@ -444,7 +444,7 @@
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(Float(self)) }
 }
 
-@frozen @_native("f64") struct CGFloat: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, CVarArg, Codable {
+@frozen @_native("f64") struct CGFloat: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, CVarArg, Codable, _ExpressibleByBuiltinIntegerLiteral {
     typealias FloatLiteralType = CGFloat
     typealias IntegerLiteralType = CGFloat
     typealias RawExponent = UInt
@@ -466,7 +466,7 @@
     @_native("to_bits") var bitPattern: UInt64 { get }
     init?<T: BinaryInteger>(exactly source: T) {
         let made = CGFloat(source)
-        if !_fitsInteger(Double(made), -9223372036854775808.0, 18446744073709551616.0) || T(made) != source { return nil }
+        if T(exactly: made) != source { return nil }
         self = made
     }
     init?<T: BinaryFloatingPoint>(exactly source: T) {

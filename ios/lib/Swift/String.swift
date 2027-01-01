@@ -52,14 +52,21 @@ func _strIsBetween(_ s: String, _ low: Int, _ high: Int, _ i: String.Index) -> B
 }
 
 extension String {
-    // Four units of it to a byte of UTF-8, so that the second half of a pair of UTF-16 has a place of its own.
+    // As others know it from looking at its bits: where it is in UTF-8, from bit 16 on, which half of a pair of UTF-16 it
+    // is, from bit 14 on, and in bits 0 and 1 whether a scalar and a character are known to begin there.
     @frozen struct Index: Comparable, Hashable, CustomDebugStringConvertible {
-        let _raw: Int
+        let _bits: Int
+        // Without what is only known of it: four to a byte
+        @inline(__always) var _raw: Int { return _bits &>> 14 }
         var debugDescription: String { return String(_at) + (_raw == 0 ? "[any]" : "[utf8]") + (_raw & 3 != 0 ? "+1" : "") }
-        @inline(__always) init(_raw: Int) { self._raw = _raw }
-        @inline(__always) init(_at: Int) { _raw = _at &<< 2 }
-        init(utf16Offset offset: Int, in text: some StringProtocol) { _raw = _strUTF16At(text._base, text._from &<< 2, offset) }
-        init(encodedOffset: Int) { _raw = encodedOffset &<< 2 }
+        @inline(__always) init(_raw: Int) { _bits = _raw &<< 14 }
+        @inline(__always) init(_at: Int) { _bits = _at &<< 16 }
+        @inline(__always) init(_scalar at: Int) { _bits = at &<< 16 | 1 }
+        // A character begins there, and so it does for the whole if what it was found in begins where the whole does.
+        @inline(__always) init(_character at: Int, in from: Int) { _bits = at &<< 16 | (from == 0 ? 3 : 1) }
+        init(_raw: Int, _scalar: Bool) { _bits = _raw &<< 14 | (_scalar ? 1 : 0) }
+        init(utf16Offset offset: Int, in text: some StringProtocol) { self.init(_raw: _strUTF16At(text._base, text._from &<< 2, offset)) }
+        init(encodedOffset: Int) { self.init(_at: encodedOffset) }
         // Between two characters, or it is nil
         init?(_ from: String.Index, within text: String) {
             guard _strIsBetween(text, 0, text._count, from) else { return nil }
@@ -72,7 +79,8 @@ extension String {
         init?(_ from: String.Index, within text: String.UTF16View) { self = from }
         init?(_ from: String.Index, within text: String.UTF8View) { self = from }
         init?(_ from: String.Index, within text: String.UnicodeScalarView) { if from._raw & 3 != 0 { return nil }; self = from }
-        @inline(__always) var _at: Int { return _raw &>> 2 }
+        @inline(__always) var _at: Int { return _bits &>> 16 }
+        func hash(into hasher: inout Hasher) { hasher.combine(_raw) }
         @inline(__always) static func == (a: Index, b: Index) -> Bool { return a._raw == b._raw }
         @inline(__always) static func < (a: Index, b: Index) -> Bool { return a._raw < b._raw }
         func utf16Offset(in text: some StringProtocol) -> Int { return _strUTF16Count(text._base, text._from, _at) + (_raw & 3 != 0 ? 1 : 0) }
@@ -110,6 +118,16 @@ func _hasTwin(_ s: String, _ low: Int, _ high: Int, _ what: String) -> Bool {
     }
     return false
 }
+// Where the character begins that an index is in
+@inline(__always) func _begin(_ s: String, _ i: String.Index, _ low: Int, _ high: Int) -> Int {
+    return low == 0 && i._bits & 2 != 0 ? i._at : _beginning(s, i._at, low, high)
+}
+func _beginning(_ s: String, _ i: Int, _ low: Int, _ high: Int) -> Int {
+    if i <= low || i >= high || s._byte(i) < 0x80 && s._byte(i) != 10 && s._byte(i - 1) < 0x80 { return i }
+    var at = i
+    while !_strIsBetween(s, low, high, String.Index(_at: at)) { at -= 1 }
+    return at
+}
 @inline(__always) func _character(_ s: String, _ from: Int, _ to: Int) -> Character {
     // What is ASCII needs nobody to make it.
     return Character(_text: to - from == 1 ? _strOfByte(s._byte(from)) : _strSlice(s, from, to))
@@ -128,39 +146,32 @@ protocol StringProtocol: BidirectionalCollection, Comparable, ExpressibleByStrin
     var _to: Int { get }
     init(_ part: Substring)
 }
-struct _CharacterIterator: IteratorProtocol {
-    typealias Element = Character
-    let _base: String
-    var _at: Int
-    let _to: Int
-    mutating func next() -> Character? {
-        if _at >= _to { return nil }
-        let from = _at
-        _at = _after(_base, from, _to)
-        return _character(_base, from, _at)
-    }
-}
 extension StringProtocol {
-    typealias Iterator = _CharacterIterator
-    func makeIterator() -> _CharacterIterator { return _CharacterIterator(_base: _base, _at: _from, _to: _to) }
+    func _step(_ at: inout String.Index) -> Character? {
+        if at._at >= _to { return nil }
+        let from = _begin(_base, at, _from, _to)
+        let to = _after(_base, from, _to)
+        at = String.Index(_character: to, in: _from)
+        return _character(_base, from, to)
+    }
     var _whole: String { return _strSlice(_base, _from, _to) }
-    var startIndex: String.Index { return String.Index(_at: _from) }
-    var endIndex: String.Index { return String.Index(_at: _to) }
+    var startIndex: String.Index { return String.Index(_character: _from, in: _from) }
+    var endIndex: String.Index { return String.Index(_character: _to, in: _from) }
     var isEmpty: Bool { return _from == _to }
     var count: Int { return _strCount(_base, _from, _to) }
     func index(after i: String.Index) -> String.Index {
         precondition(i._at < _to, "String index is out of bounds")
-        return String.Index(_at: _after(_base, i._at, _to))
+        return String.Index(_character: _after(_base, _begin(_base, i, _from, _to), _to), in: _from)
     }
     func index(before i: String.Index) -> String.Index {
         precondition(i._at > _from, "String index is out of bounds")
-        return String.Index(_at: _before(_base, i._at, _from))
+        return String.Index(_character: _before(_base, _begin(_base, i, _from, _to), _from), in: _from)
     }
     func index(_ i: String.Index, offsetBy n: Int) -> String.Index {
         if n > 0 {
-            let at = _strForward(_base, i._at, _to, n)
+            let at = _strForward(_base, _begin(_base, i, _from, _to), _to, n)
             precondition(at >= 0, "String index is out of bounds")
-            return String.Index(_at: at)
+            return String.Index(_character: at, in: _from)
         }
         var at = i, left = n
         while left < 0 { at = index(before: at); left += 1 }
@@ -168,8 +179,8 @@ extension StringProtocol {
     }
     func index(_ i: String.Index, offsetBy n: Int, limitedBy limit: String.Index) -> String.Index? {
         if n > 0 && limit >= i {
-            let at = _strForward(_base, i._at, limit._at, n)
-            return at < 0 ? nil : String.Index(_at: at)
+            let at = _strForward(_base, _begin(_base, i, _from, _to), _begin(_base, limit, _from, _to), n)
+            return at < 0 ? nil : String.Index(_character: at, in: _from)
         }
         if n >= 0 { return index(i, offsetBy: n) }
         var at = i, left = n
@@ -181,7 +192,8 @@ extension StringProtocol {
         return at
     }
     func distance(from start: String.Index, to end: String.Index) -> Int {
-        return start._at <= end._at ? _strCount(_base, start._at, end._at) : 0 - _strCount(_base, end._at, start._at)
+        let a = _begin(_base, start, _from, _to), b = _begin(_base, end, _from, _to)
+        return a <= b ? _strCount(_base, a, b) : 0 - _strCount(_base, b, a)
     }
     subscript(i: String.Index) -> Character {
         precondition(i._at >= _from && i._at < _to, "String index is out of bounds")
@@ -285,6 +297,18 @@ extension String: StringProtocol, RangeReplaceableCollection {
     typealias ExtendedGraphemeClusterLiteralType = String
     typealias StringLiteralType = String
     typealias StringInterpolation = DefaultStringInterpolation
+    struct Iterator: IteratorProtocol {
+        let _base: String
+        var _at: Int
+        let _to: Int
+        mutating func next() -> Character? {
+            if _at >= _to { return nil }
+            let from = _at
+            _at = _after(_base, from, _to)
+            return _character(_base, from, _at)
+        }
+    }
+    func makeIterator() -> Iterator { return Iterator(_base: self, _at: 0, _to: _count) }
     @inline(__always) var _base: String { return self }
     @inline(__always) var _from: Int { return 0 }
     @inline(__always) var _to: Int { return _count }
@@ -297,6 +321,7 @@ extension String: StringProtocol, RangeReplaceableCollection {
     init(_ one: Character) { self = one._text }
     init(_ scalar: Unicode.Scalar) { self.init(); _strAppendScalar(&self, scalar.value) }
     init(_ scalars: UnicodeScalarView) { self = scalars._whole }
+    init(_ scalars: Substring.UnicodeScalarView) { self = scalars._whole }
     init(_ bytes: UTF8View) { self = bytes._whole }
     init(_ units: UTF16View) { self = units._whole }
     init?(_ bytes: Substring.UTF8View) { self = bytes._whole }
@@ -452,6 +477,7 @@ func _quoted(_ text: String) -> String {
     init(stringInterpolation: DefaultStringInterpolation) { self.init(stringInterpolation._text) }
     init(_ scalars: Substring.UnicodeScalarView) { self.init(_base: scalars._base, _from: scalars._from, _to: scalars._to) }
     init(_ bytes: Substring.UTF8View) { self.init(_base: bytes._base, _from: bytes._from, _to: bytes._to) }
+    init(_ units: Substring.UTF16View) { self.init(_base: units._base, _from: units._from, _to: units._to) }
     init<C: Collection, E: _UnicodeEncoding>(decoding units: C, as encoding: E.Type) where C.Element == E.CodeUnit { self.init(String(decoding: units, as: encoding)) }
     init<S: Sequence>(_ elements: S) where S.Element == Character { self.init(String(elements)) }
     var base: String { return _base }
@@ -468,195 +494,24 @@ func _quoted(_ text: String) -> String {
     mutating func append(_ one: Character) { self = Substring(_whole + one._text) }
     mutating func append(contentsOf other: String) { self = Substring(_whole + other) }
     mutating func write(_ other: String) { append(contentsOf: other) }
-    var utf8: String.UTF8View {
-        get { return String.UTF8View(_base: _base, _from: _from, _to: _to) }
+    var utf8: Substring.UTF8View {
+        get { return Substring.UTF8View(_base: _base, _from: _from, _to: _to) }
         set { self = Substring(newValue._whole) }
     }
-    var utf16: String.UTF16View {
-        get { return String.UTF16View(_base: _base, _from: _from, _to: _to) }
+    var utf16: Substring.UTF16View {
+        get { return Substring.UTF16View(_base: _base, _from: _from, _to: _to) }
         set { self = Substring(newValue._whole) }
     }
-    var unicodeScalars: String.UnicodeScalarView {
-        get { return String.UnicodeScalarView(_base: _base, _from: _from, _to: _to) }
+    var unicodeScalars: Substring.UnicodeScalarView {
+        get { return Substring.UnicodeScalarView(_base: _base, _from: _from, _to: _to) }
         set { self = Substring(newValue._whole) }
     }
-    typealias UTF8View = String.UTF8View
-    typealias UTF16View = String.UTF16View
-    typealias UnicodeScalarView = String.UnicodeScalarView
     mutating func withUTF8<R>(_ body: (UnsafeBufferPointer<UInt8>) throws -> R) rethrows -> R { return try utf8._withBytes(body) }
 }
 
-// ---- views ----
-
-extension String {
-    @frozen struct UTF8View: BidirectionalCollection, Equatable, CustomStringConvertible {
-        typealias Element = UInt8
-        typealias Index = String.Index
-        typealias SubSequence = String.UTF8View
-        typealias Indices = DefaultIndices<String.UTF8View>
-        let _base: String
-        let _from: Int
-        let _to: Int
-        struct Iterator: IteratorProtocol {
-            typealias Element = UInt8
-            let _base: String
-            var _at: Int
-            let _to: Int
-            @inline(__always) mutating func next() -> UInt8? {
-                if _at >= _to { return nil }
-                let one = _base._byte(_at)
-                _at = _at + 1
-                return one
-            }
-        }
-        @inline(__always) func makeIterator() -> Iterator { return Iterator(_base: _base, _at: _from, _to: _to) }
-        var _whole: String { return _strSlice(_base, _from, _to) }
-        var startIndex: String.Index { return String.Index(_at: _from) }
-        var endIndex: String.Index { return String.Index(_at: _to) }
-        @inline(__always) var count: Int { return _to - _from }
-        @inline(__always) var isEmpty: Bool { return _to == _from }
-        @inline(__always) func index(after i: String.Index) -> String.Index { return String.Index(_at: i._at + 1) }
-        @inline(__always) func index(before i: String.Index) -> String.Index { return String.Index(_at: i._at - 1) }
-        @inline(__always) func index(_ i: String.Index, offsetBy n: Int) -> String.Index { return String.Index(_at: i._at + n) }
-        func index(_ i: String.Index, offsetBy n: Int, limitedBy limit: String.Index) -> String.Index? {
-            let left = limit._at - i._at
-            if n > 0 ? left >= 0 && left < n : left <= 0 && n < left { return nil }
-            return String.Index(_at: i._at + n)
-        }
-        @inline(__always) func distance(from a: String.Index, to b: String.Index) -> Int { return b._at - a._at }
-        @inline(__always) subscript(i: String.Index) -> UInt8 {
-            precondition(i._at >= _from && i._at < _to, "String index is out of bounds")
-            return _base._byte(i._at)
-        }
-        subscript(bounds: Range<String.Index>) -> String.UTF8View { return String.UTF8View(_base: _base, _from: bounds.lowerBound._at, _to: bounds.upperBound._at) }
-        static func == (a: String.UTF8View, b: String.UTF8View) -> Bool { return a.elementsEqual(b) }
-        var description: String { return _whole }
-        func _withBytes<R>(_ body: (UnsafeBufferPointer<UInt8>) throws -> R) rethrows -> R {
-            let n = count, place = _strPlace(_base)
-            if place != 0 {
-                defer { _keep(_base) }
-                return try body(UnsafeBufferPointer(start: UnsafePointer(_address: place + _from), count: n))
-            }
-            let at = _alloc(n + 1)
-            defer { _free(at) }
-            _strCopy(_base, _from, _to, at)
-            return try body(UnsafeBufferPointer(start: UnsafePointer(_address: at), count: n))
-        }
-        func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<UInt8>) throws -> R) rethrows -> R? { return try _withBytes(body) }
-    }
-    @frozen struct UTF16View: BidirectionalCollection, Equatable, CustomStringConvertible {
-        typealias Element = UInt16
-        typealias Index = String.Index
-        typealias SubSequence = String.UTF16View
-        typealias Indices = DefaultIndices<String.UTF16View>
-        let _base: String
-        let _from: Int
-        let _to: Int
-        struct Iterator: IteratorProtocol {
-            typealias Element = UInt16
-            let _base: String
-            var _at: Int
-            let _to: Int
-            var _second: UInt16
-            mutating func next() -> UInt16? {
-                if _second != 0 {
-                    let one = _second
-                    _second = 0
-                    return one
-                }
-                if _at >= _to { return nil }
-                let byte = _base._byte(_at)
-                if byte < 0x80 { _at = _at + 1; return UInt16(byte) }
-                let scalar = _scalarAt(_base, _at)
-                _at = _at + _bytesOf(scalar)
-                if scalar < 0x10000 { return UInt16(truncatingIfNeeded: scalar) }
-                _second = UInt16(truncatingIfNeeded: 0xDC00 + ((scalar - 0x10000) & 0x3FF))
-                return UInt16(truncatingIfNeeded: 0xD800 + ((scalar - 0x10000) >> 10))
-            }
-        }
-        func makeIterator() -> Iterator { return Iterator(_base: _base, _at: _from, _to: _to, _second: 0) }
-        var _whole: String { return _strSlice(_base, _from, _to) }
-        var startIndex: String.Index { return String.Index(_at: _from) }
-        var endIndex: String.Index { return String.Index(_at: _to) }
-        var count: Int { return _strUTF16Count(_base, _from, _to) }
-        var isEmpty: Bool { return _to == _from }
-        func index(after i: String.Index) -> String.Index { return String.Index(_raw: _strUTF16At(_base, i._raw, 1)) }
-        func index(before i: String.Index) -> String.Index { return String.Index(_raw: _strUTF16At(_base, i._raw, -1)) }
-        func index(_ i: String.Index, offsetBy n: Int) -> String.Index { return String.Index(_raw: _strUTF16At(_base, i._raw, n)) }
-        func index(_ i: String.Index, offsetBy n: Int, limitedBy limit: String.Index) -> String.Index? {
-            let left = distance(from: i, to: limit)
-            if n > 0 ? left >= 0 && left < n : left <= 0 && n < left { return nil }
-            return index(i, offsetBy: n)
-        }
-        func distance(from a: String.Index, to b: String.Index) -> Int {
-            let between = a._at <= b._at ? _strUTF16Count(_base, a._at, b._at) : 0 - _strUTF16Count(_base, b._at, a._at)
-            return between + (b._raw & 3 != 0 ? 1 : 0) - (a._raw & 3 != 0 ? 1 : 0)
-        }
-        subscript(i: String.Index) -> UInt16 {
-            precondition(i._at >= _from && i._at < _to, "String index is out of bounds")
-            let scalar = _scalarAt(_base, i._at)
-            if scalar < 0x10000 { return UInt16(truncatingIfNeeded: scalar) }
-            if i._raw & 3 != 0 { return UInt16(truncatingIfNeeded: 0xDC00 + ((scalar - 0x10000) & 0x3FF)) }
-            return UInt16(truncatingIfNeeded: 0xD800 + ((scalar - 0x10000) >> 10))
-        }
-        subscript(bounds: Range<String.Index>) -> String.UTF16View { return String.UTF16View(_base: _base, _from: bounds.lowerBound._at, _to: bounds.upperBound._at) }
-        static func == (a: String.UTF16View, b: String.UTF16View) -> Bool { return a.elementsEqual(b) }
-        var description: String { return _whole }
-    }
-    @frozen struct UnicodeScalarView: BidirectionalCollection, RangeReplaceableCollection, Equatable, CustomStringConvertible {
-        typealias Element = Unicode.Scalar
-        typealias Index = String.Index
-        typealias SubSequence = String.UnicodeScalarView
-        typealias Indices = DefaultIndices<String.UnicodeScalarView>
-        var _base: String
-        let _from: Int
-        var _to: Int
-        init(_base: String, _from: Int, _to: Int) { self._base = _base; self._from = _from; self._to = _to }
-        init() { self.init(_base: "", _from: 0, _to: 0) }
-        struct Iterator: IteratorProtocol {
-            typealias Element = Unicode.Scalar
-            let _base: String
-            var _at: Int
-            let _to: Int
-            mutating func next() -> Unicode.Scalar? {
-                if _at >= _to { return nil }
-                let scalar = _scalarAt(_base, _at)
-                _at = _at + _bytesOf(scalar)
-                return Unicode.Scalar(_value: scalar)
-            }
-        }
-        func makeIterator() -> Iterator { return Iterator(_base: _base, _at: _from, _to: _to) }
-        var _whole: String { return _strSlice(_base, _from, _to) }
-        var startIndex: String.Index { return String.Index(_at: _from) }
-        var endIndex: String.Index { return String.Index(_at: _to) }
-        var isEmpty: Bool { return _to == _from }
-        var count: Int { return _strScalarCount(_base, _from, _to) }
-        func distance(from a: String.Index, to b: String.Index) -> Int { return a <= b ? _strScalarCount(_base, a._at, b._at) : 0 - _strScalarCount(_base, b._at, a._at) }
-        func index(after i: String.Index) -> String.Index { return String.Index(_at: i._at + _bytesOf(_scalarAt(_base, i._at))) }
-        func index(before i: String.Index) -> String.Index {
-            var at = i._at - 1
-            while at > _from && _base._byte(at) & 0xC0 == 0x80 { at -= 1 }
-            return String.Index(_at: at)
-        }
-        subscript(i: String.Index) -> Unicode.Scalar {
-            precondition(i._at >= _from && i._at < _to, "String index is out of bounds")
-            return Unicode.Scalar(_value: _scalarAt(_base, i._at))
-        }
-        subscript(bounds: Range<String.Index>) -> String.UnicodeScalarView { return String.UnicodeScalarView(_base: _base, _from: bounds.lowerBound._at, _to: bounds.upperBound._at) }
-        mutating func append(_ one: Unicode.Scalar) {
-            if _from != 0 || _to != _base._count { self = String.UnicodeScalarView(_base: _whole, _from: 0, _to: _to - _from) }
-            _strAppendScalar(&_base, one.value)
-            _to = _base._count
-        }
-        mutating func replaceSubrange<C: Collection>(_ subrange: Range<String.Index>, with newElements: C) where C.Element == Unicode.Scalar {
-            var out = _strSlice(_base, _from, subrange.lowerBound._at)
-            for one in newElements { _strAppendScalar(&out, one.value) }
-            _strAppend(&out, _base, subrange.upperBound._at, _to)
-            self = String.UnicodeScalarView(_base: out, _from: 0, _to: out._count)
-        }
-        static func == (a: String.UnicodeScalarView, b: String.UnicodeScalarView) -> Bool { return a.elementsEqual(b) }
-        var description: String { return _whole }
-    }
+// The first half of a pair that stands for a scalar in UTF-16, or its second
+func _half(_ scalar: UInt32, _ which: Int) -> UInt16 {
+    return UInt16(truncatingIfNeeded: which == 0 ? 0xD800 + ((scalar - 0x10000) >> 10) : 0xDC00 + ((scalar - 0x10000) & 0x3FF))
 }
 @inline(__always) func _bytesOf(_ scalar: UInt32) -> Int { return scalar < 0x80 ? 1 : (scalar < 0x800 ? 2 : (scalar < 0x10000 ? 3 : 4)) }
 func _scalarAt(_ s: String, _ at: Int) -> UInt32 {
@@ -930,8 +785,6 @@ protocol UnicodeCodec: _UnicodeEncoding {
                 return String(self)
             }
         }
-        var utf8: String.UTF8View { return String(self).utf8 }
-        var utf16: String.UTF16View { return String(self).utf16 }
         var properties: Properties { return Properties(_value: value) }
         init(from decoder: any Decoder) throws { value = try decoder.singleValueContainer().decode(UInt32.self) }
         func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(value) }

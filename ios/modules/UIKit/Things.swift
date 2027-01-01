@@ -25,6 +25,12 @@ import Foundation
     public var point: CGPoint?
     /// How far along it is, of a slider
     public var along: CGFloat?
+    /// It is on though what it is in is off.
+    public var isOn = false
+    /// Its line is read from the right.
+    public var isTurned: Bool?
+    /// In a row of a list it is as large as the row.
+    public var fillsRow = false
     /// It lies beside what it is a part of, which has the identifier that was given to both.
     public var isBeside = false
     /// How far what is in it is moved aside, and what comes after its scroll bars
@@ -53,7 +59,7 @@ final class AskedPiece: UIAccessibilityElement {
 
 @MainActor final class Thing {
     let who: NSObject
-    var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, kids: [Thing] = []
+    var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isTurned = false, kids: [Thing] = []
     private init(_ w: NSObject) { who = w }
 
     static func app() -> Thing {
@@ -63,6 +69,8 @@ final class AskedPiece: UIAccessibilityElement {
         (t.kind, t.frame) = (.application, UIScreen.main.bounds)
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
         t.kids = UIWindow.seen.flatMap { of($0, true) }
+        // What points at something comes with a window of its own, which has nothing.
+        if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
     }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 } == true }
@@ -73,7 +81,7 @@ final class AskedPiece: UIAccessibilityElement {
         t.kind = part?.kind ?? kind(view, traits, reads)
         t.frame = part?.frame ?? (view.map { v in v.window.map { v.convert(v.bounds, to: $0) } ?? v.frame } ?? o.accessibilityFrame)
         t.identifier = (o as? any UIAccessibilityIdentification)?.accessibilityIdentifier ?? part?.symbol ?? ""
-        t.isEnabled = enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false
+        t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false
         t.isSelected = traits.contains(.selected)
         if reads || part?.kind != nil || t.kind != .other {
             t.label = o.accessibilityLabel ?? ""
@@ -90,8 +98,11 @@ final class AskedPiece: UIAccessibilityElement {
         case let l as UITableView: if t.label.isEmpty, l.isBare { t.label = "Empty list" }
         default: break
         }
-        let inside = part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
+        var over: [NSObject]?
+        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true }) { over = Array(w.subviews[i...]) }
+        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         t.kids = inside.flatMap { of($0, t.isEnabled) }
+        t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace == true { sort(&t.kids) }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
         if let s = view as? UIScrollView { t.bars(s) }
@@ -101,7 +112,7 @@ final class AskedPiece: UIAccessibilityElement {
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other.
     private static func sort(_ all: inout [Thing]) {
-        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.frame.minX < b.frame.minX : a.frame.minY < b.frame.minY }
+        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.5 : a.frame.minX < b.frame.minX - 0.5 : a.frame.minY < b.frame.minY }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {

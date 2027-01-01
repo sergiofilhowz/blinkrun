@@ -3,6 +3,15 @@ import CoreGraphics
 
 // The bars of UIKit: buttons on pieces of glass over the screen, a title between them, and a large one under them.
 
+/// How high the bars are, and how much of the screen they keep for themselves. All of UIKit's ask here.
+enum BarSize {
+    /// At the top: the row of buttons, a large title under it, the field of a search and its scopes
+    static let top: CGFloat = 54, large: CGFloat = 52, field: CGFloat = 54, scopes: CGFloat = 36
+    /// Tools at the bottom: how high, how far over the end of the screen and over the keys they begin, and what stays free for them
+    static let tools: CGFloat = 48, toolsUp: CGFloat = 76, toolsOverKeys: CGFloat = 56, toolsRoom: CGFloat = 86
+    /// Tabs at the bottom: how far they go over the safe area, and how high their glass is
+    static let tabs: CGFloat = 49, tabsGlass: CGFloat = 62
+}
 @_spi(Modules) extension DisplayList {
     /// What scrolled under a bar is seen as through milk, with a line where the bar ends. `over`: a dark bar is over a light page.
     public func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, over: Bool = false, scale: CGFloat) {
@@ -57,7 +66,7 @@ final class BarButton: UIControl {
         }
     }
     var isBack = false
-    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
+    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, nil, isEnabled ? .button : [.button, .notEnabled]) : nil }
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }
@@ -167,12 +176,13 @@ final class BarButton: UIControl {
     private var searches: Bool { seeker?.isActive == true && seeker?.hidesNavigationBarDuringPresentation == true }
     private var inPlace: Bool { isStacked && searches }
     private var lead: [BarPiece] = [], trail: [BarPiece] = [], dressed = false, at: CGPoint?
-    static let high: CGFloat = 54, tall: CGFloat = 52
+    static var high: CGFloat { BarSize.top }
+    static var tall: CGFloat { BarSize.large }
     /// The top controller's own title, when its item has none.
     private var title: String? { topItem?.title ?? stack?.topViewController?.title }
     var isLarge: Bool { !inPlace && prefersLargeTitles && (topItem?.largeTitleDisplayMode ?? .automatic) != .never && (topItem?.largeTitleDisplayMode == .always || (items?.count ?? 0) < 2 || stack == nil) }
     var full: CGFloat {
-        let field: CGFloat = isStacked ? 54 + (seeker?.searchBar.hasScopes == true ? 36 : 0) : 0
+        let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : 0
         return inPlace ? field : Self.high + (isLarge ? Self.tall : 0) + field
     }
     func changed() { dressed = false; setNeedsLayout(); stack?.viewIfLoaded?.setNeedsLayout() }
@@ -218,7 +228,7 @@ final class BarButton: UIControl {
         for i in lead.indices { lead[i].lay(x, 0, deep: true); x = lead[i].frame.maxX + 12 }
         for i in trail.indices.reversed() { right -= trail[i].width(true); trail[i].lay(right, 0, deep: true); right -= 12 }
         func middle(_ s: CGSize) -> CGPoint { var at = bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }; return CGPoint(x: at, y: 22 - s.height / 2) }
-        if isStacked, let b = seeker?.searchBar { b.frame = CGRect(x: 0, y: full - (b.hasScopes ? 90 : 54), width: bounds.width, height: b.hasScopes ? 90 : 54) }
+        if isStacked, let b = seeker?.searchBar { b.frame = CGRect(x: 0, y: full - b.barHigh, width: bounds.width, height: b.barHigh) }
         if inPlace { at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = CGRect(origin: middle(s), size: s); at = nil } else if let l = words(right - x) { at = middle(l.1.size) } else { at = nil }
     }
     private func words(_ room: CGFloat = .infinity) -> (NSAttributedString, TextLines, UIFont)? {
@@ -276,8 +286,8 @@ final class BarButton: UIControl {
     var seat: LowSeat? { didSet { if seat !== oldValue { oldValue?.removeFromSuperview(); dressed = false; setNeedsLayout() } } }
     private var seatAt = 0
     private var seeks: Bool { seat?.bar.seeker?.isActive == true }
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: 48) }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 48) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tools) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: BarSize.tools) }
     private func dress() {
         dressed = true
         for v in subviews where v !== seat { v.removeFromSuperview() }
@@ -299,11 +309,11 @@ final class BarButton: UIControl {
         if !dressed { dress() }
         if let seat {
             // The field has all the room that the others leave.
-            let side: CGFloat = seeks && bounds.height == 48 && isOverKeys ? 8 : 28, wide = pieces.compactMap { $0?.width(false) }, rest = bounds.width - 2 * side - wide.reduce(0, +) - 12 * CGFloat(wide.count)
+            let side: CGFloat = seeks && bounds.height == BarSize.tools && isOverKeys ? 8 : 28, wide = pieces.compactMap { $0?.width(false) }, rest = bounds.width - 2 * side - wide.reduce(0, +) - 12 * CGFloat(wide.count)
             var x = side
-            if pieces.isEmpty { seat.frame = CGRect(x: x, y: 0, width: bounds.width - 2 * side, height: 48) }
+            if pieces.isEmpty { seat.frame = CGRect(x: x, y: 0, width: bounds.width - 2 * side, height: BarSize.tools) }
             for i in pieces.indices {
-                if i == seatAt { seat.frame = CGRect(x: x, y: 0, width: max(0, rest), height: 48); x = seat.frame.maxX + 12 } else if let w = pieces[i]?.width(false) { pieces[i]!.lay(x, 0, deep: false); x += w + 12 }
+                if i == seatAt { seat.frame = CGRect(x: x, y: 0, width: max(0, rest), height: BarSize.tools); x = seat.frame.maxX + 12 } else if let w = pieces[i]?.width(false) { pieces[i]!.lay(x, 0, deep: false); x += w + 12 }
             }
             seat.setNeedsLayout()
             return
@@ -332,7 +342,26 @@ extension UINavigationControllerDelegate {
     public func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) {}
 }
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
-    private var all: [UIViewController] = [] { didSet { for c in oldValue where !all.contains(c) { c.viewIfLoaded?.removeFromSuperview(); c.removeFromParent() }; for c in all where c.parent !== self { addChild(c) }; show() } }
+    private var all: [UIViewController] = [] {
+        didSet {
+            let v = viewIfLoaded as? Screens
+            for c in oldValue where !all.contains(c) { c.willMove(toParent: nil); c.moving = false; if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } }
+            for c in all where c.parent !== self { addChild(c); c.moving = true; if c !== all.last { c.moved() } }
+            // The next layout shows who is the last then.
+            if let v { v.isDue = true; v.setNeedsLayout() }
+        }
+    }
+    override var tellsFirst: Bool { true }
+    /// The first one is told of as this one comes itself.
+    override func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
+        let there = super.coming(moves, enters: enters)
+        guard !toldFirst, let c = topViewController else { return there }
+        toldFirst = true
+        delegate?.navigationController(self, willShow: c, animated: moves)
+        delegate?.navigationController(self, didShow: c, animated: moves)
+        return there
+    }
+    fileprivate var toldFirst = false
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
     open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
@@ -353,21 +382,23 @@ extension UINavigationControllerDelegate {
     private func turn(_ animated: Bool, back: Bool, _ change: () -> Void) {
         let v = viewIfLoaded as? Screens
         if animated { v?.keep(back: back) }
+        else { v?.kept = nil }
         change()
-        v?.kept = nil
     }
     @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
     @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); turn(animated, back: true) { all = [all[0]] }; return gone }
     @discardableResult open func popToViewController(_ c: UIViewController, animated: Bool) -> [UIViewController]? { guard let i = all.firstIndex(of: c) else { return nil }; let gone = Array(all.dropFirst(i + 1)); turn(animated, back: true) { all = Array(all.prefix(i + 1)) }; return gone }
     open override func viewDidLoad() { super.viewDidLoad(); show() }
     func seat(of c: UIViewController) -> UIView? { (viewIfLoaded as? Screens)?.seat(of: c) }
-    private func show() { guard let v = viewIfLoaded as? Screens else { return }; navigationBar.setItems(all.map(\.navigationItem), animated: false); v.show(topViewController) }
+    fileprivate func show() { guard let v = viewIfLoaded as? Screens else { return }; v.isDue = false; navigationBar.setItems(all.map(\.navigationItem), animated: false); v.show(topViewController) }
 
     /// The controller's view with the bars over it.
     private final class Screens: UIView {
         private unowned let own: UINavigationController
         private let room = Panel()
-        private weak var shown: UIViewController?
+        private(set) weak var shown: UIViewController?
+        /// Another one is to be shown with the next layout.
+        var isDue = false
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar) }
         required init?(coder: NSCoder) { unready() }
         /// The bar at the bottom is there even if nobody sees it.
@@ -398,33 +429,38 @@ extension UINavigationControllerDelegate {
             turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
         }
         func show(_ c: UIViewController?) {
+            let turn = kept, moves = turn != nil
+            kept = nil
             guard shown !== c else { return }
+            self.turn = turn
             // A bar of tabs may make room, or come back.
             own.tabBarController?.viewIfLoaded?.setNeedsLayout()
-            let turn = kept, moves = turn != nil
-            (kept, self.turn) = (nil, turn)
-            if let c { own.delegate?.navigationController(own, willShow: c, animated: moves) }
-            let left = shown?.parts(moves)
-            shown?.viewIfLoaded?.removeFromSuperview()
-            shown?.navigationItem.searchController?.viewIfLoaded?.removeFromSuperview()
-            shown?.navigationItem.places(false)
+            let was = shown, left = was?.parts(moves)
+            was?.viewIfLoaded?.removeFromSuperview()
+            was?.navigationItem.searchController?.viewIfLoaded?.removeFromSuperview()
+            was?.navigationItem.places(false)
             shown = c
-            if let turn { turn.swing.after { left?() } } else { left?() }
-            setNeedsLayout()
-            guard let c else { return }
-            c.view.frame = bounds
-            c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            layoutIfNeeded()
-            room.addSubview(c.view)
-            c.navigationItem.searchController?.shows()
-            if window != nil { c.appear(moves, turn?.swing.lasts ?? 0) }
-            guard let turn else { own.delegate?.navigationController(own, didShow: c, animated: false); return }
+            lay()
+            var there: (() -> Void)?
+            if let c {
+                c.view.frame = room.bounds
+                c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
+                c.navigationItem.searchController?.shows()
+            }
+            let told = own.seen
+            func done() {
+                left?()
+                if was?.moving == false { was?.moved() }
+                there?()
+                if let c, told { own.toldFirst = true; own.delegate?.navigationController(own, didShow: c, animated: moves) }
+            }
+            guard let turn else { return done() }
             (room.layer.away, own.navigationBar.layer.away) = (true, true)
             setNeedsDisplay()
             turn.swing.after { [weak self] in
-                guard let self else { return }
-                own.delegate?.navigationController(own, didShow: c, animated: true)
-                guard self.turn?.swing.from == turn.swing.from else { return }
+                done()
+                guard let self, self.turn?.swing.from == turn.swing.from else { return }
                 self.turn = nil
                 (room.layer.away, own.navigationBar.layer.away) = (false, false)
                 setNeedsDisplay()
@@ -435,6 +471,16 @@ extension UINavigationControllerDelegate {
         func seat(of c: UIViewController) -> UIView? { c === shown ? room : nil }
         override func layoutSubviews() {
             super.layoutSubviews()
+            if isDue { own.show() } else { lay() }
+        }
+        /// What its bars leave of the screen
+        private var clear: UIEdgeInsets {
+            var i = safeAreaInsets
+            if !own.navigationBar.isHidden, !own.navigationBar.isAway { i.top = own.navigationBar.frame.maxY }
+            if !own.toolbar.isHidden { i.bottom = BarSize.toolsRoom }
+            return i
+        }
+        private func lay() {
             let safe = safeAreaInsets, bar = own.navigationBar, low = own.toolbar!
             if window != nil { shown?.navigationItem.places(true) }
             let item = own.topViewController?.navigationItem, seeker = item?.isStacked == false ? item?.searchController : nil, away = bar.isAway
@@ -452,9 +498,9 @@ extension UINavigationControllerDelegate {
             // The field goes up with the keys.
             let keys = window.map { convert(CGPoint(x: 0, y: Keyboard.top(in: $0)), from: $0).y } ?? bounds.height
             low.isOverKeys = seeker?.isActive == true && keys < bounds.height
-            low.frame = CGRect(x: 0, y: low.isOverKeys ? keys - 56 : bounds.height - 76, width: bounds.width, height: 48)
+            low.frame = CGRect(x: 0, y: low.isOverKeys ? keys - BarSize.toolsOverKeys : bounds.height - BarSize.toolsUp, width: bounds.width, height: BarSize.tools)
             room.frame = bounds
-            room.safe = UIEdgeInsets(top: bar.isHidden || away ? safe.top : bar.frame.maxY, left: safe.left, bottom: low.isHidden ? safe.bottom : 86, right: safe.right)
+            room.safe = clear
             shown?.viewIfLoaded?.frame = room.bounds
         }
     }

@@ -30,6 +30,8 @@ pub struct Spot {
     count: u32,
     depth: u32,
     end: u32,
+    // Of what an `init` makes: a variable that isn't 0 once all of it is there, or 0
+    whole: u32,
 }
 
 const ALL_THERE: i64 = -1
@@ -49,6 +51,7 @@ pub const NO_SPOT: Spot = Spot{
     count: 0,
     depth: 0,
     end: 0,
+    whole: 0,
 }
 
 // What a `break` took with it, for where it goes
@@ -82,6 +85,7 @@ fn (m: mut Maker)->new_spot(type: u32, there: bool) u32 {
             count: 1,
             depth: m.c.depth,
             end: 0,
+            whole: 0,
         },
     )
     return at
@@ -122,6 +126,7 @@ fn (m: mut Maker)->spot_in(whole: u32, part: u32, type: u32) u32 {
             count: 0,
             depth: 0,
             end: 0,
+            whole: 0,
         },
     )
     return at
@@ -386,9 +391,33 @@ fn (m: mut Maker)->made_field(self: Val, decl: u32, type: u32) Val {
     return out
 }
 
+// An `init` that may fail ends: what it has made ends, `deinit` and all, or the fields that are
+// there.
+fn (m: mut Maker)->end_made(v: Val) {
+    let flag: u32 = m.spots[usize(v.whose)].whole
+    if flag == 0 {
+        m->end_unmade(v)
+        return
+    }
+    let yes: u32 = m.c->label()
+    let no: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m->nest()
+    m.c->branch_number(code::NOT_EQUAL, flag, 0, yes, no)
+    m.c->put(yes)
+    var whole: Val = v
+    whole.whose = 0
+    m->let_go(whole, false)
+    m.c->jump(done)
+    m.c->put(no)
+    m->end_unmade(v)
+    m.c->jump(done)
+    m.c->put(done)
+}
+
 // An `init` ends before all is made: the fields that are there end, and no `deinit` of the whole
 // runs. Of an object only those that can't be copied, as it sees to the others.
-fn (m: mut Maker)->end_made(v: Val) {
+fn (m: mut Maker)->end_unmade(v: Val) {
     let object: bool = m.is_class(v.type)
     var l: Layout = m->layout(v.type)
     if object {
@@ -488,6 +517,56 @@ fn (m: mut Maker)->give_self_up(decl: u32, self: Val) Val {
         return m->move_out(self)
     }
     return self
+}
+
+// ---- what can be copied, and is given up all the same ----
+
+// Whether an expression is the name of a variable that may be left without a value.
+fn (m: Maker).may_be_empty(node: u32) bool {
+    if m.w.node(node).kind != lang::Nk.Name {
+        return false
+    }
+    let decl: u32 = m.names_of(node).main.decl
+    let found: ?Bind = m.find(decl)
+    return (
+        found != null && found.late && found.val.form == Vf.Memory && !(m.boxed.get(decl) ?? false)
+    )
+}
+
+// What such a variable has, of which nothing stays there.
+fn (m: mut Maker)->empty(v: Val) Val {
+    let l: Layout = m->layout(v.type)
+    if v.form != Vf.Memory || l.plain {
+        return m->take(v)
+    }
+    var out: Val = m->room(v.type)
+    if l.words {
+        out = m->loaded(v)
+    } else {
+        m->store_bits(v, out.base, 0)
+    }
+    out.end = 0
+    out.shaky = false
+    m->clear_place(v, l)
+    return out
+}
+
+// Binds a name to a place of its own, in which a value may be or not.
+fn (m: mut Maker)->bind_open(decl: u32, v: Val) {
+    let place: Val = m->room(v.type)
+    m->put(v, place.base, 0)
+    m->push_end(Ew.DropSafe, place)
+    let key: u64 = (u64(m.frames[m.at].id) << 32) | u64(decl)
+    m.binds->put(key, Bind{ val: place, fixed: false, late: true })
+}
+
+// Whether `consume x` is said of a variable whose value something has to let go of.
+fn (m: mut Maker)->is_consumed(decl: u32, type: u32) bool {
+    if !(m.consumed.get(decl) ?? false) || (m.boxed.get(decl) ?? false) {
+        return false
+    }
+    let l: Layout = m->layout(type)
+    return !l.plain && !l.sole && l.size > 0
 }
 
 // A variable with what a function was given to keep.

@@ -52,7 +52,7 @@ extension UIPageViewControllerDelegate {
     private var now: UIViewController?, before: UIViewController?, after: UIViewController?, asked = (before: false, after: false)
     open var viewControllers: [UIViewController]? { now.map { [$0] } ?? [] }
     /// The one that a finger or the app brings, and what is to be said then.
-    private var coming: UIViewController?, done: ((Bool) -> Void)?, byApp = false
+    private var coming: UIViewController?, there: (() -> Void)?, done: ((Bool) -> Void)?, byApp = false
 
     open override func loadView() {
         let v = UIView(frame: UIScreen.main.bounds)
@@ -78,7 +78,7 @@ extension UIPageViewControllerDelegate {
             now = c
             forget()
             if was !== c { was.map(leaves) }
-            if isViewLoaded { place(); if view.window != nil { c.appear() } }
+            if isViewLoaded { if seen { c.coming(false) { place() }() } else { place() } }
             if dots != nil { point() }
             if let completion { DispatchQueue.main.async { completion(true) } }
             return
@@ -93,7 +93,7 @@ extension UIPageViewControllerDelegate {
     }
     /// Who was beside it is asked for again.
     private func forget() { for one in [before, after] where one !== now { one.map(leaves) }; (before, after, asked) = (nil, nil, (false, false)) }
-    private func leaves(_ c: UIViewController) { guard c.parent === self else { return }; c.willMove(toParent: nil); let gone = c.parts(false); out(c); c.removeFromParent(); gone(); c.didMove(toParent: nil) }
+    private func leaves(_ c: UIViewController) { guard c.parent === self else { return }; out(c, c.leaves) }
 
     /// Each page lies in a place of its own, and has to keep off the same edges of the screen as all of them.
     private func seat(_ c: UIViewController) -> Panel {
@@ -103,7 +103,7 @@ extension UIPageViewControllerDelegate {
         c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         return p
     }
-    private func out(_ c: UIViewController) { guard let v = c.viewIfLoaded else { return }; if let p = v.superview as? Panel { p.removeFromSuperview() }; v.removeFromSuperview() }
+    private func out(_ c: UIViewController, _ how: () -> Void) { let p = c.viewIfLoaded?.superview as? Panel; how(); p?.removeFromSuperview() }
 
     // MARK: Where
     private var step: CGFloat { (flat ? scroll.bounds.width : scroll.bounds.height) }
@@ -163,8 +163,7 @@ extension UIPageViewControllerDelegate {
     // MARK: On its way
     private func begins(_ c: UIViewController) {
         coming = c
-        place()
-        c.appear(true, .infinity)
+        there = c.coming(true) { place() }
     }
     /// How far it is turned to the next one
     private func far(_ s: UIScrollView) -> CGFloat { ((flat ? s.contentOffset.x : s.contentOffset.y) - step) * (turned ? -1 : 1) }
@@ -194,11 +193,12 @@ extension UIPageViewControllerDelegate {
     }
     private func rest(at c: UIViewController?, told: Bool) {
         guard let was = now, let c, let came = coming else { return }
+        defer { there = nil }
         coming = nil
         let turned = c !== was, left = turned ? was : came
         now = c
         let gone = left.parts(true)
-        out(left)
+        out(left) { left.viewIfLoaded?.removeFromSuperview() }
         gone()
         var wants = false
         if turned {
@@ -207,7 +207,7 @@ extension UIPageViewControllerDelegate {
             wants = (forward ? before : after) == nil
             leaves((forward ? before : after) ?? UIViewController())
             (before, after, asked) = forward ? (was, nil, (true, false)) : (nil, was, (false, true))
-            c.came(true)
+            there?()
         }
         place()
         // It counts by itself, and only asks for a page that the app put there.

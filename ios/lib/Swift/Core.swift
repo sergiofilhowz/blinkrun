@@ -497,6 +497,7 @@ extension UInt {
     init(bitPattern id: ObjectIdentifier) { self = UInt(bitPattern: id._value) }
 }
 
+func _isPOD<T>(_ type: T.Type) -> Bool { return _isPlain(type) }
 enum MemoryLayout<T> {
     static var size: Int { return _size(T.self) }
     static var stride: Int { return _stride(T.self) }
@@ -554,6 +555,7 @@ struct Unmanaged<Instance: AnyObject> {
     func takeUnretainedValue() -> Instance { return _value }
     func retain() -> Unmanaged<Instance> { _retain(_value); return self }
     func release() { _release(_value) }
+    func _withUnsafeGuaranteedRef<R: ~Copyable, E: Error>(_ body: (Instance) throws(E) -> R) throws(E) -> R { return try body(_value) }
 }
 
 // ---- objects that stand for values ----

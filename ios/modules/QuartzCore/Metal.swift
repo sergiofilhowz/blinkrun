@@ -4,7 +4,7 @@ import Metal
 open class CAMetalLayer: CALayer {
     public var device: (any MTLDevice)?
     public var pixelFormat = MTLPixelFormat.bgra8Unorm, framebufferOnly = true, drawableSize = CGSize.zero, colorspace: CGColorSpace?
-    public var maximumDrawableCount = 3, presentsWithTransaction = false, allowsNextDrawableTimeout = true, wantsExtendedDynamicRangeContent = false
+    public var maximumDrawableCount = 3, presentsWithTransaction = false, allowsNextDrawableTimeout = true
     open func nextDrawable() -> (any CAMetalDrawable)? { nil }
 }
 public protocol CAMetalDrawable: MTLDrawable {

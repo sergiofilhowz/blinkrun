@@ -1,6 +1,7 @@
 import Foundation
 @testable import Gallery
 import SwiftUI
+import UniformTypeIdentifiers
 @_spi(Modules) import QuartzCore
 @_spi(Fingers) @_spi(Modules) import UIKit
 
@@ -78,6 +79,8 @@ import SwiftUI
 @MainActor func shoot() throws {
     let words = Array(CommandLine.arguments.dropFirst()), dark = words.contains("dark"), wanted = words.dropFirst().filter { $0 != "dark" }
     guard let folder = words.first else { print("which folder?"); exit(2) }
+    // What an app's start does.
+    startTypes()
     UIScreen.main.style = dark ? .dark : .light
     // As the pictures from Apple's simulator have it.
     Status.now.hour = "09:41"

@@ -248,6 +248,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 return T_ERROR
             }
             let to: u32 = w->visit_place(n.a)
+            w->note(Nt.Place, n.a, 0, 0, 0, PUT)
             let from: u32 = w->visit(n.b)
             w->convert(from, to, n.b)
             return T_VOID
@@ -298,6 +299,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         }
         Nk.AddressOf => {
             let of: u32 = w->visit_place(n.a)
+            w->note(Nt.Place, n.a, 0, 0, 0, GIVEN)
             return w.types->make(Kd.Inout, of, [])
         }
         Nk.KeyPath => return w->key_path(node, n)
@@ -814,6 +816,10 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             }
             if w.types.kind(base) != Kd.Nominal {
                 return w->type_of_param(base, n.b)
+            }
+            let apart: u32 = w->alias_for(base, n.b, w.env, file)
+            if apart != 0 {
+                return apart
             }
             let found: u32 = w->nested_type(w.types.at(base).a, n.b, file)
             if found == 0 {
@@ -1893,7 +1899,12 @@ fn (w: mut Program)->free_closure(c: Con) bool {
     let shape: Shape = w->shape_of(c.node)
     var list = List<u32>.new()
     list->push(w->new_var(c.node))
-    list->push(0)
+    let said: u32 = w.field(w.node(c.node).a, CL_THROWS)
+    if said != 0 {
+        list->push(w->written(said))
+    } else {
+        list->push(0)
+    }
     let params: u32 = w.field(w.node(c.node).a, CL_PARAMETERS)
     for i in 0..<usize(shape.count) {
         var marks: u32 = 0
@@ -1969,7 +1980,10 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
         let thrown: u32 = w->head(list[1])
         if w.types.kind(thrown) == Kd.Var {
             var of: u32 = w->core_of(W_BIG_NEVER, [])
-            if shape.throws {
+            let said: u32 = w.field(record, CL_THROWS)
+            if said != 0 {
+                of = w->written(said)
+            } else if shape.throws {
                 of = w->any_error()
             }
             w->bind(thrown, of)
@@ -2103,17 +2117,23 @@ fn (w: mut Program)->capture(node: u32, outside: u32, scope: u32) u32 {
 // A declaration of a body. What is asked for twice, the types being the same, is the same one.
 pub fn (w: mut Program)->local(node: u32, name: u32, type: u32, flags: u32, place: u32) u32 {
     let sure: bool = !w.types.has(type, HAS_VAR)
-    let key: u64 = pair(node *% 16 +% place, type) ^ (u64(w.s.ctx) << 48)
-    if sure {
-        let known: ?u32 = w.locals.get(key)
-        if (
-            known != null
-            && w.decl(known).node == node
-            && w.decl(known).name == name
-            && w.decl(known).type == type
-        ) {
-            return known
+    // Two of them may have the same key: the later one is at the next that is free.
+    var key: u64 = pair(node *% 16 +% place, type) ^ (u64(w.s.ctx) << 48)
+    for sure {
+        let id: u32 = w.locals.get(key) ?? 0
+        if id == 0 {
+            break
         }
+        let known: Decl = w.decl(id)
+        if (
+            known.node == node
+            && known.name == name
+            && known.type == type
+            && known.parent == w.s.ctx
+        ) {
+            return id
+        }
+        key = key +% 0x9E3779B97F4A7C15
     }
     let id: u32 = u32(w.decls.len())
     w.decls->push(

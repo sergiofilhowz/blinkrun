@@ -38,7 +38,7 @@ open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked S
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open var `protocol`: String? { proxy ? nil : named }
     open var proxyType: String? { proxy ? named : nil }
-    open func isProxy() -> Bool { proxy }
+    open override func isProxy() -> Bool { proxy }
     open var receivesCredentialSecurely: Bool { named == "https" || authenticationMethod == NSURLAuthenticationMethodHTTPDigest || authenticationMethod == NSURLAuthenticationMethodServerTrust }
     open var distinguishedNames: [Data]? { nil }
     open var serverTrust: SecTrust? { trust }

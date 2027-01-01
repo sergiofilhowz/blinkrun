@@ -25,6 +25,8 @@ final class Stage: UIView {
     }
     required init?(coder: NSCoder) { unready() }
     override func layoutSubviews() { super.layoutSubviews(); place() }
+    /// A test finds what is under a question, but not what is under a sheet.
+    var hidesBelow: Bool { !goes && way != .question }
     override var part: AskedPart? {
         guard let c = shown, let view = c.viewIfLoaded else { return nil }
         // A tap beside what is shown sends it away.
@@ -36,7 +38,10 @@ final class Stage: UIView {
         case .question:
             let q = (view as! QuestionView).asked
             return AskedPart(.other, isBalloon ? [region(bounds), AskedPiece(self, .popover, plate.frame, in: [q])] : [q])
-        case .popover: return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, plate.frame, in: [view])])
+        case .popover:
+            // Its arrow is a part of it.
+            let all = tip.map { plate.frame.union(CGRect(origin: $0, size: .zero)) } ?? plate.frame
+            return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: [view])])
         case .sheet:
             guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
             var all: [NSObject] = isGlass ? [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))] : []
@@ -48,10 +53,11 @@ final class Stage: UIView {
 
     /// Lets a part of what is below through, as glass.
     private(set) var isGlass = false
+    var points: Bool { !goes && (way == .popover || isBalloon) }
     /// Where a popover's arrow ends.
     private var tip: CGPoint?
     /// What the app wants under the view in the place of the glass.
-    var ground: UIView? { didSet { if oldValue !== ground { oldValue?.removeFromSuperview(); if let ground { plate.insertSubview(ground, at: 0) }; setNeedsLayout() } } }
+    var lining: UIView? { didSet { if oldValue !== lining { oldValue?.removeFromSuperview(); if let lining { plate.insertSubview(lining, at: 0) }; setNeedsLayout() } } }
     func place() {
         guard let c = shown, let view = c.viewIfLoaded else { return }
         let safe = edges, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: window))
@@ -97,8 +103,8 @@ final class Stage: UIView {
         view.autoresizingMask = []
         view.transform = .identity
         view.frame = plate.bounds
-        ground?.frame = plate.bounds
-        c.stands(onGlass: isGlass, over: ground != nil)
+        lining?.frame = plate.bounds
+        c.stands(onGlass: isGlass, over: lining != nil)
         setNeedsDisplay()
     }
     // MARK: A finger that has it
@@ -213,7 +219,7 @@ final class Stage: UIView {
     /// It goes, and is out of the window once it is away.
     func leaves(now: Bool = false, _ done: @escaping () -> Void) {
         isUserInteractionEnabled = false
-        guard !now, window != nil, way == .sheet || way == .question || atTip != nil else { shown?.viewIfLoaded?.removeFromSuperview(); below?.covered(by: nil, nil); removeFromSuperview(); return DispatchQueue.main.async { done() } }
+        guard !now, window != nil, way == .sheet || way == .question || atTip != nil else { below?.covered(by: nil, nil); done(); return removeFromSuperview() }
         if way == .popover || isBalloon, let small = atTip {
             let s = Swing.burst
             (swing, goes) = (s, true)
@@ -276,7 +282,7 @@ final class Stage: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share * rest
         if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
-        guard isGlass, ground == nil, share > 0 else { return }
+        guard isGlass, lining == nil, share > 0 else { return }
         list.save()
         defer { list.restore() }
         if share != 1, let tip {

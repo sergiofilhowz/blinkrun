@@ -31,6 +31,12 @@ func alikeAny(_ a: Any, _ b: Any) -> Bool {
     return one(a, b)
 }
 
+/// The same of a value that somebody watches, whose own `==` says when it is another.
+func equals(_ a: Any, _ b: Any) -> Bool {
+    func one<T: Equatable>(_ x: T, _ y: Any) -> Bool { (y as? T).map { $0 == x } ?? false }
+    return (a as? any Equatable).map { one($0, b) } ?? alikeAny(a, b)
+}
+
 final class KeptNode<Content: View>: Node {
     private var name = "", values: [Any] = [], kid: Node?, side: [Node] = []
     /// Kept for a transition of modifiers, which change around it.
@@ -43,8 +49,8 @@ final class KeptNode<Content: View>: Node {
         let first = name.isEmpty, same = name == v.name && alikeAll(values, v.values)
         if name == "id", !same, let was = kid { lose(was, UUID()); kid = nil }
         if !same || self.env.stamp != env.stamp, !first, name == v.name, isStirred, onTheWay.contains(name) { for (i, new) in v.values.enumerated() where i < values.count { set(i, from: values[i], self.env, to: new, env) } }
-        if name == "animation", !first, let a = v.values[0] as? Animation?, v.values.count == 1 || !alikeAll(values, v.values) { host?.moves(under: self, a) }
-        if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !alikeAll([values[0]], [v.values[0]]) { host?.change(under: self, f) }
+        if name == "animation", !first, let a = v.values[0] as? Animation?, v.values.count == 1 || !equals(values[1], v.values[1]) { host?.moves(under: self, a) }
+        if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !equals(values[0], v.values[0]) { host?.change(under: self, f) }
         (name, values, self.env) = (v.name, v.values, env)
         if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
         var inner = env
@@ -191,7 +197,7 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "labelled", "toggled", "kind", "one", "stepper", "choice", "pick", "along", "menu", "sign", "worth", "well", "sought", "menuPart", "menuTitle", "menuInside",
+    "labelled", "toggled", "badged", "glassed", "opens", "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "menuPart", "menuTitle", "menuInside",
     "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",

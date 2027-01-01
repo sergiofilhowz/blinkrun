@@ -215,6 +215,8 @@ pub enum Nt implements std::Equality {
     Quiet,
     // The node may name another as well as what was chosen.
     Tied,
+    // Something is done to what the node names, which has to be a place: `how` says what.
+    Place,
 }
 
 pub struct Note {
@@ -801,7 +803,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 b = T_VOID
             }
-            if w.is_core(a, W_BIG_NEVER) || (b == T_VOID && a == T_VOID) {
+            if (b == T_VOID && a == T_VOID) || w->is_empty(a) {
                 return true
             }
             if c.d == NEVER_ENDS {
@@ -959,7 +961,7 @@ fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
 
 // A function of two where one of a pair is asked for, and it isn't known yet what the pair is
 fn (w: mut Program)->waits_for_pair(a: u32, b: u32) bool {
-    if w.types.kind(b) != Kd.Function || w.types.arity(b) != 1 || w.types.arity(a) < 2 {
+    if w.types.kind(b) != Kd.Function || w.types.arity(b) != 1 || w.types.arity(a) == 1 {
         return false
     }
     let whole: u32 = w->head(w.types.param(b, 0))
@@ -1028,7 +1030,22 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
         Kd.Any => return w->relate_any(a, b, node)
         Kd.Nominal => return w->relate_nominal(a, b, how, node)
         Kd.Tuple => return w->relate_tuples(a, b, how, node)
-        Kd.Function => return w->relate_functions(a, b, node)
+        Kd.Function => {
+            if how == Ck.Argument && x.kind == Kd.Function && w.types.arity(a) == 0 {
+                // `just.sink(receiveValue: reload)`: nothing is given where a `Void` is, and a
+                // function that takes nothing goes there too.
+                if w->waits_for_pair(a, b) {
+                    w->add(Program.plain(how, a, b, 0, 0, node))
+                    return true
+                }
+                if w.types.arity(b) == 1 && w->head(w.types.param(b, 0)) == T_VOID {
+                    w->cost(SC_FUNCTION)
+                    let list: List<u32> = List<u32>.from([w.types.part(b, 0), w.types.part(b, 1)])
+                    return w->relate_functions(a, w.types->make(Kd.Function, y.a, list), node)
+                }
+            }
+            return w->relate_functions(a, b, node)
+        }
         Kd.Meta => {
             if x.kind != Kd.Meta {
                 return false
@@ -1394,6 +1411,17 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
     return true
 }
 
+// What is in an array or at a pointer, and what is to be there: `[(key: K, value: V)]` takes a
+// `[(String, Int)]`.
+fn (w: mut Program)->relate_parts(a: u32, b: u32, node: u32) bool {
+    let p: u32 = w->head(a)
+    let q: u32 = w->head(b)
+    if w.types.kind(p) == Kd.Tuple && w.types.kind(q) == Kd.Tuple {
+        return w->relate_tuples(p, q, Ck.Equal, node)
+    }
+    return w->relate(p, q, Ck.Equal, node)
+}
+
 fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
     let x: Ty = w.types.at(a)
     let y: Ty = w.types.at(b)
@@ -1410,7 +1438,7 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                     // `let all: [Any] = Array(numbers)`: of `Any`, or of what goes there
                     w->add(Program.plain(Ck.Element, p, q, 0, 0, node))
                 } else if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {
-                    if !w->relate_heads(p, q, Ck.Equal, node) {
+                    if !w->relate_parts(p, q, node) {
                         return false
                     }
                 } else {
@@ -1421,6 +1449,9 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                 }
             }
             return true
+        }
+        if w.is_core(b, W_BIG_UNSAFE_POINTER) || w.is_core(b, W_BIG_UNSAFE_MUTABLE_POINTER) {
+            return w->relate_parts(w.types.part(a, 0), w.types.part(b, 0), node)
         }
         return w->same_type(a, b, node)
     }

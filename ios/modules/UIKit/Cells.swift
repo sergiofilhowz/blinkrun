@@ -99,10 +99,10 @@ final class Hairline: UIView {
     open func defaultContentConfiguration() -> UIListContentConfiguration { switch style { case .default: .cell(); case .subtitle: .subtitleCell(); default: .valueCell() } }
     open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { .listCell().inList(isGrouped ? .grouped : .plain) }
     /// Nil where an app wants none of the system's.
-    private var ground: UIBackgroundConfiguration?, ownGround = false
+    private var given: UIBackgroundConfiguration?, ownGround = false
     open var backgroundConfiguration: UIBackgroundConfiguration? {
-        get { ownGround ? ground : usesSystemGround ? defaultBackgroundConfiguration() : nil }
-        set { (ground, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); dress() }
+        get { ownGround ? given : usesSystemGround ? defaultBackgroundConfiguration() : nil }
+        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); dress() }
     }
     private var usesSystemGround: Bool { backgroundColor == nil && backgroundView == nil }
     open var configurationState: UICellConfigurationState {

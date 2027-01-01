@@ -46,7 +46,7 @@ extension TabViewStyle where Self == DefaultTabViewStyle { public nonisolated st
 extension TabViewStyle where Self == PageTabViewStyle { public nonisolated static var page: Self { Self() }; public nonisolated static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
 
 /// Has a row of tabs of its own.
-@MainActor protocol Tabbed: Node { var hasRow: Bool { get } }
+@MainActor protocol Tabbed: Node { var hasRow: Bool { get }; func isNamed(_ i: Int) -> Bool }
 extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
@@ -64,6 +64,8 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     /// What is said of a tab, by the modifiers right around it.
     private static func said(_ b: Box, _ name: String) -> Marked? { sequence(first: b) { ($0 as? Around)?.own }.lazy.compactMap { $0 as? Marked }.first { $0.name == name } }
     private func tag(_ i: Int) -> S? { let b = tabs[i]; return Self.said(b, "tag")?.values.first as? S ?? (S.self == Int.self ? i as? S : nil) }
+    /// A tab that nobody gave a value goes by its picture.
+    func isNamed(_ i: Int) -> Bool { i < tabs.count && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil { f.picture = p.image.symbolName; if f.picture == nil { unready("a picture that is no symbol in a tab") } }; b.inside.forEach(look) }

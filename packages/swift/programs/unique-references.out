@@ -1,0 +1,24 @@
+bye 0
+set
+1 true
+end a
+bye 2
+bye 1
+bye 1
+set
+true
+bye 2
+true
+bye 3
+moved true true
+bye 5
+bye 4
+bye 0
+moved true true
+bye 7
+bye 6
+false
+false
+true
+bye 8
+exit 0

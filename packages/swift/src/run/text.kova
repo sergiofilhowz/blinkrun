@@ -594,6 +594,34 @@ fn scalar_before(from: u64, at: u64, low: u64) u64 {
     return i
 }
 
+// Half a flag, two of which are a character: a letter that stands for a region
+fn is_half_flag(at: u64) bool {
+    return (
+        raw::get8(at) == 0xF0
+        && raw::get8(at + 1) == 0x9F
+        && raw::get8(at + 2) == 0x87
+        && raw::get8(at + 3) >= 0xA6
+    )
+}
+
+// Where the last character before `end` begins, which without the flags before it seems to be `at`
+fn of_whole_flags(from: u64, at: u64, end: u64, low: u64) u64 {
+    if !is_half_flag(from + at) {
+        return at
+    }
+    var first: u64 = at
+    for first >= low + 4 && is_half_flag(from + first - 4) {
+        first -= 4
+    }
+    if (at - first) % 8 == 0 {
+        return at
+    }
+    if at + 4 < end && is_half_flag(from + at + 4) {
+        return at + 4
+    }
+    return at - 4
+}
+
 fn previous_character(from: u64, at: u64, low: u64) u64 {
     if at <= low + 1 {
         return low
@@ -620,8 +648,12 @@ fn previous_character(from: u64, at: u64, low: u64) u64 {
         }
         let part: String = kova_text(from + begin, at - begin)
         let n: u64 = u64(segment::grapheme_start_text(part, part.len()))
-        if n > 0 || begin == low {
+        if begin == low {
             return begin + n
+        }
+        // The first place that seems to be between two may be within one that begins before.
+        if n > u64(segment::grapheme_end_text(part, 0)) {
+            return of_whole_flags(from, begin + n, at, low)
         }
         size *= 4
     }

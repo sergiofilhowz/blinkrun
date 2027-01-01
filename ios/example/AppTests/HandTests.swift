@@ -133,6 +133,10 @@ import XCTest
         let from = CACurrentMediaTime()
         Frame.stands = from
         n.pushViewController(b, animated: true)
+        // Whoever pushes it can still tell it something before it is asked for its view.
+        XCTAssertEqual(b.log, [])
+        XCTAssertTrue(n.topViewController === b && b.isMovingToParent)
+        window.layoutIfNeeded()
         XCTAssertEqual(b.log, ["will true"])
         XCTAssertEqual(a.log.last, "goes true")
         Frame.stands = from + 0.08
@@ -145,7 +149,10 @@ import XCTest
         XCTAssertEqual(a.log.last, "gone true")
         XCTAssertEqual(Pixels(window.screen.picture()).at(10, 500), [0, 0, 255, 255])
         XCTAssertIdentical(n.popViewController(animated: false), b)
+        XCTAssertTrue(b.isMovingFromParent)
+        window.layoutIfNeeded()
         XCTAssertEqual(a.log.last, "did false")
+        XCTAssertTrue(b.parent == nil && !b.isMovingFromParent)
     }
 
     // MARK: Wheels

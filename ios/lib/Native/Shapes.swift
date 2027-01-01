@@ -14,7 +14,9 @@
 public final class _Shape {
     public enum Kind: Int { case other, structure, object, choice, tuple, type, optional, anything }
     public let type: Any.Type, kind: Kind, size: Int
-    fileprivate let isEquatable: Bool
+    /// Whether its `==` tells all there is to tell. An app's own may leave something out, as one that looks at an `id` alone does,
+    /// so that isn't taken at its word.
+    fileprivate let isTold: Bool
     /// For whoever asks often: what it found out of this type. Nobody has while it is 0.
     nonisolated(unsafe) public var note = 0
     /// Its bytes are all there is to it.
@@ -24,11 +26,22 @@ public final class _Shape {
     nonisolated(unsafe) private static var known: [ObjectIdentifier: _Shape] = [:]
 
     private init(_ type: Any.Type) {
-        (self.type, isEquatable) = (type, type is any Equatable.Type)
+        (self.type, isTold) = (type, type is any Equatable.Type && Self.isOurs(String(reflecting: type)))
         kind = Kind(rawValue: _what(type, 0)) ?? .other
         size = _what(type, 1)
         plain = _what(type, 2) != 0
         fields = (0..<_count(type)).map { (_label(type, $0), _place(type, $0), _part(type, $0)) }
+    }
+    /// Whether all the modules that a type's name has are of the system: `Swift.Array<App.Thing>` has one that isn't.
+    private static func isOurs(_ name: String) -> Bool {
+        var word = "", inside = false
+        for c in name {
+            if c == "." {
+                if !inside, !["Swift", "Foundation", "CoreGraphics", "QuartzCore", "UIKit", "SwiftUI", "UniformTypeIdentifiers"].contains(word) { return false }
+                (word, inside) = ("", true)
+            } else if c.isLetter || c.isNumber || c == "_" { word.append(c) } else { (word, inside) = ("", false) }
+        }
+        return true
     }
     public static func of(_ type: Any.Type) -> _Shape {
         if let one = known[ObjectIdentifier(type)] { return one }
@@ -43,8 +56,8 @@ public func _value(_ type: Any.Type, at: UnsafeRawPointer) -> Any { _anyFrom(typ
 
 private func _same<E: Equatable>(_ a: E, _ b: Any) -> Bool { (b as? E).map { $0 == a } ?? false }
 
-/// Whether two values of one type are the same as far as anybody could tell, where they are kept: by their own `==`, by who they
-/// are, or by what they are made of. `ask` is asked first of each part that isn't the same bytes: nil leaves it to what is here.
+/// Whether two values of one type are the same as far as anybody could tell, where they are kept: by the `==` of the system's own, by
+/// who they are, or by what they are made of. `ask` is asked first of each part that isn't the same bytes: nil leaves it to what is here.
 public func _alike(_ type: Any.Type, _ a: UnsafeRawPointer, _ b: UnsafeRawPointer, ask: (_Shape, UnsafeRawPointer, UnsafeRawPointer) -> Bool?) -> Bool {
     let shape = _Shape.of(type)
     // The same bytes are the same thing, whatever it is: nobody need ask its `==`, nor look into a closure.
@@ -52,7 +65,7 @@ public func _alike(_ type: Any.Type, _ a: UnsafeRawPointer, _ b: UnsafeRawPointe
     if shape.plain { return false }
     if let known = ask(shape, a, b) { return known }
     if shape.kind == .object { return false }
-    if shape.isEquatable { return (_value(type, at: a) as? any Equatable).map { _same($0, _value(type, at: b)) } ?? false }
+    if shape.isTold { return (_value(type, at: a) as? any Equatable).map { _same($0, _value(type, at: b)) } ?? false }
     if shape.kind == .structure || shape.kind == .tuple {
         for one in shape.fields where !_alike(one.type, a + one.at, b + one.at, ask: ask) { return false }
         return true
@@ -68,7 +81,7 @@ private func _alike(_ a: Any, _ b: Any, _ ask: (_Shape, UnsafeRawPointer, Unsafe
         let x = a as AnyObject, y = b as AnyObject
         return x === y || withUnsafeBytes(of: x) { x in withUnsafeBytes(of: y) { y in ask(shape, x.baseAddress!, y.baseAddress!) } } ?? false
     }
-    if shape.isEquatable { return (a as? any Equatable).map { _same($0, b) } ?? false }
+    if shape.isTold { return (a as? any Equatable).map { _same($0, b) } ?? false }
     switch shape.kind {
     case .type: return a as? Any.Type == b as? Any.Type
     case .choice, .optional: if _case(a) != _case(b) { return false }

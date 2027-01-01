@@ -13,7 +13,12 @@ final class Voiced: UIAccessibilityElement {
     var isOfLabel = false
     /// It goes with another: a picture with the words of its label, or what somebody who listens heard already.
     var isMore = false
-    override var part: AskedPart? { more }
+    override var part: AskedPart? {
+        guard box?.env.isTurned == true else { return more }
+        var p = more ?? AskedPart()
+        p.isTurned = true
+        return p
+    }
     init(_ b: Box) { box = b; super.init(accessibilityContainer: b.canvas?.view ?? UIView()) }
     override var accessibilityFrame: CGRect { get { box?.frame(in: .global) ?? .zero } set {} }
     /// A button, as an action of what it is in.
@@ -40,17 +45,36 @@ extension UIAccessibilityTraits {
     }
 }
 
+extension PictureBox {
+    /// A test is told where the lines of a symbol are, not the room around them.
+    fileprivate var drawn: CGRect? {
+        guard Asked.isOn, let n = image.symbol, Symbol.isKnown(n) else { return nil }
+        let r = Symbol(n).drawn(in: frame(in: .global))
+        func px(_ v: CGFloat) -> CGFloat { (v * 3).rounded() / 3 }
+        return CGRect(x: px(r.minX), y: px(r.minY), width: px(r.width), height: px(r.height))
+    }
+}
 extension Box {
+    /// What is taken out isn't said either: a sign for each letter.
+    private static func blank(_ s: String) -> String { String(repeating: "\u{100BB7}", count: s.count) }
     /// The elements in it, in the order they are read.
     func spoken() -> [NSObject] {
         switch self {
         case let t as TextBox:
-            let words = t.string.string.replacingOccurrences(of: "\u{FFFC}", with: "")
-            return words.isEmpty ? [] : [voice { $0.accessibilityLabel = t.text.spoken ?? words; $0.accessibilityTraits = .staticText }]
+            let written = t.string.string
+            if env.isTakenOut { return written.isEmpty ? [] : [voice { $0.accessibilityLabel = Self.blank(written); $0.accessibilityTraits = .staticText }] }
+            // Small capitals are only drawn.
+            let words = written.hasPrefix("\u{200B}") ? t.text.words : written.replacingOccurrences(of: "\u{FFFC}", with: "")
+            let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
+            return words.isEmpty ? [] : [voice {
+                $0.accessibilityLabel = t.text.spoken ?? words
+                $0.accessibilityTraits = .staticText
+                if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }) } }
+            }] + (cover > 0 ? [t.piece(.staticText, Self.blank(words), at: t.seen(t.frame.insetBy(dx: (t.frame.width - cover) / 2, dy: 0)))] : [])
         case let t as TitleBox: return [voice { $0.accessibilityLabel = t.words; $0.accessibilityTraits = .header }]
         case let p as PictureBox:
             guard let name = p.image.spoken else { return Asked.isOn && !p.image.silent ? [voice { $0.more = AskedPart(.image) }] : [] }
-            return [voice { $0.accessibilityLabel = name; $0.accessibilityTraits = p.image.symbol?.hasPrefix("checkmark") == true ? [.image, .selected] : .image; $0.more = AskedPart(symbol: p.image.symbol) }]
+            return [voice { $0.accessibilityLabel = env.isTakenOut ? Self.blank(name) : name; $0.accessibilityTraits = p.image.symbol?.hasPrefix("checkmark") == true ? [.image, .selected] : .image; $0.more = AskedPart(frame: p.drawn, symbol: p.image.symbol) }]
         case let p as PressBox:
             let inside = p.own.spoken()
             return [voice { v in Self.merge(inside, into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove([.staticText, .image, .selected]); let n = p.pressed; v.act = { [weak n] in n?.fire() }; v.more = p.pressing(inside) }]
@@ -119,7 +143,22 @@ extension Marked {
             }
             return [voice { v in if how == .combine { Self.merge(inside, into: v) } }]
         case "accessibilityRepresentation", "accessibilityChildren": let all = (node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []; return all.isEmpty ? own.spoken() : all
-        case "kind", "one", "stepper", "choice", "pick", "along", "menu", "sign", "worth", "well", "sought": return Asked.isOn ? kinds() : own.spoken()
+        case "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought": return Asked.isOn ? kinds() : own.spoken()
+        case "glassed" where Asked.isOn:
+            // One thing on glass is as large as the glass.
+            let all = own.spoken()
+            if all.count == 1, let v = all[0] as? Voiced, v.more?.kind == nil { v.more = v.more ?? AskedPart(); v.more!.frame = seen(frame) }
+            return all
+        case "opens" where Asked.isOn:
+            let all = own.spoken()
+            for case let v as Voiced in all where v.accessibilityTraits.contains(.staticText) { v.more = v.more ?? AskedPart(); v.more!.frame = seen(frame) }
+            return all
+        case "badged" where Asked.isOn:
+            // The number is the value of what it is beside.
+            let all = own.spoken()
+            if all.count == 2, let v = all.first as? Voiced { v.accessibilityValue = values[0] as? String; v.more = v.more ?? AskedPart(); v.more!.fillsRow = true }
+            return all
+        case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn: return turnedToo(own.spoken())
         case "labelled":
             if Asked.isOn { return labelled(words(values[0])) }
             let inside = own.spoken().filter { !$0.accessibilityTraits.contains(.image) }
@@ -136,7 +175,7 @@ extension Marked {
                 guard Asked.isOn else { return }
                 if v.accessibilityLabel == nil { v.accessibilityLabel = words(values[1]) }
                 let all = own.spoken(), press = all.count == 1 ? (all[0] as? Voiced)?.more : nil
-                v.more = AskedPart(.switch, press?.kind == .button ? press!.inside : all, byPlace: true)
+                v.more = AskedPart(.switch, press?.kind == .button ? press!.inside : all, byPlace: true, frame: all.contains { $0 is UISwitch } ? high(28) : press?.kind == .button && !on.wrappedValue ? seen(frame.insetBy(dx: 12, dy: 7)) : nil)
             }]
         case "accessibilityLabel": return each { $0.accessibilityLabel = words(values[0]) }
         case "accessibilityValue": return each { $0.accessibilityValue = words(values[0]) }

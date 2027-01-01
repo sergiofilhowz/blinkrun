@@ -32,6 +32,10 @@ pub fn math_of(what: u64, a: u64, b: u64, d: u64) u64 {
         23 => out = fmod(x, y)
         24 => out = remainder(x, y)
         25 => out = fma(x, y, f64.from_bits(d))
+        26 => out = erf(x)
+        27 => out = erfc(x)
+        28 => out = tgamma(x)
+        29 => out = lgamma(x)
         _ => {}
     }
     return f64.to_bits(out)

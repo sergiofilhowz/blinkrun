@@ -184,7 +184,7 @@ extension Text {
                 if let l = run[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .underlineStyle, e, &b) }
                 if let l = run[AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .strikethroughStyle, e, &b) }
                 if run.inlinePresentationIntent?.contains(.strikethrough) == true { b[.strikethroughStyle] = NSNumber(value: 1) }
-                if run.link != nil { b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) } }
+                if let to = run.link { b[.link] = to; b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) } }
                 m.append(NSAttributedString(string: String(t[run.range].characters), attributes: b))
             }
             return m
@@ -227,7 +227,7 @@ final class TextBox: Box {
             if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); p.lineSpacing = env.lineSpacing; m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
-        if k == 1, env.isBlank, t.length > 0 { t = blank(t) }
+        if k == 1, env.isTakenOut, t.length > 0 { t = blank(t) }
         if words.count > 8 { words.removeSubrange(1..<5) }
         words.append((k, t))
         return t
@@ -242,7 +242,7 @@ final class TextBox: Box {
         return l
     }
     /// What is taken out counts its letters and nothing else about them: each is as wide as the others, and a line ends wherever it is full.
-    private func blank(_ t: NSAttributedString) -> NSAttributedString {
+    func blank(_ t: NSAttributedString) -> NSAttributedString {
         let m = NSMutableAttributedString(attributedString: t), all = NSRange(location: 0, length: t.length)
         t.enumerateAttribute(.font, in: all) { f, r, _ in
             let size = ((f as? UIFont) ?? env.words).pointSize, one = NSTextAttachment()
@@ -310,6 +310,24 @@ final class TextBox: Box {
     func laid(_ p: ProposedViewSize) -> TextLines { let f = fit(p); return lines(f.width, f.lines, f.k, tight: f.tight) }
     /// The words and where each letter of them goes.
     func drawn(_ p: ProposedViewSize) -> (NSAttributedString, TextLines) { let f = fit(p), t = f.tight ?? string(f.k); return (t, t.lines(width: f.width, atMost: f.lines, font: env.words)) }
+    /// The links in the words, and where they are on the canvas: a place for each line that one is on.
+    var links: [(to: URL, words: String, rects: [CGRect])] {
+        let t = string
+        guard t.length > 0, !env.isBlank else { return [] }
+        var all: [(to: URL, words: String, rects: [CGRect])] = []
+        t.enumerateAttribute(.link, in: NSRange(location: 0, length: t.length)) { v, r, _ in
+            guard let to = v as? URL else { return }
+            let l = drawn(proposal).1, own = Range(r)!
+            let rects = l.lines.compactMap { line -> CGRect? in
+                let i = line.range.clamped(to: own)
+                guard !i.isEmpty else { return nil }
+                let from = i.map { l.pens[$0] }.min()!, end = i.map { l.pens[$0] + l.advances[$0] }.max()!
+                return CGRect(x: frame.minX + line.x + from, y: frame.minY + line.top, width: end - from, height: line.height)
+            }
+            all.append((to, (t.string as NSString).substring(with: r), rects))
+        }
+        return all
+    }
     override func measure(_ p: ProposedViewSize) -> CGSize { env.renderer.map { $0.sizeThatFits(proposal: p, text: TextProxy(box: self)) } ?? plain(p) }
     /// How large the words are, whoever draws them.
     func plain(_ p: ProposedViewSize) -> CGSize {

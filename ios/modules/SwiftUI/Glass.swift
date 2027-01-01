@@ -12,7 +12,7 @@ public struct Glass: Equatable, Sendable {
 /// A capsule, unless somebody says another shape.
 public struct DefaultGlassEffectShape: Shape { public nonisolated init() {}; public nonisolated func path(in r: CGRect) -> Path { Capsule().path(in: r) } }
 extension View {
-    public nonisolated func glassEffect(_ g: Glass = .regular, in s: some Shape = DefaultGlassEffectShape()) -> some View { background(GlassPlate(glass: g, shape: AnyShape(s))) }
+    public nonisolated func glassEffect(_ g: Glass = .regular, in s: some Shape = DefaultGlassEffectShape()) -> some View { background(GlassPlate(glass: g, shape: AnyShape(s))).kept("glassed") }
     public nonisolated func glassEffectID<ID: Hashable & Sendable>(_ id: ID?, in space: Namespace.ID) -> some View { self }
     public nonisolated func glassEffectUnion<ID: Hashable & Sendable>(id: ID?, namespace: Namespace.ID) -> some View { self }
 }

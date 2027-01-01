@@ -72,13 +72,112 @@ import XCTest
             row(.yellow).onDrop(of: [.text], delegate: judge("refuses", nil, takes: false))
         })
         carry(CGPoint(x: 200, y: 50), CGPoint(x: 200, y: 150))
-        XCTAssertEqual(said.prefix(2), ["copies in", "copies gets 1"])
+        XCTAssertEqual(said, ["copies in", "copies gets 1"])
         said = []
+        // Who wouldn't have it isn't told that it left.
         carry(CGPoint(x: 200, y: 50), CGPoint(x: 200, y: 250))
-        XCTAssertEqual(said, ["copies in", "copies out", "forbids in", "forbids out"])
+        XCTAssertEqual(said, ["copies in", "copies out", "forbids in"])
         said = []
         carry(CGPoint(x: 200, y: 50), CGPoint(x: 200, y: 350))
         XCTAssertEqual(said, ["copies in", "copies out", "forbids in", "forbids out"])
+    }
+
+    /// It is asked what it would do with every picture, and whether it would at all for as long as it says no.
+    func testWhatIsUnderAFingerAtRestIsAskedAgain() {
+        @MainActor final class Asked { var takes = false, asked = 0, over = 0, gets = 0 }
+        struct Slow: DropDelegate {
+            let a: Asked
+            func validateDrop(info: DropInfo) -> Bool { a.asked += 1; return a.takes }
+            func dropUpdated(info: DropInfo) -> DropProposal? { a.over += 1; return DropProposal(operation: .move) }
+            func performDrop(info: DropInfo) -> Bool { a.gets += 1; return true }
+        }
+        let a = Asked()
+        show(column { row(.red).draggable("x"); row(.blue).onDrop(of: [.text], delegate: Slow(a: a)) })
+        let f = Finger(CGPoint(x: 200, y: 50), in: window)
+        f.down(); wait(0.7); f.move(to: CGPoint(x: 200, y: 150)); wait(0.3)
+        XCTAssertGreaterThan(a.asked, 5)
+        XCTAssertEqual(a.over, 0)
+        let asked = a.asked
+        a.takes = true
+        wait(0.3)
+        XCTAssertLessThan(a.asked, asked + 3)
+        XCTAssertGreaterThan(a.over, 5)
+        f.up()
+        XCTAssertEqual(a.gets, 1)
+    }
+    /// A row of a list can be taken up, and takes nothing.
+    func testAWholeRowTakesNothing() {
+        show(List {
+            Text("gives").frame(height: 60).draggable("x")
+            Text("takes").frame(height: 60).dropDestination(for: String.self) { _, _ in self.said.append("row"); return true } isTargeted: { self.said.append("near \($0)") }
+            HStack { Text("part").frame(width: 300, height: 60).dropDestination(for: String.self) { all, _ in self.said += all; return true } }
+        }.listStyle(.plain))
+        carry(CGPoint(x: 40, y: 50), CGPoint(x: 40, y: 140))
+        XCTAssertEqual(said, [])
+    }
+    /// A menu opens if the finger stays; if it moves before that, what is under it goes along.
+    func testAMenuOpensOrItIsTaken() {
+        show(column {
+            row(.red).contextMenu { Button("Copy") {} }.draggable("x")
+            row(.blue).dropDestination(for: String.self) { all, _ in self.said += all; return true }
+        })
+        func words(_ v: UIView) -> [String] { ((v as? UILabel)?.text.map { [$0] } ?? []) + v.subviews.flatMap(words) }
+        let f = Finger(CGPoint(x: 200, y: 50), in: window)
+        f.down(); wait(0.7); f.move(to: CGPoint(x: 200, y: 150)); wait(0.6); f.up(); wait(0.1)
+        XCTAssertEqual(said, ["x"])
+        XCTAssertNil(Dragging.now)
+        said = []
+        let g = Finger(CGPoint(x: 200, y: 50), in: window)
+        g.down(); wait(1.4)
+        XCTAssertNil(Dragging.now)
+        g.move(to: CGPoint(x: 200, y: 150)); wait(0.1); g.up(); wait(0.1)
+        XCTAssertEqual(said, [])
+    }
+    /// Words go into a field where they are let go, apart from those beside them.
+    func testWordsGoIntoAField() {
+        @MainActor @Observable final class Words { var line = "some words", more = "some more words" }
+        struct Fields: View {
+            @State var w: Words
+            var body: some View { VStack(spacing: 0) { Color.red.frame(height: 100).draggable("one"); TextField("", text: $w.line).frame(height: 100); TextEditor(text: $w.more).frame(height: 100); Spacer() } }
+        }
+        let w = Words()
+        show(Fields(w: w))
+        carry(CGPoint(x: 200, y: 50), CGPoint(x: 380, y: 150))
+        wait(0.2)
+        XCTAssertEqual(w.line, "some words one")
+        carry(CGPoint(x: 200, y: 50), CGPoint(x: 1, y: 215))
+        wait(0.2)
+        XCTAssertEqual(w.more, "one some more words")
+        // Dropped within one word it parts it in two.
+        w.line = "some words"
+        wait(0.1)
+        carry(CGPoint(x: 200, y: 50), CGPoint(x: 36, y: 150))
+        wait(0.2)
+        XCTAssertEqual(w.line, "som one e words")
+        func has(_ v: UIView) -> Bool { v.isFirstResponder || v.subviews.contains(where: has) }
+        XCTAssertFalse(has(window))
+    }
+    /// What goes with the finger: as it was, larger, with a sign of what would become of it.
+    func testThePictureGoesWithTheFinger() {
+        show(column { row(.clear); Color(red: 1, green: 0, blue: 0).frame(width: 100, height: 50).draggable("x"); Color.white.frame(width: 402, height: 250); row(.white).dropDestination(for: String.self) { _, _ in true } }.background(.white))
+        func px(_ x: CGFloat, _ y: CGFloat) -> [Int] {
+            let i = UIScreen.main.picture().cgImage!, c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(i.cropping(to: CGRect(x: (x * 3).rounded(.down), y: (y * 3).rounded(.down), width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return (0..<3).map { Int(c.data!.load(fromByteOffset: $0, as: UInt8.self)) }
+        }
+        let f = Finger(CGPoint(x: 201, y: 125), in: window)
+        f.down(); wait(1.2)
+        XCTAssertEqual(px(201 + 53, 125), [255, 0, 0])
+        XCTAssertNotEqual(px(201 + 57, 125), [255, 0, 0])
+        f.move(to: CGPoint(x: 201, y: 250)); wait(0.6)
+        // Four fifths of it over white, and what it was taken from stays.
+        XCTAssertEqual(Double(px(201, 250)[1]), 51, accuracy: 1)
+        XCTAssertEqual(px(201, 125), [255, 0, 0])
+        XCTAssertNotEqual(px(201 + 55 + 6, 250 - 27.5), [52, 199, 89])
+        f.move(to: CGPoint(x: 201, y: 430)); wait(0.8)
+        XCTAssertEqual(px(201 + 55 + 6, 430 - 27.5 + 6), [52, 199, 89])
+        f.up(); wait(1)
+        XCTAssertEqual(px(201, 430), [255, 255, 255])
     }
 
     private final class Ends: NSObject, UIDragInteractionDelegate, UIDropInteractionDelegate {

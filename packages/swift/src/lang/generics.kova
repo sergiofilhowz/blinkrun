@@ -124,57 +124,82 @@ fn (w: mut Program)->open_extension(decl: u32) u32 {
     }
     let around: u32 = w->generics_of(d.info)
     let record: u32 = w.node(d.node).c
-    let subject: Node = w.node(w.field(record, TY_SUBJECT))
+    let subject: u32 = w.field(record, TY_SUBJECT)
     let requirements: u32 = w.field(record, TY_WHERE)
-    let bound_args: bool = subject.kind != Nk.TypeName || subject.b != 0
-    // `extension Names`, those being an `[String]`, is one of these only.
-    var alias: u32 = 0
-    if !bound_args && around != NO_GENERICS {
-        alias = w->alias_extended(w.field(record, TY_SUBJECT), d.file)
-    }
-    if requirements == 0 && !bound_args && alias == 0 {
+    if requirements == 0 && (around == NO_GENERICS || !w->says_which(subject, d.file)) {
         w.decls[usize(decl)].generics = around
         return around
     }
     let g: u32 = w->new_generics(decl, around)
     let at = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
-    if bound_args {
-        // `extension [Int]` is `extension Array where Element == Int`
-        var args = List<u32>.new()
-        match subject.kind {
-            Nk.TypeArray, Nk.TypeOptional => {
-                if subject.b != 0 {
-                    args->push(subject.b)
-                }
-                args->push(subject.a)
-            }
-            Nk.TypeDictionary => {
-                args->push(subject.a)
-                args->push(subject.b)
-            }
-            _ => args->append(w.p.tree.items(subject.b))
-        }
-        for i, node in args {
-            let type: u32 = w->read_type(node, at)
-            if i < w.generics[usize(g)].all.len() {
-                let param: u32 = w.types->make(Kd.Param, w.generics[usize(g)].all[i], [])
-                w->require_same(g, param, type)
-            }
-        }
-    }
-    if alias != 0 {
-        let type: u32 = w->alias_type(alias)
-        let count: usize = usize(w.types.at(type).count)
-        if w.types.kind(type) == Kd.Nominal && count == w.generics[usize(g)].all.len() {
-            for i in 0..<count {
-                let param: u32 = w.types->make(Kd.Param, w.generics[usize(g)].all[i], [])
-                w->require_same(g, param, w.types.part(type, i))
-            }
-        }
-    }
+    w->bind_subject(g, subject, at)
     w->require(g, requirements, at)
     w.generics[usize(g)].ready = true
     return g
+}
+
+// Whether an extension is of some of a type only, by what it names: `[Int]`, `Names`, those being
+// an `[String]`, or `Tree<Int>.Node`.
+fn (w: mut Program)->says_which(subject: u32, file: u32) bool {
+    let n: Node = w.node(subject)
+    if n.kind != Nk.TypeName || n.b != 0 || w->alias_extended(subject, file) != 0 {
+        return true
+    }
+    return n.c != 0 && w->says_which(n.c, file)
+}
+
+// `extension [Int]` is `extension Array where Element == Int`.
+fn (w: mut Program)->bind_subject(g: u32, subject: u32, at: Where) {
+    let n: Node = w.node(subject)
+    var args = List<u32>.new()
+    match n.kind {
+        Nk.TypeArray, Nk.TypeOptional => {
+            if n.b != 0 {
+                args->push(n.b)
+            }
+            args->push(n.a)
+        }
+        Nk.TypeDictionary => {
+            args->push(n.a)
+            args->push(n.b)
+        }
+        Nk.TypeName => {
+            if n.c != 0 {
+                w->bind_subject(g, n.c, at)
+            }
+            let alias: u32 = w->alias_extended(subject, at.file)
+            if alias != 0 {
+                let type: u32 = w->alias_type(alias)
+                if w.types.kind(type) == Kd.Nominal {
+                    for i in 0..<usize(w.types.at(type).count) {
+                        w->bind_param(g, i, w.types.part(type, i))
+                    }
+                }
+                return
+            }
+            args->append(w.p.tree.items(n.b))
+        }
+        _ => {}
+    }
+    if args.len() == 0 {
+        return
+    }
+    var first: usize = 0
+    if n.kind == Nk.TypeName && n.c != 0 {
+        // Those of what it is in come before its own.
+        let of: u32 = w->generics_of(w->extended(subject, at.file))
+        first = usize(w.generics[usize(of)].count_around)
+    }
+    for i, node in args {
+        w->bind_param(g, first + i, w->read_type(node, at))
+    }
+}
+
+fn (w: mut Program)->bind_param(g: u32, i: usize, type: u32) {
+    if i < w.generics[usize(g)].all.len() {
+        let param: u32 = w.types->make(Kd.Param, w.generics[usize(g)].all[i], [])
+        w->require_same(g, param, type)
+    }
 }
 
 // The `typealias` that an extension names, if it says which ones of a type are meant: one with
@@ -191,7 +216,7 @@ fn (w: mut Program)->alias_extended(node: u32, file: u32) u32 {
         }
         found = w.nested.get(pair(outer, n.a)) ?? 0
     }
-    if found == 0 || w.decl(found).kind != Dk.Alias {
+    if found == 0 || w.decl(found).kind != Dk.Alias || w->open_alias(found) != 0 {
         return 0
     }
     let g: u32 = w->generics_of(found)
@@ -1027,6 +1052,16 @@ pub fn (w: mut Program)->member_asked(base: u32, name: u32, env: u32, asker: u32
     match b.kind {
         Kd.Nominal => {
             let by: u32 = w->torn_by(b.a, name, asker)
+            if by != 0 || !w.shared.contains(name) {
+                var file: u32 = NO_FILE
+                if by != 0 {
+                    file = w.file_for(b.a, by)
+                }
+                let apart: u32 = w->alias_for(base, name, env, file)
+                if apart != 0 {
+                    return apart
+                }
+            }
             let found: u32 = w->witness_type(b.a, name, by)
             if found == 0 {
                 return T_ERROR
@@ -1072,16 +1107,51 @@ pub fn (w: mut Program)->member_asked(base: u32, name: u32, env: u32, asker: u32
     }
 }
 
+const NO_FILE: u32 = 0xFFFFFFFF
+
+// What `name` is for this type where several extensions say it, each for some types only; 0 where
+// that isn't so. Only what can be seen from `file` is looked at, if that is one.
+fn (w: mut Program)->alias_for(base: u32, name: u32, env: u32, file: u32) u32 {
+    var type: u32 = base
+    for type != 0 && w.types.kind(type) == Kd.Nominal {
+        var at: u32 = w.nested.get(pair(w.types.at(type).a, name)) ?? 0
+        if at != 0 && w.decl(at).next == 0 {
+            return 0
+        }
+        for at != 0 {
+            let d: Decl = w.decl(at)
+            if (
+                d.kind == Dk.Alias
+                && w.is_conditional(d.parent)
+                && (file == NO_FILE || w.visible(at, file))
+                && w->place_holds(type, d.parent, env)
+            ) {
+                let list: List<u32> = w.types.list_of(type).clone()
+                let pack: u32 = w.types->make(Kd.Pack, 0, list)
+                let under: u32 = w->alias_type(at)
+                return w->substitute(under, w->generics_of(d.parent), pack, env)
+            }
+            at = d.next
+        }
+        type = w->superclass(type, env)
+    }
+    return 0
+}
+
 // What the associated type `name` of a type of ours is, in its own parameters; 0 if it has none.
 fn (w: mut Program)->witness_type(decl: u32, name: u32, by: u32) u32 {
     if by != 0 {
         let key = Asked{ type: decl, name: name, protocol: by }
         let known: ?u32 = w.shared_answers.get(key)
         if known != null {
+            w.unsure = w.unsure || known == 0
             return known
         }
         w.shared_answers->put(key, 0)
+        w.finding += 1
         let found: u32 = w->find_witness_type(decl, name, by)
+        w.finding -= 1
+        w.unsure = w.unsure && w.finding > 0
         if found == 0 {
             w.shared_answers->remove(key)
         } else {
@@ -1092,10 +1162,14 @@ fn (w: mut Program)->witness_type(decl: u32, name: u32, by: u32) u32 {
     let key: u64 = pair(decl, name)
     let known: ?u32 = w.witnesses.get(key)
     if known != null {
+        w.unsure = w.unsure || known == 0
         return known
     }
     w.witnesses->put(key, 0)
+    w.finding += 1
     let found: u32 = w->find_witness_type(decl, name, 0)
+    w.finding -= 1
+    w.unsure = w.unsure && w.finding > 0
     if found == 0 {
         w.witnesses->remove(key)
     } else {
@@ -1112,7 +1186,13 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
     }
     for head != 0 {
         match w.decl(head).kind {
-            Dk.Generic => return w->named_as_asked(decl, name, head, asker)
+            Dk.Generic => {
+                // What a sequence over time fails with is what its iterator throws, whatever a
+                // parameter of that name is.
+                if name != W_BIG_FAILURE || !w->goes_over_time(decl) {
+                    return w->named_as_asked(decl, name, head, asker)
+                }
+            }
             Dk.Alias => {
                 if w.is_conditional(w.decl(head).parent) {
                     let key = Asked{ type: decl, name: name, protocol: asker }
@@ -1183,6 +1263,13 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
         }
     }
     return 0
+}
+
+fn (w: mut Program)->goes_over_time(decl: u32) bool {
+    return (
+        w->conformance_of(decl, w.core_type(W_BIG_ASYNC_SEQUENCE)) != 0
+        || w->conformance_of(decl, w.core_type(W_BIG_ASYNC_ITERATOR_PROTOCOL)) != 0
+    )
 }
 
 // `struct Shown<Item, Body: View>: ViewModifier`, with a parameter of the name that a protocol asks
@@ -1405,7 +1492,27 @@ fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
             }
         }
     }
+    if name == W_BIG_FAILURE && protocol == w.core_type(W_BIG_ASYNC_ITERATOR_PROTOCOL) {
+        // `next()` says what it throws without being asked.
+        for one in w->members_of(decl, W_NEXT) {
+            let type: u32 = w->type_of(one)
+            if w.decl(one).kind == Dk.Function && w.types.arity(type) == 0 {
+                return w->thrown_by_type(type)
+            }
+        }
+    }
     return 0
+}
+
+// What a function of this type may throw: `Never`, where it doesn't.
+fn (w: mut Program)->thrown_by_type(type: u32) u32 {
+    if (w.types.at(type).a & FUN_THROWS) == 0 {
+        return w->core_of(W_BIG_NEVER, [])
+    }
+    if w.types.thrown(type) != 0 {
+        return w.types.thrown(type)
+    }
+    return w->any_error()
 }
 
 // Whether an extension of a protocol is for a type: what its `where` says of `Self` alone. The rest
@@ -1444,10 +1551,18 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
         ) {
             let type: u32 = w->type_of(at)
             var found: u32 = w.part_at(pattern, type, wanted)
-            if found != 0 && !w.takes_alike(pattern, type) {
+            if (
+                found == 0
+                && d.kind == Dk.Function
+                && w.types.thrown(pattern) == wanted
+                && w.types.arity(type) == w.types.arity(pattern)
+            ) {
+                found = w->thrown_by_type(type)
+            }
+            if found != 0 && !w.takes_alike(pattern, type, at) {
                 found = 0
             }
-            if found != 0 && holder == decl && !w->takes_known(decl, pattern, type, wanted) {
+            if found != 0 && !w->takes_known(decl, holder, pattern, type, wanted) {
                 found = 0
             }
             if found != 0 && found != T_ERROR {
@@ -1466,8 +1581,9 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
     return 0
 }
 
-// `Range<Index>` isn't what takes an `Int`, and a `RangeSet<Index>` isn't a `Range<Index>`.
-fn (w: Program).takes_alike(pattern: u32, type: u32) bool {
+// `Range<Index>` isn't what takes an `Int` or a `Base.Index`, and a `RangeSet<Index>` isn't a
+// `Range<Index>`.
+fn (w: Program).takes_alike(pattern: u32, type: u32, decl: u32) bool {
     if w.types.kind(pattern) != Kd.Function {
         return true
     }
@@ -1477,13 +1593,26 @@ fn (w: Program).takes_alike(pattern: u32, type: u32) bool {
         if asked.kind == Kd.Nominal && given.kind == Kd.Nominal && given.a != asked.a {
             return false
         }
+        if (
+            asked.kind == Kd.Nominal
+            && (given.kind == Kd.Param || given.kind == Kd.Member)
+            && !w.has_params_of(w.types.param(type, i), decl)
+        ) {
+            return false
+        }
     }
     return true
 }
 
 // Whether a function takes what is known of the other associated types: of two `subscript`s, the
 // one that takes an `Index` says what the `Element` is.
-fn (w: mut Program)->takes_known(decl: u32, pattern: u32, type: u32, wanted: u32) bool {
+fn (w: mut Program)->takes_known(
+    decl: u32,
+    holder: u32,
+    pattern: u32,
+    type: u32,
+    wanted: u32,
+) bool {
     if w.types.kind(pattern) != Kd.Function {
         return true
     }
@@ -1499,7 +1628,16 @@ fn (w: mut Program)->takes_known(decl: u32, pattern: u32, type: u32, wanted: u32
         let more: u32 = w.types.part(asked, 0)
         let by: u32 = w->torn_by(decl, more, w.types.at(w.types.at(asked).a).a)
         let known: u32 = w->witness_type(decl, more, by)
-        if known != 0 && known != T_ERROR && known != w.types.param(type, i) {
+        if known == 0 || known == T_ERROR {
+            continue
+        }
+        var given: u32 = w.types.param(type, i)
+        if holder != decl {
+            let own_id: u32 = w->own_type(decl)
+            let self: u32 = w.types->make(Kd.Pack, 0, [own_id])
+            given = w->substitute(given, w->generics_of(holder), self, w->generics_of(decl))
+        }
+        if known != given {
             return false
         }
     }
@@ -1582,7 +1720,7 @@ pub fn (w: Program).mentions(type: u32, part: u32) bool {
             }
         }
         Kd.Function => {
-            if w.mentions(w.types.result(type), part) {
+            if w.mentions(w.types.result(type), part) || w.types.thrown(type) == part {
                 return true
             }
             for i in 0..<w.types.arity(type) {

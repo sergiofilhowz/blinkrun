@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Runs the tests of the packages in `SUITES.md` and compares how many pass with what is written there.
+#
+#   tools/suites.sh [name...]        IOS=<binary>, by default the one that packages/ios builds for release;
+#                                    SUITES=<folder>, where the packages are fetched to; OUT=<folder>;
+#                                    JOBS=<how many at once>, by default 4; LIMIT=<seconds for a package>
+set -u
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+ios=${IOS:-../ios/kova-out/release/ios}
+from=${SUITES:-$HOME/.cache/blinkrun/ios/suites}
+out=${OUT:-$(mktemp -d)}
+mkdir -p "$from" "$out"
+bad=0
+count=0
+while IFS='|' read -r _ package version tests pass fail _; do
+    name=$(sed 's/.*\[\(.*\)\].*/\1/' <<<"$package")
+    url=$(sed 's/.*(\(.*\)).*/\1/' <<<"$package")
+    version=${version// /}
+    if [ $# -gt 0 ] && [[ " $* " != *" $name "* ]]; then continue; fi
+    count=$((count + 1))
+    folder=$from/$name-$version
+    if [ ! -d "$folder" ]; then
+        git clone -q -c advice.detachedHead=false --depth 1 --branch "$version" "$url.git" "$folder" || exit 1
+    fi
+    timeout -k 5 "${LIMIT:-900}" "$ios" test "$folder" -j "${JOBS:-4}" --output "$out/$name" >"$out/$name.log" 2>&1 </dev/null
+    passed=$(sed -n 's/^  \([0-9]*\) passed (.*/\1/p' "$out/$name.log" | tail -1)
+    failed=$(sed -n 's/^  \([0-9]*\) failed, by reason:/\1/p' "$out/$name.log" | tail -1)
+    all=$(sed -n 's/^Running \([0-9]*\) tests.*/\1/p' "$out/$name.log" | head -1)
+    now="${all:-0} tests, ${passed:-0} pass, ${failed:-0} fail"
+    kept="${tests// /} tests, ${pass// /} pass, ${fail// /} fail"
+    if [ "$now" = "$kept" ]; then
+        echo "$name $version: $now"
+    else
+        bad=$((bad + 1))
+        echo "$name $version: $now; $kept is written down ($out/$name.log)"
+    fi
+done < <(grep '^| \[' SUITES.md)
+echo "$count packages, $bad differ"
+[ "$bad" -eq 0 ]

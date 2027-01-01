@@ -133,7 +133,7 @@ private struct Disclosing: View {
     private func parts(_ on: Binding<Bool>) -> some View {
         Group {
             let what = HStack { label; Spacer(minLength: 0); Chevron(open: on.wrappedValue, black: true) }.contentShape(Rectangle())
-            if rows { Button(action: { on.wrappedValue.toggle() }) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: { on.wrappedValue.toggle() }) { what.padding(.vertical, 4) } }
+            if rows { Button(action: { on.wrappedValue.toggle() }) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: { on.wrappedValue.toggle() }) { what.padding(.vertical, 4).kept("opens") } }
             if on.wrappedValue { if rows { content().padding(.leading, 20) } else { VStack { content() } } }
         }
     }
@@ -180,8 +180,8 @@ extension Slider: Made {
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
                 .kept("along", CGFloat(part))
-                // In a row it takes less room than it is high.
-                .padding(.vertical, n.inList ? -4.5 : 0)
+                // In a row of a list it takes less room than it is high, and in a form it doesn't.
+                .padding(.vertical, n.inList && n.env.told["inForm"] == nil ? -4.5 : 0)
             if let most { most }
         }
     }

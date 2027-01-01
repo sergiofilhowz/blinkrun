@@ -312,18 +312,22 @@ extension UIApplication {
     open var rootViewController: UIViewController? {
         didSet {
             guard oldValue !== rootViewController else { return }
-            if let oldValue { oldValue.disappear(); oldValue.viewIfLoaded?.removeFromSuperview() }
-            guard let root = rootViewController else { return }
-            root.view.frame = bounds
-            root.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            addSubview(root.view)
-            if !isHidden { root.appear() }
+            let left = oldValue?.parts(false)
+            func swap() {
+                oldValue?.viewIfLoaded?.removeFromSuperview()
+                guard let v = rootViewController?.view else { return }
+                v.frame = bounds
+                v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                addSubview(v)
+            }
+            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); there() } else { swap(); left?() }
         }
     }
     open override var isHidden: Bool {
         didSet {
             guard oldValue != isHidden else { return }
-            isHidden ? rootViewController?.disappear() : rootViewController?.appear()
+            // A window that hides tells its controllers nothing, and neither does one that shows again.
+            if !isHidden { rootViewController?.appear() }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.layoutIfNeeded() } }
             setNeedsLayout()

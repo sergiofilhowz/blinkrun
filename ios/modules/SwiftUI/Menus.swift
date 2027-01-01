@@ -18,7 +18,7 @@ extension Node {
     func open(_ content: any View, fixed: Bool = false, held: (() -> Box?)? = nil) {
         guard let h = host, let me = self as? any Growing ?? ups().lazy.compactMap({ $0 as? any Growing }).first(where: { _ in true }) else { return }
         var e = env
-        for name in ["inList", "inBar", "largeTitle", "drawer", "onGlass", "buttonStyle", "foregroundStyle", "labelStyle", "font"] { e[told: name] = nil }
+        for name in ["inList", "inForm", "inBar", "largeTitle", "drawer", "onGlass", "buttonStyle", "foregroundStyle", "labelStyle", "font"] { e[told: name] = nil }
         e[told: "inMenu"] = [true]
         // Growing something under it makes its boxes anew, which are nowhere yet.
         var at = held?().map { b in b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame } ?? reach(in: h.view)
@@ -34,6 +34,17 @@ extension Node {
             if let r = held() as? RowBox { r.face(pen, first: true, last: true, lined: false) } else { held()?.write(pen) }
         } }
         Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed, margin: low ? 28 : 16, lift: lift, lifted: held.map { f in { f()?.spoken() ?? [] } }) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }
+    }
+}
+extension Marked {
+    /// Opens the menu that it gives. In a list it is the whole row that is held.
+    func menuOpens(_ row: RowBox?) -> () -> Void {
+        let own = values[0] as! any View
+        if values.count > 1 { unready("the preview of a menu that an app makes") as Void }
+        return { [weak self, weak list = row?.node as? ListNode, key = row?.key] in
+            guard let n = self?.node else { return }
+            n.open(own, held: { [weak n] in key == nil ? n?.boxes.first : list?.rows.first { $0.key == key } })
+        }
     }
 }
 @MainActor enum MenuReader {

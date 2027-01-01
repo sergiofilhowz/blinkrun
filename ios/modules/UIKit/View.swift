@@ -258,7 +258,7 @@ import CoreGraphics
     /// Where that line is: at a part of its height, and so much further down. `wide`: how wide words are that break.
     func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (last ? 1 : 0, 0) }
     /// How high it is depends on how wide.
-    var wraps: Bool { false }
+    var wrapsWords: Bool { false }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
     /// Its first corner stays where it is, or its middle if it is turned or larger than it is.
     open func sizeToFit() { guard transform == .identity else { bounds.size = sizeThatFits(bounds.size); return }; let at = frame.origin; bounds.size = sizeThatFits(bounds.size); let now = frame.origin; if now != at { center = CGPoint(x: center.x + at.x - now.x, y: center.y + at.y - now.y) } }
@@ -555,7 +555,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     /// How wide it is to be while constraints are worked out; 0 as wide as its words.
     var given: CGFloat?
     open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : given ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
-    override var wraps: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
+    override var wrapsWords: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
         // The first line stands by the top of the label and the last one by its bottom, whatever more room there is; each on a whole px.
         let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font), px = max(1, traitCollection.displayScale)

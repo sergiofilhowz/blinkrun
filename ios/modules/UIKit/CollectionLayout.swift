@@ -198,6 +198,7 @@ struct AisleShape {
     /// Where it begins: the group nearest to the start stands in the middle, where groups do that.
     var first: CGFloat {
         guard behavior == .groupPagingCentered, groups.count > 1 else { return -insets.left }
+        var groups = groups
         let i = groups.row(at: max(0, insets.left)), a = groups.y(i) - insets.left
         return i + 1 < groups.count && abs(groups.y(i + 1) - insets.left) < abs(a) ? groups.y(i + 1) - insets.left : a
     }

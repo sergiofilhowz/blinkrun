@@ -614,6 +614,7 @@ extension UITextFieldDelegate {
     func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
     @_spi(Modules) public var vibrance: CGFloat?
     var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
+    override open var part: AskedPart? { clears ? AskedPart(nil, [AskedPiece(self, .button, "Clear text", clearButtonRect(forBounds: bounds))]) : super.part }
     /// The room of the words, between what stands beside them.
     func inner(_ r: CGRect) -> CGRect {
         let side: CGFloat = switch borderStyle { case .none: 0; case .line: 2; case .bezel, .roundedRect: 7 }

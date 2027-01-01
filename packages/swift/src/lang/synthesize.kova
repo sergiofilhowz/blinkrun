@@ -28,6 +28,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
         match w.decl(c.protocol).name {
             W_BIG_EQUATABLE => text = w.equal_text(decl)
             W_BIG_HASHABLE => text = w.hash_text(decl)
+            W_BIG_COMPARABLE => text = w.less_text(decl)
             W_BIG_RAW_REPRESENTABLE => text = w.raw_text(decl)
             W_BIG_CASE_ITERABLE => text = w.cases_text(decl)
             W_BIG_CODING_KEY => text = w.key_text(decl)
@@ -42,10 +43,12 @@ fn (w: mut Program)->synthesize(decl: u32) {
         if (
             (name == W_BIG_EQUATABLE && w->all_have(decl, W_OP_EQUAL))
             || (name == W_BIG_HASHABLE && w->all_have(decl, W_HASH))
+            || (name == W_BIG_COMPARABLE && w->all_have(decl, W_OP_LESS))
         ) {
             continue
         }
         w->add_text(c.place, decl, text)
+        w.derived->add(pair(decl, c.protocol))
     }
 }
 
@@ -405,7 +408,13 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
     }
     for one in w->members_of(found, W_INIT) {
         w->type_of(one)
-        if w.decl(one).count == 0 {
+        let d: Decl = w.decl(one)
+        if d.count != 0 {
+            continue
+        }
+        // What an extension adds isn't asked:
+        // `extension State where Value: ExpressibleByNilLiteral`.
+        if w.decl(d.parent).kind != Dk.Extension {
             return true
         }
     }
@@ -454,7 +463,11 @@ fn (w: Program).has_own_init(decl: u32) bool {
     let list: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
     for x in w.p.tree.items(list) {
         if w.node(x).kind == Nk.Init {
-            return true
+            // A class that has nothing but `convenience init` has an `init()` for them.
+            let mods: u32 = w.node(x).b
+            if !w.decl(decl).kind.is_class() || (w.flags_of(mods) & D_CONVENIENCE) == 0 {
+                return true
+            }
         }
     }
     return false
@@ -466,6 +479,11 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
     if d.kind.is_class() {
         if w.nominals[info].superclass != 0 {
             return
+        }
+        for one in w.nominals[info].fields.clone() {
+            if !w->starts_alone(one) {
+                return
+            }
         }
         w->declare_init(decl, file, 0, 1)
         return
@@ -483,7 +501,7 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
         if (f.flags & D_LAZY) != 0 {
             continue
         }
-        let has: bool = w.has_value(one) || w->wraps_nothing(one)
+        let has: bool = w->starts_alone(one)
         if !has {
             all = false
         }
@@ -503,7 +521,8 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
     }
     if access != 0 && apart && more {
         w->declare_init(decl, file, 0, 2)
-    } else if all && (!some || access != 0) {
+    }
+    if all {
         w->declare_init(decl, file, 0, 1)
     }
 }
@@ -521,12 +540,26 @@ pub fn (w: Program).has_value(field: u32) bool {
     if (f.flags & D_LET) != 0 {
         return false
     }
+    return w.says_optional(bind)
+}
+
+fn (w: Program).says_optional(bind: Node) bool {
     let pattern: Node = w.node(bind.a)
     if pattern.kind == Nk.PatternTyped {
         let kind: Nk = w.node(pattern.b).kind
         return kind == Nk.TypeOptional || kind == Nk.TypeForced
     }
     return false
+}
+
+// Whether an object can be made without anyone giving this field a value: `@Wrapper var x: Int?` is
+// made with `nil`.
+fn (w: mut Program)->starts_alone(field: u32) bool {
+    let f: Decl = w.decl(field)
+    if (f.flags & D_LAZY) != 0 || w.has_value(field) || w->wraps_nothing(field) {
+        return true
+    }
+    return (f.flags & D_WRAPPED) != 0 && w.says_optional(w.node(f.node))
 }
 
 // `count` is 1 for the one that takes nothing, 2 for the one that leaves out what is private.
@@ -571,8 +604,10 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
                 value = VALUE_OWN
             }
             let storage: u32 = w->type_of(f.info)
-            // `@State var x: Int` is given an `Int`, `@Binding var x: Int` a `Binding<Int>`.
-            if !w->wraps_value(storage) {
+            // `@State var x: Int` is given an `Int`, `@Binding var x: Int` a `Binding<Int>`. So is
+            // one that is made already, by what stands in its brackets or by its `init()`.
+            let made: bool = bind.b == 0 && (attribute.b != 0 || w->wraps_nothing(one))
+            if made || !w->wraps_value(storage) {
                 type = storage
             }
             if value == 0 && (w.wrappers.get(f.info) ?? 0) != 0 {
@@ -651,12 +686,13 @@ fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
     var at: u32 = w.members.get(pair(decl, name)) ?? 0
     for at != 0 {
         let d: Decl = w.decl(at)
-        if d.kind == Dk.Var || first == 0 {
+        if first == 0 {
             return true
         }
         let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
         if (
-            (d.flags & D_SYNTHETIC) == 0
+            (d.kind == Dk.Function || d.kind == Dk.Init)
+            && (d.flags & D_SYNTHETIC) == 0
             && w.p.tree.count(list) > 0
             && w.node(w.p.tree.item(list, 0)).a == first
         ) {
@@ -667,8 +703,48 @@ fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
     return false
 }
 
+// Whether a type has an operator for two of its own, in it or beside it. `X == Int` is another one.
+fn (w: Program).has_for_two(decl: u32, name: u32) bool {
+    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    for at != 0 {
+        if w.takes_two(at, decl) {
+            return true
+        }
+        at = w.decl(at).next
+    }
+    for one in w.globals_beside(decl, name) {
+        if w.takes_two(one, decl) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).takes_two(one: u32, decl: u32) bool {
+    let d: Decl = w.decl(one)
+    if d.kind != Dk.Function || d.node == 0 {
+        return false
+    }
+    let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+    if w.p.tree.count(list) != 2 {
+        return false
+    }
+    let a: Node = w.node(w.field(w.node(w.p.tree.item(list, 0)).c, PA_TYPE))
+    let b: Node = w.node(w.field(w.node(w.p.tree.item(list, 1)).c, PA_TYPE))
+    if w.is_name_of(a, decl) && w.is_name_of(b, decl) {
+        return true
+    }
+    // By another name of it
+    let x: String = w.p.src[usize(a.at)..<usize(a.end)]
+    return d.parent != 0 && x == w.p.src[usize(b.at)..<usize(b.end)]
+}
+
+fn (w: Program).is_name_of(type: Node, decl: u32) bool {
+    return type.kind == Nk.TypeName && (type.a == W_BIG_SELF || type.a == w.decl(decl).name)
+}
+
 fn (w: Program).equal_text(decl: u32) String {
-    if (w.members.get(pair(decl, W_OP_EQUAL)) ?? 0) != 0 || w.decl(decl).kind.is_class() {
+    if w.has_for_two(decl, W_OP_EQUAL) || w.decl(decl).kind.is_class() {
         return ""
     }
     var out = "static func == (a: Self, b: Self) -> Swift.Bool {\n"
@@ -708,19 +784,71 @@ fn (w: Program).equal_text(decl: u32) String {
         return out
     }
     for one in w.nominal(decl).fields {
-        let name: String = w.name_of(w.decl(one).name)
+        let name: String = w.kept_name(one)
         out->append("if !(a.`${name}` == b.`${name}`) { return false }\n")
     }
     out->append("return true\n}")
     return out
 }
 
+// What a field is kept in: for `@Wrapper var x` that is `_x`.
+fn (w: Program).kept_name(field: u32) String {
+    let name: String = w.name_of(w.decl(field).name).clone()
+    if (w.decl(field).flags & D_WRAPPED) != 0 {
+        return "_${name}"
+    }
+    return name
+}
+
+// The cases of an enum without raw values are in the order that they are written in, and two of the
+// same case in that of what they hold.
+fn (w: Program).less_text(decl: u32) String {
+    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 || w.has_for_two(decl, W_OP_LESS) {
+        return ""
+    }
+    if !w.has_payload(decl) {
+        return "static func < (a: Self, b: Self) -> Swift.Bool { return Swift._tag(a) < Swift._tag(b) }"
+    }
+    var out = "static func < (a: Self, b: Self) -> Swift.Bool {\n"
+    var places = ""
+    out->append("switch (a, b) {\n")
+    for i, one in w.nominal(decl).cases {
+        let count: usize = w.p.tree.count(w.node(w.decl(one).node).b)
+        let name: String = w.name_of(w.decl(one).name)
+        places->append("case .`${name}`: return ${i}\n")
+        if count == 0 {
+            continue
+        }
+        var left = ""
+        var right = ""
+        for k in 0..<count {
+            if k > 0 {
+                left->append(", ")
+                right->append(", ")
+            }
+            left->append("let p${k}")
+            right->append("let q${k}")
+        }
+        out->append("case (.`${name}`(${left}), .`${name}`(${right})):\n")
+        for k in 0..<(count - 1) {
+            out->append("if !(p${k} == q${k}) { return p${k} < q${k} }\n")
+        }
+        out->append("return p${count - 1} < q${count - 1}\n")
+    }
+    out->append("default:\nfunc place(_ x: Self) -> Swift.Int {\nswitch x {\n${places}}\n}\n")
+    out->append("return place(a) < place(b)\n}\n}")
+    return out
+}
+
 fn (w: Program).hash_text(decl: u32) String {
-    if (
-        w.member_is(decl, W_HASH, W_INTO)
-        || w.member_is(decl, W_HASH_VALUE, 0)
-        || w.decl(decl).kind.is_class()
-    ) {
+    if w.member_is(decl, W_HASH, W_INTO) {
+        return ""
+    }
+    if w.member_is(decl, W_HASH_VALUE, 0) {
+        // As it was done before there was a `Hasher`
+        return "func hash(into hasher: inout Swift.Hasher) { hasher.combine(self.hashValue) }"
+    }
+    if w.decl(decl).kind.is_class() {
         return ""
     }
     var out = "func hash(into hasher: inout Swift.Hasher) {\n"
@@ -752,7 +880,7 @@ fn (w: Program).hash_text(decl: u32) String {
         return out
     }
     for one in w.nominal(decl).fields {
-        out->append("hasher.combine(self.`${w.name_of(w.decl(one).name)}`)\n")
+        out->append("hasher.combine(self.`${w.kept_name(one)}`)\n")
     }
     out->append("}")
     return out
@@ -829,7 +957,7 @@ fn (w: Program).raw_text(decl: u32) String {
 }
 
 fn (w: Program).cases_text(decl: u32) String {
-    if w.decl(decl).kind != Dk.Enum || w.member_is(decl, W_ALL_CASES, 0) {
+    if w.decl(decl).kind != Dk.Enum || w.member_is(decl, W_ALL_CASES, 0) || w.has_payload(decl) {
         return ""
     }
     var out = "static var allCases: [Self] { return ["
@@ -976,7 +1104,9 @@ fn (w: mut Program)->encode_text(decl: u32) String {
         if field == 0 {
             continue
         }
-        if w->is_optional_field(field) {
+        if (w.decl(field).flags & D_WRAPPED) != 0 {
+            out->append("try c.encode(self.`_${name}`, forKey: .`${name}`)\n")
+        } else if w->is_optional_field(field) {
             out->append("try c.encodeIfPresent(self.`${name}`, forKey: .`${name}`)\n")
         } else {
             out->append("try c.encode(self.`${name}`, forKey: .`${name}`)\n")
@@ -1046,7 +1176,9 @@ fn (w: mut Program)->decode_text(decl: u32) String {
         if (w.decl(field).flags & D_LET) != 0 && w.node(w.decl(field).node).b != 0 {
             continue
         }
-        if w->is_optional_field(field) {
+        if (w.decl(field).flags & D_WRAPPED) != 0 {
+            out->append("self.`_${name}` = try c._decode(.`${name}`)\n")
+        } else if w->is_optional_field(field) {
             out->append("self.`${name}` = try c._decodeIfPresent(.`${name}`)\n")
         } else {
             out->append("self.`${name}` = try c._decode(.`${name}`)\n")
