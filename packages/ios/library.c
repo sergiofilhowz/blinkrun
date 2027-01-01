@@ -1262,6 +1262,9 @@ static const uint8_t lib_Swift_Range_swift[] = {
 static const uint8_t lib_Swift_RangeSets_swift[] = {
 #embed "../../ios/lib/Swift/RangeSets.swift"
 };
+static const uint8_t lib_Swift_ScalarNames_swift[] = {
+#embed "../../ios/lib/Swift/ScalarNames.swift"
+};
 static const uint8_t lib_Swift_Sequence_swift[] = {
 #embed "../../ios/lib/Swift/Sequence.swift"
 };
@@ -2807,6 +2810,7 @@ static const struct {
     {"lib/Swift/Pointers.swift", lib_Swift_Pointers_swift, sizeof lib_Swift_Pointers_swift},
     {"lib/Swift/Range.swift", lib_Swift_Range_swift, sizeof lib_Swift_Range_swift},
     {"lib/Swift/RangeSets.swift", lib_Swift_RangeSets_swift, sizeof lib_Swift_RangeSets_swift},
+    {"lib/Swift/ScalarNames.swift", lib_Swift_ScalarNames_swift, sizeof lib_Swift_ScalarNames_swift},
     {"lib/Swift/Sequence.swift", lib_Swift_Sequence_swift, sizeof lib_Swift_Sequence_swift},
     {"lib/Swift/Span.swift", lib_Swift_Span_swift, sizeof lib_Swift_Span_swift},
     {"lib/Swift/String.swift", lib_Swift_String_swift, sizeof lib_Swift_String_swift},
