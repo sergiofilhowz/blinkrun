@@ -26,6 +26,8 @@ import Foundation
 /// The classes with tests that there are.
 @MainActor enum Tests {
     static var all: [XCTSuite] = [], byKind: [ObjectIdentifier: Int] = [:], module = ""
+    /// There are other bundles, which may have classes that are called the same.
+    static var several = false
     static func add(_ s: XCTSuite) { byKind[ObjectIdentifier(s.kind)] = all.count; all.append(s) }
     static func of(_ k: XCTestCase.Type) -> XCTSuite? { byKind[ObjectIdentifier(k)].map { all[$0] } }
     /// The name of a method without what Objective-C adds for one that throws or is waited for
@@ -284,7 +286,7 @@ public enum _TestReport {
     _TestReport.tell("open")
     // Those of one bundle have a process for themselves.
     let module = modules.first { $0.name == around["BLINKRUN_TESTS"] } ?? modules[0], groups = module.groups(), center = XCTestObservationCenter.shared
-    Tests.module = module.name
+    (Tests.module, Tests.several) = (module.name, modules.count > 1)
     _testBundle = Bundle.ofModule[module.name].flatMap { Bundle(path: $0) } ?? .main
     for g in groups { if let s = g.suite { Tests.add(s) } }
     // Made before all, and kept: it is where who wants to hear of the tests begins to.

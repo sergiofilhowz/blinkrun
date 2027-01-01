@@ -87,11 +87,15 @@ extension XCTAttachment {
     func keep() {
         guard let to = ProcessInfo.processInfo.environment["BLINKRUN_ATTACHMENTS"], let me = Going.now, let payload else { return }
         let end = ["public.png": "png", "public.jpeg": "jpg", "public.plain-text": "txt", "com.apple.property-list": "plist", "public.json": "json", "public.zip-archive": "zip"][uniformTypeIdentifier] ?? "data"
-        let folder = URL(fileURLWithPath: to).appendingPathComponent(MainActor.assumeIsolated { Tests.name(me.test) }.replacingOccurrences(of: "/", with: "."))
+        let folder = URL(fileURLWithPath: to).appendingPathComponent(MainActor.assumeIsolated { (Tests.several ? Tests.module + "." : "") + Tests.name(me.test) }.replacingOccurrences(of: "/", with: "."))
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var called = (name ?? "Attachment").replacingOccurrences(of: "/", with: "-")
         if called.hasSuffix(".\(end)") { called.removeLast(end.count + 1) }
-        let file = folder.appendingPathComponent("\(me.kept.count + 1) \(called).\(end)")
+        // A test may be run again, and the files of both stay.
+        var n = me.kept.count + 1
+        func place() -> URL { folder.appendingPathComponent("\(n) \(called).\(end)") }
+        while FileManager.default.fileExists(atPath: place().path) { n += 1 }
+        let file = place()
         if (try? payload.write(to: file)) != nil { me.kept.append((file, lifetime == .keepAlways)) }
     }
 }
