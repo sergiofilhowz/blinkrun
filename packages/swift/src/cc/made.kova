@@ -63,7 +63,14 @@ struct Home {
 
 // C asks for no more of these than a place to stop.
 fn no_stubs(trap: u64) code::Stubs {
-    return code::Stubs{ trap: trap, release: 0, dispatch: 0, current_at: 0, main_at: 0 }
+    return code::Stubs{
+        trap: trap,
+        release: 0,
+        dispatch: 0,
+        current_at: 0,
+        main_at: 0,
+        actor_at: 0,
+    }
 }
 
 fn Made.new() Made {

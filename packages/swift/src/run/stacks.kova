@@ -25,6 +25,8 @@ struct Stack {
     ended: bool,
     // Which of all the stacks there have been
     serial: u64,
+    uncut: u64,
+    actor: u64,
 }
 
 struct Alarm {
@@ -70,6 +72,8 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
                 woken: false,
                 ended: false,
                 serial: 0,
+                uncut: 0,
+                actor: 0,
             },
         )
         id = u32(r.stacks.len())
@@ -79,6 +83,8 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
     r.stacks[i].pointer = r.ways.new_stack(top, r.begin, at, held)
     r.stacks[i].room = said
     r.stacks[i].job = 0
+    r.stacks[i].uncut = 0
+    r.stacks[i].actor = 0
     r.stacks[i].parked = false
     r.stacks[i].woken = false
     r.stacks[i].ended = false
@@ -87,10 +93,13 @@ fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
     return id
 }
 
-fn (r: Runner).go_to(id: u32) {
+fn (r: mut Runner)->go_to(id: u32) {
+    r.switches += 1
     let s: Stack = r.stacks[usize(id) - 1]
     set_kept(TASK_STACK, s.pointer)
     set_kept(JOB, s.job)
+    set_kept(UNCUT, s.uncut)
+    set_kept(ACTOR, s.actor)
     set_kept(CURRENT, u64(id))
     set_kept(SERIAL, s.serial)
     set_kept(WATCHED, s.at)
@@ -148,9 +157,13 @@ fn (r: Runner).room_of(serial: u64) u64 {
 
 const PROCESS: u64 = 39
 
-// A program with code of its own in C, and with more than one stack, has them take turns.
+// Said with an address where the program was stopped for a turn: see `c.h`.
+const AT_A_STOP: u64 = 1 << 63
+
+// A program with more than one stack, and with code of its own that isn't the library's, has them
+// take turns.
 fn (r: mut Runner)->mind_turns() {
-    if r.stacks.len() < 2 || !r.own_c {
+    if r.stacks.len() < 2 || (!r.own_c && r.turns.len() == 0) {
         return
     }
     // A process that was made out of another one has no clock yet.
@@ -162,23 +175,84 @@ fn (r: mut Runner)->mind_turns() {
     raw::take_turns(r.code_from, r.end, r.m.runtime.get("c.turn") ?? 0)
 }
 
-// A stack has worked for a while, and is at this instruction: if that is in the program's own C,
-// where nothing of the library is half done, it lets those go on that can.
-fn (r: mut Runner)->take_turn(at: u64, io: std::Io) !std::IoError {
-    let k: ?usize = r.made_at(at)
-    if k == null {
-        return
+// How much of the stack is looked at for functions that are being called
+const LOOKED_AT: u64 = 128 << 10
+
+// The main stack gives way only where it has gone on for so long: 2 ms each.
+const MAIN_TURNS: u32 = 10
+
+// A stack has worked for a while, and is at this instruction. In the program's own C nothing of the
+// library is half done, and those go on that can. In Swift that is so only at some places: the
+// functions that are being called are stopped where they come to the next one.
+fn (r: mut Runner)->take_turn(said: u64, io: std::Io) !std::IoError {
+    let at: u64 = said & ~AT_A_STOP
+    var now: bool = at != said
+    if !now {
+        if r.turn_of == r.switches {
+            r.turn_ticks += 1
+        } else {
+            r.turn_of = r.switches
+            r.turn_ticks = 1
+        }
+        let k: ?usize = r.made_at(at)
+        if k == null {
+            return
+        }
+        let id: u32 = r.made[k].id
+        now = (id & IN_C) != 0 && !r.m.w.c.is_of_library(id & ~IN_C)
     }
-    let id: u32 = r.made[k].id
-    if (id & IN_C) == 0 || r.m.w.c.is_of_library(id & ~IN_C) {
+    if kept(UNCUT) != 0 || (kept(CURRENT) == 1 && !r.own_c && r.turn_ticks < MAIN_TURNS) {
         return
     }
     r->ring()
     r->look_soon()
-    if r.first < r.ready.len() {
+    if r.first == r.ready.len() {
+        return
+    }
+    if now {
         r.ready->push(u32(kept(CURRENT)))
         try r->go_on(io)
+    } else {
+        r.stop_soon()
     }
+}
+
+fn (r: Runner).stop_soon() {
+    raw::clear_stops()
+    let me: usize = usize(kept(CURRENT)) - 1
+    let end: u64 = math::min(r.stacks[me].at + r.stacks[me].bytes, kept(TASK_STACK) + LOOKED_AT)
+    var at: u64 = (kept(TASK_STACK) + 7) & ~u64(7)
+    for at < end {
+        let x: u64 = raw::get64(at)
+        at += 8
+        if x < r.code_from || x >= r.next {
+            continue
+        }
+        let k: ?usize = r.made_at(x)
+        if k == null {
+            continue
+        }
+        var i: usize = r.turn_after(r.made[k].at)
+        for i < r.turns.len() && r.turns[i] < r.made[k].end {
+            raw::stop_at(r.turns[i])
+            i += 1
+        }
+    }
+}
+
+// The first place for a turn from an address on
+fn (r: Runner).turn_after(at: u64) usize {
+    var low: usize = 0
+    var high: usize = r.turns.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if r.turns[middle] < at {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return low
 }
 
 // The one time that a stack is to be woken at; 0: at none.
@@ -206,6 +280,8 @@ fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
     let me: usize = usize(kept(CURRENT)) - 1
     r.stacks[me].pointer = kept(TASK_STACK)
     r.stacks[me].job = kept(JOB)
+    r.stacks[me].uncut = kept(UNCUT)
+    r.stacks[me].actor = kept(ACTOR)
     for {
         r->ring()
         if r.first < r.ready.len() {
@@ -216,7 +292,7 @@ fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
                 r.ready->clear()
                 r.first = 0
             }
-            r.go_to(id)
+            r->go_to(id)
             return
         }
         try r->flush(io)

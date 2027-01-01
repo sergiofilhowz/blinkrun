@@ -33,10 +33,13 @@ pub struct Options {
     pub parameters: List<String> = List<String>.new(),
     // What errors call the first line of the text: 0 for a text with a line of ours before it.
     pub first_line: u32 = 1,
+    // Errors stand where JavaScriptCore has them, and mistakes are told in its words: see
+    // webkit.kova.
+    pub webkit: bool = false,
 }
 
-// Why a text is no program. `message` is V8's, without `SyntaxError: ` before it; `line` and
-// `column` count from 1, columns in UTF-16 units.
+// Why a text is no program. `message` is V8's, or JavaScriptCore's, without `SyntaxError: ` before
+// it; `line` and `column` count from 1, columns in UTF-16 units.
 pub struct SyntaxError implements std::Error, std::Equality {
     pub message: String,
     pub line: u32,

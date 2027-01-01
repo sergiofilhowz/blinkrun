@@ -183,10 +183,12 @@ private func hook(_ name: String) -> UnsafeMutableRawPointer {
     memset(made, 0, 16)
     hooks[name] = made
     if name == "swift_task_enqueueGlobal_hook" { _setPoolHook(made) }
+    if name == "malloc_logger" { _native_tell_blocks(Int(bitPattern: made)) }
     return made
 }
 public func dlsym(_ from: UnsafeMutableRawPointer!, _ name: String) -> UnsafeMutableRawPointer! {
-    if from == wholeProgram, name.hasPrefix("swift_task_enqueue"), name.hasSuffix("_hook") { return hook(name) }
+    let whole = from == wholeProgram || from == UnsafeMutableRawPointer(bitPattern: -2)
+    if whole, name == "malloc_logger" || name.hasPrefix("swift_task_enqueue") && name.hasSuffix("_hook") { return hook(name) }
     guard let from, from == accessibility else { return nil }
     let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }
     return name == "_AXSAutomationEnabled" ? unsafeBitCast(get, to: UnsafeMutableRawPointer.self) : name == "_AXSSetAutomationEnabled" ? unsafeBitCast(put, to: UnsafeMutableRawPointer.self) : nil

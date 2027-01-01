@@ -1,0 +1,722 @@
+import jsvm::syntax
+import std
+
+// Errors as JavaScriptCore has them, for an embedder that stands for it: its words, the columns it
+// counts to, `line`, `column` and `sourceURL`, and its form of `stack`. A `Vm` speaks as V8 does
+// until `speak_webkit`; only what throws asks which of the two it is.
+
+pub fn (vm: Vm).is_webkit() bool {
+    return vm.webkit
+}
+
+// From now on the realm that runs has JavaScriptCore's errors. Comes after its built-ins are there,
+// and for each realm.
+pub fn (vm: mut Vm)->speak_webkit() {
+    if !vm.webkit {
+        vm.webkit = true
+        vm.display_name = vm->pinned_atom("displayName")
+        vm.webkit_natives = vm->add_native(Vm.look_at_error)
+        vm->add_native(Vm.change_error)
+    }
+    for i in 0..<ERROR_NAMES.len() {
+        let which: Value = Value.int(i32(i))
+        let get: u32 = vm->new_native(vm.webkit_natives, A_EMPTY, 0, which, 0)
+        let set: u32 = vm->new_native(vm.webkit_natives + 1, A_EMPTY, 1, which, 0)
+        vm.error_access[i] = vm->new_accessor(Value.object_at(get), Value.object_at(set))
+    }
+    let error: Value = vm.intrinsic(Intrinsic.ErrorConstructor)
+    vm->put_property(error.cell(), Key.atom(A_STACK_TRACE_LIMIT), Value.int(100).bits, PLAIN)
+}
+
+// ---- what an error has of its own ----
+
+const ERROR_NAMES: [4]String = ["line", "column", "sourceURL", "stack"]
+
+// The first frame of a trace that is the page's, as its index + 1; 0: there is none.
+fn (vm: Vm).first_page_frame(trace: u32) u32 {
+    for i in 0..<(high(vm.w(trace)) / TRACE_WORDS) {
+        let place: Value = vm.value_at(trace + 2 + i * TRACE_WORDS)
+        if (place.as_int() & TRACE_NATIVE) == 0 {
+            return i + 1
+        }
+    }
+    return 0
+}
+
+// What a new error gets: each is a data property once somebody looks at one of them. An error that
+// was made while no script ran has none.
+fn (vm: mut Vm)->add_error_slots(c: u32, trace: u32) {
+    let first: u32 = vm.first_page_frame(trace)
+    if first == 0 {
+        return
+    }
+    let f: Value = vm.value_at(trace + 1 + (first - 1) * TRACE_WORDS)
+    let named: bool = vm.webkit_url(high(vm.w(low(vm.w(f.cell() + 2)) + 2))).len() > 0
+    for i, name in ERROR_NAMES {
+        if name != "sourceURL" || named {
+            let key: Key = vm->name_key(name)
+            let bits: u64 = Value.cell_at(vm.error_access[i]).bits
+            vm->put_property(c, key, bits, CONFIGURABLE | ACCESSOR)
+        }
+    }
+}
+
+// Puts the values in the place of what gives them.
+fn (vm: mut Vm)->settle_error(c: u32) {
+    let v: Value = vm.value_at(c + 2)
+    if v.tag() != TAG_CELL {
+        return
+    }
+    let trace: u32 = v.cell()
+    vm->put(c + 2, BITS_UNDEFINED)
+    let first: u32 = vm.first_page_frame(trace)
+    if first == 0 {
+        return
+    }
+    let at: u32 = trace + 1 + (first - 1) * TRACE_WORDS
+    let info: u32 = low(vm.w(vm.value_at(at).cell() + 2))
+    let u: u32 = high(vm.w(info + 2))
+    let offset = u32(vm.value_at(at + 1).as_int() & TRACE_PLACE)
+    let place: SourcePlace = vm.line_of(u, vm.source_place(u, low(vm.w(info + 3)), offset))
+    let stack: String = vm.webkit_stack(trace)
+    for i, name in ERROR_NAMES {
+        let key: Key = vm->name_key(name)
+        let slot: Slot = vm->own_slot(c, key)
+        if slot.at == 0 || vm.w(slot.at) != Value.cell_at(vm.error_access[i]).bits {
+            continue
+        }
+        let its: Value
+        match i {
+            0 => its = Value.int(i32(place.line))
+            1 => its = Value.int(i32(place.column))
+            2 => its = vm->string(vm.webkit_url(u))
+            _ => its = vm->string(stack)
+        }
+        vm->put_property(c, key, its.bits, HIDDEN)
+    }
+}
+
+// The error that an object is or inherits from, 0 for none.
+fn (vm: Vm).error_of(o: Value) u32 {
+    if !o.is_object() {
+        return 0
+    }
+    var c: u32 = o.cell()
+    for c != 0 {
+        if kind_of(vm.w(c)) == T_ERROR {
+            return c
+        }
+        c = vm.shape_proto(high(vm.w(c)))
+    }
+    return 0
+}
+
+fn (vm: mut Vm)->look_at_error(_: mut Host, args: Args) Value!Thrown {
+    let c: u32 = vm.error_of(args.this)
+    if c == 0 {
+        return UNDEFINED
+    }
+    let which: Value = vm.function_data(vm.callee(args))
+    vm->settle_error(c)
+    let key: Key = vm->name_key(ERROR_NAMES[usize(which.as_int())])
+    return vm.plain_property(Value.object_at(c), key)
+}
+
+fn (vm: mut Vm)->change_error(_: mut Host, args: Args) Value!Thrown {
+    let c: u32 = vm.error_of(args.this)
+    if c == 0 {
+        return UNDEFINED
+    }
+    let which: Value = vm.function_data(vm.callee(args))
+    vm->settle_error(c)
+    let key: Key = vm->name_key(ERROR_NAMES[usize(which.as_int())])
+    vm->put_property(c, key, vm.arg(args, 0).bits, HIDDEN)
+    return UNDEFINED
+}
+
+// What a trace calls a function.
+fn (vm: Vm).webkit_name(f: Value) String {
+    let e: u64 = vm.find(high(vm.w(f.cell())), vm.display_name)
+    if e != NOT_FOUND && (high(e) & ACCESSOR) == 0 {
+        let v: Value = vm.value_at(low(vm.w(f.cell() + 1)) + low(e))
+        if v.is_string() {
+            return vm.text(v)
+        }
+    }
+    let name: String = vm.plain_function_name(f.cell())
+    if name.starts_with("get ") || name.starts_with("set ") {
+        return name[4..].clone()
+    }
+    return name
+}
+
+// The name of a file in a trace: a text that was evaluated has none.
+fn (vm: Vm).webkit_url(u: u32) String {
+    let url: String = vm.unit_url(u)
+    if url == NO_URL || vm.files[usize(u)].origin != 0 {
+        return ""
+    }
+    return url
+}
+
+// `name@file:line:column` for each frame.
+fn (vm: Vm).webkit_stack(trace: u32) String {
+    var text = List<u8>.new()
+    for i in 0..<(high(vm.w(trace)) / TRACE_WORDS) {
+        let at: u32 = trace + 1 + i * TRACE_WORDS
+        let f: Value = vm.value_at(at)
+        let place: i32 = vm.value_at(at + 1).as_int()
+        if f.is_string() {
+            continue
+        }
+        if text.len() > 0 {
+            text->push(10)
+        }
+        if (place & TRACE_ASYNC) != 0 {
+            text->append("async ")
+        }
+        if (place & TRACE_NATIVE) != 0 {
+            text->append("${vm.plain_function_name(f.cell())}@[native code]")
+            continue
+        }
+        let info: u32 = low(vm.w(f.cell() + 2))
+        let u: u32 = high(vm.w(info + 2))
+        let flags: u32 = low(vm.w(info + 2))
+        if (flags & FN_TOP) == 0 {
+            if (flags & FN_FIELDS) == 0 {
+                text->append(vm.webkit_name(f))
+            }
+        } else if (rd(vm.image(u), u32(syntax::IMAGE_FLAGS)) & syntax::IMAGE_IS_MODULE) != 0 {
+            text->append("module code")
+        } else if vm.files[usize(u)].origin != 0 {
+            text->append("eval code")
+        } else {
+            text->append("global code")
+        }
+        text->push('@')
+        let url: String = vm.webkit_url(u)
+        if url.len() > 0 {
+            let offset = u32(place & TRACE_PLACE)
+            let its: SourcePlace = vm.line_of(u, vm.source_place(u, low(vm.w(info + 3)), offset))
+            text->append("${url}:${its.line}:${its.column}")
+        }
+    }
+    return String.over(text).clone()
+}
+
+// ---- the source in messages ----
+
+// The code of the page that runs, which may have called a function of ours that runs in turn.
+struct Spot {
+    fp: u32,
+    pc: u32,
+    // The function of ours, `undefined` for none, and what it was given first.
+    native: Value,
+    first: Value,
+}
+
+fn (vm: Vm).spot() Spot {
+    var fp: u32 = vm.fp
+    var pc: u32 = vm.pc
+    for fp != 0 && (low(vm.w(low(vm.w(vm.on_stack(fp).cell() + 2)) + 2)) & FN_LIBRARY) != 0 {
+        pc = low(vm.on_stack(fp - 3).bits)
+        fp = low(vm.on_stack(fp - 2).bits)
+    }
+    var spot = Spot{ fp: fp, pc: pc, native: UNDEFINED, first: UNDEFINED }
+    if fp != 0 {
+        let at: u32 = vm.called_at(fp, pc)
+        if at != 0 && vm.on_stack(at).is_object() {
+            let w: u64 = vm.w(vm.on_stack(at).cell())
+            let library: bool = fp != vm.fp
+            if kind_of(w) == T_NATIVE || library {
+                spot.native = vm.on_stack(at)
+                spot.first = vm.on_stack(at + 2)
+            }
+        }
+    }
+    return spot
+}
+
+fn (vm: Vm).excerpt(s: Spot, asked: syntax::Asked) syntax::Excerpt {
+    if s.fp == 0 {
+        return syntax::Excerpt{ found: false, whole: "", part: "" }
+    }
+    let info: u32 = low(vm.w(vm.on_stack(s.fp).cell() + 2))
+    let u: u32 = high(vm.w(info + 2))
+    let offset: u32 = s.pc - 1 - low(vm.w(info + 5))
+    let place: u32 = vm.source_place(u, low(vm.w(info + 3)), offset)
+    let p: Ptr<u64> = vm.image(u)
+    let flags: u64 = rd(p, u32(syntax::IMAGE_FLAGS))
+    let length: u32 = low(rd(p, u32(syntax::IMAGE_SOURCE)))
+    let bytes: List<u8> = vm.image_bytes(u, 0, length)
+    let kind: Kind
+    if (flags & syntax::IMAGE_IS_MODULE) != 0 {
+        kind = Kind.Module
+    } else if (flags & syntax::IMAGE_IS_FUNCTION) != 0 {
+        kind = Kind.Function
+    } else {
+        kind = Kind.Script
+    }
+    let options = Options{ kind: kind, typescript: (flags & syntax::IMAGE_IS_TYPESCRIPT) != 0, .. }
+    let eval: bool = (flags & syntax::IMAGE_IS_EVAL) != 0
+    return syntax::find_excerpt(String.over(bytes), options, eval, place, asked)
+}
+
+// "… (evaluating '…')", when the source can be told.
+fn (vm: Vm).evaluating(text: String, asked: syntax::Asked) String {
+    let found: syntax::Excerpt = vm.excerpt(vm.spot(), asked)
+    if !found.found {
+        return text.clone()
+    }
+    return "${text} (evaluating '${found.whole}')"
+}
+
+// A property of `undefined` or `null`
+fn (vm: mut Vm)->webkit_no_object(v: Value, writes: bool) Thrown {
+    let text: String = "${vm.show(v)} is not an object"
+    if writes {
+        return vm->throw_type(vm.evaluating(text, syntax::Asked.Write))
+    }
+    return vm->throw_type(vm.evaluating(text, syntax::Asked.Read))
+}
+
+fn (vm: mut Vm)->webkit_no_function(f: Value, constructing: bool) Thrown {
+    var what: String = vm.show(f)
+    if f.is_object() {
+        if vm.is_callable(f) {
+            what = "function"
+        } else {
+            what = vm.class_name(f)
+            let tag: Value = vm.inherited(f, SYM_TO_STRING_TAG)
+            if kind_of(vm.w(f.cell())) == T_HOST && tag.is_string() {
+                what = vm.text(tag)
+            }
+        }
+    }
+    if constructing {
+        return vm->throw_type(
+            vm.evaluating("${what} is not a constructor", syntax::Asked.Construct),
+        )
+    }
+    let found: syntax::Excerpt = vm.excerpt(vm.spot(), syntax::Asked.Call)
+    if !found.found {
+        return vm->throw_type("${what} is not a function")
+    }
+    if f.is_symbol() {
+        what = "a Symbol"
+    } else if f.is_object() {
+        what = "an instance of ${what}"
+    }
+    return vm->throw_type(
+        "${found.part} is not a function. (In '${found.whole}', '${found.part}' is ${what})",
+    )
+}
+
+fn (vm: mut Vm)->webkit_not_iterable(v: Value) Thrown {
+    let spot: Spot = vm.spot()
+    let op: u8
+    if spot.fp != 0 {
+        op = u8.wrap(vm.instruction_before(spot.fp, spot.pc))
+    } else {
+        op = 0
+    }
+    if spot.native.is_object() && (op == OP_CALL || op == OP_NEW) {
+        if vm.plain_function_name(spot.native.cell()) != "fromEntries" {
+            return vm->throw_type("Type error")
+        }
+        return vm->throw_type("${vm.iterated_name(v)} is not iterable")
+    }
+    let found: syntax::Excerpt = vm.excerpt(spot, syntax::Asked.Iterate)
+    if found.found && found.whole == "..." {
+        if v.is_nullish() {
+            return vm->throw_type("Spread syntax requires ...iterable not be null or undefined")
+        }
+        return vm->throw_type(
+            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+        )
+    }
+    if v.is_nullish() {
+        if found.found {
+            return vm->throw_type("${vm.show(v)} is not an object (evaluating '${found.whole}')")
+        }
+        return vm->throw_type("${vm.show(v)} is not an object")
+    }
+    return vm->throw_type("${vm.iterated_name(v)} is not iterable")
+}
+
+fn (vm: Vm).iterated_name(v: Value) String {
+    if v.is_object() && !vm.is_callable(v) {
+        return "{}"
+    }
+    return vm.typeof(v).clone()
+}
+
+// ---- messages ----
+
+// V8's words, and after each JavaScriptCore's: what the first `*` stands for is what it stands for
+// there too. The first one that fits counts.
+const WORDS: [172]String = [
+    "The comparison function must be either a function or undefined*",
+    "Array.prototype.sort requires the comparator argument to be a function or undefined",
+    "Maximum call stack size exceeded",
+    "Maximum call stack size exceeded.",
+    "* is not defined",
+    "Can't find variable: *",
+    "Cannot access '*' before initialization",
+    "Cannot access '*' before initialization.",
+    "Must call super constructor in derived class before accessing 'this' or returning from derived constructor",
+    "'super()' must be called in derived constructor before accessing |this| or returning non-object.",
+    "Super constructor may only be called once",
+    "'super()' can't be called more than once in a constructor.",
+    "Assignment to constant variable.",
+    "Attempted to assign to readonly property.",
+    "Cannot assign to read only property *",
+    "Attempted to assign to readonly property.",
+    "Cannot set property * which has only a getter",
+    "Attempted to assign to readonly property.",
+    "Cannot create property *",
+    "Attempted to assign to readonly property.",
+    "Cannot add property *, object is not extensible",
+    "Attempting to define property on object that is not extensible.",
+    "Cannot define property *, object is not extensible",
+    "Attempting to define property on object that is not extensible.",
+    "Cannot redefine property: *",
+    "Attempting to change value of a readonly property.",
+    "Cannot delete property *",
+    "Unable to delete property.",
+    "Identifier '*' has already been declared",
+    "Can't create duplicate variable: '*'",
+    "Class constructor * cannot be invoked without 'new'",
+    "Cannot call a class constructor * without |new|",
+    "Class constructors cannot be invoked without 'new'",
+    "Cannot call a class constructor without |new|",
+    "Class extends value *",
+    "The superclass is not a constructor.",
+    "Constructor * requires 'new'",
+    "calling * constructor without new is invalid",
+    "Promise constructor cannot be invoked without 'new'",
+    "Cannot call a constructor Promise without |new|",
+    "Right-hand side of 'instanceof' is not an object",
+    "Right hand side of instanceof is not an object",
+    "Function has non-object prototype *",
+    "instanceof called on an object with an invalid prototype property.",
+    "Cannot convert a Symbol value to a number",
+    "Cannot convert a symbol to a number",
+    "Cannot convert a Symbol value to a string",
+    "Cannot convert a symbol to a string",
+    "Cannot convert a BigInt value to a number",
+    "Conversion from 'BigInt' to 'number' is not allowed.",
+    "Cannot convert object to primitive value",
+    "No default value",
+    "Division by zero",
+    "0 is an invalid divisor value.",
+    "Exponent must be positive",
+    "Negative exponent is not allowed",
+    "BigInts have no unsigned right shift, use >> instead",
+    "BigInt does not support >>> operator",
+    "Maximum BigInt size exceeded",
+    "Out of memory: BigInt generated from this operation is too big",
+    "Invalid string length",
+    "Out of memory",
+    "Invalid count value: *",
+    "String.prototype.repeat argument must be greater than or equal to 0 and not be Infinity",
+    "toFixed() digits argument must be between 0 and 100",
+    "toFixed() argument must be between 0 and 100",
+    "Invalid time value",
+    "Invalid Date",
+    "Invalid code point *",
+    "Arguments contain a value that is out of range of code points",
+    "The normalization form should be one of NFC, NFD, NFKC, NFKD.",
+    "argument does not match any normalization form",
+    "Reduce of empty array with no initial value",
+    "reduce of empty array with no initial value",
+    "Object.defineProperty called on non-object",
+    "Properties can only be defined on Objects.",
+    "Object.defineProperties called on non-object",
+    "Properties can only be defined on Objects.",
+    "Property description must be an object: *",
+    "Property description must be an object.",
+    "Getter must be a function: *",
+    "Getter must be a function.",
+    "Setter must be a function: *",
+    "Setter must be a function.",
+    "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute*",
+    "Invalid property.  'value' present on property with getter or setter.",
+    "Object prototype may only be an Object or null: *",
+    "Object prototype may only be an Object or null.",
+    "#<*> is not extensible",
+    "Attempted to assign to readonly property.",
+    "Cyclic __proto__ value",
+    "cyclic __proto__ value",
+    "Invalid regular expression flags",
+    "Invalid flags supplied to RegExp constructor.",
+    "Invalid flags supplied to RegExp constructor *",
+    "Invalid flags supplied to RegExp constructor.",
+    "Generator is already running",
+    "Generator is executing",
+    "Method [Generator].prototype.* called on incompatible receiver *",
+    "|this| should be a generator",
+    "Method Map.prototype.* called on incompatible receiver *",
+    "Map operation called on non-Map object",
+    "Method RegExp.prototype.exec called on incompatible receiver *",
+    "Builtin RegExp exec can only be called on a RegExp object",
+    "Method * called on incompatible receiver *",
+    "Type error",
+    "this is not a Date object.",
+    "Type error",
+    "Invalid value used as weak map key",
+    "WeakMap keys must be objects or non-registered symbols",
+    "Invalid value used in weak set",
+    "WeakSet values must be objects or non-registered symbols",
+    "WeakRef: invalid target",
+    "First argument to WeakRef should be an object or a non-registered symbol",
+    "Reflect.* called on non-object",
+    "Reflect.* requires the first argument be an object",
+    "Invalid array buffer length",
+    "length cannot be negative",
+    "Invalid typed array length: *",
+    "length cannot be negative",
+    "start offset of * should be a multiple of *",
+    "Byte offset is not aligned",
+    "byte length of * should be a multiple of *",
+    "ArrayBuffer length minus the byteOffset is not a multiple of the element size",
+    "Offset is outside the bounds of the DataView",
+    "Out of bounds access",
+    "First argument to DataView constructor must be an ArrayBuffer",
+    "Expected ArrayBuffer for the first argument.",
+    "Cannot create proxy with a non-object as target or handler",
+    "A Proxy's 'target' should be an Object",
+    "Cannot perform '*' on a proxy that has been revoked",
+    "Proxy has already been revoked. No more operations are allowed to be performed on it",
+    "'get' on proxy: property * has the same value*",
+    "Proxy handler's 'get' result of a non-configurable and non-writable property should be the same value as the target's property",
+    "'get' on proxy: property *",
+    "Proxy handler's 'get' result of a non-configurable and non-writable property should be the same value as the target's property",
+    "Do not know how to serialize a BigInt",
+    "JSON.stringify cannot serialize BigInt.",
+    "Converting circular structure to JSON*",
+    "JSON.stringify cannot serialize cyclic structures.",
+    "Currency code is required with currency style.",
+    "currency must be a string",
+    "Result of the Symbol.iterator method is not an object",
+    "Iterator result interface is not an object.",
+    "Iterator result * is not an object",
+    "Iterator result interface is not an object.",
+    "Iterator value * is not an entry object",
+    "Type error",
+    "Cannot convert undefined or null to object",
+    "Type error",
+    "Cannot destructure property '*' of *",
+    "Cannot destructure property '*' from null or undefined value",
+    "Invalid language tag: *",
+    "invalid language tag: *",
+    "Incorrect locale information provided",
+    "invalid language tag",
+    "The number * cannot be converted to a BigInt because it is not an integer",
+    "Not an integer",
+    "* is not iterable (cannot read property *",
+    "Type error",
+    "* requires that 'this' be a *",
+    "Type error",
+    "String.prototype.* called with a non-global RegExp argument",
+    "String.prototype.* argument must not be a non-global regular expression",
+    "Method Set.prototype.* called on incompatible receiver *",
+    "Set operation called on non-Set object",
+    "* is not a symbol",
+    "Symbol.keyFor requires that the first argument be a symbol",
+    "* is not an integer typed array.",
+    "Argument needs to be a typed array.",
+    "* is not an int32 or BigInt64 typed array.",
+    "Argument needs to be a typed array.",
+]
+
+// What an error of ours says in JavaScriptCore's words.
+fn (vm: Vm).webkit_words(kind: ErrorKind, text: String) String {
+    let spot: Spot = vm.spot()
+    if spot.native.is_object() {
+        let words: ?String = vm.words_of_native(spot, kind, text)
+        if words != null {
+            return words
+        }
+    }
+    match text {
+        "Right-hand side of 'instanceof' is not callable" => {
+            let found: syntax::Excerpt = vm.excerpt(spot, syntax::Asked.Operation)
+            if found.found {
+                return "${found.part} is not a function. (evaluating '${found.whole}')"
+            }
+            return "Right hand side of instanceof is not callable"
+        }
+        "Cannot mix BigInt and other types, use explicit conversions" => {
+            return "Invalid mix of BigInt and other type in ${vm.operation_name()}."
+        }
+        "Invalid array length" => {
+            if spot.native.is_object() {
+                return "Array length must be a positive integer of safe magnitude."
+            }
+            return text.clone()
+        }
+        "URI malformed" => return "URI error"
+        "Cannot convert undefined or null to object" => {
+            return vm.evaluating("undefined is not an object", syntax::Asked.Read)
+        }
+        _ => {}
+    }
+    if text.starts_with("Cannot use 'in' operator") {
+        let found: syntax::Excerpt = vm.excerpt(spot, syntax::Asked.Operation)
+        if found.found {
+            return "${found.part} is not an Object. (evaluating '${found.whole}')"
+        }
+        return "Right hand side of 'in' is not an Object."
+    }
+    if text.starts_with("Cannot read private member ") {
+        return vm.evaluating("Cannot access invalid private field", syntax::Asked.Read)
+    }
+    if text.starts_with("Cannot write private member ") {
+        return vm.evaluating("Cannot access invalid private field", syntax::Asked.Write)
+    }
+    if text.starts_with("Receiver must be ") {
+        return vm.evaluating("Cannot access private method or acessor", syntax::Asked.Read)
+    }
+    if text.starts_with("Invalid regular expression: /") {
+        return "Invalid regular expression: ${syntax::webkit_pattern(text)}"
+    }
+    let trap: ?std::Cut = text.cut(" returned for property '")
+    if trap != null && text.ends_with(" is not a function") {
+        let its: ?std::Cut = trap.after.cut("'")
+        if its != null {
+            return "'${its.before}' property of a Proxy's handler should be callable"
+        }
+    }
+    for i in 0..<(WORDS.len() / 2) {
+        let fitted: ?String = refit(text, WORDS[i * 2], WORDS[i * 2 + 1])
+        if fitted != null {
+            return fitted
+        }
+    }
+    return text.clone()
+}
+
+// The same for an error that a function of ours threw and that depends on which one; null: it
+// doesn't.
+fn (vm: Vm).words_of_native(spot: Spot, kind: ErrorKind, text: String) ?String {
+    let name: String = vm.plain_function_name(spot.native.cell())
+    if text == "URI malformed" && name.starts_with("encode") {
+        return "String contained an illegal UTF-16 sequence."
+    }
+    if text.starts_with("Cannot convert ") && text.ends_with(" to a BigInt") {
+        if kind == ErrorKind.Syntax {
+            return "Failed to parse String to BigInt"
+        }
+        return "Invalid argument type in ToBigInt operation"
+    }
+    if text.starts_with("Cannot create proxy with") && spot.first.is_object() {
+        return "A Proxy's 'handler' should be an Object"
+    }
+    if text.starts_with("Promise resolver ") {
+        return "Promise constructor takes a function argument"
+    }
+    if text.contains(" was called on ") {
+        // "Function.prototype.call was called on 1, which is a number and not a function"
+        if name == "call" {
+            return "${vm.show(spot.first)} is not a function"
+        }
+        return "Reflect.apply requires the first argument be a function"
+    }
+    match name {
+        "map", "filter", "forEach", "some", "every", "find", "findIndex", "findLast" => {
+            if text.ends_with(" is not a function") {
+                return "Array.prototype.${name} callback must be a function"
+            }
+        }
+        "findLastIndex", "reduce", "reduceRight", "flatMap" => {
+            if text.ends_with(" is not a function") {
+                return "Array.prototype.${name} callback must be a function"
+            }
+        }
+        "construct" => {
+            if text.ends_with(" is not a constructor") {
+                return "Reflect.construct requires the first argument be a constructor"
+            }
+        }
+        "setPrototypeOf" => {
+            if text.starts_with("Object prototype may only be") {
+                return "Prototype value can only be an object or null"
+            }
+        }
+        "apply" => {
+            if text == "CreateListFromArrayLike called on non-object" {
+                let words: String = "second argument to Function.prototype.apply must be an Array-like object"
+                let found: syntax::Excerpt = vm.excerpt(spot, syntax::Asked.Call)
+                if found.found {
+                    return "${words} (evaluating '${found.whole}')"
+                }
+                return words
+            }
+        }
+        _ => {}
+    }
+    if text == "Cannot convert undefined or null to object" {
+        match name {
+            "assign", "entries", "values", "fromEntries" => {
+                return "Object.${name} requires that input parameter not be null or undefined"
+            }
+            "raw" => return "String.raw requires template not be null or undefined"
+            _ => {}
+        }
+        let found: syntax::Excerpt = vm.excerpt(spot, syntax::Asked.Call)
+        if found.found && spot.first.is_nullish() {
+            return "${vm.show(spot.first)} is not an object (evaluating '${found.whole}')"
+        }
+        return "Type error"
+    }
+    return null
+}
+
+// `text` in the words of `theirs`, if it is what `ours` says.
+fn refit(text: String, ours: String, theirs: String) ?String {
+    let hole: ?std::Cut = ours.cut("*")
+    if hole == null {
+        if text == ours {
+            return theirs.clone()
+        }
+        return null
+    }
+    if hole.before.len() > 0 && !text.starts_with(hole.before) {
+        return null
+    }
+    let rest: String = text[hole.before.len()..]
+    var its: String = rest.clone()
+    if hole.after.len() > 0 {
+        // A second `*` is for whatever comes.
+        let more: ?std::Cut = hole.after.cut("*")
+        var behind: String = hole.after.clone()
+        if more != null {
+            behind = more.before.clone()
+        }
+        if behind.len() > 0 {
+            let end: ?std::Cut = rest.cut(behind)
+            if end == null || (more == null && end.after.len() > 0) {
+                return null
+            }
+            its = end.before.clone()
+        }
+    }
+    return theirs.replace_all("*", its)
+}
+
+// What the operator that runs does.
+fn (vm: Vm).operation_name() String {
+    if vm.fp == 0 {
+        return "operation"
+    }
+    match u8.wrap(vm.instruction_before(vm.fp, vm.pc)) {
+        OP_ADD, OP_ADD_INT => return "addition"
+        OP_SUB, OP_SUB_INT => return "subtraction"
+        OP_MUL => return "multiplication"
+        OP_DIV => return "division"
+        OP_MOD => return "remainder"
+        OP_POW => return "exponentiation"
+        _ => return "operation"
+    }
+}

@@ -5,6 +5,7 @@ import text::utf16
 pub fn check(source: String, options: Options) ?SyntaxError {
     var p: Parser = Parser.new(source, options.typescript, options.kind == Kind.Module)
     p.first_line = options.first_line
+    p.webkit = options.webkit
     p->parse_program(options.kind, options.parameters)
     if p.failed {
         return p.syntax_error()
@@ -36,7 +37,11 @@ fn (p: Parser).syntax_error() SyntaxError {
         }
     }
     line = line -% 1 +% p.first_line
-    return SyntaxError{ message: p.mistake.clone(), line: line, column: column }
+    var message: String = p.mistake.clone()
+    if p.webkit {
+        message = p.webkit_mistake()
+    }
+    return SyntaxError{ message: own message, line: line, column: column }
 }
 
 fn utf16_units(text: String) List<u16> {

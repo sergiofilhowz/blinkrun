@@ -115,6 +115,8 @@ pub struct Frame {
     pub home: lang::Home,
     pub awaits: bool,
     pub from: u32,
+    // The actor that it belongs to, or that it was called from: a variable, or 0
+    pub actor: u32,
 }
 
 pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) usize {
@@ -149,6 +151,7 @@ pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) 
             home: home,
             awaits: false,
             from: 0,
+            actor: 0,
         },
     )
     m.at = at
@@ -399,9 +402,80 @@ pub fn (m: mut Maker)->begin_async() {
         let current: u32 = m.c->load(code::AS_64, here, 0)
         let main: u32 = m.c->load(code::AS_64, here, i64(m.main_at) - i64(m.current_at))
         m.frames[m.at].from = m.c->compare(code::EQUAL, current, main)
+        m.frames[m.at].actor = m.c->load(code::AS_64, here, i64(m.actor_at) - i64(m.current_at))
         return
     }
+    if m.frames[m.at].home == lang::Home.Actor && m.frames[m.at].actor == 0 {
+        m.frames[m.at].actor = m->actor_here()
+    }
     m->come_home()
+}
+
+// The actor that this function belongs to, or 0. A closure that doesn't hold it belongs to none.
+fn (m: mut Maker)->actor_here() u32 {
+    let of: lang::ActorOf = m.w->actor_of(m.frames[m.at].decl)
+    match of.whose {
+        lang::Whose.Unknown => return 0
+        lang::Whose.Shared => return m->shared_actor(of.at)
+        lang::Whose.Itself => return m->actor_bound(m.w->self_decl(of.at))
+        lang::Whose.Param => {
+            let d: lang::Decl = m.w.decl(m.frames[m.at].decl)
+            return m->actor_bound(m.local_at(m.w.params[usize(d.info) + usize(of.at)].node))
+        }
+    }
+}
+
+fn (m: mut Maker)->actor_bound(decl: u32) u32 {
+    let found: ?Bind = m.find(decl)
+    if found == null {
+        return 0
+    }
+    return m->actor_in(found.val)
+}
+
+fn (m: mut Maker)->actor_in(v: Val) u32 {
+    if !m.is_class(v.type) {
+        return 0
+    }
+    return m->loaded(v).v[0]
+}
+
+fn (m: mut Maker)->shared_actor(type: u32) u32 {
+    let shared: u32 = m.w->member_named(type, lang::W_SHARED)
+    if shared == 0 || (m.w.decl(shared).flags & lang::D_COMPUTED) != 0 {
+        return 0
+    }
+    return m->actor_in(m->read_global(shared))
+}
+
+// The actor that a declaration belongs to, as it is called: with this `self` and these values.
+fn (m: mut Maker)->actor_called(decl: u32, self: Val, args: []Val) u32 {
+    let of: lang::ActorOf = m.w->actor_of(decl)
+    match of.whose {
+        lang::Whose.Unknown => return 0
+        lang::Whose.Shared => return m->shared_actor(of.at)
+        lang::Whose.Itself => return m->actor_in(self)
+        lang::Whose.Param => {
+            if usize(of.at) >= args.len() {
+                return 0
+            }
+            return m->actor_in(args[usize(of.at)])
+        }
+    }
+}
+
+// Goes to an actor, unless it is there: one stack is in it at a time.
+fn (m: mut Maker)->go_to_actor(actor: u32, name: u32) {
+    let there: u32 = m.c->label()
+    let away: u32 = m.c->label()
+    let now: u32 = m.c->load(code::AS_64, m.c->number(i64(m.actor_at)), 0)
+    m.c->when(m.c->compare(code::EQUAL, now, actor), there, away)
+    m.c->put(away)
+    let to: u32 = m.w.global_named(m.w.core_module(), name)
+    let pack: u32 = m->empty_pack()
+    m->call_plain(m->instance(Key.of(Ik.Body, to, pack)), [actor])
+    m.c->jump(there)
+    m.c->put(there)
 }
 
 // Goes back to where this function belongs, if it is elsewhere now.
@@ -412,9 +486,32 @@ pub fn (m: mut Maker)->come_home() {
     }
     match f.home {
         lang::Home.Main => m->hop(code::TO_MAIN, 0)
-        lang::Home.Caller => m->hop(code::TO_EITHER, f.from)
-        _ => m->hop(code::OFF_MAIN, 0)
+        lang::Home.Caller => {
+            m->hop(code::TO_EITHER, f.from)
+            m->go_to_actor(f.actor, lang::W_X_BACK_TO)
+        }
+        _ => {
+            if f.actor != 0 {
+                m->go_to_actor(f.actor, lang::W_X_ENTER_ACTOR)
+            } else {
+                m->hop(code::OFF_MAIN, 0)
+            }
+        }
     }
+}
+
+// Goes to where something is done that isn't `async`, and is waited for: `crossing` has said how.
+pub fn (m: mut Maker)->go_across(way: u8, decl: u32, self: Val, args: []Val) {
+    if way == code::TO_ACTOR {
+        let actor: u32 = m->actor_called(decl, self, args)
+        if actor != 0 {
+            m->go_to_actor(actor, lang::W_X_ENTER_ACTOR)
+        } else if m.frames[m.at].home != lang::Home.Actor {
+            m->hop(code::OFF_MAIN, 0)
+        }
+        return
+    }
+    m->hop(way, 0)
 }
 
 pub fn (m: mut Maker)->hop(way: u8, from: u32) {
@@ -457,8 +554,8 @@ pub fn (m: mut Maker)->crossing(decl: u32) u8 {
     if to == lang::Home.Main && f.home != lang::Home.Main {
         return code::TO_MAIN
     }
-    if to == lang::Home.Actor && (f.home == lang::Home.Main || f.home == lang::Home.Caller) {
-        return code::OFF_MAIN
+    if to == lang::Home.Actor {
+        return code::TO_ACTOR
     }
     return 0
 }

@@ -19,6 +19,7 @@ pub fn (w: mut Program)->module(name: u32) u32 {
             c: 0,
             main: false,
             stays: false,
+            library: false,
             six: false,
         },
     )

@@ -7,10 +7,13 @@ public func calloc(_ count: Int, _ size: Int) -> UnsafeMutableRawPointer! { let 
 /// The same block for as long as it holds that much
 public func realloc(_ p: UnsafeMutableRawPointer!, _ size: Int) -> UnsafeMutableRawPointer! {
     guard let p else { return malloc(size) }
-    let had = malloc_size(p)
-    if size <= had { return p }
+    let had = _native_block_room(Int(bitPattern: p))
+    if size <= had, size >= had / 2 || had <= 64 {
+        _native_block_resize(Int(bitPattern: p), size)
+        return p
+    }
     let to = malloc(size)!
-    memcpy(to, p, had)
+    memcpy(to, p, min(had, size))
     free(p)
     return to
 }

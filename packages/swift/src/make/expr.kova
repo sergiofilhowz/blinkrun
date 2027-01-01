@@ -911,7 +911,7 @@ pub fn (m: mut Maker)->read_member(
     let mark: u32 = m.mark()
     let way: u8 = m->crossing(decl)
     if way != 0 {
-        m->hop(way, 0)
+        m->go_across(way, decl, self, [])
         m.awaiting = false
         let v: Val = m->steady(m->read_member(decl, pack, self, self_type, direct))
         m.awaiting = true

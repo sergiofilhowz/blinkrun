@@ -227,6 +227,8 @@ pub struct Module {
     pub main: bool,
     // `async` functions that don't say otherwise stay where they are called from.
     pub stays: bool,
+    // One of those that come with blinkrun, which the program only uses
+    pub library: bool,
     // Its language is Swift 6, not 5
     pub six: bool,
 }

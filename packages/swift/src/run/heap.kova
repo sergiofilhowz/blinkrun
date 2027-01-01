@@ -11,6 +11,11 @@ const SMALL: u64 = 1024
 
 const SMALL_CLASSES: u64 = 64
 
+// What is added to the class of small blocks while somebody is told of them: past all others
+const ASIDE_CLASSES: u64 = 191
+
+const PAGE: u64 = 16384
+
 // The class of blocks that hold so many bytes
 fn class_for(bytes: u64) u64 {
     if bytes <= SMALL {
@@ -31,15 +36,21 @@ fn class_bytes(class: u64) u64 {
 
 // A block of a class of which none is free: takes some that nobody has had yet.
 c fn rt_more(class: u64) u64 {
+    let at: u64 = one_more(class)
+    tell(at, 0)
+    return at
+}
+
+fn one_more(class: u64) u64 {
     let size: u64 = class_bytes(class)
-    let lists: u64 = FREE + class * 8
+    let lists: u64 = free_lists() + class * 8
     let fresh: u64 = FRESH + class * 16
+    let first: u64 = kept(lists)
+    if first != 0 {
+        set_kept(lists, raw::get64(first))
+        return first
+    }
     if size > CHUNK / 2 {
-        let first: u64 = kept(lists)
-        if first != 0 {
-            set_kept(lists, raw::get64(first))
-            return first
-        }
         return take_chunks(class, (size + CHUNK - 1) / CHUNK)
     }
     var at: u64 = kept(fresh)
@@ -76,20 +87,23 @@ fn take_chunks(class: u64, count: u64) u64 {
         panic("the program has used all the memory there is for it")
     }
     set_kept(CHUNK_NEXT, n + count)
-    raw::set8(raw::here() + CLASS_OF + n, u8(class))
+    var mark: u64 = class
+    if class <= SMALL_CLASSES && kept(TOLD_AT) != 0 {
+        mark += ASIDE_CLASSES
+    }
+    raw::set8(raw::here() + CLASS_OF + n, u8(mark))
     return kept(HEAP) + n * CHUNK
 }
 
 // Memory from inside of the runtime
 pub fn get_block(bytes: u64) u64 {
     let class: u64 = class_for(bytes)
-    let list: u64 = FREE + class * 8
-    let first: u64 = kept(list)
-    if first == 0 {
-        return rt_more(class)
+    let at: u64 = one_more(class)
+    if class_bytes(class) > CHUNK / 2 {
+        raw::set32(pages_at(at), u32((bytes + PAGE - 1) / PAGE))
     }
-    set_kept(list, raw::get64(first))
-    return first
+    tell(at, 0)
+    return at
 }
 
 c fn rt_large(bytes: u64) u64 {
@@ -97,7 +111,59 @@ c fn rt_large(bytes: u64) u64 {
 }
 
 fn class_at(at: u64) u64 {
-    return u64(raw::get8(raw::here() + CLASS_OF + (at - kept(HEAP)) / CHUNK))
+    let class: u64 = u64(raw::get8(raw::here() + CLASS_OF + (at - kept(HEAP)) / CHUNK))
+    if class > ASIDE_CLASSES {
+        return class - ASIDE_CLASSES
+    }
+    return class
+}
+
+fn pages_at(at: u64) u64 {
+    return raw::here() + PAGES_OF + (at - kept(HEAP)) / CHUNK * 4
+}
+
+fn free_lists() u64 {
+    if kept(TOLD_AT) != 0 {
+        return ASIDE
+    }
+    return FREE
+}
+
+// ---- who is told of blocks ----
+
+// The function whose address is at `place`, if one is there, is told from now on of each block that
+// is given out or back. What the program does by itself goes by the lists of free blocks and by the
+// class of a small one: the lists are empty from now on, and no class is a small one's.
+c fn rt_tell(place: u64) u64 {
+    if kept(TOLD_AT) != 0 {
+        return 0
+    }
+    for class in 0..<ASIDE_CLASSES {
+        set_kept(ASIDE + class * 8, kept(FREE + class * 8))
+        set_kept(FREE + class * 8, 0)
+    }
+    for n in 0..<kept(CHUNK_NEXT) {
+        let at: u64 = raw::here() + CLASS_OF + n
+        let class: u64 = u64(raw::get8(at))
+        if class > 0 && class <= SMALL_CLASSES {
+            raw::set8(at, u8(class + ASIDE_CLASSES))
+        }
+    }
+    set_kept(TOLD_AT, place)
+    return 0
+}
+
+// Notes a block for who is told of them: the program tells it, as soon as it is its turn.
+fn tell(at: u64, back: u64) {
+    let place: u64 = kept(TOLD_AT)
+    if place == 0 || kept(TELLING) != 0 || raw::get64(place) == 0 {
+        return
+    }
+    let count: u64 = kept(TO_TELL)
+    if count < MOST_NEWS {
+        set_kept(NEWS + count * 8, at | back)
+        set_kept(TO_TELL, count + 1)
+    }
 }
 
 pub fn give_block(at: u64) {
@@ -106,9 +172,10 @@ pub fn give_block(at: u64) {
     if size >= (1 << 20) {
         raw::forget(at, size)
     }
-    let list: u64 = FREE + class * 8
+    let list: u64 = free_lists() + class * 8
     raw::set64(at, kept(list))
     set_kept(list, at)
+    tell(at, 1)
 }
 
 c fn rt_give(at: u64) u64 {
@@ -123,6 +190,23 @@ c fn rt_room(at: u64) u64 {
     return class_bytes(class_at(at))
 }
 
+// How many bytes a block is of: what was asked for, up to the next page, if it is a large one.
+c fn rt_size(at: u64) u64 {
+    let room: u64 = class_bytes(class_at(at))
+    if room <= CHUNK / 2 {
+        return room
+    }
+    return math::min(u64(raw::get32(pages_at(at))) * PAGE, room)
+}
+
+// A block is of so many bytes from now on, which it has room for.
+c fn rt_resize(at: u64, bytes: u64) u64 {
+    if class_bytes(class_at(at)) > CHUNK / 2 {
+        raw::set32(pages_at(at), u32((bytes + PAGE - 1) / PAGE))
+    }
+    return 0
+}
+
 // ---- what is called at every turn: made as the program is ----
 
 struct Heap {
@@ -134,6 +218,7 @@ struct Heap {
     weak_load: u64,
     unowned_load: u64,
     give_back: u64,
+    free: u64,
 }
 
 struct Builder {
@@ -141,6 +226,8 @@ struct Builder {
     e: code::Emitter,
     // Where the next function goes
     at: u64,
+    // The function that tells of blocks
+    news: u64,
 }
 
 fn (b: mut Builder)->begin(count: usize) List<u32> {
@@ -201,12 +288,83 @@ fn (b: mut Builder)->take_block(bytes: u32, large: u64, more: u64) u32 {
     b.c->jump(done)
     b.c->put(empty)
     b.c->copy_to(out, b->call(more, [class], 1))
+    b->tell_news()
     b.c->jump(done)
     b.c->put(other)
     b.c->copy_to(out, b->call(large, [bytes], 1))
+    b->tell_news()
     b.c->jump(done)
     b.c->put(done)
     return out
+}
+
+// After a call that may have noted blocks
+fn (b: mut Builder)->tell_news() {
+    let some: u32 = b.c->label()
+    let none: u32 = b.c->label()
+    let count: u32 = b.c->load(code::AS_64, b.c->number(i64(raw::here() + TO_TELL)), 0)
+    b.c->branch_number(code::EQUAL, count, 0, none, some)
+    b.c->put(some)
+    b->call_to(b.c->number(i64(b.news)), [])
+    b.c->jump(none)
+    b.c->put(none)
+}
+
+fn (b: mut Builder)->call_to(address: u32, args: []u32) {
+    var i: code::Ins = code::Op.CallTo.blank()
+    i.a = address
+    i.c = b.c->list(args)
+    i.b = b.c->list([])
+    b.c->push(i)
+}
+
+// Tells of all the blocks that were noted. What is told asks for blocks too, of which nobody is.
+fn (b: mut Builder)->make_news() u64 {
+    b->begin(0)
+    let state: u32 = b.c->number(i64(raw::here()))
+    let again: u32 = b.c->label()
+    let one: u32 = b.c->label()
+    let over: u32 = b.c->label()
+    let given: u32 = b.c->label()
+    let back: u32 = b.c->label()
+    let next: u32 = b.c->label()
+    b.c->store(code::AS_64, state, i64(TELLING), b.c->number(1))
+    let i: u32 = b.c->variable(code::AS_64)
+    b.c->copy_to(i, b.c->number(0))
+    b.c->jump(again)
+    b.c->put(again)
+    let count: u32 = b.c->load(code::AS_64, state, i64(TO_TELL))
+    b.c->when(b.c->compare(code::BELOW, i, count), one, over)
+    b.c->put(one)
+    let offset: u32 = b.c->operate(code::Op.Shl, code::AS_64, i, b.c->number(3), 0)
+    let place: u32 = b.c->operate(code::Op.Add, code::AS_64, state, offset, 0)
+    let news: u32 = b.c->load(code::AS_64, place, i64(NEWS))
+    b.c->copy_to(i, b.c->add_number(i, 1))
+    let slot: u32 = b.c->load(code::AS_64, state, i64(TOLD_AT))
+    let who: u32 = b.c->load(code::AS_64, slot, 0)
+    let sure: u32 = b.c->label()
+    b.c->branch_number(code::EQUAL, who, 0, next, sure)
+    b.c->put(sure)
+    let none: u32 = b.c->number(0)
+    let bit: u32 = b.c->operate(code::Op.And, code::AS_64, news, b.c->number(1), 0)
+    b.c->branch_number(code::EQUAL, bit, 0, given, back)
+    b.c->put(given)
+    // As `malloc_logger` is told: what was done, the zone, how much, nothing, the block, and how
+    // many frames to leave out
+    let size: u32 = b->call(raw::at1(rt_size), [news], 1)
+    b->call_to(who, [b.c->number(10), none, size, none, news, none])
+    b.c->jump(next)
+    b.c->put(back)
+    let at: u32 = b.c->add_number(news, -1)
+    b->call_to(who, [b.c->number(12), none, at, none, none, none])
+    b.c->jump(next)
+    b.c->put(next)
+    b.c->jump(again)
+    b.c->put(over)
+    b.c->store(code::AS_64, state, i64(TO_TELL), b.c->number(0))
+    b.c->store(code::AS_64, state, i64(TELLING), b.c->number(0))
+    b.c->give([])
+    return b->end()
 }
 
 fn (b: mut Builder)->put_block(at: u32) {
@@ -228,6 +386,7 @@ fn (b: mut Builder)->put_block(at: u32) {
     b.c->jump(done)
     b.c->put(other)
     b->call(raw::at1(rt_give), [at], 0)
+    b->tell_news()
     b.c->jump(done)
     b.c->put(done)
 }
@@ -261,6 +420,7 @@ fn (b: mut Builder)->is_there(object: u32) u32 {
 fn (b: mut Builder)->make_heap() Heap {
     let large: u64 = raw::at1(rt_large)
     let more: u64 = raw::at1(rt_more)
+    b.news = b->make_news()
     // alloc(bytes)
     var v: List<u32> = b->begin(1)
     let none: u32 = b.c->compare_number(code::EQUAL, v[0], 0)
@@ -330,6 +490,17 @@ fn (b: mut Builder)->make_heap() Heap {
     b.c->put(done)
     b.c->give([])
     let weak_drop: u64 = b->end()
+    // free(at or 0)
+    v = b->begin(1)
+    let is_one: u32 = b.c->label()
+    let all: u32 = b.c->label()
+    b.c->branch_number(code::NOT_EQUAL, v[0], 0, is_one, all)
+    b.c->put(is_one)
+    b->put_block(v[0])
+    b.c->jump(all)
+    b.c->put(all)
+    b.c->give([])
+    let free: u64 = b->end()
     let weak_load: u64 = b->make_load(false)
     let unowned_load: u64 = b->make_load(true)
     return Heap{
@@ -341,6 +512,7 @@ fn (b: mut Builder)->make_heap() Heap {
         weak_load: weak_load,
         unowned_load: unowned_load,
         give_back: give_back,
+        free: free,
     }
 }
 

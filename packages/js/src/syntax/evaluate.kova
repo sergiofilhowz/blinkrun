@@ -12,11 +12,14 @@ pub struct Surroundings {
     pub in_field: bool = false,
     // The private names of the classes around the call, with their `#`.
     pub private_names: List<String> = List<String>.new(),
+    // As in `Options`
+    pub webkit: bool = false,
 }
 
 // Compiles the text of an `eval`.
 pub fn compile_eval(source: String, url: String, around: Surroundings) Code!SyntaxError {
     var p: Parser = Parser.new(source, false, false)
+    p.webkit = around.webkit
     p.eval = true
     p.direct_eval = around.direct
     p.new_target = around.new_target
@@ -69,8 +72,9 @@ fn (p: mut Parser)->resolve_outside(around: Surroundings) {
 
 // Compiles a text that is one function and nothing else, as `Function` puts it together: running it
 // gives the function.
-pub fn compile_function(source: String, url: String) Code!SyntaxError {
+pub fn compile_function(source: String, url: String, webkit: bool) Code!SyntaxError {
     var p: Parser = Parser.new(source, false, false)
+    p.webkit = webkit
     p->open_program(FN_TOP | FN_SIMPLE, SCOPE_SCRIPT)
     var flags: u32 = FN_DECLARATION
     for p.tok != TK_LPAREN && !p.failed {

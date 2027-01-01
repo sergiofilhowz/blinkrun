@@ -1,11 +1,12 @@
 // The kernel's calls, by their names in C
-#include "native.h"
+#include "kernel.h"
 #include <dirent.h>
+#include <stddef.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
-#include <sched.h>
+#include <pwd.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,16 +14,15 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/file.h>
+#include <sys/param.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/select.h>
-#include <sys/stat.h>
-#include <sys/statfs.h>
 #include <sys/statvfs.h>
-#include <sys/syscall.h>
 #include <sys/sysinfo.h>
 #include <sys/time.h>
 #include <sys/timerfd.h>
@@ -30,7 +30,7 @@
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <sys/xattr.h>
-#include <time.h>
+#include <termios.h>
 #include <unistd.h>
 
 long syscall(long n, ...) {
@@ -43,30 +43,111 @@ long syscall(long n, ...) {
 
 // ---- files ----
 
-int open(const char *path, int flags, ...) {
-    va_list more;
-    va_start(more, flags);
-    int mode = flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(more, int) : 0;
-    return (int)CALL4(openat, AT_FDCWD, path, flags, mode);
-}
-
 int openat(int folder, const char *path, int flags, ...) {
     va_list more;
     va_start(more, flags);
-    int mode = flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(more, int) : 0;
-    return (int)CALL4(openat, folder, path, flags, mode);
+    int mode = flags & O_CREAT ? va_arg(more, int) : 0;
+    int file = (int)CALL4(openat, OWN_FOLDER(folder), path, __open_flags(flags), mode);
+    if (file < 0 || !(flags & (O_SHLOCK | O_EXLOCK))) return file;
+    if (!flock(file, (flags & O_EXLOCK ? LOCK_EX : LOCK_SH) | (flags & O_NONBLOCK ? LOCK_NB : 0))) return file;
+    close(file);
+    errno = EWOULDBLOCK;
+    return -1;
+}
+
+int open(const char *path, int flags, ...) {
+    va_list more;
+    va_start(more, flags);
+    return openat(AT_FDCWD, path, flags, flags & O_CREAT ? va_arg(more, int) : 0);
+}
+
+static int path_of(int file, char *to, size_t room) {
+    char link[40];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", file);
+    ssize_t n = readlink(link, to, room - 1);
+    if (n >= 0) to[n] = 0;
+    else errno = EBADF;
+    return n < 0 ? -1 : 0;
+}
+
+struct own_lock { short type, whence; long start, size; int who; };
+
+static int lock(int file, int how, struct flock *l) {
+    struct own_lock own = {l->l_type == F_RDLCK ? 0 : l->l_type == F_WRLCK ? 1 : 2, l->l_whence,
+                           l->l_start, l->l_len, 0};
+    if (CALL3(fcntl, file, how == F_GETLK ? 5 : how == F_SETLK ? 6 : 7, &own)) return -1;
+    if (how != F_GETLK) return 0;
+    if (own.type == 2) l->l_type = F_UNLCK;
+    else *l = (struct flock){own.start, own.size, own.who, own.type ? F_WRLCK : F_RDLCK, own.whence};
+    return 0;
+}
+
+// Room for a file that will grow. How long the file is doesn't change.
+static int allocate(int file, fstore_t *s) {
+    off_t from = s->fst_offset;
+    if (s->fst_posmode == F_PEOFPOSMODE) {
+        struct stat now;
+        if (fstat(file, &now)) return -1;
+        from += now.st_size;
+    }
+    if (CALL4(fallocate, file, 1, from, s->fst_length)) return -1;
+    s->fst_bytesalloc = s->fst_length;
+    return 0;
 }
 
 int fcntl(int file, int what, ...) {
     va_list more;
     va_start(more, what);
-    return (int)CALL3(fcntl, file, what, va_arg(more, long));
+    long x = va_arg(more, long);
+    switch (what) {
+    case F_DUPFD:
+    case F_GETFD:
+    case F_SETFD: return (int)CALL3(fcntl, file, what, (int)x);
+    case F_DUPFD_CLOEXEC: return (int)CALL3(fcntl, file, 1030, (int)x);
+    case F_GETFL: {
+        int own = (int)CALL3(fcntl, file, 3, 0);
+        return own < 0 ? own : __flags_of(own);
+    }
+    case F_SETFL: return (int)CALL3(fcntl, file, 4, __open_flags((int)x));
+    case F_GETOWN: return (int)CALL3(fcntl, file, 9, 0);
+    case F_SETOWN: return (int)CALL3(fcntl, file, 8, (int)x);
+    case F_GETLK:
+    case F_SETLK:
+    case F_SETLKW: return lock(file, what, (struct flock *)x);
+    case F_FULLFSYNC:
+    case F_BARRIERFSYNC: return fsync(file);
+    case F_PREALLOCATE: return allocate(file, (fstore_t *)x);
+    case F_PUNCHHOLE: {
+        fpunchhole_t *hole = (fpunchhole_t *)x;
+        return (int)CALL4(fallocate, file, 3, hole->fp_offset, hole->fp_length);
+    }
+    case F_GETPATH:
+    case F_GETPATH_NOFIRMLINK: return path_of(file, (char *)x, MAXPATHLEN);
+    // How the system reads ahead is its own business, and no program here gets a SIGPIPE.
+    case F_NOCACHE:
+    case F_RDAHEAD:
+    case F_RDADVISE:
+    case F_SETNOSIGPIPE:
+    case F_GETNOSIGPIPE: return CALL3(fcntl, file, 1, 0) < 0 ? -1 : 0;
+    }
+    __not_ready("fcntl", what);
 }
+
+static const struct { unsigned long ours, own; } controls[] = {
+    {FIONREAD, 0x541B},   {FIONBIO, 0x5421},    {FIOASYNC, 0x5452},  {FIOCLEX, 0x5451},
+    {FIONCLEX, 0x5450},   {TIOCGWINSZ, 0x5413}, {TIOCSWINSZ, 0x5414}, {TIOCOUTQ, 0x5411},
+    {TIOCEXCL, 0x540C},   {TIOCNXCL, 0x540D},   {TIOCGPGRP, 0x540F}, {TIOCSPGRP, 0x5410},
+    {TIOCSCTTY, 0x540E},  {TIOCNOTTY, 0x5422},  {SIOCATMARK, 0x8905},
+};
 
 int ioctl(int file, unsigned long what, ...) {
     va_list more;
     va_start(more, what);
-    return (int)CALL3(ioctl, file, what, va_arg(more, long));
+    long x = va_arg(more, long);
+    for (size_t i = 0; i < sizeof controls / sizeof *controls; i++) {
+        if (controls[i].ours == what) return (int)CALL3(ioctl, file, controls[i].own, x);
+    }
+    __not_ready("ioctl", (long)what);
 }
 
 int prctl(int what, ...) {
@@ -92,43 +173,33 @@ ssize_t preadv(int file, const struct iovec *to, int n, off_t at) {
 ssize_t pwritev(int file, const struct iovec *from, int n, off_t at) {
     return CALL5(pwritev, file, from, n, at, 0);
 }
-off_t lseek(int file, off_t to, int from) { return CALL3(lseek, file, to, from); }
+off_t lseek(int file, off_t to, int from) {
+    return CALL3(lseek, file, to, from == SEEK_HOLE ? 4 : from == SEEK_DATA ? 3 : from);
+}
 int dup(int file) { return (int)CALL1(dup, file); }
 int dup2(int from, int to) { return (int)CALL2(dup2, from, to); }
-int dup3(int from, int to, int flags) { return (int)CALL3(dup3, from, to, flags); }
+int dup3(int from, int to, int flags) { return (int)CALL3(dup3, from, to, __open_flags(flags)); }
 int pipe(int ends[2]) { return (int)CALL1(pipe, ends); }
-int pipe2(int ends[2], int flags) { return (int)CALL2(pipe2, ends, flags); }
+int pipe2(int ends[2], int flags) { return (int)CALL2(pipe2, ends, __open_flags(flags)); }
 int fsync(int file) { return (int)CALL1(fsync, file); }
 int fdatasync(int file) { return (int)CALL1(fdatasync, file); }
 void sync(void) { CALL0(sync); }
 int ftruncate(int file, off_t size) { return (int)CALL2(ftruncate, file, size); }
 int truncate(const char *path, off_t size) { return (int)CALL2(truncate, path, size); }
 int flock(int file, int how) { return (int)CALL2(flock, file, how); }
-int posix_fadvise(int file, off_t at, off_t n, int what) {
-    return (int)-__native_system(SYS_fadvise64, file, at, n, what, 0, 0, 0);
-}
-int fallocate(int file, int how, off_t at, off_t n) {
-    return (int)CALL4(fallocate, file, how, at, n);
-}
-int posix_fallocate(int file, off_t at, off_t n) {
-    return (int)-__native_system(SYS_fallocate, file, 0, at, n, 0, 0, 0);
-}
-ssize_t splice(int from, off_t *from_at, int to, off_t *to_at, size_t n, unsigned flags) {
-    return CALL6(splice, from, from_at, to, to_at, n, flags);
-}
-
 int access(const char *path, int how) { return (int)CALL2(access, path, how); }
 int faccessat(int folder, const char *path, int how, int flags) {
-    return (int)CALL4(faccessat2, folder, path, how, flags);
+    int own = (flags & AT_EACCESS ? 0x200 : 0) | (flags & AT_SYMLINK_NOFOLLOW ? OWN_NOFOLLOW : 0);
+    return (int)CALL4(faccessat2, OWN_FOLDER(folder), path, how, own);
 }
 int unlink(const char *path) { return (int)CALL1(unlink, path); }
 int unlinkat(int folder, const char *path, int flags) {
-    return (int)CALL3(unlinkat, folder, path, flags);
+    return (int)CALL3(unlinkat, OWN_FOLDER(folder), path, flags & AT_REMOVEDIR ? 0x200 : 0);
 }
 int rmdir(const char *path) { return (int)CALL1(rmdir, path); }
 int mkdir(const char *path, mode_t mode) { return (int)CALL2(mkdir, path, mode); }
 int mkdirat(int folder, const char *path, mode_t mode) {
-    return (int)CALL3(mkdirat, folder, path, mode);
+    return (int)CALL3(mkdirat, OWN_FOLDER(folder), path, mode);
 }
 int mknod(const char *path, mode_t mode, dev_t which) {
     return (int)CALL3(mknod, path, mode, which);
@@ -136,24 +207,32 @@ int mknod(const char *path, mode_t mode, dev_t which) {
 int mkfifo(const char *path, mode_t mode) { return mknod(path, mode | S_IFIFO, 0); }
 int rename(const char *from, const char *to) { return (int)CALL2(rename, from, to); }
 int renameat(int from_in, const char *from, int to_in, const char *to) {
-    return (int)CALL4(renameat, from_in, from, to_in, to);
+    return (int)CALL4(renameat, OWN_FOLDER(from_in), from, OWN_FOLDER(to_in), to);
+}
+int renameatx_np(int from_in, const char *from, int to_in, const char *to, unsigned flags) {
+    unsigned own = (flags & RENAME_EXCL ? 1 : 0) | (flags & RENAME_SWAP ? 2 : 0);
+    return (int)CALL5(renameat2, OWN_FOLDER(from_in), from, OWN_FOLDER(to_in), to, own);
+}
+int renamex_np(const char *from, const char *to, unsigned flags) {
+    return renameatx_np(AT_FDCWD, from, AT_FDCWD, to, flags);
 }
 int link(const char *from, const char *to) { return (int)CALL2(link, from, to); }
 int linkat(int from_in, const char *from, int to_in, const char *to, int flags) {
-    return (int)CALL5(linkat, from_in, from, to_in, to, flags);
+    return (int)CALL5(linkat, OWN_FOLDER(from_in), from, OWN_FOLDER(to_in), to,
+                      flags & AT_SYMLINK_FOLLOW ? 0x400 : 0);
 }
 int symlink(const char *what, const char *at) { return (int)CALL2(symlink, what, at); }
 int symlinkat(const char *what, int folder, const char *at) {
-    return (int)CALL3(symlinkat, what, folder, at);
+    return (int)CALL3(symlinkat, what, OWN_FOLDER(folder), at);
 }
 ssize_t readlink(const char *path, char *to, size_t n) { return CALL3(readlink, path, to, n); }
 ssize_t readlinkat(int folder, const char *path, char *to, size_t n) {
-    return CALL4(readlinkat, folder, path, to, n);
+    return CALL4(readlinkat, OWN_FOLDER(folder), path, to, n);
 }
 int chmod(const char *path, mode_t mode) { return (int)CALL2(chmod, path, mode); }
 int fchmod(int file, mode_t mode) { return (int)CALL2(fchmod, file, mode); }
 int fchmodat(int folder, const char *path, mode_t mode, int flags) {
-    return (int)CALL3(fchmodat, folder, path, mode);
+    return (int)CALL3(fchmodat, OWN_FOLDER(folder), path, mode);
 }
 int chown(const char *path, uid_t user, gid_t group) { return (int)CALL3(chown, path, user, group); }
 int lchown(const char *path, uid_t user, gid_t group) {
@@ -161,36 +240,127 @@ int lchown(const char *path, uid_t user, gid_t group) {
 }
 int fchown(int file, uid_t user, gid_t group) { return (int)CALL3(fchown, file, user, group); }
 mode_t umask(mode_t mode) { return (mode_t)CALL1(umask, mode); }
-int stat(const char *path, struct stat *to) { return (int)CALL2(stat, path, to); }
-int lstat(const char *path, struct stat *to) { return (int)CALL2(lstat, path, to); }
-int fstat(int file, struct stat *to) { return (int)CALL2(fstat, file, to); }
+
+// `struct statx`, the one that knows when a file was made
+struct own_time { long seconds; unsigned nanos; int pad; };
+struct own_stat {
+    unsigned mask, block;
+    unsigned long attributes;
+    unsigned links, user, group;
+    unsigned short mode, pad;
+    unsigned long inode, size, blocks, attributes_mask;
+    struct own_time read, made, changed, written;
+    unsigned device_major, device_minor, in_major, in_minor;
+    unsigned long rest[14];
+};
+
+static dev_t device(unsigned major, unsigned minor) {
+    return (dev_t)((minor & 0xff) | (major & 0xfff) << 8 | (minor & ~0xffU) << 12);
+}
+static struct timespec when(struct own_time t) { return (struct timespec){t.seconds, t.nanos}; }
+
+static int look(int folder, const char *path, int flags, struct stat *to) {
+    struct own_stat s;
+    if (CALL5(statx, folder, path, flags, 0xfff, &s)) return -1;
+    memset(to, 0, sizeof *to);
+    to->st_dev = device(s.in_major, s.in_minor);
+    to->st_mode = s.mode;
+    to->st_nlink = (nlink_t)s.links;
+    to->st_ino = s.inode;
+    to->st_uid = s.user;
+    to->st_gid = s.group;
+    to->st_rdev = device(s.device_major, s.device_minor);
+    to->st_atimespec = when(s.read);
+    to->st_mtimespec = when(s.written);
+    to->st_ctimespec = when(s.changed);
+    // Where the volume doesn't say when a file was made: when it last changed
+    to->st_birthtimespec = when(s.mask & 0x800 ? s.made : s.changed);
+    to->st_size = (off_t)s.size;
+    to->st_blocks = (blkcnt_t)s.blocks;
+    to->st_blksize = 4096;
+    return 0;
+}
+
+int stat(const char *path, struct stat *to) { return look(HERE, path, 0, to); }
+int lstat(const char *path, struct stat *to) { return look(HERE, path, OWN_NOFOLLOW, to); }
+int fstat(int file, struct stat *to) { return look(file, "", 0x1000, to); }
 int fstatat(int folder, const char *path, struct stat *to, int flags) {
-    return (int)CALL4(newfstatat, folder, path, to, flags);
+    return look(OWN_FOLDER(folder), path, flags & AT_SYMLINK_NOFOLLOW ? OWN_NOFOLLOW : 0, to);
+}
+
+static int set_times(int folder, const char *path, const struct timespec to[2], int flags) {
+    struct timespec own[2];
+    for (int i = 0; to && i < 2; i++) {
+        own[i] = to[i];
+        if (to[i].tv_nsec == UTIME_NOW) own[i].tv_nsec = (1L << 30) - 1;
+        if (to[i].tv_nsec == UTIME_OMIT) own[i].tv_nsec = (1L << 30) - 2;
+    }
+    return (int)CALL4(utimensat, folder, path, to ? own : 0, flags);
 }
 int utimensat(int folder, const char *path, const struct timespec to[2], int flags) {
-    return (int)CALL4(utimensat, folder, path, to, flags);
+    return set_times(OWN_FOLDER(folder), path, to, flags & AT_SYMLINK_NOFOLLOW ? OWN_NOFOLLOW : 0);
 }
-int futimens(int file, const struct timespec to[2]) {
-    return (int)CALL4(utimensat, file, 0, to, 0);
+int futimens(int file, const struct timespec to[2]) { return set_times(file, 0, to, 0); }
+
+static int set_micros(int folder, const char *path, const struct timeval to[2], int flags) {
+    struct timespec t[2];
+    for (int i = 0; to && i < 2; i++) TIMEVAL_TO_TIMESPEC(&to[i], &t[i]);
+    return set_times(folder, path, to ? t : 0, flags);
 }
-int utimes(const char *path, const struct timeval to[2]) { return (int)CALL2(utimes, path, to); }
-int statfs(const char *path, struct statfs *to) { return (int)CALL2(statfs, path, to); }
-int fstatfs(int file, struct statfs *to) { return (int)CALL2(fstatfs, file, to); }
+int utimes(const char *path, const struct timeval to[2]) { return set_micros(HERE, path, to, 0); }
+int lutimes(const char *path, const struct timeval to[2]) {
+    return set_micros(HERE, path, to, OWN_NOFOLLOW);
+}
+int futimes(int file, const struct timeval to[2]) { return set_micros(file, 0, to, 0); }
+
+// ---- volumes ----
+
+struct own_volume {
+    long type, block, blocks, free, available, files, files_free;
+    int id[2];
+    long name_length, fragment, flags, rest[4];
+};
+
+static int of_volume(const struct own_volume *from, struct statfs *to) {
+    memset(to, 0, sizeof *to);
+    long size = from->fragment ? from->fragment : from->block;
+    to->f_bsize = (uint32_t)size;
+    to->f_iosize = (int32_t)from->block;
+    to->f_blocks = (uint64_t)from->blocks;
+    to->f_bfree = (uint64_t)from->free;
+    to->f_bavail = (uint64_t)from->available;
+    to->f_files = (uint64_t)from->files;
+    to->f_ffree = (uint64_t)from->files_free;
+    to->f_fsid = (fsid_t){{from->id[0], from->id[1]}};
+    to->f_flags = MNT_LOCAL | (from->flags & 1 ? MNT_RDONLY : 0) | (from->flags & 2 ? MNT_NOSUID : 0);
+    // An iPhone has nothing but these.
+    strcpy(to->f_fstypename, "apfs");
+    strcpy(to->f_mntonname, "/");
+    return 0;
+}
+
+int statfs(const char *path, struct statfs *to) {
+    struct own_volume v;
+    return CALL2(statfs, path, &v) ? -1 : of_volume(&v, to);
+}
+int fstatfs(int file, struct statfs *to) {
+    struct own_volume v;
+    return CALL2(fstatfs, file, &v) ? -1 : of_volume(&v, to);
+}
 
 static int of_statfs(int failed, const struct statfs *from, struct statvfs *to) {
     if (failed) return -1;
     memset(to, 0, sizeof *to);
-    to->f_bsize = from->f_bsize;
-    to->f_frsize = from->f_frsize ? from->f_frsize : from->f_bsize;
-    to->f_blocks = from->f_blocks;
-    to->f_bfree = from->f_bfree;
-    to->f_bavail = from->f_bavail;
-    to->f_files = from->f_files;
-    to->f_ffree = to->f_favail = from->f_ffree;
-    to->f_fsid = (unsigned long)(unsigned)from->f_fsid.__val[0] |
-                 (unsigned long)from->f_fsid.__val[1] << 32;
-    to->f_flag = from->f_flags & ~32UL;
-    to->f_namemax = from->f_namelen;
+    to->f_bsize = (unsigned long)from->f_iosize;
+    to->f_frsize = from->f_bsize;
+    to->f_blocks = (fsblkcnt_t)from->f_blocks;
+    to->f_bfree = (fsblkcnt_t)from->f_bfree;
+    to->f_bavail = (fsblkcnt_t)from->f_bavail;
+    to->f_files = (fsfilcnt_t)from->f_files;
+    to->f_ffree = to->f_favail = (fsfilcnt_t)from->f_ffree;
+    to->f_fsid = (unsigned)from->f_fsid.val[0];
+    to->f_flag = from->f_flags & MNT_RDONLY ? ST_RDONLY : 0;
+    to->f_namemax = NAME_MAX;
     return 0;
 }
 
@@ -204,32 +374,82 @@ int fstatvfs(int file, struct statvfs *to) {
     return of_statfs(fstatfs(file, &s), &s, to);
 }
 
-ssize_t getxattr(const char *path, const char *name, void *to, size_t n) {
-    return CALL4(getxattr, path, name, to, n);
+// ---- what is written beside a file ----
+
+// The kernel lets a program choose names only behind `user.`.
+static const char *mark(const char *name, char *room) {
+    if (strlen(name) > XATTR_MAXNAMELEN) return 0;
+    strcpy(room, "user.");
+    return strcpy(room + 5, name) - 5;
 }
-ssize_t lgetxattr(const char *path, const char *name, void *to, size_t n) {
-    return CALL4(lgetxattr, path, name, to, n);
+#define MARK(name) \
+    char room[XATTR_MAXNAMELEN + 6]; \
+    const char *own = mark(name, room); \
+    if (!own) { \
+        errno = ENAMETOOLONG; \
+        return -1; \
+    }
+static long marked(long out) {
+    if (out < 0 && errno == ENODATA) errno = ENOATTR;
+    return out;
 }
-ssize_t fgetxattr(int file, const char *name, void *to, size_t n) {
-    return CALL4(fgetxattr, file, name, to, n);
+
+ssize_t getxattr(const char *path, const char *name, void *to, size_t n, uint32_t at, int how) {
+    MARK(name)
+    return marked(how & XATTR_NOFOLLOW ? CALL4(lgetxattr, path, own, to, n) : CALL4(getxattr, path, own, to, n));
 }
-int setxattr(const char *path, const char *name, const void *from, size_t n, int flags) {
-    return (int)CALL5(setxattr, path, name, from, n, flags);
+ssize_t fgetxattr(int file, const char *name, void *to, size_t n, uint32_t at, int how) {
+    MARK(name)
+    return marked(CALL4(fgetxattr, file, own, to, n));
 }
-int lsetxattr(const char *path, const char *name, const void *from, size_t n, int flags) {
-    return (int)CALL5(lsetxattr, path, name, from, n, flags);
+#define OWN_HOW(how) ((how) & XATTR_CREATE ? 1 : (how) & XATTR_REPLACE ? 2 : 0)
+int setxattr(const char *path, const char *name, const void *from, size_t n, uint32_t at, int how) {
+    MARK(name)
+    return (int)marked(how & XATTR_NOFOLLOW ? CALL5(lsetxattr, path, own, from, n, OWN_HOW(how))
+                                            : CALL5(setxattr, path, own, from, n, OWN_HOW(how)));
 }
-int fsetxattr(int file, const char *name, const void *from, size_t n, int flags) {
-    return (int)CALL5(fsetxattr, file, name, from, n, flags);
+int fsetxattr(int file, const char *name, const void *from, size_t n, uint32_t at, int how) {
+    MARK(name)
+    return (int)marked(CALL5(fsetxattr, file, own, from, n, OWN_HOW(how)));
 }
-ssize_t listxattr(const char *path, char *to, size_t n) { return CALL3(listxattr, path, to, n); }
-ssize_t llistxattr(const char *path, char *to, size_t n) { return CALL3(llistxattr, path, to, n); }
-ssize_t flistxattr(int file, char *to, size_t n) { return CALL3(flistxattr, file, to, n); }
-int removexattr(const char *path, const char *name) { return (int)CALL2(removexattr, path, name); }
-int lremovexattr(const char *path, const char *name) {
-    return (int)CALL2(lremovexattr, path, name);
+int removexattr(const char *path, const char *name, int how) {
+    MARK(name)
+    return (int)marked(how & XATTR_NOFOLLOW ? CALL2(lremovexattr, path, own) : CALL2(removexattr, path, own));
 }
-int fremovexattr(int file, const char *name) { return (int)CALL2(fremovexattr, file, name); }
+int fremovexattr(int file, const char *name, int how) {
+    MARK(name)
+    return (int)marked(CALL2(fremovexattr, file, own));
+}
+
+// Of the names that the kernel gives, those that a program chose, as it chose them
+static ssize_t names(ssize_t had, const char *all, char *to, size_t n) {
+    size_t out = 0;
+    for (const char *at = all; had > 0 && at < all + had; at += strlen(at) + 1) {
+        if (strncmp(at, "user.", 5)) continue;
+        size_t k = strlen(at + 5) + 1;
+        if (to && out + k > n) {
+            errno = ERANGE;
+            return -1;
+        }
+        if (to) memcpy(to + out, at + 5, k);
+        out += k;
+    }
+    return had < 0 ? had : (ssize_t)out;
+}
+#define ALL_NAMES 65536
+ssize_t listxattr(const char *path, char *to, size_t n, int how) {
+    char *all = malloc(ALL_NAMES);
+    ssize_t had = how & XATTR_NOFOLLOW ? CALL3(llistxattr, path, all, ALL_NAMES) : CALL3(listxattr, path, all, ALL_NAMES);
+    ssize_t out = names(had, all, to, n);
+    free(all);
+    return out;
+}
+ssize_t flistxattr(int file, char *to, size_t n, int how) {
+    char *all = malloc(ALL_NAMES);
+    ssize_t out = names(CALL3(flistxattr, file, all, ALL_NAMES), all, to, n);
+    free(all);
+    return out;
+}
 
 int chdir(const char *path) { return (int)CALL1(chdir, path); }
 int fchdir(int file) { return (int)CALL1(fchdir, file); }
@@ -249,14 +469,12 @@ char *getcwd(char *to, size_t n) {
 }
 
 char *realpath(const char *path, char *to) {
-    int file = open(path, O_PATH | O_CLOEXEC);
+    int file = (int)CALL4(openat, HERE, path, OWN_PATH | OWN_CLOEXEC, 0);
     if (file < 0) return 0;
-    char link[40], found[PATH_MAX];
-    snprintf(link, sizeof link, "/proc/self/fd/%d", file);
-    ssize_t n = readlink(link, found, sizeof found - 1);
+    char found[PATH_MAX];
+    int failed = path_of(file, found, sizeof found);
     close(file);
-    if (n < 0) return 0;
-    found[n] = 0;
+    if (failed) return 0;
     return to ? strcpy(to, found) : strdup(found);
 }
 
@@ -294,14 +512,29 @@ int isatty(int file) {
 
 // ---- waiting ----
 
-int poll(struct pollfd *files, nfds_t n, int time) { return (int)CALL3(poll, files, n, time); }
-int ppoll(struct pollfd *files, nfds_t n, const struct timespec *time, const sigset_t *signals) {
-    struct timespec left;
-    if (time) left = *time;
-    return (int)CALL5(ppoll, files, n, time ? &left : 0, signals, 8);
+// A band of its own, for writing, is another bit there.
+int poll(struct pollfd *files, nfds_t n, int time) {
+    for (nfds_t i = 0; i < n; i++) {
+        if (files[i].events & POLLWRBAND) files[i].events = (short)((files[i].events & ~POLLWRBAND) | 0x200);
+    }
+    int out = (int)CALL3(poll, files, n, time);
+    for (nfds_t i = 0; i < n; i++) {
+        if (files[i].events & 0x200) files[i].events = (short)((files[i].events & ~0x200) | POLLWRBAND);
+        if (files[i].revents & 0x200) files[i].revents = (short)((files[i].revents & ~0x200) | POLLWRBAND);
+    }
+    return out;
 }
 int select(int n, fd_set *in, fd_set *out, fd_set *wrong, struct timeval *time) {
-    return (int)CALL5(select, n, in, out, wrong, time);
+    struct { long seconds, micros; } own = {0, 0};
+    if (time) own.seconds = time->tv_sec, own.micros = time->tv_usec;
+    return (int)CALL5(select, n, in, out, wrong, time ? &own : 0);
+}
+int pselect(int n, fd_set *in, fd_set *out, fd_set *wrong, const struct timespec *time, const sigset_t *signals) {
+    struct timespec own;
+    unsigned long set = signals ? __own_signals(*signals) : 0;
+    struct { unsigned long *set; size_t size; } with = {signals ? &set : 0, 8};
+    if (time) own = *time;
+    return (int)CALL6(pselect6, n, in, out, wrong, time ? &own : 0, &with);
 }
 int epoll_create(int size) { return (int)CALL1(epoll_create1, 0); }
 int epoll_create1(int flags) { return (int)CALL1(epoll_create1, flags); }
@@ -312,12 +545,13 @@ int epoll_wait(int set, struct epoll_event *to, int n, int time) {
     return (int)CALL4(epoll_wait, set, to, n, time);
 }
 int epoll_pwait(int set, struct epoll_event *to, int n, int time, const sigset_t *signals) {
-    return (int)CALL6(epoll_pwait, set, to, n, time, signals, 8);
+    unsigned long own = signals ? __own_signals(*signals) : 0;
+    return (int)CALL6(epoll_pwait, set, to, n, time, signals ? &own : 0, 8);
 }
 int eventfd(unsigned first, int flags) { return (int)CALL2(eventfd2, first, flags); }
 int eventfd_read(int file, eventfd_t *to) { return read(file, to, sizeof *to) == 8 ? 0 : -1; }
 int eventfd_write(int file, eventfd_t x) { return write(file, &x, sizeof x) == 8 ? 0 : -1; }
-int timerfd_create(clockid_t clock, int flags) { return (int)CALL2(timerfd_create, clock, flags); }
+int timerfd_create(clockid_t clock, int flags) { return (int)CALL2(timerfd_create, __own_clock(clock), flags); }
 int timerfd_settime(int file, int flags, const struct itimerspec *to, struct itimerspec *was) {
     return (int)CALL4(timerfd_settime, file, flags, to, was);
 }
@@ -328,12 +562,34 @@ int timerfd_gettime(int file, struct itimerspec *to) {
 // ---- memory ----
 
 void *mmap(void *at, size_t n, int how, int flags, int file, off_t from) {
-    return (void *)CALL6(mmap, at, n, how, flags, file, from);
+    int own = (flags & (MAP_SHARED | MAP_PRIVATE | MAP_FIXED)) | (flags & MAP_ANON ? 0x20 : 0) |
+              (flags & MAP_NORESERVE ? 0x4000 : 0);
+    return (void *)CALL6(mmap, at, n, how, own, file, from);
 }
 int munmap(void *at, size_t n) { return (int)CALL2(munmap, at, n); }
 int mprotect(void *at, size_t n, int how) { return (int)CALL3(mprotect, at, n, how); }
-int msync(void *at, size_t n, int how) { return (int)CALL3(msync, at, n, how); }
-int madvise(void *at, size_t n, int what) { return (int)CALL3(madvise, at, n, what); }
+int msync(void *at, size_t n, int how) {
+    return (int)CALL3(msync, at, n, (how & 3) | (how & MS_SYNC ? 4 : 0));
+}
+int madvise(void *at, size_t n, int what) {
+    switch (what) {
+    case MADV_NORMAL:
+    case MADV_RANDOM:
+    case MADV_SEQUENTIAL:
+    case MADV_WILLNEED: return (int)CALL3(madvise, at, n, what);
+    // The memory may go, but what is in it stays: to the kernel the same number says that it is zeros from then on.
+    case MADV_DONTNEED:
+    case MADV_ZERO_WIRED_PAGES:
+    case MADV_FREE_REUSE:
+    case MADV_CAN_REUSE:
+    case MADV_PAGEOUT: return 0;
+    case MADV_FREE:
+    case MADV_FREE_REUSABLE: return CALL3(madvise, at, n, 8) && errno != EINVAL ? -1 : 0;
+    }
+    errno = EINVAL;
+    return -1;
+}
+int posix_madvise(void *at, size_t n, int what) { return madvise(at, n, what) ? errno : 0; }
 int mlock(const void *at, size_t n) { return (int)CALL2(mlock, at, n); }
 int munlock(const void *at, size_t n) { return (int)CALL2(munlock, at, n); }
 int memfd_create(const char *name, unsigned flags) { return (int)CALL2(memfd_create, name, flags); }
@@ -350,11 +606,46 @@ uid_t getuid(void) { return (uid_t)CALL0(getuid); }
 uid_t geteuid(void) { return (uid_t)CALL0(geteuid); }
 gid_t getgid(void) { return (gid_t)CALL0(getgid); }
 gid_t getegid(void) { return (gid_t)CALL0(getegid); }
-int uname(struct utsname *to) { return (int)CALL1(uname, to); }
+// What an iPhone says
+int uname(struct utsname *to) {
+    memset(to, 0, sizeof *to);
+    strcpy(to->sysname, "Darwin");
+    strcpy(to->nodename, "iPhone");
+    strcpy(to->release, "27.2.0");
+    strcpy(to->version, "Darwin Kernel Version 27.2.0");
+    strcpy(to->machine, "arm64");
+    return 0;
+}
 int sysinfo(struct sysinfo *to) { return (int)CALL1(sysinfo, to); }
-int getrlimit(int which, struct rlimit *to) { return (int)CALL2(getrlimit, which, to); }
-int setrlimit(int which, const struct rlimit *to) { return (int)CALL2(setrlimit, which, to); }
-int getrusage(int whose, struct rusage *to) { return (int)CALL2(getrusage, whose, to); }
+
+// The kernel's number of each limit
+static const unsigned char limits[RLIM_NLIMITS] = {0, 1, 2, 3, 4, 9, 8, 6, 7};
+
+static int is_limit(int which) {
+    if (which >= 0 && which < RLIM_NLIMITS) return 1;
+    errno = EINVAL;
+    return 0;
+}
+int getrlimit(int which, struct rlimit *to) {
+    if (!is_limit(which) || CALL2(getrlimit, limits[which], to)) return -1;
+    if (to->rlim_cur > RLIM_INFINITY) to->rlim_cur = RLIM_INFINITY;
+    if (to->rlim_max > RLIM_INFINITY) to->rlim_max = RLIM_INFINITY;
+    return 0;
+}
+int setrlimit(int which, const struct rlimit *to) {
+    struct rlimit own = *to;
+    if (own.rlim_cur >= RLIM_INFINITY) own.rlim_cur = ~0ULL;
+    if (own.rlim_max >= RLIM_INFINITY) own.rlim_max = ~0ULL;
+    return is_limit(which) ? (int)CALL2(setrlimit, limits[which], &own) : -1;
+}
+int getrusage(int whose, struct rusage *to) {
+    struct { long seconds, micros; } *t = (void *)to;
+    if (CALL2(getrusage, whose, to)) return -1;
+    // The millionths are 32 bits wide, with nothing beside them.
+    for (int i = 0; i < 2; i++) t[i].micros = (unsigned)t[i].micros;
+    to->ru_maxrss *= 1024;
+    return 0;
+}
 ssize_t getrandom(void *to, size_t n, unsigned flags) { return CALL3(getrandom, to, n, flags); }
 int getentropy(void *to, size_t n) {
     if (n > 256) {
@@ -363,27 +654,17 @@ int getentropy(void *to, size_t n) {
     }
     return getrandom(to, n, 0) == (ssize_t)n ? 0 : -1;
 }
-int sched_yield(void) { return (int)CALL0(sched_yield); }
-int sched_getaffinity(pid_t p, size_t n, cpu_set_t *to) {
-    long had = CALL3(sched_getaffinity, p, n, to);
-    if (had < 0) return -1;
-    memset((char *)to + had, 0, n - had);
-    return 0;
-}
-int sched_setaffinity(pid_t p, size_t n, const cpu_set_t *to) {
-    return (int)CALL3(sched_setaffinity, p, n, to);
-}
-int __cpu_count(const cpu_set_t *set) {
+int get_nprocs(void) {
+    unsigned long set[16] = {0};
     int n = 0;
-    for (int i = 0; i < 16; i++) n += __builtin_popcountl(set->__bits[i]);
+    if (CALL3(sched_getaffinity, 0, sizeof set, set) < 0) return 1;
+    for (int i = 0; i < 16; i++) n += __builtin_popcountl(set[i]);
     return n;
 }
-int get_nprocs(void) {
-    cpu_set_t set;
-    return sched_getaffinity(0, sizeof set, &set) ? 1 : CPU_COUNT(&set);
-}
 int get_nprocs_conf(void) { return get_nprocs(); }
-int getpagesize(void) { return 4096; }
+int getpagesize(void) { return 16384; }
+int getdtablesize(void) { return 256; }
+int issetugid(void) { return 0; }
 
 int gethostname(char *to, size_t n) {
     struct utsname u;
@@ -393,23 +674,236 @@ int gethostname(char *to, size_t n) {
     return -1;
 }
 
+// What an iPhone has; how much memory is what there is.
 long sysconf(int what) {
-    struct rlimit r;
     struct sysinfo s;
     switch (what) {
     case _SC_ARG_MAX: return ARG_MAX;
+    case _SC_CHILD_MAX: return CHILD_MAX;
     case _SC_CLK_TCK: return 100;
-    case _SC_OPEN_MAX: return getrlimit(RLIMIT_NOFILE, &r) ? -1 : (long)r.rlim_cur;
-    case _SC_PAGESIZE: return 4096;
+    case _SC_NGROUPS_MAX: return NGROUPS_MAX;
+    case _SC_OPEN_MAX: return 256;
+    case _SC_JOB_CONTROL:
+    case _SC_SAVED_IDS: return 1;
+    case _SC_VERSION:
+    case _SC_THREADS:
+    case _SC_MAPPED_FILES: return _POSIX_VERSION;
+    case _SC_LINE_MAX: return LINE_MAX;
+    case _SC_RE_DUP_MAX: return RE_DUP_MAX;
+    case _SC_STREAM_MAX: return 256;
+    case _SC_TZNAME_MAX:
+    case _SC_HOST_NAME_MAX:
+    case _SC_LOGIN_NAME_MAX:
+    case _SC_TTY_NAME_MAX: return 255;
+    case _SC_PAGESIZE: return 16384;
     case _SC_IOV_MAX: return IOV_MAX;
     case _SC_NPROCESSORS_CONF:
-    case _SC_NPROCESSORS_ONLN: return get_nprocs();
-    case _SC_PHYS_PAGES: return sysinfo(&s) ? -1 : (long)(s.totalram * s.mem_unit / 4096);
-    case _SC_AVPHYS_PAGES: return sysinfo(&s) ? -1 : (long)(s.freeram * s.mem_unit / 4096);
+    case _SC_NPROCESSORS_ONLN: return 6;
+    case _SC_GETGR_R_SIZE_MAX:
+    case _SC_GETPW_R_SIZE_MAX: return 4096;
+    case _SC_THREAD_KEYS_MAX: return PTHREAD_KEYS_MAX;
+    case _SC_THREAD_STACK_MIN: return PTHREAD_STACK_MIN;
+    case _SC_THREAD_DESTRUCTOR_ITERATIONS: return PTHREAD_DESTRUCTOR_ITERATIONS;
+    case _SC_ATEXIT_MAX: return INT_MAX;
+    case _SC_SYMLOOP_MAX: return 32;
+    case _SC_MONOTONIC_CLOCK: return -1;
+    case _SC_PHYS_PAGES: return sysinfo(&s) ? -1 : (long)(s.totalram * s.mem_unit / 16384);
     }
     errno = EINVAL;
     return -1;
 }
+
+long pathconf(const char *path, int what) {
+    struct stat s;
+    if (stat(path, &s)) return -1;
+    switch (what) {
+    case _PC_LINK_MAX: return 32767;
+    case _PC_MAX_CANON:
+    case _PC_MAX_INPUT: return MAX_INPUT;
+    case _PC_NAME_MAX: return NAME_MAX;
+    case _PC_PATH_MAX: return PATH_MAX;
+    case _PC_PIPE_BUF: return PIPE_BUF;
+    case _PC_CHOWN_RESTRICTED:
+    case _PC_NO_TRUNC:
+    case _PC_CASE_SENSITIVE:
+    case _PC_CASE_PRESERVING: return 1;
+    case _PC_VDISABLE: return _POSIX_VDISABLE;
+    }
+    errno = EINVAL;
+    return -1;
+}
+
+long fpathconf(int file, int what) {
+    struct stat s;
+    return fstat(file, &s) ? -1 : pathconf("/", what);
+}
+
+// ---- who ----
+
+static struct passwd someone;
+static char someone_is[1024];
+
+static int entry(uid_t id, const char *name, struct passwd *to, char *room, size_t n, struct passwd **out) {
+    *out = 0;
+    int file = open("/etc/passwd", O_RDONLY | O_CLOEXEC);
+    if (file < 0) return 0;
+    FILE *f = fdopen(file, "r");
+    int wrong = 0;
+    while (!*out && !wrong && fgets(room, n > 1 << 20 ? 1 << 20 : (int)n, f)) {
+        char *part[7] = {room}, *at = room;
+        int k = 1;
+        for (; *at && *at != '\n'; at++) {
+            if (*at == ':' && k < 7) *at = 0, part[k++] = at + 1;
+        }
+        if (k < 7) continue;
+        if (!*at && at == room + n - 1) wrong = ERANGE;
+        *at = 0;
+        if (name ? strcmp(name, part[0]) : (uid_t)atol(part[2]) != id) continue;
+        *to = (struct passwd){part[0], part[1], (uid_t)atol(part[2]), (gid_t)atol(part[3]), 0,
+                              at, part[4], part[5], part[6], 0};
+        *out = to;
+    }
+    fclose(f);
+    return *out ? 0 : wrong;
+}
+
+int getpwuid_r(uid_t id, struct passwd *to, char *room, size_t n, struct passwd **out) {
+    return entry(id, 0, to, room, n, out);
+}
+int getpwnam_r(const char *name, struct passwd *to, char *room, size_t n, struct passwd **out) {
+    return entry(0, name, to, room, n, out);
+}
+struct passwd *getpwuid(uid_t id) {
+    struct passwd *out;
+    return entry(id, 0, &someone, someone_is, sizeof someone_is, &out) ? 0 : out;
+}
+struct passwd *getpwnam(const char *name) {
+    struct passwd *out;
+    return entry(0, name, &someone, someone_is, sizeof someone_is, &out) ? 0 : out;
+}
+
+// ---- terminals ----
+
+// The kernel's `struct termios`, and where it has each key and each way
+struct own_terminal {
+    unsigned in, out, control, local;
+    unsigned char line, keys[19];
+};
+struct pair { unsigned ours, own; };
+static const struct pair in_ways[] = {
+    {IGNBRK, 1}, {BRKINT, 2}, {IGNPAR, 4}, {PARMRK, 8}, {INPCK, 0x10}, {ISTRIP, 0x20}, {INLCR, 0x40},
+    {IGNCR, 0x80}, {ICRNL, 0x100}, {IXON, 0x400}, {IXANY, 0x800}, {IXOFF, 0x1000}, {IMAXBEL, 0x2000},
+    {IUTF8, 0x4000}, {0, 0},
+};
+static const struct pair out_ways[] = {
+    {OPOST, 1}, {ONLCR, 4}, {OCRNL, 8}, {ONOCR, 0x10}, {ONLRET, 0x20}, {OXTABS, 0x1800}, {0, 0},
+};
+static const struct pair control_ways[] = {
+    {CS6, 0x10}, {CS7, 0x20}, {CSTOPB, 0x40}, {CREAD, 0x80}, {PARENB, 0x100}, {PARODD, 0x200},
+    {HUPCL, 0x400}, {CLOCAL, 0x800}, {0, 0},
+};
+static const struct pair local_ways[] = {
+    {ISIG, 1}, {ICANON, 2}, {ECHO, 8}, {ECHOE, 0x10}, {ECHOK, 0x20}, {ECHONL, 0x40}, {NOFLSH, 0x80},
+    {TOSTOP, 0x100}, {ECHOCTL, 0x200}, {ECHOPRT, 0x400}, {ECHOKE, 0x800}, {FLUSHO, 0x1000},
+    {PENDIN, 0x4000}, {IEXTEN, 0x8000}, {EXTPROC, 0x10000}, {0, 0},
+};
+static const unsigned char own_keys[NCCS] = {
+    4, 11, 16, 2, 14, 3, 12, 255, 0, 1, 10, 255, 8, 9, 15, 13, 6, 5, 255, 255,
+};
+static const struct { unsigned short speed; unsigned char own; } speeds[] = {
+    {0, 0}, {50, 1}, {75, 2}, {110, 3}, {134, 4}, {150, 5}, {200, 6}, {300, 7}, {600, 8}, {1200, 9},
+    {1800, 10}, {2400, 11}, {4800, 12}, {9600, 13}, {19200, 14}, {38400, 15},
+};
+
+static tcflag_t ours(const struct pair *p, unsigned own) {
+    tcflag_t out = 0;
+    for (; p->own; p++) {
+        if ((own & p->own) == p->own) out |= p->ours;
+    }
+    return out;
+}
+static unsigned theirs(const struct pair *p, tcflag_t flags) {
+    unsigned out = 0;
+    for (; p->own; p++) {
+        if ((flags & p->ours) == p->ours) out |= p->own;
+    }
+    return out;
+}
+
+int tcgetattr(int file, struct termios *to) {
+    struct own_terminal own;
+    if (CALL3(ioctl, file, 0x5401, &own)) return -1;
+    to->c_iflag = ours(in_ways, own.in);
+    to->c_oflag = ours(out_ways, own.out);
+    to->c_cflag = ours(control_ways, own.control);
+    to->c_lflag = ours(local_ways, own.local);
+    for (int i = 0; i < NCCS; i++) {
+        unsigned char key = own_keys[i] == 255 ? 0 : own.keys[own_keys[i]];
+        // No key at all is 0 there, and 255 here.
+        to->c_cc[i] = !key && i != VMIN && i != VTIME ? _POSIX_VDISABLE : key;
+    }
+    unsigned code = own.control & 0x100f;
+    to->c_ospeed = code == 0x1001 ? B57600 : code == 0x1002 ? B115200 : code == 0x1003 ? B230400 : B38400;
+    for (size_t i = 0; i < sizeof speeds / sizeof *speeds; i++) {
+        if (speeds[i].own == code) to->c_ospeed = speeds[i].speed;
+    }
+    to->c_ispeed = to->c_ospeed;
+    return 0;
+}
+
+int tcsetattr(int file, int when, const struct termios *from) {
+    struct own_terminal own;
+    when &= ~TCSASOFT;
+    if (when < TCSANOW || when > TCSAFLUSH) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (CALL3(ioctl, file, 0x5401, &own)) return -1;
+    own.in = theirs(in_ways, from->c_iflag);
+    own.out = theirs(out_ways, from->c_oflag);
+    own.control = theirs(control_ways, from->c_cflag);
+    own.local = theirs(local_ways, from->c_lflag);
+    for (int i = 0; i < NCCS; i++) {
+        int is_time = i == VMIN || i == VTIME;
+        if (own_keys[i] == 255 || (is_time && from->c_lflag & ICANON)) continue;
+        own.keys[own_keys[i]] = from->c_cc[i] == _POSIX_VDISABLE && !is_time ? 0 : from->c_cc[i];
+    }
+    unsigned code = from->c_ospeed == B57600 ? 0x1001 : from->c_ospeed == B115200 ? 0x1002 : from->c_ospeed == B230400 ? 0x1003 : 15;
+    for (size_t i = 0; i < sizeof speeds / sizeof *speeds; i++) {
+        if (speeds[i].speed == from->c_ospeed) code = speeds[i].own;
+    }
+    own.control |= code;
+    return (int)CALL3(ioctl, file, 0x5402 + when, &own);
+}
+
+speed_t cfgetispeed(const struct termios *t) { return t->c_ispeed; }
+speed_t cfgetospeed(const struct termios *t) { return t->c_ospeed; }
+int cfsetispeed(struct termios *t, speed_t to) {
+    t->c_ispeed = to;
+    return 0;
+}
+int cfsetospeed(struct termios *t, speed_t to) {
+    t->c_ospeed = to;
+    return 0;
+}
+int cfsetspeed(struct termios *t, speed_t to) {
+    t->c_ispeed = t->c_ospeed = to;
+    return 0;
+}
+void cfmakeraw(struct termios *t) {
+    t->c_iflag &= ~(tcflag_t)(IMAXBEL | IXOFF | INPCK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON | IGNPAR);
+    t->c_iflag |= IGNBRK;
+    t->c_oflag &= ~(tcflag_t)OPOST;
+    t->c_lflag &= ~(tcflag_t)(ECHO | ECHOE | ECHOK | ECHONL | ICANON | ISIG | IEXTEN | NOFLSH | TOSTOP | PENDIN);
+    t->c_cflag &= ~(tcflag_t)(CSIZE | PARENB);
+    t->c_cflag |= CS8 | CREAD;
+    t->c_cc[VMIN] = 1;
+    t->c_cc[VTIME] = 0;
+}
+int tcdrain(int file) { return (int)CALL3(ioctl, file, 0x5409, 1); }
+int tcflush(int file, int what) { return (int)CALL3(ioctl, file, 0x540B, what - TCIFLUSH); }
+int tcflow(int file, int what) { return (int)CALL3(ioctl, file, 0x540A, what - TCOOFF); }
+int tcsendbreak(int file, int time) { return (int)CALL3(ioctl, file, 0x5409, 0); }
 
 // ---- folders ----
 
@@ -424,16 +918,41 @@ DIR *opendir(const char *path) {
     return file < 0 ? 0 : fdopendir(file);
 }
 
+// `struct linux_dirent64`
+struct own_entry {
+    unsigned long inode, next;
+    unsigned short size;
+    unsigned char kind;
+    char name[1];
+};
+
 struct dirent *readdir(DIR *d) {
     if (d->_at >= d->_end) {
         d->_at = 0;
         d->_end = (int)CALL3(getdents64, d->_file, d->_room, sizeof d->_room);
         if (d->_end <= 0) return 0;
     }
-    struct dirent *from = (struct dirent *)(d->_room + d->_at);
-    memcpy(&d->_one, from, from->d_reclen < sizeof d->_one ? from->d_reclen : sizeof d->_one);
-    d->_at += from->d_reclen;
+    const struct own_entry *from = (const struct own_entry *)(d->_room + d->_at);
+    size_t n = strlen(from->name);
+    d->_at += from->size;
+    d->_one.d_ino = from->inode;
+    d->_one.d_seekoff = from->next;
+    d->_one.d_type = from->kind;
+    d->_one.d_namlen = (uint16_t)n;
+    d->_one.d_reclen = (uint16_t)((offsetof(struct dirent, d_name) + n + 1 + 3) & ~3UL);
+    memcpy(d->_one.d_name, from->name, n + 1);
     return &d->_one;
+}
+
+int readdir_r(DIR *d, struct dirent *to, struct dirent **out) {
+    int had = errno, wrong = 0;
+    errno = 0;
+    struct dirent *one = readdir(d);
+    if (one) memcpy(to, one, offsetof(struct dirent, d_name) + one->d_namlen + 1);
+    else wrong = errno;
+    *out = one ? to : 0;
+    errno = had;
+    return wrong;
 }
 
 int closedir(DIR *d) {
@@ -462,8 +981,9 @@ int scandir(const char *path, struct dirent ***to, int (*wanted)(const struct di
     while ((one = readdir(d))) {
         if (wanted && !wanted(one)) continue;
         if (n == room) list = realloc(list, (room = room ? room * 2 : 16) * sizeof *list);
-        list[n] = malloc(sizeof *one);
-        memcpy(list[n++], one, sizeof *one);
+        size_t size = offsetof(struct dirent, d_name) + one->d_namlen + 1;
+        list[n] = malloc((size + 7) & ~7UL);
+        memcpy(list[n++], one, size);
     }
     closedir(d);
     if (compare && n) qsort(list, n, sizeof *list, (int (*)(const void *, const void *))compare);

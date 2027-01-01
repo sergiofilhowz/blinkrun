@@ -219,26 +219,26 @@ int ffsll(long long x) { return __builtin_ffsll(x); }
 // ---- the texts of errors ----
 
 static const char *const texts[] = {
-    [0] = "Success",
+    [0] = "Undefined error: 0",
     [EPERM] = "Operation not permitted",
     [ENOENT] = "No such file or directory",
     [ESRCH] = "No such process",
     [EINTR] = "Interrupted system call",
     [EIO] = "Input/output error",
-    [ENXIO] = "No such device or address",
+    [ENXIO] = "Device not configured",
     [E2BIG] = "Argument list too long",
     [ENOEXEC] = "Exec format error",
     [EBADF] = "Bad file descriptor",
     [ECHILD] = "No child processes",
-    [EAGAIN] = "Resource temporarily unavailable",
+    [EDEADLK] = "Resource deadlock avoided",
     [ENOMEM] = "Cannot allocate memory",
     [EACCES] = "Permission denied",
     [EFAULT] = "Bad address",
     [ENOTBLK] = "Block device required",
-    [EBUSY] = "Device or resource busy",
+    [EBUSY] = "Resource busy",
     [EEXIST] = "File exists",
-    [EXDEV] = "Invalid cross-device link",
-    [ENODEV] = "No such device",
+    [EXDEV] = "Cross-device link",
+    [ENODEV] = "Operation not supported by device",
     [ENOTDIR] = "Not a directory",
     [EISDIR] = "Is a directory",
     [EINVAL] = "Invalid argument",
@@ -253,21 +253,10 @@ static const char *const texts[] = {
     [EMLINK] = "Too many links",
     [EPIPE] = "Broken pipe",
     [EDOM] = "Numerical argument out of domain",
-    [ERANGE] = "Numerical result out of range",
-    [EDEADLK] = "Resource deadlock avoided",
-    [ENAMETOOLONG] = "File name too long",
-    [ENOLCK] = "No locks available",
-    [ENOSYS] = "Function not implemented",
-    [ENOTEMPTY] = "Directory not empty",
-    [ELOOP] = "Too many levels of symbolic links",
-    [ENOMSG] = "No message of desired type",
-    [EIDRM] = "Identifier removed",
-    [ENODATA] = "No data available",
-    [ETIME] = "Timer expired",
-    [EPROTO] = "Protocol error",
-    [EBADMSG] = "Bad message",
-    [EOVERFLOW] = "Value too large for defined data type",
-    [EILSEQ] = "Invalid or incomplete multibyte or wide character",
+    [ERANGE] = "Result too large",
+    [EAGAIN] = "Resource temporarily unavailable",
+    [EINPROGRESS] = "Operation now in progress",
+    [EALREADY] = "Operation already in progress",
     [ENOTSOCK] = "Socket operation on non-socket",
     [EDESTADDRREQ] = "Destination address required",
     [EMSGSIZE] = "Message too long",
@@ -275,31 +264,69 @@ static const char *const texts[] = {
     [ENOPROTOOPT] = "Protocol not available",
     [EPROTONOSUPPORT] = "Protocol not supported",
     [ESOCKTNOSUPPORT] = "Socket type not supported",
-    [EOPNOTSUPP] = "Operation not supported",
+    [ENOTSUP] = "Operation not supported",
     [EPFNOSUPPORT] = "Protocol family not supported",
-    [EAFNOSUPPORT] = "Address family not supported by protocol",
+    [EAFNOSUPPORT] = "Address family not supported by protocol family",
     [EADDRINUSE] = "Address already in use",
-    [EADDRNOTAVAIL] = "Cannot assign requested address",
+    [EADDRNOTAVAIL] = "Can't assign requested address",
     [ENETDOWN] = "Network is down",
     [ENETUNREACH] = "Network is unreachable",
     [ENETRESET] = "Network dropped connection on reset",
     [ECONNABORTED] = "Software caused connection abort",
     [ECONNRESET] = "Connection reset by peer",
     [ENOBUFS] = "No buffer space available",
-    [EISCONN] = "Transport endpoint is already connected",
-    [ENOTCONN] = "Transport endpoint is not connected",
-    [ESHUTDOWN] = "Cannot send after transport endpoint shutdown",
-    [ETIMEDOUT] = "Connection timed out",
+    [EISCONN] = "Socket is already connected",
+    [ENOTCONN] = "Socket is not connected",
+    [ESHUTDOWN] = "Can't send after socket shutdown",
+    [ETOOMANYREFS] = "Too many references: can't splice",
+    [ETIMEDOUT] = "Operation timed out",
     [ECONNREFUSED] = "Connection refused",
+    [ELOOP] = "Too many levels of symbolic links",
+    [ENAMETOOLONG] = "File name too long",
     [EHOSTDOWN] = "Host is down",
     [EHOSTUNREACH] = "No route to host",
-    [EALREADY] = "Operation already in progress",
-    [EINPROGRESS] = "Operation now in progress",
-    [ESTALE] = "Stale file handle",
-    [EDQUOT] = "Disk quota exceeded",
+    [ENOTEMPTY] = "Directory not empty",
+    [EPROCLIM] = "Too many processes",
+    [EUSERS] = "Too many users",
+    [EDQUOT] = "Disc quota exceeded",
+    [ESTALE] = "Stale NFS file handle",
+    [EREMOTE] = "Too many levels of remote in path",
+    [EBADRPC] = "RPC struct is bad",
+    [ERPCMISMATCH] = "RPC version wrong",
+    [EPROGUNAVAIL] = "RPC prog. not avail",
+    [EPROGMISMATCH] = "Program version wrong",
+    [EPROCUNAVAIL] = "Bad procedure for program",
+    [ENOLCK] = "No locks available",
+    [ENOSYS] = "Function not implemented",
+    [EFTYPE] = "Inappropriate file type or format",
+    [EAUTH] = "Authentication error",
+    [ENEEDAUTH] = "Need authenticator",
+    [EPWROFF] = "Device power is off",
+    [EDEVERR] = "Device error",
+    [EOVERFLOW] = "Value too large to be stored in data type",
+    [EBADEXEC] = "Bad executable (or shared library)",
+    [EBADARCH] = "Bad CPU type in executable",
+    [ESHLIBVERS] = "Shared library version mismatch",
+    [EBADMACHO] = "Malformed Mach-o file",
     [ECANCELED] = "Operation canceled",
-    [EOWNERDEAD] = "Owner died",
+    [EIDRM] = "Identifier removed",
+    [ENOMSG] = "No message of desired type",
+    [EILSEQ] = "Illegal byte sequence",
+    [ENOATTR] = "Attribute not found",
+    [EBADMSG] = "Bad message",
+    [EMULTIHOP] = "EMULTIHOP (Reserved)",
+    [ENODATA] = "No message available on STREAM",
+    [ENOLINK] = "ENOLINK (Reserved)",
+    [ENOSR] = "No STREAM resources",
+    [ENOSTR] = "Not a STREAM",
+    [EPROTO] = "Protocol error",
+    [ETIME] = "STREAM ioctl timeout",
+    [EOPNOTSUPP] = "Operation not supported on socket",
+    [ENOPOLICY] = "Policy not found",
     [ENOTRECOVERABLE] = "State not recoverable",
+    [EOWNERDEAD] = "Previous owner died",
+    [EQFULL] = "Interface output queue is full",
+    [ENOTCAPABLE] = "Capabilities insufficient",
 };
 
 const char *__error_text(int code) {
@@ -309,7 +336,7 @@ const char *__error_text(int code) {
 
 int strerror_r(int code, char *to, size_t room) {
     const char *text = __error_text(code);
-    char number[40] = "Unknown error ";
+    char number[40] = "Unknown error: ";
     if (!text) {
         char digits[12];
         int n = 0;
@@ -321,8 +348,8 @@ int strerror_r(int code, char *to, size_t room) {
         number[at] = 0;
     }
     size_t had = strlcpy(to, text ? text : number, room);
-    if (had >= room) return ERANGE;
-    return text ? 0 : EINVAL;
+    if (!text) return EINVAL;
+    return had >= room ? ERANGE : 0;
 }
 
 char *strerror(int code) {
@@ -330,5 +357,6 @@ char *strerror(int code) {
     const char *text = __error_text(code);
     if (text) return (char *)text;
     strerror_r(code, room, sizeof room);
+    errno = EINVAL;
     return room;
 }

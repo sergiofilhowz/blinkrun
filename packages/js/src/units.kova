@@ -467,10 +467,10 @@ fn (vm: mut Vm)->sweep_code() {
 pub fn (vm: Vm).function_source(f: Value) String {
     let c: u32 = f.cell()
     if kind_of(vm.w(c)) == T_BOUND || kind_of(vm.w(c)) == T_PROXY {
-        return "function () { [native code] }"
+        return vm.native_source("")
     }
     if kind_of(vm.w(c)) != T_FUNCTION {
-        return "function ${vm.native_name(c)}() { [native code] }"
+        return vm.native_source(vm.native_name(c))
     }
     let info: u32 = low(vm.w(c + 2))
     let w: u64 = vm.w(info + 2)
@@ -479,11 +479,18 @@ pub fn (vm: Vm).function_source(f: Value) String {
         (unit_flags & (syntax::IMAGE_IS_LIBRARY | syntax::IMAGE_SHOWS_SOURCE))
         == syntax::IMAGE_IS_LIBRARY
     ) {
-        return "function ${vm.utf8_of(low(vm.w(info + 4)))}() { [native code] }"
+        return vm.native_source(vm.utf8_of(low(vm.w(info + 4))))
     }
     let source: u64 = vm.record(high(w), low(vm.w(info + 3)), RECORD_SOURCE)
     let bytes: List<u8> = vm.image_bytes(high(w), low(source), high(source) - low(source))
     return String.over(bytes).clone()
+}
+
+fn (vm: Vm).native_source(name: String) String {
+    if vm.webkit {
+        return "function ${name}() {\n    [native code]\n}"
+    }
+    return "function ${name}() { [native code] }"
 }
 
 // The name that a native was made with.

@@ -92,6 +92,7 @@ fn make_error(
             vm->define(e, K_CAUSE, cause, jsvm::HIDDEN)
         }
     }
+    vm->finish_error(e)
     return e
 }
 
