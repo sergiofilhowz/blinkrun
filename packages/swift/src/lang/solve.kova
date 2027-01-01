@@ -498,7 +498,10 @@ fn (w: mut Program)->set_kind(var_type: u32, kind: u8, lit: u32) {
     let i: usize = usize(w.types.at(var_type).a - w.s.base)
     w.s.infos[i].kind = kind
     w.s.infos[i].lit = u8(lit)
-    w.s.numbers = w.s.numbers || (kind == V_LITERAL && (lit == LIT_INT || lit == LIT_TEXT))
+    w.s.numbers = (
+        w.s.numbers
+        || (kind == V_LITERAL && (lit == LIT_INT || lit == LIT_FLOAT || lit == LIT_TEXT))
+    )
 }
 
 // A type as far as it is known: a variable only if nothing is known of it.

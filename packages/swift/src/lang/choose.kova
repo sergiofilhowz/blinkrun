@@ -3855,7 +3855,12 @@ fn (w: mut Program)->next_step() Step {
                             if asked != 0 {
                                 let there: Bounds = w->bounds_of(asked)
                                 var rank: u32 = 320
-                                if there.lower == 0 && there.upper == 0 && there.below < 2 {
+                                if (
+                                    there.lower == 0
+                                    && there.upper == 0
+                                    && there.below < 2
+                                    && w->beside_of(base, 0) == 0
+                                ) {
                                     rank = 30
                                     if !w->protocols_have(base, c.c) {
                                         rank = 330
@@ -4961,8 +4966,21 @@ fn (w: mut Program)->search() bool {
         Sk.Implicit => {
             // `.x` where only a protocol is asked for: what its extensions have for one type
             let c: Con = w.s.cons[usize(step.at)]
-            w->close(step.at)
             let base: u32 = w->head(c.a)
+            if w->asked_of(base, 0) != 0 {
+                // `on ? Color.accentColor : .secondary`, which may also be a style of its own: it
+                // is what the other one is, if that has it.
+                let beside: u32 = w->beside_of(base, 0)
+                if beside != 0 && beside != NOT_YET && w.types.kind(beside) == Kd.Nominal {
+                    let m: Mark = w.mark()
+                    let found: bool = w->unify(base, beside) && w->search()
+                    w->undo(m)
+                    if found {
+                        return true
+                    }
+                }
+            }
+            w->close(step.at)
             let first: u32 = w->begin_choices()
             var me: u32 = 0
             if w.s.chain == 2 {
@@ -4986,6 +5004,42 @@ fn (w: mut Program)->search() bool {
 fn (w: mut Program)->close(con: u32) {
     w.s.cons[usize(con)].done = true
     w.s.trail->push(Undo{ what: Uk.Done, at: con, old: 0 })
+}
+
+// What goes where a variable does besides, and it isn't known yet
+const NOT_YET: u32 = 0xffffffff
+
+// What else goes where a variable does, up to the one that something is asked of: a type, as that
+// of the first in `on ? Color.accentColor : .secondary`; or 0.
+fn (w: mut Program)->beside_of(v: u32, depth: usize) u32 {
+    if depth > 6 || w->bounds_of(v).conforms {
+        return 0
+    }
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) || w->head(c.a) != v {
+            continue
+        }
+        let next: u32 = w->head(c.b)
+        if next == v || w.types.kind(next) != Kd.Var || w.info(next).kind == V_LITERAL {
+            continue
+        }
+        let b: Bounds = w->bounds_of(next)
+        if b.lower != 0 {
+            return b.lower
+        }
+        if b.below > 1 {
+            return NOT_YET
+        }
+        let found: u32 = w->beside_of(next, depth + 1)
+        if found != 0 {
+            return found
+        }
+    }
+    return 0
 }
 
 // The variable that something is asked of, which this one goes to; or 0.
@@ -5364,6 +5418,13 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
         for name in LOOSE_TYPES {
             ways->push(w->core_of(name, []))
         }
+    }
+    let reals: u32 = u32(1) << LIT_FLOAT
+    let real: bool = number || (info.kind == V_LITERAL && u32(info.lit) == LIT_FLOAT)
+    let of_numbers: bool = b.literals != 0 && (b.literals & ~(numbers | reals)) == 0
+    if w.s.loose && b.upper == 0 && b.lower == 0 && (real || of_numbers) {
+        // `[0.5, 1.2].map { Sample(level: $0) }`, where a level is a `Float`
+        ways->push(w->core_of(W_BIG_FLOAT, []))
     }
     let texts: u32 = u32(1) << LIT_TEXT
     let text: bool = info.kind == V_LITERAL && u32(info.lit) == LIT_TEXT
@@ -5777,7 +5838,7 @@ fn (w: mut Program)->keep_solution() {
     w->solve_notes(mut notes)
     var score: u64 = w.s.score
     for n in notes {
-        if n.what == Nt.Pick && w.types.has(n.b, HAS_VAR) && w.has_sought_var(n.b) {
+        if n.what == Nt.Pick && w.types.has(n.b, HAS_VAR) && w.has_open_var(n.b) {
             // Nothing says what some `T` of it is, as with the `any(_:)` for a mask of whatever. It
             // stays what is said to be wrong if there is no other.
             score |= 1 << u64(SC_OPEN)
@@ -5797,15 +5858,12 @@ fn (w: mut Program)->keep_solution() {
     w.s.best = own made
 }
 
-// Whether a type has a variable in it that is looked for now. Those of a group that is solved by
-// itself (`search_apart`) say nothing of this one.
-fn (w: Program).has_sought_var(type: u32) bool {
-    for i, info in w.s.infos {
-        if (
-            !info.apart
-            && w.vars[usize(w.s.base) + i] == 0
-            && w.occurs_number(w.s.base + u32(i), type)
-        ) {
+// Whether a variable of the part that is looked at is in a type, and nothing says what it is.
+fn (w: Program).has_open_var(type: u32) bool {
+    for n in 0..<w.s.vars_in.count(w.s.infos.len()) {
+        let i: usize = w.s.vars_in.at(n)
+        let v: u32 = w.s.base + u32(i)
+        if !w.s.infos[i].apart && w.vars[usize(v)] == 0 && w.occurs_number(v, type) {
             return true
         }
     }
