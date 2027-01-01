@@ -123,6 +123,9 @@ fn (r: Reader).byte(i: usize) u8 {
 
 const NO_FILE: u32 = 0xFFFFFFFF
 
+// How paths of a C library begin that isn't in a folder
+const WITHIN: String = "<C>/"
+
 // The number of the file at a path, read now if it wasn't before; `NO_FILE` if there is none.
 fn (r: mut Reader)->file_at(path: String) u32 {
     let known: ?u32 = r.known.get(path)
@@ -131,7 +134,16 @@ fn (r: mut Reader)->file_at(path: String) u32 {
     }
     let from: u32 = u32(r.src.len())
     var id: u32 = NO_FILE
-    if r.from_disk && r->read_file(path) {
+    if path.starts_with(WITHIN) {
+        let has: ?fn(String) ?String = r.library_file
+        if has != null {
+            let text: ?String = has(path[WITHIN.len()..])
+            if text != null {
+                r.src->append(text.bytes())
+                id = r->close_file(path, from)
+            }
+        }
+    } else if r.from_disk && r->read_file(path) {
         id = r->close_file(path, from)
     }
     r.known->put(path.clone(), id)

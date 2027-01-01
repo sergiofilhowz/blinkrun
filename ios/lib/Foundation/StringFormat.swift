@@ -8,16 +8,23 @@ extension String {
     public static func localizedStringWithFormat(_ format: String, _ args: any CVarArg...) -> String { Formatted.text(format, args, .current) }
 }
 // On an iPhone these go to `%@` as the objects that they bridge to.
-extension String: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension NSObject: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension Data: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension Date: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension URL: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension UUID: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension Decimal: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
+extension String: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension NSObject: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Data: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Date: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension URL: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension UUID: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Decimal: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
 extension CGFloat: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension Array: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension Dictionary: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } }
+extension Array: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Dictionary: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+private func lentWord(_ v: Any) -> (Int, UInt64) {
+    guard let object = boxed(v) else { unready("\(type(of: v)) as an argument of C's") }
+    _Lent.add(object)
+    return (0, UInt64(UInt(bitPattern: Unmanaged.passUnretained(object).toOpaque())))
+}
+/// One of a `va_list`, of which only the format knows what it is
+private struct Word: CVarArg { var bits: UInt64; var _varArg: (Int, UInt64) { (0, bits) }; var _cVarArgEncoding: [Int] { [Int(truncatingIfNeeded: bits)] } }
 
 enum Formatted {
     struct Spec {
@@ -25,7 +32,7 @@ enum Formatted {
         var width = 0, precision: Int?, size = 8
     }
 
-    static func text(_ format: String, _ args: [any CVarArg], _ locale: Locale?) -> String {
+    static func text(_ format: String, _ args: [any CVarArg], _ locale: Locale?, _ list: CVaListPointer? = nil) -> String {
         var format = format
         return format.withUTF8 { f in
             guard f.contains(37) else { return String(decoding: f, as: UTF8.self) }
@@ -38,7 +45,9 @@ enum Formatted {
                 while i < n, f[i] >= 48, f[i] <= 57 { v = v * 10 + Int(f[i] - 48); i += 1 }
                 return v
             }
-            func take() -> (any CVarArg)? { defer { next += 1 }; return next < args.count ? args[next] : nil }
+            let words = list.flatMap { UnsafePointer<UInt64>(bitPattern: $0._address) }
+            func arg(_ k: Int) -> (any CVarArg)? { words.map { Word(bits: $0[k]) } ?? (k < args.count ? args[k] : nil) }
+            func take() -> (any CVarArg)? { defer { next += 1 }; return arg(next) }
             while i < n {
                 if f[i] != 37 { out.append(f[i]); i += 1; continue }
                 i += 1
@@ -57,7 +66,7 @@ enum Formatted {
                     }
                     i += 1
                 }
-                func star() -> Int { i += 1; let back = i; if let k = number(), i < n, f[i] == 36 { i += 1; return k <= args.count ? Int(whole(args[k - 1], 8).signed) : 0 }; i = back; return take().map { Int(whole($0, 8).signed) } ?? 0 }
+                func star() -> Int { i += 1; let back = i; if let k = number(), i < n, f[i] == 36 { i += 1; return arg(k - 1).map { Int(whole($0, words == nil ? 8 : 4).signed) } ?? 0 }; i = back; return take().map { Int(whole($0, 8).signed) } ?? 0 }
                 if i < n, f[i] == 42 { s.width = star(); if s.width < 0 { s.left = true; s.width = -s.width } } else { s.width = number() ?? 0 }
                 if i < n, f[i] == 46 {
                     i += 1
@@ -77,7 +86,7 @@ enum Formatted {
                 i += 1
                 // What asks for nothing takes nothing.
                 guard c >= 64, "@dDiuUxXoOpcCsSfFeEgGaA".utf8.contains(c) else { out.append(c); continue }
-                let arg = which.map { $0 < args.count ? args[$0] : nil } ?? take()
+                let arg = which.map { arg($0) } ?? take()
                 guard let arg else { continue }
                 switch c {
                 // An object takes no width.
@@ -94,7 +103,8 @@ enum Formatted {
                 case 115, 83:
                     var bytes: [UInt8] = []
                     let at = UInt(pointer(arg))
-                    if c == 115, let p = UnsafePointer<UInt8>(bitPattern: at) { var k = 0; while p[k] != 0, k < s.precision ?? .max { bytes.append(p[k]); k += 1 } }
+                    if at == 0 { bytes = Array("(null)".utf8.prefix(s.precision ?? 6)) }
+                    else if c == 115, let p = UnsafePointer<UInt8>(bitPattern: at) { var k = 0; while p[k] != 0, k < s.precision ?? .max { bytes.append(p[k]); k += 1 } }
                     else if let p = UnsafePointer<UInt16>(bitPattern: at) { var u: [UInt16] = [], k = 0; while p[k] != 0, k < s.precision ?? .max { u.append(p[k]); k += 1 }; bytes = Array(String(decoding: u, as: UTF16.self).utf8) }
                     s.precision = nil
                     pad(bytes, s, &out)
@@ -107,12 +117,14 @@ enum Formatted {
 
     static func shown(_ v: Any, _ locale: Locale?) -> String {
         if let s = v as? String { return s }
+        if let w = v as? Word { return UnsafeRawPointer(bitPattern: UInt(w.bits)).map { shown(Unmanaged<NSObject>.fromOpaque($0).takeUnretainedValue(), locale) } ?? "(null)" }
         if let n = v as? NSNumber { return n.description(withLocale: locale) }
         return boxed(v)?.description ?? "\(v)"
     }
     private static func whole(_ v: any CVarArg, _ size: Int) -> (signed: Int64, unsigned: UInt64) {
         let raw: Int64
         switch v {
+        case let v as Word: raw = Int64(bitPattern: v.bits)
         case let v as Int: raw = Int64(v)
         case let v as Int32: raw = Int64(v)
         case let v as Int64: raw = v
@@ -136,6 +148,7 @@ enum Formatted {
     }
     private static func double(_ v: any CVarArg) -> Double {
         switch v {
+        case let v as Word: return Double(bitPattern: v.bits)
         case let v as Double: return v
         case let v as Float: return Double(v)
         case let v as CGFloat: return v.native
@@ -146,6 +159,7 @@ enum Formatted {
     }
     private static func pointer(_ v: any CVarArg) -> UInt64 {
         switch v {
+        case let v as Word: return v.bits
         case let v as OpaquePointer: return UInt64(UInt(bitPattern: v))
         case let v as UnsafePointer<CChar>: return UInt64(UInt(bitPattern: v))
         case let v as UnsafePointer<UInt8>: return UInt64(UInt(bitPattern: v))
@@ -343,4 +357,21 @@ enum Digits {
         while digits.last == 48 { digits.removeLast() }
         return (digits, point)
     }
+}
+
+// MARK: The log
+
+public func NSLog(_ format: String, _ args: any CVarArg...) { log(Formatted.text(format, args, nil)) }
+public func NSLogv(_ format: String, _ args: CVaListPointer) { log(Formatted.text(format, [], nil, args)) }
+/// One write for a line, so that those of others don't get into it
+private func log(_ text: String) {
+    if text.isEmpty { return }
+    var thread: UInt64 = 0
+    pthread_threadid_np(nil, &thread)
+    let at = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: Date())
+    func two(_ n: Int?) -> String { String(n! + 100).dropFirst().description }
+    let day = "\(at.year!)-\(two(at.month))-\(two(at.day)) \(two(at.hour)):\(two(at.minute)):\(two(at.second)).\(String(at.nanosecond! / 1_000_000 + 1000).dropFirst())"
+    var line = "\(day) \(ProcessInfo.processInfo.processName)[\(getpid()):\(thread)] \(text)"
+    if !line.hasSuffix("\n") { line += "\n" }
+    line.withUTF8 { _ = write(2, $0.baseAddress, $0.count) }
 }

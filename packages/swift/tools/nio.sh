@@ -16,7 +16,7 @@ fi
 bad=0
 for name in "${names[@]}"; do
     timeout -k 2 "${LIMIT:-30}" "${SWIFT:-kova-out/dev/swift}" --lib=../../ios/lib --lib=../../ios/modules \
-        --c="$from/swift-nio/Sources/CNIOAtomics" --c="$from/swift-atomics/Sources/_AtomicsShims" \
+        --c="$from/swift-nio/Sources/CNIOAtomics" --c="$from/swift-nio/Sources/CNIOPosix" --c="$from/swift-nio/Sources/CNIODarwin" --c="$from/swift-atomics/Sources/_AtomicsShims" \
         --lib="$from/swift-nio/Sources" --lib="$from/swift-atomics/Sources" --lib="$from/swift-collections/Sources" \
         "programs/nio/$name.swift" >"$out/nio-$name.out" 2>"$out/nio-$name.err" </dev/null
     echo "exit $?" >>"$out/nio-$name.out"

@@ -79,6 +79,8 @@ pub struct Layout {
     pub align: u32,
     // A copy is its bytes
     pub plain: bool,
+    // There is only one of it: it is never copied
+    pub sole: bool,
     // It is held in registers
     pub words: bool,
     pub count: u8,
@@ -102,6 +104,7 @@ fn Layout.empty(type: u32) Layout {
         size: 0,
         align: 1,
         plain: true,
+        sole: false,
         words: true,
         count: 0,
         leaves: [_]Leaf([
@@ -255,8 +258,25 @@ fn Layout.object(type: u32) Layout {
 }
 
 fn (m: mut Maker)->lay_nominal(type: u32, decl: u32) Layout {
-    let d: lang::Decl = m.w.decl(decl)
     m.w->open(decl)
+    if m->own_end(type) != 0 {
+        var l: Layout = m->lay_value(type, decl)
+        l.plain = false
+        l.sole = true
+        if l.size == 0 {
+            // It takes no room, but there has to be something to be let go of.
+            l.size = 1
+            l.count = 1
+            l.leaves[0] = Leaf{ at: 0, w: code::AS_U8 }
+            l.kind = Lk.Struct
+        }
+        return l
+    }
+    return m->lay_value(type, decl)
+}
+
+fn (m: mut Maker)->lay_value(type: u32, decl: u32) Layout {
+    let d: lang::Decl = m.w.decl(decl)
     match d.kind {
         lang::Dk.Class, lang::Dk.Actor => return Layout.object(type)
         lang::Dk.Enum => return m->lay_enum(type, decl)
@@ -390,6 +410,7 @@ fn (m: mut Maker)->place_fields(l: mut Layout, parts: []FieldAt, from: u32) {
         if !one.plain {
             l.plain = false
         }
+        l.sole = l.sole || one.sole
         if l.niche.count == 0 && one.niche.count > 0 {
             l.niche = one.niche
             l.niche.at += at
@@ -495,6 +516,7 @@ fn (m: mut Maker)->lay_enum(type: u32, decl: u32) Layout {
         l.size = of.size
         l.align = of.align
         l.plain = of.plain
+        l.sole = of.sole
         l.words = of.words
         l.count = of.count
         l.leaves = of.leaves
@@ -530,6 +552,7 @@ fn (m: mut Maker)->lay_enum(type: u32, decl: u32) Layout {
             if !of.plain {
                 l.plain = false
             }
+            l.sole = l.sole || of.sole
             if !of.words {
                 l.words = false
                 continue

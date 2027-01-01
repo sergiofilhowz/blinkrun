@@ -23,6 +23,10 @@ fn (m: mut Maker)->begin() {
         },
     )
     m.top = 0
+    m.spots->clear()
+    m.spots->push(NO_SPOT)
+    m.gone->clear()
+    m.left->clear()
     m.at = 0
     m.awaiting = false
     m.pads->clear()
@@ -296,6 +300,9 @@ fn (m: mut Maker)->make_member(id: u32, key: Key) {
     m.frames[frame].exit = m.c->label()
     m.expanding = key.b
     m.setting = new
+    if key.kind == Ik.Setter && m->layout(value).sole {
+        m.setting = m->kept_here(new)
+    }
     let v: Val = m->body_of(key.decl, key.kind)
     m->give(v, out)
 }
@@ -658,13 +665,20 @@ fn (m: mut Maker)->init_value(decl: u32) Val {
     m.frames[at].how = Sh.Value
     m.frames[at].fresh = true
     m.frames[at].self_decl = name
+    var held: Val = place
+    if l.sole {
+        held.whose = m->to_be_made(type)
+        if l.fields == 0 {
+            m.c->store(code::AS_U8, place.base, place.at, m.c->number(0))
+        }
+    }
     if l.size == 0 {
         m->bind(name, Val.nothing(type), false)
     } else {
-        m->bind(name, place, false)
+        m->bind(name, held, false)
     }
     let below: u32 = m.mark()
-    let end: u32 = m->push_end(Ew.DropSafe, place)
+    let end: u32 = m->push_end(Ew.DropSafe, held)
     let base: u32 = m.mark()
     m.frames[at].base = base
     let fail: u32 = m.c->label()
@@ -694,7 +708,11 @@ fn (m: mut Maker)->init_value(decl: u32) Val {
         m.c->jump(done)
         if failed {
             m.c->put(fail)
-            m->let_go(place, true)
+            if l.sole {
+                m->end_made(held)
+            } else {
+                m->let_go(place, true)
+            }
             m->settle(m->nil(f.result), home)
             m.c->jump(done)
         }
@@ -777,13 +795,14 @@ fn (m: mut Maker)->set_first_values(type: u32, self: Val) {
         }
         m->make_whole(field, type)
         let mark: u32 = m.mark()
-        let place: Val = m->field_of(self, field, type)
+        let place: Val = m->made_field(self, field, type)
         let v: Val = m->first_value(field, place.type, type)
         if place.form == Vf.Memory {
             if m.is_class(type) || m.frames[m.at].fresh {
                 m->put(v, place.base, place.at)
+                m->fill_spot(place.whose)
             } else {
-                m->replace(v, place.base, place.at, true)
+                m->replace_in(v, place, true)
             }
         } else {
             m->forget(v)
@@ -1005,6 +1024,14 @@ fn (m: mut Maker)->init_object(key: Key, self_type: u32, self: Val) {
     m.frames[at].exit = exit
     m.frames[at].fail = fail
     m.frames[at].base = m.mark()
+    m.frames[at].spot = m->to_be_made(self_type)
+    if m.frames[at].spot != 0 {
+        // Who made the object doesn't know which of them it has.
+        var held: Val = self
+        held.whose = m.frames[at].spot
+        m->push_end(Ew.Fields, held)
+        m.frames[at].base = m.mark()
+    }
     if (d.flags & lang::D_SYNTHETIC) == 0 {
         let name: u32 = m.w->self_decl(key.decl)
         m.frames[at].self_decl = name
@@ -1211,8 +1238,9 @@ fn (m: mut Maker)->call_own_init(
     if m.frames[own_self].fresh {
         m.frames[own_self].fresh = false
         m->put(v, place.base, place.at)
+        m->fill_spot(place.whose)
     } else if place.form == Vf.Memory {
-        m->replace(v, place.base, place.at, true)
+        m->replace_in(v, place, true)
     }
     m->close(mark)
     return Val.nothing(lang::T_VOID)
@@ -1321,7 +1349,7 @@ fn (m: mut Maker)->make_end(id: u32, key: Key) {
         let info: usize = usize(m.w.decl(m.decl_of(of)).info)
         for i in 0..<m.w.nominals[info].fields.len() {
             let place: Val = m->field_of(self, m.w.nominals[info].fields[i], of)
-            if place.form == Vf.Memory {
+            if place.form == Vf.Memory && (key.b == 0 || !m->layout(place.type).sole) {
                 m->let_go(place, key.b != 0)
             }
         }
@@ -1342,12 +1370,33 @@ fn (m: mut Maker)->run_deinit(id: u32, decl: u32, type: u32, self: Val) {
     m.at = at
 }
 
+// The same of a struct or an enum: what it has goes after that, but for what the `deinit` took.
+fn (m: mut Maker)->run_end(id: u32, decl: u32, v: Val) {
+    m->check(decl)
+    m->prepare(decl)
+    let frame: usize = m->push_frame(decl, m.w->generics_of(decl), m->pack_of(v.type), v.type)
+    m.frames[frame].inst = id
+    m.frames[frame].base = m.mark()
+    m.frames[frame].exit = m.c->label()
+    var self: Val = v
+    self.whose = m->new_spot(v.type, true)
+    m->bind(m.w->self_decl(decl), self, false)
+    m->run_block(m.w.field(m.w.node(m.w.decl(decl).node).c, lang::FN_BODY))
+    m->end_fields(self)
+}
+
 fn (m: mut Maker)->make_walk(id: u32, key: Key) {
     m->push_frame(0, lang::NO_GENERICS, m->empty_pack(), 0)
     m.frames[0].inst = id
     let at: u32 = m.c->variable(code::AS_64)
     m->entry([at])
     let v: Val = Val.memory(key.type, at, 0)
+    let ending: u32 = m->own_end(key.type)
+    if key.kind == Ik.EndAt && ending != 0 {
+        m->run_end(id, ending, v)
+        m.c->give([])
+        return
+    }
     // Whoever asks may have less than a whole value, or what an optional has for `nil`.
     if key.kind == Ik.EndAt {
         m->let_go(v, true)

@@ -54,7 +54,7 @@ char *strsignal(int s) {
     return text;
 }
 
-void psignal(unsigned s, const char *what) {
+void psignal(int s, const char *what) {
     if (what && *what) fprintf(stderr, "%s: ", what);
     fprintf(stderr, "%s\n", s < NSIG ? sys_siglist[s] : "Unknown signal");
 }

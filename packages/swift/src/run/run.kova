@@ -124,6 +124,8 @@ pub struct Runner {
     turn_ticks: u32,
     c_doors: u64,
     c_hung: u32,
+    // How many variables of each thread all stacks have
+    each_known: usize,
     unpackers: List<Unpacker>,
     secures: List<?tls::Engine>,
 }
@@ -134,6 +136,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         panic("there is no memory for the program")
     }
     raw::be_here(shared)
+    begin_streams(shared + cc::AT_STREAMS)
     take_heap()
     let all: u64 = CODE_BYTES + DATA_BYTES + DOOR_BYTES + C_DOOR_BYTES + C_DATA_BYTES
     let room: u64 = raw::pages(all, true)
@@ -222,6 +225,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         turn_ticks: 0,
         c_doors: 0,
         c_hung: 0,
+        each_known: 0,
         unpackers: List<Unpacker>.new(),
         secures: List<?tls::Engine>.new(),
     }
@@ -376,8 +380,20 @@ c fn co_set_job(job: u64) u64 {
     return 0
 }
 
+// Standard input, output and errors, as `FILE` of `C/include/stdio.h` has them: the two that are
+// written keep nothing back.
+fn begin_streams(at: u64) {
+    raw::set32(at + 44, 1)
+    for file in u32(1)..<3 {
+        let one: u64 = at + 96 * u64(file)
+        raw::set32(one, file)
+        raw::set32(one + 40, 1)
+        raw::set32(one + 56, 2)
+    }
+}
+
 // What the compiler answers, each by its place here
-const ASKS: [54]String = [
+const ASKS: [55]String = [
     "trap",
     "unready",
     "try_failed",
@@ -422,6 +438,7 @@ const ASKS: [54]String = [
     "rt.host_take",
     "rt.script",
     "c.write",
+    "rt.put",
     "c.exit",
     "c.fail",
     "c.stack",
@@ -565,6 +582,7 @@ fn (r: mut Runner)->make_c(number: u32, io: std::Io) u64!std::IoError {
     }
     raw::put(at, r.m.w.c.code_made())
     r->hang_doors()
+    r->spread_each()
     let door: u64 = r.c_doors + 16 * u64(number)
     raw::set8(door, 0xE9)
     raw::set32(door + 1, u32.wrap(at -% (door + 5)))
@@ -723,6 +741,7 @@ fn (r: mut Runner)->answer(host: mut Host, io: std::Io) !std::IoError {
             }
             let wrong: ?String = r.m.w.c->set_waiting()
             r->hang_doors()
+            r->spread_each()
             if wrong != null {
                 try r->fail(wrong, r.node_of_caller(), io)
                 r.code = 86
@@ -792,7 +811,7 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
                 try err->write(text_of(asked(0), asked(1)).bytes(), io)
             } else {
                 raw::take(b.at, b.count, mut r.out)
-                if r.out.len() > 32768 {
+                if r.out.len() > MOST_KEPT {
                     try r->flush(io)
                 }
             }
@@ -900,9 +919,12 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             return 1
         }
         "rt.set_variable" => r->set_variable(text_to_zero(asked(0)))
-        "c.write" => {
+        "c.write", "rt.put" => {
             if asked(0) == 1 {
                 raw::take(asked(1), asked(2), mut r.out)
+                if r.out.len() > MOST_KEPT {
+                    try r->flush(io)
+                }
                 return asked(2)
             }
             try r->flush(io)
@@ -959,6 +981,9 @@ fn text_to_zero(at: u64) String {
     }
     return String.from(own bytes)
 }
+
+// So many bytes of output are written at once.
+const MOST_KEPT: usize = 32768
 
 fn (r: mut Runner)->flush(io: std::Io) !std::IoError {
     if r.out.len() == 0 {

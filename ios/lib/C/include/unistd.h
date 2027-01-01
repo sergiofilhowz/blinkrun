@@ -119,7 +119,7 @@
 #define _PC_CASE_PRESERVING 12
 extern char **environ;
 extern char *optarg;
-extern int optind, opterr, optopt;
+extern int optind, opterr, optopt, optreset;
 
 int access(const char *, int);
 int faccessat(int, const char *, int, int);

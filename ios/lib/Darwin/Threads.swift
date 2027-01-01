@@ -48,7 +48,7 @@ private func queue<T>(_ of: UnsafeMutablePointer<T>, _ at: Int) -> Queue { retur
 
 private typealias Kilobyte = (_Text256, _Text256, _Text256, _Text256)
 /// Nothing is at where one points: it stands for a number.
-public struct _opaque_pthread_t {
+@_foreign public struct _opaque_pthread_t {
     public var __sig: Int, __cleanup_stack: UnsafeMutableRawPointer?
     private var room: (Kilobyte, Kilobyte, Kilobyte, Kilobyte, Kilobyte, Kilobyte, Kilobyte, _Text256, _Text256, _Text256)
     private var rest: (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
@@ -144,7 +144,7 @@ public func pthread_getconcurrency() -> Int32 { return concurrency }
 @discardableResult public func pthread_setconcurrency(_ n: Int32) -> Int32 { if n < 0 { return EINVAL }; concurrency = n; return 0 }
 
 public let SCHED_OTHER: Int32 = 1, SCHED_RR: Int32 = 2, SCHED_FIFO: Int32 = 4
-public struct sched_param: Sendable {
+@_foreign public struct sched_param: Sendable {
     public var sched_priority: Int32, __opaque: (CChar, CChar, CChar, CChar)
     public init() { (sched_priority, __opaque) = (0, (0, 0, 0, 0)) }
     public init(sched_priority: Int32, __opaque: (CChar, CChar, CChar, CChar)) { (self.sched_priority, self.__opaque) = (sched_priority, __opaque) }
@@ -166,7 +166,7 @@ public let PTHREAD_PRIO_NONE: Int32 = 0, PTHREAD_PRIO_INHERIT: Int32 = 1, PTHREA
 public var _PTHREAD_ONCE_SIG_init: Int32 { return 0x30B1BCBA }
 
 private let attrSig = 0x54484441
-public struct _opaque_pthread_attr_t: Sendable {
+@_foreign public struct _opaque_pthread_attr_t: Sendable {
     public var __sig = 0
     var stack = 0, guardSize = 0, detached: Int32 = 0, inherit: Int32 = 0, policy: Int32 = 0, priority: Int32 = 0
     var qos: UInt32 = 0, less: Int32 = 0
@@ -198,7 +198,7 @@ private func with(_ a: UnsafePointer<pthread_attr_t>, _ x: () -> Int32) -> Int32
 @discardableResult public func pthread_attr_getschedparam(_ a: UnsafePointer<pthread_attr_t>!, _ out: UnsafeMutablePointer<sched_param>!) -> Int32 { return with(a) { out.pointee.sched_priority = a.pointee.priority; return 0 } }
 @discardableResult public func pthread_attr_setscope(_ a: UnsafeMutablePointer<pthread_attr_t>!, _ x: Int32) -> Int32 { return with(a) { x == PTHREAD_SCOPE_SYSTEM ? 0 : x == PTHREAD_SCOPE_PROCESS ? ENOTSUP : EINVAL } }
 @discardableResult public func pthread_attr_getscope(_ a: UnsafePointer<pthread_attr_t>!, _ out: UnsafeMutablePointer<Int32>!) -> Int32 { return with(a) { out.pointee = PTHREAD_SCOPE_SYSTEM; return 0 } }
-public struct qos_class_t: RawRepresentable, Hashable, Sendable { public var rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public init(_ rawValue: UInt32) { self.rawValue = rawValue } }
+@_foreign public struct qos_class_t: RawRepresentable, Hashable, Sendable { public var rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public init(_ rawValue: UInt32) { self.rawValue = rawValue } }
 public let QOS_CLASS_USER_INTERACTIVE = qos_class_t(0x21), QOS_CLASS_USER_INITIATED = qos_class_t(0x19), QOS_CLASS_DEFAULT = qos_class_t(0x15), QOS_CLASS_UTILITY = qos_class_t(0x11), QOS_CLASS_BACKGROUND = qos_class_t(9), QOS_CLASS_UNSPECIFIED = qos_class_t(0)
 public var QOS_MIN_RELATIVE_PRIORITY: Int32 { return -15 }
 private func isQos(_ c: qos_class_t, _ less: Int32) -> Bool { return [0, 9, 0x11, 0x15, 0x19, 0x21].contains(c.rawValue) && less <= 0 && less >= QOS_MIN_RELATIVE_PRIORITY }
@@ -237,7 +237,7 @@ public func pthread_getspecific(_ key: pthread_key_t) -> UnsafeMutableRawPointer
     kept[me(), default: [:]][key] = value.map { UnsafeMutableRawPointer(mutating: $0) }
     return 0
 }
-public struct _opaque_pthread_once_t: Sendable {
+@_foreign public struct _opaque_pthread_once_t: Sendable {
     public var __sig: Int, __opaque: (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar)
     public init() { (__sig, __opaque) = (0, (0, 0, 0, 0, 0, 0, 0, 0)) }
     public init(__sig: Int, __opaque: (CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar)) { (self.__sig, self.__opaque) = (__sig, __opaque) }
@@ -251,7 +251,7 @@ public func pthread_once(_ once: UnsafeMutablePointer<pthread_once_t>!, _ body: 
 public let PTHREAD_MUTEX_NORMAL: Int32 = 0, PTHREAD_MUTEX_ERRORCHECK: Int32 = 1, PTHREAD_MUTEX_RECURSIVE: Int32 = 2, PTHREAD_MUTEX_DEFAULT: Int32 = 0
 private let lockAttrSig = 0x4D545841, mutexSig = 0x32AAABA7, conditionSig = 0x3CB0B1BB, bothSig = 0x2DA8B3B4
 
-public struct _opaque_pthread_mutexattr_t: Sendable { public var __sig = 0; var kind: Int32 = 0; private var rest: Int32 = 0; public init() {} }
+@_foreign public struct _opaque_pthread_mutexattr_t: Sendable { public var __sig = 0; var kind: Int32 = 0; private var rest: Int32 = 0; public init() {} }
 public typealias pthread_mutexattr_t = _opaque_pthread_mutexattr_t
 private func with(_ a: UnsafePointer<pthread_mutexattr_t>, _ x: () -> Int32) -> Int32 { return a.pointee.__sig == lockAttrSig ? x() : EINVAL }
 @discardableResult public func pthread_mutexattr_init(_ a: UnsafeMutablePointer<pthread_mutexattr_t>!) -> Int32 { a.pointee = pthread_mutexattr_t(); a.pointee.__sig = lockAttrSig; return 0 }
@@ -260,7 +260,7 @@ private func with(_ a: UnsafePointer<pthread_mutexattr_t>, _ x: () -> Int32) -> 
 @discardableResult public func pthread_mutexattr_gettype(_ a: UnsafePointer<pthread_mutexattr_t>!, _ out: UnsafeMutablePointer<Int32>!) -> Int32 { return with(a) { out.pointee = a.pointee.kind; return 0 } }
 
 /// How often who has it has taken it, and who waits. One that nobody has made has no `__sig`.
-public struct _opaque_pthread_mutex_t: @unchecked Sendable {
+@_foreign public struct _opaque_pthread_mutex_t: @unchecked Sendable {
     public var __sig = 0
     var held: Int32 = 0, kind: Int32 = 0, owner = 0, line = 0
     private var rest: (Int, Int, Int, Int) = (0, 0, 0, 0)
@@ -316,11 +316,11 @@ private func made(_ m: UnsafeMutablePointer<pthread_mutex_t>) -> Bool {
     return 0
 }
 
-public struct _opaque_pthread_condattr_t: Sendable { public var __sig = 0; private var rest = 0; public init() {} }
+@_foreign public struct _opaque_pthread_condattr_t: Sendable { public var __sig = 0; private var rest = 0; public init() {} }
 public typealias pthread_condattr_t = _opaque_pthread_condattr_t
 @discardableResult public func pthread_condattr_init(_ a: UnsafeMutablePointer<pthread_condattr_t>!) -> Int32 { a.pointee.__sig = lockAttrSig; return 0 }
 @discardableResult public func pthread_condattr_destroy(_ a: UnsafeMutablePointer<pthread_condattr_t>!) -> Int32 { if a.pointee.__sig != lockAttrSig { return EINVAL }; a.pointee.__sig = 0; return 0 }
-public struct _opaque_pthread_cond_t: @unchecked Sendable {
+@_foreign public struct _opaque_pthread_cond_t: @unchecked Sendable {
     public var __sig = 0
     var line = 0
     private var rest: (Int, Int, Int, Int) = (0, 0, 0, 0)
@@ -358,11 +358,11 @@ private func wait(_ c: UnsafeMutablePointer<pthread_cond_t>, _ m: UnsafeMutableP
 }
 
 /// Many who read, or one who writes
-public struct _opaque_pthread_rwlockattr_t: Sendable { public var __sig = 0; private var rest: (Int, Int) = (0, 0); public init() {} }
+@_foreign public struct _opaque_pthread_rwlockattr_t: Sendable { public var __sig = 0; private var rest: (Int, Int) = (0, 0); public init() {} }
 public typealias pthread_rwlockattr_t = _opaque_pthread_rwlockattr_t
 @discardableResult public func pthread_rwlockattr_init(_ a: UnsafeMutablePointer<pthread_rwlockattr_t>!) -> Int32 { a.pointee.__sig = lockAttrSig; return 0 }
 @discardableResult public func pthread_rwlockattr_destroy(_ a: UnsafeMutablePointer<pthread_rwlockattr_t>!) -> Int32 { if a.pointee.__sig != lockAttrSig { return EINVAL }; a.pointee.__sig = 0; return 0 }
-public struct _opaque_pthread_rwlock_t: @unchecked Sendable {
+@_foreign public struct _opaque_pthread_rwlock_t: @unchecked Sendable {
     public var __sig = 0
     var readers: Int32 = 0, writes: Int32 = 0, writer = 0, line = 0
     private var rest: (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -407,7 +407,7 @@ private func rest(_ l: UnsafeMutablePointer<pthread_rwlock_t>, _ take: (UnsafeMu
 }
 
 /// Who has it, and nothing else: there is no more room in it, so all who wait for one are in a line that C has as well (`C/src/apple.c`).
-public struct os_unfair_lock_s: Sendable {
+@_foreign public struct os_unfair_lock_s: Sendable {
     public var _os_unfair_lock_opaque: UInt32
     public init() { _os_unfair_lock_opaque = 0 }
     public init(_os_unfair_lock_opaque: UInt32) { self._os_unfair_lock_opaque = _os_unfair_lock_opaque }

@@ -53,4 +53,4 @@ typedef char vfs_path_t[4096];
 #define HOST_PRIV_NULL ((host_priv_t)0)
 #define PROCESSOR_NULL ((processor_t)0)
 #define SEMAPHORE_NULL ((semaphore_t)0)
-#define CLOCK_NULL ((clock_serv_t)0)
+#define CLOCK_NULL ((clock_t)0)

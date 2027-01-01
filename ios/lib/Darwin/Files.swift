@@ -26,7 +26,9 @@ public func pwrite(_ file: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ at:
 @discardableResult public func lseek(_ file: Int32, _ to: off_t, _ from: Int32) -> off_t { return off_t(done(_native_seek(file, Int(to), from))) }
 @discardableResult public func ftruncate(_ file: Int32, _ size: off_t) -> Int32 { return done(_native_truncate(file, Int(size))) }
 @discardableResult public func fsync(_ file: Int32) -> Int32 { return done(_native_sync(file)) }
-public func isatty(_ file: Int32) -> Int32 { return _native_stat(file).first.map { mode_t($0) & S_IFMT == S_IFCHR } == true ? 1 : 0 }
+public func isatty(_ file: Int32) -> Int32 {
+    return withUnsafeTemporaryAllocation(byteCount: 64, alignment: 8) { done(Int32(_native_call(16, Int(file), 0x5401, Int(bitPattern: $0.baseAddress!)))) } == 0 ? 1 : 0
+}
 @discardableResult public func flock(_ file: Int32, _ how: Int32) -> Int32 {
     var next = _now(0)
     while true {
@@ -38,27 +40,27 @@ public func isatty(_ file: Int32) -> Int32 { return _native_stat(file).first.map
     }
 }
 
-@discardableResult public func unlink(_ path: UnsafePointer<CChar>) -> Int32 { return done(_native_unlink(String(cString: path))) }
-@discardableResult public func rename(_ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>) -> Int32 { return done(_native_rename(String(cString: from), String(cString: to))) }
+@discardableResult public func unlink(_ path: UnsafePointer<CChar>!) -> Int32 { return done(_native_unlink(String(cString: path))) }
+@discardableResult public func rename(_ from: UnsafePointer<CChar>!, _ to: UnsafePointer<CChar>!) -> Int32 { return done(_native_rename(String(cString: from), String(cString: to))) }
 /// Renames only where nothing stands yet, or both at once.
-@discardableResult public func renamex_np(_ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>, _ flags: UInt32) -> Int32 {
+@discardableResult public func renamex_np(_ from: UnsafePointer<CChar>!, _ to: UnsafePointer<CChar>!, _ flags: UInt32) -> Int32 {
     return Int32(done(_native_call(316, -100, Int(bitPattern: from), -100, Int(bitPattern: to), flags == UInt32(RENAME_EXCL) ? 1 : flags == UInt32(RENAME_SWAP) ? 2 : 0)))
 }
-@discardableResult public func mkdir(_ path: UnsafePointer<CChar>, _ mode: mode_t) -> Int32 { return done(_native_mkdir(String(cString: path), Int32(mode))) }
-@discardableResult public func rmdir(_ path: UnsafePointer<CChar>) -> Int32 { return done(_native_rmdir(String(cString: path))) }
-@discardableResult public func remove(_ path: UnsafePointer<CChar>) -> Int32 { let r = _native_unlink(String(cString: path)); return done(r == -EISDIR ? _native_rmdir(String(cString: path)) : r) }
-@discardableResult public func symlink(_ says: UnsafePointer<CChar>, _ at: UnsafePointer<CChar>) -> Int32 { return done(_native_symlink(String(cString: says), String(cString: at))) }
-@discardableResult public func link(_ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>) -> Int32 { return done(_native_link(String(cString: from), String(cString: to))) }
-@discardableResult public func chmod(_ path: UnsafePointer<CChar>, _ mode: mode_t) -> Int32 { return done(_native_chmod(String(cString: path), Int32(mode))) }
-public func access(_ path: UnsafePointer<CChar>, _ what: Int32) -> Int32 { return done(_native_access(String(cString: path), what)) }
-@discardableResult public func chdir(_ path: UnsafePointer<CChar>) -> Int32 { return done(_native_chdir(String(cString: path))) }
+@discardableResult public func mkdir(_ path: UnsafePointer<CChar>!, _ mode: mode_t) -> Int32 { return done(_native_mkdir(String(cString: path), Int32(mode))) }
+@discardableResult public func rmdir(_ path: UnsafePointer<CChar>!) -> Int32 { return done(_native_rmdir(String(cString: path))) }
+@discardableResult public func remove(_ path: UnsafePointer<CChar>!) -> Int32 { let r = _native_unlink(String(cString: path)); return done(r == -EISDIR ? _native_rmdir(String(cString: path)) : r) }
+@discardableResult public func symlink(_ says: UnsafePointer<CChar>!, _ at: UnsafePointer<CChar>!) -> Int32 { return done(_native_symlink(String(cString: says), String(cString: at))) }
+@discardableResult public func link(_ from: UnsafePointer<CChar>!, _ to: UnsafePointer<CChar>!) -> Int32 { return done(_native_link(String(cString: from), String(cString: to))) }
+@discardableResult public func chmod(_ path: UnsafePointer<CChar>!, _ mode: mode_t) -> Int32 { return done(_native_chmod(String(cString: path), Int32(mode))) }
+public func access(_ path: UnsafePointer<CChar>!, _ what: Int32) -> Int32 { return done(_native_access(String(cString: path), what)) }
+@discardableResult public func chdir(_ path: UnsafePointer<CChar>!) -> Int32 { return done(_native_chdir(String(cString: path))) }
 public func getcwd(_ to: UnsafeMutablePointer<CChar>!, _ room: Int) -> UnsafeMutablePointer<CChar>! {
     let path = _native_cwd()
     guard let to else { return strdup(path) }
     guard path.utf8.count < room else { errno = ERANGE; return nil }
     return strcpy(to, path)
 }
-public func realpath(_ path: UnsafePointer<CChar>, _ to: UnsafeMutablePointer<CChar>!) -> UnsafeMutablePointer<CChar>! {
+public func realpath(_ path: UnsafePointer<CChar>!, _ to: UnsafeMutablePointer<CChar>!) -> UnsafeMutablePointer<CChar>! {
     let file = _native_open(String(cString: path), 0o12000000, 0)
     guard file >= 0 else { errno = -file; return nil }
     defer { _ = _native_close(file) }
@@ -68,10 +70,10 @@ public func realpath(_ path: UnsafePointer<CChar>, _ to: UnsafeMutablePointer<CC
 @discardableResult public func umask(_ mode: mode_t) -> mode_t { return mode_t(_native_call(95, Int(mode))) }
 
 private func fill(_ out: UnsafeMutablePointer<stat>!, _ s: [Int]) -> Int32 { if s.isEmpty { errno = _native_error(); return -1 }; out.pointee = stat(s); return 0 }
-public func stat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), true)) }
-public func lstat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), false)) }
+public func stat(_ path: UnsafePointer<CChar>!, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), true)) }
+public func lstat(_ path: UnsafePointer<CChar>!, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), false)) }
 public func fstat(_ file: Int32, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(file)) }
-public struct stat: Sendable {
+@_foreign public struct stat: Sendable {
     public var st_dev: dev_t = 0, st_mode: mode_t = 0, st_nlink: UInt16 = 0, st_ino: ino_t = 0, st_uid: uid_t = 0, st_gid: gid_t = 0, st_rdev: dev_t = 0
     public var st_atimespec = timespec(), st_mtimespec = timespec(), st_ctimespec = timespec(), st_birthtimespec = timespec()
     public var st_size: off_t = 0, st_blocks: Int64 = 0, st_blksize: Int32 = 0, st_flags: UInt32 = 0
@@ -91,7 +93,11 @@ public func getppid() -> pid_t { return Int32(_native_call(110)) }
 public func getuid() -> uid_t { return uid_t(_native_user()) }
 public func geteuid() -> uid_t { return uid_t(_native_call(107)) }
 public func getgid() -> gid_t { return gid_t(_native_call(104)) }
-public func exit(_ code: Int32) -> Never { _native_exit(code) }
+/// C's, if there is something for it to do: `__ends_with_c`
+public func exit(_ code: Int32) -> Never {
+    if let end = (UnsafeRawPointer(__error()!) + 16640).load(as: (@convention(c) (Int32) -> Void)?.self) { end(code) }
+    _native_exit(code)
+}
 public func _exit(_ code: Int32) -> Never { _native_exit(code) }
 public func abort() -> Never { fatalError("abort() called") }
 
@@ -102,7 +108,7 @@ public func _environment() -> [String: String] {
     return all
 }
 /// Its text is good until the variable is set again.
-public func getenv(_ name: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>! {
+public func getenv(_ name: UnsafePointer<CChar>!) -> UnsafeMutablePointer<CChar>! {
     let name = String(cString: name)
     guard let value = _environment()[name] else { return nil }
     if let old = kept[name], String(cString: old) == value { return old }
@@ -110,13 +116,13 @@ public func getenv(_ name: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>!
     kept[name] = text
     return text
 }
-@discardableResult public func setenv(_ name: UnsafePointer<CChar>, _ value: UnsafePointer<CChar>, _ over: Int32) -> Int32 {
+@discardableResult public func setenv(_ name: UnsafePointer<CChar>!, _ value: UnsafePointer<CChar>!, _ over: Int32) -> Int32 {
     let name = String(cString: name)
     if over == 0, _environment()[name] != nil { return 0 }
     _native_set_environment(name, String(cString: value))
     return 0
 }
-@discardableResult public func unsetenv(_ name: UnsafePointer<CChar>) -> Int32 { _native_set_environment(String(cString: name), nil); return 0 }
+@discardableResult public func unsetenv(_ name: UnsafePointer<CChar>!) -> Int32 { _native_set_environment(String(cString: name), nil); return 0 }
 
 public let SIGHUP: Int32 = 1, SIGINT: Int32 = 2, SIGQUIT: Int32 = 3, SIGILL: Int32 = 4, SIGTRAP: Int32 = 5, SIGABRT: Int32 = 6, SIGFPE: Int32 = 8, SIGKILL: Int32 = 9, SIGBUS: Int32 = 10, SIGSEGV: Int32 = 11, SIGPIPE: Int32 = 13, SIGALRM: Int32 = 14, SIGTERM: Int32 = 15
 public let SIGSTOP: Int32 = 17, SIGCONT: Int32 = 19, SIGCHLD: Int32 = 20, SIGWINCH: Int32 = 28, SIGUSR1: Int32 = 30, SIGUSR2: Int32 = 31
@@ -129,7 +135,7 @@ public let SIG_DFL: sig_t? = nil, SIG_IGN: sig_t = { _ in }
 /// A SIGPIPE never comes, whoever asks; what is to be told of other signals isn't yet.
 @discardableResult public func signal(_ signal: Int32, _ handler: sig_t?) -> sig_t? { if signal != SIGPIPE, handler != nil { unready("signal(\(signal), …)") }; return nil }
 
-public struct utsname {
+@_foreign public struct utsname {
     public var sysname = _none, nodename = _none, release = _none, version = _none, machine = _none
     public init() {}
 }
@@ -143,7 +149,7 @@ public let _SC_PAGESIZE: Int32 = 29, _SC_PAGE_SIZE: Int32 = 29, _SC_NPROCESSORS_
 public func sysconf(_ what: Int32) -> Int { switch what { case _SC_PAGESIZE: return 16384; case _SC_NPROCESSORS_ONLN, _SC_NPROCESSORS_CONF: return 6; case _SC_OPEN_MAX: return 256; default: return done(-Int(EINVAL)) } }
 public func getpagesize() -> Int32 { return 16384 }
 
-public struct rusage: Sendable {
+@_foreign public struct rusage: Sendable {
     public var ru_utime = timeval(), ru_stime = timeval(), ru_maxrss = 0, ru_ixrss = 0, ru_idrss = 0, ru_isrss = 0, ru_minflt = 0, ru_majflt = 0
     public var ru_nswap = 0, ru_inblock = 0, ru_oublock = 0, ru_msgsnd = 0, ru_msgrcv = 0, ru_nsignals = 0, ru_nvcsw = 0, ru_nivcsw = 0
     public init() {}

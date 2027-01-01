@@ -1,7 +1,7 @@
 @frozen enum Optional<Wrapped>: ExpressibleByNilLiteral {
     case none
     case some(Wrapped)
-    init(_ value: Wrapped) { self = .some(value) }
+    init(_ value: consuming Wrapped) { self = .some(value) }
     init(nilLiteral: ()) { self = .none }
     @inline(__always) func map<E: Error, U>(_ transform: (Wrapped) throws(E) -> U) throws(E) -> U? {
         switch self {

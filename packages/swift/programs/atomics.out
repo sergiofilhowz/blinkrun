@@ -1,0 +1,25 @@
+0 (oldValue: 0, newValue: 5) (oldValue: 5, newValue: 7)
+(oldValue: 7, newValue: 4) (oldValue: 4, newValue: -6) -6
+(oldValue: 250, newValue: 4) (oldValue: 4, newValue: 255) 255
+-6 (exchanged: true, original: 12) (exchanged: false, original: 13)
+(oldValue: 13, newValue: 4) (oldValue: 4, newValue: 9) 9
+(oldValue: 9, newValue: 8) (oldValue: 8, newValue: 11) (oldValue: 11, newValue: 10) 10
+-1 (oldValue: -1, newValue: -1) (oldValue: -1, newValue: 3)
+(oldValue: false, newValue: true) (oldValue: true, newValue: true) (oldValue: true, newValue: false) false true
+0.5 (exchanged: true, original: 1.5) (exchanged: false, original: -0.0) -0.0
+true 4 (exchanged: false, original: 4)
+(exchanged: true, original: main.Phase.idle) running done
+7 Handle(rawValue: 8)
+Pair(a: 1, b: 2) Pair(a: 3, b: 4)
+nil true 5 true
+true
+true
+WordPair(first: 1, second: 2) 4 true
+2.0 seconds 0.005 seconds
+gone two
+true one one one
+gone kept
+kept
+relaxed releasing acquiringAndReleasing sequentiallyConsistent true
+1275050
+exit 0

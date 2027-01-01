@@ -529,6 +529,9 @@ fn (w: Program).marks_of(node: u32) u32 {
     if (mods.a & MOD_ISOLATED) != 0 {
         flags |= ARG_ISOLATED
     }
+    if (mods.a & MOD_CONSUMING) != 0 {
+        flags |= ARG_CONSUMED
+    }
     if w.has_attribute(n.b, W_AUTOCLOSURE) {
         flags |= ARG_AUTOCLOSURE
     }

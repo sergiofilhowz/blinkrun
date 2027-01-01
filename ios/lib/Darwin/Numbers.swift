@@ -44,8 +44,13 @@ public func pow(_ x: Double, _ y: Double) -> Double { _math(0, x, y) }
 public func atan2(_ y: Double, _ x: Double) -> Double { _math(5, y, x) }
 public func hypot(_ x: Double, _ y: Double) -> Double { _math(22, x, y) }
 public func fma(_ x: Double, _ y: Double, _ z: Double) -> Double { z.addingProduct(x, y) }
+public var FLT_RADIX: Int { 2 }, FLT_MANT_DIG: Int { 24 }, FLT_MIN_EXP: Int { -125 }, FLT_MAX_EXP: Int { 128 }
+public var DBL_MANT_DIG: Int { 53 }, DBL_MIN_EXP: Int { -1021 }, DBL_MAX_EXP: Int { 1024 }
 public func modf(_ x: Double) -> (Double, Double) { let whole = x.rounded(.towardZero); return (whole, x.isFinite ? x - whole : 0) }
 public func frexp(_ x: Double) -> (Double, Int) { if x == 0 || !x.isFinite { return (x, 0) }; return (x.significand / 2, Int(x.exponent) + 1) }
+public func modf(_ x: Double, _ whole: UnsafeMutablePointer<Double>!) -> Double { let (w, rest): (Double, Double) = modf(x); whole.pointee = w; return rest }
+public func frexp(_ x: Double, _ n: UnsafeMutablePointer<Int32>!) -> Double { let (y, e): (Double, Int) = frexp(x); n.pointee = Int32(e); return y }
+public func scalbn(_ x: Double, _ n: Int32) -> Double { scalbn(x, Int(n)) }
 public func ldexp(_ x: Double, _ n: Int) -> Double { Double(sign: .plus, exponent: n, significand: x) }
 public func scalbn(_ x: Double, _ n: Int) -> Double { Double(sign: .plus, exponent: n, significand: x) }
 public func ilogb(_ x: Double) -> Int { x == 0 ? -2147483648 : (x.isNaN ? -2147483648 : (x.isInfinite ? 2147483647 : Int(x.exponent))) }

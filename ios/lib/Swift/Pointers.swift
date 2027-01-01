@@ -14,6 +14,7 @@ extension _Pointer {
     func hash(into hasher: inout Hasher) { hasher.combine(_address) }
     var debugDescription: String { return "0x" + _paddedHex(UInt64(UInt(bitPattern: _address)), 16) }
     var hashValue: Int { return _rawHashValue(seed: 0) }
+    var _varArg: (Int, UInt64) { return (0, UInt64(bitPattern: Int64(_address))) }
 }
 func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     let text = String(x, radix: 16)
@@ -33,6 +34,29 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     func distance(to other: OpaquePointer) -> Int { return other._address - _address }
     func advanced(by n: Int) -> OpaquePointer { return OpaquePointer(_address: _address + n) }
 }
+// A `va_list` of C's is where its next word is, and each argument has a word of its own.
+@frozen @_native("ptr") struct CVaListPointer: CustomDebugStringConvertible {
+    @_native("same_bits") init(_address: Int)
+    @_native("same_bits") var _address: Int { get }
+    var debugDescription: String { return "0x" + _paddedHex(UInt64(UInt(bitPattern: _address)), 16) }
+}
+func withVaList<R>(_ args: [CVarArg], _ body: (CVaListPointer) -> R) -> R {
+    return args.map { $0._varArg.1 }.withUnsafeBufferPointer { body(CVaListPointer(_address: $0.baseAddress?._address ?? 0)) }
+}
+// For who wants one to live on: until a pool ends, or a loop goes round.
+func getVaList(_ args: [CVarArg]) -> CVaListPointer {
+    let words = _Words(args.map { $0._varArg.1 })
+    _Lent.add(words)
+    return CVaListPointer(_address: words.at._address)
+}
+final class _Words {
+    let at: UnsafeMutablePointer<UInt64>
+    init(_ all: [UInt64]) {
+        at = .allocate(capacity: all.count + 1)
+        for i in 0..<all.count { at[i] = all[i] }
+    }
+    deinit { at.deallocate() }
+}
 @frozen @_native("ptr") struct UnsafePointer<Pointee>: _Pointer, CVarArg {
     typealias Stride = Int
     @_native("same_bits") init(_address: Int)
@@ -41,8 +65,14 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     @inline(__always) init(_ other: UnsafeMutablePointer<Pointee>) { self.init(_address: other._address) }
     init?(_ other: UnsafePointer<Pointee>?) { guard let one = other else { return nil }; self = one }
     init?(_ other: UnsafeMutablePointer<Pointee>?) { guard let one = other else { return nil }; self.init(_address: one._address) }
-    @inline(__always) var pointee: Pointee { return _load(_address) }
-    @inline(__always) subscript(i: Int) -> Pointee { return _load(_address + i * _stride(Pointee.self)) }
+    @inline(__always) var pointee: Pointee {
+        get { return _load(_address) }
+        unsafeAddress { return self }
+    }
+    @inline(__always) subscript(i: Int) -> Pointee {
+        get { return _load(_address + i * _stride(Pointee.self)) }
+        unsafeAddress { return self + i }
+    }
     func deallocate() { _free(_address) }
     @inline(__always) func distance(to other: UnsafePointer<Pointee>) -> Int { return (other._address - _address) / _stride(Pointee.self) }
     @inline(__always) func advanced(by n: Int) -> UnsafePointer<Pointee> { return UnsafePointer(_address: _address + n * _stride(Pointee.self)) }
@@ -71,7 +101,7 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
         get { return _load(_address + i * _stride(Pointee.self)) }
         nonmutating unsafeMutableAddress { return UnsafeMutablePointer(_address: _address + i * _stride(Pointee.self)) }
     }
-    func initialize(to value: Pointee) { _store(_address, value) }
+    func initialize(to value: consuming Pointee) { _store(_address, value) }
     func initialize(repeating value: Pointee, count: Int) {
         if count > 32, _isPlain(Pointee.self) {
             // What is written is copied after itself, twice as much each time, but no more at once than what stays near the processor.
@@ -308,6 +338,7 @@ extension Sequence where Element == UInt8 {
 }
 
 func withUnsafePointer<T, R, E: Error>(to value: T, _ body: (UnsafePointer<T>) throws(E) -> R) throws(E) -> R {
+    if _isSole(T.self) { return try body(UnsafePointer(_address: _place(value))) }
     var kept = value
     return try body(UnsafePointer(_address: _address(&kept)))
 }
@@ -402,7 +433,7 @@ extension UnsafeMutableBufferPointer {
             for one in newValue { self[at] = one; at += 1 }
         }
     }
-    func initializeElement(at i: Int, to value: Element) { _store(_from + i * _stride(Element.self), value) }
+    func initializeElement(at i: Int, to value: consuming Element) { _store(_from + i * _stride(Element.self), value) }
     func deinitializeElement(at i: Int) { _destroy(_from + i * _stride(Element.self), Element.self) }
     func moveElement(from i: Int) -> Element { return _take(_from + i * _stride(Element.self)) }
     @discardableResult func initialize<C: Collection>(fromContentsOf source: C) -> Int where C.Element == Element {

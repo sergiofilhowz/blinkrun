@@ -1,0 +1,15 @@
+1 3 6 ["a4", "b2"]
+10
+refused -4
+10
+nil
+[1, 2, 3] Optional(3)
+Optional(nil)
+20000
+gone
+replaced
+gone
+end of the scope
+4 nil
+ticket 4
+exit 0

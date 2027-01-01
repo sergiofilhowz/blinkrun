@@ -81,6 +81,7 @@ error that was thrown, or 0. `self` is the last argument. Arguments are borrowed
 
 One thread of the system runs all of Swift. A `Task`, a `Thread` and a block on a queue each have a stack of their own, and switch in a few instructions; an `async` function is compiled like any other. Who waits for a semaphore, a lock,
 a timer or a socket lets others run. A loop asks now and then whether it has had its share, so that one that waits for another isn't there for ever.
+The library itself isn't stopped, and so needs no locks of its own; what is pure work and may be long says `@_mayTurn`, and what the runtime counts over many bytes goes to it a megabyte at a time.
 
 So a run is the same each time, a snapshot of the process is a `fork`, and the tests of an app share the memory of all that was compiled before them.
 
@@ -95,7 +96,10 @@ read in 6 ms.
   headers of the machine are never looked at. What a header declares and nobody has written says its name when it is called, and the process ends with 86.
 - **A module** in C comes to Swift as text: `World.swift_of` writes a source in Swift that says what the headers have, as Clang's importer shows it. Two attributes are ours, `@_c("name")` and `@_layout(size, align, …)`; the top of
   `importer.kova` says what they mean.
-- It behaves like Clang on Linux for x86-64, with `-fwrapv -fno-strict-aliasing`: no value is undefined that the machine has an answer for. `long double` is a `double`. Vectors, complex numbers, functions within functions and assembly
+- **Darwin** in Swift is written by hand in `ios/lib/Darwin` where it takes part in what waits, and for the rest comes from the same headers. `ios/lib/C/Darwin.names` says which header has which name; a header is read only when one of its
+  names is in the program's text, and the program's own names come first. `kova run cmd/darwin`, in `packages/swift`, writes the list again.
+- **The end** of a program in Swift is C's `exit` if C has a file that was written to or a function for `atexit`; else nothing of C is looked at.
+- It behaves like Apple's Clang for the simulator on x86-64, with `-fwrapv -fno-strict-aliasing`: no value is undefined that the machine has an answer for. `long double` is a `double`. Vectors, complex numbers, functions within functions and assembly
   aren't there.
 
 `packages/swift/cmd/cc` runs a program from `.c` files, and `packages/swift/tools/programs-c.sh` compares what programs write with what they wrote when GCC had compiled them.

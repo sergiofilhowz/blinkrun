@@ -146,6 +146,11 @@ c fn str_make(out: u64, at: u64, count: u64) u64 {
 fn valid_count(at: u64, count: u64) u64 {
     var i: u64 = 0
     for i < count {
+        // Most of any text is ASCII: eight at a time.
+        if count - i >= 8 && (raw::get64(at + i) & HIGH_BITS) == 0 {
+            i += 8
+            continue
+        }
         let c: Code = code_at(at + i, count - i)
         if c.bytes == 0 {
             return i
