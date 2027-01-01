@@ -61,8 +61,8 @@ def main():
     with open(out, 'w') as f:
         w = f.write
         w('import Foundation\n\n// Written by tools/letters.py: how wide the letters of an iPhone\'s own fonts are, as its simulator says.\n\nenum Letters {\n')
-        w('    /// What the letters of a table are.\n')
-        w(f"    static let ranges: [Range<UInt32>] = [{', '.join(f'0x{a:X}..<0x{b:X}' for a, b in RANGES)}], latin: [Range<UInt32>] = [{', '.join(f'0x{a:X}..<0x{b:X}' for a, b in latin)}]\n")
+        w('    /// What the letters of a table are: from where to where, one after the other.\n')
+        w(f"    static let ranges: [UInt32] = [{', '.join(f'0x{a:X}, 0x{b:X}' for a, b in RANGES)}], latin: [UInt32] = [{', '.join(f'0x{a:X}, 0x{b:X}' for a, b in latin)}]\n")
         w('    /// In 16384ths of the size, 0 where the font has no such letter: ultra light, regular and black for small letters, then for large ones.\n')
         data = b''.join(struct.pack(f'<{len(v)}H', *v) for v in [whole('default', weight, size, RANGES) for size in (17, 28) for weight in ('ultraLight', 'regular', 'black')])
         w('    static let system = numbers(' + text(data)[:-1].replace('\n        """', '\n        """)', 1) + '\n')

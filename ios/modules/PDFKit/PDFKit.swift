@@ -19,12 +19,12 @@
     public func findString(_ s: String, withOptions: NSString.CompareOptions = []) -> [PDFSelection] { [] }
     public func dataRepresentation() -> Data? { unready("writing a PDF") }
 }
-public enum PDFDisplayBox: Int, Sendable { case mediaBox, cropBox, bleedBox, trimBox, artBox }
+@_foreign public enum PDFDisplayBox: Int, Sendable { case mediaBox, cropBox, bleedBox, trimBox, artBox }
 @MainActor @preconcurrency open class PDFPage: NSObject { public fileprivate(set) weak var document: PDFDocument?; public override init() { super.init() }; open var string: String? { nil }; open var numberOfCharacters: Int { 0 }; open func bounds(for: PDFDisplayBox) -> CGRect { CGRect(x: 0, y: 0, width: 612, height: 792) }; open func selection(for r: NSRange) -> PDFSelection? { nil }; open func thumbnail(of: CGSize, for: PDFDisplayBox) -> UIImage { unready("a picture of a PDF's page") } }
 @MainActor @preconcurrency public final class PDFSelection: NSObject { public var pages: [PDFPage] = [], color: UIColor?; public var string: String? { nil }; public func range(at: Int, on: PDFPage) -> NSRange { NSRange(location: NSNotFound, length: 0) }; public func bounds(for: PDFPage) -> CGRect { .zero } }
-public enum PDFDisplayMode: Int, Sendable { case singlePage, singlePageContinuous, twoUp, twoUpContinuous }
-public enum PDFDisplayDirection: Int, Sendable { case vertical, horizontal }
-public enum PDFThumbnailLayoutMode: Int, Sendable { case vertical, horizontal }
+@_foreign public enum PDFDisplayMode: Int, Sendable { case singlePage, singlePageContinuous, twoUp, twoUpContinuous }
+@_foreign public enum PDFDisplayDirection: Int, Sendable { case vertical, horizontal }
+@_foreign public enum PDFThumbnailLayoutMode: Int, Sendable { case vertical, horizontal }
 @MainActor @preconcurrency open class PDFView: UIView {
     open var document: PDFDocument? { didSet { currentPage = document?.page(at: 0) } }
     open private(set) var currentPage: PDFPage?

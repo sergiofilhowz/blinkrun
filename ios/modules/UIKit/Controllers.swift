@@ -1,7 +1,7 @@
 import CoreGraphics
 
-public nonisolated enum UIModalPresentationStyle: Int, Sendable { case automatic = -2, none, fullScreen, pageSheet, formSheet, currentContext, custom, overFullScreen, overCurrentContext, popover }
-public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertical, flipHorizontal, crossDissolve, partialCurl }
+@_foreign public nonisolated enum UIModalPresentationStyle: Int, Sendable { case automatic = -2, none, fullScreen, pageSheet, formSheet, currentContext, custom, overFullScreen, overCurrentContext, popover }
+@_foreign public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertical, flipHorizontal, crossDissolve, partialCurl }
 
 @MainActor @preconcurrency open class UIViewController: UIResponder, UITraitEnvironment {
     public init(nibName: String?, bundle: Bundle?) { super.init() }
@@ -157,7 +157,7 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
 @MainActor @preconcurrency public protocol UIViewControllerTransitionCoordinator: NSObjectProtocol {}
 @MainActor @preconcurrency public protocol UIViewControllerTransitioningDelegate: NSObjectProtocol {}
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
-    public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
+    @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
     weak var owner: UIViewController?
     private func changed() { owner?.navigationController?.navigationBar.changed() }
     open var title: String? { didSet { changed() } }
@@ -177,8 +177,8 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     open func setRightBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { rightBarButtonItems = i }
 }
 @MainActor @preconcurrency open class UIBarButtonItem: NSObject {
-    public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, compose, reply, action, organize, bookmarks, search, refresh, stop, camera, trash, play, pause, rewind, fastForward, undo, redo, pageCurl, close }
-    public nonisolated enum Style: Int, Sendable { case plain, done = 2, prominent = 3 }
+    @_foreign("UIBarButtonSystemItem") public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, compose, reply, action, organize, bookmarks, search, refresh, stop, camera, trash, play, pause, rewind, fastForward, undo, redo, pageCurl, close }
+    @_foreign public nonisolated enum Style: Int, Sendable { case plain, done = 2, prominent = 3 }
     open var title: String?, image: UIImage?, isEnabled = true, isHidden = false, tintColor: UIColor?, target: AnyObject?, action: Selector?, style = Style.plain, customView: UIView?, menu: UIMenu?, primaryAction: UIAction?, tag = 0, width: CGFloat = 0
     /// What the system calls it, and whether it is only a space.
     let kind: SystemItem?
@@ -215,14 +215,14 @@ extension UIAdaptivePresentationControllerDelegate {
     public init(presentedViewController c: UIViewController, presenting: UIViewController?) { shown = c }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
-public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
+@_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController { open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
 @MainActor @preconcurrency open class UISheetPresentationController: UIPresentationController {
     @MainActor public protocol DetentResolutionContext { var maximumDetentValue: CGFloat { get } }
     private struct Most: DetentResolutionContext { let maximumDetentValue: CGFloat }
     /// How high it stands: a part of the screen, or what the app says.
     @MainActor public final class Detent: NSObject {
-        public nonisolated struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
+        @_foreign public nonisolated struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
         public let identifier: Identifier
         private let own: (any DetentResolutionContext) -> CGFloat?
         private init(_ i: Identifier, _ f: @escaping (any DetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }
@@ -239,9 +239,9 @@ public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public 
 
 // MARK: The system's own screens: the app gets one, and nothing is drawn or chosen in it
 
-public nonisolated enum UIAlertControllerStyle: Int, Sendable { case actionSheet, alert }
+@_foreign public nonisolated enum UIAlertControllerStyle: Int, Sendable { case actionSheet, alert }
 @MainActor @preconcurrency open class UIAlertAction: NSObject {
-    public nonisolated enum Style: Int, Sendable { case `default`, cancel, destructive }
+    @_foreign public nonisolated enum Style: Int, Sendable { case `default`, cancel, destructive }
     public let title: String?, style: Style, handler: ((UIAlertAction) -> Void)?
     open var isEnabled = true
     public init(title: String?, style: Style, handler: ((UIAlertAction) -> Void)? = nil) { (self.title, self.style, self.handler) = (title, style, handler) }
@@ -262,13 +262,20 @@ public nonisolated enum UIAlertControllerStyle: Int, Sendable { case actionSheet
     open func addTextField(configurationHandler: ((UITextField) -> Void)? = nil) { let f = UITextField(); configurationHandler?(f); textFields = (textFields ?? []) + [f] }
 }
 @MainActor @preconcurrency open class UIActivityViewController: UIViewController {
-    public nonisolated struct ActivityType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let copyToPasteboard = Self(rawValue: "com.apple.UIKit.activity.CopyToPasteboard"), airDrop = Self(rawValue: "com.apple.UIKit.activity.AirDrop") }
     public let activityItems: [Any]
-    open var excludedActivityTypes: [ActivityType]?, completionWithItemsHandler: ((ActivityType?, Bool, [Any]?, (any Error)?) -> Void)?
+    open var excludedActivityTypes: [UIActivity.ActivityType]?, completionWithItemsHandler: ((UIActivity.ActivityType?, Bool, [Any]?, (any Error)?) -> Void)?
     public init(activityItems: [Any], applicationActivities: [UIActivity]?) { self.activityItems = activityItems; super.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { activityItems = []; super.init(coder: coder) }
 }
-@MainActor @preconcurrency open class UIActivity: NSObject {}
+@MainActor @preconcurrency open class UIActivity: NSObject {
+    @_foreign("UIActivityType") public nonisolated struct ActivityType: Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        private init(own: String) { rawValue = "com.apple.UIKit.activity." + own }
+        public static let postToFacebook = Self(own: "PostToFacebook"), message = Self(own: "Message"), mail = Self(own: "Mail"), print = Self(own: "Print"), copyToPasteboard = Self(own: "CopyToPasteboard"), assignToContact = Self(own: "AssignToContact"), saveToCameraRoll = Self(own: "SaveToCameraRoll"), addToReadingList = Self(own: "AddToReadingList")
+        public static let airDrop = Self(own: "AirDrop"), openInIBooks = Self(own: "OpenInIBooks"), markupAsPDF = Self(own: "MarkupAsPDF"), sharePlay = Self(own: "SharePlay"), collaborationInviteWithLink = Self(own: "CollaborationInviteWithLink"), collaborationCopyLink = Self(own: "CollaborationCopyLink"), addToHomeScreen = Self(own: "AddToHomeScreen")
+    }
+}
 @MainActor @preconcurrency public protocol UIDocumentPickerDelegate: NSObjectProtocol { func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt: [URL]); func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) }
 extension UIDocumentPickerDelegate { public func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt: [URL]) {}; public func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) {} }
 @MainActor @preconcurrency open class UIDocumentPickerViewController: UIViewController {
@@ -282,11 +289,11 @@ extension UIDocumentPickerDelegate { public func documentPicker(_ c: UIDocumentP
 @MainActor @preconcurrency public protocol UIImagePickerControllerDelegate: NSObjectProtocol { func imagePickerController(_ c: UIImagePickerController, didFinishPickingMediaWithInfo: [UIImagePickerController.InfoKey: Any]); func imagePickerControllerDidCancel(_ c: UIImagePickerController) }
 extension UIImagePickerControllerDelegate { public func imagePickerController(_ c: UIImagePickerController, didFinishPickingMediaWithInfo: [UIImagePickerController.InfoKey: Any]) {}; public func imagePickerControllerDidCancel(_ c: UIImagePickerController) {} }
 @MainActor @preconcurrency open class UIImagePickerController: UINavigationController {
-    public nonisolated enum SourceType: Int, Sendable { case photoLibrary, camera, savedPhotosAlbum }
-    public nonisolated enum CameraCaptureMode: Int, Sendable { case photo, video }
-    public nonisolated enum CameraDevice: Int, Sendable { case rear, front }
-    public nonisolated enum QualityType: Int, Sendable { case typeHigh, typeMedium, typeLow }
-    public nonisolated struct InfoKey: Hashable, Sendable { public let rawValue: String; public static let originalImage = Self(rawValue: "UIImagePickerControllerOriginalImage"), editedImage = Self(rawValue: "UIImagePickerControllerEditedImage"), mediaURL = Self(rawValue: "UIImagePickerControllerMediaURL"), mediaType = Self(rawValue: "UIImagePickerControllerMediaType"), imageURL = Self(rawValue: "UIImagePickerControllerImageURL") }
+    @_foreign public nonisolated enum SourceType: Int, Sendable { case photoLibrary, camera, savedPhotosAlbum }
+    @_foreign public nonisolated enum CameraCaptureMode: Int, Sendable { case photo, video }
+    @_foreign public nonisolated enum CameraDevice: Int, Sendable { case rear, front }
+    @_foreign public nonisolated enum QualityType: Int, Sendable { case typeHigh, typeMedium, typeLow }
+    @_foreign public nonisolated struct InfoKey: Hashable, Sendable { public let rawValue: String; public static let originalImage = Self(rawValue: "UIImagePickerControllerOriginalImage"), editedImage = Self(rawValue: "UIImagePickerControllerEditedImage"), mediaURL = Self(rawValue: "UIImagePickerControllerMediaURL"), mediaType = Self(rawValue: "UIImagePickerControllerMediaType"), imageURL = Self(rawValue: "UIImagePickerControllerImageURL") }
     open var sourceType = SourceType.photoLibrary, mediaTypes = [UTType.image.identifier], cameraCaptureMode = CameraCaptureMode.photo, cameraDevice = CameraDevice.rear, videoQuality = QualityType.typeMedium, allowsEditing = false, videoMaximumDuration: TimeInterval = 600
     public init() { super.init(rootViewController: UIViewController()) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }

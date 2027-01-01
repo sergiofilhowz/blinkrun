@@ -1,0 +1,40 @@
+import std
+import std::fs
+import std::testing
+import swiftc::lang
+import swiftc::sources
+
+test "a program says where its time went" (io: std::Io) {
+    let text: String = """
+        func busy(_ n: Int) -> Int {
+            var x = n
+            for i in 0..<40_000_000 { x = x &* 31 &+ i }
+            return x
+        }
+        func twice(_ n: Int) -> Int {
+            var all = 0
+            for i in 0..<2 { all = all &+ busy(n &+ i) }
+            return all
+        }
+        print(twice(1) == 0)
+
+        """
+    var all: sources::Sources = sources::Sources.new()
+    try all->add_folder("../../../../ios/lib", io)
+    all->add_module(
+        "main",
+        List<sources::File>.from([sources::File{ path: "main.swift", text: own text }]),
+    )
+    var w: lang::Program = all->program(["main"])
+    w->link()
+    var r: Runner = Runner.new(own w)
+    let folder: String = try fs::mkdtemp(io)
+    r.profile = "${folder}/where.txt"
+    testing::expect(try r->run_main(io) == 0)
+    var file: fs::FileReader = try fs::FileReader.open(r.profile, io)
+    let said: String = try file->read_all(1 << 20, io)
+    testing::expect(said.contains(" ms of work, "))
+    testing::expect(said.contains("  busy(_:)\n"))
+    testing::expect(said.contains("  twice(_:)\n"))
+    try fs::remove_tree(folder, io)
+}

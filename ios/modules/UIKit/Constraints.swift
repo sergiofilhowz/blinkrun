@@ -3,7 +3,9 @@ import CoreGraphics
 // Constraints between the edges of views. What is solved is what one pass can: an edge that follows one already known (of the
 // view above, of a guide, of a view beside it), a length, a middle. A view that this doesn't place says so.
 
-public nonisolated struct NSLayoutAttribute: Hashable, Sendable { let own: Int; public static let left = Self(own: 1), right = Self(own: 2), top = Self(own: 3), bottom = Self(own: 4), leading = Self(own: 5), trailing = Self(own: 6), width = Self(own: 7), height = Self(own: 8), centerX = Self(own: 9), centerY = Self(own: 10), notAnAttribute = Self(own: 0) }
+@_foreign public nonisolated enum NSLayoutAttribute: Int, Sendable {
+    case notAnAttribute, left, right, top, bottom, leading, trailing, width, height, centerX, centerY, lastBaseline, firstBaseline, leftMargin, rightMargin, topMargin, bottomMargin, leadingMargin, trailingMargin, centerXWithinMargins, centerYWithinMargins
+}
 @MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject {
     let item: NSObject, what: NSLayoutAttribute
     init(_ i: NSObject, _ w: NSLayoutAttribute) { (item, what) = (i, w) }
@@ -25,7 +27,7 @@ public nonisolated struct NSLayoutAttribute: Hashable, Sendable { let own: Int; 
 @MainActor @preconcurrency open class NSLayoutConstraint: NSObject {
     public typealias Axis = NSLayoutAxis
     public typealias Attribute = NSLayoutAttribute
-    public nonisolated enum Relation: Int, Sendable { case lessThanOrEqual = -1, equal, greaterThanOrEqual }
+    @_foreign("NSLayoutRelation") public nonisolated enum Relation: Int, Sendable { case lessThanOrEqual = -1, equal, greaterThanOrEqual }
     public let firstAttribute: Attribute, secondAttribute: Attribute, relation: Relation, multiplier: CGFloat
     public private(set) weak var firstItem: AnyObject?, secondItem: AnyObject?
     open var constant: CGFloat { didSet { if constant != oldValue { owner?.superview?.setNeedsLayout() } } }

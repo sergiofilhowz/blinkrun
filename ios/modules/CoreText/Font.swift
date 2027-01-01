@@ -232,17 +232,18 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return size * 0.6
     }
     /// Out of the six tables, one after the other: small letters, then large ones, each ultra light, regular and black.
-    private static func width(_ c: UInt32, _ all: [UInt16], _ ranges: [Range<UInt32>], _ p: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat)) -> CGFloat? {
+    private static func width(_ c: UInt32, _ all: [UInt16], _ ranges: [UInt32], _ p: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat)) -> CGFloat? {
         let count = all.count / 6
         var before = 0
-        for r in ranges {
-            if r.contains(c) {
-                let at = before + Int(c - r.lowerBound)
+        for i in stride(from: 0, to: ranges.count, by: 2) {
+            let from = ranges[i], to = ranges[i + 1]
+            if c >= from, c < to {
+                let at = before + Int(c - from)
                 guard all[count + at] != 0 else { return nil }
                 func of(_ table: Int) -> CGFloat { CGFloat(all[(table + p.light) * count + at]) * (1 - p.between) + (p.between == 0 ? 0 : CGFloat(all[(table + p.light + 1) * count + at]) * p.between) }
                 return (of(0) * (1 - p.large) + of(3) * p.large) / 16_384 + p.more / 2048
             }
-            before += r.count
+            before += Int(to - from)
         }
         return nil
     }

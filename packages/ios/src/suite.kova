@@ -27,6 +27,8 @@ pub struct Order {
     pub lists: bool,
     // What packages have is checked too.
     pub all: bool,
+    // Each process says where its time went, in `profile` of the output's folder.
+    pub profiles: bool,
 }
 
 // How many tests a worker gets at most, and how many seconds of them, by what each took last time
@@ -157,6 +159,13 @@ fn (o: Order).start(
     for folder in ["Documents", "Library/Caches", "Library/Preferences", "tmp"] {
         try make_folder("${home}/${folder}", io)
     }
+    var profile = ""
+    if o.profiles {
+        // A worker has a folder of its own, from where the output's isn't found.
+        let folder: String = try absolute("${o.output}/profile", io)
+        try make_folder(folder, io)
+        profile = "${folder}/${round.homes_made}-${b.cases[tests[0]].group}.txt"
+    }
     let begun: workers::Begun = workers::begin(home)
     match begun {
         workers::Begun.Here => {
@@ -183,6 +192,7 @@ fn (o: Order).start(
                 r.arguments->push(b.cases[i].name.clone())
             }
             r.environment = o.surroundings(b, home, begun.tell, io)
+            r.profile = own profile
             var screen = Screen{ easel: null }
             let code: u8!std::IoError = r->run_in(mut screen, io)
             if code.error != null {

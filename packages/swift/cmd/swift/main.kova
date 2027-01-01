@@ -13,7 +13,8 @@ import swiftc::sources
 //
 // A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
 // file called `main.swift`, or the only one, has the program's statements. `--c=` is a folder with
-// a target in C: its headers are in `include`.
+// a target in C: its headers are in `include`. `--profile=` is a file that is to say where the time
+// went.
 
 fn add_c(all: mut sources::Sources, folder: String, io: std::Io) !std::IoError {
     var files = List<String>.new()
@@ -36,6 +37,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var all: sources::Sources = sources::Sources.new()
     var timed = false
     var look = ""
+    var profile = ""
     var given = List<sources::File>.new()
     var words = List<String>.new()
     var over = false
@@ -51,6 +53,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             timed = true
         } else if path.starts_with("--look=") {
             look = path[7..].clone()
+        } else if path.starts_with("--profile=") {
+            profile = path[10..].clone()
         } else if path.starts_with("--tests=") {
             of = path[8..].clone()
         } else if path.starts_with("--app=") {
@@ -96,6 +100,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     var r: run::Runner = run::Runner.new(own w)
     r.look_at = own look
+    r.profile = own profile
     r.arguments->push(args[0].clone())
     r.arguments->append(own words)
     r.program = args[0].clone()

@@ -27,7 +27,7 @@ struct GlassPlate: Leaf, Painted {
     func box(_ n: Node) -> Box { Filling(n) { $0.replacingUnspecifiedDimensions() } }
     func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         guard glass.kind != .identity else { return }
-        Looks.glass(into: pen.list, .path(shape.path(in: pen.snap(r)).cgPath), clear: glass.kind == .clear, tint: glass.color.map { $0.resolve(in: e).cgColor }, dark: e.colorScheme == .dark)
+        Looks.glass(into: pen.list, .path(shape.lies(in: pen.snap(r), e.layoutDirection).cgPath), clear: glass.kind == .clear, tint: glass.color.map { $0.resolve(in: e).cgColor }, dark: e.colorScheme == .dark)
     }
 }
 

@@ -20,6 +20,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     /// How much of the signs of an edited list shows.
     var signs = Chase(0)
     var lazyBox: Box? { boxes.first?.inside.first }
+    var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { .vertical }
     /// Right after a title its first section needs no room over it.
     private var look = ListKind.cards, tight = false

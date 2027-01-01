@@ -20,7 +20,7 @@ extension UIGestureRecognizerDelegate {
 }
 
 @MainActor @preconcurrency open class UIGestureRecognizer: NSObject {
-    public nonisolated enum State: Int, Sendable { case possible, began, changed, ended, cancelled, failed; public static let recognized = State.ended }
+    @_foreign public nonisolated enum State: Int, Sendable { case possible, began, changed, ended, cancelled, failed; public static let recognized = State.ended }
     private final class Told { weak var target: AnyObject?; let action: Selector; init(_ t: AnyObject?, _ a: Selector) { (target, action) = (t, a) } }
     private var told: [Told] = []
     weak var on: UIView?
@@ -81,7 +81,7 @@ extension UIGestureRecognizerDelegate {
     open var minimumPressDuration: TimeInterval = 0.5, allowableMovement: CGFloat = 10, numberOfTapsRequired = 0, numberOfTouchesRequired = 1
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
 }
-public nonisolated struct UIScrollTypeMask: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let discrete = Self(rawValue: 1), continuous = Self(rawValue: 2), all: Self = [.discrete, .continuous] }
+@_foreign public nonisolated struct UIScrollTypeMask: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let discrete = Self(rawValue: 1), continuous = Self(rawValue: 2), all: Self = [.discrete, .continuous] }
 @MainActor @preconcurrency open class UIPanGestureRecognizer: UIGestureRecognizer {
     open var minimumNumberOfTouches = 1, maximumNumberOfTouches = Int.max, allowedScrollTypesMask: UIScrollTypeMask = []
     var moved = CGPoint.zero, speed = CGPoint.zero, last = CGPoint.zero
@@ -111,7 +111,7 @@ public nonisolated struct UIScrollTypeMask: OptionSet, Sendable { public let raw
 }
 @MainActor @preconcurrency open class UIRotationGestureRecognizer: UIGestureRecognizer { open var rotation: CGFloat = 0; open var velocity: CGFloat { 0 } }
 @MainActor @preconcurrency open class UISwipeGestureRecognizer: UIGestureRecognizer {
-    public nonisolated struct Direction: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let right = Self(rawValue: 1), left = Self(rawValue: 2), up = Self(rawValue: 4), down = Self(rawValue: 8) }
+    @_foreign public nonisolated struct Direction: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let right = Self(rawValue: 1), left = Self(rawValue: 2), up = Self(rawValue: 4), down = Self(rawValue: 8) }
     open var direction = Direction.right, numberOfTouchesRequired = 1
 }
 @MainActor @preconcurrency open class UIHoverGestureRecognizer: UIGestureRecognizer {

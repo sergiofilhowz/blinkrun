@@ -63,6 +63,9 @@ pub struct Runner {
     // The instance whose instructions are to be seen, by the beginning of its name
     pub look_at: String,
     pub looked: String,
+    // The file that says at the end where the time went, or ""
+    pub profile: String,
+    slow: List<Slow>,
     e: code::Emitter,
     ways: Ways,
     // Calls a function with what it holds, and lets that go
@@ -176,6 +179,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
         m: make::Maker.new(own w, data, doors),
         look_at: "",
         looked: "",
+        profile: "",
+        slow: List<Slow>.new(),
         e: code::Emitter.new(stubs),
         ways: ways,
         begin: begin,
@@ -675,11 +680,15 @@ fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     r->new_stack(MAIN_STACK, MAIN_ROOM, at, 0)
     set_kept(MAIN_AT, 1)
     r->go_to(1)
+    let profiled: bool = r.profile != "" && r.begin_profile()
     for !r.over {
         raw::enter(r.ways.enter, raw::here(), 0)
         try r->answer(mut host, io)
     }
     try r->flush(io)
+    if profiled {
+        try r->end_profile(io)
+    }
     return r.code
 }
 
@@ -698,7 +707,11 @@ fn (r: mut Runner)->answer(host: mut Host, io: std::Io) !std::IoError {
         if (id & IN_C) != 0 {
             out = try r->make_c(id & ~IN_C, io)
         } else {
-            out = r->make(id)
+            if r.profile == "" {
+                out = r->make(id)
+            } else {
+                out = r->make_timed(id)
+            }
             let wrong: ?String = r.m.w.c->set_waiting()
             r->hang_doors()
             if wrong != null {

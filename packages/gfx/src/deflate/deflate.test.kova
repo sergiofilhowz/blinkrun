@@ -1,4 +1,5 @@
 import gfx::inflate
+import std::math
 import std::testing
 
 fn check(data: []u8) usize {
@@ -31,6 +32,33 @@ test "what is compressed comes back" {
     }
     testing::expect(check(noise) < 303000)
     testing::expect(check(mixed) < 60000)
+}
+
+test "pieces of any size compress to the same" {
+    var mixed = List<u8>.new()
+    var x: u32 = 1
+    for i in 0..<900000 {
+        x = x *% 1664525 +% 1013904223
+        if (i / 5000) % 3 == 0 {
+            mixed->push(u8(x >> 24))
+        } else {
+            mixed->push(u8((i / 9 + i % 40) % 251))
+        }
+    }
+    // What the whole compresses to at once, without a packer
+    var plain = List<u8>.from([0x78, 0x01])
+    plain->append(deflate(mixed))
+    plain->append(u32.to_big_endian(adler32(mixed)))
+    for size in [_]usize([777, 65536, 500000, 900000]) {
+        var p = Packer.new()
+        var at: usize = 0
+        for at < mixed.len() {
+            let end: usize = math::min(at + size, mixed.len())
+            p->add(mixed[at..<end])
+            at = end
+        }
+        testing::expect(p->finish() == plain)
+    }
 }
 
 test "a checksum known from elsewhere" {

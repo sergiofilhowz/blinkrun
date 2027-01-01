@@ -221,6 +221,7 @@ extension Node { var isGroup: Bool { let own = boxes, below = kids.flatMap(\.box
 /// A stack in a scroll view shows only what is in sight: the others haven't appeared.
 final class LazyNode<V: Holding>: HoldingNode<V>, Lazy, Settling {
     var lazyBox: Box? { boxes.first }
+    var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { V.self is any Lying.Type ? .horizontal : .vertical }
     override func take(_ v: Any, _ env: EnvironmentValues) { super.take(v, env); host?.watch(self) }
     func settle(_ h: Host) { rouse(h) }

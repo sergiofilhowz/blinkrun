@@ -170,7 +170,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
 }
 
 @MainActor @preconcurrency open class UIDatePicker: UIControl {
-    public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
+    @_foreign public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
     open var date = Date() { didSet { if !still { show(animated: false) } } }
     open var minimumDate: Date? { didSet { if minimumDate != oldValue { month?.show() } } }
     open var maximumDate: Date? { didSet { if maximumDate != oldValue { month?.show() } } }
@@ -403,4 +403,4 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     public override init(frame: CGRect) { super.init(frame: frame); build() }
     public required init?(coder: NSCoder) { unready() }
 }
-public nonisolated enum UIDatePickerStyle: Int, Sendable { case automatic, wheels, compact, inline }
+@_foreign public nonisolated enum UIDatePickerStyle: Int, Sendable { case automatic, wheels, compact, inline }

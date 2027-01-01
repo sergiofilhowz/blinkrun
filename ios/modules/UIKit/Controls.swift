@@ -4,7 +4,7 @@ import CoreGraphics
 // Buttons, switches and what turns while one waits.
 
 @MainActor @preconcurrency open class UIButton: UIControl {
-    public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
+    @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:]
     public let titleLabel: UILabel? = UILabel(), imageView: UIImageView? = UIImageView()
     open var menu: UIMenu? { didSet { if menu != nil, let i = contextMenuInteraction, i.view == nil { addInteraction(i) } } }
@@ -136,10 +136,15 @@ import CoreGraphics
     /// It is always as large as it is.
     open override var intrinsicContentSize: CGSize { CGSize(width: 61, height: 28) }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { Looks.switchSize }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.toggle(into: list, at: bounds.origin, on: isOn, swing, enabled: isEnabled, tint: onTintColor?.resolvedColor(with: traitCollection).cgColor, thumb: thumbTintColor?.resolvedColor(with: traitCollection).cgColor, traitCollection) }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        if turned { list.save(); list.mirror(in: CGRect(origin: bounds.origin, size: Looks.switchSize)) }
+        Looks.toggle(into: list, at: bounds.origin, on: isOn, swing, enabled: isEnabled, tint: onTintColor?.resolvedColor(with: traitCollection).cgColor, thumb: thumbTintColor?.resolvedColor(with: traitCollection).cgColor, traitCollection)
+        if turned { list.restore() }
+    }
 }
 @MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
-    public nonisolated enum Style: Int, Sendable { case medium = 100, large }
+    @_foreign public nonisolated enum Style: Int, Sendable { case medium = 100, large }
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
     open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
     public private(set) var isAnimating = false

@@ -606,22 +606,19 @@ pub fn encode_interlaced_png(width: u32, height: u32, pixels: []u32) List<u8> {
 fn encode_passes(width: u32, height: u32, pixels: []u32, interlaced: bool) List<u8> {
     let opaque: bool = is_opaque(pixels)
     let kind: u8
-    let size: usize
     if opaque {
         kind = 2
-        size = 3
     } else {
         kind = 6
-        size = 4
     }
-    var filtered = List<u8>.new()
-    filtered->reserve((usize(width) * size + 1) * usize(height))
+    // A row is compressed as soon as it is there: the whole would be as large as the picture.
+    var packer = deflate::Packer.new()
     if interlaced {
         for s in PASSES {
-            add_pass(mut filtered, usize(width), usize(height), pixels, s, opaque)
+            add_pass(mut packer, usize(width), usize(height), pixels, s, opaque)
         }
     } else {
-        add_pass(mut filtered, usize(width), usize(height), pixels, [0, 0, 1, 1], opaque)
+        add_pass(mut packer, usize(width), usize(height), pixels, [0, 0, 1, 1], opaque)
     }
     var out = List<u8>.new()
     out->append(PNG_MARK)
@@ -630,7 +627,7 @@ fn encode_passes(width: u32, height: u32, pixels: []u32, interlaced: bool) List<
     header->append(u32.to_big_endian(height))
     header->append([8, kind, 0, 0, u8(interlaced)])
     add_chunk(mut out, "IHDR", header)
-    add_chunk(mut out, "IDAT", deflate::zlib(filtered))
+    add_chunk(mut out, "IDAT", packer->finish())
     add_chunk(mut out, "IEND", [])
     return out
 }
@@ -638,7 +635,7 @@ fn encode_passes(width: u32, height: u32, pixels: []u32, interlaced: bool) List<
 // The px that start at the first two of `pass` and are as far from each other as the last two say.
 // Each row has its filter in front, and is told by what the one above it was, clear at first.
 fn add_pass(
-    filtered: mut List<u8>,
+    packer: mut deflate::Packer,
     width: usize,
     height: usize,
     pixels: []u32,
@@ -674,7 +671,7 @@ fn add_pass(
             write_line(mut plain, some, opaque)
         }
         filter_row(mut ready, plain, above, size)
-        filtered->append(ready[0..])
+        packer->add(ready)
         above = mem::replace(mut plain, own above)
     }
 }
