@@ -36,7 +36,7 @@ open class CAEmitterCell: NSObject, NSCopying, CAMediaTiming, @unchecked Sendabl
     open var emitterCells: [CAEmitterCell]?, style: [AnyHashable: Any]?
     open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = .infinity, speed: Float = 1, timeOffset: CFTimeInterval = 0
     open var repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
-    public required override init() { super.init() }
+    public override init() { super.init() }
     open class func defaultValue(forKey key: String) -> Any? { self.init().shown(key) }
     open func shouldArchiveValue(forKey key: String) -> Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any {

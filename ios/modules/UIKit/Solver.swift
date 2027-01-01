@@ -41,13 +41,13 @@ nonisolated struct Sum {
 nonisolated final class Simplex {
     private var rows: [(of: Int32, is: Sum)] = []
     /// By unknown: whether it may be below zero, the row it has, and whether it stays at zero for good.
-    private var free: [Bool] = [], home: [Int32] = [], stays: [Bool] = []
+    private var free: [Bool] = [], home: [Int32] = [], stays: [Bool] = [], isLength: [Bool] = []
     private var goal = Sum()
     /// What is missing of each that ought to be, in the order that they were said.
     private var missing: [Int32] = []
     private static let near = 1e-7
 
-    func unknown(free f: Bool) -> Int32 { free.append(f); home.append(-1); stays.append(false); return Int32(free.count - 1) }
+    func unknown(free f: Bool, length: Bool = false) -> Int32 { free.append(f); home.append(-1); stays.append(false); isLength.append(length); return Int32(free.count - 1) }
     func value(_ s: Sum) -> Double { s.parts.reduce(s.n) { let r = home[Int($1.of)]; return r < 0 ? $0 : $0 + $1.k * rows[Int(r)].is.n } }
 
     private func known(_ s: Sum) -> Sum {
@@ -103,8 +103,8 @@ nonisolated final class Simplex {
         return false
     }
     /// An equation is the same as one unknown less, where that may be anything and no bound goes by it.
-    private func settle(_ s: Sum) -> Bool {
-        guard let p = s.parts.last(where: { p in free[Int(p.of)] && !rows.contains { !free[Int($0.of)] && $0.is.share(of: p.of) != 0 } }) else { return false }
+    private func settle(_ s: Sum, lengths: Bool = false) -> Bool {
+        guard let p = s.parts.last(where: { p in (free[Int(p.of)] || lengths && isLength[Int(p.of)] && s.n / -p.k >= 0) && !rows.contains { !free[Int($0.of)] && $0.is.share(of: p.of) != 0 } }) else { return false }
         var s = s
         _ = s.take(p.of)
         s.scale(-1 / p.k)
@@ -112,12 +112,12 @@ nonisolated final class Simplex {
         put(p.of, s)
         return true
     }
-    /// A bound of what may be anything else is where that is, until something takes it from there: `v.top <= 10` puts it at 10.
+    /// A bound of what may be anything else is where that is, until something takes it from there: `v.top <= 10` puts it at 10, and `v.width <= 50` makes it as wide.
     private func lean(_ s: Sum, _ y: Int32, _ less: Int32? = nil) -> Bool {
         var s = s
         s.add(y, -1)
         if let less { s.add(less, 1) }
-        return settle(s)
+        return settle(s) || settle(s, lengths: true)
     }
     /// What has to be: this sum is zero, or not below it. False if that can't be.
     func require(_ s: Sum, equal: Bool) -> Bool {

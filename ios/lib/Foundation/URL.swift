@@ -402,6 +402,8 @@ open class NSURL: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open var fragment: String? { held.fragment }
     open var resourceSpecifier: String? { held.scheme.map { String(held.absoluteString.dropFirst($0.count + 1)) } ?? held.absoluteString }
     open var isFileURL: Bool { held.isFileURL }
+    open func isFileReferenceURL() -> Bool { held.isFileURL && held.path.hasPrefix("/.file/id=") }
+    @objc open func fileReferenceURL() -> URL? { unready("a URL by the number of a file") }
     open var hasDirectoryPath: Bool { held.hasDirectoryPath }
     open var lastPathComponent: String? { held.lastPathComponent }
     open var pathExtension: String? { held.pathExtension }

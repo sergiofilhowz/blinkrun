@@ -124,7 +124,7 @@ extension UITimingCurveProvider {
         if delay > 0 { a.startAnimation(afterDelay: delay) } else { a.startAnimation() }
         return a
     }
-    public required init(duration d: TimeInterval, timingParameters t: any UITimingCurveProvider, _ none: Void = ()) { (given, timingParameters) = (d, t); super.init() }
+    public init(duration d: TimeInterval, timingParameters t: any UITimingCurveProvider, _ none: Void = ()) { (given, timingParameters) = (d, t); super.init() }
 
     // MARK: What it does
     open func addAnimations(_ animation: @escaping () -> Void, delayFactor: CGFloat) {

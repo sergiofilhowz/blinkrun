@@ -12,7 +12,7 @@ import CoreGraphics
     var guesses = (wide: false, high: false), aisle: Int?
     /// Which row of a list it is
     var row: ListRow?
-    public required override init() { super.init() }
+    public override init() { super.init() }
     public convenience init(forCellWith i: IndexPath) { self.init(); indexPath = i }
     public convenience init(forSupplementaryViewOfKind k: String, with i: IndexPath) { self.init(); (representedElementCategory, representedElementKind, indexPath) = (.supplementaryView, k, i) }
     public convenience init(forDecorationViewOfKind k: String, with i: IndexPath) { self.init(); (representedElementCategory, representedElementKind, indexPath) = (.decorationView, k, i) }
@@ -58,7 +58,7 @@ nonisolated struct Kept: Hashable { let kind: String?, isPlate: Bool, path: Inde
     public private(set) var invalidatedItemIndexPaths: [IndexPath]?, invalidatedSupplementaryIndexPaths: [String: [IndexPath]]?, invalidatedDecorationIndexPaths: [String: [IndexPath]]?
     open var contentOffsetAdjustment = CGPoint.zero, contentSizeAdjustment = CGSize.zero
     public internal(set) var previousIndexPathsForInteractivelyMovingItems: [IndexPath]?, targetIndexPathsForInteractivelyMovingItems: [IndexPath]?, interactiveMovementTarget = CGPoint.zero
-    public required override init() { super.init() }
+    public override init() { super.init() }
     open func invalidateItems(at i: [IndexPath]) { invalidatedItemIndexPaths = (invalidatedItemIndexPaths ?? []) + i }
     open func invalidateSupplementaryElements(ofKind k: String, at i: [IndexPath]) { invalidatedSupplementaryIndexPaths = (invalidatedSupplementaryIndexPaths ?? [:]).merging([k: i]) { $0 + $1 } }
     open func invalidateDecorationElements(ofKind k: String, at i: [IndexPath]) { invalidatedDecorationIndexPaths = (invalidatedDecorationIndexPaths ?? [:]).merging([k: i]) { $0 + $1 } }

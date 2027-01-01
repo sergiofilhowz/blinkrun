@@ -132,7 +132,7 @@ extension Data {
     public struct WritingOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let atomic = Self(rawValue: 1), withoutOverwriting = Self(rawValue: 2)
+        public static let atomic = Self(rawValue: 1), atomicWrite = Self(rawValue: 1), withoutOverwriting = Self(rawValue: 2)
         public static let noFileProtection = Self(rawValue: 0x10000000), completeFileProtection = Self(rawValue: 0x20000000), completeFileProtectionUnlessOpen = Self(rawValue: 0x30000000)
         public static let completeFileProtectionUntilFirstUserAuthentication = Self(rawValue: 0x40000000), completeFileProtectionWhenUserInactive = Self(rawValue: 0x50000000), fileProtectionMask = Self(rawValue: 0xf0000000)
     }

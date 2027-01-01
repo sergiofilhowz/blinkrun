@@ -91,6 +91,7 @@ extension NSObjectProtocol {
     @MainActor @preconcurrency public static var shouldDifferentiateWithoutColor: Bool { settings.differentiate }
     @MainActor @preconcurrency public static var prefersCrossFadeTransitions: Bool { false }
     @MainActor @preconcurrency public static var isSpeakScreenEnabled: Bool { false }
+    @MainActor @preconcurrency public static var isGuidedAccessEnabled: Bool { false }
     @MainActor @preconcurrency public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
     @MainActor @preconcurrency public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: UIScreen.main.coordinateSpace) }
     @_foreign public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }
