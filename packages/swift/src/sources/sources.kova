@@ -9,9 +9,19 @@ import swiftc::lang
 pub struct Module {
     pub name: String,
     pub files: List<File>,
+    pub ways: Ways,
     // What it imports
     needs: List<String>,
     wanted: bool,
+}
+
+// How a module is compiled, where it isn't as all others are
+pub struct Ways {
+    // `-default-isolation MainActor`
+    pub main: bool = false,
+    // Conditions of `#if`, and features
+    pub words: List<String> = List<String>.new(),
+    pub language: [2]u32 = [5, 10],
 }
 
 pub struct File {
@@ -27,6 +37,9 @@ pub struct Sources {
 const FLAGS: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
 
 const TARGET: [6]String = ["iOS", "x86_64", "simulator", "_Native", "little", "_64"]
+
+// The feature by which `async` functions stay where they are called from
+const STAYS: String = "NonisolatedNonsendingByDefault"
 
 const MOST_BYTES: usize = 64_000_000
 
@@ -53,11 +66,23 @@ pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
 }
 
 pub fn (s: mut Sources)->add_module(name: String, files: own List<File>) {
+    s->add_module_with(name, own files, Ways{ .. })
+}
+
+pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, ways: own Ways) {
     var needs = List<String>.new()
     for one in files {
         imports_of(one.text, mut needs)
     }
-    s.modules->push(Module{ name: name.clone(), files: own files, needs: own needs, wanted: false })
+    s.modules->push(
+        Module{
+            name: name.clone(),
+            files: own files,
+            ways: own ways,
+            needs: own needs,
+            wanted: false,
+        },
+    )
 }
 
 fn (s: Sources).index_of(name: String) ?usize {
@@ -157,6 +182,11 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
     order->push(i)
 }
 
+// The statements that run a module's tests inside of an app.
+pub fn program_of_tests(app: String, of: String) String {
+    return "import XCTest\nimport Testing\nimport ${app}\nimport ${of}\n_runTests(_tests_${of}()) { _open_${app}() }\n"
+}
+
 // The program of these modules and all that they import.
 pub fn (s: mut Sources)->program(names: []String) lang::Program {
     var atoms: lang::Atoms = lang::Atoms.new()
@@ -178,6 +208,9 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     var w: lang::Program = lang::Program.new(own config, own atoms)
     for i in order {
         let module: u32 = w->module_named(s.modules[i].name)
+        w->begin_module(s.modules[i].ways.words, s.modules[i].ways.language)
+        w.modules[usize(module)].main = s.modules[i].ways.main
+        w.modules[usize(module)].stays = s.modules[i].ways.words.contains(STAYS)
         for one in s.modules[i].files {
             w->add_file(one.path, one.text, module)
         }

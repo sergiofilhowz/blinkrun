@@ -51,13 +51,18 @@ pub fn (k: Dk).names_type() bool {
     }
 }
 
-// Whether a declaration can be named from a file.
+// Whether a declaration can be named from a file: what a module adds to a type of another one is
+// only there for who has that module, if only through others.
 pub fn (w: Program).visible(decl: u32, file: u32) bool {
     let d: Decl = w.decl(decl)
-    if u32(d.access) == ACCESS_PRIVATE || u32(d.access) == ACCESS_FILE {
-        return d.file == file
+    if d.file == file {
+        return true
     }
-    return true
+    if u32(d.access) == ACCESS_PRIVATE || u32(d.access) == ACCESS_FILE {
+        return false
+    }
+    let from: usize = usize(w.files[usize(file)].module) * w.modules.len()
+    return w.reach[from + usize(w.files[usize(d.file)].module)]
 }
 
 // The first of a chain of declarations that is a type and can be seen. One that holds only at times
@@ -351,6 +356,9 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                     _ => {}
                 }
             }
+            if (flags & FUN_MAIN) != 0 || w.has_attribute(n.b, W_CONCURRENT) {
+                return w->with_flags(w->without_flags(inner, FUN_STAYS), flags)
+            }
             return w->with_flags(inner, flags)
         }
         Nk.TypeEach => return w->read_type(n.a, at)
@@ -384,6 +392,20 @@ fn (w: mut Program)->with_flags(type: u32, flags: u32) u32 {
     return type
 }
 
+fn (w: mut Program)->without_flags(type: u32, flags: u32) u32 {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Function && (t.a & flags) != 0 {
+        let list: List<u32> = w.types.list_of(type).clone()
+        return w.types->make(Kd.Function, t.a & ~flags, list)
+    }
+    let inner: u32 = w.unwrapped(type)
+    if inner != 0 {
+        let plain: u32 = w->without_flags(inner, flags)
+        return w->optional(plain)
+    }
+    return type
+}
+
 // `ARG_…` of a type that is a parameter's.
 fn (w: Program).marks_of(node: u32) u32 {
     let n: Node = w.node(node)
@@ -409,6 +431,9 @@ fn (w: mut Program)->read_function(n: Node, at: Where) u32 {
     let effects: u32 = w.field(n.c, FT_EFFECTS)
     if (effects & EFFECT_ASYNC) != 0 {
         flags |= FUN_ASYNC
+        if w.modules[usize(w.files[usize(at.file)].module)].stays {
+            flags |= FUN_STAYS
+        }
     }
     if (effects & EFFECT_THROWS) != 0 {
         flags |= FUN_THROWS

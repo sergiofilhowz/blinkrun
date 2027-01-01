@@ -22,7 +22,14 @@ pub fn (w: mut Program)->home_of(decl: u32) Home {
     }
     // Who asks for it on the way doesn't learn anything here.
     w.homes->put(decl, Home.Anywhere)
-    let out: Home = w->find_home(decl)
+    var out: Home = w->find_home(decl)
+    let d: Decl = w.decl(decl)
+    let waits: bool = (d.flags & D_ASYNC) != 0
+    if out == Home.Anywhere && waits && w.modules[usize(w.module_of(decl))].stays {
+        if !w.has_attribute(d.mods, W_CONCURRENT) {
+            out = Home.Caller
+        }
+    }
     w.homes->put(decl, out)
     return out
 }

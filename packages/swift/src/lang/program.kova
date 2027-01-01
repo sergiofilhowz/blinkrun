@@ -218,8 +218,10 @@ pub struct Module {
     pub name: u32,
     pub decl: u32,
     pub exports: List<u32>,
-    // The types' nodes of what is isolated to the main actor unless it says otherwise
+    // What doesn't say otherwise is isolated to the main actor.
     pub main: bool,
+    // `async` functions that don't say otherwise stay where they are called from.
+    pub stays: bool,
 }
 
 // One name that a body has declared, and those before it.
@@ -286,6 +288,8 @@ pub struct Program {
     pub generics: List<Generics>,
     pub files: List<SourceFile>,
     pub modules: List<Module>,
+    // For each module and each other one, whether it has anything of it, through others too
+    reach: List<bool>,
     pub problems: List<Problem>,
     // module and name: the last declaration of that name
     globals: Map<u64, u32>,
@@ -393,6 +397,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         generics: List<Generics>.new(),
         files: List<SourceFile>.new(),
         modules: List<Module>.new(),
+        reach: List<bool>.new(),
         problems: List<Problem>.new(),
         globals: Map<u64, u32>.new(),
         nested: Map<u64, u32>.new(),

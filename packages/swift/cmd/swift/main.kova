@@ -1,5 +1,6 @@
 import std
 import std::fs
+import std::stdout
 import std::time
 import swiftc::lang
 import swiftc::run
@@ -20,6 +21,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var given = List<sources::File>.new()
     var words = List<String>.new()
     var over = false
+    var of = ""
+    var app = ""
     for path in args[1..] {
         if over {
             words->push(path.clone())
@@ -30,6 +33,10 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             timed = true
         } else if path.starts_with("--look=") {
             look = path[7..].clone()
+        } else if path.starts_with("--tests=") {
+            of = path[8..].clone()
+        } else if path.starts_with("--app=") {
+            app = path[6..].clone()
         } else if path.starts_with("--lib=") {
             try all->add_folder(path[6..], io)
         } else {
@@ -37,6 +44,9 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         }
     }
     let count: usize = given.len()
+    if of.len() > 0 {
+        given->push(sources::File{ path: "main.swift", text: sources::program_of_tests(app, of) })
+    }
     all->add_module("main", own given)
     var w: lang::Program = all->program(["main"])
     if count == 1 {
@@ -44,6 +54,17 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         w.files[w.files.len() - 1].main = true
     }
     w->link()
+    if of.len() > 0 {
+        w->add_opening(w->module_named(app))
+        for one in w->add_tests(w->module_named(of)) {
+            if words.len() == 0 {
+                try stdout::print("${one.name}\n", io)
+            }
+        }
+        if words.len() == 0 {
+            return 0
+        }
+    }
     var wrong = ""
     for p in w.problems {
         wrong->append("${w.place_of(p.at)}: ${p.text}\n")

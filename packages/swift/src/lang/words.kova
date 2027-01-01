@@ -1296,67 +1296,94 @@ pub const W_X_ASYNC_LET: u32 = 431
 // `end`
 pub const W_END: u32 = 432
 
+// `XCTestCase`
+pub const W_BIG_XCTEST_CASE: u32 = 433
+
+// `XCTest`
+pub const W_BIG_XCTEST: u32 = 434
+
+// `Testing`
+pub const W_BIG_TESTING: u32 = 435
+
+// `UIApplicationMain`
+pub const W_BIG_UIAPPLICATION_MAIN: u32 = 436
+
+// `arguments`
+pub const W_ARGUMENTS: u32 = 437
+
+// `_sourceText`
+pub const W_X_SOURCE_TEXT: u32 = 438
+
+// `_macro_expect`
+pub const W_X_MACRO_EXPECT: u32 = 439
+
+// `_macro_require`
+pub const W_X_MACRO_REQUIRE: u32 = 440
+
+// `_sides`
+pub const W_X_SIDES: u32 = 441
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 433
+pub const W_OP_ASSIGN: u32 = 442
 
 // `->`
-pub const W_OP_ARROW: u32 = 434
+pub const W_OP_ARROW: u32 = 443
 
 // `<`
-pub const W_OP_LESS: u32 = 435
+pub const W_OP_LESS: u32 = 444
 
 // `>`
-pub const W_OP_GREATER: u32 = 436
+pub const W_OP_GREATER: u32 = 445
 
 // `&`
-pub const W_OP_AMP: u32 = 437
+pub const W_OP_AMP: u32 = 446
 
 // `?`
-pub const W_OP_QUESTION: u32 = 438
+pub const W_OP_QUESTION: u32 = 447
 
 // `!`
-pub const W_OP_BANG: u32 = 439
+pub const W_OP_BANG: u32 = 448
 
 // `.`
-pub const W_OP_DOT: u32 = 440
+pub const W_OP_DOT: u32 = 449
 
 // `*`
-pub const W_OP_STAR: u32 = 441
+pub const W_OP_STAR: u32 = 450
 
 // `-`
-pub const W_OP_MINUS: u32 = 442
+pub const W_OP_MINUS: u32 = 451
 
 // `+`
-pub const W_OP_PLUS: u32 = 443
+pub const W_OP_PLUS: u32 = 452
 
 // `~`
-pub const W_OP_TILDE: u32 = 444
+pub const W_OP_TILDE: u32 = 453
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 445
+pub const W_OP_ELLIPSIS: u32 = 454
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 446
+pub const W_OP_HALF_OPEN: u32 = 455
 
 // `&&`
-pub const W_OP_AND: u32 = 447
+pub const W_OP_AND: u32 = 456
 
 // `||`
-pub const W_OP_OR: u32 = 448
+pub const W_OP_OR: u32 = 457
 
 // `??`
-pub const W_OP_COALESCE: u32 = 449
+pub const W_OP_COALESCE: u32 = 458
 
 // `==`
-pub const W_OP_EQUAL: u32 = 450
+pub const W_OP_EQUAL: u32 = 459
 
 // `~=`
-pub const W_OP_MATCH: u32 = 451
+pub const W_OP_MATCH: u32 = 460
 
 // `/`
-pub const W_OP_SLASH: u32 = 452
+pub const W_OP_SLASH: u32 = 461
 
-pub const WORD_COUNT: usize = 452
+pub const WORD_COUNT: usize = 461
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1794,6 +1821,15 @@ const WORDS: [WORD_COUNT]String = [
     "DispatchQueue",
     "_AsyncLet",
     "end",
+    "XCTestCase",
+    "XCTest",
+    "Testing",
+    "UIApplicationMain",
+    "arguments",
+    "_sourceText",
+    "_macro_expect",
+    "_macro_require",
+    "_sides",
     "=",
     "->",
     "<",

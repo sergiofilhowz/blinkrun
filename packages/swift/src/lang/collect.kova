@@ -11,12 +11,23 @@ pub fn (w: mut Program)->module(name: u32) u32 {
     let decl: u32 = u32(w.decls.len())
     let id: u32 = u32(w.modules.len())
     w.decls->push(Decl{ kind: Dk.Module, name: name, info: id, .. })
-    w.modules->push(Module{ name: name, decl: decl, exports: List<u32>.new(), main: false })
+    w.modules->push(
+        Module{ name: name, decl: decl, exports: List<u32>.new(), main: false, stays: false },
+    )
     return id
 }
 
 pub fn (w: mut Program)->module_named(name: String) u32 {
     return w->module(w.p.atoms->intern(name.bytes()))
+}
+
+// What a module's files are read with, from the next one on.
+pub fn (w: mut Program)->begin_module(words: []String, language: [2]u32) {
+    var set = Set<u32>.new()
+    for word in words {
+        set->add(w.p.atoms->intern(word.bytes()))
+    }
+    w.p.config.more->push(More{ at: u32(w.p.src.len()), words: own set, language: language })
 }
 
 // Adds a file of a module. Whether it reads is in `problems`.
@@ -48,9 +59,12 @@ fn (w: mut Program)->say_failure() {
 }
 
 fn (w: mut Program)->collect(file: u32) {
+    w.files[usize(file)].sees->push(w.files[usize(file)].module)
+    w->collect_from(w.node(w.files[usize(file)].block).a, file)
+}
+
+fn (w: mut Program)->collect_from(list: u32, file: u32) {
     let module: u32 = w.files[usize(file)].module
-    w.files[usize(file)].sees->push(module)
-    let list: u32 = w.node(w.files[usize(file)].block).a
     for i in 0..<w.p.tree.count(list) {
         let item: u32 = w.p.tree.item(list, i)
         let n: Node = w.node(item)
@@ -115,6 +129,7 @@ pub fn (w: mut Program)->link() {
             w.files[f].sees->push(w.core)
         }
     }
+    w->find_reach()
     w->order_groups()
     // `extension A.B` may be about a type that another extension declares.
     var left: List<u32> = w.extensions.clone()
@@ -133,6 +148,28 @@ pub fn (w: mut Program)->link() {
     w.extensions->clear()
 }
 
+fn (w: mut Program)->find_reach() {
+    let count: usize = w.modules.len()
+    w.reach = List<bool>.filled(count * count, false)
+    for f in w.files {
+        for m in f.sees {
+            w.reach[usize(f.module) * count + usize(m)] = true
+        }
+    }
+    for via in 0..<count {
+        for from in 0..<count {
+            if !w.reach[from * count + via] {
+                continue
+            }
+            for to in 0..<count {
+                if w.reach[via * count + to] {
+                    w.reach[from * count + to] = true
+                }
+            }
+        }
+    }
+}
+
 fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
     let d: Decl = w.decl(id)
     let record: u32 = w.node(d.node).c
@@ -146,6 +183,9 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
     w.decls[usize(id)].info = subject
     let info: usize = usize(w.decl(subject).info)
     w.nominals[info].extensions->push(id)
+    if w.nominals[info].lineage == S_KNOWN {
+        w->trace_part(subject, id)
+    }
     // Its types are its subject's.
     let members: u32 = w.field(record, TY_MEMBERS)
     w->declare_nested(members, id, subject, d.file)

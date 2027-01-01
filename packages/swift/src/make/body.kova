@@ -41,6 +41,24 @@ fn (m: mut Maker)->begin() {
 }
 
 pub fn (m: mut Maker)->make(id: u32) {
+    let before: usize = m.problems.len()
+    m->make_code(id)
+    let decl: u32 = m.insts[usize(id)].key.decl
+    var text: String = (m.wrong.get(decl) ?? "").clone()
+    if text.len() == 0 && m.problems.len() > before {
+        text = m.problems[before].clone()
+    }
+    if text.len() > 0 {
+        // What isn't understood isn't done in part.
+        m->begin()
+        m->push_frame(0, lang::NO_GENERICS, m->empty_pack(), lang::T_VOID)
+        m.frames[0].inst = id
+        m->entry([])
+        m->unready(text)
+    }
+}
+
+fn (m: mut Maker)->make_code(id: u32) {
     m->begin()
     let key: Key = m.insts[usize(id)].key
     match key.kind {

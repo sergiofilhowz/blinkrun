@@ -113,13 +113,10 @@ public func exit(_ code: Int32) -> Never { _native_exit(code) }
 public func _exit(_ code: Int32) -> Never { _native_exit(code) }
 public func abort() -> Never { fatalError("abort() called") }
 
-/// What the program was given, and what it changed since.
-private var changes: [String: String?] = [:]
 private var kept: [String: UnsafeMutablePointer<CChar>] = [:]
 public func _environment() -> [String: String] {
     var all: [String: String] = [:]
     for one in _native_environment() { if let i = one.firstIndex(of: "=") { all[String(one[..<i])] = String(one[one.index(after: i)...]) } }
-    for (name, value) in changes { all[name] = value }
     return all
 }
 /// Its text is good until the variable is set again.
@@ -134,10 +131,10 @@ public func getenv(_ name: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>!
 @discardableResult public func setenv(_ name: UnsafePointer<CChar>, _ value: UnsafePointer<CChar>, _ over: Int32) -> Int32 {
     let name = String(cString: name)
     if over == 0, _environment()[name] != nil { return 0 }
-    changes[name] = .some(String(cString: value))
+    _native_set_environment(name, String(cString: value))
     return 0
 }
-@discardableResult public func unsetenv(_ name: UnsafePointer<CChar>) -> Int32 { changes[String(cString: name)] = .some(nil); return 0 }
+@discardableResult public func unsetenv(_ name: UnsafePointer<CChar>) -> Int32 { _native_set_environment(String(cString: name), nil); return 0 }
 
 public let SIGHUP: Int32 = 1, SIGINT: Int32 = 2, SIGQUIT: Int32 = 3, SIGILL: Int32 = 4, SIGTRAP: Int32 = 5, SIGABRT: Int32 = 6, SIGFPE: Int32 = 8, SIGKILL: Int32 = 9, SIGBUS: Int32 = 10, SIGSEGV: Int32 = 11, SIGPIPE: Int32 = 13, SIGALRM: Int32 = 14, SIGTERM: Int32 = 15
 public let SIGSTOP: Int32 = 17, SIGCONT: Int32 = 19, SIGCHLD: Int32 = 20, SIGWINCH: Int32 = 28, SIGUSR1: Int32 = 30, SIGUSR2: Int32 = 31

@@ -134,6 +134,10 @@ pub struct Maker {
     // In an `await`; the functions that go to the main thread and leave it, and where it is kept
     // which stack runs and which one has that thread
     awaiting: bool,
+    // The comparison of an expectation, which is to say what it compared; or 0
+    expecting: u32,
+    // What is wrong with a declaration's body, by the declaration
+    wrong: Map<u32, String>,
     entering: u32,
     leaving: u32,
     pub current_at: u64,
@@ -274,6 +278,8 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         question_at: Map<Question, u32>.new(),
         frames: List<Frame>.new(),
         awaiting: false,
+        expecting: 0,
+        wrong: Map<u32, String>.new(),
         entering: 0,
         leaving: 0,
         current_at: 0,
@@ -403,6 +409,9 @@ pub fn (m: mut Maker)->check(decl: u32) {
     for k in before..<m.w.problems.len() {
         let at: String = m.w.place_of(m.w.problems[k].at)
         m.problems->push("${at}: ${m.w.problems[k].text}")
+        if !m.wrong.contains(decl) {
+            m.wrong->put(decl, "${at}: ${m.w.problems[k].text}")
+        }
     }
 }
 

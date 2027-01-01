@@ -574,7 +574,7 @@ fn (w: mut Program)->wraps_value(type: u32) bool {
 // ---- what is written ----
 
 // The text of a node.
-fn (w: Program).text_of(node: u32) String in w {
+pub fn (w: Program).text_of(node: u32) String in w {
     let n: Node = w.node(node)
     return w.p.src[usize(n.at)..<usize(n.end)]
 }
