@@ -81,7 +81,8 @@ final class KeptNode<Content: View>: Node {
     }
     private static var sided: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "listRowBackground": 0, "safeAreaInset": 3, "toolbar": 0, "searchable": 0, "tabItem": 0, "accessibilityRepresentation": 0, "accessibilityChildren": 0, "accessibilityActions": 0] }
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
-    override func passes(_ from: Node) -> Bool { from === kid }
+    /// It has none yet while that is being made, which asks for it already.
+    override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
     override func joins(_ kid: Node) -> Bool { kid === self.kid && doing == nil && (ofRows.contains(name) || quiet.contains(name) || inherited.contains(name) || forNext.contains(name)) }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
