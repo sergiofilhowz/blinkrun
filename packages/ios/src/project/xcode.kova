@@ -47,12 +47,38 @@ fn (x: Xcode).object(id: String) plist::Value {
     return found.clone()
 }
 
-fn Xcode.open(file: String, configuration: String, io: std::Io) Xcode!ProjectError {
-    let text: String = try read_text("${file}/project.pbxproj", io)
-    let v: plist::Value!plist::PlistError = plist::parse(text)
-    if v.error != null {
-        return wrong("${file}/project.pbxproj: ${v.error}")
+// The project file, of whichever of the two kinds.
+fn project_in(file: String, io: std::Io) plist::Value!ProjectError {
+    let newer: String = "${file}/project.xcproj"
+    let older: String = "${file}/project.pbxproj"
+    if !is_file(older, io) && is_file(newer, io) {
+        return try from_newer(try read_text(newer, io), newer)
     }
+    let v: plist::Value!plist::PlistError = plist::parse(try read_text(older, io))
+    if v.error != null {
+        return wrong("${older}: ${v.error}")
+    }
+    return v
+}
+
+fn is_project(file: String, io: std::Io) bool {
+    return is_file("${file}/project.pbxproj", io) || is_file("${file}/project.xcproj", io)
+}
+
+// Whether something is there on a phone: a project may keep a file or a need to some platforms.
+fn is_for_phones(o: plist::Value) bool {
+    let platforms: List<String> = o.texts_at("platformFilters")
+    if o.text_at("platformFilter") != "" {
+        return o.text_at("platformFilter") == "ios"
+    }
+    return platforms.len() == 0 || platforms.contains("ios")
+}
+
+fn Xcode.open(file: String, configuration: String, io: std::Io) Xcode!ProjectError {
+    return try Xcode.of(try project_in(file, io), file, configuration)
+}
+
+fn Xcode.of(v: plist::Value, file: String, configuration: String) Xcode!ProjectError {
     let objects: ?plist::Value = v.get("objects")
     if objects == null {
         return wrong("${file} has no objects")
@@ -229,8 +255,11 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
         ) {
             continue
         }
-        for file in p.texts_at("files") {
-            x.take_reference(x.object(file).text_at("fileRef"), mut m)
+        for id in p.texts_at("files") {
+            let file: plist::Value = x.object(id)
+            if is_for_phones(file) {
+                x.take_reference(file.text_at("fileRef"), mut m)
+            }
         }
     }
     for id in o.texts_at("fileSystemSynchronizedGroups") {
@@ -238,7 +267,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
         if !is_folder(folder, io) {
             return wrong("${t.name}: there is no folder ${folder}")
         }
-        m->take_folder(folder, "", x.exceptions(id, t.id), io)
+        m->take_folder(folder, "", x.exceptions(id, t.id, true), io)
     }
     // What other targets' folders lend it
     for e in x.objects.entries() {
@@ -246,7 +275,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
             e.value.text_at("isa") == "PBXFileSystemSynchronizedRootGroup"
             && !o.texts_at("fileSystemSynchronizedGroups").contains(e.key)
         ) {
-            for name in x.exceptions(e.key, t.id).items() {
+            for name in x.exceptions(e.key, t.id, false).items() {
                 let at: String = path::resolve(name, x.place_of(e.key))
                 m->take(at, path::basename(at))
             }
@@ -276,16 +305,30 @@ fn each_once(files: []String) List<String> {
 }
 
 // The files of a folder that aren't of the target that has it, or that are of one that has it not.
-fn (x: Xcode).exceptions(group: String, target: String) Set<String> {
+// What is of it but not on a phone is among them in the first case alone.
+fn (x: Xcode).exceptions(group: String, target: String, has: bool) Set<String> {
     var out = Set<String>.new()
     for id in x.object(group).texts_at("exceptions") {
         let e: plist::Value = x.object(id)
         if (
-            e.text_at("isa") == "PBXFileSystemSynchronizedBuildFileExceptionSet"
-            && e.text_at("target") == target
+            e.text_at("isa") != "PBXFileSystemSynchronizedBuildFileExceptionSet"
+            || e.text_at("target") != target
         ) {
-            for name in e.texts_at("membershipExceptions") {
-                out->add(name.clone())
+            continue
+        }
+        for name in e.texts_at("membershipExceptions") {
+            out->add(name.clone())
+        }
+        let limits: plist::Value = e.get("platformFiltersByRelativePath") ?? plist::Value.dict()
+        for one in limits.members().entries() {
+            let platforms: List<String> = one.value.texts()
+            if platforms.len() == 0 || platforms.contains("ios") {
+                continue
+            }
+            if has {
+                out->add(one.key.clone())
+            } else {
+                out->remove(one.key)
             }
         }
     }
@@ -524,7 +567,7 @@ fn (t: Target).is_for_iphone() bool {
 fn (x: Xcode).needed(id: String, out: mut List<String>, io: std::Io) !ProjectError {
     for one in x.object(id).texts_at("dependencies") {
         let target: String = x.object(one).text_at("target")
-        if target != "" && !out.contains(target) {
+        if target != "" && !out.contains(target) && is_for_phones(x.object(one)) {
             let t: Target = try x.target(target, io)
             if !t.is_for_iphone() {
                 continue
