@@ -422,6 +422,45 @@ test "who was taken last is said at once, a name in the address only when asked 
     }
 }
 
+test "a name that somebody gives when asked" {
+    var s: Session = session()
+    let basic: headers::Headers = lines([
+        "WWW-Authenticate",
+        "Digest realm=\"d\", nonce=\"n\", algorithm=unknown",
+        "WWW-Authenticate",
+        "Basic realm=\"b\"",
+    ])
+    let fine: headers::Headers = lines(["Content-Type", "text/plain"])
+    var f: Fetch = open(ask("https://a.test/x", "GET"))
+    s->begin(mut f, 1.0)
+    let offer: ?login::Offer = s.wants_name(f, 401, basic)
+    testing::expect(offer != null && !offer.is_digest && offer.realm == "b" && !f.was_refused())
+    testing::expect(s.wants_name(f, 401, lines(["WWW-Authenticate", "Bearer"])) == null)
+    f->takes_name(login::Login{ username: "u", password: "no", .. }, true)
+    let first: Step = s->answered(mut f, 401, "", basic.clone(), 1.0)
+    testing::expect(first.sent("authorization") == "Basic dTpubw==")
+    // Not taken: somebody is asked once more.
+    testing::expect(s.wants_name(f, 401, basic) != null && f.was_refused())
+    f->takes_name(login::Login{ username: "u", password: "p", .. }, true)
+    let second: Step = s->answered(mut f, 401, "", basic.clone(), 1.0)
+    testing::expect(second.sent("authorization") == "Basic dTpw")
+    // Another origin that it leads to hears nothing of it.
+    let moved: Step = s->answered(mut f, 302, "", lines(["Location", "https://b.test/"]), 1.0)
+    testing::expect(moved.sent("authorization") == null && s.login_for(f, basic) == null)
+    // What was taken is known to others, unless it was for once.
+    for shares in [true, false] {
+        var other: Session = session()
+        var g: Fetch = open(ask("https://a.test/x", "GET"))
+        other->begin(mut g, 1.0)
+        g->takes_name(login::Login{ username: "u", password: "p", .. }, shares)
+        other->answered(mut g, 401, "", basic.clone(), 1.0)
+        other->answered(mut g, 200, "", fine.clone(), 1.0)
+        var h: Fetch = open(ask("https://a.test/y", "GET"))
+        other->begin(mut h, 1.0)
+        testing::expect((other.wants_name(h, 401, basic) == null) == shares)
+    }
+}
+
 test "addresses that no server answers" {
     var s: Session = session()
     var d: Fetch = open(ask("data:text/css,x", "GET"))

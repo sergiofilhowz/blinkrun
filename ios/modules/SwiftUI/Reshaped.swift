@@ -50,6 +50,7 @@ public nonisolated struct TransformedShape<Content: Shape>: Shape {
     public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { shape.sizeThatFits(p) }
 }
 
+/// It takes all the room it is given, whatever the shape it is made from would.
 public nonisolated struct _SizedShape<S: Shape>: Shape {
     public var shape: S, size: CGSize
     public init(shape: S, size: CGSize) { (self.shape, self.size) = (shape, size) }
@@ -57,7 +58,7 @@ public nonisolated struct _SizedShape<S: Shape>: Shape {
     public func path(in r: CGRect) -> Path { shape.path(in: CGRect(origin: r.origin, size: size)) }
     public var animatableData: AnimatablePair<S.AnimatableData, CGSize.AnimatableData> { get { AnimatablePair(shape.animatableData, size.animatableData) } set { (shape.animatableData, size.animatableData) = (newValue.first, newValue.second) } }
     public var layoutDirectionBehavior: LayoutDirectionBehavior { shape.layoutDirectionBehavior }
-    public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { shape.sizeThatFits(p) }
+    public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
 }
 
 public nonisolated struct _TrimmedShape<S: Shape>: Shape {

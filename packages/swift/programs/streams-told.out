@@ -1,0 +1,83 @@
+-- nobody writes, nobody reads
+in open [1]
+out open [1, 4]
+2
+in 2 written [2]
+out 2 written [4]
+1
+in 1 more [2]
+out 1 more [4]
+1 false
+in full [2]
+out full []
+1
+in 1 read [2]
+out 1 read [4]
+3 false
+in all read []
+out all read [4]
+1
+in written again [2]
+out written again [4]
+in out closed [2]
+out out closed []
+2 6
+1
+in rest read [2]
+2
+0
+in read at the end [16]
+2
+in closed []
+-- one byte for each event
+in went [1, 2, 2, 2, 2]
+out went [1, 4, 4, 4, 4, 4]
+in closed [2, 16]
+out closed []
+-- the reader goes first
+in open [1]
+out open [1, 4]
+in in closed []
+out in closed [16]
+5 false
+-1 5 nil
+out written []
+-- bytes and files
+data open [1, 2]
+1
+data 1 read [2]
+2
+data all read [16]
+5 false
+0
+data end read []
+5
+empty open [1, 16]
+5
+memory open [1, 4]
+2
+memory written [4]
+memory closed []
+buffer open [1, 4]
+2
+buffer 2 [4]
+2 false 2
+buffer full []
+-1 7 NSPOSIXErrorDomain 12
+buffer over [8]
+file open [1, 2]
+2
+file 2 read [2]
+2
+file all read [2]
+0
+file end read [16]
+to file open [1, 4]
+1
+to file written [4]
+-- scheduled, taken off and scheduled again
+in not scheduled []
+in scheduled []
+in taken off []
+in again []
+exit 0

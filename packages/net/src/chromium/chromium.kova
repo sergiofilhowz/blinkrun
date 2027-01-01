@@ -90,6 +90,49 @@ fn (a: Ask).is_script_of_worker() bool {
     return is_one && a.mode == Mode.SameOrigin
 }
 
+pub const WEBKIT_DOCUMENT: String = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+const WEBKIT_IMAGE: String = "image/webp,image/avif,image/jxl,image/heic,image/heic-sequence,video/*;q=0.8,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
+
+// The same hop as WebKit has it, which tells less of itself.
+fn (a: Ask).as_webkit(h: Hop, out: own headers::Headers) headers::Headers {
+    for name in [
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "sec-fetch-user",
+        "sec-fetch-storage-access",
+    ] {
+        out->remove(name)
+    }
+    if out.has("accept-encoding") && !a.headers.has("range") {
+        out->set("Accept-Encoding", h.encodings_of_webkit())
+    }
+    if out.get("Accept") == ACCEPT_DOCUMENT {
+        out->set("Accept", WEBKIT_DOCUMENT)
+    } else if out.get("Accept") == ACCEPT_IMAGE {
+        out->set("Accept", WEBKIT_IMAGE)
+    }
+    if a.mode == Mode.Navigate {
+        if a.method == "POST" && !a.is_reload {
+            out->remove("Cache-Control")
+        }
+        if h.method != "GET" && h.method != "HEAD" && !out.has("origin") {
+            out->add("Origin", "null")
+        }
+        if a.destination == Destination.Document {
+            out->add("Priority", "u=0, i")
+        }
+    }
+    return out
+}
+
+fn (h: Hop).encodings_of_webkit() String {
+    if h.url.scheme() == "https" {
+        return "gzip, deflate, br"
+    }
+    return "gzip, deflate"
+}
+
 fn encodings(is_safe: bool) String {
     if is_safe {
         return "gzip, deflate, br, zstd"
@@ -264,6 +307,9 @@ pub fn (a: Ask).headers_for(h: Hop, who: Identity, extras: Extras) headers::Head
             continue
         }
         out->set(extras.headers.name(i), extras.headers.value(i))
+    }
+    if who.is_webkit {
+        return a.as_webkit(h, own out)
     }
     return out
 }
@@ -529,6 +575,9 @@ pub fn (a: Ask).preflight_headers(
         if extra.is_named(i, "referer") || extra.is_named(i, "user-agent") {
             out->set(extra.name(i), extra.value(i))
         }
+    }
+    if who.is_webkit {
+        out->set("Accept-Encoding", h.encodings_of_webkit())
     }
     return out
 }

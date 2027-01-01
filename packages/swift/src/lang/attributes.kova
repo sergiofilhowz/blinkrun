@@ -15,7 +15,7 @@ fn (w: mut Program)->said_attribute(attribute: u32, ctx: u32, file: u32) String 
         return ""
     }
     let name: String = w.name_of(n.a).clone()
-    if name.starts_with("_") || OTHER_ATTRIBUTES.contains(" ${name} ") {
+    if (name.starts_with("_") && !is_capital(name)) || OTHER_ATTRIBUTES.contains(" ${name} ") {
         return ""
     }
     let type: u32 = w->type_named(n.a, ctx, file)
@@ -147,6 +147,7 @@ fn (w: mut Program)->find_lost() {
         if lost {
             let of: String = w.name_of(w.decl(subject).name).clone()
             w.rules.lost->push(LostName{ name: own of, from: 0, to: 0 })
+            w.rules.lost_types->add(subject)
             w.rules.lost_at->push([w.node(d.node).at, w.node(d.node).end])
         }
         w->find_lost_bounds(id, TY_GENERICS, TY_WHERE, d.node)

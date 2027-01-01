@@ -50,6 +50,7 @@ const uint8_t *ios_page(size_t *length);
 size_t ios_library_count(void);
 const uint8_t *ios_library_name(size_t which, size_t *length);
 const uint8_t *ios_library_text(size_t which, size_t *length);
+uint64_t ios_library_place(size_t which);
 
 extern volatile sig_atomic_t ios_told_to_stop, ios_beside;
 

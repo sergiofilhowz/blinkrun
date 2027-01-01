@@ -17,9 +17,11 @@ open class Stream: NSObject, @unchecked Sendable {
     private var loops: [(RunLoop, RunLoop.Mode)] = [], telling = false, due: Event = [], ended = false, watcher = 0
     /// That there are bytes, or room for some, is said once, and again when somebody has read or written.
     private var said = false
+    /// One of two ends within this program. They tell each other whatever they do, and what nobody hears then isn't told later.
+    fileprivate var isBound: Bool { false }
     /// Who hears on a queue doesn't on a run loop.
-    var queue: DispatchQueue? { didSet { if queue != nil, state != .notOpen { tell([]) } } }
-    private var isHeard: Bool { queue != nil || !loops.isEmpty }
+    var queue: DispatchQueue? { didSet { if queue != nil, state != .notOpen, !isBound { tell([]) } } }
+    fileprivate var isHeard: Bool { queue != nil || !loops.isEmpty }
     open weak var delegate: (any StreamDelegate)?
     public override init() {}
     deinit { if file >= 0 { _ = _native_close(file) } }
@@ -37,7 +39,7 @@ open class Stream: NSObject, @unchecked Sendable {
         if state != .error { state = .closed }
     }
     fileprivate func begin() {}
-    fileprivate func fail(_ code: Int) { state = .error; wrong = NSError(domain: NSPOSIXErrorDomain, code: code) }
+    fileprivate func fail(_ code: Int) { state = .error; wrong = NSError(domain: NSPOSIXErrorDomain, code: code); tell(.errorOccurred) }
     open func property(forKey k: PropertyKey) -> Any? { k == .fileCurrentOffsetKey && file >= 0 && !waits ? NSNumber(value: _native_seek(file, 0, 1)) : nil }
     open func setProperty(_ v: Any?, forKey k: PropertyKey) -> Bool {
         guard k == .fileCurrentOffsetKey, file >= 0, !waits, let n = v as? Int else { return false }
@@ -46,37 +48,43 @@ open class Stream: NSObject, @unchecked Sendable {
 
     // MARK: Told by a run loop
 
-    open func schedule(in loop: RunLoop, forMode mode: RunLoop.Mode) { loops.append((loop, mode)); if state != .notOpen { tell([]) } }
+    open func schedule(in loop: RunLoop, forMode mode: RunLoop.Mode) { loops.append((loop, mode)); if state != .notOpen, !isBound { tell([]) } }
     open func remove(from loop: RunLoop, forMode mode: RunLoop.Mode) { loops.removeAll { $0.0 === loop && $0.1 == mode } }
     /// What there is to do for who holds the stream, now; nil while it would have to wait.
     fileprivate var next: Event? { nil }
     func tell(_ new: Event) {
+        // That it is open, or that it couldn't be, is news only for who hears it then.
+        if !isHeard { return }
         due.formUnion(new)
-        guard isHeard, !telling else { return }
+        guard !telling else { return }
         telling = true
         let hear = { @Sendable [weak self] in
             guard let self else { return }
             telling = false
             guard isHeard else { return }
-            let first = due
+            // One after the other, in the order of their numbers
+            let first = Event(rawValue: due.rawValue & (0 &- due.rawValue)), rest = due.subtracting(first)
             due = []
-            if first == [.openCompleted, .errorOccurred] { delegate?.stream(self, handle: .openCompleted); return tell(.errorOccurred) }
             if first != [] { delegate?.stream(self, handle: first) }
-            if state == .error && first != .errorOccurred { delegate?.stream(self, handle: .errorOccurred); return }
-            guard first == [] || first == .openCompleted, state == .open || state == .atEnd && !ended else { return }
+            if rest != [] { return tell(rest) }
+            guard first == [] || first == .openCompleted, state == .open || state == .atEnd, !ended else { return }
             if first != [] { return look() }
             guard let now = next, !said || now == .endEncountered else { return look() }
-            if now == .endEncountered { (state, ended) = (.atEnd, true) } else { said = true }
+            if now == .endEncountered { ended = true; if !isBound { state = .atEnd } } else { said = true }
             delegate?.stream(self, handle: now)
             look()
         }
         if let queue { queue.async(execute: hear) } else { loops[0].0.perform(inModes: [loops[0].1], block: hear) }
     }
     /// Somebody has read, or written.
-    fileprivate func acted() { if said { said = false; tell([]) } }
+    fileprivate func acted() { if said || isBound && self is OutputStream { said = false; tell([]) } }
+    /// The other end did something.
+    fileprivate func stirred() { if isBound { said = false }; tell([]) }
+    /// The other end was closed: who hears of it is at the end, after what there was still to say.
+    fileprivate func left() { if state == .open, isHeard { if telling, !said, next != nil { due.formUnion(next!) }; state = .atEnd; tell(.endEncountered) } }
     /// Looks again when there may be something: at once, or when a file has more. The other end of a pair tells of itself what it did.
     private func look() {
-        guard state == .open || state == .atEnd && !ended, isHeard else { return }
+        guard state == .open || state == .atEnd, !ended, isHeard else { return }
         if let next, !said || next == .endEncountered { return tell([]) }
         guard waits, !said, watcher == 0 else { return }
         let events: UInt16 = self is InputStream ? 1 : 4, file = file
@@ -113,7 +121,8 @@ final class Pair {
 }
 
 open class InputStream: Stream, @unchecked Sendable {
-    private var bytes: [UInt8] = [], at = 0, path: String?, pair: Pair?, wire: Wire?
+    private var bytes: [UInt8] = [], at = 0, path: String?, pair: Pair?, wire: Wire?, hasEnded = false, emptied = false
+    fileprivate override var isBound: Bool { pair != nil && wire == nil }
     public init(data: Data) { bytes = data.array; super.init() }
     public init?(fileAtPath p: String) { path = p; super.init() }
     public init?(url: URL) { guard url.isFileURL else { return nil }; path = url.path; super.init() }
@@ -137,8 +146,9 @@ open class InputStream: Stream, @unchecked Sendable {
             got = min(n, pair.held.count)
             pair.held.withUnsafeBytes { if got > 0 { UnsafeMutableRawPointer(to).copyMemory(from: $0.baseAddress!, byteCount: got) } }
             pair.held.removeFirst(got)
+            emptied = pair.held.isEmpty
             pair.writes.callAll()
-            pair.output?.tell([])
+            pair.output?.stirred()
             pair.taken?()
         } else if path != nil {
             if waits { _ = _waitFile(file, 1) }
@@ -150,21 +160,30 @@ open class InputStream: Stream, @unchecked Sendable {
             at += got
             if at == bytes.count { state = .atEnd }
         }
-        if got == 0, n > 0 { state = .atEnd }
+        // (Of two ends in one program the one that has read all stays open, if somebody hears of it.)
+        if got == 0, n > 0 { if isBound, isHeard { hasEnded = true; tell(.endEncountered) } else { state = .atEnd } }
         return got
     }
     open func getBuffer(_ b: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>, length: UnsafeMutablePointer<Int>) -> Bool { false }
     open var hasBytesAvailable: Bool {
         guard state == .open else { return false }
-        if let pair { return !pair.held.isEmpty || wire != nil && pair.over }
+        if let pair { return !pair.held.isEmpty || pair.over && (isBound || !emptied) }
         return path != nil ? !waits || _look([(file, 1)])[0] != 0 : at < bytes.count
     }
     fileprivate override var next: Event? {
-        // That another computer has ended is read, as all else: nothing comes, and that is the end.
-        if let pair { return !pair.held.isEmpty || wire != nil && pair.over && state == .open ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
+        // That the other end has ended is read, as all else: nothing comes, and that is the end.
+        if let pair { return !pair.held.isEmpty || pair.over && state == .open && !hasEnded ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
         return hasBytesAvailable ? .hasBytesAvailable : waits ? nil : .endEncountered
     }
-    open override func close() { super.close(); pair?.reads.callAll(); pair?.over = true; pair?.writes.callAll(); wire?.close(self) }
+    open override func close() {
+        super.close()
+        pair?.reads.callAll()
+        pair?.over = true
+        // Who writes to it is at the end too, and no error.
+        if isBound { pair!.output?.left() }
+        pair?.writes.callAll()
+        wire?.close(self)
+    }
     open override func property(forKey k: PropertyKey) -> Any? { wire?.property(k) ?? super.property(forKey: k) }
     open override func setProperty(_ v: Any?, forKey k: PropertyKey) -> Bool { wire?.set(v, k) ?? super.setProperty(v, forKey: k) }
 }
@@ -173,6 +192,7 @@ open class OutputStream: Stream, @unchecked Sendable {
     private enum Goal { case memory, buffer(UnsafeMutablePointer<UInt8>, Int), path(String, Bool), pair(Pair) }
     private let goal: Goal, wire: Wire?
     private var held: [UInt8] = [], count = 0
+    fileprivate override var isBound: Bool { if case .pair = goal { wire == nil } else { false } }
     public init(toMemory: ()) { (goal, wire) = (.memory, nil); super.init() }
     public init(toBuffer b: UnsafeMutablePointer<UInt8>, capacity: Int) { (goal, wire) = (.buffer(b, capacity), nil); super.init() }
     public init?(toFileAtPath p: String, append: Bool) { (goal, wire) = (.path(p, append), nil); super.init() }
@@ -203,12 +223,12 @@ open class OutputStream: Stream, @unchecked Sendable {
         case .pair(let pair):
             while pair.held.count >= pair.room || wire?.isReady == false, !pair.over, state == .open { pair.writes.wait() }
             if state != .open { return -1 }
-            if let wire, wire.isLost { wire.broke(); return -1 }
-            if pair.over { fail(32); return -1 }
+            if let wire, wire.isLost || wire.isCut { wire.broke(); return -1 }
+            if pair.over { if !isBound { fail(32) }; return -1 }
             let now = min(n, pair.room - pair.held.count)
             pair.held.append(contentsOf: UnsafeBufferPointer(start: from, count: now))
             pair.reads.callAll()
-            pair.input?.tell([])
+            pair.input?.stirred()
             pair.given?()
             return now
         }
@@ -217,7 +237,7 @@ open class OutputStream: Stream, @unchecked Sendable {
         guard state == .open else { return false }
         switch goal {
         case .buffer(_, let room): return count < room
-        case .pair(let p): return p.held.count < p.room && !p.over && wire?.isReady != false
+        case .pair(let p): return p.held.count < p.room && (isBound || !p.over && wire!.isReady)
         default: return true
         }
     }
@@ -229,7 +249,7 @@ open class OutputStream: Stream, @unchecked Sendable {
     fileprivate override var next: Event? { hasSpaceAvailable ? .hasSpaceAvailable : nil }
     open override func close() {
         super.close()
-        if case .pair(let p) = goal { p.over = true; p.reads.callAll(); p.writes.callAll(); p.input?.tell([]) }
+        if case .pair(let p) = goal { p.over = true; p.reads.callAll(); p.writes.callAll(); p.input?.stirred() }
         wire?.close(self)
     }
 }

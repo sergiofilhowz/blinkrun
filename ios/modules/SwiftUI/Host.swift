@@ -69,7 +69,7 @@
     @discardableResult func renew() -> Bool {
         guard !late.isEmpty else { return false }
         changes += 1
-        (motion, isStill, overrides) = (late[0].how?.animation, late[0].how?.isStill == true, [:])
+        (motion, isStill, overrides, calm) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [])
         turn += 1
         var turns = 0, all: [Node] = []
         while !late[0].nodes.isEmpty, turns < 10_000 {
@@ -94,6 +94,9 @@
     private(set) var isStill = false
     /// What `animation` and `transaction` say for those under them, in this turn.
     private var overrides: [ObjectIdentifier: Animation?] = [:]
+    /// Those under whom nothing is to move in this turn, and who said it
+    private var calm: Set<ObjectIdentifier> = []
+    func isStill(for n: Node) -> Bool { isStill || !calm.isEmpty && n.ups().contains { calm.contains(ObjectIdentifier($0)) } }
     var stirs: Bool { busy && (motion != nil || !overrides.isEmpty) }
     func motion(for n: Node) -> Animation? {
         guard busy else { return nil }
@@ -107,6 +110,7 @@
         t.disablesAnimations = isStill
         let was = t.animation
         f(&t)
+        if t.disablesAnimations { calm.insert(ObjectIdentifier(n)) }
         let now = t.disablesAnimations && !isStill ? nil : t.animation
         if now != was { overrides[ObjectIdentifier(n)] = .some(now) }
     }
@@ -223,7 +227,7 @@
     private func go() {
         guard !busy else { return }
         busy = true
-        defer { busy = false; (motion, overrides, isStill) = (nil, [:], false) }
+        defer { busy = false; (motion, overrides, calm, isStill) = (nil, [:], [], false) }
         turn += 1
         sway()
         // A menu that is open says what has changed too.

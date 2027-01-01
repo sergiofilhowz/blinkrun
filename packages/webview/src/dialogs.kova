@@ -36,6 +36,26 @@ fn ask_app(
     return web::DialogAnswer{ accept: is_yes, text: r->text() }
 }
 
+// A page goes to another place of itself: `web` calls this as the one above.
+fn ask_to_move(
+    line: u64,
+    frame: u32,
+    cause: web::NavigationCause,
+    address: String,
+    earlier: []web::PageEvent,
+) bool {
+    let view: u32 = whose_turn(line)
+    for event in earlier {
+        tell_event(line, view, event)
+    }
+    var note: Note = Note.new(SAYS_GOES_WITHIN, view)
+    note->word(frame)
+    note->byte(cause_number(cause))
+    note->text(address)
+    let answer: List<u8> = ask(line, note)
+    return answer.len() > 0 && answer[0] != 0
+}
+
 // A page opens a window: the app gives a web view for it, or none. What that one is like comes with
 // the answer, and its `OPENS` is on the way by then.
 fn ask_for_window(line: u64, wish: web::WindowWish, earlier: []web::PageEvent) ?web::TabOptions {

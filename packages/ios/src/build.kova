@@ -66,18 +66,22 @@ fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Fail
         }
         let symbols: ?String = m.symbols(shows_screens(files), io)
         if symbols != null {
-            files->push(sources::File{ path: "GeneratedAssetSymbols.swift", text: symbols.clone() })
+            files->push(
+                sources::File{ path: "GeneratedAssetSymbols.swift", text: symbols.clone(), .. },
+            )
         }
         let classes: ?String = m.model_classes(io)
         if classes != null {
-            files->push(sources::File{ path: "CoreDataGenerated.swift", text: classes.clone() })
+            files->push(sources::File{ path: "CoreDataGenerated.swift", text: classes.clone(), .. })
         }
         let texts: ?String!project::ProjectError = m.string_symbols(io)
         if texts.error != null {
             return Failure{ message: "${texts.error}" }
         }
         if texts != null {
-            files->push(sources::File{ path: "GeneratedStringSymbols.swift", text: texts.clone() })
+            files->push(
+                sources::File{ path: "GeneratedStringSymbols.swift", text: texts.clone(), .. },
+            )
         }
         let ways = sources::Ways{
             main: m.main,
@@ -106,6 +110,7 @@ fn accessor_of(bundle: String) sources::File {
     return sources::File{
         path: "resource_bundle_accessor.swift",
         text: "import Foundation\nextension Foundation.Bundle { nonisolated static let module: Bundle = Bundle(path: Bundle.main.bundlePath + \"/${bundle}\") ?? Bundle.main }\n",
+        ..
     }
 }
 
@@ -115,7 +120,7 @@ fn read_tests(plan: project::Plan, io: std::Io) lang::Program!Failure {
     let text: String = sources::program_of_tests(plan.app, plan.tests, plan.driving)
     all->add_module(
         "main",
-        List<sources::File>.from([sources::File{ path: "main.swift", text: own text }]),
+        List<sources::File>.from([sources::File{ path: "main.swift", text: own text, .. }]),
     )
     var names = List<String>.from(["main"])
     for one in plan.modules {

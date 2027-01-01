@@ -109,7 +109,8 @@ public final class CTLine: @unchecked Sendable {
             if !run.glyphs.isEmpty { runs.append(run) }
         }
     }
-    init(_ text: NSAttributedString) {
+    /// `edge`: how far from where tabs are counted from it begins.
+    init(_ text: NSAttributedString, edge: CGFloat = 0) {
         self.text = text
         var units = Array(text.string.utf16)
         /// 1 and 2 where a paragraph says itself that it goes to the right or to the left.
@@ -117,10 +118,20 @@ public final class CTLine: @unchecked Sendable {
         let first = units.isEmpty ? 0 : way(0), ways = Ways(units, ways: way, turned: first == 2)
         isLeftward = ways.map { $0.level(ofParagraphAt: 0) & 1 == 1 } ?? false
         self.ways = ways
-        var at = 0, last: (CTRun, UInt32)?
+        var at = 0, last: (CTRun, UInt32)?, tab: (run: CTRun, glyph: Int, at: CGFloat, room: CGFloat, part: CGFloat)?
+        /// What stands after a tab that words end at, or have their middle at, goes back before it, as far as there is room.
+        func settle() {
+            guard let t = tab, let first = runs.firstIndex(where: { $0 === t.run }) else { return }
+            let back = min(t.room, (width - t.at) * t.part)
+            t.run.advances[t.glyph] -= back
+            for r in runs[first...] { for k in (r === t.run ? t.glyph + 1 : 0)..<r.places.count { r.places[k] -= back } }
+            width -= back
+            tab = nil
+        }
         func turns(_ i: Int) -> Bool { ways != nil && i > 0 && ways!.levels[i] != ways!.levels[i - 1] }
         defer {
             if units.contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { joinSyllables(units) }
+            settle()
             if let ways { arrange(ways, units) }
         }
         while at < units.count {
@@ -131,6 +142,8 @@ public final class CTLine: @unchecked Sendable {
             if let n = number(a[.init(kCTSuperscriptAttributeName as String)]), n != 0 { lift = font.size * (n > 0 ? 0.376 : -0.14); font = CTFont(font.descriptor, size: font.size * 0.65, matrix: font.matrix) }
             let kern = (number(a[NSAttributedString.Key(rawValue: "CTTracking")]) ?? number(a[.init(kCTKernAttributeName as String)])).map { CGFloat($0) } ?? 0
             units = font.composed(units, at..<end)
+            // Nothing at all between the letters is not even what the font has between some.
+            let pairs = number(a[NSAttributedString.Key(rawValue: "CTTracking")]) != nil || number(a[.init(kCTKernAttributeName as String)]) != 0
             let joined = font.joined(units[at..<end], spaced: kern != 0, ways), arabic = ways == nil ? [:] : font.arabic(units, at..<end)
             var next = 0
             while at < end {
@@ -159,20 +172,24 @@ public final class CTLine: @unchecked Sendable {
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
                 let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
                 if let (_, before) = last, arabic[at] == nil {
-                    var k = has.kern(before, c)
+                    var k = pairs ? has.kern(before, c) : 0
                     if before >= 0x94D, c < 0x1800, run.texts.count > 1 {
                         let sign = run.texts.lastIndex { $0.utf16.first.map { UInt32($0) == before } ?? false } ?? 0
                         if sign > 0 { k += has.joint(run.texts[sign - 1].unicodeScalars.first?.value ?? 0, before, c, joiner: sign + 1 < run.texts.count ? run.texts[sign + 1].unicodeScalars.first?.value ?? 0 : 0) }
                     }
+                    if k != 0 { run.pairs[run.advances.count - 1] = k }
                     run.advances[run.advances.count - 1] += k
                     width += k
                 }
-                run.glyphs.append(has.file == nil ? n > 1 || isPicture ? Clusters.number(text) : units[at] : has.glyph(c) ?? 0)
+                if c == 9 { settle() }
+                run.glyphs.append(has.file == nil ? n > 1 || isPicture ? Clusters.number(text) : units[at] : has.glyph(CTFont.isUnseen(c) ? 0x20 : c) ?? 0)
                 run.texts.append(text)
                 run.indices.append(at)
                 run.places.append(width)
                 run.ups.append(lift)
-                let w = c == 9 ? ((a[.init(kCTParagraphStyleAttributeName as String)] as? any ParagraphSaying)?.look ?? ParagraphLook()).stop(after: width) - width : run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture ? has.picture.advance : arabic[at] ?? has.advance(c))
+                let stop = c == 9 ? ((a[.init(kCTParagraphStyleAttributeName as String)] as? any ParagraphSaying)?.look ?? ParagraphLook()).stop(after: edge + width) : nil
+                if let stop, stop.part > 0 { tab = (run, run.glyphs.count - 1, stop.at - edge, stop.at - edge - width, stop.part) }
+                let w = stop.map { $0.at - edge - width } ?? run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture ? has.picture.advance : arabic[at] ?? has.advance(c))
                 run.advances.append(w == 0 ? 0 : w + kern)
                 width += run.advances.last!
                 if !CTFont.isUnseen(c) { last = (run, c) }
@@ -189,7 +206,7 @@ extension CTLine {
             starts[ObjectIdentifier(run)] = pen
             defer { pen += run.advances.reduce(0, +) }
             guard ways.isLeftward(run.start) else { continue }
-            run.isLeftward = true
+            (run.isLeftward, run.pairs) = (true, [:])
             // The letters of a word of Arabic are joined: the last of them has them all.
             var k = 0
             while run.font.file == nil, k < run.glyphs.count {
@@ -233,6 +250,8 @@ public final class CTRun: @unchecked Sendable {
     var isLeftward = false, words: [Int: CGFloat] = [:]
     var glyphs: [CGGlyph] = [], texts: [String] = [], indices: [Int] = [], places: [CGFloat] = [], ups: [CGFloat] = [], advances: [CGFloat] = []
     init(_ font: CTFont, _ source: CTFont, _ looks: [NSAttributedString.Key: Any], _ start: Int) { (self.font, self.source, self.looks, self.start) = (font, source, looks, start) }
+    /// How much of a glyph's advance is the font's pair of it and the next one; a caret between them stands in the middle of that.
+    var pairs: [Int: CGFloat] = [:]
     /// How many letters that aren't there it stands for, where a line was cut.
     var covers: Int?
     /// Where the pen was before each glyph, in a part of a run that finds its place in another line.
@@ -246,6 +265,7 @@ public final class CTRun: @unchecked Sendable {
             defer { pen += advances[k] }
             guard keep(indices[k]) else { continue }
             if let w = words[k] { out.words[out.glyphs.count] = w }
+            out.pairs[out.glyphs.count] = pairs[k]
             out.glyphs.append(glyphs[k]); out.texts.append(texts[k]); out.indices.append(indices[k] + by); out.places.append(places[k]); out.ups.append(ups[k]); out.advances.append(advances[k]); out.pens.append(pen)
         }
         return out
@@ -361,9 +381,9 @@ public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedStr
 public func CTTypesetterCreateWithAttributedString(_ s: NSAttributedString) -> CTTypesetter { CTTypesetter(s) }
 public func CTTypesetterCreateLine(_ t: CTTypesetter, _ r: CFRange) -> CTLine { t.line(r.location, r.length == 0 ? t.text.length - r.location : r.length) }
 extension CTTypesetter {
-    func line(_ start: Int, _ length: Int) -> CTLine { let l = CTLine(text.attributedSubstring(from: NSRange(location: start, length: length))); l.from = start; return l }
+    func line(_ start: Int, _ length: Int, edge: CGFloat = 0) -> CTLine { let l = CTLine(text.attributedSubstring(from: NSRange(location: start, length: length)), edge: edge); l.from = start; return l }
     /// How many letters from `start` a line has that is so wide: to the last place where it may end, or else as many as fit, and one at least.
-    func letters(_ start: Int, _ width: Double, byLetter: Bool) -> Int {
+    func letters(_ start: Int, _ width: Double, byLetter: Bool, edge: CGFloat = 0) -> Int {
         let u = units
         guard start < u.count else { return 0 }
         let may = byLetter ? [] : mays
@@ -372,13 +392,13 @@ extension CTTypesetter {
         while true {
             most = min(u.count, start + max(256, (most - start) * 2))
             var wide = [CGFloat](repeating: 0, count: most - start)
-            for r in CTLine(text.attributedSubstring(from: NSRange(location: start, length: most - start))).runs { for (i, k) in r.indices.enumerated() where k < wide.count { wide[k] += r.advances[i] } }
+            for r in CTLine(text.attributedSubstring(from: NSRange(location: start, length: most - start)), edge: edge).runs { for (i, k) in r.indices.enumerated() where k < wide.count { wide[k] += r.advances[i] } }
             var pen: CGFloat = 0, i = start, spot = start
             while i < most {
                 let c = u[i]
                 if LineEnds.ends(c) { return i + (c == 13 && i + 1 < u.count && u[i + 1] == 10 ? 2 : 1) - start }
                 pen += wide[i - start]
-                if c != 0x20 || byLetter, pen > CGFloat(width) + 0.001 { break }
+                if c != 0x20 && c != 9 || byLetter, pen > CGFloat(width) + 0.001 { break }
                 i += 1
                 if i < u.count, !byLetter, may[i] { spot = i }
             }
@@ -403,6 +423,6 @@ public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?,
 }
 nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTParagraphStyleAttributeName = "NSParagraphStyle" as CFString, kCTLigatureAttributeName = "NSLigature" as CFString, kCTForegroundColorAttributeName = "CTForegroundColor" as CFString, kCTForegroundColorFromContextAttributeName = "CTForegroundColorFromContext" as CFString, kCTWritingDirectionAttributeName = "NSWritingDirection" as CFString, kCTKernAttributeName = "NSKern" as CFString, kCTTrackingAttributeName = "CTTracking" as CFString
 nonisolated(unsafe) public let kCTUnderlineStyleAttributeName = "NSUnderline" as CFString, kCTUnderlineColorAttributeName = "NSUnderlineColor" as CFString, kCTBackgroundColorAttributeName = "CTBackgroundColor" as CFString, kCTStrokeWidthAttributeName = "NSStrokeWidth" as CFString, kCTStrokeColorAttributeName = "CTStrokeColor" as CFString
-nonisolated(unsafe) public let kCTSuperscriptAttributeName = "NSSuperScript" as CFString, kCTBaselineOffsetAttributeName = "NSBaselineOffset" as CFString, kCTRunDelegateAttributeName = "CTRunDelegate" as CFString, kCTLanguageAttributeName = "NSLanguage" as CFString
+nonisolated(unsafe) public let kCTSuperscriptAttributeName = "CTSuperscript" as CFString, kCTBaselineOffsetAttributeName = "NSBaselineOffset" as CFString, kCTRunDelegateAttributeName = "CTRunDelegate" as CFString, kCTLanguageAttributeName = "NSLanguage" as CFString
 @_foreign public struct CTUnderlineStyle: OptionSet, Sendable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue }; public static let single = Self(rawValue: 1), thick = Self(rawValue: 2), double = Self(rawValue: 9) }
 @_foreign public struct CTUnderlineStyleModifiers: OptionSet, Sendable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue }; public static let patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), patternDashDot = Self(rawValue: 0x300), patternDashDotDot = Self(rawValue: 0x400) }

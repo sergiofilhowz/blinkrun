@@ -44,7 +44,7 @@ enum Formatted {
         }
         return format.withUTF8 { f in
             guard f.contains(37) else { return String(decoding: f, as: UTF8.self) }
-            var out: [UInt8] = [], i = 0, next = 0
+            var out: [UInt8] = [], i = 0, next = 0, objects: [Range<Int>] = []
             out.reserveCapacity(f.count + args.count * 8)
             let n = f.count
             func number() -> Int? {
@@ -98,7 +98,7 @@ enum Formatted {
                 guard let given else { continue }
                 switch c {
                 // An object takes no width.
-                case 64: out += shown(given, locale).utf8
+                case 64: let from = out.count; out += shown(given, locale).utf8; if locale != nil { objects.append(from..<out.count) }
                 case 100, 105, 68: let v = whole(given, s.size); integer(v.signed.magnitude, v.signed < 0, 10, false, s, locale, &out)
                 case 117, 85: integer(whole(given, s.size).unsigned, nil, 10, false, s, locale, &out)
                 case 120: integer(whole(given, s.size).unsigned, nil, 16, false, s, nil, &out)
@@ -118,6 +118,11 @@ enum Formatted {
                     pad(bytes, s, &out)
                 default: out.append(c)
                 }
+            }
+            // In the words of a place, what goes the other way than they do is kept apart from them.
+            if !objects.isEmpty, out.contains(where: { $0 >= 0xD6 }) {
+                let apart = Apart([String(decoding: out, as: UTF8.self)])
+                if apart != .nothing { for r in objects.reversed() { out.replaceSubrange(r, with: apart.holds(String(decoding: out[r], as: UTF8.self)).utf8) } }
             }
             return String(decoding: out, as: UTF8.self)
         }

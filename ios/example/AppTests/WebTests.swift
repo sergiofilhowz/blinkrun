@@ -5,6 +5,7 @@ import Testing
 import SwiftUI
 import UIKit
 import WebKit
+import Network
 
 /// Pages in a web view: what is loaded, whom it tells, and what its scripts and the app say to each other.
 @MainActor struct WebTests {
@@ -25,6 +26,11 @@ import WebKit
         init(also: @escaping (WKWebViewConfiguration, Ears) -> Void = { _, _ in }) { self.also = also }
         func goes(_ way: (WKWebView) -> Void) async { await withCheckedContinuation { rests = $0; way(web) } }
         func rest() { rests?.resume(); rests = nil }
+        /// The title comes by itself, after the end of a page that was there at once.
+        func isCalled(_ title: String) async -> Bool {
+            for _ in 0 ..< 400 where web.title != title { try? await Task.sleep(for: .milliseconds(5)) }
+            return web.title == title
+        }
         func show(_ html: String, base: String? = nil) async { await withCheckedContinuation { rests = $0; web.loadHTMLString(html, baseURL: base.flatMap { URL(string: $0) }) } }
         func open(_ url: String) async { await withCheckedContinuation { rests = $0; web.load(URLRequest(url: URL(string: url)!)) } }
         func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -35,7 +41,7 @@ import WebKit
         }
         func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { heard.append("starts \(w.url!.absoluteString) \(w.isLoading)") }
         func webView(_ w: WKWebView, didCommit n: WKNavigation!) { heard.append("commits") }
-        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { heard.append("finishes \(w.title!) \(w.isLoading)"); rest() }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { heard.append("finishes \(w.isLoading)"); rest() }
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { heard.append("fails \((e as NSError).domain) \((e as NSError).code)"); rest() }
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { heard.append("\(m.name) \(m.body)") }
         func webView(_ w: WKWebView, start t: any WKURLSchemeTask) {
@@ -66,7 +72,7 @@ import WebKit
         let e = Ears()
         #expect(e.web.url == nil && !e.web.isLoading)
         await e.show("<title>Words</title><p id=p>in it</p>")
-        #expect(e.heard == ["may about:blank -1", "starts about:blank true", "commits", "finishes Words false"])
+        #expect(e.heard == ["may about:blank -1", "starts about:blank true", "commits", "finishes false"])
         #expect(e.web.url?.absoluteString == "about:blank")
         #expect(try await e.web.evaluateJavaScript("document.getElementById('p').textContent") as? String == "in it")
     }
@@ -88,7 +94,7 @@ import WebKit
         let e = Ears()
         e.web.configuration.userContentController.addUserScript(WKUserScript(source: "webkit.messageHandlers.told.postMessage('first')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         await e.show("<script>webkit.messageHandlers.told.postMessage(confirm('sure?') ? 'yes' : 'no')</script>")
-        #expect(e.heard.filter { !$0.hasPrefix("may") } == ["starts about:blank true", "commits", "told first", "asks sure?", "told yes", "finishes  false"])
+        #expect(e.heard.filter { !$0.hasPrefix("may") } == ["starts about:blank true", "commits", "told first", "asks sure?", "told yes", "finishes false"])
     }
 
     @Test func pagesOfTheApp() async throws {
@@ -96,11 +102,11 @@ import WebKit
         e.pages = ["/one": "<title>One</title><a href=two>two</a>", "/two": "<title>Two</title>"]
         await e.open("app://here/one")
         await withCheckedContinuation { e.rests = $0; e.web.evaluateJavaScript("document.links[0].click()") }
-        #expect(e.web.canGoBack && !e.web.canGoForward && e.web.title == "Two")
+        #expect(await e.isCalled("Two") && e.web.canGoBack && !e.web.canGoForward)
         #expect(e.web.backForwardList.backList.map(\.url.absoluteString) == ["app://here/one"] && e.web.backForwardList.currentItem?.title == "Two")
         await withCheckedContinuation { e.rests = $0; #expect(e.web.goBack() != nil) }
-        #expect(e.heard == ["may app://here/one -1", "starts app://here/one true", "commits", "finishes One false", "may app://here/two 0", "starts app://here/two true", "commits", "finishes Two false", "may app://here/one 2", "starts app://here/one true", "commits", "finishes One false"])
-        #expect(e.web.canGoForward && e.web.backForwardList.forwardItem?.title == "Two")
+        #expect(e.heard == ["may app://here/one -1", "starts app://here/one true", "commits", "finishes false", "may app://here/two 0", "starts app://here/two true", "commits", "finishes false", "may app://here/one 2", "starts app://here/one true", "commits", "finishes false"])
+        #expect(await e.isCalled("One") && e.web.canGoForward && e.web.backForwardList.forwardItem?.title == "Two")
         e.heard = []
         await e.open("app://here/three")
         e.refuses = "app://here/two"
@@ -127,8 +133,8 @@ import WebKit
         e.pages = ["/outer": "<title>Outer</title><iframe name=inner src='app://other/inner'></iframe><iframe srcdoc='<p>hi'></iframe><iframe></iframe><a target=inner href='app://other/second'>in</a>",
                    "/inner": "<script>webkit.messageHandlers.told.postMessage('from ' + location.href)</script>", "/second": "second"]
         await e.open("app://here/outer")
-        #expect(e.heard.filter { $0.hasPrefix("may") || $0.hasPrefix("told") } == ["may app://here/outer -1", "may app://other/inner -1", "told from app://other/inner"])
-        #expect(e.heard.last == "finishes Outer false")
+        #expect(e.heard.filter { $0.hasPrefix("may") || $0.hasPrefix("told") } == ["may app://here/outer -1", "may app://other/inner -1", "may about:srcdoc -1", "may about:blank -1", "told from app://other/inner"])
+        #expect(e.heard.last == "finishes false")
         e.heard = []
         #expect(try await e.web.evaluateJavaScript("document.links[0].click(); frames.length") as? Int == 3)
         try await Task.sleep(for: .milliseconds(100))
@@ -197,7 +203,7 @@ import WebKit
         await e.open("app://site/one")
         await e.open("app://site/two")
         await e.show("<title>given</title>", base: "app://site/given")
-        #expect(e.web.title == "given" && e.web.url?.path() == "/given" && e.web.canGoBack && !e.web.canGoForward)
+        #expect(await e.isCalled("given") && e.web.url?.path() == "/given" && e.web.canGoBack && !e.web.canGoForward)
         #expect(e.web.backForwardList.currentItem?.url.path() == "/two" && e.web.backForwardList.backList.map { $0.url.path() } == ["/one"])
         await e.goes { $0.goBack() }
         #expect(e.web.url?.path() == "/one")
@@ -235,6 +241,7 @@ import WebKit
             return all
         }
         #expect(await events(page.load(URL(string: "app://site/one"))) == ["startedProvisionalNavigation", "committed", "finished"])
+        for _ in 0 ..< 400 where page.title != "One" { try await Task.sleep(for: .milliseconds(5)) }
         #expect(page.title == "One" && page.url?.path() == "/one" && page.estimatedProgress == 1 && page.backForwardList.currentItem?.title == "One")
         #expect(await events(page.load(URL(string: "app://site/two"))) == ["startedProvisionalNavigation", "fails Mine 7"])
         #expect(await events(page.load(nil as URL?)) == ["invalidURL"])
@@ -325,14 +332,14 @@ import WebKit
         #expect(try await own.evaluateJavaScript("document.body.textContent + name") as? String == "writtennamed")
         e.heard = []
         await e.goes { _ in e.web.evaluateJavaScript("w.location = 'app://x/two'; 0") }
-        #expect(e.heard == ["may app://x/two -1", "starts app://x/two true", "commits", "finishes Two false"])
+        #expect(e.heard == ["may app://x/two -1", "starts app://x/two true", "commits", "finishes false"])
         #expect(try await e.web.evaluateJavaScript("[said, w.document.title, w.closed].join()") as? String == "from two,Two,false")
         e.heard = []
         await e.goes { _ in e.web.evaluateJavaScript("w.close()") }
         #expect(e.heard == ["closes Two"])
         e.heard = []
         await e.goes { _ in e.web.evaluateJavaScript("a.click()") }
-        #expect(e.heard == ["may app://x/two 0", "window 0 true 0", "may app://x/two -1", "starts app://x/two true", "commits", "finishes Two false"])
+        #expect(e.heard == ["may app://x/two 0", "window 0 true 0", "may app://x/two -1", "starts app://x/two true", "commits", "finishes false"])
         (e.refuses, e.heard) = ("app://x/two", [])
         await e.goes { _ in e.web.evaluateJavaScript("a.click()") }
         #expect(e.heard == ["may app://x/two 0"] && e.windows.count == 2)
@@ -490,12 +497,31 @@ import WebKit
         func open(_ u: String) async { await withCheckedContinuation { d.ends = $0; e.web.load(URLRequest(url: URL(string: u)!)) } }
         d.quiet = "/a"
         await open("app://here/a")
-        #expect(e.web.title == "as it came")
+        #expect(await e.isCalled("as it came"))
         // The app's own scripts run there all the same.
         #expect(try await e.web.evaluateJavaScript("document.querySelector('noscript').children.length + document.title") as? String == "0as it came")
         await open("app://here/b")
-        #expect(e.web.title == "changed")
+        #expect(await e.isCalled("changed"))
         #expect(e.web.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+    }
+
+    /// What an app refuses is often a word for the app: the page that says it goes on.
+    @Test func aPageThatSpeaksByItsAddress() async throws {
+        let e = Ears()
+        e.pages = ["/calls": "<title>before</title><script>location.href = 'mine://ready'; document.title = 'after'</script><p>there<script>document.title += ' the end'</script>"]
+        e.refuses = "mine://ready"
+        await e.open("app://here/calls")
+        #expect(await e.isCalled("after the end") && e.heard.contains("may mine://ready -1") && e.heard.contains("finishes false"))
+        #expect(try await e.web.evaluateJavaScript("document.body.innerText") as? String == "there")
+        #expect(!e.web.isLoading && e.web.url?.absoluteString == "app://here/calls")
+
+        // Within the page the app is asked as well, before the script goes on.
+        e.heard = []
+        e.refuses = "app://here/calls#no"
+        #expect(try await e.web.evaluateJavaScript("location.hash = 'no'; location.hash = 'yes'; location.hash") as? String == "#yes")
+        #expect(e.heard == ["may app://here/calls#no -1", "may app://here/calls#yes -1"] && e.web.canGoBack)
+        #expect(try await e.web.evaluateJavaScript("history.replaceState(1, '', 'app://here/elsewhere'); location.pathname") as? String == "/elsewhere")
+        #expect(e.web.backForwardList.currentItem?.url.path == "/elsewhere" && e.web.backForwardList.currentItem?.initialURL.fragment == "yes")
     }
 
     @Test func placesThatTheAppKeeps() async throws {
@@ -513,10 +539,10 @@ import WebKit
             #expect(w.url?.absoluteString == "app://here/b" && w.canGoBack && w.canGoForward)
             #expect(w.backForwardList.backItem?.title == "A" && w.backForwardList.forwardItem?.url.path == "/c")
         }
-        #expect(f.heard == ["may app://here/b 2", "starts app://here/b true", "commits", "finishes B false"])
+        #expect(f.heard == ["may app://here/b 2", "starts app://here/b true", "commits", "finishes false"])
         let first = f.web.backForwardList.backItem
         await f.goes { $0.goBack() }
-        #expect(f.web.title == "A" && f.web.backForwardList.currentItem === first && !f.web.canGoBack)
+        #expect(await f.isCalled("A") && f.web.backForwardList.currentItem === first && !f.web.canGoBack)
         #expect(f.web.backForwardList.forwardList.map(\.title) == ["B", "C"])
         #expect(try await f.web.callAsyncJavaScript("for (let i = 0; i < 200 && scrollY != 700; i++) await new Promise(r => setTimeout(r, 5)); return scrollY + JSON.stringify(history.state)", contentWorld: .page) as? String == "700{\"deep\":[1,\"é\"]}")
         // A view that has shown nothing has been nowhere.
@@ -555,5 +581,62 @@ import WebKit
             return b
         }
         #expect(color(20)[0] > 200 && color(20)[2] < 50 && color(180)[2] > 200 && color(180)[0] < 50)
+    }
+
+    /// A server that lets nobody in who hasn't the word
+    final class Gate: @unchecked Sendable {
+        let l: NWListener
+        private(set) var heard: [String] = []
+        init() throws { let p = NWParameters.tcp; p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any); l = try NWListener(using: p) }
+        func opens() async -> String {
+            l.newConnectionHandler = { [weak self] c in c.start(queue: .main); self?.hears(c, Data()) }
+            return await withCheckedContinuation { done in
+                var once = false
+                l.stateUpdateHandler = { [l] s in if case .ready = s, !once { once = true; done.resume(returning: "http://127.0.0.1:\(l.port!.rawValue)") } }
+                l.start(queue: .main)
+            }
+        }
+        private func hears(_ c: NWConnection, _ had: Data) {
+            c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] d, _, _, _ in
+                guard let self, let d else { return }
+                let all = had + d, text = String(decoding: all, as: UTF8.self)
+                guard text.contains("\r\n\r\n") else { return self.hears(c, all) }
+                let isIn = text.contains("Authorization: Basic dTpw"), path = text.split(separator: " ")[1]
+                self.heard.append("\(path) \(isIn)")
+                let body = isIn ? "<title>in</title>in" : "<title>out</title>out"
+                let head = isIn ? "HTTP/1.1 200 OK" : "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"here\""
+                c.send(content: Data("\(head)\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8), completion: .contentProcessed { _ in c.cancel() })
+            }
+        }
+    }
+    final class Names: NSObject, WKNavigationDelegate {
+        var heard: [String] = [], gives: [(URLSession.AuthChallengeDisposition, URLCredential?)] = [], rests: CheckedContinuation<Void, Never>?
+        func webView(_ w: WKWebView, didReceive c: URLAuthenticationChallenge, completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            heard.append("asked \(c.protectionSpace.authenticationMethod == NSURLAuthenticationMethodHTTPBasic) \(c.protectionSpace.realm ?? "nil") \(c.previousFailureCount)")
+            let (how, with) = gives.isEmpty ? (.performDefaultHandling, nil) : gives.removeFirst()
+            completionHandler(how, with)
+        }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { heard.append("finishes"); rests?.resume(); rests = nil }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { heard.append("fails \((e as NSError).code)"); rests?.resume(); rests = nil }
+    }
+    @Test func serversThatAskForAName() async throws {
+        let gate = try Gate(), base = await gate.opens(), c = WKWebViewConfiguration(), names = Names()
+        defer { gate.l.cancel() }
+        c.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: c)
+        web.navigationDelegate = names
+        func open(_ path: String, _ gives: (URLSession.AuthChallengeDisposition, URLCredential?)...) async throws -> String? {
+            (names.heard, names.gives) = ([], gives)
+            await withCheckedContinuation { names.rests = $0; web.load(URLRequest(url: URL(string: base + path)!)) }
+            return try await web.evaluateJavaScript("document.body.innerText") as? String
+        }
+        func name(_ word: String) -> (URLSession.AuthChallengeDisposition, URLCredential?) { (.useCredential, URLCredential(user: "u", password: word, persistence: .forSession)) }
+        // Without a name there is what the server says to strangers.
+        #expect(try await open("/a") == "out" && names.heard == ["asked true here 0", "finishes"])
+        #expect(try await open("/b", (.cancelAuthenticationChallenge, nil)) == "out" && names.heard == ["asked true here 0", "fails -999"])
+        #expect(try await open("/c", name("wrong"), name("p")) == "in" && names.heard == ["asked true here 0", "asked true here 1", "finishes"])
+        // It is known from then on.
+        #expect(try await open("/c/d") == "in" && names.heard == ["finishes"])
+        #expect(gate.heard.contains("/c/d true"))
     }
 }

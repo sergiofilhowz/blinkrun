@@ -20,7 +20,8 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
         // What comes here is made of parts that are fine already.
         if let (text, parts) = URLParts.read(text, encoding: true) { held = Held(text, parts, base) } else { held = Held("", withBytes("") { URLParts($0)! }, base) }
     }
-    fileprivate static var nothing: URL { URL("", nil) }
+    /// One without any text, which some of Apple's own calls give
+    @_spi(Modules) public static var nothing: URL { URL("", nil) }
     /// What `NSURL` also takes: no text at all, and a `:` in the first name of a path.
     fileprivate init?(loose text: String, _ base: URL?) {
         if let u = URL(string: text, relativeTo: base) { self = u; return }

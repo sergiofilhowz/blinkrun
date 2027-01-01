@@ -133,6 +133,12 @@ open class HTTPURLResponse: URLResponse, @unchecked Sendable {
         super.init(url: url, mimeType: type.map { $0.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() }, expectedContentLength: has("content-length").map { NSString(holding: $0).integerValue }.map { $0 < 0 ? -1 : $0 } ?? -1, textEncodingName: type.flatMap(HTTPURLResponse.charset))
         if type == nil { mimeType = nil }
     }
+    /// What it has from being a response at all: no header, and that all went well.
+    public override init() { statusCode = 200; version = nil; isHeard = false; fields = []; super.init() }
+    public override init(url: URL, mimeType: String?, expectedContentLength: Int, textEncodingName: String?) {
+        statusCode = 200; version = nil; isHeard = false; fields = []
+        super.init(url: url, mimeType: mimeType, expectedContentLength: expectedContentLength, textEncodingName: textEncodingName)
+    }
     public required init?(coder c: NSCoder) { statusCode = c.decodeInteger(forKey: "NS.statusCode"); version = nil; isHeard = false; fields = ((c.decodeObject(forKey: "NS.allHeaderFields") as? [String: String]) ?? [:]).map { ($0.key, $0.value) }; super.init(coder: c) }
     open override func encode(with c: NSCoder) { super.encode(with: c); c.encode(statusCode, forKey: "NS.statusCode"); c.encode(Dictionary(fields, uniquingKeysWith: { $1 }), forKey: "NS.allHeaderFields") }
     open var allHeaderFields: [AnyHashable: Any] { Dictionary(fields.map { (AnyHashable($0.0), $0.1 as NSString as Any) }) { $1 } }

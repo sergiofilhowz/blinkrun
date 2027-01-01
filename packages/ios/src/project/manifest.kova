@@ -188,7 +188,7 @@ fn run_manifest(file: String, text: String, folder: String, io: std::Io) u8!std:
     let whole: String = "${text}\n_tellPackage()\n"
     all->add_module(
         "main",
-        List<sources::File>.from([sources::File{ path: file.clone(), text: own whole }]),
+        List<sources::File>.from([sources::File{ path: file.clone(), text: own whole, .. }]),
     )
     var w: lang::Program = all->program(["main", "PackageDescription"])
     w.files[w.files.len() - 1].main = true

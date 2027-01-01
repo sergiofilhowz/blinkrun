@@ -8,7 +8,7 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     public init(_ r: CGRect) { self.init(); own.addRect(r); whole = .rect(r) }
     public init(roundedRect r: CGRect, cornerSize c: CGSize, style: RoundedCornerStyle = .continuous) {
         self.init()
-        if style == .continuous, c.width == c.height { let n = max(0, min(c.width, min(r.width, r.height) / 2)); own.addSmoothRect(r, radii: [n, n, n, n]); whole = .rounded(r, n) }
+        if style == .continuous, c.width == c.height { let n = max(0, min(c.width, min(r.width, r.height) / 2)); own.addSmoothRect(r, radii: [n, n, n, n], middle: true); whole = .rounded(r, n) }
         else {
             let (x, y) = (min(c.width, r.width / 2), min(c.height, r.height / 2))
             own.addRoundedRect(in: r, cornerWidth: x, cornerHeight: y)
@@ -21,7 +21,7 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
         let most = min(r.width, r.height) / 2, of = { (v: CGFloat) in min(max(0, v), most) }
         let all = [of(c.topLeading), of(c.topTrailing), of(c.bottomTrailing), of(c.bottomLeading)]
         whole = .rounded(r, all, smooth: style == .continuous)
-        if style == .continuous { own.addSmoothRect(r, radii: all); return }
+        if style == .continuous { own.addSmoothRect(r, radii: all, middle: true); return }
         own.move(to: CGPoint(x: r.minX + of(c.topLeading), y: r.minY))
         for (corner, next, k) in [(CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), c.topTrailing), (CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), c.bottomTrailing), (CGPoint(x: r.minX, y: r.maxY), r.origin, c.bottomLeading), (r.origin, CGPoint(x: r.maxX, y: r.minY), c.topLeading)] { if k > 0 { own.addArc(tangent1End: corner, tangent2End: next, radius: of(k)) } else { own.addLine(to: corner) } }
         own.closeSubpath()
@@ -58,19 +58,19 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     public mutating func addPath(_ p: Path, transform t: CGAffineTransform = .identity) { change { $0.addPath(p.own, transform: t) } }
     public func applying(_ t: CGAffineTransform) -> Path {
         var p = Path(own.mutableCopy(using: [t])!)
-        // Moved or seen in a mirror it is still what it was.
-        guard t.b == 0, t.c == 0, abs(t.a) == 1, t.d == 1 else { return p }
+        // Moved, made larger or seen in a mirror it is still what it was.
+        guard t.b == 0, t.c == 0, t.a != 0, t.d > 0 else { return p }
         p.whole = switch whole {
         case .rect(let r): .rect(r.applying(t))
         case .ellipse(let r): .ellipse(r.applying(t))
-        case .rounded(let r, let c, let smooth): .rounded(r.applying(t), t.a < 0 ? [c[1], c[0], c[3], c[2]] : c, smooth: smooth)
+        case .rounded(let r, let c, let smooth) where abs(abs(t.a) - t.d) < 1e-6: .rounded(r.applying(t), (t.a < 0 ? [c[1], c[0], c[3], c[2]] : c).map { $0 * t.d }, smooth: smooth)
         default: nil
         }
         return p
     }
     public func offsetBy(dx: CGFloat, dy: CGFloat) -> Path { applying(CGAffineTransform(translationX: dx, y: dy)) }
     public func strokedPath(_ s: StrokeStyle) -> Path { Path((s.dash.isEmpty ? own : own.copy(dashingWithPhase: s.dashPhase, lengths: s.dash)).copy(strokingWithWidth: s.lineWidth, lineCap: s.lineCap, lineJoin: s.lineJoin, miterLimit: s.miterLimit)) }
-    public func trimmedPath(from a: CGFloat, to b: CGFloat) -> Path { Path(own.part(from: a, to: b)) }
+    public func trimmedPath(from a: CGFloat, to b: CGFloat) -> Path { a <= 0 && b >= 1 ? self : Path(own.part(from: a, to: b)) }
     public enum Element: Equatable, Sendable { case move(to: CGPoint), line(to: CGPoint), quadCurve(to: CGPoint, control: CGPoint), curve(to: CGPoint, control1: CGPoint, control2: CGPoint), closeSubpath }
     public func forEach(_ body: (Element) -> Void) {
         withoutActuallyEscaping(body) { body in own.applyWithBlock { e in
@@ -143,8 +143,17 @@ public struct UnevenRoundedRectangle: InsettableShape {
     public nonisolated init(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) { (self.cornerRadii, self.style) = (cornerRadii, style) }
     public nonisolated init(topLeadingRadius a: CGFloat = 0, bottomLeadingRadius b: CGFloat = 0, bottomTrailingRadius c: CGFloat = 0, topTrailingRadius d: CGFloat = 0, style: RoundedCornerStyle = .continuous) { self.init(cornerRadii: RectangleCornerRadii(topLeading: a, bottomLeading: b, bottomTrailing: c, topTrailing: d), style: style) }
     public nonisolated func path(in r: CGRect) -> Path { Path(roundedRect: r, cornerRadii: cornerRadii, style: style) }
-    public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) }
+    public nonisolated func inset(by n: CGFloat) -> UnevenRoundedRectangle_Inset { UnevenRoundedRectangle_Inset(base: self, by: n) }
     public nonisolated var animatableData: RectangleCornerRadii.AnimatableData { get { cornerRadii.animatableData } set { cornerRadii.animatableData = newValue } }
+}
+public struct UnevenRoundedRectangle_Inset: InsettableShape {
+    var base: UnevenRoundedRectangle, by: CGFloat
+    public nonisolated func path(in r: CGRect) -> Path {
+        let c = base.cornerRadii
+        return Path(roundedRect: r.insetBy(dx: by, dy: by), cornerRadii: RectangleCornerRadii(topLeading: max(0, c.topLeading - by), bottomLeading: max(0, c.bottomLeading - by), bottomTrailing: max(0, c.bottomTrailing - by), topTrailing: max(0, c.topTrailing - by)), style: base.style)
+    }
+    public nonisolated var animatableData: AnimatablePair<RectangleCornerRadii.AnimatableData, CGFloat> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }
+    public nonisolated func inset(by n: CGFloat) -> Self { Self(base: base, by: by + n) }
 }
 public struct Capsule: InsettableShape { let style: RoundedCornerStyle; public nonisolated init(style: RoundedCornerStyle = .continuous) { self.style = style }; public nonisolated func path(in r: CGRect) -> Path { Path(roundedRect: r, cornerRadius: min(r.width, r.height) / 2, style: style) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
 public struct Circle: InsettableShape {

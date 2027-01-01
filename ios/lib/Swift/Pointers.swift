@@ -11,6 +11,7 @@ extension _Pointer {
     init?(_ other: OpaquePointer?) { guard let one = other else { return nil }; self.init(_address: one._address) }
     static func == (a: Self, b: Self) -> Bool { return a._address == b._address }
     static func < (a: Self, b: Self) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }
+    // Where two of different types point to (SE-0334)
     @_disfavoredOverload static func == <Other: _Pointer>(a: Self, b: Other) -> Bool { return a._address == b._address }
     @_disfavoredOverload static func != <Other: _Pointer>(a: Self, b: Other) -> Bool { return a._address != b._address }
     @_disfavoredOverload static func < <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }

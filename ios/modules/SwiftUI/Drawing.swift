@@ -12,8 +12,16 @@
     var node: Node?
     /// The moves of the symbol that is being written
     var moving: SymbolMoving?
+    /// Whether what is written now is a gradient alone that something is cut out of.
+    var isCut = false
     /// How opaque each thing is put down. What fades a group fades each part of it by itself, unless something makes them one.
     var fade: CGFloat = 1
+    func cut(_ b: Box) {
+        var one = b, p = self
+        while one.inside.count == 1 { one = one.inside[0] }
+        p.isCut = (one.node as? any Leafy)?.leaf is AngularGradient
+        b.write(p)
+    }
     /// The parts as one: faded together.
     func layer(blend: CGBlendMode = .normal, filters: [ListFilter] = [], _ body: (Pen) -> Void) {
         list.layer(opacity: fade, blend: blend, filters: filters)
@@ -38,7 +46,11 @@ struct Dye {
     var own: Own, opacity: CGFloat = 1, blend = BlendMode.normal, shadows: [ShadowStyle] = []
     /// A net of colours ends where its room does: of a line along the edge only the inner half is there.
     var ends = false
-    func ink(_ r: CGRect) -> Ink {
+    /// A gradient is a layer of its own where it fills a box or an ellipse, and is drawn by another hand along lines, in letters and in other shapes: in 8 straight steps from colour to colour, and a turn around a point isn't stretched to the room there.
+    /// Where something is cut out of a turn (`isCut`) it is the layer's but for that.
+    var apart: ((CGRect, Bool) -> Ink)?
+    func ink(_ r: CGRect, isCut: Bool = false) -> Ink { if let apart { apart(r, isCut) } else { layer(r) } }
+    func layer(_ r: CGRect) -> Ink {
         switch own {
         case .color(let c): return .color(opacity == 1 ? c : c.copy(alpha: c.alpha * opacity)!)
         case .room(let f): return f(r)
@@ -126,10 +138,13 @@ extension EnvironmentValues {
         case let m as Material: return Dye(own: .material(Looks.material(m.level, dark: colorScheme == .dark)))
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(any: g, startPoint: .top, endPoint: .bottom))
-        case let g as LinearGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .linear(stops, r.at(g.from, self), r.at(g.to, self)) })
-        case let g as RadialGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .radial(stops, r.at(g.center, self), g.from, r.at(g.center, self), g.to) })
-        case let g as EllipticalGradient: let stops = stops(g.gradient); return stretched { s, t in .radial(stops, s.at(g.center, self), g.from, s.at(g.center, self), g.to, t) }
-        case let g as AngularGradient: let stops = around(g.gradient, g.from, g.to); return stretched { s, t in .angular(stops, s.at(g.center, self), g.from.radians, t) }
+        // One without a length is all its last colour.
+        case let g as LinearGradient: return both(g.gradient) { stops, r in g.from == g.to ? .color(stops.last?.color ?? .clear) : .linear(stops, r.at(g.from, self), r.at(g.to, self)) }
+        case let g as RadialGradient: return both(g.gradient) { stops, r in g.from == g.to ? .color(stops.last?.color ?? .clear) : .radial(stops, r.at(g.center, self), g.from, r.at(g.center, self), g.to) }
+        case let g as EllipticalGradient: return both(g.gradient) { stops, r in stretched(r) { s, t in g.from == g.to ? .color(stops.last?.color ?? .clear) : .radial(stops, s.at(g.center, self), g.from, s.at(g.center, self), g.to, t) } }
+        case let g as AngularGradient:
+            let stops = around(g.gradient, g.from, g.to)
+            return Dye(own: .room { r in stretched(r) { s, t in .angular(stops, s.at(g.center, self), g.from.radians, t) } }, apart: { r, isCut in .angular(isCut ? stops : around(g.gradient, g.from, g.to, apart: true), r.at(g.center, self), g.from.radians) })
         case let g as MeshGradient: return Dye(own: .room { r in g.ink(r, self) }, ends: true)
         case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.rect, p.scale) })
         default:
@@ -138,19 +153,38 @@ extension EnvironmentValues {
         }
     }
     /// What is drawn into a square that is then stretched to the room.
-    private func stretched(_ f: @escaping (CGRect, CGAffineTransform) -> Ink) -> Dye {
-        Dye(own: .room { r in r.isEmpty ? .color(.clear) : f(CGRect(x: 0, y: 0, width: 1, height: 1), CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)) })
+    private func stretched(_ r: CGRect, _ f: (CGRect, CGAffineTransform) -> Ink) -> Ink {
+        r.isEmpty ? .color(.clear) : f(CGRect(x: 0, y: 0, width: 1, height: 1), CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY))
+    }
+    private func both(_ g: AnyGradient, _ f: @escaping ([Ink.Stop], CGRect) -> Ink) -> Dye {
+        let own = stops(g)
+        return Dye(own: .room { f(own, $0) }, apart: { r, isCut in f(isCut ? own : stops(g, apart: true), r) })
     }
     /// Between two colours SwiftUI goes the way that the eye takes to be even, in Oklab. A list goes straight, so it is given steps on that way: as many as it takes to be no further than half a level off.
-    func stops(_ any: AnyGradient) -> [Ink.Stop] {
-        let g = any.shown(self)
-        if any.space == .device { return straight(g) }
+    func stops(_ any: AnyGradient, apart: Bool = false) -> [Ink.Stop] {
+        let g = any.shown(self), all = any.space == .device ? straight(g) : steps(g, apart ? 8 : nil)
+        if apart { return all }
+        // A gradient is kept as 256 colours, each in the middle of its place: beyond the ends there is the outermost one.
+        guard let first = all.first, let last = all.last, first.at >= 0, last.at <= 1, last.at > first.at else { return all }
+        let end = 0.5 / Self.places, a = Self.color(all, at: end), b = Self.color(all, at: 1 - end)
+        return [(a, 0), (a, end)] + all.filter { $0.at > end && $0.at < 1 - end } + [(b, 1 - end), (b, 1)]
+    }
+    private static let places: CGFloat = 256
+    /// The colour of a gradient at a place.
+    static func color(_ all: [Ink.Stop], at: CGFloat) -> CGColor {
+        guard let i = all.firstIndex(where: { $0.at >= at }) else { return all.last!.color }
+        guard i > 0, all[i].at > all[i - 1].at else { return all[i].color }
+        let (a, b) = (all[i - 1].color.rgba, all[i].color.rgba), t = (at - all[i - 1].at) / (all[i].at - all[i - 1].at)
+        return CGColor(srgbRed: a.0 + (b.0 - a.0) * t, green: a.1 + (b.1 - a.1) * t, blue: a.2 + (b.2 - a.2) * t, alpha: a.3 + (b.3 - a.3) * t)
+    }
+    private func steps(_ g: Gradient, _ count: Int?) -> [Ink.Stop] {
         let all = g.stops.map { (c: $0.color.resolve(in: self), at: $0.location) }
         var out: [Ink.Stop] = []
         for (i, one) in all.enumerated() {
             out.append((one.c.cgColor, one.at))
             guard i + 1 < all.count, all[i + 1].at > one.at, all[i + 1].c != one.c else { continue }
             let to = all[i + 1]
+            if let count { for k in 1..<count { let t = CGFloat(k) / CGFloat(count); out.append((Color.Resolved.between(one.c, to.c, Float(t)).cgColor, one.at + (to.at - one.at) * t)) }; continue }
             func go(_ a: CGFloat, _ from: Color.Resolved, _ b: CGFloat, _ end: Color.Resolved, _ deep: Int) {
                 let t = (a + b) / 2, c = Color.Resolved.shaded(one.c, to.c, Float(t))
                 let off = [c.red - (from.red + end.red) / 2, c.green - (from.green + end.green) / 2, c.blue - (from.blue + end.blue) / 2, c.opacity - (from.opacity + end.opacity) / 2].map(abs).max()!
@@ -165,12 +199,42 @@ extension EnvironmentValues {
     }
     /// A canvas mixes colours as they are written.
     func straight(_ g: Gradient) -> [Ink.Stop] { g.stops.map { ($0.color.resolve(in: self).cgColor, $0.location) } }
-    /// Around a point there is a whole turn: what an angle leaves free is half of the last colour and half of the first.
-    func around(_ g: AnyGradient, _ a: Angle, _ b: Angle) -> [Ink.Stop] {
-        let part = (b.radians - a.radians) / (2 * .pi)
-        var all = stops(g).map { ($0.color, $0.at * CGFloat(part)) }
-        if part < 0.9999, let first = all.first, let last = all.last { let half = (1 + CGFloat(part)) / 2; all += [(last.0, half), (first.0, half), (first.0, 1)] }
-        return all
+    /// Around a point there is a whole turn: what an angle leaves free is half of the last colour and half of the first, and of one that is more than a turn the end is seen.
+    func around(_ g: AnyGradient, _ a: Angle, _ b: Angle, apart: Bool = false) -> [Ink.Stop] {
+        let part = CGFloat((b.radians - a.radians) / (2 * .pi)), own = stops(g, apart: apart)
+        guard let first = own.first, let last = own.last else { return own }
+        var all = own.map { ($0.color, $0.at * part) }
+        if part > 1.0001 {
+            let whole = part.rounded(.down), left = part - whole
+            func piece(_ from: CGFloat, _ to: CGFloat, _ at: CGFloat) -> [Ink.Stop] { to - from < 1e-6 ? [] : [(Self.color(all, at: from), at)] + all.filter { $0.1 > from && $0.1 < to }.map { ($0.0, $0.1 - from + at) } + [(Self.color(all, at: to), at + to - from)] }
+            all = piece(whole, part, 0) + piece(whole - 1 + left, whole, left)
+        } else if part < 0.9999 {
+            // One that ends before it begins has no way between its colours.
+            if part < 0 { all = [(last.color, 0)] }
+            let half = max(0, (1 + part) / 2)
+            all += [(last.color, half), (first.color, half), (first.color, 1)]
+        }
+        return apart ? all : seamless(all, device: g.space == .device)
+    }
+    /// A turn is kept as 256 colours as well, and mixed from two between them: where one colour meets another, that is how wide the way is.
+    private func seamless(_ all: [Ink.Stop], device: Bool) -> [Ink.Stop] {
+        let half = 0.5 / Self.places
+        func resolved(_ c: CGColor) -> Color.Resolved { let (r, g, b, a) = c.rgba; return Color.Resolved(red: Float(r), green: Float(g), blue: Float(b), opacity: Float(a)) }
+        func way(_ a: CGColor, _ b: CGColor, _ at: CGFloat, _ range: ClosedRange<Int>) -> [Ink.Stop] {
+            if device { return range.map { k in (Self.color([(a, 0), (b, 8)], at: CGFloat(k)), at + half * (CGFloat(k) / 4 - 1)) } }
+            let (a, b) = (resolved(a), resolved(b)); return range.map { k in (Color.Resolved.straight(a, b, Float(k) / 8).cgColor, at + half * (CGFloat(k) / 4 - 1)) }
+        }
+        func meets(_ a: CGColor, _ b: CGColor) -> Bool { let (p, q) = (a.rgba, b.rgba); return max(abs(p.0 - q.0), abs(p.1 - q.1), abs(p.2 - q.2), abs(p.3 - q.3)) < 0.004 }
+        var out: [Ink.Stop] = []
+        for (i, one) in all.enumerated() {
+            if i > 0, one.at - all[i - 1].at < 1e-6, one.at > half, one.at < 1 - half, !meets(all[i - 1].color, one.color) {
+                while let l = out.last, l.at >= one.at - half { out.removeLast() }
+                out += way(Self.color(Array(all[..<i]), at: one.at - half), Self.color(Array(all[i...]), at: one.at + half), one.at, 0...8)
+            } else if one.at > (out.last?.at ?? -1) || i == 0 { out.append(one) }
+        }
+        guard let first = out.first, let last = out.last, !meets(last.color, first.color) else { return out }
+        let a = Self.color(out, at: 1 - half), b = Self.color(out, at: half)
+        return way(a, b, 0, 4...8) + out.filter { $0.at > half && $0.at < 1 - half } + way(a, b, 1, 0...4)
     }
     func tiles(_ i: Image, at p: CGPoint, _ part: CGRect, _ scale: CGFloat) -> Ink {
         guard let (c, points) = MainActor.assumeIsolated({ i.pixels(self) }) else { return .color(.clear) }
@@ -199,7 +263,10 @@ extension Pen {
     func fill(_ s: Outline, in room: CGRect, _ d: Dye, _ e: EnvironmentValues, rule: CGPathFillRule = .winding, smooth: Bool = true) {
         for one in d.shadows where !one.inner { list.shadow(s, CGSize(width: one.x, height: one.y), sigma: one.radius, one.color.resolve(in: e).cgColor, rule: rule) }
         if case .material(let all) = d.own { material(all, in: s, rule, d.opacity * fade) }
-        else { within(room, d) { list.fill(s, d.ink(room), rule: rule, blend: d.blend.core, opacity: d.share, smooth: smooth) } }
+        else {
+            let isBox = if case .path = s { false } else { !isCut }
+            within(room, d) { list.fill(s, isBox ? d.layer(room) : d.ink(room, isCut: isCut), rule: rule, blend: d.blend.core, opacity: d.share, smooth: smooth) }
+        }
         for one in d.shadows where one.inner {
             // The shadow of all that lies around it, on it alone.
             let around = CGMutablePath(), far = 4 * one.radius + abs(one.x) + abs(one.y) + 16
@@ -258,6 +325,7 @@ extension Box {
     private final func draw(_ pen: Pen) {
         switch self {
         case let b as PressBox where b.node?.isAway == true: break
+        case let b as Marked where b === MenuReader.lifted && !MenuReader.isLifting: break
         case let b as Marked: b.look(pen)
         case let b as any Drawn: b.look(pen)
         case let b as RowBox: b.look(pen)
@@ -266,7 +334,7 @@ extension Box {
         case let b as Layered where (b.node as? any Told)?.toldName == "listRowBackground": b.own.write(pen)
         case let b as Layered where (b.node as? any Told)?.toldName == "mask":
             pen.layer { pen in
-                b.own.write(pen)
+                pen.cut(b.own)
                 pen.layer(blend: .destinationIn) { pen in for one in b.other { one.write(pen) } }
             }
         case let b as Arranged:
@@ -396,7 +464,7 @@ extension Marked {
             let r = pen.snap(frame), f = name == "clipShape" ? v[1] as? FillStyle ?? FillStyle() : FillStyle()
             list.save()
             list.clip(name == "clipped" ? .rect(r) : name == "cornerRadius" ? .rounded(r, number(0)) : (v[0] as! any Shape).lies(in: r, e.layoutDirection, by: self).outline, f.isEOFilled ? .evenOdd : .winding)
-            own.write(pen)
+            pen.cut(own)
             list.restore()
         case "shadow": change(.shadow(CGSize(width: number(2), height: number(3)), number(1), (v[0] as! Color).resolve(in: e).cgColor))
         case "blur": if number(0) > 0 { change(.blur(number(0))) } else { own.write(pen) }
@@ -452,13 +520,21 @@ extension Marked {
         }
         return t
     }
+    /// A place of the frame that something turns around: of the one on whole px, where what has edges lies.
+    private func anchor(_ u: UnitPoint) -> CGPoint {
+        let k = env.displayScale
+        func snap(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k }
+        guard k > 0, frame.width.isFinite, frame.height.isFinite else { return frame.at(u) }
+        let x = snap(frame.minX), y = snap(frame.minY)
+        return CGRect(x: x, y: y, width: snap(frame.maxX) - x, height: snap(frame.maxY) - y).at(u)
+    }
     /// How it is made larger, turned or moved on the plane, if it says so: for what is drawn, and for a finger on it.
     var turning: CGAffineTransform? {
         guard ["scaleEffect", "rotationEffect", "transformEffect", "flipsForRightToLeftLayoutDirection"].contains(name) else { return nil }
         let v = node?.ways == nil ? values : node!.now(values)
         switch name {
-        case "scaleEffect": let k = v[0] as! CGSize; return around(CGAffineTransform(scaleX: k.width, y: k.height), frame.at(v[1] as! UnitPoint))
-        case "rotationEffect": return around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
+        case "scaleEffect": let k = v[0] as! CGSize; return around(CGAffineTransform(scaleX: k.width, y: k.height), anchor(v[1] as! UnitPoint))
+        case "rotationEffect": return around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), anchor(v[1] as! UnitPoint))
         case "transformEffect": return around(v[0] as! CGAffineTransform, frame.origin)
         case "flipsForRightToLeftLayoutDirection": return v[0] as! Bool && turned ? around(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) : nil
         default: return nil
@@ -639,7 +715,7 @@ extension Image {
     func look<T>(_ name: String) -> T? { looks.last { $0.0 == name }.flatMap { $0.1 as? T } }
     @MainActor func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         guard !r.isEmpty else { return }
-        let mode: TemplateRenderingMode? = look("renderingMode"), quality: CGInterpolationQuality = switch look("interpolation") ?? Interpolation.medium { case .none: .none; case .low: .low; case .high: .high; default: .default }
+        let mode: TemplateRenderingMode? = look("renderingMode"), way: ListSampling = switch look("interpolation") ?? Interpolation.medium { case .none: .nearest; case .high: .four; default: .linear }
         let ink = pen.dye(ForegroundStyle(), e)
         if e.isBlank {
             let s = e.blankSymbol.side, r = symbolName == nil ? r : CGRect(x: r.midX - s / 2, y: r.midY - s / 2, width: s, height: s)
@@ -649,7 +725,7 @@ extension Image {
         func symbol() { if let s = sign(e) { paintSymbol(s, r, e, pen) } }
         func catalogued(_ u: UIImage) {
             let u = mode == nil ? u : u.withRenderingMode(mode == .template ? .alwaysTemplate : .alwaysOriginal), shape = u.renderingMode == .alwaysTemplate
-            picture(u, r, shape ? ink : nil, quality, pen)
+            picture(u, r, shape ? ink : nil, way, pen)
         }
         switch own {
         case .symbol: symbol()
@@ -665,21 +741,21 @@ extension Image {
         case .ui(let u):
             if u.symbolName != nil, u.renderingMode != .alwaysOriginal { return symbol() }
             catalogued(u.seen(e.traits))
-        case .pixels(let c, let s): picture(UIImage(cgImage: c, scale: s, orientation: .up), r, mode == .template ? ink : nil, quality, pen)
+        case .pixels(let c, let s): picture(UIImage(cgImage: c, scale: s, orientation: .up), r, mode == .template ? ink : nil, way, pen)
         // What lies between the edges is stretched, also where the catalogue says to lay it again and again.
         case .named: if let u = kept?.seen(e.traits) { if u.symbolName != nil { return symbol() }; catalogued(u.resizingMode == .tile && u.isStretched ? u.resizableImage(withCapInsets: u.capInsets, resizingMode: .stretch) : u) }
         }
     }
     /// With an ink only where the picture is opaque counts.
-    @MainActor private func picture(_ u: UIImage, _ r: CGRect, _ ink: Dye?, _ quality: CGInterpolationQuality, _ pen: Pen) {
+    @MainActor private func picture(_ u: UIImage, _ r: CGRect, _ ink: Dye?, _ way: ListSampling, _ pen: Pen) {
         var u = u
         if let (caps, way): (EdgeInsets, ResizingMode) = look("resizable"), caps != EdgeInsets() || way == .tile || u.isStretched { u = u.resizableImage(withCapInsets: UIEdgeInsets(top: caps.top, left: caps.leading, bottom: caps.bottom, right: caps.trailing), resizingMode: way == .tile ? .tile : .stretch) }
-        guard let ink else { return u.write(into: pen.list, in: r, quality: quality) }
-        if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, quality: quality) }
+        guard let ink else { return u.write(into: pen.list, in: r, by: way) }
+        if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, by: way) }
         pen.list.layer(opacity: ink.share, blend: ink.blend.core)
         pen.list.fill(.rect(r), ink.ink(r))
         pen.list.layer(blend: .destinationIn)
-        u.write(into: pen.list, in: r, quality: quality)
+        u.write(into: pen.list, in: r, by: way)
         pen.list.restore()
         pen.list.restore()
     }
@@ -793,13 +869,6 @@ extension GraphicsContext {
         }
         return out
     }
-    /// The colour of a gradient at a place.
-    private static func mixed(_ all: [Ink.Stop], _ at: CGFloat) -> CGColor {
-        guard let i = all.firstIndex(where: { $0.at >= at }) else { return all.last!.color }
-        guard i > 0, all[i].at > all[i - 1].at else { return all[i].color }
-        let (a, b) = (all[i - 1].color.rgba, all[i].color.rgba), t = (at - all[i - 1].at) / (all[i].at - all[i - 1].at)
-        return CGColor(srgbRed: a.0 + (b.0 - a.0) * t, green: a.1 + (b.1 - a.1) * t, blue: a.2 + (b.2 - a.2) * t, alpha: a.3 + (b.3 - a.3) * t)
-    }
     /// A gradient from 0 to 1 that goes on again and again, from one whole number before `low` to one after `high`.
     private static func again(_ stops: [Ink.Stop], _ low: CGFloat, _ high: CGFloat, _ how: GradientOptions) -> (all: [Ink.Stop], from: CGFloat, to: CGFloat) {
         let from = max(-500, low.rounded(.down)), to = min(500, max(high.rounded(.up), from + 1)), long = to - from
@@ -834,7 +903,7 @@ extension GraphicsContext {
                 let (all, from, to) = again(stops, -a / (b - a), (far - a) / (b - a), how), k = b - a, first = a + k * from
                 guard first < 0 else { return .radial(all, c, first, c, a + k * to) }
                 let last = a + k * to, cut = -first / (last - first)
-                return .radial([(mixed(all, cut), 0)] + all.filter { $0.at > cut }.map { ($0.color, ($0.at - cut) / (1 - cut)) }, c, 0, c, last)
+                return .radial([(EnvironmentValues.color(all, at: cut), 0)] + all.filter { $0.at > cut }.map { ($0.color, ($0.at - cut) / (1 - cut)) }, c, 0, c, last)
             }) }()
         case .conic(let g, let c, let a, let how): { let stops = stops(g, how, e); return Dye(own: .room { _ in .angular(stops, c, a.radians) }) }()
         case .tiled(let i, let p, let r, let k): Dye(own: .room { _ in e.tiles(i, at: p, r, k) })

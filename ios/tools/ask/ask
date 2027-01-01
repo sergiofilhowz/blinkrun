@@ -138,8 +138,12 @@ def main():
                 print("%s: %s, cases %s" % (q.name, q.kind, ", ".join(c for c, _ in q.cases)))
         elif command == "again":
             folder, only = place(args[0]), os.path.join(place(args[0]), "only.txt")
-            if args[1:]:
-                write(only, "\n".join(args[1:]) + "\n")
+            at, answer = os.path.join(folder, "ready"), os.path.join(folder, "answer")
+            waits = os.path.exists(at) and not (os.path.isdir(answer) and os.stat(answer).st_mtime_ns >= os.stat(at).st_mtime_ns)
+            if args[1:] and waits and not os.path.exists(only):
+                print("all of it waits for its turn already")
+            elif args[1:]:  # with those that wait already
+                write(only, "\n".join(dict.fromkeys((read(only).split() if waits else []) + args[1:])) + "\n")
             elif os.path.exists(only):
                 os.unlink(only)
             try:

@@ -42,4 +42,24 @@ for name in "${names[@]}"; do
     fi
 done
 echo "${#names[@]} programs refused, $bad differ"
+# What runs is refused nowhere, also not in the bodies that a run doesn't come to. (What has C of its
+# own, or the sources of others before it, isn't looked at.)
+if [ $# -eq 0 ]; then
+    looked=0 wrong=0
+    for file in programs/*.swift; do
+        name=$(basename "$file" .swift)
+        first=$(head -1 "$file")
+        if [ -d "programs/$name.c" ] || [[ "$first" == "// with "* ]]; then continue; fi
+        libs=(--lib=../../ios/lib --lib=../../ios/modules)
+        if [ -d "programs/$name.lib" ]; then libs+=("--lib=programs/$name.lib"); fi
+        if [ "$first" = "// Swift 6" ]; then libs+=(--language=6); fi
+        looked=$((looked + 1))
+        if said=$(timeout -k 2 20 "$in/check" "${libs[@]}" "$file" 2>&1 </dev/null); then continue; fi
+        wrong=$((wrong + 1))
+        echo "=== $name"
+        grep "^$file:" <<<"$said" | head -5
+    done
+    echo "$looked programs that run, $wrong refused"
+    bad=$((bad + wrong))
+fi
 [ "$bad" -eq 0 ]
