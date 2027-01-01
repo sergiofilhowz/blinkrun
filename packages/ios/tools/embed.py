@@ -30,12 +30,14 @@ def called(name):
 def main():
     all_of_them = list(files())
     with open(os.path.join(HERE, 'library.c'), 'w', encoding='utf-8') as f:
-        f.write('// Written by tools/embed.py: the modules in Swift and the library of C that an app finds.\n#include "c.h"\n#include <string.h>\n\n')
-        for name in all_of_them:
-            f.write(f'static const uint8_t {called(name)}[] = {{\n#embed "../../ios/{name}"\n}};\n')
+        f.write('// Written by tools/embed.py: the modules in Swift and the library of C that an app finds.\n#include "c.h"\n#include <string.h>\n\n'
+                '// One after the other with a line between them, as the compiler has them: it takes the pages of this file for its own. The last\n// is said first: what is static is put down from the end.\n'
+                '#define IN_A_ROW __attribute__((section(".rodata.library"), aligned(1))) static const uint8_t\n\n')
+        for name in reversed(all_of_them):
+            f.write(f'IN_A_ROW {called(name)}[] = {{\n#embed "../../ios/{name}" suffix(,)\n10}};\n')
         f.write('\nstatic const struct {\n  const char *name;\n  const uint8_t *text;\n  size_t length;\n} files[] = {\n')
         for name in all_of_them:
-            f.write(f'    {{"{name}", {called(name)}, sizeof {called(name)}}},\n')
+            f.write(f'    {{"{name}", {called(name)}, sizeof {called(name)} - 1}},\n')
         f.write('''};
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }
@@ -45,6 +47,8 @@ const uint8_t *ios_library_name(size_t which, size_t *length) {
   *length = strlen(files[which].name);
   return (const uint8_t *)files[which].name;
 }
+
+uint64_t ios_library_place(size_t which) { return which < ios_library_count() ? (uint64_t)files[which].text : 0; }
 
 const uint8_t *ios_library_text(size_t which, size_t *length) {
   if (which >= ios_library_count()) return NULL;

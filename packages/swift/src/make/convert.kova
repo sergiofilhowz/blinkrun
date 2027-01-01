@@ -341,10 +341,21 @@ fn (m: mut Maker)->to_nominal(v: Val, to: u32) Val {
     }
     if from.kind == lang::Kd.Nominal && from.a == m.w.types.at(to).a {
         let name: u32 = m.w.decl(from.a).name
+        if (
+            m.w.is_core(to, lang::W_BIG_UNSAFE_POINTER)
+            || m.w.is_core(to, lang::W_BIG_UNSAFE_MUTABLE_POINTER)
+        ) {
+            // `UInt8` for C's `char`
+            return m->loaded(v).as_type(to)
+        }
         if name == lang::W_BIG_ARRAY {
             let a: u32 = m.w.types.part(v.type, 0)
             let b: u32 = m.w.types.part(to, 0)
             return m->by_function(lang::W_X_MAP_ARRAY, [a, b], v, m->converter(a, b), to)
+        }
+        if name == lang::W_BIG_UNSAFE_POINTER || name == lang::W_BIG_UNSAFE_MUTABLE_POINTER {
+            // For what is of C: `strlen(bytes)`, where the bytes have no sign
+            return v.as_type(to)
         }
         // Others by asking for each of what they have, which can't fail.
         return m->unwrap(m->cast(v, to), code::TRAP_CAST)
@@ -644,8 +655,12 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
         m->close(mark)
         m.c->jump(done)
         m.c->put(no)
+        let empty: u32 = m->null_object(to)
         if wanted != 0 {
             m->settle(m->some(m->nil(to)), home)
+        } else if empty != 0 {
+            let r: Request = Request.of(empty, m->empty_pack(), 0, m.mark())
+            m->settle(m->some(m->call(r, vals([]), Val.nothing(lang::T_VOID))), home)
         } else {
             m->settle(m->nil(out), home)
         }
@@ -655,6 +670,10 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
     }
     if wanted != 0 {
         let made: Val = m->cast(v, wanted)
+        if m->is_null(from) {
+            // As an optional of what it isn't, it is the `nil` that it stands for.
+            return m->some(made.as_type(to))
+        }
         return m->map_optional_to(made, to, out)
     }
     if m.is_class(from) && m.is_class(to) {
@@ -784,6 +803,25 @@ fn (m: mut Maker)->object_of_value(v: Val, to: u32, out: u32) Val {
         return m->nil(out)
     }
     return m->some(m->by_function(lang::W_X_BOX_OBJECT, [v.type], v, none, any_object))
+}
+
+// Whether a class is that of the object that stands for a `nil`.
+fn (m: mut Maker)->is_null(type: u32) bool {
+    let decl: u32 = m.decl_of(type)
+    if decl == 0 || m.w.decl(decl).name != lang::W_BIG_NSNULL {
+        return false
+    }
+    let error: u32 = m.w->error_class()
+    return error != 0 && m.w.module_of(decl) == m.w.module_of(m.decl_of(error))
+}
+
+// What makes the object that stands for a `nil`, if `to` is any object and there is one; or 0.
+fn (m: mut Maker)->null_object(to: u32) u32 {
+    let error: u32 = m.w->error_class()
+    if error == 0 || !m.is_any_object(to) {
+        return 0
+    }
+    return m.w.global_named(m.w.module_of(m.decl_of(error)), lang::W_X_NULL_OBJECT)
 }
 
 // The `NSError` that says what an error does. `of`: that class.

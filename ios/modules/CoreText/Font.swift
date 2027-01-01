@@ -337,7 +337,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// How far the pen goes on for a letter.
     public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
     /// What only says something of the letters around it: joiners, soft hyphens, marks of direction. No font shows it.
-    @_spi(Modules) public static func isUnseen(_ c: UInt32) -> Bool { c == 0xAD || c == 0x61C || c >= 0x200B && ((0x200B...0x200F).contains(c) || (0x202A...0x202E).contains(c) || (0x2060...0x206F).contains(c) || (0xFE00...0xFE0F).contains(c) || c == 0xFEFF || (0xE0000...0xE01FF).contains(c)) }
+    @_spi(Modules) public static func isUnseen(_ c: UInt32) -> Bool { c == 0xAD || c == 0x34F || c == 0x61C || (0x180B...0x180F).contains(c) || c >= 0x200B && ((0x200B...0x200F).contains(c) || (0x202A...0x202E).contains(c) || (0x2060...0x206F).contains(c) || (0xFE00...0xFE0F).contains(c) || c == 0xFEFF || (0xFFF0...0xFFF8).contains(c) || (0x1BCA0...0x1BCA3).contains(c) || (0x1D173...0x1D17A).contains(c) || (0xE0000...0xE0FFF).contains(c)) }
     /// What is written over, under or around the letter before it in the scripts of India, Southeast Asia and others.
     @_spi(Modules) public static func isMark(_ c: UInt32) -> Bool {
         guard c >= 0x700, c < 0x3400 || (0xA66F..<0xAC00).contains(c) || (0x10000..<0x20000).contains(c), let kind = UnicodeScalar(c)?.properties.generalCategory else { return false }

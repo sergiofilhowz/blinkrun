@@ -96,6 +96,112 @@ final class DocumentTests: XCTestCase {
         XCTAssertEqual(try html(s).string, "a < b\nbold\n")
     }
 
+    func testLinesOfAnItemAndOtherThingsOfPages() throws {
+        func style(_ t: NSAttributedString, _ i: Int = 0) -> NSParagraphStyle? { t.attribute(.paragraphStyle, at: i, effectiveRange: nil) as? NSParagraphStyle }
+        XCTAssertEqual(try html("<ul><li><p>One</p></li><li><div>Two</div></li><li>a<br>b</li></ul>").string, "One\u{2028}\nTwo\u{2028}\na\u{2028}b\n")
+        // Parts of a table without the table are nothing.
+        XCTAssertEqual(try html("<td>a<br>b</td>").string, "a\nb")
+        XCTAssertEqual(style(try html("<ul></ul>x"), 1)?.textLists.count, 0)
+        XCTAssertEqual(style(try html("<p style=\"margin-left: 10px; text-indent: 20px\">a</p>"))?.firstLineHeadIndent, 30)
+        XCTAssertEqual(style(try html("<p style=\"text-indent: -20px; margin-left: 20px\">a</p>"))?.firstLineHeadIndent, 0)
+        let some = try html("<p style=\"font: -apple-system-body\">a <b>b</b></p><p style=\"font: -apple-system-headline\">c</p>")
+        XCTAssertEqual(["a", "b", "c"].map { font(some, at: $0)?.fontName }, [".SFUI-Regular", ".SFUI-Semibold", ".SFUI-Semibold"])
+        XCTAssertEqual(font(some, at: "c")?.pointSize, 17)
+        XCTAssertEqual(font(try html("<p style=\"font-family: Georgia; font-weight: 500\">a</p>"), at: "a")?.fontName, "Georgia")
+        let quoted = try html("<blockquote>q</blockquote>after")
+        XCTAssertNotNil(quoted.attribute(.presentationIntentAttributeName, at: 1, effectiveRange: nil))
+        XCTAssertNil(quoted.attribute(.presentationIntentAttributeName, at: 2, effectiveRange: nil))
+    }
+    /// How wide and high what is in a text view and a label 190 wide is, and where the older layout has its lines.
+    @MainActor private func laid(_ page: String) throws -> (view: CGSize, label: CGSize, lines: [CGRect], extra: CGRect, used: CGRect) {
+        let t = try html(page), v = UITextView(frame: CGRect(x: 0, y: 0, width: 190, height: 300)), l = UILabel(), room = CGSize(width: 190, height: 1e4)
+        v.attributedText = t
+        l.numberOfLines = 0
+        l.attributedText = t
+        let size = v.sizeThatFits(room)
+        XCTAssertNil(v.textLayoutManager)
+        var lines: [CGRect] = []
+        v.layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: v.layoutManager.numberOfGlyphs)) { r, _, _, _, _ in lines.append(r) }
+        return (size, l.sizeThatFits(room), lines, v.layoutManager.extraLineFragmentRect, v.layoutManager.usedRect(for: v.textContainer))
+    }
+    @MainActor private func check(_ page: String, view: (CGFloat, CGFloat), label: (CGFloat, CGFloat), _ lines: [[CGFloat]], extra: CGFloat, used: [CGFloat], line: UInt = #line) throws {
+        let a = try laid(page)
+        func same(_ r: CGRect, _ o: [CGFloat]) { for (x, y) in zip([r.minX, r.minY, r.width, r.height], o) { XCTAssertEqual(x, y, accuracy: 0.011, "\(page) \(r)", line: line) } }
+        same(CGRect(origin: .zero, size: a.view), [0, 0, view.0, view.1])
+        same(CGRect(origin: .zero, size: a.label), [0, 0, label.0, label.1])
+        XCTAssertEqual(a.lines.count, lines.count, line: line)
+        for (r, o) in zip(a.lines, lines) { same(r, o) }
+        same(a.extra, [0, extra, 190, 13.799])
+        same(a.used, used)
+    }
+    /// A table of a page is one in a text view: its columns are as wide as their widest cell, and what follows goes on under its last words.
+    @MainActor func testATableHasColumnsAndRows() throws {
+        try check("<table border=\"1\"><tr><td><p>One</p><p>Two</p></td><td>side</td><td valign=\"top\">top</td><td valign=\"bottom\">low</td></tr></table><p>after</p>", view: (108, 99.333), label: (102, 84.333), [[4, 4, 32, 25.799], [4, 29.799, 32, 25.799], [32, 16.899, 30, 13.799], [58, 4, 26, 13.799], [80, 29.799, 28, 13.799], [0, 43.598, 190, 25.799]], extra: 69.396, used: [0, 0, 108, 83.195])
+        try check("<p>before</p><table border=\"3\" cellspacing=\"6\" cellpadding=\"2\"><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>", view: (47, 110.333), label: (42, 92.333), [[0, 0, 190, 25.799], [9, 34.799, 16, 13.799], [27, 34.799, 16, 13.799], [9, 60.598, 16, 13.799]], extra: 80.396, used: [0, 0, 47, 94.195])
+        try check("<table style=\"margin: 10px 20px; border: 2px dashed blue; padding: 5px\"><tr><td style=\"padding: 1px 2px 3px 4px; border-left: 3px solid red\">words</td></tr></table><p>after</p>", view: (100, 88.667), label: (95, 75), [[35, 19, 40, 13.799], [0, 32.799, 190, 25.799]], extra: 58.598, used: [0, 0, 100, 72.396])
+        // Half of a border that cells share is outside.
+        try check("<style>table { border-collapse: collapse } td, th { border: 1px solid #c00; padding: 6px }</style><table><tr><th>Name</th><th>Size</th></tr><tr><td>One thing</td><td>12</td></tr></table><p>after</p>", view: (100.667, 103), label: (95.667, 91.333), [[7, 7, 58, 13.799], [68, 7, 31, 13.799], [7, 33.799, 58, 13.799], [68, 33.799, 31, 13.799], [0, 47.598, 190, 25.799]], extra: 73.396, used: [0, 0.5, 100.5, 86.695])
+    }
+    @MainActor func testCellsGoOverOthers() throws {
+        try check("<table border=\"1\"><tr><td colspan=\"2\">across both of them</td></tr><tr><td>a</td><td>b</td></tr></table>", view: (108.333, 70.667), label: (103, 53), [[4, 4, 105, 13.799], [4, 23.799, 53, 13.799], [53, 23.799, 56, 13.799]], extra: 40.598, used: [0, 0, 108.312, 54.396])
+        try check("<table border=\"1\"><tr><td rowspan=\"2\">down</td><td>a</td></tr><tr><td>b</td></tr></table><p>after</p>", view: (53, 93.333), label: (47, 78.333), [[4, 13.899, 37, 13.799], [37, 4, 16, 13.799], [37, 23.799, 16, 13.799], [0, 37.598, 190, 25.799]], extra: 63.396, used: [0, 0, 53, 77.195])
+        try check("<table border=\"1\"><tr><td>out<table border=\"1\"><tr><td>in</td><td>side</td></tr></table></td><td>last</td></tr></table>", view: (81.667, 68.667), label: (76, 51), [[4, 4, 55, 13.799], [8, 21.799, 20, 13.799], [24, 21.799, 30, 13.799], [55, 12.899, 27, 13.799]], extra: 38.598, used: [0, 0, 81.664, 52.396])
+    }
+    /// Where there is no room all columns get narrower, and their words go on in more lines.
+    @MainActor func testATableGetsNarrower() throws {
+        let a = try laid("<table border=\"1\"><tr><td>A first cell with many words in it, more than there is room for</td><td>and a second one that has some of its own too</td></tr></table><p>after</p>")
+        XCTAssertEqual(a.lines.map { $0.minX }, [4, 4, 4, 4, 105, 105, 105, 105, 0])
+        XCTAssertEqual(a.lines[0].width, 105, accuracy: 0.01)
+        XCTAssertEqual(a.lines[4].width, 80, accuracy: 0.01)
+        XCTAssertEqual(a.view.height, 115, accuracy: 0.01)
+        XCTAssertEqual(a.label.width, 189, accuracy: 0.01)
+    }
+    /// The ground and the borders are seen in a text view, and words in a cell have no ground of their own.
+    @MainActor func testATableIsDrawn() throws {
+        let t = try html("<table border=\"2\" cellspacing=\"0\" cellpadding=\"4\" style=\"border-color: #00f\"><tr><td bgcolor=\"#ff0000\" style=\"border: 0\">cell</td></tr></table>")
+        XCTAssertNil(t.attribute(.backgroundColor, at: 0, effectiveRange: nil))
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 80, height: 60))
+        (v.attributedText, v.textContainerInset, v.backgroundColor) = (t, .zero, .white)
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        let image = try XCTUnwrap(UIGraphicsImageRenderer(size: v.bounds.size, format: f).image { _ in v.drawHierarchy(in: v.bounds, afterScreenUpdates: true) }.cgImage)
+        let bytes = try XCTUnwrap(image.dataProvider?.data as Data?), isBlueFirst = image.bitmapInfo.contains(.byteOrder32Little)
+        func ink(_ x: Int, _ y: Int) -> [UInt8] { let i = y * image.bytesPerRow + x * 4, p = Array(bytes[i..<i + 3]); return isBlueFirst ? p.reversed() : p }
+        XCTAssertEqual(ink(6, 10), [0, 0, 255])
+        XCTAssertEqual(ink(9, 4), [255, 0, 0])
+        XCTAssertEqual(ink(70, 10), [255, 255, 255])
+    }
+    /// A picture is the file of its attachment, which shows it though it has no image.
+    @MainActor func testAPictureOfAPageIsAFile() throws {
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).pngData { $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }
+        let t = try html("<img src=\"data:image/png;base64,\(data.base64EncodedString())\">"), a = try XCTUnwrap(t.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
+        XCTAssertNil(a.image)
+        XCTAssertNil(a.contents)
+        XCTAssertEqual(a.fileWrapper?.preferredFilename, "unknown.png")
+        XCTAssertEqual(a.fileWrapper?.regularFileContents, data)
+        XCTAssertEqual(a.image(forBounds: a.bounds, textContainer: nil, characterIndex: 0)?.size, CGSize(width: 2, height: 2))
+    }
+    /// As old Macs had it where nothing else is said, and by its first letters whatever is said.
+    func testPlainWordsAreWrittenAndRead() throws {
+        func bytes(_ s: String) throws -> [UInt8] { Array(try NSAttributedString(string: s).data(from: NSRange(location: 0, length: s.utf16.count), documentAttributes: [.documentType: NSAttributedString.DocumentType.plain])) }
+        XCTAssertEqual(try bytes("é€"), [0x8E, 0xDB])
+        XCTAssertThrowsError(try bytes("漢"))
+        func read(_ d: [UInt8], _ o: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]) throws -> String { try NSAttributedString(data: Data(d), options: o, documentAttributes: nil).string }
+        XCTAssertEqual(try read([0xE9, 0x41]), "ÈA")
+        XCTAssertEqual(try read([0xEF, 0xBB, 0xBF, 0x41]), "A")
+        let utf8: [NSAttributedString.DocumentReadingOptionKey: Any] = [.characterEncoding: String.Encoding.utf8.rawValue]
+        XCTAssertEqual(try read([0xFF, 0xFE, 0xE9, 0x00, 0x22, 0x6F], utf8), "é漢")
+        XCTAssertThrowsError(try read([0xE9, 0x41], utf8)) { XCTAssertEqual($0.localizedDescription, "The file couldn’t be opened using text encoding Unicode (UTF-8).") }
+    }
+    func testWhatIsWrittenSaysHowLettersAreDrawn() throws {
+        let t = NSMutableAttributedString(string: "end ", attributes: [.font: UIFont(name: "Courier", size: 13.5)!, .strokeWidth: 3, .underlineStyle: 2])
+        t.append(NSAttributedString(string: "\nlast", attributes: [.font: UIFont(name: "Times New Roman", size: 12)!, .foregroundColor: UIColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 0.5)]))
+        func write(_ k: NSAttributedString.DocumentType) throws -> String { String(decoding: try t.data(from: NSRange(location: 0, length: t.length), documentAttributes: [.documentType: k]), as: UTF8.self) }
+        let page = try write(.html), rich = try write(.rtf)
+        for s in ["end<span class=\"Apple-converted-space\">\u{A0}</span>", "color: rgba(0, 0, 0, 0); -webkit-text-stroke: 0.405px #000000", "font: 12.0px 'Times New Roman'; color: #336699; color: rgba(51, 102, 153, 0.5)}"] { XCTAssertTrue(page.contains(s), s) }
+        for s in ["\\ulth \\ulc0 \\outl\\strokewidth60 \\strokec0 end ", "\\cssrgb\\c20000\\c40000\\c60000\\c50000;"] { XCTAssertTrue(rich.contains(s), s) }
+    }
+
     @MainActor func testWebKitReadsAPageToo() async throws {
         let (t, known) = try await NSAttributedString.fromHTML("<b>x</b>")
         XCTAssertEqual(t.string, "x")

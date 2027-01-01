@@ -35,8 +35,8 @@ extension NSAttributedString {
         let t = attributedSubstring(from: r)
         switch a[.documentType].map(Documents.type) {
         case .plain?:
-            guard let d = t.string.data(using: Documents.encoding(a[.characterEncoding]) ?? .windowsCP1252) else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
-            return d
+            guard let d = t.string.data(using: Documents.encoding(a[.characterEncoding]) ?? .macOSRoman) else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
+            return t.length == 0 ? Data() : d
         case .html?: return Data(HtmlWriter(t).page.utf8)
         case .rtf?: return Data(RtfWriter(t, a).page.utf8)
         case .rtfd?: unready("writing a text with its pictures (RTFD)")
@@ -79,8 +79,11 @@ nonisolated enum Documents {
             let (t, known) = try RtfReader.read(d)
             return (t, known.merging(["DocumentType": "NSRTF", "UTI": "public.rtf"]) { a, _ in a })
         case .plain:
-            let e = encoding(o[.characterEncoding]) ?? .utf8
-            guard let s = String(data: d, encoding: e) ?? String(data: d, encoding: .windowsCP1252) else { throw CocoaError(.fileReadCorruptFile) }
+            // The first letters may say how it is written, whatever somebody says; what is no UTF-8 is as old Macs had it.
+            let isWide = d.starts(with: [0xFF, 0xFE]) || d.starts(with: [0xFE, 0xFF]), said = encoding(o[.characterEncoding])
+            var e = isWide ? .utf16 : said ?? .utf8, s = String(data: d.starts(with: [0xEF, 0xBB, 0xBF]) ? d.dropFirst(3) : d, encoding: e)
+            if s == nil, said == nil { e = .macOSRoman; s = String(data: d, encoding: e) }
+            guard let s else { throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSStringEncodingErrorKey: e.rawValue]) }
             let a = o[.defaultAttributes] as? [NSAttributedString.Key: Any] ?? [.font: UIFont.systemFont(ofSize: 12)]
             return (NSAttributedString(string: s, attributes: a), ["DocumentType": "NSPlainText", "CharacterEncoding": e.rawValue, "UTI": "public.plain-text"])
         default: unready("reading a text with its pictures (RTFD)")
@@ -120,11 +123,15 @@ nonisolated struct HtmlWriter {
             while same < open.count, same < style.textLists.count, open[same] == style.textLists[same] { same += 1 }
             while open.count > same { body += open.removeLast().isOrdered ? "</ol>\n" : "</ul>\n" }
             while open.count < style.textLists.count { let l = style.textLists[open.count]; open.append(l); body += "<\(l.isOrdered ? "ol" : "ul") class=\"\(Self.place(&lists, "list-style-type: \(l.markerFormat.rawValue.trimmingCharacters(in: CharacterSet(charactersIn: "{}.")))", l.isOrdered ? "ol" : "ul"))\">\n" }
-            let tag = open.isEmpty ? "p" : "li", name = Self.place(&paragraphs, Self.rule(style, font, isItem: !open.isEmpty) + (inside.length == 0 ? "; min-height: \(Self.n((font ?? Self.plain).lineHeight, 1))px" : ""), tag)
+            // A colour that all of its letters have is the paragraph's.
+            var inks: [UIColor?] = []
+            t.enumerateAttribute(.foregroundColor, in: r, options: []) { c, _, _ in let c = c as? UIColor; if !inks.contains(c) { inks.append(c) } }
+            let ink = inks.count == 1 ? inks[0] : nil, f = font ?? Self.plain
+            let tag = open.isEmpty ? "p" : "li", name = Self.place(&paragraphs, Self.rule(style, font, isItem: !open.isEmpty) + (ink.map { "; color: \(Self.color($0))" } ?? "") + (inside.length == 0 ? "; min-height: \(Self.n(f.lineHeight + f.leading, 1))px" : ""), tag)
             body += "<\(tag) class=\"\(name)\">"
             if inside.length == 0 { body += "<span class=\"\(Self.place(&spans, Self.rule([.font: font ?? Self.plain]), "span"))\"></span><br>" }
             t.enumerateAttributes(in: inside, options: []) { a, r, _ in
-                let words = s.substring(with: r), one = "<span class=\"\(Self.place(&spans, Self.rule(a), "span"))\">\(Self.plain(words))</span>"
+                let words = s.substring(with: r), one = "<span class=\"\(Self.place(&spans, Self.rule(a, of: ink), "span"))\">\(Self.plain(words, isLast: NSMaxRange(r) == NSMaxRange(inside)))</span>"
                 guard let to = (a[.link] as? URL)?.absoluteString ?? a[.link] as? String else { body += one; return }
                 // A link is in what comes before it.
                 let end = "</span>", isIn = body.hasSuffix(end)
@@ -143,7 +150,7 @@ nonisolated struct HtmlWriter {
         <title></title>
         <meta name="Generator" content="Cocoa HTML Writer">
         <style type="text/css">
-        \((paragraphs + spans + lists).map { $0 + "}\n" }.joined())</style>
+        \((paragraphs.filter { $0.hasPrefix("p") } + paragraphs.filter { !$0.hasPrefix("p") } + spans + lists).map { $0 + "}\n" }.joined())</style>
         </head>
         <body>
         \(body)</body>
@@ -160,17 +167,31 @@ nonisolated struct HtmlWriter {
         all.append("\(tag).\(letter)\(all.count + 1) {\(rule)")
         return "\(letter)\(all.count)"
     }
+    /// Blanks that browsers would make one of, or none at the end, are of the kind that stays.
+    private static func plain(_ s: String, isLast: Bool) -> String {
+        var out = "", own = "", blanks = 0
+        func end(_ all: Bool) {
+            guard blanks > 1 || blanks == 1 && all else { own += String(repeating: " ", count: blanks); blanks = 0; return }
+            out += plain(own) + "<span class=\"Apple-converted-space\">" + (0..<blanks).map { $0 % 2 == 0 ? "\u{A0}" : " " }.joined() + "</span>"
+            (own, blanks) = ("", 0)
+        }
+        for c in s { if c == " " { blanks += 1 } else { end(false); own.append(c) } }
+        end(isLast)
+        return out + plain(own)
+    }
     private static func plain(_ s: String) -> String {
         var out = ""
         for c in s.unicodeScalars { switch c { case "&": out += "&amp;"; case "<": out += "&lt;"; case ">": out += "&gt;"; case "\"": out += "&quot;"; case "\u{A0}": out += "&nbsp;"; case "\u{2028}": out += "<br>\n"; default: out.unicodeScalars.append(c) } }
         return out
     }
-    private static func color(_ x: Any) -> String {
+    private static func color(_ x: Any, _ key: String = "color") -> String {
         guard let c = x as? UIColor else { return "#000000" }
         var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
         c.getRed(&r, green: &g, blue: &b, alpha: &a)
         func byte(_ x: CGFloat) -> Int { Int((max(0, min(1, x)) * 255).rounded()) }
-        return a < 1 ? "rgba(\(byte(r)), \(byte(g)), \(byte(b)), \(n(a, 2)))" : String(format: "#%02x%02x%02x", byte(r), byte(g), byte(b))
+        // Who doesn't know how much of a colour is seen reads the first.
+        let all = String(format: "#%02x%02x%02x", byte(r), byte(g), byte(b))
+        return a < 1 ? "\(all); \(key): rgba(\(byte(r)), \(byte(g)), \(byte(b)), \(String(format: "%g", a)))" : all
     }
     private static func quoted(_ s: String) -> String { s.allSatisfy { $0.isLetter } ? s : "'\(s)'" }
     private static func rule(_ p: NSParagraphStyle, _ f: UIFont?, isItem: Bool) -> String {
@@ -180,15 +201,18 @@ nonisolated struct HtmlWriter {
         if p.minimumLineHeight > 0 { s += "; line-height: \(n(p.minimumLineHeight, 1))px" }
         return s + (f.map { "; font: \(n($0.pointSize, 1))px \(quoted($0.familyName))" } ?? "")
     }
-    private static func rule(_ a: [NSAttributedString.Key: Any]) -> String {
+    private static func rule(_ a: [NSAttributedString.Key: Any], of over: UIColor? = nil) -> String {
         let f = a[.font] as? UIFont ?? plain, signs = f.fontDescriptor.symbolicTraits
-        var s = "font-family: '\(f.fontName)'; font-weight: \(signs.contains(.traitBold) ? "bold" : "normal"); font-style: \(signs.contains(.traitItalic) ? "italic" : "normal"); font-size: \(n(f.pointSize, 2))px"
+        var s = "font-family: '\(f.fontName.hasPrefix(".") ? f.fontName : f.familyName)'; font-weight: \(signs.contains(.traitBold) ? "bold" : "normal"); font-style: \(signs.contains(.traitItalic) ? "italic" : "normal"); font-size: \(n(f.pointSize, 2))px"
         let under = (a[.underlineStyle] as? NSNumber)?.intValue ?? 0, struck = (a[.strikethroughStyle] as? NSNumber)?.intValue ?? 0
         if under != 0 || struck != 0 { s += "; text-decoration:" + (under != 0 ? " underline" : "") + (struck != 0 ? " line-through" : "") + " " }
         if let lift = (a[.baselineOffset] as? NSNumber)?.doubleValue, lift != 0 { s += "; vertical-align: \(n(lift, 1))px" }
         if let k = (a[.kern] as? NSNumber)?.doubleValue, k != 0 { s += "; letter-spacing: \(n(k, 1))px" }
-        if let c = a[.foregroundColor] { s += "; color: \(color(c))" }
-        if let c = a[.backgroundColor] { s += "; background-color: \(color(c))" }
+        // Letters of which only the edge is drawn have nothing in them.
+        let edge = (a[.strokeWidth] as? NSNumber)?.doubleValue ?? 0, c = a[.foregroundColor] as? UIColor
+        if edge > 0 { s += "; color: rgba(0, 0, 0, 0)" } else if let c, c != over { s += "; color: \(color(c))" }
+        if let c = a[.backgroundColor] { s += "; background-color: \(color(c, "background-color"))" }
+        if edge != 0 { s += "; -webkit-text-stroke: \(String(format: "%g", abs(edge) / 100 * Double(f.pointSize)))px \(color(a[.strokeColor] ?? c ?? UIColor.black))" }
         return s
     }
 }

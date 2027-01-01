@@ -78,6 +78,8 @@ extension UIScrollViewDelegate {
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil } }; return false }
     /// What of the room around it goes with the content, as a large title does.
     @_spi(Modules) public var loose = UIEdgeInsets.zero
+    /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
+    @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
     open func adjustedContentInsetDidChange() {}
     private var wasInset = UIEdgeInsets.zero, wasBars: CGFloat = 0
     /// While a tap takes a bar away or brings it back: what is at the top goes up with it, and doesn't come down again. Measured
@@ -111,6 +113,8 @@ extension UIScrollViewDelegate {
     /// For a test that measures how long it moved
     func marks(_ what: String, _ goes: Bool) { _Signposts.own(goes ? .begin : .end, what, self) }
     private var bars: ScrollBars?
+    /// Whether anybody has seen them yet.
+    var hasShownBars: Bool { bars != nil }
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
     /// Whether a finger has moved it since somebody last wanted to know.
@@ -194,7 +198,8 @@ extension UIScrollViewDelegate {
         if to != contentOffset { setContentOffset(to, animated: animated) }
     }
     open var isScrollEnabled = true, isPagingEnabled = false, isDirectionalLockEnabled = false, bounces = true, alwaysBounceVertical = false, alwaysBounceHorizontal = false, bouncesZoom = true, bouncesVertically = true, bouncesHorizontally = true, transfersVerticalScrollingToParent = true, transfersHorizontalScrollingToParent = true
-    open var showsVerticalScrollIndicator = true, showsHorizontalScrollIndicator = true, indicatorStyle = IndicatorStyle.default, verticalScrollIndicatorInsets = UIEdgeInsets.zero, horizontalScrollIndicatorInsets = UIEdgeInsets.zero, automaticallyAdjustsScrollIndicatorInsets = true, scrollIndicatorInsets = UIEdgeInsets.zero
+    open var showsVerticalScrollIndicator = true, showsHorizontalScrollIndicator = true, indicatorStyle = IndicatorStyle.default, verticalScrollIndicatorInsets = UIEdgeInsets.zero, horizontalScrollIndicatorInsets = UIEdgeInsets.zero, automaticallyAdjustsScrollIndicatorInsets = true
+    open var scrollIndicatorInsets: UIEdgeInsets { get { verticalScrollIndicatorInsets } set { (verticalScrollIndicatorInsets, horizontalScrollIndicatorInsets) = (newValue, newValue) } }
     open func flashScrollIndicators() { if bars == nil { bars = ScrollBars(self) }; bars?.show(); bars?.rest() }
     open var decelerationRate = DecelerationRate.normal, delaysContentTouches = true, canCancelContentTouches = true, scrollsToTop = true, keyboardDismissMode = KeyboardDismissMode.none
     open var refreshControl: UIRefreshControl? {

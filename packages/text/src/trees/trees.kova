@@ -172,6 +172,11 @@ fn head(at: Ptr<u8>, i: usize) usize {
     return usize(ptr::read(ptr::add(words, i)))
 }
 
+// Whether the program has it: a language's may have been taken out (`cmd/trees`).
+pub fn has(which: usize) bool {
+    return stored(4 * which, 4) != stored(4 * which + 4, 4)
+}
+
 pub fn Tree.of(which: usize) Tree {
     var at: ?Ptr<u8> = kept(which)
     if at == null {

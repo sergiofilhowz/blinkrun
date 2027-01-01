@@ -186,6 +186,8 @@ pub struct FetchRequest {
     pub by_history: bool = false,
     // Of a navigation.
     pub cause: NavigationCause = NavigationCause.Other,
+    // The frame whose page wants it, 0 for the one that goes.
+    pub sender: u32 = 0,
     // For a window that isn't there yet.
     pub new_window: bool = false,
     // What `<a download>` says: it is to become a file, of this name if it has one.
@@ -434,6 +436,14 @@ pub struct DialogAnswer {
 // In a web view of an app it also gets what the page has told of and nobody has taken, so that the
 // app hears of it all in its order.
 pub type AskFn = fn(u64, DialogKind, String, String, []PageEvent) DialogAnswer
+
+// Asks an app whether a frame may go to another place of its page: `page.goes_now`, called as
+// `ask`.
+pub type GoesNowFn = fn(u64, u32, NavigationCause, String, []PageEvent) bool
+
+pub fn go_freely(_: u64, _: u32, _: NavigationCause, _: String, _: []PageEvent) bool {
+    return true
+}
 
 // Nobody listens: dialogs are dismissed, and leaving is allowed.
 pub fn ask_nobody(_: u64, kind: DialogKind, _: String, _: String, _: []PageEvent) DialogAnswer {

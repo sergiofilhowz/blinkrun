@@ -48,14 +48,20 @@ public func CFErrorCopyUserInfo(_ error: CFError) -> CFDictionary! { error.userI
 public func CFErrorCopyFailureReason(_ error: CFError) -> CFString! { error.localizedFailureReason.map { $0 as CFString } }
 public func CFErrorCopyRecoverySuggestion(_ error: CFError) -> CFString! { error.localizedRecoverySuggestion.map { $0 as CFString } }
 public func CFErrorCopyDescription(_ error: CFError) -> CFString { error.localizedDescription as CFString }
-public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
-public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
-
+public func CFDataCreate(_ a: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) -> CFData! { length > 0 ? NSData(bytes: bytes, length: length) : NSData() }
+public func CFDataCreateCopy(_ a: CFAllocator!, _ d: CFData!) -> CFData! { NSData(data: d as Data) }
+/// As many bytes as one likes: `capacity` is no more than a word of advice.
+public func CFDataCreateMutable(_ a: CFAllocator!, _ capacity: CFIndex) -> CFMutableData! { NSMutableData() }
+public func CFDataCreateMutableCopy(_ a: CFAllocator!, _ capacity: CFIndex, _ d: CFData!) -> CFMutableData! { NSMutableData(data: d as Data) }
 public func CFDataGetLength(_ d: CFData!) -> CFIndex { d.length }
+public func CFDataSetLength(_ d: CFMutableData!, _ length: CFIndex) { d.length = length }
 /// Good for as long as the data is there.
 public func CFDataGetBytePtr(_ d: CFData!) -> UnsafePointer<UInt8>! { d.length == 0 ? nil : d.bytes.assumingMemoryBound(to: UInt8.self) }
-public func CFDataGetBytes(_ d: CFData!, _ range: CFRange, _ into: UnsafeMutablePointer<UInt8>!) { d.getBytes(into, range: NSRange(location: range.location, length: range.length)) }
-public func CFDataCreate(_ allocator: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) -> CFData! { NSData(bytes: bytes, length: length) }
+public func CFDataGetMutableBytePtr(_ d: CFMutableData!) -> UnsafeMutablePointer<UInt8>! { d.length == 0 ? nil : d.mutableBytes.assumingMemoryBound(to: UInt8.self) }
+public func CFDataGetBytes(_ d: CFData!, _ r: CFRange, _ to: UnsafeMutablePointer<UInt8>!) { d.getBytes(to, range: NSRange(location: r.location, length: r.length)) }
+public func CFDataAppendBytes(_ d: CFMutableData!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) { d.append(bytes, length: length) }
+public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
+public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
 /// One that isn't bridged to `UUID`
 public final class CFUUID: Hashable, @unchecked Sendable {
     fileprivate let id: UUID

@@ -41,9 +41,15 @@ pub fn (w: mut Program)->begin_module(words: []String, language: [2]u32) {
     w.p.config.more->push(More{ at: u32(w.p.src.len()), words: own set, language: language })
 }
 
-// Adds a file of a module. Whether it reads is in `problems`.
-pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
-    let range: [2]u32 = w.p->add(text)
+// Adds a file of a module. Whether it reads is in `problems`. `held` is where this program has that
+// text in memory for good, or 0.
+pub fn (w: mut Program)->add_file(path: String, text: String, module: u32, held: u64) {
+    var range: [2]u32 = [0, 0]
+    if held != 0 {
+        range = w.p->add_held(text, held)
+    } else {
+        range = w.p->add(text)
+    }
     let block: u32 = w.p->file_at(range[0], range[1])
     w->say_failure()
     w.files->push(
@@ -174,6 +180,18 @@ pub fn (w: mut Program)->link() {
         }
         if !w.files[f].sees.contains(w.core) {
             w.files[f].sees->push(w.core)
+        }
+        // A `Formatter` of a package's goes before the one in Foundation.
+        var sees: List<u32> = List<u32>.new()
+        for library in [false, true] {
+            for m in w.files[f].sees {
+                if w.modules[usize(m)].library == library {
+                    sees->push(m)
+                }
+            }
+        }
+        if !w.modules[usize(w.files[f].module)].library {
+            w.files[f].sees = own sees
         }
     }
     w->find_reach()
@@ -554,6 +572,8 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
     w.nominals->push(empty_nominal(id))
     if n.kind != Nk.Protocol {
         w->declare_generics(w.field(n.c, TY_GENERICS), id, file)
+    } else if w.has_attribute(n.b, W_DYNAMIC_MEMBER_LOOKUP) {
+        w.dynamic->push(id)
     }
     w->declare_nested(w.field(n.c, TY_MEMBERS), id, id, file)
     if (
@@ -1024,10 +1044,19 @@ fn (w: Program).has_wrapper(mods: u32) bool {
     return false
 }
 
+// Whether a name begins as that of a type does: `Lock` and `_Lock`
+fn is_capital(name: String) bool {
+    for b in name.bytes() {
+        if b != '_' {
+            return b >= 'A' && b <= 'Z'
+        }
+    }
+    return false
+}
+
 fn (w: Program).wraps(attribute: u32) bool {
     let name: u32 = w.node(attribute).a
-    let first: u8 = w.name_of(name)[0]
-    if first < 'A' || first > 'Z' {
+    if !is_capital(w.name_of(name)) {
         return false
     }
     match name {
@@ -1098,7 +1127,7 @@ fn (w: mut Program)->declare_pattern(
             if name == W_SELF {
                 // static var `self`
                 name = NAMED_SELF
-                w.p.tree.nodes[usize(pattern)].a = name
+                w.p.tree->set_a(pattern, name)
             }
             w->declare(Dk.Var, bind, name, mods, parent, file, flags)
         }

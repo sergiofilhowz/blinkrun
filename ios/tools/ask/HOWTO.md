@@ -69,6 +69,7 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // optimized            compiled with -O, for much counting; so is what has a limit of 300 or more
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
+    // ios: 27.0            the oldest iOS that the app is for, 26.0 if not said: for what is "only available in iOS 26.4 or newer"
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
     // together             cases share a launch of the app, one after the other: see below

@@ -554,7 +554,7 @@ struct Trouble: Error {
         act("Swipe \(where_) \(words)") { s in
             // Two hundred points about the middle of what is seen of it, or all of it but five at each end
             let r = s.frame.intersection(app.room), far = CGPoint(x: x * max(0, min(200, r.width - 10)) / 2, y: y * max(0, min(200, r.height - 10)) / 2)
-            app.drag(CGPoint(x: r.midX - far.x, y: r.midY - far.y), to: CGPoint(x: r.midX + far.x, y: r.midY + far.y), after: 0, speed: v.swipes, then: 0)
+            app.drag(CGPoint(x: r.midX - far.x, y: r.midY - far.y), to: CGPoint(x: r.midX + far.x, y: r.midY + far.y), after: 0, speed: v.swipes, then: 0, swipes: true)
         }
     }
     open func swipeUp() { swipeUp(velocity: .default) }
@@ -694,7 +694,7 @@ public struct XCUIGestureVelocity: RawRepresentable, Hashable, Sendable, Express
     /// The ones with names are faster for a swipe than for what is dragged.
     private func points(_ slow: CGFloat, _ usual: CGFloat, _ fast: CGFloat) -> CGFloat { self == .slow ? slow : self == .default ? usual : self == .fast ? fast : rawValue }
     var drags: CGFloat { points(250, 500, 750) }
-    var swipes: CGFloat { points(750, 1000, 1200) }
+    var swipes: CGFloat { points(750, 1000, 1250) }
 }
 @_foreign public struct XCUIKeyboardKey: RawRepresentable, Hashable, Sendable {
     public let rawValue: String

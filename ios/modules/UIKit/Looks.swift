@@ -256,10 +256,15 @@ import CoreGraphics
         let s = i.size, e = i.alignmentRectInsets
         return CGRect(x: px(c.x - (s.width + e.left - e.right) / 2), y: px(c.y - (s.height + e.top - e.bottom) / 2), width: s.width, height: s.height)
     }
-    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
+    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || name.isEmpty ? r.midY : tabMiddle
-        if let picture { picture.write(into: list, in: place(picture, middle: CGPoint(x: across, y: down), scale: scale), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
+        if let picture {
+            let at = place(picture, middle: CGPoint(x: across, y: down), scale: scale)
+            if turned { list.mirror(in: at) }
+            picture.write(into: list, in: at, tint: picture.renderingMode == .alwaysOriginal ? nil : ink)
+            if turned { list.mirror(in: at) }
+        }
         func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint, _ room: CGFloat = r.width) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
         let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
         line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))

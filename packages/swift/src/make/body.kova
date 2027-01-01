@@ -30,6 +30,7 @@ fn (m: mut Maker)->begin() {
     m.left->clear()
     m.at = 0
     m.awaiting = false
+    m.across = false
     m.awaited = 0
     m.expecting = 0
     m.noting->clear()
@@ -379,11 +380,10 @@ fn (m: mut Maker)->body_of(decl: u32, kind: Ik) Val {
         m->close(f.base)
         return v
     }
-    let above: u32 = m->overridden(decl)
-    if above != 0 {
+    let above: Above = m->overridden(decl, f.pack)
+    if above.decl != 0 {
         // Only observers are its own.
-        let of: u32 = m->plain_type(m->self_of(above, f.pack))
-        let v: Val = m->take(m->read_member(above, f.pack, self, of, true))
+        let v: Val = m->take(m->read_member(above.decl, above.pack, self, above.type, true))
         m->close(f.base)
         return v
     }
@@ -393,22 +393,31 @@ fn (m: mut Maker)->body_of(decl: u32, kind: Ik) Val {
     return v
 }
 
-// The variable of a class above that this one, which has nothing but observers, stands for; or 0.
-pub fn (m: mut Maker)->overridden(decl: u32) u32 {
+// A member of a class above: of which type it is there, and that type's arguments.
+pub struct Above {
+    pub decl: u32,
+    pub pack: u32,
+    pub type: u32,
+}
+
+// The variable of a class above that this one, which has nothing but observers, stands for; or
+// none.
+pub fn (m: mut Maker)->overridden(decl: u32, pack: u32) Above {
+    let none: Above = Above{ decl: 0, pack: 0, type: 0 }
     let d: lang::Decl = m.w.decl(decl)
     if (d.flags & lang::D_OVERRIDE) == 0 {
-        return 0
+        return none
     }
-    var at: u32 = m.w->superclass(m->self_of(decl, m.frames[m.at].pack), lang::NO_GENERICS)
+    var at: u32 = m.w->superclass(m->self_of(decl, pack), lang::NO_GENERICS)
     for at != 0 {
         at = m->plain_type(at)
         let one: u32 = m.w->member_named(m.decl_of(at), d.name)
         if one != 0 && m.w.decl(one).kind == lang::Dk.Var {
-            return one
+            return Above{ decl: one, pack: m->pack_of(at), type: at }
         }
         at = m.w->superclass(at, lang::NO_GENERICS)
     }
-    return 0
+    return none
 }
 
 fn (m: mut Maker)->self_here(decl: u32) Val {
@@ -513,13 +522,12 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     }
     let before: u32 = m.accessor(decl, lang::W_WILL_SET)
     let after: u32 = m.accessor(decl, lang::W_DID_SET)
-    let above: u32 = m->overridden(decl)
+    let above: Above = m->overridden(decl, f.pack)
     var old: Val = none
     let watched: bool = m.w.is_watched(d.mods) && m.is_class(f.self_type)
     if after != 0 || watched {
-        if above != 0 {
-            let of: u32 = m->plain_type(m->self_of(above, f.pack))
-            old = m->read_member(above, f.pack, self, of, true)
+        if above.decl != 0 {
+            old = m->read_member(above.decl, above.pack, self, above.type, true)
         } else if m.w.holder(decl) == 0 {
             old = m->read_global(decl)
         } else {
@@ -531,13 +539,14 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
         m->observe(before, new, decl)
     }
     let writes: usize = m.writes.len()
-    if above != 0 {
-        let of: u32 = m->plain_type(m->self_of(above, f.pack))
-        var one: Request = Request.of(above, f.pack, of, m.mark())
+    if above.decl != 0 {
+        var one: Request = Request.of(above.decl, above.pack, above.type, m.mark())
         one.above = true
-        let l: u32 = m.w.decl(above).flags & (lang::D_COMPUTED | lang::D_OBSERVED | lang::D_LAZY)
+        let l: u32 = (
+            m.w.decl(above.decl).flags & (lang::D_COMPUTED | lang::D_OBSERVED | lang::D_LAZY)
+        )
         if l == 0 {
-            m->fire(Aim.at(m->field_of(self, above, of)), new)
+            m->fire(Aim.at(m->field_of(self, above.decl, above.type)), new)
         } else {
             m->set_member(one, [], self, new)
         }
@@ -587,7 +596,7 @@ fn (m: mut Maker)->observe(accessor: u32, v: Val, of: u32) {
     m.frames[frame].context = f.context
     m.frames[frame].base = m.mark()
     m.frames[frame].exit = m.c->label()
-    if (m.w.decl(of).flags & lang::D_TRACKED) == 0 && m->overridden(of) == 0 {
+    if (m.w.decl(of).flags & lang::D_TRACKED) == 0 && m->overridden(of, f.pack).decl == 0 {
         m.frames[frame].watched = of
     }
     if name != 0 {
@@ -1689,7 +1698,10 @@ fn (m: mut Maker)->make_closure(id: u32, key: Key) {
     if (m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0 {
         if m.w.node(key.node).kind == lang::Nk.Closure {
             let mods: u32 = m.w.field(m.w.node(key.node).a, lang::CL_MODS)
-            let said: u32 = m.w->actor_among(mods, key.decl, m.w.decl(key.decl).file)
+            var said: u32 = m.w->actor_among(mods, key.decl, m.w.decl(key.decl).file)
+            if said == 0 && m.frames[frame].home == lang::Home.Actor {
+                said = m.w.actor_in(key.b)
+            }
             if said != 0 {
                 m.frames[frame].home = lang::Home.Actor
                 m.frames[frame].actor = m->shared_actor(said)

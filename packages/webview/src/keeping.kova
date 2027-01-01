@@ -11,7 +11,7 @@ fn (v: mut View)->keep_places(question: u32) {
     note->word(u32(places.len()))
     for it in places {
         note->text(it.url)
-        note->text(v.titles.get(it.document) ?? "")
+        note->text(v.titles.get(it.item) ?? "")
         note->word(it.document)
         note->real(it.scroll.x)
         note->real(it.scroll.y)
@@ -36,14 +36,15 @@ fn (v: mut View)->recall(r: mut Reader) {
                 scroll: web::Point{ x: r->real(), y: r->real() },
                 manual: r->flag(),
                 state: r->data(),
+                ..
             },
         )
     }
     let id: u32 = v.tab->recall(places, at)
     for i, stop in v.tab.page.journey() {
         if i < titles.len() {
-            v.titles->put(stop.document, titles[i].clone())
+            v.titles->put(stop.item, titles[i].clone())
         }
     }
-    v.begin_trip(id, number)
+    v->begin_trip(id, number)
 }

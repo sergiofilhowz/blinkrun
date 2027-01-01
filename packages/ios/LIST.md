@@ -31,7 +31,7 @@ An **operation** is a word that says which, a word that says how many words foll
 | 8 | fill | a rule, a blend, an opacity, a paint, a shape |
 | 9 | stroke | width, miter limit, `u` cap (0 butt, 1 round, 2 square), `u` join (0 miter, 1 round, 2 bevel), the dash's phase, `u` how many dashes, the dashes, a blend, an opacity, a paint, a shape |
 | 10 | shadow | `dx dy sigma`, a colour, `u` 1 to leave out what lies under the shape itself, a rule, a shape |
-| 11 | image | `u` the image, `x y width height` of the part of it in px, `x y width height` of where it goes, `u` quality (0 the nearest px, 1 between px, 2 the same and halved first where it is drawn small; with 256 added where its edges aren't smoothed), a blend, an opacity, `u` whether a colour follows, the colour: the image is then a stencil for it |
+| 11 | image | `u` the image, `x y width height` of the part of it in px, `x y width height` of where it goes, `u` how px are found (see below; with 256 added where its edges aren't smoothed, 512 where it goes on past them with its last px, for a clip that lies on them), a blend, an opacity, `u` whether a colour follows, the colour: the image is then a stencil for it |
 | 12 | letters | `u` the font, `f` size, `u` flags (1 every letter is fitted to its advance, 2 a line to draw along the letters follows, 4 each cluster is an emoji: a picture in a square whose lower left corner is at its place and that is as wide as its advance), the width of that line if there is one, a blend, an opacity, a paint, `u` how many clusters, for each `u` bytes, `x y advance`, then the UTF-8 of all, filled up to a word |
 | 13 | glyphs | `u` the font, `f` size, a blend, an opacity, a paint, `u` how many, for each `u` the glyph, `x y` |
 | 14 | glass | a glass, a shape: what was painted so far is seen through it, as by `backdrop` |
@@ -55,11 +55,14 @@ there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
   - 1 a linear gradient, `x y` where it starts and where it ends;
   - 2 a radial one, `x y radius` of the circle where it starts and of the one where it ends;
   - 3 an angular one, `x y` of its middle and `f` where it starts in radians, clockwise from the right;
-  - 4 a picture that repeats: `u` its number, `u` quality.
+  - 4 a picture that repeats: `u` its number, `u` how px are found, of which only 0 and 1 are told apart.
   - 5 what was painted so far, seen through filters: `u` how many, the filters, `x y width height` of the room at whose edges they see it mirrored. Nothing follows.
 
   A gradient goes on with a matrix (`a b c d tx ty`) from its own space to that of the shape, `u` flags (1 what lies before the start is painted too, 2 what lies after the end), `u` how many stops, for each `f` where and a colour. A
   picture goes on with the matrix alone.
+- **How px are found** in a picture: `u`, 0 the nearest, 1 mixed from the four around, however small it is drawn (as layers do it), 2 where it is drawn smaller every px weighs all that it covers (as contexts do it), 3 where it is drawn smaller the mean of
+  four places in each px, 4 where it is drawn smaller between the sizes of the picture halved over and over: an `f` follows, how many halves further down, 5 mixed from the four around in the steps of Core Graphics (eight from px to px, smaller near one than half way between two), 6 the same, and where it is drawn smaller the mean of all that a px covers. Where it isn't drawn smaller 3 and 4 are 1, and 2 is 5. With 65536 times 1 or 2 added the picture is drawn larger by
+  way 0 or 1, whatever it is for smaller.
 - A **blend**: `u`, the number of `CGBlendMode`, from 0 for `normal` to 27 for `plusLighter`.
 - An **opacity**: `f`, 0 to 1.
 - A **filter**: `u` kind, then 0 a blur: `f` sigma; 1 colours: 20 `f`, four rows for red, green, blue and alpha with a column for each and one that is added; 2 a shadow under all: `dx dy sigma`, a colour; 3 light becomes alpha; 4 a **tone**: `f` chroma, four `f`

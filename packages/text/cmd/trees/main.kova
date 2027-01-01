@@ -17,6 +17,10 @@ import text::utf16
 //
 //     kova run --release cmd/trees -- <folder of ICU's files> <folder of TeX's files> cmd/trees/measured.txt <folder of words> data/trees.bin
 //
+// To take one language's patterns out of the program, for their licence or their size:
+//
+//     kova run --release cmd/trees -- drop sv data/trees.bin
+//
 // An iPhone has TeX's patterns as they were in May 2010 (commit 639d66bd64 of
 // hyphenation/tex-hyphen), so those of German and Spanish are of then, and Portuguese's are 1.3 of
 // 2015 (6504a94aff), which are the same; the others have hardly changed since.
@@ -492,7 +496,60 @@ fn read(p: String, io: std::Io) String!std::IoError {
     return try file->read_all(MOST, io)
 }
 
+// All of them one after the other, after where each begins and where the last one ends.
+fn filed(all: List<List<u8>>) List<u8> {
+    var out = List<u8>.new()
+    var at: usize = 4 * (all.len() + 1)
+    for one in all {
+        for shift in [_]usize([0, 8, 16, 24]) {
+            out->push(u8((at >> shift) & 255))
+        }
+        at += one.len()
+    }
+    // Where the last one ends
+    for shift in [_]usize([0, 8, 16, 24]) {
+        out->push(u8((at >> shift) & 255))
+    }
+    for one in all {
+        out->append(one)
+    }
+    return out
+}
+
+// Where the tree of this number begins in a file.
+fn start_of(bytes: []u8, i: usize) usize {
+    var n: usize = 0
+    for k in 0..<4 {
+        n += usize(bytes[4 * i + k]) << (8 * k)
+    }
+    return n
+}
+
+// The file without the patterns of a language, whose words aren't cut any more: nothing else
+// changes, and no source is needed.
+fn drop(language: String, path: String, io: std::Io) !std::IoError {
+    let file: String = try read(path, io)
+    let bytes: []u8 = file.bytes()
+    var all = List<List<u8>>.new()
+    for i in 0..<(start_of(bytes, 0) / 4 - 1) {
+        all->push(bytes[start_of(bytes, i)..<start_of(bytes, i + 1)].clone())
+    }
+    for i, name in trees::CUT {
+        if name == language {
+            all[trees::BURMESE + 1 + i]->clear()
+        }
+    }
+    let out: List<u8> = filed(all)
+    var written = try fs::FileWriter.open(path, fs::IfExists.Truncate, io)
+    try written->write(out, io)
+    try stdout::print("${bytes.len()} bytes, ${out.len()} without ${language}\n", io)
+}
+
 fn main(args: []String, io: std::Io) !std::IoError {
+    if args.len() == 4 && args[1] == "drop" {
+        try drop(args[2], args[3], io)
+        return
+    }
     let of_words: [4]String = ["thai", "lao", "khmer", "burmese"]
     let firsts: [4]u16 = [0xE00, 0xE80, 0x1780, 0x1000]
     var all = List<List<u8>>.new()
@@ -543,21 +600,7 @@ fn main(args: []String, io: std::Io) !std::IoError {
     try stdout::print("chinese: ${han_count} words, ${all[all.len() - 1].len()} bytes\n", io)
     all->push(japanese(try read("${args[4]}/tiny-segmenter.js", io)))
     try stdout::print("japanese: ${all[all.len() - 1].len()} bytes\n", io)
-    var out = List<u8>.new()
-    var at: usize = 4 * (all.len() + 1)
-    for one in all {
-        for shift in [_]usize([0, 8, 16, 24]) {
-            out->push(u8((at >> shift) & 255))
-        }
-        at += one.len()
-    }
-    // Where the last one ends
-    for shift in [_]usize([0, 8, 16, 24]) {
-        out->push(u8((at >> shift) & 255))
-    }
-    for one in all {
-        out->append(one)
-    }
+    let out: List<u8> = filed(all)
     var file = try fs::FileWriter.open(args[5], fs::IfExists.Truncate, io)
     try file->write(out, io)
     try stdout::print("${out.len()} bytes\n", io)
