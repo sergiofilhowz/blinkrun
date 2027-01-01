@@ -547,7 +547,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// Another one that is the same
     convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks, named, more) = (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) }
     /// What few pictures have: Pictures.swift
-    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset? }
+    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset?, recipe: AnyObject? }
     var more: More?
     func with(more change: (inout More) -> Void) -> UIImage { let i = with(); var m = more ?? More(); change(&m); i.more = m; return i }
     /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same
@@ -567,7 +567,10 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public private(set) var symbolLook = Symbol.Look()
     public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
-    public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
+    /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
+    @_spi(Modules) public convenience init(recipe: AnyObject, px: CGImage, scale: CGFloat, orientation: Orientation) { self.init(cgImage: px, scale: scale, orientation: orientation); more = More(recipe: recipe) }
+    @_spi(Modules) public var recipe: AnyObject? { more?.recipe }
+    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
     func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }

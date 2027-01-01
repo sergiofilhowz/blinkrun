@@ -1,0 +1,157 @@
+import CoreGraphics
+
+/// What a filter takes, as the table says it.
+struct Taken {
+    let key: String, kind: Character, rest: Substring
+    init(_ s: Substring) { let i = s.firstIndex(of: ":")!, k = s.index(after: i); (key, kind, rest) = ("input" + s[..<i], s[k], s[s.index(after: k)...]) }
+    var isNumber: Bool { "SDAIBTNU".contains(kind) }
+    private var numbers: [NSNumber?] { rest.split(separator: ",", omittingEmptySubsequences: false).map { Double($0).map { NSNumber(value: $0) } } }
+    var usual: Any? {
+        if rest.isEmpty { return kind == "J" ? NSValue(cgAffineTransform: .identity) : nil }
+        if isNumber { return numbers[0] }
+        return "CQ".contains(kind) ? CIColor(string: String(rest)) : kind == "W" ? String(rest) : CIVector(string: String(rest))
+    }
+    /// As `attributes` has it, without the words that Apple explains it in.
+    var says: [String: Any] {
+        let c = switch kind { case "M", "G": "CIImage"; case "P", "R", "O", "V", "Z": "CIVector"; case "C", "Q": "CIColor"; case "X": "NSData"; case "W": "NSString"; case "J": "NSValue"; case "K": "NSObject"; default: "NSNumber" }
+        var d: [String: Any] = [kCIAttributeClass: c, kCIAttributeDisplayName: key.dropFirst(5).reduce("") { $0 + ($1.isUppercase && !$0.isEmpty && !($0.last!.isUppercase) ? " " : "") + String($1) }]
+        let t: [Character: String] = ["M": "Image", "G": "Gradient", "S": "Scalar", "D": "Distance", "A": "Angle", "I": "Integer", "B": "Boolean", "T": "Time", "N": "Count", "P": "Position", "R": "Rectangle", "O": "Offset", "C": "Color", "Q": "OpaqueColor", "Z": "Position3"]
+        if let t = t[kind] { d[kCIAttributeType] = "CIAttributeType" + t }
+        if let u = usual { d[kCIAttributeDefault] = u }
+        if isNumber { for (k, v) in zip([kCIAttributeDefault, kCIAttributeMin, kCIAttributeMax, kCIAttributeSliderMin, kCIAttributeSliderMax, kCIAttributeIdentity], numbers) { if let v { d[k] = v } } }
+        return d
+    }
+}
+
+/// A filter by name; an app may have classes of its own that say what comes out.
+open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
+    /// Without the `CI`; empty for one of an app.
+    private(set) var built = ""
+    private var held: [String: Any] = [:], line: [Substring] = []
+    private lazy var takes: [Taken] = line.count > 2 ? line[2].split(separator: ";").map(Taken.init) : []
+    public required override init() { super.init(); name = String(describing: type(of: self)) }
+    required convenience init(built n: String) {
+        self.init()
+        (built, name) = (n, "CI" + n)
+        line = filterTable[Substring(n)]?.split(separator: "|", omittingEmptySubsequences: false) ?? []
+        for t in takes { held[t.key] = t.usual }
+    }
+    public convenience init?(name: String) { self.init(name: name, parameters: nil) }
+    public convenience init?(name: String, parameters: [String: Any]?) {
+        if name.hasPrefix("CI"), filterTable[name.dropFirst(2)] != nil { self.init(built: String(name.dropFirst(2))) } else if let m = CIFilter.makers[name], let f = m.filter(withName: name) { self.init(other: f) } else { return nil }
+        for (k, v) in parameters ?? [:] { setValue(v, forKey: k) }
+    }
+    public convenience init?(name: String, withInputParameters p: [String: Any]?) { self.init(name: name, parameters: p) }
+    private var other: CIFilter?
+    private convenience init(other f: CIFilter) { self.init(); (other, name) = (f, f.name) }
+    public required convenience init?(coder: NSCoder) { self.init(name: coder.decodeObject(forKey: "name") as? String ?? "") }
+    open func encode(with coder: NSCoder) { coder.encode(name, forKey: "name") }
+    public class var supportsSecureCoding: Bool { true }
+    open func copy(with zone: NSZone? = nil) -> Any {
+        let f = type(of: self).init()
+        (f.built, f.line, f.held, f.other, f.name) = (built, line, held, other, name)
+        if built.isEmpty { for k in inputKeys { f.setValue(value(forKey: k), forKey: k) } }
+        return f
+    }
+    public var name = ""
+    public var isEnabled = true
+    open func setDefaults() { for t in takes { held[t.key] = t.usual } }
+    open var inputKeys: [String] { other?.inputKeys ?? (built.isEmpty ? Mirror(reflecting: self).children.compactMap { $0.label?.hasPrefix("input") == true ? $0.label : nil } : takes.map(\.key)) }
+    open var outputKeys: [String] { ["outputImage"] }
+    open var attributes: [String: Any] {
+        guard !built.isEmpty else { return [kCIAttributeFilterName: name, kCIAttributeFilterDisplayName: name] }
+        var d: [String: Any] = [kCIAttributeFilterName: name, kCIAttributeFilterDisplayName: String(line[0]), kCIAttributeFilterCategories: line[1].utf8.map { "CICategory" + filterKinds[Int($0) - 97] }]
+        for t in takes { d[t.key] = t.says }
+        return d
+    }
+    subscript(k: String) -> Any? {
+        get { held[k] }
+        set { if let v = newValue, !(v is NSNull) { held[k] = v } else { held[k] = nil } }
+    }
+    private func takes(_ k: String) -> Bool { !built.isEmpty && takes.contains { $0.key == k } }
+    open override func setValue(_ v: Any?, forKey k: String) { if let other { other.setValue(v, forKey: k) } else if takes(k) { self[k] = v } else { super.setValue(v, forKey: k) } }
+    open override func value(forKey k: String) -> Any? { if let other { return other.value(forKey: k) }; if takes(k) { return held[k] }; return k == "outputImage" ? outputImage : super.value(forKey: k) }
+
+    func number(_ k: String) -> Double { CoreGraphics.number(held[k]) ?? (held[k] as? Bool).map { $0 ? 1 : 0 } ?? 0 }
+    func vector(_ k: String) -> CIVector { held[k] as? CIVector ?? CIVector(x: 0, y: 0) }
+    func color(_ k: String) -> CIColor { held[k] as? CIColor ?? .clear }
+    func turn(_ k: String) -> CGAffineTransform { (held[k] as? NSValue)?.cgAffineTransformValue ?? (held[k] as? CGAffineTransform) ?? .identity }
+    func space(_ k: String) -> CGColorSpace? { (held[k] as AnyObject?) as? CGColorSpace }
+
+    open var outputImage: CIImage? {
+        if let other { return other.outputImage }
+        guard !built.isEmpty else { return nil }
+        // Who lacks a picture that it can't do without makes none.
+        for t in takes where t.kind == "M" && held[t.key] == nil && !CIFilter.spared.contains(built + t.key) { return nil }
+        guard let m = makes[built] else { unready("the filter \(name) of Core Image") }
+        return m(Given(f: self))
+    }
+    private static let spared: Set<String> = ["BlendWithMaskinputBackgroundImage", "BlendWithAlphaMaskinputBackgroundImage", "BlendWithRedMaskinputBackgroundImage", "BlendWithBlueMaskinputBackgroundImage"]
+    open func apply(_ k: CIKernel, arguments: [Any]?, options: [String: Any]?) -> CIImage? { unready("kernels of Core Image") }
+
+    public class func filterNames(inCategory c: String?) -> [String] { c.map { [$0] }.map { filterNames(inCategories: $0) } ?? filterNames(inCategories: nil) }
+    public class func filterNames(inCategories c: [String]?) -> [String] {
+        let want = (c ?? []).map { k in filterKinds.firstIndex { "CICategory" + $0 == k }.map { Character(UnicodeScalar(UInt8(97 + $0))) } ?? "?" }
+        return (filterTable.filter { _, l in let of = l.split(separator: "|", omittingEmptySubsequences: false)[1]; return want.allSatisfy(of.contains) }.map { "CI" + $0.key } + makers.keys.filter { _ in want.isEmpty }).sorted()
+    }
+    public class func localizedName(forFilterName n: String) -> String? { filterTable[n.dropFirst(2)]?.split(separator: "|").first.map(String.init) }
+    public class func localizedName(forCategory c: String) -> String { c.replacingOccurrences(of: "CICategory", with: "").reduce("") { $0 + ($1.isUppercase && !$0.isEmpty ? " " : "") + String($1) } }
+    public class func localizedDescription(forFilterName n: String) -> String? { nil }
+    fileprivate nonisolated(unsafe) static var makers: [String: CIFilterConstructor] = [:]
+    public class func registerName(_ n: String, constructor: CIFilterConstructor, classAttributes: [String: Any] = [:]) { makers[n] = constructor }
+    public static func == (a: CIFilter, b: CIFilter) -> Bool { a === b }
+}
+public protocol CIFilterConstructor { func filter(withName name: String) -> CIFilter? }
+
+// What can't be done here says so where it is asked for.
+
+open class CIKernel: NSObject, @unchecked Sendable {
+    public convenience init(functionName: String, fromMetalLibraryData: Data) throws { unready("kernels of Core Image, which are programs for a graphics processor") }
+    public convenience init(functionName: String, fromMetalLibraryData: Data, outputPixelFormat: CIFormat) throws { unready("kernels of Core Image, which are programs for a graphics processor") }
+    public convenience init?(source: String) { unready("kernels of Core Image, which are programs for a graphics processor") }
+    public class func kernels(withMetalString: String) throws -> [CIKernel] { unready("kernels of Core Image, which are programs for a graphics processor") }
+    public var name: String { "" }
+    open func apply(extent: CGRect, roiCallback: @escaping (Int32, CGRect) -> CGRect, arguments: [Any]?) -> CIImage? { nil }
+}
+public final class CIColorKernel: CIKernel, @unchecked Sendable { public func apply(extent: CGRect, arguments: [Any]?) -> CIImage? { nil } }
+public final class CIBlendKernel: CIKernel, @unchecked Sendable { public func apply(foreground: CIImage, background: CIImage) -> CIImage? { nil } }
+public final class CIWarpKernel: CIKernel, @unchecked Sendable { public func apply(extent: CGRect, roiCallback: @escaping (Int32, CGRect) -> CGRect, image: CIImage, arguments: [Any]?) -> CIImage? { nil } }
+
+public let CIDetectorTypeFace = "CIDetectorTypeFace", CIDetectorTypeRectangle = "CIDetectorTypeRectangle", CIDetectorTypeQRCode = "CIDetectorTypeQRCode", CIDetectorTypeText = "CIDetectorTypeText"
+public let CIDetectorAccuracy = "CIDetectorAccuracy", CIDetectorAccuracyLow = "CIDetectorAccuracyLow", CIDetectorAccuracyHigh = "CIDetectorAccuracyHigh", CIDetectorTracking = "CIDetectorTracking", CIDetectorMinFeatureSize = "CIDetectorMinFeatureSize", CIDetectorSmile = "CIDetectorSmile", CIDetectorEyeBlink = "CIDetectorEyeBlink", CIDetectorImageOrientation = "CIDetectorImageOrientation", CIDetectorAspectRatio = "CIDetectorAspectRatio", CIDetectorFocalLength = "CIDetectorFocalLength", CIDetectorMaxFeatureCount = "CIDetectorMaxFeatureCount", CIDetectorNumberOfAngles = "CIDetectorNumberOfAngles", CIDetectorReturnSubFeatures = "CIDetectorReturnSubFeatures"
+open class CIFeature: NSObject, @unchecked Sendable { public let type: String, bounds: CGRect; init(_ t: String, _ b: CGRect) { (type, bounds) = (t, b) } }
+public class CIFaceFeature: CIFeature, @unchecked Sendable {
+    public var hasLeftEyePosition: Bool { false }
+    public var leftEyePosition: CGPoint { .zero }
+    public var hasRightEyePosition: Bool { false }
+    public var rightEyePosition: CGPoint { .zero }
+    public var hasMouthPosition: Bool { false }
+    public var mouthPosition: CGPoint { .zero }
+    public var hasTrackingID: Bool { false }
+    public var trackingID: Int32 { 0 }
+    public var hasFaceAngle: Bool { false }
+    public var faceAngle: Float { 0 }
+    public var hasSmile: Bool { false }
+    public var leftEyeClosed: Bool { false }
+    public var rightEyeClosed: Bool { false }
+}
+public class CIQRCodeFeature: CIFeature, @unchecked Sendable {
+    public var messageString: String? { nil }
+    public var topLeft: CGPoint { .zero }
+    public var topRight: CGPoint { .zero }
+    public var bottomLeft: CGPoint { .zero }
+    public var bottomRight: CGPoint { .zero }
+}
+public class CIRectangleFeature: CIFeature, @unchecked Sendable {
+    public var topLeft: CGPoint { .zero }
+    public var topRight: CGPoint { .zero }
+    public var bottomLeft: CGPoint { .zero }
+    public var bottomRight: CGPoint { .zero }
+}
+public class CITextFeature: CIFeature, @unchecked Sendable { public var subFeatures: [Any]? { nil } }
+open class CIDetector: NSObject, @unchecked Sendable {
+    let kind: String
+    public init?(ofType t: String, context: CIContext?, options: [String: Any]? = nil) { guard [CIDetectorTypeFace, CIDetectorTypeRectangle, CIDetectorTypeQRCode, CIDetectorTypeText].contains(t) else { return nil }; kind = t }
+    open func features(in i: CIImage) -> [CIFeature] { features(in: i, options: nil) }
+    open func features(in i: CIImage, options: [String: Any]?) -> [CIFeature] { unready("finding things in pictures (\(kind))") }
+}
