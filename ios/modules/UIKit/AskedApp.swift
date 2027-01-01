@@ -89,7 +89,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         }
     }
     /// What only asks, and does nothing to the app
-    private static let asks: Set = ["see", "rest", "stir", "state", "hit", "over", "part", "picture", "noted", "signposts"]
+    private static let asks: Set = ["see", "audit", "rest", "stir", "state", "hit", "over", "part", "picture", "noted", "signposts"]
     private static func obey(_ line: String) {
         let cut = line.firstIndex(of: " ") ?? line.endIndex, word = line[..<cut], rest = String(line[cut...].dropFirst())
         let n = rest.split(separator: " ").map { Double($0) ?? 0 }
@@ -97,10 +97,18 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         if !asks.contains(String(word)) { moved = CACurrentMediaTime() }
         switch word {
         case "see":
-            let root = rest == "board" ? Thing.board() : Thing.app()
+            let root = rest == "board" ? Thing.board() : Thing.app().deepened()
             seen = []
             var out: [UInt8] = []
             root.write(0, &out, &seen)
+            return answer(out)
+        case "audit":
+            let root = Thing.app().deepened()
+            seen = []
+            var out: [UInt8] = []
+            root.write(0, &out, &seen)
+            out.append(0x1D)
+            for one in Audit.of(seen, UInt64(rest) ?? 0) { out += Array("\(one.at)\u{1F}\(one.type)\u{1F}\(one.compact)\u{1F}\(one.detail)".utf8); out.append(0x1E) }
             return answer(out)
         case "rest": waits = CACurrentMediaTime(); return
         case "stir": stirs = CACurrentMediaTime() + n[0]; return
@@ -151,7 +159,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         }
         answer([])
     }
-    private static let named: [String: UIKeyboardHIDUsage] = ["\u{8}": .keyboardDeleteOrBackspace, "\u{7F}": .keyboardDeleteOrBackspace, "\r": .keyboardReturnOrEnter, "\n": .keyboardReturnOrEnter, "\u{3}": .keyboardReturnOrEnter, "\t": .keyboardTab, "\u{1B}": .keyboardEscape, "\u{F700}": .keyboardUpArrow, "\u{F701}": .keyboardDownArrow, "\u{F702}": .keyboardLeftArrow, "\u{F703}": .keyboardRightArrow]
+    private static let named: [String: UIKeyboardHIDUsage] = ["\u{8}": .keyboardDeleteOrBackspace, "\u{7F}": .keyboardDeleteOrBackspace, "\r": .keyboardReturnOrEnter, "\n": .keyboardReturnOrEnter, "\u{3}": .keyboardReturnOrEnter, "\t": .keyboardTab, "\u{1B}": .keyboardEscape, "\u{F700}": .keyboardUpArrow, "\u{F701}": .keyboardDownArrow, "\u{F702}": .keyboardLeftArrow, "\u{F703}": .keyboardRightArrow, "↑": .keyboardUpArrow, "↓": .keyboardDownArrow, "←": .keyboardLeftArrow, "→": .keyboardRightArrow, "\u{F728}": .keyboardDeleteForward, "\u{F729}": .keyboardHome, "\u{F72B}": .keyboardEnd, "\u{F72C}": .keyboardPageUp, "\u{F72D}": .keyboardPageDown]
     private static func press(_ letters: String, _ held: UIKeyModifierFlags) {
         guard let w = UIWindow.seen.last(where: { $0.holder != nil }) ?? UIApplication.shared.keyWindow else { return }
         let code = named[letters] ?? letters.lowercased().unicodeScalars.first.flatMap { (97...122).contains($0.value) ? UIKeyboardHIDUsage(rawValue: Int($0.value) - 97 + 4) : nil } ?? UIKeyboardHIDUsage(rawValue: 0)

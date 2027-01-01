@@ -45,6 +45,8 @@ pub struct TestResult {
     // All that it and its app printed, and the files that it attached
     pub printed: String,
     pub files: List<String>,
+    // What it did (`XCTContext.runActivity`), each with a step to the right of what it is a part of
+    pub steps: List<String>,
     // How many failures of it were expected (`withKnownIssue`, `XCTExpectFailure`)
     pub known: usize,
     pub took: std::Duration,
@@ -58,6 +60,7 @@ pub fn (t: mut TestResult)->add(other: TestResult) {
     t.said->append(other.said)
     t.printed->append(other.printed)
     t.files->append(other.files.clone())
+    t.steps->append(other.steps.clone())
     t.known += other.known
     t.took += other.took
 }
@@ -173,6 +176,13 @@ pub fn results_json(all: []TestResult) String {
                 files->push(json::Value.Text{ value: file.clone() })
             }
             row->put("attachments", json::Value.List{ items: own files })
+        }
+        if one.steps.len() > 0 {
+            var steps = List<json::Value>.new()
+            for step in one.steps {
+                steps->push(json::Value.Text{ value: step.clone() })
+            }
+            row->put("activities", json::Value.List{ items: own steps })
         }
         // Two bundles may have classes, and these tests, that are called the same.
         var name: String = one.name.clone()
@@ -405,6 +415,12 @@ pub fn summary(all: []TestResult, wall: std::Duration) String {
             for n, line in one.said.lines() {
                 if n < most {
                     out->append("    ${line.trim_end()}\n")
+                }
+            }
+            if one.steps.len() > 0 {
+                out->append("\n    What it did:\n")
+                for step in one.steps {
+                    out->append("        ${step}\n")
                 }
             }
             if one.says_more() {

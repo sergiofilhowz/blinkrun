@@ -1,0 +1,125 @@
+### PhasesJ/test01
+SAID type 2 severity 8 | XCTAssertEqual failed: threw error "a" | nil | nil | Tests.swift:9 | 0 | false
+Tests.swift:9: error: -[M.PhasesJ test01] : XCTAssertEqual failed: threw error "a"
+SAID after
+Test Case '-[M.PhasesJ test01]' failed
+### PhasesJ/test02
+SAID type 0 severity 8 | XCTAssertEqual failed: ("1") is not equal to ("2") - m | nil | nil | Tests.swift:10 | 0 | false
+Tests.swift:10: error: -[M.PhasesJ test02] : XCTAssertEqual failed: ("1") is not equal to ("2") - m
+SAID after
+Test Case '-[M.PhasesJ test02]' failed
+### PhasesJ/test03
+SAID type 0 severity 8 | XCTAssertNoThrow failed: threw error "a" | nil | nil | Tests.swift:11 | 0 | false
+Tests.swift:11: error: -[M.PhasesJ test03] : XCTAssertNoThrow failed: threw error "a"
+SAID after
+Test Case '-[M.PhasesJ test03]' failed
+### PhasesJ/test04
+SAID type 0 severity 8 | XCTAssertThrowsError failed: did not throw an error | nil | nil | Tests.swift:12 | 0 | false
+Tests.swift:12: error: -[M.PhasesJ test04] : XCTAssertThrowsError failed: did not throw an error
+SAID after
+Test Case '-[M.PhasesJ test04]' failed
+### PhasesJ/test05
+SAID type 0 severity 8 | XCTUnwrap failed: expected non-nil value of type "Int" | nil | nil | Tests.swift:13 | 0 | false
+Tests.swift:13: error: -[M.PhasesJ test05] : XCTUnwrap failed: expected non-nil value of type "Int"
+SAID after
+Test Case '-[M.PhasesJ test05]' failed
+### PhasesJ/test06
+SAID type 2 severity 8 | XCTUnwrap failed: threw error "a" | nil | nil | Tests.swift:14 | 0 | false
+Tests.swift:14: error: -[M.PhasesJ test06] : XCTUnwrap failed: threw error "a"
+SAID after
+SAID type 1 severity 8 | failed: caught error: "a" | nil | a | nowhere | 0 | false
+Tests.swift:14: error: -[M.PhasesJ test06] : failed: caught error: "a"
+SAID after
+Test Case '-[M.PhasesJ test06]' failed
+### PhasesJ/test07
+SAID type 1 severity 8 | failed: caught error: "a" | nil | a | nowhere | 0 | false
+Tests.swift:8: error: -[M.PhasesJ test07] : failed: caught error: "a"
+SAID after
+Test Case '-[M.PhasesJ test07]' failed
+### PhasesJ/test08
+SAID type 0 severity 8 | failed | nil | nil | Tests.swift:16 | 0 | false
+Tests.swift:16: error: -[M.PhasesJ test08] : failed
+SAID after
+Test Case '-[M.PhasesJ test08]' failed
+### PhasesJ/test09
+SAID type 0 severity 8 | Asynchronous wait failed: Exceeded timeout of 0.01 seconds, with unfulfilled expectations: "x". | nil | nil | Tests.swift:17 | 0 | false
+Tests.swift:17: error: -[M.PhasesJ test09] : Asynchronous wait failed: Exceeded timeout of 0.01 seconds, with unfulfilled expectations: "x".
+SAID after
+Test Case '-[M.PhasesJ test09]' failed
+### PhasesJ/test10
+SAID type 2 severity 8 | Failed due to unwaited expectation 'x'. | nil | nil | Tests.swift:18 | 0 | false
+Tests.swift:18: error: -[M.PhasesJ test10] : Failed due to unwaited expectation 'x'.
+SAID after
+Test Case '-[M.PhasesJ test10]' failed
+### PhasesJ/test11
+SAID type 2 severity 8 | XCTAssertTrue failed: threw error "a" | nil | nil | Tests.swift:19 | 0 | false
+Tests.swift:19: error: -[M.PhasesJ test11] : XCTAssertTrue failed: threw error "a"
+SAID after
+Test Case '-[M.PhasesJ test11]' failed
+### PhasesJ/test12
+SAID type 0 severity 8 | XCTAssertNil failed: "1" | nil | nil | Tests.swift:20 | 0 | false
+Tests.swift:20: error: -[M.PhasesJ test12] : XCTAssertNil failed: "1"
+SAID after
+SAID type 0 severity 8 | XCTAssertNotNil failed | nil | nil | Tests.swift:20 | 0 | false
+Tests.swift:20: error: -[M.PhasesJ test12] : XCTAssertNotNil failed
+SAID after
+SAID type 0 severity 8 | XCTAssertFalse failed | nil | nil | Tests.swift:20 | 0 | false
+Tests.swift:20: error: -[M.PhasesJ test12] : XCTAssertFalse failed
+SAID after
+Test Case '-[M.PhasesJ test12]' failed
+### PhasesJ/test13
+SAID type 0 severity 8 | failed - x | nil | nil | Tests.swift:21 | 0 | false
+Tests.swift:21: error: -[M.PhasesJ test13] : failed - x
+Test Case '-[M.PhasesJ test13]' failed
+### PhasesJ/test14
+SAID type 0 severity 8 | Fulfilled inverted expectation "x". | nil | nil | Tests.swift:22 | 0 | false
+Tests.swift:22: error: -[M.PhasesJ test14] : Fulfilled inverted expectation "x".
+SAID after
+Test Case '-[M.PhasesJ test14]' failed
+### PhasesJ/test15
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+SAID type 5 severity 8 | Expected failure 'k' but none recorded | nil | nil | nowhere | 0 | false
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+Tests.swift:23: error: -[M.PhasesJ test15] : Expected failure 'k' but none recorded
+SAID after
+Test Case '-[M.PhasesJ test15]' failed
+### PhasesJ/test16
+/a/b.swift:3: error: -[M.PhasesJ test16] : old
+/a/b.swift:3: error: -[M.PhasesJ test16] : odd
+Test Case '-[M.PhasesJ test16]' failed
+### PhasesJ/test17
+SAID type 2 severity 8 | API violation - multiple calls made to -[XCTestExpectation fulfill] for x. (NSInternalInconsistencyException) | failed: caught "NSInternalInconsistencyException", "API violation - multiple calls made to -[XCTestExpectation fulfill] for x."
+) | nil | nowhere | 0 | false
+Tests.swift:25: error: -[M.PhasesJ test17] : API violation - multiple calls made to -[XCTestExpectation fulfill] for x. (NSInternalInconsistencyException)
+SAID after
+SAID type 2 severity 8 | Failed due to unwaited expectation 'x'. | nil | nil | Tests.swift:25 | 0 | false
+Tests.swift:25: error: -[M.PhasesJ test17] : Failed due to unwaited expectation 'x'.
+SAID after
+Test Case '-[M.PhasesJ test17]' failed
+### PhasesJ/test18
+SAID type 2 severity 8 | API violation - expectations can only be waited on once, `x` has already been waited on (NSInternalInconsistencyException) | failed: caught "NSInternalInconsistencyException", "API violation - expectations can only be waited on once, `x` has already been waited on"
+) | nil | nowhere | 0 | false
+Tests.swift:26: error: -[M.PhasesJ test18] : API violation - expectations can only be waited on once, `x` has already been waited on (NSInternalInconsistencyException)
+SAID after
+Test Case '-[M.PhasesJ test18]' failed
+### PhasesJ/test19
+SAID type 2 severity 8 | API violation - fulfillment count must be greater than 0. (NSInternalInconsistencyException) | failed: caught "NSInternalInconsistencyException", "API violation - fulfillment count must be greater than 0."
+) | nil | nowhere | 0 | false
+Tests.swift:27: error: -[M.PhasesJ test19] : API violation - fulfillment count must be greater than 0. (NSInternalInconsistencyException)
+SAID after
+SAID type 2 severity 8 | Failed due to unwaited expectation 'x'. | nil | nil | Tests.swift:27 | 0 | false
+Tests.swift:27: error: -[M.PhasesJ test19] : Failed due to unwaited expectation 'x'.
+SAID after
+Test Case '-[M.PhasesJ test19]' failed
+### PhasesJ/test20
+SAID type 0 severity 8 | XCTAssertEqualWithAccuracy failed: ("1.0") is not equal to ("2.0") +/- ("0.5") | nil | nil | Tests.swift:28 | 0 | false
+Tests.swift:28: error: -[M.PhasesJ test20] : XCTAssertEqualWithAccuracy failed: ("1.0") is not equal to ("2.0") +/- ("0.5")
+SAID after
+SAID type 2 severity 8 | XCTAssertEqual failed: threw error "a" | nil | nil | Tests.swift:28 | 0 | false
+Tests.swift:28: error: -[M.PhasesJ test20] : XCTAssertEqual failed: threw error "a"
+SAID after
+Test Case '-[M.PhasesJ test20]' failed

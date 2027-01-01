@@ -2285,6 +2285,9 @@ static const uint8_t modules_UIKit_Around_swift[] = {
 static const uint8_t modules_UIKit_AskedApp_swift[] = {
 #embed "../../ios/modules/UIKit/AskedApp.swift"
 };
+static const uint8_t modules_UIKit_Audits_swift[] = {
+#embed "../../ios/modules/UIKit/Audits.swift"
+};
 static const uint8_t modules_UIKit_BarItems_swift[] = {
 #embed "../../ios/modules/UIKit/BarItems.swift"
 };
@@ -3457,6 +3460,7 @@ static const struct {
     {"modules/UIKit/Application.swift", modules_UIKit_Application_swift, sizeof modules_UIKit_Application_swift},
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift},
+    {"modules/UIKit/Audits.swift", modules_UIKit_Audits_swift, sizeof modules_UIKit_Audits_swift},
     {"modules/UIKit/BarItems.swift", modules_UIKit_BarItems_swift, sizeof modules_UIKit_BarItems_swift},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift},
     {"modules/UIKit/BarsHiding.swift", modules_UIKit_BarsHiding_swift, sizeof modules_UIKit_BarsHiding_swift},

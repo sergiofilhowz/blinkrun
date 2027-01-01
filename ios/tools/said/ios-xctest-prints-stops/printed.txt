@@ -1,0 +1,214 @@
+### PhasesB/testA
+SAID testA goes on
+SAID testA made
+Tests.swift:6: error: -[M.PhasesB testA] : failed - there
+Test Case '-[M.PhasesB testA]' failed
+### PhasesB/testB
+SAID testB goes on
+Tests.swift:6: error: -[M.PhasesB testB] : failed - there
+Test Case '-[M.PhasesB testB]' failed
+### PhasesB/testC
+SAID testC waited
+Tests.swift:6: error: -[M.PhasesB testC] : failed - there
+Test Case '-[M.PhasesB testC]' failed
+### PhasesB/testD
+SAID testD waited
+Tests.swift:6: error: -[M.PhasesB testD] : failed - there
+Test Case '-[M.PhasesB testD]' failed
+### PhasesB/testE
+Tests.swift:6: error: -[M.PhasesB testE] : failed - there
+Test Case '-[M.PhasesB testE]' failed
+### PhasesB/testF
+Tests.swift:12: error: -[M.PhasesB testF] : failed - there
+Test Case '-[M.PhasesB testF]' failed
+### PhasesB/testG
+Tests.swift:13: error: -[M.PhasesB testG] : failed - x
+SAID testG block
+SAID testG made
+SAID testG waited
+Test Case '-[M.PhasesB testG]' failed
+### PhasesB/testH
+Tests.swift:14: error: -[M.PhasesB testH] : failed - x
+SAID testH block
+SAID testH waited
+Test Case '-[M.PhasesB testH]' failed
+### PhasesB/testI
+SAID testI end
+Tests.swift:6: error: -[M.PhasesB testI] : failed - there
+Test Case '-[M.PhasesB testI]' failed
+### PhasesB/testJ
+SAID testJ goes on
+Tests.swift:6: error: -[M.PhasesB testJ] : failed - there
+Test Case '-[M.PhasesB testJ]' failed
+### PhasesB/testK
+SAID testK goes on
+Tests.swift:6: error: -[M.PhasesB testK] : failed - there
+Tests.swift:17: -[M.PhasesB testK] : Test skipped - s
+Test Case '-[M.PhasesB testK]' failed
+### PhasesB/testL
+SAID testF later
+Tests.swift:6: error: -[M.PhasesB testL] : failed - there
+Test Case '-[M.PhasesB testL]' failed
+### PhasesB/testM
+SAID testM 0
+Tests.swift:6: error: -[M.PhasesB testM] : failed - there
+SAID testM 1
+Test Case '-[M.PhasesB testM]' failed
+### PhasesB/testN
+SAID testN 0
+SAID testN 0
+Tests.swift:6: error: -[M.PhasesB testN] : failed - there
+SAID testN 1
+Test Case '-[M.PhasesB testN]' failed
+### PhasesB/testO
+SAID testO in
+XCTExpectFailure: ignoring unmatched expected failure issue
+Tests.swift:6: error: -[M.PhasesB testO] : failed - there
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+XCTExpectFailure: ignoring unmatched expected failure issue
+Test Case '-[M.PhasesB testO]' failed
+### PhasesB/testP
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:6: failed - there
+SAID testP goes on
+XCTExpectFailure: matcher accepted Assertion Failure at Tests.swift:22: failed - here
+Tests.swift:6: Expected failure in -[M.PhasesB testP]: failed - thereReason: (k)
+Test Case '-[M.PhasesB testP]' passed
+### PhasesB/testQ
+SAID testQ end
+Tests.swift:23: error: -[M.PhasesB testQ] : Failed due to unwaited expectation 'left'.
+Test Case '-[M.PhasesB testQ]' failed
+### PhasesB/testR
+Tests.swift:24: error: -[M.PhasesB testR] : XCTUnwrap failed: expected non-nil value of type "Int"
+Test Case '-[M.PhasesB testR]' failed
+### PhasesB/testS
+Tests.swift:25: error: -[M.PhasesB testS] : XCTAssertNoThrow failed: threw error "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+Test Case '-[M.PhasesB testS]' failed
+### PhasesB/testT
+Tests.swift:26: error: -[M.PhasesB testT] : failed - in the loop
+SAID testT after
+Test Case '-[M.PhasesB testT]' failed
+### PhasesB/testU
+Tests.swift:27: error: -[M.PhasesB testU] : failed - in a timer
+SAID testU after
+Test Case '-[M.PhasesB testU]' failed
+### PhasesB/testV
+Tests.swift:28: error: -[M.PhasesB testV] : failed - in the queue
+SAID testV after
+Test Case '-[M.PhasesB testV]' failed
+### PhasesC/test1
+SAID test1 setUp(completion)
+<unknown>:0: error: -[M.PhasesC test1] : failed: caught error: "The operation couldn’t be completed. (M.PhasesC.Bad error 1.)"
+SAID test1 setUpWithError
+SAID test1 setUp
+<unknown>:0: -[M.PhasesC test1] : Test skipped: threw error "The operation couldn’t be completed. (M.PhasesC.Bad error 1.)"
+SAID test1 tearDown
+SAID test1 after
+SAID test1 tearDownWithError
+SAID test1 tearDown(completion)
+Test Case '-[M.PhasesC test1]' failed
+### PhasesC/test2
+SAID test2 setUp(completion)
+SAID test2 setUpWithError
+Tests.swift:35: error: -[M.PhasesC test2] : failed: caught error: "Bad()"
+SAID test2 setUp
+<unknown>:0: -[M.PhasesC test2] : Test skipped: threw error "The operation couldn’t be completed. (M.PhasesC.Bad error 1.)"
+SAID test2 tearDown
+SAID test2 after
+SAID test2 tearDownWithError
+SAID test2 tearDown(completion)
+Test Case '-[M.PhasesC test2]' failed
+### PhasesC/test3
+SAID test3 setUp(completion)
+SAID test3 setUpWithError
+SAID test3 setUp
+SAID test3 runs
+SAID test3 tearDown
+Tests.swift:37: error: -[M.PhasesC test3] : failed - t
+SAID test3 after
+SAID test3 tearDownWithError
+SAID test3 tearDown(completion)
+Test Case '-[M.PhasesC test3]' failed
+### PhasesC/test4
+SAID test4 setUp(completion)
+SAID test4 setUpWithError
+SAID test4 setUp
+SAID test4 runs
+SAID test4 block
+Tests.swift:43: error: -[M.PhasesC test4] : failed: caught error: "Bad()"
+SAID test4 tearDown
+SAID test4 after
+SAID test4 tearDownWithError
+Tests.swift:38: error: -[M.PhasesC test4] : failed: caught error: "Bad()"
+SAID test4 tearDown(completion)
+Test Case '-[M.PhasesC test4]' failed
+### PhasesC/test5
+SAID test5 setUp(completion)
+SAID test5 setUpWithError
+SAID test5 setUp
+SAID test5 runs
+SAID test5 tearDown
+SAID test5 after
+SAID test5 tearDownWithError
+SAID test5 tearDown(completion)
+<unknown>:0: error: -[M.PhasesC test5] : failed: caught error: "The operation couldn’t be completed. (M.PhasesC.Bad error 1.)"
+Test Case '-[M.PhasesC test5]' failed
+### PhasesC/test6
+SAID test6 setUp(completion)
+SAID test6 setUpWithError
+SAID test6 setUp
+SAID test6 runs
+SAID test6 block
+Tests.swift:45: error: -[M.PhasesC test6] : failed: caught error: "Bad()"
+SAID test6 tearDown
+SAID test6 after
+SAID test6 tearDownWithError
+SAID test6 tearDown(completion)
+Test Case '-[M.PhasesC test6]' failed
+### PhasesC/testSkip2
+SAID testSkip2 setUp(completion)
+SAID testSkip2 setUpWithError
+SAID testSkip2 setUp
+Tests.swift:35: -[M.PhasesC testSkip2] : Test skipped - x
+SAID testSkip2 tearDown
+SAID testSkip2 after
+SAID testSkip2 tearDownWithError
+SAID testSkip2 tearDown(completion)
+Test Case '-[M.PhasesC testSkip2]' skipped
+### PhasesC/testSkip4
+SAID testSkip4 setUp(completion)
+SAID testSkip4 setUpWithError
+SAID testSkip4 setUp
+SAID testSkip4 runs
+SAID testSkip4 tearDown
+SAID testSkip4 after
+SAID testSkip4 tearDownWithError
+Tests.swift:38: -[M.PhasesC testSkip4] : Test skipped - x
+SAID testSkip4 tearDown(completion)
+Test Case '-[M.PhasesC testSkip4]' skipped
+### PhasesD/test1
+SAID test1 setUp async
+SAID test1 after
+Tests.swift:52: error: -[M.PhasesD test1] : failed - s
+SAID test1 tearDown async
+SAID test1 after
+Test Case '-[M.PhasesD test1]' failed
+### PhasesD/test2
+SAID test2 setUp async
+SAID test2 after
+SAID test2 runs
+SAID test2 tearDown async
+SAID test2 after
+Tests.swift:53: error: -[M.PhasesD test2] : failed - t
+SAID test2 tearDown async
+SAID test2 after
+Test Case '-[M.PhasesD test2]' failed
+### PhasesD/test3
+SAID test3 setUp async
+SAID test3 after
+SAID test3 runs
+SAID test3 block
+Tests.swift:56: error: -[M.PhasesD test3] : failed - b
+SAID test3 tearDown async
+SAID test3 after
+Test Case '-[M.PhasesD test3]' failed
