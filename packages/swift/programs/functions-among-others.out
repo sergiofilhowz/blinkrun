@@ -1,0 +1,19 @@
+b
+Array<(Int, () throws -> ())>
+Array<() throws -> ()> Array<() throws -> ()> () throws -> ()
+() -> Never
+ok
+(String, Double)
+(String, Double, Int)
+3
+5
+optional
+true
+any
+true
+auto
+closure
+5 6
+[1]
+[Swift.Int] true
+exit 0

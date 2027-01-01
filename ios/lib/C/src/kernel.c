@@ -68,20 +68,33 @@ int __flags_of(int kernel) {
 
 // ---- files that others wait for ----
 
-static unsigned char *way_of(int file) {
+static unsigned char *way_of(int file, int make) {
 #ifdef __IN_SWIFT
-    unsigned char *all = *(unsigned char **)(__native_errno() + 4);
-    if (all && file >= 0 && file < MOST_FILES) return all + file;
+    unsigned char **all = (unsigned char **)(__native_errno() + 4);
+#else
+    static unsigned char *own;
+    unsigned char **all = &own;
 #endif
-    return 0;
+    if (file < 0 || file >= MOST_FILES) return 0;
+    if (!*all && make) *all = (unsigned char *)__native_system(SYS_mmap, 0, MOST_FILES, 3, 0x22, -1, 0, 0);
+    return *all ? *all + file : 0;
 }
 int __file_way(int file) {
-    unsigned char *way = way_of(file);
-    return way ? *way : 0;
+    unsigned char *way = way_of(file, 0);
+    return way ? *way & 3 : 0;
 }
 void __file_way_is(int file, int way) {
-    unsigned char *at = way_of(file);
-    if (at) *at = (unsigned char)way;
+    unsigned char *at = way_of(file, 0);
+    if (at) *at = (unsigned char)((*at & 4) | way);
+}
+int __fork_closes(int file) {
+    unsigned char *way = way_of(file, 0);
+    return way && *way & 4;
+}
+int __fork_closes_is(int file, int closes) {
+    unsigned char *at = way_of(file, closes);
+    if (at) *at = (unsigned char)((*at & 3) | (closes ? 4 : 0));
+    return file;
 }
 int __file_blocks(int file) {
     int way = __file_way(file);

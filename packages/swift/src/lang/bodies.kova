@@ -20,8 +20,20 @@ struct Frame {
     open: List<u32>,
     // The result builder, or 0
     builder: u32,
-    // `nil` given before anything says of what
+    // `nil`, and `[]` or `[:]`, given before anything says of what
     nils: List<u32>,
+    empties: List<u32>,
+    // What is given where another one gives something that it has nothing in common with, or 0
+    apart: u32,
+}
+
+// `[]` or `[:]`
+fn (w: Program).is_empty_list(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind != Nk.ArrayLiteral && n.kind != Nk.DictionaryLiteral {
+        return false
+    }
+    return w.p.tree.count(n.a) == 0
 }
 
 // ---- one expression ----
@@ -230,7 +242,7 @@ pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
     let told: usize = w.problems.len()
     var backward = false
     let out: u32 = w->solve_once(node, to, scope, mut backward)
-    if out != T_ERROR || !backward {
+    if out != T_ERROR || !backward || w.sunk != 0 {
         return out
     }
     w.log->keep_first(logged)
@@ -259,6 +271,30 @@ fn (w: mut Program)->solve_once(node: u32, to: u32, scope: u32, backward: mut bo
             w.split.types[i] = w->solved(w.split.vars[i])
         }
     }
+    w->leave(own saved)
+    return out
+}
+
+// Whether all that is said of a value's type is what it is a member of: `.some(f())`
+fn (w: Program).is_implied(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Call, Nk.Labelled, Nk.Paren => return w.is_implied(n.a)
+        Nk.Member => return n.a == 0 || w.is_implied(n.a)
+        _ => return false
+    }
+}
+
+// Solves a value that is tested for nil: an optional of something, whatever it is.
+fn (w: mut Program)->solve_tested(node: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    w.s.place = saved.place
+    let type: u32 = w->visit(node)
+    w->relate(w->head(type), w->optional(w->new_var(node)), Ck.Equal, node)
+    let out: u32 = w->finish(node, type)
     w->leave(own saved)
     return out
 }
@@ -352,6 +388,33 @@ fn (w: mut Program)->solve_open(node: u32, to: u32, open: []u32, scope: u32) u32
     let out: u32 = w->finish(node, into)
     w->leave(own saved)
     return out
+}
+
+// Whether two types are tuples, or optional ones, that differ by names: the first `return` says
+// them.
+fn (w: Program).names_differ_in(a: u32, b: u32) bool {
+    let p: u32 = w.unwrapped(a)
+    let q: u32 = w.unwrapped(b)
+    if p != 0 && q != 0 {
+        return w.names_differ_in(p, q)
+    }
+    if p != 0 {
+        return w.names_differ_in(p, b)
+    }
+    return w.types.kind(a) == Kd.Tuple && w.types.kind(b) == Kd.Tuple && w.names_differ(a, b)
+}
+
+// Whether what an expression is can't be known by itself: `(a, nil)`, `[]`
+fn (w: Program).needs_goal(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Tuple {
+        for one in w.p.tree.items(n.a) {
+            if w.needs_goal(w.node(one).b) {
+                return true
+            }
+        }
+    }
+    return n.kind == Nk.NilLiteral || w.is_empty_list(node)
 }
 
 // Solves what a loop goes through where the type of its elements is written:
@@ -532,13 +595,13 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         let text: String = w.in_words(at, w.s.wrong.clone())
-        w->problem(at, text)
+        w->say_wrong(at, text)
         return T_ERROR
     }
     let ready: bool = w->settle()
     let all: Mark = w.mark()
     var found: bool = ready && w->search()
-    if ready && !found && w.s.chain == 1 {
+    if ready && !found && w.s.chain == 1 && !w.s.wrong_sure {
         w->undo(all)
         w.s.wrong = ""
         w.s.chain = 2
@@ -546,7 +609,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         found = w->search()
     }
     var text: String = w.s.wrong.clone()
-    if ready && !found && w.s.numbers {
+    if ready && !found && w.s.numbers && !w.s.wrong_sure {
         // `(97..<123).map { Unicode.Scalar($0) }.filter { all.contains($0) }`: of `UInt8`
         let node_then: u32 = w.s.wrong_node
         w->undo(all)
@@ -568,7 +631,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         w->undo(all)
-        w->problem(at, w.in_words(at, text))
+        w->say_wrong(at, w.in_words(at, text))
         return T_ERROR
     }
     for i, to in best.binds {
@@ -611,6 +674,8 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         } else if n.what == Nt.Tied {
             w->problem(n.node, "ambiguous use of `init`")
             out = T_ERROR
+        } else if n.what == Nt.Pick && out != T_ERROR && !w.learning && w->nobody_says(n) {
+            out = T_ERROR
         }
     }
     let from: usize = w.log.len()
@@ -630,6 +695,31 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         }
     }
     return out
+}
+
+// `func made<T>() -> some View`: what is given says nothing of `T`, so nobody can say what it is.
+fn (w: mut Program)->nobody_says(n: Note) bool {
+    if !w.types.has(n.b, HAS_VAR) || !w.has_own_var(n.b) {
+        return false
+    }
+    let g: u32 = w->generics_of(n.a)
+    for i in 0..<usize(w.types.at(n.b).count) {
+        if w.has_own_var(w.types.part(n.b, i)) && i < w.generics[usize(g)].all.len() {
+            let name: String = w.name_of(w.decl(w.generics[usize(g)].all[i]).name).clone()
+            w->problem(n.node, "generic parameter `${name}` could not be inferred")
+            return true
+        }
+    }
+    return false
+}
+
+// What came of an expression that can't be made out
+fn (w: mut Program)->say_wrong(node: u32, text: String) {
+    let before: usize = w.problems.len()
+    w->problem(node, text)
+    if w.problems.len() > before {
+        w.problems[before].sure = w.s.wrong_sure
+    }
 }
 
 // Whether what the dictionaries of this expression have for keys can be one, and what its key paths
@@ -848,6 +938,8 @@ fn (w: mut Program)->check_inside(
         open: own open,
         builder: builder,
         nils: List<u32>.new(),
+        empties: List<u32>.new(),
+        apart: 0,
     }
     var given: u32 = result
     let n: Node = w.node(node)
@@ -882,6 +974,12 @@ fn (w: mut Program)->check_inside(
                         w->solve(x, f.found, inside)
                     }
                 }
+                for x in f.empties {
+                    let empty: u32 = w->solve(x, f.found, inside)
+                    if f.found == 0 {
+                        f.found = empty
+                    }
+                }
                 given = f.found
                 if given == 0 {
                     given = T_VOID
@@ -897,9 +995,11 @@ fn (w: mut Program)->check_inside(
     w->leave(own saved)
     var wrong = ""
     var wrong_node: u32 = 0
+    var wrong_sure = false
     if w.problems.len() > problems {
         wrong = w.problems[problems].text.clone()
         wrong_node = w.problems[problems].node
+        wrong_sure = w.problems[problems].sure
         w.problems->keep_first(problems)
     }
     let notes: List<Note> = mem::replace(mut w.log, own log)
@@ -909,9 +1009,11 @@ fn (w: mut Program)->check_inside(
             type: key_type,
             builder: builder,
             result: given,
+            apart: f.apart,
             notes: own notes,
             wrong: own wrong,
             wrong_node: wrong_node,
+            wrong_sure: wrong_sure,
             next: w.checked_at.get(key) ?? 0,
         },
     )
@@ -973,6 +1075,8 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
                 open: List<u32>.new(),
                 builder: 0,
                 nils: List<u32>.new(),
+                empties: List<u32>.new(),
+                apart: 0,
             }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
@@ -1092,6 +1196,8 @@ fn (w: mut Program)->main_statements(node: u32) {
         open: List<u32>.new(),
         builder: 0,
         nils: List<u32>.new(),
+        empties: List<u32>.new(),
+        apart: 0,
     }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
@@ -1165,6 +1271,9 @@ fn (w: mut Program)->declare_local(node: u32) u32 {
 
 // Checks one statement; the scope for what follows it.
 fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
+    if w->sinks(node) {
+        return scope
+    }
     let before: u32 = w.s.place
     w.s.place = w.node(node).at
     let out: u32 = w->statement_here(node, scope, mut f)
@@ -1197,10 +1306,16 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 // `init?` that gives nothing
                 return scope
             }
-            if f.result == 0 && f.found == 0 && w.node(n.a).kind == Nk.NilLiteral {
+            if f.result == 0 && f.found == 0 && f.partly == 0 {
                 // What the others give says of what.
-                f.nils->push(n.a)
-                return scope
+                if w.node(n.a).kind == Nk.NilLiteral {
+                    f.nils->push(n.a)
+                    return scope
+                }
+                if w.needs_goal(n.a) {
+                    f.empties->push(n.a)
+                    return scope
+                }
             }
             if f.result == 0 && w.node(n.a).kind == Nk.NilLiteral && w.unwrapped(f.found) == 0 {
                 f.found = w->optional(f.found)
@@ -1219,12 +1334,20 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 }
                 return scope
             }
+            // `return ("a", nil)` after one that gives a `(String, String?)`
+            if f.result == 0 && w.needs_goal(n.a) && f.found > T_VOID {
+                w->solve(n.a, f.found, scope)
+                return scope
+            }
             let type: u32 = w->solve(n.a, f.result, scope)
             if f.result == 0 {
                 if f.found == 0 {
                     f.found = type
-                } else {
+                } else if !w.names_differ_in(f.found, type) {
                     f.found = w->join(f.found, type)
+                    if f.apart == 0 && f.found != type && !w->may_go(type, f.found, NO_GENERICS) {
+                        f.apart = n.a
+                    }
                 }
             }
         }
@@ -1420,6 +1543,8 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                     // `if let x`
                     type = w->solve_name(node, pattern.a, at)
                     w->keep_name(node)
+                } else if wanted == 0 && w.is_implied(n.b) {
+                    type = w->solve_tested(n.b, at)
                 } else {
                     type = w->solve(n.b, wanted, at)
                 }
@@ -1547,7 +1672,13 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
             }
             text->append(" }")
             let range: [2]u32 = w.p->add(text)
+            let from: usize = w.p.tree.nodes.len()
             let block: u32 = w.p->file_at(range[0], range[1])
+            // It stands right behind the variable: what a function inside holds goes by that.
+            for k in from..<w.p.tree.nodes.len() {
+                w.p.tree.nodes[k].at = name.end
+                w.p.tree.nodes[k].end = name.end
+            }
             let read: Node = w.node(w.p.tree.item(w.node(block).a, 0))
             let shown: u32 = w.p.tree.item(read.a, 0)
             var atom: u32 = name.a
@@ -1663,7 +1794,8 @@ fn (w: mut Program)->binding(pattern: u32, type: u32, scope: u32, changes: u32) 
     return w->bind_names(pattern, type, scope, flags)
 }
 
-fn (w: Program).has_parts(type: u32, count: usize) bool {
+// Whether a type is a tuple of so many parts
+pub fn (w: Program).has_parts(type: u32, count: usize) bool {
     return w.types.kind(type) == Kd.Tuple && usize(w.types.at(type).count) == 2 * count
 }
 
@@ -2102,6 +2234,17 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
 
 // Checks what a function, an accessor or a variable's value says, and writes down what it finds.
 pub fn (w: mut Program)->check(decl: u32) {
+    w->surface()
+    let told: usize = w.problems.len()
+    w->check_one(decl)
+    if w.sunk != 0 {
+        // Nothing of what was said on the way is true.
+        w.problems->keep_first(told)
+        w->surface()
+    }
+}
+
+fn (w: mut Program)->check_one(decl: u32) {
     let d: Decl = w.decl(decl)
     match d.kind {
         Dk.Function, Dk.Init, Dk.Deinit => {
@@ -2125,6 +2268,7 @@ pub fn (w: mut Program)->check(decl: u32) {
                 w.throwing = w.typed_error(type)
                 let waits: bool = w.may_wait
                 w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
+                w.given = w.field(n.c, FN_PARAMETERS)
                 w->check_body(body, w->entry_scope(decl), result, builder)
                 w.may_wait = waits
                 w.throwing = 0
@@ -2169,6 +2313,14 @@ fn (w: mut Program)->begin_body(decl: u32) {
 
 // Writes what was found where the nodes are.
 fn (w: mut Program)->end_body() {
+    if w.sunk != 0 {
+        // What goes through it now would go as deep.
+        w.log->clear()
+        w.places->clear()
+        w.ways->clear()
+        w.switches->clear()
+        return
+    }
     if w.facts.len() < w.p.tree.nodes.len() {
         let count: usize = w.p.tree.nodes.len() - w.facts.len()
         w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
@@ -2359,6 +2511,9 @@ pub fn (w: mut Program)->self_scope(decl: u32) u32 {
     var flags: u32 = D_LET
     if (d.flags & D_MUTATING) != 0 || d.kind == Dk.Init {
         flags = D_SETTABLE
+    } else if (d.flags & D_LAZY) != 0 && !w.decl(w.type_around(d.parent)).kind.is_class() {
+        // `lazy var names = load()`, which may change what it is in
+        flags = D_SETTABLE
     }
     let made: u32 = w->local(d.node, W_SELF, type, flags | D_ARGUMENT, 15)
     w.entry_self = made
@@ -2378,6 +2533,8 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
             w->check_blocks(from, w.p.tree.nodes.len())
         }
     }
+    w->wrap_given(w.given, block, result != T_VOID && builder == 0)
+    w.given = 0
     var f = Frame{
         result: result,
         found: 0,
@@ -2385,6 +2542,8 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         open: List<u32>.new(),
         builder: builder,
         nils: List<u32>.new(),
+        empties: List<u32>.new(),
+        apart: 0,
     }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
@@ -2414,6 +2573,49 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
     w->keep_way(ENDS, block, result)
 }
 
+// `func f(@Wrapper(arguments) x: T)`: who calls gives a `T`, and the body begins with a variable of
+// that wrapper that hides what was given.
+fn (w: mut Program)->wrap_given(params: u32, block: u32, gives: bool) {
+    var out = List<u32>.new()
+    var b: Node = w.node(block)
+    b.end = b.at + 1
+    for i in 0..<w.p.tree.count(params) {
+        let n: Node = w.node(w.p.tree.item(params, i))
+        if n.c == 0 {
+            continue
+        }
+        let mods: u32 = w.field(n.c, PA_MODS)
+        if mods == 0 || !w.has_wrapper(mods) {
+            continue
+        }
+        // Builders have such names too.
+        let attribute: u32 = w.node(w.wrapper_of(mods)).a
+        let found: u32 = w->attribute_named(attribute, w.s.ctx, w.decl(w.s.ctx).file)
+        if found == 0 || w->member_named(found, W_WRAPPED_VALUE) == 0 {
+            continue
+        }
+        var name: u32 = n.b
+        if name == 0 {
+            name = n.a
+        }
+        let pattern: u32 = w->like(b, Nk.PatternName, name, 0)
+        let given: u32 = w->like(b, Nk.Name, name, 0)
+        let bind: u32 = w->like(b, Nk.Bind, pattern, given)
+        let binds: u32 = w.p.tree->list([bind])
+        out->push(w->like(b, Nk.Var, binds, mods))
+    }
+    if out.len() == 0 {
+        return
+    }
+    var items: List<u32> = w.p.tree.items(b.a).clone()
+    if gives && items.len() == 1 && w.node(items[0]).kind.is_value() {
+        // One expression is still what it gives.
+        items[0] = w->like(w.node(items[0]), Nk.Return, items[0], 0)
+    }
+    out->append(own items)
+    w.p.tree.nodes[usize(block)].a = w.p.tree->list(out)
+}
+
 fn (w: Program).has_return(list: u32) bool {
     var shape = Shape{
         count: 0,
@@ -2422,6 +2624,7 @@ fn (w: Program).has_return(list: u32) bool {
         throws: false,
         awaits: false,
         returns: false,
+        others: false,
     }
     w.scan_list(mut shape, list, true)
     return shape.returns

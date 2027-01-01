@@ -158,8 +158,6 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S) { own = .verbatim(String(s)) }
     public nonisolated init(_ k: LocalizedStringKey, tableName: String? = nil, bundle: Bundle? = nil, comment: StaticString? = nil) { var k = k; (k.table, k.bundle) = (tableName, bundle); own = .key(k) }
     @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource) { own = .key(LocalizedStringKey(r)) }
-    /// Out of the way of a literal, which is a key.
-    @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource) { own = .verbatim(String(localized: r)) }
     @_disfavoredOverload public nonisolated init(_ a: AttributedString) { own = .attributed(a) }
     public nonisolated init(_ i: Image) { own = .image(i) }
     public nonisolated init(_ d: Date, style: DateStyle) { own = .date(d, style) }
@@ -228,8 +226,7 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
     public nonisolated init(decorative r: ImageResource) { own = .named(r.name, r.bundle); silent = true }
     /// The picture of an app's catalogue that it names
     nonisolated var kept: UIImage? { if case .named(let n, let b) = own { Catalogue.of(b).picture(n, files: false) } else { nil } }
-    public nonisolated init(systemName: String) { own = .symbol(systemName) }
-    public nonisolated init(systemName: String, variableValue: Double?) { own = .symbol(systemName) }
+    nonisolated init(own o: Own) { own = o }
     public nonisolated init(_ c: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) { own = Self.turned(c, scale, orientation); self.label = label }
     public nonisolated init(decorative c: CGImage, scale: CGFloat, orientation: Orientation = .up) { own = Self.turned(c, scale, orientation); silent = true }
     private nonisolated static func turned(_ c: CGImage, _ scale: CGFloat, _ o: Orientation) -> Own {
@@ -238,17 +235,14 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
     }
     public nonisolated init(size: CGSize, label: Text? = nil, opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, renderer: @escaping (inout GraphicsContext) -> Void) { own = .drawn(size, renderer); self.label = label }
     public nonisolated static func == (a: Image, b: Image) -> Bool { guard a.looks.map({ $0.0 }) == b.looks.map({ $0.0 }), alikeAll(a.looks.map { $0.1 }, b.looks.map { $0.1 }) else { return false }; return switch (a.own, b.own) { case (.ui(let x), .ui(let y)): x === y; case (.named(let x, let b), .named(let y, let c)): x == y && b === c; case (.symbol(let x), .symbol(let y)): x == y; case (.pixels(let x, _), .pixels(let y, _)): x === y; default: false } }
-    private nonisolated func look(_ n: String, _ v: Any) -> Image { var i = self; i.looks.append((n, v)); return i }
+    nonisolated func look(_ n: String, _ v: Any) -> Image { var i = self; i.looks.append((n, v)); return i }
     public nonisolated func resizable(capInsets: EdgeInsets = EdgeInsets(), resizingMode: ResizingMode = .stretch) -> Image { look("resizable", (capInsets, resizingMode)) }
     public nonisolated func renderingMode(_ m: TemplateRenderingMode?) -> Image { look("renderingMode", m as Any) }
     /// As the row of tabs shows one: as large as it is.
     nonisolated var barred: Image { var i = self; i.looks.removeAll { $0.0 == "resizable" }; return i }
     public nonisolated func interpolation(_ i: Interpolation) -> Image { look("interpolation", i) }
     public nonisolated func antialiased(_ on: Bool) -> Image { look("antialiased", on) }
-    public nonisolated func symbolRenderingMode(_ m: SymbolRenderingMode?) -> Image { look("symbolRenderingMode", m as Any) }
 }
-public struct SymbolRenderingMode: Sendable { let own: Int; public static let monochrome = Self(own: 0), multicolor = Self(own: 1), hierarchical = Self(own: 2), palette = Self(own: 3) }
-public struct SymbolVariants: Hashable, Sendable { let own: Int; public static let none = Self(own: 0), circle = Self(own: 1), square = Self(own: 2), fill = Self(own: 3), slash = Self(own: 4) }
 
 public struct TextSelection: Equatable, Hashable, Sendable {
     public enum Indices: Equatable, Hashable, Sendable { case selection(Range<String.Index>), multiSelection(RangeSet<String.Index>); public func hash(into h: inout Hasher) { switch self { case .selection(let r): h.combine(r); case .multiSelection(let s): for r in s.ranges { h.combine(r) } } } }

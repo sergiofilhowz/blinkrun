@@ -9,6 +9,7 @@
 import c
 import std::math
 import std::ptr
+import text::coder
 
 pub const THAI: usize = 0
 pub const LAO: usize = 1
@@ -316,12 +317,12 @@ fn (t: mut Growing)->pattern(g: mut Guess, node: usize, depth: usize) {
         }
         let left: u32 = u32(depth - i)
         let like: [HEARD]u32 = [
-            mix(now * 16 + u32(i), u32(math::min(depth, 7)) * 4 + some),
-            mix(letters[i] * 128 + letters[i + 1], some * 16 + now),
-            mix(left * 4 + some, now * 16 + highest),
-            mix(letters[i + 1], now * 4 + some + 2000),
-            mix(before * 16 + after, now * 4 + some),
-            mix(u32(depth) * 4 + some, now * 16 + later),
+            coder::mix(now * 16 + u32(i), u32(math::min(depth, 7)) * 4 + some),
+            coder::mix(letters[i] * 128 + letters[i + 1], some * 16 + now),
+            coder::mix(left * 4 + some, now * 16 + highest),
+            coder::mix(letters[i + 1], now * 4 + some + 2000),
+            coder::mix(before * 16 + after, now * 4 + some),
+            coder::mix(u32(depth) * 4 + some, now * 16 + later),
         ]
         var digit: u32 = 0
         if g->answer(64 + usize((now * 3 + some) * 8 + math::min(left, 7)), like, 2) {
@@ -373,10 +374,10 @@ fn (t: mut Growing)->end(g: mut Guess, node: usize, depth: usize, like: []u32) {
     let all: [HEARD]u32 = [
         like[1],
         like[2],
-        mix(highest * 64 + (u32(depth) - place) * 8 + short, 1),
-        mix(u32(tail), 1),
-        mix(tail_ends * 8 + t.class_of(tail), math::min(long, 7)),
-        mix(like[0], tail_ends * 8 + long),
+        coder::mix(highest * 64 + (u32(depth) - place) * 8 + short, 1),
+        coder::mix(u32(tail), 1),
+        coder::mix(tail_ends * 8 + t.class_of(tail), math::min(long, 7)),
+        coder::mix(like[0], tail_ends * 8 + long),
     ]
     if g->answer(usize(short + 8 * math::min(highest, 7)), all, 1) {
         t.ends[node] = true
@@ -445,9 +446,9 @@ fn (g: mut Guess)->letter(
     far: usize,
     deep: u32,
 ) u8 {
-    let pair: u32 = mix(like[0], last)
-    let three: u32 = mix(like[1], last)
-    let after: u32 = mix(u32(tail), last)
+    let pair: u32 = coder::mix(like[0], last)
+    let three: u32 = coder::mix(like[1], last)
+    let after: u32 = coder::mix(u32(tail), last)
     var code: u32 = 1
     for length in 0..<16 {
         if length > 0 && l.order.len() > l.from[usize(length)] {
@@ -464,11 +465,11 @@ fn (g: mut Guess)->letter(
         let one: u32 = hint(near[0]->split(l, code, u32(length)), tail > 0)
         let two: u32 = hint(near[1]->split(l, code, u32(length)), far > 0)
         let all: [HEARD]u32 = [
-            mix(like[0], one),
+            coder::mix(like[0], one),
             pair,
             three,
             like[1],
-            mix(one * 8 + two, deep),
+            coder::mix(one * 8 + two, deep),
             after,
         ]
         code = (
@@ -519,7 +520,7 @@ pub fn (g: mut Guess)->unpack() List<u8> {
                 sign = u32(t.signs[at]) + 1
                 at = usize(t.parents[at])
             }
-            all = mix(all +% u32(i) + 1, sign)
+            all = coder::mix(all +% u32(i) + 1, sign)
             like[i] = all
         }
         if node > 0 {
@@ -549,12 +550,12 @@ pub fn (g: mut Guess)->unpack() List<u8> {
                 before = u32(last) + 300
             }
             let all_of_it: [HEARD]u32 = [
-                mix(like[0], before),
-                mix(like[1], before),
-                mix(left * 8 + so_far, ends),
-                mix(left * 8 + further, so_far * 32 + deep),
-                mix(u32(far), before),
-                mix(u32(math::min(depth, 7)), so_far * 2 + ends),
+                coder::mix(like[0], before),
+                coder::mix(like[1], before),
+                coder::mix(left * 8 + so_far, ends),
+                coder::mix(left * 8 + further, so_far * 32 + deep),
+                coder::mix(u32(far), before),
+                coder::mix(u32(math::min(depth, 7)), so_far * 2 + ends),
             ]
             if g->answer(600 + usize(so_far + 8 * ends + 16 * left), all_of_it, 20) {
                 break

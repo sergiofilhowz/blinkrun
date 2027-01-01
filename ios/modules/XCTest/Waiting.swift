@@ -51,7 +51,9 @@ open class XCTNSNotificationExpectation: XCTestExpectation, @unchecked Sendable 
     public let notificationName: Notification.Name, observedObject: Any?, notificationCenter: NotificationCenter
     open var handler: ((Notification) -> Bool)?
     private var token: (any NSObjectProtocol)?
-    public init(name: Notification.Name, object: Any? = nil, notificationCenter: NotificationCenter = .default) {
+    public convenience init(name: Notification.Name) { self.init(name: name, object: nil) }
+    public convenience init(name: Notification.Name, object: Any?) { self.init(name: name, object: object, notificationCenter: .default) }
+    public init(name: Notification.Name, object: Any?, notificationCenter: NotificationCenter) {
         (notificationName, observedObject, self.notificationCenter) = (name, object, notificationCenter)
         super.init(description: "Expect notification '\(name.rawValue)' from \(object.map { "\($0)" } ?? "any object")")
         token = notificationCenter.addObserver(forName: name, object: object, queue: nil) { [weak self] n in if let self, handler?(n) ?? true { meet() } }
@@ -86,6 +88,7 @@ open class XCTKVOExpectation: XCTestExpectation, @unchecked Sendable {
         (object as? NSObject)?.addObserver(eye, forKeyPath: keyPath, options: options, context: nil)
         if !isPlain { seen([:]) }
     }
+    public convenience init(keyPath: String, object: Any, expectedValue: Any?) { self.init(keyPath: keyPath, object: object, expectedValue: expectedValue, options: []) }
     public convenience init(keyPath: String, object: Any) { self.init(keyPath: keyPath, object: object, expectedValue: nil) }
     private func seen(_ c: [NSKeyValueChangeKey: Any]) {
         if let handler { if handler(observedObject, Dictionary(uniqueKeysWithValues: c.map { (AnyHashable($0.key.rawValue), $0.value) })) { meet() }; return }
@@ -139,7 +142,7 @@ extension XCTWaiterDelegate {
 }
 /// Waits, and tells its delegate what went wrong.
 open class XCTWaiter: NSObject, @unchecked Sendable {
-    public enum Result: Int, Sendable { case completed = 1, timedOut, incorrectOrder, invertedFulfillment, interrupted }
+    @_foreign("XCTWaiterResult") public enum Result: Int, Sendable { case completed = 1, timedOut, incorrectOrder, invertedFulfillment, interrupted }
     open private(set) var fulfilledExpectations: [XCTestExpectation] = []
     open weak var delegate: (any XCTWaiterDelegate)?
     /// Where a test waits, when it says so, and for how long
@@ -188,6 +191,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
         begin(all, timeout)
         defer { for e in all { e.end() } }
         while true {
+            if let pull = _DarwinNotes.pull, !Thread.isMainThread { await MainActor.run { pull() } }
             if let s = Self.state(all, order, late: end <= ProcessInfo.processInfo.systemUptime) { return s }
             try? await Task.sleep(for: .milliseconds(2))
         }
@@ -202,8 +206,14 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
         }
     }
     private func over(_ all: [XCTestExpectation], _ s: State) -> Result { fulfilledExpectations = all.filter(\.met).sorted { $0.turn < $1.turn }; return over(s) }
-    @discardableResult open func wait(for all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) -> Result { over(all, look(all, timeout, enforceOrder)) }
+    @discardableResult open func wait(for all: [XCTestExpectation]) -> Result { wait(for: all, timeout: .infinity, enforceOrder: false) }
+    @discardableResult open func wait(for all: [XCTestExpectation], timeout: TimeInterval) -> Result { wait(for: all, timeout: timeout, enforceOrder: false) }
+    @discardableResult open func wait(for all: [XCTestExpectation], enforceOrder: Bool) -> Result { wait(for: all, timeout: .infinity, enforceOrder: enforceOrder) }
+    @discardableResult open func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) -> Result { over(all, look(all, timeout, enforceOrder)) }
     @discardableResult open func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) async -> Result { over(all, await look(all, timeout, enforceOrder)) }
-    @discardableResult open class func wait(for all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) -> Result { XCTWaiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
+    @discardableResult open class func wait(for all: [XCTestExpectation]) -> Result { wait(for: all, timeout: .infinity, enforceOrder: false) }
+    @discardableResult open class func wait(for all: [XCTestExpectation], timeout: TimeInterval) -> Result { wait(for: all, timeout: timeout, enforceOrder: false) }
+    @discardableResult open class func wait(for all: [XCTestExpectation], enforceOrder: Bool) -> Result { wait(for: all, timeout: .infinity, enforceOrder: enforceOrder) }
+    @discardableResult open class func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) -> Result { XCTWaiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
     @discardableResult open class func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) async -> Result { await XCTWaiter().fulfillment(of: all, timeout: timeout, enforceOrder: enforceOrder) }
 }

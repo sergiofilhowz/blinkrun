@@ -30,6 +30,17 @@ fn (r: mut Runner)->see(low: u64, high: u64) Seen {
     return Seen{ type: type, at: slot }
 }
 
+// Where the value is that the `Any` at an address holds: in it, or in the object that it has.
+fn (r: mut Runner)->inside_any(at: u64) u64 {
+    let low: u64 = raw::get64(at)
+    let high: u64 = raw::get64(at + 8)
+    let type: u32 = r.m.info_types.get(high & ~u64(1)) ?? 0
+    if !r.m.is_class(type) && (high & 1) != 0 && !r.m->is_object_form(type) {
+        return low + u64(r.m->box_at(type))
+    }
+    return at
+}
+
 c fn reflect_kind(_: u64, high: u64) u64 {
     return u64(raw::get32((high & ~u64(1)) + 20))
 }
@@ -42,6 +53,14 @@ fn (r: mut Runner)->case_of(type: u32, at: u64) usize {
         return 0
     }
     let tag: u64 = read_as(l.tag.w, at + u64(l.tag.at))
+    if l.how == make::Ek.Tag && r.m.w.is_c_enum(r.m.w.types.at(type).a) {
+        for i in 0..<usize(l.fields) {
+            if read_number(l.tag.w, r.m.case_at(l, i).number) == tag {
+                return i
+            }
+        }
+        return 0
+    }
     if l.how != make::Ek.Niche {
         return usize(tag)
     }
@@ -62,10 +81,22 @@ fn read_as(w: u8, at: u64) u64 {
     }
 }
 
+// What `read_as` reads where a number is
+fn read_number(w: u8, number: i64) u64 {
+    let bits: u64 = u64.wrap(number)
+    let size: u32 = code::size_of(w)
+    if size == 8 {
+        return bits
+    }
+    return bits & ((u64(1) << u64(size * 8)) - 1)
+}
+
 struct Part {
     name: u32,
     type: u32,
     at: u64,
+    // The variable that it is, or 0
+    decl: u32,
 }
 
 fn (r: Runner).known_type(info: u64) u32 {
@@ -115,7 +146,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
             for i in 0..<usize(l.fields) {
                 let f: make::FieldAt = r.m.field_at(l, i)
                 let name: u32 = r.m.w.types.part(type, 2 * i)
-                out->push(Part{ name: name, type: f.type, at: at + u64(f.at) })
+                out->push(Part{ name: name, type: f.type, at: at + u64(f.at), decl: 0 })
             }
         }
         lang::Kd.Nominal => {
@@ -140,7 +171,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
                 if r.m.kind_of(held) == lang::Kd.Tuple && r.m.w.unwrapped(type) == 0 {
                     return r->parts_of(held, place, true)
                 }
-                out->push(Part{ name: r.case_label(one.decl), type: held, at: place })
+                out->push(Part{ name: r.case_label(one.decl), type: held, at: place, decl: 0 })
                 return out
             }
             var l: make::Layout = r.m->layout(type)
@@ -155,7 +186,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
                     continue
                 }
                 let name: u32 = r.m.w.decl(f.decl).name
-                out->push(Part{ name: name, type: f.type, at: at + u64(f.at) })
+                out->push(Part{ name: name, type: f.type, at: at + u64(f.at), decl: f.decl })
             }
         }
         _ => {}
@@ -202,7 +233,18 @@ fn (r: mut Runner)->reflect_label(low: u64, high: u64, i: i64) String {
         }
         return ""
     }
-    return r.m.w.name_of(name).clone()
+    // What a wrapper, an observed object or a `lazy var` keeps isn't the variable itself.
+    let decl: u32 = all[usize(i)].decl
+    var before: String = ""
+    if decl != 0 {
+        let flags: u32 = r.m.w.decl(decl).flags
+        if (flags & (lang::D_WRAPPED | lang::D_TRACKED)) != 0 {
+            before = "_"
+        } else if (flags & lang::D_LAZY) != 0 {
+            before = "$__lazy_storage_$_"
+        }
+    }
+    return "${before}${r.m.w.name_of(name)}"
 }
 
 fn (r: mut Runner)->reflect_case(low: u64, high: u64) String {
@@ -244,7 +286,7 @@ fn (r: mut Runner)->reflect_class(_: u64, high: u64, level: u64) u64 {
 // A part of a value as a value of any type, at `out`: a copy, whose objects the program then keeps.
 fn (r: mut Runner)->reflect_child(out: u64, low: u64, high: u64, i: i64) {
     let s: Seen = r->see(low, high)
-    var part = Part{ name: 0, type: s.type, at: s.at }
+    var part = Part{ name: 0, type: s.type, at: s.at, decl: 0 }
     if i >= 0 {
         part = r->parts_of(s.type, s.at, true)[usize(i)]
     } else {
@@ -280,8 +322,27 @@ fn (r: mut Runner)->put_any(out: u64, type: u32, at: u64) {
         }
         return
     }
-    if l.kind == make::Lk.Weak || l.kind == make::Lk.Unowned {
-        set_words(out, 0, r.m->info(lang::T_VOID))
+    if r.m.kind_of(type) == lang::Kd.Stored && r.m.w.types.part(type, 0) <= lang::STORED_UNSAFE {
+        // `weak`, `unowned`: the object as it is now, if it is still there
+        let slot: u64 = raw::here() + SHOWN + 160
+        let object: u64 = raw::get64(at)
+        var sure: bool = r.m.w.types.part(type, 0) == lang::STORED_UNSAFE
+        raw::set64(slot, 0)
+        raw::set64(slot + 8, 0)
+        if object != 0 && !sure {
+            let count: u32 = raw::get32(object + COUNT)
+            sure = count != 0 && (count < DYING - 0x10000000 || count > DYING + 0x10000000)
+        }
+        if sure {
+            raw::move_bytes(slot, at, u64(l.size))
+        }
+        r->put_any(out, r.m.w.types.at(type).a, slot)
+        return
+    }
+    if r.m.kind_of(type) == lang::Kd.Meta && r.m.kind_of(r.m.w.types.at(type).a) == lang::Kd.Any {
+        // An `Any.Type`: what it is the type of says which type it has itself.
+        let held: u64 = raw::get64(at)
+        set_words(out, held, r->meta_of(held))
         return
     }
     if r.m.is_class(type) || r.m.is_any_object(type) {
@@ -354,6 +415,10 @@ fn (r: mut Runner)->meta_cast(info: u64, to: u64) u64 {
         return info
     }
     if r.m.kind_of(wanted) == lang::Kd.Any {
+        if r.m.is_any_object(wanted) && !r.m.is_class(type) {
+            // Of the types of an `AnyObject`, only classes
+            return 0
+        }
         if r.m->holds(type, wanted) {
             return info
         }
@@ -384,7 +449,7 @@ fn (r: mut Runner)->meta_of(info: u64) u64 {
 
 // Puts the method of an object that has this name at `out`, as a function
 // `(AnyObject, Any?, Any?) -> Any?`: 0 a method, 1 reads a variable, 2 writes it, 3 a method that
-// is given one more. Whether there is one.
+// is given one more, 4 one that may throw. Whether there is one.
 fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 {
     let made: u64 = r->message_of(raw::get64(object), name, what)
     if made == 0 {
@@ -411,6 +476,9 @@ fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
             if what == 3 {
                 takes->push(any)
                 takes->push(0)
+            }
+            if what == 4 {
+                takes[1] = r.m.w->any_error()
             }
             let type: u32 = r.m.w->function(0, own takes)
             let id: u32 = r.m->instance(
@@ -453,7 +521,8 @@ fn (r: mut Runner)->message_holder(info: u64, name: String) u64 {
 // The class that is called so, as `Module.Outer.Inner` or by what its `@objc(…)` says: 0 for none.
 fn (r: mut Runner)->class_named(name: String) u64 {
     let decl: u32 = r.m.w->class_by_name(name)
-    if decl == 0 {
+    let g: u32 = r.m.w->generics_of(decl)
+    if decl == 0 || r.m.w.generics[usize(g)].all.len() > 0 {
         return 0
     }
     let type: u32 = r.m.w->own_type(decl)

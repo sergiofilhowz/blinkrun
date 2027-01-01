@@ -29,7 +29,7 @@ enum Satellites {
     nonisolated(unsafe) private static var hears = false, asks = false, next = 0
     /// Lasts only as long as the app is open
     nonisolated(unsafe) static var once = false
-    static func listen() { if !hears { hears = true; _Place.heard.append { each { $0.moved() }; ears.values.forEach { $0() } } } }
+    static func listen() { if !hears { hears = true; _WhereItIs.heard.append { each { $0.moved() }; ears.values.forEach { $0() } } } }
     static func each(_ f: (CLLocationManager) -> Void) { managers.removeAll { $0() == nil }; managers.forEach { $0().map(f) } }
     static func hear(_ f: @escaping () -> Void) -> Int { listen(); next += 1; ears[next] = f; return next }
 
@@ -46,9 +46,9 @@ enum Satellites {
         CLLocation(coordinate: CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), altitude: p[2], horizontalAccuracy: p[3], verticalAccuracy: p[4], course: p[5], courseAccuracy: p[6], speed: p[7], speedAccuracy: p[8], timestamp: t, sourceInfo: CLLocationSourceInformation(softwareSimulationState: true, andExternalAccessoryState: false))
     }
     /// Where it is, looked up now
-    static var location: CLLocation? { _Place.now.map { place($0, Date()) } }
+    static var location: CLLocation? { _WhereItIs.now.map { place($0, Date()) } }
     /// Where it was when it last knew
-    static var last: CLLocation? { _Place.last.map { place($0.place, $0.at) } }
+    static var last: CLLocation? { _WhereItIs.last.map { place($0.place, $0.at) } }
     private static func said(_ key: String) -> String? { (Bundle.main.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 } }
     /// The phone asks once. Without the app's own words for what it wants it an app is told on the console and nobody is asked.
     static func ask(always: Bool) {
@@ -95,7 +95,7 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     open var activityType = CLActivityType.other, distanceFilter = kCLDistanceFilterNone, desiredAccuracy = kCLLocationAccuracyBest, pausesLocationUpdatesAutomatically = false, allowsBackgroundLocationUpdates = false, showsBackgroundLocationIndicator = false
     open var headingFilter: CLLocationDegrees = 1, headingOrientation = CLDeviceOrientation.portrait
     open var heading: CLHeading? { nil }
-    open var location: CLLocation? { Satellites.mayKnow && _Place.now != nil ? Satellites.last : nil }
+    open var location: CLLocation? { Satellites.mayKnow && _WhereItIs.now != nil ? Satellites.last : nil }
     open var maximumRegionMonitoringDistance: CLLocationDistance { 2_128_000 }
 
     /// What is told comes later, after what the app is doing now.

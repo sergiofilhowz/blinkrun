@@ -84,7 +84,7 @@ final class LegalLabel: UILabel {
 }
 @MainActor @preconcurrency open class MKUserTrackingBarButtonItem: UIBarButtonItem {
     public init(mapView m: MKMapView?) { super.init(); mapView = m; customView = MKUserTrackingButton(mapView: m) }
-    public required init?(coder c: NSCoder) { super.init(coder: c) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
     open weak var mapView: MKMapView?
 }
 

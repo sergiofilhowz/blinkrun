@@ -93,7 +93,8 @@ public struct NumberStyling: Codable, Hashable, Sendable {
     private static let rules: [FloatingPointRoundingRule] = [.toNearestOrEven, .toNearestOrAwayFromZero, .up, .down, .towardZero, .awayFromZero]
     mutating func round(_ r: FloatingPointRoundingRule, _ s: Double?) { rule = NumberStyling.rules.firstIndex(of: r) ?? 0; step = s }
 
-    func text(_ from: NumberDigits) -> String {
+    /// `seen` hears which number it comes to be when it is rounded, and how many digits it has after the point.
+    func text(_ from: NumberDigits, seen: (Double, Int) -> Void = { _, _ in }) -> String {
         var d = from, layout = NumberLayout(), out: [UInt8] = []
         let l = locale.held, s = l.symbols
         guard d.kind == .finite else { return signed(d, Array((d.kind == .nan ? s[7] : s[6]).utf8), l) }
@@ -134,6 +135,7 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         } else { round(&d) }
         if let w = precision?.whole { layout.least = w.lowerBound; if w.upperBound < 999 { layout.mostWhole = w.upperBound } }
         layout.put(d, &out)
+        seen(d.decimal.doubleValue, max(d.fraction, layout.fraction))
         if notation == 1 { out += s[5].utf8; if wide < 0 { out += s[4].utf8 }; out += l.ownDigits(Array(String(abs(wide)).utf8)) }
         if let name {
             let form = l.form(name.split(separator: ";").map(String.init), d.decimal.doubleValue.magnitude, digits: d.fraction) ?? name, p = NumberPattern(form)
@@ -162,7 +164,8 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         return l.around(before, after, number, money: money)
     }
     /// The number that a text starts with; what comes after it is let be.
-    func read(_ said: String, lenient: Bool) -> (value: NumberReader.Value, minus: Bool)? {
+    func read(_ said: String, lenient: Bool) -> (value: NumberReader.Value, minus: Bool)? { reader(lenient: lenient, said).map { ($0.value, $0.minus) } }
+    func reader(lenient: Bool, _ said: String) -> (value: NumberReader.Value, minus: Bool, end: Int, count: Int)? {
         let l = locale.held, s = l.symbols, p = LocaleData.pattern(percent ? s[10] : code == nil ? s[9] : books ? s[12] : s[11]), g = LocaleData.groups(l)
         var r = NumberReader(s)
         r.lenient = lenient
@@ -170,14 +173,12 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         (r.first, r.second) = grouping ? g : (0, 0)
         if let code { let c = l.currency(code); r.money = presentation == 1 ? [c.narrow, code] : [c.symbol, code] }
         (r.before, r.after, r.minusBefore, r.minusAfter) = (p.prefix, p.suffix, p.minusPrefix ?? "-" + p.prefix, p.minusSuffix ?? p.suffix)
-        return r.read(said).map { ($0.value, $0.minus) }
+        return r.read(said)
     }
-    func double(_ s: String, lenient: Bool) -> Double? { read(s, lenient: lenient).map { let d = $0.value.double($0.minus); return scale == nil || scale == 0 ? d : d / scale! } }
-    func decimal(_ s: String, lenient: Bool) -> Decimal? {
-        guard var d = read(s, lenient: lenient).flatMap({ $0.value.decimal($0.minus) }) else { return Decimal(string: s, locale: locale) }
-        if let scale, scale != 0 { d /= NumberDigits(scale).decimal }
-        return d
-    }
+    func double(_ s: String, lenient: Bool) -> Double? { read(s, lenient: lenient).map { double($0.value, $0.minus) } }
+    func double(_ v: NumberReader.Value, _ minus: Bool) -> Double { let d = v.double(minus); return scale == nil || scale == 0 ? d : d / scale! }
+    func decimal(_ s: String, lenient: Bool) -> Decimal? { read(s, lenient: lenient).flatMap { decimal($0.value, $0.minus) } ?? Decimal(string: s, locale: locale) }
+    func decimal(_ v: NumberReader.Value, _ minus: Bool) -> Decimal? { v.decimal(minus).map { d in scale.map { $0 == 0 ? d : d / NumberDigits($0).decimal } ?? d } }
 }
 extension LocaleData {
     nonisolated(unsafe) private static var patterns: [String: NumberPattern] = [:]
@@ -295,6 +296,9 @@ public struct IntegerParseStrategy<Format: NumberStyled>: ParseStrategy where Fo
     public init(format: Format, lenient: Bool = true) { (formatStyle, self.lenient) = (format, lenient) }
     public func parse(_ s: String) throws -> Format.FormatInput {
         guard let (value, minus) = formatStyle.how.read(s, lenient: lenient) else { throw misread(s, formatStyle.how.text(NumberDigits(123))) }
+        return try self.value(value, minus)
+    }
+    func value(_ value: NumberReader.Value, _ minus: Bool) throws -> Format.FormatInput {
         let d = value.double(minus)
         if d.isNaN { return 0 }
         if let n = value.decimal(minus), abs(d) < 9.3e18 || Format.FormatInput(exactly: UInt64.max) != nil && d < 1.85e19 {

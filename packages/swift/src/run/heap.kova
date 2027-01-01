@@ -147,6 +147,14 @@ fn free_lists() u64 {
     return FREE
 }
 
+// ---- who is told of objects ----
+
+// The function at `who` is told of each object that ends with something tied to it.
+c fn rt_at_ends(who: u64) u64 {
+    set_kept(AT_ENDS, who)
+    return 0
+}
+
 // ---- who is told of blocks ----
 
 // The function whose address is at `place`, if one is there, is told from now on of each block that
@@ -485,6 +493,17 @@ fn (b: mut Builder)->give_up(object: u32) {
     b.c->jump(done)
     b.c->put(known)
     b.c->store(code::AS_U32, object, i64(COUNT), b.c->number(0))
+    let tied: u32 = b.c->label()
+    let last: u32 = b.c->label()
+    let bit: u32 = b.c->operate(code::Op.Shr, code::AS_64, weak, b.c->number(TIED), 0)
+    b.c->branch_number(code::EQUAL, bit, 0, done, tied)
+    b.c->put(tied)
+    let who: u32 = b.c->load(code::AS_64, b.c->number(i64(raw::here() + AT_ENDS)), 0)
+    b->call_to(who, [object])
+    let left: u32 = b.c->load(code::AS_U32, object, i64(WEAK))
+    b.c->branch_number(code::EQUAL, left, 0, last, done)
+    b.c->put(last)
+    b->put_block(object)
     b.c->jump(done)
     b.c->put(done)
 }

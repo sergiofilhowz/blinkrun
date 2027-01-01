@@ -699,7 +699,7 @@ pub fn (m: mut Maker)->when_case(v: Val, i: usize, yes: u32, no: u32) {
     m->nest()
     let tag: u32 = m->tag_of(v, l)
     if l.how != Ek.Niche {
-        m.c->branch_number(code::EQUAL, tag, i64(i), yes, no)
+        m.c->branch_number(code::EQUAL, tag, m.case_at(l, i).number, yes, no)
         return
     }
     let one: CaseAt = m.case_at(l, i)
@@ -754,7 +754,7 @@ pub fn (m: mut Maker)->put_case(to: Val, l: Layout, i: usize, held: Val) {
             m.c->store(l.tag.w, to.base, to.at + i64(l.tag.at), m.c->number(i64(one.order)))
         }
     } else if l.how != Ek.None {
-        m.c->store(l.tag.w, to.base, to.at + i64(l.tag.at), m.c->number(i64(i)))
+        m.c->store(l.tag.w, to.base, to.at + i64(l.tag.at), m.c->number(one.number))
     }
 }
 
@@ -762,7 +762,7 @@ fn (m: mut Maker)->case_in_words(type: u32, l: Layout, i: usize, held: Val) Val 
     var list = List<u32>.new()
     let one: CaseAt = m.case_at(l, i)
     if l.how == Ek.Tag {
-        list->push(m.c->number(i64(i)))
+        list->push(m.c->number(one.number))
         return Val.words(type, list)
     }
     let inner: Val = m->loaded(m->take(held))
@@ -806,7 +806,7 @@ fn (m: mut Maker)->case_in_words(type: u32, l: Layout, i: usize, held: Val) Val 
             list[usize(l.tag_leaf)] = m.c->number(i64(one.order))
         }
     } else if l.how != Ek.None {
-        list[usize(l.tag_leaf)] = m.c->number(i64(i))
+        list[usize(l.tag_leaf)] = m.c->number(one.number)
     }
     return m->owed(Val.words(type, list))
 }
@@ -824,6 +824,25 @@ pub fn (m: mut Maker)->some(v: Val) Val {
 
 pub fn (m: mut Maker)->nil(type: u32) Val {
     return m->make_case(type, CASE_NONE, Val.nothing(lang::T_VOID))
+}
+
+// What a variable without a first value has: `nil`, or a tuple of those; nothing if it has none.
+pub fn (m: mut Maker)->first_nil(type: u32) ?Val {
+    if m.w.unwrapped(type) != 0 {
+        return m->nil(type)
+    }
+    if m.kind_of(type) != lang::Kd.Tuple || type == lang::T_VOID {
+        return null
+    }
+    var parts = List<Val>.new()
+    for i in 0..<(usize(m.w.types.at(type).count) / 2) {
+        let one: ?Val = m->first_nil(m.w.types.part(type, 2 * i + 1))
+        if one == null {
+            return null
+        }
+        parts->push(one)
+    }
+    return m->join(type, parts)
 }
 
 // What is in an optional that is known to have something.

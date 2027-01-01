@@ -136,6 +136,7 @@ extension UIEditMenuInteractionDelegate {
     public private(set) var open: UIMenu?
     public init(delegate: (any UIEditMenuInteractionDelegate)?) { self.delegate = delegate; super.init() }
     public func presentEditMenu(with c: UIEditMenuConfiguration) {
+        config = c
         open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: [])
         guard let open, let view, !open.children.isEmpty else { return }
         let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null
@@ -149,8 +150,9 @@ extension UIEditMenuInteractionDelegate {
     }
     private final class After: NSObject, UIEditMenuInteractionAnimating { var all: [() -> Void] = []; func addCompletion(_ c: @escaping () -> Void) { all.append(c) }; func addAnimations(_ a: @escaping () -> Void) { a() } }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }
-    public func reloadVisibleMenu() {}
-    public func updateVisibleMenuPosition(animated: Bool) {}
+    private var config: UIEditMenuConfiguration?
+    public func reloadVisibleMenu() { if let config, open != nil { presentEditMenu(with: config) } }
+    public func updateVisibleMenuPosition(animated: Bool) { reloadVisibleMenu() }
     public func location(in v: UIView?) -> CGPoint { .zero }
 }
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
@@ -196,7 +198,11 @@ extension UIContextMenuInteractionDelegate {
             } }
         }
     }
-    public func dismissMenu() { Menus.close() }
+    public func dismissMenu() { if isOurs { Menus.close() } }
+    /// Whether the menu that is open is of this interaction.
+    private var isOurs: Bool { view != nil && Menus.now?.who === view }
+    /// Another menu takes the place of the one that is open, or none does.
+    public func updateVisibleMenu(_ f: (UIMenu) -> UIMenu) { if isOurs { Menus.now?.changes(f) } }
 }
 
 extension UIFocusSystem { public nonisolated static let didUpdateNotification = Notification.Name("UIFocusDidUpdateNotification"), movementDidFailNotification = Notification.Name("UIFocusMovementDidFailNotification") }

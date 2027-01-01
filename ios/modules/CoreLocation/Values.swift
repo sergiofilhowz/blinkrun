@@ -42,7 +42,15 @@ public struct CLError: _BridgedStoredNSError, @unchecked Sendable {
     public static let geocodeFoundNoResult = Code.geocodeFoundNoResult, geocodeFoundPartialResult = Code.geocodeFoundPartialResult, geocodeCanceled = Code.geocodeCanceled, rangingUnavailable = Code.rangingUnavailable, rangingFailure = Code.rangingFailure, promptDeclined = Code.promptDeclined, historicalLocationError = Code.historicalLocationError
 }
 
-public final class CLFloor: NSObject, NSCopying, @unchecked Sendable { public let level: Int; init(_ n: Int) { level = n }; public func copy(with: NSZone? = nil) -> Any { self } }
+/// Tests make floors and visits of their own, as subclasses.
+open class CLFloor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    open private(set) var level = 0
+    public override init() {}
+    public required init?(coder c: NSCoder) { level = c.decodeInteger(forKey: "level") }
+    open func encode(with c: NSCoder) { c.encode(level, forKey: "level") }
+    open class var supportsSecureCoding: Bool { true }
+    public func copy(with: NSZone? = nil) -> Any { self }
+}
 public final class CLLocationSourceInformation: NSObject, NSCopying, @unchecked Sendable {
     public let isSimulatedBySoftware: Bool, isProducedByAccessory: Bool
     public init(softwareSimulationState s: Bool, andExternalAccessoryState a: Bool) { (isSimulatedBySoftware, isProducedByAccessory) = (s, a) }

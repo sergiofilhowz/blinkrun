@@ -119,7 +119,7 @@ final class AskedPiece: UIAccessibilityElement {
         case let f as UITextField where f.isSecureTextEntry: (t.placeholder, t.hasFocus, t.label) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder, ""); t.value = (f.text ?? "").isEmpty ? nil : String(repeating: "•", count: f.text!.count)
         case is UISearchTextField: break
         case let f as UITextField: (t.placeholder, t.hasFocus) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder); if (f.text ?? "").isEmpty { t.value = nil }; if t.label == t.placeholder || t.label == f.text { t.label = "" }
-        case let i as UIImageView: if let n = i.image?.symbolName { if t.identifier.isEmpty { t.identifier = n }; if t.label.isEmpty { t.label = SymbolWords.low(n) } } else if t.identifier.isEmpty, let n = i.image?.named { t.identifier = n.name }
+        case let i as UIImageView: if let n = i.image?.symbolName { if t.identifier.isEmpty { t.identifier = Symbol(n).title }; if t.label.isEmpty { t.label = SymbolWords.low(n) } } else if t.identifier.isEmpty, let n = i.image?.named { t.identifier = n.name }
         case let a as UITextView: t.hasFocus = a.isFirstResponder; if a.isField { if a.text.isEmpty { t.placeholder = t.label }; t.label = "" } else if t.label == a.text { t.label = "" }; if t.value == nil, !a.text.isEmpty { t.value = a.text }
         case let l as UITableView: if t.label.isEmpty, l.isBare { t.label = "Empty list" }
         default: break
@@ -130,7 +130,7 @@ final class AskedPiece: UIAccessibilityElement {
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || o is UIButton && enabled) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
-        if part?.byPlace == true { sort(&t.kids); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
+        if part?.byPlace == true { sort(&t.kids, line: t.kind == .navigationBar ? 21 : 8); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
         if let s = view as? UIScrollView { t.bars(s) }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
@@ -138,8 +138,8 @@ final class AskedPiece: UIAccessibilityElement {
     }
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other.
-    private static func sort(_ all: inout [Thing]) {
-        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.34 : a.frame.minX < b.frame.minX - 0.34 : a.frame.minY < b.frame.minY }
+    private static func sort(_ all: inout [Thing], line: CGFloat) {
+        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < line ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.34 : a.frame.minX < b.frame.minX - 0.34 : a.frame.minY < b.frame.minY }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {

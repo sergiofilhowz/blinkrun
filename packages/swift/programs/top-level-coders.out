@@ -1,0 +1,9 @@
+{"a":3} P(a: 3) P(a: 4)
+P(a: 3)
+failed true
+{"a":5}
+finished
+2
+4
+failure(Swift.CancellationError())
+exit 0

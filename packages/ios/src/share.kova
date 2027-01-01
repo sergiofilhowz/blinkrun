@@ -1,0 +1,103 @@
+import ios::workers
+import std
+import std::math
+
+// Who has nothing to do takes tests from who still has many: how long those of a class take isn't
+// known the first time, and a class whose tests wait for seconds would keep one process busy long
+// after all others are done.
+
+// Nobody is begun for less than so many seconds of tests.
+const WORTH: f64 = 0.2
+
+// How long a test will take, as far as anybody knows: as the last time, or as those that its worker
+// has done, or is doing.
+fn (round: Round).guess(at: usize, which: usize, now: std::Instant) f64 {
+    let known: ?f64 = round.past.get(round.cases[which].name)
+    if known != null {
+        return known
+    }
+    let one: Running = round.running[at]
+    var long: f64 = 0.01
+    if one.on != null {
+        long = math::max(long, seconds(now - one.since))
+    }
+    if one.done > 0 {
+        long = math::max(long, one.spent / f64(one.done))
+    }
+    return long
+}
+
+// For one who has nothing to do: the last half of what that one has left who has the most, or null.
+// What a class takes isn't known the first time, and may be another thing the next time.
+fn (round: mut Round)->share(now: std::Instant) ?Job {
+    var from: ?usize = null
+    var most: f64 = WORTH
+    for at, one in round.running {
+        // Those that open the app stay together, and so do those who can't be asked any more.
+        if !one.begun || one.whose.drives || one.turns == 0 || one.late {
+            continue
+        }
+        if one.left.len() == 0 || round.cases[one.left[0]].apart {
+            continue
+        }
+        var long: f64 = 0
+        for which in one.left {
+            long += round.guess(at, which, now)
+        }
+        if long >= most {
+            from = at
+            most = long
+        }
+    }
+    if from == null {
+        return null
+    }
+    var job = Job{ tests: List<usize>.new(), seconds: 0, again: true }
+    // From the last one of its class on: it comes to that last.
+    var order: List<usize> = round.running[from].left.clone()
+    order->sort()
+    for k in 0..<order.len() {
+        let which: usize = order[order.len() - 1 - k]
+        if job.seconds >= most / 2 {
+            break
+        }
+        // One that a class has more than once stays where it is.
+        let turn: ?usize = round.running[from].turn_of(which)
+        if turn == null || !workers::take(round.running[from].turns + u64(turn) * 4) {
+            continue
+        }
+        let place: ?usize = round.running[from].left.index_of(which)
+        if place != null {
+            round.running[from].left->remove_at(place)
+        }
+        job.seconds += round.guess(from, which, now)
+        job.tests->insert_at(0, which)
+    }
+    if job.tests.len() == 0 {
+        return null
+    }
+    return job
+}
+
+// Which of those that it was given a test is, if it has it once
+fn (one: Running).turn_of(which: usize) ?usize {
+    var found: ?usize = null
+    for i, k in one.tests {
+        if k == which {
+            if found != null {
+                return null
+            }
+            found = i
+        }
+    }
+    var count: usize = 0
+    for k in one.left {
+        if k == which {
+            count += 1
+        }
+    }
+    if count != 1 {
+        return null
+    }
+    return found
+}

@@ -15,20 +15,32 @@ static const uint8_t trees[] = {
 #embed "trees.bin"
 };
 
+static const uint8_t words[] = {
+#embed "words.bin"
+};
+
+static const uint8_t names[] = {
+#embed "names.bin"
+};
+
+static const uint8_t orders[] = {
+#embed "orders.bin"
+};
+
 const uint8_t *text_table(uint32_t which, size_t *length) {
-  static const struct { const uint8_t *at; size_t length; } all[] = {{zones, sizeof zones}, {locales, sizeof locales}, {trees, sizeof trees}};
+  static const struct { const uint8_t *at; size_t length; } all[] = {{zones, sizeof zones}, {locales, sizeof locales}, {trees, sizeof trees}, {words, sizeof words}, {names, sizeof names}, {orders, sizeof orders}};
   if (which >= sizeof all / sizeof *all) return 0;
   *length = all[which].length;
   return all[which].at;
 }
 
-static uint8_t *kept[TEXT_KEPT];
+uint8_t *text_kept_all[TEXT_KEPT];
 
-const uint8_t *text_kept(uint32_t which) { return which < TEXT_KEPT ? __atomic_load_n(&kept[which], __ATOMIC_ACQUIRE) : 0; }
+const uint8_t *text_kept(uint32_t which) { return which < TEXT_KEPT ? __atomic_load_n(&text_kept_all[which], __ATOMIC_ACQUIRE) : 0; }
 
 void text_keep(uint32_t which, const uint8_t *bytes, size_t length) {
   uint8_t *none = 0, *own = which < TEXT_KEPT ? malloc(length) : 0;
   if (!own) return;
   memcpy(own, bytes, length);
-  if (!__atomic_compare_exchange_n(&kept[which], &none, own, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) free(own);
+  if (!__atomic_compare_exchange_n(&text_kept_all[which], &none, own, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) free(own);
 }

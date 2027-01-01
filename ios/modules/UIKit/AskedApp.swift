@@ -25,9 +25,11 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
     private static var file: Int32 = -1, heard: [UInt8] = [], fingers: [Int: Finger] = [:], taps: [(time: Double, at: CGPoint, count: Int)] = []
     /// What the last look at the app found, by number
     private static var seen: [Thing] = []
-    /// Who waits for the app to be at rest: since when, and the last time that something moved
-    private static var waits: (since: Double, moved: Double)?
-    private static var shown: DisplayList?
+    /// Since when somebody waits for the app to be at rest, or until when for the screen to come to rest as another one
+    private static var waits: Double?, stirs: Double?
+    /// The last time that something moved or was done to the app
+    private static var moved = 0.0
+    private static var shown: DisplayList?, due = 0.0, isWoken = false, looks = false
 
     static func go(_ path: String) -> Never {
         file = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -36,25 +38,29 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         let ears = DispatchSource.makeReadSource(fileDescriptor: file, queue: .main)
         ears.setEventHandler { MainActor.assumeIsolated { hear() } }
         ears.resume()
-        var due = 0.0
-        while true {
-            let now = CACurrentMediaTime()
-            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: max(0, due - now)))
-            guard CACurrentMediaTime() >= due else { continue }
-            due = CACurrentMediaTime() + 1 / 60
-            turn()
-        }
+        let eye = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_000) { _, _ in MainActor.assumeIsolated { look() } }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), eye, .commonModes)
+        while true { RunLoop.main.run(until: .distantFuture) }
     }
-    /// A picture of the screen is asked of it as if it were to be seen: that is when things are laid out, and go on.
-    private static func turn() {
+    /// A picture of the screen is asked of it as if it were to be seen: that is when things are laid out, and go on. As for who looks
+    /// at an app (`OpenApp.live`), that is once the loop has done something, and while anything moves.
+    private static func look() {
+        guard !looks else { return }
+        let now = CACurrentMediaTime()
+        guard now >= due else { return wake(due - now) }
+        looks = true
+        defer { looks = false }
         Frame.moves = false
-        let list = UIScreen.main.list(scale: 1), now = CACurrentMediaTime(), same = shown.map { list.isSame(as: $0) } ?? false
-        shown = list
-        guard let w = waits else { return }
-        if Frame.moves || !same { waits!.moved = now }
+        let list = UIScreen.main.list(scale: 1), same = shown.map { list.isSame(as: $0) } ?? false
+        (shown, due) = (list, CACurrentMediaTime() + 1 / 60)
+        if Frame.moves || !same { moved = now }
         // Something may go round for ever.
-        if now - waits!.moved >= 0.05 || now - w.since >= 3 { waits = nil; answer("1") }
+        if let w = waits, now - moved >= 0.05 || now - w >= 3 { waits = nil; answer("1") }
+        // What goes on and on isn't worth a look each time.
+        if let s = stirs, !same && !Frame.moves || now >= s { stirs = nil; answer("1") }
+        if Frame.moves || waits != nil || stirs != nil { wake(1 / 60) }
     }
+    private static func wake(_ seconds: Double) { if !isWoken { isWoken = true; Frame.after(seconds) { isWoken = false } } }
     private static func send(_ bytes: [UInt8]) {
         var at = 0
         while at < bytes.count {
@@ -80,10 +86,13 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             obey(text)
         }
     }
+    /// What only asks, and does nothing to the app
+    private static let asks: Set = ["see", "rest", "stir", "state", "hit", "over", "part", "picture", "noted", "signposts"]
     private static func obey(_ line: String) {
         let cut = line.firstIndex(of: " ") ?? line.endIndex, word = line[..<cut], rest = String(line[cut...].dropFirst())
         let n = rest.split(separator: " ").map { Double($0) ?? 0 }
         func one() -> Thing? { n.first.flatMap { Int($0) < seen.count ? seen[Int($0)] : nil } }
+        if !asks.contains(String(word)) { moved = CACurrentMediaTime() }
         switch word {
         case "see":
             let root = rest == "board" ? Thing.board() : Thing.app()
@@ -91,7 +100,8 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             var out: [UInt8] = []
             root.write(0, &out, &seen)
             return answer(out)
-        case "rest": waits = (CACurrentMediaTime(), CACurrentMediaTime()); return
+        case "rest": waits = CACurrentMediaTime(); return
+        case "stir": stirs = CACurrentMediaTime() + n[0]; return
         case "state": return answer("\(UIApplication.shared.applicationState.rawValue)")
         case "hit": if let p = one()?.hit() { return answer("\(Double(p.x)) \(Double(p.y))") }
         case "over": return answer(one()?.over ?? "")
@@ -132,7 +142,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         case "home": UIApplication.shared.go(away: true)
         case "back": UIApplication.shared.go(away: false)
         case "look": UIScreen.main.style = rest == "dark" ? .dark : .light
-        case "place": _Place.say(rest)
+        case "place": _WhereItIs.say(rest)
         case "turn": if let o = UIDeviceOrientation(rawValue: Int(n.first ?? 1)) { Turning.hold(o) }
         case "open": if let u = URL(string: rest) { UIApplication.shared.take(u) }
         default: break

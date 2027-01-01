@@ -11,9 +11,17 @@ public final class NSFileCoordinator: NSObject {
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let forDeleting = Self(rawValue: 1), forMoving = Self(rawValue: 2), forMerging = Self(rawValue: 4), forReplacing = Self(rawValue: 8)
     }
+    public let filePresenter: (any NSFilePresenter)?
+    public init(filePresenter: (any NSFilePresenter)? = nil) { self.filePresenter = filePresenter }
     /// No other process shares the files of an app here: the reading goes ahead at once.
     public func coordinate(readingItemAt url: URL, options: ReadingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor read: (URL) -> Void) { read(url) }
     public func coordinate(writingItemAt url: URL, options: WritingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor write: (URL) -> Void) { write(url) }
+}
+
+/// Who hears of what others do to a file: here nobody does.
+public protocol NSFilePresenter: NSObjectProtocol {
+    var presentedItemURL: URL? { get }
+    var presentedItemOperationQueue: OperationQueue { get }
 }
 
 /// What an app offers and takes when it copies, drags or opens.
@@ -96,7 +104,7 @@ public class NSItemProvider: NSObject, @unchecked Sendable {
         }
     }
 }
-public enum NSItemProviderRepresentationVisibility: Int, Sendable { case all, team = 1, group, ownProcess }
+@_foreign public enum NSItemProviderRepresentationVisibility: Int, Sendable { case all, team = 1, group, ownProcess }
 
 /// What somebody is doing in an app, for it to be taken up again. There's no other device here that could take it up.
 open class NSUserActivity: NSObject, @unchecked Sendable {

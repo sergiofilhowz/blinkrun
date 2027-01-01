@@ -86,6 +86,7 @@ extension BoardCoder {
     func read(_ c: UINavigationController) {
         if let b = at.bool("navigationBarHidden") { c.isNavigationBarHidden = b }
         if let b = at.bool("toolbarHidden") { c.isToolbarHidden = b }
+        if let b = at.bool("hidesBarsOnTap") { c.hidesBarsOnTap = b }
         if let b = at.kid("navigationBar"), let o = object(b) as? UINavigationBar { c.navigationBar = o }
         if let b = at.kid("toolbar"), let o = object(b) as? UIToolbar { c.toolbar = o }
     }

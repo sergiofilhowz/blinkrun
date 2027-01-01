@@ -4,6 +4,17 @@ open class UnitConverterLinear: UnitConverter, @unchecked Sendable {
     public init(coefficient: Double, constant: Double = 0) { (self.coefficient, self.constant) = (coefficient, constant) }
     open override func baseUnitValue(fromValue v: Double) -> Double { v * coefficient + constant }
     open override func value(fromBaseUnitValue v: Double) -> Double { (v - constant) / coefficient }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? UnitConverterLinear).map { $0.coefficient == coefficient && $0.constant == constant } ?? false }
+    open override var hash: Int { coefficient.hashValue ^ constant.hashValue }
+}
+/// Miles for a gallon are fewer the more litres it takes.
+final class UnitConverterReciprocal: UnitConverter, @unchecked Sendable {
+    private let of: Double
+    init(_ k: Double) { of = k }
+    override func baseUnitValue(fromValue v: Double) -> Double { of / v }
+    override func value(fromBaseUnitValue v: Double) -> Double { of / v }
+    override func isEqual(_ o: Any?) -> Bool { (o as? UnitConverterReciprocal)?.of == of }
+    override var hash: Int { of.hashValue }
 }
 open class Unit: NSObject, NSCopying, @unchecked Sendable {
     public let symbol: String
@@ -14,35 +25,14 @@ open class Unit: NSObject, NSCopying, @unchecked Sendable {
 }
 open class Dimension: Unit, @unchecked Sendable {
     public let converter: UnitConverter
+    /// What the lines of a language call it.
+    private(set) var name: String?
     public required init(symbol: String, converter: UnitConverter) { self.converter = converter; super.init(symbol: symbol) }
     public required init(symbol: String) { converter = UnitConverterLinear(coefficient: 1); super.init(symbol: symbol) }
-    open class func baseUnit() -> Self { unready("the base unit of \(self)") }
-    static func of(_ s: String, _ k: Double, _ c: Double = 0) -> Self { Self(symbol: s, converter: UnitConverterLinear(coefficient: k, constant: c)) }
-}
-open class UnitLength: Dimension, @unchecked Sendable {
-    open override class func baseUnit() -> Self { of("m", 1) }
-    public static var kilometers: UnitLength { of("km", 1000) }; public static var meters: UnitLength { of("m", 1) }; public static var centimeters: UnitLength { of("cm", 0.01) }; public static var millimeters: UnitLength { of("mm", 0.001) }
-    public static var inches: UnitLength { of("in", 0.0254) }; public static var feet: UnitLength { of("ft", 0.3048) }; public static var yards: UnitLength { of("yd", 0.9144) }; public static var miles: UnitLength { of("mi", 1609.344) }
-}
-open class UnitMass: Dimension, @unchecked Sendable {
-    open override class func baseUnit() -> Self { of("kg", 1) }
-    public static var kilograms: UnitMass { of("kg", 1) }; public static var grams: UnitMass { of("g", 0.001) }; public static var milligrams: UnitMass { of("mg", 0.000001) }; public static var pounds: UnitMass { of("lb", 0.453592) }; public static var ounces: UnitMass { of("oz", 0.0283495) }
-}
-open class UnitDuration: Dimension, @unchecked Sendable {
-    open override class func baseUnit() -> Self { of("s", 1) }
-    public static var hours: UnitDuration { of("hr", 3600) }; public static var minutes: UnitDuration { of("min", 60) }; public static var seconds: UnitDuration { of("s", 1) }; public static var milliseconds: UnitDuration { of("ms", 0.001) }
-}
-open class UnitTemperature: Dimension, @unchecked Sendable {
-    open override class func baseUnit() -> Self { of("K", 1) }
-    public static var kelvin: UnitTemperature { of("K", 1) }; public static var celsius: UnitTemperature { of("°C", 1, 273.15) }; public static var fahrenheit: UnitTemperature { of("°F", 0.55555555555556, 255.37222222222427) }
-}
-open class UnitAngle: Dimension, @unchecked Sendable {
-    open override class func baseUnit() -> Self { of("°", 1) }
-    public static var degrees: UnitAngle { of("°", 1) }; public static var radians: UnitAngle { of("rad", 180 / .pi) }
-}
-open class UnitInformationStorage: Dimension, @unchecked Sendable {
-    open override class func baseUnit() -> Self { of("bit", 1) }
-    public static var bits: UnitInformationStorage { of("bit", 1) }; public static var bytes: UnitInformationStorage { of("B", 8) }; public static var kilobytes: UnitInformationStorage { of("kB", 8000) }; public static var megabytes: UnitInformationStorage { of("MB", 8e6) }; public static var gigabytes: UnitInformationStorage { of("GB", 8e9) }
+    open class func baseUnit() -> Self { fatalError("*** You must override baseUnit in your class \(self) to define its base unit.") }
+    static func of(_ s: String, _ k: Double, _ name: String?, plus c: Double = 0) -> Self { let u = Self(symbol: s, converter: UnitConverterLinear(coefficient: k, constant: c)); u.name = name; return u }
+    static func turned(_ s: String, _ k: Double, _ name: String?) -> Self { let u = Self(symbol: s, converter: UnitConverterReciprocal(k)); u.name = name; return u }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? Dimension).map { $0 === self || type(of: $0) == type(of: self) && $0.symbol == symbol && $0.converter.isEqual(converter) } ?? false }
 }
 public struct Measurement<UnitType: Unit>: Comparable, Hashable, @unchecked Sendable, CustomStringConvertible {
     public let unit: UnitType
@@ -56,10 +46,63 @@ public struct Measurement<UnitType: Unit>: Comparable, Hashable, @unchecked Send
     public static func * (a: Self, k: Double) -> Self { Self(value: a.value * k, unit: a.unit) }
     public static func * (k: Double, a: Self) -> Self { a * k }
     public static func / (a: Self, k: Double) -> Self { Self(value: a.value / k, unit: a.unit) }
+    public static func / (k: Double, a: Self) -> Self { Self(value: k / a.value, unit: a.unit) }
 }
 extension Measurement where UnitType: Dimension {
     public func converted(to u: UnitType) -> Self { u.isEqual(unit) ? self : Self(value: u.converter.value(fromBaseUnitValue: unit.converter.baseUnitValue(fromValue: value)), unit: u) }
     public mutating func convert(to u: UnitType) { self = converted(to: u) }
     public static func + (a: Self, b: Self) -> Self { a.unit.isEqual(b.unit) ? Self(value: a.value + b.value, unit: a.unit) : { let u = UnitType.baseUnit(); return Self(value: a.converted(to: u).value + b.converted(to: u).value, unit: u) }() }
     public static func - (a: Self, b: Self) -> Self { a + b * -1 }
+}
+extension Measurement: Codable {
+    private enum Keys: String, CodingKey { case value, unit, symbol, converter, coefficient, constant }
+    public init(from d: any Decoder) throws {
+        let all = try d.container(keyedBy: Keys.self), value = try all.decode(Double.self, forKey: .value), unit = try all.nestedContainer(keyedBy: Keys.self, forKey: .unit), symbol = try unit.decode(String.self, forKey: .symbol)
+        if let t = UnitType.self as? Dimension.Type {
+            let c = try unit.nestedContainer(keyedBy: Keys.self, forKey: .converter)
+            let u = t.init(symbol: symbol, converter: UnitConverterLinear(coefficient: try c.decode(Double.self, forKey: .coefficient), constant: try c.decode(Double.self, forKey: .constant)))
+            self.init(value: value, unit: u as! UnitType)
+        } else { self.init(value: value, unit: UnitType(symbol: symbol)) }
+    }
+    public func encode(to e: any Encoder) throws {
+        var all = e.container(keyedBy: Keys.self)
+        try all.encode(value, forKey: .value)
+        var one = all.nestedContainer(keyedBy: Keys.self, forKey: .unit)
+        try one.encode(unit.symbol, forKey: .symbol)
+        guard let u = unit as? Dimension else { return }
+        guard let how = u.converter as? UnitConverterLinear else { preconditionFailure("Cannot encode a Measurement whose UnitType's converter is not linear.") }
+        var c = one.nestedContainer(keyedBy: Keys.self, forKey: .converter)
+        try c.encode(how.coefficient, forKey: .coefficient)
+        try c.encode(how.constant, forKey: .constant)
+    }
+}
+extension Measurement: CustomDebugStringConvertible { public var debugDescription: String { "\(value) \(unit.symbol)" } }
+/// A measure as an object, of whichever unit.
+open class NSMeasurement: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public let unit: Unit, doubleValue: Double
+    public init(doubleValue v: Double, unit u: Unit) { (doubleValue, unit) = (v, u) }
+    public required init?(coder c: NSCoder) { guard let u = c.decodeObject(forKey: "NS.unit") as? Unit else { return nil }; (doubleValue, unit) = (c.decodeDouble(forKey: "NS.value"), u) }
+    open func encode(with c: NSCoder) { c.encode(doubleValue, forKey: "NS.value"); c.encode(unit, forKey: "NS.unit") }
+    open class var supportsSecureCoding: Bool { true }
+    open func copy(with zone: NSZone? = nil) -> Any { self }
+    /// Grams are those of kilograms, and nothing of metres.
+    open func canBeConverted(to u: Unit) -> Bool { if u.isEqual(unit) { return true }; guard let a = unit as? Dimension, let b = u as? Dimension else { return false }; return type(of: a).baseUnit().isEqual(type(of: b).baseUnit()) }
+    open func converting(to u: Unit) -> Measurement<Unit> {
+        if u.isEqual(unit) { return Measurement(value: doubleValue, unit: unit) }
+        guard canBeConverted(to: u), let from = unit as? Dimension, let to = u as? Dimension else { fatalError("Cannot convert measurements of differing unit types! self: \(type(of: unit)) unit: \(type(of: u))") }
+        return Measurement(value: to.converter.value(fromBaseUnitValue: from.converter.baseUnitValue(fromValue: doubleValue)), unit: u)
+    }
+    private func with(_ m: Measurement<Unit>, _ sign: Double) -> Measurement<Unit> {
+        if m.unit.isEqual(unit) { return Measurement(value: doubleValue + sign * m.value, unit: unit) }
+        guard canBeConverted(to: m.unit), let a = unit as? Dimension, let b = m.unit as? Dimension else { fatalError("Cannot convert measurements of differing unit types! self: \(type(of: unit)) unit: \(type(of: m.unit))") }
+        return Measurement(value: a.converter.baseUnitValue(fromValue: doubleValue) + sign * b.converter.baseUnitValue(fromValue: m.value), unit: type(of: a).baseUnit())
+    }
+    open func adding(_ m: Measurement<Unit>) -> Measurement<Unit> { with(m, 1) }
+    open func subtracting(_ m: Measurement<Unit>) -> Measurement<Unit> { with(m, -1) }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSMeasurement).map { $0.doubleValue == doubleValue && $0.unit.isEqual(unit) } ?? false }
+    open override var hash: Int { doubleValue.hashValue }
+}
+extension Measurement: ObjectBridged {
+    public func _bridgeToObjectiveC() -> NSMeasurement { NSMeasurement(doubleValue: value, unit: unit) }
+    public static func from(_ o: NSMeasurement) -> Measurement? { (o.unit as? UnitType).map { Measurement(value: o.doubleValue, unit: $0) } }
 }

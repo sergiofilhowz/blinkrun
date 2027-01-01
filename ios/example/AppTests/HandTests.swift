@@ -128,7 +128,7 @@ import XCTest
         (a.title, b.title) = ("First", "Second")
         (a.view.backgroundColor, b.view.backgroundColor) = (UIColor(red: 1, green: 0, blue: 0, alpha: 1), UIColor(red: 0, green: 0, blue: 1, alpha: 1))
         window.rootViewController = n
-        window.layoutIfNeeded()
+        await arrives()
         XCTAssertEqual(a.log, ["will false", "did false"])
         let from = CACurrentMediaTime()
         Frame.stands = from

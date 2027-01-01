@@ -201,10 +201,9 @@ extension UIResponder: UIResponderStandardEditActions {}
 
 // MARK: Commands and menus
 
-@MainActor @preconcurrency public protocol UIMenuBuilder: AnyObject { func remove(menu: UIMenu.Identifier); func insertChild(_ menu: UIMenu, atEndOfMenu: UIMenu.Identifier); func insertSibling(_ menu: UIMenu, afterMenu: UIMenu.Identifier) }
-
 @MainActor @preconcurrency open class UIMenuElement: NSObject {
     @_foreign public enum State: Int, Sendable { case off, on, mixed }
+    @_foreign public enum RepeatBehavior: Int, Sendable { case automatic, repeatable, nonRepeatable }
     @_foreign public struct Attributes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let disabled = Self(rawValue: 1), destructive = Self(rawValue: 2), hidden = Self(rawValue: 4), keepsMenuPresented = Self(rawValue: 8) }
     open var title: String, image: UIImage?, subtitle: String?
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
@@ -216,10 +215,10 @@ extension UIResponder: UIResponderStandardEditActions {}
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let file = Self("com.apple.menu.file"), edit = Self("com.apple.menu.edit"), view = Self("com.apple.menu.view"), window = Self("com.apple.menu.window"), help = Self("com.apple.menu.help"), format = Self("com.apple.menu.format"), standardEdit = Self("com.apple.menu.standard-edit"), lookup = Self("com.apple.menu.lookup"), share = Self("com.apple.menu.share"), find = Self("com.apple.menu.find"), replace = Self("com.apple.menu.replace"), learn = Self("com.apple.menu.learn"), autoFill = Self("com.apple.menu.autofill")
     }
-    @_foreign public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let displayInline = Self(rawValue: 1), destructive = Self(rawValue: 2), singleSelection = Self(rawValue: 32) }
+    @_foreign public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let displayInline = Self(rawValue: 1), destructive = Self(rawValue: 2), singleSelection = Self(rawValue: 32), displayAsPalette = Self(rawValue: 128) }
     @_foreign public enum ElementSize: Int, Sendable { case small, medium, large, automatic = -1 }
     public let children: [UIMenuElement], options: Options, identifier: Identifier
-    open var preferredElementSize = ElementSize.automatic
+    open var preferredElementSize = ElementSize.automatic, displayPreferences: UIMenuDisplayPreferences?
     public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, identifier: Identifier? = nil, options: Options = [], preferredElementSize: ElementSize, children: [UIMenuElement] = []) {
         self.init(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: children)
         self.preferredElementSize = preferredElementSize
@@ -229,12 +228,17 @@ extension UIResponder: UIResponderStandardEditActions {}
         super.init(title, image)
         self.subtitle = subtitle
     }
-    open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); m.preferredElementSize = preferredElementSize; return m }
+    open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); (m.preferredElementSize, m.displayPreferences) = (preferredElementSize, displayPreferences); return m }
 }
-@MainActor @preconcurrency open class UIAction: UIMenuElement {
-    @_foreign public struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ raw: String) { rawValue = raw } }
+@MainActor @preconcurrency open class UIAction: UIMenuElement, UIMenuLeaf {
+    @_foreign public struct Identifier: Hashable, Sendable {
+        public let rawValue: String
+        public init(_ raw: String) { rawValue = raw }
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let paste = Self("com.apple.action.paste"), pasteAndMatchStyle = Self("com.apple.action.pasteAndMatchStyle"), pasteAndGo = Self("com.apple.action.pasteAndGo"), pasteAndSearch = Self("com.apple.action.pasteAndSearch")
+    }
     public let handler: (UIAction) -> Void, identifier: Identifier
-    open var attributes: Attributes, state: State, discoverabilityTitle: String?
+    open var attributes: Attributes, state: State, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
     public internal(set) weak var from: AnyObject?
     public var sender: Any? { from }
     public init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, identifier: Identifier? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off, handler: @escaping (UIAction) -> Void) {
@@ -243,14 +247,13 @@ extension UIResponder: UIResponderStandardEditActions {}
         self.subtitle = subtitle
     }
 }
-@MainActor @preconcurrency open class UICommand: UIMenuElement {
+@MainActor @preconcurrency open class UICommand: UIMenuElement, UIMenuLeaf {
     public let action: Selector?, propertyList: Any?
-    open var attributes: Attributes = [], state = State.off, discoverabilityTitle: String?
+    open var attributes: Attributes = [], state = State.off, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
+    open internal(set) var alternates: [UICommandAlternate] = []
     public init(title: String = "", image: UIImage? = nil, action: Selector, propertyList: Any? = nil) { (self.action, self.propertyList) = (action, propertyList); super.init(title, image) }
 }
 @MainActor @preconcurrency open class UIKeyCommand: UICommand {
-    @_foreign("UIMenuElementRepeatBehavior") public enum RepeatBehavior: Int, Sendable { case automatic, repeatable, nonRepeatable }
-    open var repeatBehavior = RepeatBehavior.automatic
     public let input: String?, modifierFlags: UIKeyModifierFlags
     open var wantsPriorityOverSystemBehavior = false, allowsAutomaticLocalization = true, allowsAutomaticMirroring = true
     public init(title: String = "", image: UIImage? = nil, action: Selector, input: String, modifierFlags: UIKeyModifierFlags = [], propertyList: Any? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off) {

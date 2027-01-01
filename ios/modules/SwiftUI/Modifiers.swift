@@ -118,8 +118,6 @@ extension View {
     public nonisolated func redacted(reason: RedactionReasons) -> some View { kept("redacted", reason) }
     public nonisolated func unredacted() -> some View { kept("unredacted") }
     public nonisolated func privacySensitive(_ on: Bool = true) -> some View { kept("privacySensitive", on) }
-    public nonisolated func symbolRenderingMode(_ m: SymbolRenderingMode?) -> some View { kept("symbolRenderingMode", m as Any) }
-    public nonisolated func symbolVariant(_ v: SymbolVariants) -> some View { kept("symbolVariant", v) }
     public nonisolated func imageScale(_ s: Image.Scale) -> some View { kept("imageScale", s) }
     public nonisolated func statusBarHidden(_ h: Bool = true) -> some View { kept("statusBarHidden", h) }
     public nonisolated func persistentSystemOverlays(_ v: Visibility) -> some View { kept("persistentSystemOverlays", v) }
@@ -270,7 +268,7 @@ extension View {
     @_disfavoredOverload public nonisolated func alert<S: StringProtocol, A: View, M: View>(_ s: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { kept("alert", Alerts(String(s), isPresented, actions(), message())) }
     public nonisolated func alert<A: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View { kept("alert", Alerts(Text(k).words, isPresented, actions(), nil)) }
     public nonisolated func alert<A: View, M: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { kept("alert", Alerts(Text(k).words, isPresented, actions(), message())) }
-    public nonisolated func alert<A: View, M: View, T>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, presenting: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View { kept("alert", Alerts(Text(k).words, isPresented, Group { presenting.map(actions) }, presenting.map(message))) }
+    public nonisolated func alert<A: View, M: View, T>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, presenting: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View { kept("alert", Alerts(Text(k).words, isPresented.only(presenting != nil), Group { presenting.map(actions) }, presenting.map(message))) }
     public nonisolated func confirmationDialog<A: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View { kept("confirmationDialog", Alerts(titleVisibility == .visible ? Text(k).words : "", sheet: true, isPresented, actions(), nil)) }
     public nonisolated func confirmationDialog<A: View, M: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { kept("confirmationDialog", Alerts(titleVisibility == .visible ? Text(k).words : "", sheet: true, isPresented, actions(), message())) }
     public nonisolated func presentationDetents(_ d: Set<PresentationDetent>) -> some View { kept("presentationDetents", d) }
@@ -293,7 +291,7 @@ extension View {
     public nonisolated func navigationTitle(_ k: LocalizedStringKey) -> some View { kept("navigationTitle", Text(k)) }
     public nonisolated func navigationTitle(_ t: Text) -> some View { kept("navigationTitle", t) }
     @_disfavoredOverload public nonisolated func navigationTitle<S: StringProtocol>(_ s: S) -> some View { kept("navigationTitle", Text(verbatim: String(s))) }
-    public nonisolated func navigationTitle(_ t: Binding<String>) -> some View { kept("navigationTitle", Text(verbatim: t.wrappedValue)) }
+    public nonisolated func navigationTitle(_ t: Binding<String>) -> some View { kept("navigationTitle", Text(verbatim: t.wrappedValue), t) }
     public nonisolated func navigationBarTitleDisplayMode(_ m: NavigationBarItem.TitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m) }
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }

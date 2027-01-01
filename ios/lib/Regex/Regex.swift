@@ -1,5 +1,5 @@
 // Swift's own `Regex`, which needs only the standard library.
-// The compiler makes a literal with `Regex(literal:make:)`; what is made from a text while running finds by itself how its output is put together.
+// A tree says what it is made of (Tree.swift), and how an output is put together is seen by its type while running.
 
 public protocol RegexComponent<RegexOutput> {
     associatedtype RegexOutput
@@ -19,168 +19,195 @@ public struct RegexSemanticLevel: Hashable, Sendable {
     public static var unicodeScalar: Self { Self(scalars: true) }
 }
 
-public struct Regex<Output>: RegexComponent, @unchecked Sendable {
-    private let pattern: String, make: ([Range<String.Index>?], Substring, RegexProgram) -> Output
-    private var options: RegexOptions
-    private var program: RegexProgram
+/// What a component of one's own does: says how far it goes from a place on, and what it gives.
+public protocol CustomConsumingRegexComponent: RegexComponent {
+    func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: RegexOutput)?
+}
+extension CustomConsumingRegexComponent {
+    public var regex: Regex<RegexOutput> { Regex(_tree: .own { [self] s, i, b in try consuming(s, startingAt: i, in: b).map { ($0.upperBound, $0.output) } }) }
+}
 
+/// Made ready at the first look, and kept: a literal in a loop is one and the same.
+private final class Held: @unchecked Sendable {
+    let tree: RegexTree, shape: RegexShape
+    lazy var program = try! RegexProgram(tree, base)
+    /// What its captures are, the whole first
+    lazy var types: [Any.Type] = shape.kind == .erased ? [Substring.self] + program.maybe.map { $0 ? Substring?.self : Substring.self } : shape.parts.map { $0.type }
+    init(_ tree: RegexTree, _ shape: RegexShape) { (self.tree, self.shape) = (tree, shape) }
+    init(_ other: Held, _ shape: RegexShape) { (tree, self.shape) = (other.tree, shape); program = other.program }
+    nonisolated(unsafe) static var literals: [String: Held] = [:]
+}
+private let base: RegexOptions = [.characters, .swift, .wideWords]
+
+public struct Regex<Output>: RegexComponent, @unchecked Sendable {
+    private let held: Held
     public var regex: Regex<Output> { self }
 
-    /// For the compiler: `make` puts the texts of the groups together, the whole match first. The literal was checked when it was compiled.
-    public init(literal pattern: String, make: @escaping ([Substring?]) -> Output) {
-        self.pattern = pattern
-        self.make = { all, text, _ in make(all.map { $0.map { text.base[$0] } }) }
-        options = [.characters, .swift, .wideWords]
-        program = try! RegexProgram(pattern, options)
-    }
-    private init(checked pattern: String, _ make: @escaping (RegexProgram) -> (([Range<String.Index>?], Substring, RegexProgram) -> Output)?) throws {
-        self.pattern = pattern
-        options = [.characters, .swift, .wideWords]
-        program = try RegexProgram(pattern, options)
-        guard let made = make(program) else { throw RegexFault(text: "Cannot convert the captures of the pattern to \(Output.self)", at: 0) }
-        self.make = made
+    private init(_ held: Held) { self.held = held }
+    /// For those that put one together
+    public init(_tree: RegexTree) { held = Held(_tree, RegexShape(Output.self)) }
+    public var _tree: RegexTree { held.tree }
+    public init<R: RegexComponent>(_ component: R) where R.RegexOutput == Output { self = component.regex }
+    /// A literal was checked when it was compiled.
+    fileprivate init(literal pattern: String) {
+        if let one = Held.literals[pattern] { held = one; return }
+        held = Held(.pattern(pattern), RegexShape(Output.self))
+        Held.literals[pattern] = held
     }
     public init(_ pattern: String, as: Output.Type = Output.self) throws {
-        try self.init(checked: pattern) { p in
-            guard let shape = Shape<Output>(pattern, p.options) else { return nil }
-            return { all, text, _ in shape.make(all.map { $0.map { text.base[$0] } }) }
-        }
+        held = Held(.pattern(pattern), RegexShape(Output.self))
+        held.program = try RegexProgram(.pattern(pattern), base)
+        guard held.shape.fits([Substring.self] + held.program.maybe.map { $0 ? Substring?.self : Substring.self }) else { throw RegexFault(text: "Cannot convert the captures of the pattern to \(Output.self)", at: 0) }
     }
-    public init(verbatim s: String) where Output == Substring {
-        self.init(literal: s.map { $0.isLetter || $0.isNumber || $0.isWhitespace ? String($0) : "\\" + String($0) }.joined()) { $0[0]! }
+    public init(verbatim s: String) where Output == Substring { self.init(_tree: .text(s)) }
+    public init?(_ erased: Regex<AnyRegexOutput>, as: Output.Type = Output.self) {
+        let shape = RegexShape(Output.self)
+        guard shape.fits(erased.held.types) else { return nil }
+        held = Held(erased.held, shape)
     }
-    public func contains(captureNamed name: String) -> Bool { program.names.contains { $0.0 == name } }
+    public func contains(captureNamed name: String) -> Bool { held.program.names.contains { $0.0 == name } }
 
     // MARK: Options
 
-    private func with(_ o: RegexOptions, _ on: Bool) -> Self {
-        var r = self
-        if on { r.options.insert(o) } else { r.options.remove(o) }
-        r.program = try! RegexProgram(pattern, r.options)
-        return r
-    }
+    private func with(_ o: RegexOptions, _ on: Bool) -> Self { Self(_tree: .with(held.tree, on ? o : [], on ? [] : o)) }
     public func ignoresCase(_ on: Bool = true) -> Self { with(.ignoreCase, on) }
     public func anchorsMatchLineEndings(_ on: Bool = true) -> Self { with(.lines, on) }
     public func dotMatchesNewlines(_ on: Bool = true) -> Self { with(.dotAll, on) }
     public func wordBoundaryKind(_ k: RegexWordBoundaryKind) -> Self { with(.wideWords, !k.simple) }
     public func matchingSemantics(_ l: RegexSemanticLevel) -> Self { with(.characters, !l.scalars) }
+    public func asciiOnlyDigits(_ on: Bool = true) -> Self { with(.asciiDigit, on) }
+    public func asciiOnlyWhitespace(_ on: Bool = true) -> Self { with(.asciiSpace, on) }
+    public func asciiOnlyWordCharacters(_ on: Bool = true) -> Self { with(.asciiWord, on) }
+    public func asciiOnlyCharacterClasses(_ on: Bool = true) -> Self { with([.asciiDigit, .asciiSpace, .asciiWord], on) }
+    public func defaultRepetitionBehavior(_ b: RegexRepetitionBehavior) -> Self {
+        let on: RegexOptions = b.greed == .lazy ? .reluctant : b.greed == .possessive ? .possessive : []
+        return Self(_tree: .with(held.tree, on, RegexOptions([.reluctant, .possessive]).subtracting(on)))
+    }
 
     // MARK: Matches
 
     @dynamicMemberLookup public struct Match {
         public let output: Output, range: Range<String.Index>
+        fileprivate let found: RegexFound
         /// The one that the compiler reads `.1` and the names of groups by.
         public subscript<T>(dynamicMember path: KeyPath<Output, T>) -> T { output[keyPath: path] }
-        public var `0`: Substring { text[range] }
-        fileprivate let text: String
+        /// `.0` of an output that isn't a tuple
+        @_disfavoredOverload public subscript(dynamicMember path: KeyPath<(Output, _doNotUse: ()), Output>) -> Output { output }
+        /// What the capture has that somebody asks for by a `Reference`
+        public func _value(of reference: AnyObject) -> Any? { found.known[ObjectIdentifier(reference)].flatMap { found.value($0) } }
+        public init?(_ match: Regex<AnyRegexOutput>.Match, as: Output.Type = Output.self) {
+            let shape = RegexShape(Output.self)
+            guard shape.fits(match.found.types) else { return nil }
+            (output, range, found) = (shape.make(match.found), match.range, match.found)
+        }
+        fileprivate init(_ found: RegexFound, _ shape: RegexShape) { (output, range, self.found) = (shape.make(found), found.ranges[0]!, found) }
     }
     private func match(_ m: RegexMatcher, _ text: Substring) -> Match {
-        let s = text.base.utf8
+        let s = text.base.utf8, p = held.program
         func place(_ i: Int) -> String.Index { s.index(s.startIndex, offsetBy: i) }
-        let all = (0...program.groups).map { m.group($0).map { place($0.lowerBound)..<place($0.upperBound) } }
-        return Match(output: make(all, text, program), range: all[0]!, text: text.base)
+        let all = (0...p.groups).map { m.group($0).map { place($0.lowerBound)..<place($0.upperBound) } }
+        return Match(RegexFound(text: text.base, ranges: all, values: p.held.isEmpty ? [] : (0...p.groups).map { all[$0] == nil ? nil : m.value($0) }, names: p.names, known: p.known, held: held), held.shape)
     }
     /// Goes over the matches from the start on, until it is told to stop.
-    func each(_ text: Substring, anchored: Bool = false, whole: Bool = false, _ f: (Match) -> Bool) {
+    func each(_ text: Substring, anchored: Bool = false, whole: Bool = false, _ f: (Match) -> Bool) throws {
         var base = text.base
+        let program = held.program, entire = program.owns.isEmpty && program.makes.isEmpty ? nil : text.base
         let s = base.utf8, from = s.distance(from: s.startIndex, to: text.startIndex), to = from + text.utf8.count
         // The matches are made once the bytes are let go.
         var from2 = from
         while true {
-            let one: RegexMatcher? = base.withUTF8 { b in var m = RegexMatcher(program, b, from, to); return m.find(from2, anchored: anchored, whole: whole) ? m : nil }
+            let (one, failure): (RegexMatcher?, (any Error)?) = base.withUTF8 { b in var m = RegexMatcher(program, b, from, to, whole: entire); return m.find(from2, anchored: anchored, whole: whole) ? (m, nil) : (nil, m.failure) }
+            if let failure { throw failure }
             guard let one, let r = one.group(0) else { return }
             if !f(match(one, text)) || anchored { return }
             if r.isEmpty {
                 // The next one starts a whole character on.
                 guard r.upperBound < to else { return }
                 let at = base.utf8.index(base.startIndex, offsetBy: r.upperBound)
-                from2 = base.utf8.distance(from: base.startIndex, to: options.contains(.characters) ? base.index(after: at) : base.unicodeScalars.index(after: at))
+                from2 = base.utf8.distance(from: base.startIndex, to: program.options.contains(.characters) ? base.index(after: at) : base.unicodeScalars.index(after: at))
             } else { from2 = r.upperBound }
         }
     }
-    private func first(_ s: Substring, anchored: Bool = false, whole: Bool = false) -> Match? { var one: Match?; each(s, anchored: anchored, whole: whole) { one = $0; return false }; return one }
-    public func firstMatch(in s: String) throws -> Match? { first(s[...]) }
-    public func firstMatch(in s: Substring) throws -> Match? { first(s) }
-    public func wholeMatch(in s: String) throws -> Match? { first(s[...], anchored: true, whole: true) }
-    public func wholeMatch(in s: Substring) throws -> Match? { first(s, anchored: true, whole: true) }
-    public func prefixMatch(in s: String) throws -> Match? { first(s[...], anchored: true) }
-    public func prefixMatch(in s: Substring) throws -> Match? { first(s, anchored: true) }
+    private func first(_ s: Substring, anchored: Bool = false, whole: Bool = false) throws -> Match? { var one: Match?; try each(s, anchored: anchored, whole: whole) { one = $0; return false }; return one }
+    public func firstMatch(in s: String) throws -> Match? { try first(s[...]) }
+    public func firstMatch(in s: Substring) throws -> Match? { try first(s) }
+    public func wholeMatch(in s: String) throws -> Match? { try first(s[...], anchored: true, whole: true) }
+    public func wholeMatch(in s: Substring) throws -> Match? { try first(s, anchored: true, whole: true) }
+    public func prefixMatch(in s: String) throws -> Match? { try first(s[...], anchored: true) }
+    public func prefixMatch(in s: Substring) throws -> Match? { try first(s, anchored: true) }
 }
 extension RegexFault: CustomStringConvertible { var description: String { text } }
 
-/// How a tuple is made from the texts of the groups. Those that may take no part are optional in it, and it has to have been written so.
-private struct Shape<Output> {
-    let optional: [Bool]
-    init?(_ pattern: String, _ o: RegexOptions) {
-        var p = RegexParser(pattern, o)
-        guard let n = try? p.parse(), p.groups < 7 else { return nil }
-        var all = [Bool](repeating: false, count: p.groups)
-        Shape.mark(n, false, &all)
-        optional = all
-        if Shape.put([Substring](repeating: "", count: all.count + 1), all) == nil { return nil }
-    }
-    private static func mark(_ n: RegexNode, _ maybe: Bool, _ all: inout [Bool]) {
-        switch n {
-        case let .sequence(inner): for n in inner { mark(n, maybe, &all) }
-        case let .choice(inner): for n in inner { mark(n, maybe || inner.count > 1, &all) }
-        case let .group(n, k): all[k - 1] = maybe; mark(n, maybe, &all)
-        case let .atomic(n): mark(n, maybe, &all)
-        case let .look(n, _, _): mark(n, maybe, &all)
-        case let .times(n, low, _, _): mark(n, maybe || low == 0, &all)
-        default: break
-        }
-    }
-    func make(_ all: [Substring?]) -> Output { Shape.put(all, optional)! }
+// MARK: Outputs
 
-    /// A tuple goes to one of other types as well, so they are compared; one with names is only asked whether it can be had.
-    private static func same<T>(_ t: T) -> Output? { T.self == Output.self || "\(Output.self)".contains(":" as Character) ? t as? Output : nil }
-    private static func put(_ x: [Substring?], _ o: [Bool]) -> Output? {
-        let a = x[0]!
-        if x.count == 1 { return same(a) }
-        return o[0] ? two(x, o, a, x[1]) : x[1].flatMap { two(x, o, a, $0) }
-    }
-    private static func two<B>(_ x: [Substring?], _ o: [Bool], _ a: Substring, _ b: B) -> Output? {
-        if x.count == 2 { return same((a, b)) }
-        return o[1] ? three(x, o, a, b, x[2]) : x[2].flatMap { three(x, o, a, b, $0) }
-    }
-    private static func three<B, C>(_ x: [Substring?], _ o: [Bool], _ a: Substring, _ b: B, _ c: C) -> Output? {
-        if x.count == 3 { return same((a, b, c)) }
-        return o[2] ? four(x, o, a, b, c, x[3]) : x[3].flatMap { four(x, o, a, b, c, $0) }
-    }
-    private static func four<B, C, D>(_ x: [Substring?], _ o: [Bool], _ a: Substring, _ b: B, _ c: C, _ d: D) -> Output? {
-        if x.count == 4 { return same((a, b, c, d)) }
-        return o[3] ? five(x, o, a, b, c, d, x[4]) : x[4].flatMap { five(x, o, a, b, c, d, $0) }
-    }
-    private static func five<B, C, D, E>(_ x: [Substring?], _ o: [Bool], _ a: Substring, _ b: B, _ c: C, _ d: D, _ e: E) -> Output? {
-        if x.count == 5 { return same((a, b, c, d, e)) }
-        return o[4] ? six(x, o, a, b, c, d, e, x[5]) : x[5].flatMap { six(x, o, a, b, c, d, e, $0) }
-    }
-    private static func six<B, C, D, E, F>(_ x: [Substring?], _ o: [Bool], _ a: Substring, _ b: B, _ c: C, _ d: D, _ e: E, _ f: F) -> Output? {
-        if x.count == 6 { return same((a, b, c, d, e, f)) }
-        return o[5] ? same((a, b, c, d, e, f, x[6])) : x[6].flatMap { same((a, b, c, d, e, f, $0)) }
-    }
+/// What one match found, whatever it is given as
+struct RegexFound {
+    let text: String, ranges: [Range<String.Index>?]
+    /// What groups have that isn't their text; nothing at all where all have that
+    let values: [Any?]
+    let names: [(String, Int)], known: [ObjectIdentifier: Int]
+    fileprivate let held: Held
+    var types: [Any.Type] { held.types }
+    func value(_ i: Int) -> Any? { ranges[i].map { r in (values.isEmpty ? nil : values[i]) ?? text[r] } }
 }
 
-// MARK: Outputs that are only known while running
+@_native("rt.type_count") private func _count(_ type: Any.Type) -> Int
+@_native("rt.type_part") private func _part(_ type: Any.Type, _ i: Int) -> Any.Type
+@_native("rt.type_place") private func _place(_ type: Any.Type, _ i: Int) -> Int
+@_native("rt.type_what") private func _what(_ type: Any.Type, _ which: Int) -> Int
 
+/// How an output is put together: one value, or a tuple with the whole first and a part for each group.
+struct RegexShape {
+    enum Kind { case erased, one, tuple }
+    let kind: Kind, parts: [(type: Any.Type, at: Int)]
+    init(_ type: Any.Type) {
+        kind = type == AnyRegexOutput.self ? .erased : _what(type, 0) == 4 ? .tuple : .one
+        parts = kind == .tuple ? (0..<_count(type)).map { (_part(type, $0), _place(type, $0)) } : [(type, 0)]
+    }
+    /// Whether these are its parts
+    func fits(_ types: [Any.Type]) -> Bool { kind == .erased || types.count == parts.count && zip(types, parts).allSatisfy { $0 == $1.type } }
+    func make<Output>(_ f: RegexFound) -> Output {
+        switch kind {
+        case .erased: return AnyRegexOutput(f) as! Output
+        case .one: return f.value(0)! as! Output
+        case .tuple:
+            let p = UnsafeMutablePointer<Output>.allocate(capacity: 1)
+            defer { p.deallocate() }
+            for (i, part) in parts.enumerated() {
+                let at = UnsafeMutableRawPointer(p) + part.at
+                if part.type == Substring.self { at.initializeMemory(as: Substring.self, to: f.values.isEmpty ? f.text[f.ranges[i]!] : f.value(i) as! Substring) } else { put(part.type, at, f.value(i)) }
+            }
+            return p.move()
+        }
+    }
+    private func put<T>(_ type: T.Type, _ at: UnsafeMutableRawPointer, _ v: Any?) { at.initializeMemory(as: T.self, to: (T.self as? any Maybe.Type).map { $0.holding(v) as! T } ?? v! as! T) }
+}
+/// An optional, however many there are in it, around what a group has
+private protocol Maybe { static func holding(_ v: Any?) -> Any }
+extension Optional: Maybe { static func holding(_ v: Any?) -> Any { guard let v else { return Self.none as Any }; return Self.some((Wrapped.self as? any Maybe.Type).map { $0.holding(v) as! Wrapped } ?? v as! Wrapped) as Any } }
+
+/// An output whose type is only known while running
 public struct AnyRegexOutput: RandomAccessCollection, @unchecked Sendable {
     public struct Element {
-        public let name: String?, range: Range<String.Index>?
+        public let name: String?, range: Range<String.Index>?, type: Any.Type, value: Any?
         fileprivate let text: String
         public var substring: Substring? { range.map { text[$0] } }
-        public var value: Any? { substring }
     }
-    private let all: [Element]
-    fileprivate init(_ ranges: [Range<String.Index>?], _ text: String, _ names: [(String, Int)]) { all = ranges.enumerated().map { i, r in Element(name: names.first { $0.1 == i }?.0, range: r, text: text) } }
+    private let all: [Element], found: RegexFound
+    fileprivate init(_ f: RegexFound) { found = f; all = zip(f.ranges, f.types).enumerated().map { i, r in Element(name: f.names.first { $0.1 == i }?.0, range: r.0, type: r.1, value: f.value(i) ?? (r.1 as? any Maybe.Type)?.holding(nil), text: f.text) } }
+    public init<Output>(_ match: Regex<Output>.Match) { self.init(match.found) }
+    public func extractValues<Output>(as: Output.Type = Output.self) -> Output? { let shape = RegexShape(Output.self); return shape.fits(found.types) ? shape.make(found) : nil }
     public var startIndex: Int { 0 }
     public var endIndex: Int { all.count }
     public subscript(i: Int) -> Element { all[i] }
     public subscript(name: String) -> Element? { all.first { $0.name == name } }
 }
 extension Regex where Output == AnyRegexOutput {
-    public init(_ pattern: String) throws { try self.init(checked: pattern) { _ in { AnyRegexOutput($0, $1.base, $2.names) } } }
+    public init(_ pattern: String) throws { held = Held(.pattern(pattern), RegexShape(Output.self)); held.program = try RegexProgram(.pattern(pattern), base) }
+    public init<Inner>(_ regex: Regex<Inner>) { let held = Held(regex.held, RegexShape(Output.self)); held.types = regex.held.types; self.held = held }
 }
 extension Regex.Match where Output == AnyRegexOutput {
+    public init<Inner>(_ match: Regex<Inner>.Match) { self.init(match.found, RegexShape(Output.self)) }
     public subscript(name: String) -> AnyRegexOutput.Element? { output[name] }
     public subscript(i: Int) -> AnyRegexOutput.Element { output[i] }
     public var count: Int { output.count }
@@ -192,7 +219,7 @@ extension BidirectionalCollection where SubSequence == Substring {
     public func firstMatch<R: RegexComponent>(of r: R) -> Regex<R.RegexOutput>.Match? { try? r.regex.firstMatch(in: self[...]) }
     public func wholeMatch<R: RegexComponent>(of r: R) -> Regex<R.RegexOutput>.Match? { try? r.regex.wholeMatch(in: self[...]) }
     public func prefixMatch<R: RegexComponent>(of r: R) -> Regex<R.RegexOutput>.Match? { try? r.regex.prefixMatch(in: self[...]) }
-    public func matches<R: RegexComponent>(of r: R) -> [Regex<R.RegexOutput>.Match] { var all: [Regex<R.RegexOutput>.Match] = []; r.regex.each(self[...]) { all.append($0); return true }; return all }
+    public func matches<R: RegexComponent>(of r: R) -> [Regex<R.RegexOutput>.Match] { var all: [Regex<R.RegexOutput>.Match] = []; try? r.regex.each(self[...]) { all.append($0); return true }; return all }
     public func contains<R: RegexComponent>(_ r: R) -> Bool { firstMatch(of: r) != nil }
     public func starts<R: RegexComponent>(with r: R) -> Bool { prefixMatch(of: r) != nil }
     public func firstRange<R: RegexComponent>(of r: R) -> Range<String.Index>? { firstMatch(of: r)?.range }
@@ -202,7 +229,7 @@ extension BidirectionalCollection where SubSequence == Substring {
         let s = self[...]
         var out: [Substring] = [], from = s.startIndex, n = 0
         if maxSplits > 0 {
-            r.regex.each(s) { m in
+            try? r.regex.each(s) { m in
                 if !(omit && from == m.range.lowerBound) { out.append(s[from..<m.range.lowerBound]); n += 1 }
                 from = m.range.upperBound
                 return n < maxSplits
@@ -216,7 +243,7 @@ extension RangeReplaceableCollection where Self: BidirectionalCollection, SubSeq
     /// The matches in a part of the text, each one changed for what `f` gives.
     private func changed<R: RegexComponent>(_ r: R, _ part: Substring, _ most: Int, _ f: (Regex<R.RegexOutput>.Match) throws -> String) rethrows -> Self {
         var found: [Regex<R.RegexOutput>.Match] = []
-        if most > 0 { r.regex.each(part) { found.append($0); return found.count < most } }
+        if most > 0 { try? r.regex.each(part) { found.append($0); return found.count < most } }
         if found.isEmpty { return self }
         let s = self[...]
         var out = "", from = s.startIndex
@@ -234,4 +261,4 @@ extension RangeReplaceableCollection where Self: BidirectionalCollection, SubSeq
 }
 
 /// What the compiler makes of `/…/`, which says by its groups what `Output` is.
-public func _regexLiteral<Output>(_ pattern: String) -> Regex<Output> { try! Regex(pattern) }
+public func _regexLiteral<Output>(_ pattern: String) -> Regex<Output> { Regex(literal: pattern) }

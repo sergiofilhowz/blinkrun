@@ -34,9 +34,9 @@ public final class _Blob {
 }
 /// The objects of a relationship to many, each of them once, in the order in which they came
 public final class _Many {
-    private(set) var list: [NSManagedObject]
+    public private(set) var list: [NSManagedObject]
     private var at: [ObjectIdentifier: Int]?
-    init(_ l: [NSManagedObject] = []) { list = l }
+    public init(_ l: [NSManagedObject] = []) { list = l }
     public var count: Int { list.count }
     public func place(_ o: NSManagedObject) -> Int? {
         if let at { return at[ObjectIdentifier(o)] }
@@ -46,7 +46,7 @@ public final class _Many {
         at = all
         return all[ObjectIdentifier(o)]
     }
-    @discardableResult func add(_ o: NSManagedObject) -> Bool {
+    @discardableResult public func add(_ o: NSManagedObject) -> Bool {
         if place(o) != nil { return false }
         at?[ObjectIdentifier(o)] = list.count
         list.append(o)
