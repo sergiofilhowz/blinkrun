@@ -10,8 +10,8 @@ The program that comes out is a Linux one: there is no iOS in it to start, and n
 | Stage | What | State |
 | --- | --- | --- |
 | 1 | Every name an app uses, declared; what needs no screen, working | done |
-| 2 | Screens that work: state, places, touches, keys | here |
-| 3 | Screens drawn, with the program's own `gfx`, `text` and `paint` | not begun |
+| 2 | Screens that work: state, places, touches, keys | done |
+| 3 | Screens drawn, with the program's own `gfx`, `text` and `paint` | here, see [PIXELS.md](PIXELS.md) |
 
 ## The rule: never in silence
 
@@ -94,7 +94,7 @@ What to know of these numbers:
 
 ## What it doesn't do
 
-- **Pixels.** `ImageRenderer`, `UIGraphicsImageRenderer`, a layer's `render(in:)` and a picture's `pngData` say that they aren't ready. What is drawn in a `CGContext` or a `Canvas` is noted and can be counted, not seen.
+- **Some pixels.** Screens are drawn; what isn't yet, and what differs from Apple's, is in [PIXELS.md](PIXELS.md).
 - **Pages and scripts.** `WKWebView` takes what it is given and runs none of it, and with the build of `tools/` neither does `JSContext`; the command of [DESIGN.md](DESIGN.md#scripts) runs scripts. Neither does a video, a sound file or a WebRTC call play.
 - **The system's font.** An iPhone's own font isn't free to use: its text has Inter's widths and the iPhone's heights, so a line may be a few points longer or shorter than there. A font that
   the app brings is measured from its file, axes, kerning and features too, and is as wide as Core Text says to a thousandth of a point; ligatures are the exception.

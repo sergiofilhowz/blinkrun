@@ -1,0 +1,147 @@
+@_spi(Modules) import QuartzCore
+@_spi(Modules) import UIKit
+
+// What is taken up by a long press and let go over something else: which view has it, and which would take it. The way from one to the
+// other is UIKit's.
+
+@MainActor @preconcurrency public protocol DropDelegate { func validateDrop(info: DropInfo) -> Bool; func performDrop(info: DropInfo) -> Bool; func dropEntered(info: DropInfo); func dropUpdated(info: DropInfo) -> DropProposal?; func dropExited(info: DropInfo) }
+extension DropDelegate { public func validateDrop(info: DropInfo) -> Bool { true }; public func dropEntered(info: DropInfo) {}; public func dropUpdated(info: DropInfo) -> DropProposal? { nil }; public func dropExited(info: DropInfo) {} }
+public struct DropInfo {
+    public let location: CGPoint
+    let providers: [NSItemProvider]
+    public func hasItemsConforming(to types: [UTType]) -> Bool { !itemProviders(for: types).isEmpty }
+    public func itemProviders(for types: [UTType]) -> [NSItemProvider] { providers.filter { p in types.contains { p.hasItemConforming(to: $0) } } }
+}
+public enum DropOperation: Sendable { case cancel, forbidden, copy, move, delete }
+public struct DropProposal: Sendable { public let operation: DropOperation; public init(operation: DropOperation) { self.operation = operation } }
+
+/// What a view gives to who takes it up, and the picture of it that an app has.
+struct Offer { let provider: @MainActor () -> NSItemProvider, preview: (any View)? }
+extension View {
+    public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { kept("onDrag", Offer(provider: { Self.carried(v()) }, preview: nil)) }
+    public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { kept("onDrag", Offer(provider: { Self.carried(v()) }, preview: preview())) }
+    public nonisolated func onDrag(_ f: @escaping () -> NSItemProvider) -> some View { kept("onDrag", Offer(provider: f, preview: nil)) }
+    public nonisolated func onDrag<V: View>(_ f: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View { kept("onDrag", Offer(provider: f, preview: preview())) }
+    private nonisolated static func carried<T: Transferable>(_ v: T) -> NSItemProvider { let p = NSItemProvider(); p.register(v); return p }
+
+    public nonisolated func onDrop(of types: [UTType], delegate: any DropDelegate) -> some View { kept("onDrop", types, delegate) }
+    public nonisolated func onDrop(of types: [UTType], isTargeted: Binding<Bool>?, perform: @escaping ([NSItemProvider]) -> Bool) -> some View { onDrop(of: types, isTargeted: isTargeted) { all, _ in perform(all) } }
+    public nonisolated func onDrop(of types: [UTType], isTargeted: Binding<Bool>?, perform: @escaping ([NSItemProvider], CGPoint) -> Bool) -> some View {
+        kept("onDrop", types, Simple(near: { isTargeted?.wrappedValue = $0 }) { info in perform(info.itemProviders(for: types), info.location) })
+    }
+    public nonisolated func dropDestination<T: Transferable>(for: T.Type = T.self, action: @escaping ([T], CGPoint) -> Bool, isTargeted: @escaping (Bool) -> Void = { _ in }) -> some View {
+        kept("onDrop", T.importedTypes, Simple(near: isTargeted) { info in let at = info.location; Loading(info.providers.filter { $0.carries(T.self) }) { all in _ = action(all, at) }.start(); return true })
+    }
+}
+/// What those that have no delegate are told by.
+private struct Simple: DropDelegate {
+    let near: (Bool) -> Void, gets: (DropInfo) -> Bool
+    func dropEntered(info: DropInfo) { near(true) }
+    func dropExited(info: DropInfo) { near(false) }
+    func performDrop(info: DropInfo) -> Bool { gets(info) }
+}
+/// What was let go, or pasted, is read, and given once all of it is there.
+final class Loading<T: Transferable>: @unchecked Sendable {
+    private let from: [NSItemProvider], done: ([T]) -> Void
+    private var found: [T?], left: Int
+    init(_ from: [NSItemProvider], _ done: @escaping ([T]) -> Void) { (self.from, self.done, found, left) = (from, done, Array(repeating: nil, count: from.count), from.count) }
+    func start() {
+        for (i, p) in from.enumerated() {
+            p.loadTransferable(type: T.self) { r in
+                DispatchQueue.main.async { [self] in
+                    if case .success(let v) = r { found[i] = v }
+                    left -= 1
+                    let all = found.compactMap { $0 }
+                    if left == 0, !all.isEmpty { done(all) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: Who has it, and who would take it
+
+/// A modifier under the finger, and the finger's place as it has it.
+@MainActor private struct Reached { let box: Marked, at: CGPoint }
+extension HostView: DropPlaces {
+    /// All the modifiers around what is under a point, from the inside out, through what scrolls.
+    fileprivate func reached(_ p: CGPoint) -> [Reached] {
+        var all: [[Reached]] = [], on: (top: Box, view: UIView)? = (host.shown, self)
+        while let (top, view) = on {
+            on = nil
+            let p = convert(p, to: view)
+            guard let b = top.hit(p) else { break }
+            all.append(sequence(first: b, next: \.over).compactMap { one in (one as? Marked).flatMap { $0.canvas === b.canvas ? Reached(box: $0, at: $0.brought(p)) : nil } })
+            if let inner = ((b as? ScrollNode.ScrollBox)?.node as? ScrollNode)?.scroll as? HostingScrollView, let t = inner.top { on = (t, inner) }
+        }
+        return all.reversed().flatMap { $0 }
+    }
+    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { $0.box.name == "onDrop" && $0.box.env.isEnabled ? Taker($0) : nil } }
+    fileprivate func given(at p: CGPoint) -> Dragging? {
+        guard let one = reached(p).first(where: { $0.box.name == "onDrag" }), one.box.env.isEnabled, let g = one.box.values[0] as? Offer, let canvas = one.box.canvas else { return nil }
+        let d = Dragging(from: self), item = UIDragItem(itemProvider: g.provider())
+        d.items = [item]
+        d.room = canvas.view.convert(one.box.frame, to: nil)
+        if let own = g.preview {
+            let v = HostView(frame: .zero), env = one.box.env
+            v.host.still = true
+            v.host.more = { $0 = env }
+            v.host.show(own)
+            let size = v.host.size(.unspecified)
+            v.frame = CGRect(origin: .zero, size: size)
+            v.layoutIfNeeded()
+            d.room = CGRect(x: d.room.midX - size.width / 2, y: d.room.midY - size.height / 2, width: size.width, height: size.height)
+            d.picture = { list, scale in v.layer.writeOwn(into: list, scale: scale) }
+        } else {
+            // As it was when it was taken up, whatever becomes of it.
+            let kept = DisplayList(), o = one.box.frame.origin
+            kept.save()
+            kept.transform(CGAffineTransform(translationX: -o.x, y: -o.y))
+            one.box.write(Pen(list: kept, scale: one.box.env.displayScale))
+            kept.restore()
+            d.picture = { list, _ in list.append(kept) }
+        }
+        return d
+    }
+}
+extension Host {
+    /// Its view hears a press that lasts, from when something in it can be taken up.
+    func givesSome() {
+        guard let v = view as? HostView, v.gestureRecognizers?.contains(where: { $0 is DragHold }) != true else { return }
+        v.addGestureRecognizer(DragHold { [weak v] in v?.given(at: $0) })
+    }
+}
+/// A view that takes some of what is let go over it.
+private final class Taker: DropPlace {
+    private let on: Reached, node: Node
+    init(_ r: Reached) { (on, node) = (r, r.box.node!) }
+    var placeID: ObjectIdentifier { ObjectIdentifier(node) }
+    /// The modifier as it is now: the one before it may have been told of a state that is no more.
+    private var box: Marked { node.boxes.lazy.compactMap { $0 as? Marked }.first { $0.name == "onDrop" } ?? on.box }
+    private var types: [UTType] { box.values[0] as! [UTType] }
+    private var delegate: any DropDelegate { box.values[1] as! any DropDelegate }
+    private func info(_ d: Dragging) -> DropInfo {
+        let p = box.canvas.map { box.brought(d.location(in: $0.view)) } ?? .zero, all = d.items.map(\.itemProvider)
+        return DropInfo(location: CGPoint(x: p.x - box.frame.minX, y: p.y - box.frame.minY), providers: all)
+    }
+    func takes(_ d: Dragging) -> Bool { let i = info(d); return i.hasItemsConforming(to: types) && delegate.validateDrop(info: i) }
+    func entered(_ d: Dragging) { delegate.dropEntered(info: info(d)) }
+    func goes(_ d: Dragging) -> UIDropOperation {
+        switch delegate.dropUpdated(info: info(d))?.operation ?? .copy { case .copy: .copy; case .move, .delete: .move; case .forbidden: .forbidden; case .cancel: .cancel }
+    }
+    func left(_ d: Dragging) { delegate.dropExited(info: info(d)) }
+    func gets(_ d: Dragging) { _ = delegate.performDrop(info: info(d)); delegate.dropExited(info: info(d)) }
+}
+
+extension Image: Transferable {
+    private static func bytes(_ i: Image, _ f: @escaping @Sendable (UIImage) -> Data?) async throws -> Data {
+        try await MainActor.run { guard let d = ImageRenderer(content: i).uiImage.flatMap(f) else { throw CocoaError(.fileWriteUnknown) }; return d }
+    }
+    private static func read(_ d: Data) throws -> Image { guard let i = UIImage(data: d) else { throw CocoaError(.fileReadCorruptFile) }; return Image(uiImage: i) }
+    public static var transferRepresentation: TupleTransferRepresentation<Image, (DataRepresentation<Image>, DataRepresentation<Image>, DataRepresentation<Image>)> {
+        return TransferRepresentationBuilder<Image>.buildBlock(
+            DataRepresentation(contentType: .png, exporting: { try await bytes($0) { $0.pngData() } }, importing: { try read($0) }),
+            DataRepresentation(contentType: .jpeg, exporting: { try await bytes($0) { $0.jpegData(compressionQuality: 1) } }, importing: { try read($0) }),
+            DataRepresentation(importedContentType: .image) { try read($0) })
+    }
+}

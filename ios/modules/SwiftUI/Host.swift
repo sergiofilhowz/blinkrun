@@ -213,7 +213,13 @@
     func draws(_ b: InkBox) { changes += 1; blank.append(b); if !busy { view.setNeedsLayout() } }
     private func draw() { let all = blank; blank = []; blank += all.filter { !$0.draw(self) } }
     var regions = SafeAreaRegions.all
-    var safeInsets: UIEdgeInsets { regions.contains(.container) ? view.safeAreaInsets : .zero }
+    /// Without a window there are no edges to keep clear of: who has left one stays as it was there, and nothing is told to the app.
+    private var lastSafe: UIEdgeInsets?
+    var safeInsets: UIEdgeInsets {
+        guard regions.contains(.container) else { return .zero }
+        if view.window != nil { lastSafe = view.safeAreaInsets }
+        return lastSafe ?? view.safeAreaInsets
+    }
     /// Where the keyboard begins, in this view.
     private var keysTop: CGFloat? {
         guard regions.contains(.keyboard), let w = view.window, w !== Keyboard.window, Keyboard.isThere else { return nil }

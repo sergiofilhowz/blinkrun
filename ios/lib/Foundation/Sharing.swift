@@ -84,13 +84,13 @@ public class NSItemProvider: NSObject, @unchecked Sendable {
         return loadFileRepresentation(forTypeIdentifier: id) { done($0, false, $1) }
     }
     public func canLoadObject<T>(ofClass: T.Type) -> Bool {
-        objects.contains { $0 is T } || (T.self == String.self || T.self == NSString.self) && hasItemConformingToTypeIdentifier("public.text") || (T.self == URL.self || T.self == NSURL.self) && hasItemConformingToTypeIdentifier("public.url")
+        objects.contains { $0 is T } || (T.self == String.self || T.self == NSString.self) && (hasItemConformingToTypeIdentifier("public.text") || hasItemConformingToTypeIdentifier("public.url")) || (T.self == URL.self || T.self == NSURL.self) && hasItemConformingToTypeIdentifier("public.url")
     }
     @discardableResult public func loadObject<T>(ofClass: T.Type, completionHandler done: @escaping @Sendable (T?, (any Error)?) -> Void) -> Progress {
         if let own = objects.first(where: { $0 is T }) { done((own as! T), nil); return Progress(totalUnitCount: 1) }
         let text = T.self == String.self || T.self == NSString.self
         guard text || T.self == URL.self || T.self == NSURL.self else { unready("NSItemProvider.loadObject(ofClass: \(T.self))") }
-        return loadDataRepresentation(forTypeIdentifier: text ? "public.text" : "public.url") { data, error in
+        return loadDataRepresentation(forTypeIdentifier: text && hasItemConformingToTypeIdentifier("public.text") ? "public.text" : "public.url") { data, error in
             let said = data.map { String(decoding: $0, as: UTF8.self) }
             done(text ? said as Any as? T : said.flatMap(URL.init(string:)) as Any as? T, error)
         }
