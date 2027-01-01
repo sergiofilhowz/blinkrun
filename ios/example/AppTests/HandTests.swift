@@ -185,4 +185,25 @@ import XCTest
         touch(200, 208)
         XCTAssertEqual(v.selectedRow(inComponent: 0), at + 2, "it is there already")
     }
+
+    /// What a test of the interface finds of the keys: a window for what the app has over them, one for them, and the words over them as buttons.
+    func testTheKeysAsATestFindsThem() {
+        let f = UITextField(frame: CGRect(x: 20, y: 100, width: 200, height: 40))
+        window.rootViewController!.view.addSubview(f)
+        func tree() -> [(depth: Int, kind: Kind, label: String, frame: CGRect)] { f.resignFirstResponder(); f.becomeFirstResponder(); window.layoutIfNeeded(); return Asked.tree() }
+        defer { f.resignFirstResponder() }
+        let before = Asked.tree().filter { $0.kind == .window }.count
+        var all = tree()
+        XCTAssertEqual(all.filter { $0.kind == .window }.count, before + 2)
+        XCTAssertEqual(all.filter { $0.kind == .key && $0.label == "Padding-Left" }.count, 3)
+        XCTAssertEqual(all.filter { $0.label == "Dictate" }.count, 2)
+        XCTAssertTrue(all.contains { $0.kind == .other && $0.label == "Typing Predictions" })
+        XCTAssertTrue(all.contains { $0.kind == .button && $0.label == "The" })
+        // Nothing is guessed or padded over the keys of a number.
+        f.keyboardType = .numberPad
+        all = tree()
+        XCTAssertFalse(all.contains { $0.label == "Typing Predictions" || $0.label == "Padding-Left" })
+        XCTAssertEqual(all.filter { $0.label == "Dictate" }.count, 1)
+        XCTAssertEqual(all.filter { $0.kind == .key }.count, 12)
+    }
 }
