@@ -120,6 +120,24 @@ fn (w: Program).is_closure_type(type: u32) bool {
     return false
 }
 
+// Whether who calls a member always goes the way of Objective-C: as it says itself, as it is for
+// what an extension has of it, or as it is for the one that it stands for. All of the library is
+// so.
+fn (w: mut Program)->is_dynamic(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if w.modules[usize(w.module_of(decl))].library || w.is_watched(d.mods) {
+        return true
+    }
+    if w.decl(d.parent).kind == Dk.Extension && w->is_objc(decl) {
+        return true
+    }
+    if (d.flags & D_OVERRIDE) == 0 {
+        return false
+    }
+    let above: u32 = w->overridden_by(decl)
+    return above != 0 && w->is_dynamic(above)
+}
+
 // Whether Objective-C sees a property: what comes with blinkrun is taken to be so.
 fn (w: mut Program)->is_objc(decl: u32) bool {
     let d: Decl = w.decl(decl)

@@ -195,14 +195,14 @@ open class NSMutableArray: NSArray, @unchecked Sendable {
     open func replaceObject(at i: Int, with x: Any) { held[i] = x }
     private func removeEach(_ gone: (Any) -> Bool) { if isOurs { held.removeAll(where: gone) } else { for i in (0..<count).reversed() where gone(object(at: i)) { removeObject(at: i) } } }
 
-    open func addObjects(from all: [Any]) { if isOurs { held += all } else { for x in all { add(x) } } }
+    open func addObjects(from all: [Any]) { if isOurs { held += all } else { for x in all { insert(x, at: count) } } }
     open func insert(_ all: [Any], at places: IndexSet) { for (x, i) in zip(all, places) { insert(x, at: i) } }
-    open func removeObjects(at i: IndexSet) { for i in i.reversed() { removeObject(at: i) } }
-    open func removeObjects(in r: NSRange) { if isOurs { held.removeSubrange(r.location..<r.upperBound) } else { for i in (r.location..<r.upperBound).reversed() { removeObject(at: i) } } }
+    open func removeObjects(at i: IndexSet) { for r in i.rangeView.reversed() { removeObjects(in: NSRange(r)) } }
+    open func removeObjects(in r: NSRange) { if isOurs { held.removeSubrange(r.location..<r.upperBound) } else { for _ in 0..<r.length { removeObject(at: r.location) } } }
     open func removeObjects(in all: [Any]) { removeEach { x in all.contains { same($0, x) } } }
     open func remove(_ x: Any) { removeEach { same($0, x) } }
     open func removeObject(identicalTo x: Any) { removeEach { $0 as AnyObject === x as AnyObject } }
-    open func removeAllObjects() { if isOurs { held = [] } else { while count > 0 { removeLastObject() } } }
+    open func removeAllObjects() { if isOurs { held = [] } else { for i in (0..<count).reversed() { removeObject(at: i) } } }
     open func replaceObjects(at i: IndexSet, with all: [Any]) { for (i, x) in zip(i, all) { replaceObject(at: i, with: x) } }
     open func replaceObjects(in r: NSRange, withObjectsFrom all: [Any]) {
         if isOurs { held.replaceSubrange(r.location..<r.upperBound, with: all); return }
@@ -210,7 +210,7 @@ open class NSMutableArray: NSArray, @unchecked Sendable {
         if all.count < r.length { removeObjects(in: NSRange(location: r.location + all.count, length: r.length - all.count)) }
     }
     open func exchangeObject(at i: Int, withObjectAt j: Int) { let x = object(at: i); replaceObject(at: i, with: object(at: j)); replaceObject(at: j, with: x) }
-    open func setArray(_ all: [Any]) { if isOurs { held = all } else { removeAllObjects(); addObjects(from: all) } }
+    open func setArray(_ all: [Any]) { replaceObjects(in: NSRange(location: 0, length: count), withObjectsFrom: all) }
     private func put(_ all: [Any]) { if isOurs { held = all } else { for (i, x) in all.enumerated() { replaceObject(at: i, with: x) } } }
     open func sort(comparator c: Comparator) { put(held.sorted { c($0, $1) == .orderedAscending }) }
     open func sort(options: NSSortOptions = [], usingComparator c: Comparator) { sort(comparator: c) }
@@ -273,7 +273,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     public func makeIterator() -> AnyIterator<(key: Any, value: Any)> { var i = held.makeIterator(); return AnyIterator { i.next().map { ($0.key.base, $0.value) } } }
     open func keyEnumerator() -> NSEnumerator { settle(); return Listing(table.keys.map { $0.base as AnyObject }) }
     open func objectEnumerator() -> NSEnumerator { Listing(allValues) }
-    open func allKeys(for x: Any) -> [Any] { held.filter { same($0.value, x) }.map { $0.key.base } }
+    open func allKeys(for x: Any) -> [Any] { held.filter { same($0.value, x) }.map { $0.key.base as AnyObject } }
     open func objects(forKeys keys: [Any], notFoundMarker marker: Any) -> [Any] { keys.map { self[$0] ?? marker } }
     open func enumerateKeysAndObjects(options: NSEnumerationOptions = [], using f: (Any, Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.key.base, $0.value, $1) } }
     open func enumerateKeysAndObjects(_ f: (Any, Any, UnsafeMutablePointer<ObjCBool>) -> Void) { enumerateKeysAndObjects(options: [], using: f) }
@@ -351,7 +351,7 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
     public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableSet(set: held) }
 
     open var count: Int { own.count }
-    open var allObjects: [Any] { held.map { $0.base } }
+    open var allObjects: [Any] { _isOurs ? own.map { $0.base } : Array(objectEnumerator()) }
     open override func value(forKey key: String) -> Any { key.hasPrefix("@") ? value(forKeyPath: key)! : NSSet(array: held.compactMap { keyed($0.base, key) }) }
     open override func value(forKeyPath path: String) -> Any? { many(allObjects, path) { super.value(forKeyPath: $0) } }
     open override func setValue(_ x: Any?, forKey key: String) { for one in held { (one.base as AnyObject as? NSObject)?.setValue(x, forKey: key) } }

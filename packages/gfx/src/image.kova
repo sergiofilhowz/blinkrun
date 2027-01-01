@@ -33,6 +33,14 @@ pub struct Sampling {
     pub live: bool = false,
     // Mixes px by real numbers rather than in steps of 1/16, which Skia has for upright pictures.
     pub exact: bool = false,
+    // Drawn smaller it is mixed from the two sizes of a picture halved over and over that lie
+    // around its own, and from sizes so many halves further down: what graphics chips do.
+    pub between: ?f32 = null,
+    // With `Nearest`, the line between two px belongs to the later one.
+    pub later: bool = false,
+    // Goes on past its edges for a px or two of the page with its last px, for a clip that lies on
+    // them and has smooth edges already.
+    pub beyond: bool = false,
 }
 
 // A picture that repeats, from its own px to the space of the shape it fills by `matrix`.
@@ -821,7 +829,7 @@ fn (p: Painter).pattern_sampler(tiles: Tiles) ?Sampler {
     out.image = id
     out.edge_x = edge_of(pattern.repeat_x, tiles.tiling.clamp_x)
     out.edge_y = edge_of(pattern.repeat_y, tiles.tiling.clamp_y)
-    out.exact = tiles.tiling.exact
+    out.exact = tiles.tiling.exact || out.uneven
     return out
 }
 
@@ -863,11 +871,13 @@ pub fn (p: mut Painter)->draw_image(
         f: to.top - from.top * grow_y,
         ..
     }
-    let goal: raster::Rect
-    if part == from {
-        goal = to
-    } else {
+    var goal: raster::Rect = to
+    if part != from {
         goal = part.mapped(laid)
+    }
+    if sampling.beyond {
+        let px: f32 = 2.0 / math::max(mean_scale(p.state.matrix), 0.001)
+        goal = goal.outset(px, px)
     }
     // The px of the picture that are in use.
     let left: usize
@@ -892,6 +902,14 @@ pub fn (p: mut Painter)->draw_image(
         let high: f32 = math::sqrt(m.c * m.c + m.d * m.d)
         if !sampling.live || wide <= 1.0 || high <= 1.0 {
             quality = Quality.Medium
+        }
+    }
+    let between: ?f32 = sampling.between
+    if between != null {
+        let level: f32 = math::min(f32(level_of(m)) + between, 30.0)
+        if level > 0.0 {
+            p->draw_between(image, goal, laid.then(p.state.matrix), level, paint)
+            return
         }
     }
     if quality == Quality.Mean {
@@ -927,6 +945,10 @@ pub fn (p: mut Painter)->draw_image(
         return
     }
     var near: Sampler = image.sampler(inverse, quality)
+    if sampling.later && quality == Quality.Nearest {
+        near.inverse.e += 1.0 / 2048.0
+        near.inverse.f += 1.0 / 2048.0
+    }
     near->crop(left, top, width, height)
     // Between two sizes, even when it is one, Skia uses real numbers. Px that lie on px need none,
     // and the place of one that is further out doesn't fit there.
@@ -972,6 +994,11 @@ fn (p: mut Painter)->draw_scaled(
 // How far between its sizes a picture is drawn: 1 for half, 2 for a quarter, less a half to stay
 // sharp. 0 when it isn't drawn smaller.
 fn live_level(m: raster::Matrix) f32 {
+    return f32(math::clamp(level_of(m) - 0.5, 0.0, 30.0))
+}
+
+// The same as it is: below nothing where the picture is drawn larger.
+fn level_of(m: raster::Matrix) f64 {
     let inverse: ?raster::Matrix = m.inverse()
     if inverse == null {
         return 0.0
@@ -980,10 +1007,10 @@ fn live_level(m: raster::Matrix) f32 {
     let wide: f32 = math::sqrt(i.a * i.a + i.b * i.b)
     let high: f32 = math::sqrt(i.c * i.c + i.d * i.d)
     let shrink: f64 = math::sqrt(f64(wide) * f64(high))
-    if !(shrink > 1.0) {
+    if !(shrink > 0.0) {
         return 0.0
     }
-    return f32(math::clamp(math::log2(shrink) - 0.5, 0.0, 30.0))
+    return math::log2(shrink)
 }
 
 // Mixes a picture from the two sizes nearest to the one it is drawn at.

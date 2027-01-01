@@ -49,5 +49,5 @@ func built(_ more: Bool) {
     print(members { Member(n: 1); if more { Member(n: 2) } })
     print(args { Arg(n: 1); Arg(n: 2); for i in 3...4 { Arg(n: i) } }, args { List([Arg(n: 7)]) }, args { [Arg(n: 8)] })
 }
-built(true)
-built(false)
+func buildersByAProtocol() { built(true); built(false) }
+buildersByAProtocol()

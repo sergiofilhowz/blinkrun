@@ -35,13 +35,20 @@ public struct Font: Hashable, Sendable {
     public func width(_ w: Width) -> Font { with(.width(w)) }
 }
 
-/// A value in the words of its style, which are others in another language.
-struct Formed: Equatable, @unchecked Sendable {
-    let said: String, other: (Locale) -> String, number: Between?
-    init<F: FormatStyle>(_ v: F.FormatInput, _ format: F) where F.FormatOutput == String { (said, other, number) = (format.format(v), { format.locale($0).format(v) }, Between.number(v)?.held) }
-    static func == (a: Formed, b: Formed) -> Bool { a.said == b.said }
-    func words(_ l: Locale) -> String { l.identifier == Locale.current.identifier ? said : other(l) }
-    func held(_ l: Locale) -> Between { number.map { .styled(words(l), $0) } ?? .words(words(l)) }
+/// Whose words, clock and calendar a text is written in.
+struct Whereabouts { var locale = Locale.current, zone = TimeZone.current, calendar = Calendar.current }
+extension EnvironmentValues { var whereabouts: Whereabouts { Whereabouts(locale: locale, zone: timeZone, calendar: calendar) } }
+
+/// A value in the words of its style, but always in the language, the zone and the calendar around it: those that the style has of its own don't count.
+final class Formed: Equatable, @unchecked Sendable {
+    private let write: (Whereabouts?) -> String, number: Between?
+    /// As its style has it.
+    private(set) lazy var said = write(nil)
+    init<F: FormatStyle>(_ v: F.FormatInput, _ format: F) where F.FormatOutput == String { (write, number) = ({ at in (at.map { format.taken(to: $0.locale, $0.zone, $0.calendar) } ?? format).format(v) }, Between.number(v)?.held) }
+    init<T>(_ v: T, _ f: NumberFormatter) { (write, number) = ({ at in let f = f.copy() as! NumberFormatter; if let at { f.locale = at.locale }; return f.string(for: v) ?? "\(v)" }, Between.number(v)?.held) }
+    static func == (a: Formed, b: Formed) -> Bool { a === b || a.said == b.said }
+    func words(_ at: Whereabouts) -> String { write(at) }
+    func held(_ at: Whereabouts) -> Between { number.map { .styled(words(at), $0) } ?? .words(words(at)) }
 }
 
 public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @unchecked Sendable {
@@ -63,7 +70,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendInterpolation(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { pieces.append(.text(Text(timerInterval: r, pauseTime: pauseTime, countsDown: countsDown, showsHours: showsHours))) }
         public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { pieces.append(.value(n.mark, n.held)) } else { say("\(v)") } }
         public mutating func appendInterpolation<T>(_ v: T, specifier: String) { if let n = Between.number(v) { pieces.append(.value(specifier, n.held)) } else { say((v as? any CVarArg).map { String(format: specifier, $0) } ?? "\(v)") } }
-        public mutating func appendInterpolation<T>(_ v: T, formatter: Formatter) { say(formatter.string(for: v) ?? "\(v)") }
+        public mutating func appendInterpolation<T>(_ v: T, formatter: Formatter) { if let f = formatter as? NumberFormatter { pieces.append(.formed(Formed(v, f))) } else { say(formatter.string(for: v) ?? "\(v)") } }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { pieces.append(.formed(Formed(v, format))) }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == AttributedString { pieces.append(.text(Text(format.format(v)))) }
     }
@@ -77,9 +84,9 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
     public init(stringLiteral s: String) { self.init(pieces: [.own(s)]) }
     public init(stringInterpolation i: StringInterpolation) { self.init(pieces: i.pieces) }
     init(_ r: LocalizedStringResource) { self.init(r.key); resource = r }
-    /// Those with the same words and the same values. To an app two of them that have values never are the same.
+    /// Those with the same words and the same values. To an app two of them that have values never are the same, but for texts.
     func isLike(_ o: Self) -> Bool { pieces == o.pieces && table == o.table && bundle === o.bundle && resource == o.resource }
-    public static func == (a: Self, b: Self) -> Bool { a.isLike(b) && a.pieces.allSatisfy { if case .own = $0 { true } else { false } } }
+    public static func == (a: Self, b: Self) -> Bool { a.isLike(b) && a.pieces.allSatisfy { switch $0 { case .own, .text: true; default: false } } }
 
     /// `%lld files`; a literal with no values is its own key, signs and all.
     private var key: String {
@@ -87,24 +94,24 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         return pieces.map { switch $0 { case .own(let s): s.replacingOccurrences(of: "%", with: "%%"); case .value(let mark, _): mark; case .text, .formed: "%@" } }.joined()
     }
     /// The pieces of its translation, or its own if there is none.
-    private func told(_ l: Locale) -> [Piece] {
-        if var r = resource {
-            if l.identifier != Locale.current.identifier { r.locale = l }
-            return [.own(String(localized: r))]
-        }
-        let b = bundle ?? .main, words = { (p: Piece) in if case .formed(let f) = p { Piece.value("%@", f.held(l)) } else { p } }
+    private func told(_ at: Whereabouts) -> [Piece] {
+        let l = at.locale
+        if var r = resource { r.locale = l; return [.own(String(localized: r))] }
+        let b = bundle ?? .main, words = { (p: Piece) in if case .formed(let f) = p { Piece.value("%@", f.held(at)) } else { p } }
         // What a style wrote is put in as it is.
         func apart(_ all: [Piece]) -> [Piece] {
-            guard all.count > 1, all.contains(where: { switch $0 { case .own(let s): s.goesLeft; case .value(_, .words(let s)): s.goesLeft; default: false } }) else { return all.map(words) }
+            if all.count < 2 { return all.map(words) }
+            let how = Apart(all.map { switch $0 { case .own(let s), .value(_, .words(let s)): s; case .text(let t): t.wrote; default: "" } })
+            if how == .nothing { return all.map(words) }
             return all.flatMap { one -> [Piece] in
                 switch one {
-                case .value(let mark, .words(let s)): [.value(mark, .words(s.isolated))]
-                case .text: [.own("\u{2068}"), one, .own("\u{2069}")]
+                case .value(let mark, .words(let s)): [.value(mark, .words(how.holds(s)))]
+                case .text(let t) where how == .all || t.wrote.goesLeft: [.own("\u{2068}"), one, .own("\u{2069}")]
                 default: [words(one)]
                 }
             }
         }
-        guard b.hasWords, let found = b.wording(key, table, l) else { return apart(pieces) }
+        guard b.hasWords, let found = b.wording(key, table, l), !found.isEmpty else { return apart(pieces) }
         let values = pieces.filter { if case .own = $0 { false } else { true } }
         return apart(found.parts(values.map { if case .value(_, let v) = words($0) { v } else { .words("") } }, l).compactMap {
             switch $0 {
@@ -119,12 +126,12 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         guard l.languageCode != Locale.current.languageCode, b.localizations.count > 1 else { return b.preferredLocalizations.first }
         return b.tongue(l)
     }
-    func words(_ l: Locale) -> String { inlines(l).map { $0.text?.words ?? $0.said }.joined() }
+    func words(_ at: Whereabouts) -> String { inlines(at).map { $0.text?.words ?? $0.said }.joined() }
 
     /// Words that look alike: 1 bold, 2 italic, 4 code, 8 struck out, added up. Or another text, as it is.
     struct Inline: Equatable { var said = "", look = 0, link: String?, text: Text? }
-    func inlines(_ l: Locale) -> [Inline] {
-        let all = told(l)
+    func inlines(_ at: Whereabouts) -> [Inline] {
+        let all = told(at), l = at.locale
         // Words that can't have a mark of Markdown in them are as they are.
         func isMarked(_ s: String) -> Bool { s.utf8.contains { $0 < 0x80 && ($0 == 0x2A || $0 == 0x5F || $0 == 0x60 || $0 == 0x7E || $0 == 0x5B || $0 == 0x5C || $0 == 0x3C || $0 == 0x26 || $0 == 0x40) } || s.contains("://") || s.contains("www.") }
         guard all.contains(where: { if case .own(let s) = $0 { isMarked(s) } else if case .text = $0 { true } else { false } }) else {
@@ -201,7 +208,9 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated init(_ i: DateInterval) { own = .between(i.start, i.end) }
     public nonisolated init(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { own = .span(r, pauseTime, countsDown, showsHours) }
     public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .formed(Formed(v, format)) }
-    nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(.current); case .formed(let f): f.said; case .between(let a, let b): Self.say(a, b, .current, .current); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
+    nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(Whereabouts()); case .formed(let f): f.said; case .between(let a, let b): Self.say(a, b, Whereabouts()); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
+    /// The words that somebody wrote, which aren't those of a date.
+    nonisolated var wrote: String { switch own { case .verbatim, .key: words; case .both(let a, let b): a.wrote + b.wrote; default: "" } }
     /// The same words with the same looks, in each of its parts.
     public nonisolated static func == (a: Text, b: Text) -> Bool {
         guard a.looks.map(\.name) == b.looks.map(\.name), alikeAll(a.looks.map(\.value), b.looks.map(\.value)) else { return false }

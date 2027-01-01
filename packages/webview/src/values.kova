@@ -78,7 +78,7 @@ fn (v: mut View)->run(r: mut Reader) {
     v.tab->act_for_user()
     let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
     if tab == null {
-        v.answer_run(id, RESULT_GONE, [])
+        v->answer_run(id, RESULT_GONE, [])
         return
     }
     var values = List<jsvm::Value>.new()
@@ -95,7 +95,7 @@ fn (v: mut View)->run(r: mut Reader) {
         jsvm::Options{ webkit: true, .. },
     )
     if code.error != null {
-        v.answer_trouble(
+        v->answer_trouble(
             id,
             Trouble{
                 message: "SyntaxError: ${code.error.message}",
@@ -112,7 +112,7 @@ fn (v: mut View)->run(r: mut Reader) {
     }
     if made.error != null {
         let trouble: Trouble = v->trouble_in(frame, made.error)
-        v.answer_trouble(id, trouble)
+        v->answer_trouble(id, trouble)
         return
     }
     if is_body {
@@ -163,18 +163,18 @@ fn number_field(tab: mut web::Tab, object: jsvm::Value, name: String) f64 {
 fn (v: mut View)->answer_value(id: u32, frame: u32, value: jsvm::Value) {
     let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
     if tab == null {
-        v.answer_run(id, RESULT_GONE, [])
+        v->answer_run(id, RESULT_GONE, [])
         return
     }
     let tree: ?List<u8> = tab.page->tree_of(mut tab.vm, value)
     if tree == null {
-        v.answer_run(id, RESULT_ODD, [])
+        v->answer_run(id, RESULT_ODD, [])
     } else {
-        v.answer_run(id, RESULT_VALUE, tree)
+        v->answer_run(id, RESULT_VALUE, tree)
     }
 }
 
-fn (v: View).answer_trouble(id: u32, trouble: Trouble) {
+fn (v: mut View)->answer_trouble(id: u32, trouble: Trouble) {
     var note: Note = Note.new(SAYS_RESULT, v.id)
     note->word(id)
     note->byte(RESULT_THROWN)
@@ -182,15 +182,41 @@ fn (v: View).answer_trouble(id: u32, trouble: Trouble) {
     note->word(trouble.line)
     note->word(trouble.column)
     note->text(trouble.url)
-    v.say(note)
+    v->say_result(own note)
 }
 
-fn (v: View).answer_run(id: u32, kind: u8, tree: []u8) {
+fn (v: mut View)->answer_run(id: u32, kind: u8, tree: []u8) {
     var note: Note = Note.new(SAYS_RESULT, v.id)
     note->word(id)
     note->byte(kind)
     note.bytes->append(tree)
+    v->say_result(own note)
+}
+
+// What a script did comes before what came of it, and so does the link that it went by.
+fn (v: mut View)->say_result(note: own Note) {
+    v->look_around()
+    if v.late.len() > 0 || v.asked.index_where(is_by_link) != null {
+        v.late->push(own note)
+        return
+    }
     v.say(note)
+}
+
+fn is_to_go(wish: web::IoRequest) bool {
+    match wish {
+        web::IoRequest.Fetch => return wish.request.navigation
+        _ => return false
+    }
+}
+
+fn is_by_link(wish: web::IoRequest) bool {
+    match wish {
+        web::IoRequest.Fetch => {
+            return wish.request.navigation && wish.request.cause == web::NavigationCause.Link
+        }
+        _ => return false
+    }
 }
 
 // Answers those whose promise is settled by now.
@@ -200,7 +226,7 @@ fn (v: mut View)->settle_calls() {
         let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(call.frame)
         if tab == null {
             v.calls->remove_at(i)
-            v.answer_run(call.id, RESULT_GONE, [])
+            v->answer_run(call.id, RESULT_GONE, [])
             continue
         }
         let state: jsvm::PromiseState = tab.vm.promise_state(call.promise)
@@ -213,7 +239,7 @@ fn (v: mut View)->settle_calls() {
             v->answer_value(call.id, call.frame, value)
         } else {
             let trouble: Trouble = trouble_of(mut tab, value)
-            v.answer_trouble(call.id, trouble)
+            v->answer_trouble(call.id, trouble)
         }
         v.tab->release(call.frame, call.kept)
     }
@@ -225,7 +251,7 @@ fn (v: mut View)->drop_calls(frame: u32) {
         if v.calls[i].frame == frame {
             let id: u32 = v.calls[i].id
             v.calls->remove_at(i)
-            v.answer_run(id, RESULT_GONE, [])
+            v->answer_run(id, RESULT_GONE, [])
         }
     }
 }

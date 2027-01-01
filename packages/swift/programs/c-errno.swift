@@ -6,6 +6,9 @@ print(fails_in_c(), errno == ENOENT, __error().pointee == ENOENT)
 errno = ERANGE
 print(seen_in_c() == ERANGE)
 leave_in_c(EPERM)
+left_in_c = EINTR
+print(errno == EINTR, left_in_c)
+errno = EPERM
 print(errno == EPERM, String(cString: strerror(errno)))
 print(close(-1), seen_in_c() == EBADF)
 print("lost in C", lost_in_c())

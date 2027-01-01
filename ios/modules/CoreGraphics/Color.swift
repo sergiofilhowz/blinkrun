@@ -274,11 +274,13 @@ public final class CGGradient: @unchecked Sendable {
     public let stops: [(color: CGColor, at: CGFloat)]
     private init(_ all: [(color: CGColor, at: CGFloat)], in space: CGColorSpace?) {
         let (kind, name) = (space?.model ?? .rgb, space?.name as String? ?? "")
-        let old = Lights.old, lights = space == nil || space!.own != nil || kind != .rgb ? old : space!.lights ?? old, plain = space != nil && space!.own == nil && (kind == .monochrome && !name.contains("Linear") || kind == .rgb && PixelKind(bits: 8, each: 32, info: [], space: space).isPlain)
+        // Where a space goes on beyond what the screen shows, so do its numbers.
+        let beyond = kind == .rgb && name.contains("Extended") && all.contains { !$0.color.lights.allSatisfy { $0 >= -1e-4 && $0 <= 1 + 1e-4 } }
+        let old = Lights.old, lights = space == nil || space!.own != nil || kind != .rgb ? old : space!.lights ?? old, plain = !beyond && space != nil && space!.own == nil && (kind == .monochrome && !name.contains("Linear") || kind == .rgb && PixelKind(bits: 8, each: 32, info: [], space: space).isPlain)
         var out: [(color: CGColor, at: CGFloat)] = []
-        let own = plain || kind != .rgb ? all.map { s in let c = s.color.rgba; return [c.red, c.green, c.blue, c.alpha] } : all.map { s in Lights.times(lights.back, s.color.lights).map { max(0, min(1, lights.tone($0))) } + [s.color.alpha] }
+        let own = plain || kind != .rgb ? all.map { s in let c = s.color.rgba; return [c.red, c.green, c.blue, c.alpha] } : all.map { s in Lights.times(lights.back, s.color.lights).map { beyond ? $0 < 0 ? -lights.tone(-$0) : lights.tone($0) : max(0, min(1, lights.tone($0))) } + [s.color.alpha] }
         func add(_ c: [CGFloat], _ at: CGFloat) {
-            let v = plain || kind != .rgb ? c : Lights.times(lights.to, c[0..<3].map(lights.light)).map(CGColor.tone) + [c[3]]
+            let v = plain || kind != .rgb ? c : Lights.times(lights.to, c[0..<3].map { $0 < 0 ? -lights.light(-$0) : lights.light($0) }).map { $0 < 0 ? 0 : CGColor.tone($0) } + [c[3]]
             out.append((CGColor(.rgb, v), at))
         }
         if let f = all.first, f.at > 0 { add(own[0], 0) }
@@ -291,6 +293,8 @@ public final class CGGradient: @unchecked Sendable {
         if let l = all.last, l.at < 1 { add(own[own.count - 1], 1) }
         stops = out
     }
+    /// What a layer shows: each number by itself from one colour to the next, the opacity too.
+    @_spi(Modules) public convenience init(layer all: [(color: CGColor, at: CGFloat)]) { self.init(all, in: CGColorSpace(name: CGColorSpace.extendedSRGB)) }
     public convenience init?(colorsSpace: CGColorSpace?, colors: CFArray, locations: UnsafePointer<CGFloat>?) {
         let all = colors.compactMap { $0 as? CGColor }
         guard all.count == colors.count, !all.isEmpty else { return nil }

@@ -395,29 +395,33 @@ fn (s: Shape).is_round() bool {
     }
 }
 
-// The rectangle that it is, plain or with the system's corners. One that has square corners is only
-// that where a line around it has them as well.
-fn (s: Shape).bent(square: bool) ?raster::RoundRect {
+// The line along it, if it is a rectangle whose corners are all alike: what lies between a larger
+// one and a smaller one. One with square corners is only that where the line has them as well.
+fn (s: Shape).ring(width: f32, square: bool) ?raster::Path {
     match s {
         Shape.Round => {
-            if square && s.shape.is_plain() {
-                return s.shape
+            if !is_even(s.shape) || (s.shape.is_plain() && !square) {
+                return null
             }
-            return null
+            return round_ring(s.shape, width)
         }
         Shape.Outline => {
             let round: ?raster::RoundRect = s.bent
-            if round == null {
+            if round == null || !is_even(round) {
                 return null
             }
-            for radius in round.x {
-                if radius <= 0.0 && !square {
-                    return null
-                }
-            }
-            return round
+            return smooth_ring(round, width)
         }
     }
+}
+
+fn is_even(r: raster::RoundRect) bool {
+    for i in 0..<4 {
+        if r.x[i] != r.x[0] || r.y[i] != r.x[0] {
+            return false
+        }
+    }
+    return true
 }
 
 fn (r: mut Reader)->shape() Shape!ListError {

@@ -78,6 +78,16 @@ fn (w: mut Program)->visit_place(node: u32) u32 {
         named = w.node(named).a
     }
     w.s.places->push(named)
+    for {
+        let n: Node = w.node(named)
+        match n.kind {
+            Nk.Member, Nk.Index, Nk.Paren, Nk.Force, Nk.Chain => named = n.a
+            _ => break
+        }
+        if named != 0 && w.node(named).kind == Nk.Index {
+            w.s.ways->push(named)
+        }
+    }
     let type: u32 = w->step(node, 0)
     if w.s.chained {
         w->note(Nt.Pick, node, 0, 0, type, HOW_CHAIN)
@@ -650,6 +660,11 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         }
         return 0
     }
+    let later: u32 = w.named_later(name)
+    if later != 0 {
+        w.s.choices->push(Choice{ decl: later, base: 0, how: HOW_PLAIN })
+        return 0
+    }
     var ctx: u32 = w.s.ctx
     var place: u32 = w.place_in(ctx)
     var inner = true
@@ -772,6 +787,9 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
             // A type or a variable is found once; functions may be spread over modules.
             let last: Choice = w.s.choices[w.s.choices.len() - 1]
             if w.s.choices.len() == first + 1 {
+                if call != 0 && m != w.files[usize(file)].module {
+                    w.s.choices[first].decl = w->type_that_makes(last.decl, name, i + 1, call - 1)
+                }
                 return 0
             }
             if w.decl(last.decl).kind.names_type() {
@@ -790,6 +808,49 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         }
     }
     return 0
+}
+
+// What a body names so after the function that is looked at, and that is in it; or 0
+fn (w: Program).named_later(name: u32) u32 {
+    var ctx: u32 = w.s.ctx
+    for ctx != 0 && !w.decl(ctx).kind.is_type() {
+        let at: u32 = w.find_local(name, w.comes_after.get(ctx) ?? 0)
+        if at != 0 {
+            return w.scopes[usize(at)].decl
+        }
+        ctx = w.decl(ctx).parent
+    }
+    return 0
+}
+
+// `Timer(label: "a")` where two of the modules that a file sees have a `Timer`: the one of them
+// that has such an `init`. `from` is the module behind that of `found`.
+fn (w: mut Program)->type_that_makes(found: u32, name: u32, from: usize, call: u32) u32 {
+    if !w.decl(found).kind.is_type() || w->has_init_for(found, call) {
+        return found
+    }
+    let file: u32 = w.decl(w.s.ctx).file
+    for i in from..<w.files[usize(file)].sees.len() {
+        let m: u32 = w.files[usize(file)].sees[i]
+        if w.only_by_name(m, file) {
+            continue
+        }
+        let other: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        if other != 0 && w.decl(other).kind.is_type() && w->has_init_for(other, call) {
+            return other
+        }
+    }
+    return found
+}
+
+// Whether a type has an `init` that takes the arguments of a call, by their labels.
+fn (w: mut Program)->has_init_for(type: u32, call: u32) bool {
+    for one in w->members_of(type, W_INIT) {
+        if w->fit(call, one, w->type_of(one)) {
+            return true
+        }
+    }
+    return false
 }
 
 // A type and functions of one name, which headers of C have: `stat`, `kevent`. The name by itself,
@@ -1018,26 +1079,6 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
     }
 }
 
-// `A & B` of two types that are known, either of which may be a class
-fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
-    var above: u32 = 0
-    var found = List<u32>.new()
-    for one in [a, b] {
-        if w.types.kind(one) == Kd.Nominal {
-            above = one
-            continue
-        }
-        if w.types.kind(one) != Kd.Any {
-            return 0
-        }
-        if w.types.at(one).a != 0 {
-            above = w.types.at(one).a
-        }
-        found->append(w.types.list_of(one).clone())
-    }
-    return w->both_or_class(above, own found)
-}
-
 // `Outer.Inner` in an expression, made with `args`; or 0.
 fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
     let of: Node = w.node(n.a)
@@ -1069,6 +1110,26 @@ fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
         return 0
     }
     return w->named_as_type(node, found, base, args)
+}
+
+// `A & B` of two types that are known, either of which may be a class
+fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
+    var above: u32 = 0
+    var found = List<u32>.new()
+    for one in [a, b] {
+        if w.types.kind(one) == Kd.Nominal {
+            above = one
+            continue
+        }
+        if w.types.kind(one) != Kd.Any {
+            return 0
+        }
+        if w.types.at(one).a != 0 {
+            above = w.types.at(one).a
+        }
+        found->append(w.types.list_of(one).clone())
+    }
+    return w->both_or_class(above, own found)
 }
 
 // `T.Element` in an expression, or 0.
@@ -1158,7 +1219,7 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
             w.opening->add(node)
             let list: u32 = w.p.tree->list([what])
             let made = Node{ kind: n.kind, at: n.at, end: n.end, a: does.b, b: list, c: 0 }
-            w.p.tree.nodes[usize(node)] = made
+            w.p.tree->put(node, made)
             return w->call_of(node, made)
         }
     }
@@ -1390,6 +1451,29 @@ fn (w: mut Program)->stands_for(from: u32, to: u32) bool {
     if w.types.kind(to) == Kd.Any {
         return to == T_ANY || w.is_object_type(to)
     }
+    if (
+        w.types.kind(from) == Kd.Nominal
+        && w.types.kind(to) == Kd.Nominal
+        && w.types.at(from).a == w.types.at(to).a
+        && (
+            w.is_core(to, W_BIG_ARRAY)
+            || w.is_core(to, W_BIG_SET)
+            || w.is_core(to, W_BIG_DICTIONARY)
+        )
+    ) {
+        // `named as [String: Any]` of an `[NSString: Any]`
+        for i in 0..<usize(w.types.at(to).count) {
+            let p: u32 = w->clear(w.types.part(from, i))
+            let q: u32 = w->clear(w.types.part(to, i))
+            if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {
+                return false
+            }
+            if p != q && !w->stands_for(p, q) && !w->may_go(p, q, NO_GENERICS) {
+                return false
+            }
+        }
+        return true
+    }
     let there: u32 = w->object_of(from, w.env)
     if there != 0 && w->as_type(there, w.types.at(to).a, w.env) != 0 {
         return true
@@ -1408,7 +1492,7 @@ fn (w: mut Program)->fold(node: u32) {
     var at: usize = 0
     let root: u32 = w->fold_from(list, mut at, 0)
     let r: Node = w.node(root)
-    w.p.tree.nodes[usize(node)] = Node{ kind: r.kind, at: n.at, end: n.end, a: r.a, b: r.b, c: r.c }
+    w.p.tree->put(node, Node{ kind: r.kind, at: n.at, end: n.end, a: r.a, b: r.b, c: r.c })
 }
 
 // The level of an operator, twice, and one more if what follows binds to its right.
@@ -2172,6 +2256,10 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
         }
     }
     if !w->closure_fits_type(at, into) {
+        if w->shape_of(at).count == 0 && w.types.arity(into) == 1 {
+            w.s.numbers = true
+            w.s.voids = true
+        }
         let text: String = w->show_type(w->clear(into))
         return w->fail(at, "this closure isn't a `${text}`")
     }
@@ -2260,12 +2348,14 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
                 continue
             }
             let type: u32 = w->written(w.field(p.c, PA_TYPE))
-            var how: Ck = Ck.Convert
+            var fits = true
             if (list[2 * i + 3] & ARG_INOUT) != 0 {
                 // What is changed in place is of that very type.
-                how = Ck.Equal
+                fits = w->relate_heads(list[2 * i + 2], type, Ck.Equal, w.p.tree.item(params, i))
+            } else {
+                fits = w->goes_in_call(into, list[2 * i + 2], type, w.p.tree.item(params, i))
             }
-            if !w->relate_heads(list[2 * i + 2], type, how, w.p.tree.item(params, i)) {
+            if !fits {
                 return w->fail_between(w.p.tree.item(params, i), list[2 * i + 2], type)
             }
             list[2 * i + 2] = type
@@ -2445,6 +2535,7 @@ pub fn (w: mut Program)->local(node: u32, name: u32, type: u32, flags: u32, plac
             && known.name == name
             && known.type == type
             && known.parent == w.s.ctx
+            // (`$0` is changed in place for one `f` and isn't for another.)
             && ((known.flags ^ flags) & (D_LET | D_SETTABLE)) == 0
         ) {
             return id
