@@ -2146,6 +2146,9 @@ struct Bounds {
     only: u32,
     // How many things go into it
     below: u32,
+    // How many of those are literals of lists, and of dictionaries
+    lists: u32,
+    tables: u32,
     // One of those is a variable
     open_below: bool,
     // What comes is of types that have nothing above them both
@@ -2181,6 +2184,14 @@ fn (w: mut Program)->list_under(v: u32, depth: usize) u32 {
     return 0
 }
 
+// Whether all that goes into it are literals of lists, or all of dictionaries: `[[1], [2.5]]`. Then
+// it is one of those, and what they have is to go together.
+fn (b: Bounds).is_of_lists() bool {
+    return (
+        b.below > 1 && b.lower == 0 && b.upper == 0 && (b.lists == b.below || b.tables == b.below)
+    )
+}
+
 // Whether it can only be the one thing that goes into it.
 fn (b: Bounds).is_direct() bool {
     return b.conforms && b.only != 0 && b.below == 1 && b.upper == 0
@@ -2195,6 +2206,8 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
         conforms: false,
         only: 0,
         below: 0,
+        lists: 0,
+        tables: 0,
         open_below: false,
         torn: false,
     }
@@ -2233,6 +2246,8 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                         let lit: u32 = u32(from.lit)
                         if from.kind == V_LITERAL && (lit == LIT_ARRAY || lit == LIT_DICTIONARY) {
                             out.only = a
+                            out.lists += u32(lit == LIT_ARRAY)
+                            out.tables += u32(lit == LIT_DICTIONARY)
                         }
                         if (
                             from.kind == V_LITERAL
@@ -2329,6 +2344,22 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
     }
     if w->may_go(b, a, NO_GENERICS) {
         return a
+    }
+    let of: Ty = w.types.at(a)
+    if of.kind == Kd.Nominal && w.types.kind(b) == Kd.Nominal && w.types.at(b).a == of.a {
+        if w.is_core(a, W_BIG_ARRAY) || w.is_core(a, W_BIG_DICTIONARY) {
+            // `[b, c]` of a list of one class and one of another: a list of what both are
+            let parts: List<u32> = w.types.list_of(a).clone()
+            let others: List<u32> = w.types.list_of(b).clone()
+            let last: usize = parts.len() - 1
+            if last == 0 || parts[0] == others[0] {
+                var whole: List<u32> = parts.clone()
+                whole[last] = w->join(parts[last], others[last])
+                if w->may_go(others[last], whole[last], NO_GENERICS) {
+                    return w.types->make(Kd.Nominal, of.a, whole)
+                }
+            }
+        }
     }
     // The nearest class above both
     var at: u32 = a
@@ -2591,6 +2622,9 @@ fn (w: mut Program)->next_step() Step {
         ) {
             // `x ? [1] : nil` where a list is wanted: that says what the 1 is.
             rank = 205
+        }
+        if info.kind == V_PLAIN && rank > 34 && b.is_of_lists() {
+            rank = 34
         }
         if info.kind == V_LITERAL && rank > 300 && info.lit != u8(LIT_NIL) {
             rank = 300
@@ -3120,7 +3154,15 @@ fn (w: mut Program)->try_types(v: u32) bool {
     let b: Bounds = w->bounds_of(v)
     let info: VarInfo = w.info(v)
     var ways = List<u32>.new()
-    if b.is_direct() && info.kind == V_PLAIN {
+    if info.kind == V_PLAIN && b.is_of_lists() {
+        let first: u32 = w->new_var(info.node)
+        if b.tables == 0 {
+            ways->push(w->array(first))
+        } else {
+            let second: u32 = w->new_var(info.node)
+            ways->push(w->core_of(W_BIG_DICTIONARY, [first, second]))
+        }
+    } else if b.is_direct() && info.kind == V_PLAIN {
         ways->push(b.only)
     } else if b.lower != 0 {
         var first: u32 = b.lower

@@ -374,6 +374,7 @@ pub struct Program {
     builders: Set<u32>,
     // Closures after a call go to the first parameter that takes one: to the last, it was wrong.
     forward: bool,
+    split: Split,
     // Those closures that did
     forwards: Set<u32>,
     // `Array` without arguments and `_` are variables, not mistakes
@@ -460,6 +461,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         on_main: Set<u32>.new(),
         builders: Set<u32>.new(),
         forward: false,
+        split: NO_SPLIT,
         forwards: Set<u32>.new(),
         open_holes: false,
         core: 0,
