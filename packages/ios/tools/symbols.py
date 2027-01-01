@@ -15,17 +15,19 @@ is compressed in small blocks (deflate), so that a question unpacks two or three
              (a byte for the length). In a block: for each name how many bytes it has in common with the one before, how many follow, and
              these; then for each name the low bytes and then the high bytes of a number: 0 the next measure, 1 a part of a drawing that
              is no symbol, from 2 on a measure, and after the last of them the number of the name it has now; then for each a byte, the
-             year's place in `YEARS` and 32 times how it turns (0 not, 1 as in a mirror, 2 in part); then a bit for each that has a drawing.
+             year's place in `YEARS` and 32 times how it turns (0 not, 1 as in a mirror, 2 in part); then for each a byte, which of the colourings
+             in `rest` it has, from 1 on, or 0; then a bit for each that has a drawing.
   measures   512 a block, of 15 numbers in 30000ths of the letters' size: outline's width, height, how far it goes below the line and 12000
              (and 32768, if 65536 are to be added to the width), left margin, right margin, in the usual weight, and how much more each is in
              the thinnest and in the boldest. All first numbers of the block, low bytes and then high bytes, then all second ones, and so on.
   drawings   256 a block, in the order of the names, each ended by 0: 1 to 200 is a number from -20 to 179, 201 and a byte half that byte,
              202 and two bytes that number less 10000 in tenths, 203 a length and a word, from 210 on a word of `WORDS`.
-  rest       one block for the measures that have 18 numbers more (sizes.txt says which): how many they are (2), how much further the number of
+  rest       one block. How many colourings there are (1), and each with four letters, those that most have first. Then the measures that have 18
+             numbers more (sizes.txt says which): how many they are (2), how much further the number of
              each is than that of the one before, and the numbers, again column by column.
   words      one block: words.txt without its first lines.
 """
-import bisect
+import collections
 import os
 import re
 import struct
@@ -40,7 +42,7 @@ WORDS = 'M L H V Q C Z O E R A s t w f g x y z i j k h # % ~ $'.split()
 
 
 def read_sizes():
-    """{name: (measures, year, turn)}, {old name: the one it has now}"""
+    """{name: (measures, year, turn, colours)}, {old name: the one it has now}"""
     names, old, now = {}, {}, None
     for line in open(os.path.join(PLACE, 'sizes.txt'), encoding='utf-8'):
         words = line.split()
@@ -52,7 +54,7 @@ def read_sizes():
             else:
                 now = tuple(int(x) for x in words)
         else:
-            names[words[0]] = (now, words[1], {'': 0, 'mirrored': 1, 'partly': 2}[words[2] if len(words) > 2 else ''])
+            names[words[0]] = (now, words[1], 1 if 'mirrored' in words else 2 if 'partly' in words else 0, words[-1][1:] if words[-1][0] == '#' else '')
     return names, old
 
 
@@ -102,8 +104,9 @@ def pack():
     names = sorted({*sizes, *old, *drawn}, key=str.encode)
     place = {n: i for i, n in enumerate(names)}
     rows, blocks, drawings = {}, [], []
+    dyes = [''] + [c for c, _ in collections.Counter(s[3] for s in sizes.values() if s[3]).most_common()]
     for start in range(0, len(names), NAMES):
-        some, body, numbers, years, bits, before = names[start:start + NAMES], bytearray(), [], [], [0] * (NAMES // 8), b''
+        some, body, numbers, years, hues, bits, before = names[start:start + NAMES], bytearray(), [], [], [], [0] * (NAMES // 8), b''
         had = (len(rows), len(drawings))
         for i, n in enumerate(some):
             b = n.encode()
@@ -111,20 +114,22 @@ def pack():
             body += bytes([same, len(b) - same]) + b[same:]
             before = b
             if n in sizes:
-                row, year, turn = sizes[n]
+                row, year, turn, dye = sizes[n]
                 if row in rows:
                     numbers.append(2 + rows[row])
                 else:
                     rows[row] = len(rows)
                     numbers.append(0)
                 years.append(YEARS.index(year) + 32 * turn)
+                hues.append(dyes.index(dye))
             else:
                 numbers.append(('old', old[n]) if n in old else 1)
                 years.append(0)
+                hues.append(0)
             if n in drawn:
                 bits[i // 8] |= 1 << i % 8
                 drawings.append(drawing(drawn[n]))
-        blocks.append((some[0].encode(), had, bytes(body), numbers, bytes(years) + bytes(bits[:(len(some) + 7) // 8])))
+        blocks.append((some[0].encode(), had, bytes(body), numbers, bytes(years) + bytes(hues) + bytes(bits[:(len(some) + 7) // 8])))
     head = 24
     index, data = bytearray(), bytearray()
     entries = []
@@ -147,7 +152,7 @@ def pack():
         data += squeezed(b''.join(drawings[start:start + DRAWINGS]))
     end = len(data)
     more = [i for i, r in enumerate(all_rows) if len(r) > 15]
-    data += squeezed(struct.pack('<H', len(more)) + halves([i - j for i, j in zip(more, [0, *more])]) + b''.join(halves([all_rows[i][c] for i in more]) for c in range(15, 33)))
+    data += squeezed(bytes([len(dyes) - 1]) + ''.join(d.ljust(4, '.') for d in dyes[1:]).encode() + struct.pack('<H', len(more)) + halves([i - j for i, j in zip(more, [0, *more])]) + b''.join(halves([all_rows[i][c] for i in more]) for c in range(15, 33)))
     rest = len(data)
     with open(os.path.join(PLACE, 'words.txt'), encoding='utf-8') as f:
         words = f.read().partition('\n\n')[2].encode()

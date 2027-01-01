@@ -6,7 +6,8 @@
 ANSWERS is a folder with exact.txt (`name look width,height,line top,left,bottom,right` in pixels at 10000 points, for the looks uS to bL: the
 thinnest, the usual and the boldest weight in the small, the medium and the large scale; `name sizes` has rooms of the usual look at the points of
 `POINTS`), rooms.txt (rooms at 300 points in the nine looks), sides.txt (`name left,right,…` at 3000 points, what
-alignmentRectInsets leaves out at the sides, each third one in the medium scale), layers.txt (years), ways.txt (from right to left) and aliases.txt (`old new` a line).
+alignmentRectInsets leaves out at the sides, each third one in the medium scale), layers.txt (years), ways.txt (from right to left), aliases.txt (`old new` a line), palette.txt (`name - box box box`, where each rank is in a palette) and
+colours.txt (`name rrggbbaa,left,top,right,bottom,count …`, where each colour is that it has by itself, ff00ff for the one it is given).
 """
 import collections
 import math
@@ -75,6 +76,52 @@ def settled(l, more, seen):
     return l
 
 
+# The letters of ios/modules/UIKit/SymbolPaint.swift, in light surroundings
+COLOURS = {(255, 0, 255): '-', (255, 255, 255): 'w', (255, 56, 60): 'r', (0, 136, 255): 'b', (52, 199, 89): 'g', (255, 141, 40): 'o', (255, 204, 0): 'y', (0, 0, 0): 'd', (0, 192, 232): 'c',
+           (97, 85, 245): 'i', (142, 142, 147): 'a', (255, 45, 85): 'k', (203, 48, 224): 'p', (38, 38, 38): 'h', (172, 127, 94): 'n', (0, 195, 208): 't', (222, 187, 147): 'e',
+           (186, 235, 0): 'j', (147, 248, 173): 'v'}
+# Those of letters of the second and the third kind, and a tenth of them; all with their alpha
+CLEAR = {(36, 36, 40, 153): 's', (18, 18, 20, 76): 'l', (5, 5, 6, 23): 'q'}
+
+
+def coloured(ranks, spots):
+    """The colour of each rank, by where both are, and as a fourth letter that of what is cut out of the first where there is one colour"""
+    def around(boxes):
+        return [f(b[i] for b in boxes) for i, f in enumerate((min, min, max, max))]
+
+    def alike(a, b):
+        w, h = (min(a[i + 2], b[i + 2]) - max(a[i], b[i]) for i in (0, 1))
+        # What is smaller to all sides is a sign in it.
+        both = w * h if w > 0 and h > 0 and not all(s * (y - x) > 3 for s, x, y in zip((1, 1, -1, -1), a, b)) else 0
+        return both / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both)
+    found = {}
+    for spot in spots:
+        colour, *box, count = spot.split(',')
+        rgba, box = bytes.fromhex(colour), [int(x) for x in box]
+        letter = next((l for c, l in COLOURS.items() if max(abs(x - y) for x, y in zip(c, rgba)) <= 14), None)
+        # What is half there is an edge.
+        if rgba[3] < 0xf0 or not letter:
+            letter = int(count) > 150 and CLEAR.get(tuple(rgba))
+        if letter:
+            old = found.get(letter)
+            found[letter] = (around([old[0], box]) if old else box, int(count) + (old[1] if old else 0))
+    boxes = [[float(x) for x in r.split(',')[:4]] if r != '-' else None for r in ranks]
+    if not found or not any(boxes):
+        return ''.join('-' if x else '.' for x in boxes).rstrip('.')
+    a, b = around([x for x in boxes if x]), around([x[0] for x in found.values()])
+    total, out = sum(x[1] for x in found.values()), ''
+    for box in boxes:
+        if box:
+            # Both were drawn at another size.
+            box = [(x - a[i % 2]) / max(1, a[i % 2 + 2] - a[i % 2]) * (b[i % 2 + 2] - b[i % 2]) + b[i % 2] for i, x in enumerate(box)]
+            out += max(found, key=lambda l: alike(box, found[l][0]) + 0.15 * found[l][1] / total)
+        else:
+            out += '.'
+    if 'w' in found and 'w' not in out and found['w'][1] > max(5, total * 0.01):
+        out += 'w'
+    return out.rstrip('.')
+
+
 def main(folder):
     def lines(name):
         with open(os.path.join(folder, name), encoding='utf-8') as f:
@@ -111,6 +158,9 @@ def main(folder):
         straight, mirrored = int(p[1]), int(p[2])
         if straight != 0:
             turns[p[0]] = ' mirrored' if 0 <= mirrored < max(12, straight * 0.15) else ' partly'
+    spots = {n: some for n, *some in lines('colours.txt')}
+    # Most are of one rank, or of two without colours of their own.
+    colours = {n: coloured(ranks, spots.get(n, [])) for n, _, *ranks in lines('palette.txt')}
     old = {a: b for a, b in lines('aliases.txt') if b in sizes and a != b and '.' in a + '.' and not (a.isupper() and len(a) == 32)}
     groups = collections.OrderedDict()
     for n in sorted(sizes, key=str.encode):
@@ -123,12 +173,13 @@ def main(folder):
 // more: how much more is free at the left than the law says, in the small scale in the thinnest, the usual and the boldest weight, then in the
 // large one, and the same of the right; then how much sticks out at the left and at the right of what it is lined up by, in the usual, the
 // thinnest and the boldest weight. Below the numbers are the symbols that measure this, each with the year since when it is there, and whether
-// it is turned over where words go from right to left. At the end are names of before, and those that they have now.
+// it is turned over where words go from right to left; after a # its ranks, a letter for the colour that each has by itself (- for the one it
+// is given, . for a rank that it hasn't), and a fourth one for the sign in a badge. At the end are names of before, and those that they have now.
 ''')
         for row, names in groups.items():
             f.write(' '.join(map(str, row)) + '\n')
             for n in names:
-                f.write(f' {n} {years.get(n, "2019")}{turns.get(n, "")}\n')
+                f.write(f' {n} {years.get(n, "2019")}{turns.get(n, "")}{" #" + colours[n] if colours.get(n) else ""}\n')
         for a, b in sorted(old.items(), key=lambda p: p[0].encode()):
             f.write(f'{a} = {b}\n')
     print(f'{len(sizes)} symbols, {len(old)} old names, {len(groups)} measures, {sum(len(r) > 15 for r in groups)} of them longer; {apart} symbols have margins that go by no law; of {3 * sum(map(len, seen.values()))} lengths that were seen, {off} come out otherwise')
