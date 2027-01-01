@@ -83,7 +83,10 @@ extension CALayerDelegate {
     /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
     /// What a layout asks for itself waits for the next picture.
     public static func ask() {
-        guard pass != nil, Thread.isMainThread, !asked else { return }
+        guard pass != nil, Thread.isMainThread else { return }
+        // Whoever asks after that layout, before the next picture, doesn't wait for it with what the layout asked for.
+        if !isPassing { soon = true }
+        guard !asked else { return }
         (asked, soon) = (true, !isPassing)
         let mine = turns
         Frame.after(max(0, last + 1 / 120 - CACurrentMediaTime())) { if asked, turns == mine { now() } }
