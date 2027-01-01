@@ -172,14 +172,14 @@ import CoreGraphics
             }
             let said = way.gaps?(from..<to, CGRect(x: 0, y: top, width: way.width + 2 * way.pad, height: h))
             let over = fresh && (from > 0 || said?.before != nil) ? said?.before ?? way.before : 0
-            if !way.pages.isEmpty, case let p = way.pages[page], top + over + h > p.height + 0.001 || p.lines > 0 && page + 1 < way.pages.count && lines.count - turned >= p.lines { refused = (from, fresh); return }
+            if !way.pages.isEmpty, lines.count > turned, case let p = way.pages[page], top + over + h > p.height + 0.001 || p.lines > 0 && page + 1 < way.pages.count && lines.count - turned >= p.lines { refused = (from, fresh); return }
             (wide, free, bare) = (max(wide, min(way.width, indent + own)), min(free, indent - way.listed), max(bare, min(way.width, indent + own) - way.listed))
             top += over
             // What somebody puts under a line is a part of it, under the last one too.
             if let more = said?.line { h += more; below += more }
             // What a paragraph says is between its lines takes the place of what the font does.
             let after = last ? said?.after ?? way.after : 0, gap = (said?.line != nil ? 0 : way.spacing > 0 ? max(lead, way.spacing) : lead) + after
-            lines.append(Line(page: page, range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room)), space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent))
+            lines.append(Line(page: page, range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, after: after, full: max(width, min(gone == nil ? more : width, room - 0.001)), space: row.first, hyphen: hyphen, ending: ending, gone: gone, indent: indent))
             lying.append((way.alignment, (row.first?.from ?? 0) + indent + room - 0.001, last, (row.first?.from ?? 0) + indent, leftward, way.sides || way.isOlder && way.start == 2))
             if leftward, gone == nil { lines[lines.count - 1].hang = max(0, more - width) }
             widest = max(widest, lines.last!.x + width)
@@ -266,13 +266,22 @@ import CoreGraphics
             for k in r { pens[k] = pen; pen += advances[k] }
             return (front..<back, wide + dots + rest)
         }
+        /// Where the container that is being filled began.
+        var opened = (at: 0, fresh: true)
         var least = -1
         unlaid = n
         while true {
+            // A container that ends in dots has as many lines as fit, and its last one has them.
+            if refused != nil, page == way.pages.count - 1, way.pages[page].lines == 0 || way.pages[page].lines > lines.count - turned, ![.byWordWrapping, .byCharWrapping].contains(way.cutting) {
+                way.pages[page].lines = lines.count - turned
+                lines.removeSubrange(turned...); lying.removeSubrange(turned...)
+                (refused, at, fresh, top, rowTop, row, before, run) = (nil, opened.at, opened.fresh, 0, 0, [], nil, 0)
+                way.turn(to: page)
+            }
             if let back = refused {
                 (page, unlaid) = (page + 1, back.at)
                 guard page < way.pages.count else { break }
-                (refused, at, fresh, top, rowTop, row, before, turned, unlaid) = (nil, back.at, back.fresh, 0, 0, [], nil, lines.count, n)
+                (refused, at, fresh, top, rowTop, row, before, turned, unlaid, opened) = (nil, back.at, back.fresh, 0, 0, [], nil, lines.count, n, back)
                 way.turn(to: page)
             }
             // One line: as many letters as fit, back to the last place where it may break.
@@ -318,17 +327,20 @@ import CoreGraphics
             }
             if !wrapped { pens[i] = pen }
             if way.lines > 0, lines.count - turned == way.lines - 1, wrapped || (ended && i + 1 < n) {
-                // The last line there is room for.
+                // The last line there is room for. In TextKit it has the rest of its paragraph, elsewhere that of the text.
                 truncated = true
+                var end = way.isOlder || way.isNewer ? (at..<n).first { [10, 13, 0x2028, 0x2029].contains(units[$0]) } ?? n : n
+                if end < n { end += units[end] == 13 && end + 1 < n && units[end + 1] == 10 ? 2 : 1 }
                 switch way.cutting {
                 case .byWordWrapping where wrapped && spot > at && !way.byLetter: close(at, spot, spotWidth, indent, last: true)
                 case .byWordWrapping, .byCharWrapping: close(at, i, seen, indent, last: true)
                 case .byClipping:
                     // What begins past the edge stands at it.
-                    if wrapped { for k in i + 1..<max(i + 1, n) { pens[k] = room - 0.001 } }
-                    close(at, n, wrapped ? room - 0.001 : seen, indent, last: true, cut: true)
-                case let mode: let kept = shorter(at..<n, mode); close(at, n, min(room, kept.width), indent, last: true, cut: true, gone: kept.gone)
+                    if wrapped { for k in i + 1..<max(i + 1, end) { pens[k] = room - 0.001 } }
+                    close(at, end, wrapped ? room - 0.001 : seen, indent, last: true, cut: true)
+                case let mode: let kept = shorter(at..<end, mode); close(at, end, min(room, kept.width), indent, last: true, cut: true, gone: kept.gone)
                 }
+                unlaid = way.isOlder || way.isNewer ? lines.last?.range.upperBound ?? n : n
                 if refused != nil { continue }
                 break
             }
@@ -359,7 +371,7 @@ import CoreGraphics
             for (i, one) in lying.enumerated() where one.alignment == .justified && !one.last { spread(i, to: one.edge, units, sizes); widest = max(widest, lines[i].x + lines[i].width); bare = max(bare, lines[i].x + lines[i].width) }
         }
         staysAtEnd = way.isNewer
-        if ways != nil { joints = Set(units.indices.dropFirst().filter { [0x622, 0x623, 0x625, 0x627].contains(units[$0]) && units[$0 - 1] == 0x644 && advances[$0] == 0 }); ends = Set(units.indices.filter { [10, 13, 0x2028, 0x2029].contains(units[$0]) }); for one in lines where !(truncated && one.range.upperBound == n) { turn(one, units) } }
+        if ways != nil { joints = Set(units.indices.dropFirst().filter { [0x622, 0x623, 0x625, 0x627].contains(units[$0]) && units[$0 - 1] == 0x644 && advances[$0] == 0 }); ends = Set(units.indices.filter { [10, 13, 0x2028, 0x2029].contains(units[$0]) }); for (i, one) in lines.enumerated() where !(truncated && i == lines.count - 1 && ![.byWordWrapping, .byCharWrapping].contains(way.cutting)) { turn(one, units) } }
         if way.leading == .all, under > 0 { lines[lines.count - 1].height += under; lines[lines.count - 1].below += under; bottom += under }
         size = CGSize(width: widest, height: bottom)
         if free.isFinite { bare -= free }

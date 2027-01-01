@@ -270,4 +270,48 @@ import XCTest
         equal(used(.natural, .natural, 500), ([[0, 325.598]], [174.402, 325.598]))
         equal(used(.natural, .rightToLeft, 500), ([[154.402, 325.598]], [154.402, 325.598]))
     }
+
+    /// A container that is full ends the text, or hands it on to the next one. As a simulator says.
+    func testFullContainersHandTheTextOn() {
+        let words = "The quick brown fox jumps over the lazy dog and runs away from it.\nThen it comes back to sleep, and the dog with it, until the sun is up.\n\nNobody knows why.\n"
+        let look: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 17)]
+        let store = NSTextStorage(string: words, attributes: look), m = NSLayoutManager(), all = (0..<4).map { _ in NSTextContainer(size: CGSize(width: 150, height: 70)) }
+        store.addLayoutManager(m); all.forEach(m.addTextContainer)
+        XCTAssertEqual(all.map { m.glyphRange(for: $0) }, [NSRange(location: 0, length: 53), NSRange(location: 53, length: 47), NSRange(location: 100, length: 39), NSRange(location: 139, length: 18)])
+        XCTAssertEqual(all.map { ($0.size.height > 0 ? m.usedRect(for: $0).width : 0) * 10 }.map { $0.rounded() }, [1500, 1500, 1479, 1274])
+        XCTAssertTrue(m.textContainer(forGlyphAt: 120, effectiveRange: nil) === all[2])
+        XCTAssertTrue(m.extraLineFragmentTextContainer === all[3])
+        XCTAssertEqual(m.boundingRect(forGlyphRange: NSRange(location: 0, length: 157), in: all[0]).width, 140, accuracy: 0.01)
+        // With a container less there is no room for the end.
+        m.removeTextContainer(at: 1)
+        var left = NSRange()
+        XCTAssertNil(m.textContainer(forGlyphAt: 150, effectiveRange: &left))
+        XCTAssertEqual(left, NSRange(location: 139, length: 18))
+        XCTAssertEqual(m.glyphIndex(for: CGPoint(x: 60, y: 900), in: all[3]), 138)
+        // One that is too low for a line has one all the same, and one that ends in dots has the rest of the paragraph.
+        func lines(_ h: CGFloat, _ mode: NSLineBreakMode) -> [Int] {
+            let s = NSTextStorage(string: words, attributes: look), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: 150, height: h))
+            c.lineBreakMode = mode; s.addLayoutManager(m); m.addTextContainer(c)
+            var out: [Int] = []
+            m.enumerateLineFragments(forGlyphRange: m.glyphRange(for: c)) { _, _, _, r, _ in out.append(r.length) }
+            return withExtendedLifetime(s) { out }
+        }
+        XCTAssertEqual(lines(10, .byWordWrapping), [16])
+        XCTAssertEqual(lines(70, .byWordWrapping), [16, 19, 18])
+        XCTAssertEqual(lines(70, .byTruncatingTail), [16, 19, 32])
+        // The newer layout has no fragments for what there is no room for, and cuts the last one.
+        func fragments(_ h: CGFloat, _ most: Int = 0) -> [[Int]] {
+            let (k, l, c) = newer(words, 150, look)
+            (c.size.height, c.maximumNumberOfLines, c.lineFragmentPadding) = (h, most, 5)
+            var out: [[Int]] = []
+            l.enumerateTextLayoutFragments(from: l.documentRange.location, options: .ensuresLayout) { f in
+                out.append([k.offset(from: k.documentRange.location, to: f.rangeInElement.endLocation), Int(f.layoutFragmentFrame.height.rounded())]); return true
+            }
+            return out
+        }
+        XCTAssertEqual(fragments(0), [[67, 81], [138, 81], [139, 20], [157, 41]])
+        XCTAssertEqual(fragments(41), [[35, 41]])
+        XCTAssertEqual(fragments(0, 2), [[35, 41]])
+        XCTAssertEqual(fragments(15), [[16, 15]])
+    }
 }

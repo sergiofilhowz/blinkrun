@@ -282,9 +282,12 @@ extension NSTextLayoutManagerDelegate {
     func range(_ r: NSRange) -> NSTextRange { NSTextRange(location: place(r.location), end: place(NSMaxRange(r)))! }
     var words: NSString { prepare(); return (inner.textStorage?.string ?? "") as NSString }
     private func fragment(_ e: NSTextElement) -> NSTextLayoutFragment? {
-        guard let r = e.elementRange else { return nil }
-        let at = index(r.location)
-        if let one = fragments[at] { return one }
+        guard var r = e.elementRange else { return nil }
+        let at = index(r.location), reach = inner.reach
+        // What the container has no more room for has no fragment, and a paragraph that it has a part of is cut there.
+        if at >= reach, reach < words.length { return nil }
+        if reach < index(r.endLocation) { r = range(NSRange(location: at, length: reach - at)) }
+        if let one = fragments[at], index(one.rangeInElement.endLocation) <= reach { return one }
         let one = delegate?.textLayoutManager(self, textLayoutFragmentFor: r.location, in: e) ?? NSTextLayoutFragment(textElement: e, range: r)
         (one.textLayoutManager, one.kept) = (self, e)
         fragments[at] = one
@@ -422,7 +425,7 @@ extension NSTextLayoutManagerDelegate {
     open var layoutFragmentFrame: CGRect {
         let all = rows
         guard let c = corner(all), let last = all.last else { return .zero }
-        return CGRect(x: c.x, y: c.y, width: all.reduce(0) { max($0, $1.x + $1.width) } - c.x, height: last.bottom - c.y)
+        return CGRect(x: c.x, y: c.y, width: all.reduce(0) { max($0, $1.x + $1.width) } - c.x, height: min(last.bottom, textLayoutManager?.inner.floor ?? .infinity) - c.y)
     }
     /// The fragment, and around each line the room that the widest and the highest letters of its font may take.
     open var renderingSurfaceBounds: CGRect {
