@@ -152,10 +152,6 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
         own()
         return try held.withUnsafeMutableBytes(f)
     }
-    public var span: Span<UInt8> { withUnsafeBytes { Span(_unsafeElements: $0.assumingMemoryBound(to: UInt8.self)) } }
-    public var bytes: RawSpan { span.bytes }
-    public var mutableSpan: MutableSpan<UInt8> { mutating get { withUnsafeMutableBytes { MutableSpan(_unsafeElements: $0.assumingMemoryBound(to: UInt8.self)) } } }
-    public var mutableBytes: MutableRawSpan { mutating get { withUnsafeMutableBytes { MutableRawSpan(_unsafeBytes: $0) } } }
     public func withContiguousStorageIfAvailable<R>(_ f: (UnsafeBufferPointer<UInt8>) throws -> R) rethrows -> R? { try withUnsafeBytes { try f($0.assumingMemoryBound(to: UInt8.self)) } }
     public func enumerateBytes(_ f: (UnsafeBufferPointer<UInt8>, Int, inout Bool) -> Void) {
         var stop = false
