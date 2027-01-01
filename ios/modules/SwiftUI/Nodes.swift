@@ -24,6 +24,8 @@ final class PassNode<V: View>: OneNode {
     let of: (V, Node) -> (any View)?
     init(_ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (V, Node) -> (any View)?) { self.of = of; super.init(V.self, up, host, env) }
     private var view: V?
+    override var comesAndGoes: Bool { V.self is any MayChange.Type }
+    override var opens: Bool { comesAndGoes && isAlone }
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env) = (v as? V, env); waiting = false; again() }
     override func ended() { view = nil }
     override func joins(_ kid: Node) -> Bool { true }
@@ -35,9 +37,13 @@ final class PassNode<V: View>: OneNode {
         if let inner { kid = growAny(kid, inner, env) } else if let old = kid { lose(old); kid = nil; reshaped() }
     }
 }
+/// What it has in it may be another view, or none.
+protocol MayChange {}
+extension AnyView: MayChange {}
+extension Optional: MayChange {}
 extension AnyView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
-extension Given: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
-extension _ViewModifier_Content: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
+extension Given: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own.own } } }
+extension _ViewModifier_Content: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own.own } } }
 extension PlaceholderContentView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { _, n in n.env[told: "placeholder"]?.first as? any View } } }
 extension Optional: Grown where Wrapped: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v } } }
 extension Group: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content } } }
@@ -60,6 +66,8 @@ extension _ConditionalContent: Grown where A: View, B: View { static func newNod
 final class EitherNode<A: View, B: View>: OneNode {
     private var first: Bool?
     override func joins(_ kid: Node) -> Bool { true }
+    override var comesAndGoes: Bool { true }
+    override var opens: Bool { isAlone }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         self.env = env
         switch (v as! _ConditionalContent<A, B>).storage {
@@ -90,6 +98,8 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     private(set) var awake: [Int] = []
     /// In a lazy container: an element has a node once it has been in sight.
     private lazy var late = lazyAbove != nil
+    override var comesAndGoes: Bool { true }
+    override var opens: Bool { isAlone }
     private(set) var sleeping: [LateBox] = []
     private var guesses: [(p: ProposedViewSize, size: CGSize)] = []
     /// The names of what it shows, for whoever scrolls to one or picks one.
@@ -192,6 +202,8 @@ class HoldingNode<V: Holding>: OneNode {
         if !same { reshaped() }
     }
     func inner(_ e: EnvironmentValues) -> EnvironmentValues { e }
+    override var holds: Bool { true }
+    override var opens: Bool { changesInside }
     override func passes(_ from: Node) -> Bool { false }
     override func makeBoxes() -> [Box] { [view.box(kid?.boxes ?? [], self)] }
 }
@@ -243,6 +255,7 @@ final class LazyNode<V: Holding>: HoldingNode<V>, Lazy, Settling {
     var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { V.self is any Lying.Type ? .horizontal : .vertical }
     var isRow: Bool { !(V.self is any Celled.Type) }
+    override var opens: Bool { true }
     override func take(_ v: Any, _ env: EnvironmentValues) { super.take(v, env); host?.watch(self) }
     func settle(_ h: Host) { rouse(h) }
 }
