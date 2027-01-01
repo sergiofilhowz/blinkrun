@@ -1917,27 +1917,7 @@ fn (w: mut Program)->opens_freely(decl: u32, at: usize, param: u32, node: u32, f
 }
 
 fn (w: Program).names_type(type: u32, param: u32) bool {
-    if type == param {
-        return true
-    }
-    if !w.types.has(type, HAS_PARAM) {
-        return false
-    }
-    let t: Ty = w.types.at(type)
-    match t.kind {
-        Kd.Meta, Kd.Inout, Kd.Each, Kd.Member => {
-            if w.names_type(t.a, param) {
-                return true
-            }
-        }
-        _ => {}
-    }
-    for one in w.types.list_of(type) {
-        if one != 0 && w.names_type(one, param) {
-            return true
-        }
-    }
-    return false
+    return type == param || (w.types.has(type, HAS_PARAM) && w.mentions(type, param))
 }
 
 // Whether a parameter is only where a value of it is given to who calls: `gives` is so for what a
@@ -2762,9 +2742,12 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Body => {
-                if c.d == 1 && best.rank > 32 {
-                    // Several statements, and nothing says what they are to give.
-                    best = Step{ kind: Sk.Body, at: u32(i), rank: 32 }
+                // Several statements, and nothing says what they are to give. In
+                // `list.append(.one(of: all.compactMap { …; return .x }))` it is `append` that
+                // does.
+                let after: u32 = 32 + 68 * u32(w->has_implicit())
+                if c.d == 1 && best.rank > after {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: after }
                 }
                 if c.d == 4 && best.rank > 285 {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: 285 }
@@ -3027,6 +3010,20 @@ fn (w: mut Program)->next_step() Step {
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// Whether there is a `.x` that waits for what it is a member of.
+fn (w: mut Program)->has_implicit() bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Implicit && !c.done {
+            let base: u32 = w->head(c.a)
+            if w.types.kind(base) == Kd.Var {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether it is a `[]` or a `[:]` of which nothing says what it has.
@@ -4310,8 +4307,6 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
     }
     fits = fits && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
-    w.member_vars->clear()
-    w.new_members->clear()
     w.s = own saved
     w.env = env
     return fits
