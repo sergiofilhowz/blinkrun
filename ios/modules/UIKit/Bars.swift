@@ -199,7 +199,6 @@ final class BarButton: UIControl {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var prefersLargeTitles = false { didSet { changed() } }
     open var isTranslucent = true { didSet { if isTranslucent != oldValue { superview?.setNeedsLayout() } } }
-    open var barStyle = UIBarStyle.default { didSet { overrideUserInterfaceStyle = barStyle == .black ? .dark : .unspecified } }
     open var barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?, largeTitleTextAttributes: [NSAttributedString.Key: Any]?
     open var standardAppearance = UINavigationBarAppearance() { didSet { changed() } }
     open var scrollEdgeAppearance: UINavigationBarAppearance? { didSet { changed() } }

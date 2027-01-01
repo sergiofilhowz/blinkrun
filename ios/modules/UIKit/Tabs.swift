@@ -6,9 +6,6 @@ import CoreGraphics
 /// What a button of a bar and a tab have in common.
 @MainActor @preconcurrency open class UIBarItem: NSObject, UIAccessibilityIdentification {
     public override init() { super.init() }
-    open var accessibilityIdentifier: String?
-    /// What VoiceOver says of it, and what a test finds it by
-    open var accessibilityLabel: String?
     open var title: String? { didSet { changed() } }
     open var image: UIImage? { didSet { changed() } }
     open var isEnabled = true { didSet { changed() } }
