@@ -764,8 +764,10 @@ extension UINavigationControllerDelegate {
                 there()
             }
             let ends = host.run(turn, pass) { away in
-                if let pass, own.going === pass { own.going = nil }
+                // Who is there now, or gone, can still ask what it was.
+                pass?.arrives()
                 if away { done() } else { comesBack() }
+                if let pass, own.going === pass { own.going = nil }
                 pass?.ends()
             }
             // Who let the stack go as a finger had it hears nothing more; otherwise it is there until the end.
@@ -827,7 +829,7 @@ extension UINavigationControllerDelegate {
             turn?.marks()
             (room.layer.away, own.navigationBar.layer.away) = (turn != nil, turn != nil)
             setNeedsDisplay()
-            if let pass { UIView.animate(withDuration: PageTurn.lasts, delay: 0, options: .curveEaseInOut, animations: pass.goesAlong) }
+            if let pass { Swing.page.motion.run(pass.goesAlong, nil) }
             turn?.pull?.hears = { [weak pass] in pass?.letsGo($0) }
             let mine = turns
             return { [weak self] away in

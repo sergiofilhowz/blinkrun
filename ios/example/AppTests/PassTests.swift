@@ -169,4 +169,28 @@ import XCTest
         await rest(0.6)
         XCTAssertEqual(all, ["along", "over", "along 2", "over"])
     }
+    /// What a push takes along moves by the same spring, and who is there then can still ask for the one that took it along. Measured at Apple's.
+    func testWhatAPushTakesAlong() async {
+        final class One: UIViewController {
+            let mark = UIView(frame: CGRect(x: 0, y: 100, width: 10, height: 10))
+            var said: [String] = []
+            override func viewDidLoad() { super.viewDidLoad(); view.addSubview(mark) }
+            override func viewWillAppear(_ a: Bool) {
+                super.viewWillAppear(a)
+                transitionCoordinator?.animate { [self] in mark.frame.origin.y = 200; said.append("along \($0.isInterruptible)") } completion: { [self] in said.append("over \($0.isInterruptible) \($0.percentComplete)") }
+            }
+            override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); said.append("there \(transitionCoordinator.map { "\($0.isInterruptible)" } ?? "nil")") }
+        }
+        let n = UINavigationController(rootViewController: UIViewController()), b = One(), w = UIWindow.ofThePhone()
+        w.rootViewController = n
+        w.makeKeyAndVisible()
+        w.layoutIfNeeded()
+        n.pushViewController(b, animated: true)
+        try? await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual((b.mark.layer.animation(forKey: "position") as? CASpringAnimation)?.duration ?? 0, 0.45, accuracy: 0.001)
+        try? await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(b.said, ["along false", "there true", "over true 0.0"])
+        XCTAssertNil(n.transitionCoordinator)
+        w.isHidden = true
+    }
 }
