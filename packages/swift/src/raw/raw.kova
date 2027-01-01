@@ -72,6 +72,13 @@ pub fn ascii(at: u64, count: u64) u64 {
     return c::sw_ascii(at, count)
 }
 
+// How many bytes are surely UTF-8, up to where a character begins. Those after them have to be
+// looked at one by one.
+#c(never_blocks)
+pub fn utf8(at: u64, count: u64) u64 {
+    return c::sw_utf8(at, count)
+}
+
 // Letters of ASCII to small ones, or to capitals
 #c(never_blocks)
 pub fn change_case(at: u64, count: u64, small: bool) {

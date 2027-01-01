@@ -131,7 +131,7 @@ c fn str_make(out: u64, at: u64, count: u64) u64 {
 
 // How many bytes from `at` on are UTF-8
 fn valid_count(at: u64, count: u64) u64 {
-    var i: u64 = 0
+    var i: u64 = raw::utf8(at, count)
     for i < count {
         // Most of any text is ASCII: eight at a time.
         if count - i >= 8 && (raw::get64(at + i) & HIGH_BITS) == 0 {
@@ -194,9 +194,40 @@ c fn str_valid(at: u64, count: u64) u64 {
     return u64(valid_count(at, count) == count)
 }
 
+// Makes a text of bytes if they are UTF-8. They are looked at and copied a part at a time, which
+// stays near the processor meanwhile.
+c fn str_check(out: u64, at: u64, count: u64) u64 {
+    if count <= 15 {
+        if valid_count(at, count) != count {
+            return 0
+        }
+        put_text(out, at, count, true)
+        return 1
+    }
+    let made: u64 = new_text(count)
+    var ascii: u64 = ASCII
+    var done: u64 = 0
+    for done < count {
+        let part: u64 = math::min(count - done, 32768)
+        // A character may go on in the next part.
+        let good: u64 = valid_count(at + done, part)
+        if good == 0 || (good < part && done + part == count) {
+            give_block(made)
+            return 0
+        }
+        if ascii != 0 && !is_ascii(at + done, good) {
+            ascii = 0
+        }
+        raw::move_bytes(made + BYTES + done, at + done, good)
+        done += good
+    }
+    raw::set8(made + BYTES + count, 0)
+    set_words(out, count | ascii, made)
+    return 1
+}
+
 c fn str_repair(out: u64, at: u64, count: u64) u64 {
-    if valid_count(at, count) == count {
-        put_text(out, at, count, is_ascii(at, count))
+    if str_check(out, at, count) != 0 {
         return 0
     }
     let whole: String = kova_text(at, count)

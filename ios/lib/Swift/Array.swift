@@ -275,6 +275,7 @@ extension Array: Equatable where Element: Equatable {
         let n = a.count
         if n != b.count { return false }
         if a._buffer === b._buffer { return true }
+        if _isBits(Element.self) { return a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { _compareBytes(x._from, $0._from, n * _stride(Element.self)) == 0 } } }
         var i = 0
         while i < n {
             if !(a[i] == b[i]) { return false }
@@ -406,7 +407,10 @@ extension Array: Decodable where Element: Decodable {
     func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Element>) throws -> R) rethrows -> R? { return try withUnsafeBufferPointer(body) }
 }
 extension ArraySlice: Equatable where Element: Equatable {
-    static func == (a: ArraySlice<Element>, b: ArraySlice<Element>) -> Bool { return a.count == b.count && a.elementsEqual(b) }
+    static func == (a: ArraySlice<Element>, b: ArraySlice<Element>) -> Bool {
+        if a.count != b.count { return false }
+        return (a._buffer === b._buffer && a.startIndex + a._shift == b.startIndex + b._shift) || a.elementsEqual(b)
+    }
 }
 extension ArraySlice: Hashable where Element: Hashable {
     func hash(into hasher: inout Hasher) {

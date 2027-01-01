@@ -17,6 +17,7 @@
 #include <time.h>
 #include <ucontext.h>
 #if defined(__x86_64__)
+#include <tmmintrin.h>
 #include <wmmintrin.h>
 #endif
 
@@ -115,6 +116,56 @@ static inline uint64_t sw_ascii(uint64_t at, uint64_t bytes) {
     while (i < bytes && t[i] < 0x80) i++;
     return i;
 }
+
+// How many bytes from `at` on are surely UTF-8, up to where a character begins: all but the last few, or what is before
+// something wrong, from which on each is looked at by itself. Each byte with the one before it says by three tables what
+// can't be there, a bit for each kind of it; where a third or a fourth byte has to be is known by the two before those.
+#if defined(__x86_64__)
+__attribute__((target("ssse3"))) static inline uint64_t sw_utf8_ahead(uint64_t at, uint64_t bytes) {
+    enum { SHORT = 1, LONG = 2, OVER_3 = 4, LARGE = 8, PAIR = 16, OVER_2 = 32, OVER_4 = 64, TWO = 128, ANY = SHORT | LONG | TWO };
+    const __m128i high = _mm_setr_epi8(LONG, LONG, LONG, LONG, LONG, LONG, LONG, LONG, (char)TWO, (char)TWO, (char)TWO, (char)TWO,
+        SHORT | OVER_2, SHORT, SHORT | OVER_3 | PAIR, SHORT | LARGE | OVER_4);
+    const char beyond = (char)(ANY | LARGE | OVER_4);
+    const __m128i low = _mm_setr_epi8((char)(ANY | OVER_3 | OVER_2 | OVER_4), (char)(ANY | OVER_2), (char)ANY, (char)ANY, (char)(ANY | LARGE),
+        beyond, beyond, beyond, beyond, beyond, beyond, beyond, beyond, (char)(beyond | PAIR), beyond, beyond);
+    const char more = (char)(LONG | OVER_2 | TWO);
+    const __m128i next = _mm_setr_epi8(SHORT, SHORT, SHORT, SHORT, SHORT, SHORT, SHORT, SHORT, (char)(more | OVER_3 | OVER_4),
+        (char)(more | OVER_3 | LARGE), (char)(more | PAIR | LARGE), (char)(more | PAIR | LARGE), SHORT, SHORT, SHORT, SHORT);
+    const __m128i nibble = _mm_set1_epi8(15);
+    const uint8_t *t = (const uint8_t *)at;
+    __m128i before = _mm_setzero_si128();
+    uint64_t i = 0;
+    for (; i + 16 <= bytes; i += 16) {
+        __m128i x = _mm_loadu_si128((const __m128i *)(t + i));
+        // Nothing but ASCII, and nothing left open before it
+        if (!_mm_movemask_epi8(_mm_or_si128(x, before))) {
+            before = x;
+            continue;
+        }
+        __m128i one = _mm_alignr_epi8(x, before, 15);
+        __m128i wrong = _mm_and_si128(_mm_and_si128(_mm_shuffle_epi8(high, _mm_and_si128(_mm_srli_epi16(one, 4), nibble)),
+            _mm_shuffle_epi8(low, _mm_and_si128(one, nibble))), _mm_shuffle_epi8(next, _mm_and_si128(_mm_srli_epi16(x, 4), nibble)));
+        __m128i third = _mm_subs_epu8(_mm_alignr_epi8(x, before, 14), _mm_set1_epi8((char)(0xE0 - 0x80)));
+        __m128i fourth = _mm_subs_epu8(_mm_alignr_epi8(x, before, 13), _mm_set1_epi8((char)(0xF0 - 0x80)));
+        __m128i due = _mm_and_si128(_mm_or_si128(third, fourth), _mm_set1_epi8((char)0x80));
+        if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_xor_si128(due, wrong), _mm_setzero_si128())) != 0xFFFF) break;
+        before = x;
+    }
+    // Back to where the last character begins, which may not be whole yet
+    for (int back = 0; i > 0 && back < 4; back++) {
+        uint8_t b = t[i - 1];
+        if (b < 0x80) break;
+        i--;
+        if (b >= 0xC0) break;
+    }
+    return i;
+}
+static inline uint64_t sw_utf8(uint64_t at, uint64_t bytes) {
+    return bytes >= 32 && __builtin_cpu_supports("ssse3") ? sw_utf8_ahead(at, bytes) : 0;
+}
+#else
+static inline uint64_t sw_utf8(uint64_t at, uint64_t bytes) { return 0; }
+#endif
 
 static inline void sw_change_case(uint64_t at, uint64_t bytes, bool small) {
     uint8_t *t = (uint8_t *)at, first = small ? 'A' : 'a';

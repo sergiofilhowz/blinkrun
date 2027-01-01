@@ -120,6 +120,8 @@ typealias ConcurrentValue = Sendable
 @_native("align") func _align<T>(_ type: T.Type) -> Int
 // Whether a copy of it is its bytes, and its end asks for nothing
 @_native("plain") func _isPlain<T>(_ type: T.Type) -> Bool
+// Whether two are equal where their bytes are: integers, `Bool`
+@_native("bitwise") func _isBits<T>(_ type: T.Type) -> Bool
 @_native("sole") func _isSole<T>(_ type: T.Type) -> Bool
 @_native("address") func _place<T>(_ value: T) -> Int
 // A copy of what is at an address

@@ -331,6 +331,9 @@ fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
                 wait = r.alarms[left - 1].at - now
             }
         }
+        if wait > 1_000_000 {
+            forget_spare()
+        }
         r->look_at_files(wait)
     }
 }

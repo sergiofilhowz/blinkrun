@@ -465,6 +465,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.cipher", raw::at4(cipher_step))
     r->name("rt.str_make", raw::at3(str_make))
     r->name("rt.str_repair", raw::at3(str_repair))
+    r->name("rt.str_check", raw::at3(str_check))
     r->name("rt.str_valid", raw::at2(str_valid))
     r->name("rt.str_append", raw::at5(str_append))
     r->name("rt.str_append_scalar", raw::at2(str_append_scalar))
