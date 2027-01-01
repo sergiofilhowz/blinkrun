@@ -548,15 +548,31 @@ fn (w: Program).foreign_name(decl: u32) String {
     return out
 }
 
+// What Apple's calls the module that something is in: what `Regex` is made of is in one of its own.
+fn (w: Program).module_shown(decl: u32) String {
+    let m: u32 = w.module_of(decl)
+    let name: String = w.name_of(w.modules[usize(m)].name)
+    if name == "Regex" && w.modules[usize(m)].library {
+        return "_StringProcessing"
+    }
+    return name.clone()
+}
+
 // A type declared somewhere: `type` has its arguments, those of what is around it first.
 fn (w: mut Program)->show_nominal(out: mut String, decl: u32, type: u32, how: u32) {
     let d: Decl = w.decl(decl)
     let around: u32 = w.type_around(d.parent)
     if how != AS_WRITTEN && w->is_foreign(decl) {
+        let name: String = w.foreign_name(decl)
         if how == AS_WHOLE && !d.kind.is_class() {
-            out->append("__C.")
+            // What Swift makes of an error's codes is no type of C.
+            if name.starts_with("related decl ") {
+                out->append("__C_Synthesized.")
+            } else {
+                out->append("__C.")
+            }
         }
-        out->append(w.foreign_name(decl))
+        out->append(name)
         return
     }
     if around != 0 && how != AS_CALLED {
@@ -564,14 +580,14 @@ fn (w: mut Program)->show_nominal(out: mut String, decl: u32, type: u32, how: u3
             let place: u32 = d.parent
             if w.decl(place).kind == Dk.Extension && w.module_of(place) != w.module_of(around) {
                 out->append("(extension in ")
-                out->append(w.name_of(w.modules[usize(w.module_of(place))].name))
+                out->append(w.module_shown(place))
                 out->append("):")
             }
         }
         w->show_nominal(mut out, around, type, how)
         out->append(".")
     } else if how == AS_WHOLE {
-        out->append(w.name_of(w.modules[usize(w.module_of(decl))].name))
+        out->append(w.module_shown(decl))
         out->append(".")
     }
     out->append(w.name_of(d.name))

@@ -10,7 +10,7 @@ public final class XCTPerformanceMeasurementTimestamp: NSObject, @unchecked Send
     public convenience override init() { self.init(absoluteTime: DispatchTime.now().uptimeNanoseconds, date: Date()) }
 }
 public final class XCTPerformanceMeasurement: NSObject, @unchecked Sendable {
-    public enum Polarity: Int, Sendable { case prefersSmaller = -1, unspecified, prefersLarger }
+    @_foreign("XCTPerformanceMeasurementPolarity") public enum Polarity: Int, Sendable { case prefersSmaller = -1, unspecified, prefersLarger }
     public let identifier: String, displayName: String, doubleValue: Double, unitSymbol: String, polarity: Polarity
     public init(identifier: String, displayName: String, doubleValue: Double, unitSymbol: String, polarity: Polarity) {
         (self.identifier, self.displayName, self.doubleValue, self.unitSymbol, self.polarity) = (identifier, displayName, doubleValue, unitSymbol, polarity)
@@ -155,38 +155,65 @@ public final class XCTApplicationLaunchMetric: NSObject, XCTMetric {
     }
 }
 public final class XCTMeasureOptions: NSObject, NSCopying, @unchecked Sendable {
-    public struct InvocationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let manuallyStart = Self(rawValue: 1), manuallyStop = Self(rawValue: 2) }
+    @_foreign("XCTMeasurementInvocationOptions") public struct InvocationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let manuallyStart = Self(rawValue: 1), manuallyStop = Self(rawValue: 2) }
     public var iterationCount = 5, invocationOptions: InvocationOptions = []
     public class var `default`: XCTMeasureOptions { XCTMeasureOptions() }
     public func copy(with zone: NSZone? = nil) -> Any { let o = XCTMeasureOptions(); (o.iterationCount, o.invocationOptions) = (iterationCount, invocationOptions); return o }
 }
-public struct XCTPerformanceMetric: RawRepresentable, Hashable, Sendable {
+@_foreign public struct XCTPerformanceMetric: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }
     public static let wallClockTime = Self("com.apple.XCTPerformanceMetric_WallClockTime")
 }
 
-/// What is being measured in a test.
+/// What is being measured in a test, once.
 @MainActor final class Measuring {
+    enum Wrong: String {
+        case unbegun = "-startMeasuring wasn't called this iteration in manualStart mode", unended = "-stopMeasuring wasn't called this iteration in manualStop mode"
+        case ended = "-stopMeasuring shouldn't be called in autoStop mode"
+    }
     private let metrics: [any XCTMetric], manual: XCTMeasureOptions.InvocationOptions
     private var from: XCTPerformanceMeasurementTimestamp?, to: XCTPerformanceMeasurementTimestamp?
+    /// What the block did that it shouldn't have, said when all are over
+    private(set) var wrong: Wrong?
     init(_ m: [any XCTMetric], _ o: XCTMeasureOptions.InvocationOptions) { (metrics, manual) = (m, o) }
     func start() { for m in metrics { m.willBeginMeasuring() }; from = XCTPerformanceMeasurementTimestamp() }
-    func stop() { guard from != nil, to == nil else { return }; to = XCTPerformanceMeasurementTimestamp(); for m in metrics { m.didStopMeasuring() } }
-    /// Once; what it took is asked for when all are over.
-    func turn(_ block: () -> Void) -> (XCTPerformanceMeasurementTimestamp, XCTPerformanceMeasurementTimestamp) {
-        (from, to) = (nil, nil)
+    private func end() { to = XCTPerformanceMeasurementTimestamp(); for m in metrics { m.didStopMeasuring() } }
+    /// Asked for by the block
+    func stop() {
+        if from == nil { Going.breaks(Wrong.unbegun.rawValue) }
+        if manual.contains(.manuallyStop) { end() } else { wrong = .ended }
+    }
+    func turn(_ block: () -> Void) {
         if !manual.contains(.manuallyStart) { start() }
         block()
-        stop()
-        let now = XCTPerformanceMeasurementTimestamp()
-        return (from ?? now, to ?? now)
+        if from == nil { wrong = .unbegun } else if !manual.contains(.manuallyStop) { end() } else if to == nil { wrong = .unended }
     }
-    static func tell(_ name: String, _ unit: String, _ id: String, _ polarity: XCTPerformanceMeasurement.Polarity, _ all: [Double], _ place: String, _ test: String) {
+    func measured() throws -> [XCTPerformanceMeasurement] { guard let from, let to else { return [] }; return try metrics.flatMap { try $0.reportMeasurements(from: from, to: to) } }
+    static func tell(_ name: String, _ unit: String, _ id: String, _ polarity: XCTPerformanceMeasurement.Polarity, _ all: [Double], _ place: (String, UInt), _ test: String, slack: String = "0.000") {
         let mean = all.reduce(0, +) / Double(max(1, all.count)), off = (all.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(max(1, all.count))).squareRoot()
         func f(_ v: Double, _ n: Int) -> String { String(format: "%.\(n)f", v) }
         let likes = polarity == .prefersLarger ? "prefers larger" : polarity == .prefersSmaller ? "prefers smaller" : "unspecified"
-        print("\(place): Test Case '\(test)' measured [\(name), \(unit)] average: \(f(mean, 3)), relative standard deviation: \(f(mean == 0 ? 0 : off / mean * 100, 3))%, values: [\(all.map { f($0, 6) }.joined(separator: ", "))], performanceMetricID:\(id), baselineName: \"\", baselineAverage: , polarity: \(likes), maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: 0.100, maxStandardDeviation: 0.100")
+        print("\(place.0):\(place.1): Test Case '\(test)' measured [\(name), \(unit)] average: \(f(mean, 3)), relative standard deviation: \(f(mean == 0 ? 0 : off / mean * 100, 3))%, values: [\(all.map { f($0, 6) }.joined(separator: ", "))], performanceMetricID:\(id), baselineName: \"\", baselineAverage: , polarity: \(likes), maxPercentRegression: 10.000%, maxPercentRelativeStandardDeviation: 10.000%, maxRegression: \(slack), maxStandardDeviation: \(slack)")
+    }
+}
+/// The older way, which has only the time
+@MainActor final class Timing {
+    private var from: TimeInterval?, to: TimeInterval?
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    var seconds: TimeInterval { (to ?? 0) - (from ?? 0) }
+    func start() {
+        if from != nil { Going.breaks("Already called -startMeasuring once this iteration.") }
+        from = now
+    }
+    func stop() {
+        if from == nil { Going.breaks("Cannot stop measuring before starting measuring") }
+        if to != nil { Going.breaks("Already called -stopMeasuring once this iteration.") }
+        to = now
+    }
+    func end() {
+        if from == nil { Going.breaks("-startMeasuring must be called during the block.") }
+        if to == nil { to = now }
     }
 }

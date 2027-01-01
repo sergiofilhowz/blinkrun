@@ -1,0 +1,153 @@
+// `a ?? b` has two forms: one gives a `T`, the other a `T?`. In a sum of twenty such parts each way
+// of one would be tried with each way of the others, and there are a million. Most often what
+// stands on the right says by itself which form is meant, as the other leads to the same value.
+
+// Whether this is the form to take, as far as is known by now. Where nothing is found so, all are
+// tried (`loose`).
+fn (w: mut Program)->is_form_meant(c: Choice, call: u32) bool {
+    if w.s.loose || !w.is_coalesce(c.decl) || w.s.calls[usize(call)].count != 2 {
+        return true
+    }
+    let form: u32 = w->type_of(c.decl)
+    let maybe: bool = w.unwrapped(w.types.result(form)) != 0
+    let first: usize = usize(w.s.calls[usize(call)].first)
+    let right: u32 = w->head(w.s.args[first + 1].type)
+    var meant = true
+    if w->is_never_nil(right) {
+        // A `T` goes wherever a `T?` does, but for what is asked of the optional itself.
+        meant = !maybe || w->is_asked_as_optional(w.given_by(call), 0)
+    } else if w->may_be_nil(right) {
+        // What is on the left, if that is known, is wrapped once more by the form for a `T`.
+        let left: u32 = w->head(w.s.args[first].type)
+        if w->is_simple_optional(left) {
+            meant = maybe
+        }
+    }
+    w.s.numbers = w.s.numbers || !meant
+    return meant
+}
+
+fn (w: Program).is_coalesce(decl: u32) bool {
+    return decl != 0 && w.decl(decl).name == W_OP_COALESCE && w.module_of(decl) == w.core
+}
+
+// What a call gives
+fn (w: Program).given_by(call: u32) u32 {
+    for c in w.s.cons {
+        if c.kind == Ck.Apply && c.c == call {
+            return c.b
+        }
+    }
+    return 0
+}
+
+// Whether a value is no optional, whatever else is found out about it.
+fn (w: mut Program)->is_never_nil(type: u32) bool {
+    match w.types.kind(type) {
+        Kd.Var => {
+            let info: VarInfo = w.info(type)
+            if info.kind == V_LITERAL {
+                return u32(info.lit) != LIT_NIL
+            }
+            if info.kind != V_PLAIN {
+                return false
+            }
+            // `on ? "a" : "b"`
+            let b: Bounds = w->bounds_of(type)
+            let empty: u32 = u32(1) << LIT_NIL
+            return (
+                b.below > 1
+                && b.literals != 0
+                && (b.literals & empty) == 0
+                && !b.open
+                && (b.lower == 0 || w.unwrapped(b.lower) == 0)
+            )
+        }
+        Kd.Nominal => return w.unwrapped(type) == 0
+        Kd.Tuple, Kd.Function, Kd.Meta, Kd.Any, Kd.Param, Kd.Opaque => return true
+        _ => return false
+    }
+}
+
+// Whether it is `nil`, or an optional of what is known and none itself.
+fn (w: mut Program)->may_be_nil(type: u32) bool {
+    if w.types.kind(type) == Kd.Var {
+        return w.info(type).kind == V_LITERAL && u32(w.info(type).lit) == LIT_NIL
+    }
+    return w->is_simple_optional(type)
+}
+
+// An optional of something known that is none itself
+fn (w: mut Program)->is_simple_optional(type: u32) bool {
+    if w.unwrapped(type) == 0 || w.types.has(type, HAS_VAR) {
+        return false
+    }
+    let inner: u32 = w->head(w.unwrapped(type))
+    return w.unwrapped(inner) == 0
+}
+
+// Whether something is asked of a value that only an optional may have: a member, a `!`, a
+// protocol. Everywhere else it is made one if one is wanted.
+fn (w: mut Program)->is_asked_as_optional(type: u32, depth: usize) bool {
+    let v: u32 = w->head(type)
+    if v == 0 || w.types.kind(v) != Kd.Var {
+        return false
+    }
+    if depth > 6 {
+        return true
+    }
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.done || w->head(c.a) != v {
+            continue
+        }
+        match c.kind {
+            Ck.Member, Ck.Unwrap, Ck.Conforms, Ck.Equal, Ck.OneOf, Ck.Assoc => return true
+            Ck.Convert, Ck.Argument, Ck.Give, Ck.Element, Ck.Wrap => {
+                let to: u32 = w->head(c.b)
+                if to != v && w->is_asked_as_optional(to, depth + 1) {
+                    return true
+                }
+            }
+            _ => {}
+        }
+    }
+    return false
+}
+
+// Of the form for a `T`, where the left is a known `X?` and the right is an `X` too: `T` is that,
+// and nothing wider has to be tried.
+fn (w: mut Program)->narrow_form(c: Choice, function: u32, call: u32, node: u32) bool {
+    if w.s.loose || !w.is_coalesce(c.decl) || w.s.calls[usize(call)].count != 2 {
+        return true
+    }
+    let form: u32 = w->head(function)
+    let first: usize = usize(w.s.calls[usize(call)].first)
+    let left: u32 = w->head(w.s.args[first].type)
+    let inner: u32 = w.unwrapped(left)
+    if w.types.kind(form) != Kd.Function || inner == 0 || w.types.has(left, HAS_VAR) {
+        return true
+    }
+    let gives: u32 = w->head(w.types.result(form))
+    if w.unwrapped(gives) != 0 {
+        return true
+    }
+    let right: u32 = w->head(w.s.args[first + 1].type)
+    var same: bool = right == inner
+    if w.types.kind(right) == Kd.Var && w.info(right).kind == V_LITERAL {
+        match u32(w.info(right).lit) {
+            LIT_INT, LIT_FLOAT, LIT_TEXT, LIT_MIXED, LIT_BOOL => {
+                same = w->takes_literal(inner, u32(w.info(right).lit), node)
+            }
+            _ => {}
+        }
+    }
+    if !same || w->is_asked_as_optional(w.given_by(call), 0) {
+        return true
+    }
+    w.s.numbers = true
+    return w->relate(w.types.param(form, 0), left, Ck.Equal, node)
+}

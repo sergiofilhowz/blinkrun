@@ -52,6 +52,22 @@ extension Section where Parent == Text, Content: View, Footer == EmptyView {
     public nonisolated init(_ k: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) { self.init(header: Text(k), content: content(), footer: EmptyView(), open: isExpanded) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) { self.init(header: Text(s), content: content(), footer: EmptyView(), open: isExpanded) }
 }
+/// What a row of a list opens. Shut again it isn't seen, and what was open in it is open when it is seen again.
+struct Inside: View {
+    let open: Bool, content: () -> AnyView
+    var body: Never { fatalError() }
+}
+extension Inside: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { InsideNode(Self.self, up, host, env) } }
+final class InsideNode: OneNode {
+    private var open = false
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        let v = v as! Inside, was = open
+        (self.env, open) = (env, v.open)
+        if was != open { kid?.folded = !open; reshaped() }
+        if open { kid = grow(kid, v.content(), env, self) }
+    }
+    override func makeBoxes() -> [Box] { open ? super.makeBoxes() : [] }
+}
 /// The rows, as long as they are to be seen.
 struct Folded<C: View>: View {
     let open: Binding<Bool>, content: C
@@ -63,7 +79,7 @@ struct FoldingHead<P: View>: View {
     @Environment(\.self) private var env
     var body: some View {
         if env.told["listStyle"]?.first is SidebarListStyle {
-            Button { withAnimation { open.wrappedValue.toggle() } } label: { HStack { head; Spacer(minLength: 0); Chevron(open: open.wrappedValue, black: true) }.contentShape(Rectangle()) }.buttonStyle(QuietButtonStyle())
+            Button { withAnimation { open.wrappedValue.toggle() } } label: { HStack { head; Spacer(minLength: 0); Chevron(open: open.wrappedValue, black: true) }.contentShape(Rectangle()).kept("opens") }.buttonStyle(QuietButtonStyle())
         } else { head }
     }
 }
@@ -71,17 +87,20 @@ struct FoldingHead<P: View>: View {
 // MARK: The room that a section has
 
 public struct ListSectionSpacing: Sendable {
-    let own: CGFloat?
-    public static let `default` = Self(own: nil), compact = Self(own: 17.5)
-    public static func custom(_ n: CGFloat) -> Self { Self(own: n) }
+    enum Own: Sendable { case usual, compact, custom(CGFloat) }
+    let own: Own
+    public static let `default` = Self(own: .usual), compact = Self(own: .compact)
+    public static func custom(_ n: CGFloat) -> Self { Self(own: .custom(n)) }
+    /// What a section gives to the room between it and the next one: nothing, if a header or a footer of its own is there and no number was said.
+    func half(tied: Bool) -> CGFloat { switch own { case .usual: tied ? 0 : 17.5; case .compact: tied ? 0 : 6; case .custom(let n): n / 2 } }
 }
 /// What a section keeps free at its sides, and to the sections over it and under it.
 struct SectionRoom {
     var leading: CGFloat, trailing: CGFloat, top: CGFloat?, bottom: CGFloat?
-    let gap: CGFloat
+    let spacing: ListSectionSpacing?
     init(_ e: EnvironmentValues, _ kind: ListKind) {
         (leading, trailing) = (kind.side, kind.side)
-        gap = (e.told("listSectionSpacing") as ListSectionSpacing?)?.own ?? 35
+        spacing = e.told("listSectionSpacing")
         guard kind != .plain else { return }
         for one in (e[told: "listSectionMargins"] ?? []).compactMap({ $0 as? [Any] }) {
             guard let at = one[0] as? Edge.Set, let n = one[1] as? CGFloat else { continue }

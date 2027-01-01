@@ -40,6 +40,8 @@ struct Cold {
     back: usize,
     a: u32,
     node: u32,
+    // The line of the call whose function came here whole, or 0
+    caller: u32,
     cell: u64,
     reg: u8,
 }
@@ -71,6 +73,7 @@ pub struct Emitter {
     base: u8,
     words_at: u32,
     node: u32,
+    caller: u32,
 }
 
 pub fn Emitter.new(stubs: Stubs) Emitter {
@@ -90,6 +93,7 @@ pub fn Emitter.new(stubs: Stubs) Emitter {
         base: RSP,
         words_at: 0,
         node: 0,
+        caller: 0,
     }
 }
 
@@ -109,9 +113,15 @@ pub fn (e: mut Emitter)->emit(c: mut Code, base: u64, entries: []u64) {
     e.turns->clear()
     e->open_frame(mut c)
     var mark: usize = 0
+    var come: usize = 0
     e.node = 0
+    e.caller = 0
     for i in 0..<c.ins.len() {
         for mark < c.marks.len() && usize(c.marks[mark].from) <= i {
+            if come < c.comes.len() && usize(c.comes[come]) == mark {
+                e.caller = e.node
+                come += 1
+            }
             e.node = c.marks[mark].node
             e.places->push(Mark{ from: u32(e.asm.bytes.len()), node: e.node })
             mark += 1
@@ -235,6 +245,26 @@ fn (e: mut Emitter)->close_frame() {
         }
     }
     e.asm->back()
+}
+
+// Where the function that was made last finds what it goes back to, and its caller's `rbp`
+pub struct Frame {
+    // How far what it goes back to is from the stack pointer as it calls, or from `rbp`
+    pub size: u32,
+    pub based: bool,
+    // How many words below what it goes back to the caller's `rbp` is, or 0 if it is still in `rbp`
+    pub old: u32,
+}
+
+pub fn (e: Emitter).frame_made() Frame {
+    var old: u32 = 0
+    if (e.flow.kept & (u32(1) << u32(RBP))) != 0 {
+        old = 1
+        if (e.flow.kept & (u32(1) << u32(RBX))) != 0 {
+            old = 2
+        }
+    }
+    return Frame{ size: e.frame, based: e.flow.based, old: old }
 }
 
 // How many words of a list of arguments go by the stack
@@ -592,7 +622,18 @@ fn (e: mut Emitter)->go_two(c: Code, i: usize, cc: u8, yes: u32, no: u32) {
 
 fn (e: mut Emitter)->trap_when(cc: u8, trap: u32) {
     let at: usize = e.asm->jump_when(cc)
-    e.colds->push(Cold{ kind: Ck.Trap, from: at, back: 0, a: trap, node: e.node, cell: 0, reg: 0 })
+    e.colds->push(
+        Cold{
+            kind: Ck.Trap,
+            from: at,
+            back: 0,
+            a: trap,
+            node: e.node,
+            caller: e.caller,
+            cell: 0,
+            reg: 0,
+        },
+    )
 }
 
 fn (e: mut Emitter)->trap_here(trap: u32) {
@@ -606,6 +647,10 @@ fn (e: mut Emitter)->write_colds() {
         let c: Cold = e.colds[i]
         let here: usize = e.asm.bytes.len()
         e.asm->aim(c.from, here)
+        // They stand after all the rest, and the call is looked for before them.
+        if c.caller != 0 {
+            e.places->push(Mark{ from: u32(here), node: c.caller })
+        }
         e.places->push(Mark{ from: u32(here), node: c.node })
         match c.kind {
             Ck.Trap => {
@@ -1049,6 +1094,7 @@ fn (e: mut Emitter)->drop_one(r: u8) {
             back: e.asm.bytes.len(),
             a: 0,
             node: e.node,
+            caller: e.caller,
             cell: 0,
             reg: r,
         },
@@ -1481,6 +1527,7 @@ fn (e: mut Emitter)->call(c: Code, one: Ins, entries: []u64) {
                     back: e.asm.bytes.len(),
                     a: 0,
                     node: e.node,
+                    caller: e.caller,
                     cell: cell,
                     reg: 0,
                 },
