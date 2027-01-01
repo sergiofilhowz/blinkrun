@@ -1,0 +1,170 @@
+// The formats of Apple's Compression that the net doesn't know: LZ4, LZFSE and LZMA in the files of
+// xz. Each is read from pieces of any size and written from pieces of any size. What a reader makes
+// goes to the end of a list, and it keeps as much of it as a repeat can go back to.
+
+import net::inflate
+import std
+import std::math
+
+pub enum PackError implements std::Error, std::Equality {
+    Corrupt,
+}
+
+// What was made last. Repeats are written here, and given away from here.
+struct Window {
+    room: List<u8>,
+    // How much of the room is in use
+    end: usize,
+}
+
+// What a copy may write past its end
+const SPARE: usize = 32
+
+fn Window.new() Window {
+    return Window{ room: List<u8>.new(), end: 0 }
+}
+
+fn (w: mut Window)->need(count: usize) {
+    let all: usize = w.end + count + SPARE
+    if w.room.len() < all {
+        let more: usize = math::max(all - w.room.len(), math::min(w.room.len(), 1 << 20))
+        w.room->append(List<u8>.filled(more, 0))
+    }
+}
+
+fn (w: mut Window)->put(bytes: []u8) {
+    w->need(bytes.len())
+    let to: usize = w.end
+    var i: usize = 0
+    for i + 16 <= bytes.len() {
+        let some: u8x16 = u8x16.load(bytes[i..<(i + 16)])
+        some.store(mut w.room[(to + i)..<(to + i + 16)])
+        i += 16
+    }
+    for i < bytes.len() {
+        w.room[to + i] = bytes[i]
+        i += 1
+    }
+    w.end = to + bytes.len()
+}
+
+fn (w: mut Window)->repeat(distance: usize, length: usize) !PackError {
+    if distance == 0 || distance > w.end {
+        return PackError.Corrupt
+    }
+    w->need(length)
+    inflate::copy_match(mut w.room, w.end, distance, length)
+    w.end += length
+}
+
+// Gives what came since `from`, and forgets what is further back than `keep` once that is much.
+fn (w: mut Window)->give(from: usize, keep: usize, out: mut List<u8>) {
+    out->append(w.room[from..<w.end])
+    if w.end > keep * 2 + (1 << 18) {
+        let over: usize = w.end - keep
+        w.room->drop_first(over)
+        w.end = keep
+    }
+}
+
+fn word(bytes: []u8, at: usize) u32 {
+    return u32.from_little_endian(bytes[at..<(at + 4)])
+}
+
+fn push_word(out: mut List<u8>, n: u32) {
+    out->append(u32.to_little_endian(n))
+}
+
+// Where the same four bytes were last seen, and what was there before: for all who write.
+struct Seen {
+    heads: List<u32>,
+    before: List<u32>,
+    mask: usize,
+}
+
+const HASH_BITS: u32 = 15
+const NOWHERE: u32 = 0xFFFF_FFFF
+
+fn Seen.new(window: usize) Seen {
+    return Seen{
+        heads: List<u32>.filled(1 << usize(HASH_BITS), NOWHERE),
+        before: List<u32>.filled(window, NOWHERE),
+        mask: window - 1,
+    }
+}
+
+fn (s: mut Seen)->clear() {
+    for one in mut s.heads {
+        one.* = NOWHERE
+    }
+}
+
+fn (s: mut Seen)->add(data: []u8, at: usize) {
+    if at + 4 <= data.len() {
+        let slot: usize = usize((word(data, at) *% 0x9E37_79B1) >> (32 - HASH_BITS))
+        s.before[at & s.mask] = s.heads[slot]
+        s.heads[slot] = u32(at)
+    }
+}
+
+struct Match {
+    length: usize,
+    distance: usize,
+}
+
+// How many bytes are the same from `a` and `b` on
+fn same_length(data: []u8, a: usize, b: usize, most: usize) usize {
+    let limit: usize = math::min(data.len() - b, most)
+    var n: usize = 0
+    for n + 32 <= limit {
+        let differ: mask8x32 = (
+            u8x32.load(data[(a + n)..<(a + n + 32)]) != u8x32.load(data[(b + n)..<(b + n + 32)])
+        )
+        let first: ?usize = differ.first()
+        if first != null {
+            return n + first
+        }
+        n += 32
+    }
+    for n < limit && data[a + n] == data[b + n] {
+        n += 1
+    }
+    return n
+}
+
+// The longest repeat at `at` that is of use, after looking at so many places
+fn (s: Seen).longest(data: []u8, at: usize, farthest: usize, most: usize, steps: u32) Match {
+    var best = Match{ length: 0, distance: 0 }
+    if at + 4 > data.len() {
+        return best
+    }
+    let here: u32 = word(data, at)
+    var from: u32 = s.heads[usize((here *% 0x9E37_79B1) >> (32 - HASH_BITS))]
+    var left: u32 = steps
+    for from != NOWHERE && left > 0 {
+        let a: usize = usize(from)
+        if a >= at || at - a > farthest {
+            break
+        }
+        if (
+            word(data, a) == here
+            && (
+                best.length == 0
+                || (
+                    at + best.length < data.len() && data[a + best.length] == data[at + best.length]
+                )
+            )
+        ) {
+            let n: usize = same_length(data, a, at, most)
+            if n > best.length {
+                best = Match{ length: n, distance: at - a }
+                if n == most {
+                    break
+                }
+            }
+        }
+        from = s.before[a & s.mask]
+        left -= 1
+    }
+    return best
+}

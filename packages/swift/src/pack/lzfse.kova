@@ -1,0 +1,896 @@
+import std::math
+
+// LZFSE: blocks, each with four letters before it. "bvx2" has literals and repeats in codes of
+// finite states, "bvxn" has LZVN, which is for little, "bvx-" the bytes as they are, and "bvx$"
+// ends it all. "bvx1" is "bvx2" with its head unpacked: no writer gives it out, and it isn't read.
+
+const FSE_BLOCK: u32 = 0x3278_7662
+const LZVN_BLOCK: u32 = 0x6E78_7662
+const PLAIN_BLOCK: u32 = 0x2D78_7662
+const FSE_END: u32 = 0x2478_7662
+
+// A repeat goes back as far as this.
+const FSE_FAR: usize = 262_139
+const LZVN_FAR: usize = 65535
+
+const MOST_REPEATS: usize = 10_000
+const MOST_LITERALS: usize = 40_000
+
+// A count of literals, a length, a distance: each is a symbol and some bits more. What the symbols
+// begin with, and how many bits follow.
+const COUNT_FROM: [20]u32 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 28, 60]
+const COUNT_BITS: [20]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 5, 8]
+const LENGTH_FROM: [20]u32 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 56, 312]
+const LENGTH_BITS: [20]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 5, 8, 11]
+const MOST_COUNT: usize = 315
+const MOST_LENGTH: usize = 2359
+
+const COUNT_STATES: u32 = 64
+const LENGTH_STATES: u32 = 64
+const DISTANCE_STATES: u32 = 256
+const LITERAL_STATES: u32 = 1024
+
+// Distances: four symbols for each number of bits
+fn distance_bits(symbol: usize) u32 {
+    return u32(symbol >> 2)
+}
+
+fn distance_from(symbol: usize) u32 {
+    return (((u32(symbol) & 3) + 4) << distance_bits(symbol)) - 4
+}
+
+fn distance_symbol(distance: u32) usize {
+    let n: u32 = distance + 4
+    let bits: u32 = 29 - u32(math::leading_zeros(n))
+    return usize((bits << 2) + ((n >> bits) & 3))
+}
+
+fn symbol_of(from: []u32, n: u32) usize {
+    if n < 16 {
+        return usize(n)
+    }
+    var out: usize = from.len() - 1
+    for from[out] > n {
+        out -= 1
+    }
+    return out
+}
+
+// What a state of a reader says: how many bits to take, of which the last `more` belong to the
+// value, and what to add to both.
+struct State {
+    bits: u32,
+    more: u32,
+    next: u32,
+    value: u32,
+}
+
+// The states of a table: each symbol has as many as it is frequent, in order.
+fn states_of(frequencies: []u32, states: u32, value: fn(usize) [2]u32) List<State>!PackError {
+    var out = List<State>.new()
+    for symbol, f in frequencies {
+        if f == 0 {
+            continue
+        }
+        if u32(out.len()) + f > states {
+            return PackError.Corrupt
+        }
+        let k: u32 = u32(math::leading_zeros(f) - math::leading_zeros(states))
+        let first: u32 = ((2 * states) >> k) - f
+        let about: [2]u32 = value(symbol)
+        for j in 0..<f {
+            if j < first {
+                out->push(
+                    State{
+                        bits: k + about[1],
+                        more: about[1],
+                        next: ((f + j) << k) - states,
+                        value: about[0],
+                    },
+                )
+            } else {
+                out->push(
+                    State{
+                        bits: k - 1 + about[1],
+                        more: about[1],
+                        next: (j - first) << (k - 1),
+                        value: about[0],
+                    },
+                )
+            }
+        }
+    }
+    // A table that nothing is taken from may be empty.
+    for out.len() < usize(states) {
+        out->push(State{ bits: 0, more: 0, next: 0, value: 0 })
+    }
+    return out
+}
+
+fn count_value(symbol: usize) [2]u32 {
+    return [COUNT_FROM[symbol], COUNT_BITS[symbol]]
+}
+
+fn length_value(symbol: usize) [2]u32 {
+    return [LENGTH_FROM[symbol], LENGTH_BITS[symbol]]
+}
+
+fn distance_value(symbol: usize) [2]u32 {
+    return [distance_from(symbol), distance_bits(symbol)]
+}
+
+fn literal_value(symbol: usize) [2]u32 {
+    return [u32(symbol), 0]
+}
+
+// Bits that are read from the end to the beginning
+struct Backward {
+    // With eight bytes more than are read
+    bytes: List<u8>,
+    at: usize,
+}
+
+fn Backward.new(bytes: []u8, unused: u32) Backward!PackError {
+    if bytes.len() == 0 && unused != 0 {
+        return PackError.Corrupt
+    }
+    var room: List<u8> = bytes.clone()
+    room->append([0, 0, 0, 0, 0, 0, 0, 0])
+    return Backward{ bytes: own room, at: bytes.len() * 8 - usize(unused) }
+}
+
+// At most 56 bits
+fn (b: mut Backward)->take(count: u32) u32!PackError {
+    if usize(count) > b.at {
+        return PackError.Corrupt
+    }
+    b.at -= usize(count)
+    let from: usize = b.at >> 3
+    let all: u64 = u64.from_little_endian(b.bytes[from..<(from + 8)]) >> u64(b.at & 7)
+    return u32(all & ((u64(1) << u64(count)) - 1))
+}
+
+// The next value, and the state after it
+fn (b: mut Backward)->value(states: []State, state: mut u32) u32!PackError {
+    let now: State = states[usize(state)]
+    let bits: u32 = try b->take(now.bits)
+    state.* = now.next + (bits >> now.more)
+    return now.value + (bits & ((u32(1) << now.more) - 1))
+}
+
+fn field(n: u64, at: u32, count: u32) u32 {
+    return u32((n >> u64(at)) & ((u64(1) << u64(count)) - 1))
+}
+
+// Frequencies: the smaller, the fewer bits.
+fn read_frequencies(bytes: []u8) List<u32>!PackError {
+    var out = List<u32>.new()
+    if bytes.len() == 0 {
+        return List<u32>.filled(360, 0)
+    }
+    var held: u64 = 0
+    var count: u32 = 0
+    var at: usize = 0
+    for out.len() < 360 {
+        for count <= 56 && at < bytes.len() {
+            held = held | (u64(bytes[at]) << u64(count))
+            at += 1
+            count += 8
+        }
+        let low: u32 = u32(held & 31)
+        var used: u32 = 5
+        var value: u32 = 4 + (low >> 3)
+        if (low & 1) == 0 {
+            used = 2
+            value = (low >> 1) & 1
+        } else if (low & 3) == 1 {
+            used = 3
+            value = 2 + ((low >> 2) & 1)
+        } else if (low & 15) == 7 {
+            used = 8
+            value = 8 + field(held, 4, 4)
+        } else if (low & 15) == 15 {
+            used = 14
+            value = 24 + field(held, 4, 10)
+        }
+        if used > count {
+            return PackError.Corrupt
+        }
+        held = held >> u64(used)
+        count -= used
+        out->push(value)
+    }
+    // Less than a byte is left.
+    if at != bytes.len() || count >= 8 {
+        return PackError.Corrupt
+    }
+    return out
+}
+
+const FSE_HEAD: usize = 32
+
+// Reads a whole "bvx2", head and all.
+fn (w: mut Window)->fse(block: []u8) !PackError {
+    let raw: usize = usize(word(block, 4))
+    let a: u64 = u64.from_little_endian(block[8..<16])
+    let b: u64 = u64.from_little_endian(block[16..<24])
+    let c: u64 = u64.from_little_endian(block[24..<32])
+    let head: usize = usize(field(c, 0, 32))
+    let f: List<u32> = try read_frequencies(block[FSE_HEAD..<head])
+    let literal_count: usize = usize(field(a, 0, 20))
+    let literal_bytes: usize = usize(field(a, 20, 20))
+    let repeats: usize = usize(field(a, 40, 20))
+    if literal_count > MOST_LITERALS || repeats > MOST_REPEATS || literal_count % 4 != 0 {
+        return PackError.Corrupt
+    }
+    // Literals, by four states in turn
+    let table: List<State> = try states_of(f[104..], LITERAL_STATES, literal_value)
+    var bits: Backward = try Backward.new(block[head..<(head + literal_bytes)], 7 - field(a, 60, 3))
+    var states: [4]u32 = [field(b, 0, 10), field(b, 10, 10), field(b, 20, 10), field(b, 30, 10)]
+    var literals = List<u8>.new()
+    literals->reserve(literal_count)
+    for i in 0..<literal_count {
+        literals->push(u8(try bits->value(table, mut states[i & 3])))
+    }
+    // How many of them, how long a repeat, how far back
+    let counts: List<State> = try states_of(f[..<20], COUNT_STATES, count_value)
+    let lengths: List<State> = try states_of(f[20..<40], LENGTH_STATES, length_value)
+    let distances: List<State> = try states_of(f[40..<104], DISTANCE_STATES, distance_value)
+    bits = try Backward.new(block[(head + literal_bytes)..], 7 - field(b, 60, 3))
+    var count_state: u32 = field(c, 32, 10)
+    var length_state: u32 = field(c, 42, 10)
+    var distance_state: u32 = field(c, 52, 10)
+    if (
+        count_state >= COUNT_STATES
+        || length_state >= LENGTH_STATES
+        || distance_state >= DISTANCE_STATES
+    ) {
+        return PackError.Corrupt
+    }
+    let start: usize = w.end
+    var at: usize = 0
+    var distance: usize = 0
+    for _ in 0..<repeats {
+        let count: usize = usize(try bits->value(counts, mut count_state))
+        let length: usize = usize(try bits->value(lengths, mut length_state))
+        let new: usize = usize(try bits->value(distances, mut distance_state))
+        // 0 says the last one again.
+        if new != 0 {
+            distance = new
+        }
+        if count > literal_count - at || w.end - start + count + length > raw {
+            return PackError.Corrupt
+        }
+        w->put(literals[at..<(at + count)])
+        at += count
+        if length > 0 {
+            try w->repeat(distance, length)
+        }
+    }
+    if w.end - start != raw {
+        return PackError.Corrupt
+    }
+}
+
+// Reads a whole piece of LZVN, which has to give `raw` bytes.
+fn (w: mut Window)->lzvn(data: []u8, raw: usize) !PackError {
+    let start: usize = w.end
+    var distance: usize = 0
+    var at: usize = 0
+    for at < data.len() {
+        let op: u32 = u32(data[at])
+        let left: usize = data.len() - at
+        var count: usize = 0
+        var length: usize = 0
+        var used: usize = 1
+        if op >= 0xF0 {
+            length = usize(op & 15)
+            if length == 0 {
+                used = 2
+                if left < 2 {
+                    return PackError.Corrupt
+                }
+                length = usize(data[at + 1]) + 16
+            }
+        } else if op >= 0xE0 {
+            count = usize(op & 15)
+            if count == 0 {
+                used = 2
+                if left < 2 {
+                    return PackError.Corrupt
+                }
+                count = usize(data[at + 1]) + 16
+            }
+        } else if (op >= 0x70 && op < 0x80) || op >= 0xD0 {
+            return PackError.Corrupt
+        } else if op >= 0xA0 && op < 0xC0 {
+            if left < 3 {
+                return PackError.Corrupt
+            }
+            let more: u32 = u32(data[at + 1]) | (u32(data[at + 2]) << 8)
+            used = 3
+            count = usize((op >> 3) & 3)
+            length = usize(((op & 7) << 2) | (more & 3)) + 3
+            distance = usize(more >> 2)
+        } else {
+            count = usize(op >> 6)
+            length = usize((op >> 3) & 7) + 3
+            match op & 7 {
+                6 => {
+                    if op == 6 {
+                        // The end, with seven zeros after it
+                        if left != 8 || w.end - start != raw {
+                            return PackError.Corrupt
+                        }
+                        return
+                    }
+                    if op == 0x0E || op == 0x16 {
+                        at += 1
+                        continue
+                    }
+                    if op < 0x40 {
+                        return PackError.Corrupt
+                    }
+                }
+                7 => {
+                    if left < 3 {
+                        return PackError.Corrupt
+                    }
+                    used = 3
+                    distance = usize(data[at + 1]) | (usize(data[at + 2]) << 8)
+                }
+                _ => {
+                    if left < 2 {
+                        return PackError.Corrupt
+                    }
+                    used = 2
+                    distance = (usize(op & 7) << 8) | usize(data[at + 1])
+                }
+            }
+        }
+        if left < used + count || w.end - start + count + length > raw {
+            return PackError.Corrupt
+        }
+        w->put(data[(at + used)..<(at + used + count)])
+        at += used + count
+        if length > 0 {
+            try w->repeat(distance, length)
+        }
+    }
+    return PackError.Corrupt
+}
+
+pub struct LzfseReader {
+    input: List<u8>,
+    window: Window,
+    done: bool,
+}
+
+pub fn LzfseReader.new() LzfseReader {
+    return LzfseReader{ input: List<u8>.new(), window: Window.new(), done: false }
+}
+
+pub fn (r: LzfseReader).is_done() bool {
+    return r.done
+}
+
+// How long the block is that begins here; null as long as too little of it is there to say so.
+fn lzfse_block(left: []u8) ?usize!PackError {
+    if left.len() < 4 {
+        return null
+    }
+    let kind: u32 = word(left, 0)
+    match kind {
+        FSE_END => return 4
+        PLAIN_BLOCK => {
+            if left.len() < 8 {
+                return null
+            }
+            return 8 + usize(word(left, 4))
+        }
+        LZVN_BLOCK => {
+            if left.len() < 12 {
+                return null
+            }
+            return 12 + usize(word(left, 8))
+        }
+        FSE_BLOCK => {
+            if left.len() < FSE_HEAD {
+                return null
+            }
+            let head: usize = usize(word(left, 24))
+            if head < FSE_HEAD || head > FSE_HEAD + 720 {
+                return PackError.Corrupt
+            }
+            return (
+                head
+                + usize(field(u64.from_little_endian(left[8..<16]), 20, 20))
+                + usize(field(u64.from_little_endian(left[16..<24]), 40, 20))
+            )
+        }
+        _ => return PackError.Corrupt
+    }
+}
+
+pub fn (r: mut LzfseReader)->push(piece: []u8, out: mut List<u8>) !PackError {
+    r.input->append(piece)
+    var at: usize = 0
+    for !r.done {
+        let left: []u8 = r.input[at..]
+        let count: ?usize = try lzfse_block(left)
+        if count == null || left.len() < count {
+            break
+        }
+        let block: []u8 = left[..<count]
+        let from: usize = r.window.end
+        match word(block, 0) {
+            FSE_END => r.done = true
+            PLAIN_BLOCK => r.window->put(block[8..])
+            LZVN_BLOCK => try r.window->lzvn(block[12..], usize(word(block, 4)))
+            _ => try r.window->fse(block)
+        }
+        r.window->give(from, FSE_FAR, mut out)
+        at += count
+    }
+    r.input->drop_first(at)
+}
+
+// Bits that are written from the beginning to the end
+struct Forward {
+    out: List<u8>,
+    held: u64,
+    count: u32,
+}
+
+fn Forward.new() Forward {
+    return Forward{ out: List<u8>.new(), held: 0, count: 0 }
+}
+
+fn (f: mut Forward)->put(value: u32, count: u32) {
+    f.held = f.held | (u64(value) << u64(f.count))
+    f.count += count
+    for f.count >= 8 {
+        f.out->push(u8(f.held & 0xFF))
+        f.held = f.held >> 8
+        f.count -= 8
+    }
+}
+
+// Fills the last byte, and says how many bits that took.
+fn (f: mut Forward)->finish() u32 {
+    if f.count == 0 {
+        return 0
+    }
+    f.out->push(u8(f.held & 0xFF))
+    let unused: u32 = 8 - f.count
+    f.held = 0
+    f.count = 0
+    return unused
+}
+
+// What a writer has to know of a symbol: from which state on it gives `k` bits, and below it one
+// less, and what is added to the rest in each case.
+struct Turn {
+    from: u32,
+    k: u32,
+    high: u32,
+    low: u32,
+}
+
+fn turns_of(frequencies: []u32, states: u32) List<Turn> {
+    var out = List<Turn>.new()
+    var offset: u32 = 0
+    for f in frequencies {
+        if f == 0 {
+            out->push(Turn{ from: 0, k: 0, high: 0, low: 0 })
+            continue
+        }
+        let k: u32 = u32(math::leading_zeros(f) - math::leading_zeros(states))
+        var low: u32 = 0
+        if k > 0 {
+            low = offset +% (states >> (k - 1)) -% f
+        }
+        out->push(
+            Turn{ from: (f << k) - states, k: k, high: offset +% (states >> k) -% f, low: low },
+        )
+        offset += f
+    }
+    return out
+}
+
+// Writes what leads to `state`, and goes to the state of the symbol.
+fn (f: mut Forward)->turn(t: Turn, state: mut u32) {
+    let now: u32 = state
+    if now >= t.from {
+        f->put(now & ((u32(1) << t.k) - 1), t.k)
+        state.* = t.high +% (now >> t.k)
+    } else {
+        f->put(now & ((u32(1) << (t.k - 1)) - 1), t.k - 1)
+        state.* = t.low +% (now >> (t.k - 1))
+    }
+}
+
+// Makes counts that add up to the number of states, and none of them 0 that wasn't.
+fn to_frequencies(counts: []u32, states: u32) List<u32> {
+    var all: u64 = 0
+    for c in counts {
+        all += u64(c)
+    }
+    var out = List<u32>.new()
+    if all == 0 {
+        return List<u32>.filled(counts.len(), 0)
+    }
+    var sum: u32 = 0
+    for c in counts {
+        var f: u32 = u32((u64(c) * u64(states) + all / 2) / all)
+        if c > 0 && f == 0 {
+            f = 1
+        }
+        out->push(f)
+        sum += f
+    }
+    // What is too much or too little is taken from the largest, who feel it least.
+    for sum != states {
+        var largest: usize = 0
+        for i, f in out {
+            if f > out[largest] {
+                largest = i
+            }
+        }
+        if sum < states {
+            out[largest] += states - sum
+            sum = states
+        } else {
+            let less: u32 = math::min(sum - states, math::max(out[largest] / 4, 1))
+            out[largest] -= less
+            sum -= less
+        }
+    }
+    return out
+}
+
+fn write_frequencies(f: []u32, to: mut Forward) {
+    for n in f {
+        if n < 2 {
+            to->put(n << 1, 2)
+        } else if n < 4 {
+            to->put(1 | ((n - 2) << 2), 3)
+        } else if n < 8 {
+            to->put(3 | ((n - 4) << 3), 5)
+        } else if n < 24 {
+            to->put(7 | ((n - 8) << 4), 8)
+        } else {
+            to->put(15 | ((n - 24) << 4), 14)
+        }
+    }
+    to->finish()
+}
+
+// So many literals, then a repeat
+struct Step {
+    count: u32,
+    length: u32,
+    distance: u32,
+}
+
+// How long a repeat is looked for: it has to fit into a block beside others.
+const MOST_AT_ONCE: usize = 1 << 16
+
+struct Steps {
+    steps: List<Step>,
+    literals: List<u8>,
+}
+
+fn (s: mut Steps)->push(literals: []u8, length: usize, distance: usize) {
+    var from: usize = 0
+    for literals.len() - from > MOST_COUNT {
+        s.steps->push(Step{ count: u32(MOST_COUNT), length: 0, distance: 1 })
+        from += MOST_COUNT
+    }
+    s.literals->append(literals)
+    var count: usize = literals.len() - from
+    var left: usize = length
+    for {
+        let n: usize = math::min(left, MOST_LENGTH)
+        s.steps->push(
+            Step{ count: u32(count), length: u32(n), distance: u32(math::max(distance, 1)) },
+        )
+        count = 0
+        left -= n
+        if left == 0 {
+            return
+        }
+    }
+}
+
+// Writes "bvx2" of what is there, which makes `raw` bytes.
+fn (s: mut Steps)->push_fse(raw: usize, out: mut List<u8>) {
+    for s.literals.len() % 4 != 0 {
+        s.literals->push(0)
+    }
+    // A distance that is the last one again is 0.
+    var last: u32 = 0
+    for step in mut s.steps {
+        if step.distance == last {
+            step.distance = 0
+        } else {
+            last = step.distance
+        }
+    }
+    var counts = List<u32>.filled(360, 0)
+    for one in s.literals {
+        counts[104 + usize(one)] += 1
+    }
+    for step in s.steps {
+        counts[symbol_of(COUNT_FROM, step.count)] += 1
+        counts[20 + symbol_of(LENGTH_FROM, step.length)] += 1
+        counts[40 + distance_symbol(step.distance)] += 1
+    }
+    var f: List<u32> = to_frequencies(counts[..<20], COUNT_STATES)
+    f->append(to_frequencies(counts[20..<40], LENGTH_STATES))
+    f->append(to_frequencies(counts[40..<104], DISTANCE_STATES))
+    f->append(to_frequencies(counts[104..], LITERAL_STATES))
+    var head = Forward.new()
+    write_frequencies(f, mut head)
+
+    var bits = Forward.new()
+    var states: [4]u32 = [0, 0, 0, 0]
+    let table: List<Turn> = turns_of(f[104..], LITERAL_STATES)
+    var i: usize = s.literals.len()
+    for i > 0 {
+        i -= 1
+        bits->turn(table[usize(s.literals[i])], mut states[i & 3])
+    }
+    let literal_unused: u32 = bits->finish()
+    let literal_bytes: usize = bits.out.len()
+    let count_turns: List<Turn> = turns_of(f[..<20], COUNT_STATES)
+    let length_turns: List<Turn> = turns_of(f[20..<40], LENGTH_STATES)
+    let distance_turns: List<Turn> = turns_of(f[40..<104], DISTANCE_STATES)
+    var count_state: u32 = 0
+    var length_state: u32 = 0
+    var distance_state: u32 = 0
+    i = s.steps.len()
+    for i > 0 {
+        i -= 1
+        let step: Step = s.steps[i]
+        let d: usize = distance_symbol(step.distance)
+        bits->put(step.distance - distance_from(d), distance_bits(d))
+        bits->turn(distance_turns[d], mut distance_state)
+        let l: usize = symbol_of(LENGTH_FROM, step.length)
+        bits->put(step.length - LENGTH_FROM[l], LENGTH_BITS[l])
+        bits->turn(length_turns[l], mut length_state)
+        let c: usize = symbol_of(COUNT_FROM, step.count)
+        bits->put(step.count - COUNT_FROM[c], COUNT_BITS[c])
+        bits->turn(count_turns[c], mut count_state)
+    }
+    let unused: u32 = bits->finish()
+
+    push_word(mut out, FSE_BLOCK)
+    push_word(mut out, u32(raw))
+    let a: u64 = (
+        u64(s.literals.len())
+        | (u64(literal_bytes) << 20)
+        | (u64(s.steps.len()) << 40)
+        | (u64(7 - literal_unused) << 60)
+    )
+    let b: u64 = (
+        u64(states[0])
+        | (u64(states[1]) << 10)
+        | (u64(states[2]) << 20)
+        | (u64(states[3]) << 30)
+        | (u64(bits.out.len() - literal_bytes) << 40)
+        | (u64(7 - unused) << 60)
+    )
+    let c: u64 = (
+        u64(FSE_HEAD + head.out.len())
+        | (u64(count_state) << 32)
+        | (u64(length_state) << 42)
+        | (u64(distance_state) << 52)
+    )
+    out->append(u64.to_little_endian(a))
+    out->append(u64.to_little_endian(b))
+    out->append(u64.to_little_endian(c))
+    out->append(own head.out)
+    out->append(own bits.out)
+    s.steps->clear()
+    s.literals->clear()
+}
+
+// What LZVN makes of little
+fn pack_lzvn(data: []u8) List<u8> {
+    var out = List<u8>.new()
+    var seen = Seen.new(1 << 16)
+    var from: usize = 0
+    var at: usize = 0
+    var last: usize = 0
+    for at + 4 <= data.len() {
+        let found: Match = seen.longest(data, at, LZVN_FAR, data.len(), 16)
+        seen->add(data, at)
+        if found.length < 4 {
+            at += 1
+            continue
+        }
+        push_lzvn(mut out, data[from..<at], found, last)
+        last = found.distance
+        for i in 1..<math::min(found.length, 64) {
+            seen->add(data, at + i)
+        }
+        at += found.length
+        from = at
+    }
+    push_lzvn_literals(mut out, data[from..], 0)
+    out->append([6, 0, 0, 0, 0, 0, 0, 0])
+    return out
+}
+
+// Writes literals until `rest` are left, and gives these.
+fn push_lzvn_literals(out: mut List<u8>, all: []u8, rest: usize) []u8 in all {
+    var from: usize = 0
+    for all.len() - from > rest {
+        let n: usize = math::min(all.len() - from, 271)
+        if n >= 16 {
+            out->append([0xE0, u8(n - 16)])
+        } else {
+            out->push(0xE0 | u8(n))
+        }
+        out->append(all[from..<(from + n)])
+        from += n
+    }
+    return all[from..]
+}
+
+fn push_lzvn(out: mut List<u8>, all: []u8, found: Match, last: usize) {
+    let literals: []u8 = push_lzvn_literals(mut out, all, 3)
+    let count: usize = literals.len()
+    let distance: usize = found.distance
+    // How long a repeat may be that goes along with so many literals
+    var length: usize = math::min(found.length, 10 - 2 * count)
+    if distance != last && distance >= 0x600 && distance < 0x4000 {
+        length = math::min(found.length, 34)
+        let more: u32 = (u32(distance) << 2) | (u32(length - 3) & 3)
+        out->push(u8(0xA0 | (count << 3) | ((length - 3) >> 2)))
+        out->append(u16.to_little_endian(u16(more)))
+    } else {
+        let op: usize = (count << 6) | ((length - 3) << 3)
+        if distance == last && count > 0 {
+            out->push(u8(op | 6))
+        } else if distance < 0x600 {
+            out->append([u8(op | (distance >> 8)), u8(distance & 0xFF)])
+        } else {
+            out->push(u8(op | 7))
+            out->append(u16.to_little_endian(u16(distance)))
+        }
+    }
+    out->append(literals)
+    var left: usize = found.length - length
+    for left > 0 {
+        let n: usize = math::min(left, 271)
+        if n >= 16 {
+            out->append([0xF0, u8(n - 16)])
+        } else {
+            out->push(0xF0 | u8(n))
+        }
+        left -= n
+    }
+}
+
+// Less than this is for LZVN.
+const LITTLE: usize = 4096
+
+// How much is gathered before it is written, and how much of what came before is kept
+const GATHERED: usize = 1 << 19
+
+pub struct LzfseWriter {
+    // What is written already is here as far as a repeat may go back to it.
+    input: List<u8>,
+    at: usize,
+    seen: Seen,
+    fresh: bool,
+}
+
+pub fn LzfseWriter.new() LzfseWriter {
+    return LzfseWriter{ input: List<u8>.new(), at: 0, seen: Seen.new(4), fresh: true }
+}
+
+pub fn (w: mut LzfseWriter)->push(piece: []u8, out: mut List<u8>) {
+    w.input->append(piece)
+    if w.input.len() - w.at >= GATHERED {
+        w->run(mut out)
+    }
+}
+
+pub fn (w: mut LzfseWriter)->finish(out: mut List<u8>) {
+    if w.input.len() > w.at {
+        if w.fresh && w.input.len() < LITTLE {
+            let made: List<u8> = pack_lzvn(w.input)
+            if made.len() + 4 < w.input.len() {
+                push_word(mut out, LZVN_BLOCK)
+                push_word(mut out, u32(w.input.len()))
+                push_word(mut out, u32(made.len()))
+                out->append(own made)
+            } else {
+                push_plain(w.input, mut out)
+            }
+        } else {
+            w->run(mut out)
+        }
+    }
+    w.input->clear()
+    w.at = 0
+    push_word(mut out, FSE_END)
+}
+
+fn push_plain(data: []u8, out: mut List<u8>) {
+    if data.len() > 0 {
+        push_word(mut out, PLAIN_BLOCK)
+        push_word(mut out, u32(data.len()))
+        out->append(data)
+    }
+}
+
+// Writes all that is there.
+fn (w: mut LzfseWriter)->run(out: mut List<u8>) {
+    if w.fresh {
+        w.fresh = false
+        w.seen = Seen.new(1 << 18)
+    }
+    let data: []u8 = w.input
+    var at: usize = w.at
+    // Where the literals begin that aren't in a step yet, and where the block began
+    var from: usize = at
+    var start: usize = at
+    var s = Steps{ steps: List<Step>.new(), literals: List<u8>.new() }
+    for at < data.len() {
+        var found: Match = w.seen.longest(data, at, FSE_FAR, MOST_AT_ONCE, 24)
+        w.seen->add(data, at)
+        if found.length < 4 {
+            at += 1 + ((at - from) >> 8)
+        } else {
+            // A longer one that begins a byte later is better.
+            if found.length < 40 {
+                let later: Match = w.seen.longest(data, at + 1, FSE_FAR, MOST_AT_ONCE, 24)
+                if later.length > found.length + 1 {
+                    at += 1
+                    w.seen->add(data, at)
+                    found = later
+                }
+            }
+            s->push(data[from..<at], found.length, found.distance)
+            for i in 1..<math::min(found.length, 256) {
+                w.seen->add(data, at + i)
+            }
+            at += found.length
+            from = at
+        }
+        let end: bool = at >= data.len()
+        if (
+            end
+            || s.steps.len() + 200 > MOST_REPEATS
+            || s.literals.len() + (at - from) + 9000 > MOST_LITERALS
+        ) {
+            at = math::min(at, data.len())
+            if at > from {
+                s->push(data[from..<at], 0, 1)
+                from = at
+            }
+            let before: usize = out.len()
+            s->push_fse(at - start, mut out)
+            if out.len() - before >= at - start + 8 {
+                out->keep_first(before)
+                push_plain(data[start..<at], mut out)
+            }
+            start = at
+        }
+    }
+    w.at = data.len()
+    if w.input.len() > GATHERED + FSE_FAR * 2 {
+        // Places are counted from the beginning of what is kept, so they are all new then.
+        let over: usize = w.input.len() - FSE_FAR
+        w.input->drop_first(over)
+        w.at = w.input.len()
+        w.seen->clear()
+        for i in 0..<w.input.len() {
+            w.seen->add(w.input, i)
+        }
+    }
+}

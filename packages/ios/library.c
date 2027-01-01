@@ -779,6 +779,9 @@ static const uint8_t lib_Combine_Times_swift[] = {
 static const uint8_t lib_CommonCrypto_CommonCrypto_swift[] = {
 #embed "../../ios/lib/CommonCrypto/CommonCrypto.swift"
 };
+static const uint8_t lib_Compression_Compression_swift[] = {
+#embed "../../ios/lib/Compression/Compression.swift"
+};
 static const uint8_t lib_CoreFoundation_CoreFoundation_swift[] = {
 #embed "../../ios/lib/CoreFoundation/CoreFoundation.swift"
 };
@@ -895,6 +898,9 @@ static const uint8_t lib_Foundation_CodingConfiguration_swift[] = {
 };
 static const uint8_t lib_Foundation_Collections_swift[] = {
 #embed "../../ios/lib/Foundation/Collections.swift"
+};
+static const uint8_t lib_Foundation_Compressed_swift[] = {
+#embed "../../ios/lib/Foundation/Compressed.swift"
 };
 static const uint8_t lib_Foundation_Connections_swift[] = {
 #embed "../../ios/lib/Foundation/Connections.swift"
@@ -3126,6 +3132,7 @@ static const struct {
     {"lib/Combine/Subjects.swift", lib_Combine_Subjects_swift, sizeof lib_Combine_Subjects_swift},
     {"lib/Combine/Times.swift", lib_Combine_Times_swift, sizeof lib_Combine_Times_swift},
     {"lib/CommonCrypto/CommonCrypto.swift", lib_CommonCrypto_CommonCrypto_swift, sizeof lib_CommonCrypto_CommonCrypto_swift},
+    {"lib/Compression/Compression.swift", lib_Compression_Compression_swift, sizeof lib_Compression_Compression_swift},
     {"lib/CoreFoundation/CoreFoundation.swift", lib_CoreFoundation_CoreFoundation_swift, sizeof lib_CoreFoundation_CoreFoundation_swift},
     {"lib/Crypto/Crypto.swift", lib_Crypto_Crypto_swift, sizeof lib_Crypto_Crypto_swift},
     {"lib/CryptoKit/Ciphers.swift", lib_CryptoKit_Ciphers_swift, sizeof lib_CryptoKit_Ciphers_swift},
@@ -3165,6 +3172,7 @@ static const struct {
     {"lib/Foundation/Coder.swift", lib_Foundation_Coder_swift, sizeof lib_Foundation_Coder_swift},
     {"lib/Foundation/CodingConfiguration.swift", lib_Foundation_CodingConfiguration_swift, sizeof lib_Foundation_CodingConfiguration_swift},
     {"lib/Foundation/Collections.swift", lib_Foundation_Collections_swift, sizeof lib_Foundation_Collections_swift},
+    {"lib/Foundation/Compressed.swift", lib_Foundation_Compressed_swift, sizeof lib_Foundation_Compressed_swift},
     {"lib/Foundation/Connections.swift", lib_Foundation_Connections_swift, sizeof lib_Foundation_Connections_swift},
     {"lib/Foundation/CoreFoundation.swift", lib_Foundation_CoreFoundation_swift, sizeof lib_Foundation_CoreFoundation_swift},
     {"lib/Foundation/Credentials.swift", lib_Foundation_Credentials_swift, sizeof lib_Foundation_Credentials_swift},
