@@ -16,6 +16,8 @@ pub struct Plan {
     pub modules: List<Module>,
     // What the app's Info.plist says
     pub info: Map<String, plist::Value>,
+    // What that of a module with tests says, by the module's name
+    pub bundles: Map<String, Map<String, plist::Value>>,
     // What is there and isn't run, in words
     pub left: List<String>,
     pub packages: List<Package>,
@@ -33,6 +35,7 @@ fn Plan.new() Plan {
         driving: List<String>.new(),
         modules: List<Module>.new(),
         info: Map<String, plist::Value>.new(),
+        bundles: Map<String, Map<String, plist::Value>>.new(),
         left: List<String>.new(),
         packages: List<Package>.new(),
         products: List<String>.new(),
@@ -216,7 +219,7 @@ fn (m: mut Module)->take(at: String, name: String) {
     }
 }
 
-// An app's Info.plist as a file.
+// An Info.plist as a file.
 pub fn info_xml(info: Map<String, plist::Value>) String {
     return plist::Value.Dict{ members: info.clone() }.xml()
 }

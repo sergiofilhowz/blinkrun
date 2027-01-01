@@ -50,5 +50,7 @@ final class Counter: UIViewController {
 @main
 struct ExampleApp: App {
     @State private var basket = Basket()
-    var body: some Scene { WindowGroup { NavigationStack { BasketView(basket: basket) } } }
+    /// What a test of the interface wants to see instead: `-screen asking`
+    private let screen = UserDefaults.standard.string(forKey: "screen")
+    var body: some Scene { WindowGroup { if screen == "asking" { AskingView() } else { NavigationStack { BasketView(basket: basket) } } } }
 }

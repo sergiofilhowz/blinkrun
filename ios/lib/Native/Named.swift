@@ -15,6 +15,13 @@ public func _messageHolder(_ object: AnyObject, _ name: String) -> Any.Type? {
     return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self)
 }
 
+@_native("rt.class_named") func _class(_ name: String) -> Int
+/// The class that goes by this name: `Module.Class`, or what its `@objc(…)` says; of those that come with blinkrun, its own alone
+public func _classNamed(_ name: String) -> AnyClass? {
+    let found = _class(name)
+    return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self) as? AnyClass
+}
+
 @_native("rt.opener") func _open(_ out: inout (Any, AnyObject) -> Any?, _ type: Any.Type, _ module: String, _ name: String) -> Bool
 /// What calls a function that is only known as a value of this type: of `name` and the number of its parameters, `name0`, `name1`…, the one
 /// that is generic over their types and then the result's. Nil where the type is no function's, or nobody has written one for so many.
