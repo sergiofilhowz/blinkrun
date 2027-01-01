@@ -115,4 +115,14 @@ import XCTest
         v.layoutIfNeeded()
         XCTAssertEqual(v.effectiveRadius(corner: .topLeft), 4)
     }
+    /// Many bytes are compared at once, and the first two that differ still say which is more.
+    func testBytesAreComparedUpToTheFirstThatDiffer() {
+        let a = [UInt8](repeating: 7, count: 1000)
+        XCTAssertEqual(memcmp(a, a, 1000), 0)
+        for i in [0, 1, 7, 8, 63, 64, 500, 998] {
+            var b = a
+            (b[i], b[999]) = (200, 0)
+            XCTAssertEqual([memcmp(a, b, 1000), memcmp(a, b, i), memcmp(a, b, i + 1), memcmp(b, a, 1000)].map { $0.signum() }, [-1, 0, -1, 1], "at \(i)")
+        }
+    }
 }
