@@ -1,4 +1,5 @@
 import gfx
+import ios::live
 import ios::paint
 import std
 import std::math
@@ -11,12 +12,20 @@ import swiftc::run
 //   12 the number of a picture, an address: its px go there
 //   13 the number that it gets, width, height, px: keeps a copy of them
 //   14 px, a list: paints it over them where they are
+//   20 a list: the screen from now on, for who looks at it
+//   21 something in words for them, as JSON
 // The px of 13 and 14 are the app's own, as: the bytes of a row, where red, green, blue and alpha
 // are in a px (a byte each), what alpha is to the colours (0 they are multiplied by it, 1 it says
 // nothing, 2 they aren't multiplied), an address. An address has eight bytes.
 struct Screen implements run::Host {
     // Made when something is first painted
     easel: ?paint::Easel,
+    // Where somebody looks at the screen, if anybody can
+    shown: ?std::Sender<live::Shown>,
+}
+
+fn Screen.new() Screen {
+    return Screen{ easel: null, shown: null }
 }
 
 fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io) List<u8> {
@@ -31,6 +40,7 @@ fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io
         }
         s.easel = own easel
     }
+    let cpu: std::Cpu = io.cpu()
     match kind {
         12 => give(s.easel, bytes, mut problem)
         13 => {
@@ -39,9 +49,22 @@ fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io
             s.easel->keep(paint::word_at(bytes, 0), Px.told(bytes, 12).read(width, 0, height))
         }
         14 => paint_there(mut s.easel, bytes, mut problem, io)
+        20 => {
+            let picture: gfx::Surface!paint::ListError = s.easel->paint(bytes, io)
+            if picture.error != null {
+                problem.* = "${picture.error}"
+            } else {
+                s.show(live::Shown.Picture{ picture: own picture }, cpu)
+            }
+        }
+        21 => s.show(live::Shown.Word{ text: String.from(bytes.clone()) }, cpu)
         _ => return s.easel->answer(kind, bytes, mut problem, io)
     }
     return List<u8>.new()
+}
+
+fn (s: Screen).show(what: own live::Shown, cpu: std::Cpu) {
+    if s.shown != null && s.shown.send(own what, cpu).error != null {}
 }
 
 fn address_at(bytes: []u8, at: usize) u64 {

@@ -35,6 +35,8 @@ pub struct Order {
     pub dark: bool,
     // Where the app finds what it left the last time; empty for a place that is gone after it
     pub home: String,
+    // Of `run`: where its page is, as address:port; empty for the usual place, or any that is free
+    pub listen: String,
 }
 
 // How many tests a worker gets at most, and how many seconds of them, by what each took last time
@@ -199,7 +201,7 @@ fn (o: Order).start(
             }
             r.environment = o.surroundings(b, home, begun.tell, io)
             r.profile = own profile
-            var screen = Screen{ easel: null }
+            var screen = Screen.new()
             let code: u8!std::IoError = r->run_in(mut screen, io)
             if code.error != null {
                 workers::leave(1)

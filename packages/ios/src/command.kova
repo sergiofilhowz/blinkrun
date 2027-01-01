@@ -14,6 +14,7 @@ const HELP: String = """
     ~/.cache/blinkrun. BLINKRUN_IOS_PACKAGES=<folder> names a folder that has them instead.
 
     Commands:
+      run [project]                    open the app and show its screen on a page, with fingers and keys
       test [project] [Class[/test]…]   run the unit tests, some at a time in processes of their own
       shot [project] [step…]           open the app, do the steps and take a picture of its screen
       check [project] [Module…]        check the types of every line, without running any
@@ -26,11 +27,15 @@ const HELP: String = """
       "wait <seconds>"  "wait <thing>"                    the second until it is there
       "look dark|light"  "shot <file>"                    a picture on the way
 
-    Options of shot:
-      -o, --file <file>                the picture (default: shot.png)
+    Options of run and shot:
       --dark                           in dark colours
-      --time <hour>                    the hour at the top of the screen (default: 9:41)
-      --home <folder>                  where the app keeps its files (default: a place that is gone after it)
+      --home <folder>                  where the app keeps its files (default: run keeps them from one time
+                                       to the next in ~/.local/share/blinkrun/ios, shot in a place that is
+                                       gone after it)
+      --listen <[address:]port>        where the page of run is (default: 127.0.0.1:4270). With 0.0.0.0 whoever
+                                       reaches this machine can see the app and use it
+      -o, --file <file>                the picture of shot (default: shot.png)
+      --time <hour>                    the hour at the top of it (default: 9:41)
 
     Options of check:
       --all                            the modules of packages too
@@ -97,6 +102,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             hour: "9:41",
             dark: false,
             home: "",
+            listen: "",
         },
         plain: List<String>.new(),
         helps: false,
@@ -131,6 +137,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "-o", "--file" => w.order.file = try value_of(mut parser)
                     "--time" => w.order.hour = try value_of(mut parser)
                     "--dark" => w.order.dark = true
+                    "--listen" => w.order.listen = try value_of(mut parser)
                     "--home" => w.order.home = try value_of(mut parser)
                     "--target" => w.order.target = try value_of(mut parser)
                     "--configuration" => w.order.configuration = try value_of(mut parser)
@@ -169,6 +176,10 @@ fn run_command(args: []String, io: std::Io) u8!Failure {
         "test" => {
             w->take_project(io)
             return try w.order.run_tests(io)
+        }
+        "run" => {
+            w->take_project(io)
+            return try w.order.run_live(io)
         }
         "shot" => {
             w->take_project(io)
