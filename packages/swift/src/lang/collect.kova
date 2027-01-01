@@ -437,7 +437,10 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
                     w->check_gets(node, w.field(n.c, FN_BODY), asked, false)
                 }
             }
-            Nk.Function, Nk.Init, Nk.Deinit => w->check_body_there(node, asked)
+            Nk.Function, Nk.Init, Nk.Deinit => {
+                w->check_body_there(node, asked)
+                w->check_objc_name(node, n.b, flags)
+            }
             _ => {}
         }
     }
@@ -711,6 +714,38 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
         w->problem(bind, "what has a getter isn't kept, and has no value to begin with")
     } else if gets != 0 && w.node(n.a).kind != Nk.PatternTyped {
         w->problem(bind, "what has a getter says its type")
+    }
+}
+
+// `@objc(save:to:error:)` has a name for each value that Objective-C gives: what throws and what is
+// waited for are given one more.
+fn (w: mut Program)->check_objc_name(node: u32, mods: u32, flags: u32) {
+    let mark: u32 = w.attribute_of(mods, W_OBJC)
+    if mark == 0 {
+        return
+    }
+    var names: usize = 0
+    var some = false
+    for c in w.text_of(mark).bytes() {
+        some = some || c == '('
+        if c == ':' {
+            names += 1
+        }
+    }
+    let list: u32 = w.field(w.node(node).c, FN_PARAMETERS)
+    var count: usize = w.p.tree.count(list)
+    if w.node(node).kind == Nk.Init && count == 1 && names == 0 {
+        // `init(empty: ())`
+        return
+    }
+    if (flags & (D_ASYNC | D_THROWS)) != 0 {
+        count += 1
+    }
+    if some && names != count {
+        w->problem(
+            mark,
+            "the name has colons for ${names}, and Objective-C gives ${count}: an error and a completion handler count",
+        )
     }
 }
 
