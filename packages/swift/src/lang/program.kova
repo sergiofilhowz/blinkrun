@@ -212,6 +212,9 @@ pub struct Generics {
     pub count_around: u32,
     // All requirements are there
     pub ready: bool,
+    // What its parameters are to be is being read, which sees nothing of what is in the type:
+    // `struct Box<T: Kept> { typealias Kept = T.Kept }`
+    pub heads: bool,
     pub requirements: List<Requirement>,
 }
 
@@ -420,12 +423,23 @@ pub struct Problem {
     pub follows: bool = false,
     // It is wrong whatever the types around it are, as a name that isn't there.
     pub sure: bool = false,
+    // The types of ours that the expression is about
+    pub about: List<u32> = List<u32>.new(),
 }
 
 pub struct Program {
     pub p: Parser,
     // What its modules in C have
     pub c: cc::World,
+    // The macros that packages bring, by their names; what those wrote that were asked, by
+    // `Wish.key`; and what is still to be asked before the program is whole
+    plugins: Map<u32, Plugin>,
+    pub expansions: Map<String, Expansion>,
+    pub unasked: List<Wish>,
+    // The attributes of macros that were looked at, and whether all was answered
+    answered: Map<u32, bool>,
+    // The protocols whose own ones are being looked at, one in the other
+    refining: List<u32>,
     pub types: Types,
     pub decls: List<Decl>,
     pub params: List<ParamInfo>,
@@ -522,6 +536,8 @@ pub struct Program {
     pub unwatched: Map<u32, u32>,
     // Each `@Entry var` whose key is still to be made
     entries: List<u32>,
+    // The protocols that are `@dynamicMemberLookup`
+    dynamic: List<u32>,
     // Local functions and types by their node
     declared: Map<u32, u32>,
     // Bodies inside of the one that is checked: they are checked by themselves
@@ -622,7 +638,7 @@ const NO_CUT: usize = 0xFFFFFFFF
 pub fn (w: Program).standing() u64 {
     var n: u64 = w.c.standing()
     for one in [_]usize([
-        w.p.tree.nodes.len(),
+        w.p.tree.len(),
         w.p.tree.lists.len(),
         w.p.atoms.spans.len(),
         w.types.items.len(),
@@ -656,6 +672,11 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
     var w = Program{
         p: Parser.new("", own atoms, own config),
         c: cc::World.new(),
+        plugins: Map<u32, Plugin>.new(),
+        expansions: Map<String, Expansion>.new(),
+        unasked: List<Wish>.new(),
+        answered: Map<u32, bool>.new(),
+        refining: List<u32>.new(),
         types: Types.new(),
         decls: List<Decl>.new(),
         params: List<ParamInfo>.new(),
@@ -713,6 +734,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         through_of: Map<u32, u32>.new(),
         unwatched: Map<u32, u32>.new(),
         entries: List<u32>.new(),
+        dynamic: List<u32>.new(),
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
         applied: List<Written>.new(),
@@ -763,6 +785,17 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         rules: Rules.new(),
         system: "iOS",
     }
+    // Room that isn't used costs nothing. To move what is there does, and after a fork also to have
+    // it twice.
+    w.p.src->reserve(1 << 26)
+    w.p.tree->reserve(1 << 22, 1 << 23)
+    w.types.items->reserve(1 << 20)
+    w.types.lists->reserve(1 << 21)
+    w.facts.all->reserve(1 << 22)
+    w.decls->reserve(1 << 19)
+    w.params->reserve(1 << 18)
+    w.scopes->reserve(1 << 18)
+    w.picks->reserve(1 << 21)
     w.decls->push(Decl{ .. })
     w.scopes->push(Scope{ before: 0, name: 0, decl: 0 })
     w.picks->push(Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 })
@@ -792,6 +825,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
                 all: List<u32>.new(),
                 count_around: 0,
                 ready: true,
+                heads: false,
                 requirements: List<Requirement>.new(),
             },
         )
@@ -829,7 +863,7 @@ pub fn (w: Program).decl(id: u32) Decl {
 }
 
 pub fn (w: Program).node(id: u32) Node {
-    return w.p.tree.nodes[usize(id)]
+    return w.p.tree.at(id)
 }
 
 pub fn (w: Program).name_of(atom: u32) String in w {
@@ -866,9 +900,18 @@ pub fn (w: mut Program)->surface() {
 pub const TOO_DEEP: String = "this goes too deep: in what is nested in it, or in what rests on something else one after the other"
 
 pub fn (w: mut Program)->problem(node: u32, text: String) {
-    let at: u32 = w.p.tree.nodes[usize(node)].at
+    let at: u32 = w.p.tree.at(node).at
     if w.problems.len() < 10000 {
         w.problems->push(Problem{ node: node, at: at, text: text.clone(), .. })
+    }
+}
+
+// The same where a declaration has its name
+fn (w: mut Program)->problem_at_name(decl: u32, text: String) {
+    let before: usize = w.problems.len()
+    w->problem(w.decl(decl).node, text)
+    if w.problems.len() > before {
+        w.problems[before].at = w.place_of_decl(decl)
     }
 }
 

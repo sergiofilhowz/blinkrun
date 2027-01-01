@@ -18,6 +18,33 @@ import XCTest
             return (CGFloat(x0) / 3, CGFloat(x1 + 1) / 3, CGFloat(y0) / 3, CGFloat(y1 + 1) / 3)
         }
     }
+    /// Words that may get smaller do until they fit the width and the height, by quarters of a point; what is below the last line that has room isn't there.
+    func testWordsGetSmallerUntilTheyFit() {
+        for (w, h, lines, k, from, to) in [(60, 60, 0, 0, 6.667, 54), (40, 60, 0, 0.7, 4.667, 56.667), (60, 24, 2, 0, 3, 21.667), (60, 24, 2, 0.7, 7.667, 17), (120, 40, 1, 0, 16, 24.667)] as [(CGFloat, CGFloat, Int, CGFloat, CGFloat, CGFloat)] {
+            let l = label(w, h)
+            (l.numberOfLines, l.adjustsFontSizeToFitWidth, l.minimumScaleFactor) = (lines, true, k)
+            XCTAssertEqual(ink(l).top, from, accuracy: 0.7, "\(w) \(h) \(lines) \(k)")
+            XCTAssertEqual(ink(l).bottom, to, accuracy: 0.7, "\(w) \(h) \(lines) \(k)")
+        }
+        let b = UIButton(type: .system)
+        b.setTitle("A rather long line of words", for: .normal)
+        (b.frame, b.titleLabel!.adjustsFontSizeToFitWidth) = (CGRect(x: 0, y: 0, width: 90, height: 40), true)
+        b.layoutIfNeeded()
+        XCTAssertEqual(b.titleLabel!.frame, CGRect(x: 1, y: 16, width: 88, height: 8))
+    }
+    /// A line that is cut off is as wide as what is left of it, and a picture that runs by itself isn't what a view runs.
+    func testWhatIsSaidOfWordsAndPictures() {
+        let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
+        let a = NSAttributedString(string: "A rather long line of words", attributes: [.font: UIFont.systemFont(ofSize: 17), .paragraphStyle: p]), c = NSStringDrawingContext()
+        c.minimumScaleFactor = 0.5
+        XCTAssertEqual(a.boundingRect(with: CGSize(width: 100, height: 30), options: [], context: c).width, 92.081, accuracy: 0.01)
+        XCTAssertEqual(c.actualScaleFactor, 1)
+        let one = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }, v = UIImageView(image: .animatedImage(with: [one, one], duration: 1))
+        XCTAssertFalse(v.isAnimating)
+        v.startAnimating()
+        XCTAssertTrue(v.isAnimating)
+        XCTAssertEqual(UIImage(cgImage: one.cgImage!, scale: 1, orientation: .right).withHorizontallyFlippedOrientation().imageOrientation, .rightMirrored)
+    }
     func testWhatALineEndsIn() {
         // Without dots the letters that fit stand there whole, whichever way it is said.
         for m in [NSLineBreakMode.byClipping, .byWordWrapping, .byCharWrapping] {

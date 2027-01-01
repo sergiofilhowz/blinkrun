@@ -3,7 +3,7 @@ ours. It runs on both machines, so it keeps to Python 3.9."""
 import json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone"}
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone", "ios"}
 SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
          "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
 NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
@@ -141,6 +141,8 @@ class Question:
             self.kind = "func"
         else:
             raise Wrong("Question.swift has neither struct Question: View, class Question: UIViewController, func question() nor @main")
+        # A method of the controller is asked of the one that is on the screen.
+        self.method = self.kind == "controller" and self.answers and not re.search(r"(?m)^(?:@\w+\s+)*(?:\w+\s+)?func\s+question\s*\(", code)
         self.shows = self.kind != "func"
         self.has = {k: os.path.exists(os.path.join(folder, k + ".swift")) for k in ("Ask", "Tests", "UITests")}
         if self.has["Ask"] and not re.search(r"\bfunc\s+ask\s*\(", read(os.path.join(folder, "Ask.swift"))):
@@ -313,7 +315,7 @@ def main(q):
         text, turn = (VIEWS, "AskedTurn.now.turn = $0 ? Ask.turn : nil") if q.together else (VIEW, "_ in")
     else:
         text, turn = CONTROLLER.replace("ROOT", "Question()" if q.kind == "controller" else "UIViewController()"), "$0 ? AskedApp.open() : AskedApp.close()"
-    asks = "{ Ask.tell(try await question()) }" if q.answers else "nil"
+    asks = "{ Ask.tell(try await %squestion()) }" % ("(AskedApp.window!.rootViewController as! Question)." if q.method else "") if q.answers else "nil"
     return text.replace("%s", " Ask.run(waits: %s, pause: %s, next: { %s }, %s) " % ("true" if q.shows or q.has["Ask"] else "false", 1.0 if q.shows else 0.2, turn, asks))
 
 
@@ -451,7 +453,8 @@ def generate(questions, root, alone=False):
             language["SWIFT_DEFAULT_ACTOR_ISOLATION"] = "MainActor"
         if "optimized" in q.settings or any(float(s.get("limit", 60)) >= 300 for _, s in q.cases):
             language["SWIFT_OPTIMIZATION_LEVEL"] = "-O"
-        sets = dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle, INFOPLIST_KEY_UIApplicationSceneManifest_Generation="YES", INFOPLIST_KEY_UILaunchScreen_Generation="YES",
+        newer = dict(language, IPHONEOS_DEPLOYMENT_TARGET=q.settings["ios"]) if "ios" in q.settings else language  # not for Ask.swift, which goes into a bundle with all others
+        sets = dict(newer, PRODUCT_BUNDLE_IDENTIFIER=q.bundle, INFOPLIST_KEY_UIApplicationSceneManifest_Generation="YES", INFOPLIST_KEY_UILaunchScreen_Generation="YES",
                     INFOPLIST_KEY_UISupportedInterfaceOrientations="UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight")
         if os.path.exists(os.path.join(q.folder, "Info.plist")):
             copy(os.path.join(q.folder, "Info.plist"), m + "/Info.plist")
@@ -472,13 +475,13 @@ def generate(questions, root, alone=False):
         if q.has["Tests"]:
             copy(os.path.join(q.folder, "Tests.swift"), m + "/Tests/Tests.swift")
             put(m + "/Tests/AskedQuestion.swift", named + here)
-            p.target(m + "_Tests", "unit", m + "/Tests", dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".tests", BUNDLE_LOADER="$(TEST_HOST)",
+            p.target(m + "_Tests", "unit", m + "/Tests", dict(newer, PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".tests", BUNDLE_LOADER="$(TEST_HOST)",
                      TEST_HOST="$(BUILT_PRODUCTS_DIR)/%s.app/%s" % (m, m)), needs=[app])
         if q.has["UITests"]:
             copy(os.path.join(q.folder, "UITests.swift"), m + "/UITests/UITests.swift")
             put(m + "/UITests/Asking.swift", there)
             put(m + "/UITests/asked_try.m", read(os.path.join(HERE, "swift/try.m")))
-            p.target(m + "_UITests", "ui", m + "/UITests", dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".uitests", TEST_TARGET_NAME=m), needs=[app])
+            p.target(m + "_UITests", "ui", m + "/UITests", dict(newer, PRODUCT_BUNDLE_IDENTIFIER=q.bundle + ".uitests", TEST_TARGET_NAME=m), needs=[app])
         entry = ""
         if q.has["Ask"]:
             if alone:

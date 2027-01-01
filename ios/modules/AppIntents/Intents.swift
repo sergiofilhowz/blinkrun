@@ -128,19 +128,17 @@ public enum AppIntentError: Error, CustomLocalizedStringResourceConvertible {
 // MARK: What it is given
 
 /// A value that the app, a widget's settings or Siri puts there; what has none and no default is asked for.
-@propertyWrapper public struct IntentParameter<Value>: @unchecked Sendable {
-    private final class Held { var value: Value?; init(_ v: Value?) { value = v } }
-    private var held: Held
+@propertyWrapper public final class IntentParameter<Value>: @unchecked Sendable {
+    private var value: Value?
     public let title: LocalizedStringResource?, description: LocalizedStringResource?
-    fileprivate init(_ t: LocalizedStringResource?, _ d: LocalizedStringResource?, _ v: Value?) { (title, description, held) = (t, d, Held(v)) }
+    fileprivate init(_ t: LocalizedStringResource?, _ d: LocalizedStringResource?, _ v: Value?) { (title, description, value) = (t, d, v) }
     private static var none: Value? { (Value.self as? any ExpressibleByNilLiteral.Type).flatMap { $0.init(nilLiteral: ()) as? Value } }
     public var wrappedValue: Value {
-        get { guard let v = held.value ?? Self.none else { fatalError("The parameter “\(title.map { String(localized: $0) } ?? "")” of this intent was read and nobody has given it a value") }; return v }
-        // Of a copy of the intent it is a copy.
-        set { held = Held(newValue) }
+        get { guard let v = value ?? Self.none else { fatalError("The parameter “\(title.map { String(localized: $0) } ?? "")” of this intent was read and nobody has given it a value") }; return v }
+        set { value = newValue }
     }
-    public var projectedValue: IntentParameter<Value> { get { self } set { self = newValue } }
-    public var hasValue: Bool { held.value != nil }
+    public var projectedValue: IntentParameter<Value> { self }
+    public var hasValue: Bool { value != nil }
     public func requestValue(_ dialog: IntentDialog? = nil) async throws -> Value { throw needsValueError(dialog) }
     public func needsValueError(_ dialog: IntentDialog? = nil) -> any Error { _noted("AppIntents: nobody is there to say what an intent asks"); return AppIntentError.UserActionRequired.disambiguation }
     public func requestDisambiguation(among: [Value], dialog: IntentDialog? = nil) async throws -> Value { throw needsValueError(dialog) }
@@ -150,18 +148,18 @@ public enum AppIntentError: Error, CustomLocalizedStringResourceConvertible {
 extension IntentParameter {
     public enum ControlStyle: Sendable { case field, stepper, slider }
     public enum DateKind: Sendable { case date, time, dateTime }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
-    public init(description: LocalizedStringResource? = nil, default v: Value? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(nil, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default, optionsProvider: some DynamicOptionsProvider) { self.init(title, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default, query: some EntityQuery) { self.init(title, description, nil) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, controlStyle: ControlStyle = .field, inclusiveRange: (Value, Value)? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, kind: DateKind, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, inputOptions: String.IntentInputOptions, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, displayName: Bool.IntentDisplayName, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, supportedTypeIdentifiers: [String], requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, supportedContentTypes: [UTType], requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, size: IntentCollectionSize, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
-    public init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, size: [IntentWidgetFamily: Int], requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(description: LocalizedStringResource? = nil, default v: Value? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(nil, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default, optionsProvider: some DynamicOptionsProvider) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default, query: some EntityQuery) { self.init(title, description, nil) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, controlStyle: ControlStyle = .field, inclusiveRange: (Value, Value)? = nil, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, kind: DateKind, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, inputOptions: String.IntentInputOptions, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, displayName: Bool.IntentDisplayName, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, supportedTypeIdentifiers: [String], requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, supportedContentTypes: [UTType], requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, size: IntentCollectionSize, requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil, default v: Value? = nil, size: [IntentWidgetFamily: Int], requestValueDialog: IntentDialog? = nil, inputConnectionBehavior: InputConnectionBehavior = .default) { self.init(title, description, v) }
 }
 public enum InputConnectionBehavior: Sendable { case `default`, never, connectToPreviousIntentResult }
 public struct IntentCollectionSize: ExpressibleByIntegerLiteral, Sendable { public init(integerLiteral: Int) {}; public init(min: Int, max: Int) {} }

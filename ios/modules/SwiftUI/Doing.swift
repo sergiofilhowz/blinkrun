@@ -80,7 +80,7 @@ final class KeptNode<Content: View>: Node {
         (doing.map { $0.environment(&inner) }) ?? tell(name, values, &inner, content: v.content)
         if name == "transition", case let t = AnyTransition.of(values[0]), t.isMade {
             content = v.content
-            if now == nil { now = isComing ? .willAppear : .identity; if now == .willAppear { host?.settled(self) } }
+            if now == nil { now = comes(alone: t.goesAlone) ? .willAppear : .identity; if now == .willAppear { host?.settled(self) } }
             kid = growAny(kid, t.around(v.content, now!), inner)
         } else { kid = grow(kid, v.content, inner, self) }
         // A view given among the values has a place of its own.
@@ -265,7 +265,7 @@ private let marks: Set<String> = [
     "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace", "containerShape",
-    "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
+    "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
     "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",

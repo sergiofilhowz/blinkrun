@@ -58,7 +58,7 @@ public final class CGPDFPage: Hashable, @unchecked Sendable {
     private let file: PDFFile
     init(_ d: CGPDFDocument, _ n: Int, _ p: PDFDict) { (document, pageNumber, page, file) = (d, n, p, d.file) }
     @_spi(Modules) public static func box(_ b: CGPDFBox, of p: PDFDict) -> CGRect {
-        let whole = p.box("MediaBox").flatMap { $0.isEmpty ? nil : $0 } ?? CGRect(x: 0, y: 0, width: 612, height: 792)
+        let whole = p.box("MediaBox") ?? CGRect(x: 0, y: 0, width: 612, height: 792)
         if b == .mediaBox { return whole }
         func cut(_ k: String, _ usual: CGRect) -> CGRect { p.box(k).flatMap { let r = $0.intersection(whole); return r.isEmpty ? nil : r } ?? usual }
         let crop = cut("CropBox", whole)

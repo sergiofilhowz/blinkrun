@@ -32,7 +32,7 @@ called whatever you like. **Put cases that belong together into one question**: 
 
 - `struct Question: View`: it's the root of a `WindowGroup`.
 - `class Question: UIViewController`: it's the root of a window, with UIKit's life cycle and no SwiftUI.
-- `func question() async throws`: it runs in the app once its window is there. It may return a `String` or `[String]`, which
+- `func question() async throws`: it runs in the app once its window is there. (As a method of your `class Question: UIViewController` it's asked of the one on the screen.) It may return a `String` or `[String]`, which
   goes into the answer. Beside a view or a controller, it runs a second after that is shown.
 - `@main`: a whole app of your own.
 
@@ -69,6 +69,7 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // optimized            compiled with -O, for much counting; so is what has a limit of 300 or more
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
+    // ios: 27.0            the oldest iOS that the app is for, 26.0 if not said: for what is "only available in iOS 26.4 or newer"
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
     // together             cases share a launch of the app, one after the other: see below

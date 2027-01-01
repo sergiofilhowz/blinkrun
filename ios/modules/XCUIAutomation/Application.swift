@@ -551,9 +551,11 @@ public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
     let name: String
     init(_ d: Data, _ n: String) { (pngRepresentation, name) = (d, n) }
     public var image: UIImage { UIImage(data: pngRepresentation, scale: UIScreen.main.scale) ?? UIImage() }
+    /// Its px as the app stands
+    private var whole: CGImage? { let i = image; return i.cgImage.map { $0.redrawn(width: $0.width, height: $0.height, orientation: i.imageOrientation == .left ? 8 : i.imageOrientation == .right ? 6 : i.imageOrientation == .down ? 3 : 1) } }
     func part(_ r: CGRect) -> XCUIScreenshot {
         let k = UIScreen.main.scale
-        guard let all = image.cgImage, let cut = all.cropping(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral) else { return self }
+        guard let all = whole, let cut = all.cropping(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral) else { return self }
         return XCUIScreenshot(UIImage(cgImage: cut, scale: k, orientation: .up).pngData() ?? Data(), name)
     }
 }

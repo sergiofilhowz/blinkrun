@@ -57,6 +57,16 @@ extension UISearchBarDelegate {
         returnKeyType = .search
         enablesReturnKeyAutomatically = true
     }
+    private var size = UIContentSizeCategory.large
+    /// As large as the text around the bar
+    func fit(_ t: UITraitCollection) {
+        let now = t.preferredContentSizeCategory
+        guard now != size else { return }
+        size = now
+        adjustsFontForContentSizeCategory = true
+        font = .preferredFont(forTextStyle: .body, compatibleWith: t)
+        if let v = leftView as? UIImageView, v.image?.symbolName == "magnifyingglass" { v.image = v.image!.with(look: RowSizes(t).glass); v.frame.size = v.image!.size; setNeedsLayout() }
+    }
     open var tokens: [UISearchToken] { get { [] } set { if !newValue.isEmpty { unready("the tokens of a search field") } } }
     open var allowsDeletingTokens = true, allowsCopyingTokens = true, tokenBackgroundColor: UIColor!
     open func insertToken(_ t: UISearchToken, at i: Int) { unready("the tokens of a search field") }
@@ -66,18 +76,18 @@ extension UISearchBarDelegate {
 
     private func down(_ h: CGFloat) -> CGFloat { bounds.height / 2 - (h + 2 / 3.0) / 2 }
     private var moved: (left: UIOffset, clear: UIOffset, words: UIOffset) { bar.map { ($0.shift(.search), $0.shift(.clear), $0.searchTextPositionAdjustment) } ?? (.zero, .zero, .zero) }
-    open override func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero, m = moved.left; return CGRect(x: r.minX + 12 + m.horizontal, y: r.minY + down(s.height) + m.vertical, width: s.width, height: s.height) }
-    open override func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return CGRect(x: r.maxX - (bar?.rightEnd ?? 8) - s.width, y: r.minY + (r.height - s.height) / 2, width: s.width, height: s.height) }
-    open override func clearButtonRect(forBounds r: CGRect) -> CGRect { let m = moved.clear; return CGRect(x: r.maxX - (bar?.place == .low ? 100 : 103) / 3.0 + m.horizontal, y: r.minY + down(20) + m.vertical, width: 20, height: 20) }
+    open override func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero, m = moved.left; return mirrored(CGRect(x: r.minX + 12 + m.horizontal, y: r.minY + down(s.height) + m.vertical, width: s.width, height: s.height), in: r) }
+    open override func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return mirrored(CGRect(x: r.maxX - (bar?.rightEnd ?? 8) - s.width, y: r.minY + (r.height - s.height) / 2, width: s.width, height: s.height), in: r) }
+    open override func clearButtonRect(forBounds r: CGRect) -> CGRect { let m = moved.clear; return mirrored(CGRect(x: r.maxX - (bar?.place == .low ? 100 : 103) / 3.0 + m.horizontal, y: r.minY + down(20) + m.vertical, width: 20, height: 20), in: r) }
     override func inner(_ r: CGRect) -> CGRect {
-        let left = (leftView == nil || leftViewMode == .never ? r.minX + 12 : leftViewRect(forBounds: r).maxX + 7) + moved.words.horizontal
-        let right = rightView != nil && shows(rightViewMode) ? rightViewRect(forBounds: r).minX : clears ? clearButtonRect(forBounds: r).minX - 29 / 3.0 : r.maxX - 7
-        return CGRect(x: left, y: r.minY + 2 + moved.words.vertical, width: max(0, right - left + moved.words.horizontal), height: r.height - 4)
+        let left = (leftView == nil || leftViewMode == .never ? r.minX + 12 : mirrored(leftViewRect(forBounds: r), in: r).maxX + 7) + moved.words.horizontal
+        let right = rightView != nil && shows(rightViewMode) ? mirrored(rightViewRect(forBounds: r), in: r).minX : clears ? mirrored(clearButtonRect(forBounds: r), in: r).minX - 29 / 3.0 : r.maxX - 7
+        return mirrored(CGRect(x: left, y: r.minY + 2 + moved.words.vertical, width: max(0, right - left + moved.words.horizontal), height: r.height - 4), in: r)
     }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 28) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize {
-        let words = (text?.isEmpty == false ? text : prompted) ?? "", f = font ?? .systemFont(ofSize: 17)
-        return CGSize(width: inner(CGRect(x: 0, y: 0, width: 300, height: 34)).minX + (NSAttributedString(string: words, attributes: [.font: f]).size().width * 3).rounded(.up) / 3 + 21, height: 34)
+        let words = (text?.isEmpty == false ? text : prompted) ?? "", f = font ?? .systemFont(ofSize: 17), room = CGRect(x: 0, y: 0, width: 300, height: 34)
+        return CGSize(width: mirrored(inner(room), in: room).minX + (NSAttributedString(string: words, attributes: [.font: f]).size().width * 3).rounded(.up) / 3 + 21, height: 34)
     }
     override var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 17), .label) }
 
@@ -277,19 +287,22 @@ final class EndButton: UIControl {
     var barHigh: CGFloat { BarSize.field + (hasScopes ? BarSize.scopes : 0) }
     /// What it leaves free at its sides where it stands for a title, for the buttons beside it
     var beside: (left: CGFloat, right: CGFloat)? { didSet { setNeedsLayout(); setNeedsDisplay() } }
-    private var high: CGFloat { place == .bar ? barHigh : 64 + (prompt == nil ? 0 : 34) + (hasScopes ? 47 : 0) }
+    /// How high the field is by itself: with the size of the text
+    private var tall: CGFloat { RowSizes(traitCollection).field }
+    private var high: CGFloat { place == .bar ? barHigh : 20 + tall + (prompt == nil ? 0 : 34) + (hasScopes ? 47 : 0) }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: high) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: high) }
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard place != .low else { return }
-        let bar = place == .bar, side: CGFloat = bar ? 16 : 8, (left, right) = beside ?? (side, side), top: CGFloat = bar ? 0 : seeker?.isSoughtInPlace == true ? 4 : 10 + (prompt == nil ? 0 : 34), w = bounds.width, tall = bar ? max(0, min(44, open_ - 10)) : 44, m = searchFieldBackgroundPositionAdjustment
-        if ends { if end.superview !== self { addSubview(end) }; end.alpha = 1; end.frame = CGRect(x: w - right - 44, y: top, width: 44, height: 44); end.isEnabled = bar || searchTextField.isEditing } else { end.removeFromSuperview(); end.frame = .zero }
-        searchTextField.frame = CGRect(x: left + m.horizontal, y: top + m.vertical, width: max(0, w - left - right - (ends ? 55 : 0)), height: tall)
+        if place == .own { searchTextField.fit(traitCollection) }
+        let bar = place == .bar, side: CGFloat = bar ? 16 : 8, (left, right) = beside ?? (side, side), own = self.tall, top: CGFloat = bar ? 0 : seeker?.isSoughtInPlace == true ? 4 : prompt != nil ? 44 : hasScopes ? 10 : (bounds.height - own) / 2, w = bounds.width, tall = bar ? max(0, min(44, open_ - 10)) : own, m = searchFieldBackgroundPositionAdjustment
+        if ends { if end.superview !== self { addSubview(end) }; end.alpha = 1; end.frame = mirrored(CGRect(x: w - right - 44, y: top, width: 44, height: 44)); end.isEnabled = bar || searchTextField.isEditing } else { end.removeFromSuperview(); end.frame = .zero }
+        searchTextField.frame = mirrored(CGRect(x: left + m.horizontal, y: top + m.vertical, width: max(0, w - left - right - (ends ? 55 : 0)), height: tall))
         searchTextField.clear = max(0, min(1, (tall - 34) / 10))
         if hasScopes {
             if scopes.superview !== self { addSubview(scopes) }
-            scopes.frame = CGRect(x: side, y: bar ? BarSize.field : top + 61, width: w - 2 * side, height: bar ? BarSize.scopes : 32)
+            scopes.frame = CGRect(x: side, y: bar ? BarSize.field : top + own + 17, width: w - 2 * side, height: bar ? BarSize.scopes : 32)
         } else { scopes.removeFromSuperview() }
         if prompt != nil, !bar {
             if asks.superview !== self { addSubview(asks) }
@@ -355,15 +368,16 @@ final class LowSeat: UIView {
         if f.superview !== self { addSubview(f) }
         f.bed = .none
         f.clear = 1
-        f.frame = CGRect(x: 0, y: (h - 28) / 2, width: bounds.width - (sought ? h + 12 : 0), height: 28)
+        f.frame = mirrored(CGRect(x: 0, y: (h - 28) / 2, width: bounds.width - (sought ? h + 12 : 0), height: 28))
         if sought {
-            if bar.end.superview !== self { bar.end.frame = CGRect(x: bounds.width - h, y: 0, width: h, height: h); addSubview(bar.end) }
+            let end = mirrored(CGRect(x: bounds.width - h, y: 0, width: h, height: h))
+            if bar.end.superview !== self { bar.end.frame = end; addSubview(bar.end) }
             (bar.end.name, bar.end.isEnabled, bar.end.alpha) = ("close", true, 1)
-            bar.end.frame = CGRect(x: bounds.width - h, y: 0, width: h, height: h)
+            bar.end.frame = end
         } else { bar.end.removeFromSuperview() }
         setNeedsDisplay()
     }
-    private var pill: CGRect { CGRect(x: 0, y: 0, width: bar.searchTextField.frame.width, height: bounds.height) }
+    private var pill: CGRect { CGRect(x: bar.searchTextField.frame.minX, y: 0, width: bar.searchTextField.frame.width, height: bounds.height) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.glass(into: list, Looks.capsule(pill), dark: traitCollection.userInterfaceStyle == .dark) }
     /// All of the glass leads to the field.
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? pill.contains(p) ? bar.searchTextField : nil : v }

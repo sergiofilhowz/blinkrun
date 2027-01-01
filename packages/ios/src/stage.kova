@@ -39,6 +39,7 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
             sources::File{
                 path: "main.swift",
                 text: "@testable import ${plan.app}\n_open_${plan.app}()\n",
+                ..
             },
         ]),
     )
@@ -266,7 +267,13 @@ fn greeting_of(plan: project::Plan, dark: bool) String {
     return text
 }
 
-fn (built: own Built).open_beside(
+// Reads the app and opens it, in one thread: what one has made and another lets go of stays with
+// the one that made it, until that one does something again. Whoever waits for the app is told of
+// `address` between the two.
+fn open_beside(
+    plan: project::Plan,
+    folder: String,
+    address: String,
     home: String,
     around: []String,
     profile: String,
@@ -274,6 +281,16 @@ fn (built: own Built).open_beside(
     done: std::Stop,
     io: std::Io,
 ) u8!Failure {
+    let built: Built!Failure = build_app(plan, folder, io)
+    if built.error != null {
+        done.request()
+        return built.error
+    }
+    let told: !Failure = tell_address(plan, folder, address, io)
+    if told.error != null {
+        done.request()
+        return told.error
+    }
     let code: u8!Failure = (own built).open(home, around, profile, own shown, io)
     done.request()
     if code.error != null {
@@ -282,13 +299,17 @@ fn (built: own Built).open_beside(
     return code
 }
 
+fn tell_address(plan: project::Plan, folder: String, address: String, io: std::Io) !Failure {
+    try write_whole("${folder}/address", address.bytes(), io)
+    try say("${plan.product} is open at ${address}\n", io)
+}
+
 // Opens the app and shows its screen on a page until either ends.
 pub fn (o: Order).run_live(io: std::Io) u8!Failure {
     let plan: project::Plan = try o.read_app(io)
     // A place of its own, as it goes on for long and tests want to run meanwhile
     let folder: String = "${o.output}/run"
     try take_folder(folder, io)
-    let built: Built = try build_app(plan, folder, io)
     var home: String = o.home.clone()
     if home == "" {
         let usual: String = "${env::get("HOME", io) ?? "/tmp"}/.local/share"
@@ -318,11 +339,9 @@ pub fn (o: Order).run_live(io: std::Io) u8!Failure {
         host = o.listen[..<end].clone()
     }
     let address: String = "http://${host}:${door.port()}"
-    try write_whole("${folder}/address", address.bytes(), io)
-    try say("${plan.product} is open at ${address}\n", io)
     let shown = std::Channel<live::Shown>.new(4)
     let spares = std::Channel<gfx::Surface>.new(16)
-    let page = Page{ shown: own shown.sender, spares: own spares.receiver, owed: 0 }
+    let page = Page{ shown: own shown.sender, spares: own spares.receiver, owed: 0, rests: false }
     let done = std::Stop.new()
     let profile: String = try o.profile_file(io)
     let cpu: std::Cpu = io.cpu()
@@ -330,7 +349,7 @@ pub fn (o: Order).run_live(io: std::Io) u8!Failure {
     // The app has a thread for itself: it never waits for the page's loop, nor that one for it.
     // This thread is no good for it, as some of the page's tasks would be here too.
     taskgroup (cpu) {
-        code = spawn (own built).open_beside(home, around, profile, own page, done, io)
+        code = spawn open_beside(plan, folder, address, home, around, profile, own page, done, io)
         opened.live.serve(own door, own shown.receiver, own spares.sender, done, io)
     }
     if code.error != null {

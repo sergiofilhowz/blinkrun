@@ -1,0 +1,93 @@
+import Accelerate
+import CoreImage
+import MetalPerformanceShaders
+import Testing
+import UIKit
+
+// Accelerate, and what is most often made of it: blurs of pictures, waves of sounds, and how unlike two pictures are.
+
+struct NumberTests {
+    private func filled(_ w: Int, _ h: Int, _ f: (Int, Int) -> [UInt8]) throws -> vImage_Buffer {
+        let b = try vImage_Buffer(width: w, height: h, bitsPerPixel: 32)
+        for y in 0..<h { for x in 0..<w { for (c, v) in f(x, y).enumerated() { b.data.storeBytes(of: v, toByteOffset: y * b.rowBytes + 4 * x + c, as: UInt8.self) } } }
+        return b
+    }
+    private func px(_ b: vImage_Buffer, _ x: Int, _ y: Int) -> [UInt8] { (0..<4).map { b.data.load(fromByteOffset: y * b.rowBytes + 4 * x + $0, as: UInt8.self) } }
+
+    @Test func aBoxIsTheMeanOfWhatIsAround() throws {
+        var a = try filled(7, 5) { x, y in (0..<4).map { UInt8((28 * y + 4 * x + $0) * 37 % 251) } }, b = try vImage_Buffer(width: 7, height: 5, bitsPerPixel: 32)
+        defer { a.free(); b.free() }
+        #expect(vImageBoxConvolve_ARGB8888(&a, &b, nil, 0, 0, 3, 5, nil, vImage_Flags(kvImageEdgeExtend)) == kvImageNoError)
+        for y in 0..<5 { for x in 0..<7 {
+            var sum = [0, 0, 0, 0]
+            for j in -1...1 { for i in -2...2 { for (c, v) in px(a, max(0, min(6, x + i)), max(0, min(4, y + j))).enumerated() { sum[c] += Int(v) } } }
+            for c in 0..<4 { #expect(abs(Int(px(b, x, y)[c]) - sum[c] / 15) <= 1) }
+        } }
+        // A kernel has a middle, and one way with edges has to be said.
+        #expect(vImageBoxConvolve_ARGB8888(&a, &b, nil, 0, 0, 4, 5, nil, vImage_Flags(kvImageEdgeExtend)) == kvImageInvalidKernelSize)
+    }
+    @Test func picturesGoInAndOut() throws {
+        let i = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 2), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { c in UIColor(red: 1, green: 0.4, blue: 0, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }
+        var f = try #require(vImage_CGImageFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)))
+        var a = try vImage_Buffer(cgImage: #require(i.cgImage), format: f), b = try vImage_Buffer(width: 2, height: 4, bitsPerPixel: 32)
+        defer { a.free(); b.free() }
+        #expect(px(a, 0, 1) == [255, 102, 0, 255] && px(a, 3, 0) == [0, 0, 0, 0])
+        #expect(vImageRotate90_ARGB8888(&a, &b, UInt8(kRotate90DegreesClockwise), [0, 0, 0, 0], 0) == kvImageNoError)
+        #expect(px(b, 1, 0) == [255, 102, 0, 255] && px(b, 0, 3) == [0, 0, 0, 0])
+        #expect(vImagePermuteChannels_ARGB8888(&b, &b, [2, 1, 0, 3], 0) == kvImageNoError)
+        #expect(px(b, 0, 0) == [0, 102, 255, 255])
+        let back = try #require(vImageCreateCGImageFromBuffer(&b, &f, nil, nil, 0, nil)).takeRetainedValue()
+        #expect(back.width == 2 && back.height == 4)
+    }
+    @Test func wavesOfASound() throws {
+        let n = 64, x = (0..<n).map { sinf(Float($0) * 2 * .pi * 5 / Float(n)) + 0.25 }
+        var re = (0..<n / 2).map { x[2 * $0] }, im = (0..<n / 2).map { x[2 * $0 + 1] }
+        let setup = try #require(vDSP_create_fftsetup(6, FFTRadix(kFFTRadix2)))
+        defer { vDSP_destroy_fftsetup(setup) }
+        re.withUnsafeMutableBufferPointer { r in im.withUnsafeMutableBufferPointer { i in
+            var c = DSPSplitComplex(realp: r.baseAddress!, imagp: i.baseAddress!)
+            vDSP_fft_zrip(setup, &c, 1, 6, FFTDirection(FFT_FORWARD))
+            let all = (0..<n / 2).map { hypotf(r[$0], i[$0]) }
+            #expect(vDSP.indexOfMaximum(all).0 == 5)
+            // Twice as much as the sums say, and so many times more on the way back.
+            #expect(abs(all[5] - 64) < 0.01 && abs(r[0] - 32) < 0.01)
+            vDSP_fft_zrip(setup, &c, 1, 6, FFTDirection(FFT_INVERSE))
+            #expect((0..<n / 2).allSatisfy { abs(r[$0] - Float(2 * n) * x[2 * $0]) < 0.01 })
+        } }
+        #expect(vDSP.mean(x) == vDSP.sum(x) / 64 && abs(vDSP.mean(x) - 0.25) < 1e-5)
+        #expect(vDSP.add(2, [1 as Float, 2]) == [3, 4] && vDSP.clip([-1 as Float, 0.5, 9], to: 0...1) == [0, 0.5, 1])
+    }
+    /// As pictures of screens are compared: how far each px is from the other by eye, one number for each.
+    @Test func howUnlikeTwoColoursAre() {
+        let r = CGRect(x: 0, y: 0, width: 1, height: 1), context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+        func colour(_ c: UIColor) -> CIImage { CIImage(color: CIColor(color: c)).cropped(to: r) }
+        func far(_ a: UIColor, _ b: UIColor) -> Float {
+            var v: Float = -1
+            context.render(colour(a).applyingFilter("CILabDeltaE", parameters: ["inputImage2": colour(b)]), toBitmap: &v, rowBytes: 4, bounds: r, format: .Rf, colorSpace: nil)
+            return v
+        }
+        #expect(far(.red, .red) < 0.01)
+        #expect(abs(far(.black, .white) - 100) < 0.5)
+        #expect(far(.red, .green) > 50 && far(UIColor(white: 0.5, alpha: 1), UIColor(white: 0.51, alpha: 1)) < 2)
+    }
+    /// An app's own kernel on the processor, which hears where it is to work and what it was told.
+    private final class Turned: CIImageProcessorKernel {
+        override class func process(with inputs: [CIImageProcessorInput]?, arguments: [String: Any]?, output: CIImageProcessorOutput) throws {
+            guard let i = inputs?.first else { return }
+            for y in 0..<Int(output.region.height) { for x in 0..<Int(output.region.width) {
+                let a = (i.baseAddress + y * i.bytesPerRow + 4 * x).assumingMemoryBound(to: UInt8.self), b = (output.baseAddress + y * output.bytesPerRow + 4 * x).assumingMemoryBound(to: UInt8.self)
+                for c in 0..<3 { b[c] = 255 - a[c] }
+                b[3] = UInt8(arguments?["opacity"] as? Int ?? 0)
+            } }
+        }
+        override class var outputFormat: CIFormat { .RGBA8 }
+        override class func formatForInput(at: Int32) -> CIFormat { .RGBA8 }
+    }
+    @Test func aKernelOfAnAppsOwn() throws {
+        let a = CIImage(color: CIColor(red: 1, green: 1, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 3)), o = try Turned.apply(withExtent: a.extent, inputs: [a], arguments: ["opacity": 255])
+        #expect(o.extent == a.extent)
+        var px = [UInt8](repeating: 9, count: 4)
+        CIContext(options: [.workingColorSpace: NSNull()]).render(o, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 1, y: 1, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
+        #expect(px == [0, 0, 255, 255])
+    }
+}

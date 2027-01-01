@@ -139,7 +139,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
         if let item = said(b, "tabItem"), let s = item.node as? any Sided { s.beside.forEach(look) }
-        if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : "\($0)" } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.words(.current) }
+        if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : Text("\($0)").words } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.words(Whereabouts()) }
         f.isSearch = (said(b, "tabRole")?.values.first as? TabRole) == .search
         return f
     }
@@ -211,13 +211,13 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     func screen(of n: Node) -> Node? { pages == nil ? n.ups().prefix { $0 !== self }.last { $0.boxes.count == 1 } : nil }
     /// Pages go with the finger, and with what the app says.
     private var last: (page: Int, asked: S?)?
-    private var page: Int { guard let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return 0 }; return Int((v.contentOffset.x / v.bounds.width).rounded()) }
+    private var page: Int { kid?.firstScroll?.scroll?.page(env.isTurned) ?? 0 }
     func settle(_ h: Host) {
         guard pages != nil, let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return }
         let all = turned, asked = view?.selection?.wrappedValue
         func tag(_ i: Int) -> S? { self.tag(all[i], i) }
         if let asked, last == nil || last!.asked != asked, let to = all.indices.first(where: { tag($0) == asked }) {
-            if to != page { v.setContentOffset(CGPoint(x: CGFloat(to) * v.bounds.width, y: v.contentOffset.y), animated: last != nil) }
+            if to != page { v.setContentOffset(CGPoint(x: v.start(CGFloat(to) * v.bounds.width, env.isTurned), y: v.contentOffset.y), animated: last != nil) }
             last = (to, asked)
         } else if !v.isTracking, !v.isDecelerating, !v.isScrollAnimating, page != last?.page ?? 0, all.indices.contains(page) {
             let now = tag(page)
@@ -405,17 +405,23 @@ struct TabBadge: View {
     }
 }
 /// The pages with a dot for each under them, the one that shows whiter than the others.
+/// Pages follow one another from the leading edge.
+private extension UIScrollView {
+    /// How far something is from where the first page is, or what is so far from there.
+    func start(_ x: CGFloat, _ turned: Bool) -> CGFloat { turned ? contentSize.width - bounds.width - x : x }
+    func page(_ turned: Bool) -> Int { bounds.width > 0 ? Int((start(contentOffset.x, turned) / bounds.width).rounded()) : 0 }
+}
 final class PagesBox: Around, Drawn {
     /// How many; only known once the pages have their places.
     let dots: () -> Int
     init(_ own: Box, dots: @escaping () -> Int, _ n: Node) { self.dots = dots; super.init(own, n) }
     /// The page that shows
-    var at: Int { node?.firstScroll?.scroll.map { v in v.bounds.width > 0 ? max(0, min(dots() - 1, Int((v.contentOffset.x / v.bounds.width).rounded()))) : 0 } ?? 0 }
+    var at: Int { node?.firstScroll?.scroll.map { max(0, min(dots() - 1, $0.page(turned))) } ?? 0 }
     func look(_ pen: Pen) {
         own.write(pen)
         let dots = dots()
         if let s: PageIndexViewStyle = env.told("indexViewStyle"), s.ground == .always { unready("the ground behind a page's dots") }
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
-        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: at, on: CGColor(gray: 1, alpha: 1), off: CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
+        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: turned ? dots - 1 - at : at, on: CGColor(gray: 1, alpha: 1), off: CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
     }
 }

@@ -881,7 +881,7 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
     }
     if p.how == lang::HOW_ITEM {
         let whole: Val = m->link(n.a)
-        return m->part_number(whole, usize(p.decl))
+        return m->item(whole, n.a, usize(p.decl))
     }
     if p.how == lang::HOW_DYNAMIC {
         return m->dynamic_member(node, n.b, x, m->link(n.a))
@@ -1094,11 +1094,10 @@ pub fn (m: mut Maker)->read_member(
         if is_static(d) {
             return m->read_global(decl)
         }
-        let above: u32 = m->overridden(decl)
-        if above != 0 {
+        let above: Above = m->overridden(decl, pack)
+        if above.decl != 0 {
             // It only watches the variable of a class above, which has the value.
-            let of: u32 = m->plain_type(m->self_of(above, pack))
-            return m->read_member(above, pack, self, of, true)
+            return m->read_member(above.decl, above.pack, self, above.type, true)
         }
         if !direct {
             m->say_read(decl, self, self_type)
@@ -1387,7 +1386,13 @@ pub fn (m: Maker).are_quiet(list: u32) bool {
 
 // The values for the parameters of a call: those that are written, and the others' own.
 pub fn (m: mut Maker)->arguments(r: Request, list: u32, trailing: u32, node: u32) List<Val> {
-    let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
+    var type: u32 = 0
+    if m.is_open_self(r.decl, r.self_type) {
+        // A closure that is given what is inside of the `any` is given it as an `any` too.
+        type = m->type_by_any(r.decl, r.pack, r.self_type)
+    } else {
+        type = m->type_of_decl(r.decl, r.pack, r.self_type)
+    }
     let known: ?u32 = m.fits.get(node)
     var at: u32 = 0
     if known != null {
@@ -1474,6 +1479,11 @@ fn (m: mut Maker)->repeated(node: u32) List<Val> {
 
 // `each x` in what is repeated: one part of the tuple that `x` is.
 fn (m: mut Maker)->one_of_each(node: u32) Val {
+    if m.w.types.kind(m.w.facts.at(node).type) == lang::Kd.Meta {
+        // `(each P).self`: a type, and the pack is set to the one that it is now.
+        let type: u32 = m->type_of_node(node)
+        return m->meta(m.w.types.at(type).a)
+    }
     let now: Each = m.each
     let pack: u32 = m.frames[m.at].pack
     m.frames[m.at].pack = now.whole

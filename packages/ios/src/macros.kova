@@ -1,0 +1,495 @@
+import ios::project
+import ios::workers
+import std
+import std::crypto
+import std::env
+import std::fs
+import std::hex
+import std::json
+import std::path
+import std::time
+import swiftc::lang
+import swiftc::run
+import swiftc::sources
+
+// The macros that packages bring along. What makes one is a program in Swift: its package's, built
+// on swift-syntax, both compiled here from their sources as the app is. It is somebody else's code
+// that runs while an app is only being built, so it runs in a process of its own that can do
+// nothing but read what it is asked and write its answer: see `ios_shut_in`. What it wrote is kept,
+// by all that it is made of and all that it was asked, so it runs once for each question.
+
+// What such a program may use, from when it is read on
+const MEMORY: u64 = 1 << 30
+
+const SECONDS: u32 = 60
+
+// How long an answer is waited for, and the first one, before which the program is read
+const WAIT: std::Duration = 60s
+
+const FIRST_WAIT: std::Duration = 180s
+
+// One macro may write another, and that one another.
+const MOST_ROUNDS: usize = 64
+
+const LONGEST_ANSWER: usize = 64 << 20
+
+struct Maker {
+    module: String,
+    worker: workers::Worker,
+    // Where it says what is no answer, and what it began to answer
+    aside: i32,
+    said: List<u8>,
+    asked: bool,
+}
+
+// What the macros of a plan's modules write, all of it. Empty where no package brings any.
+fn expansions_of(plan: project::Plan, io: std::Io) Map<String, lang::Expansion>!Failure {
+    var out = Map<String, lang::Expansion>.new()
+    if plan.makers.len() == 0 {
+        return out
+    }
+    let made_of: String = try sum_of(plan.makers, io)
+    let placed: Map<String, bool> = try asks_for_places(plan.makers, io)
+    let folder: String = macro_folder(io)
+    var makers = List<Maker>.new()
+    var failure = ""
+    for _ in 0..<MOST_ROUNDS {
+        let unasked: List<lang::Wish> = try still_to_ask(plan, out, io)
+        if unasked.len() == 0 {
+            break
+        }
+        for wish in unasked {
+            let key: String = wish.key()
+            // What only depends on the texts is the same a line further down.
+            var asked: String = wish.bare_key()
+            if placed.get(wish.module) ?? true {
+                asked = key.clone()
+            }
+            let file: String = "${folder}/${hex::encode(crypto::sha256("${made_of}\n${asked}".bytes()))}"
+            if is_there(file, io) {
+                let kept: String = try read_whole(file, io)
+                out->put(own key, lang::Expansion{ text: own kept, wrong: List<String>.new() })
+                continue
+            }
+            let got: lang::Expansion!Failure = ask_maker(plan, wish, mut makers, io)
+            if got.error != null {
+                failure = got.error.message.clone()
+                break
+            }
+            if got.text != null && got.wrong.len() == 0 {
+                try make_folder(folder, io)
+                try write_whole(file, got.text.bytes(), io)
+            }
+            out->put(own key, got.clone())
+        }
+        if failure != "" {
+            break
+        }
+    }
+    for one in makers {
+        one.worker.kill()
+        one.worker.end()
+    }
+    if failure != "" {
+        return Failure{ message: own failure }
+    }
+    return out
+}
+
+fn macro_folder(io: std::Io) String {
+    let home: String = env::get("HOME", io) ?? "/root"
+    var base: String = env::get("XDG_CACHE_HOME", io) ?? ""
+    if !base.starts_with("/") {
+        base = "${home}/.cache"
+    }
+    return "${base}/blinkrun/ios/macros"
+}
+
+// Another text in any file of theirs, or another blinkrun, is another program.
+fn sum_of(makers: List<project::Module>, io: std::Io) String!Failure {
+    var all: crypto::Sha256 = crypto::Sha256.new()
+    let program: ?fs::Stat!std::IoError = fs::stat("/proc/self/exe", io)
+    if program.error == null && program != null {
+        all->update("${program.size} ${program.mtime}\n".bytes())
+    }
+    for m in makers {
+        for at in m.files {
+            let text: String = try read_whole(at, io)
+            all->update("${m.name} ${text.len()}\n".bytes())
+            all->update(text.bytes())
+        }
+        for at in m.c_files {
+            all->update((try read_whole(at, io)).bytes())
+        }
+    }
+    return hex::encode(all.digest())
+}
+
+// Of each module that makes macros, whether what it writes may depend on where it is asked: it, or
+// a module that helps those beside swift-syntax, asks for the place, or for names that are another
+// one at each.
+fn asks_for_places(makers: List<project::Module>, io: std::Io) Map<String, bool>!Failure {
+    var all = false
+    var out = Map<String, bool>.new()
+    for m in makers {
+        var asks = false
+        for at in m.files {
+            if at.contains("/swift-syntax-") {
+                break
+            }
+            let text: String = try read_whole(at, io)
+            for word in ["location", "makeUniqueName", "Location"] {
+                asks = asks || text.contains(word)
+            }
+        }
+        if m.makes_macros {
+            out->put(m.name.clone(), asks)
+        } else {
+            all = all || asks
+        }
+    }
+    if all {
+        // Of none is it sure.
+        out->clear()
+    }
+    return out
+}
+
+// Reads what the plan's modules declare, with what is known so far, for what is still to be asked.
+// No module of Apple's is read for that: a macro is given texts, not types.
+fn still_to_ask(
+    plan: project::Plan,
+    known: Map<String, lang::Expansion>,
+    io: std::Io,
+) List<lang::Wish>!Failure {
+    var all: sources::Sources = try modules_of(plan.modules, io)
+    all.expansions = known.clone()
+    var names = List<String>.new()
+    for one in plan.modules {
+        names->push(one.name.clone())
+    }
+    let w: lang::Program = all->program(names)
+    return w.unasked.clone()
+}
+
+// ---- asking
+
+fn ask_maker(
+    plan: project::Plan,
+    wish: lang::Wish,
+    makers: mut List<Maker>,
+    io: std::Io,
+) lang::Expansion!Failure {
+    var at: ?usize = null
+    for i, one in makers {
+        if one.module == wish.module {
+            at = i
+        }
+    }
+    if at == null {
+        var known = false
+        for m in plan.makers {
+            known = known || (m.makes_macros && m.name == wish.module)
+        }
+        if !known {
+            return lang::Expansion{
+                text: null,
+                wrong: List<String>.from([
+                    "external macro implementation type '${wish.module}.${wish.type}' could not be found for macro '${wish.name}'",
+                ]),
+            }
+        }
+        let begun: workers::Begun = workers::begin_maker()
+        match begun {
+            workers::Begun.Here => {
+                makers->push(
+                    Maker{
+                        module: wish.module.clone(),
+                        worker: begun.worker,
+                        aside: begun.said,
+                        said: List<u8>.new(),
+                        asked: false,
+                    },
+                )
+            }
+            workers::Begun.There => workers::leave(i32(make_macros(plan, wish.module, io)))
+            workers::Begun.None => {
+                return Failure{
+                    message: "no process could be started for the macros of ${wish.module}",
+                }
+            }
+        }
+        at = makers.len() - 1
+    }
+    let i: usize = at
+    if !makers[i].asked {
+        makers[i].asked = true
+        // Which form of an answer we understand
+        try makers[i]->answer(
+            "{\"getCapability\":{\"capability\":{\"protocolVersion\":7}}}",
+            FIRST_WAIT,
+            io,
+        )
+    }
+    let text: String = try makers[i]->answer(question(wish), WAIT, io)
+    let v: json::Value!std::serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if v.error != null {
+        return Failure{
+            message: "the macros of ${wish.module} answer with what isn't JSON: ${v.error}",
+        }
+    }
+    let said: ?json::Value = v.get("expandMacroResult")
+    if said == null {
+        return Failure{
+            message: "the macros of ${wish.module} answer with something else: ${text}",
+        }
+    }
+    var out = lang::Expansion{ text: null, wrong: List<String>.new() }
+    let expanded: ?json::Value = said.get("expandedSource")
+    if expanded != null {
+        let written: ?String = expanded.text()
+        if written != null {
+            out.text = written.clone()
+        }
+    }
+    for one in project::items_at(said, "diagnostics") {
+        if project::text_at(one, "severity") == "error" {
+            out.wrong->push(project::text_at(one, "message"))
+        }
+    }
+    return out
+}
+
+// Hands it a question and waits for what it says to it.
+fn (m: mut Maker)->answer(ask: String, wait: std::Duration, io: std::Io) String!Failure {
+    var text: List<u8> = length_of(ask.len())
+    text->append(List<u8>.from(ask.bytes()))
+    let until: std::Instant = time::monotonic(io) + wait
+    if !m.worker.ask(text, 10_000) {
+        return m.ended()
+    }
+    for {
+        if m.said.len() >= 8 {
+            var length: usize = 0
+            for k in 0..<usize(8) {
+                length |= usize(m.said[k]) << (8 * k)
+            }
+            if length > LONGEST_ANSWER {
+                return Failure{ message: "a macro of ${m.module} writes more than 64 MB" }
+            }
+            if m.said.len() >= 8 + length {
+                let out: String = String.from(List<u8>.from(m.said[8..<(8 + length)]))
+                m.said->clear()
+                return out
+            }
+        }
+        if time::monotonic(io) > until {
+            return Failure{ message: "a macro of ${m.module} gave no answer within ${wait}" }
+        }
+        workers::wait([m.worker], -1, 200)
+        if m.worker.read_output(mut m.said) && m.said.len() < 8 {
+            return m.ended()
+        }
+    }
+}
+
+const TOO_LONG: i32 = 256 + 24
+
+// Why it ended, in words: it was to go on.
+fn (m: Maker).ended() Failure {
+    let how: workers::End = m.worker.end()
+    var message: String = "the macros of ${m.module} ended with ${how.code}, ${how.memory / 1024} MB in use. They may have 1 GB, and no file and no network"
+    if how.code == TOO_LONG {
+        message = "a macro of ${m.module} took more than ${SECONDS} s of the processor"
+    } else if how.code == i32(UNREADY) {
+        message = "not ready: the macros of ${m.module} can't run here, for what isn't there yet"
+    } else if how.code == i32(NOT_SHUT) {
+        message = "the macros of ${m.module} can't be shut in on this machine, so they aren't run"
+    }
+    var shown: usize = 0
+    for line in workers::last_said(m.aside).lines() {
+        if shown < MOST_LINES && line.trim() != "" {
+            message->append("\n    ${line}")
+            shown += 1
+        }
+    }
+    return Failure{ message: own message }
+}
+
+const MOST_LINES: usize = 12
+
+fn length_of(count: usize) List<u8> {
+    var out = List<u8>.new()
+    for k in 0..<usize(8) {
+        out->push(u8.wrap(count >> (8 * k)))
+    }
+    return out
+}
+
+fn question(w: lang::Wish) String {
+    var all = Map<String, json::Value>.new()
+    var macro = Map<String, json::Value>.new()
+    macro->put("moduleName", said_as(w.module))
+    macro->put("typeName", said_as(w.type))
+    macro->put("name", said_as(w.name))
+    all->put("macro", json::Value.Object{ members: own macro })
+    all->put("macroRole", said_as(w.role))
+    all->put("discriminator", said_as(discriminator(w)))
+    var context = List<json::Value>.new()
+    for one in w.context {
+        context->push(syntax_of(w, "declaration", one))
+    }
+    all->put("lexicalContext", json::Value.List{ items: own context })
+    let free: bool = w.role == "expression" || w.role == "declaration"
+    if free {
+        all->put("syntax", syntax_of(w, w.role, w.use))
+    } else {
+        all->put("attributeSyntax", syntax_of(w, "attribute", w.use))
+        all->put("declSyntax", syntax_of(w, "declaration", w.decl))
+        if w.around != "" {
+            all->put("parentDeclSyntax", syntax_of(w, "declaration", w.around))
+        }
+        if w.extended != "" {
+            all->put("extendedTypeSyntax", syntax_of(w, "type", w.extended))
+        }
+        if w.conformances.len() > 0 {
+            var list = ""
+            for i, one in w.conformances {
+                if i > 0 {
+                    list->append(", ")
+                }
+                list->append(one)
+            }
+            all->put(
+                "conformanceListSyntax",
+                syntax_of(w, "declaration", "struct Placeholder: ${list} {}"),
+            )
+        }
+    }
+    var name = "expandAttachedMacro"
+    if free {
+        name = "expandFreestandingMacro"
+    }
+    var whole = Map<String, json::Value>.new()
+    whole->put(own name, json::Value.Object{ members: own all })
+    let text: String!std::serde::SerializeError = json::serialize(
+        json::Value.Object{ members: own whole },
+    )
+    if text.error != null {
+        return "{}"
+    }
+    return text
+}
+
+fn said_as(text: String) json::Value {
+    return json::Value.Text{ value: text.clone() }
+}
+
+// What the names begin with that a macro makes up, another one for each use
+fn discriminator(w: lang::Wish) String {
+    return "__macro_${hex::encode(crypto::sha1(w.key().bytes()))[..<16]}_"
+}
+
+// A piece of text of a kind, and where the macro is. A `Wish` is another package's, so this is no
+// method of it.
+fn syntax_of(w: lang::Wish, kind: String, source: String) json::Value {
+    var place = Map<String, json::Value>.new()
+    place->put("fileID", said_as("${w.module_of_use}/${path::basename(w.file)}"))
+    place->put("fileName", said_as(w.file))
+    place->put("offset", json::Value.Number{ text: "${w.offset}" })
+    place->put("line", json::Value.Number{ text: "${w.line}" })
+    place->put("column", json::Value.Number{ text: "${w.column}" })
+    var out = Map<String, json::Value>.new()
+    out->put("kind", said_as(kind))
+    out->put("source", said_as(source))
+    out->put("location", json::Value.Object{ members: own place })
+    return json::Value.Object{ members: own out }
+}
+
+// ---- the program that makes them: from here on in its own process
+
+// What it ends with when it can't be compiled, and when it can't be shut in
+const UNREADY: u8 = 86
+
+const NOT_SHUT: u8 = 87
+
+fn make_macros(plan: project::Plan, module: String, io: std::Io) u8 {
+    let code: u8!Failure = run_macros(plan, module, io)
+    if code.error != null {
+        return says(code.error.message, io)
+    }
+    return code
+}
+
+fn run_macros(plan: project::Plan, module: String, io: std::Io) u8!Failure {
+    var all: sources::Sources = try modules_of(plan.makers, io)
+    try add_library(mut all, io)
+    var type = ""
+    for m in plan.makers {
+        if m.name != module {
+            continue
+        }
+        for at in m.files {
+            let text: String = try read_whole(at, io)
+            let mark: ?usize = text.index_of("@main")
+            if mark != null {
+                type = name_after(text[mark..])
+            }
+        }
+    }
+    if type == "" {
+        return says("nothing in ${module} is marked @main", io)
+    }
+    all->add_module(
+        "main",
+        List<sources::File>.from([
+            sources::File{
+                path: "main.swift",
+                text: "@testable import ${module}\ntry ${type}.main()\n",
+                ..
+            },
+        ]),
+    )
+    var w: lang::Program = all->program(["main", module])
+    w->link()
+    if w.problems.len() > 0 {
+        return says(problems_of(w, MOST_LINES), io)
+    }
+    w.c->open_all()
+    var r: run::Runner = run::Runner.new(own w)
+    r.arguments->push(module.clone())
+    r.program = module.clone()
+    // All that is its own text was read. What runs from here on is its author's.
+    run::limit_heap(MEMORY)
+    if !workers::shut_in(2, MEMORY, SECONDS) {
+        return NOT_SHUT
+    }
+    let code: u8!std::IoError = r->run_main(io)
+    if code.error != null {
+        return 1
+    }
+    return code
+}
+
+// Why it can't run, for who waits for it
+fn says(why: String, io: std::Io) u8 {
+    var err = fs::FileWriter.stderr(io)
+    let said: !std::IoError = err->write(why.bytes(), io)
+    if said.error != null {
+        return 1
+    }
+    return UNREADY
+}
+
+// `@main public struct Name: CompilerPlugin {`
+fn name_after(text: String) String {
+    var next = false
+    for word in text.words() {
+        if next {
+            let end: usize = word.index_of(":") ?? word.len()
+            return word[..<end].clone()
+        }
+        next = word == "struct" || word == "enum" || word == "class"
+    }
+    return ""
+}

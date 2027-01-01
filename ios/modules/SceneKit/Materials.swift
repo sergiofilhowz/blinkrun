@@ -47,7 +47,7 @@ open class SCNMaterialProperty: _Movable, NSSecureCoding {
     /// The light of the room that they are.
     var room: Room?
     public init(contents: Any) { self.contents = contents; super.init() }
-    init(_ contents: Any?, _ owner: SCNMaterial? = nil) { (self.contents, self.owner) = (contents, owner); super.init() }
+    init(_ contents: Any?, parts: Int = 15) { self.contents = contents; super.init(); if parts != 15 { textureComponents = SCNColorMask(rawValue: parts) } }
     public required init?(coder: NSCoder) { super.init(); read(coder) }
     open func encode(with coder: NSCoder) { write(coder) }
     public class var supportsSecureCoding: Bool { true }
@@ -76,10 +76,12 @@ open class SCNMaterial: _Shadable, NSCopying, NSSecureCoding {
         public static let constant = Self(rawValue: "SCNLightingModelConstant"), physicallyBased = Self(rawValue: "SCNLightingModelPhysicallyBased"), shadowOnly = Self(rawValue: "SCNLightingModelShadowOnly")
     }
     open var name: String?
-    public let diffuse = SCNMaterialProperty(UIColor.white), ambient = SCNMaterialProperty(UIColor(white: 0.2, alpha: 1)), specular = SCNMaterialProperty(UIColor.black), emission = SCNMaterialProperty(UIColor.black)
+    /// A fifth of the light.
+    private static let fifth = UIColor(cgColor: CGColor(colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!, components: [0.2, 0.2, 0.2, 1])!)
+    public let diffuse = SCNMaterialProperty(UIColor.white), ambient = SCNMaterialProperty(SCNMaterial.fifth), specular = SCNMaterialProperty(UIColor.black), emission = SCNMaterialProperty(UIColor.black)
     public let transparent = SCNMaterialProperty(UIColor.white), reflective = SCNMaterialProperty(UIColor.black), multiply = SCNMaterialProperty(UIColor.white), normal = SCNMaterialProperty(UIColor.white)
-    public let displacement = SCNMaterialProperty(nil), ambientOcclusion = SCNMaterialProperty(UIColor.white), selfIllumination = SCNMaterialProperty(nil), metalness = SCNMaterialProperty(UIColor.black)
-    public let roughness = SCNMaterialProperty(UIColor.black), clearCoat = SCNMaterialProperty(UIColor.black), clearCoatRoughness = SCNMaterialProperty(UIColor.black), clearCoatNormal = SCNMaterialProperty(nil)
+    public let displacement = SCNMaterialProperty(UIColor.black, parts: 8), ambientOcclusion = SCNMaterialProperty(UIColor.white), selfIllumination = SCNMaterialProperty(UIColor.black), metalness = SCNMaterialProperty(UIColor.black)
+    public let roughness = SCNMaterialProperty(SCNMaterial.fifth), clearCoat = SCNMaterialProperty(UIColor.black), clearCoatRoughness = SCNMaterialProperty(UIColor.black), clearCoatNormal = SCNMaterialProperty(nil)
     /// By the names that a path has.
     private(set) lazy var parts: [(String, SCNMaterialProperty)] = [("diffuse", diffuse), ("ambient", ambient), ("specular", specular), ("emission", emission), ("transparent", transparent), ("reflective", reflective), ("multiply", multiply), ("normal", normal), ("displacement", displacement), ("ambientOcclusion", ambientOcclusion), ("selfIllumination", selfIllumination), ("metalness", metalness), ("roughness", roughness), ("clearCoat", clearCoat), ("clearCoatRoughness", clearCoatRoughness), ("clearCoatNormal", clearCoatNormal)]
     open var shininess: CGFloat = 1 { didSet { changed("shininess", oldValue) } }
@@ -107,7 +109,7 @@ open class SCNMaterial: _Shadable, NSCopying, NSSecureCoding {
         guard let dot = path.firstIndex(of: "."), let p = parts.first(where: { $0.0 == path[..<dot] })?.1 else { return super.way(path) }
         return p.way(String(path[path.index(after: dot)...]))
     }
-    open override var description: String { "<SCNMaterial: \(Unmanaged.passUnretained(self).toOpaque())\(name.map { " '\($0)'" } ?? "")>" }
+    open override var description: String { "<SCNMaterial: \(at(self))\(called(name))>" }
 }
 
 open class SCNLight: _Movable, NSCopying, NSSecureCoding {
@@ -127,7 +129,7 @@ open class SCNLight: _Movable, NSCopying, NSSecureCoding {
     open var spotOuterAngle: CGFloat = 45 { didSet { changed("spotOuterAngle", oldValue) } }
     @Seen open var castsShadow = false; @Seen open var shadowMode = SCNShadowMode.forward; @Seen open var shadowSampleCount = 0; @Seen open var shadowMapSize = CGSize.zero
     @Seen open var automaticallyAdjustsShadowProjection = true
-    open var shadowColor: Any = UIColor(white: 0, alpha: 0.5) { didSet { changed("shadowColor", oldValue) } }
+    open var shadowColor: Any = UIColor.black { didSet { changed("shadowColor", oldValue) } }
     open var shadowRadius: CGFloat = 3 { didSet { changed("shadowRadius", oldValue) } }
     @Seen open var shadowBias: CGFloat = 1; @Seen open var maximumShadowDistance: CGFloat = 100; @Seen open var shadowCascadeCount = 1; @Seen open var shadowCascadeSplittingFactor: CGFloat = 0.15
     @Seen open var forcesBackFaceCasters = false; @Seen open var sampleDistributedShadowMaps = false
@@ -139,6 +141,7 @@ open class SCNLight: _Movable, NSCopying, NSSecureCoding {
     public required init?(coder: NSCoder) { super.init(); read(coder) }
     open func encode(with coder: NSCoder) { write(coder) }
     public class var supportsSecureCoding: Bool { true }
+    open override var description: String { "<SCNLight: \(at(self))\(called(name)) | type=\(type.rawValue)>" }
     open func copy(with zone: NSZone? = nil) -> Any {
         let l = SCNLight()
         (l.name, l.type, l.color, l.intensity, l.temperature, l.attenuationStartDistance, l.attenuationEndDistance, l.attenuationFalloffExponent, l.spotInnerAngle, l.spotOuterAngle) = (name, type, color, intensity, temperature, attenuationStartDistance, attenuationEndDistance, attenuationFalloffExponent, spotInnerAngle, spotOuterAngle)
@@ -185,7 +188,7 @@ open class SCNCamera: _Movable, NSCopying, NSSecureCoding {
     @Seen open var wantsHDR = false; @Seen open var exposureOffset: CGFloat = 0; @Seen open var averageGray: CGFloat = 0.18; @Seen open var whitePoint: CGFloat = 1; @Seen open var minimumExposure: CGFloat = -15
     @Seen open var maximumExposure: CGFloat = 15; @Seen open var wantsExposureAdaptation = false
     open var exposureAdaptationBrighteningSpeedFactor: CGFloat = 0.4, exposureAdaptationDarkeningSpeedFactor: CGFloat = 0.6
-    open var bloomIntensity: CGFloat = 0, bloomThreshold: CGFloat = 1, bloomBlurRadius: CGFloat = 4, bloomIterationCount = 1, bloomIterationSpread: CGFloat = 0
+    open var bloomIntensity: CGFloat = 0, bloomThreshold: CGFloat = 0.5, bloomBlurRadius: CGFloat = 4, bloomIterationCount = 1, bloomIterationSpread: CGFloat = 0
     open var wantsDepthOfField = false, focusDistance: CGFloat = 2.5, fStop: CGFloat = 5.6, apertureBladeCount = 6, focalBlurSampleCount = 25, motionBlurIntensity: CGFloat = 0
     open var screenSpaceAmbientOcclusionIntensity: CGFloat = 0, screenSpaceAmbientOcclusionRadius: CGFloat = 5, screenSpaceAmbientOcclusionBias: CGFloat = 0.03, screenSpaceAmbientOcclusionDepthThreshold: CGFloat = 0.2, screenSpaceAmbientOcclusionNormalThreshold: CGFloat = 0.3
     open var vignettingPower: CGFloat = 0, vignettingIntensity: CGFloat = 0, colorFringeStrength: CGFloat = 0, colorFringeIntensity: CGFloat = 1, saturation: CGFloat = 1, contrast: CGFloat = 0, grainIntensity: CGFloat = 0, grainScale: CGFloat = 1, grainIsColored = false

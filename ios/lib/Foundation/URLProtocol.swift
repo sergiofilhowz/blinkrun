@@ -16,7 +16,7 @@ open class URLProtocol: NSObject, @unchecked Sendable {
     nonisolated(unsafe) static var registered: [URLProtocol.Type] = []
     public let request: URLRequest, cachedResponse: CachedURLResponse?, client: (any URLProtocolClient)?
     open internal(set) var task: URLSessionTask?
-    public required init(request: URLRequest, cachedResponse: CachedURLResponse?, client: (any URLProtocolClient)?) { (self.request, self.cachedResponse, self.client) = (request, cachedResponse, client) }
+    public init(request: URLRequest, cachedResponse: CachedURLResponse?, client: (any URLProtocolClient)?) { (self.request, self.cachedResponse, self.client) = (request, cachedResponse, client) }
     public convenience init(task: URLSessionTask, cachedResponse: CachedURLResponse?, client: (any URLProtocolClient)?) { self.init(request: task.currentRequest!, cachedResponse: cachedResponse, client: client); self.task = task }
     open class func canInit(with request: URLRequest) -> Bool { unready("URLProtocol.canInit(with:) of a class that hasn't one") }
     open class func canInit(with task: URLSessionTask) -> Bool { task.currentRequest.map { canInit(with: $0) } ?? false }

@@ -40,4 +40,4 @@ import UIKit
     let e = NSLayoutConstraint()
     print("\(e.multiplier) \(e.constant) \(e.priority.rawValue) \(e.relation.rawValue) \(e.firstAttribute.rawValue) \(e.secondAttribute.rawValue) \(e.isActive)")
 }
-placesByBounds()
+MainActor.assumeIsolated { placesByBounds() }

@@ -58,12 +58,20 @@ open class MCSession: NSObject, @unchecked Sendable {
         for l in asked.values { l.ended = nil; l.close() }
         Door.tidy()
     }
-    open var connectedPeers: [MCPeerID] { links.filter(\.stands).map(\.card.peer) }
+    /// Those of whom the delegate has been told: who is `connecting` isn't among them, though all may be settled by then.
+    open private(set) var connectedPeers: [MCPeerID] = []
     private func link(_ p: MCPeerID) -> Link? { links.first { $0.card.peer == p } }
     private func tell(_ body: @escaping (any MCSessionDelegate) -> Void) { calls.async { if let d = self.delegate { body(d) } } }
     /// The sheet that shows who has come hears it as well.
     nonisolated(unsafe) var watcher: ((MCPeerID, MCSessionState) -> Void)?
-    private func tell(_ p: MCPeerID, _ s: MCSessionState) { watcher?(p, s); tell { $0.session(self, peer: p, didChange: s) } }
+    private func tell(_ p: MCPeerID, _ s: MCSessionState) {
+        watcher?(p, s)
+        calls.async {
+            self.connectedPeers.removeAll { $0 == p }
+            if s == .connected { self.connectedPeers.append(p) }
+            self.delegate?.session(self, peer: p, didChange: s)
+        }
+    }
 
     // MARK: Coming together
 
@@ -171,8 +179,7 @@ open class MCSession: NSObject, @unchecked Sendable {
 
     // MARK: What is sent
 
-    /// It isn't an `MCError`, and says the names as an array of Objective-C does. Measured.
-    private func missing(_ all: [MCPeerID]) -> NSError { NSError(domain: "MCSession", code: 1, userInfo: [NSLocalizedDescriptionKey: "Peers (\n    \(all.map(\.displayName).joined(separator: ",\n    "))\n) not connected"]) }
+    private func missing(_ all: [MCPeerID]) -> NSError { NSError(domain: "MCSession", code: 1, userInfo: [NSLocalizedDescriptionKey: "Peers \(all.map(\.displayName) as NSArray) not connected"]) }
     open func send(_ data: Data, toPeers peers: [MCPeerID], with mode: MCSessionSendDataMode) throws {
         if peers.isEmpty { throw MCError(.invalidParameter, "No peers to send to") }
         let gone = peers.filter { link($0)?.stands != true }
@@ -309,12 +316,15 @@ private final class Outward: NSObject, StreamDelegate {
         line.wire.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
     }
 }
-/// Carries what comes from the wire to the stream that the app reads; no more is taken before that is read.
+/// Carries what comes from the wire to the stream that the app reads; no more is taken before that is read. Its line holds it: while it waits
+/// for room nothing is asked of the wire, and a stream doesn't hold its delegate.
 private final class Inward: NSObject, StreamDelegate {
     let line: Line, to: OutputStream
     private var held: [UInt8] = [], at = 0, over = false
     init(_ l: Line, _ o: OutputStream) { (line, to) = (l, o) }
     func begin() {
+        let others = line.ended
+        line.ended = { [self] in others?(); end() }
         CFWriteStreamSetDispatchQueue(to, Line.queue)
         to.delegate = self
         to.open()

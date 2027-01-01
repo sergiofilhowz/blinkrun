@@ -20,6 +20,10 @@ struct Graph {
     taken: Set<String>,
     headers: Map<String, Reach>,
     modules: List<Module>,
+    // Those that macros are made by, which are programs beside the app, and whether what is taken
+    // in now is for them: what both need is in both.
+    makers: List<Module>,
+    for_macros: bool,
     // The package that is the project
     root: ?usize,
 }
@@ -34,6 +38,8 @@ fn Graph.new(choice: own Choice) Graph {
         taken: Set<String>.new(),
         headers: Map<String, Reach>.new(),
         modules: List<Module>.new(),
+        makers: List<Module>.new(),
+        for_macros: false,
         root: null,
     }
 }
@@ -243,13 +249,33 @@ fn (g: Graph).find_product(name: String) ?usize {
 
 // Takes in a target and all that it needs, those first. False when a package has to be read before.
 fn (g: mut Graph)->take_target(at: usize, name: String, io: std::Io) bool!ProjectError {
-    let key: String = "${at}/${name}"
-    if g.taken.contains(key) {
-        return true
-    }
     let found: ?json::Value = g.all[at].target(name)
     if found == null {
         return wrong("the package ${g.all[at].name()} has no target ${name}")
+    }
+    let was: bool = g.for_macros
+    g.for_macros = was || text_at(found, "type") == "macro"
+    let ready: bool = try g->take_found(at, name, found, io)
+    g.for_macros = was
+    return ready
+}
+
+fn (g: Graph).key(at: usize, name: String) String {
+    if g.for_macros {
+        return "macros/${at}/${name}"
+    }
+    return "${at}/${name}"
+}
+
+fn (g: mut Graph)->take_found(
+    at: usize,
+    name: String,
+    found: json::Value,
+    io: std::Io,
+) bool!ProjectError {
+    let key: String = g.key(at, name)
+    if g.taken.contains(key) {
+        return true
     }
     let traits: Set<String> = g.all[at].traits()
     var ready = true
@@ -316,7 +342,7 @@ fn (g: mut Graph)->take_target(at: usize, name: String, io: std::Io) bool!Projec
 }
 
 fn (g: Graph).see(sees: mut Reach, at: usize, target: String) {
-    let of: ?Reach = g.headers.get("${at}/${target}")
+    let of: ?Reach = g.headers.get(g.key(at, target))
     if of != null {
         sees->add(of)
     }
@@ -447,7 +473,7 @@ fn (g: mut Graph)->add_target(
 ) !ProjectError {
     let kind: String = text_at(target, "type")
     let name: String = text_at(target, "name")
-    if kind == "plugin" || kind == "macro" {
+    if kind == "plugin" {
         return
     }
     if kind == "binary" {
@@ -549,7 +575,13 @@ fn (g: mut Graph)->add_target(
     if m.resources.len() > 0 {
         m.bundle = "${g.all[at].name()}_${name}.bundle"
     }
-    g.modules->push(own m)
+    if g.for_macros {
+        // It is made on this machine, for this machine.
+        m.makes_macros = kind == "macro"
+        g.makers->push(own m)
+    } else {
+        g.modules->push(own m)
+    }
 }
 
 fn module_name_of(target: String) String {
@@ -621,6 +653,7 @@ fn (plan: mut Plan)->add_packages(project: String, pins: String, io: std::Io) !P
     var all: List<Module> = g.modules.clone()
     all->append(plan.modules.clone())
     plan.modules = own all
+    plan.makers = g.makers.clone()
 }
 
 fn (g: mut Graph)->build_all(plan: Plan, io: std::Io) !ProjectError {
@@ -635,6 +668,8 @@ fn (g: mut Graph)->build_all(plan: Plan, io: std::Io) !ProjectError {
         g.taken->clear()
         g.headers->clear()
         g.modules->clear()
+        g.makers->clear()
+        g.for_macros = false
         g.choice->begin()
     }
     return wrong("no states of the packages were found that suit all of them")

@@ -417,14 +417,23 @@ fn (c: mut Choice)->take(identities: []String, io: std::Io) bool!ProjectError {
             )
         }
     }
-    var lists = List<List<git::Ref>>.new()
+    var lists = List<Names>.new()
     taskgroup (io, limit: AT_ONCE) {
         for one in errands {
-            lists->push(try spawn one.ask(c.pool, io))
+            lists->push(spawn one.names(c.pool, io))
         }
     }
     for i, one in errands {
-        c.refs->put("${one.identity} ${one.prefix}", lists[i].clone())
+        var refs: List<git::Ref> = lists[i].refs.clone()
+        let trouble: ?ProjectError = lists[i].trouble
+        if trouble != null {
+            // Who can't be asked may have been asked for another project: what that took is here.
+            refs = c.cache_has(one.identity, one.prefix, io)
+            if refs.len() == 0 {
+                return trouble.clone()
+            }
+        }
+        c.refs->put("${one.identity} ${one.prefix}", own refs)
     }
     errands->clear()
     for one in identities {
@@ -506,6 +515,42 @@ fn (e: Errand).failed(why: git::GitError) ProjectError {
             """)
     }
     return wrong(words)
+}
+
+// What a repository answered, or why it didn't
+struct Names {
+    refs: List<git::Ref>,
+    trouble: ?ProjectError,
+}
+
+fn (e: Errand).names(pool: net::Pool, io: std::Io) Names {
+    let refs: List<git::Ref>!ProjectError = e.ask(pool, io)
+    if refs.error != null {
+        return Names{ refs: List<git::Ref>.new(), trouble: own refs.error }
+    }
+    return Names{ refs: own refs, trouble: null }
+}
+
+// The states of a package that other projects took and that lie here, by the names that its
+// repository has for them
+fn (c: Choice).cache_has(identity: String, prefix: String, io: std::Io) List<git::Ref> {
+    var out = List<git::Ref>.new()
+    for file in entries("${c.cache}/resolved", io) {
+        let all: Map<String, Pin>!ProjectError = read_pins("${c.cache}/resolved/${file.name}", io)
+        if all.error != null {
+            continue
+        }
+        let pin: ?Pin = all.get(identity)
+        if pin == null || !is_folder("${c.cache}/${identity}-${pin.revision}", io) {
+            continue
+        }
+        for name in ["${TAGS}${pin.version}", "refs/heads/${pin.branch}"] {
+            if !name.ends_with("/") && name.starts_with(prefix) {
+                out->push(git::Ref{ name: name.clone(), revision: pin.revision.clone() })
+            }
+        }
+    }
+    return out
 }
 
 fn (e: Errand).ask(pool: net::Pool, io: std::Io) List<git::Ref>!ProjectError {

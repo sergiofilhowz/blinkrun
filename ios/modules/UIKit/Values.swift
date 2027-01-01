@@ -37,7 +37,7 @@
     public static let didChangeNotification = Notification.Name("UIContentSizeCategoryDidChangeNotification"), newValueUserInfoKey = "UIContentSizeCategoryNewValueKey"
     /// By the end of its name, or as AX1 to AX5
     init?(short s: String) { let n = s.uppercased(), i = ["AX1", "AX2", "AX3", "AX4", "AX5"].firstIndex(of: n).map { $0 + 7 } ?? ["XS", "S", "M", "L", "XL", "XXL", "XXXL"].firstIndex(of: n); guard let i else { return nil }; self = Self.all[i] }
-    fileprivate var place: Int { Self.all.firstIndex(of: self) ?? 3 }
+    var place: Int { Self.all.firstIndex(of: self) ?? 3 }
 }
 
 // MARK: Traits
@@ -45,7 +45,7 @@
 public nonisolated protocol UITraitDefinition { associatedtype Value; static var defaultValue: Value { get }; static var identifier: String { get }; static var name: String { get }; static var affectsColorAppearance: Bool { get } }
 extension UITraitDefinition { public static var identifier: String { "\(Self.self)" }; public static var name: String { "\(Self.self)" }; public static var affectsColorAppearance: Bool { false } }
 public nonisolated enum UITraitUserInterfaceStyle: UITraitDefinition { public static let defaultValue = UIUserInterfaceStyle.light }
-public nonisolated enum UITraitDisplayScale: UITraitDefinition { public static let defaultValue: CGFloat = 3 }
+public nonisolated enum UITraitDisplayScale: UITraitDefinition { public static let defaultValue: CGFloat = 0 }
 public nonisolated enum UITraitPreferredContentSizeCategory: UITraitDefinition { public static let defaultValue = UIContentSizeCategory.large }
 public nonisolated enum UITraitHorizontalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.compact }
 public nonisolated enum UITraitVerticalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.regular }
@@ -164,11 +164,13 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public var cgColor: CGColor { own ?? resolvedColor(with: .current).cgColor }
     public func withAlphaComponent(_ a: CGFloat) -> UIColor { asked.map { asked in UIColor(.paler(self, a)) { asked($0).withAlphaComponent(a) } } ?? UIColor(own!.copy(alpha: a)!, kind) }
     @discardableResult public func getRed(_ r: UnsafeMutablePointer<CGFloat>?, green g: UnsafeMutablePointer<CGFloat>?, blue b: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
+        guard cgColor.pattern == nil else { return false }
         let c = cgColor.rgba
         r?.pointee = c.red; g?.pointee = c.green; b?.pointee = c.blue; a?.pointee = c.alpha
         return true
     }
     @discardableResult public func getHue(_ h: UnsafeMutablePointer<CGFloat>?, saturation s: UnsafeMutablePointer<CGFloat>?, brightness v: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
+        guard cgColor.pattern == nil else { return false }
         let c = cgColor.rgba, top = max(c.red, c.green, c.blue), span = top - min(c.red, c.green, c.blue)
         let turn = span == 0 ? 0 : top == c.red ? (c.green - c.blue) / span : top == c.green ? 2 + (c.blue - c.red) / span : 4 + (c.red - c.green) / span
         h?.pointee = (turn < 0 ? turn + 6 : turn) / 6; s?.pointee = top == 0 ? 0 : span / top; v?.pointee = top; a?.pointee = c.alpha
@@ -176,7 +178,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     }
     @discardableResult public func getWhite(_ w: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
         let c = cgColor.rgba
-        guard c.red == c.green, c.green == c.blue else { return false }
+        guard cgColor.pattern == nil, c.red == c.green, c.green == c.blue else { return false }
         w?.pointee = c.red; a?.pointee = c.alpha
         return true
     }
@@ -193,6 +195,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
         case .rgb: return all("UIExtendedSRGBColorSpace", c)
         case .gray: return all("UIExtendedGrayColorSpace", c)
         case .p3: return all("UIDisplayP3ColorSpace", c)
+        case .core where own?.pattern != nil: return "kCGColorSpaceModelPattern 0x\(String(UInt(bitPattern: ObjectIdentifier(own!.pattern!)), radix: 16))"
         case .core: return all(c.count == 2 ? "kCGColorSpaceModelMonochrome" : "kCGColorSpaceModelRGB", c)
         case .asked: return thing("UIDynamicProviderColor")
         case .tint: return thing("UITintColor")
@@ -358,10 +361,17 @@ extension CTFont {
     /// With the room between lines that a text style has.
     @_spi(Modules) public nonisolated func leaded(_ s: TextStyle, _ c: UIContentSizeCategory = .large) -> CTFont {
         let usual = c == .large ? CTFont.room(ofStyle: s.rawValue) : 0
-        return CTFont(descriptor.adding([CTFont.leadingKey: usual != 0 ? usual : (s.line(c) * size / s.points(c) - ascentOfFile - descentOfFile) / size]), size: size)
+        return CTFont(descriptor.adding([CTFont.leadingKey: usual != 0 ? usual : s.line(c) / s.points(c) - 2444 / 2048, CTFont.styleKey: String(s.rawValue.dropFirst(17))]), size: size)
+    }
+    /// The one of a style in another weight, or with its lines nearer to each other: it goes with the size of the text as the style does.
+    nonisolated class func of(_ s: TextStyle, _ w: Weight? = nil, near: Bool = false) -> CTFont {
+        let c = UITraitCollection.current.preferredContentSizeCategory, f = preferredFont(forTextStyle: s)
+        if w == nil && !near { return f }
+        let d = w.map { CTFontDescriptor.system($0.rawValue) } ?? f.descriptor
+        return CTFont(near ? d.withSymbolicTraits(.traitTightLeading) ?? d : d, size: f.size).leaded(s, c).grown(s.rawValue, s.points())
     }
     /// With lines so much further from each other.
-    @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile + by) / size]), size: size) }
+    @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile - nearer + by) / size, CTFont.spreadKey: by / size]), size: size) }
     public nonisolated convenience init?(name: String, size: CGFloat) { guard name.hasPrefix(".") || FontShelf.named(name) != nil || Faces.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
     public nonisolated convenience init(descriptor: CTFontDescriptor, size: CGFloat) { self.init(descriptor, size: size) }
     public nonisolated var fontDescriptor: CTFontDescriptor { CTFontCopyFontDescriptor(self) }
@@ -667,7 +677,9 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
     @_spi(Modules) public convenience init(recipe: AnyObject, px: CGImage, scale: CGFloat, orientation: Orientation) { self.init(cgImage: px, scale: scale, orientation: orientation); more = More(recipe: recipe) }
     @_spi(Modules) public var recipe: AnyObject? { more?.recipe }
-    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
+    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol(let name): MainActor.assumeIsolated { bare(Symbol(name)) }; case .lines: MainActor.assumeIsolated { pixels() } } }
+    /// Its px as it is seen: a symbol has its colours and its room there.
+    @_spi(Modules) public var seenImage: CGImage? { symbolName == nil ? cgImage : MainActor.assumeIsolated { pixels() } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
     func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }
@@ -686,13 +698,18 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     private func anywhere<T>(_ make: @MainActor () -> T) -> T { withoutActuallyEscaping(make) { unsafeBitCast($0, to: (() -> T).self)() } }
     public func preparingThumbnail(of size: CGSize) -> UIImage? { anywhere { pixels(size, scale: scale) }.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
     public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { await MainActor.run { preparingThumbnail(of: size) } }
-    public func preparingForDisplay() -> UIImage? { self }
+    public func preparingForDisplay() -> UIImage? { UIImage(as: self) }
     public func resizableImage(withCapInsets c: UIEdgeInsets, resizingMode m: ResizingMode = .tile) -> UIImage { let i = with(); i.edges = Edges(caps: c, tiles: m == .tile); return i }
     /// The px go into the file as they lie, and the turn and how many there are for a point are written down beside them.
     private func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
         let d = NSMutableData()
         var (c, way): (CGImage?, Int) = (nil, 1)
-        if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else { c = anywhere { pixels() } }
+        if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else if case .marks(let m) = own, tint == nil, edges == nil, let i = m.makeImage(), i.bitsPerComponent == 16 { (c, way) = (i, exif) } else { c = anywhere { pixels() } }
+        // What has room for more colours than sRGB goes into a PNG in those of Display P3.
+        if kind == "public.png", let i = c, i.colorSpace?.name == CGColorSpace.extendedSRGB, let p3 = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 16, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.displayP3)!, bitmapInfo: (i.alphaInfo == .noneSkipLast ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue) {
+            p3.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+            c = p3.makeImage()
+        }
         guard let c, let to = CGImageDestinationCreateWithData(d, kind as CFString, 1, nil) else { return nil }
         let inch: [CFString: Any] = [kCGImagePropertyTIFFXResolution: 72 * scale, kCGImagePropertyTIFFYResolution: 72 * scale, kCGImagePropertyTIFFResolutionUnit: 2, kCGImagePropertyTIFFOrientation: way]
         CGImageDestinationAddImage(to, c, looks.merging([kCGImagePropertyOrientation: way, kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale, kCGImagePropertyTIFFDictionary: inch]) { $1 } as CFDictionary)
@@ -701,7 +718,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func pngData() -> Data? { file("public.png") }
     public func jpegData(compressionQuality q: CGFloat) -> Data? { file("public.jpeg", [kCGImageDestinationLossyCompressionQuality: q]) }
     @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
-    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, quality: ctx.interpolationQuality, drawn: true); ctx.add(.list(list)) }
+    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way); ctx.add(.list(list)) }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
     @MainActor public func draw(at p: CGPoint, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: CGRect(origin: p, size: size), blendMode: blendMode, alpha: alpha) }
 }
@@ -733,23 +750,4 @@ extension NSCoder {
     public class func uiEdgeInsets(for s: String) -> UIEdgeInsets { let n = numbers(s, 4); return UIEdgeInsets(top: n[0], left: n[1], bottom: n[2], right: n[3]) }
     public class func nsDirectionalEdgeInsets(for s: String) -> NSDirectionalEdgeInsets { let n = numbers(s, 4); return NSDirectionalEdgeInsets(top: n[0], leading: n[1], bottom: n[2], trailing: n[3]) }
     public class func cgAffineTransform(for s: String) -> CGAffineTransform { let n = numbers(s, 6); return CGAffineTransform(a: n[0], b: n[1], c: n[2], d: n[3], tx: n[4], ty: n[5]) }
-}
-extension CTFont {
-    /// What a language's letters need over and under the lines of a text style besides the usual: points at each size, and how much of a line then stands over its foot.
-    private nonisolated static let needs: [(of: Set<String>, most: [(CGFloat, CGFloat)], over: CGFloat)] = [
-        (["ar", "fa", "ps", "ckb", "ug", "sd", "or", "ta", "ml", "vi"], [(22, 2), (28, 4), (34, 2)], 0.7565),
-        (["hi", "mr", "ne", "sa", "bn", "as", "pa", "gu", "th", "lo"], [(15, 3), (16, 4), (20, 4), (22, 6), (28, 8), (34, 8)], 0.7565),
-        (["te", "kn", "bo", "dz", "my", "km"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.7565),
-        (["ur", "ks"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.746),
-        (["si", "hy"], [(0, 0), (100, 13.45)], 0.7512),
-    ]
-    nonisolated func room(for language: String) -> (up: CGFloat, down: CGFloat)? {
-        guard isOfStyle, let n = Self.needs.first(where: { $0.of.contains(language) }) else { return nil }
-        var add = Self.between(size, n.most)
-        // All of a line is said, so nearer lines need more.
-        if let s = descriptor.attributes[CTFontDescriptor.usage] as? String { add += CTFont.room(ofStyle: s) * size - leadingOfFile }
-        guard add > 0 else { return nil }
-        let high = ascentOfFile + descentOfFile + add, up = high * (language != "si" && language != "hy" && weight > 0.25 ? 0.753 : n.over)
-        return (up - ascentOfFile, high - up - descentOfFile)
-    }
 }

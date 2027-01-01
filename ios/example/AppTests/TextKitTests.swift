@@ -1,4 +1,5 @@
 import NaturalLanguage
+import SwiftUI
 import XCTest
 
 /// Text that an app lays out itself, with either of UIKit's two ways, and where lines and words end.
@@ -341,5 +342,152 @@ import XCTest
         XCTAssertEqual(fragments(41), [[35, 41]])
         XCTAssertEqual(fragments(0, 2), [[35, 41]])
         XCTAssertEqual(fragments(15), [[16, 15]])
+    }
+
+    /// One that doesn't scroll has as much room for its words as it is high, and wants as much as they take without an end at the right.
+    @MainActor func testATextViewThatDoesNotScrollHasNoMoreThanItShows() {
+        for newer in [true, false] {
+            let v = UITextView(usingTextLayoutManager: newer)
+            v.frame = CGRect(x: 0, y: 0, width: 185, height: 60)
+            v.font = .systemFont(ofSize: 15)
+            v.text = "The quick brown fox jumps over the lazy dog, and then it sleeps in the shade of an old tree.\nTwo\nThree\nFour"
+            v.isScrollEnabled = false
+            v.layoutIfNeeded()
+            func near(_ a: CGSize, _ b: CGSize, _ what: String) { XCTAssertEqual(a.width, b.width, accuracy: 0.01, what); XCTAssertEqual(a.height, b.height, accuracy: 0.01, what) }
+            near(v.textContainer.size, CGSize(width: 185, height: 44), "container")
+            XCTAssertTrue(v.textContainer.heightTracksTextView)
+            near(v.contentSize, CGSize(width: 185, height: 60), "content")
+            near(v.intrinsicContentSize, CGSize(width: 631.333, height: 87.667), "own size")
+            near(v.sizeThatFits(CGSize(width: 185, height: 1000)), CGSize(width: 181.333, height: 141.333), "fits")
+            // A place that isn't laid out has no line.
+            let end = v.caretRect(for: v.endOfDocument)
+            XCTAssertEqual([end.minX, end.minY, end.width], [0, -1, newer ? 0 : 2])
+            XCTAssertEqual(end.height, 1.667, accuracy: 0.01)
+            v.isScrollEnabled = true
+            XCTAssertFalse(v.textContainer.heightTracksTextView)
+            XCTAssertGreaterThan(v.textContainer.size.height, 1e6)
+            v.layoutIfNeeded()
+            near(v.contentSize, CGSize(width: 185, height: 142), "content that scrolls")
+            XCTAssertEqual(v.intrinsicContentSize, CGSize(width: -1, height: -1))
+        }
+    }
+    /// Constraints that give it a width give it the height that its words take there.
+    @MainActor func testATextViewThatDoesNotScrollGrowsWithItsWords() {
+        let over = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 500)), v = UITextView()
+        v.isScrollEnabled = false
+        v.font = .systemFont(ofSize: 15)
+        v.text = "The quick brown fox jumps over the lazy dog, and then it sleeps in the shade of an old tree.\nTwo\nThree\nFour"
+        v.translatesAutoresizingMaskIntoConstraints = false
+        over.addSubview(v)
+        NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: over.topAnchor), v.leadingAnchor.constraint(equalTo: over.leadingAnchor), v.widthAnchor.constraint(equalToConstant: 185)])
+        over.layoutIfNeeded()
+        XCTAssertEqual(v.frame.height, 141.333, accuracy: 0.01)
+        v.text = "One"
+        over.layoutIfNeeded()
+        XCTAssertEqual(v.frame.height, 34, accuracy: 0.34)
+    }
+    /// A step up is half of how far the font goes up, on whole points, and the letters are as large as the others.
+    @MainActor func testSuperscriptsMakeTheirLineHigher() {
+        for (font, step, size) in [(UIFont.systemFont(ofSize: 17), 1, CGSize(width: 42, height: 29.333)), (.systemFont(ofSize: 17), -1, CGSize(width: 42, height: 28.333)), (.systemFont(ofSize: 17), 2, CGSize(width: 42, height: 37.333)), (UIFont(name: "Times New Roman", size: 12)!, 1, CGSize(width: 27, height: 19.333)), (UIFont(name: "Helvetica", size: 30)!, 2, CGSize(width: 72, height: 62.667))] {
+            let t = NSMutableAttributedString(string: "x", attributes: [.font: font])
+            t.append(NSAttributedString(string: "23", attributes: [.font: font, .init("NSSuperScript"): step]))
+            t.append(NSAttributedString(string: " y", attributes: [.font: font]))
+            let l = UILabel()
+            l.attributedText = t
+            l.sizeToFit()
+            XCTAssertEqual(l.frame.width, size.width, accuracy: 0.01, "\(font.fontName) \(step)")
+            XCTAssertEqual(l.frame.height, size.height, accuracy: 0.01, "\(font.fontName) \(step)")
+        }
+    }
+    /// Only the newer layout of a text view knows lists, and the empty line after the last item isn't in it.
+    @MainActor func testListsAreForTextViews() {
+        let p = NSMutableParagraphStyle(), font = UIFont(name: "Times New Roman", size: 12)!
+        p.textLists = [NSTextList(markerFormat: .decimal, options: 0)]
+        let t = NSAttributedString(string: "One\nTwo\n", attributes: [.font: font, .paragraphStyle: p, .kern: 0]), l = UILabel(), v = UITextView(usingTextLayoutManager: true)
+        l.numberOfLines = 0
+        l.attributedText = t
+        XCTAssertEqual(l.sizeThatFits(CGSize(width: 190, height: 1000)).width, 22, accuracy: 0.01)
+        v.frame = CGRect(x: 0, y: 0, width: 190, height: 110)
+        v.attributedText = t
+        XCTAssertEqual(v.sizeThatFits(CGSize(width: 190, height: 1000)).width, 68, accuracy: 0.01)
+        func x(_ i: Int) -> CGFloat { v.caretRect(for: v.position(from: v.beginningOfDocument, offset: i)!).minX }
+        XCTAssertEqual(x(0), 40, accuracy: 0.01)
+        // "Tw" is as wide as both letters are, where somebody says that nothing moves them.
+        XCTAssertEqual(x(5), 47.333, accuracy: 0.01)
+        XCTAssertEqual(x(8), 4, accuracy: 0.01)
+        // Words that are drawn stand further in too, but are no wider for it: they break where less room is left.
+        XCTAssertEqual(t.boundingRect(with: CGSize(width: 190, height: 1000), options: .usesLineFragmentOrigin, context: nil).width, 21.996, accuracy: 0.01)
+        let long = NSAttributedString(string: "First of the items in this list", attributes: [.font: UIFont.systemFont(ofSize: 17), .paragraphStyle: p])
+        XCTAssertEqual(long.boundingRect(with: CGSize(width: 200, height: 1000), options: .usesLineFragmentOrigin, context: nil).width, 149.5, accuracy: 0.01)
+        XCTAssertEqual(long.size().width, 203.16, accuracy: 0.01)
+    }
+    @MainActor func testAFieldWithNothingInItHasRoomForALine() {
+        let f = UITextField()
+        for (size, empty, one) in [(8, 22, 11.333), (12, 22, 16), (40, 48, 49.667)] as [(CGFloat, CGFloat, CGFloat)] {
+            f.font = .systemFont(ofSize: size)
+            f.text = ""
+            XCTAssertEqual(f.intrinsicContentSize.height, empty, accuracy: 0.01)
+            f.text = " "
+            XCTAssertEqual(f.intrinsicContentSize.height, one, accuracy: 0.01)
+        }
+    }
+    /// Marks of direction and the like take no room, and nothing is drawn for them, whatever a font has there.
+    func testMarksWithoutWidthAreNotSeen() {
+        func look(_ s: String) -> Data? {
+            let a = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: 20)])
+            return UIGraphicsImageRenderer(size: CGSize(width: 80, height: 30)).image { _ in a.draw(at: .zero) }.pngData()
+        }
+        let plain = look("ab"), none = look("")
+        XCTAssertNotEqual(plain, none)
+        for c in ["\u{200B}", "\u{200D}", "\u{200E}", "\u{2060}", "\u{2066}", "\u{2069}", "\u{FEFF}", "\u{E0041}"] {
+            XCTAssertEqual(look("a" + c + "b"), plain, "\(c.unicodeScalars.first!.value)")
+            XCTAssertEqual(look(c), none, "\(c.unicodeScalars.first!.value)")
+        }
+        XCTAssertEqual(look("\u{200F}"), none)
+        XCTAssertEqual(look("\u{61C}"), none)
+    }
+    /// Dots stand for the first letter that is gone: beside Chinese they are as wide as one, and a view asks for the room that was kept for them.
+    func testDotsAreAsWideAsTheLetterTheyStandFor() {
+        func used(_ w: CGFloat, _ lines: Int, _ mode: NSLineBreakMode) -> (all: CGFloat, last: CGFloat) {
+            let store = NSTextStorage(string: "漢字仮名交じり文の長い文章です", attributes: [.font: UIFont.systemFont(ofSize: 17)]), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: w, height: 1e5))
+            (c.lineFragmentPadding, c.maximumNumberOfLines, c.lineBreakMode) = (0, lines, mode); store.addLayoutManager(m); m.addTextContainer(c)
+            let all = m.glyphRange(for: c)
+            return withExtendedLifetime(store) { (m.usedRect(for: c).width, m.lineFragmentUsedRect(forGlyphAt: NSMaxRange(all) - 1, effectiveRange: nil).width) }
+        }
+        for (w, lines, mode, all, last) in [(100, 1, NSLineBreakMode.byTruncatingTail, 97.5, 97.5), (150, 1, .byTruncatingTail, 149.49, 133.36), (100, 2, .byTruncatingHead, 98.21, 95.33), (60, 2, .byTruncatingTail, 50.55, 46.95), (100, 1, .byTruncatingMiddle, 99.66, 99.66)] as [(CGFloat, Int, NSLineBreakMode, CGFloat, CGFloat)] {
+            let u = used(w, lines, mode)
+            XCTAssertEqual(u.all, all, accuracy: 0.03)
+            XCTAssertEqual(u.last, last, accuracy: 0.03)
+        }
+        func wide(_ w: CGFloat, _ lines: Int) -> CGFloat { UIHostingController(rootView: Text("漢字仮名交じり文の長い文章です").font(.system(size: 17)).lineLimit(lines)).sizeThatFits(in: CGSize(width: w, height: 1000)).width }
+        XCTAssertEqual(wide(100, 2), 99, accuracy: 0.01)
+        XCTAssertEqual(wide(220, 1), 212.667, accuracy: 0.01)
+    }
+    /// An app that draws a text is given its letters by the way they go, from the left, also where the start of the line is gone.
+    func testARendererSeesWhichWayLettersGo() {
+        let s = "abc שלום def עולם ghi מילים"
+        XCTAssertEqual(Seen.runs(Text(s).lineLimit(1).truncationMode(.head), 100), "1+1R+5+5R")
+        XCTAssertEqual(Seen.runs(Text(s).lineLimit(1).truncationMode(.tail), 100), "4+4R+2+1")
+        XCTAssertEqual(Seen.runs(Text(s).lineLimit(2), 150), "4+4R+5+4R+1|4+5R")
+        XCTAssertEqual(Seen.runs(Text("abc def"), 300), "7")
+    }
+}
+/// Tells which runs a text has for who draws it.
+private struct Seen: TextRenderer {
+    final class Told: @unchecked Sendable { var runs = "" }
+    let told: Told
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        told.runs = layout.map { $0.map { "\($0.count)\($0.layoutDirection == .rightToLeft ? "R" : "")" }.joined(separator: "+") }.joined(separator: "|")
+        for line in layout { ctx.draw(line) }
+    }
+    @MainActor static func runs(_ t: some View, _ width: CGFloat) -> String {
+        let told = Told(), c = UIHostingController(rootView: t.font(.system(size: 17)).textRenderer(Seen(told: told)).frame(width: width, alignment: .leading)), size = CGSize(width: 400, height: 100)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.rootViewController = c
+        window.isHidden = false
+        window.layoutIfNeeded()
+        _ = UIGraphicsImageRenderer(size: size).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        window.isHidden = true
+        return told.runs
     }
 }

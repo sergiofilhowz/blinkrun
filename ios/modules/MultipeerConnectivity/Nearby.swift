@@ -67,7 +67,7 @@ open class MCNearbyServiceBrowser: NSObject, @unchecked Sendable {
     open weak var delegate: (any MCNearbyServiceBrowserDelegate)?
     let number = UInt64.random(in: 1 ... .max)
     private struct Spot { let line: Line, port: UInt16; var peer: MCPeerID? }
-    private var runs = false, paused = false, spots: [UInt64: Spot] = [:]
+    private var runs = false, paused = false, spots: [UInt64: Spot] = [:], info: [MCPeerID: [String: String]?] = [:], leaving: Set<MCPeerID> = []
     public init(peer: MCPeerID, serviceType type: String) { check(type); (myPeerID, serviceType) = (peer, type) }
     deinit { stopBrowsingForPeers() }
     open func startBrowsingForPeers() { if !runs { runs = true; Door.began(self) } }
@@ -75,7 +75,7 @@ open class MCNearbyServiceBrowser: NSObject, @unchecked Sendable {
         guard runs else { return }
         (runs, paused) = (false, false)
         let all = spots
-        spots = [:]
+        (spots, info, leaving) = ([:], [:], [])
         for s in all.values { s.line.ended = nil; s.line.close() }
         Door.browsers[number] = nil
         Door.tidy()
@@ -89,7 +89,9 @@ open class MCNearbyServiceBrowser: NSObject, @unchecked Sendable {
         spots[at] = Spot(line: l, port: port)
         l.ended = { [weak self] in
             guard let self, let p = spots.removeValue(forKey: at)?.peer else { return }
-            DispatchQueue.main.async { self.delegate?.browser(self, lostPeer: p) }
+            // As a name of the local net goes: a second after that was said, if it isn't there again by then.
+            leaving.insert(p)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self.leaving.remove(p) != nil { self.info[p] = nil; self.delegate?.browser(self, lostPeer: p) } }
         }
         l.listen { [weak self] k, all in
             guard let self, k == .here, let first = all.first, let p = MCPeerID.of(first) else { return }
@@ -97,6 +99,8 @@ open class MCNearbyServiceBrowser: NSObject, @unchecked Sendable {
             spots[at]?.peer = p
             let words = all.count > 1 ? unpack(all[1]) ?? [] : []
             let info = all.count > 1 ? Dictionary(stride(from: 0, to: words.count - 1, by: 2).map { (text(words[$0]), text(words[$0 + 1])) }) { $1 } : nil
+            if leaving.remove(p) != nil, self.info[p] == info { return }
+            self.info[p] = info
             DispatchQueue.main.async { if self.runs { self.delegate?.browser(self, foundPeer: p, withDiscoveryInfo: info) } }
         }
         l.say(.look, [bytes(at)])

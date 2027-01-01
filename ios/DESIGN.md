@@ -28,8 +28,19 @@ finds them there and opens no connection.
 What a `Package.resolved` doesn't say, or says of a version that no longer suits, is the newest version by the repository's tags, as SwiftPM picks it (`version.test.kova` has what it answered on a Mac). What was chosen is kept in the cache, in `resolved`,
 and never written into the project. Only packages of which something is used are read: of an app with four packages, Xcode 27 takes eight and we seven, in the same versions.
 
-Nothing that was fetched is run but its `Package.swift`, by our own compiler. Only public repositories are read, at their HTTPS address also where a project has the one for SSH. `BLINKRUN_IOS_PACKAGES` names a folder that has all of them, for who wants
+Nothing that was fetched is run but its `Package.swift` and what makes its macros, both by our own compiler. Only public repositories are read, at their HTTPS address also where a project has the one for SSH. `BLINKRUN_IOS_PACKAGES` names a folder that has all of them, for who wants
 no network or has private ones. Binary targets and registries end the run with `not ready`. Files that a repository keeps by Git LFS stay the short texts that stand for them.
+
+### Macros that packages bring
+
+What makes a macro is a program in Swift. Its target, and swift-syntax under it, are compiled from their sources as the app is, in memory, and only what is called: the first macro of a package is answered 0.3 s after the build began. The compiler
+(`packages/swift/src/lang/plugins.kova`) gathers what is asked before anybody looks at what a file declares, `packages/ios/src/macros.kova` asks in the words that Apple's compiler has for it, and the answer is read as if it stood in the file. That
+is done again until nothing that a macro wrote has another macro in it.
+
+It is somebody else's code that runs while an app is only being built, so it has a process of its own, which is shut in once all of its own text was read: no file, no network, no other program, nothing of the environment, 1 GB and a minute. It
+can read what it is asked and write its answer, and no more. What it wrote is kept in `~/.cache/blinkrun/ios/macros`, by all its sources, this program and the question; where it is asked from counts only for one whose sources ask for that.
+
+Not ready, and said so: a macro at a declaration in a body. Not done and not said: for a macro in an expression `lexicalContext` is empty, and a macro is known by its name alone, whichever module it is of. `ios/tools/macros` has one of every role.
 
 Five times each, the median, against `git clone --depth 1`, both from GitHub, on January 1, 2027:
 
@@ -152,7 +163,23 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
 - **Fingers and keys** go to the page as touches, which make the mouse's events and the click as on a phone. A field that gets the focus says so, and the app's keyboard comes.
 - **Loading.** Each request passes through the thread's loop: the navigation delegate is asked there before it goes out and when its answer's head has come, a scheme of the app's own is answered by its handler, and with
   `BLINKRUN_NETWORK=off` only this process's own servers are reached. Cookies, caches and `localStorage` belong to a `WKWebsiteDataStore`.
+- **Servers that ask.** A 401 waits while the navigation delegate is asked for a name. Certificates are looked at only for a delegate that has `didReceive challenge`: the library shakes hands with the server once by itself to see them, the
+  delegate says what it thinks of them, and the page's requests to that server go by that.
 - **Where WebKit isn't Chromium**, a page in an app sees WebKit: `packages/web` has one option for it, which no Playwright test sets.
+- **Order.** What an app hears of a navigation comes in the order that Apple's answers show (`ios-web-order`): the action, the start, the response, the commit, the end, and between them the observers. A script's result comes before what the
+  script led to. The title comes by itself, mostly after the end.
+- **Safari and signing in.** `SFSafariViewController` and `ASWebAuthenticationSession` are a `WKWebView` of the library with Safari's bars around it. A PDF is drawn by the library's own reader, page under page.
+- **What it costs.** Measured five times on 2027-01-01 with a page of 60 paragraphs on a screen of 3x, while other work kept the machine busy (a load of 15): the first page of an app is there 40 to 51 ms after its view was asked for, and its picture 21 to
+  35 ms later. The process grows by 104 to 124 MB, of which 42 to 62 MB are its own and the rest is files that are only mapped. Each page after it is there in 3 to 6 ms and takes 10 to 30 MB.
+
+What differs from an iPhone's, and is known:
+
+- All content worlds share the built-in prototypes, what a script puts on a node and the `detail` of a `CustomEvent`. A world that is first used after the page's scripts sees the built-ins as those left them.
+- A page that the app gives as text is no place of the history, as in WebKit, but what lay ahead is gone.
+- A navigation that waits for the app's answer takes the place of the one before it at once; WebKit keeps that one until the answer is there.
+- A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
+- A PDF has no text to find and no links.
+- Text can't be selected by a finger, no menu comes over a page, and Safari has no reader. A desktop page, the camera and proxies are missing by name.
 
 ## Without a network
 

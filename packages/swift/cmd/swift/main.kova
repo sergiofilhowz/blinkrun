@@ -80,7 +80,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     let count: usize = given.len()
     if of.len() > 0 {
         given->push(
-            sources::File{ path: "main.swift", text: sources::program_of_tests(app, [of], []) },
+            sources::File{ path: "main.swift", text: sources::program_of_tests(app, [of], []), .. },
         )
     }
     if six || four {

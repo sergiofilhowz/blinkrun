@@ -40,6 +40,10 @@ pub fn (f: mut Filler)->set_exact() {
     f.exact = true
 }
 
+pub fn (f: Filler).is_exact() bool {
+    return f.exact
+}
+
 // Until it is taken back, edges fade as where a shader goes by its distance to them: evenly, over
 // as much as a px reaches across the edge, which is 1 px where it is upright and 1.41 where it runs
 // askew. The true cover fades over the same way, but slower at both ends. For paths of one ring or

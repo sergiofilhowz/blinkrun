@@ -18,6 +18,8 @@ extension NSAttributedString.Key {
     public nonisolated static let ligature = Self(rawValue: "NSLigature"), strikethroughStyle = Self(rawValue: "NSStrikethrough"), underlineStyle = Self(rawValue: "NSUnderline"), strokeColor = Self(rawValue: "NSStrokeColor"), strokeWidth = Self(rawValue: "NSStrokeWidth"), shadow = Self(rawValue: "NSShadow"), underlineColor = Self(rawValue: "NSUnderlineColor"), strikethroughColor = Self(rawValue: "NSStrikethroughColor"), baselineOffset = Self(rawValue: "NSBaselineOffset"), obliqueness = Self(rawValue: "NSObliqueness"), writingDirection = Self(rawValue: "NSWritingDirection")
     public nonisolated static let expansion = Self(rawValue: "NSExpansion"), textEffect = Self(rawValue: "NSTextEffect"), verticalGlyphForm = Self(rawValue: "CTVerticalForms"), textItemTag = Self(rawValue: "UITextItemTagAttribute")
     /// The font of letters that lean or are stretched by their attributes.
+    /// How far letters stand over their line: as far as they are told, and half as high as their font goes up for each step of a superscript, on whole points.
+    nonisolated static func lift(_ a: [NSAttributedString.Key: Any], _ f: UIFont) -> CGFloat { CGFloat(number(a[.baselineOffset]) ?? 0) + (number(a[.superscript]).map { (CGFloat($0) * f.ascentOfFile / 2).rounded(.up) } ?? 0) }
     nonisolated static func shaped(_ f: UIFont, _ a: [NSAttributedString.Key: Any]) -> UIFont {
         let lean = CoreGraphics.number(a[.obliqueness]) ?? 0, wide = CoreGraphics.number(a[.expansion]) ?? 0
         return lean == 0 && wide == 0 ? f : UIFont(descriptor: f.fontDescriptor.withMatrix(CGAffineTransform(a: CGFloat(exp(wide)), b: 0, c: CGFloat(lean), d: 1, tx: 0, ty: 0)), size: f.pointSize)
@@ -51,7 +53,7 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
         own.tabs = c.decodeObject(of: [NSArray.self, NSTextTab.self], forKey: "NSTabStops") as? [NSTextTab]
         own.lists = c.decodeObject(of: [NSArray.self, NSTextList.self], forKey: "NSTextLists") as? [NSTextList] ?? []
     }
-    fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, usual = false, tabs: [NSTextTab]?, tab: CGFloat = 0, strategy = LineBreakStrategy.none, lists: [NSTextList] = [], tightens = false }
+    fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, usual = false, tabs: [NSTextTab]?, tab: CGFloat = 0, strategy = LineBreakStrategy.none, lists: [NSTextList] = [], cells: [TextCell] = [], tightens = false }
     fileprivate var own = Own()
     /// Where a line may end besides the usual places, and where it had better not
     @_foreign("NSLineBreakStrategy") public struct LineBreakStrategy: OptionSet, Hashable, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; static let none = Self([]); public static let pushOut = Self(rawValue: 1), hangulWordPriority = Self(rawValue: 2), standard = Self(rawValue: 0xFFFF) }
@@ -84,6 +86,8 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
     public var usesDefaultHyphenation: Bool { get { own.usual } set { own.usual = newValue } }
     public var lineBreakStrategy: LineBreakStrategy { get { own.strategy } set { own.strategy = newValue } }
     public var textLists: [NSTextList] { get { own.lists } set { own.lists = newValue } }
+    /// The cell of a table that it is in, after those around that one.
+    var cells: [TextCell] { get { own.cells } set { own.cells = newValue } }
     public var allowsDefaultTighteningForTruncation: Bool { get { own.tightens } set { own.tightens = newValue } }
 }
 public nonisolated final class NSMutableParagraphStyle: NSParagraphStyle, @unchecked Sendable {
@@ -179,9 +183,17 @@ open class NSTextAttachment: NSObject, NSSecureCoding {
         }
     }
     /// What it holds as a file, which has a name.
-    open var fileWrapper: FileWrapper? { get { file ?? contents.map { FileWrapper(regularFileWithContents: $0) } } set { file = newValue; if let d = newValue?.regularFileContents { contents = d } } }
+    open var fileWrapper: FileWrapper? { get { file ?? contents.map { FileWrapper(regularFileWithContents: $0) } } set { file = newValue; known = nil } }
     private var file: FileWrapper?
-    open var image: UIImage?, bounds = CGRect.zero, contents: Data?, fileType: String?, lineLayoutPadding: CGFloat = 0, allowsTextAttachmentView = true
+    /// The picture that its file has, for which `image` stays empty.
+    private var known: UIImage??
+    private var picture: UIImage? {
+        if let image { return image }
+        if known == nil { known = .some((contents ?? file?.regularFileContents).flatMap { UIImage(data: $0) }) }
+        return known!
+    }
+    open var contents: Data? { didSet { known = nil } }
+    open var image: UIImage?, bounds = CGRect.zero, fileType: String?, lineLayoutPadding: CGFloat = 0, allowsTextAttachmentView = true
     /// Whether a view shows it, which a class that is registered for its type says how to make.
     open var usesTextAttachmentView: Bool { allowsTextAttachmentView && fileType.flatMap { Self.textAttachmentViewProviderClass(forFileType: $0) } != nil }
     private static var makers: [String: AnyClass] = [:]
@@ -210,8 +222,8 @@ open class NSTextAttachment: NSObject, NSSecureCoding {
         image = (c.decodeObject(of: [NSData.self], forKey: "NSAttachmentImage") as? Data).flatMap { UIImage(data: $0, scale: CGFloat(c.decodeDouble(forKey: "NSAttachmentImageScale"))) }
     }
     public convenience init(image: UIImage) { self.init(data: nil, ofType: nil); self.image = image }
-    open func image(forBounds: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { image }
-    open func attachmentBounds(for container: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect { bounds != .zero ? bounds : CGRect(origin: .zero, size: image?.size ?? .zero) }
+    open func image(forBounds: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { picture }
+    open func attachmentBounds(for container: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect { bounds != .zero ? bounds : CGRect(origin: .zero, size: picture?.size ?? .zero) }
     public nonisolated static let character = 0xFFFC
 }
 extension NSAttributedString {
@@ -268,8 +280,10 @@ extension NSAttributedString {
         }
         // Without the lines' own origin it is one line, above and below its baseline: that of the first paragraph.
         guard isLines else {
-            let one = (first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self).lines(font: font)
-            return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: s.width > 0 ? min(s.width, one.whole.width) : one.whole.width, height: one.whole.height)
+            let own = first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self, one = own.lines(font: font), mode = length > 0 ? (attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode ?? .byWordWrapping : .byWordWrapping
+            // Cut off, it is as wide as what is left of it.
+            let isCut = s.width > 0 && one.whole.width > s.width && [.byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle].contains(mode)
+            return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: isCut ? own.lines(width: s.width, atMost: 1, font: font) { $0.cutting = mode }.whole.width : s.width > 0 ? min(s.width, one.whole.width) : one.whole.width, height: one.whole.height)
         }
         return CGRect(origin: .zero, size: {
             func laid(_ most: Int) -> TextLines { lines(width: s.width > 0 ? s.width : .infinity, atMost: most, font: font) { $0.leading = options.contains(.usesFontLeading) ? .all : .between } }
@@ -366,6 +380,8 @@ open class NSTextContainer: NSObject {
     open var lineBreakMode = NSLineBreakMode.byWordWrapping { didSet { if lineBreakMode != oldValue { changed() } } }
     open var exclusionPaths: [UIBezierPath] = [] { didSet { changed() } }
     private func changed() { layoutManager?.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil); textLayoutManager?.changed() }
+    /// The view that shows it is told of words and looks that change, whoever changes them.
+    var reshaped: (() -> Void)?
     open weak var layoutManager: NSLayoutManager?
     open internal(set) weak var textLayoutManager: NSTextLayoutManager?
     open func replaceLayoutManager(_ m: NSLayoutManager) {
@@ -440,11 +456,13 @@ open class NSLayoutManager: NSObject {
     }
     /// `tops` is where the letters of each line begin, under what a paragraph keeps free over it.
     private struct Laid { var text: TextLines, rects: [CGRect] = [], used: [CGRect] = [], bases: [CGFloat] = [], tops: [CGFloat] = [], sizes: [CGSize], whole: [CGRect] = [], count: Int }
-    private var laid: Laid?, properties: [GlyphProperty]?
+    /// The one before is kept, for who asks how high a text is in turns with who draws it.
+    private var laid: Laid? { didSet { if laid == nil { spare = nil } } }
+    private var spare: Laid?, properties: [GlyphProperty]?
     /// Around shapes, whether a paragraph begins under the one before it, as in the newer of Apple's two ways to lay out text.
     var startsParagraphsApart = false
-    open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) { (laid, painted) = (nil, nil) }
-    open func invalidateLayout(forCharacterRange: NSRange, actualCharacterRange a: NSRangePointer?) { let was = laid != nil; (laid, painted) = (nil, nil); a?.pointee = forCharacterRange; if was { delegate?.layoutManagerDidInvalidateLayout(self) } }
+    open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) { (laid, painted) = (nil, nil); for c in textContainers { c.reshaped?() } }
+    open func invalidateLayout(forCharacterRange: NSRange, actualCharacterRange a: NSRangePointer?) { let was = laid != nil; (laid, painted) = (nil, nil); a?.pointee = forCharacterRange; if was { delegate?.layoutManagerDidInvalidateLayout(self); for c in textContainers { c.reshaped?() } } }
     open func invalidateGlyphs(forCharacterRange: NSRange, changeInLength: Int, actualCharacterRange a: NSRangePointer?) { laid = nil; a?.pointee = forCharacterRange }
     open func invalidateDisplay(forCharacterRange: NSRange) {}
     open func invalidateDisplay(forGlyphRange: NSRange) {}
@@ -456,6 +474,8 @@ open class NSLayoutManager: NSObject {
         before?()
         let sizes = textContainers.map(\.size)
         if let laid, laid.sizes == sizes { return laid }
+        if let one = spare, one.sizes == sizes { spare = laid; laid = one; return one }
+        let last = delegate == nil ? laid : nil
         guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), sizes: [], count: 0) }
         func isEndless(_ c: NSTextContainer) -> Bool { c.size.width <= 0 || c.size.width > 1e6 }
         let size = c.size, storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = isEndless(c), count = storage.length
@@ -472,11 +492,10 @@ open class NSLayoutManager: NSObject {
         let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .bare, hidden: hidden(storage)) { way in
             (way.sides, way.isNewer, way.usualHyphens) = (startsParagraphsApart, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
             (way.isOlder, way.asLettersAre, way.leading) = (!startsParagraphsApart, !writes, usesFontLeading ? .all : .none)
-            way.cutting = cutting(c)
+            (way.cutting, way.pad) = (cutting(c), pad)
             if let delegate {
                 way.mayEnd = { $1 ? delegate.layoutManager(self, shouldBreakLineByHyphenatingBeforeCharacterAt: $0) : delegate.layoutManager(self, shouldBreakLineByWordBeforeCharacterAt: $0) }
                 let units = Array(storage.string.utf16)
-                way.pad = pad
                 // It is asked over the first line of a paragraph and under the one that its end is in.
                 way.gaps = { r, rect in
                     func told(_ v: CGFloat) -> CGFloat? { v.isNaN ? nil : v }
@@ -487,14 +506,14 @@ open class NSLayoutManager: NSObject {
             }
             if let mayEnd { way.mayEnd = mayEnd }
             way.pages = pages
-            if textContainers.contains(where: { !$0.exclusionPaths.isEmpty }) { (way.pad, way.sharesRows, way.around) = (pad, !startsParagraphsApart, around(c)) }
+            if textContainers.contains(where: { !$0.exclusionPaths.isEmpty }) { (way.sharesRows, way.around) = (!startsParagraphsApart, around(c)) }
         }
         var out = Laid(text: text, sizes: sizes, whole: textContainers.map { _ in .null }, count: count), down: CGFloat = 0, end: CGFloat = 0
         for (i, line) in text.lines.enumerated() {
             let c = textContainers[line.page], size = c.size, pad = c.lineFragmentPadding, endless = isEndless(c)
             if i > 0, text.lines[i - 1].page != line.page { (down, end) = (0, 0) }
             // What is under a line is there where the text goes on, in another container too.
-            let more = (i + 1 < text.lines.count || text.unlaid < count) && (line.space == nil || text.lines.last!.top > line.top || text.lines.last!.page != line.page), top = line.space == nil ? end : line.top
+            let more = (i + 1 < text.lines.count || text.unlaid < count) && (line.space == nil || text.unlaid < count || text.lines.last!.top > line.top || text.lines.last!.page != line.page), top = line.edge ?? (line.space == nil ? end : line.top)
             end = line.top + line.height + (more ? line.gap : 0)
             var rect = CGRect(x: 0, y: top + down, width: endless ? text.size.width + 2 * pad : size.width, height: end - top)
             if let s = line.space { (rect.origin.x, rect.size.width) = (s.from, s.to - s.from) }
@@ -508,9 +527,12 @@ open class NSLayoutManager: NSObject {
             out.tops.append(line.top + down)
             down += rect.height - was
             out.rects.append(rect); out.used.append(used); out.bases.append(base)
+            // What a container uses has room for the line as it was before it got its dots.
+            if line.gone != nil { used.size.width = max(used.width, line.uncut + 2 * pad) }
             out.whole[line.page] = out.whole[line.page].union(used)
         }
-        laid = out
+        for one in text.boxes { if let all = one.whole { out.whole[0] = out.whole[0].union(all.offsetBy(dx: pad, dy: 0)) } }
+        (laid, spare) = (out, last)
         if let delegate { for (i, c) in textContainers.enumerated() where !isPaged || i == 0 || text.lines.contains(where: { $0.page == i }) { delegate.layoutManager(self, didCompleteLayoutFor: c, atEnd: text.unlaid == count && text.lines.last?.page ?? 0 <= i) } }
         return out
     }
@@ -540,10 +562,10 @@ open class NSLayoutManager: NSObject {
         guard !l.rects.isEmpty else { return [] }
         return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - (wanted && NSMaxRange(r) == l.count ? 0 : 1)), l)).map { row($0, l) }
     }
-    /// A line there is as high as its letters. What its paragraph keeps free under it goes with that one, and what is between lines with the next.
+    /// A line there is as high as its letters. What its paragraph keeps free under it goes with that one, as what its font does where that counts, and what the paragraph has between lines with the next.
     private func row(_ n: Int, _ l: Laid) -> Row {
         let one = l.text.lines[n], high = l.rects[n].height > 0 ? one.height : 0
-        func end(_ n: Int) -> CGFloat { let one = l.text.lines[n]; return l.tops[n] + (l.rects[n].height > 0 ? one.height + (n + 1 < l.rects.count ? one.after : 0) : 0) }
+        func end(_ n: Int) -> CGFloat { let one = l.text.lines[n]; return l.tops[n] + (l.rects[n].height > 0 ? one.height + (n + 1 < l.rects.count ? one.after + (usesFontLeading ? one.lead : 0) : 0) : 0) }
         // The first line of a list's item begins where what stands before it has its room.
         let mark = one.range.isEmpty ? nil : l.text.marks[one.range.lowerBound], lead = mark == nil ? 0 : one.indent
         return Row(range: one.range, mark: mark, rect: CGRect(x: l.rects[n].minX, y: l.tops[n], width: l.rects[n].width, height: high), x: pad + one.x - one.hang - lead, width: max(0, l.used[n].width - 2 * pad) + lead, base: l.bases[n] - (l.tops[n] - l.rects[n].minY), top: n == 0 ? l.rects[0].minY : end(n - 1), bottom: end(n), font: one.range.isEmpty ? nil : textStorage?.attribute(.font, at: one.range.lowerBound, effectiveRange: nil) as? UIFont)
@@ -555,9 +577,12 @@ open class NSLayoutManager: NSObject {
         let all = l.rects.indices.map { row($0, l) }, from = all.reduce(.infinity) { min($0, $1.x) }
         return CGRect(x: from, y: 0, width: all.reduce(0) { max($0, $1.x + $1.width) } - from, height: min(floor, all.last!.bottom))
     }
+    /// How far from the top a text begins that has a table there whose cells have one border together: that is where a view has its top.
+    var head: CGFloat { guard !startsParagraphsApart, case let l = lines, !l.text.boxes.isEmpty else { return 0 }; return max(0, l.whole[0].minY) }
     /// How low the first container goes, and the first letter that there is no room for.
     var floor: CGFloat { textContainers.first.map { $0.size.height > 0 && $0.size.height < 1e6 ? $0.size.height : .infinity } ?? .infinity }
     var reach: Int { lines.text.unlaid }
+    var isWhole: Bool { let l = lines; return l.text.unlaid >= l.count && !l.text.truncated }
     /// A piece for each line that the range is in, with the letters it has.
     func segments(_ r: NSRange, toTheEdge: Bool) -> [(range: NSRange, rect: CGRect, base: CGFloat, line: NSRange)] {
         let l = lines
@@ -589,7 +614,12 @@ open class NSLayoutManager: NSObject {
         while low < high { let mid = (low + high + 1) / 2; if l.text.lines[mid].range.lowerBound <= i { low = mid } else { high = mid - 1 } }
         return max(0, low)
     }
-    private func line(at y: CGFloat, _ l: Laid, _ of: Range<Int>) -> Int {
+    private func line(at y: CGFloat, _ l: Laid, _ of: Range<Int>, x: CGFloat = 0) -> Int {
+        // Cells stand beside each other: it is the line that is nearest, above all from top to bottom.
+        if !l.text.boxes.isEmpty {
+            func far(_ n: Int) -> (CGFloat, CGFloat) { let r = l.rects[n]; return (max(r.minY - y, y - r.maxY + 0.001, 0), max(r.minX - x, x - r.maxX, 0)) }
+            return of.min { far($0) < far($1) } ?? 0
+        }
         var (low, high) = (of.lowerBound, of.upperBound - 1)
         while low < high { let mid = (low + high) / 2; if l.rects[mid].maxY > y { high = mid } else { low = mid + 1 } }
         return max(0, low)
@@ -613,18 +643,18 @@ open class NSLayoutManager: NSObject {
         while i > 0, (0x900..<0xE00).contains(s.character(at: i)), [0x4D, 0x0D].contains(s.character(at: i - 1) & 0x7F) { i = s.rangeOfComposedCharacterSequence(at: i - 1).location }
         return i
     }
-    /// The caret before the letter at `i`.
+    /// The caret before the letter at `i`. In the older layout it goes down to where the next paragraph begins.
     func caret(_ i: Int) -> CGRect {
         let l = lines
         guard !l.rects.isEmpty else { return CGRect(x: pad, y: 0, width: 2, height: 0) }
         let n = line(of: i, l), one = l.text.lines[n]
-        return CGRect(x: pen(i), y: l.rects[n].minY + l.bases[n] - one.ascent, width: 2, height: one.ascent + one.descent + one.named)
+        return CGRect(x: pen(i), y: l.rects[n].minY + l.bases[n] - one.ascent, width: 2, height: one.ascent + one.descent + one.named + (startsParagraphsApart ? 0 : max(0, l.rects[n].maxY - l.used[n].maxY)))
     }
     /// The place between two letters that is closest to a point.
     func place(_ p: CGPoint, in c: NSTextContainer? = nil) -> Int {
         let l = lines, some = own(c, l)
         guard !some.isEmpty else { return l.rects.isEmpty ? 0 : l.text.unlaid }
-        let n = line(at: p.y, l, some), one = l.text.lines[n], x = p.x - pad(n, l) - one.x
+        let n = line(at: p.y, l, some, x: p.x), one = l.text.lines[n], x = p.x - pad(n, l) - one.x
         var i = one.range.lowerBound, best = i, far = abs(l.text.caret(i, in: one) - x)
         // Beside the line it is where the line begins or ends.
         if let ways = l.text.ways, !one.range.isEmpty, x < 0 || x > one.width { let end = one.range.upperBound; return (x < 0) == (ways.level(ofParagraphAt: i) & 1 == 1) ? ends(end - 1) ? end - 1 : end : i }
@@ -634,7 +664,7 @@ open class NSLayoutManager: NSObject {
     /// Where a line ends that a point is past the end of.
     func end(before p: CGPoint) -> Int? {
         let l = lines
-        guard !l.rects.isEmpty, case let n = line(at: p.y, l, own(nil, l)), case let r = l.text.lines[n].range, !r.isEmpty, !isLeftward(paragraphAt: r.lowerBound), p.x > l.used[n].maxX - pad(n, l) else { return nil }
+        guard !l.rects.isEmpty, case let n = line(at: p.y, l, own(nil, l), x: p.x), case let r = l.text.lines[n].range, !r.isEmpty, !isLeftward(paragraphAt: r.lowerBound), p.x > l.used[n].maxX - pad(n, l) else { return nil }
         return ends(r.upperBound - 1) ? place(p) : r.upperBound
     }
     private func ends(_ i: Int) -> Bool { let s = (textStorage?.string ?? "") as NSString; return i < s.length && (s.character(at: i) == 10 || s.character(at: i) == 13) }
@@ -665,6 +695,11 @@ open class NSLayoutManager: NSObject {
         let l = lines
         let some = own(c, l)
         guard !some.isEmpty, l.count > 0, r.maxY > 0, r.minY < l.rects[some.upperBound - 1].maxY else { return NSRange(location: 0, length: 0) }
+        if !l.text.boxes.isEmpty {
+            let all = some.filter { l.rects[$0].maxY > r.minY && l.rects[$0].minY < r.maxY }
+            guard let first = all.first, let last = all.last else { return NSRange(location: 0, length: 0) }
+            return NSRange(l.text.lines[first].range.lowerBound..<l.text.lines[last].range.upperBound)
+        }
         var end = line(at: max(r.minY, r.maxY - 0.001), l, some)
         while end + 1 < some.upperBound, l.rects[end + 1].minY == l.rects[end].minY { end += 1 }
         let a = l.text.lines[line(at: r.minY, l, some)].range.lowerBound, b = l.text.lines[end].range.upperBound
@@ -738,10 +773,10 @@ open class NSLayoutManager: NSObject {
     open func glyphIndex(for p: CGPoint, in c: NSTextContainer, fractionOfDistanceThroughGlyph part: UnsafeMutablePointer<CGFloat>?) -> Int {
         let l = lines, some = own(c, l)
         part?.pointee = 0
-        guard !some.isEmpty, l.count > 0 else { return 0 }
+        guard !some.isEmpty, l.count > 0 else { return max(0, l.count - 1) }
         // Under the last line is its last letter.
         if p.y >= l.rects[some.upperBound - 1].maxY { return max(0, (l.text.lines[some.upperBound - 1].range.isEmpty ? l.count : l.text.lines[some.upperBound - 1].range.upperBound) - 1) }
-        var n = line(at: p.y, l, some)
+        var n = line(at: p.y, l, some, x: p.x)
         let pad = pad(n, l)
         while n + 1 < some.upperBound, l.rects[n + 1].minY == l.rects[n].minY, l.rects[n + 1].minX <= p.x { n += 1 }
         let r = l.text.lines[n].range
@@ -792,6 +827,7 @@ open class NSLayoutManager: NSObject {
     }
     open func drawBackground(forGlyphRange r: NSRange, at p: CGPoint) {
         guard let ctx = UIGraphicsGetCurrentContext(), let storage = looks, r.length > 0 else { return }
+        for one in lines.text.boxes { one.draw(at: CGPoint(x: p.x + pad, y: p.y), in: ctx) }
         storage.enumerateAttribute(.backgroundColor, in: r) { v, part, _ in
             guard let c = v as? UIColor else { return }
             ctx.saveGState()

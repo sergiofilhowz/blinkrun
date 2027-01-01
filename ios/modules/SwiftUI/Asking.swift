@@ -55,7 +55,7 @@ extension Box {
         case let b as PagesBox:
             let n = b.dots(), at = b.at
             // Only the page that shows is there.
-            let r = seen(frame), here = b.own.spoken().flatMap { ($0 as? UIScrollView)?.accessibilityElements as? [NSObject] ?? [$0] }.filter { o in let f = (o as? UIResponder)?.part?.frame ?? (o as? UIView).map { $0.convert($0.bounds, to: nil) } ?? o.accessibilityFrame; return f.intersection(r).width > 1 }
+            let r = seen(frame), here = b.own.spoken().flatMap { ($0 as? HostingScrollView)?.said ?? [$0] }.filter { $0.asked.intersection(r).width > 1 }
             return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: here)])] + (n > 0 ? [piece(.pageIndicator, value: "page \(at + 1) of \(n)", at: seen(CGRect(x: frame.minX, y: frame.maxY - 37.667, width: frame.width, height: 30.667)))] : [])
         case let b as RowBox:
             guard let side = b.side, side.aside.to > 0 else {
@@ -79,6 +79,11 @@ extension Box {
         default: return nil
         }
     }
+    /// What is lazy is one thing for a test, around all that is told of its rows; a stack and a grid of the plain kind are nothing.
+    func around(_ all: [NSObject]) -> [NSObject] {
+        guard Asked.isOn, !all.isEmpty, self is LazyStack || self is Cells else { return all }
+        return [piece(.other, at: all.reduce(.null) { $0.union($1.asked) }, in: all, byPlace: true)]
+    }
     /// A row of a list, unless it is out of sight. What is alone in it is as large as it is.
     private func cell(_ inside: [NSObject], _ r: CGRect, chosen: Bool = false) -> [NSObject] {
         let r = seen(whole(r))
@@ -89,6 +94,10 @@ extension Box {
         if chosen { for one in [all] + inside { one.accessibilityTraits.insert(.selected) } }
         return [all]
     }
+}
+extension NSObject {
+    /// Where a test finds it
+    fileprivate var asked: CGRect { (self as? UIResponder)?.part?.frame ?? (self as? UIView).map { $0.convert($0.bounds, to: nil) } ?? accessibilityFrame }
 }
 extension ScreenBox {
     fileprivate func screen() -> [NSObject] {
@@ -181,7 +190,15 @@ extension Marked {
             return all
         case "one":
             // One element, with a smaller one for what moves in it.
-            let k = values[0] as! Kind, value = values[2] as? String, high: CGFloat = k == .progressIndicator ? 24 : 0
+            let k = values[0] as! Kind, value = values[2] as? String
+            func told() -> String { all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.joined(separator: ", ") }
+            // In a style of the app's nothing moves that is known of: all its words are in it.
+            if values.count > 3, values[3] as? String == "styled" {
+                let said = told()
+                for case let v as Voiced in all { v.more = AskedPart(frame: .zero) }
+                return [voice { $0.accessibilityLabel = said; $0.accessibilityValue = value; $0.more = AskedPart(k, all.count > 1 ? all : []) }]
+            }
+            let high: CGFloat = k == .progressIndicator ? 24 : 0
             let bar = all.first { ($0 as? Voiced)?.more?.symbol == "bar" }, r = bar?.accessibilityFrame ?? frame
             let inner = piece(k, value: value, at: k == .progressIndicator ? CGRect(x: r.minX, y: r.midY - high / 2, width: r.width, height: high) : r)
             let others = all.filter { $0 !== bar }
@@ -236,7 +253,7 @@ extension Marked {
             func part(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: frame.minX + x * k, y: frame.minY + y * k, width: w * k, height: h * k) }
             let at = switch n {
             case "chevron.forward": part(0.333, 1, 7, 12)
-            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - 0.667, y: frame.minY, width: frame.width + 0.667, height: frame.height)
+            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - (env.isTurned ? 0 : 0.667), y: frame.minY, width: frame.width + 0.667, height: frame.height)
             case "collapsed": part(2, 1, 7, 12)
             case "expanded": part(-1.5, 4.667, 12, 7)
             default: frame

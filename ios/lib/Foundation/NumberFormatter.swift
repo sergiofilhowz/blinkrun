@@ -145,6 +145,8 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open class func localizedString(from n: NSNumber, number style: Style) -> String { let f = NumberFormatter(); f.numberStyle = style; return f.string(from: n) ?? "" }
     open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
     open override func string(for v: Any?) -> String? { (v as? NSNumber ?? v.flatMap(boxed) as? NSNumber).flatMap(string(from:)) }
+    /// Measures have all the digits that tell a number from its neighbours, and not 15 at most.
+    var exact = false
     open func string(from n: NSNumber) -> String? {
         if silent { return writer.string(from: n) }
         var d = NumberDigits(n)
@@ -187,7 +189,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
                 d.round(keep: maximumSignificantDigits, how)
                 layout.fraction = max(0, minimumSignificantDigits - (d.isZero ? 1 : d.point))
             } else if numberStyle == .ordinal { d.round(fraction: 0, how)
-            } else { d.round(fraction: maximumFractionDigits, how); layout.fraction = minimumFractionDigits; if n.isReal { d.round(keep: 15, .halfEven) } }
+            } else { d.round(fraction: maximumFractionDigits, how); layout.fraction = minimumFractionDigits; if n.isReal, !exact { d.round(keep: 15, .halfEven) } }
             layout.mostWhole = said.most
             if layout.least == 0, d.point <= 0, d.digits.isEmpty && layout.fraction == 0 { layout.least = 1 }
             layout.put(d, &out)

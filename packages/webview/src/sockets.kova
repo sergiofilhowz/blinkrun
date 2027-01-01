@@ -25,13 +25,25 @@ fn (e: mut Engine)->open_socket(
     protocols: own List<String>,
 ) {
     let target: ?url::Url = url::Url.parse(address, null)
-    let it: ?View = e.views.get(view)
-    if target == null || it == null {
+    if target == null {
         e->deliver(view, web::IoEvent.SocketFailed{ id: id })
         return
     }
     if e.is_cut_off(target) {
         e->deliver(view, web::IoEvent.Failed{ id: id, text: "net::ERR_INTERNET_DISCONNECTED" })
+        return
+    }
+    let waits = Unsure.Socket{
+        view: view,
+        id: id,
+        address: address.clone(),
+        protocols: protocols.clone(),
+    }
+    if e->asks_trust(store, view, target, own waits) {
+        return
+    }
+    let it: ?View = e.views.get(view)
+    if it == null {
         return
     }
     if it.rules.len() > 0 {
@@ -59,6 +71,7 @@ fn (e: mut Engine)->open_socket(
     let wire: u64 = e.next_wire
     e.next_wire += 1
     request.id = wire
+    request.any_certificate = e.takes_any_certificate(store, target)
     let stop = std::Stop.new()
     let for_task: std::Stop = stop.after(0s)
     e.sockets->put(

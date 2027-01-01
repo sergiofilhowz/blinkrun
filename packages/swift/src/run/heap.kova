@@ -113,6 +113,12 @@ fn take_chunks(class: u64, count: u64) u64 {
     return kept(HEAP) + n * CHUNK
 }
 
+// From here on objects may take no more than so much. All that there is for them is set aside at
+// first, so the system's own limits don't see what of it is used.
+pub fn limit_heap(bytes: u64) {
+    set_kept(CHUNK_END, math::min(kept(CHUNK_END), kept(CHUNK_NEXT) + bytes / CHUNK))
+}
+
 // Memory from inside of the runtime
 pub fn get_block(bytes: u64) u64 {
     let class: u64 = class_for(bytes)
@@ -498,9 +504,13 @@ fn (b: mut Builder)->give_up(object: u32) {
     let bit: u32 = b.c->operate(code::Op.Shr, code::AS_64, weak, b.c->number(TIED), 0)
     b.c->branch_number(code::EQUAL, bit, 0, done, tied)
     b.c->put(tied)
+    // What is tied to it may know of it and end now: until then one more does, or both give it
+    // back.
+    b.c->store(code::AS_U32, object, i64(WEAK), b.c->add_number(weak, 1))
     let who: u32 = b.c->load(code::AS_64, b.c->number(i64(raw::here() + AT_ENDS)), 0)
     b->call_to(who, [object])
-    let left: u32 = b.c->load(code::AS_U32, object, i64(WEAK))
+    let left: u32 = b.c->add_number(b.c->load(code::AS_U32, object, i64(WEAK)), -1)
+    b.c->store(code::AS_U32, object, i64(WEAK), left)
     b.c->branch_number(code::EQUAL, left, 0, last, done)
     b.c->put(last)
     b->put_block(object)

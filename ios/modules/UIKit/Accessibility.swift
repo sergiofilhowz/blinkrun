@@ -18,19 +18,18 @@ final class Told {
     static func of(_ o: Any) -> Told? { objc_getAssociatedObject(o, key) as? Told }
     static func say(_ o: Any, _ f: (Told) -> Void) { let t = of(o) ?? Told(); f(t); objc_setAssociatedObject(o, key, t, .OBJC_ASSOCIATION_RETAIN) }
 }
-extension UIBarItem: UIAccessibilityIdentification { public var accessibilityIdentifier: String? { get { Told.of(self)?.name } set { Told.say(self) { $0.name = newValue } } } }
 extension UIMenuElement: UIAccessibilityIdentification { public var accessibilityIdentifier: String? { get { Told.of(self)?.name } set { Told.say(self) { $0.name = newValue } } } }
 extension UIAlertAction: UIAccessibilityIdentification { public var accessibilityIdentifier: String? { get { Told.of(self)?.name } set { Told.say(self) { $0.name = newValue } } } }
 
 /// What every object of an app answers to VoiceOver. Views and elements have these as their own, which a class may change.
 extension NSObjectProtocol {
     @MainActor private var heard: UIResponder? { self as? UIResponder }
-    @MainActor public var isAccessibilityElement: Bool { get { if let heard { return heard.isAccessibilityElement }; return Told.of(self)?.isRead ?? false } set { if let heard { heard.isAccessibilityElement = newValue } else { Told.say(self) { $0.isRead = newValue } } } }
-    @MainActor public var accessibilityLabel: String? { get { if let heard { return heard.accessibilityLabel }; return Told.of(self)?.label } set { if let heard { heard.accessibilityLabel = newValue } else { Told.say(self) { $0.label = newValue } } } }
-    @MainActor public var accessibilityHint: String? { get { if let heard { return heard.accessibilityHint }; return Told.of(self)?.hint } set { if let heard { heard.accessibilityHint = newValue } else { Told.say(self) { $0.hint = newValue } } } }
-    @MainActor public var accessibilityValue: String? { get { if let heard { return heard.accessibilityValue }; return Told.of(self)?.value } set { if let heard { heard.accessibilityValue = newValue } else { Told.say(self) { $0.value = newValue } } } }
+    @MainActor public var isAccessibilityElement: Bool { get { if let heard { return heard.isAccessibilityElement }; return Told.of(self)?.isRead ?? (self is UIBarButtonItem) } set { if let heard { heard.isAccessibilityElement = newValue } else { Told.say(self) { $0.isRead = newValue } } } }
+    @MainActor public var accessibilityLabel: String? { get { if let heard { return heard.accessibilityLabel }; if let i = self as? UIBarItem { return i.accessibilityLabel }; return Told.of(self)?.label } set { if let heard { heard.accessibilityLabel = newValue } else { Told.say(self) { $0.label = newValue } } } }
+    @MainActor public var accessibilityHint: String? { get { if let heard { return heard.accessibilityHint }; if let i = self as? UIBarItem { return i.accessibilityHint }; return Told.of(self)?.hint } set { if let heard { heard.accessibilityHint = newValue } else { Told.say(self) { $0.hint = newValue } } } }
+    @MainActor public var accessibilityValue: String? { get { if let heard { return heard.accessibilityValue }; if let i = self as? UIBarItem { return i.accessibilityValue }; return Told.of(self)?.value } set { if let heard { heard.accessibilityValue = newValue } else { Told.say(self) { $0.value = newValue } } } }
     @MainActor public var accessibilityIdentifier: String? { heard?.accessibilityIdentifier }
-    @MainActor public var accessibilityTraits: UIAccessibilityTraits { get { if let heard { return heard.accessibilityTraits }; return Told.of(self)?.traits ?? [] } set { if let heard { heard.accessibilityTraits = newValue } else { Told.say(self) { $0.traits = newValue } } } }
+    @MainActor public var accessibilityTraits: UIAccessibilityTraits { get { if let heard { return heard.accessibilityTraits }; return (Told.of(self)?.traits ?? []).union(self is UIBarButtonItem ? .button : []) } set { if let heard { heard.accessibilityTraits = newValue } else { Told.say(self) { $0.traits = newValue } } } }
     @MainActor public var accessibilityFrame: CGRect { get { heard?.accessibilityFrame ?? .zero } set { heard?.accessibilityFrame = newValue } }
     @MainActor public var accessibilityActivationPoint: CGPoint { get { heard?.accessibilityActivationPoint ?? .zero } set { heard?.accessibilityActivationPoint = newValue } }
     @MainActor public var accessibilityElements: [Any]? { get { heard?.accessibilityElements } set { heard?.accessibilityElements = newValue } }

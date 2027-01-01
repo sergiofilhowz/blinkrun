@@ -3,13 +3,14 @@ import SwiftUI
 // Which values an axis has marks for when nobody says: round numbers, and round times of a calendar.
 
 enum Ticks {
-    /// Steps are 1, 2 or 5 of a power of ten: the one that gives about as many as are wanted.
-    static func step(_ length: Double, about n: Int, least: Double = 0) -> Double {
-        let raw = length / Double(max(1, n))
-        guard raw > 0, raw.isFinite else { return 1 }
-        let power = pow(10, log10(raw).rounded(.down)), part = raw / power
-        let k: Double = part >= 50.0.squareRoot() ? 10 : part >= 10.0.squareRoot() ? 5 : part >= 2.0.squareRoot() ? 2 : 1
-        return max(least, k * power)
+    /// Steps are 1, 2 or 5 of a power of ten, or 25, 250 and so on: the one whose marks are nearest in number to those that are wanted, and of two the smaller.
+    static func step(_ a: Double, _ b: Double, about n: Int, least: Double = 0) -> Double {
+        let raw = (b - a) / Double(max(1, n))
+        guard raw > 0, raw.isFinite else { return max(1, least) }
+        let power = pow(10, log10(raw).rounded(.down))
+        func count(_ s: Double) -> Int { Int((b / s - 1e-9).rounded(.up) - (a / s + 1e-9).rounded(.down)) + 1 }
+        let all = [0.5, 1, 2, 2.5, 5, 10, 20].map { $0 * power }.filter { s in s >= least && (s >= 10 || abs(s / power - 2.5) > 0.01) }
+        return all.min { abs(count($0) - n) < abs(count($1) - n) } ?? least
     }
     /// The whole multiples of a step that lie from `a` to `b`, or around them.
     static func multiples(_ step: Double, _ a: Double, _ b: Double, outside: (Bool, Bool) = (false, false)) -> [Double] {
@@ -20,7 +21,7 @@ enum Ticks {
         let turned = step < 1 ? (1 / step).rounded() : 0
         return (0...Int(last - first)).map { let k = first + Double($0); return turned > 0 && abs(turned * step - 1) < 1e-9 ? k / turned : k * step }
     }
-    static func numbers(_ a: Double, _ b: Double, about n: Int, least: Double = 0, outside: Bool = false) -> [Double] { multiples(step(b - a, about: n, least: least), a, b, outside: (outside, outside)) }
+    static func numbers(_ a: Double, _ b: Double, about n: Int, least: Double = 0, outside: Bool = false) -> [Double] { multiples(step(a, b, about: n, least: least), a, b, outside: (outside, outside)) }
     /// How many bins so many values are put into.
     static func bins(_ n: Int) -> Int { max(1, Int((log2(Double(max(1, n))) + 1).rounded(.up))) }
 
@@ -33,9 +34,11 @@ enum Ticks {
     ].map { Pace(part: $0.0, count: $0.1, seconds: $0.2) }
     static func pace(_ length: Double, about n: Int) -> Pace {
         let want = length / Double(max(1, n))
-        if want >= 31_556_952 { let k = max(1, step(length / 31_556_952, about: n)); return Pace(part: .year, count: Int(k), seconds: k * 31_556_952) }
+        if want >= 31_556_952 { let k = max(1, step(0, length / 31_556_952, about: n)); return Pace(part: .year, count: Int(k), seconds: k * 31_556_952) }
         return paces.min { abs(log($0.seconds / want)) < abs(log($1.seconds / want)) }!
     }
+    /// The one of which so many go into a length, as nearly as can be.
+    static func pace(of length: Double, near n: Double) -> Pace { paces.min { abs(length / $0.seconds - n) < abs(length / $1.seconds - n) }! }
     static func moments(_ a: Date, _ b: Date, _ p: Pace, _ c: Calendar, outside: Bool = false) -> [Date] {
         guard var at = floor(a, p, c) else { return [a] }
         var out: [Date] = []

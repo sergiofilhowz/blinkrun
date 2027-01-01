@@ -54,6 +54,8 @@ pub enum WindowOrder {
 
 // Whoever sends a window somewhere, if not its own document.
 pub struct Sender {
+    // Its frame
+    pub frame: u32,
     pub origin: url::Origin,
     pub address: url::Url,
     pub base: url::Url,
@@ -208,6 +210,7 @@ fn (p: Page).sent_from_here(address: url::Url, how: own NavigationAsk) Navigatio
 
 fn (p: Page).as_sender() Sender {
     return Sender{
+        frame: p.frame,
         origin: p.origin.clone(),
         address: p.address.clone(),
         base: p.base.clone(),
