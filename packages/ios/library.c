@@ -956,6 +956,9 @@ static const uint8_t lib_Foundation_Markdown_swift[] = {
 static const uint8_t lib_Foundation_Measurement_swift[] = {
 #embed "../../ios/lib/Foundation/Measurement.swift"
 };
+static const uint8_t lib_Foundation_Messages_swift[] = {
+#embed "../../ios/lib/Foundation/Messages.swift"
+};
 static const uint8_t lib_Foundation_NSAttributedString_swift[] = {
 #embed "../../ios/lib/Foundation/NSAttributedString.swift"
 };
@@ -2369,6 +2372,7 @@ static const struct {
     {"lib/Foundation/LocaleText.swift", lib_Foundation_LocaleText_swift, sizeof lib_Foundation_LocaleText_swift},
     {"lib/Foundation/Markdown.swift", lib_Foundation_Markdown_swift, sizeof lib_Foundation_Markdown_swift},
     {"lib/Foundation/Measurement.swift", lib_Foundation_Measurement_swift, sizeof lib_Foundation_Measurement_swift},
+    {"lib/Foundation/Messages.swift", lib_Foundation_Messages_swift, sizeof lib_Foundation_Messages_swift},
     {"lib/Foundation/NSAttributedString.swift", lib_Foundation_NSAttributedString_swift, sizeof lib_Foundation_NSAttributedString_swift},
     {"lib/Foundation/NSString.swift", lib_Foundation_NSString_swift, sizeof lib_Foundation_NSString_swift},
     {"lib/Foundation/Notifications.swift", lib_Foundation_Notifications_swift, sizeof lib_Foundation_Notifications_swift},
