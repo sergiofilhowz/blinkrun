@@ -16,7 +16,7 @@ open nonisolated class NSStringDrawingContext: NSObject {
 extension NSAttributedString.Key {
     public nonisolated static let font = Self(rawValue: "NSFont"), foregroundColor = Self(rawValue: "NSColor"), backgroundColor = Self(rawValue: "NSBackgroundColor"), paragraphStyle = Self(rawValue: "NSParagraphStyle"), attachment = Self(rawValue: "NSAttachment"), link = Self(rawValue: "NSLink"), kern = Self(rawValue: "NSKern"), tracking = Self(rawValue: "CTTracking")
     public nonisolated static let ligature = Self(rawValue: "NSLigature"), strikethroughStyle = Self(rawValue: "NSStrikethrough"), underlineStyle = Self(rawValue: "NSUnderline"), strokeColor = Self(rawValue: "NSStrokeColor"), strokeWidth = Self(rawValue: "NSStrokeWidth"), shadow = Self(rawValue: "NSShadow"), underlineColor = Self(rawValue: "NSUnderlineColor"), strikethroughColor = Self(rawValue: "NSStrikethroughColor"), baselineOffset = Self(rawValue: "NSBaselineOffset"), obliqueness = Self(rawValue: "NSObliqueness"), writingDirection = Self(rawValue: "NSWritingDirection")
-    public nonisolated static let expansion = Self(rawValue: "NSExpansion"), textEffect = Self(rawValue: "NSTextEffect"), verticalGlyphForm = Self(rawValue: "CTVerticalForms"), textItemTag = Self(rawValue: "NSTextItemTag")
+    public nonisolated static let expansion = Self(rawValue: "NSExpansion"), textEffect = Self(rawValue: "NSTextEffect"), verticalGlyphForm = Self(rawValue: "CTVerticalForms"), textItemTag = Self(rawValue: "UITextItemTagAttribute")
     /// The font of letters that lean or are stretched by their attributes.
     nonisolated static func shaped(_ f: UIFont, _ a: [NSAttributedString.Key: Any]) -> UIFont {
         let lean = CoreGraphics.number(a[.obliqueness]) ?? 0, wide = CoreGraphics.number(a[.expansion]) ?? 0
@@ -157,6 +157,7 @@ open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @uncheck
 }
 public nonisolated final class NSShadow: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public var shadowOffset = CGSize.zero, shadowBlurRadius: CGFloat = 0, shadowColor: Any?
+    public override var description: String { func n(_ x: CGFloat) -> String { String(format: "%g", Double(x)) }; return "NSShadow {\(n(shadowOffset.width)), \(n(shadowOffset.height))} blur = \(n(shadowBlurRadius)) color = {\(shadowColor.map { "\($0)" } ?? "null")}" }
     public override init() { super.init() }
     public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { let s = NSShadow(); (s.shadowOffset, s.shadowBlurRadius, s.shadowColor) = (shadowOffset, shadowBlurRadius, shadowColor); return s }

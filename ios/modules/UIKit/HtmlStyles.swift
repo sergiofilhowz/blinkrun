@@ -7,14 +7,14 @@ import Foundation
 nonisolated struct HtmlLook {
     enum Space { case normal, pre, preLine, noWrap }
     enum High { case usual, points(CGFloat), times(CGFloat) }
-    enum Lift { case none, up, down }
+    enum Lift { case none, up, down, by(CGFloat) }
     /// What goes on into the elements in it.
     var families = ["Times New Roman"], size: CGFloat = 12, weight = 400, isItalic = false, color = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1), isUnder = false, isStruck = false
     var alignment = NSTextAlignment.natural, high = High.usual, kern: CGFloat = 0, indent: CGFloat = 0, space = Space.normal, transform = "none", isLeftward = false, hyphenates = false, mark = "disc"
     var shadow: (x: CGFloat, y: CGFloat, blur: CGFloat, color: CGColor)?, stroke: (width: CGFloat, color: CGColor?) = (0, nil), hasCapitals = false
     /// What is its own: how it stands among the others, its colour, and what it keeps free at its top, right, bottom and left.
     var display = "inline", ground: CGColor?, lift = Lift.none, margin: [CGFloat] = [0, 0, 0, 0], padding: [CGFloat] = [0, 0, 0, 0], width: CGFloat?, height: CGFloat?
-    var inherited: HtmlLook { var l = self; (l.display, l.ground, l.lift, l.margin, l.padding, l.width, l.height) = ("inline", nil, .none, [0, 0, 0, 0], [0, 0, 0, 0], nil, nil); return l }
+    var inherited: HtmlLook { var l = self; (l.display, l.margin, l.padding, l.width, l.height) = ("inline", [0, 0, 0, 0], [0, 0, 0, 0], nil, nil); return l }
 }
 
 nonisolated struct HtmlSheet {
@@ -121,7 +121,8 @@ nonisolated struct HtmlSheet {
         default: return nil
         }
     }
-    private static func color(_ s: String, _ now: CGColor) -> CGColor? { SVGReader.color(s, now) }
+    /// How much of a colour is seen is a byte too.
+    private static func color(_ s: String, _ now: CGColor) -> CGColor? { SVGReader.color(s, now).flatMap { c in c.alpha == 1 ? c : c.copy(alpha: (c.alpha * 255).rounded() / 255) } }
     private static func words(_ s: String) -> [String] {
         var out: [String] = [], own = "", deep = 0, quote: Character?
         for c in s {
@@ -136,7 +137,8 @@ nonisolated struct HtmlSheet {
         switch n.count { case 1: return [n[0], n[0], n[0], n[0]]; case 2: return [n[0], n[1], n[0], n[1]]; case 3: return [n[0], n[1], n[2], n[1]]; case 4: return n; default: return nil }
     }
     static let sizes: [String: CGFloat] = ["xx-small": 9, "x-small": 9, "small": 10, "medium": 12, "large": 14, "x-large": 18, "xx-large": 24]
-    private static func size(_ v: String, _ now: CGFloat) -> CGFloat? { sizes[v] ?? (v == "smaller" ? now / 1.2 : v == "larger" ? now * 1.2 : length(v, now, of: now, bare: true)) }
+    /// As large as another one, letters are never less than nine points.
+    private static func size(_ v: String, _ now: CGFloat) -> CGFloat? { sizes[v] ?? (v == "smaller" ? max(9, now / 1.2) : v == "larger" ? now * 1.2 : length(v, now, of: now, bare: true).map { v.hasSuffix("em") || v.hasSuffix("%") ? max(9, $0) : $0 }) }
     private static func weight(_ v: String, _ now: Int) -> Int? { v == "normal" ? 400 : v == "bold" ? 700 : v == "bolder" ? (now < 400 ? 400 : now < 600 ? 700 : 900) : v == "lighter" ? (now < 600 ? 100 : now < 800 ? 400 : 700) : Int(v) }
     private static func families(_ v: String) -> [String] { v.split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"'")) }.filter { !$0.isEmpty } }
     private static func high(_ v: String, _ em: CGFloat) -> HtmlLook.High? { v == "normal" ? .usual : Double(v).map { .times(CGFloat($0)) } ?? length(v, em, of: em).map { .points($0) } }
@@ -180,13 +182,14 @@ nonisolated struct HtmlSheet {
         case "line-height": if let h = high(v, l.size) { l.high = h }
         case "letter-spacing": l.kern = length(v, l.size) ?? 0
         case "text-indent": l.indent = length(v, l.size) ?? 0
+        case "text-align" where v == "match-parent": if l.alignment == .natural { l.alignment = l.isLeftward ? .right : .left }
         case "text-align": l.alignment = ["left": .left, "right": .right, "center": .center, "justify": .justified, "-webkit-center": .center, "start": .natural, "end": .right][v] ?? l.alignment
         case "text-decoration", "text-decoration-line", "-webkit-text-decoration":
             if v.contains("none") { (l.isUnder, l.isStruck) = (false, false) }
             if v.contains("underline") { l.isUnder = true }
             if v.contains("line-through") { l.isStruck = true }
         case "text-transform": l.transform = v
-        case "vertical-align": l.lift = v == "super" ? .up : v == "sub" ? .down : .none
+        case "vertical-align": l.lift = v == "super" ? .up : v == "sub" ? .down : length(v, l.size).map { .by($0) } ?? .none
         case "white-space": l.space = ["pre": .pre, "pre-wrap": .pre, "pre-line": .preLine, "nowrap": .noWrap][v] ?? .normal
         case "direction": l.isLeftward = v == "rtl"
         case "display": l.display = v
@@ -226,14 +229,16 @@ nonisolated struct HtmlSheet {
             ("script style title head meta link template noscript object audio video canvas iframe", "display: none"),
             ("p dl", "margin: 1em 0"), ("blockquote figure", "margin: 1em 40px"), ("ul ol menu dir", "margin: 1em 0; padding-left: 40px"), ("dd", "margin-left: 40px"), ("ol", "list-style-type: decimal"),
             ("h1", "font-size: 2em; margin: .67em 0"), ("h2", "font-size: 1.5em; margin: .83em 0"), ("h3", "font-size: 1.17em; margin: 1em 0"), ("h4", "margin: 1.33em 0"), ("h5", "font-size: .83em; margin: 1.67em 0"), ("h6", "font-size: .67em; margin: 2.33em 0"),
-            ("h1 h2 h3 h4 h5 h6 b strong th", "font-weight: bold"), ("th center", "text-align: center"), ("i em cite var dfn address", "font-style: italic"), ("code tt kbd samp pre", "font-family: monospace"), ("pre", "white-space: pre; margin: 1em 0"),
+            ("h1 h2 h3 h4 h5 h6 th", "font-weight: bold"), ("b strong", "font-weight: bolder"), ("li", "text-align: match-parent"), ("th center", "text-align: center"), ("i em cite var dfn address", "font-style: italic"), ("code tt kbd samp pre", "font-family: monospace"), ("pre", "white-space: pre; margin: 1em 0"),
             ("u ins", "text-decoration: underline"), ("s strike del", "text-decoration: line-through"), ("sub", "vertical-align: sub; font-size: smaller"), ("sup", "vertical-align: super; font-size: smaller"), ("small", "font-size: smaller"), ("big", "font-size: larger"),
-            ("mark", "background-color: yellow; color: black"), ("nobr", "white-space: nowrap"),
+            ("mark", "background-color: yellow; color: black"), ("nobr", "white-space: nowrap"), ("hr", "color: gray; margin: .5em 0"), ("button input select textarea", "font: 11px system-ui; background-color: #e9e9ea"), ("input textarea", "background-color: white"),
         ] { for n in names.split(separator: " ") { all[String(n), default: []] += says.split(separator: ";").map { let p = $0.split(separator: ":"); return (p[0].trimmingCharacters(in: .whitespaces), p[1].trimmingCharacters(in: .whitespaces)) } } }
         return all
     }()
     func look(of n: HtmlNode, in over: HtmlLook) -> HtmlLook {
         var l = over.inherited
+        // What a table has under it isn't under its words.
+        if over.display.hasPrefix("table") { l.ground = nil }
         let v = n.values, said = said(of: n)
         for (k, s) in Self.usual[n.name] ?? [] { Self.apply(k, s, &l, over: over) }
         if n.name == "a", v["href"] != nil { (l.color, l.isUnder) = (CGColor(srgbRed: 0, green: 0, blue: 238.0 / 255, alpha: 1), true) }
@@ -246,6 +251,7 @@ nonisolated struct HtmlSheet {
         if let c = v["bgcolor"] { Self.apply("background-color", c, &l, over: over) }
         if n.name == "body", let c = v["text"] { Self.apply("color", c, &l, over: over) }
         if n.name != "img", let a = v["align"] { Self.apply("text-align", a, &l, over: over) }
+        if n.name == "abbr" || n.name == "acronym", v["title"] != nil { l.isUnder = true }
         if let d = v["dir"] { l.isLeftward = d.lowercased() == "rtl" }
         if let t = v["type"], ["ol", "ul", "li"].contains(n.name) { l.mark = ["1": "decimal", "a": "lower-alpha", "A": "upper-alpha", "i": "lower-roman", "I": "upper-roman"][t] ?? t.lowercased() }
         if n.name == "ul", v["type"] == nil { var up = n.over, deep = 0; while let one = up { if one.name == "ul" || one.name == "ol" { deep += 1 }; up = one.over }; l.mark = ["disc", "circle", "square"][min(deep, 2)] }

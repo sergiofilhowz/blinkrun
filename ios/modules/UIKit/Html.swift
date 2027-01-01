@@ -20,7 +20,7 @@ nonisolated struct HtmlReader {
     private let u: [UnicodeScalar]
     private var i = 0, open: [HtmlNode]
     /// The sheets in it, one after the other.
-    private(set) var sheet = ""
+    private(set) var sheet = "", title = ""
     let root = HtmlNode("html"), body = HtmlNode("body")
     private static let empty: Set<String> = ["br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr", "param", "basefont", "frame"]
     private static let inline: Set<String> = ["b", "i", "u", "s", "a", "em", "strong", "small", "big", "font", "tt", "code", "strike", "nobr"]
@@ -78,6 +78,7 @@ nonisolated struct HtmlReader {
             let e = find("</" + n, from: i), s = text(i..<e)
             i = min(u.count, find(">", from: e) + 1)
             if n == "style" { sheet += s + "\n" }
+            if n == "title", title.isEmpty { title = Self.plain(s).trimmingCharacters(in: .whitespacesAndNewlines) }
             if n == "textarea" { let t = HtmlNode(n, v); t.add(HtmlNode(words: Self.plain(s))); top.add(t) }
             return
         default: break

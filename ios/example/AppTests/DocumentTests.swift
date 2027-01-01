@@ -8,14 +8,46 @@ final class DocumentTests: XCTestCase {
 
     func testAPageBecomesParagraphs() throws {
         let t = try html("<h1>Title</h1>\n<p>One <b>two</b>\n   <i>three</i> &amp; caf&eacute;<br>four</p>\n<ul><li>a</li><li>b</li></ul>")
-        XCTAssertEqual(t.string, "Title\nOne two three & café\u{2028}four\n\t•\ta\n\t•\tb\n")
+        XCTAssertEqual(t.string, "Title\nOne two three & café\u{2028}four\na\nb\n")
         XCTAssertEqual(font(t, at: "Title")?.pointSize, 24)
         XCTAssertEqual(font(t, at: "One")?.fontName, "TimesNewRomanPSMT")
         XCTAssertEqual(font(t, at: "two")?.fontName, "TimesNewRomanPS-BoldMT")
         XCTAssertEqual(font(t, at: "three")?.fontName, "TimesNewRomanPS-ItalicMT")
         let list = t.attribute(.paragraphStyle, at: t.length - 2, effectiveRange: nil) as? NSParagraphStyle
         XCTAssertEqual(list?.textLists.map(\.markerFormat), [.disc])
-        XCTAssertEqual(list?.headIndent, 36)
+        XCTAssertEqual([list?.headIndent, list?.paragraphSpacing], [0, 0])
+        XCTAssertEqual((t.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing, 16.078125)
+        XCTAssertEqual((t.attribute(.paragraphStyle, at: 7, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing, 12)
+    }
+    /// As a simulator says.
+    func testWhatIsEmptyAndWhatIsBrokenOnAPage() throws {
+        for (page, text) in [("One<br>Two<br/>", "One\nTwo\n"), ("a</p>b", "a\n\nb"), ("<p></p><p>x</p>", "\nx\n"), ("<p>x<br></p><p>y</p>", "x\u{2028}\ny\n"), ("  <p> x </p>  <p> y </p> ", "x \ny \n"), ("before<hr>after", "before\n\nafter"), ("<q>quote</q>", "\u{201C}quote\u{201D}"), ("<img src=\"none.png\" width=\"20\">after", "after")] {
+            XCTAssertEqual(try html(page).string, text, page)
+        }
+        let t = try html("x<sub>2</sub> <a href=\"https://example.com\">l</a> <span style=\"color: rgba(255, 0, 0, 0.5); letter-spacing: 3px\">c</span>")
+        XCTAssertEqual(t.attribute(.init("NSSuperScript"), at: 1, effectiveRange: nil) as? Int, -1)
+        XCTAssertEqual(font(t, at: "2")?.pointSize, 10)
+        XCTAssertEqual((t.attribute(.link, at: 3, effectiveRange: nil) as? URL)?.absoluteString, "https://example.com/")
+        XCTAssertEqual(t.attribute(.kern, at: 5, effectiveRange: nil) as? Double, 0)
+        XCTAssertEqual((t.attribute(.foregroundColor, at: 5, effectiveRange: nil) as? UIColor)?.cgColor.alpha ?? 0, 128.0 / 255, accuracy: 1e-6)
+        // Words after a list that is the first thing in an element are of that list too.
+        XCTAssertEqual((try html("<ul><li>One</li></ul>after").attribute(.paragraphStyle, at: 5, effectiveRange: nil) as? NSParagraphStyle)?.textLists.count, 1)
+        XCTAssertEqual((try html("before<ul><li>One</li></ul>after").attribute(.paragraphStyle, at: 12, effectiveRange: nil) as? NSParagraphStyle)?.textLists.count, 0)
+    }
+    /// Only what was said is there, and a list is kept with what numbers it.
+    func testRichTextSaysNoMoreThanWasSaid() throws {
+        func rtf(_ s: String) throws -> NSAttributedString { try NSAttributedString(data: Data(s.utf8), options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil) }
+        XCTAssertTrue(try rtf("{\\rtf1 plain}").attributes(at: 0, effectiveRange: nil).isEmpty)
+        let p = try rtf("{\\rtf1\\ansi\\pard\\qj\\li720\\ri360\\fi-360\\sl480\\slmult1 both}").attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual([p?.headIndent, p?.firstLineHeadIndent, p?.tailIndent, p?.lineHeightMultiple, p?.defaultTabInterval], [36, 18, 414, 2, 36])
+        for (s, code) in [("not rtf", CocoaError.Code.fileReadUnknown), ("{\\rtf1 open", .fileReadCorruptFile)] { XCTAssertThrowsError(try rtf(s)) { XCTAssertEqual(($0 as? CocoaError)?.code, code) } }
+        let style = NSMutableParagraphStyle()
+        style.textLists = [NSTextList(markerFormat: .decimal, options: 0)]
+        let t = NSAttributedString(string: "One\nTwo\n", attributes: [.font: UIFont(name: "Helvetica", size: 12)!, .paragraphStyle: style]), d = try t.data(from: NSRange(location: 0, length: t.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+        XCTAssertTrue(String(decoding: d, as: UTF8.self).contains("{\\listtext\t1\t}One\\\n{\\listtext\t2\t}Two\\\n}"))
+        let back = try rtf(String(decoding: d, as: UTF8.self))
+        XCTAssertEqual(back.string, t.string)
+        XCTAssertEqual((back.attribute(.paragraphStyle, at: 5, effectiveRange: nil) as? NSParagraphStyle)?.textLists.map(\.markerFormat), [.decimal])
     }
 
     func testSheetsSayHowItLooks() throws {
