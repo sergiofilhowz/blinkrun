@@ -58,11 +58,9 @@ extension Date {
         }
         public func format(_ d: Date) -> String { let s = pattern.text(d, used, locale); return capitalizationContext == .beginningOfSentence ? capitalizationContext.apply(s) : s }
         public var parseStrategy: Self { self }
-        public func parse(_ s: String) throws -> Date {
-            var end = 0
-            guard let d = pattern.read(s, used, locale, lenient: true, year: 1970, end: &end) else { throw unformatted(s, format(.now)) }
-            return d
-        }
+        public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s) else { throw unformatted(s, format(.now)) }; return d }
+        /// The date that a text starts with, and how many bytes it is.
+        func start(_ s: String) -> (end: Int, value: Date)? { var end = 0; return pattern.read(s, used, locale, lenient: true, year: 1970, end: &end).map { (end, $0) } }
     }
 }
 extension Date.FormatStyle {
@@ -228,12 +226,17 @@ extension Date {
         public var locale: Locale?, timeZone: TimeZone, calendar: Calendar, isLenient: Bool, twoDigitStartDate: Date
         public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar = Calendar(identifier: .gregorian), isLenient: Bool = true, twoDigitStartDate: Date = Date(timeIntervalSince1970: 0)) { (self.format, self.locale, self.timeZone, self.calendar, self.isLenient, self.twoDigitStartDate) = (format.said, locale, timeZone, calendar, isLenient, twoDigitStartDate) }
         public func parse(_ s: String) throws -> Date {
-            var c = calendar, end = 0
-            c.timeZone = timeZone
-            guard let d = DatePattern.held(format).read(s, c, locale ?? Locale(identifier: ""), lenient: isLenient, century: twoDigitStartDate, end: &end), end == s.utf8.count else {
+            guard let (end, d) = start(s), end == s.utf8.count else {
+                var c = calendar
+                c.timeZone = timeZone
                 throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the preferred format of the locale, such as \(DatePattern.held(format).text(.now, c, locale ?? Locale(identifier: "")))."])
             }
             return d
+        }
+        func start(_ s: String) -> (end: Int, value: Date)? {
+            var c = calendar, end = 0
+            c.timeZone = timeZone
+            return DatePattern.held(format).read(s, c, locale ?? Locale(identifier: ""), lenient: isLenient, century: twoDigitStartDate, end: &end).map { (end, $0) }
         }
     }
 }
@@ -284,7 +287,8 @@ extension Date {
         }
         public func format(_ d: Date) -> String { ISO8601DateFormatter.text(d, timeZone, options, strict: true) }
         public var parseStrategy: Self { self }
-        public func parse(_ s: String) throws -> Date { var r = ISOReader(Array(s.utf8), options, timeZone, strict: true); guard let d = r.date() else { throw unformatted(s, format(.now)) }; return d }
+        public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s) else { throw unformatted(s, format(.now)) }; return d }
+        func start(_ s: String) -> (end: Int, value: Date)? { var r = ISOReader(Array(s.utf8), options, timeZone, strict: true); return r.date().map { (r.i, $0) } }
     }
     /// `Tue, 15 Nov 1994 08:12:31 GMT`
     public struct HTTPFormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
@@ -293,7 +297,8 @@ extension Date {
         private var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .gmt; return c }
         public func format(_ d: Date) -> String { HTTPFormatStyle.pattern.text(d, calendar, Locale(identifier: "en_US_POSIX")) }
         public var parseStrategy: Self { self }
-        public func parse(_ s: String) throws -> Date { guard let d = HTTPFormatStyle.pattern.read(s, calendar, Locale(identifier: "en_US_POSIX")) else { throw unformatted(s, format(.now)) }; return d }
+        public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s) else { throw unformatted(s, format(.now)) }; return d }
+        func start(_ s: String) -> (end: Int, value: Date)? { var end = 0; return HTTPFormatStyle.pattern.read(s, calendar, Locale(identifier: "en_US_POSIX"), end: &end).map { (end, $0) } }
     }
 }
 extension FormatStyle where Self == Date.ISO8601FormatStyle {
