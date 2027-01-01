@@ -1334,8 +1334,35 @@ static const uint8_t modules_CoreGraphics_Corners_swift[] = {
 static const uint8_t modules_CoreGraphics_DisplayList_swift[] = {
 #embed "../../ios/modules/CoreGraphics/DisplayList.swift"
 };
+static const uint8_t modules_CoreGraphics_Fax_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Fax.swift"
+};
 static const uint8_t modules_CoreGraphics_Image_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Image.swift"
+};
+static const uint8_t modules_CoreGraphics_OldFont_swift[] = {
+#embed "../../ios/modules/CoreGraphics/OldFont.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFColor_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFColor.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFDrawing_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFDrawing.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFFile_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFFile.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFFont_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFFont.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFKey_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFKey.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFNames_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFNames.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFPicture_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFPicture.swift"
 };
 static const uint8_t modules_CoreGraphics_Painter_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Painter.swift"
@@ -1345,6 +1372,9 @@ static const uint8_t modules_CoreGraphics_Path_swift[] = {
 };
 static const uint8_t modules_CoreGraphics_Regions_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Regions.swift"
+};
+static const uint8_t modules_CoreGraphics_Shading_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Shading.swift"
 };
 static const uint8_t modules_CoreMedia_CoreMedia_swift[] = {
 #embed "../../ios/modules/CoreMedia/CoreMedia.swift"
@@ -2453,10 +2483,20 @@ static const struct {
     {"modules/CoreGraphics/Context.swift", modules_CoreGraphics_Context_swift, sizeof modules_CoreGraphics_Context_swift},
     {"modules/CoreGraphics/Corners.swift", modules_CoreGraphics_Corners_swift, sizeof modules_CoreGraphics_Corners_swift},
     {"modules/CoreGraphics/DisplayList.swift", modules_CoreGraphics_DisplayList_swift, sizeof modules_CoreGraphics_DisplayList_swift},
+    {"modules/CoreGraphics/Fax.swift", modules_CoreGraphics_Fax_swift, sizeof modules_CoreGraphics_Fax_swift},
     {"modules/CoreGraphics/Image.swift", modules_CoreGraphics_Image_swift, sizeof modules_CoreGraphics_Image_swift},
+    {"modules/CoreGraphics/OldFont.swift", modules_CoreGraphics_OldFont_swift, sizeof modules_CoreGraphics_OldFont_swift},
+    {"modules/CoreGraphics/PDFColor.swift", modules_CoreGraphics_PDFColor_swift, sizeof modules_CoreGraphics_PDFColor_swift},
+    {"modules/CoreGraphics/PDFDrawing.swift", modules_CoreGraphics_PDFDrawing_swift, sizeof modules_CoreGraphics_PDFDrawing_swift},
+    {"modules/CoreGraphics/PDFFile.swift", modules_CoreGraphics_PDFFile_swift, sizeof modules_CoreGraphics_PDFFile_swift},
+    {"modules/CoreGraphics/PDFFont.swift", modules_CoreGraphics_PDFFont_swift, sizeof modules_CoreGraphics_PDFFont_swift},
+    {"modules/CoreGraphics/PDFKey.swift", modules_CoreGraphics_PDFKey_swift, sizeof modules_CoreGraphics_PDFKey_swift},
+    {"modules/CoreGraphics/PDFNames.swift", modules_CoreGraphics_PDFNames_swift, sizeof modules_CoreGraphics_PDFNames_swift},
+    {"modules/CoreGraphics/PDFPicture.swift", modules_CoreGraphics_PDFPicture_swift, sizeof modules_CoreGraphics_PDFPicture_swift},
     {"modules/CoreGraphics/Painter.swift", modules_CoreGraphics_Painter_swift, sizeof modules_CoreGraphics_Painter_swift},
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
+    {"modules/CoreGraphics/Shading.swift", modules_CoreGraphics_Shading_swift, sizeof modules_CoreGraphics_Shading_swift},
     {"modules/CoreMedia/CoreMedia.swift", modules_CoreMedia_CoreMedia_swift, sizeof modules_CoreMedia_CoreMedia_swift},
     {"modules/CoreText/Breaks.swift", modules_CoreText_Breaks_swift, sizeof modules_CoreText_Breaks_swift},
     {"modules/CoreText/CoreText.swift", modules_CoreText_CoreText_swift, sizeof modules_CoreText_CoreText_swift},
