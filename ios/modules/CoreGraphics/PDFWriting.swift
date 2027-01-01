@@ -4,7 +4,7 @@ import Foundation
 // comes as the same lists that are painted on the screen; what they say that PDF has no words for becomes a picture there.
 
 /// The bytes of a file as it grows: its things one after the other, and where each begins.
-public final class PDFOutput {
+@_spi(Modules) public final class PDFOutput {
     private var bytes = Array("%PDF-1.3\n%".utf8) + [0xC4, 0xE5, 0xF2, 0xE5, 0xEB, 0xA7, 0xF3, 0xA0, 0xD0, 0xC4, 0xC6, 10], places: [Int] = [], copies: [String: Int] = [:]
     public init() {}
     /// The number of a thing that comes later.
@@ -66,25 +66,27 @@ public final class PDFOutput {
         for (k, v) in d.all.sorted(by: { ($0.key == "Type" ? "" : $0.key) < ($1.key == "Type" ? "" : $1.key) }) { Self.say(name: k, &bytes); bytes.append(32); write(v); bytes.append(32) }
         bytes += [62, 62]
     }
-    /// A thing of another file, with all that it leads to. `but` has those that are somewhere here already, by their numbers there.
-    public func copy(_ t: PDFThing, from f: PDFFile, but: (Int) -> Int? = { _ in nil }) -> PDFThing {
+    /// Something of another file has this number here: whoever calls writes it, and what refers to it there does so here. 0 is for what is left out.
+    public func keep(_ n: Int, of f: PDFFile, as own: Int) { copies[key(n, f)] = own }
+    private func key(_ n: Int, _ f: PDFFile) -> String { "\(ObjectIdentifier(f).hashValue) \(n)" }
+    /// A thing of another file, with all that it leads to.
+    public func copy(_ t: PDFThing, from f: PDFFile) -> PDFThing {
         switch t {
         case .ref(let n, _):
-            if let there = but(n) { return .ref(there, 0) }
-            let key = "\(ObjectIdentifier(f).hashValue) \(n)"
-            if let c = copies[key] { return .ref(c, 0) }
+            let key = key(n, f)
+            if let c = copies[key] { return c == 0 ? .null : .ref(c, 0) }
             guard let real = f.real(t) else { return .null }
             let c = number()
             copies[key] = c
-            if case .stream(let s) = real { _ = put(.stream(PDFStream(PDFDict(copy(s.dict, from: f, but: but)), bytes: s.packed)), as: c) } else { _ = put(copy(real, from: f, but: but), as: c) }
+            if case .stream(let s) = real { _ = put(.stream(PDFStream(PDFDict(copy(s.dict, from: f)), bytes: s.packed)), as: c) } else { _ = put(copy(real, from: f), as: c) }
             return .ref(c, 0)
-        case .list(let l): return .list(PDFList(l.items.map { copy($0, from: f, but: but) }))
-        case .dict(let d): return .dict(PDFDict(copy(d, from: f, but: but)))
-        case .stream(let s): return put(.stream(PDFStream(PDFDict(copy(s.dict, from: f, but: but)), bytes: s.packed)))
+        case .list(let l): return .list(PDFList(l.items.map { copy($0, from: f) }))
+        case .dict(let d): return .dict(PDFDict(copy(d, from: f)))
+        case .stream(let s): return put(.stream(PDFStream(PDFDict(copy(s.dict, from: f)), bytes: s.packed)))
         default: return t
         }
     }
-    public func copy(_ d: PDFDict, from f: PDFFile, but: (Int) -> Int? = { _ in nil }) -> [String: PDFThing] { d.all.mapValues { copy($0, from: f, but: but) } }
+    public func copy(_ d: PDFDict, from f: PDFFile) -> [String: PDFThing] { d.all.mapValues { copy($0, from: f) } }
     public func end(root: PDFThing, info: PDFThing?) -> Data {
         let at = bytes.count
         var table = Array("xref\n0 \(places.count + 1)\n0000000000 65535 f \n".utf8)

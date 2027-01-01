@@ -3,14 +3,14 @@ import Foundation
 // What a page of PDF says, drawn into a context. The same walk tells where the letters are, for who searches or selects them.
 
 /// A letter on a page: what it says, and the corners of the room it has, in the space that the walk began with.
-public struct PDFLetter {
+@_spi(Modules) public struct PDFLetter {
     public var text: String, font: PDFFont, size: CGFloat
     /// From the letter's own space, where its foot is at 0 and it is so wide, to the page.
     public var way: CGAffineTransform, wide: CGFloat
     public var box: CGRect { CGRect(x: 0, y: font.descent / 1000 * size, width: wide, height: (font.ascent - font.descent) / 1000 * size).applying(way) }
 }
 
-public final class PDFDrawer {
+@_spi(Modules) public final class PDFDrawer {
     /// What a page keeps of its own beside what the context does.
     private struct State {
         var fill = PDFSpace.gray, stroke = PDFSpace.gray, fillAlpha: CGFloat = 1, strokeAlpha: CGFloat = 1, blend = CGBlendMode.normal

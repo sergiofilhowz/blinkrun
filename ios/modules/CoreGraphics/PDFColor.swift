@@ -3,7 +3,7 @@ import Foundation
 // What a file of PDF says of colours: functions of numbers, the spaces that colours are counted in, and profiles of those.
 
 /// Numbers out of numbers, as the function in a file says.
-public final class PDFFunction {
+@_spi(Modules) public final class PDFFunction {
     private enum Word { case number(CGFloat), does(String), block([Word]) }
     private enum Kind { case same, sampled([Int], [CGFloat], [CGFloat], [CGFloat], Int), power([CGFloat], [CGFloat], CGFloat), stitched([PDFFunction], [CGFloat], [CGFloat]), code([Word]), many([PDFFunction]) }
     private let kind: Kind, domain: [CGFloat], range: [CGFloat]
@@ -185,7 +185,7 @@ struct PDFBits {
 }
 
 /// What the numbers of a colour mean.
-public indirect enum PDFSpace {
+@_spi(Modules) public indirect enum PDFSpace {
     case gray, rgb, cmyk, calGray([CGFloat], CGFloat), calRGB([CGFloat], [CGFloat], [CGFloat]), lab([CGFloat], [CGFloat]), icc(ICCProfile, PDFSpace), indexed(PDFSpace, Int, [UInt8]), tint(Int, PDFSpace, PDFFunction, [String]), pattern(PDFSpace?)
 
     public static func read(_ t: PDFThing?, _ has: PDFDict?, deep: Int = 0) -> PDFSpace? {

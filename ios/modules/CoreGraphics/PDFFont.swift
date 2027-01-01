@@ -104,10 +104,11 @@ final class PDFMap {
     }
 }
 
-public final class PDFFont {
+@_spi(Modules) public final class PDFFont {
     /// One code of a text.
     struct Sign { var code: Int, count: Int, glyph: CGGlyph?, text: String?, wide: CGFloat; var down: (CGFloat, CGFloat, CGFloat)? }
-    let dict: PDFDict, name: String
+    let dict: PDFDict
+    public let name: String
     private var parts: PDFDict, map: PDFMap?, letters: PDFMap?, wide: [Int: CGFloat] = [:], usual: CGFloat = 0, downs: [Int: (CGFloat, CGFloat, CGFloat)] = [:], usualDown: (CGFloat, CGFloat) = (880, -1000)
     private var names: [Int: String] = [:], glyphs: [Int: CGGlyph] = [:], known: [Int: Sign] = [:], toGlyph: [UInt8]?
     /// The font to draw with, if it is in the file; else one that stands in, whose glyphs are letters.

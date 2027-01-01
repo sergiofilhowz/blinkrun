@@ -1397,8 +1397,29 @@ static const uint8_t modules_Network_TLS_swift[] = {
 static const uint8_t modules_Network_WebSocket_swift[] = {
 #embed "../../ios/modules/Network/WebSocket.swift"
 };
-static const uint8_t modules_PDFKit_PDFKit_swift[] = {
-#embed "../../ios/modules/PDFKit/PDFKit.swift"
+static const uint8_t modules_PDFKit_Annotation_swift[] = {
+#embed "../../ios/modules/PDFKit/Annotation.swift"
+};
+static const uint8_t modules_PDFKit_Document_swift[] = {
+#embed "../../ios/modules/PDFKit/Document.swift"
+};
+static const uint8_t modules_PDFKit_Outline_swift[] = {
+#embed "../../ios/modules/PDFKit/Outline.swift"
+};
+static const uint8_t modules_PDFKit_Page_swift[] = {
+#embed "../../ios/modules/PDFKit/Page.swift"
+};
+static const uint8_t modules_PDFKit_Selection_swift[] = {
+#embed "../../ios/modules/PDFKit/Selection.swift"
+};
+static const uint8_t modules_PDFKit_View_swift[] = {
+#embed "../../ios/modules/PDFKit/View.swift"
+};
+static const uint8_t modules_PDFKit_Words_swift[] = {
+#embed "../../ios/modules/PDFKit/Words.swift"
+};
+static const uint8_t modules_PDFKit_Writing_swift[] = {
+#embed "../../ios/modules/PDFKit/Writing.swift"
 };
 static const uint8_t modules_PhotosUI_Library_swift[] = {
 #embed "../../ios/modules/PhotosUI/Library.swift"
@@ -2393,7 +2414,14 @@ static const struct {
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift},
-    {"modules/PDFKit/PDFKit.swift", modules_PDFKit_PDFKit_swift, sizeof modules_PDFKit_PDFKit_swift},
+    {"modules/PDFKit/Annotation.swift", modules_PDFKit_Annotation_swift, sizeof modules_PDFKit_Annotation_swift},
+    {"modules/PDFKit/Document.swift", modules_PDFKit_Document_swift, sizeof modules_PDFKit_Document_swift},
+    {"modules/PDFKit/Outline.swift", modules_PDFKit_Outline_swift, sizeof modules_PDFKit_Outline_swift},
+    {"modules/PDFKit/Page.swift", modules_PDFKit_Page_swift, sizeof modules_PDFKit_Page_swift},
+    {"modules/PDFKit/Selection.swift", modules_PDFKit_Selection_swift, sizeof modules_PDFKit_Selection_swift},
+    {"modules/PDFKit/View.swift", modules_PDFKit_View_swift, sizeof modules_PDFKit_View_swift},
+    {"modules/PDFKit/Words.swift", modules_PDFKit_Words_swift, sizeof modules_PDFKit_Words_swift},
+    {"modules/PDFKit/Writing.swift", modules_PDFKit_Writing_swift, sizeof modules_PDFKit_Writing_swift},
     {"modules/PhotosUI/Library.swift", modules_PhotosUI_Library_swift, sizeof modules_PhotosUI_Library_swift},
     {"modules/PhotosUI/PhotosUI.swift", modules_PhotosUI_PhotosUI_swift, sizeof modules_PhotosUI_PhotosUI_swift},
     {"modules/QuartzCore/Animations.swift", modules_QuartzCore_Animations_swift, sizeof modules_QuartzCore_Animations_swift},

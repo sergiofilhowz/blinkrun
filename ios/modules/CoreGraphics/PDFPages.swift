@@ -32,14 +32,16 @@ public nonisolated let kCGPDFContextOutputIntent = "kCGPDFContextOutputIntent" a
 
 /// The file that a context makes, page by page.
 final class PDFPages {
-    private let out = PDFOutput(), to: CGDataConsumer, usual: CGRect, root: Int, tree: Int, teller: PDFTeller.Kept, info: [String: PDFThing]
+    private let out: PDFOutput, to: CGDataConsumer?, usual: CGRect, teller: PDFTeller.Kept, info: [String: PDFThing]
     private var pages: [PDFThing] = [], sizes: [String: CGRect] = [:], notes: [PDFThing] = [], places: [String: PDFThing] = [:], about: Data?
     private(set) var isOpen = false, isOver = false
     /// What can be seen of the page that is open, or of those that say nothing else.
     var box: CGRect { sizes["MediaBox"] ?? usual }
-    init(_ c: CGDataConsumer, _ b: CGRect, _ said: [String: Any]) {
-        (to, usual, teller) = (c, b.standardized, PDFTeller.Kept())
-        (root, tree) = (out.number(), out.number())
+    private lazy var root = out.number(), tree = out.number()
+    /// Without somebody who takes it, it is a part of what another puts together.
+    init(_ c: CGDataConsumer?, _ b: CGRect, _ said: [String: Any], into o: PDFOutput = PDFOutput()) {
+        (out, to, usual, teller) = (o, c, b.standardized, PDFTeller.Kept())
+        guard c != nil else { info = [:]; return }
         for k in ["kCGPDFContextUserPassword", "kCGPDFContextOwnerPassword"] { if said[k] != nil { unready("a PDF with a password") } }
         var all: [String: PDFThing] = [:]
         let now = PDFFile.date(Date())
@@ -77,7 +79,7 @@ final class PDFPages {
     func place(_ n: String, _ p: CGPoint) { places[n] = .list(PDFList([.ref(here, 0), .name("XYZ"), .real(p.x), .real(p.y), .null])) }
     func says(_ d: Data) { about = d }
     func finish() {
-        guard !isOver else { return }
+        guard !isOver, let to else { return }
         isOver = true
         let t = PDFTeller(out, seen: box, high: 0)
         t.kept = teller
@@ -89,6 +91,28 @@ final class PDFPages {
         out.put(.dict(PDFDict(top)), as: root)
         to.put([UInt8](out.end(root: .ref(root, 0), info: out.put(.dict(PDFDict(info))))))
         to.finish()
+    }
+}
+/// A file that somebody puts together of pages from others and of drawings.
+@_spi(Modules) public final class PDFBinder {
+    public let out = PDFOutput()
+    private let kept = PDFTeller.Kept()
+    public init() {}
+    /// What somebody draws in a room, as a page or a form says it, and what that needs.
+    public func drawing(_ box: CGRect, _ body: (CGContext) -> Void) -> (text: [UInt8], needs: PDFThing) {
+        let p = PDFPages(nil, box, [:], into: out), c = CGContext(pages: p, high: Int(box.maxY.rounded(.up))), l = DisplayList()
+        c.beginPDFPage(nil)
+        body(c)
+        c.write(into: l)
+        let t = PDFTeller(out, seen: box, high: CGFloat(c.height))
+        t.kept = kept
+        return t.page(l)
+    }
+    public func end(root: PDFThing, info: PDFThing?) -> Data {
+        let t = PDFTeller(out, seen: .zero, high: 0)
+        t.kept = kept
+        t.end()
+        return out.end(root: root, info: info)
     }
 }
 extension CGContext {
