@@ -30,6 +30,11 @@ public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t == CATransfo
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let layerMinXMinYCorner = Self(rawValue: 1), layerMaxXMinYCorner = Self(rawValue: 2), layerMinXMaxYCorner = Self(rawValue: 4), layerMaxXMaxYCorner = Self(rawValue: 8)
 }
+@_foreign public struct CAEdgeAntialiasingMask: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let layerLeftEdge = Self(rawValue: 1), layerRightEdge = Self(rawValue: 2), layerBottomEdge = Self(rawValue: 4), layerTopEdge = Self(rawValue: 8)
+}
 
 public protocol CAAction {
     func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?)
@@ -158,7 +163,7 @@ extension CALayerDelegate {
     // MARK: Look
     open var opacity: Float = 1 { didSet { if opacity != oldValue { turned("opacity", oldValue) } } }
     open var isHidden = false { didSet { if isHidden != oldValue { turned("hidden", oldValue) } } }
-    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false
+    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false, edgeAntialiasingMask: CAEdgeAntialiasingMask = [.layerLeftEdge, .layerRightEdge, .layerBottomEdge, .layerTopEdge]
     /// A radius of its own for each corner, from the top left clockwise, for the system's own plates.
     @_spi(Modules) public var corners: [CGFloat]?
     open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { turned("backgroundColor", oldValue) } } }
@@ -225,6 +230,20 @@ extension CALayerDelegate {
         MainActor.assumeIsolated { delegate?.paint(self, into: list, scale: scale) }
     }
 
+    /// Writes what is in it, from the back to the front.
+    func writeLayers(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
+        let all = (sublayers ?? []).filter { !$0.isWrittenAbove }.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
+        var turn: CATransform3D? = sublayerTransform == CATransform3DIdentity ? nil : around(sublayerTransform)
+        if let under { turn = turn?.then(under) ?? under }
+        for (_, one) in all { one.write(into: list, scale: scale, under: turn) }
+    }
+    /// What is in it isn't flattened into its plane, and it has no look of its own.
+    var spreads: Bool { false }
+    /// How what is in it is turned each time that it is there.
+    var copies: [CATransform3D] { [CATransform3DIdentity] }
+    /// The time for what is in it.
+    func below(_ t: CFTimeInterval) -> CFTimeInterval { clock(t) }
+
     open func setNeedsLayout() { layout_ = true; Frame.ask() }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
@@ -254,7 +273,7 @@ extension CALayerDelegate {
     open var speed: Float = 1 { didSet { if speed != oldValue { watchAll() } } }
     open var timeOffset: CFTimeInterval = 0 { didSet { if timeOffset != oldValue { watchAll() } } }
     open var beginTime: CFTimeInterval = 0 { didSet { if beginTime != oldValue { watchAll() } } }
-    open var duration: CFTimeInterval = 0, repeatCount: Float = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+    open var duration: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
 
     open func add(_ animation: CAAnimation, forKey key: String?) {
         let own = animation.copied()

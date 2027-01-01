@@ -54,15 +54,20 @@ extension CALayer {
         func of(_ c: CACornerMask) -> CGFloat { maskedCorners.contains(c) ? k : 0 }
         return .rounded(r, [of(.layerMinXMinYCorner), of(.layerMaxXMinYCorner), of(.layerMaxXMaxYCorner), of(.layerMinXMaxYCorner)], smooth: cornerCurve == .continuous)
     }
+    /// Edges that lie askew show their steps, unless the layer is asked to smooth them; round corners are smooth in any case.
+    var isSmooth: Bool { allowsEdgeAntialiasing && !edgeAntialiasingMask.isEmpty || corners != nil || cornerRadius > 0 }
     /// From its own space to its superlayer's, depth and all.
-    private var toSuper3D: CATransform3D {
+    var toSuper3D: CATransform3D {
         CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
     }
     /// The part of its own space that it and those in it may draw on.
     private var reach: CGRect {
         var r = bounds
         if shadowOpacity > 0 { r = r.union((shadowPath?.boundingBoxOfPath ?? bounds).offsetBy(dx: shadowOffset.width, dy: shadowOffset.height).insetBy(dx: -3 * shadowRadius, dy: -3 * shadowRadius)) }
-        if !masksToBounds { for one in sublayers ?? [] where !one.isHidden { r = r.union(one.reach.applying(one.toSuper)) } }
+        if !masksToBounds {
+            let turns = copies.map { around($0).flat }
+            for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.reach.applying(one.toSuper).applying(t)) } }
+        }
         return r
     }
 
@@ -94,13 +99,14 @@ extension CALayer {
         guard !isHidden, !away, opacity > 0 else { return }
         var place = toSuper3D
         if let under { place = place.then(under) }
+        if spreads { return writeLayers(into: list, scale: scale, under: place) }
         if place.isFlat {
             list.save()
             list.transform(place.flat)
         } else {
             // Turned away from who looks at it.
             if !isDoubleSided { let m = place.onPlane; if (m[0] * m[4] - m[1] * m[3]) * m[8] < 0 { return } }
-            list.turned(reach, place.onPlane)
+            list.turned(reach, place.onPlane, smooth: isSmooth)
         }
         writeOwn(into: list, scale: scale)
         list.restore()
@@ -110,11 +116,11 @@ extension CALayer {
         displayIfNeeded()
         var ends = 0
         if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
-        if compositingFilter != nil { unready("the compositing filter of a layer") as Void }
         if isGeometryFlipped { unready("a layer whose y goes up") as Void }
         // The end of a spring is less than what can be seen, and needs no group of its own.
         let opacity = isWrittenAbove || opacity > 0.998 ? 1 : opacity
-        if opacity < 1 || mask != nil { list.layer(opacity: CGFloat(opacity)); ends += 1 }
+        let blend = mixing
+        if opacity < 1 || mask != nil || blend != .normal { list.layer(opacity: CGFloat(opacity), blend: blend); ends += 1 }
         if shadowOpacity > 0, let c = shadowColor, !masksToBounds {
             let c = c.copy(alpha: c.alpha * CGFloat(shadowOpacity))!
             if let shadowPath { list.shadow(.path(shadowPath), shadowOffset, sigma: shadowRadius, c) }
@@ -122,21 +128,21 @@ extension CALayer {
             // The shadow of what is really drawn.
             else { list.layer(filters: [.shadow(shadowOffset, shadowRadius, c)]); ends += 1 }
         }
-        if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b)) }
-        if masksToBounds { list.save(); list.clip(outline) }
+        let smooth = isSmooth
+        if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b), smooth: smooth) }
+        if masksToBounds { list.save(); list.clip(outline, smooth: smooth) }
         paint(into: list, scale: scale)
-        let all = (sublayers ?? []).filter { !$0.isWrittenAbove }.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
-        if sublayerTransform == CATransform3DIdentity { for (_, one) in all { one.write(into: list, scale: scale) } }
-        else {
-            // It turns around the anchor point.
-            let x = bounds.minX + anchorPoint.x * bounds.width, y = bounds.minY + anchorPoint.y * bounds.height
-            let t = CATransform3DMakeTranslation(-x, -y, 0).then(sublayerTransform).then(CATransform3DMakeTranslation(x, y, 0))
-            for (_, one) in all { one.write(into: list, scale: scale, under: t) }
-        }
+        writeLayers(into: list, scale: scale, under: nil)
         if masksToBounds { list.restore() }
-        if borderWidth > 0, let c = borderColor, c.alpha > 0 { list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth)) }
+        if borderWidth > 0, let c = borderColor, c.alpha > 0 { list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth), smooth: smooth) }
         if let mask { list.layer(blend: .destinationIn); mask.write(into: list, scale: scale); list.restore() }
         for _ in 0..<ends { list.restore() }
+    }
+    /// A matrix that turns what is in it around its anchor point.
+    func around(_ t: CATransform3D) -> CATransform3D {
+        if t == CATransform3DIdentity { return t }
+        let x = bounds.minX + anchorPoint.x * bounds.width, y = bounds.minY + anchorPoint.y * bounds.height
+        return CATransform3DMakeTranslation(-x, -y, 0).then(t).then(CATransform3DMakeTranslation(x, y, 0))
     }
     /// The picture that a layer has, as its gravity says.
     func paintContents(into list: DisplayList) {
@@ -152,7 +158,7 @@ extension CALayer {
         let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
         let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), quality: CGInterpolationQuality = magnificationFilter == .nearest ? .none : .default
         let to = CALayer.place(size, in: bounds, contentsGravity)
-        guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, quality: quality) }
+        guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, quality: quality, smooth: isSmooth) }
         // Its edges keep their size, and what is between them stretches.
         let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
         let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
@@ -181,6 +187,43 @@ extension CALayer {
     }
 }
 
+extension CALayer {
+    /// How it is mixed with what is below, by the name of the filter that an app gave for it.
+    private var mixing: CGBlendMode {
+        guard let f = compositingFilter else { return .normal }
+        switch f as? String {
+        case "normalBlendMode": return .normal
+        case "multiplyBlendMode": return .multiply
+        case "screenBlendMode": return .screen
+        case "overlayBlendMode": return .overlay
+        case "darkenBlendMode": return .darken
+        case "lightenBlendMode": return .lighten
+        case "colorDodgeBlendMode": return .colorDodge
+        case "colorBurnBlendMode": return .colorBurn
+        case "softLightBlendMode": return .softLight
+        case "hardLightBlendMode": return .hardLight
+        case "differenceBlendMode": return .difference
+        case "exclusionBlendMode": return .exclusion
+        case "hueBlendMode": return .hue
+        case "saturationBlendMode": return .saturation
+        case "colorBlendMode": return .color
+        case "luminosityBlendMode": return .luminosity
+        case "plusL", "linearDodgeBlendMode": return .plusLighter
+        case "plusD": return .plusDarker
+        case "clear": return .clear
+        case "copy": return .copy
+        case "sourceIn": return .sourceIn
+        case "sourceOut": return .sourceOut
+        case "sourceAtop": return .sourceAtop
+        case "destOver": return .destinationOver
+        case "destIn": return .destinationIn
+        case "destOut": return .destinationOut
+        case "destAtop": return .destinationAtop
+        case "xor": return .xor
+        default: unready("the compositing filter of a layer, \(f)")
+        }
+    }
+}
 extension CAShapeLayer {
     func paintShape(into list: DisplayList) {
         guard let path, !path.isEmpty else { return }
@@ -203,9 +246,9 @@ extension CAGradientLayer {
             // An ellipse, whose half width and height the end point says.
             let rx = abs(b.x - a.x), ry = abs(b.y - a.y)
             guard rx > 0, ry > 0 else { return }
-            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y)))
-        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x)))
-        default: list.fill(outline, .linear(stops, a, b))
+            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y)), smooth: isSmooth)
+        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x)), smooth: isSmooth)
+        default: list.fill(outline, .linear(stops, a, b), smooth: isSmooth)
         }
     }
 }

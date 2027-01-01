@@ -14,12 +14,15 @@ What a view of SwiftUI wrote is kept until its tree changes (`modules/SwiftUI/Ke
 
 San Francisco can't be shipped. **Inter** stands for it, with Apple's widths, line heights and weights as the simulator gives them; letters that Inter lacks come from this machine's fonts. Words of the same length break in the same places, and the forms of the letters differ.
 
+The 295 fonts that an iPhone has by name can't be shipped either. Their names, heights, widths and kerning are tables of ours (`modules/CoreText/FaceTables.swift`, which `tools/faces.py` writes from what the simulator says); the letters are those of a font of this machine that is like it, as high and as wide as the font says: Liberation Sans for Helvetica, Liberation Serif for Times New Roman, and so on (`likes_of` in `packages/ios/src/paint/fonts.kova`), or Inter where there is none. A name that no font has finds Helvetica, or nothing from `UIFont(name:size:)`.
+
 The room that each system symbol takes is Apple's (`SymbolSizes.swift`, some 550 names). 66 have a drawing of our own (`SymbolDrawings.swift`): those that the gallery and `example` use and the most common ones. The others show an empty frame with round corners, of the right size. A drawing is a line in that file, in hundredths of the letter's size.
 
 ## What draws
 
-- **SwiftUI**: text, images, shapes, gradients, materials, glass, masks, blends, 3D turns, `Canvas`, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
+- **SwiftUI**: text, images, shapes, gradients, materials, glass, masks, blends, 3D turns, `Canvas` with its filters, layers and views, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
 - **UIKit**: views, labels, text views with selection, loupe and handles, controls, bars, sheets, alerts, menus, scroll views, date pickers, drag and drop.
+- **Layers**: shapes, gradients, words, replicators, particles, rooms of three dimensions, parts of something larger; lines and columns of CoreText.
 - **Around it**: status bar, home indicator, keyboard, light and dark, right to left.
 - **Pictures**: `ImageRenderer`, `UIGraphicsImageRenderer`, `render(in:)`, `drawHierarchy`, `pngData`, `jpegData`; PNG, JPEG, WebP, GIF and BMP are read by Kova; HEIC and AVIF aren't.
 
@@ -27,16 +30,15 @@ The room that each system symbol takes is Apple's (`SymbolSizes.swift`, some 550
 
 The program ends with code 86 and the name of what it was asked for. It never shows something else in silence.
 
-- Layers: `CATextLayer`, a layer whose y goes up, filters and compositing filters, a clip by a layer, transitions other than a fade, flips and curls, an animation of a key it doesn't know.
-- Text: letters of a material, `Font.width`, a path out of a string, `dynamicTypeSize`, more than 2048 different emoji in lines of CoreText.
-- SwiftUI: a view in a `Canvas`, the preview of an app's own menu, more than five tabs, a picture that is no symbol in a tab, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field.
-- Words that are dropped into a field are there at once; Apple's shows a second copy of them for a moment as the picture of them goes. The drag and drop delegates of a table stop the app.
-- Chosen words that are dropped are drawn twice for most of a second on Apple's, there and on the plate that goes; here the plate goes at once. While the menu of chosen words is open as a list, Apple's keyboard has no row of words; here it keeps it.
+- Layers: one whose y goes up, its `filters` and the compositing filters that aren't blend modes, a clip by a layer, transitions other than a fade, flips and curls, an animation of a key it doesn't know, particles with other contents than a `CGImage`.
+- Text: words of a material, `Font.width`, more than 2048 different emoji in lines of CoreText, columns of CoreText in a shape with a hole or around others, and tabs there that end or centre words.
+- SwiftUI: a path out of a string, the backdrop of a `Canvas` and marks of it that are turned in space, the preview of an app's own menu, more than five tabs, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field, tokens and suggestions of a search field.
+- UIKit: anything out of a nib or a storyboard but what the app's own are, the drag and drop delegates of tables and collections, pictures of an app's own for steppers, progress bars, segmented controls and search bars, pages that curl.
 - The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
-- PDF and web pages, a second scene, a phone on its side, a `CGImage` with 16 bits a part.
+- Web pages, a second scene, a `CGImage` with 16 bits a part, and of PDF and SVG what `unready` names.
 
-Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
+Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; words that are dropped are drawn twice for most of a second on Apple's, in their text and on the plate that goes, and here the plate goes at once; the particles of a layer have a chance of their own, so each is elsewhere than on Apple's; `disablesGroup` and `opaque` do nothing to the filters of a canvas; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
 
 ## The gallery
 

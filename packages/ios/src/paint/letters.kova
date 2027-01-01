@@ -95,6 +95,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
     match kind {
         FontKind.File => {}
         FontKind.Stand => grow *= kind.shrink
+        FontKind.Named => grow *= kind.shrink
     }
     // All letters of a run are one shape, so that where two of them meet nothing shines through.
     var whole = raster::Path.new()
@@ -300,6 +301,11 @@ pub fn (e: mut Easel)->outlines(
     match kind {
         FontKind.File => {}
         FontKind.Stand => {
+            grow *= kind.shrink
+            words = 2
+            set = e.fonts->set_for(look, size, false)
+        }
+        FontKind.Named => {
             grow *= kind.shrink
             words = 2
             set = e.fonts->set_for(look, size, false)

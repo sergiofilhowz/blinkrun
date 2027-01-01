@@ -27,27 +27,27 @@ extension Font {
             f = .preferredFont(forTextStyle: s.uiKit, compatibleWith: traits)
             if w != nil || d != nil && d != .default { f = system(f.pointSize, w ?? (s == .headline ? .semibold : nil), d) }
         case .system(let size, let w, let d): f = system(size, w, d)
-        case .named(let n, let size, let s): let at = UIFontMetrics(forTextStyle: (s ?? .body).uiKit).scaledValue(for: size, compatibleWith: traits); f = UIFont(name: n, size: at) ?? system(at, nil, nil)
-        case .fixed(let n, let size): f = UIFont(name: n, size: size) ?? system(size, nil, nil)
+        case .named(let n, let size, let s): let at = UIFontMetrics(forTextStyle: (s ?? .body).uiKit).scaledValue(for: size, compatibleWith: traits); f = CTFontCreateWithName(n as CFString, at, nil)
+        case .fixed(let n, let size): f = CTFontCreateWithName(n as CFString, size, nil)
         case .core(let c): f = c
         }
         for c in changes {
             switch c {
             case .bold:
                 // A style of text has its own bold letters; others have them when they are neither lighter nor heavier than usual.
-                if f.file != nil { f = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitBold)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f.atWeight(0.4) }
+                if !f.isSystem { f = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitBold)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f.atWeight(0.4) }
                 else if case .style(let s, _, _) = own { f = leaning(system(f.pointSize, s.isLarge ? .bold : .semibold, design(f)), f) }
                 else if f.weight == 0 { f = leaning(system(f.pointSize, .semibold, design(f)), f) }
-            case .weight(let w): f = f.file == nil ? leaning(system(f.pointSize, w, design(f)), f) : f.atWeight(w.value)
-            case .design(let d): f = f.file == nil ? leaning(system(f.pointSize, Weight(value: f.weight), d), f) : f
-            case .italic: if let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) { f = f.file == nil ? leaning(f, nil) : UIFont(descriptor: d, size: f.pointSize) }
-            case .mono: f = .monospacedSystemFont(ofSize: f.pointSize, weight: UIFont.Weight(rawValue: (f.file == nil) ? f.weight : 0))
+            case .weight(let w): f = f.isSystem ? leaning(system(f.pointSize, w, design(f)), f) : f.atWeight(w.value)
+            case .design(let d): f = f.isSystem ? leaning(system(f.pointSize, Weight(value: f.weight), d), f) : f
+            case .italic: if let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) { f = f.isSystem ? leaning(f, nil) : UIFont(descriptor: d, size: f.pointSize) }
+            case .mono: f = .monospacedSystemFont(ofSize: f.pointSize, weight: UIFont.Weight(rawValue: f.isSystem ? f.weight : 0))
             case .digits: f = f.withEvenDigits
             case .width(let w): if w != .standard { unready("letters wider or narrower than usual, Font.width") as Void }
             default: break
             }
         }
-        if case .style(let s, _, _) = own, f.file == nil { f = f.leaded(s.uiKit) }
+        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit) }
         for c in changes { if case .leading(let l) = c, l != .standard { f = f.spread(l == .loose ? 2 : -2) } }
         return f
     }

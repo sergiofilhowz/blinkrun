@@ -8,6 +8,7 @@ import std::math
 import std::mem
 import std::ptr
 import std::stderr
+import std::utf8
 import text::unicode
 import text::utf16
 
@@ -39,6 +40,12 @@ enum FontKind implements std::Equality {
         shrink: f32,
         // Whether its shapes change with the size.
         optical: bool,
+    },
+    // So does a font of the machine for one that an iPhone has by name.
+    Named {
+        // Its place in `named`.
+        at: usize,
+        shrink: f32,
     },
 }
 
@@ -73,12 +80,21 @@ struct FileFont {
     wishes: List<sfnt::AxisValue>,
 }
 
+// A font that an iPhone has by name
+struct NamedFont {
+    family: String,
+    weight: f32,
+    italic: bool,
+    serifs: bool,
+}
+
 struct Fonts {
     system: gfx::FontSystem,
     // The folders with the machine's fonts, opened at the first letter that ours lack: there are
     // hundreds of them, and most screens need none.
     folders: List<String>,
     files: List<FileFont>,
+    named: List<NamedFont>,
     scope: u32,
     known: Map<u32, ListFont>,
     letters: Map<LetterKey, Letter>,
@@ -113,6 +129,7 @@ fn Fonts.open(folders: []String, given: String, io: std::Io) Fonts!std::IoError 
         system: own system,
         folders: folders.clone(),
         files: List<FileFont>.new(),
+        named: List<NamedFont>.new(),
         scope: scope,
         known: Map<u32, ListFont>.new(),
         letters: Map<LetterKey, Letter>.new(),
@@ -179,7 +196,13 @@ fn (f: mut Fonts)->declare(family: String, file: own List<u8>) bool {
     return true
 }
 
-fn (f: mut Fonts)->add(r: mut Reader) !ListError {
+// How high the capitals of a named font are, as a part of its size, whether its letters lean by
+// themselves, and whether they have serifs.
+const CAPITALS: u32 = 0x63617048
+const LEANS: u32 = 0x6974616C
+const SERIFS: u32 = 0x73657266
+
+fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
     let id: u32 = r->word()
     let kind: u32 = r->word()
     let weight: f32 = math::clamp(r->number(), 1.0, 1000.0)
@@ -213,6 +236,36 @@ fn (f: mut Fonts)->add(r: mut Reader) !ListError {
             font.kind = FontKind.Stand{ family: SANS, shrink: shrink, optical: true }
         }
         2 => font.kind = FontKind.Stand{ family: MONO, shrink: MONO_SHRINK, optical: false }
+        4 => {
+            var high: f32 = 0.0
+            var one = NamedFont{
+                family: utf8::replace_invalid(file),
+                weight: weight,
+                italic: false,
+                serifs: false,
+            }
+            for w in wishes {
+                if w.tag == CAPITALS {
+                    high = w.value
+                } else if w.tag == LEANS {
+                    one.italic = w.value != 0.0
+                } else if w.tag == SERIFS {
+                    one.serifs = w.value != 0.0
+                }
+            }
+            if f.folders.len() > 0 {
+                try f->open_folders(io)
+            }
+            let own_high: f32 = (
+                f.system->metrics(f->named_set(one, KEPT_SIZE, false), KEPT_SIZE).cap_height
+            )
+            var shrink: f32 = 1.0
+            if high > 0.0 && own_high > 0.0 {
+                shrink = high * KEPT_SIZE / own_high
+            }
+            font.kind = FontKind.Named{ at: f.named.len(), shrink: shrink }
+            f.named->push(own one)
+        }
         _ => return ListError.Unknown{ what: "kind of font", code: kind }
     }
     f.known->put(id, font)
@@ -237,6 +290,57 @@ const OTHERS: [14]String = [
     EMOJI,
 ]
 const EMOJI: String = "Noto Color Emoji"
+
+// The machine's fonts that look most like one that an iPhone has by name, the best first.
+// Helvetica's, Times's and Courier's are as wide as Apple's; the others are only of the same kind.
+fn likes_of(family: String, serifs: bool) List<String> {
+    match family {
+        "Helvetica", "Helvetica Neue", "Arial" => {
+            return List<String>.from(["Liberation Sans", "Arimo", "Nimbus Sans"])
+        }
+        "Times New Roman" => return List<String>.from(["Liberation Serif", "Tinos", "Nimbus Roman"])
+        "Courier", "Courier New" => {
+            return List<String>.from(["Liberation Mono", "Cousine", "Nimbus Mono PS"])
+        }
+        "Menlo" => return List<String>.from(["DejaVu Sans Mono"])
+        "Verdana" => return List<String>.from(["DejaVu Sans"])
+        "Avenir Next Condensed", "DIN Condensed" => {
+            return List<String>.from(["Liberation Sans Narrow", "Nimbus Sans Narrow"])
+        }
+        _ => {
+            if serifs {
+                return List<String>.from(["Noto Serif", "Liberation Serif", "DejaVu Serif"])
+            }
+            return List<String>.new()
+        }
+    }
+}
+
+fn (f: mut Fonts)->named_set(one: NamedFont, size: f32, pictures: bool) gfx::FontSet {
+    var families: List<String> = likes_of(one.family, one.serifs)
+    var ours: usize = SANS
+    if one.family == "Menlo" || one.family.starts_with("Courier") {
+        ours = MONO
+    }
+    families->push(FAMILIES[ours].clone())
+    if pictures {
+        families->push(EMOJI)
+    }
+    for other in OTHERS {
+        families->push(other.clone())
+    }
+    let at: f32 = math::round(math::clamp(size, SMALL, LARGE))
+    return f.system->select_in(
+        f.scope,
+        families,
+        one.weight,
+        one.italic,
+        100.0,
+        "",
+        [sfnt::AxisValue{ tag: OPTICAL_SIZE, value: at }],
+        true,
+    )
+}
 
 fn (f: mut Fonts)->select(
     family: String,
@@ -265,6 +369,7 @@ fn (f: mut Fonts)->set_for(font: ListFont, size: f32, pictures: bool) gfx::FontS
             let one: FileFont = f.files[font.file].clone()
             return f->select(one.family, one.weight, one.wishes, true)
         }
+        FontKind.Named => return f->named_set(f.named[kind.at].clone(), size, pictures)
         FontKind.Stand => {
             if !kind.optical {
                 return f->select(FAMILIES[kind.family], font.weight, [], pictures)

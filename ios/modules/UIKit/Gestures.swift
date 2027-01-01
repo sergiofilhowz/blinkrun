@@ -250,6 +250,8 @@ extension UIGestureRecognizerDelegate {
         goes(.began)
     }
     override func beginsLate() { if let scroll { scroll.taken() } }
+    /// Whether it goes a way that is one for this one.
+    func fits(_ d: CGPoint) -> Bool { scroll?.follows(d) ?? true }
     open override var numberOfTouches: Int { state == .ended || state == .cancelled ? fingers.count { ![.ended, .cancelled].contains($0.phase) } : isNew ? fingers.count { $0.phase != .ended } : super.numberOfTouches }
     /// How far its fingers went, with what it takes to know that they do.
     @_spi(Modules) public var whole: CGPoint { gone }
@@ -280,7 +282,7 @@ extension UIGestureRecognizerDelegate {
             let far = max(abs(gone.x), abs(gone.y))
             if scroll?.isInSheet == true, isLate(far, t) { last = p; return }
             guard far >= 10, fingers.count >= minimumNumberOfTouches else { return }
-            if let scroll, !scroll.follows(gone) { state = .failed; return }
+            guard fits(gone) else { state = .failed; return }
             // It leaves out the ten points that it takes to know, both ways.
             func less(_ v: CGFloat) -> CGFloat { v < 0 ? min(0, v + 10) : max(0, v - 10) }
             moved = scroll?.isInSheet == true ? CGPoint(x: p.x - last.x, y: p.y - last.y) : CGPoint(x: less(gone.x), y: less(gone.y))
@@ -334,7 +336,24 @@ extension UIGestureRecognizerDelegate {
     /// The speed that it leaves something with: that of its last steps, also where it has rested since.
     func left() -> CGPoint { CGPoint(x: 0.25 * speed.x + 0.75 * before.x, y: 0.25 * speed.y + 0.75 * before.y) }
 }
-@MainActor @preconcurrency open class UIScreenEdgePanGestureRecognizer: UIPanGestureRecognizer { open var edges: UIRectEdge = [] }
+/// One that comes in over an edge of the screen: what else pans waits until it isn't that.
+@MainActor @preconcurrency open class UIScreenEdgePanGestureRecognizer: UIPanGestureRecognizer {
+    open var edges: UIRectEdge = []
+    public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
+    /// How far from the edge it may land.
+    private static let near: CGFloat = 13
+    /// The edges that it landed at.
+    private var at: UIRectEdge = []
+    override func lands(_ all: [UITouch], _ p: CGPoint) {
+        super.lands(all, p)
+        let r = view?.window?.bounds ?? .infinite
+        at = []
+        for (e, far) in [(UIRectEdge.left, p.x - r.minX), (.right, r.maxX - p.x), (.top, p.y - r.minY), (.bottom, r.maxY - p.y)] where edges.contains(e) && far < Self.near { at.insert(e) }
+        if at.isEmpty { state = .failed }
+    }
+    override func fits(_ d: CGPoint) -> Bool { [(UIRectEdge.left, d.x, d.y), (.right, -d.x, d.y), (.top, d.y, d.x), (.bottom, -d.y, d.x)].contains { at.contains($0.0) && $0.1 > abs($0.2) } }
+    open override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer && !(other is UIScreenEdgePanGestureRecognizer) && !at.isEmpty && state == .possible }
+}
 @MainActor @preconcurrency open class UISwipeGestureRecognizer: UIGestureRecognizer {
     @_foreign public nonisolated struct Direction: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let right = Self(rawValue: 1), left = Self(rawValue: 2), up = Self(rawValue: 4), down = Self(rawValue: 8) }
     open var direction = Direction.right, numberOfTouchesRequired = 1

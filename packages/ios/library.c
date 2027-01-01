@@ -1286,11 +1286,20 @@ static const uint8_t modules_CoreText_Cut_swift[] = {
 static const uint8_t modules_CoreText_Drawing_swift[] = {
 #embed "../../ios/modules/CoreText/Drawing.swift"
 };
+static const uint8_t modules_CoreText_FaceTables_swift[] = {
+#embed "../../ios/modules/CoreText/FaceTables.swift"
+};
+static const uint8_t modules_CoreText_Faces_swift[] = {
+#embed "../../ios/modules/CoreText/Faces.swift"
+};
 static const uint8_t modules_CoreText_Font_swift[] = {
 #embed "../../ios/modules/CoreText/Font.swift"
 };
 static const uint8_t modules_CoreText_Forms_swift[] = {
 #embed "../../ios/modules/CoreText/Forms.swift"
+};
+static const uint8_t modules_CoreText_Frames_swift[] = {
+#embed "../../ios/modules/CoreText/Frames.swift"
 };
 static const uint8_t modules_CoreText_Joined_swift[] = {
 #embed "../../ios/modules/CoreText/Joined.swift"
@@ -1372,6 +1381,12 @@ static const uint8_t modules_QuartzCore_Animations_swift[] = {
 };
 static const uint8_t modules_QuartzCore_Drawing_swift[] = {
 #embed "../../ios/modules/QuartzCore/Drawing.swift"
+};
+static const uint8_t modules_QuartzCore_Emitters_swift[] = {
+#embed "../../ios/modules/QuartzCore/Emitters.swift"
+};
+static const uint8_t modules_QuartzCore_Kinds_swift[] = {
+#embed "../../ios/modules/QuartzCore/Kinds.swift"
 };
 static const uint8_t modules_QuartzCore_Layers_swift[] = {
 #embed "../../ios/modules/QuartzCore/Layers.swift"
@@ -1708,6 +1723,9 @@ static const uint8_t modules_UIKit_Pictures_swift[] = {
 };
 static const uint8_t modules_UIKit_Pinching_swift[] = {
 #embed "../../ios/modules/UIKit/Pinching.swift"
+};
+static const uint8_t modules_UIKit_Pulling_swift[] = {
+#embed "../../ios/modules/UIKit/Pulling.swift"
 };
 static const uint8_t modules_UIKit_RowFingers_swift[] = {
 #embed "../../ios/modules/UIKit/RowFingers.swift"
@@ -2317,8 +2335,11 @@ static const struct {
     {"modules/CoreText/CoreText.swift", modules_CoreText_CoreText_swift, sizeof modules_CoreText_CoreText_swift},
     {"modules/CoreText/Cut.swift", modules_CoreText_Cut_swift, sizeof modules_CoreText_Cut_swift},
     {"modules/CoreText/Drawing.swift", modules_CoreText_Drawing_swift, sizeof modules_CoreText_Drawing_swift},
+    {"modules/CoreText/FaceTables.swift", modules_CoreText_FaceTables_swift, sizeof modules_CoreText_FaceTables_swift},
+    {"modules/CoreText/Faces.swift", modules_CoreText_Faces_swift, sizeof modules_CoreText_Faces_swift},
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift},
+    {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift},
     {"modules/CoreText/Joined.swift", modules_CoreText_Joined_swift, sizeof modules_CoreText_Joined_swift},
     {"modules/CoreText/Letters.swift", modules_CoreText_Letters_swift, sizeof modules_CoreText_Letters_swift},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift},
@@ -2346,6 +2367,8 @@ static const struct {
     {"modules/PhotosUI/PhotosUI.swift", modules_PhotosUI_PhotosUI_swift, sizeof modules_PhotosUI_PhotosUI_swift},
     {"modules/QuartzCore/Animations.swift", modules_QuartzCore_Animations_swift, sizeof modules_QuartzCore_Animations_swift},
     {"modules/QuartzCore/Drawing.swift", modules_QuartzCore_Drawing_swift, sizeof modules_QuartzCore_Drawing_swift},
+    {"modules/QuartzCore/Emitters.swift", modules_QuartzCore_Emitters_swift, sizeof modules_QuartzCore_Emitters_swift},
+    {"modules/QuartzCore/Kinds.swift", modules_QuartzCore_Kinds_swift, sizeof modules_QuartzCore_Kinds_swift},
     {"modules/QuartzCore/Layers.swift", modules_QuartzCore_Layers_swift, sizeof modules_QuartzCore_Layers_swift},
     {"modules/QuartzCore/Metal.swift", modules_QuartzCore_Metal_swift, sizeof modules_QuartzCore_Metal_swift},
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift},
@@ -2458,6 +2481,7 @@ static const struct {
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift},
     {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift},
+    {"modules/UIKit/Pulling.swift", modules_UIKit_Pulling_swift, sizeof modules_UIKit_Pulling_swift},
     {"modules/UIKit/RowFingers.swift", modules_UIKit_RowFingers_swift, sizeof modules_UIKit_RowFingers_swift},
     {"modules/UIKit/RowMenus.swift", modules_UIKit_RowMenus_swift, sizeof modules_UIKit_RowMenus_swift},
     {"modules/UIKit/RowSide.swift", modules_UIKit_RowSide_swift, sizeof modules_UIKit_RowSide_swift},
