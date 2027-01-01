@@ -327,6 +327,8 @@ int strerror_r(int code, char *to, size_t room) {
 
 char *strerror(int code) {
     static char room[64];
+    const char *text = __error_text(code);
+    if (text) return (char *)text;
     strerror_r(code, room, sizeof room);
     return room;
 }

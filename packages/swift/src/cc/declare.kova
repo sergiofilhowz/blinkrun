@@ -654,7 +654,7 @@ fn (w: mut World)->shaped(type: u32, s: Shape) u32 {
             if w.t.kind(type) == Kd.Vla {
                 return w->measured(type, w->number(i64.wrap(s.n), T_ULONG))
             }
-            return w.t->array(type, s.n, s.open)
+            return w.t->array(type, s.n, s.open) | s.quals
         }
         Sk.Function => {
             var list = List<u32>.new()
@@ -773,6 +773,10 @@ fn (w: mut World)->suffixes(out: mut List<Shape>) {
         }
         if w->takes(Tk.LeftBracket) {
             for w.begins_length() {
+                if w.keyword() == K_STATIC {
+                    // There are as many at least: it isn't nil.
+                    s.quals = Q_NONNULL
+                }
                 w.r->next()
             }
             if w.is(Tk.RightBracket) {
@@ -837,6 +841,8 @@ fn (w: mut World)->parameters(s: mut Shape) {
     }
     let mark: usize = w.shadows.len()
     let depth: u32 = w.depth
+    let entering: bool = w.entering
+    w.entering = false
     w.depth = depth + 1
     for !w.failed() {
         if w->takes(Tk.Ellipsis) {
@@ -847,11 +853,16 @@ fn (w: mut World)->parameters(s: mut Shape) {
         let measures: usize = w.measures.len()
         var n: Named = w->declarator(spec.type)
         n.attr->join(w->attributes())
-        w.measures->keep_first(measures)
+        if !entering {
+            w.measures->keep_first(measures)
+        }
         n.type = w->as_given(n.type)
         list->push(Param{ name: n.name, type: n.type, at: n.at, flags: spec.flags })
         // Later ones may name it.
-        w->declare_inside(Decl.blank(Dk.Local, n.name, n.type, n.at))
+        let id: u32 = w->declare_inside(Decl.blank(Dk.Local, n.name, n.type, n.at))
+        if entering {
+            w.entered->push(id)
+        }
         if !w->takes(Tk.Comma) {
             break
         }
@@ -864,11 +875,29 @@ fn (w: mut World)->parameters(s: mut Shape) {
     s.to = u32(w.params.len())
 }
 
+// Whether a parameter of a function is as large as others say
+fn (w: World).is_sized(type: u32) bool {
+    for p in w.t.parts_of(type) {
+        var one: Ty = w.t.at(p)
+        for one.kind == Kd.Pointer || one.kind == Kd.Array {
+            one = w.t.at(one.a)
+        }
+        if one.kind == Kd.Vla {
+            return true
+        }
+    }
+    return false
+}
+
 // What a parameter of a type really is
 fn (w: mut World)->as_given(type: u32) u32 {
     let one: Ty = w.t.at(type)
     match one.kind {
-        Kd.Array, Kd.Vla => return w.t->pointer(one.a) | (type & (Q_NONNULL | Q_NULLABLE))
+        Kd.Array, Kd.Vla => {
+            // A `typedef` of an array may be `const` from outside.
+            let quals: u32 = type & (Q_CONST | Q_VOLATILE)
+            return w.t->pointer(one.a | quals) | (type & (Q_NONNULL | Q_NULLABLE))
+        }
         Kd.Function => return w.t->pointer(type)
         _ => return type
     }
@@ -951,6 +980,7 @@ fn (w: mut World)->item_outside() {
         }
         _ => {}
     }
+    let begun: ?Later = w.r.here()
     let s: Spec = w->specifiers()
     if w.is(Tk.Semi) {
         w->next_outside()
@@ -979,6 +1009,13 @@ fn (w: mut World)->item_outside() {
             if w.is(Tk.LeftBrace) {
                 w.decls[usize(id)].type = n.type
                 w.decls[usize(id)].params = u32(w.param_names.len())
+                if w.is_sized(n.type) {
+                    if begun == null {
+                        w->fail("not ready: such parameters out of a macro")
+                        return
+                    }
+                    w.sized->put(id, begun)
+                }
                 for i in n.from..<n.to {
                     w.param_names->push(w.params[usize(i)].name)
                 }

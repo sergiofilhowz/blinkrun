@@ -46,14 +46,14 @@ long syscall(long n, ...) {
 int open(const char *path, int flags, ...) {
     va_list more;
     va_start(more, flags);
-    int mode = flags & (O_CREAT | O_TMPFILE) ? va_arg(more, int) : 0;
+    int mode = flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(more, int) : 0;
     return (int)CALL4(openat, AT_FDCWD, path, flags, mode);
 }
 
 int openat(int folder, const char *path, int flags, ...) {
     va_list more;
     va_start(more, flags);
-    int mode = flags & (O_CREAT | O_TMPFILE) ? va_arg(more, int) : 0;
+    int mode = flags & O_CREAT || (flags & O_TMPFILE) == O_TMPFILE ? va_arg(more, int) : 0;
     return (int)CALL4(openat, folder, path, flags, mode);
 }
 
@@ -413,15 +413,9 @@ long sysconf(int what) {
 
 // ---- folders ----
 
-struct __dirstream {
-    int file, at, end;
-    struct dirent one;
-    char room[4096];
-};
-
 DIR *fdopendir(int file) {
     DIR *d = calloc(1, sizeof *d);
-    if (d) d->file = file;
+    if (d) d->_file = file;
     return d;
 }
 
@@ -431,28 +425,28 @@ DIR *opendir(const char *path) {
 }
 
 struct dirent *readdir(DIR *d) {
-    if (d->at >= d->end) {
-        d->at = 0;
-        d->end = (int)CALL3(getdents64, d->file, d->room, sizeof d->room);
-        if (d->end <= 0) return 0;
+    if (d->_at >= d->_end) {
+        d->_at = 0;
+        d->_end = (int)CALL3(getdents64, d->_file, d->_room, sizeof d->_room);
+        if (d->_end <= 0) return 0;
     }
-    struct dirent *from = (struct dirent *)(d->room + d->at);
-    memcpy(&d->one, from, from->d_reclen < sizeof d->one ? from->d_reclen : sizeof d->one);
-    d->at += from->d_reclen;
-    return &d->one;
+    struct dirent *from = (struct dirent *)(d->_room + d->_at);
+    memcpy(&d->_one, from, from->d_reclen < sizeof d->_one ? from->d_reclen : sizeof d->_one);
+    d->_at += from->d_reclen;
+    return &d->_one;
 }
 
 int closedir(DIR *d) {
-    int out = close(d->file);
+    int out = close(d->_file);
     free(d);
     return out;
 }
 
-int dirfd(DIR *d) { return d->file; }
+int dirfd(DIR *d) { return d->_file; }
 
 void rewinddir(DIR *d) {
-    lseek(d->file, 0, SEEK_SET);
-    d->at = d->end = 0;
+    lseek(d->_file, 0, SEEK_SET);
+    d->_at = d->_end = 0;
 }
 
 int alphasort(const struct dirent **a, const struct dirent **b) {

@@ -664,10 +664,16 @@ fn (w: mut World)->called(one: Node) Val {
     return out
 }
 
+const NOTHING_BYTES: u64 = 64
+
 // The arguments that aren't named, in memory: their address
 fn (w: mut World)->hand_more(list: u32) u32 {
     if list == 0 {
-        return w.m.c->number(0)
+        // Some ask for one that isn't there, and pass over what they get.
+        if w.m.nothing == 0 {
+            w.m.nothing = w->room_for(NOTHING_BYTES, 16)
+        }
+        return w.m.c->number(i64.wrap(w.m.nothing))
     }
     var values = List<Val>.new()
     for i in 0..<w.items(list).len() {

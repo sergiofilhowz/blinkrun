@@ -545,7 +545,7 @@ int vfprintf(FILE *file, const char *f, va_list more) {
     __file_hold(file);
     int n = format(&o, f, more);
     __file_let(file);
-    return file->failed ? -1 : n;
+    return file->_failed ? -1 : n;
 }
 
 int vprintf(const char *f, va_list more) { return vfprintf(stdout, f, more); }

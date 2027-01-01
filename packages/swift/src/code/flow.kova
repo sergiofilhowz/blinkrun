@@ -247,7 +247,10 @@ pub fn (c: mut Code)->lift_slots() {
     if count == 0 {
         return
     }
-    var lost = List<bool>.filled(count, false)
+    var lost = List<bool>.new()
+    for one in c.slots {
+        lost->push(one.stays)
+    }
     // For each slot the pieces it is used in: offset, width, variable, the next one
     var first = List<u32>.filled(count, 0)
     var pieces = List<[4]u32>.new()

@@ -17,7 +17,24 @@
 #define P_tmpdir "/tmp"
 #endif
 
-typedef struct _IO_FILE FILE;
+typedef struct _IO_FILE {
+    int _file;
+    // What was read and what isn't written yet: `_at` is the next byte, up to `_end`.
+    unsigned char *_buffer, *_at, *_end;
+    size_t _room;
+    int _writes, _reads, _ended, _failed;
+    // 0: written when the buffer is full, 1: with each line, 2: at once
+    int _how;
+    // A function writes in pieces: only its end counts for `_how`.
+    int _held;
+    // Its buffer is ours.
+    int _own;
+    // Memory that the program gets, with `open_memstream`
+    char **_text;
+    size_t *_size;
+    struct _IO_FILE *_next;
+} FILE;
+
 typedef long fpos_t;
 extern FILE *stdin;
 extern FILE *stdout;

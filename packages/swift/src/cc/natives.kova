@@ -44,13 +44,11 @@ c fn native_length(at: u64) u64 {
 c fn native_parse(at: u64, count: u64, single: u64) u64 {
     var bytes = List<u8>.new()
     raw::take(at, count, mut bytes)
-    let text: String = String.from(own bytes)
+    let x: f64 = real_of(bytes, single != 0)
     if single != 0 {
-        let x: ?f32 = f32.parse(text)
-        return u64(f32.to_bits(x ?? 0.0))
+        return u64(single_bits(x))
     }
-    let x: ?f64 = f64.parse(text)
-    return f64.to_bits(x ?? 0.0)
+    return f64.to_bits(x)
 }
 
 c fn native_math(what: u64, a: u64, b: u64, d: u64) u64 {

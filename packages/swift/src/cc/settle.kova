@@ -94,13 +94,13 @@ fn (w: mut World)->set_bits(at: u64, f: Field, n: u32) {
     let v: u64 = w->known(n)
     let bit: u32 = u32(f.bit)
     let end: u32 = bit + u32(f.bits)
-    for i in 0..<((end + 7) / 8) {
+    for i in (bit / 8)..<((end + 7) / 8) {
         let first: u32 = i * 8
         let low: u32 = math::max(bit, first) - first
         let high: u32 = math::min(end, first + 8) - first
         let mask: u64 = ((u64(1) << u64(high)) - 1) & ~((u64(1) << u64(low)) - 1)
         var part: u64 = v << u64(low)
-        if i > 0 {
+        if first > bit {
             part = v >> u64(first - bit)
         }
         let to: u64 = at + u64(i)

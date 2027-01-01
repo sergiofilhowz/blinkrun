@@ -90,35 +90,35 @@ fn parse_real(text: []u8, hex: bool) ?Number {
     if hex {
         value = hex_real(text[2..<end])
     } else {
-        // `1.` and `.5` get the digit that they lack.
-        var shown = ""
-        for i in 0..<end {
-            if text[i] == '.' && (i == 0 || digit_of(text[i - 1]) > 9) {
-                shown->append("0")
-            }
-            shown->push(text[i])
-            if text[i] == '.' && (i + 1 == end || digit_of(text[i + 1]) > 9) {
-                shown->append("0")
+        for b in text[..<end] {
+            match b {
+                '0'..='9', '.', 'e', 'E', '+', '-' => {}
+                _ => return null
             }
         }
-        if n.long == 1 {
-            let single: ?f32 = f32.parse(shown)
-            if single == null {
-                return null
-            }
-            value = f64(single)
-        } else {
-            let double: ?f64 = f64.parse(shown)
-            if double == null {
-                // Out of reach, as some of a `long double` are
-                n.bits = f64.to_bits(f64.INF)
-                return n
-            }
-            value = double
-        }
+        value = real_of(text[..<end], n.long == 1)
     }
     n.bits = f64.to_bits(value)
     return n
+}
+
+// A number in tens as it is written in C; one that is too large for its type is without an end.
+fn real_of(text: []u8, single: bool) f64 {
+    // `1.` and `.5` get the digit that they lack.
+    var shown = ""
+    for i, b in text {
+        if b == '.' && (i == 0 || digit_of(text[i - 1]) > 9) {
+            shown->append("0")
+        }
+        shown->push(b)
+        if b == '.' && (i + 1 == text.len() || digit_of(text[i + 1]) > 9) {
+            shown->append("0")
+        }
+    }
+    if single {
+        return f64(f32.parse(shown) ?? f32.INF)
+    }
+    return f64.parse(shown) ?? f64.INF
 }
 
 fn has_exponent(text: []u8) bool {

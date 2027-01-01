@@ -116,6 +116,15 @@ struct Open {
     conds: usize,
 }
 
+// Where `#line` says that what follows is elsewhere
+struct LineMark {
+    at: u32,
+    // The next line in the file, and what it is said to be
+    before: u32,
+    line: u32,
+    path: String,
+}
+
 pub struct Reader {
     pub src: List<u8>,
     pub names: Names,
@@ -173,6 +182,7 @@ pub struct Reader {
     pub failure: ?Failure,
     // Bodies that came out of macros
     saved: List<Token>,
+    line_marks: List<LineMark>,
     // What `#pragma push_macro` has put aside: a name, and the macro
     pushed: List<[2]u32>,
     // `#pragma pack`: fields are aligned by no more than this, or 0
@@ -231,6 +241,7 @@ fn Reader.new() Reader {
         counter: 0,
         failure: null,
         saved: List<Token>.new(),
+        line_marks: List<LineMark>.new(),
         pushed: List<[2]u32>.new(),
         pack: 0,
         packs: List<u32>.new(),
@@ -794,6 +805,7 @@ fn (r: mut Reader)->directive() {
                     r.conds->pop()
                 }
             }
+            K_LINE => r->line_mark(r->lex())
             K_ERROR => {
                 let end: usize = r.line_end(r.at)
                 r->fail(at, "#error${String.over(r.src[r.at..<end])}")
@@ -813,9 +825,54 @@ fn (r: mut Reader)->directive() {
             }
             _ => {}
         }
+    } else if word.kind == Tk.Number {
+        r->line_mark(word)
     }
     r->skip_line()
     r.tok = saved
+}
+
+// `#line 5 "file"`: what is said of the next line
+fn (r: mut Reader)->line_mark(line: Token) {
+    let n: ?Number = parse_number(r.text_of(line))
+    if n == null || r.again {
+        return
+    }
+    let file: Token = r->lex()
+    var path: String = r.said_place(line.at).path
+    if file.kind == Tk.Str {
+        path = String.over(r.src[usize(file.at + 1)..<usize(file.end - 1)]).clone()
+    }
+    r.line_marks->push(
+        LineMark{
+            at: line.at,
+            before: r.line_of(line.at) + 1,
+            line: u32.wrap(n.bits),
+            path: own path,
+        },
+    )
+}
+
+// The line and the file that a place says it is in
+fn (r: Reader).said_place(at: u32) LineMark {
+    let file: u32 = r.file_of(at)
+    if file == NO_FILE {
+        return LineMark{ at: at, before: 0, line: 0, path: "" }
+    }
+    let f: File = r.files[usize(file)]
+    let line: u32 = r.line_of(at)
+    for i in 1..=r.line_marks.len() {
+        let one: LineMark = r.line_marks[r.line_marks.len() - i]
+        if one.at >= f.from && one.at < at && line >= one.before {
+            return LineMark{
+                at: at,
+                before: line,
+                line: one.line + line - one.before,
+                path: one.path.clone(),
+            }
+        }
+    }
+    return LineMark{ at: at, before: line, line: line, path: f.path.clone() }
 }
 
 fn (r: Reader).conds_here() usize {
@@ -1475,15 +1532,10 @@ fn (r: mut Reader)->own_macro(t: Token) {
     var text = ""
     var kind: Tk = Tk.Number
     match t.name {
-        K_U_LINE => text = "${r.line_of(r.place)}"
+        K_U_LINE => text = "${r.said_place(r.place).line}"
         K_U_FILE, K_U_BASE_FILE => {
             kind = Tk.Str
-            let file: u32 = r.file_of(r.place)
-            if file != NO_FILE {
-                text = "\"${r.files[usize(file)].path}\""
-            } else {
-                text = "\"\""
-            }
+            text = "\"${r.said_place(r.place).path}\""
         }
         K_U_COUNTER => {
             text = "${r.counter}"
@@ -1724,6 +1776,8 @@ fn (r: mut Reader)->substitute(m: u32, cuts: List<u32>, name: Token) {
 fn (r: mut Reader)->optional(m: u32, cuts: List<u32>, at: usize, to: usize) usize {
     let k: usize = usize(r.macros[usize(m)].params) - 1
     let some: bool = cuts[k] != cuts[k + 1]
+    let first: usize = r.pool.len()
+    var begun = false
     var depth: usize = 0
     var i: usize = at + 1
     for i < to {
@@ -1751,6 +1805,11 @@ fn (r: mut Reader)->optional(m: u32, cuts: List<u32>, at: usize, to: usize) usiz
             }
         } else {
             r.pool->push(b)
+        }
+        if first < r.pool.len() && !begun {
+            // What is blank before the whole stands before the first of it.
+            begun = true
+            r.pool[first].flags |= r.bodies[at].flags & SPACED
         }
     }
     return i
@@ -2015,7 +2074,15 @@ fn (r: mut Reader)->let_go(h: own Held) {
     r->hold_macros(true)
 }
 
-// Reads what was left for later, in the unit that said it: `tok` is its first token.
+// Reads what was left for later, in the unit that said it: `tok` is its first token. The place of
+// the token that is next, to go to later; null inside of a macro
+fn (r: Reader).here() ?Later {
+    if r.contexts.len() > 0 || r.has_ahead || r.tok.at != r.place {
+        return null
+    }
+    return Later{ at: r.tok.at, chunk: r.chunk, time: r.now - r.start, end: 0 }
+}
+
 fn (r: mut Reader)->go_to(l: Later) {
     r.chunk = l.chunk
     r.unit = r.chunks[usize(l.chunk)].unit

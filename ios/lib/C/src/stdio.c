@@ -9,29 +9,29 @@
 
 int __output_is_shared;
 
-static FILE in_file = {.file = 0, .reads = 1};
-static FILE out_file = {.file = 1, .writes = 1, .how = -1, .next = &in_file};
-static FILE error_file = {.file = 2, .writes = 1, .how = 2, .next = &out_file};
+static FILE in_file = {._file = 0, ._reads = 1};
+static FILE out_file = {._file = 1, ._writes = 1, ._how = -1, ._next = &in_file};
+static FILE error_file = {._file = 2, ._writes = 1, ._how = 2, ._next = &out_file};
 FILE *stdin = &in_file;
 FILE *stdout = &out_file;
 FILE *stderr = &error_file;
 static FILE *files = &error_file;
 
 static int ready(FILE *f) {
-    if (f->buffer) return 1;
-    if (!f->room) f->room = BUFSIZ;
-    f->buffer = malloc(f->room);
-    f->own = 1;
-    f->at = f->end = f->buffer;
-    if (f->how == -1) f->how = isatty(f->file);
-    return f->buffer != 0;
+    if (f->_buffer) return 1;
+    if (!f->_room) f->_room = BUFSIZ;
+    f->_buffer = malloc(f->_room);
+    f->_own = 1;
+    f->_at = f->_end = f->_buffer;
+    if (f->_how == -1) f->_how = isatty(f->_file);
+    return f->_buffer != 0;
 }
 
 static int write_all(FILE *f, const unsigned char *s, size_t n) {
     while (n) {
-        long k = f->file == 1 || f->file == 2 ? __native_write(f->file, s, n) : write(f->file, s, n);
+        long k = f->_file == 1 || f->_file == 2 ? __native_write(f->_file, s, n) : write(f->_file, s, n);
         if (k < 0) {
-            f->failed = 1;
+            f->_failed = 1;
             return EOF;
         }
         s += k;
@@ -42,15 +42,15 @@ static int write_all(FILE *f, const unsigned char *s, size_t n) {
 
 // Of a file that writes, `at` is where the next byte goes.
 static int empty(FILE *f) {
-    if (f->text) {
-        *f->at = 0;
-        *f->text = (char *)f->buffer;
-        *f->size = f->at - f->buffer;
+    if (f->_text) {
+        *f->_at = 0;
+        *f->_text = (char *)f->_buffer;
+        *f->_size = f->_at - f->_buffer;
         return 0;
     }
-    size_t n = f->at - f->buffer;
-    f->at = f->buffer;
-    return n ? write_all(f, f->buffer, n) : 0;
+    size_t n = f->_at - f->_buffer;
+    f->_at = f->_buffer;
+    return n ? write_all(f, f->_buffer, n) : 0;
 }
 
 int fflush(FILE *f) {
@@ -58,81 +58,81 @@ int fflush(FILE *f) {
         __flush_all();
         return 0;
     }
-    if (!f->buffer) return 0;
-    if (f->writes) return empty(f);
+    if (!f->_buffer) return 0;
+    if (f->_writes) return empty(f);
     // What was read ahead is given back.
-    if (f->at < f->end) lseek(f->file, f->at - f->end, SEEK_CUR);
-    f->at = f->end = f->buffer;
+    if (f->_at < f->_end) lseek(f->_file, f->_at - f->_end, SEEK_CUR);
+    f->_at = f->_end = f->_buffer;
     return 0;
 }
 
 void __flush_all(void) {
-    for (FILE *f = files; f; f = f->next) {
-        if (f->writes && f->buffer) empty(f);
+    for (FILE *f = files; f; f = f->_next) {
+        if (f->_writes && f->_buffer) empty(f);
     }
 }
 
-void __file_hold(FILE *f) { f->held++; }
+void __file_hold(FILE *f) { f->_held++; }
 
 static void settle(FILE *f) {
-    if (f->held || !f->buffer) return;
-    if (f->how == 2 || (f == stdout && __output_is_shared)) {
+    if (f->_held || !f->_buffer) return;
+    if (f->_how == 2 || (f == stdout && __output_is_shared)) {
         empty(f);
-    } else if (f->how == 1) {
-        unsigned char *last = memrchr(f->buffer, '\n', f->at - f->buffer);
+    } else if (f->_how == 1) {
+        unsigned char *last = memrchr(f->_buffer, '\n', f->_at - f->_buffer);
         if (!last) return;
-        size_t rest = f->at - ++last;
-        f->at = last;
+        size_t rest = f->_at - ++last;
+        f->_at = last;
         empty(f);
-        memmove(f->buffer, last, rest);
-        f->at = f->buffer + rest;
+        memmove(f->_buffer, last, rest);
+        f->_at = f->_buffer + rest;
     }
 }
 
 void __file_let(FILE *f) {
-    f->held--;
-    if (f->how || __output_is_shared) settle(f);
+    f->_held--;
+    if (f->_how || __output_is_shared) settle(f);
 }
 
 static int grow(FILE *f, size_t n) {
-    size_t had = f->at - f->buffer;
-    size_t room = f->room;
+    size_t had = f->_at - f->_buffer;
+    size_t room = f->_room;
     while (room < had + n + 1) room *= 2;
-    unsigned char *to = realloc(f->buffer, room);
+    unsigned char *to = realloc(f->_buffer, room);
     if (!to) return 0;
-    f->buffer = to;
-    f->at = to + had;
-    f->room = room;
+    f->_buffer = to;
+    f->_at = to + had;
+    f->_room = room;
     return 1;
 }
 
 size_t fwrite(const void *from, size_t size, size_t count, FILE *f) {
     size_t n = size * count;
     if (!n) return 0;
-    if (!f->writes || !ready(f)) {
+    if (!f->_writes || !ready(f)) {
         errno = EBADF;
-        f->failed = 1;
+        f->_failed = 1;
         return 0;
     }
     // A file that is read too: what was read ahead is given back.
-    if (f->reads && f->end > f->at) lseek(f->file, f->at - f->end, SEEK_CUR);
-    if (f->reads && f->end != f->buffer) f->at = f->end = f->buffer;
-    if (f->text) {
-        if (f->room - (f->at - f->buffer) <= n && !grow(f, n)) return 0;
-    } else if (f->room - (f->at - f->buffer) < n) {
+    if (f->_reads && f->_end > f->_at) lseek(f->_file, f->_at - f->_end, SEEK_CUR);
+    if (f->_reads && f->_end != f->_buffer) f->_at = f->_end = f->_buffer;
+    if (f->_text) {
+        if (f->_room - (f->_at - f->_buffer) <= n && !grow(f, n)) return 0;
+    } else if (f->_room - (f->_at - f->_buffer) < n) {
         if (empty(f)) return 0;
-        if (n >= f->room) return write_all(f, from, n) ? 0 : count;
+        if (n >= f->_room) return write_all(f, from, n) ? 0 : count;
     }
-    memcpy(f->at, from, n);
-    f->at += n;
-    if (f->how || __output_is_shared) settle(f);
-    return f->failed ? 0 : count;
+    memcpy(f->_at, from, n);
+    f->_at += n;
+    if (f->_how || __output_is_shared) settle(f);
+    return f->_failed ? 0 : count;
 }
 
 int fputc(int c, FILE *f) {
-    if (f->buffer && !f->how && !f->reads && !f->text && !__output_is_shared &&
-        f->at < f->buffer + f->room) {
-        *f->at++ = (unsigned char)c;
+    if (f->_buffer && !f->_how && !f->_reads && !f->_text && !__output_is_shared &&
+        f->_at < f->_buffer + f->_room) {
+        *f->_at++ = (unsigned char)c;
         return (unsigned char)c;
     }
     unsigned char b = (unsigned char)c;
@@ -163,27 +163,27 @@ void perror(const char *s) {
 // ---- reading ----
 
 static int more(FILE *f) {
-    if (!f->reads || !ready(f)) {
+    if (!f->_reads || !ready(f)) {
         errno = EBADF;
-        f->failed = 1;
+        f->_failed = 1;
         return 0;
     }
-    if (f == stdin && stdout->how == 1) fflush(stdout);
-    if (f->writes && f->at > f->buffer && f->end == f->buffer) empty(f);
-    long n = read(f->file, f->buffer, f->room);
-    f->at = f->end = f->buffer;
+    if (f == stdin && stdout->_how == 1) fflush(stdout);
+    if (f->_writes && f->_at > f->_buffer && f->_end == f->_buffer) empty(f);
+    long n = read(f->_file, f->_buffer, f->_room);
+    f->_at = f->_end = f->_buffer;
     if (n <= 0) {
-        if (n) f->failed = 1;
-        else f->ended = 1;
+        if (n) f->_failed = 1;
+        else f->_ended = 1;
         return 0;
     }
-    f->end += n;
+    f->_end += n;
     return 1;
 }
 
 int fgetc(FILE *f) {
-    if (f->at >= f->end && !more(f)) return EOF;
-    return *f->at++;
+    if (f->_at >= f->_end && !more(f)) return EOF;
+    return *f->_at++;
 }
 
 int getc(FILE *f) { return fgetc(f); }
@@ -192,15 +192,15 @@ int getchar(void) { return fgetc(stdin); }
 
 int ungetc(int c, FILE *f) {
     if (c == EOF || !ready(f)) return EOF;
-    if (f->at == f->buffer) {
-        size_t n = f->end - f->at;
-        if (n >= f->room) return EOF;
-        memmove(f->buffer + 1, f->buffer, n);
-        f->at++;
-        f->end++;
+    if (f->_at == f->_buffer) {
+        size_t n = f->_end - f->_at;
+        if (n >= f->_room) return EOF;
+        memmove(f->_buffer + 1, f->_buffer, n);
+        f->_at++;
+        f->_end++;
     }
-    *--f->at = (unsigned char)c;
-    f->ended = 0;
+    *--f->_at = (unsigned char)c;
+    f->_ended = 0;
     return (unsigned char)c;
 }
 
@@ -208,11 +208,11 @@ size_t fread(void *to, size_t size, size_t count, FILE *f) {
     size_t n = size * count, had = 0;
     if (!n) return 0;
     while (had < n) {
-        if (f->at >= f->end && !more(f)) break;
-        size_t some = f->end - f->at;
+        if (f->_at >= f->_end && !more(f)) break;
+        size_t some = f->_end - f->_at;
         if (some > n - had) some = n - had;
-        memcpy((char *)to + had, f->at, some);
-        f->at += some;
+        memcpy((char *)to + had, f->_at, some);
+        f->_at += some;
         had += some;
     }
     return had / size;
@@ -226,7 +226,7 @@ char *fgets(char *to, int room, FILE *f) {
         to[n++] = (char)c;
         if (c == '\n') break;
     }
-    if (!n || f->failed) return 0;
+    if (!n || f->_failed) return 0;
     to[n] = 0;
     return to;
 }
@@ -258,10 +258,10 @@ ssize_t getline(char **to, size_t *room, FILE *f) { return getdelim(to, room, '\
 static FILE *add(int file, int reads, int writes) {
     FILE *f = calloc(1, sizeof *f);
     if (!f) return 0;
-    f->file = file;
-    f->reads = reads;
-    f->writes = writes;
-    f->next = files;
+    f->_file = file;
+    f->_reads = reads;
+    f->_writes = writes;
+    f->_next = files;
     files = f;
     return f;
 }
@@ -295,13 +295,13 @@ FILE *freopen(const char *path, const char *how, FILE *f) {
     fflush(f);
     int file = open(path, flags_of(how, &reads, &writes), 0666);
     if (file < 0) return 0;
-    if (f->file != file) {
-        dup2(file, f->file);
+    if (f->_file != file) {
+        dup2(file, f->_file);
         close(file);
     }
-    f->reads = reads;
-    f->writes = writes;
-    f->ended = f->failed = 0;
+    f->_reads = reads;
+    f->_writes = writes;
+    f->_ended = f->_failed = 0;
     return f;
 }
 
@@ -316,61 +316,61 @@ FILE *tmpfile(void) {
 FILE *open_memstream(char **text, size_t *size) {
     FILE *f = add(-1, 0, 1);
     if (!f || !ready(f)) return 0;
-    f->text = text;
-    f->size = size;
-    f->own = 0;
+    f->_text = text;
+    f->_size = size;
+    f->_own = 0;
     empty(f);
     return f;
 }
 
 int fclose(FILE *f) {
     int out = fflush(f);
-    for (FILE **at = &files; *at; at = &(*at)->next) {
+    for (FILE **at = &files; *at; at = &(*at)->_next) {
         if (*at == f) {
-            *at = f->next;
+            *at = f->_next;
             break;
         }
     }
-    if (f->file >= 0 && close(f->file)) out = EOF;
-    if (f->own) free(f->buffer);
+    if (f->_file >= 0 && close(f->_file)) out = EOF;
+    if (f->_own) free(f->_buffer);
     if (f != &in_file && f != &out_file && f != &error_file) free(f);
     return out;
 }
 
-int fileno(FILE *f) { return f->file; }
-int feof(FILE *f) { return f->ended; }
-int ferror(FILE *f) { return f->failed; }
-void clearerr(FILE *f) { f->ended = f->failed = 0; }
+int fileno(FILE *f) { return f->_file; }
+int feof(FILE *f) { return f->_ended; }
+int ferror(FILE *f) { return f->_failed; }
+void clearerr(FILE *f) { f->_ended = f->_failed = 0; }
 void flockfile(FILE *f) {}
 void funlockfile(FILE *f) {}
 
 int setvbuf(FILE *f, char *to, int how, size_t room) {
-    if (f->buffer) fflush(f);
+    if (f->_buffer) fflush(f);
     if (to && room) {
-        if (f->own) free(f->buffer);
-        f->buffer = f->at = f->end = (unsigned char *)to;
-        f->room = room;
-        f->own = 0;
+        if (f->_own) free(f->_buffer);
+        f->_buffer = f->_at = f->_end = (unsigned char *)to;
+        f->_room = room;
+        f->_own = 0;
     }
-    f->how = how;
+    f->_how = how;
     return 0;
 }
 
 void setbuf(FILE *f, char *to) { setvbuf(f, to, to ? _IOFBF : _IONBF, BUFSIZ); }
 
 int fseeko(FILE *f, off_t to, int from) {
-    if (f->buffer) fflush(f);
-    if (lseek(f->file, to, from) < 0) return -1;
-    f->ended = 0;
+    if (f->_buffer) fflush(f);
+    if (lseek(f->_file, to, from) < 0) return -1;
+    f->_ended = 0;
     return 0;
 }
 
 off_t ftello(FILE *f) {
-    if (f->text) return f->at - f->buffer;
-    off_t at = lseek(f->file, 0, SEEK_CUR);
-    if (at < 0 || !f->buffer) return at;
-    if (f->end > f->buffer) return at - (f->end - f->at);
-    return at + (f->at - f->buffer);
+    if (f->_text) return f->_at - f->_buffer;
+    off_t at = lseek(f->_file, 0, SEEK_CUR);
+    if (at < 0 || !f->_buffer) return at;
+    if (f->_end > f->_buffer) return at - (f->_end - f->_at);
+    return at + (f->_at - f->_buffer);
 }
 
 int fseek(FILE *f, long to, int from) { return fseeko(f, to, from); }

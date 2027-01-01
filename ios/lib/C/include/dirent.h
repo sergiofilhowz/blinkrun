@@ -29,7 +29,11 @@ enum {
 #define DT_LNK DT_LNK
 #define DT_SOCK DT_SOCK
 #define DT_WHT DT_WHT
-typedef struct __dirstream DIR;
+typedef struct __dirstream {
+    int _file, _at, _end;
+    struct dirent _one;
+    char _room[4096];
+} DIR;
 DIR *opendir(const char *);
 DIR *fdopendir(int);
 struct dirent *readdir(DIR *);

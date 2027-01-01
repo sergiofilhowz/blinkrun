@@ -41,6 +41,8 @@ struct Made {
     // The slot in which calls hand such arguments over, and how large it has to be
     block: u32,
     block_size: u32,
+    // Memory that is 0, for who asks for arguments that weren't given, or 0
+    nothing: u64,
     // Labels that somebody has the address of
     targets: List<u32>,
     // The declaration that stands for the function, for messages
@@ -74,6 +76,7 @@ fn Made.new() Made {
         more: 0,
         block: 0,
         block_size: 0,
+        nothing: 0,
         targets: List<u32>.new(),
         is: 0,
         told: 0,
@@ -439,6 +442,10 @@ fn (w: mut World)->settle_local(d: u32) {
             u32(math::min(w.t.size(one.type), 0x7FFFFFF0)),
             math::max(w.t.align(one.type), one.align),
         )
+        if (one.type & Q_VOLATILE) != 0 {
+            // `longjmp` finds it as it was last.
+            w.m.c.slots[usize(h.base & ~code::SLOT)].stays = true
+        }
     } else {
         for k in 0..<usize(l.count) {
             h.v[k] = w->variable_of(l.leaf[k].w)

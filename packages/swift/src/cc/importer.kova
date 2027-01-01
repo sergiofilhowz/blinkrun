@@ -1,0 +1,1170 @@
+import std::math
+import std::utf8
+import swiftc::code
+
+// What a module in C has, as the text of a source in Swift, the way Clang shows it to Swift.
+//
+// It is Swift as anybody could write it, but for two attributes:
+//
+//     @_c("name") public func f(_: Int32, _: UnsafeRawPointer!) -> Int
+//     @_c("name") public var v: Int32
+//
+//   has no body and no value: it is the function or the variable that C knows by that name, which
+//   `function_in` and `variable_in` of the same module find. A function goes by the convention that
+//   `made.kova` describes, and so does what is `@convention(c)`, which is an address of one word.
+//
+//     @_layout(size, align)
+//     @_layout(size, align, 0, 4, 9)
+//
+//   stands before a struct that lies in memory in another way than Swift would have it: it has
+//   exactly this size, which is also how far apart two of them are, and this alignment. With more
+//   numbers, those are where its stored properties begin, all of them, in the order in which they
+//   are declared. What is left free is nobody's: it isn't among the words that the struct is handed
+//   over in.
+//
+// Unions, bit fields, and fields of types that Swift has nothing for (`_Atomic`, arrays without a
+// length) are stored in words of their own, `_b0`, which is a tuple if there are several: the words
+// that C hands them over in. What reads and writes them through those is text like all the rest,
+// and so are `_cZero`, `_cGet`, `_cSet`, `_cBits` and `_cSetBits`, at the end of each text that
+// needs them, which could be natives.
+//
+// As from Clang, a struct has an `init()` that sets it all to 0 and one that takes each field, an
+// enum is a struct with a `rawValue`, its constants stand outside of it, and a macro with a value
+// is a variable that can only be read. `NS_ENUM` and the like make no difference here. What can't
+// be said in Swift is left out: functions with `...`, macros that are more than a value. A last
+// line of comment names the functions and variables that aren't there.
+//
+// Types of other modules are called by their names alone, with an `import` of the module. Those of
+// the C library are in the one that `library_module` names, if it does. A type may have the name of
+// a function, as in C.
+
+struct Shown {
+    out: String,
+    module: u32,
+    // What structs, unions and enums without a name are called, by their number
+    records: Map<u32, String>,
+    enums: Map<u32, String>,
+    // Of which enum a constant is, + 1
+    constants: Map<u32, u32>,
+    // What was left out
+    missing: String,
+    // Functions that stand for a property: its name, the function, what it does
+    properties: List<Property>,
+}
+
+struct Property {
+    type: String,
+    name: String,
+    setter: bool,
+    decl: u32,
+}
+
+// One of a struct's stored properties, and where it is
+struct Kept {
+    at: u32,
+    size: u64,
+    align: u32,
+    // Words that have no name in C: each of them has so many bytes.
+    hidden: bool,
+    text: String,
+}
+
+// The source in Swift that declares what a module has
+pub fn (w: mut World)->swift_of(id: u32) String {
+    w->stand_in(id)
+    var s = Shown{
+        out: "",
+        module: id,
+        records: Map<u32, String>.new(),
+        enums: Map<u32, String>.new(),
+        constants: Map<u32, u32>.new(),
+        missing: "",
+        properties: List<Property>.new(),
+    }
+    let all: List<Seen> = w.seen()
+    for one in all {
+        if one.what == Ak.Decl {
+            w.name_by(mut s, w.decls[usize(one.is)])
+        }
+    }
+    for i, one in w.t.enums {
+        for d in one.from..<one.to {
+            s.constants->put(d, u32(i) + 1)
+        }
+    }
+    w.show_imports(mut s, all)
+    for one in all {
+        match one.what {
+            Ak.Macro => {
+                if w.module_of(one.file, id) == id {
+                    w->show_macro(mut s, one)
+                }
+            }
+            Ak.Tag => w->show_tag(mut s, one)
+            Ak.Decl => {
+                if w.module_of(one.file, id) == id {
+                    w->show_decl(mut s, one.is)
+                }
+            }
+        }
+    }
+    w.show_properties(mut s)
+    s->add_helpers()
+    if s.missing.len() > 0 {
+        s.out->append("// Not here:${s.missing}\n")
+    }
+    return s.out.clone()
+}
+
+// A struct or an enum without a name is called as the first `typedef` of it.
+fn (w: World).name_by(s: mut Shown, d: Decl) {
+    if d.kind != Dk.Typedef || (d.type & Q_ALL) != 0 {
+        return
+    }
+    let one: Ty = w.t.at(d.type)
+    if one.kind == Kd.Record && w.t.records[usize(one.a)].name == 0 && !s.records.contains(one.a) {
+        s.records->put(one.a, w.swift_name(d))
+    } else if one.kind == Kd.Enum && w.t.enums[usize(one.a)].name == 0 && !s.enums.contains(one.a) {
+        s.enums->put(one.a, w.swift_name(d))
+    }
+}
+
+fn (w: World).show_imports(s: mut Shown, all: List<Seen>) {
+    var library = false
+    var known = List<u32>.new()
+    for one in all {
+        let of: ?u32 = w.module_of(one.file, s.module)
+        if of == null {
+            library = library || !w.r.files[usize(one.file)].path.starts_with("<")
+        } else if of != s.module && !known.contains(of) {
+            known->push(of)
+            s.out->append("@_exported import ${w.modules[usize(of)].name}\n")
+        }
+    }
+    if library && w.library_module.len() > 0 {
+        s.out->append("@_exported import ${w.library_module}\n")
+    }
+}
+
+// ---- names ----
+
+// Words that can't be a name by themselves
+fn is_taken(name: String) bool {
+    match name {
+        "associatedtype", "class", "deinit", "enum", "extension", "fileprivate" => return true
+        "func", "import", "init", "inout", "internal", "let", "operator" => return true
+        "private", "precedencegroup", "protocol", "public", "rethrows", "static" => return true
+        "struct", "subscript", "typealias", "var", "break", "case", "catch" => return true
+        "continue", "default", "defer", "do", "else", "fallthrough", "for", "guard" => return true
+        "if", "in", "repeat", "return", "throw", "switch", "where", "while" => return true
+        "Any", "as", "await", "false", "is", "nil", "self", "Self", "super" => return true
+        "throws", "true", "try", "Type", "Protocol" => return true
+        _ => return false
+    }
+}
+
+fn as_name(name: String) String {
+    if is_taken(name) {
+        return "`${name}`"
+    }
+    return name.clone()
+}
+
+// What `swift_name` says, or the name itself
+fn (w: World).swift_name(d: Decl) String {
+    if d.swift != 0 {
+        return String.over(w.r.src[usize(d.swift)..<usize(d.swift_to)]).clone()
+    }
+    return as_name(w.r.names.name(d.name))
+}
+
+// Names that Swift has types of its own for
+fn swift_type_of(name: String) String {
+    match name {
+        "size_t", "ssize_t", "rsize_t", "ptrdiff_t", "intptr_t" => return "Int"
+        "uintptr_t" => return "UInt"
+        "int8_t" => return "Int8"
+        "int16_t" => return "Int16"
+        "int32_t" => return "Int32"
+        "int64_t" => return "Int64"
+        "uint8_t", "u_int8_t" => return "UInt8"
+        "uint16_t", "u_int16_t" => return "UInt16"
+        "uint32_t", "u_int32_t" => return "UInt32"
+        "uint64_t", "u_int64_t" => return "UInt64"
+        "va_list", "__gnuc_va_list", "__builtin_va_list" => return "CVaListPointer"
+        _ => return ""
+    }
+}
+
+// ---- types ----
+
+fn (kind: Kd).swift_number() String {
+    match kind {
+        Kd.Bool => return "Bool"
+        Kd.Char => return "CChar"
+        Kd.SignedChar => return "Int8"
+        Kd.UnsignedChar => return "UInt8"
+        Kd.Short => return "Int16"
+        Kd.UnsignedShort => return "UInt16"
+        Kd.Int => return "Int32"
+        Kd.UnsignedInt => return "UInt32"
+        Kd.Long => return "Int"
+        Kd.UnsignedLong => return "UInt"
+        Kd.LongLong => return "Int64"
+        Kd.UnsignedLongLong => return "UInt64"
+        Kd.Float => return "Float"
+        // A `long double` has eight bytes here.
+        Kd.Double, Kd.LongDouble => return "Double"
+        Kd.VaList => return "CVaListPointer"
+        _ => return ""
+    }
+}
+
+// More than this many of anything aren't a tuple.
+const MOST_ITEMS: u64 = 4096
+
+// A type by itself; nothing if Swift can't have it. What may be nil isn't said.
+fn (w: World).swift_type(s: Shown, type: u32) String {
+    if (type & Q_ATOMIC) != 0 {
+        return ""
+    }
+    let one: Ty = w.t.all[usize(type & ~Q_ALL)]
+    match one.kind {
+        Kd.Void => return "Void"
+        Kd.Named => {
+            let d: Decl = w.decls[usize(one.a)]
+            let known: String = swift_type_of(w.r.names.name(d.name))
+            if known.len() > 0 {
+                return known
+            }
+            if w.t.kind(one.plain) == Kd.Function || w.swift_type(s, d.type).len() == 0 {
+                return w.swift_type(s, d.type)
+            }
+            return w.swift_name(d)
+        }
+        Kd.Pointer => return w.swift_pointer(s, one.a)
+        Kd.Array => {
+            if one.open || one.n > MOST_ITEMS {
+                return ""
+            }
+            if one.n == 0 {
+                return "()"
+            }
+            let item: String = w.inner_type(s, one.a)
+            if item.len() == 0 || one.n == 1 {
+                return item
+            }
+            var out = "(${item}"
+            for _ in 1..<one.n {
+                out->append(", ${item}")
+            }
+            out->append(")")
+            return out
+        }
+        Kd.Function => {
+            if one.open && !one.bare {
+                return ""
+            }
+            var out = "@convention(c) ("
+            for i, p in w.t.parts_of(type) {
+                let given: String = w.inner_type(s, p)
+                if given.len() == 0 {
+                    return ""
+                }
+                if i > 0 {
+                    out->append(", ")
+                }
+                out->append(given)
+            }
+            let gives: String = w.inner_type(s, one.a)
+            if gives.len() == 0 {
+                return ""
+            }
+            out->append(") -> ${gives}")
+            return out
+        }
+        Kd.Record => {
+            let r: Record = w.t.records[usize(one.a)]
+            if !r.complete || r.words() > MOST_ITEMS {
+                return ""
+            }
+            if r.name != 0 {
+                return as_name(w.r.names.name(r.name))
+            }
+            return (s.records.get(one.a) ?? "").clone()
+        }
+        Kd.Enum => {
+            let e: Enum = w.t.enums[usize(one.a)]
+            if e.name != 0 {
+                return as_name(w.r.names.name(e.name))
+            }
+            let known: ?String = s.enums.get(one.a)
+            if known != null {
+                return known.clone()
+            }
+            return w.t.kind(e.type).swift_number()
+        }
+        _ => return one.kind.swift_number()
+    }
+}
+
+fn (w: World).swift_pointer(s: Shown, to: u32) String {
+    let of: Kd = w.t.kind(to)
+    var writes = "Mutable"
+    if (to & Q_CONST) != 0 {
+        writes = ""
+    }
+    if of == Kd.Void {
+        return "Unsafe${writes}RawPointer"
+    }
+    let inner: String = w.inner_type(s, to)
+    if inner.len() == 0 || w.t.align(to) > 16 {
+        return "OpaquePointer"
+    }
+    if of == Kd.Function {
+        return w.swift_type(s, to)
+    }
+    return "Unsafe${writes}Pointer<${inner}>"
+}
+
+// A type in another one: a pointer that nobody says more of may be nil.
+fn (w: World).inner_type(s: Shown, type: u32) String {
+    return w.type_with(s, type, "?")
+}
+
+// A type of a variable, a parameter or a result: who uses it may forget that it may be nil.
+fn (w: World).outer_type(s: Shown, type: u32) String {
+    return w.type_with(s, type, "!")
+}
+
+fn (w: World).type_with(s: Shown, type: u32, mark: String) String {
+    let out: String = w.swift_type(s, type)
+    if out.len() == 0 || w.t.kind(type) != Kd.Pointer || (type & Q_NONNULL) != 0 {
+        return out
+    }
+    let is_call: bool = out.starts_with("@convention")
+    if (type & Q_NULLABLE) != 0 {
+        if is_call {
+            return "(${out})?"
+        }
+        return "${out}?"
+    }
+    if is_call {
+        return "(${out})${mark}"
+    }
+    return "${out}${mark}"
+}
+
+// ---- structs and unions ----
+
+// How many words a union is kept in
+fn (r: Record).words() u64 {
+    if r.union {
+        return r.size / u64(math::min(r.align, 8))
+    }
+    return 0
+}
+
+fn (w: mut World)->show_tag(s: mut Shown, one: Seen) {
+    let of: Ty = w.t.at(one.is)
+    if of.kind == Kd.Record {
+        let r: Record = w.t.records[usize(of.a)]
+        if r.complete && w.is_mine(s, r.at) {
+            w->show_record(mut s, of.a, as_name(w.r.names.name(r.name)), "", "")
+        }
+        return
+    }
+    let e: Enum = w.t.enums[usize(of.a)]
+    if e.complete && w.is_mine(s, e.at) {
+        w.show_enum(mut s, e, as_name(w.r.names.name(e.name)))
+    }
+}
+
+fn (w: World).is_mine(s: Shown, at: u32) bool {
+    let file: u32 = w.r.file_of(at)
+    return file != NO_FILE && w.module_of(file, s.module) == s.module
+}
+
+fn (w: World).field_name(f: Field, i: u32) String {
+    if f.name == 0 {
+        return "__Anonymous_field${i}"
+    }
+    return as_name(w.r.names.name(f.name))
+}
+
+// A struct without a name that a field has for itself, or null
+fn (w: World).own_record(s: Shown, f: Field) ?u32 {
+    var type: Ty = w.t.at(f.type)
+    for type.kind == Kd.Array {
+        type = w.t.at(type.a)
+    }
+    if (
+        type.kind != Kd.Record || w.t.records[usize(type.a)].name != 0 || s.records.contains(type.a)
+    ) {
+        return null
+    }
+    return type.a
+}
+
+// `outer`: the path of the struct that this one is in, with a `.`
+fn (w: mut World)->show_record(s: mut Shown, id: u32, name: String, outer: String, space: String) {
+    let r: Record = w.t.records[usize(id)]
+    if r.words() > MOST_ITEMS {
+        return
+    }
+    let inner_space: String = "${space}    "
+    // What is in it without a name of its own gets one by the field.
+    var inside = List<[2]u32>.new()
+    for i in 0..<r.count {
+        let f: Field = w.t.fields[usize(r.first + i)]
+        let inner: ?u32 = w.own_record(s, f)
+        if inner != null {
+            var kind = "struct"
+            if w.t.records[usize(inner)].union {
+                kind = "union"
+            }
+            let called: String = "__Unnamed_${kind}_${w.bare_field_name(f, i)}"
+            s.records->put(inner, "${outer}${name}.${called}")
+            inside->push([inner, u32(outer.len() + name.len()) + 1])
+        }
+    }
+    let spots: List<Kept> = w->kept_in(s, r)
+    s.out->append("${space}${r.layout(spots)}public struct ${name} {\n")
+    for one in inside {
+        let path: String = (s.records.get(one[0]) ?? "").clone()
+        w->show_record(mut s, one[0], path[usize(one[1])..], "${outer}${name}.", inner_space)
+    }
+    for spot in spots {
+        s.out->append("${inner_space}${spot.text}\n")
+    }
+    s.out->append("${inner_space}public init() { self = _cZero() }\n")
+    if !r.union {
+        w.show_init(mut s, r, inner_space)
+    }
+    for i in 0..<r.count {
+        let f: Field = w.t.fields[usize(r.first + i)]
+        let type: String = w.outer_type(s, f.type)
+        if (f.is_bits && f.name == 0) || type.len() == 0 || type == "()" {
+            continue
+        }
+        let called: String = w.field_name(f, i)
+        if f.is_bits {
+            s.out->append(
+                w.bits_property(s, r, f, spots, "${inner_space}public var ${called}: ${type}"),
+            )
+        } else if r.union {
+            s.out->append("${inner_space}public var ${called}: ${type} {")
+            s.out->append(" get { return _cGet(self, ${f.at}) }")
+            s.out->append(" set { _cSet(&self, ${f.at}, newValue) } }\n")
+        }
+        if r.union {
+            let given: String = w.given_field(f, i, type)
+            s.out->append("${inner_space}public init(${given}) {")
+            s.out->append(" self = _cZero(); self.${called} = ${w.given_name(f, i)} }\n")
+        }
+        if f.name == 0 {
+            w.show_passed_on(mut s, w.t.at(f.type).a, called, inner_space)
+        }
+    }
+    s.out->append("${space}}\n")
+}
+
+fn (w: World).bare_field_name(f: Field, i: u32) String {
+    if f.name == 0 {
+        return w.field_name(f, i)
+    }
+    return w.r.names.name(f.name).clone()
+}
+
+// The fields of a struct without a name are there as if they were of the one around it.
+fn (w: World).show_passed_on(s: mut Shown, id: u32, through: String, space: String) {
+    let r: Record = w.t.records[usize(id)]
+    for i in 0..<r.count {
+        let f: Field = w.t.fields[usize(r.first + i)]
+        let type: String = w.outer_type(s, f.type)
+        if type.len() == 0 || type == "()" {
+            continue
+        }
+        if f.name != 0 {
+            let name: String = w.field_name(f, i)
+            s.out->append("${space}public var ${name}: ${type} {")
+            s.out->append(" get { return ${through}.${name} }")
+            s.out->append(" set { ${through}.${name} = newValue } }\n")
+        } else if !f.is_bits {
+            w.show_passed_on(mut s, w.t.at(f.type).a, through, space)
+        }
+    }
+}
+
+// What an `init` calls the value of a field
+fn (w: World).given_name(f: Field, i: u32) String {
+    let name: String = w.bare_field_name(f, i)
+    if is_taken(name) {
+        return "_${name}"
+    }
+    return name
+}
+
+// A parameter for a field
+fn (w: World).given_field(f: Field, i: u32, type: String) String {
+    let name: String = w.given_name(f, i)
+    if f.name == 0 {
+        return "_ ${name}: ${type}"
+    }
+    if name != w.r.names.name(f.name) {
+        return "${w.field_name(f, i)} ${name}: ${type}"
+    }
+    return "${name}: ${type}"
+}
+
+// `init(a: Int32, b: Int32)`, if all its fields are there
+fn (w: World).show_init(s: mut Shown, r: Record, space: String) {
+    var given = ""
+    var body = ""
+    for i in 0..<r.count {
+        let f: Field = w.t.fields[usize(r.first + i)]
+        if f.is_bits && f.name == 0 {
+            continue
+        }
+        let type: String = w.outer_type(s, f.type)
+        if type.len() == 0 {
+            return
+        }
+        if type == "()" {
+            continue
+        }
+        if given.len() > 0 {
+            given->append(", ")
+        }
+        given->append(w.given_field(f, i, type))
+        body->append("; self.${w.field_name(f, i)} = ${w.given_name(f, i)}")
+    }
+    if given.len() > 0 {
+        s.out->append("${space}public init(${given}) { self = _cZero()${body} }\n")
+    }
+}
+
+// ---- how it lies in memory ----
+
+fn word_type(w: u8) String {
+    match w {
+        code::AS_U8, code::AS_S8 => return "UInt8"
+        code::AS_U16, code::AS_S16 => return "UInt16"
+        code::AS_U32, code::AS_S32 => return "UInt32"
+        code::AS_F32 => return "Float"
+        code::AS_F64 => return "Double"
+        _ => return "UInt64"
+    }
+}
+
+fn Kept.word(at: u32, w: u8) Kept {
+    var size: u32 = 8
+    match w {
+        code::AS_U8, code::AS_S8 => size = 1
+        code::AS_U16, code::AS_S16 => size = 2
+        code::AS_U32, code::AS_S32, code::AS_F32 => size = 4
+        _ => {}
+    }
+    return Kept{
+        at: at,
+        size: u64(size),
+        align: size,
+        hidden: true,
+        text: "var _b${at}: ${word_type(w)}",
+    }
+}
+
+// Words of the alignment of something, as many as it has
+fn Kept.words(at: u32, size: u64, align: u32) Kept {
+    let step: u32 = math::min(align, 8)
+    let type: String = word_type(unsigned_of(step))
+    if size == u64(step) {
+        return Kept.word(at, unsigned_of(step))
+    }
+    var text = "var _b${at}: (${type}"
+    for _ in 1..<(size / u64(step)) {
+        text->append(", ${type}")
+    }
+    text->append(")")
+    return Kept{ at: at, size: size, align: step, hidden: true, text: own text }
+}
+
+// The stored properties of a struct
+fn (w: mut World)->kept_in(s: Shown, r: Record) List<Kept> {
+    var out = List<Kept>.new()
+    if r.union {
+        if r.size > 0 {
+            out->push(Kept.words(0, r.size, r.align))
+        }
+        return out
+    }
+    var i: u32 = 0
+    for i < r.count {
+        let f: Field = w.t.fields[usize(r.first + i)]
+        if f.is_bits {
+            let run: [3]u32 = w.t.bits_from(r, i)
+            i = run[2]
+            var p: u32 = run[0]
+            for p < run[1] {
+                let size: u32 = piece_at(p, run[1])
+                out->push(Kept.word(p, unsigned_of(size)))
+                p += size
+            }
+            continue
+        }
+        i += 1
+        let size: u64 = w.t.size(f.type)
+        let type: String = w.outer_type(s, f.type)
+        if size == 0 || w.t.at(f.type).open {
+            continue
+        }
+        if type.len() == 0 {
+            let l: Leaves = w.t->leaves(f.type)
+            if l.count == MANY {
+                out->push(Kept.words(f.at, size, w.t.align(f.type)))
+            } else {
+                for k in 0..<usize(l.count) {
+                    out->push(Kept.word(f.at + l.leaf[k].at, l.leaf[k].w))
+                }
+            }
+            continue
+        }
+        var who = "public var"
+        if (f.type & Q_CONST) != 0 {
+            who = "public internal(set) var"
+        }
+        out->push(
+            Kept{
+                at: f.at,
+                size: size,
+                align: w.t.align(f.type),
+                hidden: false,
+                text: "${who} ${w.field_name(f, i - 1)}: ${type}",
+            },
+        )
+    }
+    return out
+}
+
+// The attribute that says how it lies in memory, if Swift would do that in another way
+fn (r: Record).layout(spots: List<Kept>) String {
+    var end: u64 = 0
+    var align: u32 = 1
+    var moved = false
+    var places = ""
+    for one in spots {
+        let at: u64 = align_up(end, u64(one.align))
+        moved = moved || at != u64(one.at)
+        end = u64(one.at) + one.size
+        align = math::max(align, one.align)
+        places->append(", ${one.at}")
+    }
+    if !moved {
+        places = ""
+        if end == r.size && align == r.align {
+            return ""
+        }
+    }
+    return "@_layout(${r.size}, ${r.align}${places}) "
+}
+
+// A property that is some bits of the words that are stored
+fn (w: World).bits_property(s: Shown, r: Record, f: Field, spots: List<Kept>, head: String) String {
+    let first: u32 = f.at * 8 + u32(f.bit)
+    let count: u32 = u32(f.bits)
+    var word = "_cBits(self, ${first}, ${count})"
+    var size: u32 = 64
+    var from: u32 = 0
+    var direct = false
+    for one in spots {
+        if !r.union && one.hidden && one.at * 8 <= first {
+            let end: u32 = (one.at + u32(one.size)) * 8
+            if first + count <= end {
+                word = "_b${one.at}"
+                size = u32(one.size) * 8
+                from = first - one.at * 8
+                direct = true
+            }
+        }
+    }
+    let kind: Kd = w.t.base(f.type)
+    let type: String = w.swift_type(s, f.type)
+    var bits: String = word.clone()
+    if direct {
+        if from > 0 {
+            bits = "${word} >> ${from}"
+        }
+        if from + count < size {
+            bits = "${bits} & ${low_bits(count)}"
+        }
+    }
+    if kind.is_signed() {
+        let up: u32 = size - from - count
+        bits = "Int${size}(bitPattern: ${word} << ${up}) >> ${size - count}"
+        if up == 0 {
+            bits = "Int${size}(bitPattern: ${word}) >> ${size - count}"
+        }
+    }
+    let named_enum: bool = w.t.kind(f.type) == Kd.Enum && !is_number_type(type)
+    var get = "${type}(truncatingIfNeeded: ${bits})"
+    var set = "UInt${size}(truncatingIfNeeded: newValue)"
+    if kind == Kd.Bool {
+        get = "${bits} != 0"
+        set = "(newValue ? 1 : 0)"
+    } else if named_enum {
+        let raw: String = kind.swift_number()
+        get = "${type}(rawValue: ${raw}(truncatingIfNeeded: ${bits}))"
+        set = "UInt${size}(truncatingIfNeeded: newValue.rawValue)"
+    }
+    if !direct {
+        set = "_cSetBits(&self, ${first}, ${count}, ${set})"
+    } else if count == size {
+        set = "${word} = ${set}"
+    } else {
+        let mask: u64 = low_bits(count)
+        let rest: u64 = low_bits(size) & ~(mask << u64(from))
+        if from == 0 {
+            set = "${set} & ${mask}"
+        } else {
+            set = "(${set} & ${mask}) << ${from}"
+        }
+        set = "${word} = ${word} & ${rest} | ${set}"
+    }
+    return "${head} { get { return ${get} } set { ${set} } }\n"
+}
+
+fn low_bits(count: u32) u64 {
+    if count == 64 {
+        return u64.MAX
+    }
+    return (u64(1) << u64(count)) - 1
+}
+
+fn is_number_type(type: String) bool {
+    return type.starts_with("UInt") || type.starts_with("Int")
+}
+
+// ---- enums ----
+
+fn (w: World).show_enum(s: mut Shown, e: Enum, name: String) {
+    let raw: String = w.t.kind(e.type).swift_number()
+    s.out->append("public struct ${name}: Hashable, RawRepresentable {\n")
+    s.out->append("    public var rawValue: ${raw}\n")
+    s.out->append("    public init(_ rawValue: ${raw}) { self.rawValue = rawValue }\n")
+    s.out->append("    public init(rawValue: ${raw}) { self.rawValue = rawValue }\n}\n")
+}
+
+fn (w: World).show_constant(s: mut Shown, id: u32) {
+    let d: Decl = w.decls[usize(id)]
+    let of: u32 = s.constants.get(id) ?? 0
+    if of == 0 {
+        return
+    }
+    let e: Enum = w.t.enums[usize(of) - 1]
+    let signed: bool = w.t.kind(e.type).is_signed()
+    var type: String = as_name(w.r.names.name(e.name))
+    if e.name == 0 {
+        type = (s.enums.get(of - 1) ?? "").clone()
+    }
+    var value: String = whole_number(d.value, signed)
+    if type.len() > 0 {
+        value = "${type}(rawValue: ${value})"
+    } else {
+        // Clang takes an `Int` where all of them fit in 32 bits.
+        type = "Int"
+        for i in e.from..<e.to {
+            let v: i64 = w.decls[usize(i)].value
+            if v > 0x7FFFFFFF || v < -0x80000000 {
+                type = w.t.kind(e.type).swift_number()
+            }
+        }
+    }
+    let name: String = w.swift_name(d)
+    let dot: ?usize = name.last_index_of(".")
+    if dot != null {
+        s.out->append("extension ${name[..<dot]} { public static var ${as_name(name[(dot + 1)..])}")
+        s.out->append(": ${type} { return ${value} } }\n")
+        return
+    }
+    s.out->append("public var ${name}: ${type} { return ${value} }\n")
+}
+
+fn whole_number(v: i64, signed: bool) String {
+    if signed {
+        return "${v}"
+    }
+    return "${u64.wrap(v)}"
+}
+
+// ---- everything else ----
+
+fn (w: mut World)->show_decl(s: mut Shown, id: u32) {
+    let d: Decl = w.decls[usize(id)]
+    if (d.flags & D_UNAVAILABLE) != 0 {
+        return
+    }
+    match d.kind {
+        Dk.Typedef => w->show_typedef(mut s, d)
+        Dk.Constant => w.show_constant(mut s, id)
+        Dk.Function => w.show_function(mut s, id)
+        Dk.Var => w->show_variable(mut s, id)
+        _ => {}
+    }
+}
+
+fn (w: mut World)->show_typedef(s: mut Shown, d: Decl) {
+    let name: String = w.swift_name(d)
+    let of: Ty = w.t.at(d.type)
+    // The one that a struct without a name is called by
+    if of.kind == Kd.Record && w.t.records[usize(of.a)].name == 0 {
+        if name == (s.records.get(of.a) ?? "") {
+            w->show_record(mut s, of.a, name, "", "")
+            return
+        }
+    } else if of.kind == Kd.Enum && w.t.enums[usize(of.a)].name == 0 {
+        if name == (s.enums.get(of.a) ?? "") {
+            w.show_enum(mut s, w.t.enums[usize(of.a)], name)
+            return
+        }
+    }
+    var type: String = swift_type_of(name)
+    if type.len() == 0 {
+        type = w.swift_type(s, d.type)
+    }
+    if type.len() > 0 && type != name {
+        s.out->append("public typealias ${name} = ${type}\n")
+    }
+}
+
+fn (w: mut World)->show_variable(s: mut Shown, id: u32) {
+    if w.t.at(w.decls[usize(id)].type).open {
+        w->complete(id)
+    }
+    let d: Decl = w.decls[usize(id)]
+    let type: String = w.outer_type(s, d.type)
+    if type.len() == 0 || type == "()" {
+        s.missing->append(" ${w.r.names.name(d.name)}")
+        return
+    }
+    var of: u32 = d.type
+    for w.t.kind(of) == Kd.Array {
+        of = w.t.at(of).a | (of & Q_CONST)
+    }
+    var who = "var"
+    if (of & Q_CONST) != 0 {
+        who = "let"
+    }
+    let name: String = w.r.names.name(d.name)
+    s.out->append("@_c(\"${name}\") public ${who} ${w.swift_name(d)}: ${type}\n")
+}
+
+fn (w: mut World)->show_macro(s: mut Shown, one: Seen) {
+    if w.r.said_now(w.r.names.decls[usize(one.name)]) != 0 {
+        return
+    }
+    let nodes: usize = w.nodes.len()
+    let worth: ?Worth = w->worth_of(one.is, 0)
+    w.nodes->keep_first(nodes)
+    if worth == null {
+        return
+    }
+    var type: String = w.swift_type(s, worth.type)
+    var value = ""
+    if worth.text != null {
+        type = "String"
+        value = swift_text(w.r.text_of(worth.text))
+    } else if w.t.kind(worth.type).is_real() {
+        value = swift_real(worth.v, type)
+    } else if w.t.kind(worth.type) == Kd.Bool {
+        value = "${worth.v != 0}"
+    } else {
+        value = whole_number(worth.v, w.t.kind(worth.type).is_signed())
+    }
+    if type.len() > 0 && value.len() > 0 {
+        let name: String = as_name(w.r.names.name(one.name))
+        s.out->append("public var ${name}: ${type} { return ${value} }\n")
+    }
+}
+
+fn swift_real(v: i64, type: String) String {
+    let x: f64 = f64.from_bits(u64.wrap(v))
+    if x == f64.INF {
+        return "${type}.infinity"
+    }
+    if x == -f64.INF {
+        return "-${type}.infinity"
+    }
+    return "${x}"
+}
+
+// A text of C as it is written in Swift; nothing if it isn't UTF-8
+fn swift_text(text: []u8) String {
+    var bytes = List<u8>.new()
+    text_bytes(text, 1, mut bytes)
+    var out = "\""
+    for b in bytes {
+        if b == '"' || b == '\\' {
+            out->push('\\')
+            out->push(b)
+        } else if b < ' ' || b == 127 {
+            out->append("\\u{${b:x}}")
+        } else {
+            out->push(b)
+        }
+    }
+    out->append("\"")
+    if !utf8::is_valid(bytes) {
+        return ""
+    }
+    return out
+}
+
+// ---- functions ----
+
+// What a type stands for, through the names it has
+fn (w: World).under(type: u32) Ty {
+    var one: Ty = w.t.all[usize(type & ~Q_ALL)]
+    for one.kind == Kd.Named {
+        one = w.t.all[usize(w.decls[usize(one.a)].type & ~Q_ALL)]
+    }
+    return one
+}
+
+fn (w: World).show_function(s: mut Shown, id: u32) {
+    let d: Decl = w.decls[usize(id)]
+    let name: String = w.r.names.name(d.name)
+    let type: Ty = w.under(d.type)
+    var given = List<String>.new()
+    var fits: bool = !type.open || type.bare
+    for p in (
+        w.t.parts[usize(type.parts + 1)..<usize(type.parts + 1 + w.t.parts[usize(type.parts)])]
+    ) {
+        given->push(w.outer_type(s, p))
+        fits = fits && given[given.len() - 1].len() > 0
+    }
+    var gives = ""
+    if (d.flags & D_NORETURN) != 0 {
+        gives = " -> Never"
+    } else if w.t.kind(type.a) != Kd.Void {
+        gives = w.outer_type(s, type.a)
+        fits = fits && gives.len() > 0
+        gives = " -> ${gives}"
+    }
+    if !fits {
+        s.missing->append(" ${name}")
+        return
+    }
+    var said = ""
+    if d.swift != 0 {
+        said = String.over(w.r.src[usize(d.swift)..<usize(d.swift_to)]).clone()
+    }
+    let paren: usize = said.index_of("(") ?? said.len()
+    var labels = List<String>.new()
+    if paren < said.len() {
+        for one in said[(paren + 1)..<(said.len() - 1)].split(":") {
+            labels->push(one.clone())
+        }
+    }
+    let member: bool = said[..<paren].contains(".")
+    var called: String = as_name(name)
+    if member {
+        called = "_c_${name}"
+    } else if said.len() > 0 {
+        called = as_name(said[..<paren])
+    }
+    var params = ""
+    for i, one in given {
+        if i > 0 {
+            params->append(", ")
+        }
+        if !member && i < labels.len() && labels[i].len() > 0 {
+            params->append("${labels[i]}: ${one}")
+        } else {
+            params->append("_: ${one}")
+        }
+    }
+    var who = "public "
+    if member {
+        who = ""
+    }
+    s.out->append("@_c(\"${name}\") ${who}func ${called}(${params})${gives}\n")
+    if member {
+        w.show_member(mut s, id, said[..<paren], labels, given, gives)
+    }
+}
+
+// A function that `swift_name` makes a part of a type
+fn (w: World).show_member(
+    s: mut Shown,
+    id: u32,
+    said: String,
+    labels: List<String>,
+    given: List<String>,
+    gives: String,
+) {
+    let d: Decl = w.decls[usize(id)]
+    let colon: usize = said.index_of(":") ?? 0
+    let dot: usize = said.last_index_of(".") ?? 0
+    var from: usize = 0
+    if colon > 0 {
+        from = colon + 1
+    }
+    let path: String = said[from..]
+    let type: String = path[..<(path.last_index_of(".") ?? 0)]
+    let name: String = said[(dot + 1)..]
+    if colon > 0 {
+        s.properties->push(
+            Property{
+                type: type.clone(),
+                name: name.clone(),
+                setter: said.starts_with("setter"),
+                decl: id,
+            },
+        )
+        return
+    }
+    var params = ""
+    var values = ""
+    var who = "static func"
+    var itself = ""
+    for i, one in given {
+        if i > 0 {
+            values->append(", ")
+        }
+        if i < labels.len() && labels[i] == "self" {
+            who = "func"
+            itself = "self"
+            let to: u32 = w.t.parts[usize(w.under(d.type).parts) + 1 + i]
+            if w.t.kind(to) == Kd.Pointer && one.starts_with("UnsafeMutablePointer") {
+                who = "mutating func"
+                itself = "&self"
+            } else if w.t.kind(to) == Kd.Pointer && one.starts_with("UnsafePointer") {
+                itself = "$0"
+            }
+            values->append(itself)
+            continue
+        }
+        if params.len() > 0 {
+            params->append(", ")
+        }
+        var label = "_"
+        if i < labels.len() && labels[i].len() > 0 {
+            label = labels[i].clone()
+        }
+        params->append("${label} _${i}: ${one}")
+        values->append("_${i}")
+    }
+    var body = "return _c_${w.r.names.name(d.name)}(${values})"
+    if itself == "$0" {
+        body = "return withUnsafePointer(to: self) { _c_${w.r.names.name(d.name)}(${values}) }"
+    }
+    s.out->append("extension ${type} { public ")
+    if name == "init" {
+        s.out->append("init(${params}) { self = _c_${w.r.names.name(d.name)}(${values}) } }\n")
+        return
+    }
+    s.out->append("${who} ${as_name(name)}(${params})${gives} { ${body} } }\n")
+}
+
+// What `getter:` and `setter:` make of functions
+fn (w: World).show_properties(s: mut Shown) {
+    for i in 0..<s.properties.len() {
+        if s.properties[i].setter {
+            continue
+        }
+        let d: Decl = w.decls[usize(s.properties[i].decl)]
+        let type: Ty = w.under(d.type)
+        let name: String = s.properties[i].name.clone()
+        let of: String = s.properties[i].type.clone()
+        var who = "static var"
+        let get: String = w.call_on_self(d, "")
+        if w.t.parts[usize(type.parts)] > 0 {
+            who = "var"
+        }
+        var set = ""
+        for other in s.properties {
+            if other.setter && other.name == name && other.type == of {
+                set = " set { ${w.call_on_self(w.decls[usize(other.decl)], "newValue")} }"
+            }
+        }
+        let gives: String = w.outer_type(s, type.a)
+        s.out->append("extension ${of} { public ${who} ${as_name(name)}: ")
+        s.out->append("${gives} { get { return ${get} }${set} } }\n")
+    }
+}
+
+// Calls a function that takes the value it belongs to, and maybe another one.
+fn (w: World).call_on_self(d: Decl, value: String) String {
+    let type: Ty = w.under(d.type)
+    let name: String = "_c_${w.r.names.name(d.name)}"
+    let count: u32 = w.t.parts[usize(type.parts)]
+    var values = ""
+    var through = false
+    for i in 0..<count {
+        if i > 0 {
+            values->append(", ")
+        }
+        let p: u32 = w.t.parts[usize(type.parts + 1 + i)]
+        if value.len() > 0 && i + 1 == count {
+            values->append(value)
+        } else if w.t.kind(p) != Kd.Pointer {
+            values->append("self")
+        } else if value.len() > 0 && (w.t.at(p).a & Q_CONST) == 0 {
+            values->append("&self")
+        } else {
+            values->append("$0")
+            through = true
+        }
+    }
+    if through {
+        return "withUnsafePointer(to: self) { ${name}(${values}) }"
+    }
+    return "${name}(${values})"
+}
+
+// What the text calls, of what Swift says by itself
+fn (s: mut Shown)->add_helpers() {
+    if s.out.contains("_cZero(") {
+        s.out->append("""
+            private func _cZero<T>() -> T {
+                let size = MemoryLayout<T>.size
+                let at = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: MemoryLayout<T>.alignment)
+                at.initializeMemory(as: UInt8.self, repeating: 0, count: size)
+                defer { at.deallocate() }
+                return at.load(as: T.self)
+            }
+
+            """)
+    }
+    if s.out.contains("_cGet(") {
+        s.out->append("""
+            private func _cGet<S, T>(_ from: S, _ at: Int) -> T {
+                return withUnsafeBytes(of: from) { $0.load(fromByteOffset: at, as: T.self) }
+            }
+            private func _cSet<S, T>(_ to: inout S, _ at: Int, _ value: T) {
+                withUnsafeMutableBytes(of: &to) { $0.storeBytes(of: value, toByteOffset: at, as: T.self) }
+            }
+
+            """)
+    }
+    if s.out.contains("_cBits(") {
+        s.out->append("""
+            private func _cBits<S>(_ from: S, _ first: Int, _ count: Int) -> UInt64 {
+                var out: UInt64 = 0
+                withUnsafeBytes(of: from) { all in
+                    for i in first..<first + count where all[i / 8] >> UInt8(i % 8) & 1 != 0 { out |= 1 << UInt64(i - first) }
+                }
+                return out
+            }
+            private func _cSetBits<S>(_ to: inout S, _ first: Int, _ count: Int, _ value: UInt64) {
+                withUnsafeMutableBytes(of: &to) { all in
+                    for i in first..<first + count {
+                        let one = UInt8(1) << UInt8(i % 8)
+                        all[i / 8] = value >> UInt64(i - first) & 1 != 0 ? all[i / 8] | one : all[i / 8] & ~one
+                    }
+                }
+            }
+
+            """)
+    }
+}

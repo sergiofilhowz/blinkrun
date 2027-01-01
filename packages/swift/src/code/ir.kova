@@ -192,6 +192,8 @@ pub struct Slot {
     pub gone: bool,
     // Where it is from the stack pointer
     pub at: u32,
+    // It is memory whatever it is used for: `volatile`
+    pub stays: bool,
 }
 
 // From instruction `from` on, all is of this node.
@@ -256,7 +258,7 @@ pub fn (c: mut Code)->variable(kind: u8) u32 {
 }
 
 pub fn (c: mut Code)->slot(size: u32, align: u32) u32 {
-    c.slots->push(Slot{ size: size, align: align, gone: false, at: 0 })
+    c.slots->push(Slot{ size: size, align: align, gone: false, at: 0, stays: false })
     return SLOT | (u32(c.slots.len()) - 1)
 }
 

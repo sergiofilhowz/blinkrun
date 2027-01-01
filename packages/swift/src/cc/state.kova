@@ -695,11 +695,11 @@ fn (w: mut World)->fill_item(type: u32, at: u64, i: u64, pending: u32, out: mut 
 
 fn (w: mut World)->fill_field(index: usize, f: Field, at: u64, pending: u32, out: mut List<Init>) {
     if !f.is_bits {
-        w->fill(f.type, at + u64(f.at), pending, mut out)
+        w->fill(w.t.plain(f.type), at + u64(f.at), pending, mut out)
         return
     }
     let from: usize = out.len()
-    w->fill(f.type, at + u64(f.at), pending, mut out)
+    w->fill(w.t.plain(f.type), at + u64(f.at), pending, mut out)
     if out.len() > from {
         out[from].field = u32(index) + 1
     }
@@ -757,7 +757,7 @@ fn (w: mut World)->designated(type: u32, base: u64, out: mut List<Init>) u64 {
         here.at = found.at
         w->fill_field(usize(found.field), here, base, 0, mut out)
     } else {
-        w->designated_rest(f.type, base + u64(found.at), mut out)
+        w->designated_rest(w.t.plain(f.type), base + u64(found.at), mut out)
     }
     // Which one of the struct itself: the last that begins no later
     let r: Record = w.t.records[usize(of.a)]
@@ -828,7 +828,7 @@ fn (w: mut World)->read_value(id: u32) First {
     let p: Place = w->go_to(d.later)
     w.depth = 0
     w.hidden = true
-    let first: First = w->first_value(d.type)
+    let first: First = w->first_value(w.t.plain(d.type))
     w->come_back(own p)
     return first
 }
@@ -862,19 +862,38 @@ fn (w: mut World)->read_body(id: u32) u32 {
     w.depth = 1
     w.hidden = false
     w.function = id
-    w.gives = w.t.at(d.type).a
+    w.gives = w.t.plain(w.t.at(d.type).a)
     w.labels->clear()
     w.locals->clear()
     w.waiting->clear()
     w.switch_from = 0
     let mark: usize = w.shadows.len()
-    for i in 0..<w.t.parts_of(d.type).len() {
-        var one: Decl = Decl.blank(Dk.Local, 0, w.t.parts_of(d.type)[i], d.at)
+    let sized: ?Later = w.sized.get(id)
+    if sized != null {
+        // The sizes are asked for first.
+        let q: Place = w->go_to(sized)
+        w.entered->clear()
+        w.entering = true
+        w->declarator(w->specifiers().type)
+        w->come_back(own q)
+        for i in 0..<w.entered.len() {
+            let one: u32 = w.entered[i]
+            w.decls[usize(one)].flags |= D_PARAM
+            w.decls[usize(one)].type = w.t.plain(w.decls[usize(one)].type)
+            w->show_inside(w.decls[usize(one)].name, one)
+            // Before those that hold sizes
+            w.locals->insert_at(i, one)
+        }
+    }
+    let named: usize = w.entered.len() * usize(sized != null)
+    for i in named..<w.t.parts_of(d.type).len() {
+        var one: Decl = Decl.blank(Dk.Local, 0, w.t.plain(w.t.parts_of(d.type)[i]), d.at)
         one.name = w.param_names[usize(d.params) + i]
         one.flags = D_PARAM
         w.locals->push(w->declare_inside(one))
     }
     var items = List<u32>.new()
+    w->flush_measures(mut items)
     w->statements(mut items)
     w->close_scope(mark)
     for one in w.labels {

@@ -301,7 +301,7 @@ fn (t: mut Types)->grow() {
 }
 
 pub fn (t: Types).parts_of(type: u32) []u32 in t {
-    let list: u32 = t.all[usize(type & ~Q_ALL)].parts
+    let list: u32 = t.at(type).parts
     let from: usize = usize(list) + 1
     return t.parts[from..<(from + usize(t.parts[usize(list)]))]
 }
@@ -737,42 +737,57 @@ fn (t: mut Types)->add_record(l: mut Leaves, r: Record, at: u32) {
         }
         return
     }
-    var i: usize = 0
-    for i < usize(r.count) {
-        let f: Field = t.fields[usize(r.first) + i]
-        i += 1
+    var i: u32 = 0
+    for i < r.count {
+        let f: Field = t.fields[usize(r.first + i)]
         if !f.is_bits {
             t->add_leaves(mut l, f.type, at + f.at)
-            continue
-        }
-        // Bit fields that follow each other: the bytes they lie in, in as large pieces as fit
-        let from: u32 = f.at + u32(f.bit) / 8
-        var to: u32 = from + (u32(f.bit % 8) + u32(f.bits) + 7) / 8
-        if f.bits == 0 {
-            continue
-        }
-        for i < usize(r.count) {
-            let next: Field = t.fields[usize(r.first) + i]
-            if !next.is_bits || next.bits == 0 {
-                break
-            }
-            let begins: u32 = next.at + u32(next.bit) / 8
-            if begins > to {
-                break
-            }
-            to = begins + (u32(next.bit % 8) + u32(next.bits) + 7) / 8
             i += 1
+            continue
         }
-        var p: u32 = from
-        for p < to {
-            var size: u32 = 8
-            for (at + p) % size != 0 || p + size > to {
-                size /= 2
-            }
+        let run: [3]u32 = t.bits_from(r, i)
+        i = run[2]
+        var p: u32 = run[0]
+        for p < run[1] {
+            let size: u32 = piece_at(p, run[1])
             l->add(at + p, unsigned_of(size))
             p += size
         }
     }
+}
+
+// Bit fields that follow each other from a field on: the bytes that they lie in, from .. to, and
+// the field after them
+fn (t: Types).bits_from(r: Record, first: u32) [3]u32 {
+    let f: Field = t.fields[usize(r.first + first)]
+    var i: u32 = first + 1
+    let from: u32 = f.at + u32(f.bit) / 8
+    if f.bits == 0 {
+        return [from, from, i]
+    }
+    var to: u32 = from + (u32(f.bit % 8) + u32(f.bits) + 7) / 8
+    for i < r.count {
+        let next: Field = t.fields[usize(r.first + i)]
+        if !next.is_bits || next.bits == 0 {
+            break
+        }
+        let begins: u32 = next.at + u32(next.bit) / 8
+        if begins > to {
+            break
+        }
+        to = begins + (u32(next.bit % 8) + u32(next.bits) + 7) / 8
+        i += 1
+    }
+    return [from, to, i]
+}
+
+// They are handed over in words as large as fit: how large the one at `p` is
+fn piece_at(p: u32, to: u32) u32 {
+    var size: u32 = 8
+    for p % size != 0 || p + size > to {
+        size /= 2
+    }
+    return size
 }
 
 // ---- how it is shown ----

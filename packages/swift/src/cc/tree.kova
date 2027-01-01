@@ -278,7 +278,12 @@ pub struct World {
     given: List<[2]u32>,
     // Of functions that have a body, one after the other
     param_names: List<u32>,
+    // Types are noted with the names that `typedef` has given them, as what stands outside of
+    // functions has them: Swift wants to see those.
     keeps_names: bool,
+    pub modules: List<Module>,
+    // What Swift calls the module that has the C library, if anything
+    pub library_module: String,
     // ---- the function that is read ----
     shadows: List<Shadow>,
     depth: u32,
@@ -297,6 +302,12 @@ pub struct World {
     hidden: bool,
     // Parameters that were read, in lists one after the other
     params: List<Param>,
+    // Functions with parameters whose size others say, `int a[n][n]`: where such a declaration
+    // begins. It is read again with the body.
+    sized: Map<u32, Later>,
+    // The next parameters are those of the function that is being made, which are put here.
+    entering: bool,
+    entered: List<u32>,
     // Nothing of what is read is carried out: `sizeof f()`
     silent: bool,
     m: Made,
@@ -329,7 +340,9 @@ pub fn World.new() World {
         inside: Map<u64, u32>.new(),
         given: List<[2]u32>.new(),
         param_names: List<u32>.new(),
-        keeps_names: false,
+        keeps_names: true,
+        modules: List<Module>.new(),
+        library_module: "",
         shadows: List<Shadow>.new(),
         depth: 0,
         locals: List<u32>.new(),
@@ -342,6 +355,9 @@ pub fn World.new() World {
         measures: List<u32>.new(),
         hidden: false,
         params: List<Param>.new(),
+        sized: Map<u32, Later>.new(),
+        entering: false,
+        entered: List<u32>.new(),
         silent: false,
         m: Made.new(),
     }

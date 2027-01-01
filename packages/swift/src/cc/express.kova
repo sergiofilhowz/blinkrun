@@ -921,9 +921,16 @@ fn (w: mut World)->field_of(base: u32, found: Found) u32 {
     let of: Node = w.at(base)
     let quals: u32 = of.type & (Q_CONST | Q_VOLATILE)
     if of.op == Nk.Member && of.b == 0 {
-        return w->node_with(Nk.Member, f.type | quals, of.a, bits, 0, of.v + i64(found.at))
+        return w->node_with(
+            Nk.Member,
+            w.t.plain(f.type) | quals,
+            of.a,
+            bits,
+            0,
+            of.v + i64(found.at),
+        )
     }
-    return w->node_with(Nk.Member, f.type | quals, base, bits, 0, i64(found.at))
+    return w->node_with(Nk.Member, w.t.plain(f.type) | quals, base, bits, 0, i64(found.at))
 }
 
 // ---- values by themselves ----
@@ -1004,6 +1011,9 @@ fn (w: mut World)->literal(n: Number) u32 {
     }
     if (type == T_LONG || type == T_LONG_LONG) && n.bits > u64(i64.MAX) {
         type += 1
+        if !n.based {
+            type = T_ULONG_LONG
+        }
     }
     return w->number(i64.wrap(n.bits), type)
 }
@@ -1103,7 +1113,7 @@ fn (w: mut World)->named_value() u32 {
                 w.decls->push(Decl.blank(Dk.Function, name, type, w.r.place))
             }
             w.r->next()
-            return w->node(Nk.Function, w.decls[usize(id)].type, id, 0)
+            return w->node(Nk.Function, w.t.plain(w.decls[usize(id)].type), id, 0)
         }
         w->fail("there is no `${w.r.names.name(name)}`")
         return 0
@@ -1117,7 +1127,7 @@ fn (w: mut World)->named_value() u32 {
             if w.t.at(one.type).open {
                 w->complete(d)
             }
-            return w->node(Nk.Global, w.decls[usize(d)].type, d, 0)
+            return w->node(Nk.Global, w.t.plain(w.decls[usize(d)].type), d, 0)
         }
         Dk.Function => {
             if w.is(Tk.LeftParen) && (one.flags & (D_DEFINED | D_STATIC)) == 0 {
@@ -1149,7 +1159,7 @@ fn (w: mut World)->library_name(name: u32) ?u32 {
     if w.decls[usize(d)].kind != Dk.Function {
         return null
     }
-    return w->node(Nk.Function, w.decls[usize(d)].type, d, 0)
+    return w->node(Nk.Function, w.t.plain(w.decls[usize(d)].type), d, 0)
 }
 
 fn (w: mut World)->word_value() u32 {

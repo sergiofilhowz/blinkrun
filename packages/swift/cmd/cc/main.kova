@@ -11,6 +11,11 @@ import swiftc::cc
 //   The C library is the one in the folder after `--lib=`, or the one of this repository if it
 //   runs in the folder of this package. `-E` writes what the preprocessor makes of the files
 //   instead, `--all` makes every function without running any, and `--time` says how long it took.
+//
+//     kova run --release cmd/cc -- --module=Name:folder --swift=Name
+//
+//   writes what Swift sees of a module, whose public headers are in the folder, or which a module
+//   map has. Other modules that its headers go to are told of in the same way before it.
 
 fn main(args: []String, io: std::Io) u8!std::IoError {
     var paths = List<String>.new()
@@ -21,6 +26,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var timed = false
     var all = false
     var look = ""
+    var modules = List<String>.new()
+    var shown = ""
     var library = "../../ios/lib/C"
     var i: usize = 1
     for i < args.len() {
@@ -35,6 +42,10 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             only_text = true
         } else if one.starts_with("--look=") {
             look = one[7..].clone()
+        } else if one.starts_with("--module=") {
+            modules->push(one[9..].clone())
+        } else if one.starts_with("--swift=") {
+            shown = one[8..].clone()
         } else if one.starts_with("--lib=") {
             library = one[6..].clone()
         } else if one == "--all" {
@@ -61,6 +72,22 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     w->use_library(library)
     let config: u32 = w->add_config(paths, defines)
     var out = ""
+    for one in modules {
+        let colon: usize = one.index_of(":") ?? 0
+        let name: String = one[..<colon]
+        let folder: String = one[(colon + 1)..]
+        if !folder.ends_with(".modulemap") {
+            w->add_modules(name, folder, config)
+        } else if !w->add_map(folder, config) {
+            out->append("there is no file ${folder}\n")
+        }
+    }
+    for m in 0..<w.modules.len() {
+        if w.modules[m].name == shown {
+            only_text = true
+            out->append(w->swift_of(u32(m)))
+        }
+    }
     for path in files {
         if only_text {
             out->append(w->preprocessed(path, config))
