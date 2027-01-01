@@ -1,19 +1,25 @@
 // How a program begins and ends
-#include "native.h"
+#include "kernel.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/syscall.h>
 #include <unistd.h>
 
-int errno;
+// What Swift calls `errno` is the same.
+#ifdef __IN_SWIFT
+int *__error(void) { return __native_errno(); }
+#else
+static int error;
+int *__error(void) { return &error; }
+#endif
 char **environ;
 
 int main(int argc, char **argv, char **envp);
 
 // The first function that is called: `argv` is followed by 0, the environment and another 0.
 void __start(int argc, char **argv) {
+    if (argc > 0) setprogname(argv[0]);
     environ = argv + argc + 1;
     exit(main(argc, argv, environ));
 }
@@ -21,10 +27,17 @@ void __start(int argc, char **argv) {
 long __call(long n, long a, long b, long c, long d, long e, long f) {
     long out = __native_system(n, a, b, c, d, e, f, 0);
     if ((unsigned long)out > -4096UL) {
-        errno = (int)-out;
+        errno = __error_of(-out);
         return -1;
     }
     return out;
+}
+
+static const char *name = "";
+const char *getprogname(void) { return name; }
+void setprogname(const char *to) {
+    const char *end = strrchr(to, '/');
+    name = end ? end + 1 : to;
 }
 
 struct at_end {

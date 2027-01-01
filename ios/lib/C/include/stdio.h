@@ -2,19 +2,22 @@
 #include <_types.h>
 #include <stdarg.h>
 #define EOF (-1)
-#define BUFSIZ 8192
-#define FILENAME_MAX 4096
-#define FOPEN_MAX 16
-#define L_tmpnam 20
-#define TMP_MAX 238328
+#define BUFSIZ 1024
+#define FILENAME_MAX 1024
+#define FOPEN_MAX 20
+#define L_tmpnam 1024
+#define L_ctermid 1024
+#define TMP_MAX 308915776
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
+#define SEEK_HOLE 3
+#define SEEK_DATA 4
 #define _IOFBF 0
 #define _IOLBF 1
 #define _IONBF 2
 #ifndef P_tmpdir
-#define P_tmpdir "/tmp"
+#define P_tmpdir "/var/tmp/"
 #endif
 
 typedef struct _IO_FILE {
@@ -35,7 +38,7 @@ typedef struct _IO_FILE {
     struct _IO_FILE *_next;
 } FILE;
 
-typedef long fpos_t;
+typedef off_t fpos_t;
 extern FILE *stdin;
 extern FILE *stdout;
 extern FILE *stderr;
@@ -52,6 +55,12 @@ int fflush(FILE *);
 int fileno(FILE *);
 int remove(const char *);
 int rename(const char *, const char *);
+#define RENAME_SECLUDE 0x00000001
+#define RENAME_SWAP 0x00000002
+#define RENAME_EXCL 0x00000004
+int renamex_np(const char *, const char *, unsigned int);
+int renameatx_np(int, const char *, int, const char *, unsigned int);
+int renameat(int, const char *, int, const char *);
 void setbuf(FILE *, char *);
 int setvbuf(FILE *, char *, int, size_t);
 int feof(FILE *);

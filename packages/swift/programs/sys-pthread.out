@@ -1,0 +1,52 @@
+_opaque_pthread_mutex_t 64 8
+_opaque_pthread_mutexattr_t 16 8
+_opaque_pthread_cond_t 48 8
+_opaque_pthread_condattr_t 16 8
+_opaque_pthread_rwlock_t 200 8
+_opaque_pthread_rwlockattr_t 24 8
+_opaque_pthread_attr_t 64 8
+_opaque_pthread_once_t 16 8
+UInt 8 8
+sched_param 8 4
+os_unfair_lock_s 4 4
+UnsafeMutablePointer<_opaque_pthread_t> 8 8
+_opaque_pthread_t 8192 8
+22 22 22 22 22
+22 22 22 22 22 22
+22 22
+0 22 0 0
+0
+first 0 16 16
+again 0 0 0 0 16
+looks 0 11 16 16
+rw 0 0 16 0 0
+rw 0 11 11 11 16
+other 16 16 16
+other 0 1 1
+other 16 16 0
+-1 63 0 0 one with a name of its own
+0 one  0
+join 0 7
+0 0 1 0 1
+0 22 0 22
+wait 60 60
+wait 22
+join 0 7
+join 0 7
+join 0 7
+heard 3 0 22
+sum 200
+0 true
+true 0
+end 5
+join 0 7
+1 0 22 22
+0 0 524288 0 16384
+22 22 0
+0 1 22 0
+0 1 0 1 0 31 0 1
+22 0
+size true
+11 1 1
+15 47 0 1 31
+exit 0

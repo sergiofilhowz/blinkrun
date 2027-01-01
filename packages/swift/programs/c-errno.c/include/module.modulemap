@@ -1,0 +1,4 @@
+module Errors {
+    header "errors.h"
+    export *
+}

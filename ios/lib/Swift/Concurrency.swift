@@ -6,6 +6,9 @@
 func _spawn(_ body: @escaping () -> Void, room: Int = 0) -> Int { return _spawnStack(body, room) }
 // How much the stack with a serial number is said to have, or 0
 @_native("rt.co_room") public func _stackRoom(_ serial: Int) -> Int
+/// By 1 before, and by -1 after what sets something that others read as "the one now" and that isn't for another stack to see:
+/// no other has its turn meanwhile, unless this one waits.
+@_native("rt.uncut") public func _uncut(_ by: Int)
 @_native("rt.co_current") func _currentStack() -> Int
 @_native("rt.co_park") func _park()
 @_native("rt.co_wake") func _wake(_ stack: Int)
@@ -76,18 +79,81 @@ public func _setPoolHook(_ place: UnsafeMutableRawPointer) { _Main.hook = place 
 func _enterMain() {
     let me = _currentStack()
     if _mainAt() == me { return }
+    _giveActor()
     _Main.add { _Main.lend(me, parked: true) }
     while _mainAt() != me { _park() }
 }
 // What isn't for the main actor begins, or goes on.
-func _leaveMain() { if !_Main.hasHook { _giveMain() } }
-// Others may have the main thread while this one waits.
+func _leaveMain() { _giveActor(); if !_Main.hasHook { _giveMain() } }
+// Others may have the main thread, or the actor, while this one waits.
 func _giveMain() {
+    _giveActor()
     if !_onMain() || _Main.lenders.isEmpty { return }
     let to = _Main.lenders.removeLast()
     _setMainAt(to)
     _wake(to)
 }
+// ---- the other actors ----
+
+// The address of the actor that this stack is in, or 0. It is kept for as long.
+@_native("rt.actor") func _actorHere() -> Int
+@_native("rt.set_actor") func _setActorHere(_ actor: Int)
+enum _Actors {
+    // Which stack is in which, and which ones wait for it
+    static var holders: [Int: Int] = [:]
+    static var waiting: [Int: [Int]] = [:]
+}
+func _enterActor(_ actor: AnyObject) {
+    let it = unsafeBitCast(actor, to: Int.self)
+    if _actorHere() == it { return }
+    _giveMain()
+    let me = _currentStack()
+    if _Actors.holders[it] == nil { _Actors.holders[it] = me } else {
+        _Actors.waiting[it, default: []].append(me)
+        while _Actors.holders[it] != me { _park() }
+    }
+    _ = Unmanaged.passRetained(actor)
+    _setActorHere(it)
+}
+func _giveActor() {
+    let it = _actorHere()
+    if it == 0 { return }
+    _setActorHere(0)
+    if var line = _Actors.waiting[it] {
+        let next = line.removeFirst()
+        _Actors.waiting[it] = line.isEmpty ? nil : line
+        _Actors.holders[it] = next
+        _wake(next)
+    } else { _Actors.holders[it] = nil }
+    Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(bitPattern: it)!).release()
+}
+// To the actor, or to none, that a function was called from
+func _backTo(_ actor: Int) {
+    if actor == 0 { _giveActor() } else { _enterActor(unsafeBitCast(actor, to: AnyObject.self)) }
+}
+
+// ---- what is set when it is first asked for ----
+
+// A variable that isn't in a body has a word before it: 0, 1 once it is set, and meanwhile twice the stack that sets it, and 1
+// more if another waits for that.
+enum _Once { static var waiting: [Int: [Int]] = [:] }
+func _onceBegin(_ at: Int) -> Bool {
+    let state = UnsafeMutablePointer<Int>(bitPattern: at)!, me = _currentStack()
+    if state.pointee == 0 { state.pointee = me << 1; return true }
+    if state.pointee >> 1 == me { fatalError("a variable's first value asks for the variable itself") }
+    while state.pointee != 1 {
+        state.pointee |= 1
+        _Once.waiting[at, default: []].append(me)
+        _park()
+    }
+    return false
+}
+func _onceEnd(_ at: Int) {
+    let state = UnsafeMutablePointer<Int>(bitPattern: at)!, waited = state.pointee & 1 != 0
+    state.pointee = 1
+    if waited, let all = _Once.waiting.removeValue(forKey: at) { for one in all { _wake(one) } }
+}
+
 // A main file that waits is a task, and the main thread goes on beside it. Foundation has a loop for that.
 func _serveMain(_ body: @escaping () async throws -> Void) {
     _startMain(body)

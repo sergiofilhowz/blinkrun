@@ -16,6 +16,9 @@
 @_native("rt.host_take") func _hostTake(_ to: Int)
 @_native("rt.script") func _script(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.room") func _room(_ at: Int) -> Int
+@_native("rt.size") func _size(_ at: Int) -> Int
+@_native("rt.resize") func _resize(_ at: Int, _ bytes: Int)
+@_native("rt.tell") func _tell(_ place: Int)
 
 func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
     return apple(_ask(call, a, b, c, d, e, 0, 0))
@@ -44,8 +47,12 @@ public func _native_text(_ path: String) -> String? {
         all += room[..<n]
     }
 }
-/// How much a block of memory that was given out holds
-public func _native_block_size(_ at: Int) -> Int { return at == 0 ? 0 : _room(at) }
+/// How much a block of memory that was given out is of, and how much it holds, which may be more; it is of `bytes` from now on
+public func _native_block_size(_ at: Int) -> Int { return at == 0 ? 0 : _size(at) }
+public func _native_block_room(_ at: Int) -> Int { return at == 0 ? 0 : _room(at) }
+public func _native_block_resize(_ at: Int, _ bytes: Int) { _resize(at, bytes) }
+/// The function whose address will be at `place` is told of each block that is given out or back, as `malloc_logger` is.
+public func _native_tell_blocks(_ place: Int) { _tell(place) }
 /// Bytes of address space, of memory, and of what of it is shared with files
 public func _native_memory() -> [Int] {
     let all = (_native_text("/proc/self/statm") ?? "").split(separator: " ").compactMap { Int($0) }

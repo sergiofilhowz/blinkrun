@@ -1,68 +1,343 @@
 // The network: the kernel's calls, and addresses as text
-#include "native.h"
+#include "kernel.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <net/if.h>
+#include <netdb.h>
+#include <netinet/tcp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <sys/socket.h>
-#include <sys/syscall.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 const struct in6_addr in6addr_any = IN6ADDR_ANY_INIT;
 const struct in6_addr in6addr_loopback = IN6ADDR_LOOPBACK_INIT;
 
-int socket(int family, int type, int protocol) { return (int)CALL3(socket, family, type, protocol); }
+int socket(int family, int type, int protocol) {
+    return (int)CALL3(socket, OWN_FAMILY(family), type | OWN_CLOEXEC, protocol);
+}
 int socketpair(int family, int type, int protocol, int ends[2]) {
-    return (int)CALL4(socketpair, family, type, protocol, ends);
+    return (int)CALL4(socketpair, OWN_FAMILY(family), type | OWN_CLOEXEC, protocol, ends);
 }
-int bind(int s, const struct sockaddr *at, socklen_t n) { return (int)CALL3(bind, s, at, n); }
-int connect(int s, const struct sockaddr *to, socklen_t n) { return (int)CALL3(connect, s, to, n); }
+int bind(int s, const struct sockaddr *at, socklen_t n) {
+    struct own_address a;
+    n = __own_address(&a, at, n);
+    return (int)CALL3(bind, s, &a, n);
+}
+int connect(int s, const struct sockaddr *to, socklen_t n) {
+    struct own_address a;
+    n = __own_address(&a, to, n);
+    return (int)CALL3(connect, s, &a, n);
+}
 int listen(int s, int most) { return (int)CALL2(listen, s, most); }
-int accept(int s, struct sockaddr *who, socklen_t *n) { return (int)CALL3(accept, s, who, n); }
-int accept4(int s, struct sockaddr *who, socklen_t *n, int flags) {
-    return (int)CALL4(accept4, s, who, n, flags);
+
+static int with_address(long call, int s, struct sockaddr *to, socklen_t *room) {
+    struct own_address a;
+    socklen_t n = sizeof a;
+    int out = (int)__call(call, s, (long)&a, (long)&n, 0, 0, 0);
+    if (out >= 0 && to) __give_address(&a, n, to, room);
+    return out;
 }
+int accept(int s, struct sockaddr *who, socklen_t *n) { return with_address(SYS_accept, s, who, n); }
+int getsockname(int s, struct sockaddr *to, socklen_t *n) { return with_address(SYS_getsockname, s, to, n); }
+int getpeername(int s, struct sockaddr *to, socklen_t *n) { return with_address(SYS_getpeername, s, to, n); }
 int shutdown(int s, int how) { return (int)CALL2(shutdown, s, how); }
-int getsockname(int s, struct sockaddr *to, socklen_t *n) {
-    return (int)CALL3(getsockname, s, to, n);
+
+// ---- options ----
+
+// One that is a number: the kernel's level and name, and what Apple tells of one that is on
+static const struct option { int level, name, own_level, own_name, on; } options[] = {
+    {SOL_SOCKET, SO_REUSEADDR, 1, 2, 4},
+    {SOL_SOCKET, SO_KEEPALIVE, 1, 9, 8},
+    {SOL_SOCKET, SO_DONTROUTE, 1, 5, 0x10},
+    {SOL_SOCKET, SO_BROADCAST, 1, 6, 0x20},
+    {SOL_SOCKET, SO_OOBINLINE, 1, 10, 0x100},
+    {SOL_SOCKET, SO_REUSEPORT, 1, 15, 0x200},
+    {SOL_SOCKET, SO_TIMESTAMP, 1, 29, 0x400},
+    {SOL_SOCKET, SO_ACCEPTCONN, 1, 30, 2},
+    {SOL_SOCKET, SO_SNDBUF, 1, 7, 0},
+    {SOL_SOCKET, SO_RCVBUF, 1, 8, 0},
+    {SOL_SOCKET, SO_RCVLOWAT, 1, 18, 0},
+    {SOL_SOCKET, SO_SNDLOWAT, 1, 19, 0},
+    {SOL_SOCKET, SO_TYPE, 1, 3, 0},
+    {IPPROTO_TCP, TCP_NODELAY, 6, 1, 4},
+    {IPPROTO_TCP, TCP_MAXSEG, 6, 2, 0},
+    {IPPROTO_TCP, TCP_NOPUSH, 6, 3, 0x1000},
+    {IPPROTO_TCP, TCP_KEEPALIVE, 6, 4, 0},
+    {IPPROTO_TCP, TCP_KEEPINTVL, 6, 5, 0},
+    {IPPROTO_TCP, TCP_KEEPCNT, 6, 6, 0},
+    {IPPROTO_TCP, TCP_FASTOPEN, 6, 23, 0},
+    {IPPROTO_TCP, TCP_NOTSENT_LOWAT, 6, 25, 0},
+    {IPPROTO_IP, IP_TOS, 0, 1, 0},
+    {IPPROTO_IP, IP_TTL, 0, 2, 0},
+    {IPPROTO_IP, IP_HDRINCL, 0, 3, 1},
+    {IPPROTO_IP, IP_RECVTOS, 0, 13, 1},
+    {IPPROTO_IP, IP_RECVTTL, 0, 12, 1},
+    {IPPROTO_IP, IP_RECVPKTINFO, 0, 8, 1},
+    {IPPROTO_IP, IP_DONTFRAG, 0, 10, 1},
+    {IPPROTO_IP, IP_MULTICAST_TTL, 0, 33, 0},
+    {IPPROTO_IP, IP_MULTICAST_LOOP, 0, 34, 1},
+    {IPPROTO_IPV6, IPV6_V6ONLY, 41, 26, 1},
+    {IPPROTO_IPV6, IPV6_UNICAST_HOPS, 41, 16, 0},
+    {IPPROTO_IPV6, IPV6_MULTICAST_IF, 41, 17, 0},
+    {IPPROTO_IPV6, IPV6_MULTICAST_HOPS, 41, 18, 0},
+    {IPPROTO_IPV6, IPV6_MULTICAST_LOOP, 41, 19, 1},
+    {IPPROTO_IPV6, IPV6_RECVPKTINFO, 41, 49, 1},
+    {IPPROTO_IPV6, IPV6_RECVHOPLIMIT, 41, 51, 1},
+    {IPPROTO_IPV6, IPV6_RECVTCLASS, 41, 66, 1},
+    {IPPROTO_IPV6, IPV6_TCLASS, 41, 67, 0},
+    {IPPROTO_IPV6, IPV6_DONTFRAG, 41, 62, 1},
+};
+static const struct option *option_of(int level, int name) {
+    for (size_t i = 0; i < sizeof options / sizeof *options; i++) {
+        if (options[i].level == level && options[i].name == name) return &options[i];
+    }
+    return 0;
 }
-int getpeername(int s, struct sockaddr *to, socklen_t *n) {
-    return (int)CALL3(getpeername, s, to, n);
+// Those that are an address, which groups are joined with
+static int group_of(int level, int name) {
+    if (level == IPPROTO_IP) {
+        return name == IP_MULTICAST_IF ? 32 : name == IP_ADD_MEMBERSHIP ? 35 : name == IP_DROP_MEMBERSHIP ? 36 : 0;
+    }
+    if (level == IPPROTO_IPV6) return name == IPV6_JOIN_GROUP ? 20 : name == IPV6_LEAVE_GROUP ? 21 : 0;
+    return 0;
 }
-int getsockopt(int s, int level, int what, void *to, socklen_t *n) {
-    return (int)CALL5(getsockopt, s, level, what, to, n);
-}
+
 int setsockopt(int s, int level, int what, const void *from, socklen_t n) {
-    return (int)CALL5(setsockopt, s, level, what, from, n);
+    struct { long first, second; } two;
+    if (level == SOL_SOCKET && (what == SO_SNDTIMEO || what == SO_RCVTIMEO) && n >= sizeof(struct timeval)) {
+        const struct timeval *t = from;
+        two.first = t->tv_sec;
+        two.second = t->tv_usec;
+        return (int)CALL5(setsockopt, s, 1, what == SO_RCVTIMEO ? 20 : 21, &two, sizeof two);
+    }
+    // One of them counts hundredths of a second, and the kernel seconds.
+    if (level == SOL_SOCKET && (what == SO_LINGER || what == SO_LINGER_SEC) && n >= sizeof(struct linger)) {
+        struct linger l = *(const struct linger *)from;
+        if (what == SO_LINGER) l.l_linger = (l.l_linger + 99) / 100;
+        return (int)CALL5(setsockopt, s, 1, 13, &l, sizeof l);
+    }
+    // Nobody here gets a SIGPIPE.
+    if (level == SOL_SOCKET && what == SO_NOSIGPIPE) return CALL3(fcntl, s, 1, 0) < 0 ? -1 : 0;
+    int group = group_of(level, what);
+    if (group) return (int)CALL5(setsockopt, s, level, group, from, n);
+    const struct option *o = option_of(level, what);
+    if (!o) __not_ready(level == SOL_SOCKET ? "setsockopt(…, SOL_SOCKET, …)" : "setsockopt", what);
+    int x = n >= 4 ? *(const int *)from : n ? *(const unsigned char *)from : 0;
+    if (o->on) x = x ? o->own_name == 10 && !o->own_level ? 2 : 1 : 0;
+    return (int)CALL5(setsockopt, s, o->own_level, o->own_name, &x, sizeof x);
 }
+
+static int tell(const void *what, socklen_t size, void *to, socklen_t *n) {
+    if (*n > size) *n = size;
+    memcpy(to, what, *n);
+    return 0;
+}
+
+int getsockopt(int s, int level, int what, void *to, socklen_t *n) {
+    struct { long first, second; } two = {0, 0};
+    int x = 0;
+    socklen_t size = sizeof two;
+    if (level == SOL_SOCKET && (what == SO_SNDTIMEO || what == SO_RCVTIMEO)) {
+        if (CALL5(getsockopt, s, 1, what == SO_RCVTIMEO ? 20 : 21, &two, &size)) return -1;
+        struct timeval t;
+        memset(&t, 0, sizeof t);
+        t.tv_sec = two.first;
+        t.tv_usec = (suseconds_t)two.second;
+        return tell(&t, sizeof t, to, n);
+    }
+    if (level == SOL_SOCKET && (what == SO_LINGER || what == SO_LINGER_SEC)) {
+        struct linger l;
+        size = sizeof l;
+        if (CALL5(getsockopt, s, 1, 13, &l, &size)) return -1;
+        if (what == SO_LINGER) l.l_linger *= 100;
+        return tell(&l, sizeof l, to, n);
+    }
+    size = sizeof x;
+    if (level == SOL_SOCKET && what == SO_ERROR) {
+        if (CALL5(getsockopt, s, 1, 4, &x, &size)) return -1;
+        x = __error_of(x);
+        return tell(&x, sizeof x, to, n);
+    }
+    if (level == SOL_SOCKET && what == SO_NOSIGPIPE) {
+        x = 1;
+        return CALL3(fcntl, s, 1, 0) < 0 ? -1 : tell(&x, sizeof x, to, n);
+    }
+    if (level == SOL_SOCKET && (what == SO_NREAD || what == SO_NWRITE)) {
+        if (CALL3(ioctl, s, what == SO_NREAD ? 0x541B : 0x5411, &x)) return -1;
+        return tell(&x, sizeof x, to, n);
+    }
+    if (group_of(level, what) == 32) return (int)CALL5(getsockopt, s, 0, 32, to, n);
+    const struct option *o = option_of(level, what);
+    if (!o) __not_ready(level == SOL_SOCKET ? "getsockopt(…, SOL_SOCKET, …)" : "getsockopt", what);
+    if (CALL5(getsockopt, s, o->own_level, o->own_name, &x, &size)) return -1;
+    if (o->on && x) x = o->on;
+    // What a socket holds is twice what it was told to hold.
+    if (o->own_level == 1 && (o->own_name == 7 || o->own_name == 8)) x /= 2;
+    return tell(&x, sizeof x, to, n);
+}
+
+// ---- messages ----
+
 ssize_t sendto(int s, const void *from, size_t n, int flags, const struct sockaddr *to,
                socklen_t to_size) {
-    return CALL6(sendto, s, from, n, flags, to, to_size);
+    struct own_address a;
+    if (to) to_size = __own_address(&a, to, to_size);
+    return CALL6(sendto, s, from, n, __own_flags(flags), to ? &a : 0, to ? to_size : 0);
 }
 ssize_t recvfrom(int s, void *to, size_t n, int flags, struct sockaddr *who, socklen_t *who_size) {
-    return CALL6(recvfrom, s, to, n, flags, who, who_size);
+    struct own_address a;
+    socklen_t size = sizeof a;
+    ssize_t out = CALL6(recvfrom, s, to, n, __own_flags(flags), who ? &a : 0, who ? &size : 0);
+    // Nobody, of a stream
+    if (out >= 0 && who) __give_address(&a, size == sizeof a ? 0 : size, who, who_size);
+    return out;
 }
 ssize_t send(int s, const void *from, size_t n, int flags) { return sendto(s, from, n, flags, 0, 0); }
 ssize_t recv(int s, void *to, size_t n, int flags) { return recvfrom(s, to, n, flags, 0, 0); }
-ssize_t sendmsg(int s, const struct msghdr *m, int flags) { return CALL3(sendmsg, s, m, flags); }
-ssize_t recvmsg(int s, struct msghdr *m, int flags) { return CALL3(recvmsg, s, m, flags); }
-int sendmmsg(int s, struct mmsghdr *m, unsigned n, int flags) {
-    return (int)CALL4(sendmmsg, s, m, n, flags);
-}
-int recvmmsg(int s, struct mmsghdr *m, unsigned n, int flags, struct timespec *time) {
-    return (int)CALL5(recvmmsg, s, m, n, flags, time);
+
+// The kernel's: what goes along has 16 bytes before each part, at multiples of 8.
+struct own_message {
+    void *name;
+    long name_size;
+    struct iovec *parts;
+    size_t count;
+    void *beside;
+    size_t beside_size;
+    long flags;
+};
+struct own_part { size_t size; int level, type; };
+#define MOST_BESIDE 4096
+
+static const struct { int level, type, own_level, own_type; } kinds[] = {
+    {SOL_SOCKET, SCM_RIGHTS, 1, 1},       {SOL_SOCKET, SCM_TIMESTAMP, 1, 29},
+    {IPPROTO_IP, IP_RECVTTL, 0, 2},       {IPPROTO_IP, IP_PKTINFO, 0, 8},
+    {IPPROTO_IP, IP_RECVTOS, 0, 1},       {IPPROTO_IP, IP_TOS, 0, 1},
+    {IPPROTO_IPV6, IPV6_PKTINFO, 41, 50}, {IPPROTO_IPV6, IPV6_HOPLIMIT, 41, 52},
+    {IPPROTO_IPV6, IPV6_TCLASS, 41, 67},
+};
+#define KINDS (sizeof kinds / sizeof *kinds)
+
+static long lay(const struct msghdr *m, char *to) {
+    size_t at = 0, out = 0;
+    const char *from = m->msg_control;
+    while (at + sizeof(struct cmsghdr) <= m->msg_controllen) {
+        const struct cmsghdr *c = (const struct cmsghdr *)(from + at);
+        size_t size = c->cmsg_len - sizeof *c, k = 0;
+        if (c->cmsg_len < sizeof *c || at + c->cmsg_len > m->msg_controllen || out + size + 24 > MOST_BESIDE) {
+            return -1;
+        }
+        at += __DARWIN_ALIGN32(c->cmsg_len);
+        while (k < KINDS && (kinds[k].level != c->cmsg_level || kinds[k].type != c->cmsg_type)) k++;
+        if (k == KINDS) __not_ready("sendmsg with a part", c->cmsg_type);
+        *(struct own_part *)(to + out) = (struct own_part){sizeof(struct own_part) + size, kinds[k].own_level, kinds[k].own_type};
+        memcpy(to + out + sizeof(struct own_part), c + 1, size);
+        out += sizeof(struct own_part) + ((size + 7) & ~7UL);
+    }
+    return (long)out;
 }
 
-struct cmsghdr *__cmsg_nxthdr(struct msghdr *m, struct cmsghdr *c) {
-    if (c->cmsg_len < sizeof *c) return 0;
-    char *next = (char *)c + CMSG_ALIGN(c->cmsg_len);
-    char *end = (char *)m->msg_control + m->msg_controllen;
-    if (next + sizeof *c > end) return 0;
-    if (next + CMSG_ALIGN(((struct cmsghdr *)next)->cmsg_len) > end) return 0;
-    return (struct cmsghdr *)next;
+static void unlay(const char *from, size_t n, struct msghdr *m) {
+    size_t at = 0, out = 0, room = m->msg_control ? m->msg_controllen : 0;
+    while (at + sizeof(struct own_part) <= n) {
+        const struct own_part *p = (const struct own_part *)(from + at);
+        const void *data = p + 1;
+        size_t size = p->size - sizeof *p, k = 0;
+        struct timeval t;
+        at += (p->size + 7) & ~7UL;
+        while (k < KINDS && (kinds[k].own_level != p->level || kinds[k].own_type != p->type)) k++;
+        if (k == KINDS) continue;
+        if (kinds[k].type == SCM_TIMESTAMP && p->level == 1) {
+            memset(&t, 0, sizeof t);
+            t.tv_sec = ((const long *)data)[0];
+            t.tv_usec = (suseconds_t)((const long *)data)[1];
+            data = &t;
+        }
+        // How many hops are left is four bytes there, and here one.
+        if (!p->level && p->type == 2) size = 1;
+        struct cmsghdr c = {(socklen_t)(sizeof c + size), kinds[k].level, kinds[k].type};
+        size_t whole = CMSG_SPACE(size), left = room - out;
+        char *to = (char *)m->msg_control + out;
+        memcpy(to, &c, left < sizeof c ? left : sizeof c);
+        if (left > sizeof c) memcpy(to + sizeof c, data, left - sizeof c < size ? left - sizeof c : size);
+        if (whole > left) {
+            m->msg_flags |= MSG_CTRUNC;
+            out = room;
+            break;
+        }
+        out += whole;
+    }
+    m->msg_controllen = (socklen_t)out;
+}
+
+ssize_t sendmsg(int s, const struct msghdr *m, int flags) {
+    struct own_address a;
+    long beside[MOST_BESIDE / 8];
+    struct own_message own = {0, 0, m->msg_iov, (size_t)m->msg_iovlen, 0, 0, 0};
+    if (m->msg_name) own.name = &a, own.name_size = __own_address(&a, m->msg_name, m->msg_namelen);
+    if (m->msg_control && m->msg_controllen) {
+        long n = lay(m, (char *)beside);
+        if (n < 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        if (n) own.beside = beside, own.beside_size = (size_t)n;
+    }
+    return CALL3(sendmsg, s, &own, __own_flags(flags));
+}
+
+ssize_t recvmsg(int s, struct msghdr *m, int flags) {
+    struct own_address a;
+    long beside[MOST_BESIDE / 8];
+    struct own_message own = {m->msg_name ? &a : 0, sizeof a, m->msg_iov, (size_t)m->msg_iovlen, beside, sizeof beside, 0};
+    ssize_t out = CALL3(recvmsg, s, &own, __own_flags(flags) | 0x40000000);
+    if (out < 0) return out;
+    if (m->msg_name) __give_address(&a, (socklen_t)own.name_size, m->msg_name, &m->msg_namelen);
+    m->msg_flags = (own.flags & 1 ? MSG_OOB : 0) | (own.flags & 0x80 ? MSG_EOR : 0) |
+                   (own.flags & 0x20 ? MSG_TRUNC : 0) | (own.flags & 8 ? MSG_CTRUNC : 0);
+    unlay((const char *)beside, own.beside_size, m);
+    return out;
+}
+
+struct cmsghdr *__cmsg_nxthdr(const struct msghdr *m, const struct cmsghdr *c) {
+    if (!c) return CMSG_FIRSTHDR(m);
+    const char *next = (const char *)c + __DARWIN_ALIGN32(c->cmsg_len);
+    const char *end = (const char *)m->msg_control + m->msg_controllen;
+    return next + __DARWIN_ALIGN32(sizeof *c) > end ? 0 : (struct cmsghdr *)next;
+}
+
+// ---- what went wrong with a name ----
+
+int h_errno;
+
+const char *gai_strerror(int code) {
+    static const char *const texts[] = {
+        0,
+        "Address family for nodename not supported",
+        "Temporary failure in name resolution",
+        "Invalid value for ai_flags",
+        "Non-recoverable failure in name resolution",
+        "ai_family not supported",
+        "Memory allocation failure",
+        "No address associated with nodename",
+        "nodename nor servname provided, or not known",
+        "servname not supported for ai_socktype",
+        "ai_socktype not supported",
+        "System error",
+        "Bad hints",
+        "ai_protocol not supported",
+        "argument buffer overflow",
+    };
+    return code > 0 && code < EAI_MAX ? texts[code] : "Unknown error";
+}
+
+const char *hstrerror(int code) {
+    static const char *const texts[] = {
+        "Resolver Error 0 (no error)", "Unknown host", "Host name lookup failure",
+        "Unknown server error", "No address associated with name",
+    };
+    return code < 0 ? "Resolver internal error" : code < 5 ? texts[code] : "Unknown resolver error";
 }
 
 uint32_t htonl(uint32_t x) { return __builtin_bswap32(x); }
@@ -185,9 +460,9 @@ struct request {
 };
 
 static int ask(unsigned long what, struct request *r) {
-    int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
     if (s < 0) return -1;
-    int out = ioctl(s, what, r);
+    int out = (int)CALL3(ioctl, s, what, r);
     close(s);
     return out;
 }

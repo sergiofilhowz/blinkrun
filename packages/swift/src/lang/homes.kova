@@ -34,6 +34,90 @@ pub fn (w: mut Program)->home_of(decl: u32) Home {
     return out
 }
 
+// Which actor a declaration belongs to whose home is one.
+pub enum Whose implements std::Equality {
+    Unknown,
+    // The `self` of this declaration
+    Itself,
+    // The parameter with this number
+    Param,
+    // The one that this type shares
+    Shared,
+}
+
+pub struct ActorOf {
+    pub whose: Whose,
+    pub at: u32,
+}
+
+pub fn (w: mut Program)->actor_of(decl: u32) ActorOf {
+    let d: Decl = w.decl(decl)
+    let said: u32 = w->actor_named(d, decl)
+    if said != 0 {
+        return ActorOf{ whose: Whose.Shared, at: said }
+    }
+    if d.kind == Dk.Function || d.kind == Dk.Init || d.kind == Dk.Subscript {
+        for i in 0..<usize(d.count) {
+            if (w.params[usize(d.info) + i].flags & ARG_ISOLATED) != 0 {
+                return ActorOf{ whose: Whose.Param, at: u32(i) }
+            }
+        }
+    }
+    let holder: u32 = w.holder(decl)
+    if holder == 0 {
+        if (d.flags & D_LOCAL) != 0 {
+            return w->actor_of(d.parent)
+        }
+        return ActorOf{ whose: Whose.Unknown, at: 0 }
+    }
+    let around: u32 = w->actor_named(w.decl(holder), holder)
+    if around != 0 {
+        return ActorOf{ whose: Whose.Shared, at: around }
+    }
+    var type: u32 = w.subject(holder)
+    if w.decl(type).kind == Dk.Actor {
+        return ActorOf{ whose: Whose.Itself, at: decl }
+    }
+    for type != 0 {
+        let one: u32 = w->actor_named(w.decl(type), type)
+        if one != 0 {
+            return ActorOf{ whose: Whose.Shared, at: one }
+        }
+        if w.decl(type).info == 0 || w.decl(type).kind != Dk.Class {
+            break
+        }
+        w->trace(type)
+        let above: u32 = w.nominal(type).superclass
+        if above == 0 || w.types.kind(above) != Kd.Nominal {
+            break
+        }
+        type = w.types.at(above).a
+    }
+    return ActorOf{ whose: Whose.Unknown, at: 0 }
+}
+
+// The global actor, other than the main one, that is among the attributes of a declaration, or 0
+fn (w: mut Program)->actor_named(d: Decl, decl: u32) u32 {
+    if (d.flags & D_NONISOLATED) != 0 {
+        return 0
+    }
+    return w->actor_among(d.mods, decl, d.file)
+}
+
+pub fn (w: mut Program)->actor_among(mods: u32, decl: u32, file: u32) u32 {
+    if mods == 0 || w.actors.len() == 0 {
+        return 0
+    }
+    let list: u32 = w.node(mods).b
+    for i in 0..<w.p.tree.count(list) {
+        let name: u32 = w.node(w.p.tree.item(list, i)).a
+        if w.actors.contains(name) {
+            return w->type_named(name, decl, file)
+        }
+    }
+    return 0
+}
+
 // What a declaration says of itself, or null.
 fn (w: Program).said_home(d: Decl) ?Home {
     if (d.flags & D_MAIN) != 0 {

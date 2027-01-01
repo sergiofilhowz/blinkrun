@@ -1,5 +1,5 @@
 // Clocks, dates, and the zone that the machine is in
-#include "native.h"
+#include "kernel.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -8,19 +8,18 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <sys/time.h>
-#include <time.h>
 #include <unistd.h>
 
 int clock_gettime(clockid_t clock, struct timespec *to) {
-    return (int)CALL2(clock_gettime, clock, to);
+    return (int)CALL2(clock_gettime, __own_clock(clock), to);
 }
 int clock_getres(clockid_t clock, struct timespec *to) {
-    return (int)CALL2(clock_getres, clock, to);
+    return (int)CALL2(clock_getres, __own_clock(clock), to);
 }
-int clock_nanosleep(clockid_t clock, int flags, const struct timespec *time, struct timespec *left) {
-    return (int)-__native_system(SYS_clock_nanosleep, clock, flags, (long)time, (long)left, 0, 0, 0);
+uint64_t clock_gettime_nsec_np(clockid_t clock) {
+    struct timespec t;
+    return clock_gettime(clock, &t) ? 0 : t.tv_sec * 1000000000ULL + t.tv_nsec;
 }
 int nanosleep(const struct timespec *time, struct timespec *left) {
     return (int)CALL2(nanosleep, time, left);
@@ -37,7 +36,7 @@ int gettimeofday(struct timeval *to, void *zone) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
     to->tv_sec = t.tv_sec;
-    to->tv_usec = t.tv_nsec / 1000;
+    to->tv_usec = (suseconds_t)(t.tv_nsec / 1000);
     return 0;
 }
 int timespec_get(struct timespec *to, int base) {
@@ -330,7 +329,7 @@ struct tm *localtime_r(const time_t *t, struct tm *to) {
     if (!fill(*t + offset, to)) return 0;
     to->tm_isdst = summer;
     to->tm_gmtoff = offset;
-    to->tm_zone = name;
+    to->tm_zone = (char *)name;
     return to;
 }
 

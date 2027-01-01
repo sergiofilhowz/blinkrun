@@ -34,6 +34,8 @@ long __native_current(long which);
 // comes back.
 enum { NATIVE_PARK, NATIVE_WAKE, NATIVE_WAKE_AT, NATIVE_NEW, NATIVE_END };
 long __native_stack(long what, long stack, unsigned long value);
+// Where `errno` is, for C and for Swift
+int *__native_errno(void);
 // `CLOCK_MONOTONIC`, in nanoseconds
 unsigned long __native_time(void);
 
@@ -45,3 +47,6 @@ void __flush_all(void);
 void *__native_alloc(unsigned long size);
 void __native_free(void *at);
 unsigned long __native_room(void *at);
+// How much a block was asked for, or so; it is of `size` from now on.
+unsigned long __native_size(void *at);
+void __native_resize(void *at, unsigned long size);

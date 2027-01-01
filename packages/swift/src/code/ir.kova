@@ -97,6 +97,8 @@ pub enum Op implements std::Equality {
     TrapIf,
     // a: which trap
     Trap,
+    // Nothing: another stack of the program may have its turn here, if this one is stopped
+    Turn,
     // To the address in a, which is that of one of the labels in list c
     JumpTo,
     // The address of a label: a
@@ -163,6 +165,9 @@ pub const TO_MAIN: u8 = 1
 pub const OFF_MAIN: u8 = 2
 
 pub const TO_EITHER: u8 = 3
+
+// Not by a `Hop`: to an actor other than the main one
+pub const TO_ACTOR: u8 = 4
 
 // What stops a program
 pub const TRAP_NONE: u32 = 0
