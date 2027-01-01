@@ -290,7 +290,7 @@ extension UINavigationControllerDelegate {
     public func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) {}
 }
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
-    private var all: [UIViewController] = [] { didSet { for c in oldValue where !all.contains(c) { c.viewIfLoaded?.removeFromSuperview(); c.removeFromParent() }; for c in all where c.parent !== self { addChild(c) }; show() } }
+    private var all: [UIViewController] = [] { didSet { for c in oldValue where !all.contains(c) { c.leavesItsPlace(); c.removeFromParent() }; for c in all where c.parent !== self { addChild(c) }; show() } }
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
     open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
@@ -360,7 +360,7 @@ extension UINavigationControllerDelegate {
             (kept, self.turn) = (nil, turn)
             if let c { own.delegate?.navigationController(own, willShow: c, animated: moves) }
             let left = shown?.parts(moves)
-            shown?.viewIfLoaded?.removeFromSuperview()
+            shown?.leavesItsPlace()
             shown = c
             if let turn { turn.swing.after { left?() } } else { left?() }
             setNeedsLayout()
@@ -369,7 +369,7 @@ extension UINavigationControllerDelegate {
             c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             layoutIfNeeded()
             room.addSubview(c.view)
-            if window != nil { c.appear(moves, turn?.swing.lasts ?? 0) }
+            if window != nil { c.appear(moves, turn?.swing.lasts ?? 0); c.givesFocusBack() }
             guard let turn else { own.delegate?.navigationController(own, didShow: c, animated: false); return }
             (room.layer.away, own.navigationBar.layer.away) = (true, true)
             setNeedsDisplay()

@@ -92,6 +92,8 @@ import CoreGraphics
         guard presentedViewController == nil else { return }
         presentedViewController = c
         c.presentingViewController = self
+        // What a whole screen hides has the focus no more, and doesn't get it back.
+        if c.modalPresentationStyle == .fullScreen { _ = view.window?.first?.resignFirstResponder() } else { c.hadFocus = view.window?.first }
         let moves = animated && UIView.areAnimationsEnabled && view.window?.isHidden == false
         var swing: Swing?
         if let window = view.window {
@@ -109,6 +111,7 @@ import CoreGraphics
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
         guard let c = presentedViewController else { if let from = presentingViewController { from.dismiss(animated: animated, completion: completion) } else { completion?() }; return }
         let stage = c.stage, moves = animated && UIView.areAnimationsEnabled && c.viewIfLoaded?.window?.isHidden == false
+        c.givesFocusBack()
         let away = c.parts(moves)
         c.presentingViewController = nil
         presentedViewController = nil
@@ -119,6 +122,17 @@ import CoreGraphics
         if let stage { return stage.leaves(now: true) { completion?() } }
         c.viewIfLoaded?.removeFromSuperview()
         if let completion { DispatchQueue.main.async { completion() } }
+    }
+    /// Who had the focus before it was presented, or had it in its view when that went from a stack: it gets it again after this.
+    private weak var hadFocus: UIResponder?
+    func givesFocusBack() {
+        if let one = hadFocus { hadFocus = nil; _ = one.becomeFirstResponder() }
+        else if presentingViewController != nil, let v = viewIfLoaded, let f = v.window?.first as? UIView, f.isDescendant(of: v) { _ = f.resignFirstResponder() }
+    }
+    func leavesItsPlace() {
+        guard let v = viewIfLoaded else { return }
+        if let f = v.window?.first as? UIView, f.isDescendant(of: v) { hadFocus = f }
+        v.removeFromSuperview()
     }
     /// One that fills the screen comes from below, or as it says it does.
     private func cover(_ s: Swing, goes: Bool) {

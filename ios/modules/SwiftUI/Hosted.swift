@@ -252,22 +252,42 @@ extension Box {
 }
 extension UIView { var keyboardTaker: UIView? { if canBecomeFirstResponder { return self }; for v in subviews { if let f = v.keyboardTaker { return f } }; return nil } }
 final class Focuses<V: Hashable>: Doing {
-    let to: FocusState<V>.Binding, name: V, none: V?
-    private var was: (said: Bool, has: Bool)?
-    nonisolated init(_ b: FocusState<V>.Binding, _ v: V, none: V?) { (to, name, self.none) = (b, v, none) }
-    override func began(after old: Doing?) { was = (old as? Focuses<V>)?.was }
+    let to: FocusCell<V>, name: V
+    private var had = false
+    nonisolated init(_ b: FocusState<V>.Binding, _ v: V) { (to, name) = (b.own, v) }
+    override func began(after old: Doing?) { had = (old as? Focuses<V>)?.had ?? false }
     override func settle(_ h: Host) {
         guard let node, h.view.window != nil else { return }
-        let field = node.firstField, seat = field == nil ? node.focusSeat : nil
-        func has() -> Bool { field?.isFirstResponder ?? (seat.map { h.focused === $0 } ?? false) }
-        let said = reading { to.wrappedValue == name }, had = has()
-        defer { was = (to.wrappedValue == name, has()) }
-        if said != (was?.said ?? false) {
-            if let field { if said, !had { _ = field.becomeFirstResponder() } else if !said, had { _ = field.resignFirstResponder() } }
-            else if seat != nil { if said, !had { h.focus(seat) } else if !said, had { h.focus(nil) } }
-        } else if had != (was?.has ?? false) {
-            if had { to.wrappedValue = name } else if said { if let none { to.wrappedValue = none } }
+        if let asked = reading({ to.asked.value }) {
+            let at = node.focus(h), none = FocusCell<V>.none
+            if asked == name {
+                // One that isn't on the screen yet is given it when it comes; who can't have it doesn't get it later.
+                if let v = at.field as? UIView, v.window == nil { return }
+                // Who had it is off the screen: that is said first.
+                if let none, to.now.quiet != none, to.owner?.focus(h).has == false { to.now.value = none; return h.again() }
+                to.asked.value = nil
+                if !at.has { if let field = at.field { _ = field.becomeFirstResponder() } else if let seat = at.seat { h.focus(seat) }; h.focusMoved() }
+            } else if asked == none, at.has {
+                to.asked.value = nil
+                if let field = at.field { _ = field.resignFirstResponder() } else { h.focus(nil) }
+                h.focusMoved()
+            }
         }
+        look(h)
+    }
+    override func look(_ h: Host) {
+        guard let node, h.view.window != nil else { return }
+        let now = node.focus(h).has
+        defer { had = now }
+        if now { if !had { (to.owner, to.now.value) = (node, name) } } else if to.now.quiet == name, to.asked.quiet != name, let none = FocusCell<V>.none { to.now.value = none }
+    }
+    override func leaves() { if had, to.now.quiet == name, let none = FocusCell<V>.none { to.now.value = none } }
+}
+extension Node {
+    /// What in it would take the focus, and whether it has it.
+    func focus(_ h: Host) -> (field: UIResponder?, seat: Node?, has: Bool) {
+        let field = firstField, seat = field == nil ? focusSeat : nil
+        return (field, seat, field?.isFirstResponder ?? (seat.map { h.focused === $0 } ?? false))
     }
 }
 /// An empty value of an optional kind.

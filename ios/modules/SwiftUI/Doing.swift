@@ -11,6 +11,12 @@
     /// Every place is known, and the frame isn't over.
     func settle(_ host: Host) {}
     func ended() {}
+    /// The focus is elsewhere. All that say who has it know that before a view is asked again.
+    func look(_ host: Host) {}
+    /// Whether it is an action of the app's: of several, what was said first of a view is done first, and what is inside before what is around it.
+    var acts: Bool { false }
+    /// The screen that it is on goes.
+    func leaves() {}
     /// Reads something that it is told of again when that changes.
     final func reading<T>(_ f: () -> T) -> T {
         guard let node else { return f() }
@@ -78,6 +84,7 @@ final class KeptNode<Content: View>: Node {
     }
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
+    var acts: Bool { doing?.acts == true }
     override func ended() { doing?.ended() }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         var own = kid?.preference(key)
@@ -86,7 +93,8 @@ final class KeptNode<Content: View>: Node {
         return own
     }
 }
-@MainActor protocol Settling: Node { func settle(_ h: Host) }
+@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get } }
+extension Settling { var acts: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -259,6 +267,7 @@ final class Env: Doing {
     override func environment(_ e: inout EnvironmentValues) { change(&e) }
 }
 final class Appears: Doing {
+    override var acts: Bool { true }
     let come: (() -> Void)?, go: (() -> Void)?
     private var shown = false
     nonisolated init(_ come: (() -> Void)?, _ go: (() -> Void)?) { (self.come, self.go) = (come, go) }
@@ -267,6 +276,7 @@ final class Appears: Doing {
     override func ended() { if shown { shown = false; go?() } }
 }
 final class Working: Doing {
+    override var acts: Bool { true }
     let same: (Working) -> Bool, start: () -> Task<Void, Never>, id: Any?
     private var task: Task<Void, Never>?, shown = false
     nonisolated init(id: Any?, same: @escaping (Working) -> Bool, _ start: @escaping () -> Task<Void, Never>) { (self.id, self.same, self.start) = (id, same, start) }
@@ -282,6 +292,7 @@ final class Working: Doing {
     isolated deinit { if node?.gone != false { task?.cancel() } }
 }
 final class Changes<V: Equatable>: Doing {
+    override var acts: Bool { true }
     let value: V, first: Bool, tell_: (V, V) -> Void
     private var was: V?
     nonisolated init(_ v: V, first: Bool, _ f: @escaping (V, V) -> Void) { (value, self.first, tell_) = (v, first, f) }
@@ -339,7 +350,7 @@ final class WithPreference<K: PreferenceKey, V: View>: Doing {
         if !stale, let was, alike(was, now) { return }
         (stale, was) = (false, now)
         var view: V?
-        Reading.by(node) { view = make(now) }
+        node.reading { view = make(now) }
         let fresh = side == nil
         side = grow(side, view!, node.env, node)
         if fresh { node.reshaped() }

@@ -42,7 +42,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     }
     override func again() {
         var now = false
-        Reading.by(self) { now = env.editMode?.wrappedValue.isEditing == true }
+        reading { now = env.editMode?.wrappedValue.isEditing == true }
         guard now != edits else { return }
         edits = now
         signs.go(now ? 1 : 0)
