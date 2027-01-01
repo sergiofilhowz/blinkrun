@@ -196,6 +196,20 @@ extension UITextViewDelegate {
     @_spi(Modules) public var isField = false
     public let textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
+    /// Where it is only read, each paragraph is found by itself.
+    override open var part: AskedPart? {
+        guard Asked.isOn, !isEditable, !isField, textStorage.length > 0 else { return super.part }
+        let all = textStorage.string as NSString
+        var at = 0, pieces: [NSObject] = []
+        while at < all.length {
+            var end = 0, last = 0
+            all.getParagraphStart(nil, end: &end, contentsEnd: &last, for: NSRange(location: at, length: 0))
+            let own = NSRange(location: at, length: last - at), inset = textContainerInset
+            if own.length > 0 { pieces.append(AskedPiece(self, .textView, all.substring(with: own), layoutManager.boundingRect(forGlyphRange: own, in: textContainer).offsetBy(dx: inset.left, dy: inset.top))) }
+            at = end
+        }
+        return AskedPart(nil, pieces)
+    }
     public init(frame: CGRect, textContainer given: NSTextContainer?) {
         textContainer = given ?? NSTextContainer(size: CGSize(width: frame.width, height: .greatestFiniteMagnitude))
         layoutManager = textContainer.layoutManager ?? NSLayoutManager()
