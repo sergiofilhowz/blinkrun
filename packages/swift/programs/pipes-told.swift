@@ -14,27 +14,30 @@ func part6() throws {
     try p.fileHandleForWriting.close()
     print(String(decoding: try p.fileHandleForReading.readToEnd() ?? Data("none".utf8), as: UTF8.self), try p.fileHandleForReading.readToEnd()?.count ?? -1, p.fileHandleForReading.availableData.count, try p.fileHandleForReading.read(upToCount: 4)?.count ?? -1, p.fileHandleForReading.readData(ofLength: 4).count)
 }
-final class Box: @unchecked Sendable { let lock = NSLock(); var all: [String] = []; func add(_ s: String) { lock.withLock { all.append(s) } }; func take() -> [String] { lock.withLock { defer { all = [] }; return all } } }
+final class Box: @unchecked Sendable { let lock = NSLock(); var all: [String] = []; func add(_ s: String) { lock.withLock { all.append(s) } }
+    /// What has come, once there is something: a busy machine takes its time.
+    func waited(_ n: Int = 1) -> [String] { for _ in 0..<1000 where lock.withLock({ all.count < n }) { go(0.005) }; return take() }
+    func take() -> [String] { lock.withLock { defer { all = [] }; return all } } }
 func part7() throws {
     print("-- told of what there is to read")
     let p = Pipe(), box = Box()
     p.fileHandleForReading.readabilityHandler = { h in box.add("\(h === p.fileHandleForReading) \(Thread.isMainThread) " + String(decoding: h.availableData, as: UTF8.self)) }
     print(p.fileHandleForReading.readabilityHandler != nil)
     usleep(50_000); print(box.take())
-    p.fileHandleForWriting.write(Data("one".utf8)); usleep(50_000); print(box.take())
-    p.fileHandleForWriting.write(Data("two".utf8)); usleep(50_000); print(box.take())
+    p.fileHandleForWriting.write(Data("one".utf8)); print(box.waited())
+    p.fileHandleForWriting.write(Data("two".utf8)); print(box.waited())
     p.fileHandleForReading.readabilityHandler = nil
     p.fileHandleForWriting.write(Data("three".utf8)); usleep(50_000); print(box.take())
-    p.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; box.add("\(d.count)"); if d.isEmpty { h.readabilityHandler = nil } }
-    usleep(50_000); print(box.take())
-    try p.fileHandleForWriting.close(); usleep(50_000); print(box.take(), p.fileHandleForReading.readabilityHandler == nil)
-    let q = Pipe()
-    q.fileHandleForReading.readabilityHandler = { h in if h.availableData.isEmpty { box.add("end") } }
-    try q.fileHandleForWriting.close(); usleep(50_000); print(box.take().count > 1)
-    q.fileHandleForReading.readabilityHandler = nil; _ = box.take()
+    p.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil }; box.add("\(d.count)") }
+    print(box.waited())
+    try p.fileHandleForWriting.close(); print(box.waited(), p.fileHandleForReading.readabilityHandler == nil)
+    let q = Pipe(), ends = Box()
+    q.fileHandleForReading.readabilityHandler = { h in if h.availableData.isEmpty { ends.add("end") } }
+    try q.fileHandleForWriting.close(); print(ends.waited(2).count > 1)
+    q.fileHandleForReading.readabilityHandler = nil
     let w = Pipe()
     w.fileHandleForWriting.writeabilityHandler = { h in h.write(Data("w".utf8)); box.add("w"); h.writeabilityHandler = nil }
-    usleep(50_000); print(box.take(), w.fileHandleForReading.availableData.count)
+    print(box.waited(), w.fileHandleForReading.availableData.count)
 }
 
 func part8() throws {
@@ -44,10 +47,10 @@ func part8() throws {
     let t2 = c.addObserver(forName: .NSFileHandleDataAvailable, object: nil, queue: nil) { n in box.add("available \(n.userInfo?.count ?? -1)") }
     let t3 = c.addObserver(forName: .NSFileHandleReadToEndOfFileCompletion, object: nil, queue: nil) { n in box.add("end \((n.userInfo?[NSFileHandleNotificationDataItem] as? Data).map { String(decoding: $0, as: UTF8.self) } ?? "nil")") }
     p.fileHandleForReading.readInBackgroundAndNotify(); go(0.05); print(box.take())
-    p.fileHandleForWriting.write(Data("one".utf8)); go(0.05); print(box.take())
+    p.fileHandleForWriting.write(Data("one".utf8)); print(box.waited())
     p.fileHandleForWriting.write(Data("two".utf8)); go(0.05); print(box.take())
-    p.fileHandleForReading.waitForDataInBackgroundAndNotify(); go(0.05); print(box.take()); print(p.fileHandleForReading.availableData.count)
-    p.fileHandleForReading.readToEndOfFileInBackgroundAndNotify(); p.fileHandleForWriting.write(Data("rest".utf8)); go(0.05); print(box.take()); try p.fileHandleForWriting.close(); go(0.05); print(box.take())
+    p.fileHandleForReading.waitForDataInBackgroundAndNotify(); print(box.waited()); print(p.fileHandleForReading.availableData.count)
+    p.fileHandleForReading.readToEndOfFileInBackgroundAndNotify(); p.fileHandleForWriting.write(Data("rest".utf8)); go(0.05); print(box.take()); try p.fileHandleForWriting.close(); print(box.waited())
     [t1, t2, t3].forEach(c.removeObserver)
 }
 func question() async throws { try part6(); try part7(); try part8() }

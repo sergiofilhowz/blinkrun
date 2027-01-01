@@ -26,6 +26,8 @@ struct Frame {
     empties: List<u32>,
     // What is given where another one gives something that it has nothing in common with, or 0
     apart: u32,
+    // Whether it goes to an optional of what nobody knows yet: `compactMap { … }`
+    maybe: bool,
 }
 
 // `[]` or `[:]`
@@ -417,6 +419,15 @@ fn (w: Program).needs_goal(node: u32) bool {
         }
     }
     return n.kind == Nk.NilLiteral || w.is_empty_list(node)
+}
+
+// Whether an expression begins with what only its place says: `.b(1, 2)`, `old ? nil : .c`
+fn (w: Program).leaves_implied(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Ternary {
+        return w.leaves_implied(n.b) || w.leaves_implied(n.c)
+    }
+    return w.is_implied(node)
 }
 
 // Solves what a loop goes through where the type of its elements is written,
@@ -1001,10 +1012,14 @@ fn (w: mut Program)->check_inside(
     result: u32,
     partly: u32,
     builder: u32,
+    maybe: bool,
 ) u32 {
     // What it is asked to give is part of what it is known by.
     var list: List<u32> = w.types.list_of(type).clone()
     list[0] = result
+    if maybe {
+        list[0] = w->optional(T_ERROR)
+    }
     if partly != 0 {
         list[0] = partly
     }
@@ -1035,6 +1050,7 @@ fn (w: mut Program)->check_inside(
         nils: List<u32>.new(),
         empties: List<u32>.new(),
         apart: 0,
+        maybe: maybe,
     }
     var given: u32 = result
     let n: Node = w.node(node)
@@ -1180,6 +1196,7 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
                 nils: List<u32>.new(),
                 empties: List<u32>.new(),
                 apart: 0,
+                maybe: false,
             }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
@@ -1301,6 +1318,7 @@ fn (w: mut Program)->main_statements(node: u32) {
         nils: List<u32>.new(),
         empties: List<u32>.new(),
         apart: 0,
+        maybe: false,
     }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
@@ -1437,9 +1455,16 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 }
                 return scope
             }
-            // `return ("a", nil)` after one that gives a `(String, String?)`
-            if f.result == 0 && w.needs_goal(n.a) && f.found > T_VOID {
-                w->solve(n.a, f.found, scope)
+            // `return ("a", nil)` after one that gives a `(String, String?)`, `return .b` after an
+            // `E`
+            w->fold(n.a)
+            let implied: bool = w.leaves_implied(n.a)
+            if f.result == 0 && f.found > T_VOID && (implied || w.needs_goal(n.a)) {
+                var goal: u32 = f.found
+                if implied && f.maybe && w.unwrapped(goal) == 0 {
+                    goal = w->optional(goal)
+                }
+                w->solve(n.a, goal, scope)
                 return scope
             }
             let type: u32 = w->solve(n.a, f.result, scope)
@@ -2739,6 +2764,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         nils: List<u32>.new(),
         empties: List<u32>.new(),
         apart: 0,
+        maybe: false,
     }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
