@@ -185,7 +185,9 @@ public final class XCTMeasureOptions: NSObject, NSCopying, @unchecked Sendable {
     private var from: XCTPerformanceMeasurementTimestamp?, to: XCTPerformanceMeasurementTimestamp?
     /// What the block did that it shouldn't have, said when all are over
     private(set) var wrong: Wrong?
-    init(_ m: [any XCTMetric], _ o: XCTMeasureOptions.InvocationOptions) { (metrics, manual) = (m, o) }
+    /// And what the one of the turn before did
+    let before: Wrong?
+    init(_ m: [any XCTMetric], _ o: XCTMeasureOptions.InvocationOptions, _ w: Wrong?) { (metrics, manual, before) = (m, o, w) }
     func start() { for m in metrics { m.willBeginMeasuring() }; from = XCTPerformanceMeasurementTimestamp() }
     private func end() { to = XCTPerformanceMeasurementTimestamp(); for m in metrics { m.didStopMeasuring() } }
     /// Asked for by the block

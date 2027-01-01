@@ -1,3 +1,2 @@
 KMeasure/testNoStopInOne: Apple's trips over its own array before it says what is wrong; ours says it
 KMeasure/testStopInAutoInOne: as testNoStopInOne
-KMeasure/testOldInNew: the older measure inside the newer one runs ten times here, and once by Apple's: open
