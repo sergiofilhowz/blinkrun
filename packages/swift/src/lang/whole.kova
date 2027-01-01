@@ -238,8 +238,13 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
         let left: String = w.holds_for(a)
         let right: String = w.holds_for(b)
         if (
-            (left.contains("where") || right.contains("where") || left.contains("<"))
-            && left != right
+            left != right
+            && (
+                left.contains("where")
+                || right.contains("where")
+                || left.contains("<")
+                || right.contains("<")
+            )
         ) {
             return false
         }
@@ -264,6 +269,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
         if here.contains(word) != there.contains(word) {
             return false
         }
+    }
+    if here != there && here.contains("some ") {
+        // What a `some P<X>` is of isn't shown.
+        return false
     }
     let one: u32 = w->type_of(a)
     let other: u32 = w->type_of(b)

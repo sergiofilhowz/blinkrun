@@ -149,6 +149,15 @@ fn (m: mut Maker)->named_by(node: u32) u32 {
         }
         m->see_part(mut out, n.kind, 'n', m.w.field(n.a, lang::CL_BLOCK), n)
         m->see_part(mut out, n.kind, 'l', m.w.field(n.a, lang::CL_PARAMETERS), n)
+    } else if n.kind == lang::Nk.KeyPath {
+        for arg in m.path_arguments(node) {
+            let decl: u32 = m->kept_index(arg[0], arg[1])
+            if decl != 0 {
+                out->push(decl)
+            } else {
+                m->see(mut out, m.w.node(arg[1]).b, n)
+            }
+        }
     } else {
         m->see(mut out, node, n)
     }
@@ -279,6 +288,12 @@ pub fn (m: mut Maker)->look(node: u32) {
             }
         }
         lang::Nk.KeyPath => m->let_stay(node)
+        lang::Nk.Index => {
+            if m.names_of(node).main.how == lang::HOW_DYNAMIC {
+                let path: u32 = m->path_to(node)
+                m->let_stay(path)
+            }
+        }
         lang::Nk.Marked => {
             if n.a == lang::W_CONSUME && m.w.node(n.b).kind == lang::Nk.Name {
                 m.consumed->put(m.names_of(n.b).main.decl, true)

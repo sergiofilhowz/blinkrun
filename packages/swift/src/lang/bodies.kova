@@ -2353,6 +2353,9 @@ fn (w: mut Program)->write(notes: []Note) {
                 }
                 let id: u32 = u32(w.picks.len())
                 w.picks->push(Pick{ decl: n.a, pack: n.b, base: n.c, next: 0, how: n.how })
+                if n.a != 0 && n.how != HOW_ITEM && !w.can_set(n.a) {
+                    w.facts[at].flags |= FACT_SEALED
+                }
                 if w.facts[at].pick == 0 {
                     w.facts[at].pick = id
                 } else {
@@ -2707,7 +2710,8 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                     }
                 }
                 let item: u32 = w.p.tree.item(list, i)
-                let made: u32 = w->local(item, name, value, D_LET | D_ARGUMENT, 0)
+                let forced: u32 = d.flags & D_FORCED
+                let made: u32 = w->local(item, name, value, D_LET | D_ARGUMENT | forced, 0)
                 w->pick_note(item, made, 0, 0, HOW_LOCAL)
                 inside = w->enter(scope, made)
             }

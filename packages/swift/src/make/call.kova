@@ -1221,8 +1221,11 @@ fn (m: mut Maker)->specific(decl: u32) u32 {
         count += 1
     }
     let g: u32 = m.w->generics_of(decl)
-    let own_types: bool = g > lang::NO_GENERICS && m.w.generics[usize(g)].owner == decl
-    return count * 4 + 2 * u32(!own_types) + 1
+    if g <= lang::NO_GENERICS || m.w.generics[usize(g)].owner != decl {
+        return count * 20 + 10
+    }
+    // `decode<T: BinaryInteger & Decodable>` before `decode<T: Decodable>`
+    return count * 20 + math::min(u32(m.w.generics[usize(g)].requirements.len()), 9)
 }
 
 // Whether `one`, a member of `holder`, is what `asked` asks for of `type`; with its arguments.
