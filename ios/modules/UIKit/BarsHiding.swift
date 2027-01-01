@@ -13,8 +13,9 @@ final class BarHands: NSObject, UIGestureRecognizerDelegate {
     private unowned let own: UINavigationController
     let pan = UIPanGestureRecognizer(), tap = UITapGestureRecognizer()
     var swipes = false { didSet { if swipes != oldValue { puts(pan, swipes) } } }
-    var taps = false { didSet { if taps != oldValue { puts(tap, taps || low) } } }
-    var low = false { didSet { if low != oldValue { puts(tap, taps || low); turned() } } }
+    /// The finger for it stays when nobody asks for it any more, and does nothing: measured.
+    var taps = false { didSet { if taps { puts(tap, true) } } }
+    var low = false { didSet { if low != oldValue { if low { puts(tap, true) }; turned() } } }
     var keys = false
     private var heard: (any NSObjectProtocol)?
     init(_ n: UINavigationController) {
@@ -38,7 +39,7 @@ final class BarHands: NSObject, UIGestureRecognizerDelegate {
     /// A phone that lies has little room.
     func turned() { if low, let v = own.viewIfLoaded { let l = v.traitCollection.verticalSizeClass == .compact; if l != own.isNavigationBarHidden { own.isNavigationBarHidden = l } } }
     @objc private func panned() { if pan.state == .changed || pan.state == .ended, abs(pan.translation(in: nil).y) > 20 { let up = pan.velocity(in: nil).y; if up != 0 { hides(up < 0) } } }
-    @objc private func tapped() { if tap.state == .ended, taps || own.view.traitCollection.verticalSizeClass == .compact { hides(!own.isNavigationBarHidden) } }
+    @objc private func tapped() { if tap.state == .ended, taps || low && own.view.traitCollection.verticalSizeClass == .compact { hides(!own.isNavigationBarHidden) } }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
     /// A button is pressed, and so is a bar.
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {

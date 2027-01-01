@@ -105,8 +105,8 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
     func testTiesOfTheFilePlaceItsViews() {
         let c = first()
         show(c)
-        XCTAssertEqual(c.words.frame.origin, CGPoint(x: 20, y: 82))
         func same(_ a: CGRect, _ b: CGRect, line: UInt = #line) { for (x, y) in zip([a.minX, a.minY, a.width, a.height], [b.minX, b.minY, b.width, b.height]) { XCTAssertEqual(x, y, accuracy: 0.001, line: line) } }
+        same(CGRect(origin: c.words.frame.origin, size: .zero), CGRect(x: 20, y: 82, width: 0, height: 0))
         let b = c.box!.frame, half = c.both[0].frame
         // The one of 70 points is there for Interface Builder alone.
         same(b, CGRect(x: 16, y: c.words.frame.maxY + 20, width: 370, height: 100))
@@ -272,8 +272,8 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
         XCTAssertTrue(nav.barHideOnTapGestureRecognizer.isEnabled)
         XCTAssertEqual(nav.view.gestureRecognizers?.contains(nav.barHideOnTapGestureRecognizer), true)
         nav.hidesBarsOnTap = false
-        // Whether it is taken out or turned off hasn't been measured.
-        let tap = nav.barHideOnTapGestureRecognizer
-        XCTAssertFalse(tap.isEnabled && nav.view.gestureRecognizers?.contains(tap) == true)
+        // It stays where it was, and does nothing.
+        XCTAssertTrue(nav.barHideOnTapGestureRecognizer.isEnabled)
+        XCTAssertEqual(nav.view.gestureRecognizers?.contains(nav.barHideOnTapGestureRecognizer), true)
     }
 }

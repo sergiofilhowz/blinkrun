@@ -1033,9 +1033,9 @@ pub fn (m: mut Maker)->read_member(
     let way: u8 = m->crossing(decl)
     if way != 0 {
         m->go_across(way, decl, self, [])
-        m.awaiting = false
+        m.across = true
         let v: Val = m->steady(m->read_member(decl, pack, self, self_type, direct))
-        m.awaiting = true
+        m.across = false
         m->come_home()
         return v
     }
@@ -1416,14 +1416,14 @@ fn (m: mut Maker)->packs_of(inner: u32, found: mut List<usize>, whole: mut u32) 
     found->append(m.w.packs_in(inner, frame.g))
     var list: List<u32> = m.w.types.list_of(whole).clone()
     if list.len() > total {
-        let all: u32 = list->pop() ?? 0
+        let all: u32 = list[total]
         for i in found.clone() {
             list[i] = m.w.types.part(all, i)
         }
         whole.* = m.w.types->make(lang::Kd.Pack, 0, list)
     }
     if found.len() == 0 {
-        for i in 0..<usize(m.w.types.at(whole).count) {
+        for i in 0..<total {
             if m.kind_of(m.w.types.part(whole, i)) == lang::Kd.Pack {
                 found->push(i)
             }
@@ -1446,7 +1446,8 @@ fn (m: mut Maker)->at_pack(whole: u32, packs: []usize, k: usize) u32 {
         }
     }
     if list.len() == m.w.generics[usize(m.frames[m.at].g)].all.len() {
-        // All of them are kept after the last, for what is of the whole pack.
+        // All of them are kept after the last, for what is of the whole pack; in a loop within a
+        // loop they are there.
         list->push(whole)
     }
     return m.w.types->make(lang::Kd.Pack, 0, list)

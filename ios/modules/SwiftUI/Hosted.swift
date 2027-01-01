@@ -121,8 +121,8 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     }
 }
 /// A search field tells those that asked for searches, and all others those that asked for text.
-@MainActor private func submit(_ e: EnvironmentValues) {
-    let all = e[told: "onSubmit"] ?? [], kind: SubmitTriggers = e[told: "searchField"] != nil ? .search : .text
+@MainActor func submit(_ e: EnvironmentValues, _ kind: SubmitTriggers? = nil) {
+    let all = e[told: "onSubmit"] ?? [], kind = kind ?? (e[told: "searchField"] != nil ? .search : .text)
     for i in stride(from: 1, to: all.count, by: 2) where (all[i - 1] as? SubmitTriggers)?.contains(kind) != false { (all[i] as? () -> Void)?() }
 }
 extension TextSelection {

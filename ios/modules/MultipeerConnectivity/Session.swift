@@ -171,7 +171,8 @@ open class MCSession: NSObject, @unchecked Sendable {
 
     // MARK: What is sent
 
-    private func missing(_ all: [MCPeerID]) -> MCError { MCError(.notConnected, "Peers (\(all.map(\.displayName).joined(separator: ", "))) not connected") }
+    /// It isn't an `MCError`, and says the names as an array of Objective-C does. Measured.
+    private func missing(_ all: [MCPeerID]) -> NSError { NSError(domain: "MCSession", code: 1, userInfo: [NSLocalizedDescriptionKey: "Peers (\n    \(all.map(\.displayName).joined(separator: ",\n    "))\n) not connected"]) }
     open func send(_ data: Data, toPeers peers: [MCPeerID], with mode: MCSessionSendDataMode) throws {
         if peers.isEmpty { throw MCError(.invalidParameter, "No peers to send to") }
         let gone = peers.filter { link($0)?.stands != true }

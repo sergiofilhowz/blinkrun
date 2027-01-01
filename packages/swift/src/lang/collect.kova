@@ -238,7 +238,20 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
                 }
                 named = w.node(named).c
             }
-            if w.node(named).kind == Nk.TypeName {
+            var alias: u32 = 0
+            if w.node(named).kind == Nk.TypeName && w.node(named).c == 0 {
+                alias = w->type_named(w.node(named).a, 0, d.file)
+            }
+            if alias != 0 && w.decl(alias).kind == Dk.Alias {
+                // It goes around in a circle, or is no type that has a name.
+                let type: u32 = w->alias_type(alias)
+                if type != T_ERROR {
+                    w->problem(
+                        d.node,
+                        "non-nominal type '${w->show_type(type)}' cannot be extended",
+                    )
+                }
+            } else if w.node(named).kind == Nk.TypeName {
                 w->problem(named, w->said_lost_type(w.node(named), d.file))
             } else {
                 w->problem(d.node, "extends a type that isn't there")
@@ -1051,6 +1064,10 @@ fn (w: Program).wraps(attribute: u32) bool {
 // Notes the names of the result builders and the global actors in a file, before any of the
 // module's is read: `@Make let x` says nothing of whether `Make` is one of these, or wraps `x`.
 pub fn (w: mut Program)->note_attributes(text: String) {
+    // `@Guide` tells a model about a variable, and holds nothing.
+    if text.contains("@Generable") {
+        w.no_wrappers->add(W_BIG_GUIDE)
+    }
     for mark in ["@resultBuilder", "@globalActor"] {
         if !text.contains(mark) {
             continue

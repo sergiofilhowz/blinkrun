@@ -88,6 +88,9 @@ pub struct Con {
     pub node: u32,
 }
 
+// Of a `Convert`, in `c`: both are what is in an optional.
+const WITHIN: u32 = 1
+
 struct Wait {
     con: u32,
     next: u32,
@@ -1082,7 +1085,22 @@ fn (w: mut Program)->run(con: u32) bool {
                     w.s.work->insert_at(0, con)
                     return true
                 }
-                above = w->fitting(open, above)
+                let goes: bool = w.unwrapped(above) != 0 && !w->goes_within(open)
+                let single: bool = goes && open == b && w.node(c.node).kind != Nk.Closure
+                if single && c.c == 0 && w.types.kind(a) == Kd.Var && w.info(a).kind == V_PLAIN {
+                    // What is called there is chosen first.
+                    w.s.cons[usize(con)].c = 1
+                    w.s.cons[usize(con)].done = false
+                    w->wait_on(con, a)
+                    return true
+                }
+                if single && w.types.kind(a) != Kd.Var {
+                    // `let x: One? = make { One() }`: what is given by itself says what is made,
+                    // and that goes to an optional; of several statements it is the other way.
+                    above = 0
+                } else {
+                    above = w->fitting(open, above)
+                }
                 if above != 0 && w.unwrapped(above) != 0 && !w.types.has(above, HAS_VAR) {
                     if !w->unify(open, above) {
                         return false
@@ -1394,7 +1412,14 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
     if into != 0 {
         let from: u32 = w.unwrapped(a)
         if from != 0 {
-            return w->relate(w->head(from), w->head(into), how, node)
+            let first: usize = w.s.cons.len()
+            if !w->relate(w->head(from), w->head(into), how, node) {
+                return false
+            }
+            if how != Ck.Equal && w.s.cons.len() == first + 1 && w.s.cons[first].kind == how {
+                w.s.cons[first].c = WITHIN
+            }
+            return true
         }
         w->cost(SC_OPTIONAL)
         return w->relate(a, w->head(into), how, node)
@@ -1783,6 +1808,21 @@ fn (w: mut Program)->meets(v: u32, type: u32) bool {
         }
     }
     return true
+}
+
+// Whether a variable goes somewhere as what is in an optional: `U?` to an `Int??`
+fn (w: mut Program)->goes_within(v: u32) bool {
+    var one: u32 = w.info(v).wait
+    for one != 0 {
+        let wait: Wait = w.s.waits[usize(one)]
+        one = wait.next
+        let c: Con = w.s.cons[usize(wait.con)]
+        let goes: bool = c.kind == Ck.Convert || c.kind == Ck.Argument
+        if goes && !c.done && c.c == WITHIN && w->head(c.a) == v {
+            return true
+        }
+    }
+    return false
 }
 
 fn (w: Program).is_class_type(type: u32) bool {
