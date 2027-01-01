@@ -469,6 +469,17 @@ extension UINavigationControllerDelegate {
     open func setNavigationBarHidden(_ h: Bool, animated: Bool) { isNavigationBarHidden = h }
     open var isToolbarHidden = true { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setToolbarHidden(_ h: Bool, animated: Bool) { isToolbarHidden = h }
+    /// A tap beside the bars takes them away, and the next brings back those that were there.
+    open var hidesBarsOnTap = false { didSet { barHideOnTapGestureRecognizer.isEnabled = hidesBarsOnTap; if hidesBarsOnTap, let v = viewIfLoaded { v.addGestureRecognizer(barHideOnTapGestureRecognizer) } } }
+    open private(set) lazy var barHideOnTapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(tapped))
+    private var hadTools = false
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        let hides = !isNavigationBarHidden, p = g.location(in: view)
+        if hides && navigationBar.frame.contains(p) || !isToolbarHidden && toolbar.frame.contains(p) { return }
+        if hides { hadTools = !isToolbarHidden }
+        setNavigationBarHidden(hides, animated: true)
+        if hadTools { setToolbarHidden(hides, animated: true) }
+    }
     open lazy var interactivePopGestureRecognizer: UIGestureRecognizer? = UIScreenEdgePanGestureRecognizer()
     public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
@@ -486,7 +497,7 @@ extension UINavigationControllerDelegate {
     @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
     @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); turn(animated, back: true) { all = [all[0]] }; return gone }
     @discardableResult open func popToViewController(_ c: UIViewController, animated: Bool) -> [UIViewController]? { guard let i = all.firstIndex(of: c) else { return nil }; let gone = Array(all.dropFirst(i + 1)); turn(animated, back: true) { all = Array(all.prefix(i + 1)) }; return gone }
-    open override func viewDidLoad() { super.viewDidLoad(); show() }
+    open override func viewDidLoad() { super.viewDidLoad(); if hidesBarsOnTap { view.addGestureRecognizer(barHideOnTapGestureRecognizer) }; show() }
     fileprivate func folds() { (viewIfLoaded as? Screens)?.folds() }
     func seat(of c: UIViewController) -> UIView? { (viewIfLoaded as? Screens)?.seat(of: c) }
     fileprivate func show() { guard let v = viewIfLoaded as? Screens else { return }; v.isDue = false; names(); v.show(topViewController) }

@@ -222,4 +222,35 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
         XCTAssertEqual(table.dataSource?.tableView?(table, titleForHeaderInSection: 0), "Top")
         XCTAssertEqual(table.dataSource?.tableView?(table, titleForFooterInSection: 0), "Below")
     }
+    /// A label that got wider, as when the phone is turned, sets its words anew and doesn't stretch them.
+    func testAWiderLabelIsDrawnAnew() {
+        func label(_ w: CGFloat) -> UILabel { let l = UILabel(frame: CGRect(x: 0, y: 0, width: w, height: 30)); l.text = "THESE"; return l }
+        func seen(_ l: UILabel) -> Data { UIGraphicsImageRenderer(bounds: l.bounds).pngData { l.layer.render(in: $0.cgContext) } }
+        let grown = label(100)
+        let small = seen(grown)
+        grown.frame.size.width = 250
+        XCTAssertEqual(seen(grown), seen(label(250)))
+        XCTAssertNotEqual(seen(grown), small)
+    }
+    /// One that grows on the way is drawn for where it ends.
+    func testALabelThatGrowsIsDrawnForItsEnd() async throws {
+        func label(_ w: CGFloat) -> UILabel { let l = UILabel(frame: CGRect(x: 0, y: 200, width: w, height: 30)); l.text = "THESE"; return l }
+        func seen(_ l: UILabel) -> Data { UIGraphicsImageRenderer(bounds: l.bounds).pngData { l.layer.render(in: $0.cgContext) } }
+        let c = UIViewController(), l = label(100)
+        show(c)
+        c.view.addSubview(l)
+        for _ in 0..<3 { try await Task.sleep(nanoseconds: 30_000_000) }
+        UIView.animate(withDuration: 0.2) { l.frame.size.width = 250 }
+        for _ in 0..<10 { try await Task.sleep(nanoseconds: 40_000_000); _ = UIGraphicsImageRenderer(bounds: c.view.bounds).image { _ in c.view.drawHierarchy(in: c.view.bounds, afterScreenUpdates: false) } }
+        XCTAssertEqual(seen(l), seen(label(250)))
+    }
+    func testATapTakesTheBarsAway() {
+        let nav = UINavigationController(rootViewController: UIViewController())
+        nav.hidesBarsOnTap = true
+        show(nav)
+        XCTAssertTrue(nav.barHideOnTapGestureRecognizer.isEnabled)
+        XCTAssertEqual(nav.view.gestureRecognizers?.contains(nav.barHideOnTapGestureRecognizer), true)
+        nav.hidesBarsOnTap = false
+        XCTAssertFalse(nav.barHideOnTapGestureRecognizer.isEnabled)
+    }
 }

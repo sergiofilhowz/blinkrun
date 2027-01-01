@@ -409,6 +409,8 @@ final class _Table<Key: Hashable, Value> {
 }
 typealias DictionaryLiteral<Key, Value> = KeyValuePairs<Key, Value>
 
+// The name from before a generic type could hold another; packages still say it.
+typealias DictionaryIndex<Key: Hashable, Value> = Dictionary<Key, Value>.Index
 extension Dictionary: Equatable where Value: Equatable {
     static func == (a: [Key: Value], b: [Key: Value]) -> Bool {
         if a.count != b.count { return false }
