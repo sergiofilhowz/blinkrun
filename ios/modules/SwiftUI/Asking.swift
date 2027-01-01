@@ -23,7 +23,8 @@ extension Box {
             let tabs = row.spoken()
             for (i, one) in tabs.enumerated() {
                 guard let t = one as? Voiced else { continue }
-                let pictures = (t.more?.inside ?? []).filter { $0.accessibilityTraits.contains(.image) }
+                // A picture of the app's own isn't told, and where a tab has one none goes by its picture.
+                let pictures = (t.more?.inside ?? []).filter { ($0 as? Voiced)?.more?.symbol != nil }
                 var given: String?
                 for case let p as Voiced in pictures {
                     // Here it is as large as its room.
@@ -101,7 +102,8 @@ extension PressBox {
         // A label's words are as large as a button that has a shape.
         let words = inside.compactMap { $0 as? Voiced }.filter { $0.isOfLabel && !$0.accessibilityTraits.contains(.image) }
         if node?.inList != true, words.count == 1, (words[0].more?.frame ?? frame).width < frame.width - 4, inside.allSatisfy({ ($0 as? Voiced)?.isOfLabel == true }) { words[0].more = AskedPart(frame: seen(frame)) }
-        return AskedPart(.button, inside, byPlace: true)
+        // Where they begin at one place the picture is first here.
+        return AskedPart(.button, words.count == 1 ? inside.filter { $0.accessibilityTraits.contains(.image) } + inside.filter { !$0.accessibilityTraits.contains(.image) } : inside, byPlace: true)
     }
 }
 extension Marked {
@@ -140,8 +142,11 @@ extension Marked {
         guard !pictures.isEmpty else { return others }
         for case let v as Voiced in all { v.isOfLabel = true; v.isMore = v.accessibilityTraits.contains(.image) }
         if others.count == 1, let v = others[0] as? Voiced { v.more = AskedPart(frame: pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }) }
-        // Who begins farther to the left comes first. What the words have went through a number of 32 bits, whose last digits decide where both begin at the same place.
-        if others.count == 1, pictures.count == 1, env.layoutDirection == .leftToRight, let words = (others[0] as? Voiced)?.more?.frame, let p = pictures[0] as? Voiced, CGFloat(Float(words.minX)) <= (p.more?.frame ?? p.accessibilityFrame).minX { return others + pictures }
+        // Who begins farther to the left comes first, or else higher up. What the words have went through a number of 32 bits, whose last digits decide where both begin at the same place.
+        if others.count == 1, pictures.count == 1, env.layoutDirection == .leftToRight, let words = (others[0] as? Voiced)?.more?.frame, let p = pictures[0] as? Voiced {
+            let r = p.more?.frame ?? p.accessibilityFrame
+            if (CGFloat(Float(words.minX)), CGFloat(Float(words.minY))) < (r.minX, r.minY) { return others + pictures }
+        }
         return pictures + others
     }
     /// What the controls here are made of.

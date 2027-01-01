@@ -133,21 +133,21 @@ extension UIView {
     public var firstBaselineAnchor: NSLayoutYAxisAnchor { .init(self, .firstBaseline) }
     public var lastBaselineAnchor: NSLayoutYAxisAnchor { .init(self, .lastBaseline) }
 
-    func guide(_ name: String, _ s: UILayoutGuide.Scrolls? = nil, _ f: @escaping (UIView) -> UIEdgeInsets = { _ in .zero }) -> UILayoutGuide {
+    func guide(_ name: String, _ s: UILayoutGuide.Scrolls? = nil, of kind: UILayoutGuide.Type = UILayoutGuide.self, _ f: @escaping (UIView) -> UIEdgeInsets = { _ in .zero }) -> UILayoutGuide {
         let t = needTied()
         if let g = t.own.first(where: { $0.name == name })?.guide { return g }
-        let g = UILayoutGuide(self, s, f)
+        let g = kind == UIKeyboardLayoutGuide.self ? UIKeyboardLayoutGuide(self, s, f) : UILayoutGuide(self, s, f)
         g.identifier = name
         t.own.append((name, g))
         return g
     }
     /// What the keyboard covers, or the end of what is safe when there is none.
-    public var keyboardLayoutGuide: UILayoutGuide {
-        guide("UIViewKeyboardLayoutGuide") { v in
-            var y = v.bounds.maxY - v.safeAreaInsets.bottom
+    public var keyboardLayoutGuide: UIKeyboardLayoutGuide {
+        guide("UIViewKeyboardLayoutGuide", of: UIKeyboardLayoutGuide.self) { v in
+            var y = v.bounds.maxY - (v.keyboardLayoutGuide.usesBottomSafeArea ? v.safeAreaInsets.bottom : 0)
             if let w = v.window { y = min(y, v.convert(CGPoint(x: 0, y: Keyboard.top(in: w)), from: w).y) }
             return UIEdgeInsets(top: y - v.bounds.minY, left: 0, bottom: min(0, v.bounds.maxY - y), right: 0)
-        }
+        } as! UIKeyboardLayoutGuide
     }
     public var safeAreaLayoutGuide: UILayoutGuide { guide("UIViewSafeAreaLayoutGuide") { $0.safeAreaInsets } }
     public var layoutMarginsGuide: UILayoutGuide { guide("UIViewLayoutMarginsGuide") { $0.layoutMargins } }

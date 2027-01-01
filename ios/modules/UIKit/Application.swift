@@ -37,11 +37,20 @@ public nonisolated struct Phone: Sendable {
             if oldValue != style { for w in UIWindow.seen { w.traitsMayHaveChanged() } }
         }
     }
+    /// How large people want their words. Tests ask for one as they do at Apple's, by an argument.
+    @_spi(Modules) public var words = UserDefaults.standard.string(forKey: "UIPreferredContentSizeCategoryName").map { UIContentSizeCategory(rawValue: $0) } ?? ProcessInfo.processInfo.environment["BLINKRUN_TEXT"].flatMap { UIContentSizeCategory(short: $0) } ?? .large {
+        didSet {
+            guard oldValue != words else { return }
+            UITraitCollection.current = traitCollection
+            for w in UIWindow.seen { w.traitsMayHaveChanged() }
+            NotificationCenter.default.post(name: UIContentSizeCategory.didChangeNotification, object: self, userInfo: [UIContentSizeCategory.newValueUserInfoKey: words.rawValue])
+        }
+    }
     private var made: UITraitCollection?
     public var traitCollection: UITraitCollection {
         let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
-        if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
+        if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall, made.preferredContentSizeCategory == words { return made }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
         made = new
         return new
     }
@@ -229,7 +238,7 @@ extension UIApplication {
             step(.inactive, .foregroundInactive, Self.willEnterForegroundNotification, UIScene.willEnterForegroundNotification)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
-            guard leaves == away, applicationState == .inactive else { return }
+            guard leaves == away, applicationState == .inactive, away || !Board.isAsking else { return }
             if away {
                 scene.delegate?.sceneDidEnterBackground(scene); alone?.applicationDidEnterBackground(self)
                 step(.background, .background, Self.didEnterBackgroundNotification, UIScene.didEnterBackgroundNotification)

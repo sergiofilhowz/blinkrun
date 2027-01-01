@@ -318,6 +318,7 @@ import CoreGraphics
     var parting = 0
     /// Where a row comes from that is seen by a change, and how much of it is seen there
     var entering: ((IndexPath) -> (CGRect, CGFloat))?
+    @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); keysCame() }
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard !isTiling else { return }
@@ -477,6 +478,7 @@ import CoreGraphics
 
     // MARK: All anew
     open func reloadData() {
+        far = Far()
         clear()
         picked = []
         fetched = []
@@ -650,13 +652,41 @@ import CoreGraphics
     private func room(_ i: IndexPath) -> CGFloat { guard let g = gap else { return 0 }; return i > g.from && i <= g.to ? -g.high : i < g.from && i >= g.to ? g.high : 0 }
 
     // MARK: Who asks
+    var far = Far()
+    var numbers: [Int] { parts!.map(\.rows.count) }
+    func words(_ s: Int, head: Bool) -> String? { head ? parts![s].asksHead ? nil : parts![s].title : parts![s].asksFoot ? nil : parts![s].under }
+    /// Makes rows to see what is in them and how high they are. Each of them may be the next.
+    func tell(_ rows: [IndexPath]) -> [IndexPath: FarRow] {
+        let anchor = contentOffset.y > -adjustedContentInset.top + 0.5 ? inOrder.first : nil, was = anchor.map { place($0).minY }, high = all
+        var out: [IndexPath: FarRow] = [:]
+        for i in rows {
+            let c = ready[i] ?? make(i)
+            ready[i] = c
+            measure(i)
+            ready[i] = nil
+            UIView.performWithoutAnimation { c.frame = CGRect(origin: .zero, size: place(i).size); c.isLast = style == .insetGrouped && i.row == parts![i.section].rows.count - 1; c.layoutIfNeeded() }
+            out[i] = FarRow(c, i, self)
+            put(away: c)
+        }
+        if let anchor, let was, place(anchor).minY != was { shift(place(anchor).minY - was) }
+        if all != high { tile() }
+        return out
+    }
     override open var part: AskedPart? {
         var inside: [NSObject] = []
         if let h = tableHeaderView { inside.append(h) }
-        for s in Set(cells.keys.map(\.section)).union(heads.keys).union(feet.keys).sorted() {
-            if let h = heads[s] { inside.append(h) }
-            inside += cells.keys.filter { $0.section == s }.sorted().map { cells[$0]! }
-            if let f = feet[s] { inside.append(f) }
+        if Asked.isOn, window != nil {
+            for (s, rows) in askedRows().enumerated() {
+                if let h = heads[s] ?? askedEnd(s, head: true) { inside.append(h) }
+                inside += rows
+                if let f = feet[s] ?? askedEnd(s, head: false) { inside.append(f) }
+            }
+        } else {
+            for s in Set(cells.keys.map(\.section)).union(heads.keys).union(feet.keys).sorted() {
+                if let h = heads[s] { inside.append(h) }
+                inside += cells.keys.filter { $0.section == s }.sorted().map { cells[$0]! }
+                if let f = feet[s] { inside.append(f) }
+            }
         }
         if let f = tableFooterView { inside.append(f) }
         var p = AskedPart(.table, inside)
@@ -727,6 +757,27 @@ extension UITableView: Menued {
 
 // MARK: Its controller
 
+// The table of a controller of its own makes room for the keys, and shows the whole row that is written in. Measured: a table that an app has put into a
+// controller itself doesn't, nor does it go to a row that isn't to be seen at all.
+extension UITableView {
+    func keysCame() {
+        guard controller is UITableViewController else { return }
+        DispatchQueue.main.async { [weak self] in self?.makesRoom() }
+    }
+    private func makesRoom() {
+        guard let window else { return covered = 0 }
+        let keys = Keyboard.isThere ? max(0, convert(bounds, to: nil).maxY - Keyboard.top(in: window)) : 0
+        let row = Keyboard.isThere ? (window.first as? UIView).flatMap { $0.nearest(UITableViewCell.self) }.flatMap { $0.isDescendant(of: self) ? convert($0.bounds, from: $0) : nil } : nil
+        func lies() {
+            if covered != keys { covered = keys; setNeedsLayout(); layoutIfNeeded() }
+            guard let row, row.intersects(bounds), going == .stands else { return }
+            let i = adjustedContentInset, top = bounds.minY + i.top, end = bounds.maxY - i.bottom
+            if row.maxY > end { contentOffset.y = min(row.maxY - bounds.height + i.bottom, row.minY - i.top) } else if row.minY < top { contentOffset.y = row.minY - i.top }
+        }
+        // As the keys come.
+        if UIView.areAnimationsEnabled { UIView.animate(springDuration: 0.344, bounce: 0) { lies() } } else { lies() }
+    }
+}
 @MainActor @preconcurrency open class UITableViewController: UIViewController, UITableViewDelegate, UITableViewDataSource {
     private let look: UITableView.Style
     public init(style: UITableView.Style) { look = style; super.init(nibName: nil, bundle: nil) }

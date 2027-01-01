@@ -342,6 +342,9 @@ pub fn Solver.new(base: u32) Solver {
 
 // ---- how much a way asks for: the first of these counts most ----
 
+// One that is `unavailable`: only what it is there for when there is nothing else
+const SC_BARRED: u32 = 58
+
 // One that waits where nothing may, or one that doesn't where another of its name does
 const SC_WAITS: u32 = 54
 

@@ -244,7 +244,6 @@ final class BoardGuide: NSObject {
     }
 }
 
-@_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }
 
 // MARK: Views that aren't controls
 

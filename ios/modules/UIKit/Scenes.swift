@@ -47,6 +47,7 @@ extension UIApplication {
         app.hasScenes = scenes
         UITraitCollection.current = UIScreen.main.traitCollection
         startTypes()
+        Board.start()
         (app.applicationState, scene.activationState) = (.inactive, .unattached)
         var first = scenes ? nil : window(scene)
         _ = app.delegate?.application(app, willFinishLaunchingWithOptions: nil)

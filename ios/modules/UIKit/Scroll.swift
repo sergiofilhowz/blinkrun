@@ -69,8 +69,10 @@ extension UIScrollViewDelegate {
         // Only the ways it goes, but for a screen with bars, which are over it in any case.
         let safe = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets, across = contentInsetAdjustmentBehavior == .always || contentSize.width > bounds.width || mainWay == .horizontal
         let down = contentInsetAdjustmentBehavior == .always || contentSize.height > bounds.height || alwaysBounceVertical || mainWay == .vertical || contentInsetAdjustmentBehavior == .automatic && underBars
-        return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + (down ? safe.bottom : 0), right: contentInset.right + (across ? safe.right : 0))
+        return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + max(down ? safe.bottom : 0, covered), right: contentInset.right + (across ? safe.right : 0))
     }
+    /// What of it the keys are over, where it makes room for them by itself
+    var covered: CGFloat = 0
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil } }; return false }
     /// What of the room around it goes with the content, as a large title does.
     @_spi(Modules) public var loose = UIEdgeInsets.zero
@@ -258,7 +260,21 @@ extension UIScrollViewDelegate {
     @_foreign public nonisolated enum ContentHorizontalAlignment: Int, Sendable { case center, left, right, fill, leading, trailing }
     private final class Told { weak var target: AnyObject?; let action: Selector, events: Event; init(_ t: AnyObject?, _ a: Selector, _ e: Event) { (target, action, events) = (t, a, e) } }
     private var told: [Told] = [], actions: [(UIAction, Event)] = []
-    open var isEnabled = true, isSelected = false, isHighlighted = false, contentVerticalAlignment = ContentVerticalAlignment.center, contentHorizontalAlignment = ContentHorizontalAlignment.center
+    open var isEnabled = true, isSelected = false, isHighlighted = false
+    open var contentVerticalAlignment = ContentVerticalAlignment.center { didSet { setNeedsLayout() } }
+    open var contentHorizontalAlignment = ContentHorizontalAlignment.center { didSet { setNeedsLayout() } }
+    /// As it is on this side of the world
+    open var effectiveContentHorizontalAlignment: ContentHorizontalAlignment {
+        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return switch contentHorizontalAlignment { case .leading: turned ? .right : .left; case .trailing: turned ? .left : .right; default: contentHorizontalAlignment }
+    }
+    open var showsMenuAsPrimaryAction = false, isContextMenuInteractionEnabled = false
+    open var isSymbolAnimationEnabled = false
+    /// What a pointer that rests on it is told. A phone has none.
+    open var toolTip: String?
+    public private(set) lazy var toolTipInteraction: UIToolTipInteraction? = UIToolTipInteraction()
+    /// Where its menu comes from
+    open func menuAttachmentPoint(for c: UIContextMenuConfiguration) -> CGPoint { CGPoint(x: bounds.midX, y: bounds.minY) }
     open var state: State { var s: State = []; if !isEnabled { s.insert(.disabled) }; if isSelected { s.insert(.selected) }; if isHighlighted { s.insert(.highlighted) }; return s }
     /// The finger that it follows, and whether that is on it: seventy points around count too.
     private weak var finger: UITouch?
@@ -266,16 +282,26 @@ extension UIScrollViewDelegate {
     public private(set) var isTouchInside = false
     open func addTarget(_ target: Any?, action: Selector, for events: Event) { told.append(Told(target as AnyObject?, action, events)) }
     open func removeTarget(_ target: Any?, action: Selector?, for events: Event) { told.removeAll { (target == nil || $0.target === target as AnyObject?) && (action == nil || $0.action == action) && !$0.events.isDisjoint(with: events) } }
-    open func addAction(_ a: UIAction, for events: Event) { actions.append((a, events)) }
-    open func removeAction(_ a: UIAction, for events: Event) { actions.removeAll { $0.0 === a } }
+    /// One of the same name takes its place.
+    open func addAction(_ a: UIAction, for events: Event) { removeAction(identifiedBy: a.identifier, for: events); actions.append((a, events)) }
+    open func removeAction(_ a: UIAction, for events: Event) { removeAction(identifiedBy: a.identifier, for: events) }
+    open func removeAction(identifiedBy i: UIAction.Identifier, for events: Event) {
+        actions = actions.compactMap { a, e in guard a.identifier == i else { return (a, e) }; let left = e.subtracting(events); return left.isEmpty ? nil : (a, left) }
+    }
+    open var allControlEvents: Event { actions.reduce(told.reduce([]) { $0.union($1.events) }) { $0.union($1.1) } }
+    open func actions(forTarget t: Any?, forControlEvent e: Event) -> [String]? { let all = told.filter { $0.target === t as AnyObject? && !$0.events.isDisjoint(with: e) }.map { NSStringFromSelector($0.action) }; return all.isEmpty ? nil : all }
+    open func enumerateEventHandlers(_ look: (_ action: UIAction?, _ target: (Any?, Selector)?, _ event: Event, _ stop: inout Bool) -> Void) {
+        var stop = false
+        for one in told { look(nil, (one.target, one.action), one.events, &stop); if stop { return } }
+        for (a, e) in actions { look(a, nil, e, &stop); if stop { return } }
+    }
+    open func sendAction(_ a: UIAction) { a.from = self; a.handler(a) }
     open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
     open func sendActions(for events: Event) { tell(events, nil) }
     func tell(_ events: Event, _ event: UIEvent?) {
         for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }
-        for (action, on) in actions where !on.isDisjoint(with: events) { action.from = self; action.handler(action) }
+        for (action, on) in actions where !on.isDisjoint(with: events) { sendAction(action) }
     }
-    open func actions(forTarget t: Any?, forControlEvent e: Event) -> [String]? { let all = told.filter { !$0.events.isDisjoint(with: e) && $0.target === t as AnyObject? }.map(\.action.name); return all.isEmpty ? nil : all }
-    open var allControlEvents: Event { Event(told.map(\.events) + actions.map(\.1)) }
     open var allTargets: Set<AnyHashable> { Set(told.compactMap { $0.target as? AnyHashable }) }
     open func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { true }
     open func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { true }

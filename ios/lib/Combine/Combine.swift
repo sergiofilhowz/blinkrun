@@ -84,7 +84,7 @@ extension ObservableObject where ObjectWillChangePublisher == ObservableObjectPu
     public init(wrappedValue: Value) { own = CurrentValueSubject(wrappedValue) }
     public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
     public var projectedValue: AnyPublisher<Value, Never> { own.eraseToAnyPublisher() }
-    @available(*, unavailable) public var wrappedValue: Value { get { fatalError() } set { fatalError() } }
+    @available(*, unavailable, message: "@Published is only available on properties of classes") public var wrappedValue: Value { get { fatalError() } set { fatalError() } }
     public static subscript<T: ObservableObject>(_enclosingInstance on: T, wrapped wrapped: ReferenceWritableKeyPath<T, Value>, storage storage: ReferenceWritableKeyPath<T, Self>) -> Value {
         get { on[keyPath: storage].own.value }
         set { (on.objectWillChange as? ObservableObjectPublisher)?.send(()); on[keyPath: storage].own.send(newValue) }

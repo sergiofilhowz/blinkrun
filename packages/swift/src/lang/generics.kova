@@ -285,6 +285,7 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
     for i in 0..<w.p.tree.count(list) {
         let r: Node = w.node(w.p.tree.item(list, i))
         if w.is_plain_bound(r) {
+            w.wants_value = true
             let bare: u32 = w->read_type(r.a, at)
             if bare != T_ERROR {
                 w->constrain(g, bare, r.b, at)
@@ -296,11 +297,13 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
         if w.is_plain_bound(r) {
             continue
         }
+        w.wants_value = true
         let left: u32 = w->read_type(r.a, at)
         if left == T_ERROR {
             continue
         }
         if r.c != 0 {
+            w.wants_value = true
             let right: u32 = w->read_type(r.b, at)
             w->require_same(g, left, right)
             w->follow_same(g, left)
