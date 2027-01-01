@@ -1099,6 +1099,10 @@ fn (m: mut Maker)->run_getter(r: Request, self: Val) Val {
             return m->read_at(r, [], self, type)
         }
     }
+    let there: Val = m->borrowed(r, [], self, type)
+    if there.form != Vf.Nothing {
+        return there
+    }
     if m->is_inlined(r.decl) {
         return m->expand(r, [], self, type, Ik.Getter)
     }
@@ -1186,6 +1190,13 @@ pub fn (m: mut Maker)->read_index(r: Request, args: List<Val>, self: Val) Val {
             let whole: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
             let type: u32 = m.w.types.result(whole)
             return m->read_at(r, args, self, type)
+        }
+    }
+    if m.accessor(r.decl, lang::W_BORROW) != 0 {
+        let whole: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
+        let there: Val = m->borrowed(r, args, self, m.w.types.result(whole))
+        if there.form != Vf.Nothing {
+            return there
         }
     }
     return m->call(r, args.clone(), self)

@@ -2106,7 +2106,8 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             }
             // What it yields is one of these.
             W_X_MODIFY => result = value
-            W_MUTATE => {}
+            // What it gives back is `&` of one.
+            W_MUTATE => result = w.types->make(Kd.Inout, value, [])
             W_UNSAFE_MUTABLE_ADDRESS => result = w->core_of(W_BIG_UNSAFE_MUTABLE_POINTER, [value])
             W_UNSAFE_ADDRESS => result = w->core_of(W_BIG_UNSAFE_POINTER, [value])
             _ => {

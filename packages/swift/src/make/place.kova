@@ -301,17 +301,43 @@ pub fn (m: mut Maker)->put_back(at: u32) {
     m->set_member(r, last.args, last.self, v)
 }
 
+// The `_modify` or the `mutate` of a variable or a subscript, which say a place. 0: it has neither.
+pub fn (m: Maker).yields(decl: u32) u32 {
+    let at: u32 = m.accessor(decl, lang::W_X_MODIFY)
+    if at != 0 {
+        return at
+    }
+    return m.accessor(decl, lang::W_MUTATE)
+}
+
+// The place that a statement of `_modify` or `mutate` says, or 0. `only`: there is no other
+// statement, and an expression needs no `return`.
+fn (m: Maker).yielded(accessor: u32, n: lang::Node, node: u32, only: bool) u32 {
+    if m.w.node(accessor).a != lang::W_MUTATE {
+        if n.kind == lang::Nk.Yield {
+            return n.a
+        }
+    } else if n.kind == lang::Nk.Return {
+        return n.a
+    } else if only && n.kind.is_value() {
+        return node
+    }
+    return 0
+}
+
 // Whether a variable or a subscript has a `_modify` that can stand here: one that yields once,
-// whatever happens.
+// whatever happens. A `mutate` has one `return`, as Apple's compiler asks.
 fn (m: mut Maker)->modifies(r: Request) bool {
-    let at: u32 = m.accessor(r.decl, lang::W_X_MODIFY)
+    let at: u32 = m.yields(r.decl)
     if at == 0 || m.active.contains(r.decl) || (!r.above && m->may_be_overridden(r.decl)) {
         return false
     }
     let block: u32 = m->block_of(m.w.field(m.w.node(at).c, lang::AC_BODY))
     var count: usize = 0
-    for one in m.w.p.tree.items(m.w.node(block).a) {
-        count += usize(m.w.node(one).kind == lang::Nk.Yield)
+    let list: u32 = m.w.node(block).a
+    let only: bool = m.w.p.tree.count(list) == 1
+    for one in m.w.p.tree.items(list) {
+        count += usize(m.yielded(at, m.w.node(one), one, only) != 0)
     }
     if count != 1 && m.accessor(r.decl, lang::W_SET) == 0 {
         m->unready("a `_modify` that yields in one of several places")
@@ -319,12 +345,9 @@ fn (m: mut Maker)->modifies(r: Request) bool {
     return count == 1
 }
 
-// Does what `_modify` says up to its `yield`; the place that it yields.
-fn (m: mut Maker)->open_modify(r: Request, args: []Val, self: Val) Val {
-    m->check(r.decl)
+// Begins to do what an accessor says in the function that uses it: the frame of that.
+fn (m: mut Maker)->open_accessor(r: Request, args: []Val, self: Val) usize {
     let at: usize = m.at
-    let node: u32 = m.node
-    let mark: u32 = m.mark()
     var kept = List<Val>.new()
     for one in args {
         kept->push(m->steady(m->loaded(one)))
@@ -336,19 +359,30 @@ fn (m: mut Maker)->open_modify(r: Request, args: []Val, self: Val) Val {
     m.frames[frame].base = m.mark()
     m->bind_params(r.decl, kept)
     m->bind_self(r.decl, self)
-    let accessor: u32 = m.accessor(r.decl, lang::W_X_MODIFY)
+    return frame
+}
+
+// Does what `_modify` says up to its `yield`; the place that it yields.
+fn (m: mut Maker)->open_modify(r: Request, args: []Val, self: Val) Val {
+    m->check(r.decl)
+    let at: usize = m.at
+    let node: u32 = m.node
+    let mark: u32 = m.mark()
+    let frame: usize = m->open_accessor(r, args, self)
+    let accessor: u32 = m.yields(r.decl)
     let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
     let list: u32 = m.w.node(block).a
     var out: Val = Val.nothing(r.self_type)
     for i in 0..<m.w.p.tree.count(list) {
         let one: u32 = m.w.p.tree.item(list, i)
         let n: lang::Node = m.w.node(one)
-        if n.kind == lang::Nk.Yield {
+        let place: u32 = m.yielded(accessor, n, one, m.w.p.tree.count(list) == 1)
+        if place != 0 {
             var w: Write = Write.of(r, self, List<Val>.new(), Val.nothing(0))
             w.stopped = one
             w.frame = frame
             m->push_write(own w, mark)
-            out = m->open_place(n.a)
+            out = m->open_place(place)
             break
         }
         m->statement(one)
@@ -360,12 +394,44 @@ fn (m: mut Maker)->open_modify(r: Request, args: []Val, self: Val) Val {
     return out
 }
 
+// What `borrow` gives of what can't be copied: it is looked at where it is. Nothing of ours unless
+// there is a `borrow`, whose last statement says it.
+pub fn (m: mut Maker)->borrowed(r: Request, args: []Val, self: Val, type: u32) Val {
+    var out: Val = Val.nothing(type)
+    let accessor: u32 = m.accessor(r.decl, lang::W_BORROW)
+    if accessor == 0 || m.active.contains(r.decl) || !m->layout(type).sole {
+        return out
+    }
+    m->check(r.decl)
+    let at: usize = m.at
+    let node: u32 = m.node
+    m->open_accessor(r, args, self)
+    let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
+    let list: u32 = m.w.node(block).a
+    let count: usize = m.w.p.tree.count(list)
+    for i in 0..<count {
+        let one: u32 = m.w.p.tree.item(list, i)
+        let n: lang::Node = m.w.node(one)
+        if i + 1 < count {
+            m->statement(one)
+        } else if n.kind == lang::Nk.Return {
+            out = m->link(n.a)
+        } else {
+            out = m->link(one)
+        }
+    }
+    m.active->pop()
+    m.at = at
+    m.node = node
+    return out
+}
+
 // Does what `_modify` says after its `yield`, and all that is to be done at its end.
 fn (m: mut Maker)->end_modify(w: Write) {
     let at: usize = m.at
     let node: u32 = m.node
     m.at = w.frame
-    let accessor: u32 = m.accessor(w.r.decl, lang::W_X_MODIFY)
+    let accessor: u32 = m.yields(w.r.decl)
     let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
     let list: u32 = m.w.node(block).a
     var on = false
@@ -863,7 +929,7 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
         m->close(mark)
         return
     }
-    let changed: bool = m.accessor(r.decl, lang::W_X_MODIFY) != 0
+    let changed: bool = m.yields(r.decl) != 0
     if d.kind == lang::Dk.Subscript && m.accessor(r.decl, lang::W_SET) == 0 && !changed {
         let at: Val = m->run_address(r, args, self, lang::W_UNSAFE_MUTABLE_ADDRESS)
         m->replace(value, at.v[0], 0, false)
