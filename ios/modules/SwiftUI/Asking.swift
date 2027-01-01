@@ -21,16 +21,19 @@ extension Box {
         case let b as TabsBox:
             guard let row = b.row else { return nil }
             let tabs = row.spoken()
-            for case let t as Voiced in tabs {
+            for (i, one) in tabs.enumerated() {
+                guard let t = one as? Voiced else { continue }
                 let pictures = (t.more?.inside ?? []).filter { $0.accessibilityTraits.contains(.image) }
+                var given: String?
                 for case let p as Voiced in pictures {
                     // Here it is as large as its room.
                     p.more?.frame = nil
                     guard let n = p.more?.symbol else { continue }
+                    given = n
                     p.accessibilityLabel = SymbolWords.low(n)
-                    if Symbol.isKnown(n + ".fill") { p.more!.symbol = n + ".fill" }
+                    if Symbol.isKnown(n + ".fill") { p.more!.symbol = n + ".fill"; p.accessibilityLabel = SymbolWords.low(n + ".fill") }
                 }
-                t.more = AskedPart(.button, pictures)
+                t.more = AskedPart(.button, pictures, symbol: (b.node as? any Tabbed)?.isNamed(i) == true ? given : nil)
             }
             var whole = frame
             whole.origin.y = row.frame.minY

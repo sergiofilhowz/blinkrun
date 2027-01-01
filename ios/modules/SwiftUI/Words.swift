@@ -227,7 +227,7 @@ final class TextBox: Box {
             if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); p.lineSpacing = env.lineSpacing; m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
-        if k == 1, env.isBlank, t.length > 0 { t = blank(t) }
+        if k == 1, env.isTakenOut, t.length > 0 { t = blank(t) }
         if words.count > 8 { words.removeSubrange(1..<5) }
         words.append((k, t))
         return t
@@ -242,7 +242,7 @@ final class TextBox: Box {
         return l
     }
     /// What is taken out counts its letters and nothing else about them: each is as wide as the others, and a line ends wherever it is full.
-    private func blank(_ t: NSAttributedString) -> NSAttributedString {
+    func blank(_ t: NSAttributedString) -> NSAttributedString {
         let m = NSMutableAttributedString(attributedString: t), all = NSRange(location: 0, length: t.length)
         t.enumerateAttribute(.font, in: all) { f, r, _ in
             let size = ((f as? UIFont) ?? env.words).pointSize, one = NSTextAttachment()
