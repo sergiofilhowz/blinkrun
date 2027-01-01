@@ -2595,7 +2595,7 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         if result == 0 && c.d != BUILT_AGAIN {
             // `init(_ state: R.State, @Builder<R.State, R.Action> _ r: () -> R)`: what it builds
             // says what `R` is, and with that which builder it is.
-            let first: u32 = w->check_inside(c.node, c.c, type, 0, 0, builder)
+            let first: u32 = w->check_inside(c.node, c.c, type, 0, 0, builder, false)
             let made: Checked = w.checked[usize(first)].clone()
             if made.wrong.len() > 0 {
                 return w->fail(made.wrong_node, made.wrong)
@@ -2611,15 +2611,17 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         }
     }
     var partly: u32 = 0
+    var maybe = false
     if result == 0 && w.node(c.node).kind == Nk.Closure {
         // `(of: Int, T)`: that much is said of what it gives.
         partly = w->clear(c.b)
         let inner: u32 = w.unwrapped(partly)
         if w.types.kind(partly) == Kd.Var || (inner != 0 && w.types.kind(inner) == Kd.Var) {
+            maybe = inner != 0
             partly = 0
         }
     }
-    let done: u32 = w->check_inside(c.node, c.c, type, result, partly, builder)
+    let done: u32 = w->check_inside(c.node, c.c, type, result, partly, builder, maybe)
     let made: Checked = w.checked[usize(done)].clone()
     if result == 0 && made.apart != 0 && made.wrong.len() == 0 {
         if c.d == 5 {

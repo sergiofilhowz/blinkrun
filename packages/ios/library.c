@@ -1958,6 +1958,9 @@ static const uint8_t modules_Network_Browser_swift[] = {
 static const uint8_t modules_Network_Connection_swift[] = {
 #embed "../../ios/modules/Network/Connection.swift"
 };
+static const uint8_t modules_Network_Framer_swift[] = {
+#embed "../../ios/modules/Network/Framer.swift"
+};
 static const uint8_t modules_Network_Network_swift[] = {
 #embed "../../ios/modules/Network/Network.swift"
 };
@@ -3606,6 +3609,7 @@ static const struct {
     {"modules/NaturalLanguage/Tokens.swift", modules_NaturalLanguage_Tokens_swift, sizeof modules_NaturalLanguage_Tokens_swift},
     {"modules/Network/Browser.swift", modules_Network_Browser_swift, sizeof modules_Network_Browser_swift},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift},
+    {"modules/Network/Framer.swift", modules_Network_Framer_swift, sizeof modules_Network_Framer_swift},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift},
