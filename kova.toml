@@ -3,6 +3,7 @@ version = "0.1.2"
 
 [deps]
 android = { path = "packages/android" }
+ios     = { path = "packages/ios" }
 play    = { path = "packages/play" }
 
 [release]

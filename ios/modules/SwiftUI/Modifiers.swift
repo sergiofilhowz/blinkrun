@@ -54,7 +54,7 @@ extension View {
     public nonisolated func coordinateSpace<T: Hashable>(name: T) -> some View { kept("coordinateSpace", NamedCoordinateSpace(own: .named(AnyHashable(name)))) }
     public nonisolated func onGeometryChange<T: Equatable>(for: T.Type, of: @escaping (GeometryProxy) -> T, action: @escaping (T) -> Void) -> some View { kept("onGeometryChange", Measures(of) { action($1) }) }
     public nonisolated func onGeometryChange<T: Equatable>(for: T.Type, of: @escaping (GeometryProxy) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onGeometryChange", Measures(of, action)) }
-    public nonisolated func visualEffect(_ e: @escaping @Sendable (EmptyVisualEffect, GeometryProxy) -> some VisualEffect) -> some View { kept("visualEffect", e) }
+    public nonisolated func visualEffect(_ e: @escaping @Sendable (EmptyVisualEffect, GeometryProxy) -> some VisualEffect) -> some View { let f: (EmptyVisualEffect, GeometryProxy) -> any VisualEffect = { e($0, $1) }; return kept("visualEffect", f) }
     public nonisolated func dynamicTypeSize(_ s: DynamicTypeSize) -> some View { kept("dynamicTypeSize", s) }
     public nonisolated func dynamicTypeSize<R: RangeExpression>(_ r: R) -> some View where R.Bound == DynamicTypeSize { kept("dynamicTypeSize", r) }
 
@@ -158,6 +158,7 @@ extension View {
     public nonisolated func datePickerStyle<S: DatePickerStyle>(_ s: S) -> some View { kept("datePickerStyle", s) }
     public nonisolated func textFieldStyle<S: TextFieldStyle>(_ s: S) -> some View { kept("textFieldStyle", s) }
     public nonisolated func textEditorStyle(_ s: some TextEditorStyle) -> some View { kept("textEditorStyle", s) }
+    public nonisolated func progressViewStyle<S: ProgressViewStyle>(_ s: S) -> some View { kept("progressViewStyle", s) }
     public nonisolated func listStyle<S: ListStyle>(_ s: S) -> some View { kept("listStyle", s) }
     public nonisolated func tabViewStyle<S: TabViewStyle>(_ s: S) -> some View { kept("tabViewStyle", s) }
     public nonisolated func labelsHidden() -> some View { kept("labelsHidden") }
@@ -175,7 +176,9 @@ extension View {
     public nonisolated func listRowSeparator(_ v: Visibility, edges: VerticalEdge.Set = .all) -> some View { kept("listRowSeparator", v, edges) }
     public nonisolated func listRowSpacing(_ n: CGFloat?) -> some View { kept("listRowSpacing", n as Any) }
     public nonisolated func swipeActions<V: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> V) -> some View { kept("swipeActions", edge, allowsFullSwipe, content()) }
-    public nonisolated func badge(_ n: Int) -> some View { kept("badge", n) }
+    public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text(verbatim: "\(n)")) }
+    public nonisolated func badge(_ t: Text?) -> some View { Badged(own: kept("badge", t as Any), badge: t) }
+    public nonisolated func badge(_ k: LocalizedStringKey) -> some View { Badged(own: kept("badge", k), badge: Text(k)) }
     public nonisolated func tag<V: Hashable>(_ v: V, includeOptional: Bool = true) -> some View { kept("tag", v) }
     public nonisolated func tabItem<V: View>(@ViewBuilder _ v: () -> V) -> some View { kept("tabItem", v()) }
     public nonisolated func help(_ k: LocalizedStringKey) -> some View { kept("help", k) }
@@ -218,7 +221,7 @@ extension View {
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ i: EdgeInsets, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, i, p) }
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ n: CGFloat?, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, n as Any, p) }
     public nonisolated func contentMargins(_ n: CGFloat, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", Edge.Set.all, n, p) }
-    public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { kept("scrollTransition", c, axis as Any, transition) }
+    public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { { let f: (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect = { transition($0, $1) }; return kept("scrollTransition", c, axis as Any, f) }() }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }
@@ -273,16 +276,24 @@ extension View {
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); try data.write(to: file) } catch { onCompletion(.failure(error)); return nil }
         return UIDocumentPickerViewController(forExporting: [file])
     }) { if let one = $0.first { onCompletion(.success(one)) } }) }
-    public nonisolated func navigationTitle(_ k: LocalizedStringKey) -> some View { kept("navigationTitle", k) }
-    @_disfavoredOverload public nonisolated func navigationTitle<S: StringProtocol>(_ s: S) -> some View { kept("navigationTitle", String(s)) }
+    public nonisolated func navigationTitle(_ k: LocalizedStringKey) -> some View { kept("navigationTitle", Text(k)) }
+    public nonisolated func navigationTitle(_ t: Text) -> some View { kept("navigationTitle", t) }
+    @_disfavoredOverload public nonisolated func navigationTitle<S: StringProtocol>(_ s: S) -> some View { kept("navigationTitle", Text(verbatim: String(s))) }
+    public nonisolated func navigationBarTitleDisplayMode(_ m: NavigationBarItem.TitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m) }
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }
-    public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", destination) }
+    public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", { (v: AnyHashable) -> (any View)? in (v.base as? D).map { destination($0) } }) }
+    public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: @escaping () -> C) -> some View { kept("navigationDestination", Leads({ isPresented.wrappedValue ? destination() : nil }, off: { isPresented.wrappedValue = false })) }
+    public nonisolated func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Leads({ item.wrappedValue.map { destination($0) } }, off: { item.wrappedValue = nil })) }
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
-    public nonisolated func toolbar(_ v: Visibility, for: ToolbarPlacement...) -> some View { kept("toolbar", v) }
+    public nonisolated func toolbar(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbar", v, all) }
+    public nonisolated func toolbarVisibility(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbar", v, all) }
+    public nonisolated func toolbarTitleDisplayMode(_ m: ToolbarTitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m.own) }
 }
 public struct HingeContext: Equatable, Sendable { public struct Hinge: Equatable, Sendable { public enum Status: Sendable { case closed, partiallyOpen, open }; public let status: Status, angle: Angle }; public let hinge: Hinge? }
-public struct ToolbarPlacement: Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3) }
+public struct NavigationBarItem: Sendable { public enum TitleDisplayMode: Sendable { case automatic, inline, large } }
+public struct ToolbarTitleDisplayMode: Sendable { let own: NavigationBarItem.TitleDisplayMode; public static let automatic = Self(own: .automatic), inline = Self(own: .inline), large = Self(own: .large), inlineLarge = Self(own: .large) }
+public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3) }
 public struct ButtonRepeatBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
 public struct ContentShapeKinds: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = Self(rawValue: 1), dragPreview = Self(rawValue: 2), contextMenuPreview = Self(rawValue: 4), hoverEffect = Self(rawValue: 8), accessibility = Self(rawValue: 16) }
 public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(UnitPoint) }

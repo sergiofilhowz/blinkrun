@@ -409,7 +409,7 @@ fn (m: mut Maker)->run_address(r: Request, args: []Val, self: Val, word: u32) Va
     key.type = m.self_key(r.self_type)
     key.b = word
     let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
-    return m->finish_call(m->emit_call(t, own list, result, false), mark)
+    return m->finish_call(m->emit_call(t, own list, result, 0), mark)
 }
 
 // ---- where a value goes ----
@@ -810,7 +810,7 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
             m->pass(mut list, a)
         }
         m->pass(mut list, value)
-        m->ask_any(Qk.WitnessSetter, r, own list, self, lang::T_VOID, false)
+        m->ask_any(Qk.WitnessSetter, r, own list, self, lang::T_VOID, 0)
         m->close(mark)
         return
     }
@@ -857,7 +857,7 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
         all->push(value)
         var one: Request = r
         one.mark = mark
-        m->call_overridden(one, own all, self, lang::T_VOID, false, Ik.Setter)
+        m->call_overridden(one, own all, self, lang::T_VOID, 0, Ik.Setter)
         m->close(mark)
         return
     }
@@ -881,7 +881,7 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
     var key: Key = Key.of(Ik.Setter, r.decl, r.pack)
     key.type = m.self_key(r.self_type)
     let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
-    m->emit_call(t, own list, lang::T_VOID, false)
+    m->emit_call(t, own list, lang::T_VOID, 0)
     m->close(mark)
 }
 

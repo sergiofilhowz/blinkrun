@@ -218,8 +218,10 @@ pub struct Module {
     pub name: u32,
     pub decl: u32,
     pub exports: List<u32>,
-    // The types' nodes of what is isolated to the main actor unless it says otherwise
+    // What doesn't say otherwise is isolated to the main actor.
     pub main: bool,
+    // `async` functions that don't say otherwise stay where they are called from.
+    pub stays: bool,
 }
 
 // One name that a body has declared, and those before it.
@@ -286,6 +288,8 @@ pub struct Program {
     pub generics: List<Generics>,
     pub files: List<SourceFile>,
     pub modules: List<Module>,
+    // For each module and each other one, whether it has anything of it, through others too
+    reach: List<bool>,
     pub problems: List<Problem>,
     // module and name: the last declaration of that name
     globals: Map<u64, u32>,
@@ -348,6 +352,13 @@ pub struct Program {
     pub inner: List<u32>,
     // The scope that a local function is in
     pub outside: Map<u32, u32>,
+    // Where what a declaration does is done, as far as it was asked
+    homes: Map<u32, Home>,
+    // The names of the types with `@globalActor`
+    actors: Set<u32>,
+    // Of each closure where it begins and ends, and those that the main queue is given
+    closures: List<[2]u32>,
+    pub on_main: Set<u32>,
     // `Array` without arguments and `_` are variables, not mistakes
     open_holes: bool,
     core: u32,
@@ -386,6 +397,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         generics: List<Generics>.new(),
         files: List<SourceFile>.new(),
         modules: List<Module>.new(),
+        reach: List<bool>.new(),
         problems: List<Problem>.new(),
         globals: Map<u64, u32>.new(),
         nested: Map<u64, u32>.new(),
@@ -422,6 +434,10 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
         outside: Map<u32, u32>.new(),
+        homes: Map<u32, Home>.new(),
+        actors: Set<u32>.new(),
+        closures: List<[2]u32>.new(),
+        on_main: Set<u32>.new(),
         open_holes: false,
         core: 0,
         reducing: List<u64>.new(),

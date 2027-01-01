@@ -1,0 +1,146 @@
+import std
+import std::flags
+import std::stderr
+
+// `blinkrun ios …`
+
+const HELP: String = """
+    Usage: blinkrun ios <command> [project]
+
+    Compiles an iPhone app's Swift, runs it and its tests on Linux: no Mac, no Xcode, nothing of Apple's.
+    The project is a .xcodeproj or the folder that has one (default: this folder).
+
+    Commands:
+      test [project] [Class[/test]…]   run the unit tests, some at a time in processes of their own
+
+    Options of test:
+      -j, --workers <n>                processes at once (default: as many as processors)
+      -g, --grep <pattern>             only tests whose class or name has this
+      --list                           only say which tests there are
+      --timeout <seconds>              limit of a test (default: 60)
+      --output <folder>                results.json, junit.xml and the app's folder (default: test-results/ios)
+      --target <name>                  the app, where the project has several
+      --configuration <name>           (default: Debug)
+      -e <NAME=value>                  a variable around the app; TEST_RUNNER_<NAME> does it too, as with xcodebuild
+
+    """
+
+fn bad_words(text: String) Failure {
+    return Failure{ message: "${text}\nblinkrun ios --help says more" }
+}
+
+struct Words {
+    order: Order,
+    plain: List<String>,
+    helps: bool,
+}
+
+fn number_of(name: String, text: String) u32!Failure {
+    let value: ?u32 = u32.parse(text)
+    if value == null || value == 0 {
+        return bad_words("${name} wants a number above 0, not '${text}'")
+    }
+    return value
+}
+
+fn value_of(parser: mut flags::Parser) String!Failure {
+    let value: String!flags::FlagError = parser->value()
+    if value.error != null {
+        return bad_words("${value.error}")
+    }
+    return value
+}
+
+fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
+    var w = Words{
+        order: Order{
+            project: ".",
+            target: "",
+            configuration: "Debug",
+            wanted: List<String>.new(),
+            pattern: "",
+            output: "test-results/ios",
+            workers: cpu.parallelism(),
+            limit: 60s,
+            variables: List<String>.new(),
+            lists: false,
+        },
+        plain: List<String>.new(),
+        helps: false,
+    }
+    var parser = flags::Parser.without_program(args)
+    for {
+        let given: ?flags::Argument!flags::FlagError = parser->next()
+        if given.error != null {
+            return bad_words("${given.error}")
+        }
+        if given == null {
+            return w
+        }
+        match given {
+            flags::Argument.Positional => w.plain->push(given.value.clone())
+            flags::Argument.Flag => {
+                match given.name {
+                    "-h", "--help" => w.helps = true
+                    "-j", "--workers" => {
+                        w.order.workers = usize(try number_of(given.name, try value_of(mut parser)))
+                    }
+                    "-g", "--grep" => w.order.pattern = try value_of(mut parser)
+                    "--list" => w.order.lists = true
+                    "--timeout" => {
+                        w.order.limit = (
+                            1s * i64(try number_of(given.name, try value_of(mut parser)))
+                        )
+                    }
+                    "--output" => w.order.output = try value_of(mut parser)
+                    "--target" => w.order.target = try value_of(mut parser)
+                    "--configuration" => w.order.configuration = try value_of(mut parser)
+                    "-e" => w.order.variables->push(try value_of(mut parser))
+                    _ => return bad_words("unknown option '${given.name}'")
+                }
+            }
+        }
+    }
+}
+
+// The project is the first word, where that is a file or a folder.
+fn (w: mut Words)->take_project(io: std::Io) {
+    if w.plain.len() > 0 && is_there(w.plain[0], io) {
+        w.order.project = w.plain->remove_at(0)
+    }
+    w.order.wanted = w.plain.clone()
+}
+
+fn run_command(args: []String, io: std::Io) u8!Failure {
+    if args.len() == 0 {
+        try say(HELP, io)
+        return 1
+    }
+    let cpu: std::Cpu = io.cpu()
+    var w: Words = try read_words(args, cpu)
+    if w.helps || args[0] == "help" {
+        try say(HELP, io)
+        return 0
+    }
+    if w.plain.len() == 0 {
+        return bad_words("which command?")
+    }
+    let command: String = w.plain->remove_at(0)
+    match command {
+        "test" => {
+            w->take_project(io)
+            return try w.order.run_tests(io)
+        }
+        _ => return bad_words("unknown command '${command}'")
+    }
+}
+
+// Runs what the words behind `blinkrun ios` ask for and gives the program's exit code.
+pub fn run_ios(args: []String, io: std::Io) u8 {
+    let code: u8!Failure = run_command(args, io)
+    if code.error != null {
+        stderr::print("${code.error}\n", io)
+        return 2
+    }
+    return code
+}

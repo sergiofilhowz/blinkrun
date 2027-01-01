@@ -91,6 +91,25 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
             }
         }
     }
+    // What a function that it calls declares is that function's own, also where one inside of it
+    // names it.
+    var k: usize = 0
+    for k < out.len() {
+        let n: lang::Node = m.w.node(m.w.decl(out[k]).node)
+        var own_one = false
+        for j in 1..<parts.len() {
+            let p: lang::Node = m.w.node(parts[j])
+            let around: bool = p.at <= whole.at && p.end >= whole.end
+            if !around && p.kind == lang::Nk.Function && n.at >= p.at && n.end <= p.end {
+                own_one = true
+            }
+        }
+        if own_one {
+            out->remove_at(k)
+        } else {
+            k += 1
+        }
+    }
     let at: u32 = m->keep_list(out)
     m.seen->put(node, at)
     return at
@@ -244,6 +263,14 @@ pub fn (m: mut Maker)->look(node: u32) {
             }
         }
         lang::Nk.KeyPath => m->let_stay(node)
+        lang::Nk.Var => {
+            if n.b != 0 && (m.w.node(n.b).a & lang::MOD_ASYNC) != 0 {
+                for i in 0..<m.w.p.tree.count(n.a) {
+                    let value: u32 = m.w.node(m.w.p.tree.item(n.a, i)).b
+                    m->let_stay(m->apart(value))
+                }
+            }
+        }
         lang::Nk.Name => {
             let p: lang::Pick = m.names_of(node).main
             m->function_stays(p.decl)
@@ -422,6 +449,11 @@ fn (m: Maker).capture_kind(decl: u32) Cap {
 pub fn (m: mut Maker)->local_type(decl: u32) u32 {
     let d: lang::Decl = m.w.decl(decl)
     var type: u32 = m->here(m.w->type_of(decl))
+    let later: ?[2]u32 = m.laters.get(decl)
+    if later != null {
+        let whole: u32 = m->type_of_node(later[0])
+        return m.w.types->make(lang::Kd.Stored, type, [lang::STORED_LATER, whole, later[1]])
+    }
     if (d.flags & lang::D_WEAK) != 0 {
         type = m.w.types->make(lang::Kd.Stored, type, [lang::STORED_WEAK])
     } else if (d.flags & lang::D_UNOWNED) != 0 {
@@ -598,8 +630,10 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
     var type: u32 = v.type
     if v.bare {
         kind = Ik.Later
+        m.homes->put(v.node, f.home)
     } else {
         type = m->type_of_node(v.node)
+        m.homes->put(v.node, m.home_of_closure(v.node, type, f.home))
     }
     let key = Key{
         kind: kind,
@@ -625,6 +659,28 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
         return m->owed(out)
     }
     return out
+}
+
+// Where a closure belongs: where it says, where it goes, or where it is written.
+fn (m: Maker).home_of_closure(node: u32, type: u32, around: lang::Home) lang::Home {
+    let mods: u32 = m.w.field(m.w.node(node).a, lang::CL_MODS)
+    if m.w.has_attribute(mods, lang::W_BIG_MAIN_ACTOR) || m.w.on_main.contains(node) {
+        return lang::Home.Main
+    }
+    let flags: u32 = m.w.types.at(type).a
+    if (flags & lang::FUN_MAIN) != 0 {
+        return lang::Home.Main
+    }
+    if (flags & lang::FUN_STAYS) != 0 {
+        return lang::Home.Caller
+    }
+    if (flags & lang::FUN_INHERITS) != 0 {
+        return around
+    }
+    if (flags & (lang::FUN_SENDABLE | lang::FUN_SENDING)) != 0 {
+        return lang::Home.Anywhere
+    }
+    return around
 }
 
 // A declared function as a value.
@@ -677,6 +733,17 @@ pub fn (m: mut Maker)->function_value(
 fn (m: mut Maker)->call_value(f: Val, args: List<Val>, mark: u32) Val {
     let type: u32 = f.type
     let result: u32 = m.w.types.result(type)
+    let flags: u32 = m.w.types.at(type).a
+    let here: Frame = m.frames[m.at]
+    let waited: bool = m.awaiting && here.awaits && (flags & lang::FUN_ASYNC) == 0
+    if waited && (flags & lang::FUN_MAIN) != 0 && here.home != lang::Home.Main {
+        m->hop(code::TO_MAIN, 0)
+        m.awaiting = false
+        let v: Val = m->steady(m->call_value(f, args, mark))
+        m.awaiting = true
+        m->come_home()
+        return v
+    }
     if f.form == Vf.Closure && m->opens(f) {
         return m->finish_call(m->expand_closure(f, args, result), mark)
     }
@@ -686,14 +753,13 @@ fn (m: mut Maker)->call_value(f: Val, args: List<Val>, mark: u32) Val {
         m->pass(mut list, a)
     }
     list->push(one.v[1])
-    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
     let t = Target{ kind: Tk.Address, at: one.v[0], cell: 0, word: 0 }
-    return m->finish_call(m->emit_call(t, own list, result, throws), mark)
+    return m->finish_call(m->emit_call(t, own list, result, flags), mark)
 }
 
 // Whether the body of a closure is put in place of its call.
 fn (m: mut Maker)->opens(f: Val) bool {
-    if m.active.len() >= DEEPEST {
+    if m.active.len() >= DEEPEST || (m.w.types.at(f.type).a & lang::FUN_ASYNC) != 0 {
         return false
     }
     if f.bare {

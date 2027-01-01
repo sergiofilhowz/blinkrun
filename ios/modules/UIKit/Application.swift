@@ -27,7 +27,7 @@ public nonisolated struct Phone: Sendable {
     public var nativeScale: CGFloat { scale }
     public var maximumFramesPerSecond: Int { Phone.current.frames }
     public var brightness: CGFloat = 0.5, isCaptured = false
-    public var style = UIUserInterfaceStyle.light
+    public var style = UIUserInterfaceStyle.light { didSet { UITraitCollection.current = traitCollection } }
     private var made: UITraitCollection?
     public var traitCollection: UITraitCollection {
         if let made, made.userInterfaceStyle == style { return made }
@@ -37,7 +37,7 @@ public nonisolated struct Phone: Sendable {
     }
     public var coordinateSpace: any UICoordinateSpace { ScreenSpace() }
     public var fixedCoordinateSpace: any UICoordinateSpace { ScreenSpace() }
-    public func snapshotView(afterScreenUpdates: Bool) -> UIView { unready() }
+    public func snapshotView(afterScreenUpdates: Bool) -> UIView { UIApplication.shared.keyWindow?.snapshotView(afterScreenUpdates: afterScreenUpdates) ?? UIView() }
 }
 private final class ScreenSpace: NSObject, UICoordinateSpace {
     var bounds: CGRect { UIScreen.main.bounds }
@@ -169,6 +169,7 @@ extension UIApplication {
     /// process does. Under tests it goes back to them.
     @_spi(Modules) public static func open(_ window: (UIWindowScene) -> UIWindow?) {
         let app = shared, scene = app.connectedScenes.first as! UIWindowScene
+        UITraitCollection.current = UIScreen.main.traitCollection
         _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
         NotificationCenter.default.post(name: didFinishLaunchingNotification, object: app)
         let how = app.delegate?.application(app, configurationForConnecting: scene.session, options: UIScene.ConnectionOptions())
@@ -229,7 +230,8 @@ extension UIApplication {
         public static func + (a: Self, b: CGFloat) -> Self { Self(a.rawValue + b) }
         public static func - (a: Self, b: CGFloat) -> Self { Self(a.rawValue - b) }
     }
-    weak var first: UIResponder?
+    deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
+    weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
     open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false) }; windowScene?.has(self, true) } }
     open var windowLevel = Level.normal
@@ -258,11 +260,14 @@ extension UIApplication {
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.layoutIfNeeded() } }
             setNeedsLayout()
+            if first != nil { Keyboard.update(again: true) }
         }
     }
     private struct Shown { weak var window: UIWindow? }
     /// The windows that show, each laid out in the frame's turn. None is kept by being here.
     private static var shown: [Shown] = []
+    /// Those that can be seen, the lowest first.
+    static var seen: [UIWindow] { shown.compactMap(\.window).enumerated().sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }.map(\.element) }
     open func makeKey() {
         guard canBecomeKey, !isKeyWindow else { return }
         for one in windowScene?.windows ?? [] where one !== self && one.isKeyWindow { one.resignKey() }

@@ -1,0 +1,219 @@
+@_spi(Modules) import QuartzCore
+import CoreGraphics
+
+// What a scroll view does by itself: it goes on when a finger lets go of it, gives way past its ends and comes back, turns
+// pages, and shows how far along it is. The numbers are of Apple's simulator (iOS 27.2), from where a scroll view was in
+// each picture.
+
+/// One axis of a scroll view that nobody holds.
+struct Coast {
+    enum Motion {
+        /// Slower by a part of its speed in every moment.
+        case slows(speed: CGFloat, rate: CGFloat)
+        /// Drawn to a place.
+        case drawn(to: CGFloat, speed: CGFloat, pull: CGFloat, drag: CGFloat)
+        case stands
+    }
+    private(set) var motion: Motion, at: CGFloat
+    private var from: CGFloat, began: Double
+    init(_ m: Motion, from: CGFloat, began: Double) { (motion, at, self.from, self.began) = (m, from, from, began) }
+    /// What is no faster than this, in points a second, stands.
+    private static let slow: CGFloat = 10
+    /// Where something comes to rest that nothing stops.
+    static func rest(_ from: CGFloat, _ speed: CGFloat, _ rate: CGFloat) -> CGFloat { abs(speed) <= slow ? from : from + (speed - (speed < 0 ? -slow : slow)) / rate }
+    /// Back from past an end: it leaves the finger at once.
+    static func back(_ from: CGFloat, _ speed: CGFloat, to: CGFloat) -> Motion { .drawn(to: to, speed: speed - 9.8 * (from - to), pull: 121, drag: 22) }
+    static func page(_ speed: CGFloat, to: CGFloat) -> Motion { .drawn(to: to, speed: speed, pull: 280, drag: 30) }
+
+    var stands: Bool { if case .stands = motion { return true }; return false }
+    mutating func step(_ now: Double, _ ends: ClosedRange<CGFloat>, bounces: Bool) {
+        let t = CGFloat(max(0, now - began))
+        switch motion {
+        case .stands: break
+        case .slows(let speed, let rate):
+            let last = log(max(1, abs(speed) / Self.slow)) / rate, goal = Self.rest(from, speed, rate)
+            at = from + speed / rate * (1 - exp(-rate * min(t, last)))
+            let end = speed > 0 && goal > ends.upperBound ? ends.upperBound : speed < 0 && goal < ends.lowerBound ? ends.lowerBound : goal
+            if end != goal, (at - end) * speed >= 0 {
+                // Over the end with the speed that it has there.
+                let left = speed - (end - from) * rate
+                guard bounces, left * speed > 0 else { (at, motion) = (end, .stands); return }
+                began += Double(-log(left / speed) / rate)
+                (from, motion) = (end, .drawn(to: end, speed: left, pull: 121, drag: 22))
+                return step(now, ends, bounces: true)
+            }
+            if t >= last { motion = .stands }
+        case .drawn(let to, let speed, let pull, let drag):
+            let a = drag / 2, d = pull - a * a, x = from - to, fades = exp(-a * t)
+            let b = abs(d).squareRoot(), c = d > 0 ? cos(b * t) : 1, s = d > 0 ? sin(b * t) / b : t
+            let far = fades * (x * c + (speed + a * x) * s), fast = fades * (speed * c - (a * speed + (a * a + max(0, d)) * x) * s)
+            at = to + far
+            let held = max(ends.lowerBound, min(to, ends.upperBound))
+            if abs(far) < 0.5, abs(fast) < 30 { (at, motion) = (held, .stands) }
+            else if held != to { (from, began, motion) = (at, now, .drawn(to: held, speed: fast, pull: pull, drag: drag)) }
+        }
+    }
+    /// Somebody moved it meanwhile: it goes its way from there.
+    mutating func shift(_ d: CGFloat) { from += d; at += d }
+}
+
+extension UIScrollView {
+    /// What moves it.
+    @_spi(Modules) public enum Going { case stands, held, coasts, glides }
+
+    // MARK: Ends
+
+    func ends(_ i: UIEdgeInsets) -> (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {
+        (-i.left...max(-i.left, contentSize.width + i.right - bounds.width), -i.top...max(-i.top, contentSize.height + i.bottom - bounds.height))
+    }
+    var ends: (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) { ends(adjustedContentInset) }
+    private var gives: (x: Bool, y: Bool) { (bounces && bouncesHorizontally && goes.x, bounces && bouncesVertically && goes.y) }
+    /// The ways that it goes at all.
+    var goes: (x: Bool, y: Bool) {
+        let e = ends
+        return (e.x.upperBound > e.x.lowerBound + 0.5 || alwaysBounceHorizontal, e.y.upperBound > e.y.lowerBound + 0.5 || alwaysBounceVertical || refreshControl != nil)
+    }
+    /// Past an end it goes less and less with the finger, and never as far as it is large.
+    private static func band(_ past: CGFloat, _ room: CGFloat) -> CGFloat { room > 0 ? past * room * 0.55 / (room + 0.55 * past) : 0 }
+    private static func unband(_ past: CGFloat, _ room: CGFloat) -> CGFloat { past < room ? past * room / (0.55 * (room - past)) : past }
+    /// `free`: how far it goes past its start as if that weren't an end.
+    private static func give(_ v: CGFloat, _ e: ClosedRange<CGFloat>, _ room: CGFloat, _ gives: Bool, free: CGFloat = 0) -> CGFloat {
+        if e.contains(v) || gives && v < e.lowerBound && v >= e.lowerBound - free { return v }
+        guard gives else { return max(e.lowerBound, min(v, e.upperBound)) }
+        return v < e.lowerBound ? e.lowerBound - free - band(e.lowerBound - free - v, room) : e.upperBound + band(v - e.upperBound, room)
+    }
+    private static func hand(_ v: CGFloat, _ e: ClosedRange<CGFloat>, _ room: CGFloat) -> CGFloat { v < e.lowerBound ? e.lowerBound - unband(e.lowerBound - v, room) : v > e.upperBound ? e.upperBound + unband(v - e.upperBound, room) : v }
+    private func snap(_ p: CGPoint) -> CGPoint { let k = max(1, traitCollection.displayScale); return CGPoint(x: (p.x * k).rounded() / k, y: (p.y * k).rounded() / k) }
+
+    // MARK: A finger
+
+    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) }
+    /// A finger has it: what it did by itself is over.
+    func taken() {
+        stops()
+        let e = ends
+        pulled = CGPoint(x: Self.hand(contentOffset.x, e.x, bounds.width), y: Self.hand(contentOffset.y, e.y, bounds.height))
+        hand = true
+        delegate?.scrollViewWillBeginDragging(self)
+        if keyboardDismissMode == .onDrag { _ = window?.first?.resignFirstResponder() }
+    }
+    func dragged(by d: CGPoint) {
+        pulled.x -= d.x; pulled.y -= d.y
+        let e = ends, g = gives, waits = refreshControl.map { !$0.isRefreshing } ?? false
+        let to = snap(CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y, free: waits ? UIRefreshControl.room : 0)))
+        if to != contentOffset { contentOffset = to }
+        if waits, e.y.lowerBound - contentOffset.y >= UIRefreshControl.far { refreshControl?.pulled() }
+    }
+    /// The finger is gone, at a speed in points a second.
+    func released(_ speed: CGPoint) {
+        hand = false
+        let e = ends, g = gives, way = goes, rate = -1000 * log(decelerationRate.rawValue)
+        // What a refresh control let it go further isn't so any more.
+        let from = CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y))
+        func left(_ v: CGFloat, _ on: Bool, _ from: CGFloat, _ e: ClosedRange<CGFloat>) -> CGFloat { on && abs(v) >= (isPagingEnabled ? 300 : e.contains(from) ? 250 : 0) ? -v : 0 }
+        let v = CGPoint(x: left(speed.x, way.x, from.x, e.x), y: left(speed.y, way.y, from.y, e.y))
+        func goal(_ from: CGFloat, _ v: CGFloat, _ e: ClosedRange<CGFloat>, _ page: CGFloat) -> CGFloat {
+            var to = Coast.rest(from, v, rate)
+            if isPagingEnabled, page > 0 { let n = from / page; to = page * (v > 0 ? n.rounded(.up) : v < 0 ? n.rounded(.down) : n.rounded()) }
+            return max(e.lowerBound, min(to, e.upperBound))
+        }
+        let own = landing(CGPoint(x: goal(from.x, v.x, e.x, bounds.width), y: goal(from.y, v.y, e.y, bounds.height)), from: from, v)
+        var to = own
+        delegate?.scrollViewWillEndDragging(self, withVelocity: CGPoint(x: v.x / 1000, y: v.y / 1000), targetContentOffset: &to)
+        to = CGPoint(x: max(e.x.lowerBound, min(to.x, e.x.upperBound)), y: max(e.y.lowerBound, min(to.y, e.y.upperBound)))
+        func coast(_ from: CGFloat, _ v: CGFloat, _ to: CGFloat, _ e: ClosedRange<CGFloat>) -> Coast {
+            let now = Frame.time, natural = Coast.rest(from, v, rate), m: Coast.Motion
+            if isPagingEnabled { m = Coast.page(v, to: to) }
+            else if !e.contains(from), !e.contains(natural) { m = Coast.back(from, v, to: to) }
+            else if to == max(e.lowerBound, min(natural, e.upperBound)) { m = abs(v) > 10 ? .slows(speed: v, rate: rate) : .stands }
+            // Asked to rest elsewhere: nearer, it slows down more; further, it gets the speed that takes it there.
+            else {
+                let way: CGFloat = to < from ? -1 : 1, on = v * way > 10, near = on && (to - from) * way < (natural - from) * way, slows = near ? (abs(v) - 10) / abs(to - from) : on || rate > 5 ? rate : 14.5
+                m = .slows(speed: near ? v : (to - from) * slows + way * 10, rate: slows)
+            }
+            return Coast(from == to && e.contains(from) && abs(v) <= 10 ? .stands : m, from: from, began: now)
+        }
+        let x = coast(from.x, v.x, to.x, e.x), y = coast(from.y, v.y, to.y, e.y), on = !x.stands || !y.stands
+        delegate?.scrollViewDidEndDragging(self, willDecelerate: on)
+        guard on, !hand else { if going == .held { going = .stands }; return }
+        delegate?.scrollViewWillBeginDecelerating(self)
+        coasts(x, y)
+    }
+}
+
+/// How far along a scroll view is: a thin bar at its edge, while it moves and a little longer.
+@MainActor final class ScrollBars {
+    private let upright = CALayer(), level = CALayer()
+    private unowned let view: UIScrollView
+    private var wait: Timer?
+    private(set) var isSeen = false
+    private static let wide: CGFloat = 3, off: CGFloat = 3, short: CGFloat = 7
+    /// The screen's corners are round, and a bar stays out of them.
+    private static let corner: CGFloat = 62
+    init(_ v: UIScrollView) {
+        view = v
+        for b in [upright, level] { (b.cornerRadius, b.zPosition, b.opacity) = (Self.wide / 2, 1e5, 0) }
+    }
+    func show() {
+        wait?.invalidate()
+        guard view.window != nil else { return }
+        isSeen = true
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for b in [upright, level] { b.removeAllAnimations(); b.opacity = 1; if b.superlayer == nil { view.layer.addSublayer(b) } }
+        CATransaction.commit()
+        place()
+    }
+    /// It stands: they go after a while.
+    func rest() {
+        guard isSeen else { return }
+        wait?.invalidate()
+        let t = Timer(timeInterval: 1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.hide() } }
+        wait = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+    private func hide() {
+        isSeen = false
+        for b in [upright, level] {
+            let a = CABasicAnimation(keyPath: "opacity")
+            (a.fromValue, a.toValue, a.duration, a.timingFunction) = (1, 0, 0.25, CAMediaTimingFunction(name: .easeInEaseOut))
+            CATransaction.begin(); CATransaction.setDisableActions(true); b.opacity = 0; CATransaction.commit()
+            b.add(a, forKey: "opacity")
+        }
+        let t = Timer(timeInterval: 0.3, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, !self.isSeen else { return }; self.upright.removeFromSuperlayer(); self.level.removeFromSuperlayer() } }
+        wait = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+    func place() {
+        guard isSeen else { return }
+        let v = view, b = v.bounds, all = v.adjustedContentInset, i = UIEdgeInsets(top: all.top - v.loose.top, left: all.left - v.loose.left, bottom: all.bottom - v.loose.bottom, right: all.right - v.loose.right), e = v.ends, k = max(1, v.traitCollection.displayScale), dark = v.indicatorStyle == .white || v.indicatorStyle == .default && v.traitCollection.userInterfaceStyle == .dark
+        let window = v.window, room = v.convert(b, to: window), whole = window?.bounds ?? room
+        /// How far the round corners reach into an edge, when it lies along that of the screen.
+        func clear(_ gap: CGFloat, _ side: CGFloat) -> CGFloat { side < 1 ? max(0, Self.corner - max(0, gap)) : 0 }
+        let low = i.bottom, right = i.right
+        func bar(_ from: CGFloat, _ to: CGFloat, _ at: CGFloat, _ ends: ClosedRange<CGFloat>, _ room: CGFloat) -> (CGFloat, CGFloat) {
+            let track = to - from, all = ends.upperBound - ends.lowerBound + room, free = ends.upperBound - ends.lowerBound
+            var long = min(track, max(36, track * room / max(1, all)))
+            let part = free > 0 ? max(0, min(1, (at - ends.lowerBound) / free)) : 0, past = max(0, ends.lowerBound - at, at - ends.upperBound)
+            long = max(Self.short, long - past)
+            return (from + part * (track - long), long)
+        }
+        func snap(_ n: CGFloat) -> CGFloat { (n * k).rounded() / k }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        let color = dark ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0, alpha: 0.35), own = v.verticalScrollIndicatorInsets, across = v.horizontalScrollIndicatorInsets
+        upright.isHidden = !v.showsVerticalScrollIndicator || e.y.upperBound <= e.y.lowerBound + 0.5
+        if !upright.isHidden {
+            let side = whole.maxX - room.maxX, top = max(i.top, clear(room.minY - whole.minY, side)) + own.top, bottom = max(low, clear(whole.maxY - room.maxY, side)) + own.bottom
+            let (y, long) = bar(top + Self.off, b.height - bottom - Self.off, b.minY, e.y, b.height)
+            upright.frame = CGRect(x: b.maxX - right - own.right - Self.off - Self.wide, y: b.minY + snap(y), width: Self.wide, height: snap(long))
+            upright.backgroundColor = color
+        }
+        level.isHidden = !v.showsHorizontalScrollIndicator || e.x.upperBound <= e.x.lowerBound + 0.5
+        if !level.isHidden {
+            let side = whole.maxY - room.maxY, left = max(i.left, clear(room.minX - whole.minX, side)) + across.left, right = max(i.right, clear(whole.maxX - room.maxX, side)) + across.right
+            let (x, long) = bar(left + Self.off, b.width - right - Self.off, b.minX, e.x, b.width)
+            level.frame = CGRect(x: b.minX + snap(x), y: b.maxY - low - across.bottom - Self.off - Self.wide, width: snap(long), height: Self.wide)
+            level.backgroundColor = color
+        }
+        CATransaction.commit()
+    }
+}

@@ -1,0 +1,98 @@
+// Paints display lists while the app that makes them runs in another process.
+//
+//   paint LIST PNG     paints one list, whose format is in packages/ios/LIST.md
+//   paint --serve      answers requests on standard input until it ends
+//
+// A request is a kind and a length, four bytes each and little-endian, then so many bytes. The
+// answer is 0 and a length, then the bytes, or 1 and what is wrong in words.
+// packages/ios/src/paint/answer.kova has the kinds.
+
+import gfx
+import ios::paint
+import std
+import std::fs
+import std::stderr
+
+const LARGEST: usize = 1 << 30
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var easel: paint::Easel = try paint::Easel.open(
+        ["/usr/share/fonts", "/usr/local/share/fonts"],
+        io,
+    )
+    if args.len() == 2 && args[1] == "--serve" {
+        try serve(mut easel, io)
+        return 0
+    }
+    if args.len() != 3 {
+        stderr::print("usage: paint LIST PNG | paint --serve\n", io)
+        return 2
+    }
+    var reader = try fs::FileReader.open(args[1], io)
+    let list: String = try reader->read_all(LARGEST, io)
+    let picture: gfx::Surface!paint::ListError = easel->paint(list.bytes())
+    if picture.error != null {
+        stderr::print("${args[1]}: ${picture.error}\n", io)
+        return 1
+    }
+    var writer = try fs::FileWriter.open(args[2], fs::IfExists.Truncate, io)
+    try writer->write(picture.encode_png(), io)
+    return 0
+}
+
+fn word_at(bytes: []u8, at: usize) u32 {
+    if at + 4 > bytes.len() {
+        return 0
+    }
+    return (
+        u32(bytes[at])
+        | (u32(bytes[at + 1]) << 8)
+        | (u32(bytes[at + 2]) << 16)
+        | (u32(bytes[at + 3]) << 24)
+    )
+}
+
+fn push_word(out: mut List<u8>, word: u32) {
+    out->append(u32.to_little_endian(word))
+}
+
+// Fills `buffer`; false when the input ended first.
+fn fill(input: mut fs::FileReader, buffer: mut []u8, io: std::Io) bool!std::IoError {
+    var at: usize = 0
+    for at < buffer.len() {
+        let got: ?[]u8 = try input->read(mut buffer[at..], io)
+        if got == null {
+            return false
+        }
+        at += got.len()
+    }
+    return true
+}
+
+fn serve(easel: mut paint::Easel, io: std::Io) !std::IoError {
+    var input = fs::FileReader.stdin(io)
+    var output = fs::FileWriter.stdout(io)
+    var head: [8]u8 = [8]u8.filled(0)
+    for try fill(mut input, mut head, io) {
+        let length: usize = usize(word_at(head, 4))
+        if length > LARGEST {
+            return
+        }
+        var request = List<u8>.filled(length, 0)
+        if !try fill(mut input, mut request, io) {
+            return
+        }
+        var problem: String = ""
+        var answer: List<u8> = easel->answer(word_at(head, 0), request, mut problem)
+        var reply = List<u8>.new()
+        if problem.len() > 0 {
+            answer = problem.bytes().clone()
+            push_word(mut reply, 1)
+        } else {
+            push_word(mut reply, 0)
+        }
+        push_word(mut reply, u32(answer.len()))
+        try output->write(reply, io)
+        try output->write(answer, io)
+    }
+}

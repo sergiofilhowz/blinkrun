@@ -1,0 +1,64 @@
+import c
+import std
+import std::env
+import std::ptr
+import swiftc::sources
+
+// The modules in Swift that an app imports: those of Apple's that we write, and Swift's own. They
+// are built into the program; with `BLINKRUN_IOS_LIBRARY=<ios folder>` they come from there, for
+// work on them.
+
+#c(never_blocks)
+fn built_in(which: usize) ?sources::File {
+    var length: usize = 0
+    let name: ?Ptr<u8> = c::ios_library_name(which, mut length)
+    if name == null {
+        return null
+    }
+    let path: String = String.from(ptr::read_bytes(name, length))
+    let text: ?Ptr<u8> = c::ios_library_text(which, mut length)
+    if text == null {
+        return null
+    }
+    return sources::File{ path: own path, text: String.from(ptr::read_bytes(text, length)) }
+}
+
+// Adds all of them.
+pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
+    let folder: String = env::get("BLINKRUN_IOS_LIBRARY", io) ?? ""
+    if folder != "" {
+        try all->add_folder("${folder}/lib", io)
+        try all->add_folder("${folder}/modules", io)
+        return
+    }
+    var name = ""
+    var files = List<sources::File>.new()
+    var i: usize = 0
+    for {
+        let one: ?sources::File = built_in(i)
+        i += 1
+        if one == null {
+            break
+        }
+        // `lib/Swift/Int.swift`
+        var at: usize = 0
+        var module = ""
+        for part in one.path.split("/") {
+            if at == 1 {
+                module = part.clone()
+            }
+            at += 1
+        }
+        if module != name {
+            if files.len() > 0 {
+                all->add_module(name, own files)
+            }
+            files = List<sources::File>.new()
+            name = own module
+        }
+        files->push(own one)
+    }
+    if files.len() > 0 {
+        all->add_module(name, own files)
+    }
+}

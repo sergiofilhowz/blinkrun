@@ -1,0 +1,72 @@
+import CoreGraphics
+
+// Letters on their way to the painter. Those of a file go as the numbers of its glyphs, the system's as text: Kova has the letters
+// that stand in for them.
+
+extension CTFont: SizedFont {
+    /// How fonts that differ in no more than their size are the same for the painter.
+    public var listName: String {
+        if let file { return "\(file.postScript) \(ObjectIdentifier(file).hashValue) \(cut?.key ?? []) \(slant)" }
+        return "\(system) \(cssWeight.rounded()) \(slant)"
+    }
+    public var listKind: UInt32 { file == nil ? system.rawValue : 0 }
+    public var listWeight: CGFloat { file == nil ? cssWeight.rounded() : 400 }
+    public var listSlant: CGFloat { slant }
+    public var listAxes: [(tag: UInt32, value: CGFloat)] { file.map { f in zip(f.axes, cut?.key ?? []).map { ($0.tag, CGFloat($1)) } } ?? [] }
+    public var listFile: [UInt8] { file?.bytes ?? [] }
+    public var listSize: CGFloat { size }
+    public func listAdvance(_ glyph: CGGlyph) -> CGFloat { advance(ofGlyph: glyph) }
+
+    /// How far its letters lean to the right on their way up.
+    public var slant: CGFloat {
+        let leans = number((descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any])?[kCTFontSymbolicTrait]) ?? 0
+        return matrix.c + (file == nil && UInt32(leans) & 1 != 0 ? 0.176 : 0)
+    }
+    /// How wide a glyph is. Those of the system's font have the number of their letter.
+    public func advance(ofGlyph g: CGGlyph) -> CGFloat { if let file { return cut.map { CGFloat($0.width(g)) * size / CGFloat(file.unitsPerEm) } ?? 0 }; return advance(UInt32(g)) }
+    /// The font that has a letter: this one, the ones it names for what it lacks, or the system's.
+    public func having(_ c: UInt32) -> CTFont {
+        guard let file, file.glyphs[c] == nil else { return self }
+        return rest.first { $0.file?.glyphs[c] != nil } ?? fallback
+    }
+    private var fallback: CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: isWide ? ".AppleSystemUIFontMonospaced-Regular" : ".SFUI-Regular", kCTFontTraitsAttribute: [kCTFontWeightTrait: weight]]), size: size) }
+    /// Whether every letter of it is as wide as the others, which its stand-in should then be too.
+    private var isWide: Bool { guard let i = file?.glyphs[0x69], let m = file?.glyphs[0x4D], let cut else { return false }; return cut.width(i) == cut.width(m) }
+
+    /// The shapes of glyphs, y up, at the font's size.
+    func outlines(_ all: [CGGlyph]) -> [CGPath] {
+        guard file != nil else { unready("the shapes of the letters of the system's font") }
+        return DisplayList.outlines(self, size: size, all)
+    }
+    /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.
+    var underline: (position: CGFloat, thickness: CGFloat) {
+        guard let file, let post = file.tables["post"] else { return (-size * 0.135, size * (0.0625 + 0.0885 * max(-0.4, weight))) }
+        func i16(_ at: Int) -> CGFloat { at + 1 < file.bytes.count ? CGFloat(Int16(bitPattern: UInt16(file.bytes[at]) << 8 | UInt16(file.bytes[at + 1]))) : 0 }
+        return (i16(post + 8) * size / CGFloat(file.unitsPerEm), i16(post + 10) * size / CGFloat(file.unitsPerEm))
+    }
+
+    /// The line through words: how far its middle is above the one they stand on.
+    public var strike: CGFloat { file == nil ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
+
+    /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
+    public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, into list: DisplayList) {
+        var i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
+        func flush() {
+            if !glyphs.isEmpty { list.glyphs(font, size: font.size, glyphs, ink, opacity: opacity) }
+            if !letters.isEmpty { list.letters(font, size: font.size, letters, ink, line: line, opacity: opacity) }
+            (glyphs, letters) = ([], [])
+        }
+        for one in String(decoding: units, as: UTF16.self) {
+            let text = String(one), count = text.utf16.count
+            defer { i += count }
+            guard let first = text.unicodeScalars.first?.value, first > 0x20, first != 0xA0, first != 0xFFFC, first != 0x2028, first != 0x2029 else { continue }
+            let has = having(first)
+            if has !== font { flush(); font = has }
+            if has.file != nil, line == nil {
+                var at = i
+                for c in text.unicodeScalars { if let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }
+            } else { letters.append(ListLetter(text, x: x + pens(i), y: y, advance: text.unicodeScalars.reduce(0) { max($0, has.advance($1.value)) })) }
+        }
+        flush()
+    }
+}

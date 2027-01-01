@@ -194,6 +194,13 @@ fn (w: mut Program)->type_of_wrapper(decl: u32) u32 {
         if storage == T_ERROR {
             return T_ERROR
         }
+        if (
+            w.types.kind(storage) == Kd.Nominal
+            && w->member_named(w.types.at(storage).a, W_PROJECTED_VALUE) == 0
+        ) {
+            // `@Environment` has no `$x`: nobody can write it.
+            return T_ERROR
+        }
         return w->value_of_member(decl, storage, W_PROJECTED_VALUE)
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
@@ -362,6 +369,25 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     return w->wrapper_call(decl, attribute.c, wanted, false)
 }
 
+// Whether a wrapped variable has a wrapper that is made of nothing, as `@FocusState`.
+fn (w: mut Program)->wraps_nothing(field: u32) bool {
+    let f: Decl = w.decl(field)
+    if (f.flags & D_WRAPPED) == 0 {
+        return false
+    }
+    let found: u32 = w->type_named(w.node(w.wrapper_of(f.mods)).a, f.parent, f.file)
+    if found == 0 || w.decl(found).kind != Dk.Struct {
+        return false
+    }
+    for one in w->members_of(found, W_INIT) {
+        w->type_of(one)
+        if w.decl(one).count == 0 {
+            return true
+        }
+    }
+    return false
+}
+
 // Whether a wrapper makes the first value that is written for a variable only when it is asked for:
 // `@State` does, by an `init(_later:)` of its own.
 fn (w: mut Program)->made_later(name: u32, ctx: u32, file: u32) bool {
@@ -423,12 +449,17 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
     var access: u8 = 0
     var all = true
     var some = false
-    for one in w.nominals[info].fields {
+    // Whether what is private has a value of its own, and there is more than that: there is an
+    // `init` without it then, for who doesn't see it.
+    var apart = true
+    var more = false
+    let fields: List<u32> = w.nominals[info].fields.clone()
+    for one in fields {
         let f: Decl = w.decl(one)
         if (f.flags & D_LAZY) != 0 {
             continue
         }
-        let has: bool = w.has_value(one)
+        let has: bool = w.has_value(one) || w->wraps_nothing(one)
         if !has {
             all = false
         }
@@ -438,12 +469,17 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
         some = true
         if u32(f.access) == ACCESS_PRIVATE || u32(f.access) == ACCESS_FILE {
             access = u8(ACCESS_FILE)
+            apart = apart && has
+        } else {
+            more = true
         }
     }
     if some {
         w->declare_init(decl, file, access, 0)
     }
-    if all && (!some || access != 0) {
+    if access != 0 && apart && more {
+        w->declare_init(decl, file, 0, 2)
+    } else if all && (!some || access != 0) {
         w->declare_init(decl, file, 0, 1)
     }
 }
@@ -469,7 +505,7 @@ pub fn (w: Program).has_value(field: u32) bool {
     return false
 }
 
-// `count` is 1 for the one that takes nothing.
+// `count` is 1 for the one that takes nothing, 2 for the one that leaves out what is private.
 fn (w: mut Program)->declare_init(decl: u32, file: u32, access: u8, count: u32) {
     let node: u32 = w.decl(decl).node
     let id: u32 = w->declare(Dk.Init, node, W_INIT, 0, decl, file, D_SYNTHETIC | D_NONISOLATED)
@@ -500,6 +536,9 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
         if (f.flags & D_LAZY) != 0 || ((f.flags & D_LET) != 0 && bind.b != 0) {
             continue
         }
+        if d.count == 2 && (u32(f.access) == ACCESS_PRIVATE || u32(f.access) == ACCESS_FILE) {
+            continue
+        }
         var type: u32 = w->type_of(one)
         var value: u32 = 0
         if (f.flags & D_WRAPPED) != 0 {
@@ -520,6 +559,11 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
         } else if w.has_value(one) {
             value = VALUE_NIL
         }
+        let builder: u32 = w->builder_in(f.mods, one)
+        if builder != 0 && w.types.kind(type) != Kd.Function {
+            // `@ViewBuilder let content: V` is given a closure, whose value it keeps.
+            type = w.types->make(Kd.Function, 0, [type, 0])
+        }
         read->push(
             ParamInfo{
                 label: f.name,
@@ -527,7 +571,7 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
                 type: type,
                 flags: 0,
                 value: value,
-                builder: w->builder_in(f.mods, one),
+                builder: builder,
                 node: f.node,
             },
         )
@@ -574,7 +618,7 @@ fn (w: mut Program)->wraps_value(type: u32) bool {
 // ---- what is written ----
 
 // The text of a node.
-fn (w: Program).text_of(node: u32) String in w {
+pub fn (w: Program).text_of(node: u32) String in w {
     let n: Node = w.node(node)
     return w.p.src[usize(n.at)..<usize(n.end)]
 }

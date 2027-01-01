@@ -58,27 +58,52 @@ open class CABasicAnimation: CAPropertyAnimation, @unchecked Sendable {
     override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CABasicAnimation; (to.fromValue, to.toValue, to.byValue) = (fromValue, toValue, byValue) }
 }
 open class CASpringAnimation: CABasicAnimation, @unchecked Sendable {
-    open var mass: CGFloat = 1, stiffness: CGFloat = 100, damping: CGFloat = 10, initialVelocity: CGFloat = 0
-    open var settlingDuration: CFTimeInterval { unready("CASpringAnimation.settlingDuration") }
-    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CASpringAnimation; (to.mass, to.stiffness, to.damping, to.initialVelocity) = (mass, stiffness, damping, initialVelocity) }
+    open var mass: CGFloat = 1, stiffness: CGFloat = 100, damping: CGFloat = 10, initialVelocity: CGFloat = 0, allowsOverdamping = false
+    /// Until less than a thousandth is left of the way: one that swings by its bounds, any other looked at every tenth of a second.
+    open var settlingDuration: CFTimeInterval {
+        guard stiffness > 0, damping > 0, mass > 0 else { return .infinity }
+        let w = (stiffness / mass).squareRoot(), z = damping / (2 * (stiffness * mass).squareRoot())
+        if z < 1 { return log(1000 * (1 + abs(z * w - initialVelocity) / (w * (1 - z * z).squareRoot()))) / (z * w) }
+        var t = 0.1
+        while t < 1000, abs(1 - springs(t, mass: mass, stiffness: stiffness, damping: damping, push: initialVelocity, over: allowsOverdamping)) >= 0.001 { t += 0.1 }
+        return t
+    }
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CASpringAnimation; (to.mass, to.stiffness, to.damping, to.initialVelocity, to.allowsOverdamping) = (mass, stiffness, damping, initialVelocity, allowsOverdamping) }
 }
-public struct CAAnimationCalculationMode: Hashable, Sendable { public let rawValue: String; public static let linear = Self(rawValue: "linear"), discrete = Self(rawValue: "discrete"), paced = Self(rawValue: "paced"), cubic = Self(rawValue: "cubic") }
+public struct CAAnimationCalculationMode: Hashable, Sendable { public let rawValue: String; public static let linear = Self(rawValue: "linear"), discrete = Self(rawValue: "discrete"), paced = Self(rawValue: "paced"), cubic = Self(rawValue: "cubic"), cubicPaced = Self(rawValue: "cubicPaced") }
 open class CAKeyframeAnimation: CAPropertyAnimation, @unchecked Sendable {
-    open var values: [Any]?, keyTimes: [NSNumber]?, timingFunctions: [CAMediaTimingFunction]?, calculationMode = CAAnimationCalculationMode.linear, path: CGPath?
-    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAKeyframeAnimation; (to.values, to.keyTimes, to.timingFunctions, to.calculationMode, to.path) = (values, keyTimes, timingFunctions, calculationMode, path) }
+    open var values: [Any]?, keyTimes: [NSNumber]?, timingFunctions: [CAMediaTimingFunction]?, calculationMode = CAAnimationCalculationMode.linear, path: CGPath?, rotationMode: CAAnimationRotationMode?
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAKeyframeAnimation; (to.values, to.keyTimes, to.timingFunctions, to.calculationMode, to.path, to.rotationMode) = (values, keyTimes, timingFunctions, calculationMode, path, rotationMode) }
 }
 open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
     open var animations: [CAAnimation]?
-    override func fill(_ to: CAAnimation) { super.fill(to); (to as! CAAnimationGroup).animations = animations }
+    override func fill(_ to: CAAnimation) { super.fill(to); (to as! CAAnimationGroup).animations = animations?.map { $0.copied() } }
 }
-open class CATransition: CAAnimation, @unchecked Sendable { open var type = "fade", subtype: String? }
+public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal") }
+public struct CATransitionSubtype: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
+public let kCATransition = "transition"
+/// From what a layer showed to what it shows now.
+open class CATransition: CAAnimation, @unchecked Sendable {
+    open var type = CATransitionType.fade, subtype: CATransitionSubtype?, startProgress: Float = 0, endProgress: Float = 1
+    /// What it showed, in the space of its superlayer.
+    var before: DisplayList?
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CATransition; (to.type, to.subtype, to.startProgress, to.endProgress, to.before) = (type, subtype, startProgress, endProgress, before) }
+}
 
 public final class CATransaction: NSObject {
-    private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, done: (() -> Void)? }
+    private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, done: (() -> Void)?, wait = 0.0 }
     nonisolated(unsafe) private static var stack: [Open] = []
     private static func change(_ body: (inout Open) -> Void) { if stack.isEmpty { stack.append(Open()) }; body(&stack[stack.count - 1]) }
     public class func begin() { stack.append(Open()) }
-    public class func commit() { stack.popLast()?.done?() }
+    public class func commit() {
+        guard let one = stack.popLast() else { return }
+        if one.wait > 0 { waits(one.wait) }
+        guard let done = one.done else { return }
+        // Once all that was set going in it has come to its end.
+        nonisolated(unsafe) let end = done
+        if one.wait > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + one.wait) { end() } } else { done() }
+    }
+    static func waits(_ seconds: Double) { if !stack.isEmpty { stack[stack.count - 1].wait = max(stack[stack.count - 1].wait, seconds) } }
     public class func flush() { while !stack.isEmpty { commit() }; Frame.now() }
     public class func setDisableActions(_ on: Bool) { change { $0.still = on } }
     public class func disableActions() -> Bool { stack.last { $0.still != nil }?.still ?? false }
@@ -112,14 +137,85 @@ public final class CADisplayLink: NSObject, @unchecked Sendable {
 }
 
 @MainActor @preconcurrency open class CAShapeLayer: CALayer, @unchecked Sendable {
-    open var path: CGPath?, fillColor: CGColor? = .black, fillRule = CAShapeLayerFillRule.nonZero, strokeColor: CGColor?, strokeStart: CGFloat = 0, strokeEnd: CGFloat = 1
-    open var lineWidth: CGFloat = 1, miterLimit: CGFloat = 10, lineCap = CAShapeLayerLineCap.butt, lineJoin = CAShapeLayerLineJoin.miter, lineDashPhase: CGFloat = 0, lineDashPattern: [NSNumber]?
+    open var path: CGPath?, fillRule = CAShapeLayerFillRule.nonZero
+    open var fillColor: CGColor? = .black { didSet { if fillColor != oldValue { turned("fillColor", oldValue) } } }
+    open var strokeColor: CGColor? { didSet { if strokeColor != oldValue { turned("strokeColor", oldValue) } } }
+    open var strokeStart: CGFloat = 0 { didSet { if strokeStart != oldValue { turned("strokeStart", oldValue) } } }
+    open var strokeEnd: CGFloat = 1 { didSet { if strokeEnd != oldValue { turned("strokeEnd", oldValue) } } }
+    open var lineWidth: CGFloat = 1 { didSet { if lineWidth != oldValue { turned("lineWidth", oldValue) } } }
+    override var movesAlone: Set<String> { super.movesAlone.union(["fillColor", "strokeColor", "strokeStart", "strokeEnd", "lineWidth", "miterLimit", "lineDashPhase"]) }
+    override func shown(_ key: String) -> Any? {
+        switch key {
+        case "path": path
+        case "fillColor": fillColor
+        case "strokeColor": strokeColor
+        case "strokeStart": strokeStart
+        case "strokeEnd": strokeEnd
+        case "lineWidth": lineWidth
+        case "miterLimit": miterLimit
+        case "lineDashPhase": lineDashPhase
+        case "lineDashPattern": lineDashPattern
+        default: super.shown(key)
+        }
+    }
+    override func show(_ v: Any?, _ key: String) {
+        func n(_ change: (CGFloat) -> Void) { if let d = number(v) { change(CGFloat(d)) } }
+        switch key {
+        case "path": path = v as! CGPath?
+        case "fillColor": fillColor = v as! CGColor?
+        case "strokeColor": strokeColor = v as! CGColor?
+        case "strokeStart": n { strokeStart = $0 }
+        case "strokeEnd": n { strokeEnd = $0 }
+        case "lineWidth": n { lineWidth = $0 }
+        case "miterLimit": n { miterLimit = $0 }
+        case "lineDashPhase": n { lineDashPhase = $0 }
+        case "lineDashPattern": lineDashPattern = (v as? [Any])?.compactMap { number($0).map { NSNumber(value: $0) } }
+        default: super.show(v, key)
+        }
+    }
+    override func take(from o: CALayer) {
+        super.take(from: o)
+        guard let o = o as? CAShapeLayer else { return }
+        (path, fillColor, fillRule, strokeColor, strokeStart, strokeEnd, lineWidth) = (o.path, o.fillColor, o.fillRule, o.strokeColor, o.strokeStart, o.strokeEnd, o.lineWidth)
+        (miterLimit, lineCap, lineJoin, lineDashPhase, lineDashPattern) = (o.miterLimit, o.lineCap, o.lineJoin, o.lineDashPhase, o.lineDashPattern)
+    }
+    open var miterLimit: CGFloat = 10, lineCap = CAShapeLayerLineCap.butt, lineJoin = CAShapeLayerLineJoin.miter, lineDashPhase: CGFloat = 0, lineDashPattern: [NSNumber]?
+    open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintShape(into: list) }
 }
 public struct CAShapeLayerFillRule: Hashable, Sendable { public let rawValue: String; public static let nonZero = Self(rawValue: "non-zero"), evenOdd = Self(rawValue: "even-odd") }
 public struct CAShapeLayerLineCap: Hashable, Sendable { public let rawValue: String; public static let butt = Self(rawValue: "butt"), round = Self(rawValue: "round"), square = Self(rawValue: "square") }
 public struct CAShapeLayerLineJoin: Hashable, Sendable { public let rawValue: String; public static let miter = Self(rawValue: "miter"), round = Self(rawValue: "round"), bevel = Self(rawValue: "bevel") }
 public struct CAGradientLayerType: Hashable, Sendable { public let rawValue: String; public static let axial = Self(rawValue: "axial"), radial = Self(rawValue: "radial"), conic = Self(rawValue: "conic") }
 @MainActor @preconcurrency open class CAGradientLayer: CALayer, @unchecked Sendable {
-    open var colors: [Any]?, locations: [NSNumber]?, startPoint = CGPoint(x: 0.5, y: 0), endPoint = CGPoint(x: 0.5, y: 1), type = CAGradientLayerType.axial
+    open var colors: [Any]? { didSet { turned("colors", oldValue) } }
+    open var locations: [NSNumber]? { didSet { if locations != oldValue { turned("locations", oldValue) } } }
+    open var startPoint = CGPoint(x: 0.5, y: 0) { didSet { if startPoint != oldValue { turned("startPoint", oldValue) } } }
+    open var endPoint = CGPoint(x: 0.5, y: 1) { didSet { if endPoint != oldValue { turned("endPoint", oldValue) } } }
+    open var type = CAGradientLayerType.axial
+    override var movesAlone: Set<String> { super.movesAlone.union(["colors", "locations", "startPoint", "endPoint"]) }
+    override func shown(_ key: String) -> Any? {
+        switch key {
+        case "colors": colors
+        case "locations": locations
+        case "startPoint": startPoint
+        case "endPoint": endPoint
+        default: super.shown(key)
+        }
+    }
+    override func show(_ v: Any?, _ key: String) {
+        switch key {
+        case "colors": colors = v as? [Any]
+        case "locations": locations = (v as? [Any])?.compactMap { number($0).map { NSNumber(value: $0) } }
+        case "startPoint": if let p = Parts(v).map({ $0.back($0.all) }) as? CGPoint { startPoint = p }
+        case "endPoint": if let p = Parts(v).map({ $0.back($0.all) }) as? CGPoint { endPoint = p }
+        default: super.show(v, key)
+        }
+    }
+    override func take(from o: CALayer) {
+        super.take(from: o)
+        guard let o = o as? CAGradientLayer else { return }
+        (colors, locations, startPoint, endPoint, type) = (o.colors, o.locations, o.startPoint, o.endPoint, o.type)
+    }
+    open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintGradient(into: list) }
 }
-@MainActor @preconcurrency open class CATextLayer: CALayer, @unchecked Sendable { open var string: Any?, font: CFTypeRef?, fontSize: CGFloat = 36, foregroundColor: CGColor? = .white, isWrapped = false }
+@MainActor @preconcurrency open class CATextLayer: CALayer, @unchecked Sendable { open var string: Any?, font: CFTypeRef?, fontSize: CGFloat = 36, foregroundColor: CGColor? = .white, isWrapped = false; open override func paint(into list: DisplayList, scale: CGFloat) { unready("a CATextLayer") } }

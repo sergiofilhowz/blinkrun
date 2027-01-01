@@ -1,0 +1,10 @@
+nothing Optional<String>
+some x Optional<String>
+z String
+none
+nothing
+true false
+there
+there
+nil
+exit 0

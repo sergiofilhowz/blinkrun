@@ -91,7 +91,7 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
 fn (m: mut Maker)->local_vars(_: u32, n: lang::Node) {
     let changes: bool = n.c == 0
     if n.b != 0 && (m.w.node(n.b).a & lang::MOD_ASYNC) != 0 {
-        m->unready("`async let`")
+        m->later_vars(n)
         return
     }
     for i in 0..<m.w.p.tree.count(n.a) {
@@ -122,6 +122,75 @@ fn (m: mut Maker)->local_vars(_: u32, n: lang::Node) {
         }
         m->bind_names(name, m->owed(v), changes)
     }
+}
+
+// `async let`: a task for each value, which ends with the names at the latest.
+fn (m: mut Maker)->later_vars(n: lang::Node) {
+    for i in 0..<m.w.p.tree.count(n.a) {
+        let bind: u32 = m.w.p.tree.item(n.a, i)
+        let b: lang::Node = m.w.node(bind)
+        m.node = bind
+        let whole: u32 = m->type_of_node(bind)
+        let flags: u32 = lang::FUN_ASYNC | lang::FUN_THROWS | lang::FUN_ESCAPING
+        let of: u32 = m.w.types->make(lang::Kd.Function, flags, [whole, 0])
+        let value: u32 = m->apart(b.b)
+        let mark: u32 = m.mark()
+        let body: Val = m->solid(m.closure_value(value, of, true))
+        m.homes->put(value, lang::Home.Anywhere)
+        let class: u32 = m.w->core_of(lang::W_X_ASYNC_LET, [whole])
+        let begin: u32 = m.w->member_named(m.decl_of(class), lang::W_INIT)
+        var args = List<Val>.new()
+        args->push(body)
+        let r: Request = Request.of(begin, m->pack_of(class), class, mark)
+        let made: Val = m->take(m->call(r, own args, Val.nothing(lang::T_VOID)))
+        m->close(mark)
+        if m.c.ended() {
+            return
+        }
+        let object: Val = m->owed(made)
+        let before: u32 = m.node
+        m.node = whole
+        m->push_end(Ew.Later, object)
+        m.node = before
+        m->bind_later(b.a, object, bind, 0)
+    }
+}
+
+fn (m: mut Maker)->bind_later(pattern: u32, object: Val, bind: u32, part: u32) {
+    let n: lang::Node = m.w.node(pattern)
+    match n.kind {
+        lang::Nk.PatternName => {
+            let decl: u32 = m.local_at(pattern)
+            if decl != 0 {
+                m.laters->put(decl, [bind, part])
+                var one: Val = object.as_type(m->local_type(decl))
+                one.end = 0
+                m->bind(decl, one, true)
+            }
+        }
+        lang::Nk.PatternTyped => m->bind_later(n.a, object, bind, part)
+        lang::Nk.PatternTuple => {
+            if part != 0 {
+                m->unready("`async let` with a pattern in a pattern")
+                return
+            }
+            for i in 0..<m.w.p.tree.count(n.a) {
+                let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
+                m->bind_later(item.b, object, bind, u32(i) + 1)
+            }
+        }
+        _ => {}
+    }
+}
+
+// Calls a function of the task that an `async let` is.
+fn (m: mut Maker)->ask_later(object: Val, whole: u32, name: u32) Val {
+    let class: u32 = m.w->core_of(lang::W_X_ASYNC_LET, [whole])
+    let decl: u32 = m.w->member_named(m.decl_of(class), name)
+    let r: Request = Request.of(decl, m->pack_of(class), class, m.mark())
+    var self: Val = object.as_type(class)
+    self.end = 0
+    return m->call(r, List<Val>.new(), self)
 }
 
 // The names of `(a, b)`, or of `a`, for a value that stays until the names end.

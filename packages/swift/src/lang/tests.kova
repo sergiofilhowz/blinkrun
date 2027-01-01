@@ -1,0 +1,443 @@
+// Which tests a module has, and how its app is opened. An iPhone finds them by asking Objective-C
+// or by looking through the program; here each file gets functions that nobody wrote, which see
+// what is private there.
+
+pub struct TestCase {
+    // `Class/testName`, or `Suite/name(_:)`; of a test of Swift Testing that is in no suite,
+    // `name()`
+    pub name: String,
+    // Its class or suite, or the name of its file
+    pub group: String,
+    // Of Swift Testing
+    pub new: bool,
+    pub path: String,
+    pub line: usize,
+}
+
+struct Testing {
+    found: List<TestCase>,
+    // What the function of each file says
+    texts: Map<u32, String>,
+    // How many functions of suites there are
+    count: usize,
+}
+
+// Writes the tests of a module down, in a function `_tests_Module()` that gives them all, and says
+// which there are.
+pub fn (w: mut Program)->add_tests(module: u32) List<TestCase> {
+    var t = Testing{ found: List<TestCase>.new(), texts: Map<u32, String>.new(), count: 0 }
+    let classes: List<u32> = w->test_classes(module)
+    for class in classes {
+        w->write_class(class, mut t)
+    }
+    let first: usize = t.found.len()
+    for id in 0..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if d.kind == Dk.Module || w.module_of(id) != module || (d.flags & D_LOCAL) != 0 {
+            continue
+        }
+        if d.kind == Dk.Function && w.holder(id) == 0 && w.has_attribute(d.mods, W_BIG_TEST) {
+            let text: String = w->write_test(id, "", [], mut t)
+            t->note(d.file, text)
+        } else if (d.kind.is_type() && d.kind != Dk.Protocol) || d.kind == Dk.Extension {
+            w->write_suite(id, mut t)
+        }
+    }
+    let name: String = w.name_of(w.modules[usize(module)].name).clone()
+    var all = "func _tests_${name}() -> [_TestGroup] { var all: [_TestGroup] = []\n"
+    var at: u32 = 0
+    for i in 0..<u32(w.files.len()) {
+        let said: ?String = t.texts.get(i)
+        if said != null {
+            at = i
+            all->append("_tests_${i}(&all)\n")
+        }
+    }
+    all->append("return all }\n")
+    for i in 0..<u32(w.files.len()) {
+        let said: ?String = t.texts.get(i)
+        if said == null {
+            continue
+        }
+        var text = "@MainActor func _tests_${i}(_ all: inout [_TestGroup]) {\n${said}}\n"
+        if i == at {
+            text->append("@MainActor ")
+            text->append(all)
+        }
+        w->add_to_file(i, text, first < t.found.len())
+    }
+    if at == 0 {
+        for i in 0..<u32(w.files.len()) {
+            if w.files[usize(i)].module == module {
+                w->add_to_file(i, "@MainActor ${all}", false)
+                break
+            }
+        }
+    }
+    return t.found.clone()
+}
+
+// A function `_open_Module()` that opens the app of a module, if it has one. Whether it does.
+pub fn (w: mut Program)->add_opening(module: u32) bool {
+    for id in 0..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if !d.kind.is_type() || w.module_of(id) != module {
+            continue
+        }
+        if !w.has_attribute(d.mods, W_MAIN) && !w.has_attribute(d.mods, W_BIG_UIAPPLICATION_MAIN) {
+            continue
+        }
+        let name: String = w.path_of(id)
+        var body = "${name}.main()"
+        if d.kind == Dk.Class && w->members_of(id, W_MAIN).len() == 0 {
+            // A delegate of UIKit's
+            body = "UIApplication.open(${name}())"
+        }
+        let own_name: String = w.name_of(w.modules[usize(module)].name).clone()
+        w->add_to_file(d.file, "@MainActor func _open_${own_name}() { ${body} }\n", false)
+        return true
+    }
+    return false
+}
+
+// Reads declarations of a file that aren't written there.
+fn (w: mut Program)->add_to_file(file: u32, text: String, new: bool) {
+    let range: [2]u32 = w.p->add(text)
+    let block: u32 = w.p->file_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return
+    }
+    for name in [W_BIG_XCTEST, W_BIG_TESTING] {
+        for i in 0..<u32(w.modules.len()) {
+            let wanted: bool = name == W_BIG_XCTEST || new
+            if (
+                wanted && w.modules[usize(i)].name == name && !w.files[usize(file)].sees.contains(i)
+            ) {
+                w.files[usize(file)].sees->push(i)
+            }
+        }
+    }
+    w->find_reach()
+    w->collect_from(w.node(block).a, file)
+}
+
+fn (t: mut Testing)->note(file: u32, text: String) {
+    var all: String = (t.texts.get(file) ?? "").clone()
+    all->append(text)
+    t.texts->put(file, own all)
+}
+
+// `Outer.Inner`
+fn (w: Program).path_of(decl: u32) String {
+    let d: Decl = w.decl(decl)
+    if d.kind == Dk.Extension {
+        return w.path_of(d.info)
+    }
+    let name: String = w.name_of(d.name).clone()
+    if d.parent != 0 && w.decl(d.parent).kind != Dk.Module {
+        return "${w.path_of(d.parent)}.${name}"
+    }
+    return name
+}
+
+// ---- XCTest ----
+
+fn (w: mut Program)->test_classes(module: u32) List<u32> {
+    var out = List<u32>.new()
+    for id in 0..<u32(w.decls.len()) {
+        if w.decl(id).kind == Dk.Class && w.module_of(id) == module && w->is_test_class(id) {
+            out->push(id)
+        }
+    }
+    out->sort_by(fn(a: u32, b: u32) bool {
+        return w.path_of(a) < w.path_of(b)
+    })
+    return out
+}
+
+// The class that a class comes from, or 0
+fn (w: mut Program)->class_above(decl: u32) u32 {
+    w->trace(decl)
+    let above: u32 = w.nominal(decl).superclass
+    if above == 0 || w.types.kind(above) != Kd.Nominal {
+        return 0
+    }
+    return w.types.at(above).a
+}
+
+fn (w: mut Program)->is_test_class(decl: u32) bool {
+    var at: u32 = w->class_above(decl)
+    for at != 0 {
+        if w.decl(at).name == W_BIG_XCTEST_CASE {
+            return true
+        }
+        at = w->class_above(at)
+    }
+    return false
+}
+
+// The functions of a type that are written there and in its extensions
+fn (w: mut Program)->written_functions(decl: u32) List<u32> {
+    w->open(decl)
+    var parts = List<u32>.from([decl])
+    parts->append(w.nominal(decl).extensions)
+    var out = List<u32>.new()
+    for part in parts {
+        let members: u32 = w.field(w.node(w.decl(part).node).c, TY_MEMBERS)
+        for i in 0..<w.p.tree.count(members) {
+            let item: u32 = w.p.tree.item(members, i)
+            let n: Node = w.node(item)
+            if n.kind != Nk.Function {
+                continue
+            }
+            for one in w->members_of(decl, n.a) {
+                if w.decl(one).node == item && w.decl(one).parent == part {
+                    out->push(one)
+                }
+            }
+        }
+    }
+    return out
+}
+
+const HIDDEN: u32 = D_STATIC
+
+fn (w: mut Program)->write_class(class: u32, t: mut Testing) {
+    let path: String = w.path_of(class)
+    var names = List<String>.new()
+    var text = "do { var s = XCTSuite(\"${path}\", ${path}.self)\n"
+    var at: u32 = class
+    var cases = List<TestCase>.new()
+    var lines = List<String>.new()
+    for at != 0 && w.decl(at).name != W_BIG_XCTEST_CASE {
+        for one in w->written_functions(at) {
+            let d: Decl = w.decl(one)
+            let name: String = w.name_of(d.name).clone()
+            let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+            if (
+                !name.starts_with("test")
+                || w.p.tree.count(list) != 0
+                || (d.flags & HIDDEN) != 0
+                || w.is_hidden(d)
+                || names.contains(name)
+            ) {
+                continue
+            }
+            names->push(name.clone())
+            var how = ""
+            var calls = "try"
+            if (d.flags & D_ASYNC) != 0 {
+                how = "later: "
+                calls = "try await"
+            }
+            lines->push("s.add(${how}\"${name}\") { ${calls} ($0 as! ${path}).${name}() }\n")
+            cases->push(w.case_at(d, "${path}/${name}", path, false))
+        }
+        at = w->class_above(at)
+    }
+    if cases.len() == 0 {
+        return
+    }
+    // They run in the order of their names.
+    cases->sort_by(fn(a: TestCase, b: TestCase) bool {
+        return a.name < b.name
+    })
+    for line in lines {
+        text->append(line)
+    }
+    text->append("all.append(s.group) }\n")
+    t.found->append(own cases)
+    t->note(w.decl(class).file, text)
+}
+
+// What is private isn't Objective-C's to see.
+fn (w: Program).is_hidden(d: Decl) bool {
+    if d.mods == 0 {
+        return false
+    }
+    let access: u32 = u32(w.access_of(d.mods))
+    return access == ACCESS_PRIVATE || access == ACCESS_FILE
+}
+
+fn (w: Program).case_at(d: Decl, name: String, group: String, new: bool) TestCase {
+    let place: String = w.place_of(w.node(d.node).at)
+    var parts = List<String>.new()
+    for part in place.split(":") {
+        parts->push(part.clone())
+    }
+    var line: usize = 0
+    var path: String = place.clone()
+    if parts.len() > 2 {
+        line = usize.parse(parts[parts.len() - 2]) ?? 0
+        let tail: usize = parts[parts.len() - 1].len() + parts[parts.len() - 2].len() + 2
+        path = place[..<(place.len() - tail)].clone()
+    }
+    return TestCase{
+        name: name.clone(),
+        group: group.clone(),
+        new: new,
+        path: own path,
+        line: line,
+    }
+}
+
+// ---- Swift Testing ----
+
+// The tests that a type or an extension has, in a static function of its own.
+fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
+    let d: Decl = w.decl(place)
+    let members: u32 = w.field(w.node(d.node).c, TY_MEMBERS)
+    var some = false
+    for i in 0..<w.p.tree.count(members) {
+        let n: Node = w.node(w.p.tree.item(members, i))
+        if n.kind == Nk.Function && w.has_attribute(n.b, W_BIG_TEST) {
+            some = true
+        }
+    }
+    if !some {
+        return
+    }
+    var type: u32 = place
+    if d.kind == Dk.Extension {
+        type = d.info
+    }
+    let path: String = w.path_of(type)
+    // What is said of the suites that it is in, from the outermost one on
+    var around = List<String>.new()
+    var at: u32 = type
+    for at != 0 && w.decl(at).kind != Dk.Module {
+        if w.decl(at).kind.is_type() && w.has_attribute(w.decl(at).mods, W_BIG_SUITE) {
+            w->write_traits(at)
+            around->insert_at(0, "${w.path_of(at)}._suite")
+        }
+        at = w.decl(at).parent
+    }
+    var text = ""
+    for one in w->written_functions(type) {
+        if w.decl(one).parent == place && w.has_attribute(w.decl(one).mods, W_BIG_TEST) {
+            text->append(w->write_test(one, path, around, mut t))
+        }
+    }
+    let n: usize = t.count
+    t.count += 1
+    w->add_text(
+        place,
+        type,
+        "@MainActor static func _tests_${n}(_ all: inout [_TestGroup]) {\n${text}}\n",
+    )
+    t->note(d.file, "${path}._tests_${n}(&all)\n")
+}
+
+// `_suite` of a type that has an `@Suite`
+fn (w: mut Program)->write_traits(type: u32) {
+    if w->members_of(type, w.p.atoms->intern("_suite".bytes())).len() > 0 {
+        return
+    }
+    let words: String = w.attribute_words(w.attribute_of(w.decl(type).mods, W_BIG_SUITE))
+    w->add_text(type, type, "@MainActor static var _suite: _TestSuite { _TestSuite(${words}) }\n")
+}
+
+// What an attribute is given, as it is written
+fn (w: Program).attribute_words(node: u32) String {
+    var out = ""
+    for x in w.p.tree.items(w.node(node).b) {
+        let a: Node = w.node(x)
+        if out.len() > 0 {
+            out->append(", ")
+        }
+        if a.a != 0 {
+            out->append("${w.name_of(a.a)}: ")
+        }
+        out->append(w.p.src[usize(w.node(a.b).at)..<usize(w.node(a.b).end)])
+    }
+    return out
+}
+
+fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: mut Testing) String {
+    w->type_of(decl)
+    let d: Decl = w.decl(decl)
+    let name: String = w.name_of(d.name).clone()
+    var labels = ""
+    for i in 0..<usize(d.count) {
+        let label: u32 = w.params[usize(d.info) + i].label
+        if label == 0 {
+            labels->append("_:")
+        } else {
+            labels->append("${w.name_of(label)}:")
+        }
+    }
+    let shown = "${name}(${labels})"
+    let mark: u32 = w.attribute_of(d.mods, W_BIG_TEST)
+    // How many collections its arguments come from
+    var given: usize = 0
+    for x in w.p.tree.items(w.node(mark).b) {
+        if w.node(x).a == W_ARGUMENTS || given > 0 {
+            given += 1
+        }
+    }
+    let count: usize = usize(d.count)
+    var head = ""
+    var words = ""
+    if given == 2 && count == 2 {
+        head = " a, b in"
+    } else if count > 0 {
+        head = " a in"
+    }
+    for i in 0..<count {
+        let label: u32 = w.params[usize(d.info) + i].label
+        if i > 0 {
+            words->append(", ")
+        }
+        if label != 0 {
+            words->append("${w.name_of(label)}: ")
+        }
+        if count == 1 {
+            words->append("a")
+        } else if given == 2 {
+            words->append(["a", "b"][i])
+        } else {
+            words->append("a.${i}")
+        }
+    }
+    var call = "try await ${name}(${words})"
+    if suite.len() > 0 && (d.flags & D_STATIC) != 0 {
+        call = "try await ${suite}.${name}(${words})"
+    } else if suite.len() > 0 {
+        call = "var s = try await ${suite}(); try await s.${name}(${words})"
+    }
+    var id: String = shown.clone()
+    var group: String = suite.clone()
+    if suite.len() > 0 {
+        id = "${suite}/${shown}"
+    }
+    var one: TestCase = w.case_at(d, id, group, true)
+    if suite.len() == 0 {
+        group = file_of(one.path)
+    }
+    var traits = ""
+    for i, outer in around {
+        if i > 0 {
+            traits->append(", ")
+        }
+        traits->append(outer)
+    }
+    var said: String = w.attribute_words(mark)
+    if said.len() > 0 {
+        said = ", ${said}"
+    }
+    one.group = group.clone()
+    t.found->push(own one)
+    return "_add(&all, \"${id}\", \"${group}\", [${traits}], _Test(\"${shown}\"${said}) {${head} ${call} })\n"
+}
+
+// `File` of `a/b/File.swift`
+fn file_of(path: String) String {
+    var from: usize = 0
+    for i, c in path.bytes() {
+        if c == '/' {
+            from = i + 1
+        }
+    }
+    return path[from..].trim_suffix(".swift").clone()
+}

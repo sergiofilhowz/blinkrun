@@ -231,6 +231,16 @@ fn (d: mut Digest)->filters(all: []gfx::Filter) {
                 d->pair(f.region.right, f.region.bottom)
             }
             gfx::Filter.Luma => d->number(11)
+            gfx::Filter.Tone => {
+                d->number(13)
+                d->real(f.chroma)
+                for x in f.curve {
+                    d->real(x)
+                }
+                for x in f.add {
+                    d->real(x)
+                }
+            }
             gfx::Filter.Graph => {
                 d->number(12)
                 for node in f.nodes {

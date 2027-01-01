@@ -1,0 +1,10 @@
+order here p t1 d1 t2 d2 d2b t2b t2c
+blocked slept waited
+then task
+nested a b nested over x main block inner c
+timer timer from timer timer over
+in a block o o over in o
+bank 1 1 1
+run m1 m2 later
+sync sync async
+exit 0

@@ -48,7 +48,7 @@ extension UIWindow {
         return false
     }
     private func type(_ p: UIPress) {
-        guard let k = p.key, let input = first as? any UITextInput else { return }
+        guard let k = p.key, let input = first as? any UIKeyInput else { return }
         let held = k.modifierFlags
         if held.contains(.command) {
             switch k.charactersIgnoringModifiers.lowercased() {
@@ -62,7 +62,7 @@ extension UIWindow {
             return
         }
         func go(_ d: UITextLayoutDirection) {
-            guard let r = input.selectedTextRange else { return }
+            guard let input = input as? any UITextInput, let r = input.selectedTextRange else { return }
             let back = d == .left || d == .up
             if !r.isEmpty, !held.contains(.shift) { let p = back ? r.start : r.end; input.selectedTextRange = input.textRange(from: p, to: p); return }
             guard let p = input.position(from: back ? r.start : r.end, in: d, offset: 1) else { return }
@@ -91,6 +91,20 @@ extension UIWindow {
             for g in v.gestureRecognizers ?? [] where g.isEnabled && g.shouldReceive(event) && g.delegate?.gestureRecognizer(g, shouldReceive: touch) != false { all.append(g) }
         }
         touch.hears = all
+        // What moves by itself stops for the finger, which has it from here on; what is in it hears nothing of that.
+        if let moving = sequence(first: view, next: \.superview).lazy.compactMap({ $0 as? UIScrollView }).first(where: { $0.isDecelerating && $0.isScrollEnabled }) {
+            let g = moving.panGestureRecognizer, hold = Hold(touch, moving, [g], p)
+            hold.taken = true
+            touch.hears = [g]
+            holds.append(hold)
+            if g.fingers.isEmpty { g.begin() }
+            g.fingers.append(touch)
+            g.follow(.began, touch, from: p, at: p, speed: .zero, held: 0)
+            g.last = p
+            g.state = .began
+            moving.taken()
+            return
+        }
         let hold = Hold(touch, view, all, p)
         holds.append(hold)
         for g in all { if g.fingers.isEmpty { g.begin() }; g.fingers.append(touch); g.touchesBegan([touch], with: event); g.follow(.began, touch, from: p, at: p, speed: .zero, held: 0) }
@@ -148,24 +162,27 @@ extension UIGestureRecognizer {
             case .cancelled: later?.invalidate(); state = [.began, .changed].contains(state) ? .cancelled : .failed
             }
         case let pan as UIPanGestureRecognizer:
-            pan.speed = speed
+            if step == .moved { pan.sees(p, touch.timestamp) } else if step == .began { pan.starts(p, touch.timestamp) }
             let scroll = (view as? UIScrollView).flatMap { $0.panGestureRecognizer === pan ? $0 : nil }
             switch step {
             case .began: pan.moved = .zero
             case .moved:
                 if state == .possible, far >= 10 {
-                    if let scroll, !scroll.follows(CGPoint(x: p.x - start.x, y: p.y - start.y)) { state = .failed; return }
-                    pan.last = p; pan.moved = scroll == nil ? CGPoint(x: p.x - start.x, y: p.y - start.y) : .zero
+                    let d = CGPoint(x: p.x - start.x, y: p.y - start.y)
+                    if let scroll, !scroll.follows(d) { state = .failed; return }
+                    // What scrolls leaves out the ten points that it takes to know.
+                    let part = scroll == nil ? 1 : 1 - 10 / far
+                    pan.last = p; pan.moved = CGPoint(x: d.x * part, y: d.y * part)
                     begin(.began)
-                    if state == .began { scroll?.dragged(by: .zero, .began) }
+                    if state == .began, let scroll { scroll.taken(); scroll.dragged(by: pan.moved) }
                 } else if [.began, .changed].contains(state) {
                     let d = CGPoint(x: p.x - pan.last.x, y: p.y - pan.last.y)
                     pan.last = p; pan.moved = CGPoint(x: pan.moved.x + d.x, y: pan.moved.y + d.y)
                     state = .changed
-                    scroll?.dragged(by: d, .moved)
+                    scroll?.dragged(by: d)
                 }
             case .ended, .cancelled:
-                if [.began, .changed].contains(state) { state = step == .ended ? .ended : .cancelled; scroll?.dragged(by: .zero, .ended) } else { state = .failed }
+                if [.began, .changed].contains(state) { state = step == .ended ? .ended : .cancelled; scroll?.released(held > 0.03 ? pan.left(touch.timestamp) : .zero) } else { state = .failed }
             }
         case let swipe as UISwipeGestureRecognizer:
             if step == .moved, state == .possible, far > 50 {
@@ -180,25 +197,6 @@ extension UIGestureRecognizer {
 extension UIWindow {
     /// A recognizer knew by the time alone, with no finger moving.
     func took(_ g: UIGestureRecognizer) { for h in holds where h.recognizers.contains(where: { $0 === g }) { let e = UIEvent(); decide(h, e) } }
-}
-extension UIScrollView {
-    func follows(_ d: CGPoint) -> Bool {
-        guard isScrollEnabled else { return false }
-        let i = adjustedContentInset, wide = contentSize.width + i.left + i.right > bounds.width + 0.5 || alwaysBounceHorizontal, tall = contentSize.height + i.top + i.bottom > bounds.height + 0.5 || alwaysBounceVertical
-        return abs(d.x) > abs(d.y) ? wide : tall
-    }
-    /// The content goes with the finger, and stops at its ends.
-    func dragged(by d: CGPoint, _ step: UIGestureRecognizer.Step) {
-        switch step {
-        case .began: hand = true; delegate?.scrollViewWillBeginDragging(self); if keyboardDismissMode == .onDrag { _ = window?.first?.resignFirstResponder() }
-        case .moved:
-            let i = adjustedContentInset
-            var to = CGPoint(x: contentOffset.x - d.x, y: contentOffset.y - d.y)
-            to.x = max(-i.left, min(to.x, max(-i.left, contentSize.width + i.right - bounds.width))); to.y = max(-i.top, min(to.y, max(-i.top, contentSize.height + i.bottom - bounds.height)))
-            if to != contentOffset { contentOffset = to }
-        default: hand = false; delegate?.scrollViewDidEndDragging(self, willDecelerate: false)
-        }
-    }
 }
 /// Fingers for a test: an event with one of them.
 @_spi(Fingers) public final class Finger: UITouch {

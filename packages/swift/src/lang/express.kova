@@ -823,6 +823,9 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
         return w.types->make(Kd.Meta, type, [])
     }
     let call: u32 = w->arguments_of(node, n.b, n.c)
+    if w.is_main_queue(called) {
+        w->give_to_main(n.b)
+    }
     var f: u32 = 0
     match called.kind {
         Nk.ArrayLiteral, Nk.DictionaryLiteral, Nk.Paren, Nk.Tuple, Nk.Chain => {
@@ -1131,7 +1134,9 @@ fn (w: mut Program)->fold_from(list: []u32, at: mut usize, least: u32) u32 {
 
 fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     match n.a {
-        W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION => return w->literal(node, LIT_TEXT)
+        W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION, W_X_SOURCE_TEXT => {
+            return w->literal(node, LIT_TEXT)
+        }
         W_LINE, W_COLUMN => return w->literal(node, LIT_INT)
         W_DSOHANDLE => return w->core_of(W_BIG_UNSAFE_RAW_POINTER, [])
         W_ISOLATION => return w->literal(node, LIT_NIL)
@@ -1153,15 +1158,21 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         }
         _ => {}
     }
-    // Others are functions of that name with a mark before it.
+    // Others are functions of that name with a mark before it, or macros that somebody declares.
     let first: u32 = w->begin_choices()
     let call: u32 = w->arguments_of(node, n.b, n.c)
     let file: u32 = w.decl(w.s.ctx).file
+    var name: u32 = n.a
+    match name {
+        W_EXPECT => name = W_X_MACRO_EXPECT
+        W_REQUIRE => name = W_X_MACRO_REQUIRE
+        _ => {}
+    }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
-        var one: u32 = w.globals.get(pair(m, n.a)) ?? 0
+        var one: u32 = w.globals.get(pair(m, name)) ?? 0
         for one != 0 {
-            if w.decl(one).kind == Dk.Macro {
+            if w.decl(one).kind == Dk.Macro || name != n.a {
                 w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
             }
             one = w.decl(one).next
@@ -1385,9 +1396,11 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
     return shape
 }
 
+// Whether the body of a closure is solved with what is around it: one expression, that no builder
+// takes.
 fn (w: mut Program)->is_single(node: u32) bool {
     let shape: Shape = w->shape_of(node)
-    return shape.single
+    return shape.single && (w.builder_for(node) == 0 || shape.returns)
 }
 
 // Whether a node is an expression.
@@ -1624,6 +1637,7 @@ fn (w: mut Program)->free_closure(c: Con) bool {
 fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool {
     let record: u32 = w.node(node).a
     let shape: Shape = w->shape_of(node)
+    w.closures->push([w.node(node).at, w.node(node).end])
     let params: u32 = w.field(record, CL_PARAMETERS)
     var list: List<u32> = w.types.list_of(into).clone()
     let splat: bool = w.types.arity(into) == 1 && shape.count > 1

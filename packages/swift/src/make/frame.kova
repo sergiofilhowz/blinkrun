@@ -25,6 +25,8 @@ pub enum Ew implements std::Equality {
     Unmake,
     // The statements of a `defer`
     Defer,
+    // The task of an `async let`
+    Later,
     // Where something is caught
     Catch,
     // What was read to be changed goes back.
@@ -108,11 +110,17 @@ pub struct Frame {
     pub self_decl: u32,
     // What a function inside of another one holds, or 0
     pub context: u32,
+    // Where what it does is done, whether it is `async`, and whether it was called from the main
+    // thread: a variable, where that is asked
+    pub home: lang::Home,
+    pub awaits: bool,
+    pub from: u32,
 }
 
 pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) usize {
     m.serial += 1
     let at: usize = m.frames.len()
+    let home: lang::Home = m.w->home_of(decl)
     m.frames->push(
         Frame{
             inst: 0,
@@ -138,6 +146,9 @@ pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) 
             marked: false,
             self_decl: 0,
             context: 0,
+            home: home,
+            awaits: false,
+            from: 0,
         },
     )
     m.at = at
@@ -336,6 +347,12 @@ fn (m: mut Maker)->do_end(e: End) {
             m->block(m.w.node(e.node).a)
             m.at = at
         }
+        Ew.Later => {
+            let at: usize = m.at
+            m.at = e.frame
+            m->ask_later(e.val, e.node, lang::W_END)
+            m.at = at
+        }
         Ew.Write => m->put_back(e.node)
         Ew.Base, Ew.Catch => {}
     }
@@ -370,6 +387,80 @@ fn (m: mut Maker)->leave_to(mark: u32) {
     let top: u32 = m.top
     m->close(mark)
     m.top = top
+}
+
+// ---- the main thread ----
+
+// What an `async` function begins with: it goes to where it belongs.
+pub fn (m: mut Maker)->begin_async() {
+    m.frames[m.at].awaits = true
+    if m.frames[m.at].home == lang::Home.Caller {
+        let here: u32 = m.c->number(i64(m.current_at))
+        let current: u32 = m.c->load(code::AS_64, here, 0)
+        let main: u32 = m.c->load(code::AS_64, here, i64(m.main_at) - i64(m.current_at))
+        m.frames[m.at].from = m.c->compare(code::EQUAL, current, main)
+        return
+    }
+    m->come_home()
+}
+
+// Goes back to where this function belongs, if it is elsewhere now.
+pub fn (m: mut Maker)->come_home() {
+    let f: Frame = m.frames[m.at]
+    if !f.awaits || m.c.ended() {
+        return
+    }
+    match f.home {
+        lang::Home.Main => m->hop(code::TO_MAIN, 0)
+        lang::Home.Caller => m->hop(code::TO_EITHER, f.from)
+        _ => m->hop(code::OFF_MAIN, 0)
+    }
+}
+
+pub fn (m: mut Maker)->hop(way: u8, from: u32) {
+    if m.entering == 0 {
+        let core: u32 = m.w.core_module()
+        let pack: u32 = m->empty_pack()
+        let to: u32 = m.w.global_named(core, lang::W_X_ENTER_MAIN)
+        m.entering = m->instance(Key.of(Ik.Body, to, pack))
+        let away: u32 = m.w.global_named(core, lang::W_X_LEAVE_MAIN)
+        m.leaving = m->instance(Key.of(Ik.Body, away, pack))
+    }
+    var i: code::Ins = code::Op.Hop.blank()
+    i.cc = way
+    i.a = from
+    i.imm = i64(m.entering)
+    i.c = m.leaving
+    m.c->push(i)
+}
+
+// Where one has to go for a declaration that isn't `async` but is waited for, or 0.
+pub fn (m: mut Maker)->crossing(decl: u32) u8 {
+    let f: Frame = m.frames[m.at]
+    if !m.awaiting || !f.awaits {
+        return 0
+    }
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & lang::D_ASYNC) != 0 {
+        return 0
+    }
+    match d.kind {
+        lang::Dk.Function, lang::Dk.Init, lang::Dk.Subscript => {}
+        lang::Dk.Var => {
+            if (d.flags & lang::D_LET) != 0 {
+                return 0
+            }
+        }
+        _ => return 0
+    }
+    let to: lang::Home = m.w->home_of(decl)
+    if to == lang::Home.Main && f.home != lang::Home.Main {
+        return code::TO_MAIN
+    }
+    if to == lang::Home.Actor && (f.home == lang::Home.Main || f.home == lang::Home.Caller) {
+        return code::OFF_MAIN
+    }
+    return 0
 }
 
 // ---- what is thrown ----
@@ -409,6 +500,8 @@ pub fn (m: mut Maker)->write_pads() {
             t.dst = m.error_type
             t.c = m.error_word
             m.c->push(t)
+            m.at = e.frame
+            m->come_home()
             m.c->jump(m->way_from(id))
             continue
         }

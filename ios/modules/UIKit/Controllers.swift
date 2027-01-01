@@ -32,8 +32,32 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     open func updateViewConstraints() {}
     open func didReceiveMemoryWarning() {}
     private var seen = false
-    func appear() { guard !seen else { return }; seen = true; _ = view; viewWillAppear(false); viewIsAppearing(false); viewDidAppear(false); for one in children { one.appear() } }
-    func disappear() { guard seen else { return }; seen = false; viewWillDisappear(false); viewDidDisappear(false); for one in children { one.disappear() } }
+    /// `lasts`: how long it takes to get there.
+    func appear(_ moves: Bool = false, _ lasts: Double = 0) {
+        guard !seen else { return }
+        seen = true
+        _ = view
+        viewWillAppear(moves)
+        viewIsAppearing(moves)
+        // One that is gone again before that never says that it is there.
+        if lasts > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + lasts) { [weak self] in if let self, seen { viewDidAppear(moves) } } } else { viewDidAppear(moves) }
+        for one in children where one.viewIfLoaded?.window != nil { one.appear(moves, lasts) }
+    }
+    /// A child whose view comes into a window later than that of its parent appears then, once all is in its place.
+    func moved(in there: Bool) {
+        guard let parent, parent.seen else { return }
+        if !there { return disappear() }
+        DispatchQueue.main.async { [weak self] in if let self, self.parent?.seen == true, viewIfLoaded?.window != nil { appear() } }
+    }
+    func disappear() { parts(false)() }
+    /// Says that it goes; and what is to be called once it is away.
+    func parts(_ moves: Bool) -> () -> Void {
+        guard seen else { return {} }
+        seen = false
+        viewWillDisappear(moves)
+        let rest = children.map { $0.parts(moves) }
+        return { self.viewDidDisappear(moves); rest.forEach { $0() } }
+    }
 
     open override var next: UIResponder? { made?.superview ?? parent }
     public private(set) weak var parent: UIViewController?
@@ -53,23 +77,54 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
         guard presentedViewController == nil else { return }
         presentedViewController = c
         c.presentingViewController = self
-        if let window = view.window { c.view.frame = window.bounds; c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; window.addSubview(c.view) }
-        c.appear()
-        if let completion { DispatchQueue.main.async { completion() } }
+        let moves = animated && UIView.areAnimationsEnabled && view.window?.isHidden == false
+        var swing: Swing?
+        if let window = view.window {
+            if let way = c.stageWay { _ = c.view; let s = Stage(c, way, in: window); window.addSubview(s); s.place(); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
+            else {
+                c.view.frame = window.bounds
+                c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                window.addSubview(c.view)
+                if moves { swing = .sheet; c.cover(swing!, goes: false) }
+            }
+        }
+        c.appear(moves, swing?.lasts ?? 0)
+        if let completion { if let swing { swing.after(completion) } else { DispatchQueue.main.async { completion() } } }
     }
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
         guard let c = presentedViewController else { if let from = presentingViewController { from.dismiss(animated: animated, completion: completion) } else { completion?() }; return }
-        c.disappear()
-        c.viewIfLoaded?.removeFromSuperview()
+        let stage = c.stage, moves = animated && UIView.areAnimationsEnabled && c.viewIfLoaded?.window?.isHidden == false
+        let away = c.parts(moves)
         c.presentingViewController = nil
         presentedViewController = nil
+        // What is still to be seen of it is only a picture that goes: another one can come already.
+        if moves, let stage { return stage.leaves { if let v = c.viewIfLoaded, v.superview === stage.plate { v.removeFromSuperview() }; away(); completion?() } }
+        if moves, let v = c.viewIfLoaded { let s = Swing.sheet; c.cover(s, goes: true); return s.after { if c.presentingViewController == nil { v.removeFromSuperview() }; away(); completion?() } }
+        away()
+        if let stage { return stage.leaves(now: true) { completion?() } }
+        c.viewIfLoaded?.removeFromSuperview()
         if let completion { DispatchQueue.main.async { completion() } }
     }
+    /// One that fills the screen comes from below, or as it says it does.
+    private func cover(_ s: Swing, goes: Bool) {
+        let l = view.layer
+        switch modalTransitionStyle {
+        case .crossDissolve: s.move(l, "opacity", goes ? 1 : 0, goes ? 0 : 1)
+        case .coverVertical: let far = CGPoint(x: 0, y: l.bounds.height); s.move(l, "position", goes ? CGPoint.zero : far, goes ? far : CGPoint.zero, adds: true)
+        default: unready("a screen that comes by turning over, or as a page that curls")
+        }
+    }
+    /// Whether it is on a plate of glass, that its own ground would hide.
+    @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}
+    /// What a sheet has under this controller's view, in the place of the system's ground.
+    @_spi(Modules) public var sheetGround: UIView? { get { stage?.ground } set { stage?.ground = newValue } }
     open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, preferredContentSize = CGSize.zero, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     open private(set) lazy var presentationController: UIPresentationController? = UIPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
-    open var title: String?, navigationItem = UINavigationItem(), toolbarItems: [UIBarButtonItem]?
+    open var title: String? { didSet { navigationController?.navigationBar.changed() } }
+    open private(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
+    open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
     open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
     open var additionalSafeAreaInsets = UIEdgeInsets.zero
 
@@ -80,6 +135,10 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     open var prefersStatusBarHidden: Bool { false }
     open var preferredStatusBarStyle: UIStatusBarStyle { .default }
     open func setNeedsStatusBarAppearanceUpdate() {}
+    open var childForStatusBarStyle: UIViewController? { nil }
+    open var childForStatusBarHidden: UIViewController? { nil }
+    open var modalPresentationCapturesStatusBarAppearance: Bool { get { captures } set { captures = newValue } }
+    private var captures = false
     open var prefersHomeIndicatorAutoHidden: Bool { false }
     open func setNeedsUpdateOfHomeIndicatorAutoHidden() {}
     open var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [] }
@@ -97,42 +156,61 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
 }
 @MainActor @preconcurrency public protocol UIViewControllerTransitionCoordinator: NSObjectProtocol {}
 @MainActor @preconcurrency public protocol UIViewControllerTransitioningDelegate: NSObjectProtocol {}
-@MainActor @preconcurrency open class UINavigationItem: NSObject { open var title: String?, leftBarButtonItem: UIBarButtonItem?, rightBarButtonItem: UIBarButtonItem?; public override init() { super.init() } }
-@MainActor @preconcurrency open class UIBarButtonItem: NSObject {
-    public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, close = 24 }
-    open var title: String?, image: UIImage?, isEnabled = true, tintColor: UIColor?, target: AnyObject?, action: Selector?
-    public init(title: String?, target: Any?, action: Selector?) { (self.title, self.target, self.action) = (title, target as AnyObject?, action) }
-    public init(barButtonSystemItem: SystemItem, target: Any?, action: Selector?) { (self.target, self.action) = (target as AnyObject?, action) }
+@MainActor @preconcurrency open class UINavigationItem: NSObject {
+    public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
+    weak var owner: UIViewController?
+    private func changed() { owner?.navigationController?.navigationBar.changed() }
+    open var title: String? { didSet { changed() } }
+    open var titleView: UIView? { didSet { changed() } }
+    open var leftBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
+    open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
+    open var hidesBackButton = false { didSet { changed() } }
+    open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
+    open var prompt: String?, backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
+    open var leftBarButtonItem: UIBarButtonItem? { get { leftBarButtonItems?.first } set { leftBarButtonItems = newValue.map { [$0] } } }
+    open var rightBarButtonItem: UIBarButtonItem? { get { rightBarButtonItems?.first } set { rightBarButtonItems = newValue.map { [$0] } } }
+    public override init() { super.init() }
+    public init(title: String) { super.init(); self.title = title }
+    open func setLeftBarButton(_ i: UIBarButtonItem?, animated: Bool) { leftBarButtonItem = i }
+    open func setRightBarButton(_ i: UIBarButtonItem?, animated: Bool) { rightBarButtonItem = i }
+    open func setLeftBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { leftBarButtonItems = i }
+    open func setRightBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { rightBarButtonItems = i }
 }
-@MainActor @preconcurrency public protocol UINavigationControllerDelegate: NSObjectProtocol {}
-@MainActor @preconcurrency open class UINavigationController: UIViewController {
-    open var viewControllers: [UIViewController] = []
-    open weak var delegate: (any UINavigationControllerDelegate)?
-    open var topViewController: UIViewController? { viewControllers.last }
-    open var isNavigationBarHidden = false
-    open lazy var interactivePopGestureRecognizer: UIGestureRecognizer? = UIScreenEdgePanGestureRecognizer()
-    public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open func pushViewController(_ c: UIViewController, animated: Bool) { viewControllers.append(c); addChild(c) }
-    @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard viewControllers.count > 1 else { return nil }; let c = viewControllers.removeLast(); c.removeFromParent(); return c }
+@MainActor @preconcurrency open class UIBarButtonItem: NSObject {
+    public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, compose, reply, action, organize, bookmarks, search, refresh, stop, camera, trash, play, pause, rewind, fastForward, undo, redo, pageCurl, close }
+    public nonisolated enum Style: Int, Sendable { case plain, done = 2, prominent = 3 }
+    open var title: String?, image: UIImage?, isEnabled = true, isHidden = false, tintColor: UIColor?, target: AnyObject?, action: Selector?, style = Style.plain, customView: UIView?, menu: UIMenu?, primaryAction: UIAction?, tag = 0, width: CGFloat = 0
+    /// What the system calls it, and whether it is only a space.
+    let kind: SystemItem?
+    public override init() { kind = nil; super.init() }
+    public init(title: String?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.title, self.style, self.target, self.action) = (title, style, target as AnyObject?, action) }
+    public init(title: String? = nil, image: UIImage? = nil, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = nil; super.init(); (self.title, self.image, self.primaryAction, self.menu) = (title ?? primaryAction?.title, image ?? primaryAction?.image, primaryAction, menu) }
+    public init(image: UIImage?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.image, self.style, self.target, self.action) = (image, style, target as AnyObject?, action) }
+    public init(customView v: UIView) { kind = nil; super.init(); customView = v }
+    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); (self.target, self.action) = (target as AnyObject?, action) }
+    public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); (self.primaryAction, self.menu) = (primaryAction, menu) }
+    public class func flexibleSpace() -> UIBarButtonItem { UIBarButtonItem(barButtonSystemItem: .flexibleSpace) }
+    public class func fixedSpace(_ w: CGFloat) -> UIBarButtonItem { let i = UIBarButtonItem(barButtonSystemItem: .fixedSpace); i.width = w; return i }
 }
 @MainActor @preconcurrency public protocol UIAdaptivePresentationControllerDelegate: NSObjectProtocol {
     func presentationControllerDidDismiss(_ c: UIPresentationController)
     func presentationControllerWillDismiss(_ c: UIPresentationController)
     func presentationControllerShouldDismiss(_ c: UIPresentationController) -> Bool
     func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController)
+    func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle
 }
 extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerDidDismiss(_ c: UIPresentationController) {}
     public func presentationControllerWillDismiss(_ c: UIPresentationController) {}
     public func presentationControllerShouldDismiss(_ c: UIPresentationController) -> Bool { true }
     public func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController) {}
+    public func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle { .automatic }
 }
 @MainActor @preconcurrency open class UIPresentationController: NSObject {
     private weak var shown: UIViewController?
     public var presentedViewController: UIViewController { shown ?? UIViewController() }
     open weak var delegate: (any UIAdaptivePresentationControllerDelegate)?
-    open var containerView: UIView? { presentedViewController.viewIfLoaded?.superview }
+    open var containerView: UIView? { presentedViewController.stage ?? presentedViewController.viewIfLoaded?.superview }
     open var presentedView: UIView? { presentedViewController.viewIfLoaded }
     public init(presentedViewController c: UIViewController, presenting: UIViewController?) { shown = c }
 }
@@ -140,8 +218,23 @@ extension UIAdaptivePresentationControllerDelegate {
 public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController { open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
 @MainActor @preconcurrency open class UISheetPresentationController: UIPresentationController {
-    public final class Detent: NSObject { public nonisolated struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }; public let identifier: Identifier; init(_ i: Identifier) { identifier = i }; public class func medium() -> Detent { Detent(.medium) }; public class func large() -> Detent { Detent(.large) } }
-    open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?
+    @MainActor public protocol DetentResolutionContext { var maximumDetentValue: CGFloat { get } }
+    private struct Most: DetentResolutionContext { let maximumDetentValue: CGFloat }
+    /// How high it stands: a part of the screen, or what the app says.
+    @MainActor public final class Detent: NSObject {
+        public nonisolated struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
+        public let identifier: Identifier
+        private let own: (any DetentResolutionContext) -> CGFloat?
+        private init(_ i: Identifier, _ f: @escaping (any DetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }
+        public class func medium() -> Detent { Detent(.medium) { ($0.maximumDetentValue * 0.56 * 3).rounded() / 3 } }
+        public class func large() -> Detent { Detent(.large) { $0.maximumDetentValue } }
+        public class func custom(identifier: Identifier? = nil, resolver: @escaping (any DetentResolutionContext) -> CGFloat?) -> Detent { Detent(identifier ?? Identifier(UUID().uuidString), resolver) }
+        public func resolvedValue(in c: any DetentResolutionContext) -> CGFloat? { own(c) }
+        func height(_ most: CGFloat) -> CGFloat { own(Most(maximumDetentValue: most)) ?? 0 }
+    }
+    open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?, prefersEdgeAttachedInCompactHeight = false, widthFollowsPreferredContentSizeWhenEdgeAttached = false
+    open func animateChanges(_ f: () -> Void) { f(); invalidateDetents() }
+    open func invalidateDetents() { presentedViewController.stage?.place() }
 }
 
 // MARK: The system's own screens: the app gets one, and nothing is drawn or chosen in it
@@ -158,7 +251,14 @@ public nonisolated enum UIAlertControllerStyle: Int, Sendable { case actionSheet
     open var message: String?, preferredStyle = Style.alert, preferredAction: UIAlertAction?
     open private(set) var actions: [UIAlertAction] = [], textFields: [UITextField]?
     public convenience init(title: String?, message: String?, preferredStyle: Style) { self.init(nibName: nil, bundle: nil); (self.title, self.message, self.preferredStyle) = (title, message, preferredStyle) }
-    open func addAction(_ a: UIAlertAction) { actions.append(a) }
+    open func addAction(_ a: UIAlertAction) { actions.append(a); viewIfLoaded?.superview?.setNeedsLayout() }
+    open override func loadView() { view = QuestionView(self) }
+    /// The keys come with it.
+    open override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); _ = textFields?.first?.becomeFirstResponder() }
+    /// It goes, and then what was chosen happens.
+    func answer(_ a: UIAlertAction?) { presentingViewController?.dismiss(animated: true); if let a { a.handler?(a) } }
+    /// A field that somebody else made.
+    @_spi(Modules) public func add(_ f: UITextField) { textFields = (textFields ?? []) + [f] }
     open func addTextField(configurationHandler: ((UITextField) -> Void)? = nil) { let f = UITextField(); configurationHandler?(f); textFields = (textFields ?? []) + [f] }
 }
 @MainActor @preconcurrency open class UIActivityViewController: UIViewController {

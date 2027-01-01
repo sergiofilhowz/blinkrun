@@ -64,6 +64,14 @@ pub enum Filter {
     // luminance mask is laid down with, by `Blend.DestinationIn`. Half transparent white lets half
     // through.
     Luma,
+    // How light a px is goes through a curve, 1 to 4 of its powers, and its colour stays as far
+    // from that grey as before, times `chroma`; `add` goes on top. What a material makes of its
+    // ground.
+    Tone {
+        chroma: f32,
+        curve: [4]f32,
+        add: [3]f32,
+    },
     // Leaves nothing of what there is by now outside of a box, out to whole px: the subregion of an
     // SVG primitive. Where the filters before it make something of nothing, the layer grows to hold
     // the box.
@@ -96,6 +104,11 @@ enum Recolor {
         a: [256]u8,
     },
     Luma,
+    Tone {
+        chroma: f32,
+        curve: [4]f32,
+        add: [3]f32,
+    },
 }
 
 pub fn Filter.brightness(by: f32) Filter {
@@ -512,6 +525,14 @@ fn recolored_pixel(p: u32, all: []Recolor) RealPixel {
                 g = 0.0
                 b = 0.0
             }
+            Recolor.Tone => {
+                let l: f32 = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                let c: [4]f32 = step.curve
+                let grey: f32 = c[0] + l * (c[1] + l * (c[2] + l * c[3])) - step.chroma * l
+                r = math::clamp(grey + step.chroma * r + step.add[0], 0.0, 1.0)
+                g = math::clamp(grey + step.chroma * g + step.add[1], 0.0, 1.0)
+                b = math::clamp(grey + step.chroma * b + step.add[2], 0.0, 1.0)
+            }
             Recolor.Table => {
                 r = looked_up(step.r[0..<256], r)
                 g = looked_up(step.g[0..<256], g)
@@ -738,6 +759,9 @@ fn (filter: Filter).step() ?Recolor {
         Filter.FromLinear => return Recolor.FromLight
         Filter.Table => return Recolor.Table{ r: filter.r, g: filter.g, b: filter.b, a: filter.a }
         Filter.Luma => return Recolor.Luma
+        Filter.Tone => {
+            return Recolor.Tone{ chroma: filter.chroma, curve: filter.curve, add: filter.add }
+        }
         _ => return null
     }
 }

@@ -51,6 +51,10 @@ pub const STORED_UNSAFE: u32 = 3
 // In an object of its own
 pub const STORED_BOXED: u32 = 4
 
+// `async let`: the task that makes it. Then the type that the task makes, and which part of it this
+// is, + 1
+pub const STORED_LATER: u32 = 5
+
 fn (k: Kd).number() u32 {
     match k {
         Kd.Error => return 0
@@ -85,6 +89,15 @@ pub const FUN_SENDABLE: u32 = 8
 pub const FUN_ESCAPING: u32 = 16
 
 pub const FUN_C: u32 = 32
+
+// Runs where it is called from: `nonisolated(nonsending)`
+pub const FUN_STAYS: u32 = 64
+
+// Of a parameter that is a function: the closure given for it goes elsewhere, `sending`…
+pub const FUN_SENDING: u32 = 128
+
+// … or belongs where it is written all the same, `@_inheritActorContext`.
+pub const FUN_INHERITS: u32 = 256
 
 // A parameter
 pub const ARG_INOUT: u32 = 1

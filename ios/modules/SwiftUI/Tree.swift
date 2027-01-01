@@ -21,9 +21,13 @@ enum Reading {
     var env: EnvironmentValues
     private(set) var gone = false
     final var waiting = false
+    /// The turn of its host that it was made in.
+    let born: Int
+    /// What a view of it says that is still on its way, by its place among the values.
+    final var ways: [Int: Moves]?
 
     nonisolated static func kind(_ t: Any.Type) -> ObjectIdentifier { ObjectIdentifier(t) }
-    init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues) { (self.kind, self.up, self.host, self.env, depth) = (ObjectIdentifier(kind), up, host, env, (up?.depth ?? -1) + 1) }
+    init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues) { (self.kind, self.up, self.host, self.env, depth) = (ObjectIdentifier(kind), up, host, env, (up?.depth ?? -1) + 1); born = host?.turn ?? 0 }
 
     /// A view of this node's kind takes the place of the last one.
     func take(_ view: Any, _ env: EnvironmentValues) { self.env = env }
@@ -32,10 +36,30 @@ enum Reading {
     /// The nodes under it, as they were written.
     var kids: [Node] { [] }
     /// What it shows, in order. Kept until something under it changes.
-    final var boxes: [Box] { if let shown { return shown }; let b = makeBoxes(); shown = b; return b }
+    final var boxes: [Box] {
+        if let shown { return shown }
+        let b = makeBoxes()
+        shown = b
+        if let was = last { last = nil; hand(was, to: b) }
+        return b
+    }
     private var shown: [Box]?
+    /// The boxes it had before it was another shape.
+    private var last: [Box]?
+    /// New boxes of its own begin where those were that they take the place of.
+    private func hand(_ old: [Box], to new: [Box]) {
+        let a = old.filter { $0.node === self }, b = new.filter { $0.node === self }
+        guard !a.isEmpty, !b.isEmpty else { return }
+        if a.count == b.count { for (x, y) in zip(a, b) { y.past = x.asPast }; return }
+        // Around several views, one for each: some of them came or went.
+        var all: [ObjectIdentifier: Box] = [:]
+        for x in a { if let n = x.core.node { all[ObjectIdentifier(n)] = x } }
+        for y in b { if let n = y.core.node, let x = all[ObjectIdentifier(n)] { y.past = x.asPast } }
+    }
     /// Its boxes, if they were asked for since its shape last changed.
     final var made: [Box]? { shown }
+    /// Those that are on the screen, though they may not be right any more.
+    final var old: [Box]? { shown ?? last }
     func makeBoxes() -> [Box] { kids.flatMap(\.boxes) }
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
@@ -52,7 +76,7 @@ enum Reading {
     /// Its shape is no longer what the boxes above it were told.
     final func reshaped() {
         var at: Node? = self
-        while let n = at, !n.closed, n === self || n.shown != nil || n.forgot != Self.asked { n.resized(); n.shown = nil; at = n.up }
+        while let n = at, !n.closed, n === self || n.shown != nil || n.forgot != Self.asked { n.resized(); if let s = n.shown { n.last = s; n.shown = nil }; at = n.up }
         host?.unplaced()
     }
     /// The same boxes, of other sizes.
@@ -81,7 +105,7 @@ enum Reading {
 
     /// To be asked again before the next frame.
     final func changed() {
-        if let m = Moving.now, !gone { m.touched = true; host?.motion = m.animation }
+        if !gone { Moving.now?.touched = true }
         guard !gone, !waiting else { return }
         waiting = true
         host?.wait(self)
@@ -104,9 +128,10 @@ enum Reading {
 /// The view in a place: the node that was there, when it is for this kind of view, or a new one.
 @MainActor func grow<V: View>(_ old: Node?, _ view: V, _ env: EnvironmentValues, _ up: Node) -> Node {
     if let old, !old.gone, old.kind == ObjectIdentifier(V.self) { old.take(view, env); return old }
-    old?.end()
-    let node = V.node(up, up.host, env)
+    if let old { up.lose(old) }
+    let node = up.back(nil, V.self) ?? V.node(up, up.host, env)
     node.take(view, env)
+    if node.born == up.host?.turn { up.host?.enters(node, under: up) }
     up.reshaped()
     return node
 }
@@ -190,6 +215,8 @@ final class Cell<T>: @unchecked Sendable {
         get { if let now = Reading.now, Thread.isMainThread, readers[ObjectIdentifier(now)]?.node !== now { readers[ObjectIdentifier(now)] = WeakNode(node: now) }; return own }
         set {
             guard !readers.isEmpty else { own = newValue; return }
+            // What was changed before, in another way, is on its way with the values there were then.
+            if Thread.isMainThread { MainActor.assumeIsolated { for one in readers.values { one.node?.host?.part() } } }
             let was = own
             own = newValue
             guard !alike(was, newValue) else { return }
@@ -215,11 +242,14 @@ protocol Kept__ {}
 
 final class BodyNode<V: View>: Node {
     private var view: V?, last: V.Body?, kid: Node?, slots: [AnyObject?] = []
+    /// One that is on its way starts from what it was.
+    private var start: V?
     private let kept = Kept_.of(V.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
 
     override func take(_ new: Any, _ env: EnvironmentValues) {
         let new = new as! V, old = self.env
+        if let view, isStirred, V.self is any Animatable.Type { let still = ways == nil; set(0, from: view, old, to: new, env); if still, ways != nil { start = view } }
         self.env = env
         if let view, let last, !waiting, alike(view, new) {
             let moved = env.stamp != old.stamp
@@ -235,6 +265,8 @@ final class BodyNode<V: View>: Node {
         var i = 0
         withUnsafeMutableBytes(of: &view) { bytes in if let base = bytes.baseAddress { Kept_.install(kept, base, self, &slots, &i) } }
         self.view = view
+        // One that says how it is on its way is asked again and again until it is there.
+        if ways != nil { let on = now(0, view); if let start { view = start; self.start = nil; host?.beat(self) } else { view = on; if ways != nil { host?.beat(self) } } }
         var body: V.Body?
         Reading.by(self) {
             withObservationTracking { body = view.body } onChange: { [weak self] in self?.changedFromAnywhere() }

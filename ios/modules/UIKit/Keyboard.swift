@@ -1,0 +1,602 @@
+import CoreGraphics
+@_spi(Modules) import QuartzCore
+
+// The keyboard: a window over all others, there while something that takes text (or has an input view of its own) has the focus.
+// Its keys write by the same way as those of a real keyboard. What an iPhone would guess of the next word isn't guessed here.
+
+@_spi(Modules) @MainActor public enum Keyboard {
+    /// Whether keys show on the glass. Whoever has a keyboard of plastic switches them off; what an app puts over them stays.
+    public static var isOn = ProcessInfo.processInfo.environment["BLINKRUN_IOS_KEYS"] != "off" { didSet { if oldValue != isOn { update() } } }
+    /// Over all other windows, while there is something in it.
+    public private(set) static var window: UIWindow?
+    /// Where it begins in a window, with what the app has over the keys.
+    public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY, end) : end }
+    /// Whoever had the focus may be gone with its window.
+    public static var isThere: Bool { room != nil && holder != nil && at?.isHidden == false && at?.first === holder }
+    private static var room: CGRect?, turn = 0
+    /// Whether what it leaves room for goes along with it, instead of being elsewhere at once.
+    public private(set) static var sways = false
+    private static weak var holder: UIResponder?
+    private static let stand = Stand()
+    /// The window that got it last.
+    static weak var at: UIWindow?
+    /// The focus goes from one to the other: nothing is to be hidden in between.
+    static var moves = 0 { didSet { if moves == 0 { update() } } }
+
+    /// Looks again at who has the focus and what he wants.
+    static func update(again: Bool = false) {
+        guard moves == 0 else { return }
+        let first = (at?.isHidden == false ? at?.first : nil) ?? UIWindow.seen.reversed().lazy.compactMap(\.first).first
+        guard again || first !== holder || first != nil else { return }
+        holder = first
+        let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first(where: { _ in true }) }
+        // Text that is only read can be chosen, and asks for no keys.
+        let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
+        (takes as? any UITextInput)?.inputDelegate = stand.ears
+        let whole = UIScreen.main.bounds
+        guard let first, takes != nil || own != nil || over != nil else { if room != nil { go(to: nil, from: whole) }; return }
+        stand.keys.ask(isOn && own == nil ? takes : nil)
+        stand.fill(own: own, over: over)
+        let w = window ?? { let w = Glass(frame: whole); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }()
+        let dark: UIUserInterfaceStyle = switch takes?.keyboardAppearance { case .dark: .dark; case .light: .light; default: (first as? UIView)?.traitCollection.userInterfaceStyle ?? .unspecified }
+        if w.overrideUserInterfaceStyle != dark { w.overrideUserInterfaceStyle = dark }
+        stand.frame = whole
+        let high = stand.place()
+        if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole) } else if room != nil { go(to: nil, from: whole) }
+    }
+    private static func go(to r: CGRect?, from whole: CGRect) {
+        let was = room
+        guard was != r else { return }
+        let below = CGRect(x: 0, y: whole.maxY, width: whole.width, height: (r ?? was)?.height ?? 0)
+        let info: [AnyHashable: Any] = [
+            UIResponder.keyboardFrameBeginUserInfoKey: NSValue(cgRect: was ?? below), UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: r ?? below),
+            UIResponder.keyboardAnimationDurationUserInfoKey: NSNumber(value: 0.25), UIResponder.keyboardAnimationCurveUserInfoKey: NSNumber(value: 7), UIResponder.keyboardIsLocalUserInfoKey: NSNumber(value: true),
+        ]
+        func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: UIScreen.main, userInfo: info) }
+        tell(UIResponder.keyboardWillChangeFrameNotification)
+        if (was == nil) != (r == nil) || r != nil { tell(r == nil ? UIResponder.keyboardWillHideNotification : UIResponder.keyboardWillShowNotification) }
+        room = r
+        // It comes from under the screen and goes there, and until it is away it is still to be seen.
+        turn += 1
+        sways = UIView.areAnimationsEnabled && UIWindow.seen.contains { $0 !== window && !$0.isHidden }
+        if r != nil {
+            window?.isHidden = false
+            if was == nil, sways { Swing.sheet.move(stand.layer, "position", CGPoint(x: 0, y: r!.height), CGPoint.zero, adds: true) }
+        } else {
+            let mine = turn, s = Swing.sheet
+            func away() { guard turn == mine else { return }; window?.isHidden = true; stand.fill(own: nil, over: nil); stand.keys.ask(nil) }
+            if sways { s.move(stand.layer, "position", CGPoint.zero, CGPoint(x: 0, y: was!.height), adds: true); s.after(away) } else { away() }
+        }
+        for w in UIWindow.seen where w !== window { w.keyboardMoved() }
+        DispatchQueue.main.async {
+            guard room == r else { return }
+            tell(UIResponder.keyboardDidChangeFrameNotification)
+            tell(r == nil ? UIResponder.keyboardDidHideNotification : UIResponder.keyboardDidShowNotification)
+        }
+    }
+}
+/// Over all the others, and only there for a finger where the keys are.
+private final class Glass: UIWindow {
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
+}
+/// What stands at the bottom of the keyboard's window: the keys, or the app's own view in their place, and over them what the app wants there.
+private final class Stand: UIView {
+    let keys = KeysView(), ears = Ears()
+    private var own: UIView?, over: UIView?
+    init() { super.init(frame: .zero); ears.keys = keys }
+    required init?(coder: NSCoder) { unready() }
+    func fill(own: UIView?, over: UIView?) {
+        func change(_ was: UIView?, _ now: UIView?) { guard was !== now else { return }; if was?.superview === self { was?.removeFromSuperview() }; if let now { addSubview(now) } }
+        change(self.own, own)
+        change(self.over, over)
+        (self.own, self.over) = (own, over)
+        if keys.superview == nil { addSubview(keys) }
+        keys.isHidden = own != nil || keys.input == nil
+    }
+    private func high(_ v: UIView) -> CGFloat {
+        let s = v.intrinsicContentSize.height
+        return v.constraints.isEmpty && s > 0 && v.frame.height == 0 ? s : v.frame.height > 0 ? v.frame.height : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0)).height
+    }
+    /// Puts all in its place and says how high it is.
+    func place() -> CGFloat {
+        let safe = Phone.current.safeArea.bottom
+        var y = bounds.maxY
+        if let own { let h = high(own); y -= h; own.frame = CGRect(x: 0, y: y, width: bounds.width, height: h) }
+        else if keys.input != nil { let h = keys.high; y -= h; keys.frame = CGRect(x: 0, y: y, width: bounds.width, height: h) }
+        if let over {
+            let h = high(over)
+            // Alone, it is above the line that leads home.
+            if y == bounds.maxY, h > 0 { y -= safe }
+            y -= h
+            over.frame = CGRect(x: 0, y: y, width: bounds.width, height: h)
+        }
+        return bounds.maxY - y
+    }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
+}
+/// Hears when the text or the caret is another, for the letters to be large or small.
+private final class Ears: UITextInputDelegate {
+    weak var keys: KeysView?
+    func selectionWillChange(_ i: (any UITextInput)?) {}
+    func textWillChange(_ i: (any UITextInput)?) {}
+    func selectionDidChange(_ i: (any UITextInput)?) { keys?.look() }
+    func textDidChange(_ i: (any UITextInput)?) { keys?.look() }
+}
+
+// MARK: The keys
+
+final class KeysView: UIView {
+    enum Plane { case letters, signs, more }
+    enum Shift { case off, once, locked }
+    enum Does: Equatable { case write(String), shift, delete, plane(Plane), enter, space, emoji, talk, word(Int) }
+    struct Key { var r: CGRect, does: Does, label = "", under = "", font: CGFloat = 22, plain = false }
+    private(set) weak var input: (any UIKeyInput)?
+    private var plane = Plane.letters, shift = Shift.off, all: [Key] = [], down: Does?, shifted = 0.0, spaced = 0.0, again: Timer?, wait: Timer?, finger = CGPoint.zero
+    init() { super.init(frame: .zero); isMultipleTouchEnabled = true }
+    required init?(coder: NSCoder) { unready() }
+
+    // What the field wants.
+    private var kind: UIKeyboardType { input?.keyboardType ?? .default }
+    private var isPad: Bool { [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad].contains(kind) }
+    private var isSecret: Bool { input?.isSecureTextEntry == true }
+    /// A name or a password: one says so, or is hidden, or has a hidden one right after it.
+    private var isLogin: Bool {
+        if isSecret || input?.textContentType.map({ [.username, .password, .newPassword].contains($0) }) == true { return true }
+        guard let v = input as? UITextField, let all = v.superview?.subviews.compactMap({ $0 as? UITextField }), let i = all.firstIndex(of: v) else { return false }
+        return i + 1 < all.count && all[i + 1].isSecureTextEntry
+    }
+    /// Words are guessed over the keys, or nothing: a field that wants no correction keeps the row, and one for plain letters has none.
+    private var hasRow: Bool { !isPad && !(kind == .asciiCapable && input?.autocorrectionType == .no) }
+    var high: CGFloat { isPad ? 302 : hasRow ? 328 : 301 }
+
+    func ask(_ i: (any UIKeyInput)?) {
+        if i !== input || i == nil { input = i; plane = kind == .numbersAndPunctuation ? .signs : .letters; if shift == .locked { shift = .off } }
+        letGo()
+        look()
+    }
+    private var before: String {
+        guard let i = input as? any UITextInput, let r = i.selectedTextRange, let t = i.textRange(from: i.beginningOfDocument, to: r.start) else { return "" }
+        return i.text(in: t) ?? ""
+    }
+    /// The next letter is large at the start of the text, of a sentence or of a word, as the field wants.
+    func look() {
+        defer { setNeedsLayout(); setNeedsDisplay() }
+        guard shift != .locked, let input else { return }
+        let s = before, end = s.last { $0 != " " }
+        switch isLogin ? .none : input.autocapitalizationType {
+        case .none: shift = .off
+        case .allCharacters: shift = .once
+        case .words: shift = s.isEmpty || s.last!.isWhitespace ? .once : .off
+        case .sentences: shift = s.isEmpty || s.last!.isNewline || s.last == " " && end.map { ".!?\n".contains($0) } ?? true ? .once : .off
+        }
+    }
+    /// The words over the keys. An iPhone guesses the next one out of what was written before; here there are only those of an empty field, and the one that is being written.
+    private var words: [String] {
+        guard hasRow, !isLogin, input?.autocorrectionType != .no else { return ["", "", ""] }
+        let s = before
+        if s.isEmpty { return ["I", "The", "I\u{2019}m"] }
+        guard let last = s.split(whereSeparator: \.isWhitespace).last, s.last?.isWhitespace == false else { return ["", "", ""] }
+        return ["\u{201C}\(last)\u{201D}", "", ""]
+    }
+
+    // A key that is held down: its letter larger over it, and after a while the letters like it to choose from, as an iPhone's English keyboard has them.
+    private struct Held { let key: Key; var rows: [[String]] = [], row = 0, at = 0, open = false }
+    private static let kin: [String: [[String]]] = [
+        "a": [["\u{E6}", "\u{E3}", "\u{E5}", "\u{101}", "\u{103}", "\u{105}"], ["a", "\u{E0}", "\u{E1}", "\u{E2}", "\u{E4}", "\u{1CE}"]], "c": [["c", "\u{E7}", "\u{107}", "\u{10D}", "\u{10B}"]], "d": [["d", "\u{10F}", "\u{F0}"]],
+        "e": [["\u{EB}", "\u{E9}", "e", "\u{E8}", "\u{EA}", "\u{11B}", "\u{1EBD}", "\u{113}", "\u{117}", "\u{119}"]], "g": [["g", "\u{11F}", "\u{121}"]], "h": [["h", "\u{127}"]],
+        "i": [["\u{12F}", "\u{131}", "\u{12B}", "\u{129}", "\u{EF}", "\u{ED}", "\u{EC}", "i", "\u{EE}", "\u{1D0}"]], "I": [["\u{12E}", "\u{130}", "\u{12A}", "\u{128}", "\u{CF}", "\u{CD}", "\u{CC}", "I", "\u{CE}", "\u{1CF}"]],
+        "k": [["\u{137}", "k"]], "l": [["\u{13E}", "\u{13C}", "\u{142}", "l"]], "n": [["\u{148}", "\u{146}", "\u{144}", "\u{F1}", "n"]],
+        "o": [["\u{151}", "\u{14D}", "\u{F5}", "\u{F8}", "\u{153}", "\u{1D2}", "\u{F6}", "\u{F3}", "\u{F2}", "o", "\u{F4}"]], "r": [["r", "\u{159}"]],
+        "s": [["s", "\u{DF}", "\u{15F}", "\u{219}", "\u{15B}", "\u{161}"]], "S": [["S", "\u{1E9E}", "\u{15A}", "\u{160}", "\u{15E}", "\u{218}"]], "t": [["t", "\u{21B}", "\u{165}", "\u{FE}"]],
+        "u": [["\u{173}", "\u{16F}", "\u{171}", "\u{169}", "\u{FC}", "\u{FA}", "\u{F9}", "u", "\u{FB}", "\u{1D4}", "\u{16B}"]], "w": [["w", "\u{175}"]], "y": [["\u{FF}", "\u{177}", "\u{FD}", "y"]], "z": [["z", "\u{17A}", "\u{17E}", "\u{17C}"]],
+        "0": [["\u{B0}", "0"]], "-": [["-", "\u{2013}", "\u{2014}", "\u{2022}"]], "/": [["/", "\\"]], "$": [["\u{20BD}", "\u{A5}", "\u{20AC}", "$", "\u{A2}", "\u{A3}", "\u{20A9}"]], "&": [["&", "\u{A7}"]],
+        "\"": [["\u{AB}", "\u{BB}", "\u{201E}", "\u{201C}", "\u{201D}", "\""]], ".": [[".", "\u{2026}"]], "?": [["?", "\u{BF}"]], "!": [["!", "\u{A1}"]], "'": [["`", "\u{2018}", "\u{2019}", "'"]], "%": [["%", "\u{2030}"]], "=": [["\u{2248}", "\u{2260}", "="]],
+    ]
+    private var stays: Held? { didSet { if (stays == nil) != (oldValue == nil) || stays?.open != oldValue?.open { over.isHidden = stays == nil }; over.setNeedsDisplay() } }
+    private lazy var over: HeldView = { let v = HeldView(); v.isUserInteractionEnabled = false; v.isOpaque = false; v.isHidden = true; v.keys = self; addSubview(v); return v }()
+    /// The space bar held long moves the caret instead: where the finger and the caret were.
+    private var pad: (finger: CGPoint, caret: CGPoint)?
+
+    /// The finger is on another key, or on none.
+    private func hold(_ k: Key?) {
+        wait?.invalidate()
+        guard !isPad, let k, !k.plain, case .write(let s) = k.does, s.count == 1 else { stays = nil; if k?.does == .space, let i = input as? any UITextInput { wait = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.glide(i) } } }; return }
+        var rows = Self.kin[s] ?? []
+        if rows.isEmpty, let like = Self.kin[s.lowercased()] { rows = like.map { $0.map { $0.uppercased() } } }
+        stays = Held(key: k, rows: rows)
+        if !rows.isEmpty { wait = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.open() } } }
+    }
+    private func open() {
+        guard var h = stays, case .write(let s) = h.key.does else { return }
+        h.open = true
+        h.row = h.rows.count - 1
+        h.at = h.rows[h.row].firstIndex(of: s) ?? 0
+        stays = h
+    }
+    /// The strip of a held key, and how far its letters are from one another. The key's own letter is over it, as far as the screen lets it.
+    private func strip(_ h: Held) -> (r: CGRect, step: CGFloat) {
+        let row = h.rows[h.rows.count - 1], n = CGFloat(row.count), step = min(h.key.r.width > 40 ? 53 : 37.5, (bounds.width - 20) / n), high = CGFloat(h.rows.count - 1) * 68 + 67
+        var own = 0
+        if case .write(let s) = h.key.does { own = row.firstIndex(of: s) ?? 0 }
+        let wide = n * step + 20, room = bounds.width - wide, ideal = h.key.r.midX - 10 - (CGFloat(own) + 0.5) * step
+        // One that hardly fits is at the other edge than the one it would go over.
+        let x = ideal < 0 ? n == 10 ? room : 0 : ideal > room ? n == 10 ? 0 : room : ideal
+        return (CGRect(x: x, y: h.key.r.minY - 3.67 - high, width: wide, height: high), step)
+    }
+    private func slide(to p: CGPoint) {
+        guard var h = stays else { return }
+        let (r, step) = strip(h)
+        h.row = h.rows.count > 1 && p.y < r.maxY - 67.5 ? 0 : h.rows.count - 1
+        h.at = min(max(Int(((p.x - r.minX - 10) / step).rounded(.down)), 0), h.rows[h.row].count - 1)
+        stays = h
+    }
+    private func glide(_ i: any UITextInput) {
+        guard down == .space, let r = i.selectedTextRange else { return }
+        let c = i.caretRect(for: r.end)
+        pad = (finger, CGPoint(x: c.midX, y: c.midY))
+        setNeedsDisplay()
+    }
+    private func glide(to p: CGPoint) {
+        guard let pad, let i = input as? any UITextInput, let at = i.closestPosition(to: CGPoint(x: pad.caret.x + p.x - pad.finger.x, y: pad.caret.y + p.y - pad.finger.y)) else { return }
+        i.selectedTextRange = i.textRange(from: at, to: at)
+    }
+    fileprivate func paintHeld(into list: DisplayList) {
+        guard let h = stays else { return }
+        let dark = traitCollection.userInterfaceStyle == .dark, ink = CGColor(gray: dark ? 1 : 0, alpha: 1)
+        func ground(_ r: CGRect, _ round: CGFloat) {
+            let s = Outline.rounded(r, [round, round, round, round], smooth: true)
+            list.shadow(s, CGSize(width: 0, height: 5), sigma: 16, CGColor(gray: 0, alpha: 0.08))
+            list.fill(s, dark ? .linear([(CGColor(gray: 51.0 / 255, alpha: 1), 0), (CGColor(gray: 84.0 / 255, alpha: 1), 1)], r.origin, CGPoint(x: r.minX, y: r.maxY)) : .color(CGColor(gray: 1, alpha: 1)))
+        }
+        func put(_ s: String, _ size: CGFloat, _ x: CGFloat, _ base: CGFloat) {
+            let f = UIFont.systemFont(ofSize: size), a = NSAttributedString(string: s, attributes: [.font: f]), l = a.lines(font: f)
+            a.write(l, at: CGPoint(x: x - l.size.width / 2, y: base - (l.lines.first?.baseline ?? 0)), font: f, color: ink, into: list)
+        }
+        let k = h.key.r
+        guard h.open else {
+            let wide = k.width + 24.33, r = CGRect(x: min(max(k.midX - wide / 2, 0), bounds.width - wide), y: k.minY - 69.33, width: wide, height: 66)
+            ground(r, 16)
+            return put(h.key.label, h.key.font * 1.5, r.midX, k.minY - 22.8)
+        }
+        let (r, step) = strip(h)
+        ground(r, 22)
+        for (n, row) in h.rows.enumerated() {
+            let top = r.minY + CGFloat(n) * 67.5
+            for (i, s) in row.enumerated() {
+                let x = r.minX + 10 + CGFloat(i) * step
+                if n == h.row, i == h.at { list.fill(.rounded(CGRect(x: x, y: top + 10, width: step, height: 47), [12, 12, 12, 12], smooth: true), .color(dark ? CGColor(red: 86.0 / 255, green: 86.0 / 255, blue: 89.0 / 255, alpha: 1) : CGColor(red: 228.0 / 255, green: 228.0 / 255, blue: 230.0 / 255, alpha: 1))) }
+                put(s, 21, x + step / 2, top + 41)
+            }
+        }
+    }
+
+    // Where they are, in a phone 402 points wide.
+    private static let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"], signs = ["1234567890", "-/:;()$&@\"", ".,?!'"], more = ["[]{}#%^*+=", "_\\|~<>\u{20AC}\u{A3}\u{A5}\u{2022}", ".,?!'"]
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        over.frame = bounds
+        let k = bounds.width / 402
+        func key(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ d: Does, _ l: String = "", under: String = "", font: CGFloat = 22, plain: Bool = false) {
+            // Each edge at a px, so that some are one wider.
+            let from = (x * k * 3 + 0.01).rounded(.down) / 3, to = ((x + w) * k * 3 + 0.01).rounded() / 3
+            all.append(Key(r: CGRect(x: from, y: y, width: to - from, height: h), does: d, label: l, under: under, font: font, plain: plain))
+        }
+        all = []
+        if isPad {
+            let letters = kind == .asciiCapableNumberPad || isSecret ? [] : ["", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"], x: [CGFloat] = [5, 137.334, 270], wide: [CGFloat] = [125.667, 126, 125.667], y = bounds.height - 278
+            for i in 0..<9 { key(x[i % 3], y + CGFloat(i / 3) * 54, wide[i % 3], 48, .write("\(i + 1)"), "\(i + 1)", under: letters.isEmpty ? "" : letters[i]) }
+            if kind == .decimalPad { let point = Locale.current.decimalSeparator ?? "."; key(x[0], y + 162, wide[0], 48, .write(point), point, plain: true) }
+            if kind == .phonePad { key(x[0], y + 162, wide[0], 48, .plane(plane == .letters ? .signs : .letters), "+*#", font: 19, plain: true) }
+            key(x[1], y + 162, wide[1], 48, .write("0"), "0")
+            key(x[2], y + 162, wide[2], 48, .delete, plain: true)
+            return
+        }
+        let y = bounds.height - 276, wide: CGFloat = 33.334, first: CGFloat = 6.667
+        func line(_ s: String, _ x: CGFloat, _ y: CGFloat, step: CGFloat = 39.5, wide: CGFloat = 33.334, font: CGFloat = 22) { for (i, c) in s.enumerated() { key(x + CGFloat(i) * step, y, wide, 43, .write(String(c)), c == "'" ? "\u{2019}" : String(c), font: font) } }
+        if plane == .letters {
+            let large = shift != .off
+            for (i, s) in Self.rows.enumerated() { line(large ? s.uppercased() : s, first + [0, 19.75, 59.25][i], y + CGFloat(i) * 54, font: large ? 22 : 25) }
+            key(first, y + 108, 45.334, 43, .shift)
+        } else {
+            for (i, s) in (plane == .signs ? Self.signs : Self.more).enumerated() { if i < 2 { line(s, first, y + CGFloat(i) * 54) } else { line(s, 65.667, y + 108, step: 55.334, wide: 49.334) } }
+            key(first, y + 108, 45.334, 43, .plane(plane == .signs ? .more : .signs), plane == .signs ? "#+=" : "123", font: plane == .signs ? 12 : 16)
+        }
+        key(350, y + 108, 45.667, 43, .delete)
+        let low = y + 162
+        key(first, low, 92.667, 43, .plane(plane == .letters ? .signs : .letters), plane == .letters ? "123" : "ABC", font: 18)
+        let own = plane == .letters ? kind : .default
+        switch own {
+        case .emailAddress: key(105.334, low, 92.667, 43, .space); key(204, low, 43.334, 43, .write("@"), "@"); key(253.334, low, 43.334, 43, .write("."), ".")
+        case .URL: key(105.334, low, 59.667, 43, .write("."), "."); key(171, low, 60, 43, .write("/"), "/"); key(237, low, 59.667, 43, .write(".com"), ".com", font: 19)
+        case .webSearch: key(105.334, low, 181.667, 43, .space); key(293, low, 33.334, 43, .write("."), ".")
+        default: key(105.334, low, 191.334, 43, .space)
+        }
+        if own == .twitter { key(302.667, low, 43.334, 43, .write("@"), "@"); key(352, low, 43.667, 43, .write("#"), "#", font: 15) }
+        else if own == .webSearch { key(332.334, low, 63.334, 43, .enter) }
+        else { key(302.667, low, 93, 43, .enter) }
+        if kind != .numbersAndPunctuation, kind != .asciiCapable, !isSecret { key(20, low + 52, 45, 45, .emoji, plain: true) }
+        if own != .URL || plane != .letters, !isSecret { key(337, low + 52, 45, 45, .talk, plain: true) }
+        for (i, s) in words.enumerated() where !s.isEmpty { key(CGFloat(i) * 134, 0, 134, 48, .word(i), s, font: 17, plain: true) }
+    }
+
+    // Fingers.
+    private func at(_ p: CGPoint) -> Key? {
+        // A finger between two keys is on the nearer one.
+        func far(_ r: CGRect) -> CGFloat { hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY)) }
+        return all.min { far($0.r) < far($1.r) }.flatMap { far($0.r) < 12 ? $0 : nil }
+    }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) {
+        guard Keyboard.isThere, let p = t.first?.location(in: self), let k = at(p) else { return }
+        // A second finger comes down before the first is up: the first has written.
+        if let now = down, now != .delete { letGo(); press(now) }
+        (down, finger) = (k.does, p)
+        hold(k)
+        setNeedsDisplay()
+        if k.does == .delete {
+            input?.deleteBackward()
+            again = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
+                self?.again = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
+            } }
+        }
+    }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) {
+        guard let was = down, was != .delete, let p = t.first?.location(in: self) else { return }
+        finger = p
+        if pad != nil { return glide(to: p) }
+        if stays?.open == true { return slide(to: p) }
+        guard let k = at(p), k.does != was else { return }
+        down = k.does == .delete ? nil : k.does
+        hold(k.does == .delete ? nil : k)
+        setNeedsDisplay()
+    }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
+        let now = stays.flatMap { $0.open ? .write($0.rows[$0.row][$0.at]) : nil } ?? (pad == nil ? down : nil)
+        letGo()
+        if let now { press(now) }
+    }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { letGo() }
+    private func letGo() {
+        again?.invalidate()
+        wait?.invalidate()
+        (down, again, wait, pad) = (nil, nil, nil, nil)
+        if stays != nil { stays = nil }
+        setNeedsDisplay()
+    }
+    private func press(_ d: Does) {
+        guard let input else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        switch d {
+        case .write(let s):
+            input.insertText(s)
+            if s == "'", plane != .letters { plane = .letters }
+        case .delete: break
+        case .space:
+            // Twice in a row ends the sentence.
+            let s = before
+            if time - spaced < 0.7, s.hasSuffix(" "), let c = s.dropLast().last, c.isLetter || c.isNumber, input.autocorrectionType != .no { input.deleteBackward(); input.insertText(". ") } else { input.insertText(" ") }
+            spaced = time
+            if kind != .numbersAndPunctuation { plane = .letters }
+        case .shift:
+            shift = shift == .locked ? .off : shift == .once ? time - shifted < 0.4 ? .locked : .off : .once
+            shifted = time
+            setNeedsLayout()
+            return setNeedsDisplay()
+        case .plane(let p): plane = p
+        case .enter: if !input.enablesReturnKeyAutomatically || input.hasText { input.insertText("\n") }
+        case .emoji: unready("the keyboard of emoji")
+        case .talk: unready("writing by voice")
+        case .word(let i):
+            let s = words[i]
+            if s.hasPrefix("\u{201C}") { input.insertText(" ") } else { input.insertText(s + " ") }
+        }
+        look()
+    }
+    /// Each key is heard and found by its name.
+    override var accessibilityElements: [Any]? {
+        get {
+            layoutIfNeeded()
+            return all.map { k in
+                let e = UIAccessibilityElement(accessibilityContainer: self)
+                e.accessibilityFrameInContainerSpace = k.r
+                e.accessibilityTraits = .keyboardKey
+                e.accessibilityLabel = switch k.does {
+                case .write(let s): s
+                case .shift: "shift"
+                case .delete: "delete"
+                case .plane(let p): p == .letters ? "letters" : p == .more ? "symbols" : "numbers"
+                case .enter: Self.names[input?.returnKeyType ?? .default] ?? "return"
+                case .space: "space"
+                case .emoji: "Emoji"
+                case .talk: "Dictate"
+                case .word: k.label
+                }
+                return e
+            }
+        }
+        set {}
+    }
+    private static let names: [UIReturnKeyType: String] = [.go: "Go", .google: "Google", .join: "Join", .next: "Next", .route: "Route", .search: "Search", .send: "Send", .yahoo: "Yahoo", .done: "Done", .emergencyCall: "Emergency call", .continue: "Continue"]
+
+    // Pictures.
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let t = traitCollection, dark = t.userInterfaceStyle == .dark, ink = CGColor(gray: dark ? 1 : 0, alpha: 1), ground = CGColor(gray: 1, alpha: dark ? 0.161 : 1)
+        Looks.keys(into: list, bounds, dark: dark)
+        if hasRow {
+            let ends: [CGFloat] = isLogin ? [30, 371] : [133.334, 267.334]
+            for x in ends { list.fill(Looks.capsule(CGRect(x: x, y: 13, width: 1, height: 24)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.076 : 0.066))) }
+        }
+        if hasRow, isLogin {
+            let c = CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.585 : 0.675), f = UIFont.systemFont(ofSize: 17), s = NSAttributedString(string: "Passwords", attributes: [.font: f]), l = s.lines(font: f), x = bounds.midX - 30.33
+            s.write(l, at: CGPoint(x: x, y: 31 - (l.lines.first?.baseline ?? 0)), font: f, color: c, into: list)
+            KeySign.key.draw(into: list, in: CGRect(x: x - 20.33, y: 14, width: 13.33, height: 23), c)
+        }
+        for k in all {
+            // Held long, the space bar makes a pad of all the keys.
+            if pad != nil {
+                if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(dark ? CGColor(gray: 1, alpha: 0.099) : CGColor(red: 242.0 / 255, green: 242.0 / 255, blue: 247.0 / 255, alpha: 1))); continue }
+            }
+            let isDown = k.does == down && !k.plain, blue = !isDown && k.does == .enter && Self.blue.contains(input?.returnKeyType ?? .default), on = k.does != .enter || input?.enablesReturnKeyAutomatically != true || input?.hasText == true
+            if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(blue && on ? CGColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1) : isDown ? pressed(k, dark) : ground)) }
+            let ink = blue && on ? CGColor(gray: 1, alpha: 1) : on ? ink : ink.copy(alpha: 0.3)!
+            switch k.does {
+            case .shift: KeySign.shift(on: shift != .off, line: shift == .locked).draw(into: list, in: CGRect(x: k.r.midX - 10.33, y: k.r.midY - 8.17, width: 20, height: 17.33), ink)
+            case .delete: KeySign.delete.draw(into: list, in: isPad ? CGRect(x: k.r.midX - 12, y: k.r.midY - 10.33, width: 24.67, height: 20.67) : CGRect(x: k.r.midX - 10.17, y: k.r.midY - 8.17, width: 20.67, height: 17.33), ink)
+            case .emoji: KeySign.face(full: dark).draw(into: list, in: CGRect(x: k.r.minX + 9, y: k.r.minY + 8.33, width: 27, height: 27), ink)
+            case .talk: KeySign.mic(full: dark).draw(into: list, in: CGRect(x: k.r.minX + 13, y: k.r.minY + 6.67, width: 18.67, height: 28.33), ink)
+            case .enter: sign(input?.returnKeyType ?? .default).map { s, size in s.draw(into: list, in: CGRect(x: k.r.midX - size.width / 2, y: k.r.midY - size.height / 2 - 0.33, width: size.width, height: size.height), ink) }
+            default: if !k.label.isEmpty { write(k, into: list, ink, dark) }
+            }
+        }
+    }
+    /// In the dark the keys let through what they lie on. The ground of a key under a finger: those that write are hardly darker, for their letter is over them.
+    private func pressed(_ k: Key, _ dark: Bool) -> CGColor {
+        if isPad { return dark ? CGColor(gray: 1, alpha: 0.323) : CGColor(red: 232.0 / 255, green: 232.0 / 255, blue: 238.0 / 255, alpha: 1) }
+        if case .write = k.does { return dark ? CGColor(gray: 1, alpha: 0.323) : CGColor(gray: 229.0 / 255, alpha: 1) }
+        if k.does == .enter, Self.blue.contains(input?.returnKeyType ?? .default) { return CGColor(gray: 1, alpha: dark ? 0.161 : 1) }
+        return dark ? CGColor(gray: 1, alpha: 0.44) : CGColor(red: 197.0 / 255, green: 197.0 / 255, blue: 201.0 / 255, alpha: 1)
+    }
+    private static let blue: Set<UIReturnKeyType> = [.go, .google, .join, .route, .search, .send, .yahoo, .done]
+    private func sign(_ t: UIReturnKeyType) -> (KeySign, CGSize)? {
+        switch t {
+        case .default: (.enter, CGSize(width: 19.67, height: 17))
+        case .done: (.done, CGSize(width: 16, height: 16))
+        case .go, .join, .route: (.go, CGSize(width: 17.33, height: 14))
+        case .search: (.search, CGSize(width: 18.33, height: 18.33))
+        case .continue, .next: (.on, CGSize(width: 7, height: 16))
+        case .send: (.send, CGSize(width: 14, height: 20.33))
+        default: unready("a return key for \(t)")
+        }
+    }
+    private func write(_ k: Key, into list: DisplayList, _ ink: CGColor, _ dark: Bool) {
+        func put(_ s: String, _ f: UIFont, _ base: CGFloat, _ c: CGColor, kern: CGFloat = 0) {
+            var how: [NSAttributedString.Key: Any] = [.font: f]
+            if kern != 0 { how[.kern] = kern }
+            let a = NSAttributedString(string: s, attributes: how), l = a.lines(font: f)
+            a.write(l, at: CGPoint(x: k.r.midX - (l.size.width - kern) / 2, y: base - (l.lines.first?.baseline ?? 0)), font: f, color: c, into: list)
+        }
+        if case .word = k.does { return put(k.label, .systemFont(ofSize: 17), k.r.minY + 31, CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.585 : 0.675)) }
+        if isPad {
+            put(k.label, .systemFont(ofSize: k.font), k.r.minY + (k.plain ? 29 : 26), ink, kern: k.font == 19 ? 8 : 0)
+            if !k.under.isEmpty { put(k.under, .systemFont(ofSize: 10, weight: .semibold), k.r.minY + 42.33, ink, kern: 1.2) }
+            return
+        }
+        let down: [CGFloat: CGFloat] = [12: 24.67, 15: 25.67, 18: 27, 19: 25.33]
+        put(k.label, .systemFont(ofSize: k.font), k.r.minY + (down[k.font] ?? 28), ink, kern: k.font == 12 ? 1.6 : 0)
+    }
+}
+
+/// What is over a key that is held down, also above the keyboard.
+private final class HeldView: UIView {
+    weak var keys: KeysView?
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { keys?.paintHeld(into: list) }
+}
+
+/// What the keys without letters show.
+@MainActor private enum KeySign {
+    case shift(on: Bool, line: Bool), delete, enter, face(full: Bool), mic(full: Bool), search, go, done, on, send, key
+
+    func draw(into list: DisplayList, in r: CGRect, _ ink: CGColor) {
+        let x = (r.minX * 3).rounded() / 3, y = (r.minY * 3).rounded() / 3
+        if case .delete = self, r.width > 24 {
+            // The one of the pads is larger.
+            list.save()
+            list.transform(CGAffineTransform(translationX: x, y: y).scaledBy(x: r.width / 20.67, y: r.width / 20.67))
+            draw(into: list, in: CGRect(x: 0, y: 0, width: 20.67, height: 17.33), ink)
+            return list.restore()
+        }
+        func at(_ a: CGFloat, _ b: CGFloat) -> CGPoint { CGPoint(x: x + a, y: y + b) }
+        func path(_ all: [(CGFloat, CGFloat)], close: Bool = false) -> CGMutablePath { let p = CGMutablePath(); for (i, q) in all.enumerated() { if i == 0 { p.move(to: at(q.0, q.1)) } else { p.addLine(to: at(q.0, q.1)) } }; if close { p.closeSubpath() }; return p }
+        func line(_ p: CGPath, _ w: CGFloat) { list.stroke(.path(p), .color(ink), ListLine(w, cap: .round, join: .round)) }
+        switch self {
+        case .shift(let on, let under):
+            let p = CGMutablePath()
+            if under {
+                // Lower and with a bar under it.
+                p.move(to: at(10, 0.2)); p.addLine(to: at(19.2, 8.1)); p.addLine(to: at(14, 8.1)); p.addLine(to: at(14, 11.5)); p.addQuadCurve(to: at(13, 12.4), control: at(14, 12.4))
+                p.addLine(to: at(7, 12.4)); p.addQuadCurve(to: at(6, 11.5), control: at(6, 12.4)); p.addLine(to: at(6, 8.1)); p.addLine(to: at(0.8, 8.1)); p.closeSubpath()
+                list.fill(.path(p), .color(ink))
+                line(p, 1.4)
+                return list.fill(.rounded(CGRect(x: x + 5, y: y + 14.6, width: 10, height: 4.2), [1.4, 1.4, 1.4, 1.4], smooth: false), .color(ink))
+            }
+            p.move(to: at(10, 0.95)); p.addLine(to: at(19.1, 9.95)); p.addLine(to: at(14.1, 9.95)); p.addLine(to: at(14.1, 15.5))
+            p.addQuadCurve(to: at(13, 16.6), control: at(14.1, 16.6)); p.addLine(to: at(7, 16.6)); p.addQuadCurve(to: at(5.9, 15.5), control: at(5.9, 16.6))
+            p.addLine(to: at(5.9, 9.95)); p.addLine(to: at(0.9, 9.95)); p.closeSubpath()
+            if on { list.fill(.path(p), .color(ink)) }
+            line(p, 1.5)
+        case .delete:
+            let p = CGMutablePath()
+            p.move(to: at(8.7, 0.77)); p.addLine(to: at(17.6, 0.77)); p.addQuadCurve(to: at(19.9, 3.1), control: at(19.9, 0.77)); p.addLine(to: at(19.9, 14.2)); p.addQuadCurve(to: at(17.6, 16.55), control: at(19.9, 16.55))
+            p.addLine(to: at(8.7, 16.55)); p.addQuadCurve(to: at(6.9, 15.8), control: at(7.6, 16.55)); p.addLine(to: at(1.2, 9.7)); p.addQuadCurve(to: at(1.2, 7.6), control: at(0.3, 8.65)); p.addLine(to: at(6.9, 1.5)); p.addQuadCurve(to: at(8.7, 0.77), control: at(7.6, 0.77))
+            p.closeSubpath()
+            line(p, 1.5)
+            line(path([(8.65, 5.45), (15.25, 11.85)]), 1.5)
+            line(path([(15.25, 5.45), (8.65, 11.85)]), 1.5)
+        case .enter:
+            let p = CGMutablePath()
+            p.move(to: at(11.9, 0.8)); p.addLine(to: at(16.9, 0.8)); p.addQuadCurve(to: at(18.85, 2.8), control: at(18.85, 0.8)); p.addLine(to: at(18.85, 8.8)); p.addQuadCurve(to: at(16.9, 10.75), control: at(18.85, 10.75)); p.addLine(to: at(1, 10.75))
+            line(p, 1.55)
+            line(path([(6.35, 5.35), (0.95, 10.75), (6.35, 16.15)]), 1.55)
+        case .face(let full):
+            let c = at(13.5, 13.5), mouth = CGMutablePath()
+            mouth.move(to: at(5.4, 15)); mouth.addQuadCurve(to: at(21.6, 15), control: at(13.5, 17.9)); mouth.addCurve(to: at(13.5, 21.9), control1: at(21.2, 19.4), control2: at(18, 21.9)); mouth.addCurve(to: at(5.4, 15), control1: at(9, 21.9), control2: at(5.8, 19.4)); mouth.closeSubpath()
+            let lip = CGMutablePath()
+            lip.move(to: at(6.2, 17.6)); lip.addQuadCurve(to: at(20.8, 17.6), control: at(13.5, 19.5)); lip.addCurve(to: at(13.5, 21.9), control1: at(19.4, 20.8), control2: at(16.8, 21.9)); lip.addCurve(to: at(6.2, 17.6), control1: at(10.2, 21.9), control2: at(7.6, 20.8)); lip.closeSubpath()
+            let at2: [CGFloat] = [9.55, 17.45]
+            func eyes() { for e in at2 { list.fill(.ellipse(CGRect(x: x + e - 1.55, y: y + 8.6, width: 3.1, height: 3.8)), .color(ink)) } }
+            if full {
+                list.layer()
+                list.fill(.ellipse(CGRect(x: x, y: y, width: 27, height: 27)), .color(ink))
+                list.layer(blend: .destinationOut)
+                eyes()
+                list.fill(.path(mouth), .color(ink))
+                line(mouth, 0.9)
+                list.restore()
+                let teeth = CGMutablePath()
+                teeth.move(to: at(6.5, 15.9)); teeth.addQuadCurve(to: at(20.5, 15.9), control: at(13.5, 18.2)); teeth.addQuadCurve(to: at(19.9, 17.3), control: at(20.3, 16.8)); teeth.addQuadCurve(to: at(7.1, 17.3), control: at(13.5, 19)); teeth.addQuadCurve(to: at(6.5, 15.9), control: at(6.7, 16.8)); teeth.closeSubpath()
+                list.fill(.path(teeth), .color(ink))
+                list.restore()
+            } else {
+                let ring = CGMutablePath()
+                ring.addArc(center: c, radius: 12.55, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+                ring.closeSubpath()
+                line(ring, 1.9)
+                eyes()
+                list.fill(.path(lip), .color(ink))
+                line(mouth, 1.2)
+            }
+        case .mic(let full):
+            let r = CGRect(x: x + 5.55, y: y + 0.85, width: 7.6, height: 16.7), u = CGMutablePath()
+            if full { list.fill(Looks.capsule(r), .color(ink)) }
+            list.stroke(Looks.capsule(r), .color(ink), ListLine(1.7))
+            u.move(to: at(0.9, 11.4)); u.addLine(to: at(0.9, 14)); u.addArc(center: at(9.33, 14), radius: 8.43, startAngle: .pi, endAngle: 0, clockwise: true); u.addLine(to: at(17.77, 11.4))
+            line(u, 1.7)
+            line(path([(9.33, 22.5), (9.33, 27.4)]), 1.7)
+            line(path([(3.4, 27.47), (15.3, 27.47)]), 1.7)
+        case .search:
+            let p = CGMutablePath()
+            p.addArc(center: at(7.4, 7.4), radius: 6.6, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+            p.closeSubpath()
+            line(p, 1.6)
+            line(path([(12.2, 12.2), (17.5, 17.5)]), 1.6)
+        case .key:
+            let p = CGMutablePath()
+            p.addArc(center: at(6.55, 6.55), radius: 6.55, startAngle: 1.98, endAngle: 1.16, clockwise: false)
+            for (a, b) in [(9.1, 14.4), (10.4, 16.1), (8.5, 18.1), (10.2, 20.2), (6.5, 23), (4.3, 20.7)] as [(CGFloat, CGFloat)] { p.addLine(to: at(a, b)) }
+            p.closeSubpath()
+            p.addEllipse(in: CGRect(x: x + 4.9, y: y + 3.2, width: 3.4, height: 3.4))
+            list.fill(.path(p), .color(ink), rule: .evenOdd)
+        case .go: line(path([(0.8, 7), (16.4, 7)]), 1.6); line(path([(10.4, 0.85), (16.5, 7), (10.4, 13.15)]), 1.6)
+        case .done: line(path([(0.85, 9), (5.6, 15.1), (15.15, 0.85)]), 1.6)
+        case .send: line(path([(7, 1), (7, 17)]), 1.6); line(path([(0.8, 7), (7, 0.8), (13.2, 7)]), 1.6)
+        case .on: line(path([(0.8, 0.85), (6.15, 8), (0.8, 15.15)]), 1.6)
+        }
+    }
+}
+extension Looks {
+    /// What the keys lie on.
+    static func keys(into list: DisplayList, _ r: CGRect, dark: Bool) {
+        var g = ListGlass(wide: 2.1, narrow: 2.1, share: 0, tone: dark ? ListTone(0.313, [0.1255, 0.09, 0, 0]) : ListTone(0.215, [0.7635, 0.1255, 0, 0], add: [-0.005, 0, 0.018]), line: 0.1, glow: 0, side: 0.35, cap: 0.35)
+        g.bend = 0
+        list.glass(g, in: .rounded(r, [26, 26, 62, 62], smooth: true))
+    }
+}

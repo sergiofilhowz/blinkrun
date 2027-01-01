@@ -41,32 +41,105 @@ public func CTFontGetXHeight(_ f: CTFont) -> CGFloat { f.xHeightOfFile }
 public func CTFontGetCapHeight(_ f: CTFont) -> CGFloat { f.capHeightOfFile }
 public func CTFontGetMatrix(_ f: CTFont) -> CGAffineTransform { f.matrix }
 
-public func CTFontCreateForString(_ f: CTFont, _ s: CFString, _ r: CFRange) -> CTFont { unready() }
-@discardableResult public func CTFontGetGlyphsForCharacters(_ f: CTFont, _ letters: UnsafePointer<UniChar>, _ out: UnsafeMutablePointer<CGGlyph>, _ count: Int) -> Bool { unready() }
-@discardableResult public func CTFontGetBoundingRectsForGlyphs(_ f: CTFont, _ way: CTFontOrientation, _ glyphs: UnsafePointer<CGGlyph>, _ out: UnsafeMutablePointer<CGRect>?, _ count: Int) -> CGRect { unready() }
-@discardableResult public func CTFontGetAdvancesForGlyphs(_ f: CTFont, _ way: CTFontOrientation, _ glyphs: UnsafePointer<CGGlyph>, _ out: UnsafeMutablePointer<CGSize>?, _ count: Int) -> Double { unready() }
-public func CTFontCreatePathForGlyph(_ f: CTFont, _ glyph: CGGlyph, _ t: UnsafePointer<CGAffineTransform>?) -> CGPath? { unready() }
+public func CTFontCreateForString(_ f: CTFont, _ s: CFString, _ r: CFRange) -> CTFont { let t = (s as NSString).substring(with: NSRange(location: r.location, length: r.length)); return t.unicodeScalars.lazy.map { f.having($0.value) }.first { $0 !== f } ?? f }
+/// A letter that takes two units has its glyph at the first of them, and 0 at the second.
+@discardableResult public func CTFontGetGlyphsForCharacters(_ f: CTFont, _ letters: UnsafePointer<UniChar>, _ out: UnsafeMutablePointer<CGGlyph>, _ count: Int) -> Bool {
+    var all = true, i = 0
+    while i < count {
+        let two = letters[i] & 0xFC00 == 0xD800 && i + 1 < count && letters[i + 1] & 0xFC00 == 0xDC00
+        let c = two ? 0x10000 + (UInt32(letters[i] & 0x3FF) << 10 | UInt32(letters[i + 1] & 0x3FF)) : UInt32(letters[i])
+        out[i] = f.file == nil ? two ? 0 : letters[i] : f.glyph(c) ?? 0
+        if out[i] == 0 { all = false }
+        i += 1
+        if two { out[i] = 0; i += 1 }
+    }
+    return all
+}
+@discardableResult public func CTFontGetBoundingRectsForGlyphs(_ f: CTFont, _ way: CTFontOrientation, _ glyphs: UnsafePointer<CGGlyph>, _ out: UnsafeMutablePointer<CGRect>?, _ count: Int) -> CGRect {
+    let paths = f.outlines(Array(UnsafeBufferPointer(start: glyphs, count: count)))
+    var whole = CGRect.null
+    for (i, p) in paths.enumerated() { let r = p.isEmpty ? .zero : p.boundingBoxOfPath; out?[i] = r; if !p.isEmpty { whole = whole.union(r) } }
+    return whole.isNull ? .zero : whole
+}
+@discardableResult public func CTFontGetAdvancesForGlyphs(_ f: CTFont, _ way: CTFontOrientation, _ glyphs: UnsafePointer<CGGlyph>, _ out: UnsafeMutablePointer<CGSize>?, _ count: Int) -> Double {
+    var sum: CGFloat = 0
+    for i in 0..<count { let w = f.advance(ofGlyph: glyphs[i]); out?[i] = CGSize(width: w, height: 0); sum += w }
+    return Double(sum)
+}
+public func CTFontCreatePathForGlyph(_ f: CTFont, _ glyph: CGGlyph, _ t: UnsafePointer<CGAffineTransform>?) -> CGPath? { let p = f.outlines([glyph])[0]; guard !p.isEmpty else { return nil }; guard let t else { return p }; return p.copy(using: t) }
 public func CTFontDrawGlyphs(_ f: CTFont, _ glyphs: UnsafePointer<CGGlyph>, _ at: UnsafePointer<CGPoint>, _ count: Int, _ ctx: CGContext) { ctx.add(.glyphs(Array(UnsafeBufferPointer(start: glyphs, count: count)), Array(UnsafeBufferPointer(start: at, count: count)), font: f)) }
 public typealias UniChar = UInt16
 
-public final class CTLine: @unchecked Sendable { public let text: NSAttributedString; init(_ text: NSAttributedString) { self.text = text } }
-public final class CTRun: @unchecked Sendable { init() {} }
+/// One line, whatever its text says of breaks. Its runs are letters written alike with one font.
+public final class CTLine: @unchecked Sendable {
+    public let text: NSAttributedString
+    public private(set) var runs: [CTRun] = []
+    var width: CGFloat = 0
+    init(_ text: NSAttributedString) {
+        self.text = text
+        let units = Array(text.string.utf16)
+        var at = 0, last: (CTRun, UInt32)?
+        while at < units.count {
+            var r = NSRange()
+            let a = text.attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
+            let font = (a[.init(kCTFontAttributeName as String)] as? CTFont) ?? CTFont(CTFontDescriptor([kCTFontNameAttribute: "Helvetica"]), size: 12)
+            let kern = number(a[.init(kCTKernAttributeName as String)]).map { CGFloat($0) } ?? 0
+            while at < end {
+                let two = units[at] & 0xFC00 == 0xD800 && at + 1 < units.count && units[at + 1] & 0xFC00 == 0xDC00, n = two ? 2 : 1
+                let c = two ? 0x10000 + (UInt32(units[at] & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)) : UInt32(units[at]), has = font.having(c)
+                if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }
+                let run = runs[runs.count - 1]
+                if let (_, before) = last { let k = has.kern(before, c); run.advances[run.advances.count - 1] += k; width += k }
+                run.glyphs.append(has.file == nil ? two ? 0 : units[at] : has.glyph(c) ?? 0)
+                run.texts.append(String(decoding: units[at..<at + n], as: UTF16.self))
+                run.indices.append(at)
+                run.places.append(width)
+                let w = has.advance(c)
+                run.advances.append(w == 0 ? 0 : w + kern)
+                width += run.advances.last!
+                last = (run, c)
+                at += n
+            }
+        }
+    }
+}
+public final class CTRun: @unchecked Sendable {
+    let font: CTFont, source: CTFont, looks: [NSAttributedString.Key: Any], start: Int
+    var glyphs: [CGGlyph] = [], texts: [String] = [], indices: [Int] = [], places: [CGFloat] = [], advances: [CGFloat] = []
+    init(_ font: CTFont, _ source: CTFont, _ looks: [NSAttributedString.Key: Any], _ start: Int) { (self.font, self.source, self.looks, self.start) = (font, source, looks, start) }
+    fileprivate func part(_ r: CFRange) -> Range<Int> { r.location..<(r.length == 0 ? glyphs.count : r.location + r.length) }
+    func draw(_ ctx: CGContext, _ r: Range<Int>) {
+        ctx.saveGState()
+        if let c = looks[.init(kCTForegroundColorAttributeName as String)] { ctx.setFillColor(c as! CGColor) }
+        let at = ctx.textPosition
+        if font.file != nil { ctx.add(.glyphs(r.map { glyphs[$0] }, r.map { CGPoint(x: places[$0], y: 0) }, font: font)) }
+        else { ctx.concatenate(ctx.textMatrix); ctx.add(.letters(font, font.size, r.map { ListLetter(texts[$0], x: places[$0], y: 0, advance: font.advance(texts[$0].unicodeScalars.first!.value)) }, line: nil, up: true)) }
+        ctx.restoreGState()
+        ctx.textPosition = at
+    }
+}
 public func CTLineCreateWithAttributedString(_ s: NSAttributedString) -> CTLine { CTLine(s) }
-public func CTLineGetGlyphRuns(_ l: CTLine) -> CFArray { unready() }
-public func CTLineDraw(_ l: CTLine, _ ctx: CGContext) { unready() }
-public func CTLineGetTypographicBounds(_ l: CTLine, _ a: UnsafeMutablePointer<CGFloat>?, _ d: UnsafeMutablePointer<CGFloat>?, _ g: UnsafeMutablePointer<CGFloat>?) -> Double { unready() }
-public func CTRunGetGlyphCount(_ r: CTRun) -> Int { unready() }
-public func CTRunGetGlyphs(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGGlyph>) { unready() }
+public func CTLineGetGlyphRuns(_ l: CTLine) -> CFArray { l.runs as NSArray as CFArray }
+public func CTLineDraw(_ l: CTLine, _ ctx: CGContext) { for r in l.runs { r.draw(ctx, 0..<r.glyphs.count) } }
+public func CTLineGetTypographicBounds(_ l: CTLine, _ a: UnsafeMutablePointer<CGFloat>?, _ d: UnsafeMutablePointer<CGFloat>?, _ g: UnsafeMutablePointer<CGFloat>?) -> Double {
+    a?.pointee = l.runs.map(\.font.ascentOfFile).max() ?? 0
+    d?.pointee = l.runs.map(\.font.descentOfFile).max() ?? 0
+    g?.pointee = l.runs.map(\.font.leadingOfFile).max() ?? 0
+    return Double(l.width)
+}
+public func CTRunGetGlyphCount(_ r: CTRun) -> Int { r.glyphs.count }
+public func CTRunGetGlyphs(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGGlyph>) { for (i, k) in r.part(range).enumerated() { out[i] = r.glyphs[k] } }
 
-public func CTFontGetUnderlineThickness(_ f: CTFont) -> CGFloat { unready("the underline of a font") }
-public func CTFontGetUnderlinePosition(_ f: CTFont) -> CGFloat { unready("the underline of a font") }
+/// Where a line under the words goes, and how thick it is. Those of the system's font were measured.
+public func CTFontGetUnderlineThickness(_ f: CTFont) -> CGFloat { f.underline.thickness }
+public func CTFontGetUnderlinePosition(_ f: CTFont) -> CGFloat { f.underline.position }
 public struct CTRunStatus: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let rightToLeft = Self(rawValue: 1), nonMonotonic = Self(rawValue: 2), hasNonIdentityMatrix = Self(rawValue: 4) }
-public func CTRunGetStatus(_ r: CTRun) -> CTRunStatus { unready("the glyphs of a line") }
-public func CTRunGetAttributes(_ r: CTRun) -> CFDictionary { unready("the glyphs of a line") }
-public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CFIndex>) { unready("the glyphs of a line") as Void }
-public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { unready("the glyphs of a line") as Void }
-public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { unready("the glyphs of a line") as Void }
-public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { unready("the glyphs of a line") as Void }
+public func CTRunGetStatus(_ r: CTRun) -> CTRunStatus { [] }
+public func CTRunGetAttributes(_ r: CTRun) -> CFDictionary { Dictionary(uniqueKeysWithValues: r.looks.map { ($0.key.rawValue as NSString, $0.value) }) as NSDictionary as CFDictionary }
+public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CFIndex>) { for (i, k) in r.part(range).enumerated() { out[i] = r.indices[k] } }
+public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { for (i, k) in r.part(range).enumerated() { out[i] = CGPoint(x: r.places[k], y: 0) } }
+public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { for (i, k) in r.part(range).enumerated() { out[i] = CGSize(width: r.advances[k], height: 0) } }
+public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { r.draw(ctx, r.part(range)) }
 public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedString; init(_ t: NSAttributedString) { text = t } }
 public func CTTypesetterCreateWithAttributedString(_ s: NSAttributedString) -> CTTypesetter { CTTypesetter(s) }
 public func CTTypesetterCreateLine(_ t: CTTypesetter, _ r: CFRange) -> CTLine { CTLine(t.text.attributedSubstring(from: NSRange(location: r.location, length: r.length))) }

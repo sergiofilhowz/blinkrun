@@ -104,6 +104,8 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     @discardableResult open func becomeFirstResponder() -> Bool {
         guard !isFirstResponder else { return true }
         guard canBecomeFirstResponder, let window = windowOfResponder else { return false }
+        Keyboard.moves += 1
+        defer { Keyboard.moves -= 1 }
         if let was = window.first { guard was.canResignFirstResponder, was.resignFirstResponder() else { return false } }
         window.first = self
         return true
@@ -119,7 +121,7 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     open var inputViewController: UIViewController? { nil }
     open var textInputMode: UITextInputMode? { .english }
     open var textInputContextIdentifier: String? { nil }
-    open func reloadInputViews() {}
+    open func reloadInputViews() { if isFirstResponder { Keyboard.update(again: true) } }
 
     open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesBegan(touches, with: event) }
     open func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesMoved(touches, with: event) }
@@ -211,13 +213,19 @@ public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case 
         public static let file = Self("com.apple.menu.file"), edit = Self("com.apple.menu.edit"), view = Self("com.apple.menu.view"), window = Self("com.apple.menu.window"), help = Self("com.apple.menu.help"), format = Self("com.apple.menu.format"), standardEdit = Self("com.apple.menu.standard-edit"), lookup = Self("com.apple.menu.lookup"), share = Self("com.apple.menu.share"), find = Self("com.apple.menu.find"), replace = Self("com.apple.menu.replace"), learn = Self("com.apple.menu.learn"), autoFill = Self("com.apple.menu.autofill")
     }
     public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let displayInline = Self(rawValue: 1), destructive = Self(rawValue: 2), singleSelection = Self(rawValue: 32) }
+    public enum ElementSize: Int, Sendable { case small, medium, large, automatic = -1 }
     public let children: [UIMenuElement], options: Options, identifier: Identifier
+    open var preferredElementSize = ElementSize.automatic
+    public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, identifier: Identifier? = nil, options: Options = [], preferredElementSize: ElementSize, children: [UIMenuElement] = []) {
+        self.init(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: children)
+        self.preferredElementSize = preferredElementSize
+    }
     public init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, identifier: Identifier? = nil, options: Options = [], children: [UIMenuElement] = []) {
         (self.children, self.options, self.identifier) = (children, options, identifier ?? Identifier(UUID().uuidString))
         super.init(title, image)
         self.subtitle = subtitle
     }
-    open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all) }
+    open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); m.preferredElementSize = preferredElementSize; return m }
 }
 @MainActor @preconcurrency open class UIAction: UIMenuElement {
     public struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ raw: String) { rawValue = raw } }

@@ -4,6 +4,31 @@ pub struct Config {
     pub target: Set<u32> = Set<u32>.new(),
     pub modules: Set<u32> = Set<u32>.new(),
     pub features: Set<u32> = Set<u32>.new(),
+    // What is only so in some of the text, the last of it last
+    pub more: List<More> = List<More>.new(),
+}
+
+// The flags and features that the text from `at` on has beside everybody's
+pub struct More {
+    pub at: u32,
+    pub words: Set<u32>,
+    // The version of the language, for `#if swift(…)`
+    pub language: [2]u32,
+}
+
+// What is only so for the text there, + 1, or 0
+fn (c: Config).more_at(at: usize) usize {
+    var i: usize = c.more.len()
+    for i > 0 && usize(c.more[i - 1].at) > at {
+        i -= 1
+    }
+    return i
+}
+
+// Whether a flag or a feature is set for what stands there.
+fn (c: Config).is_set(all: Set<u32>, word: u32, at: usize) bool {
+    let i: usize = c.more_at(at)
+    return all.contains(word) || (i > 0 && c.more[i - 1].words.contains(word))
 }
 
 pub struct Failure {

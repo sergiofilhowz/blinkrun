@@ -1,0 +1,8 @@
+{
+  "out": "build",
+  "open": "../example/open",
+  "targets": [
+    {"name": "Gallery", "path": "App", "isolation": "MainActor"},
+    {"name": "Shots", "path": "Shots", "isolation": "MainActor", "needs": ["Gallery"], "runs": true}
+  ]
+}
