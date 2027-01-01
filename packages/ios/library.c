@@ -956,6 +956,9 @@ static const uint8_t lib_Foundation_Operation_swift[] = {
 static const uint8_t lib_Foundation_Paths_swift[] = {
 #embed "../../ios/lib/Foundation/Paths.swift"
 };
+static const uint8_t lib_Foundation_Permissions_swift[] = {
+#embed "../../ios/lib/Foundation/Permissions.swift"
+};
 static const uint8_t lib_Foundation_Predicates_swift[] = {
 #embed "../../ios/lib/Foundation/Predicates.swift"
 };
@@ -1397,6 +1400,12 @@ static const uint8_t modules_SwiftUI_Bridge_swift[] = {
 static const uint8_t modules_SwiftUI_Carrying_swift[] = {
 #embed "../../ios/modules/SwiftUI/Carrying.swift"
 };
+static const uint8_t modules_SwiftUI_Choosing_swift[] = {
+#embed "../../ios/modules/SwiftUI/Choosing.swift"
+};
+static const uint8_t modules_SwiftUI_Columns_swift[] = {
+#embed "../../ios/modules/SwiftUI/Columns.swift"
+};
 static const uint8_t modules_SwiftUI_Controls_swift[] = {
 #embed "../../ios/modules/SwiftUI/Controls.swift"
 };
@@ -1775,6 +1784,9 @@ static const uint8_t modules_XCTest_Issues_swift[] = {
 static const uint8_t modules_XCTest_Measuring_swift[] = {
 #embed "../../ios/modules/XCTest/Measuring.swift"
 };
+static const uint8_t modules_XCTest_Suites_swift[] = {
+#embed "../../ios/modules/XCTest/Suites.swift"
+};
 static const uint8_t modules_XCTest_Waiting_swift[] = {
 #embed "../../ios/modules/XCTest/Waiting.swift"
 };
@@ -2111,6 +2123,7 @@ static const struct {
     {"lib/Foundation/Objects.swift", lib_Foundation_Objects_swift, sizeof lib_Foundation_Objects_swift},
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift},
+    {"lib/Foundation/Permissions.swift", lib_Foundation_Permissions_swift, sizeof lib_Foundation_Permissions_swift},
     {"lib/Foundation/Predicates.swift", lib_Foundation_Predicates_swift, sizeof lib_Foundation_Predicates_swift},
     {"lib/Foundation/Process.swift", lib_Foundation_Process_swift, sizeof lib_Foundation_Process_swift},
     {"lib/Foundation/Progress.swift", lib_Foundation_Progress_swift, sizeof lib_Foundation_Progress_swift},
@@ -2258,6 +2271,8 @@ static const struct {
     {"modules/SwiftUI/Boxes.swift", modules_SwiftUI_Boxes_swift, sizeof modules_SwiftUI_Boxes_swift},
     {"modules/SwiftUI/Bridge.swift", modules_SwiftUI_Bridge_swift, sizeof modules_SwiftUI_Bridge_swift},
     {"modules/SwiftUI/Carrying.swift", modules_SwiftUI_Carrying_swift, sizeof modules_SwiftUI_Carrying_swift},
+    {"modules/SwiftUI/Choosing.swift", modules_SwiftUI_Choosing_swift, sizeof modules_SwiftUI_Choosing_swift},
+    {"modules/SwiftUI/Columns.swift", modules_SwiftUI_Columns_swift, sizeof modules_SwiftUI_Columns_swift},
     {"modules/SwiftUI/Controls.swift", modules_SwiftUI_Controls_swift, sizeof modules_SwiftUI_Controls_swift},
     {"modules/SwiftUI/Doing.swift", modules_SwiftUI_Doing_swift, sizeof modules_SwiftUI_Doing_swift},
     {"modules/SwiftUI/Dragging.swift", modules_SwiftUI_Dragging_swift, sizeof modules_SwiftUI_Dragging_swift},
@@ -2384,6 +2399,7 @@ static const struct {
     {"modules/XCTest/Assertions.swift", modules_XCTest_Assertions_swift, sizeof modules_XCTest_Assertions_swift},
     {"modules/XCTest/Issues.swift", modules_XCTest_Issues_swift, sizeof modules_XCTest_Issues_swift},
     {"modules/XCTest/Measuring.swift", modules_XCTest_Measuring_swift, sizeof modules_XCTest_Measuring_swift},
+    {"modules/XCTest/Suites.swift", modules_XCTest_Suites_swift, sizeof modules_XCTest_Suites_swift},
     {"modules/XCTest/Waiting.swift", modules_XCTest_Waiting_swift, sizeof modules_XCTest_Waiting_swift},
     {"modules/XCTest/XCTest.swift", modules_XCTest_XCTest_swift, sizeof modules_XCTest_XCTest_swift},
     {"modules/XCUIAutomation/Application.swift", modules_XCUIAutomation_Application_swift, sizeof modules_XCUIAutomation_Application_swift},

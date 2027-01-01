@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Questions to Apple's simulator; HOWTO.md says how.
+
+  ask new <branch>-<name> [--uikit|--func|--app] [--ask] [--tests] [--uitests]
+  ask try <name> [--ios <our command>] [--keep]     with the worktree that you are in
+  ask compare <name> [--all]
+  ask list [word]
+  ask check <name>                                  whether it's complete, without running it
+"""
+import json, os, re, shutil, subprocess, sys, tempfile, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+from project import Question, Wrong, generate, read, write
+
+Q = os.environ.get("ASK_QUESTIONS") or (os.path.dirname(HERE) if os.path.basename(HERE) == ".tools" else os.getcwd())
+
+
+def place(name):
+    folder = os.path.normpath(name) if os.sep in name else os.path.join(Q, name)
+    if not os.path.isdir(folder):
+        sys.exit("there is no question " + folder)
+    return os.path.abspath(folder)
+
+
+def new(args):
+    names, flags = [a for a in args if not a.startswith("-")], {a for a in args if a.startswith("-")}
+    if len(names) != 1 or flags - {"--uikit", "--func", "--app", "--ask", "--tests", "--uitests"}:
+        sys.exit(__doc__)
+    folder = os.path.join(Q, names[0])
+    if os.path.exists(folder):
+        sys.exit("there is one already: " + folder)
+    os.makedirs(folder)
+    kind = next((k for k in ("uikit", "func", "app") if "--" + k in flags), "view")
+    shutil.copyfile(os.path.join(HERE, "template", kind + ".swift"), os.path.join(folder, "Question.swift"))
+    for f, name in (("--ask", "Ask"), ("--tests", "Tests"), ("--uitests", "UITests")):
+        if f in flags:
+            shutil.copyfile(os.path.join(HERE, "template", name + ".swift"), os.path.join(folder, name + ".swift"))
+    print(folder)
+
+
+def ours(args):
+    """The same question with our own build."""
+    names, binary = [], None
+    it = iter(args)
+    for a in it:
+        if a == "--ios":
+            binary = next(it)
+        elif not a.startswith("-"):
+            names.append(a)
+    if not binary:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+        binary = os.path.join(top, "packages/ios/kova-out/release/ios")
+    if not os.access(binary, os.X_OK):
+        sys.exit("no build of ours at %s: build it, or say --ios <file>" % binary)
+    bad = 0
+    for name in names:
+        q = Question(place(name))
+        temp = tempfile.mkdtemp(prefix="ask-")
+        out = os.path.join(temp, "out", q.name)
+        os.makedirs(out)
+        env = dict(os.environ, BLINKRUN_NETWORK="off", TEST_RUNNER_ASK_OUT=os.path.join(temp, "out"))
+        filters = []
+        if q.project:
+            root = os.path.join(q.project, os.path.dirname(q.settings["project"]))
+            filters = [x.strip().split("/", 1)[1] for x in q.settings.get("only", "").split(",") if "/" in x]
+        else:
+            root = os.path.join(temp, "project")
+            generate([q], root, alone=True)
+        result = os.path.join(temp, "result")
+        limit = int(max([float(s.get("limit", 60)) for _, s in q.cases] or [60]) + 30)
+        try:
+            r = subprocess.run([os.path.abspath(binary), "test", root] + filters + ["--offline", "-j", "4", "--timeout", str(limit), "--output", result], env=env, cwd=temp,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+            said, code = r.stdout.decode(errors="replace"), r.returncode
+        except subprocess.TimeoutExpired as e:
+            said, code = (e.stdout or b"").decode(errors="replace") + "\nstopped after 600 s", 1
+        said = said.replace(root + "/" + q.module + "/App/", "").replace(temp, "…")
+        write(os.path.join(out, "log.txt"), said)
+        if code and not os.path.exists(os.path.join(result, "results.json")):
+            write(os.path.join(out, "failed.txt"), said)
+        missing = lacks(q, out)
+        to = os.path.join(q.folder, "ours")
+        shutil.rmtree(to, ignore_errors=True)
+        shutil.copytree(out, to)
+        print("%s: %s, exit code %d%s" % (q.name, "left " + " ".join(sorted(os.listdir(to))), code, "; nothing came of " + ", ".join(missing) if missing else ""))
+        if code:
+            print(said[-3000:])
+            bad = 1
+        if "--keep" in args:
+            print("kept: " + temp)
+        else:
+            shutil.rmtree(temp, ignore_errors=True)
+    return bad
+
+
+def lacks(q, out):
+    """The cases that left nothing."""
+    files = [f for f in os.listdir(out) if not f.endswith(".log")]
+    return [c for c, _ in q.cases if not any(f.startswith((c + ".", c + "-")) for f in files)]
+
+
+def state(folder):
+    def at(f):
+        p = os.path.join(folder, f)
+        return os.path.getmtime(p) if os.path.exists(p) else None
+    ready, sent, answer = at("ready"), at(".sent"), at("answer")
+    if ready and not (answer and answer >= ready):
+        return "ready" + (", on its way" if sent and sent >= ready else "")
+    if answer:
+        return "failed" if at("answer/failed.txt") else "answered"
+    return "being written"
+
+
+def listed(args):
+    for f in sorted(os.listdir(Q)):
+        folder = os.path.join(Q, f)
+        if f.startswith(".") or not os.path.isdir(folder) or not any(os.path.exists(os.path.join(folder, x)) for x in ("Question.swift", "Project")):
+            continue
+        try:
+            q = Question(folder)
+            about, cases = q.about, [c for c, _ in q.cases]
+        except (Wrong, ValueError) as e:
+            about, cases = "not a question yet: %s" % e, []
+        line = "%-34s %-20s %s%s" % (f, state(folder), about, " [%s]" % ", ".join(cases) if len(cases) > 1 else "")
+        if all(w.lower() in line.lower() for w in args):
+            print(line[:400])
+
+
+def main():
+    command, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("help", [])
+    try:
+        if command == "new":
+            new(args)
+        elif command == "try":
+            sys.exit(ours(args))
+        elif command == "check":
+            for a in args:
+                q = Question(place(a))
+                print("%s: %s, cases %s" % (q.name, q.kind, ", ".join(c for c, _ in q.cases)))
+        elif command == "compare":
+            from compare import compare
+            sys.exit(1 if sum(compare(place(a), 10**9 if "--all" in args else 60) for a in args if not a.startswith("-")) else 0)
+        elif command == "list":
+            listed(args)
+        else:
+            print(__doc__.strip())
+    except (Wrong, ValueError) as e:
+        sys.exit("not a question yet: %s" % e)
+
+
+if __name__ == "__main__":
+    main()

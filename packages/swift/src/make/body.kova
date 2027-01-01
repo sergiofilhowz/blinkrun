@@ -77,6 +77,7 @@ fn (m: mut Maker)->make_code(id: u32) {
         Ik.Convert => m->make_convert(id, key)
         Ik.ConvertValue => m->make_convert_value(id, key)
         Ik.Cast => m->make_cast(id, key)
+        Ik.Has => m->make_has(id, key)
         Ik.Initial => m->make_initial(id, key)
         Ik.End => m->make_end(id, key)
         Ik.EndAt, Ik.CopyAt => m->make_walk(id, key)
@@ -121,6 +122,7 @@ pub fn (m: mut Maker)->name_of(id: u32) String {
         Ik.CopyAt => what = "copy"
         Ik.Initial => what = "first value"
         Ik.Cast => what = "cast"
+        Ik.Has => what = "has it"
         Ik.Message => what = "by name"
         Ik.Convert, Ik.ConvertValue => what = "convert"
         Ik.Main => what = "main"
@@ -1867,6 +1869,27 @@ fn (m: mut Maker)->make_cast(id: u32, key: Key) {
     m->give(v, out)
 }
 
+// Whether a type has what a protocol asks for, by itself and not from an extension of one.
+fn (m: mut Maker)->make_has(id: u32, key: Key) {
+    m->push_frame(0, lang::NO_GENERICS, m->empty_pack(), 0)
+    m.frames[0].inst = id
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, m.ids.truth)
+    m->entry(list)
+    m->give(
+        Val.words(m.ids.truth, [m.c->number(i64(u32(m->has(key.decl, key.pack, key.type))))]),
+        out,
+    )
+}
+
+pub fn (m: mut Maker)->has(decl: u32, pack: u32, type: u32) bool {
+    let found: Found = m->find_witness(decl, pack, type)
+    if found.decl == 0 {
+        return false
+    }
+    return m.w.decl(m.w.subject(m.w.holder(found.decl))).kind != lang::Dk.Protocol
+}
+
 // ---- variables outside of bodies ----
 
 fn (m: mut Maker)->make_initial(id: u32, key: Key) {
@@ -2171,6 +2194,11 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             return m->instance(key)
         }
         Qk.Cast => return m->instance(Key.for_type(Ik.Cast, type, q.type))
+        Qk.Has => {
+            var key: Key = Key.of(Ik.Has, q.decl, q.pack)
+            key.type = type
+            return m->instance(key)
+        }
         Qk.Open => {
             var key: Key = Key.of(Ik.Open, q.decl, q.pack)
             key.type = type
