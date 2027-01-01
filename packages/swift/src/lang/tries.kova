@@ -84,7 +84,7 @@ fn (w: mut Program)->check_tries() {
         }
         // The variables of a program's first file are everyone's, and looked at by themselves.
         for one in w.p.tree.items(w.node(way.node).a).clone() {
-            if w.node(one).kind != Nk.Var {
+            if w.node(one).kind != Nk.Var || w.names_nothing(one) {
                 w->look(one, mut f)
             }
         }

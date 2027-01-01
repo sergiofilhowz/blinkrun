@@ -1317,6 +1317,17 @@ fn (m: mut Maker)->matches(
             return true
         }
     }
+    if x.has_repeat(m.w.types, a) {
+        // `(repeat each T)`: as many as there are, once the pack is known
+        var known = true
+        for i in 0..<math::min(m.w.generics[usize(g)].all.len(), args.len()) {
+            known = known && (args[i] != 0 || !m.w.mentions_param(a, m.w.generics[usize(g)].all[i]))
+        }
+        if known {
+            let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+            return m->type_with(a, g, pack, self) == b
+        }
+    }
     if x.kind == lang::Kd.Dynamic {
         return b == self
     }

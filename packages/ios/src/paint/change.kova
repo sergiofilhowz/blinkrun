@@ -690,7 +690,7 @@ pub fn (e: mut Easel)->paint_next(
     for i in 0..<plan.ops.len() {
         if plan.ops[i].code == 20 {
             plan->open(i)
-            try e.fonts->add(mut plan.r)
+            try e.fonts->add(mut plan.r, io)
             try plan.check(i)
         }
     }

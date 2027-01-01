@@ -108,16 +108,17 @@ They are written by scripts from public data in `.suites` and are not edited by 
     python3 -I tools/unicode_tables.py ../../.suites/ucd16 src/unicode
     python3 -I tools/cldr_tables.py ../../.suites/cldr47 src
     python3 -I tools/zone_table.py /usr/share/zoneinfo/tzdata.zi data/zones.bin
-    kova run --release cmd/trees -- <ICU's dictionaries> <TeX's patterns> data/trees.bin
+    kova run --release cmd/trees -- <ICU's dictionaries> <TeX's patterns> cmd/trees/measured.txt data/trees.bin
     python3 tools/locale_table.py <icu4c-78.3-data.zip, unpacked>/data <CLDR's common/supplemental/likelySubtags.xml> data/locales.bin
 
 `data/zones.bin` has every zone and link of the tz database 2026f, which is in the public domain, with all changes and the rule that goes on: 57 KB, where
 the machine's files are 3 MB. A zone is found by halves and only that one is unpacked. `tools/against/zones.sh` compares every change of each with what
 `zdump` says of the machine's.
 
-`data/trees.bin` has the 179,033 words of ICU's dictionaries of Thai, Lao, Khmer and Burmese, and the 123,000 patterns by which TeX cuts
-words of 18 languages: 480 KB, where plain tables took 2 MB (`src/trees`). A language's tree is unpacked when a text asks for it the first
-time, in less than 1 ms for Italian, some 10 for English, 50 for Thai and 210 for Khmer, which then takes 586 KB of memory.
+`data/trees.bin` has the 179,033 words of ICU's dictionaries of Thai, Lao, Khmer and Burmese, and the patterns by which TeX cuts
+words of 18 languages, as they were when Apple took them: 448 KB, where plain tables took 2 MB (`src/trees`). Of 20,100 usual words that an iPhone was asked
+for, 209 were cut otherwise and are in `cmd/trees/measured.txt`. A language's tree is unpacked when a text asks for it the first
+time, in less than 1 ms for Italian, some 10 for English, 30 for German, 50 for Thai and 210 for Khmer, which then takes 586 KB of memory.
 
 `data/locales.bin` has what CLDR 48 says in its 246 languages and 909 places, for the Foundation of `ios/lib`: 3,069 KB, of which the names of languages are
 659 KB, those of time zones 538, money 497, units 474, countries 345, numbers and dates 184, lengths of time 126, other calendars 125, numbers in words 50, intervals 48
