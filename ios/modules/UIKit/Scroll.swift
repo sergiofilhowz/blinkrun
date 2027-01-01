@@ -46,7 +46,8 @@ extension UIScrollViewDelegate {
     open var contentOffset: CGPoint {
         get { bounds.origin }
         set {
-            let old = bounds.origin
+            // No zero is less than nothing.
+            let old = bounds.origin, newValue = CGPoint(x: newValue.x + 0, y: newValue.y + 0)
             bounds.origin = newValue
             changed(\UIScrollView.contentOffset, from: old, to: newValue)
             if newValue != old { bar?.scrolled(self); bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }

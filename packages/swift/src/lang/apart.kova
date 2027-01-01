@@ -193,7 +193,7 @@ fn add_scores(a: u64, b: u64) u64 {
 fn (w: mut Program)->search_apart() ?bool {
     var open: usize = 0
     for c in w.s.cons {
-        if !c.done && c.kind == Ck.Pick {
+        if !c.done && (c.kind == Ck.Pick || c.kind == Ck.Operator) {
             open += 1
         }
     }

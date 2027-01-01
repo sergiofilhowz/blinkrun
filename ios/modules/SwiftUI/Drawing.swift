@@ -294,6 +294,11 @@ extension Around {
     }
 }
 extension CGPoint {
+    /// Where it is once it is turned, as the one who looks sees it.
+    func after(_ t: CATransform3D) -> CGPoint {
+        let w = x * t.m14 + y * t.m24 + t.m44, k = abs(w) < 0.0001 ? 1 : 1 / w
+        return CGPoint(x: (x * t.m11 + y * t.m21 + t.m41) * k, y: (x * t.m12 + y * t.m22 + t.m42) * k)
+    }
     /// Where it was before it was turned. Nothing: the plane is seen from its edge, or nothing is left of it.
     func before(_ t: CATransform3D) -> CGPoint? {
         // x and y of the plane, out of the two lines that say where they are seen.
@@ -354,10 +359,9 @@ extension Marked {
         default: if let effect { seen(effect, pen) } else { own.write(pen) }
         }
     }
-    func beforeTurning(_ p: CGPoint) -> CGPoint? {
-        guard let t = turning.map(CATransform3DMakeAffineTransform) ?? solid.map(mirrored) ?? effect.flatMap(seenTurning) else { return p }
-        return p.before(t)
-    }
+    func beforeTurning(_ p: CGPoint) -> CGPoint? { asTurned.map { p.before($0) } ?? p }
+    /// How what is in it is turned, on the plane or in space.
+    var asTurned: CATransform3D? { turning.map(CATransform3DMakeAffineTransform) ?? solid.map(mirrored) ?? effect.flatMap(seenTurning) }
     private func seenTurning(_ e: any VisualEffect) -> CATransform3D? {
         guard let c = e as? any Affecting else { return nil }
         let v = c.affects.values, own = seenTurning(c.inner)

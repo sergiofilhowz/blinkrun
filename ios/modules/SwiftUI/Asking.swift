@@ -120,13 +120,15 @@ extension Marked {
     func high(_ h: CGFloat) -> CGRect { seen(whole(CGRect(x: frame.minX, y: frame.midY - max(h, frame.height) / 2, width: frame.width, height: max(h, frame.height)))) }
     /// Around what was turned, or made larger, there is a box that stands straight.
     func turnedToo(_ all: [NSObject]) -> [NSObject] {
-        guard let t = turning else { return all }
+        guard let t = asTurned else { return all }
         let by = seen(CGRect.zero).origin
         func turn(_ o: NSObject) {
             guard let v = o as? Voiced else { return }
             v.more = v.more ?? AskedPart()
             let r = v.more!.frame ?? v.accessibilityFrame
-            v.more!.frame = seen(r.offsetBy(dx: -by.x, dy: -by.y).applying(t))
+            let at = r.offsetBy(dx: -by.x, dy: -by.y), corners = [CGPoint(x: at.minX, y: at.minY), CGPoint(x: at.maxX, y: at.minY), CGPoint(x: at.minX, y: at.maxY), CGPoint(x: at.maxX, y: at.maxY)].map { $0.after(t) }
+            let left = corners.map(\.x).min()!, top = corners.map(\.y).min()!
+            v.more!.frame = seen(CGRect(x: left, y: top, width: corners.map(\.x).max()! - left, height: corners.map(\.y).max()! - top))
             (v.more!.inside ?? v.accessibilityElements as? [NSObject] ?? []).forEach(turn)
         }
         all.forEach(turn)
