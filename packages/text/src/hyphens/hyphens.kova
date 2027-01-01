@@ -75,7 +75,47 @@ fn find(all: []u8, starts: []u32, key: []u8) ?usize {
     return null
 }
 
-fn cuts_with(word: []u16, all: []u8, starts: []u32, longest: usize) List<usize> {
+// Whether the unit at `at` is one of a word's. A point or an apostrophe is, between two letters;
+// what else is no letter is between two words.
+fn inside(text: []u16, at: usize) bool {
+    let c: u32 = u32(text[at])
+    if c < 0x80 && c != 0x2E && c != 0x27 && c != 0x3A {
+        return c == 0x5F || is_digit(u8(c)) || unicode::is_letter(c)
+    }
+    if c < 0x80 || c == 0x2019 || c == 0xB7 {
+        return (
+            at > 0 && at + 1 < text.len() && is_lettered(text, at - 1) && is_lettered(text, at + 1)
+        )
+    }
+    return c == 0xAD || is_lettered(text, at)
+}
+
+fn is_lettered(text: []u16, at: usize) bool {
+    var i: usize = at
+    if (text[i] & 0xFC00) == 0xDC00 && i > 0 {
+        i -= 1
+    }
+    let c: u32 = utf16::code_point_at(text, i)
+    return unicode::is_letter(c) || unicode::is_mark(c) || unicode::is_digit(c)
+}
+
+fn cuts_with(text: []u16, all: []u8, starts: []u32, longest: usize) List<usize> {
+    var out = List<usize>.new()
+    var from: usize = 0
+    for from < text.len() {
+        var to: usize = from
+        for to < text.len() && inside(text, to) {
+            to += 1
+        }
+        for cut in cuts_of_one(text[from..<to], all, starts, longest) {
+            out->push(from + cut)
+        }
+        from = to + 1
+    }
+    return out
+}
+
+fn cuts_of_one(word: []u16, all: []u8, starts: []u32, longest: usize) List<usize> {
     var out = List<usize>.new()
     // The word between two edges, and which of its units each letter is.
     var text: String = ".".clone()
@@ -88,11 +128,9 @@ fn cuts_with(word: []u16, all: []u8, starts: []u32, longest: usize) List<usize> 
         begins->push(text.len())
         i += 1 + usize(c > 0xFFFF)
         c = unicode::simple_lower(c)
-        // A digit would be taken for one of a pattern, and a hyphen is the edge of two words.
+        // A digit would be taken for one of a pattern.
         if c < 0x80 && is_digit(u8(c)) {
             c = u32('#')
-        } else if c == 0x2D {
-            c = u32('.')
         }
         utf16::push_text(mut text, c)
     }
