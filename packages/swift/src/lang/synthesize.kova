@@ -203,7 +203,7 @@ fn (w: mut Program)->declare_entry(decl: u32, holder: u32) {
         return
     }
     let made: u32 = w.p.tree.item(w.node(w.p.tree.item(read, 0)).a, 0)
-    w.p.tree.nodes[usize(d.node)].c = w.node(made).c
+    w.p.tree->set_c(d.node, w.node(made).c)
 
     let kept: u32 = w.nested.get(pair(holder, w.p.atoms->intern(key.bytes()))) ?? 0
     let first: u32 = w->member_named(kept, W_DEFAULT_VALUE)
@@ -212,7 +212,7 @@ fn (w: mut Program)->declare_entry(decl: u32, holder: u32) {
     if value != 0 {
         let getter: Node = w.node(w.p.tree.item(w.node(w.decl(first).node).c, 0))
         let block: u32 = w.p->body(w.field(getter.c, AC_BODY))
-        w.p.tree.nodes[usize(block)].a = w.p.tree->list([value])
+        w.p.tree->set_a(block, w.p.tree->list([value]))
     }
 }
 

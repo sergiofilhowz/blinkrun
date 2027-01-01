@@ -399,6 +399,11 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         make_stub: 0,
         tells: false,
     }
+    m.insts->reserve(1 << 18)
+    m.entries->reserve(1 << 18)
+    m.layouts->reserve(1 << 18)
+    m.fields->reserve(1 << 19)
+    m.lists->reserve(1 << 20)
     m.lists->push(0)
     m.ids.int = m->core(lang::W_BIG_INT)
     m.ids.truth = m->core(lang::W_BIG_BOOL)

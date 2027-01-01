@@ -647,7 +647,7 @@ fn (p: mut Parser)->collection() u32 {
     for !p.is(Tk.RightBracket) && !p.is(Tk.End) {
         let one: u32 = p->expression()
         if p.tree.at(one).kind == Nk.Marked && p.tree.at(one).a == W_REPEAT {
-            p.tree.nodes[usize(one)].c = 2
+            p.tree->set_c(one, 2)
         }
         out->push(one)
         if out.len() == 1 && p.word(W_OF) && p.failure == null {
@@ -903,7 +903,7 @@ fn (p: mut Parser)->closure() u32 {
         p->want_word(W_IN)
     }
     let inside: u32 = p.last_end
-    let first: usize = p.tree.nodes.len()
+    let first: usize = p.tree.len()
     let block: u32 = p->block_items(p.tok.at)
     p->project_all(parameters, block, inside, first)
     p.plain = plain
@@ -940,10 +940,10 @@ fn (p: mut Parser)->project_all(parameters: u32, block: u32, place: u32, first: 
     if parameters == 0 || p.failure != null {
         return
     }
-    let single: bool = p.tree.count(p.tree.nodes[usize(block)].a) == 1
+    let single: bool = p.tree.count(p.tree.at(block).a) == 1
     var out = List<u32>.new()
     for i in 0..<p.tree.count(parameters) {
-        let given: Node = p.tree.nodes[usize(p.tree.item(parameters, i))]
+        let given: Node = p.tree.at(p.tree.item(parameters, i))
         var atom: u32 = given.b
         if atom == 0 {
             atom = given.a
@@ -962,16 +962,16 @@ fn (p: mut Parser)->project_all(parameters: u32, block: u32, place: u32, first: 
     if out.len() == 0 {
         return
     }
-    out->append(p.tree.items(p.tree.nodes[usize(block)].a))
+    out->append(p.tree.items(p.tree.at(block).a))
     let all: u32 = p.tree->list(out)
-    p.tree.nodes[usize(block)].a = all
+    p.tree->set_a(block, all)
 }
 
 // Whether something of that name is made among the nodes from `first` on: a variable, a parameter,
 // or what a closure holds.
 fn (p: Parser).names_again(name: u32, first: usize) bool {
-    for i in first..<p.tree.nodes.len() {
-        let n: Node = p.tree.nodes[i]
+    for i in first..<p.tree.len() {
+        let n: Node = p.tree.at(u32(i))
         match n.kind {
             Nk.PatternName, Nk.Parameter, Nk.Capture, Nk.Function => {
                 if n.a == name || n.b == name {
@@ -985,20 +985,16 @@ fn (p: Parser).names_again(name: u32, first: usize) bool {
 }
 
 fn (p: mut Parser)->put_projected(plain: u32, atom: u32, first: usize) {
-    for i in first..<p.tree.nodes.len() {
-        let n: Node = p.tree.nodes[i]
+    for i in first..<p.tree.len() {
+        let n: Node = p.tree.at(u32(i))
         if n.kind == Nk.Name && n.a == plain {
             let base: u32 = p.tree->push(
                 Node{ kind: Nk.Dollar, at: n.at, end: n.end, a: atom, b: 0, c: 0 },
             )
-            p.tree.nodes[i] = Node{
-                kind: Nk.Member,
-                at: n.at,
-                end: n.end,
-                a: base,
-                b: W_WRAPPED_VALUE,
-                c: 0,
-            }
+            p.tree->put(
+                u32(i),
+                Node{ kind: Nk.Member, at: n.at, end: n.end, a: base, b: W_WRAPPED_VALUE, c: 0 },
+            )
         }
     }
 }
@@ -1011,24 +1007,21 @@ fn (p: mut Parser)->project(name: String, atom: u32, place: u32) u32 {
     let range: [2]u32 = p->add(
         "var `${name[1..]}`: X { get { ${name}.wrappedValue } set { ${name}.wrappedValue = newValue } }",
     )
-    let from: usize = p.tree.nodes.len()
+    let from: usize = p.tree.len()
     let made: u32 = p->file_at(range[0], range[1])
     p.tok = tok
     p.at = at
     p.limit = limit
     p.last_end = last
     // It stands right behind the `in`: what a closure holds is known by where things are written.
-    for i in from..<p.tree.nodes.len() {
-        p.tree.nodes[i].at = place
-        p.tree.nodes[i].end = place
-    }
-    let statement: u32 = p.tree.item(p.tree.nodes[usize(made)].a, 0)
-    let bind: u32 = p.tree.item(p.tree.nodes[usize(statement)].a, 0)
-    let pattern: u32 = p.tree.nodes[usize(bind)].a
+    p.tree->move_all(from, place)
+    let statement: u32 = p.tree.item(p.tree.at(made).a, 0)
+    let bind: u32 = p.tree.item(p.tree.at(statement).a, 0)
+    let pattern: u32 = p.tree.at(bind).a
     let base: u32 = p->node(Nk.Dollar, place, atom, 0, 0)
     let value: u32 = p->node(Nk.Member, place, base, W_WRAPPED_VALUE, 0)
     let type: u32 = p->node(Nk.TypeOf, place, value, 0, 0)
-    p.tree.nodes[usize(pattern)].b = type
+    p.tree->set_b(pattern, type)
     return statement
 }
 

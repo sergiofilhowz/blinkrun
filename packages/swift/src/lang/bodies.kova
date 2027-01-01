@@ -1654,7 +1654,7 @@ fn (w: Program).optionals_in(pattern: u32) u32 {
 // The name that `if let x` reads was given a node of its own: what was found of it is told of
 // `node`.
 fn (w: mut Program)->keep_name(node: u32) {
-    let last: u32 = u32(w.p.tree.nodes.len()) - 1
+    let last: u32 = u32(w.p.tree.len()) - 1
     for i in 0..<w.log.len() {
         if w.log[i].node == last {
             w.log[i].node = node
@@ -1718,13 +1718,10 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
             }
             text->append(" }")
             let range: [2]u32 = w.p->add(text)
-            let from: usize = w.p.tree.nodes.len()
+            let from: usize = w.p.tree.len()
             let block: u32 = w.p->file_at(range[0], range[1])
             // It stands right behind the variable: what a function inside holds goes by that.
-            for k in from..<w.p.tree.nodes.len() {
-                w.p.tree.nodes[k].at = name.end
-                w.p.tree.nodes[k].end = name.end
-            }
+            w.p.tree->move_all(from, name.end)
             let read: Node = w.node(w.p.tree.item(w.node(block).a, 0))
             let shown: u32 = w.p.tree.item(read.a, 0)
             var atom: u32 = name.a
@@ -1736,13 +1733,13 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
             let type_node: u32 = w->like(name, Nk.TypeOf, value_read, 0)
             let inner: u32 = w->like(name, Nk.PatternName, atom, 0)
             let typed: u32 = w->like(name, Nk.PatternTyped, inner, type_node)
-            w.p.tree.nodes[usize(shown)].a = typed
+            w.p.tree->set_a(shown, typed)
             binds->push(shown)
         }
     }
     let all: u32 = w.p.tree->list(binds)
-    w.p.tree.nodes[usize(node)].a = all
-    w.p.tree.nodes[usize(node)].b = 0
+    w.p.tree->set_a(node, all)
+    w.p.tree->set_b(node, 0)
 }
 
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
@@ -2359,7 +2356,7 @@ fn (w: mut Program)->begin_body(decl: u32) {
 
 // Writes what was found where the nodes are.
 fn (w: mut Program)->end_body() {
-    w.facts->reach(w.p.tree.nodes.len())
+    w.facts->reach(w.p.tree.len())
     if w.sunk != 0 {
         // What goes through it now would go as deep.
         w.log->clear()
@@ -2575,14 +2572,14 @@ pub fn (w: mut Program)->self_scope(decl: u32) u32 {
 fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32) {
     var block: u32 = body
     if w.node(body).kind == Nk.Body {
-        let from: usize = w.p.tree.nodes.len()
+        let from: usize = w.p.tree.len()
         block = w.p->body(body)
         if w.p.failure != null {
             w->say_failure()
             return
         }
         if !w.modules[usize(w.module_of(w.s.ctx))].library {
-            w->check_blocks(from, w.p.tree.nodes.len())
+            w->check_blocks(from, w.p.tree.len())
         }
     }
     w->wrap_given(w.given, block, result != T_VOID && builder == 0)
@@ -2665,7 +2662,7 @@ fn (w: mut Program)->wrap_given(params: u32, block: u32, gives: bool) {
         items[0] = w->like(w.node(items[0]), Nk.Return, items[0], 0)
     }
     out->append(own items)
-    w.p.tree.nodes[usize(block)].a = w.p.tree->list(out)
+    w.p.tree->set_a(block, w.p.tree->list(out))
 }
 
 fn (w: Program).has_return(list: u32) bool {
