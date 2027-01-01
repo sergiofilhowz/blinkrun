@@ -1,0 +1,1 @@
+BConditions/outside(): an issue of a thread that belongs to no test is there twice in Xcode's results, and once in ours

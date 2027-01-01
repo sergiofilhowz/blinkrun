@@ -39,8 +39,6 @@ open class NotificationCenter: NSObject, @unchecked Sendable {
         fileprivate weak var owner: AnyObject?
         fileprivate let any: Bool, owned: Bool
         fileprivate var gone = false
-        /// Who wants a message hears it as it was posted, if it was one.
-        fileprivate var heard: ((Notification, Any) -> Void)?
         fileprivate init(_ name: NSNotification.Name?, _ object: Any?, _ owner: AnyObject?, _ order: Int, _ told: @escaping (Notification) -> Void) {
             // Numbers are the same object there where they are as much.
             let real = object.map { Swift.type(of: $0) is AnyClass && !($0 is NSNumber) } ?? false
@@ -59,9 +57,7 @@ open class NotificationCenter: NSObject, @unchecked Sendable {
         if let name { named[name, default: []].append(o) } else { all.append(o) }
         return o
     }
-    open func post(_ n: Notification) { tell(n, nil) }
-    func hear(_ name: NSNotification.Name, _ object: Any?, _ told: @escaping (Notification) -> Void, _ heard: @escaping (Notification, Any) -> Void) -> Observer { let o = observe(name, object, told); o.heard = heard; return o }
-    func tell(_ n: Notification, _ message: Any?) {
+    open func post(_ n: Notification) {
         var who = named[n.name] ?? []
         if !all.isEmpty { who = (who + all).sorted { $0.order < $1.order } }
         if who.isEmpty { return }
@@ -70,7 +66,7 @@ open class NotificationCenter: NSObject, @unchecked Sendable {
             if o.gone { continue }
             if o.owned && o.owner == nil || !o.any && o.object == nil && o.value == nil { stale = true; continue }
             if !o.any { guard let from = n.object, o.value.map({ same($0, from) }) ?? (o.object === from as AnyObject) else { continue } }
-            if let message, let heard = o.heard { heard(n, message) } else { o.told(n) }
+            o.told(n)
         }
         if stale { sweep(n.name) }
     }

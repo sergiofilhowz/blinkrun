@@ -15,6 +15,7 @@
     func look(_ host: Host) {}
     /// Whether it is an action of the app's: of several, what was said first of a view is done first, and what is inside before what is around it.
     var acts: Bool { false }
+    var isShown: Bool { false }
     /// The screen that it is on goes.
     func leaves() {}
     /// What it says as it goes: after all who came.
@@ -135,6 +136,7 @@ final class KeptNode<Content: View>: Node {
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     var acts: Bool { doing?.acts == true }
+    var isShown: Bool { doing?.isShown == true }
     var tells: Bool { name == "onChange" }
     override func ended() { doing?.ended() }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
@@ -145,8 +147,8 @@ final class KeptNode<Content: View>: Node {
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
-@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var tells: Bool { get } }
-extension Settling { var acts: Bool { false }; var tells: Bool { false } }
+@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
+extension Settling { var acts: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -326,6 +328,7 @@ final class Appears: Doing {
     override var acts: Bool { true }
     let come: (() -> Void)?, go: (() -> Void)?
     private var shown = false
+    override var isShown: Bool { shown }
     nonisolated init(_ come: (() -> Void)?, _ go: (() -> Void)?) { (self.come, self.go) = (come, go) }
     override func began(after old: Doing?) { if let old = old as? Appears { shown = old.shown } }
     override func settle(_ h: Host) { if let node, h.appears(node) != shown { shown.toggle(); if shown { come?() } else if let go { if h.goesLast(node) { h.parts(go) } else { go() } } } }
@@ -335,6 +338,7 @@ final class Working: Doing {
     override var acts: Bool { true }
     let same: (Working) -> Bool, start: () -> Task<Void, Never>, id: Any?
     private var task: Task<Void, Never>?, shown = false
+    override var isShown: Bool { shown }
     nonisolated init(id: Any?, same: @escaping (Working) -> Bool, _ start: @escaping () -> Task<Void, Never>) { (self.id, self.same, self.start) = (id, same, start) }
     private var restart = false
     override func began(after old: Doing?) { guard let old = old as? Working else { return }; (task, shown) = (old.task, old.shown); restart = old.restart || shown && !same(old) }

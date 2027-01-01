@@ -43,15 +43,15 @@ public func _XCTException(_ m: String, _ name: String) { Going.breaks(m, name) }
 public func XCTFail(_ m: String = "", file: StaticString = #filePath, line: UInt = #line) { Going.fail("failed" + (m.isEmpty ? "" : " - \(m)"), "\(file)", line) }
 
 /// One assertion: `wrong` says what is wrong, or nil.
-private func check(_ name: String, _ m: () -> String, _ file: StaticString, _ line: UInt, _ wrong: () throws -> String?) {
+private func check(_ name: String, _ m: () -> String, _ file: StaticString, _ line: UInt, _ thrown: XCTIssue.IssueType = .uncaughtException, _ wrong: () throws -> String?) {
     let said: String
-    var name = name
+    var name = name, type = XCTIssue.IssueType.assertionFailure
     do { guard let w = try wrong() else { return }; said = w } catch {
-        said = ": threw error \"\(error)\""
+        (said, type) = (": threw error \"\(error)\"", thrown)
         if name.hasSuffix("WithAccuracy") { name.removeLast("WithAccuracy".count) }
     }
     let more = m()
-    Going.fail("\(name) failed\(said.isEmpty ? "" : said.hasPrefix(":") ? said : ": \(said)")\(more.isEmpty ? "" : " - \(more)")", "\(file)", line)
+    Going.fail("\(name) failed\(said.isEmpty ? "" : said.hasPrefix(":") ? said : ": \(said)")\(more.isEmpty ? "" : " - \(more)")", "\(file)", line, type)
 }
 
 public func XCTAssert(_ e: @autoclosure () throws -> Bool, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertTrue", m, file, line) { try e() ? nil : "" } }
@@ -62,7 +62,8 @@ public func XCTAssertNotNil(_ e: @autoclosure () throws -> Any?, _ m: @autoclosu
 public func XCTUnwrap<T>(_ e: @autoclosure () throws -> T?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) throws -> T {
     let more = { let m = m(); return m.isEmpty ? "" : " - \(m)" }
     do { if let v = try e() { return v } } catch {
-        Going.fail("XCTUnwrap failed: threw error \"\(error)\"" + more(), "\(file)", line)
+        Going.fail("XCTUnwrap failed: threw error \"\(error)\"" + more(), "\(file)", line, .uncaughtException)
+        Going.now?.again = ("\(error)", "\(file):\(line):0")
         throw error
     }
     Going.fail("XCTUnwrap failed: expected non-nil value of type \"\(T.self)\"" + more(), "\(file)", line)
@@ -76,8 +77,9 @@ private func near<T: Numeric>(_ x: T, _ y: T, _ d: T) -> Bool where T: Comparabl
 public func XCTAssertEqual<T: FloatingPoint>(_ a: @autoclosure () throws -> T, _ b: @autoclosure () throws -> T, accuracy: T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertEqualWithAccuracy", m, file, line) { let (x, y) = (try a(), try b()); return near(x, y, accuracy) ? nil : "(\"\(x)\") is not equal to (\"\(y)\") +/- (\"\(accuracy)\")" } }
 @_disfavoredOverload public func XCTAssertEqual<T: Numeric & Comparable>(_ a: @autoclosure () throws -> T, _ b: @autoclosure () throws -> T, accuracy: T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertEqualWithAccuracy", m, file, line) { let (x, y) = (try a(), try b()); return near(x, y, accuracy) ? nil : "(\"\(x)\") is not equal to (\"\(y)\") +/- (\"\(accuracy)\")" } }
 public func XCTAssertNotEqual<T: FloatingPoint>(_ a: @autoclosure () throws -> T, _ b: @autoclosure () throws -> T, accuracy: T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNotEqualWithAccuracy", m, file, line) { let (x, y) = (try a(), try b()); return near(x, y, accuracy) ? "(\"\(x)\") is equal to (\"\(y)\") +/- (\"\(accuracy)\")" : nil } }
-public func XCTAssertIdentical(_ a: @autoclosure () throws -> AnyObject?, _ b: @autoclosure () throws -> AnyObject?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertIdentical", m, file, line) { let (x, y) = (try a(), try b()); return x === y ? nil : "(\"\(x as Any)\") is not identical to (\"\(y as Any)\")" } }
-public func XCTAssertNotIdentical(_ a: @autoclosure () throws -> AnyObject?, _ b: @autoclosure () throws -> AnyObject?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNotIdentical", m, file, line) { let (x, y) = (try a(), try b()); return x !== y ? nil : "(\"\(x as Any)\") is identical to (\"\(y as Any)\")" } }
+private func named(_ o: AnyObject?) -> String { o.map { "\($0)" } ?? "nil" }
+public func XCTAssertIdentical(_ a: @autoclosure () throws -> AnyObject?, _ b: @autoclosure () throws -> AnyObject?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertIdentical", m, file, line) { let (x, y) = (try a(), try b()); return x === y ? nil : "(\"\(named(x))\") is not identical to (\"\(named(y))\")" } }
+public func XCTAssertNotIdentical(_ a: @autoclosure () throws -> AnyObject?, _ b: @autoclosure () throws -> AnyObject?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNotIdentical", m, file, line) { let (x, y) = (try a(), try b()); return x !== y ? nil : "(\"\(named(x))\") is identical to (\"\(named(y))\")" } }
 public func XCTAssertGreaterThan<T: Comparable>(_ a: @autoclosure () throws -> T, _ b: @autoclosure () throws -> T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertGreaterThan", m, file, line) { let (x, y) = (try a(), try b()); return x > y ? nil : "(\"\(x)\") is not greater than (\"\(y)\")" } }
 public func XCTAssertGreaterThanOrEqual<T: Comparable>(_ a: @autoclosure () throws -> T, _ b: @autoclosure () throws -> T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertGreaterThanOrEqual", m, file, line) { let (x, y) = (try a(), try b()); return x >= y ? nil : "(\"\(x)\") is less than (\"\(y)\")" } }
 public func XCTAssertLessThan<T: Comparable>(_ a: @autoclosure () throws -> T, _ b: @autoclosure () throws -> T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertLessThan", m, file, line) { let (x, y) = (try a(), try b()); return x < y ? nil : "(\"\(x)\") is not less than (\"\(y)\")" } }
@@ -86,4 +88,4 @@ public func XCTAssertThrowsError<T>(_ e: @autoclosure () throws -> T, _ m: @auto
     do { _ = try e() } catch { return look(error) }
     check("XCTAssertThrowsError", m, file, line) { ": did not throw an error" }
 }
-public func XCTAssertNoThrow<T>(_ e: @autoclosure () throws -> T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNoThrow", m, file, line) { _ = try e(); return nil } }
+public func XCTAssertNoThrow<T>(_ e: @autoclosure () throws -> T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNoThrow", m, file, line, .assertionFailure) { _ = try e(); return nil } }
