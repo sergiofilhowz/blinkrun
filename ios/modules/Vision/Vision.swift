@@ -7,7 +7,7 @@ import ImageIO
 @_exported import simd
 
 // What is seen in a picture. There is no model here that sees: requests and what they would find can be made, set and compared, and a request
-// that is carried out says that it can't be.
+// that is carried out says that it can't be. What an app's own model sees is in `_CoreML_Vision`.
 
 public typealias VNConfidence = Float
 public typealias VNAspectRatio = Float
@@ -54,7 +54,8 @@ public struct VNRecognizedPointGroupKey: RawRepresentable, Hashable, Sendable { 
 
 open class VNObservation: NSObject, NSCopying, @unchecked Sendable {
     public let uuid = UUID()
-    open fileprivate(set) var confidence: VNConfidence = 1, timeRange = CMTimeRange.zero
+    open public(set) var confidence: VNConfidence = 1
+    open fileprivate(set) var timeRange = CMTimeRange.zero
     public override init() { super.init() }
     open func copy(with z: NSZone? = nil) -> Any { self }
 }
@@ -69,10 +70,10 @@ open class VNFaceObservation: VNDetectedObjectObservation, @unchecked Sendable {
 open class VNFaceLandmarkRegion: NSObject, @unchecked Sendable { public let pointCount = 0; override init() {} }
 open class VNFaceLandmarkRegion2D: VNFaceLandmarkRegion, @unchecked Sendable { open var normalizedPoints: [CGPoint] { [] }; open func pointsInImage(imageSize s: CGSize) -> [CGPoint] { normalizedPoints.map { CGPoint(x: $0.x * s.width, y: $0.y * s.height) } } }
 open class VNFaceLandmarks2D: NSObject, @unchecked Sendable { public let confidence: VNConfidence = 0, allPoints: VNFaceLandmarkRegion2D? = nil, faceContour: VNFaceLandmarkRegion2D? = nil, leftEye: VNFaceLandmarkRegion2D? = nil, rightEye: VNFaceLandmarkRegion2D? = nil, leftEyebrow: VNFaceLandmarkRegion2D? = nil, rightEyebrow: VNFaceLandmarkRegion2D? = nil, nose: VNFaceLandmarkRegion2D? = nil, noseCrest: VNFaceLandmarkRegion2D? = nil, medianLine: VNFaceLandmarkRegion2D? = nil, outerLips: VNFaceLandmarkRegion2D? = nil, innerLips: VNFaceLandmarkRegion2D? = nil, leftPupil: VNFaceLandmarkRegion2D? = nil, rightPupil: VNFaceLandmarkRegion2D? = nil; override init() {} }
-open class VNClassificationObservation: VNObservation, @unchecked Sendable { open var identifier: String { "" }; open var hasPrecisionRecallCurve: Bool { false }; open func hasMinimumPrecision(_ p: Float, forRecall r: Float) -> Bool { false }; open func hasMinimumRecall(_ r: Float, forPrecision p: Float) -> Bool { false } }
-open class VNRecognizedObjectObservation: VNDetectedObjectObservation, @unchecked Sendable { open var labels: [VNClassificationObservation] { [] } }
+open class VNClassificationObservation: VNObservation, @unchecked Sendable { public let identifier: String; @_spi(Modules) public init(_ s: String, _ c: Float) { identifier = s; super.init(); confidence = c }; open var hasPrecisionRecallCurve: Bool { false }; open func hasMinimumPrecision(_ p: Float, forRecall r: Float) -> Bool { false }; open func hasMinimumRecall(_ r: Float, forPrecision p: Float) -> Bool { false } }
+open class VNRecognizedObjectObservation: VNDetectedObjectObservation, @unchecked Sendable { public let labels: [VNClassificationObservation]; @_spi(Modules) public init(_ b: CGRect, _ all: [VNClassificationObservation], _ c: Float) { labels = all; super.init(boundingBox: b); confidence = c } }
 open class VNFeaturePrintObservation: VNObservation, @unchecked Sendable { open var elementCount: Int { 0 }; open var data: Data { Data() }; open func computeDistance(_ d: UnsafeMutablePointer<Float>, to o: VNFeaturePrintObservation) throws { throw VNError(.invalidOperation) } }
-open class VNPixelBufferObservation: VNObservation, @unchecked Sendable { open var pixelBuffer: CVPixelBuffer { unready("a mask that Vision makes") }; open var featureName: String? { nil } }
+open class VNPixelBufferObservation: VNObservation, @unchecked Sendable { private let own: CVPixelBuffer?; public let featureName: String?; @_spi(Modules) public init(_ b: CVPixelBuffer?, _ name: String?) { (own, featureName) = (b, name) }; open var pixelBuffer: CVPixelBuffer { own ?? { unready("a mask that Vision makes") }() } }
 open class VNInstanceMaskObservation: VNObservation, @unchecked Sendable { open var allInstances: IndexSet { IndexSet() }; open var instanceMask: CVPixelBuffer { unready("a mask that Vision makes") }; open func generateMaskedImage(ofInstances i: IndexSet, from h: VNImageRequestHandler, croppedToInstancesExtent c: Bool) throws -> CVPixelBuffer { unready("a mask that Vision makes") }; open func generateScaledMaskForImage(forInstances i: IndexSet, from h: VNImageRequestHandler) throws -> CVPixelBuffer { unready("a mask that Vision makes") } }
 open class VNSaliencyImageObservation: VNPixelBufferObservation, @unchecked Sendable { open var salientObjects: [VNRectangleObservation]? { nil } }
 open class VNRectangleObservation: VNDetectedObjectObservation, @unchecked Sendable {
@@ -129,12 +130,15 @@ open class VNRequest: NSObject, NSCopying, @unchecked Sendable {
     open class var defaultRevision: Int { 1 }
     open class var currentRevision: Int { defaultRevision }
     open func copy(with z: NSZone? = nil) -> Any { self }
+    /// What it finds, if it can look at a picture at all
+    @_spi(Modules) open func found(in p: Shown) throws -> [VNObservation]? { nil }
     /// What it looks for, in words
     fileprivate var seeks: String { "seeing things in a picture" }
     /// Why it can't be done in a simulator either: what of Apple's needs a processor for it says so.
     fileprivate var fails: NSError? { nil }
-    fileprivate func perform() throws {
+    fileprivate func perform(_ p: Shown) throws {
         if cancelled { let e = VNError(.requestCancelled); completionHandler?(self, e); throw e }
+        do { if let all = try found(in: p) { _found = all; completionHandler?(self, nil); return } } catch { completionHandler?(self, error); throw error }
         guard let e = fails else { unready("Vision: \(seeks)") }
         completionHandler?(self, e)
         throw e
@@ -172,25 +176,37 @@ open class VNCalculateImageAestheticsScoresRequest: VNImageBasedRequest, @unchec
 open class VNGeneratePersonSegmentationRequest: VNImageBasedRequest, @unchecked Sendable { @_foreign("VNGeneratePersonSegmentationRequestQualityLevel") public enum QualityLevel: UInt, Sendable { case accurate, balanced, fast }; public override init(completionHandler f: VNRequestCompletionHandler? = nil) { super.init(completionHandler: f) }; open var qualityLevel = QualityLevel.accurate, outputPixelFormat: OSType = 1_278_226_488; open override var results: [VNPixelBufferObservation]? { _found as? [VNPixelBufferObservation] }; fileprivate override var seeks: String { "taking people out of a picture" }; fileprivate override var fails: NSError? { failing("com.apple.VisionCore", 1, "E5RT is not supported") } }
 open class VNTrackObjectRequest: VNTrackingRequest, @unchecked Sendable { public init(detectedObjectObservation o: VNDetectedObjectObservation, completionHandler f: VNRequestCompletionHandler? = nil) { super.init(o, f) }; open override var results: [VNDetectedObjectObservation]? { _found as? [VNDetectedObjectObservation] }; fileprivate override var seeks: String { "following something from picture to picture" } }
 open class VNTrackRectangleRequest: VNTrackingRequest, @unchecked Sendable { public init(rectangleObservation o: VNRectangleObservation, completionHandler f: VNRequestCompletionHandler? = nil) { super.init(o, f) }; open override var results: [VNRectangleObservation]? { _found as? [VNRectangleObservation] }; fileprivate override var seeks: String { "following something from picture to picture" } }
+/// The picture that is looked at, which is only made for who looks
+@_spi(Modules) public struct Shown: @unchecked Sendable {
+    public let orientation: CGImagePropertyOrientation
+    let make: () -> CGImage?
+    public var image: CGImage? { make() }
+    init(_ o: CGImagePropertyOrientation?, _ f: @escaping () -> CGImage?) { (orientation, make) = (o ?? .up, f) }
+    init(_ i: CGImage, _ o: CGImagePropertyOrientation?) { self.init(o) { i } }
+    init(_ i: CIImage, _ o: CGImagePropertyOrientation?) { self.init(o) { CIContext().createCGImage(i, from: i.extent) } }
+    init(_ b: CVPixelBuffer, _ o: CGImagePropertyOrientation?) { self.init(CIImage(cvPixelBuffer: b), o) }
+    init(_ b: CMSampleBuffer, _ o: CGImagePropertyOrientation?) { self.init(o) { b.imageBuffer.flatMap { Shown($0, nil).image } } }
+    init(_ d: Data, _ o: CGImagePropertyOrientation?) { self.init(o) { CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } } }
+    init(_ u: URL, _ o: CGImagePropertyOrientation?) { self.init(o) { CGImageSourceCreateWithURL(u as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } } }
+}
 open class VNImageRequestHandler: NSObject, @unchecked Sendable {
-    /// Whether there is a picture at all
-    private let isPicture: () -> Bool
-    public init(cgImage: CGImage, orientation: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { isPicture = { true } }
-    public init(ciImage: CIImage, orientation: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { isPicture = { true } }
-    public init(cvPixelBuffer: CVPixelBuffer, orientation: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { isPicture = { true } }
-    public init(cmSampleBuffer: CMSampleBuffer, orientation: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { isPicture = { true } }
-    public init(data: Data, orientation: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { isPicture = { CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } != nil } }
-    public init(url: URL, orientation: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { isPicture = { CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } != nil } }
+    private let shown: Shown, isFile: Bool
+    public init(cgImage: CGImage, orientation o: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { (shown, isFile) = (Shown(cgImage, o), false) }
+    public init(ciImage: CIImage, orientation o: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { (shown, isFile) = (Shown(ciImage, o), false) }
+    public init(cvPixelBuffer: CVPixelBuffer, orientation o: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { (shown, isFile) = (Shown(cvPixelBuffer, o), false) }
+    public init(cmSampleBuffer: CMSampleBuffer, orientation o: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { (shown, isFile) = (Shown(cmSampleBuffer, o), false) }
+    public init(data: Data, orientation o: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { (shown, isFile) = (Shown(data, o), true) }
+    public init(url: URL, orientation o: CGImagePropertyOrientation = .up, options: [VNImageOption: Any] = [:]) { (shown, isFile) = (Shown(url, o), true) }
     open func perform(_ all: [VNRequest]) throws {
         if all.isEmpty { return }
-        if !isPicture() { let e = failing(VNErrorDomain, VNError.Code.invalidImage.rawValue, "\(all[0] is VNDetectFaceRectanglesRequest ? "VNANFDDetectorCompoundRequest" : "\(type(of: all[0]))") was given zero-dimensioned image (0 x 0)"); for r in all { r.completionHandler?(r, e) }; throw e }
-        for r in all { try r.perform() }
+        if isFile, shown.image == nil { let e = failing(VNErrorDomain, VNError.Code.invalidImage.rawValue, "\(all[0] is VNDetectFaceRectanglesRequest ? "VNANFDDetectorCompoundRequest" : "\(type(of: all[0]))") was given zero-dimensioned image (0 x 0)"); for r in all { r.completionHandler?(r, e) }; throw e }
+        for r in all { try r.perform(shown) }
     }
 }
 open class VNSequenceRequestHandler: NSObject, @unchecked Sendable {
     public override init() { super.init() }
-    open func perform(_ all: [VNRequest], on i: CGImage, orientation: CGImagePropertyOrientation = .up) throws { for r in all { try r.perform() } }
-    open func perform(_ all: [VNRequest], on i: CIImage, orientation: CGImagePropertyOrientation = .up) throws { for r in all { try r.perform() } }
-    open func perform(_ all: [VNRequest], on b: CVPixelBuffer, orientation: CGImagePropertyOrientation = .up) throws { for r in all { try r.perform() } }
-    open func perform(_ all: [VNRequest], on b: CMSampleBuffer, orientation: CGImagePropertyOrientation = .up) throws { for r in all { try r.perform() } }
+    open func perform(_ all: [VNRequest], on i: CGImage, orientation o: CGImagePropertyOrientation = .up) throws { for r in all { try r.perform(Shown(i, o)) } }
+    open func perform(_ all: [VNRequest], on i: CIImage, orientation o: CGImagePropertyOrientation = .up) throws { for r in all { try r.perform(Shown(i, o)) } }
+    open func perform(_ all: [VNRequest], on b: CVPixelBuffer, orientation o: CGImagePropertyOrientation = .up) throws { for r in all { try r.perform(Shown(b, o)) } }
+    open func perform(_ all: [VNRequest], on b: CMSampleBuffer, orientation o: CGImagePropertyOrientation = .up) throws { for r in all { try r.perform(Shown(b, o)) } }
 }

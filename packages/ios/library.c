@@ -21,6 +21,9 @@ IN_A_ROW modules__SceneKit_SwiftUI_SceneView_swift[] = {
 IN_A_ROW modules__PassKit_SwiftUI_Buttons_swift[] = {
 #embed "../../ios/modules/_PassKit_SwiftUI/Buttons.swift" suffix(,)
 10};
+IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
+#embed "../../ios/modules/_CoreML_Vision/Models.swift" suffix(,)
+10};
 IN_A_ROW modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift" suffix(,)
 10};
@@ -1283,6 +1286,24 @@ IN_A_ROW modules_CoreMotion_CoreMotion_swift[] = {
 10};
 IN_A_ROW modules_CoreMedia_CoreMedia_swift[] = {
 #embed "../../ios/modules/CoreMedia/CoreMedia.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreML_Values_swift[] = {
+#embed "../../ios/modules/CoreML/Values.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreML_Runs_swift[] = {
+#embed "../../ios/modules/CoreML/Runs.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreML_Network_swift[] = {
+#embed "../../ios/modules/CoreML/Network.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreML_Model_swift[] = {
+#embed "../../ios/modules/CoreML/Model.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreML_Descriptions_swift[] = {
+#embed "../../ios/modules/CoreML/Descriptions.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreML_Arrays_swift[] = {
+#embed "../../ios/modules/CoreML/Arrays.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreLocationUI_CoreLocationUI_swift[] = {
 #embed "../../ios/modules/CoreLocationUI/CoreLocationUI.swift" suffix(,)
@@ -3606,6 +3627,12 @@ static const struct {
     {"modules/CoreLocation/Manager.swift", modules_CoreLocation_Manager_swift, sizeof modules_CoreLocation_Manager_swift - 1},
     {"modules/CoreLocation/Values.swift", modules_CoreLocation_Values_swift, sizeof modules_CoreLocation_Values_swift - 1},
     {"modules/CoreLocationUI/CoreLocationUI.swift", modules_CoreLocationUI_CoreLocationUI_swift, sizeof modules_CoreLocationUI_CoreLocationUI_swift - 1},
+    {"modules/CoreML/Arrays.swift", modules_CoreML_Arrays_swift, sizeof modules_CoreML_Arrays_swift - 1},
+    {"modules/CoreML/Descriptions.swift", modules_CoreML_Descriptions_swift, sizeof modules_CoreML_Descriptions_swift - 1},
+    {"modules/CoreML/Model.swift", modules_CoreML_Model_swift, sizeof modules_CoreML_Model_swift - 1},
+    {"modules/CoreML/Network.swift", modules_CoreML_Network_swift, sizeof modules_CoreML_Network_swift - 1},
+    {"modules/CoreML/Runs.swift", modules_CoreML_Runs_swift, sizeof modules_CoreML_Runs_swift - 1},
+    {"modules/CoreML/Values.swift", modules_CoreML_Values_swift, sizeof modules_CoreML_Values_swift - 1},
     {"modules/CoreMedia/CoreMedia.swift", modules_CoreMedia_CoreMedia_swift, sizeof modules_CoreMedia_CoreMedia_swift - 1},
     {"modules/CoreMotion/CoreMotion.swift", modules_CoreMotion_CoreMotion_swift, sizeof modules_CoreMotion_CoreMotion_swift - 1},
     {"modules/CoreServices/CoreServices.swift", modules_CoreServices_CoreServices_swift, sizeof modules_CoreServices_CoreServices_swift - 1},
@@ -4027,6 +4054,7 @@ static const struct {
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift - 1},
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
+    {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
     {"modules/_PassKit_SwiftUI/Buttons.swift", modules__PassKit_SwiftUI_Buttons_swift, sizeof modules__PassKit_SwiftUI_Buttons_swift - 1},
     {"modules/_SceneKit_SwiftUI/SceneView.swift", modules__SceneKit_SwiftUI_SceneView_swift, sizeof modules__SceneKit_SwiftUI_SceneView_swift - 1},
     {"modules/_SpriteKit_SwiftUI/SpriteView.swift", modules__SpriteKit_SwiftUI_SpriteView_swift, sizeof modules__SpriteKit_SwiftUI_SpriteView_swift - 1},

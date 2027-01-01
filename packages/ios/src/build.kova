@@ -74,6 +74,10 @@ fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Fail
         if classes != null {
             files->push(sources::File{ path: "CoreDataGenerated.swift", text: classes.clone(), .. })
         }
+        let learned: ?String = m.learned_classes(io)
+        if learned != null {
+            files->push(sources::File{ path: "CoreMLGenerated.swift", text: learned.clone(), .. })
+        }
         let texts: ?String!project::ProjectError = m.string_symbols(io)
         if texts.error != null {
             return Failure{ message: "${texts.error}" }
@@ -258,6 +262,10 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
                 try lay_model(one.from, "${into}/${one.to}", io)
                 continue
             }
+            if one.from.ends_with(".mlmodel") || one.from.ends_with(".mlpackage") {
+                try lay_learned(one.from, "${into}/${one.to}", io)
+                continue
+            }
             try copy(one.from, "${into}/${one.to}", io)
         }
     }
@@ -289,6 +297,21 @@ fn lay_model(from: String, to: String, io: std::Io) !Failure {
     }
     let about: String = all.info_of_versions()
     try write_whole("${folder}/VersionInfo.plist", about.bytes(), io)
+}
+
+// A model of Core ML's as an app has it: a folder, in which blinkrun's own Core ML finds the file
+// as it was, and the numbers that a package keeps beside it.
+fn lay_learned(from: String, to: String, io: std::Io) !Failure {
+    let folder = "${to.trim_suffix(".mlmodel").trim_suffix(".mlpackage")}.mlmodelc"
+    let file: ?String = project::model_file(from, io)
+    if file == null {
+        return Failure{ message: "${from} has no model that its Manifest.json names" }
+    }
+    try copy(file, "${folder}/model.mlmodel", io)
+    let numbers = "${path::dirname(file)}/weights"
+    if from.ends_with(".mlpackage") && is_there(numbers, io) {
+        try copy(numbers, "${folder}/weights", io)
+    }
 }
 
 // A catalogue of texts is a table for each language in an app.
