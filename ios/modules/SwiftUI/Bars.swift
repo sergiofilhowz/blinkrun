@@ -282,7 +282,9 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             }
             return had!
         }
+        let begins = root == nil
         root = grown(root, 0, view.content, inner)
+        if begins, let root { host?.begins(root) }
         var i = 0
         func put(_ id: AnyHashable, _ v: any View, _ env: EnvironmentValues, _ by: Node? = nil) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
