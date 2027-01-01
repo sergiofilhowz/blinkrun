@@ -75,6 +75,7 @@ public struct stat: Sendable {
     public var st_dev: dev_t = 0, st_mode: mode_t = 0, st_nlink: UInt16 = 0, st_ino: ino_t = 0, st_uid: uid_t = 0, st_gid: gid_t = 0, st_rdev: dev_t = 0
     public var st_atimespec = timespec(), st_mtimespec = timespec(), st_ctimespec = timespec(), st_birthtimespec = timespec()
     public var st_size: off_t = 0, st_blocks: Int64 = 0, st_blksize: Int32 = 0, st_flags: UInt32 = 0
+    public var st_gen: UInt32 = 0, st_lspare: Int32 = 0, st_qspare: (Int64, Int64) = (0, 0)
     public init() {}
     init(_ s: [Int]) {
         (st_mode, st_size, st_ino, st_dev, st_nlink, st_uid, st_gid, st_blocks, st_blksize) = (mode_t(s[0]), off_t(s[1]), ino_t(s[2]), dev_t(truncatingIfNeeded: s[3]), UInt16(truncatingIfNeeded: s[4]), uid_t(s[5]), gid_t(s[6]), Int64(s[7]), 4096)
@@ -142,7 +143,11 @@ public let _SC_PAGESIZE: Int32 = 29, _SC_PAGE_SIZE: Int32 = 29, _SC_NPROCESSORS_
 public func sysconf(_ what: Int32) -> Int { switch what { case _SC_PAGESIZE: return 16384; case _SC_NPROCESSORS_ONLN, _SC_NPROCESSORS_CONF: return 6; case _SC_OPEN_MAX: return 256; default: return done(-Int(EINVAL)) } }
 public func getpagesize() -> Int32 { return 16384 }
 
-public struct rusage: Sendable { public var ru_utime = timeval(), ru_stime = timeval(), ru_maxrss = 0, ru_minflt = 0, ru_majflt = 0, ru_nvcsw = 0, ru_nivcsw = 0; public init() {} }
+public struct rusage: Sendable {
+    public var ru_utime = timeval(), ru_stime = timeval(), ru_maxrss = 0, ru_ixrss = 0, ru_idrss = 0, ru_isrss = 0, ru_minflt = 0, ru_majflt = 0
+    public var ru_nswap = 0, ru_inblock = 0, ru_oublock = 0, ru_msgsnd = 0, ru_msgrcv = 0, ru_nsignals = 0, ru_nvcsw = 0, ru_nivcsw = 0
+    public init() {}
+}
 public let RUSAGE_SELF: Int32 = 0, RUSAGE_CHILDREN: Int32 = -1
 @discardableResult public func getrusage(_ who: Int32, _ out: UnsafeMutablePointer<rusage>!) -> Int32 {
     var words = [Int](repeating: 0, count: 18)
@@ -150,7 +155,7 @@ public let RUSAGE_SELF: Int32 = 0, RUSAGE_CHILDREN: Int32 = -1
     var u = rusage()
     (u.ru_utime, u.ru_stime) = (timeval(tv_sec: words[0], tv_usec: Int32(words[1])), timeval(tv_sec: words[2], tv_usec: Int32(words[3])))
     // In bytes, where the kernel has it in thousands
-    (u.ru_maxrss, u.ru_minflt, u.ru_majflt, u.ru_nvcsw, u.ru_nivcsw) = (words[4] * 1024, words[8], words[9], words[16], words[17])
+    (u.ru_maxrss, u.ru_minflt, u.ru_majflt, u.ru_inblock, u.ru_oublock, u.ru_nvcsw, u.ru_nivcsw) = (words[4] * 1024, words[8], words[9], words[11], words[12], words[16], words[17])
     out.pointee = u
     return Int32(done(r))
 }

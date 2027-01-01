@@ -219,6 +219,9 @@ extension Collection where Element: Equatable {
 protocol BidirectionalCollection<Element>: Collection where SubSequence: BidirectionalCollection, Indices: BidirectionalCollection {
     func index(before i: Index) -> Index
     func formIndex(before i: inout Index)
+    func index(_ i: Index, offsetBy distance: Int) -> Index
+    func index(_ i: Index, offsetBy distance: Int, limitedBy limit: Index) -> Index?
+    func distance(from start: Index, to end: Index) -> Int
 }
 extension BidirectionalCollection {
     func formIndex(before i: inout Index) { i = index(before: i) }
@@ -328,7 +331,11 @@ struct ReversedCollection<Base: BidirectionalCollection>: BidirectionalCollectio
 extension ReversedCollection.Index: Hashable where Base.Index: Hashable {}
 extension ReversedCollection: RandomAccessCollection where Base: RandomAccessCollection {}
 
-protocol RandomAccessCollection<Element>: BidirectionalCollection where SubSequence: RandomAccessCollection, Indices: RandomAccessCollection {}
+protocol RandomAccessCollection<Element>: BidirectionalCollection where SubSequence: RandomAccessCollection, Indices: RandomAccessCollection {
+    func index(_ i: Index, offsetBy distance: Int) -> Index
+    func index(_ i: Index, offsetBy distance: Int, limitedBy limit: Index) -> Index?
+    func distance(from start: Index, to end: Index) -> Int
+}
 extension RandomAccessCollection where Index: Strideable, Index.Stride == Int, Indices == Range<Index> {
     @inline(__always) var indices: Range<Index> { return startIndex..<endIndex }
     @inline(__always) func index(after i: Index) -> Index { return i.advanced(by: 1) }

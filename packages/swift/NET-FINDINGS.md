@@ -89,6 +89,8 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(A().n)                               // 5
    ```
 
+   Every `ServerBootstrap(group:)`, `ClientBootstrap(group:)` and `DatagramBootstrap(group:)` of swift-nio ends this way (`self.init(validatingGroup: group)!`), there with "Could not cast value to that type".
+
 12. A tuple of places can't have one behind `?`: the compiler ends with `integer overflow` in `make/place.kova:118`:
 
    ```swift
@@ -99,14 +101,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(a!.n, k)                             // 1 2
    ```
 
-13. A type and a function of one name, which Swift itself refuses but C's headers have (`kevent`, `stat`, `flock`). In `find_name` (`lang/express.kova`), when the last of the globals found is a type, the functions are dropped; Darwin declares the functions first because of this, which is enough for a call. The name by itself is still taken for the type, where Apple's compiler takes the function. **This is what stops swift-nio's event loop** (`private let sysKevent = kevent` and `sysStat = stat` in `System.swift`; the errors are told at `:936` and `:1137`):
-
-   ```swift
-   import Darwin
-   let call = kevent
-   let q = kqueue()
-   print(call(q, nil, 0, nil, 0, nil), kevent().flags)   // `0 0`; here "no `init` takes these arguments"
-   ```
+13. ~~A type and a function of one name, which Swift itself refuses but C's headers have (`kevent`, `stat`, `flock`).~~ Done in 3c1a16f.
 
 14. A place behind `?` of something that is only read, when a pointer is on the way:
 
@@ -125,7 +120,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    static inline unsigned long get_mine(void) { return mine; }
    ```
 
-16. Modules in C: `int_least8_t` … `uint_least64_t`, `int_fast8_t` and `uint_fast8_t` aren't known to the importer, which writes their names into a module that has no such types (132 problems in NIOConcurrencyHelpers, by `CNIOAtomics.h`). They belong in `swift_type_of` of `cc/importer.kova`, beside `int8_t` and the others; tried in a build that wasn't kept, that leaves 0 problems.
+16. ~~Modules in C: `int_least8_t` and the others like it aren't known to the importer.~~ Done in 3c1a16f.
 
 17. Something Swift refuses is taken, and the program falls when it runs: a function with parameters that may be nil, given to a `@convention(c)` whose parameters may not ("C function pointer signature … is not compatible with expected type" on a Mac; here the call ends with "the program has read or written at 18", in `(convert)`):
 
@@ -133,4 +128,41 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    func take(_ a: UnsafePointer<CChar>!, _ n: Int32) -> Int32 { return Int32(a[0]) + n }
    let c: @convention(c) (UnsafePointer<CChar>, Int32) -> Int32 = take
    print(c("B", 1))
+   ```
+
+18. `_runtime(_multithreaded)` isn't true, nor `_runtime(_ObjC)`, and `_runtime(_Native)` is: on a Mac and on an iPhone it is `many`, `objc` and nothing. swift-nio leaves the wait out of its `ConditionLock` without the first, so that `EventLoopFuture.wait()` goes round forever and nothing else ever runs:
+
+   ```swift
+   #if _runtime(_multithreaded)
+   print("many")
+   #else
+   print("one")
+   #endif
+   ```
+
+19. Nothing says where a structure may begin or how it ends. C packs `kevent` and `mach_task_basic_info` (alignment 4, here 8) and `sockaddr_vm` (1, here 4); sizes and places of fields are Apple's (`programs/sys-shapes`), but a structure that has one of them after four bytes differs. What C leaves empty at the end is a private variable in ours (`timeval`, `dirent`, `sf_hdtr`), which `print` and `Mirror` show.
+
+20. Headers of C (`ios/lib/C/include`): many structures are Linux's, so bytes that Swift fills and C reads, or the other way, are in other places. `struct stat` has Apple's 144 bytes and Linux's order of fields. By `sizeof`, Apple's and ours: `dirent` 1048/280, `flock` 24/32, `msghdr` 48/56, `cmsghdr` 12/16, `sockaddr_un` 106/110, `utsname` 1280/390, `sigaction` 16/152, `sigset_t` 4/128, `jmp_buf` 192/64, `dev_t` 4/8, `mode_t` 2/4, `nlink_t` 2/8, `suseconds_t` 4/8, `pthread_mutex_t` 64/40, `pthread_rwlock_t` 200/56, `pthread_attr_t` 64/56, `pthread_once_t` 16/4, `pthread_mutexattr_t` 16/4, `pthread_key_t` 8/4; `termios` and `passwd` aren't there. The `pthread_…` of Darwin in Swift are still smaller than Apple's (24, 8, 24, 8, 1 and 4 bytes) on purpose: they can only grow together with the headers, or to begin one that C made would write past its end.
+
+21. `AnyObject` isn't a single word, so that what holds one class can't be seen as what holds any: swift-nio's `ThreadSpecificVariable` keeps a `Box<(Self, Value)>` and reads it as `Box<(AnyObject, AnyObject)>`, which every `ClientBootstrap.connect(host:port:)` goes through:
+
+   ```swift
+   final class Box<T> { let value: T; init(_ v: T) { value = v } }
+   final class Q { let n = 7 }
+   func make<V: AnyObject>(_ o: AnyObject, _ v: V) -> UnsafeMutableRawPointer { return Unmanaged.passRetained(Box((o, v))).toOpaque() }
+   print((Unmanaged<Box<(AnyObject, AnyObject)>>.fromOpaque(make(Q(), Q())).takeUnretainedValue().value.1 as! Q).n)   // 7; here "read or written at 0"
+   ```
+
+22. Inside of an extension, what a refined protocol gives by default is taken before what the protocol asks for, so that the type's own is never called. It gives wrong answers, and made `dropFirst(n)` and `prefix(n)` go one by one through arrays; `BidirectionalCollection` and `RandomAccessCollection` ask for the same again now, as Apple's do, which hides it there:
+
+   ```swift
+   protocol A { func f() -> String }
+   protocol B: A {}
+   protocol C: B {}
+   extension A { func f() -> String { return "default of A" } }
+   extension B { func f() -> String { return "default of B" } }
+   extension C { func inside() -> String { return f() } }
+   func ask<T: C>(_ t: T) -> String { return t.f() }
+   struct Own: C { func f() -> String { return "its own" } }
+   print(Own().inside(), ask(Own()))          // `its own its own`; here `default of B default of B`
    ```

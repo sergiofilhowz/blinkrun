@@ -11,6 +11,8 @@ public struct dirent {
     public struct Part { private var all: Many = _zero() }
     public var d_ino: UInt64 = 0, d_seekoff: UInt64 = 0, d_reclen: UInt16 = 0, d_namlen: UInt16 = 0, d_type: UInt8 = 0
     public var d_name: Name = (Part(), Part(), Part(), Part())
+    /// C's structure ends where the next one would begin.
+    private var pad: (UInt8, UInt8, UInt8) = (0, 0, 0)
     public init() {}
 }
 private func _zero() -> Many {
