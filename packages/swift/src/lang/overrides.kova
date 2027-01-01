@@ -187,6 +187,10 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
             )
             return
         }
+        if w.decl(d.parent).kind == Dk.Extension && !w->is_dynamic(above) {
+            w->problem(d.node, "cannot override a non-dynamic class declaration from an extension")
+            return
+        }
     }
     if d.kind != Dk.Function && !w->check_kept(one, above, at, env) {
         return

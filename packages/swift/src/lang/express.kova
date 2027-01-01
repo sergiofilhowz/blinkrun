@@ -650,6 +650,11 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         }
         return 0
     }
+    let later: u32 = w.named_later(name)
+    if later != 0 {
+        w.s.choices->push(Choice{ decl: later, base: 0, how: HOW_PLAIN })
+        return 0
+    }
     var ctx: u32 = w.s.ctx
     var place: u32 = w.place_in(ctx)
     var inner = true
@@ -788,6 +793,19 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         if m != 0xFFFFFFFF {
             w.s.choices->push(Choice{ decl: w.modules[usize(m)].decl, base: 0, how: HOW_PLAIN })
         }
+    }
+    return 0
+}
+
+// What a body names so after the function that is looked at, and that is in it; or 0
+fn (w: Program).named_later(name: u32) u32 {
+    var ctx: u32 = w.s.ctx
+    for ctx != 0 && !w.decl(ctx).kind.is_type() {
+        let at: u32 = w.find_local(name, w.comes_after.get(ctx) ?? 0)
+        if at != 0 {
+            return w.scopes[usize(at)].decl
+        }
+        ctx = w.decl(ctx).parent
     }
     return 0
 }

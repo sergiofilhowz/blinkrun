@@ -164,7 +164,7 @@ fn (w: mut Program)->solve_apart(node: u32, to: u32, scope: u32) ?u32 {
         }
     }
     w->fold(node)
-    if !w.has_tuples(node) {
+    if !w.has_tuples(node, to) {
         return null
     }
     let logged: usize = w.log.len()
@@ -178,12 +178,16 @@ fn (w: mut Program)->solve_apart(node: u32, to: u32, scope: u32) ?u32 {
     return null
 }
 
-fn (w: Program).has_tuples(node: u32) bool {
+// Whether a tuple that is written goes to `to` part by part.
+fn (w: Program).has_tuples(node: u32, to: u32) bool {
     let n: Node = w.node(node)
     match n.kind {
-        Nk.Paren => return w.has_tuples(n.a)
-        Nk.Ternary => return w.has_tuples(n.b) || w.has_tuples(n.c)
-        Nk.Tuple => return w.p.tree.count(n.a) > 1
+        Nk.Paren => return w.has_tuples(n.a, to)
+        Nk.Ternary => return w.has_tuples(n.b, to) || w.has_tuples(n.c, to)
+        Nk.Tuple => {
+            let count: usize = w.p.tree.count(n.a)
+            return count > 1 && count == usize(w.types.at(to).count) / 2 && w.goes_by_place(n, to)
+        }
         _ => return false
     }
 }
@@ -198,7 +202,7 @@ fn (w: mut Program)->solve_ways(node: u32, to: u32, scope: u32) u32 {
         w->solve(n.a, w->core_of(W_BIG_BOOL, []), scope)
         w->solve_ways(n.b, to, scope)
         w->solve_ways(n.c, to, scope)
-    } else if n.kind == Nk.Tuple && w.p.tree.count(n.a) == count && w.goes_by_place(n, to) {
+    } else if n.kind == Nk.Tuple && w.has_tuples(node, to) {
         var parts = List<u32>.new()
         for i in 0..<count {
             let item: Node = w.node(w.p.tree.item(n.a, i))
@@ -1353,7 +1357,7 @@ fn (w: Program).names_between(node: u32, before: u32, after: u32, named: mut Lis
     }
 }
 
-// A function of a body sees what the body names after it too.
+// A function of a body sees what the body names after it too, if nothing before it has that name.
 fn (w: mut Program)->see_later(list: u32, named: List<[2]u32>) {
     if named.len() == 0 {
         return
@@ -1364,13 +1368,13 @@ fn (w: mut Program)->see_later(list: u32, named: List<[2]u32>) {
             continue
         }
         let decl: u32 = w->declare_local(node)
-        var scope: u32 = w.outside.get(decl) ?? 0
+        var scope: u32 = 0
         for one in named {
             if one[0] > w.node(node).at {
                 scope = w->enter(scope, one[1])
             }
         }
-        w.outside->put(decl, scope)
+        w.comes_after->put(decl, scope)
     }
 }
 
