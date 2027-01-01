@@ -43,14 +43,16 @@ struct DefaultIndices<Elements: Collection>: Collection {
     typealias Indices = DefaultIndices<Elements>
     typealias SubSequence = DefaultIndices<Elements>
     let _elements: Elements
-    let startIndex: Elements.Index
-    let endIndex: Elements.Index
+    let _startIndex: Elements.Index
+    let _endIndex: Elements.Index
+    var startIndex: Elements.Index { return _startIndex }
+    var endIndex: Elements.Index { return _endIndex }
     func index(after i: Elements.Index) -> Elements.Index { return _elements.index(after: i) }
     func distance(from a: Elements.Index, to b: Elements.Index) -> Int { return _elements.distance(from: a, to: b) }
     func index(_ i: Elements.Index, offsetBy n: Int) -> Elements.Index { return _elements.index(i, offsetBy: n) }
     subscript(i: Elements.Index) -> Elements.Index { return i }
     subscript(bounds: Range<Elements.Index>) -> DefaultIndices<Elements> {
-        return DefaultIndices(_elements: _elements, startIndex: bounds.lowerBound, endIndex: bounds.upperBound)
+        return DefaultIndices(_elements: _elements, _startIndex: bounds.lowerBound, _endIndex: bounds.upperBound)
     }
     var indices: DefaultIndices<Elements> { return self }
 }
@@ -119,7 +121,7 @@ extension Collection where SubSequence == Slice<Self> {
     subscript(bounds: Range<Index>) -> Slice<Self> { return Slice(base: self, bounds: bounds) }
 }
 extension Collection where Indices == DefaultIndices<Self> {
-    var indices: DefaultIndices<Self> { return DefaultIndices(_elements: self, startIndex: startIndex, endIndex: endIndex) }
+    var indices: DefaultIndices<Self> { return DefaultIndices(_elements: self, _startIndex: startIndex, _endIndex: endIndex) }
 }
 extension Collection where SubSequence == Self {
     mutating func popFirst() -> Element? {
