@@ -46,11 +46,11 @@ extension UIAccessibilityTraits {
 }
 
 extension PictureBox {
-    /// A test is told where the lines of a symbol are, not the room around them.
+    /// A test is told where the lines of a symbol are, not the room around them, and of another picture the px that it is on.
     fileprivate var drawn: CGRect? {
-        guard Asked.isOn, let n = image.symbol, Symbol.isKnown(n) else { return nil }
-        let r = Symbol(n).drawn(in: frame(in: .global))
-        func px(_ v: CGFloat) -> CGFloat { (v * 3).rounded() / 3 }
+        guard Asked.isOn else { return nil }
+        let all = frame(in: .global), r = image.symbol.flatMap { Symbol.isKnown($0) ? Symbol($0).drawn(in: all) : nil } ?? all
+        func px(_ v: CGFloat) -> CGFloat { (v * 3 + 1e-4).rounded() / 3 }
         return CGRect(x: px(r.minX), y: px(r.minY), width: px(r.width), height: px(r.height))
     }
 }
@@ -73,7 +73,7 @@ extension Box {
             }] + (cover > 0 ? [t.piece(.staticText, Self.blank(words), at: t.seen(t.frame.insetBy(dx: (t.frame.width - cover) / 2, dy: 0)))] : [])
         case let t as TitleBox: return [voice { $0.accessibilityLabel = t.words; $0.accessibilityTraits = .header }]
         case let p as PictureBox:
-            guard let name = p.image.spoken else { return Asked.isOn && !p.image.silent ? [voice { $0.more = AskedPart(.image) }] : [] }
+            guard let name = p.image.spoken else { return Asked.isOn ? [voice { $0.more = AskedPart(.image, frame: p.drawn) }] : [] }
             return [voice { $0.accessibilityLabel = env.isTakenOut ? Self.blank(name) : name; $0.accessibilityTraits = p.image.symbol?.hasPrefix("checkmark") == true ? [.image, .selected] : .image; $0.more = AskedPart(frame: p.drawn, symbol: p.image.symbol) }]
         case let p as PressBox:
             let inside = p.own.spoken()

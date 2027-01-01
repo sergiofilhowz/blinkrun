@@ -664,3 +664,93 @@ fn (w: mut Program)->throws_no_more(one: u32, above: u32, at: u32, env: u32) boo
     }
     return w->clear(given) == w->clear(asked) || w.types.kind(asked) == Kd.Any
 }
+
+// ---- what nobody may use ----
+
+// Says so where something is named that is `unavailable`, which only another one that is may do.
+fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
+    if decl == 0 || (w.decl(decl).mods == 0 && w.holder(decl) == 0) {
+        return
+    }
+    var says: u32 = decl
+    if !w.is_unavailable(decl) {
+        says = w.holder(decl)
+        if says == 0 || w.decl(says).kind != Dk.Extension || !w.is_unavailable(says) {
+            return
+        }
+    }
+    var at: u32 = ctx
+    for at != 0 {
+        if w.is_unavailable(at) {
+            return
+        }
+        at = w.decl(at).parent
+    }
+    let d: Decl = w.decl(decl)
+    let whole: Node = w.node(node)
+    if (
+        (d.name == W_WRAPPED_VALUE || d.name == W_PROJECTED_VALUE)
+        && (!whole.kind.is_value() || (whole.a != d.name && whole.b != d.name))
+        && w.is_in_class(ctx)
+    ) {
+        // A wrapper in an object may go by its `static subscript` instead.
+        return
+    }
+    var name: String = w.name_of(d.name).clone()
+    if name.starts_with("_macro_") {
+        name = name["_macro_".len()..].clone()
+    }
+    if d.kind == Dk.Function || d.kind == Dk.Init || d.kind == Dk.Subscript {
+        let labels: String = w.labels_of(decl).trim_end().clone()
+        if labels.len() > 0 {
+            name->append(labels)
+        } else {
+            name->append("()")
+        }
+    }
+    let of: Node = w.node(w.attribute_of(w.decl(says).mods, W_UNAVAILABLE))
+    let said: String = w.p.src[usize(of.at)..<usize(of.end)]
+    let whose: String = said[((said.index_of("(") ?? 0) + 1)..].trim_start()
+    let other: String = quoted_after(said, "renamed:")
+    let why: String = quoted_after(said, "message:")
+    var text = "`${name}` is unavailable"
+    if other.len() > 0 {
+        text = "`${name}` has been renamed to `${other}`"
+    } else if whose.starts_with("iOS") {
+        text->append(" in iOS")
+    }
+    if why.len() > 0 {
+        text->append(": ${why}")
+    }
+    w->problem(node, text)
+}
+
+fn (w: Program).is_in_class(ctx: u32) bool {
+    var at: u32 = ctx
+    for at != 0 {
+        if w.decl(at).kind.is_type() {
+            return w.decl(at).kind.is_class()
+        }
+        if w.decl(at).kind == Dk.Extension {
+            return w.decl(w.subject(at)).kind.is_class()
+        }
+        at = w.decl(at).parent
+    }
+    return false
+}
+
+// What is between the quotes after a word, or nothing
+fn quoted_after(text: String, word: String) String {
+    let at: ?usize = text.index_of(word)
+    if at == null {
+        return ""
+    }
+    let rest: String = text[(at + word.len())..]
+    let from: ?usize = rest.index_of("\"")
+    if from == null {
+        return ""
+    }
+    let inner: String = rest[(from + 1)..]
+    let to: usize = inner.index_of("\"") ?? 0
+    return inner[..<to].clone()
+}

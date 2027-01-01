@@ -15,9 +15,13 @@ extension NSAttributedString.Key {
 }
 
 public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
-    fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, tabs: [NSTextTab]?, tab: CGFloat = 0 }
+    fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, usual = false, tabs: [NSTextTab]?, tab: CGFloat = 0, strategy = LineBreakStrategy.none, lists: [NSTextList] = [], tightens = false }
     fileprivate var own = Own()
+    /// Where a line may end besides the usual places, and where it had better not
+    @_foreign("NSLineBreakStrategy") public struct LineBreakStrategy: OptionSet, Hashable, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; static let none = Self([]); public static let pushOut = Self(rawValue: 1), hangulWordPriority = Self(rawValue: 2), standard = Self(rawValue: 0xFFFF) }
     public override init() { super.init() }
+    /// Which way a language is read, in the script that it is usually written in.
+    public class func defaultWritingDirection(forLanguage l: String?) -> NSWritingDirection { Locale.Language(identifier: l ?? Locale.preferredLanguages.first ?? "en").characterDirection == .rightToLeft ? .rightToLeft : .leftToRight }
     public class var `default`: NSParagraphStyle { NSParagraphStyle() }
     fileprivate func with<T: NSParagraphStyle>(_ t: T) -> T { t.own = own; return t }
     public func copy(with zone: NSZone? = nil) -> Any { with(NSParagraphStyle()) }
@@ -39,14 +43,72 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
     public var hyphenationFactor: Float { get { own.hyphens } set { own.hyphens = newValue } }
     public var tabStops: [NSTextTab]! { get { own.tabs ?? (1...12).map { NSTextTab(textAlignment: .left, location: CGFloat($0) * 28) } } set { own.tabs = newValue } }
     public var defaultTabInterval: CGFloat { get { own.tab } set { own.tab = newValue } }
+    /// The tabs that were said, where that isn't what all have.
+    var ownTabs: [NSTextTab]? { own.tabs }
+    public var usesDefaultHyphenation: Bool { get { own.usual } set { own.usual = newValue } }
+    public var lineBreakStrategy: LineBreakStrategy { get { own.strategy } set { own.strategy = newValue } }
+    public var textLists: [NSTextList] { get { own.lists } set { own.lists = newValue } }
+    public var allowsDefaultTighteningForTruncation: Bool { get { own.tightens } set { own.tightens = newValue } }
 }
-public nonisolated final class NSMutableParagraphStyle: NSParagraphStyle, @unchecked Sendable { public func setParagraphStyle(_ s: NSParagraphStyle) { own = s.own } }
+public nonisolated final class NSMutableParagraphStyle: NSParagraphStyle, @unchecked Sendable {
+    public func setParagraphStyle(_ s: NSParagraphStyle) { own = s.own }
+    public func addTabStop(_ t: NSTextTab) { tabStops = (tabStops + [t]).sorted { $0.location < $1.location } }
+    public func removeTabStop(_ t: NSTextTab) { tabStops.removeAll { $0 == t } }
+}
 public nonisolated final class NSTextTab: NSObject, @unchecked Sendable {
-    @_foreign public struct OptionKey: Hashable, Sendable { public let rawValue: String }
-    public let alignment: NSTextAlignment, location: CGFloat
-    public init(textAlignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any] = [:]) { (alignment, self.location) = (textAlignment, location) }
+    @_foreign public struct OptionKey: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let columnTerminators = Self(rawValue: "NSTabColumnTerminatorsAttributeName") }
+    public let alignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any]
+    public init(textAlignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any] = [:]) { (alignment, self.location, self.options) = (textAlignment, location, options) }
+    /// What a number has before its fraction.
+    public class func columnTerminators(for l: Locale?) -> CharacterSet { CharacterSet(charactersIn: l?.decimalSeparator ?? ".") }
     public override func isEqual(_ o: Any?) -> Bool { (o as? NSTextTab).map { $0.alignment == alignment && $0.location == location } ?? false }
     public override var hash: Int { location.hashValue }
+}
+/// How the paragraphs of a list are marked.
+open nonisolated class NSTextList: NSObject, @unchecked Sendable {
+    @_foreign("NSTextListMarkerFormat") public struct MarkerFormat: RawRepresentable, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ s: String) { rawValue = s }
+        public static let box = Self("{box}"), check = Self("{check}"), circle = Self("{circle}"), diamond = Self("{diamond}"), disc = Self("{disc}"), hyphen = Self("{hyphen}"), square = Self("{square}"), lowercaseHexadecimal = Self("{lower-hexadecimal}"), uppercaseHexadecimal = Self("{upper-hexadecimal}"), octal = Self("{octal}")
+        public static let lowercaseAlpha = Self("{lower-alpha}"), uppercaseAlpha = Self("{upper-alpha}"), lowercaseLatin = Self("{lower-latin}"), uppercaseLatin = Self("{upper-latin}"), lowercaseRoman = Self("{lower-roman}"), uppercaseRoman = Self("{upper-roman}"), decimal = Self("{decimal}")
+    }
+    @_foreign("NSTextListOptions") public struct Options: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let prependEnclosingMarker = Self(rawValue: 1) }
+    public let markerFormat: MarkerFormat, listOptions: Options
+    open var startingItemNumber = 1
+    public init(markerFormat f: MarkerFormat, options: Int) { (markerFormat, listOptions) = (f, Options(rawValue: options)) }
+    public convenience init(markerFormat f: MarkerFormat, startingItemNumber n: Int) { self.init(markerFormat: f, options: 0); startingItemNumber = n }
+    public override func isEqual(_ o: Any?) -> Bool { (o as? NSTextList).map { $0.markerFormat == markerFormat && $0.listOptions == listOptions && $0.startingItemNumber == startingItemNumber } ?? false }
+    public override var hash: Int { markerFormat.hashValue }
+    private static let signs = ["box": "\u{25A1}", "check": "\u{2713}", "circle": "\u{25E6}", "diamond": "\u{25C6}", "disc": "\u{2022}", "hyphen": "\u{2043}", "square": "\u{25A0}"]
+    open var isOrdered: Bool { Self.counters.contains { markerFormat.rawValue.contains("{\($0)}") } }
+    private static let counters = ["lower-hexadecimal", "upper-hexadecimal", "octal", "lower-alpha", "upper-alpha", "lower-latin", "upper-latin", "lower-roman", "upper-roman", "decimal"]
+    /// What stands before an item: the format with its words in braces filled in.
+    open func marker(forItemNumber n: Int) -> String {
+        var s = markerFormat.rawValue
+        for (k, v) in Self.signs { s = s.replacingOccurrences(of: "{\(k)}", with: v) }
+        for k in Self.counters where s.contains("{\(k)}") { s = s.replacingOccurrences(of: "{\(k)}", with: Self.count(n, k)) }
+        return s
+    }
+    private static func count(_ n: Int, _ kind: String) -> String {
+        switch kind {
+        case "lower-hexadecimal": return String(n, radix: 16)
+        case "upper-hexadecimal": return String(n, radix: 16).uppercased()
+        case "octal": return String(n, radix: 8)
+        case "lower-roman", "upper-roman":
+            guard n > 0, n < 4000 else { return String(n) }
+            var left = n, out = ""
+            for (v, r) in [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] { while left >= v { out += r; left -= v } }
+            return kind == "upper-roman" ? out.uppercased() : out
+        case "decimal": return String(n)
+        default:
+            // a … z, aa, ab …
+            guard n > 0 else { return String(n) }
+            var left = n, out = ""
+            while left > 0 { left -= 1; out = String(UnicodeScalar(UInt8(97 + left % 26))) + out; left /= 26 }
+            return kind.hasPrefix("upper") ? out.uppercased() : out
+        }
+    }
 }
 public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public var shadowOffset = CGSize.zero, shadowBlurRadius: CGFloat = 0, shadowColor: Any?; public override init() { super.init() } }
 

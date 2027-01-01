@@ -329,7 +329,7 @@ extension Node {
 @MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get } }
 
 extension ScrollViewReader: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, n in v.content(ScrollViewProxy(node: WeakNode(node: n))) } } }
-extension ScrollGeometry { @MainActor init(_ v: UIScrollView) { let i = (v as? HostingScrollView)?.shown ?? v.adjustedContentInset; self.init(contentOffset: v.contentOffset, contentSize: v.contentSize, contentInsets: EdgeInsets(top: i.top, leading: i.left, bottom: i.bottom, trailing: i.right), containerSize: v.bounds.size) } }
+extension ScrollGeometry { @MainActor init(_ v: UIScrollView) { let i = (v as? HostingScrollView)?.shown ?? v.adjustedContentInset; self.init(contentOffset: v.contentOffset, contentSize: v.contentSize, contentInsets: EdgeInsets(top: i.top, leading: i.left, bottom: i.bottom, trailing: i.right), containerSize: v.bounds.inset(by: i).size) } }
 final class ScrollWatch<T: Equatable>: Doing {
     let of: (ScrollGeometry) -> T, tell_: (T, T) -> Void
     private var was: T?

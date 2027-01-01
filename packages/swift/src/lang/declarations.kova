@@ -205,6 +205,18 @@ fn is_after_class(atom: u32) bool {
     }
 }
 
+// Whether what follows is `(*, unavailable` or `(iOS, unavailable`.
+fn (p: Parser).says_unavailable() bool {
+    let rest: String = p.src[usize(p.tok.at)..]
+    let first: ?usize = rest.index_of(",")
+    if first == null {
+        return false
+    }
+    let whose: String = rest[1..<first].trim()
+    let what: String = rest[(first + 1)..].trim_start()
+    return (whose == "*" || whose == "iOS") && what.starts_with("unavailable")
+}
+
 pub fn (p: mut Parser)->attribute() u32 {
     let at: u32 = p.tok.at
     p->next()
@@ -250,6 +262,9 @@ pub fn (p: mut Parser)->attribute() u32 {
             }
         }
         if raw {
+            if name == W_AVAILABLE && p.says_unavailable() {
+                name = W_UNAVAILABLE
+            }
             p->skip_group()
         } else {
             given = p->arguments(Tk.RightParen)

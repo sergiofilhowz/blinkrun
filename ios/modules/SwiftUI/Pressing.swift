@@ -108,15 +108,22 @@ private struct Switch: UIViewRepresentable {
 }
 extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.openURL; return Button(action: { open(url) }) { label }.kept("kind", Kind.link) } }
 extension ShareLink: Made { func made(_ n: Node) -> some View { Button(action: { unready("the sheet that shares") as Void }) { label } } }
+/// The screen of a link whose being open the app keeps.
+private struct Led<D: View>: ViewModifier {
+    let open: Binding<Bool>?, to: D?
+    func body(content: Content) -> some View { if let open, let to { content.navigationDestination(isPresented: open) { to } } else { content } }
+}
 extension NavigationLink: Made {
     /// Outside of a stack there is nowhere to go.
     func made(_ n: Node) -> some View {
-        let to = to, value = value, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let to = to, value = value, open = open, still = n.env.told["inStack"] == nil || to == nil && value == nil
         let go: @MainActor () -> Void = { [weak n] in
+            if let open { open.wrappedValue = true; return }
             guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first(where: { _ in true }) else { return }
             if let to { stack.go(nil) { to } } else { stack.go(value, nil) }
         }
-        if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) }
+        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
+            .modifier(Led(open: open, to: to))
     }
 }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }

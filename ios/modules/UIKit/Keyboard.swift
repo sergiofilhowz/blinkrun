@@ -28,7 +28,9 @@ import CoreGraphics
         guard moves == 0 else { return }
         let first = (at?.isHidden == false ? at?.first : nil) ?? UIWindow.seen.reversed().lazy.compactMap(\.first).first
         guard again || first !== holder || first != nil else { return }
+        let goesOn = first != nil && first !== holder
         holder = first
+        defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() } }
         let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first(where: { _ in true }) }
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput

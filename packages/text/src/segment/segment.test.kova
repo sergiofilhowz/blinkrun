@@ -74,3 +74,27 @@ test "lines of an iPhone" {
         == "“one”|“two” |a |–b |漢|“漢”|漢 |ラー|メ|ン |100% |$5 |(a)|“b”",
     )
 }
+
+// As ICU 78 cuts them.
+test "words without blanks" {
+    let text = "ภาษาไทยเขียนโดยไม่มีช่องว่าง เร็วๆ นี้ ພາສາລາວຂຽນຕິດກັນ ភាសាខ្មែរសរសេរជាប់គ្នា မြန်မာဘာသာစကားသည်"
+    let lines: List<usize> = standard_line_breaks(utf16::from_text(text))
+    var ends = List<usize>.new()
+    for end in lines {
+        ends->push(utf16::byte_offset(text, end))
+    }
+    testing::expect(
+        cut(text, ends)
+        == "ภาษา|ไทย|เขียน|โดย|ไม่มี|ช่อง|ว่าง |เร็วๆ |นี้ |ພາສາ|ລາວ|ຂຽນ|ຕິດກັນ |ភាសាខ្មែរ|សរសេរ|ជាប់គ្នា |မြန်မာဘာသာ|စကား|သည်",
+    )
+    testing::expect(phone_line_breaks(utf16::from_text(text)) == lines)
+    ends->clear()
+    for word in words_text("ไม่มีช่องว่าง เลย") {
+        testing::expect(word.word_like == (word.end != 40))
+        ends->push(word.end)
+    }
+    testing::expect(
+        cut("ไม่มีช่องว่าง เลย", ends)
+        == "ไม่มี|ช่อง|ว่าง| |เลย|",
+    )
+}

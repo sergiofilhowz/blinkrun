@@ -202,12 +202,19 @@ fn (last: Piece).ends_word(length: usize) bool {
     }
 }
 
-fn words_of(pieces: []Piece) List<Word> {
+fn words_of<T>(text: []T, read: fn([]T, usize) utf16::Decoded) List<Word> {
+    let pieces: List<Piece> = word_pieces(text, read)
+    let meetings: List<usize> = word_meetings(text, read)
+    var met: usize = 0
     var out = List<Word>.new()
     var regional: usize = 0
     var length: usize = 0
     for i, piece in pieces {
-        if i > 0 && !stays_together(pieces, i, regional) {
+        if i > 0 && met < meetings.len() && meetings[met] <= pieces[i - 1].end {
+            met += 1
+            out->push(Word{ end: pieces[i - 1].end, word_like: true })
+            length = 0
+        } else if i > 0 && !stays_together(pieces, i, regional) {
             out->push(Word{ end: pieces[i - 1].end, word_like: pieces[i - 1].ends_word(length) })
             length = 0
         }
@@ -227,9 +234,9 @@ fn words_of(pieces: []Piece) List<Word> {
 
 // The words of a text and what stands between them, one after another.
 pub fn words(units: []u16) List<Word> {
-    return words_of(word_pieces(units, unit_at))
+    return words_of(units, unit_at)
 }
 
 pub fn words_text(text: String) List<Word> {
-    return words_of(word_pieces(text.bytes(), utf16::decode_at))
+    return words_of(text.bytes(), utf16::decode_at)
 }

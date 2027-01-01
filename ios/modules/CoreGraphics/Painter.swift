@@ -91,8 +91,8 @@ public enum Painter {
     }
 
     /// Paints it, and says under which number the picture is.
-    static func paint(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool) -> UInt32 {
-        let id = nextImage()
+    static func paint(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool, as own: UInt32? = nil) -> UInt32 {
+        let id = own ?? nextImage()
         send(list, width, height, scale, opaque, .paint, four(id))
         return id
     }
