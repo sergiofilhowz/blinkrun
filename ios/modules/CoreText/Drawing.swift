@@ -86,7 +86,7 @@ extension CTFont: SizedFont {
                 if i + count >= joined[next].range.upperBound { next += 1 }
                 continue
             }
-            guard let first = text.unicodeScalars.first?.value, first > 0x20, first != 0xA0, first != 0xFFFC, first != 0x2028, first != 0x2029 else { continue }
+            guard let first = text.unicodeScalars.first?.value, first > 0x20, first != 0xA0, first != 0xAD, first != 0xFFFC, first != 0x2028, first != 0x2029 else { continue }
             guard i >= done else { continue }
             let has = having(first)
             if has !== font { flush(); font = has }

@@ -73,10 +73,15 @@ private struct Listening: TextRenderer {
             _ = try picture(Text(words).font(font).textRenderer(Listening(heard: heard)).frame(width: width))
             return try XCTUnwrap(heard.layout).map { $0.reduce(0) { $0 + $1.count } }
         }
-        XCTAssertEqual(try lines("Accessibility", nil, 30), [2, 3, 5, 3])
-        XCTAssertEqual(try lines("Accessibility", nil, 50), [2, 5, 6])
-        XCTAssertEqual(try lines("Accessibility", .body, 60), [5, 8])
-        XCTAssertEqual(try lines("Accessibility", nil, 70), [7, 6])
+        // The hyphen is a letter of its line, as an iPhone counts them.
+        XCTAssertEqual(try lines("Accessibility", nil, 30), [3, 3, 5, 3])
+        XCTAssertEqual(try lines("Accessibility", nil, 50), [3, 6, 6])
+        XCTAssertEqual(try lines("Accessibility", .body, 60), [6, 8])
+        XCTAssertEqual(try lines("Accessibility", nil, 70), [8, 6])
+        // A soft hyphen is only seen where a line ends at it, and a word between `=` and `&` is one of its own.
+        XCTAssertEqual(try lines("Access\u{AD}ibility", nil, 50), [3, 6, 6])
+        XCTAssertEqual(try lines("Access\u{AD}ibility", .system(size: 17), 200), [13])
+        XCTAssertEqual(try lines("one=two&three=four", nil, 80), [8, 9, 1])
         XCTAssertEqual(try lines("https://example", nil, 50).first, 7, "no letter is left alone before a sign")
         XCTAssertNotEqual(try lines("Accessibility", .system(size: 17), 60), [5, 8])
         // The hyphen takes its room, and is drawn.

@@ -1,0 +1,194 @@
+// Yes or no, packed: each answer takes as little room as it was likely. How likely it was, six
+// tables say that have what the same question was answered before, each where something else was
+// the same, and they are heard by how often they were right: as Mahoney's `lpaq` does it. All of it
+// is whole numbers, for what was packed on one machine to be the same on another.
+
+import c
+import std::math
+
+pub const HEARD: usize = 6
+
+// So many questions have weights of their own.
+const ASKERS: usize = 1216
+
+// A prediction is a number of 22 bits, and under it stands how often it was made better, up to
+// this.
+const SEEN: u32 = 255
+
+pub struct Guess {
+    // Where the packed bytes are, and the part of all numbers that the answers up to here leave.
+    at: usize,
+    low: u32 = 0,
+    high: u32 = 0xFFFF_FFFF,
+    here: u32 = 0,
+    // To pack: the answers that are given, and what they come to.
+    told: ?List<u8> = null,
+    asked: usize = 0,
+    result: List<u8> = List<u8>.new(),
+    bits: u32 = 0,
+    table: List<u32> = List<u32>.new(),
+    weights: List<i32> = List<i32>.new(),
+    stretched: List<i32> = List<i32>.new(),
+    steps: List<u32> = List<u32>.new(),
+}
+
+const KNOTS: [33]i32 = [
+    1,
+    2,
+    3,
+    6,
+    10,
+    16,
+    27,
+    45,
+    73,
+    120,
+    194,
+    310,
+    488,
+    747,
+    1101,
+    1546,
+    2047,
+    2549,
+    2994,
+    3348,
+    3607,
+    3785,
+    3901,
+    3975,
+    4022,
+    4050,
+    4068,
+    4079,
+    4085,
+    4089,
+    4092,
+    4093,
+    4094,
+]
+
+// From -2047..=2047 to how likely that is, of 4096.
+fn squash(x: i32) i32 {
+    if x > 2047 {
+        return 4095
+    }
+    if x < -2047 {
+        return 0
+    }
+    let part: i32 = x & 127
+    let knot: usize = usize((x >> 7) + 16)
+    return (KNOTS[knot] * (128 - part) + KNOTS[knot + 1] * part + 64) >> 7
+}
+
+pub fn mix(a: u32, b: u32) u32 {
+    let x: u32 = (a ^ b) *% 0x9E37_79B1
+    return (x ^ (x >> 15)) *% 0x85EB_CA6B
+}
+
+#c(never_blocks)
+pub fn stored(at: usize, bytes: usize) u32 {
+    return u32(c::text_table_get(c::TEXT_TREES, at, bytes))
+}
+
+// What is packed from `at` on; or what is to be packed, which begins with `told` as it is and goes
+// on with answers.
+pub fn Guess.new(at: usize, told: own ?List<u8>) Guess {
+    return Guess{ at: at, told: own told, .. }
+}
+
+// A byte that isn't packed.
+pub fn (g: mut Guess)->byte() u32 {
+    let told: ?List<u8> = g.told
+    if told != null {
+        g.result->push(told[g.asked])
+        g.asked += 1
+        return u32(told[g.asked - 1])
+    }
+    g.at += 1
+    return stored(g.at - 1, 1)
+}
+
+// Answers follow, for tables of so many bits.
+pub fn (g: mut Guess)->begin(bits: u32) {
+    g.bits = bits
+    for x in i32(-2047)..=2047 {
+        for g.stretched.len() <= usize(squash(x)) {
+            g.stretched->push(x)
+        }
+    }
+    for g.stretched.len() < 4096 {
+        g.stretched->push(2047)
+    }
+    for n in 0..=SEEN {
+        g.steps->push(655_360 / (10 * n + 16))
+    }
+    g.table = List<u32>.filled(HEARD << usize(bits), 1 << 31)
+    g.weights = List<i32>.filled(ASKERS * HEARD, 65_536 / 3)
+    for _ in 0..<4 {
+        g.here = (g.here << 8) | g->next_byte()
+    }
+}
+
+fn (g: mut Guess)->next_byte() u32 {
+    g.at += 1
+    if g.told != null {
+        return 0
+    }
+    return stored(g.at - 1, 1)
+}
+
+// The answer to a question that `asker` asks: `like` has what is the same as before in each table,
+// and `which` the question among those that are asked of it.
+pub fn (g: mut Guess)->answer(asker: usize, like: [HEARD]u32, which: u32) bool {
+    var places: [HEARD]usize = [0, 0, 0, 0, 0, 0]
+    var said: [HEARD]i32 = [0, 0, 0, 0, 0, 0]
+    var sum: i64 = 0
+    for i in 0..<HEARD {
+        let key: u32 = (like[i] +% which *% 0x9E37_79B1) *% 0x85EB_CA6B
+        places[i] = (i << usize(g.bits)) + usize(key >> (32 - g.bits))
+        said[i] = g.stretched[usize(g.table[places[i]] >> 20)]
+        sum += i64(said[i]) * i64(g.weights[asker * HEARD + i])
+    }
+    let likely: i32 = squash(i32(math::clamp(sum >> 16, -2048, 2048)))
+    let middle: u32 = g.low + ((g.high - g.low) >> 12) * u32(likely)
+    var yes: bool = g.here <= middle
+    let told: ?List<u8> = g.told
+    if told != null {
+        yes = told[g.asked] == 1
+        g.asked += 1
+    }
+    if yes {
+        g.high = middle
+    } else {
+        g.low = middle + 1
+    }
+    for ((g.low ^ g.high) >> 24) == 0 {
+        if g.told != null {
+            g.result->push(u8(g.high >> 24))
+        }
+        g.low = g.low << 8
+        g.high = (g.high << 8) | 255
+        g.here = (g.here << 8) | g->next_byte()
+    }
+    // Who was wrong is believed less.
+    let wrong: i32 = (i32(yes) * 4096 - likely) * 12
+    for i in 0..<HEARD {
+        g.weights[asker * HEARD + i] += (said[i] * wrong + 0x2000) >> 14
+        let was: u32 = g.table[places[i]]
+        let n: u32 = was & 1023
+        let value: i64 = i64(was >> 10)
+        let goal: i64 = i64(yes) * ((1 << 22) - 1)
+        let now: i64 = value + (((goal - value) * i64(g.steps[usize(n)])) >> 16)
+        g.table[places[i]] = (u32(now) << 10) | math::min(n + 1, SEEN)
+    }
+    return yes
+}
+
+// What was packed, once all answers were asked for.
+pub fn (g: mut Guess)->all_packed() List<u8> {
+    for shift in [_]u32([24, 16, 8, 0]) {
+        g.result->push(u8((g.low >> shift) & 255))
+    }
+    return g.result.clone()
+}

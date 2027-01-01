@@ -570,6 +570,9 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
             }
             // Its key has the value, and who watches it isn't told: Apple's doesn't either.
             flags = (flags & ~(D_LET | D_OBSERVED)) | D_COMPUTED | D_SETTABLE
+        } else if w.is_managed(n.b) && (flags & D_COMPUTED) == 0 {
+            w.entries->push(u32(w.decls.len()))
+            flags = (flags & ~(D_LET | D_OBSERVED)) | D_COMPUTED | D_SETTABLE
         } else if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
             if parent == 0 {
@@ -932,6 +935,9 @@ fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32) {
         let item: u32 = w.p.tree.item(list, i)
         let n: Node = w.node(item)
         let first: u32 = u32(w.decls.len())
+        if n.kind == Nk.Function && w.is_managed(n.b) && w.field(n.c, FN_BODY) == 0 {
+            w->give_managed_body(item)
+        }
         match n.kind {
             Nk.Function, Nk.Init, Nk.Deinit, Nk.Subscript => w->declare_plain(item, parent, file)
             Nk.Var => w->declare_vars(item, parent, file, 0)

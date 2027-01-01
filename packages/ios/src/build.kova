@@ -50,6 +50,10 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
         if symbols != null {
             files->push(sources::File{ path: "GeneratedAssetSymbols.swift", text: symbols.clone() })
         }
+        let classes: ?String = m.model_classes(io)
+        if classes != null {
+            files->push(sources::File{ path: "CoreDataGenerated.swift", text: classes.clone() })
+        }
         let texts: ?String!project::ProjectError = m.string_symbols(io)
         if texts.error != null {
             return Failure{ message: "${texts.error}" }
@@ -220,12 +224,31 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
                 try lay_texts(one.from, into, io)
                 continue
             }
+            if one.from.ends_with(".xcdatamodeld") || one.from.ends_with(".xcdatamodel") {
+                try lay_model(one.from, "${into}/${one.to}", io)
+                continue
+            }
             try copy(one.from, "${into}/${one.to}", io)
         }
     }
     let info: String = project::info_xml(plan.info)
     try write_whole("${folder}/Info.plist", info.bytes(), io)
     return folder
+}
+
+// A data model as an app has it: `Shelf.momd` with a file for each version, and one that says which
+// of them is in use.
+fn lay_model(from: String, to: String, io: std::Io) !Failure {
+    if from.ends_with(".xcdatamodel") {
+        return try copy("${from}/contents", "${to.trim_suffix(".xcdatamodel")}.mom", io)
+    }
+    let folder = "${to.trim_suffix(".xcdatamodeld")}.momd"
+    let all: project::Versions = project::versions_of(from, io)
+    for name in all.names {
+        try copy("${from}/${name}.xcdatamodel/contents", "${folder}/${name}.mom", io)
+    }
+    let about: String = all.info_of_versions()
+    try write_whole("${folder}/VersionInfo.plist", about.bytes(), io)
 }
 
 // A catalogue of texts is a table for each language in an app.

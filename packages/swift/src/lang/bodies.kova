@@ -626,11 +626,30 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     return out
 }
 
-// Whether what the dictionaries of this expression have for keys can be one.
+// Whether what the dictionaries of this expression have for keys can be one, and what its key paths
+// have for an index.
 fn (w: mut Program)->check_keys() {
     let hashable: u32 = w.core_type(W_BIG_HASHABLE)
     for i in 0..<w.s.cons.len() {
         let c: Con = w.s.cons[i]
+        if c.kind == Ck.Member && c.d != 0 && w.node(c.node).kind == Nk.PathIndex {
+            let call: CallInfo = w.s.calls[usize(c.d) - 1]
+            for k in 0..<usize(call.count) {
+                let whole: u32 = w->solved(w.s.args[usize(call.first) + k].type)
+                let index: u32 = w->reduce(whole, w.env)
+                if (
+                    !w.types.has(index, HAS_VAR | HAS_ERROR)
+                    && !w->satisfies(index, hashable, w.env)
+                ) {
+                    let text: String = w->show_type(index)
+                    w->problem(
+                        c.node,
+                        "subscript index of type `${text}` in a key path must be Hashable",
+                    )
+                }
+            }
+            continue
+        }
         if c.kind != Ck.Literal || c.b != LIT_DICTIONARY {
             continue
         }
@@ -2418,7 +2437,9 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             w->keep_way(VALUE, n.b, 0)
         }
         if (d.flags & D_SYNTHETIC) != 0 {
-            if w.name_of(d.name)[0] == '_' {
+            // `_x` of what `@Observable` watches has no wrapper: `x` says what it begins with.
+            let watched: bool = (w.decl(d.info).flags & D_TRACKED) != 0
+            if w.name_of(d.name)[0] == '_' && !watched {
                 w->solve_wrapper(decl)
             }
             w->end_body()
