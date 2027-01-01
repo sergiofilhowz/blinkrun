@@ -70,6 +70,15 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
         return one
     }
 
+    @available(iOS, deprecated: 8.0) public class func global(priority: GlobalQueuePriority) -> DispatchQueue {
+        switch priority {
+        case .high: global(qos: .userInitiated)
+        case .default: global()
+        case .low: global(qos: .utility)
+        case .background: global(qos: .background)
+        }
+    }
+
     public let label: String, qos: DispatchQoS
     /// The label for who asks in C, kept as long as the queue
     fileprivate lazy var inC: UnsafePointer<CChar> = { let at = UnsafeMutablePointer<CChar>.allocate(capacity: label.utf8.count + 1); for (i, c) in label.utf8CString.enumerated() { at[i] = c }; return UnsafePointer(at) }()

@@ -201,26 +201,4 @@ final class WordsOfText: NSMutableString, @unchecked Sendable {
     required init(capacity: Int) { text = NSMutableAttributedString(); super.init(capacity: capacity) }
     required convenience init(stringLiteral s: StaticString) { self.init(string: s.description) }
     override func replaceCharacters(in r: NSRange, with s: String) { text.replaceCharacters(in: r, with: s); super.replaceCharacters(in: r, with: s) }
-    override func append(_ s: String) { replaceCharacters(in: NSRange(location: length, length: 0), with: s) }
-    override func appendFormat(_ f: String, _ args: any CVarArg...) { append(String(format: f, arguments: args)) }
-    override func insert(_ s: String, at i: Int) { replaceCharacters(in: NSRange(location: i, length: 0), with: s) }
-    override func deleteCharacters(in r: NSRange) { replaceCharacters(in: r, with: "") }
-    override func setString(_ s: String) { replaceCharacters(in: NSRange(location: 0, length: length), with: s) }
-    override func replaceOccurrences(of a: String, with b: String, options o: CompareOptions = [], range r: NSRange) -> Int {
-        var all: [(NSRange, String)] = []
-        if o.contains(.regularExpression) {
-            guard let e = try? NSRegularExpression(pattern: a, options: o.contains(.caseInsensitive) ? .caseInsensitive : []) else { return 0 }
-            let s = held
-            all = e.matches(in: s, range: r).map { ($0.range, e.replacementString(for: $0, in: s, offset: 0, template: b)) }
-        } else {
-            var from = r
-            while from.length > 0 {
-                let one = range(of: a, options: o.subtracting(.backwards), range: from)
-                if one.location == NSNotFound || one.length == 0 { break }
-                all.append((one, b)); from = NSRange(location: NSMaxRange(one), length: NSMaxRange(r) - NSMaxRange(one))
-            }
-        }
-        for (one, s) in all.reversed() { replaceCharacters(in: one, with: s) }
-        return all.count
-    }
 }

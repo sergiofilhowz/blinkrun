@@ -77,6 +77,10 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     default: unready("CFGetTypeID of a \(type(of: of))")
     }
 }
+/// How many hold an object, which is beside its class in what is kept of it.
+public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
+    CFIndex(UnsafeRawPointer(Unmanaged.passUnretained(cf!).toOpaque()).load(fromByteOffset: 8, as: UInt32.self))
+}
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
     let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability"]
     guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }

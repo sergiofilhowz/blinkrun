@@ -521,6 +521,11 @@ struct EmptyCollection<Element>: RandomAccessCollection, Hashable {
     func index(after i: Int) -> Int { fatalError("Index out of range") }
     func index(before i: Int) -> Int { fatalError("Index out of range") }
     subscript(position: Int) -> Element { fatalError("Index out of range") }
+    struct Iterator: IteratorProtocol, Sequence {
+        init() {}
+        func next() -> Element? { return nil }
+    }
+    func makeIterator() -> Iterator { return Iterator() }
 }
 
 // ---- any sequence ----
