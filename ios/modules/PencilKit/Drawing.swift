@@ -3,6 +3,7 @@
 
 // What is drawn: strokes of ink along curves. Everything here is a value that an app can make, change, save and turn into a picture by itself.
 
+public let PKAppleDrawingTypeIdentifier = "com.apple.drawing" as CFString
 @_foreign public enum PKContentVersion: Int, Sendable { case version1 = 1, version2, version3, version4; public static var latest: Self { .version4 } }
 public struct PKInk: Equatable, @unchecked Sendable {
     public enum InkType: String, CaseIterable, Sendable {
