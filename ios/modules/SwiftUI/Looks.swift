@@ -20,6 +20,8 @@ struct Sketch: Leaf, Painted {
 extension Node {
     /// In a list or a form, where controls are set another way.
     var inList: Bool { env.told["inList"] != nil }
+    /// Whether a section of the list is around it
+    var isInSection: Bool { for n in ups() { if n is any Sectioned { return true }; if n is any Listing { return false } }; return false }
     var hidesLabels: Bool { env.told["labelsHidden"] != nil }
 }
 extension EnvironmentValues {

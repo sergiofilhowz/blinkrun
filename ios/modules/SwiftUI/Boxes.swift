@@ -214,7 +214,11 @@ final class Stack: Arranged {
         super.init(all, node)
         for one in all { one.along = axis }
     }
-    override var rims: ViewSpacing { .row(axis, all.map(\.rims)) }
+    override var rims: ViewSpacing {
+        // One of spacers alone has nothing only at the ends, where they are.
+        if !all.isEmpty, all.allSatisfy(\.isSpacer) { var s = ViewSpacing(); if axis == .vertical { (s.top, s.bottom) = ([], []) } else { (s.leading, s.trailing) = ([], []) }; return s }
+        return .row(axis, all.map(\.rims))
+    }
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         guard !all.isEmpty else { return (.zero, []) }
         let across = p[axis.other], gaps = zip(all, all.dropFirst()).map { gap ?? $0.rims.distance(to: $1.rims, along: axis) }
