@@ -57,7 +57,10 @@ public struct Regex<Output>: RegexComponent, @unchecked Sendable {
     public init(_ pattern: String, as: Output.Type = Output.self) throws {
         held = Held(.pattern(pattern), RegexShape(Output.self))
         held.program = try RegexProgram(.pattern(pattern), base)
-        guard held.shape.fits([Substring.self] + held.program.maybe.map { $0 ? Substring?.self : Substring.self }) else { throw RegexFault(text: "Cannot convert the captures of the pattern to \(Output.self)", at: 0) }
+        guard held.shape.fits([Substring.self] + held.program.maybe.map { $0 ? Substring?.self : Substring.self }) else {
+            let parts = held.program.maybe.enumerated().map { n, maybe in (held.program.names.first { $0.1 == n + 1 }.map { "\($0.0): " } ?? "") + (maybe ? "Optional<Substring>" : "Substring") }
+            throw RegexFault(text: "Cast to incorrect type 'Regex<\(Output.self)>', expected 'Regex<\(parts.isEmpty ? "Substring" : "(" + (["Substring"] + parts).joined(separator: ", ") + ")")>'", at: 0)
+        }
     }
     public init(verbatim s: String) where Output == Substring { self.init(_tree: .text(s)) }
     public init?(_ erased: Regex<AnyRegexOutput>, as: Output.Type = Output.self) {
@@ -208,12 +211,18 @@ extension Regex where Output == AnyRegexOutput {
 }
 extension Regex.Match where Output == AnyRegexOutput {
     public init<Inner>(_ match: Regex<Inner>.Match) { self.init(match.found, RegexShape(Output.self)) }
+    /// `.0`: all that was matched
+    public subscript(dynamicMember path: KeyPath<(Substring, _doNotUse: ()), Substring>) -> Substring { output[0].substring! }
     public subscript(name: String) -> AnyRegexOutput.Element? { output[name] }
     public subscript(i: Int) -> AnyRegexOutput.Element { output[i] }
     public var count: Int { output.count }
 }
 
 // MARK: What texts have
+
+/// `case /a+/:`, of the whole text
+public func ~= <R: RegexComponent>(r: R, s: String) -> Bool { s.wholeMatch(of: r) != nil }
+public func ~= <R: RegexComponent>(r: R, s: Substring) -> Bool { s.wholeMatch(of: r) != nil }
 
 extension BidirectionalCollection where SubSequence == Substring {
     public func firstMatch<R: RegexComponent>(of r: R) -> Regex<R.RegexOutput>.Match? { try? r.regex.firstMatch(in: self[...]) }

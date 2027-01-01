@@ -78,7 +78,7 @@ final class JSONReading: Decoder {
         if text.kind(i) == JSONText.null, type != Bool.self { return .valueNotFound(type, .init(codingPath: path, debugDescription: "Cannot get value of type \(type) -- found null value instead")) }
         return .typeMismatch(type, .init(codingPath: path, debugDescription: "Expected to decode \(type) but found \(found(i)) instead."))
     }
-    private func bad(_ i: Int) -> any Error { JSONFault(text: "Number \(text.digits(i)) is not representable in Swift.", at: nil).error(UnsafeBufferPointer(start: nil, count: 0)) }
+    private func bad(_ i: Int) -> any Error { JSONFault(text: "Number \(String(decoding: text.bytes[text.place(i)], as: UTF8.self)) is not representable in Swift.", at: nil).error(UnsafeBufferPointer(start: nil, count: 0)) }
 
     func int<T: FixedWidthInteger>(_ type: T.Type, _ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> T {
         let kind = text.kind(i)
@@ -95,7 +95,7 @@ final class JSONReading: Decoder {
     }
     func double(_ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> Double {
         switch text.kind(i) {
-        case JSONText.whole, JSONText.real: guard let v = text.double(i) else { throw bad(i) }; return v
+        case JSONText.whole, JSONText.real: guard let v = text.double(i), !text.isHuge(i) else { throw bad(i) }; return v
         case JSONText.text, JSONText.escaped: if case let .convertFromString(up, down, nan) = options.nonConformingFloatDecodingStrategy { let s = try text.string(i); if s == up { return .infinity }; if s == down { return -.infinity }; if s == nan { return .nan } }
         default: break
         }
@@ -103,7 +103,7 @@ final class JSONReading: Decoder {
     }
     func float(_ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> Float {
         switch text.kind(i) {
-        case JSONText.whole, JSONText.real: if let v = text.double(i), !v.isFinite { return Float(v) }; guard let v = Float(text.digits(i)), v.isFinite, v != 0 || text.double(i) == 0 else { throw bad(i) }; return v
+        case JSONText.whole, JSONText.real: if let v = text.double(i), !v.isFinite { return Float(v) }; guard let v = Float(text.digits(i)), v.isFinite, !text.isHuge(i), v != 0 || text.double(i) == 0 else { throw bad(i) }; return v
         case JSONText.text, JSONText.escaped: if case .convertFromString = options.nonConformingFloatDecodingStrategy, let v = try? double(i, trail, key) { return Float(v) }
         default: break
         }
@@ -121,6 +121,7 @@ final class JSONReading: Decoder {
         }
         if type == Decimal.self {
             guard text.kind(i) == JSONText.whole || text.kind(i) == JSONText.real else { throw mismatch(Decimal.self, i, trail, key) }
+            if let v = text.double(i), !v.isFinite { return Decimal.nan as! T }
             guard let d = Decimal(string: text.digits(i), locale: nil), !d.isNaN, d != 0 || text.double(i) == 0 else { throw bad(i) }
             return d as! T
         }

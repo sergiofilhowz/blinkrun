@@ -6,7 +6,8 @@ struct JSONFault: Error {
     func error(_ bytes: UnsafeBufferPointer<UInt8>) -> NSError {
         guard let at else { return NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSDebugDescriptionErrorKey: text]) }
         var line = 1, start = 0
-        for i in 0..<min(at, bytes.count) where bytes[i] == 10 || bytes[i] == 13 && !(i + 1 < bytes.count && bytes[i + 1] == 10) { line += 1; start = i + 1 }
+        // An end of a line that is itself what is wrong is in the next one, for the decoder.
+        for i in 0..<min(old ? at : at + 1, bytes.count) where bytes[i] == 10 || bytes[i] == 13 && !(i + 1 < bytes.count && bytes[i + 1] == 10) { line += 1; start = i + 1 }
         return NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSDebugDescriptionErrorKey: "\(text) around line \(line), column \(at - start + (old ? 0 : 1)).", "NSJSONSerializationErrorIndex": at])
     }
 }
@@ -17,6 +18,8 @@ final class JSONText {
     static let null = 0, no = 1, yes = 2, text = 3, escaped = 4, whole = 5, real = 6, list = 7, object = 8
     private(set) var bytes: [UInt8]
     private(set) var table: [Int] = []
+    /// Where a number of JSON5 stands in the text, by where it is in JSON's words
+    private var written: [Int: Range<Int>] = [:]
 
     /// `five`: it is JSON5; `top`: it may be an object without its brackets.
     init(_ data: Data, old: Bool, fragments: Bool = true, five: Bool = false, top: Bool = false) throws {
@@ -38,6 +41,7 @@ final class JSONText {
             var r = JSON5Scan(b: b, n: b.count, old: old)
             if b.count >= 3, b[0] == 0xef, b[1] == 0xbb, b[2] == 0xbf { r.i = 3 }
             do { try r.all(&made, fragments: fragments, top: top) } catch let fault as JSONFault { throw fault.error(b) }
+            written = r.written
             return r.more
         }
         table = made
@@ -69,6 +73,10 @@ final class JSONText {
         }
     }
     func digits(_ i: Int) -> String { String(decoding: bytes[range(i)], as: UTF8.self) }
+    /// Where the text itself has a number
+    func place(_ i: Int) -> Range<Int> { written[range(i).lowerBound] ?? range(i) }
+    /// One in hexadecimal that no `Int64` holds: Apple's makes no `Double` of it either.
+    func isHuge(_ i: Int) -> Bool { let r = place(i); return bytes[r].contains { $0 | 32 == 120 } && int(i) == nil }
     /// Whether a string is this one, without making it.
     func isSaid(_ i: Int, _ name: String) -> Bool {
         guard kind(i) == JSONText.text else { return (try? string(i)) == name }
@@ -443,7 +451,7 @@ struct JSONOutput {
         if t.kind(i) == JSONText.whole, let v = UInt64(said) { return NSNumber(value: v) }
         // More digits than a Double keeps stay, as a decimal.
         if said.utf8.count > 18, let d = Decimal(string: said, locale: nil), !d.isNaN, d.digits.0.count > 17 { return NSDecimalNumber(decimal: d) }
-        guard let d = Double(said), d.isFinite || d < 0 else { throw t.bytes.withUnsafeBufferPointer { JSONFault(text: "Number wound up as NaN", at: t.range(i).lowerBound, old: true).error($0) } }
+        guard let d = Double(said), d.isFinite || d < 0 else { throw t.bytes.withUnsafeBufferPointer { JSONFault(text: "Number wound up as NaN", at: t.place(i).lowerBound, old: true).error($0) } }
         return NSNumber(value: d)
     }
 
