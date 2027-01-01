@@ -97,7 +97,9 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
 
 @_foreign public nonisolated struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let invalid = Self(rawValue: 0) }
 
-@MainActor @preconcurrency public protocol UIApplicationDelegate: NSObjectProtocol {
+@objc @MainActor @preconcurrency public protocol UIApplicationDelegate: NSObjectProtocol {
+    @objc optional var window: UIWindow? { get set }
+    func application(_ a: UIApplication, willFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
     func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
     func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask
     func applicationDidReceiveMemoryWarning(_ a: UIApplication)
@@ -110,6 +112,7 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
 }
 extension UIApplicationDelegate {
+    public func application(_ a: UIApplication, willFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
     public func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
     public func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask { Turning.said }
     public func applicationDidReceiveMemoryWarning(_ a: UIApplication) {}
@@ -132,18 +135,21 @@ extension UIApplicationDelegate {
     }
     @_foreign public nonisolated struct OpenURLOptionsKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
     @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
-    public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene()]; return a }()
+    public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
     open weak var delegate: (any UIApplicationDelegate)?
     /// Its own delegate, which nobody else holds.
     @_spi(Modules) public var own: (any UIApplicationDelegate)? { didSet { delegate = own } }
-    fileprivate var opened_: UIWindow?
+    /// The window that it opened with, which nobody else may hold.
+    var opened_: UIWindow?
     /// Whether its scenes hear of what becomes of it, and not its delegate
-    var hasScenes: Bool { opened_ != nil }
+    var hasScenes = true
     /// SwiftUI's scene hears of it here.
     @_spi(Modules) public var stateChanged: (() -> Void)?
     private var leaves = false
     open internal(set) var connectedScenes: Set<UIScene> = []
     open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
+    /// What waits for an app with scenes to be in front, while it opens
+    var opens: [() -> Void]?
     open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
     open var windows: [UIWindow] { connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
@@ -181,13 +187,6 @@ extension UIApplicationDelegate {
     public nonisolated static let openSettingsURLString = "app-settings:", openNotificationSettingsURLString = "app-settings:notifications"
 }
 @MainActor @preconcurrency public final class UISceneDestructionRequestOptions: NSObject {}
-@MainActor @preconcurrency public final class UISceneConfiguration: NSObject { public let name: String?; public var delegateClass: AnyClass?; public init(name: String?, sessionRole: UISceneSession.Role) { self.name = name } }
-@MainActor @preconcurrency public final class UISceneSession: NSObject {
-    @_foreign public nonisolated struct Role: Hashable, Sendable { public let rawValue: String; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication") }
-    public let persistentIdentifier = UUID().uuidString, role = Role.windowApplication, configuration = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
-    public weak var scene: UIScene?
-    public var userInfo: [String: Any]?, stateRestorationActivity: NSUserActivity?
-}
 @MainActor @preconcurrency public protocol UISceneDelegate: NSObjectProtocol {
     func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions)
     func sceneWillEnterForeground(_ s: UIScene)
@@ -208,10 +207,9 @@ extension UISceneDelegate {
     public func sceneDidDisconnect(_ s: UIScene) {}
     public func scene(_ s: UIScene, openURLContexts: Set<UIOpenURLContext>) {}
 }
-@MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate { var window: UIWindow? { get set } }
-extension UIWindowSceneDelegate { public var window: UIWindow? { get { nil } set {} } }
+@objc @MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate { @objc optional var window: UIWindow? { get set } }
 
-// MARK: Opening an app
+// MARK: An app that is open
 
 extension UIApplication {
     /// The app is asked to open a link: the views that wait for one get it, and who it belongs to.
@@ -252,51 +250,15 @@ extension UIApplication {
             }
         }
     }
-    /// Opens the app: its delegate hears of it, its scene gets the window that `window` makes, and it goes on for as long as the
-    /// process does. Under tests it goes back to them.
-    @_spi(Modules) public static func open(_ window: (UIWindowScene) -> UIWindow?) {
-        let app = shared, scene = app.connectedScenes.first as! UIWindowScene
-        UITraitCollection.current = UIScreen.main.traitCollection
-        startTypes()
-        Board.start()
-        _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
-        NotificationCenter.default.post(name: didFinishLaunchingNotification, object: app)
-        let how = app.delegate?.application(app, configurationForConnecting: scene.session, options: UIScene.ConnectionOptions())
-        if let made = window(scene) { made.makeKeyAndVisible(); app.opened_ = made }
-        else if how?.delegateClass != nil { unready("the delegate of a scene") }
-        scene.delegate?.sceneWillEnterForeground(scene)
-        NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
-        scene.delegate?.sceneDidBecomeActive(scene)
-        app.delegate?.applicationDidBecomeActive(app)
-        NotificationCenter.default.post(name: didBecomeActiveNotification, object: app)
-        // The first screen: what was asked for once it shows is done, too.
-        for _ in 0..<3 { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
-        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-        // Without this an app that begins in one of them would show a black screen, as if that were its first.
-        if app.opened_ == nil, scene.windows.isEmpty {
-            if let board = firstScene?["UISceneStoryboardFile"] ?? Bundle.main.infoDictionary?["UIMainStoryboardFile"] { unready("the storyboard \(board), which the app begins in") as Void }
-            if let name = firstScene?["UISceneDelegateClassName"] { unready("the delegate of a scene, \(name), which the app's Info.plist names") as Void }
-        }
-        OpenApp.go()
-    }
-}
-extension UIApplication {
-    /// What the app's Info.plist says of the scene that it opens with.
-    static var firstScene: [String: Any]? {
-        let all = (Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any])?["UISceneConfigurations"] as? [String: Any]
-        return (all?["UIWindowSceneSessionRoleApplication"] as? [[String: Any]])?.first
-    }
-    /// An app whose `@main` is its delegate: what adapt.py writes for one calls this.
-    public static func open(_ own: any UIApplicationDelegate) { shared.own = own; open { _ in nil } }
 }
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
     @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
-    public final class ConnectionOptions: NSObject {}
+    public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem? }
     public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
-    public let session = UISceneSession()
+    public let session: UISceneSession
     open var activationState = ActivationState.foregroundActive, title: String! = "", delegate: (any UISceneDelegate)?
-    public override init() { super.init(); session.scene = self }
+    public required init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }
     open func open(_ url: URL, options: Any?, completionHandler: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, completionHandler: completionHandler) }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }
@@ -342,6 +304,8 @@ extension UIApplication {
     open private(set) var isKeyWindow = false
     open var canBecomeKey: Bool { true }
     public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
+    /// One of no size that was said is as large as the screen.
+    public convenience init() { self.init(frame: UIScreen.main.bounds) }
     public init(windowScene: UIWindowScene) { super.init(frame: UIScreen.main.bounds); isHidden = true; self.windowScene = windowScene; windowScene.has(self, true) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override var next: UIResponder? { windowScene ?? UIApplication.shared }
@@ -356,14 +320,18 @@ extension UIApplication {
                 v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 addSubview(v)
             }
-            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); there() } else { swap(); left?() }
+            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); tells(there) } else { swap(); left?() }
         }
     }
+    /// That its controller is there, which is so once the app is in front.
+    private func tells(_ there: @escaping () -> Void) { if UIApplication.shared.opens == nil { there() } else { UIApplication.shared.opens!.append(there) } }
     open override var isHidden: Bool {
         didSet {
             guard oldValue != isHidden else { return }
+            // An app that knows nothing of scenes has one all the same, and its windows are in it.
+            if !isHidden, windowScene == nil, !UIApplication.shared.hasScenes { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene }
             // A window that hides tells its controllers nothing, and neither does one that shows again.
-            if !isHidden { rootViewController?.appear() }
+            if !isHidden, let root = rootViewController { tells(root.coming(false)) }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.layoutIfNeeded() } }
             setNeedsLayout()

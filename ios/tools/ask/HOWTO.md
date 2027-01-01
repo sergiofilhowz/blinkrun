@@ -12,7 +12,8 @@ the clock at 9:41). A round starts when the Mac mini has a slot, half an hour or
     $Q/ask list                          # all questions, what they ask and how far they are. Look here before you ask
 
 Name the folder `<branch>-<name>`, with letters, digits and hyphens. Every question is an app and a module of its own, so its types can be
-called whatever you like. **Put many cases into one question**: a case costs some 5 seconds, a wait costs half an hour.
+called whatever you like. **Put cases that belong together into one question**: a case costs some
+2 to 7 seconds, a wait costs half an hour.
 
 ## What is in the folder
 
@@ -31,8 +32,8 @@ called whatever you like. **Put many cases into one question**: a case costs som
 
 - `struct Question: View`: it's the root of a `WindowGroup`.
 - `class Question: UIViewController`: it's the root of a window, with UIKit's life cycle and no SwiftUI.
-- `func question() async throws`: it runs in the app, a second after its window is there. It may return a `String` or `[String]`, which
-  goes into the answer. Beside a view or a controller, it runs when that is shown.
+- `func question() async throws`: it runs in the app once its window is there. It may return a `String` or `[String]`, which
+  goes into the answer. Beside a view or a controller, it runs a second after that is shown.
 - `@main`: a whole app of your own.
 
 In it:
@@ -51,7 +52,7 @@ In `Ask.swift` the app is already open, as its case asks, and `answer` is where 
         answer.say("\(app.buttons.count)") // a line of <case>.ask.txt
     }
 
-Without `Ask.swift` there is a picture and a tree of each case, a second and a half after it opened; a `question()` alone has no picture.
+Without `Ask.swift` there is a picture and a tree of each case, once it is still; a `question()` alone has no picture.
 
 ## Settings
 
@@ -59,26 +60,36 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
 
     // How a list insets its rows
     // cases: plain, grouped, night(dark), arabic(locale=ar_EG, turn=left)
-    // settle: 1.5          seconds until the picture
-    // limit: 60            seconds for each case, then it's stopped and the next goes on
+    // settle: 1.5          seconds until the picture; if not said, as soon as nothing moves any more, half a second to 1.5
+    // limit: 60            seconds for each case, then it's stopped and the next goes on; never more than 300
     // dark                 for all cases, as are:
     // turn: left           left, right; the phone is held sideways before the app opens
     // locale: pt_BR
     // text: AX3            XS, S, M, L, XL, XXL, XXXL, AX1 … AX5
-    // optimized            compiled with -O, for much counting; so is what has a limit over 300
+    // optimized            compiled with -O, for much counting; so is what has a limit of 300 or more
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
+    // together             cases share a launch of the app, one after the other: see below
+    // apart                each case opens the app anew
 
-Each case opens the app anew, so one that crashes or hangs costs the others nothing. What an app wrote or was allowed stays from case to case, and
-is gone with the next round. A round is some 15 minutes for everybody: what takes minutes is better split into cases.
+**Cheap and dear.** What costs at Apple's is opening an app: 4 to 7 seconds. So cases share a launch where they can, up to 12 of them, each with a new
+window (or, for a `View`, a new one in the same window) and nothing of the one before on the screen: then a picture costs 2 seconds and a `func question()` next
+to nothing. They do so by themselves if there is no `Ask.swift`, no `@main`, no `static var` or global `var`, no shared object, no `exit` or `fatalError`, and if they ask for
+the same phone (`dark`, `turn`, `locale`, `text`, `args`). If you have such a `static var` but set it back for each case, or an `Ask.swift` whose cases leave nothing behind, say
+`// together`: it's four times as fast, and comes sooner. If cases must not know of each other for another reason, say `// apart`.
+
+One that crashes or hangs costs the others nothing either way. What an app wrote or was allowed stays from case to case, and is gone with the next round. A round
+is some 15 minutes for everybody; what is cheap comes first. Lines are better written as they are found (`Ask.say`) than all at the end: then a part is an
+answer too. Please keep to 15 cases in a question, and mark ready what you need next.
 
 ## What comes back
 
-`$Q/<name>/answer/`: what you wrote, pictures, trees; `log.txt` with what the app and its tests printed; `tests.txt` with each test, whether it
+`$Q/<name>/answer/`: what you wrote, pictures, trees; `cases.txt` with how each case went; `log.txt` with what the app and its tests printed; `tests.txt` with each test, whether it
 passed and why not; `crash.txt` if the app crashed; `failed.txt` if it didn't compile or didn't run, in the words of Apple's compiler. `answer/` appears
-whole, at once. To ask again, change the files and `touch ready` once more: the old answer stays until the new one replaces it. To take a
+at once. Of a long question a part may come first: `list` says "partly answered", and the rest follows with the next round. To ask again, change the files and `touch ready` once more: the old answer stays until the new one replaces it. If only some cases
+are wanted again, `$Q/ask again <name> <case> …`: that is cheap, and the rest of the answer stays as it is. To take a
 question back, delete `ready`.
 
 A whole project can be asked too (an app with its tests): put it into `Project/` and, into `settings.txt`, `project: X.xcodeproj`, `scheme: X` and,

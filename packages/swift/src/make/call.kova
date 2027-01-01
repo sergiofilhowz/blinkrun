@@ -29,7 +29,8 @@ struct Target {
 
 pub fn (m: mut Maker)->pass(out: mut List<u32>, v: Val) {
     if v.place {
-        if v.form != Vf.Nothing {
+        // What is empty isn't passed, wherever it is.
+        if v.form != Vf.Nothing && m->layout(v.type).size > 0 {
             out->push(m->address_of(m->in_memory(v)))
         }
         return
@@ -535,7 +536,7 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     let d: lang::Decl = m.w.decl(r.decl)
     let p: lang::ParamInfo = m.w.params[usize(d.info) + i]
     if p.value == lang::VALUE_NIL {
-        return m->nil(type)
+        return m->first_nil(type) ?? m->nil(type)
     }
     if p.value == lang::VALUE_OWN {
         let l: Layout = m->layout(r.self_type)
@@ -1315,6 +1316,17 @@ fn (m: mut Maker)->matches(
     if !m.w.types.has(a, lang::HAS_PARAM | lang::HAS_DYNAMIC | lang::HAS_OPAQUE) {
         if m->plain_type(a) == b {
             return true
+        }
+    }
+    if x.has_repeat(m.w.types, a) {
+        // `(repeat each T)`: as many as there are, once the pack is known
+        var known = true
+        for i in 0..<math::min(m.w.generics[usize(g)].all.len(), args.len()) {
+            known = known && (args[i] != 0 || !m.w.mentions_param(a, m.w.generics[usize(g)].all[i]))
+        }
+        if known {
+            let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+            return m->type_with(a, g, pack, self) == b
         }
     }
     if x.kind == lang::Kd.Dynamic {

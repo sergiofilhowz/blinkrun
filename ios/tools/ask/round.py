@@ -3,13 +3,13 @@ for a slot and keeps it for as long as this goes on, so that several builds and 
 
 What is in incoming/ when the slot is ours goes along, and what comes while there is time left, too. Each question's answer is put together
 in out/<name>/, and is whole when out/<name>.whole is there. What had no time left goes back to incoming/."""
-import glob, json, os, re, shutil, signal, subprocess, sys, threading, time
+import fnmatch, glob, json, os, re, shutil, signal, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 BUILD = os.path.expanduser("~/claude-builds/blinkrun-ask")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
-from project import Question, Wrong, generate, read, write
+from project import Question, Wrong, allowed, finish, generate, read, write
 
 BEGAN = time.time()
 SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
@@ -146,6 +146,16 @@ def errors(log, q):
             if any(re.search(r"error|Undefined|duplicate", p) for p in part) and part not in got:
                 got.append(part[:40])
         i += 1
+    if not got:  # a compiler that fell, for one: all that it said
+        part, ours = [], False
+        for l in lines + ["** "]:
+            if re.match(r"[A-Z]\w+ .*\(in target '|\*\* |The following build commands", l):
+                if ours and any(re.search(r"error|Stack dump|Assertion|[Ff]atal|signal", p) for p in part):
+                    got.append(part[:80])
+                part, ours = [], "(in target '%s" % q.module in l and re.search(r"in target '%s(_Ask|_Tests|_UITests)?'" % q.module, l) is not None
+            elif ours and l.strip() and not l.startswith("    "):
+                part.append(l[:1000])
+    got.sort(key=lambda p: " error: " not in p[0])
     return plain("\n\n".join("\n".join(p) for p in got), q)
 
 
@@ -169,7 +179,7 @@ def fail(q, why):
 
 def build(questions):
     """Builds all that can be built, and gives those."""
-    left = list(questions)
+    left, falls = list(questions), 0
     while left:
         generate(left, ROOT)
         code, log = run(xcodebuild("build-for-testing", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-IDEBuildingContinueBuildingAfterErrors=YES"),
@@ -185,8 +195,17 @@ def build(questions):
             half = len(left) // 2
             good = build(left[:half]) + build(left[half:])
             return build(good) if len(good) > half else good
+        why = {q.name: errors(log, q) for q in bad}
+        if any(why.values()):  # the others may only have been in the way when the build system itself fell
+            bad = [q for q in bad if why[q.name]]
+        elif "build system has crashed" in log and falls < 3:
+            falls += 1
+            say("Apple's build system crashed: once more")
+            continue
+        else:
+            shutil.copyfile(os.path.join(BUILD, "build.log"), os.path.join(BUILD, "build-unknown.log"))
         for q in bad:
-            fail(q, errors(log, q) or "\n".join(l for l in log[log.find("The following build commands failed:"):].splitlines() if q.module in l))
+            fail(q, why[q.name] or "\n".join(l for l in log[log.find("The following build commands failed:"):].splitlines() if q.module in l))
         left = [q for q in left if q not in bad]
     return []
 
@@ -255,29 +274,88 @@ def whole(q):
     """The answer is complete, as far as there is one."""
     to = os.path.join(OUT, q.name)
     os.makedirs(to, exist_ok=True)
-    for f in glob.glob(os.path.join(to, "*.done")):
-        os.unlink(f)
+    if not q.project:
+        finish(q, to)
     shutil.rmtree(os.path.join(WORK, q.name), ignore_errors=True)
+    q.over = True
     write(os.path.join(OUT, q.name + ".whole"), "")
 
 
-def chunk(questions):
-    """Runs some of those that are built, in one go."""
-    began = time.time()
-    only = [x for q in questions for x in ["-only-testing:Asks/" + q.module] + ["-only-testing:%s_%s" % (q.module, k) for k in ("Tests", "UITests") if q.has[k]]]
+def units(q):
+    """What is still to be run of a question, each by xcodebuild's name for it, with the seconds that it takes."""
+    if getattr(q, "over", False):
+        return []
+    at = os.path.join(q.folder, ".answered")
+    had = json.loads(read(at)) if os.path.exists(at) else []
+    all = [("Asks/%s/%s" % (q.module, t), sec) for t, _, sec in q.launches()] + [(q.module + "_" + k, sec) for k, sec in (("Tests", 15), ("UITests", 40)) if q.has[k]]
+    return [(u, DURATIONS.get(u, sec)) for u, sec in all if u not in had]
+
+
+def nights(q):
+    """Those of its units for which the phone is dark."""
+    return {"Asks/%s/%s" % (q.module, t) for t, cs, _ in q.launches() if "dark" in cs[0][1]}
+
+
+def phone(dark):
+    """XCUIDevice can't make the simulator dark, whatever it says, so that is done from outside, for all that want it in one go."""
+    global DARK
+    if dark != DARK:
+        code, said = simctl("ui", UDID, "appearance", "dark" if dark else "light")
+        DARK = dark
+        say("the phone is %s%s" % ("dark" if dark else "light", ", they say: " + said.strip() if code else ""))
+
+
+DARK = False
+
+
+def watch(log, questions, over):
+    """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow: who exceeds the time of its case is ended here,
+    with the process that runs the tests, and xcodebuild goes on with the next by another one."""
+    limits = {"%s %s" % (q.module, t): allowed(cs) for q in questions for t, cs, _ in q.launches()}
+    now, since, done = None, time.time(), set()
+    while not over.wait(5):
+        try:
+            with open(log, encoding="utf-8", errors="replace") as f:
+                all = re.findall(r"^Test Case '-\[(?:Asks\.)?(\w+ \w+)\]' (started|passed|failed)", f.read(), re.M)
+        except OSError:
+            continue
+        last = (len(all), all[-1][0]) if all and all[-1][1] == "started" else None
+        if last != now:
+            now, since = last, time.time()
+        if now and now not in done and time.time() - since > limits.get(now[1], 240) + 60:
+            done.add(now)
+            say("%s holds everybody up, so it's ended" % now[1])
+            simctl("terminate", UDID, next((q.bundle for q in questions if q.module == now[1].split()[0]), ""))
+            simctl("terminate", UDID, "dev.blinkrun.ask.xctrunner")
+
+
+def chunk(part):
+    """Runs some launches of some questions in one go: a list of a question and the names of its units. Gives whether anything ran."""
+    began, questions = time.time(), [q for q, _ in part]
     bundle, log = os.path.join(BUILD, "test.xcresult"), os.path.join(BUILD, "test.log")
     shutil.rmtree(bundle, ignore_errors=True)
-    longest = max(float(s.get("limit", 60)) for q in questions for _, s in q.cases)
+    longest = max([allowed(cs) for q in questions for _, cs, _ in q.launches()] + [120])
+    over = threading.Event()
+    if os.path.exists(log):
+        os.unlink(log)
+    threading.Thread(target=watch, args=(log, questions, over), daemon=True).start()
     code, said = run(xcodebuild("test-without-building", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-resultBundlePath", bundle,
-                                "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", str(int(longest + 90)),
-                                "-collect-test-diagnostics", "never", *only), log, env={"TEST_RUNNER_ASK_OUT": OUT})
+                                "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", str(int(longest + 60)),
+                                "-collect-test-diagnostics", "never", *["-only-testing:" + u for _, us in part for u in us]), log, env={"TEST_RUNNER_ASK_OUT": OUT})
+    over.set()
     all, _ = results(bundle)
-    for q in questions:
+    if not re.search(r"(?m)^Test (Case|Suite) |^. Test ", said):
+        say("TROUBLE, no test ran: " + " | ".join(said.strip().splitlines()[-8:])[-900:])
+        return False
+    for q, us in part:
         to = os.path.join(OUT, q.name)
         os.makedirs(to, exist_ok=True)
         mine = [t for t in all if t[0] and (t[0][-1] == q.module or t[0][0].split(".")[0].startswith(q.module + "_"))]
-        write(os.path.join(to, "tests.txt"), told(mine) or "no test of it ran\n")
-        text, at = "", 0
+        ran = {"Asks/%s/%s" % (q.module, t[1].rstrip("()")): t[3] for t in mine}
+        for u in us:
+            if u in ran:
+                DURATIONS[u] = ran[u]
+        text = ""
         for m in re.finditer(r"(?ms)^Test Case '-\[(?:Asks\.)?%s (\w+)\]' started.*?^Test Case '-\[(?:Asks\.)?%s \1\]' \w+ .*?$" % (q.module, q.module), said):
             text += m.group(0) + "\n"
         for m in re.finditer(r"(?ms)^Test Suite '%s_\w+\.xctest' started.*?^Test Suite '%s_\w+\.xctest' \w+ at .*?$" % (q.module, q.module), said):
@@ -286,19 +364,23 @@ def chunk(questions):
             with open(f, encoding="utf-8", errors="replace") as one:
                 printed = NOISE.sub("", one.read())
             if printed.strip():
-                text += "\n--- the app printed, in %s:\n%s" % (os.path.basename(f)[:-4], printed)
+                text += "\n--- the app printed, opened with %s:\n%s" % (os.path.basename(f)[:-4], printed)
             os.unlink(f)
-        write(os.path.join(to, "log.txt"), plain(NOISE.sub("", text) or "\n".join(said.splitlines()[-80:]), q))
-        fell = crashes(began, q.module)
-        if fell:
-            write(os.path.join(to, "crash.txt"), plain(fell, q))
-        files = [f for f in os.listdir(to) if f not in ("tests.txt", "log.txt", "crash.txt", "failed.txt")]
-        nothing = [c for c, _ in q.cases if not any(f.startswith((c + ".", c + "-")) for f in files)]
-        if nothing and not os.path.exists(os.path.join(to, "failed.txt")):
-            write(os.path.join(to, "failed.txt"), "nothing came of: %s\ntests.txt, log.txt and crash.txt may say why\n" % ", ".join(nothing))
-        whole(q)
-        DURATIONS[q.name] = sum(d for _, _, _, d, _ in mine) or q.seconds()
-    say("%d questions in %d s, exit code %d: %s" % (len(questions), time.time() - began, code, ", ".join("%s %d/%d" % (q.name, sum(t[2] == "Passed" for t in all if t[0] and t[0][-1] == q.module), len(q.cases)) for q in questions)))
+        for name, what in (("tests.txt", told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) or "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
+            if what:
+                with open(os.path.join(to, name), "a", encoding="utf-8") as f:  # after what the parts before this one had
+                    f.write(what)
+        at = os.path.join(q.folder, ".answered")
+        write(at, json.dumps((json.loads(read(at)) if os.path.exists(at) else []) + list(us)))
+        nothing = finish(q, to, more=bool(units(q)))
+        if units(q):
+            write(os.path.join(OUT, q.name + ".part"), "")
+        else:
+            if nothing:
+                write(os.path.join(to, "failed.txt"), "no answer, or not all of it, came of: %s\ncases.txt, tests.txt, log.txt and crash.txt may say why\n" % ", ".join(nothing))
+            whole(q)
+    say("%d launches of %d questions in %d s, exit code %d: %s" % (sum(len(us) for _, us in part), len(part), time.time() - began, code, ", ".join(q.name for q in questions)))
+    return True
 
 
 def project(q):
@@ -335,7 +417,9 @@ def project(q):
 
 
 def expected(q):
-    return DURATIONS.get(q.name) or q.seconds()
+    if q.project:
+        return DURATIONS.get(q.name) or q.seconds()
+    return sum(sec for _, sec in units(q))
 
 
 def late(q):
@@ -345,8 +429,10 @@ def late(q):
 
 
 def turn(q):
-    """Who has waited longest comes first, and of those the shortest."""
-    return -late(q), expected(q)
+    """Whoever others wait for comes first, as order.txt says; then who has waited longest, and of those the shortest."""
+    at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "order.txt")
+    order = read(at).split() if os.path.exists(at) else []
+    return next((i for i, o in enumerate(order) if fnmatch.fnmatch(q.name, o)), len(order)), -late(q), expected(q)
 
 
 def take():
@@ -358,10 +444,10 @@ def take():
         to = os.path.join(WORK, name)
         shutil.rmtree(to, ignore_errors=True)
         os.rename(os.path.join(INCOMING, name), to)
-        for old in (os.path.join(OUT, name), os.path.join(OUT, name + ".whole")):
+        for old in (os.path.join(OUT, name), os.path.join(OUT, name + ".whole")) if not os.path.exists(os.path.join(to, ".answered")) else ():
             shutil.rmtree(old, ignore_errors=True) if os.path.isdir(old) else os.path.exists(old) and os.unlink(old)
         try:
-            got.append(Question(to))
+            got.append(Question(to, asked=True))
         except (Wrong, ValueError) as e:
             os.makedirs(os.path.join(OUT, name), exist_ok=True)
             write(os.path.join(OUT, name, "failed.txt"), "not a question yet: %s\n" % e)
@@ -373,7 +459,6 @@ def back(questions):
     """There was no time for these."""
     for q in questions:
         to = os.path.join(INCOMING, q.name)
-        shutil.rmtree(os.path.join(OUT, q.name), ignore_errors=True)
         if os.path.exists(to):  # a newer one is there already
             shutil.rmtree(os.path.join(WORK, q.name), ignore_errors=True)
         else:
@@ -398,9 +483,38 @@ def groups(questions):
     return [g for g, _ in all]
 
 
+def choose(questions, seconds, first):
+    """What is run in the time that is left: in the first half of it what costs little, whoever asks; then what costs more, in turn, and of
+    something long as much as there's time for; then again what costs little."""
+    plan, left = [], seconds
+
+    def add(q, us):
+        nonlocal left
+        plan.append((q, us))
+        left -= sum(sec for _, sec in us)
+    cheap = [q for q in questions if expected(q) <= 45]
+    for q in cheap:
+        if left - expected(q) > seconds / 2:
+            add(q, units(q))
+    for q in questions + cheap:
+        if q in [x for x, _ in plan]:
+            continue
+        us = units(q)
+        if sum(sec for _, sec in us) <= left:
+            add(q, us)
+        elif expected(q) > 100 and left > 60 or first and not plan:
+            some, sum_ = [], 0
+            for u in us:
+                if not some or sum_ + u[1] <= left:
+                    some.append(u)
+                    sum_ += u[1]
+            add(q, some)
+    return plan
+
+
 def work(questions):
     """Answers what there's time for, and gives the rest."""
-    rest, first = [], True
+    rest, first, falls = [], True, 0
     urgent = sorted([q for q in questions if q.project and late(q) > 1], key=turn)[:1]
     for q in urgent:
         project(q)
@@ -415,33 +529,37 @@ def work(questions):
         for q in group:
             if q not in good:
                 whole(q)
-        good.sort(key=turn)
         opening.join()
-        while good and (first or passed() + 30 + expected(good[0]) < SOFT + 60):
-            some, until = [], passed() + 30
-            for q in good:
-                if not some or until + expected(q) < SOFT + 60:
-                    some.append(q)
-                    until += expected(q)
-            good = [q for q in good if q not in some]
-            for q, (code, said) in zip(list(some), together(*[("install", UDID, os.path.join(PRODUCTS, q.module + ".app")) for q in some])):
+        while good and falls < 3 and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < SOFT + 60):
+            plan = choose(sorted(good, key=turn), SOFT + 30 - passed(), first)
+            if not plan:
+                break
+            for (q, _), (code, said) in zip(list(plan), together(*[("install", UDID, os.path.join(PRODUCTS, q.module + ".app")) for q, _ in plan])):
                 if code:
                     fail(q, "it can't be installed: " + said)
                     whole(q)
-                    some.remove(q)
-            say("installed %d, %d have to wait" % (len(some), len(good)))
-            installed = list(some)
-            while some:
-                part = [some.pop(0)]
-                while some and sum(map(expected, part)) + expected(some[0]) < 300:
-                    part.append(some.pop(0))
-                if not first and passed() + sum(map(expected, part)) > SOFT + 90:
-                    good = part + some + good
-                    break
-                chunk(part)
-                first = False
+                    plan = [x for x in plan if x[0] is not q]
+            good = [q for q in good if q not in [x for x, _ in plan]]
+            if not plan:
+                continue
+            say("installed %d, %d have to wait" % (len(plan), len(good)))
+            installed = [q for q, _ in plan]
+            for dark in False, True:
+                left = [(q, mine) for q, us in plan for mine in [[u for u in us if (u[0] in nights(q)) == dark]] if mine]
+                while left:
+                    part, sum_ = [], 0
+                    while left and (not part or sum_ + sum(sec for _, sec in left[0][1]) < 300):
+                        part.append((left[0][0], [u for u, _ in left[0][1]]))
+                        sum_ += sum(sec for _, sec in left.pop(0)[1])
+                    if not first and passed() + sum_ > SOFT + 180 or falls > 2:
+                        break
+                    phone(dark)
+                    falls += not chunk(part)
+                    first = False
+            good += [q for q in installed if units(q)]
             together(*[("uninstall", UDID, q.bundle) for q in installed])
         rest += good
+    phone(False)
     for q in [q for q in questions if q.project and q not in urgent]:
         if not first and passed() + expected(q) > SOFT + 60:
             rest.append(q)

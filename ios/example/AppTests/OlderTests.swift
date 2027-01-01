@@ -42,6 +42,28 @@ import XCTest
         XCTAssertEqual(alert.actions.first { $0.title == "Delete" }?.style, .destructive)
         XCTAssertEqual(alert.actions.first { $0.title == "Cancel" }?.style, .cancel)
     }
+    func testWhatIsAskedAboutMustBeThere() throws {
+        struct Place { var name: String }
+        struct Lost: LocalizedError { var errorDescription: String? { "Lost" } }
+        struct Screen: View {
+            let place: Place?, lost: Lost?
+            @State private var on = true
+            var body: some View {
+                VStack {
+                    Text("Under").alert(place?.name ?? "Nowhere", isPresented: $on, presenting: place) { Button("Go to \($0.name)") {} } message: { Text("All about \($0.name)") }
+                    Text("Beside").alert(isPresented: $on, error: lost) { Button("Too bad") {} }
+                }
+            }
+        }
+        show(Screen(place: nil, lost: nil)); settle()
+        XCTAssertNil(window?.rootViewController?.presentedViewController)
+        show(Screen(place: Place(name: "Rome"), lost: nil)); settle()
+        var alert = try XCTUnwrap(window?.rootViewController?.presentedViewController as? UIAlertController)
+        XCTAssertEqual([alert.title, alert.message, alert.actions.first?.title], ["Rome", "All about Rome", "Go to Rome"])
+        show(Screen(place: nil, lost: Lost())); settle()
+        alert = try XCTUnwrap(window?.rootViewController?.presentedViewController as? UIAlertController)
+        XCTAssertEqual([alert.title, alert.message, alert.actions.first?.title], ["Lost", nil, "Too bad"])
+    }
     func testAnActionSheet() throws {
         struct Screen: View {
             @State private var on = true

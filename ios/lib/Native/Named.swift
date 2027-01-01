@@ -8,6 +8,13 @@ public func _message(_ object: AnyObject, _ name: String, _ what: Int) -> ((AnyO
     return _find(&found, object, name, what) ? found : nil
 }
 
+@_native("rt.message") func _find3(_ out: inout (AnyObject, Any?, Any?, Any?) -> Any?, _ object: AnyObject, _ name: String, _ what: Int) -> Bool
+/// The method of this name, of three arguments
+public func _message3(_ object: AnyObject, _ name: String) -> ((AnyObject, Any?, Any?, Any?) -> Any?)? {
+    var found: (AnyObject, Any?, Any?, Any?) -> Any? = { _, _, _, _ in nil }
+    return _find3(&found, object, name, 3) ? found : nil
+}
+
 @_native("rt.message_holder") func _holder(_ object: AnyObject, _ name: String) -> Int
 /// The class that has the method of this name, the object's own or one above it
 public func _messageHolder(_ object: AnyObject, _ name: String) -> Any.Type? {
@@ -15,10 +22,16 @@ public func _messageHolder(_ object: AnyObject, _ name: String) -> Any.Type? {
     return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self)
 }
 
-@_native("rt.class_named") func _class(_ name: String) -> Int
-/// The class that goes by this name: `Module.Class`, or what its `@objc(…)` says; of those that come with blinkrun, its own alone
+/// Where a function of the program is, by the symbol that Apple's compiler would give it: 0 if there is none, 1 if that can't be told.
+@_native("rt.symbol") public func _symbol(_ name: String) -> Int
+
+/// The functions being called, the last one first, a line of each: module, function, address and how far into it
+@_native("rt.calls") public func _calls() -> String
+
+@_native("rt.class_named") func _named(_ name: String) -> Int
+/// The class of this name: `Module.Name`, what `@objc(Name)` says, or one of Apple's in what the program has
 public func _classNamed(_ name: String) -> AnyClass? {
-    let found = _class(name)
+    let found = _named(name)
     return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self) as? AnyClass
 }
 

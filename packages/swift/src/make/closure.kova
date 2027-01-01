@@ -65,54 +65,70 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
             inside = m.w.node(one).end
         }
     }
-    var out = List<u32>.new()
+    // Each part is what it names, and what the parts that it calls see: but for what is its own.
     var parts = List<u32>.new()
+    var all = List<List<u32>>.new()
+    var calls = List<List<u32>>.new()
     parts->push(node)
     var i: usize = 0
     for i < parts.len() {
         let list: u32 = m->named_by(parts[i])
-        i += 1
+        var out = List<u32>.new()
+        var called = List<u32>.new()
         for k in 0..<usize(m.lists[usize(list)]) {
             let one: u32 = m.lists[usize(list) + 1 + k]
             let d: lang::Decl = m.w.decl(one)
-            let n: lang::Node = m.w.node(d.node)
-            if d.kind == lang::Dk.Function || (d.flags & lang::D_COMPUTED) != 0 {
+            let runs: bool = d.kind == lang::Dk.Function || (d.flags & lang::D_COMPUTED) != 0
+            if !runs && !m.is_of_part(d.node, parts[i], inside, i == 0) {
+                out->push(one)
+            }
+            // What watches a variable runs where it is set.
+            if runs || (d.flags & lang::D_OBSERVED) != 0 {
                 if !parts.contains(d.node) {
                     m->check(one)
                     parts->push(d.node)
                 }
-            } else if !(n.at >= inside && n.end <= whole.end) && !out.contains(one) {
-                out->push(one)
-                if (d.flags & lang::D_OBSERVED) != 0 && !parts.contains(d.node) {
-                    // What watches it runs where it is set.
-                    m->check(one)
-                    parts->push(d.node)
+                called->push(d.node)
+            }
+        }
+        all->push(own out)
+        calls->push(own called)
+        i += 1
+    }
+    var more: bool = parts.len() > 1
+    for more {
+        more = false
+        for k in 0..<parts.len() {
+            for j in 0..<parts.len() {
+                if j == k || !calls[k].contains(parts[j]) {
+                    continue
+                }
+                let theirs: List<u32> = all[j].clone()
+                for one in theirs {
+                    let at: u32 = m.w.decl(one).node
+                    if !all[k].contains(one) && !m.is_of_part(at, parts[k], inside, k == 0) {
+                        all[k]->push(one)
+                        more = true
+                    }
                 }
             }
         }
     }
-    // What a function that it calls declares is that function's own, also where one inside of it
-    // names it.
-    var k: usize = 0
-    for k < out.len() {
-        let n: lang::Node = m.w.node(m.w.decl(out[k]).node)
-        var own_one = false
-        for j in 1..<parts.len() {
-            let p: lang::Node = m.w.node(parts[j])
-            let around: bool = p.at <= whole.at && p.end >= whole.end
-            if !around && p.kind == lang::Nk.Function && n.at >= p.at && n.end <= p.end {
-                own_one = true
-            }
-        }
-        if own_one {
-            out->remove_at(k)
-        } else {
-            k += 1
-        }
-    }
+    let out: List<u32> = all[0].clone()
     let at: u32 = m->keep_list(out)
     m.seen->put(node, at)
     return at
+}
+
+// Whether a variable is declared in a part; of the first one, only what comes after its captures is
+// in it.
+fn (m: Maker).is_of_part(one: u32, part: u32, inside: u32, first: bool) bool {
+    let n: lang::Node = m.w.node(one)
+    let p: lang::Node = m.w.node(part)
+    if first {
+        return m.w.p.stands_in(n, inside, p.end)
+    }
+    return m.w.p.stands_in(n, p.at, p.end)
 }
 
 // The variables and functions of a body that a closure or a function names and doesn't declare
@@ -208,7 +224,7 @@ fn (m: Maker).see_decl(out: mut List<u32>, decl: u32, whole: lang::Node) {
         return
     }
     let n: lang::Node = m.w.node(d.node)
-    let inside: bool = n.at >= whole.at && n.end <= whole.end
+    let inside: bool = m.w.p.stands_in(n, whole.at, whole.end)
     if d.kind != lang::Dk.Var || inside || out.contains(decl) {
         return
     }
@@ -729,7 +745,15 @@ pub fn (m: mut Maker)->function_value(
     var key: Key = Key.of(Ik.Plain, decl, pack)
     key.type = self_type
     key.b = of
-    let empty: bool = is_static(d) || d.kind == lang::Dk.Init || d.kind == lang::Dk.Case
+    var empty: bool = d.kind == lang::Dk.Case
+    if is_static(d) || d.kind == lang::Dk.Init {
+        // `type.read` of a `P.Type`, or of a class that one below it may stand for: which type it
+        // is is known only there.
+        empty = (
+            m.kind_of(self.type) != lang::Kd.Meta
+            || !(m.is_class(self_type) || m.is_open_self(decl, self_type))
+        )
+    }
     if empty || self.form == Vf.Nothing {
         return m->code_value(m->instance(key), of)
     }
@@ -853,6 +877,9 @@ fn (m: mut Maker)->bind_closure_params(node: u32, args: []Val) {
             }
         }
     }
+    if m.w.types.has_any_repeat(m.w.facts[usize(node)].type) {
+        given = m->gathered(m.w.facts[usize(node)].type, given)
+    }
     for i in 0..<m.w.p.tree.count(params) {
         let decl: u32 = m.local_at(m.w.p.tree.item(params, i))
         if decl != 0 && i < given.len() {
@@ -868,6 +895,29 @@ fn (m: mut Maker)->bind_closure_params(node: u32, args: []Val) {
         }
         at = p.next
     }
+}
+
+// `{ (a: repeat each A) in … }`: as many as there are go to one name, as a tuple.
+fn (m: mut Maker)->gathered(type: u32, given: List<Val>) List<Val> {
+    var out = List<Val>.new()
+    var next: usize = 0
+    for i in 0..<m.w.types.arity(type) {
+        let one: u32 = m.w.types.param(type, i)
+        if m.kind_of(one) != lang::Kd.Each {
+            out->push(given[next])
+            next += 1
+            continue
+        }
+        let alone: u32 = m.w.types->make(lang::Kd.Function, 0, [lang::T_VOID, 0, one, 0])
+        var parts = List<Val>.new()
+        let spread: u32 = m->here(alone)
+        for _ in 0..<m.w.types.arity(spread) {
+            parts->push(given[next])
+            next += 1
+        }
+        out->push(m->pack_up(m->here(m.w.types->make(lang::Kd.Tuple, 0, [0, one])), parts))
+    }
+    return out
 }
 
 fn (m: mut Maker)->closure_body(node: u32) Val {

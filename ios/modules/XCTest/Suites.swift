@@ -99,6 +99,8 @@ import Foundation
         print("Test Suite '\(name)' \(run.hasSucceeded ? "passed" : "failed") at \(moment(run.stopDate)).\n\t Executed \(count(run.executionCount, "test")), with \(run.skipCount > 0 ? count(run.skipCount, "test") + " skipped and " : "")\(count(run.totalFailureCount, "failure")) (\(run.unexpectedExceptionCount) unexpected) in \(String(format: "%.3f (%.3f)", run.testDuration, run.totalDuration)) seconds")
     }
 }
+/// What belongs to the main thread, from whatever thread a test says that it is wrong: Apple's takes an `XCTFail` of any.
+func _here<T>(_ f: @MainActor () -> T) -> T { withoutActuallyEscaping(f) { unsafeBitCast($0, to: (() -> T).self)() } }
 private func moment(_ d: Date?) -> String { _logged(d ?? Date()) }
 /// Lets the main thread's work go on until `f` has called what it is given.
 @MainActor private func finish(_ f: (@escaping ((any Error)?) -> Void) -> Void) throws {
@@ -193,9 +195,9 @@ final class Going: @unchecked Sendable {
         let place = file == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
         let issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error)
         guard let me = now else { return aside(issue) }
-        let had = MainActor.assumeIsolated { me.test.testRun }?.totalFailureCount ?? 0
+        let had = _here { me.test.testRun }?.totalFailureCount ?? 0
         me.test.record(issue)
-        let (more, stops) = MainActor.assumeIsolated { ((me.test.testRun?.totalFailureCount ?? 0) > had, !me.test.continueAfterFailure) }
+        let (more, stops) = _here { ((me.test.testRun?.totalFailureCount ?? 0) > had, !me.test.continueAfterFailure) }
         if me.ends, ends || stops && more, Thread.isMainThread { _leaveBody() }
     }
     /// What nobody may do: Apple's throws an exception of Objective-C, which ends the test.
@@ -210,7 +212,7 @@ final class Going: @unchecked Sendable {
     /// What goes wrong while no test is on belongs to the suite around it.
     private static func aside(_ i: XCTIssue) {
         guard let s = suites.last else { _ = tell(i, "(null)"); return }
-        let name = MainActor.assumeIsolated { s.testRun?.record(i); return s.name }
+        let name = _here { s.testRun?.record(i); return s.name }
         XCTestObservationCenter.shared.tell { $0.testSuite(s, didRecord: i) }
         let said = tell(i, name)
         if i.isFailure { _TestReport.tell("aside", "\(name) \(said)") }
@@ -218,9 +220,9 @@ final class Going: @unchecked Sendable {
     /// What becomes of it, once the test has let it through.
     static func take(_ issue: XCTIssue, _ c: XCTestCase) {
         var issue = issue
-        let me = MainActor.assumeIsolated { c.going }, words = MainActor.assumeIsolated { Going.words(c) }
+        let me = _here { c.going }, words = _here { Going.words(c) }
         if issue.sourceCodeContext.location == nil {
-            let at = MainActor.assumeIsolated { c.place } ?? XCTSourceCodeLocation(filePath: me?.file ?? "<unknown>", lineNumber: 0)
+            let at = _here { c.place } ?? XCTSourceCodeLocation(filePath: me?.file ?? "<unknown>", lineNumber: 0)
             issue.sourceCodeContext = XCTSourceCodeContext(callStack: issue.sourceCodeContext.callStack, location: at)
         }
         if issue.isFailure, issue.type != .unmatchedExpectedFailure, let e = lock.withLock({ me?.expected ?? [] }).last(where: { $0.takes(issue) }) {
@@ -229,7 +231,7 @@ final class Going: @unchecked Sendable {
             let done = XCTExpectedFailure(e.why, issue)
             return XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: done) }
         }
-        lock.withLock { MainActor.assumeIsolated { c.testRun }?.record(issue) }
+        lock.withLock { _here { c.testRun }?.record(issue) }
         for a in issue.attachments { a.keep() }
         let told = issue
         XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: told) }
@@ -245,9 +247,9 @@ final class Going: @unchecked Sendable {
     private func missed(_ e: Expected) {
         guard e.strict, e.count == 0 else { return }
         let (f, l) = Going.place(e.made)
-        MainActor.assumeIsolated { test.place = f == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: f, lineNumber: Int(l)) }
+        _here { test.place = f == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: f, lineNumber: Int(l)) }
         Going.fail("Expected failure\(e.why.map { " '\($0)'" } ?? "") but none recorded", "<unknown>", 0, .unmatchedExpectedFailure)
-        MainActor.assumeIsolated { test.place = nil }
+        _here { test.place = nil }
     }
 }
 final class Expected {

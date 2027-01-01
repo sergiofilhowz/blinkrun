@@ -103,7 +103,6 @@ enum { HOST = 0x203, CLOCK_PORT = 0x303, CALENDAR_PORT = 0x403 };
 mach_port_t mach_host_self(void) { return HOST; }
 mach_port_t mach_thread_self(void) { return (mach_port_t)__native_current(1); }
 boolean_t mach_task_is_self(task_name_t task) { return task == mach_task_self(); }
-kern_return_t mach_port_deallocate(ipc_space_t task, mach_port_name_t port) { return KERN_SUCCESS; }
 kern_return_t host_page_size(host_t host, vm_size_t *size) {
     *size = PAGE;
     return KERN_SUCCESS;
@@ -277,6 +276,22 @@ kern_return_t vm_read_overwrite(vm_map_read_t task, vm_address_t from, vm_size_t
 int sys_cache_control(int what, void *at, size_t n) { return 0; }
 void sys_icache_invalidate(void *at, size_t n) {}
 void sys_dcache_flush(void *at, size_t n) {}
+
+// Who has an object of Swift's is counted in it, after what it is.
+#ifdef __IN_SWIFT
+void *swift_retain_n(void *object, unsigned n) {
+    if (object) ((unsigned *)object)[2] += n;
+    return object;
+}
+void swift_release_n(void *object, unsigned n) {
+    if (!object) return;
+    unsigned *count = (unsigned *)object + 2;
+    if (*count > n) *count -= n;
+    else __native_release(object);
+}
+void *swift_retain(void *object) { return swift_retain_n(object, 1); }
+void swift_release(void *object) { swift_release_n(object, 1); }
+#endif
 
 // The one heap, under any name
 void *malloc_zone_malloc(malloc_zone_t *z, size_t n) { return malloc(n); }

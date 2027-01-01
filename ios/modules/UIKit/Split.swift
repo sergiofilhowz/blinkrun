@@ -51,6 +51,7 @@ extension UISplitViewControllerDelegate {
     @_foreign public nonisolated enum PrimaryEdge: Int, Sendable { case leading, trailing }
     @_foreign public nonisolated enum BackgroundStyle: Int, Sendable { case none, sidebar }
     @_foreign public nonisolated enum DisplayModeButtonVisibility: Int, Sendable { case automatic, never, always }
+    @_foreign public nonisolated enum LayoutEnvironment: Int, Sendable { case none, expanded, collapsed }
     @_foreign public nonisolated enum DisplayMode: Int, Sendable {
         case automatic, secondaryOnly, oneBesideSecondary, oneOverSecondary, twoBesideSecondary, twoOverSecondary, twoDisplaceSecondary
         public static let primaryHidden = Self.secondaryOnly, allVisible = Self.oneBesideSecondary, primaryOverlay = Self.oneOverSecondary
@@ -60,7 +61,7 @@ extension UISplitViewControllerDelegate {
     public let style: Style
     public init(style s: Style) { style = s; super.init(nibName: nil, bundle: nil) }
     public override init(nibName: String?, bundle: Bundle?) { style = .unspecified; super.init(nibName: nibName, bundle: bundle) }
-    public required init?(coder: NSCoder) { style = .unspecified; super.init(coder: coder) }
+    public required init?(coder: NSCoder) { style = coder.nib?.columns ?? .unspecified; super.init(coder: coder); coder.nib?.read(self) }
 
     open weak var delegate: (any UISplitViewControllerDelegate)?
     open private(set) var isCollapsed = false, displayMode = DisplayMode.secondaryOnly

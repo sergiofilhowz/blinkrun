@@ -61,10 +61,18 @@ fn (w: mut Program)->is_asked_sendable(node: u32, decl: u32, metatype: bool) boo
                 return true
             }
             if n.c != 0 {
-                return false
+                // `Swift.Error`
+                let at = Where{ ctx: decl, file: w.decl(decl).file, some: Some.No, whose: 0 }
+                let found: u32 = w->protocol_named(n, at)
+                return found != 0 && w->promises_sendable(found, metatype)
             }
             let one: u32 = w->type_named(n.a, decl, w.decl(decl).file)
-            return w.decl(one).kind == Dk.Protocol && w->promises_sendable(one, metatype)
+            let d: Decl = w.decl(one)
+            if d.kind == Dk.Alias && d.node != 0 && w.node(d.node).kind == Nk.TypeAlias {
+                let under: u32 = w.field(w.node(d.node).c, AL_TYPE)
+                return under != 0 && w->is_asked_sendable(under, one, metatype)
+            }
+            return d.kind == Dk.Protocol && w->promises_sendable(one, metatype)
         }
         Nk.TypeMarked, Nk.TypeAny, Nk.TypeSome => return w->is_asked_sendable(n.a, decl, metatype)
         Nk.TypeAll => {
@@ -205,7 +213,7 @@ fn (w: mut Program)->sendable_of(type: u32, g: u32) u8 {
             return out
         }
         Kd.Function => {
-            if (t.a & FUN_SENDABLE) != 0 {
+            if (t.a & (FUN_SENDABLE | FUN_C)) != 0 {
                 return IS_SENDABLE
             }
             if w.actor_in(type) != 0 {

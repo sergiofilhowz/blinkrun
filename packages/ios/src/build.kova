@@ -61,7 +61,13 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
         if texts != null {
             files->push(sources::File{ path: "GeneratedStringSymbols.swift", text: texts.clone() })
         }
-        let ways = sources::Ways{ main: m.main, words: m.words.clone(), language: m.language, .. }
+        let ways = sources::Ways{
+            main: m.main,
+            words: m.words.clone(),
+            language: m.language,
+            oldest: m.oldest.clone(),
+            ..
+        }
         all->add_module_with(m.name, own files, own ways)
     }
     let read: !std::IoError = library::add_to(mut all, io)
@@ -225,7 +231,14 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
             try copy(one.from, "${into}/${one.to}", io)
         }
     }
-    let info: String = project::info_xml(plan.info)
+    var facts: Map<String, plist::Value> = plan.info.clone()
+    if plan.product == "" && !facts.contains("CFBundleIdentifier") {
+        // Tests without an app are in the tool that runs them.
+        facts->put("CFBundleIdentifier", plist::Value.text("com.apple.dt.xctest.tool"))
+        facts->put("CFBundleName", plist::Value.text("xctest"))
+        facts->put("CFBundleExecutable", plist::Value.text("xctest"))
+    }
+    let info: String = project::info_xml(facts)
     try write_whole("${folder}/Info.plist", info.bytes(), io)
     return folder
 }

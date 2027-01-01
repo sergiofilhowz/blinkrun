@@ -1,0 +1,11 @@
+A(title:level:)
+A(title:level:)
+A(title:level:)
+A(title:level:)
+X(_a: main.A<Swift.Int>(kept: nil)) Y<Int>(_a: main.A<Swift.Int>(kept: nil), _b: main.A<Swift.Int>(kept: nil), c: 1) true
+A(title:level:)
+X(_a: main.A<Swift.Int>(kept: nil))
+A(title:level:)
+A(title:level:)
+2
+exit 0

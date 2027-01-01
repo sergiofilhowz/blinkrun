@@ -206,6 +206,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
     m.words = words_of(t.settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS"))
     m.main = t.settings.get("SWIFT_DEFAULT_ACTOR_ISOLATION") == "MainActor"
     m.language = language_of(t.settings.get("SWIFT_VERSION"))
+    m.oldest = t.settings.get("IPHONEOS_DEPLOYMENT_TARGET")
     if t.settings.is_on("SWIFT_APPROACHABLE_CONCURRENCY") {
         for one in APPROACHABLE {
             m.words->push(one.clone())
@@ -619,8 +620,12 @@ fn read_xcode_with(
             EXTENSION, "" => continue
             _ => {}
         }
-        let m: Module = try x.module(t, io)
+        var m: Module = try x.module(t, io)
         if t.module_name() == plan.app {
+            let shop: ?Resource = shop_of(file, io)
+            if shop != null {
+                m.resources->push(own shop)
+            }
             // The colour of what can be tapped, when there is one of that name
             let accent: String = t.settings.get("ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME")
             if accent != "" && m.has_colour(accent, io) {

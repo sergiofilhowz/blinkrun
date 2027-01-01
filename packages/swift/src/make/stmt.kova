@@ -27,6 +27,9 @@ fn (m: mut Maker)->statement(node: u32) {
 
 // `name`: what it is called, for `break` and `continue`.
 fn (m: mut Maker)->statement_named(node: u32, name: u32) {
+    if m->sinks() {
+        return
+    }
     let before: u32 = m.node
     let n: lang::Node = m.w.node(node)
     m.node = node
@@ -245,7 +248,7 @@ pub fn (m: mut Maker)->bind_names(pattern: u32, v: Val, changes: bool) {
         lang::Nk.PatternTyped => m->bind_names(n.a, v, changes)
         lang::Nk.PatternTuple => {
             let count: usize = m.w.p.tree.count(n.a)
-            if m.kind_of(v.type) != lang::Kd.Tuple {
+            if !m.w.has_parts(v.type, count) {
                 return
             }
             // Each name has its part for itself: one may get another value, or end before.
@@ -320,9 +323,12 @@ fn (m: mut Maker)->declare_late(pattern: u32, type: u32) {
         return
     }
     let d: lang::Decl = m.w.decl(decl)
-    if (d.flags & lang::D_LET) == 0 && m.w.unwrapped(type) != 0 {
-        m->declare(decl, m->nil(type), true)
-        return
+    if (d.flags & lang::D_LET) == 0 {
+        let none: ?Val = m->first_nil(type)
+        if none != null {
+            m->declare(decl, none, true)
+            return
+        }
     }
     let kept: u32 = m->local_type(decl)
     let l: Layout = m->layout(kept)
@@ -376,6 +382,13 @@ pub fn (m: mut Maker)->clear_place(place: Val, l: Layout) {
 
 // ---- leaving ----
 
+// What is given without a value by a closure that is to give a `Void?`: the nothing that is there.
+fn (m: mut Maker)->settle_nothing(f: Frame) {
+    if f.how == Sh.None && m.w.unwrapped(f.result) == lang::T_VOID {
+        m->settle(m->some(Val.nothing(lang::T_VOID)), f.out)
+    }
+}
+
 fn (m: mut Maker)->return_from(n: lang::Node) {
     let f: Frame = m.frames[m.at]
     let mark: u32 = m.mark()
@@ -398,6 +411,8 @@ fn (m: mut Maker)->return_from(n: lang::Node) {
     if n.a != 0 {
         let v: Val = m->expr_to(n.a, f.result)
         m->settle(v, f.out)
+    } else {
+        m->settle_nothing(f)
     }
     if m.c.ended() {
         m->cut(mark)
@@ -720,6 +735,10 @@ pub fn (m: mut Maker)->ask(protocol: u32, name: u32, self: Val, args: own List<V
 fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
     let over: u32 = m.w.field(n.a, lang::FOR_OVER)
     let flags: u32 = m.w.field(n.a, lang::FOR_FLAGS)
+    if m.is_repeated(over) {
+        m->for_pack(node, n, name)
+        return
+    }
     let mark: u32 = m.mark()
     m->nest()
     var sequence: u32 = lang::W_BIG_SEQUENCE
@@ -763,6 +782,45 @@ fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
     m.c->jump(top)
     m->loop_ends()
     m.c.depth -= 1
+    m.c->put(out)
+    m->meet([], node)
+    m->close(mark)
+}
+
+// `for x in repeat each t`: what it does is there once for each type of the pack, one after the
+// other.
+fn (m: mut Maker)->for_pack(node: u32, n: lang::Node, name: u32) {
+    let inner: u32 = m.w.node(m.w.field(n.a, lang::FOR_OVER)).b
+    let pack: u32 = m.frames[m.at].pack
+    var whole: u32 = pack
+    var packs = List<usize>.new()
+    let count: usize = m->packs_of(inner, mut packs, mut whole)
+    let before: Each = m.each
+    let out: u32 = m.c->label()
+    let mark: u32 = m.mark()
+    m->nest()
+    for k in 0..<count {
+        if m.c.ended() {
+            break
+        }
+        let again: u32 = m.c->label()
+        let inside: u32 = m.mark()
+        m->push_loop(node, name, out, again, inside)
+        m.frames[m.at].pack = m->at_pack(whole, packs, k)
+        m.each = Each{ whole: whole, at: k, count: count }
+        let one: Val = m->steady(m->expr(inner))
+        m.each = before
+        if !m.c.ended() {
+            m->one_turn(node, n, one, inside, again)
+        }
+        m->cut(inside)
+        m.c->jump(again)
+        m->loop_ends()
+        m.c->put(again)
+    }
+    m.frames[m.at].pack = pack
+    m.each = before
+    m.c->jump(out)
     m.c->put(out)
     m->meet([], node)
     m->close(mark)
@@ -1018,7 +1076,7 @@ fn (m: mut Maker)->names_in(out: mut List<u32>, node: u32) {
 // Goes on where it is, with its names, if the value is as the pattern says; else to `no`. The value
 // stays as it is until the names end.
 fn (m: mut Maker)->pattern(node: u32, v: Val, changes: bool, mark: u32, no: u32) {
-    if m.c.ended() {
+    if m.c.ended() || m->sinks() {
         return
     }
     let n: lang::Node = m.w.node(node)
@@ -1392,6 +1450,10 @@ fn (m: mut Maker)->run_block(body: u32) Val {
         m->statement(m.w.p.tree.item(list, i))
     }
     let falls: bool = !m.c.ended()
+    if falls {
+        let here: Frame = m.frames[m.at]
+        m->settle_nothing(here)
+    }
     m->close(f.base)
     if falls {
         m.c->jump(exit)

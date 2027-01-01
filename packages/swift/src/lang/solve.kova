@@ -30,6 +30,8 @@ pub enum Ck implements std::Equality {
     Pick,
     // a: optional, b: what is in it
     Unwrap,
+    // a: what is after `each`, a tuple with a `repeat` in it or that itself; b: one of it
+    OneOf,
     // a: type, b: the optional of it, or itself if it is one
     Wrap,
     // a: type of a body's value, b: what the body is to give
@@ -49,6 +51,8 @@ pub enum Ck implements std::Equality {
     Bridge,
     // a: what a collection has, b: what is to be in the collection that it goes to
     Element,
+    // `&list` is a pointer to a `b`, which is the list, an `a`, or one of what is in it.
+    Address,
 }
 
 pub const LIT_INT: u32 = 1
@@ -170,6 +174,9 @@ pub const HOW_FORCED: u8 = 7
 // What a `Give` says of a closure whose end isn't reached
 pub const NEVER_ENDS: u32 = 1
 
+// The same, of one with several statements: an optional of what a `return` has costs nothing.
+pub const RETURNED: u32 = 2
+
 // A chain with a `?` in it ends here; `base` is what it gives before it is made optional
 pub const HOW_CHAIN: u8 = 8
 
@@ -274,12 +281,16 @@ pub struct Solver {
     wrong: String,
     // Whether that is only one type that isn't another
     wrong_kind: bool,
+    // Whether no way makes it right, as with a name that isn't there
+    wrong_sure: bool,
     steps: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
     // `.blue.opacity(0.5)` has been tried as a chain that stays in one type (1), and as one that
     // ends in another (2).
     chain: u8,
+    // The parts of two tuples must have the same names: a member against what a protocol asks for
+    exact: bool,
     // Whether it has a number written with digits
     numbers: bool,
     // Whether a closure after a call went to the last that takes one, not to the first
@@ -298,6 +309,8 @@ pub struct Solver {
     as_base: bool,
     // Variables for the `some` types of the body itself, and which of them each is
     hidden: List<[2]u32>,
+    // The variables that stand for a parameter pack, by number: they come to be a `Pack`.
+    many: List<u32>,
     // `$n.Element` and the variable of this solver that stands for it
     member_vars: Map<u32, u32>,
     new_members: List<u32>,
@@ -324,9 +337,11 @@ pub fn Solver.new(base: u32) Solver {
         wrong_node: 0,
         wrong: "",
         wrong_kind: false,
+        wrong_sure: false,
         steps: 0,
         loose: false,
         chain: 0,
+        exact: false,
         numbers: false,
         backward: false,
         goes: false,
@@ -337,6 +352,7 @@ pub fn Solver.new(base: u32) Solver {
         chained: false,
         as_base: false,
         hidden: List<[2]u32>.new(),
+        many: List<u32>.new(),
         member_vars: Map<u32, u32>.new(),
         new_members: List<u32>.new(),
     }
@@ -430,11 +446,32 @@ fn (w: mut Program)->note_vars() {
     }
 }
 
+// Whether a variable belongs to who waits for this, a closure around a text perhaps: nothing that
+// is asked here says what it is, and nothing is known of it here.
+fn (w: Program).is_outer(var_type: u32) bool {
+    return w.types.at(var_type).a < w.s.base
+}
+
 fn (w: Program).info(var_type: u32) VarInfo {
+    if w.is_outer(var_type) {
+        return VarInfo{
+            wait: 0,
+            kind: V_PLAIN,
+            lit: 0,
+            node: 0,
+            picked: 0,
+            source: 0,
+            extra: 0,
+            apart: false,
+        }
+    }
     return w.s.infos[usize(w.types.at(var_type).a - w.s.base)]
 }
 
 fn (w: mut Program)->set_kind(var_type: u32, kind: u8, lit: u32) {
+    if w.is_outer(var_type) {
+        return
+    }
     let i: usize = usize(w.types.at(var_type).a - w.s.base)
     w.s.infos[i].kind = kind
     w.s.infos[i].lit = u8(lit)
@@ -487,6 +524,9 @@ pub fn (w: mut Program)->clear(type: u32) u32 {
 }
 
 fn (w: mut Program)->bind(var_type: u32, to: u32) {
+    if w.is_outer(var_type) {
+        return
+    }
     let v: u32 = w.types.at(var_type).a
     w.vars[usize(v)] = to
     w.s.trail->push(Undo{ what: Uk.Bind, at: v, old: 0 })
@@ -518,7 +558,7 @@ pub fn (w: mut Program)->add(con: Con) {
 pub fn (w: mut Program)->add_for(result: u32, con: Con) {
     w->add(con)
     let at: u32 = w->head(result)
-    if w.types.kind(at) == Kd.Var {
+    if w.types.kind(at) == Kd.Var && !w.is_outer(at) {
         let i: usize = usize(w.types.at(at).a - w.s.base)
         w.s.trail->push(Undo{ what: Uk.Source, at: u32(i), old: w.s.infos[i].source })
         w.s.infos[i].source = u32(w.s.cons.len())
@@ -528,6 +568,8 @@ pub fn (w: mut Program)->add_for(result: u32, con: Con) {
 // What `c` of a conversion says when it is that of an `as`: an object may go to the value it stands
 // for.
 pub const OF_A_CAST: u32 = 1
+// The same when it is what `T: Base` asks of `T`.
+pub const OF_A_BOUND: u32 = 2
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -679,6 +721,9 @@ fn (w: mut Program)->undo(to: Mark) {
     if w.s.infos.len() > to.infos {
         w.s.infos->keep_first(to.infos)
         w.vars->keep_first(usize(w.s.base) + to.infos)
+        for w.s.many.len() > 0 && usize(w.s.many[w.s.many.len() - 1]) >= w.vars.len() {
+            w.s.many->pop()
+        }
         // Those of the way that is left behind may come again, for other things.
         w.s.member_vars->clear()
     }
@@ -691,6 +736,20 @@ fn (w: mut Program)->fail(node: u32, text: String) bool {
         w.s.wrong = text.clone()
         w.s.wrong_node = node
         w.s.wrong_kind = false
+        w.s.wrong_sure = false
+    }
+    return false
+}
+
+// The same of something that no way makes right, such as a name that isn't there: what was wrong on
+// one way or another before it says less.
+fn (w: mut Program)->fail_surely(node: u32, text: String) bool {
+    if !w.s.wrong_sure {
+        w.s.wrong = ""
+    }
+    if w.s.wrong.len() == 0 {
+        w->fail(node, text)
+        w.s.wrong_sure = true
     }
     return false
 }
@@ -753,6 +812,19 @@ fn (w: mut Program)->run(con: u32) bool {
         Ck.Convert, Ck.Argument, Ck.Equal => {
             let a: u32 = w->head(c.a)
             let b: u32 = w->head(c.b)
+            if c.now && w.types.kind(a) == Kd.Function && w->waits_for_pair(a, b) {
+                // `register(factory: make)` of two parameters where an `(Arguments) -> Any` is
+                // asked for, and nothing else says what the `Arguments` are
+                var parts = List<u32>.new()
+                for i in 0..<w.types.arity(a) {
+                    parts->push(0)
+                    parts->push(w.types.param(a, i))
+                }
+                let whole: u32 = w.types->make(Kd.Tuple, 0, parts)
+                if !w->unify(w->head(w.types.param(b, 0)), whole) {
+                    return false
+                }
+            }
             if w->must_wait(a, b, c.kind) {
                 return w->later(con)
             }
@@ -765,21 +837,39 @@ fn (w: mut Program)->run(con: u32) bool {
             return w->fail_between(c.node, c.a, c.b)
         }
         Ck.Conforms => {
-            let a: u32 = w->head(c.a)
+            var a: u32 = w->head(c.a)
             if w.types.kind(a) == Kd.Var {
                 return w->later(con)
+            }
+            if w.types.kind(a) == Kd.Each {
+                // Another pack, given on
+                a = w->head(w.types.at(a).a)
+            }
+            if w.types.kind(a) == Kd.Pack {
+                for k in 0..<usize(w.types.at(a).count) {
+                    w->add(Program.plain(Ck.Conforms, w.types.part(a, k), c.b, 0, 0, c.node))
+                }
+                return true
             }
             if w->check_conforms(a, c.b, c.node) {
                 return true
             }
-            let text: String = w->show_type(w->clear(a))
-            return w->fail(c.node, "`${text}` doesn't conform to `${w.name_of(w.decl(c.b).name)}`")
+            let text: String = w->told_type(w->clear(a))
+            let name: String = w.name_of(w.decl(c.b).name)
+            return w->fail(c.node, "type '${text}' does not conform to protocol '${name}'")
         }
         Ck.Literal => return w->run_literal(con, c)
         Ck.Member, Ck.Implicit => return w->run_member(con, c)
         Ck.Apply => return w->run_apply(con, c)
         Ck.Operator => return w->run_operator(con, c, false)
         Ck.Pick => return w->later(con)
+        Ck.OneOf => {
+            let a: u32 = w->clear(w->head(c.a))
+            if w.types.kind(a) == Kd.Var {
+                return w->later(con)
+            }
+            return w->relate(w->head(w.one_of(a)), w->head(c.b), Ck.Equal, c.node)
+        }
         Ck.Unwrap => {
             let a: u32 = w->head(c.a)
             if w.types.kind(a) == Kd.Var {
@@ -790,8 +880,8 @@ fn (w: mut Program)->run(con: u32) bool {
                 if a == T_ERROR {
                     return w->relate(T_ERROR, w->head(c.b), Ck.Equal, c.node)
                 }
-                let text: String = w->show_type(w->clear(a))
-                return w->fail(c.node, "`${text}` isn't optional")
+                let text: String = w->told_type(w->clear(a))
+                return w->fail(c.node, w.said_bare(c.node, text))
             }
             w->keep_picked(c.a, c.b)
             return w->relate(w->head(inner), w->head(c.b), Ck.Equal, c.node)
@@ -802,7 +892,14 @@ fn (w: mut Program)->run(con: u32) bool {
                 return w->later(con)
             }
             var into: u32 = a
-            if w.unwrapped(a) == 0 && a != T_ERROR {
+            let inner: u32 = w.unwrapped(a)
+            if inner == 0 && a != T_ERROR {
+                into = w->optional(a)
+            }
+            if (
+                inner != 0 && c.c != 0 && !w->has_named(w->head(inner), c.c) && w->has_named(a, c.c)
+            ) {
+                // `(try? f() as? Int)?.map { … }`: no number has `map`, an optional has.
                 into = w->optional(a)
             }
             return w->relate(into, w->head(c.b), Ck.Equal, c.node)
@@ -821,6 +918,18 @@ fn (w: mut Program)->run(con: u32) bool {
             w->cost(SC_UPCAST)
             return w->relate(w->head(p), c.b, Ck.Convert, c.node)
         }
+        Ck.Address => {
+            let of: u32 = w->head(c.b)
+            if w.types.kind(of) == Kd.Var && !c.now {
+                w.s.cons[usize(con)].done = false
+                w->wait_on(con, of)
+                return true
+            }
+            if w->list_depth(of) < w->list_depth(c.a) {
+                return w->relate_heads(w.types.part(c.a, 0), of, Ck.Equal, c.node)
+            }
+            return w->relate(c.a, of, Ck.Equal, c.node)
+        }
         Ck.Give => {
             let a: u32 = w->head(c.a)
             var b: u32 = w->head(c.b)
@@ -831,11 +940,18 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 b = T_VOID
             }
-            if (b == T_VOID && a == T_VOID) || w->is_empty(a) {
+            if b == T_VOID && a == T_VOID {
                 return true
             }
-            if c.d == NEVER_ENDS {
-                // `{ …; throw Bad() }`: whatever is asked for, and nothing if nobody asks.
+            if c.d == NEVER_ENDS || w->is_empty(a) {
+                // `{ …; throw Bad() }`: whatever is asked for, and nothing if nobody asks; a
+                // `Never` if it is `{ fatalError() }`.
+                let inner: u32 = w->head(w.unwrapped(b))
+                if w.types.kind(inner) == Kd.Var {
+                    // `T?`: still whatever is asked for, and less than one for a `T`.
+                    w->cost(SC_OPTIONAL)
+                    b = inner
+                }
                 if w.types.kind(b) == Kd.Var {
                     w.s.cons[usize(con)].done = false
                     w->wait_on(con, b)
@@ -865,6 +981,9 @@ fn (w: mut Program)->run(con: u32) bool {
                 w->wait_on(con, a)
                 w->wait_on(con, b)
                 return true
+            }
+            if c.d == RETURNED && w.unwrapped(a) == 0 && w.unwrapped(b) != 0 {
+                b = w->head(w.unwrapped(b))
             }
             if w->must_wait(a, b, Ck.Convert) {
                 w->convert(a, b, c.node)
@@ -953,9 +1072,17 @@ fn (w: mut Program)->fail_between(node: u32, a: u32, b: u32) bool {
     if w.s.wrong.len() > 0 {
         return false
     }
-    let from: String = w->show_type(w->clear(a))
-    let to: String = w->show_type(w->clear(b))
-    w->fail(node, "`${from}` isn't `${to}`")
+    let left: u32 = w->clear(a)
+    let right: u32 = w->clear(b)
+    var kind = "types"
+    if w.types.kind(right) == Kd.Inout && w.types.kind(left) != Kd.Inout {
+        kind = "place"
+    } else if w.types.kind(left) == Kd.Inout && w.types.kind(right) != Kd.Inout {
+        kind = "value"
+    } else if w.unwrapped(left) != 0 && w.unwrapped(left) == right {
+        kind = "optional"
+    }
+    w->fail(node, misfit(w->told_type(left), w->told_type(right), kind))
     w.s.wrong_kind = true
     return false
 }
@@ -1033,6 +1160,15 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
             },
         )
         return true
+    }
+    if w.s.many.len() > 0 && ((x.has | y.has) & HAS_PACK) != 0 {
+        // `(repeat each T)` and `(1, "a")`: that says how many there are.
+        let counted: bool = w->count_packs(a, b) || w->count_packs(b, a)
+        let p: u32 = w->clear(a)
+        let q: u32 = w->clear(b)
+        if counted || p != a || q != b {
+            return w->relate(w->head(p), w->head(q), how, node)
+        }
     }
     if how == Ck.Equal {
         return w->same_type(a, b, node)
@@ -1144,6 +1280,9 @@ fn (w: mut Program)->unify(a: u32, b: u32) bool {
 
 // What is still to say what `from` is says it of `to` from now on.
 fn (w: mut Program)->keep_source(from: u32, to: u32) {
+    if w.is_outer(to) {
+        return
+    }
     let source: u32 = w.info(from).source
     let other: u32 = w.info(to).source
     if source == 0 || w.s.cons[usize(source - 1)].done {
@@ -1255,8 +1394,16 @@ fn (w: mut Program)->same_type(a: u32, b: u32, node: u32) bool {
                 return false
             }
             for i in 0..<(usize(x.count) / 2) {
-                if w.types.part(a, 2 * i) != w.types.part(b, 2 * i) {
+                // `Dictionary(uniqueKeysWithValues: Array(all))`: of pairs with names for its parts
+                // where one without is asked for
+                let p: u32 = w.types.part(a, 2 * i)
+                let q: u32 = w.types.part(b, 2 * i)
+                if p != q && (w.s.exact || (p != 0 && q != 0)) {
                     return false
+                }
+                if p != q {
+                    // Where both are there, the one with the names is meant, disfavored or not.
+                    w->cost(SC_WAITS)
                 }
                 if (
                     !w->relate_heads(
@@ -1399,8 +1546,7 @@ fn (w: mut Program)->check_conforms(type: u32, protocol: u32, node: u32) bool {
 fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
-        let seen: u32 = w->clear(w->substitute(r.a, of, pack, w.env))
-        let a: u32 = w->reduce(seen, w.env)
+        let a: u32 = w->reduce(w->clear(w->demanded(r.a, of, pack, w.env)), w.env)
         match r.kind {
             Rk.Conforms => {
                 if w.is_marker(r.b) {
@@ -1428,13 +1574,22 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                 )
             }
             Rk.Same => {
-                let other: u32 = w->clear(w->substitute(r.b, of, pack, w.env))
-                let b: u32 = w->reduce(other, w.env)
+                let b: u32 = w->reduce(w->clear(w->demanded(r.b, of, pack, w.env)), w.env)
+                if w.types.kind(a) == Kd.Pack {
+                    for k in 0..<usize(w.types.at(a).count) {
+                        var other: u32 = b
+                        if w.types.kind(b) == Kd.Pack && k < usize(w.types.at(b).count) {
+                            other = w.types.part(b, k)
+                        }
+                        w->equal(w.one_of(w.types.part(a, k)), w.one_of(other), node)
+                    }
+                    continue
+                }
                 w->equal(a, b, node)
             }
             Rk.Inherits => {
                 let b: u32 = w->clear(w->substitute(r.b, of, pack, w.env))
-                w->convert(a, b, node)
+                w->add(Program.plain(Ck.Convert, a, b, OF_A_BOUND, 0, node))
             }
         }
     }
@@ -1623,16 +1778,125 @@ fn (w: mut Program)->relate_address(a: u32, b: u32, node: u32) bool {
     ) {
         w->cost(SC_POINTER)
         let of: u32 = w->head(w.types.part(b, 0))
-        if (
-            w.is_core(value, W_BIG_ARRAY)
-            && w.types.kind(of) != Kd.Var
-            && !w.is_core(of, W_BIG_ARRAY)
-        ) {
-            return w->relate_heads(w.types.part(value, 0), of, Ck.Equal, node)
+        if w.is_core(value, W_BIG_ARRAY) {
+            w->add(Program.plain(Ck.Address, value, of, 0, 0, node))
+            return true
         }
         return w->relate(value, of, Ck.Equal, node)
     }
     return false
+}
+
+// What `each x` is of an `x` of this type: `T` of a `repeat T` or of a tuple of that.
+fn (w: Program).one_of(type: u32) u32 {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Each {
+        return t.a
+    }
+    if t.kind == Kd.Tuple && t.count == 2 {
+        let one: u32 = w.types.part(type, 1)
+        if w.types.kind(one) == Kd.Each {
+            return w.types.at(one).a
+        }
+    }
+    return type
+}
+
+// Where a tuple has a `repeat` of packs that aren't known, and another type says how many there
+// are, each of those packs becomes that many variables. Whether it did.
+fn (w: mut Program)->count_packs(tuple: u32, other: u32) bool {
+    let t: Ty = w.types.at(tuple)
+    let spread: u32 = w.open_repeat(tuple)
+    if spread == 0 {
+        return false
+    }
+    var count: usize = usize(t.count) / 2
+    let o: Ty = w.types.at(other)
+    var given: usize = 1
+    if t.kind == Kd.Function {
+        if o.kind != Kd.Function || w.types.has_any_repeat(other) {
+            return false
+        }
+        count = w.types.arity(tuple)
+        given = w.types.arity(other)
+    } else if t.kind == Kd.Pack {
+        if o.kind != Kd.Pack || w.types.has_any_repeat(other) {
+            return false
+        }
+        count = usize(t.count)
+        given = usize(o.count)
+    } else if o.kind == Kd.Tuple {
+        given = usize(o.count) / 2
+        for i in 0..<given {
+            if w.types.kind(w.types.part(other, 2 * i + 1)) == Kd.Each {
+                return false
+            }
+        }
+    }
+    if given + 1 < count {
+        return false
+    }
+    return w->fill_packs(spread, given + 1 - count)
+}
+
+// The `repeat` of packs that aren't known among the parts of a tuple or the parameters of a
+// function, or 0.
+fn (w: Program).open_repeat(type: u32) u32 {
+    let t: Ty = w.types.at(type)
+    if (t.has & HAS_PACK) == 0 || (t.has & HAS_VAR) == 0 {
+        return 0
+    }
+    var out: u32 = 0
+    if t.kind == Kd.Tuple {
+        for i in 0..<(usize(t.count) / 2) {
+            let one: u32 = w.types.part(type, 2 * i + 1)
+            if w.types.kind(one) == Kd.Each && w.types.has(one, HAS_VAR) {
+                out = one
+            }
+        }
+    } else if t.kind == Kd.Function {
+        for i in 0..<w.types.arity(type) {
+            let one: u32 = w.types.param(type, i)
+            if w.types.kind(one) == Kd.Each && w.types.has(one, HAS_VAR) {
+                out = one
+            }
+        }
+    } else if t.kind == Kd.Pack {
+        for one in w.types.list_of(type) {
+            if w.types.kind(one) == Kd.Each && w.types.has(one, HAS_VAR) {
+                out = one
+            }
+        }
+    }
+    return out
+}
+
+// Makes the packs that aren't known in `type` be of `count` types.
+fn (w: mut Program)->fill_packs(type: u32, count: usize) bool {
+    var some = false
+    for v in w.s.many.clone() {
+        if w.vars[usize(v)] != 0 || !w.occurs_number(v, type) {
+            continue
+        }
+        let var_type: u32 = w.types->make(Kd.Var, v, [])
+        var list = List<u32>.new()
+        for _ in 0..<count {
+            list->push(w->new_var(w.info(var_type).node))
+        }
+        some = w->unify(var_type, w.types->make(Kd.Pack, 0, list)) || some
+    }
+    return some
+}
+
+// 2 for a `[[Int]]`
+fn (w: mut Program)->list_depth(type: u32) usize {
+    var at: u32 = w->head(type)
+    var depth: usize = 0
+    for w.is_core(at, W_BIG_ARRAY) {
+        depth += 1
+        at = w->head(w.types.part(at, 0))
+    }
+    return depth
 }
 
 fn (w: mut Program)->relate_tuples(a: u32, b: u32, how: Ck, node: u32) bool {
@@ -1685,7 +1949,9 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
     if more != 0 {
         return false
     }
-    if ((x.a ^ y.a) & (FUN_ASYNC | FUN_THROWS)) != 0 {
+    // (What takes a `throws(E)` takes one that doesn't throw as it is: `E` is `Never`.)
+    let apart: u32 = x.a ^ y.a
+    if (apart & FUN_ASYNC) != 0 || ((apart & FUN_THROWS) != 0 && w.types.thrown(b) == 0) {
         w->cost(SC_FUNCTION)
     }
     for i in 0..<w.types.arity(a) {

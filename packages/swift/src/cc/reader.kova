@@ -1,3 +1,4 @@
+import net::inflate
 import std
 import std::math
 import swiftc::raw
@@ -146,7 +147,34 @@ fn (r: mut Reader)->file_at(path: String) u32 {
     } else if r.from_disk && r->read_file(path) {
         id = r->close_file(path, from)
     }
+    if id == NO_FILE && r.library != "" && path.starts_with(r.library) && !path.ends_with(PACKED) {
+        id = r->unpack_file(path, from)
+    }
     r.known->put(path.clone(), id)
+    return id
+}
+
+// How the name of a file of the library ends that is there deflated, as it's large and few want it
+const PACKED: String = ".z"
+
+fn (r: mut Reader)->unpack_file(path: String, from: u32) u32 {
+    let id: u32 = r->file_at("${path}${PACKED}")
+    if id == NO_FILE {
+        return NO_FILE
+    }
+    let held: File = r.files[usize(id)]
+    let text: ?List<u8> = inflate::inflate(
+        r.src[usize(held.from)..<usize(held.to)],
+        inflate::Wrapper.Deflate,
+    )
+    if text == null {
+        return NO_FILE
+    }
+    // Its bytes give way to what is in them.
+    r.src->keep_first(usize(from))
+    r.src->append(own text)
+    r.src->push('\n')
+    r.files[usize(id)] = File{ path: path.clone(), from: from, to: u32(r.src.len()) }
     return id
 }
 

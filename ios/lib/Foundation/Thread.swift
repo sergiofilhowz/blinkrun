@@ -76,8 +76,21 @@ open class Thread: NSObject, @unchecked Sendable {
     }
     open class func setThreadPriority(_ p: Double) -> Bool { true }
     open class func threadPriority() -> Double { 0.5 }
-    open class var callStackSymbols: [String] { [] }
-    open class var callStackReturnAddresses: [NSNumber] { [] }
+    /// As `backtrace_symbols` writes them, but with the names as they are in the program and not as a linker has them.
+    open class var callStackSymbols: [String] {
+        calls().enumerated().map { i, c in
+            let image = c.0 == "XCTest" ? "XCTestCore" : c.0, number = "\(i)", address = String(c.2, radix: 16)
+            return number + String(repeating: " ", count: max(4 - number.count, 1)) + image + String(repeating: " ", count: max(36 - image.utf8.count, 1)) + "0x" + String(repeating: "0", count: 16 - address.count) + address + " " + c.1 + " + \(c.3)"
+        }
+    }
+    open class var callStackReturnAddresses: [NSNumber] { calls().map { NSNumber(value: $0.2) } }
+    private static func calls() -> [(String, String, UInt, Int)] {
+        _calls().split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard parts.count == 4, !(parts[0] == "Foundation" && parts[1].contains("calls()")), !parts[1].contains("callStack") else { return nil }
+            return (String(parts[0]), String(parts[1]), UInt(parts[2])!, Int(parts[3])!)
+        }
+    }
     open override var description: String { "<NSThread: \(Unmanaged.passUnretained(self).toOpaque())>{number = \(serial), name = \(isMain ? "main" : given ?? "(null)")}" }
 }
 /// The runtime's clock so many seconds from now.

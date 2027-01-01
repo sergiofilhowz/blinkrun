@@ -159,6 +159,10 @@ fn (b: App).jobs_of(chosen: []usize, past: Map<String, f64>) List<Job> {
         if i >= b.inside {
             long = past.get(cases[i].name) ?? 5
             ends = job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group
+        } else if job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group {
+            // What a suite that is `.serialized` changes isn't for others to find: those of Apple's
+            // run beside it, and have begun before it is through.
+            ends = ends || cases[i].apart || cases[job.tests[0]].apart
         }
         if job.tests.len() > 0 && (ends || b.module_of(job.tests[0]) != b.module_of(i)) {
             out->push(own job)
@@ -562,6 +566,7 @@ fn (round: mut Round)->case_named(at: usize, name: String) usize {
             new: false,
             path: "",
             line: 0,
+            apart: false,
         },
     )
     return round.cases.len() - 1
@@ -714,6 +719,8 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     for i in 0..<b.cases.len() {
         whose->push(Whose{ module: b.module_of(i), drives: i >= b.inside })
     }
+    workers::listen()
+    let homes: Homes = try make_homes(io)
     var round = Round{
         cases: b.cases.clone(),
         whose: own whose,
@@ -724,7 +731,7 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         open: own open,
         groups: 0,
         prints: o.prints,
-        homes: "${env::get("TMPDIR", io) ?? "/tmp"}/blinkrun-ios-${workers::own_id()}",
+        homes: homes.path.clone(),
         homes_made: 0,
         attachments: own attachments,
         booted: time::now(io).unix_seconds(),
@@ -746,7 +753,6 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         io,
     )
     var r: run::Runner = run::Runner.new(own built.program)
-    workers::listen()
     let began: std::Instant = time::monotonic(io)
     let done: !Failure = o.go(b, mut r, mut round, most, io)
     for i in 0..<round.running.len() {
@@ -754,12 +760,12 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         round.running[i].worker.kill()
         round.running[i].worker.end()
     }
-    try remove_folder(round.homes, io)
+    try homes.remove(io)
     if done.error != null {
         return done.error
     }
-    if workers::stopped() {
-        return 130
+    if workers::stopped() != 0 {
+        return stop_code()
     }
     if round.shut != "" {
         return Failure{ message: "the app doesn't open:\n\n${round.shut}" }
@@ -825,7 +831,7 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
             let job: Job = round.jobs->remove_at(0)
             try o.start(b, mut r, mut round, own job, io)
         }
-        if round.running.len() == 0 || workers::stopped() {
+        if round.running.len() == 0 || workers::stopped() != 0 {
             return
         }
         var all = List<workers::Worker>.new()

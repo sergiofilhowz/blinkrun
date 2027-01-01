@@ -1,7 +1,7 @@
 import CoreGraphics
 import CoreText
 
-// How a symbol of our own is put together: a drawing is a line of text in SymbolDrawings.swift, and a name that has none is taken apart,
+// How a symbol of our own is put together: a drawing is a line of packages/ios/symbols/drawings.txt, and a name that has none is taken apart,
 // `folder.badge.plus.fill` into a folder, a plus and a disc below it.
 //
 // A drawing is in any unit, x to the right and y down: it is stretched until what it paints fills the box that Apple's ink takes.
@@ -17,6 +17,7 @@ import CoreText
 //   h             taken out together with a rim around it, and there still to be painted
 //   @name x y w h another drawing in this box;  x@name  taken out,  h@name  with a rim around it,  i@name  as by `i`
 //   #n, #nc       what follows is of the n-th rank, and of the colour c where a symbol has its own
+//   #0            what follows are other drawings that keep their ranks
 //   %k/n          what follows is the k-th of n steps of a variable value
 //   ~             what follows goes past the box and doesn't count for it
 //   $ x y w h     where another symbol goes, if the name begins with one: `plus.folder`
@@ -26,40 +27,15 @@ nonisolated struct SymbolPiece {
     enum Cut { case no, always, alone }
     var path: CGPath
     /// How thick its line is; 0 where it is only filled.
-    var line: CGFloat, filled: Bool, cut = Cut.no, rank = 0, colour: UInt8 = 0, step: (at: Int, of: Int)? = nil, counts = true
+    var line: CGFloat, filled: Bool, cut = Cut.no, rank = 0, colour: UInt8 = 0, counts = true
+    /// It is lit by a variable value above this.
+    var from: CGFloat?
+    /// A colour that an app's symbol has for it, and how strong it is
+    var dye: UIColor?, share: CGFloat = 1
     var box: CGRect { path.boundingBoxOfPath.insetBy(dx: -line / 2, dy: -line / 2) }
 }
 
 extension CGPath { nonisolated var isClosed: Bool { steps.last == .close } }
-
-/// Texts of many lines in the order of their bytes: a line is found by its first word, and nothing else is read.
-nonisolated enum SymbolLines {
-    typealias Bytes = UnsafeBufferPointer<UInt8>
-    static func find(_ key: some Collection<UInt8>, in text: StaticString) -> Bytes? {
-        text.withUTF8Buffer { all in
-            var low = 0, high = all.count
-            while low < high {
-                var from = (low + high) / 2
-                while from > low, all[from - 1] != 10 { from -= 1 }
-                var to = from, same = 0
-                for c in key {
-                    let d = to < high ? all[to] : 10
-                    if d != c { same = d <= 32 || d < c ? -1 : 1; break }
-                    to += 1
-                }
-                if same == 0, to < high, all[to] > 32 { same = 1 }
-                if same == 0 {
-                    while to < high, all[to] == 32 { to += 1 }
-                    var end = to
-                    while end < high, all[end] != 10 { end += 1 }
-                    return Bytes(rebasing: all[to..<end])
-                }
-                if same > 0 { high = from } else { while to < high, all[to] != 10 { to += 1 }; low = to + 1 }
-            }
-            return nil
-        }
-    }
-}
 
 /// Reads a drawing and puts it into a box.
 nonisolated struct SymbolSketch {
@@ -71,7 +47,7 @@ nonisolated struct SymbolSketch {
 
     /// A line that starts with = is another one, turned by a quarter for each >, seen in a mirror with |.
     static func read(_ name: some StringProtocol, weight: CGFloat, depth: Int = 0) -> SymbolSketch? {
-        guard let l = SymbolLines.find(name.utf8, in: symbolDrawings) else { return nil }
+        guard let l = SymbolFacts.drawing(String(name)) else { return nil }
         guard l.first == UInt8(ascii: "="), depth < 4 else { return SymbolSketch(l, weight: weight) }
         let words = l.dropFirst().split(separator: 32)
         guard var s = read(String(decoding: words[0], as: UTF8.self), weight: weight, depth: depth + 1) else { return nil }
@@ -82,7 +58,7 @@ nonisolated struct SymbolSketch {
         for i in marks.indices { let p = CGMutablePath(); p.addPath(marks[i].path, transform: t); marks[i].path = p; if let o = marks[i].other { marks[i].other = (o.name, o.box.applying(t)) } }
         inside = inside?.applying(t)
     }
-    init(_ text: SymbolLines.Bytes, weight: CGFloat) {
+    init(_ text: [UInt8], weight: CGFloat) {
         var i = 0, path = CGMutablePath(), now = CGPoint.zero, rank = 0, colour: UInt8 = 0, step: (at: Int, of: Int)?, counts = true
         func blanks() { while i < text.count, text[i] == 32 || text[i] == 44 { i += 1 } }
         func isNumber() -> Bool { blanks(); return i < text.count && (text[i] >= 48 && text[i] <= 57 || text[i] == 45 || text[i] == 46) }
@@ -172,6 +148,9 @@ nonisolated struct SymbolSketch {
         let (l, h) = ends(k)
         return (k, (low + high - l - h) / 2)
     }
+    private static func above(_ s: (at: Int, of: Int)) -> CGFloat { CGFloat(s.at - 1) / CGFloat(s.of) }
+    /// How large it is in its own unit, a hundredth of the letters' size in most, without the lines' thickness
+    var natural: CGSize { let b = marks.filter(\.counts).map { $0.other?.box ?? $0.path.boundingBoxOfPath }.reduce(CGRect.null) { $0.union($1) }; return b.isNull ? .zero : b.size }
     /// Whether there was a letter for everything that it writes.
     var writes: Bool { marks.allSatisfy { $0.other != nil || !$0.path.isEmpty } }
     /// Where something else goes when it fills this box: about right, as lines are left out of it.
@@ -190,22 +169,29 @@ nonisolated struct SymbolSketch {
         // What has no width, or no height, is in the middle.
         if x == nil, let k = y?.k ?? Optional(1) { x = (k, box.midX - (wide.first?.from ?? 0) * k) }
         if y == nil, let k = x?.k { y = (k, box.midY - (high.first?.from ?? 0) * k) }
+        // Where lines are nearly as thick as the box is wide, what is full would have no width left: then it goes a little past the box.
+        func atLeast(_ f: inout (k: CGFloat, off: CGFloat)?, _ other: CGFloat, _ all: [(from: CGFloat, to: CGFloat, line: CGFloat, grown: CGFloat)], _ middle: CGFloat) {
+            guard f!.k < other * 0.7, let a = all.map(\.from).min(), let b = all.map(\.to).max() else { return }
+            f = (other * 0.7, middle - (a + b) / 2 * other * 0.7)
+        }
+        atLeast(&x, y!.k, wide, box.midX)
+        atLeast(&y, x!.k, high, box.midY)
         let t = CGAffineTransform(a: x!.k, b: 0, c: 0, d: y!.k, tx: x!.off, ty: y!.off), k = (x!.k + y!.k) / 2
         var out: [SymbolPiece] = []
         for m in marks {
             if let (name, b) = m.other {
-                guard var all = part(name, b.applying(t)) else { continue }
+                guard var all = part(name, b.applying(t)).map({ m.rank < 0 ? $0 : SymbolMaker.flat($0, m.rank) }) else { continue }
                 if m.rim { out += all.compactMap { p in p.cut == .no ? SymbolPiece(path: p.path, line: p.line + 1.5 * line, filled: p.filled, cut: .always, counts: false) : nil } }
                 for i in all.indices {
                     if m.cut == .always { all[i].cut = all[i].cut == .no ? .always : .no } else if m.cut == .alone, all[i].cut == .no { all[i].cut = .alone }
-                    (all[i].rank, all[i].colour, all[i].step) = (all[i].rank + m.rank, m.colour == 0 ? all[i].colour : m.colour, m.step ?? all[i].step)
+                    (all[i].colour, all[i].from) = (m.colour == 0 ? all[i].colour : m.colour, m.step.map(Self.above) ?? all[i].from)
                 }
                 out += all
                 continue
             }
             let p = CGMutablePath()
             p.addPath(m.path, transform: t)
-            out.append(SymbolPiece(path: p, line: m.rim ? 2.4 * line : m.line * line + m.grown * k, filled: m.filled, cut: m.cut, rank: m.rank, colour: m.colour, step: m.step, counts: m.counts))
+            out.append(SymbolPiece(path: p, line: m.rim ? 2.4 * line : m.line * line + m.grown * k, filled: m.filled, cut: m.cut, rank: m.rank, colour: m.colour, counts: m.counts, from: m.step.map(Self.above)))
         }
         return out
     }

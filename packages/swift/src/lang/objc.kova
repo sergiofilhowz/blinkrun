@@ -97,7 +97,14 @@ fn (w: mut Program)->is_objc(decl: u32) bool {
 }
 
 fn (w: Program).has_objc_mark(mods: u32) bool {
-    for word in [W_OBJC, W_BIG_IBOUTLET, W_BIG_IBINSPECTABLE, W_BIG_NSMANAGED] {
+    for word in [
+        W_OBJC,
+        W_BIG_IBOUTLET,
+        W_BIG_IBINSPECTABLE,
+        W_BIG_IBACTION,
+        W_BIG_IBSEGUE_ACTION,
+        W_BIG_NSMANAGED,
+    ] {
         if w.attribute_of(mods, word) != 0 {
             return true
         }
@@ -127,7 +134,7 @@ pub fn objc_setter(name: String) String {
 }
 
 // `@objc(name:)`
-fn (w: Program).objc_given(d: Decl) String {
+pub fn (w: Program).objc_given(d: Decl) String {
     let node: u32 = w.attribute_of(d.mods, W_OBJC)
     if node == 0 {
         return ""

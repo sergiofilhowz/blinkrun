@@ -65,6 +65,14 @@ pub fn (w: mut World)->add_library_module(name: String) {
     w.modules[w.modules.len() - 1].library = true
 }
 
+// A module of a header that lies among those of the C library
+pub fn (w: mut World)->add_header_module(name: String, header: String) {
+    let config: u32 = w->add_config([], [])
+    var one: Module = Module.new(name, "", config)
+    one.headers->push("${w.r.library}/include/${header}")
+    w.modules->push(own one)
+}
+
 // The modules that a module map says there are; false if there is no such file. What is a module in
 // another one counts as that.
 pub fn (w: mut World)->add_map(path: String, config: u32) bool {

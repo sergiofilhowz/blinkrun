@@ -1,0 +1,484 @@
+// What declarations promise to everybody that uses them from several places at once, and don't
+// keep: global variables that anyone may change, types that say `Sendable` of what isn't, and
+// members that belong to another actor than those they stand for. As `crossings.kova`, this is
+// looked at only where a whole program is checked.
+
+pub fn (w: mut Program)->check_vows(modules: []u32) {
+    for one in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(one)
+        if d.node == 0 || (d.flags & D_SYNTHETIC) != 0 || d.kind == Dk.Module {
+            continue
+        }
+        if !modules.contains(w.files[usize(d.file)].module) {
+            continue
+        }
+        w.s.ctx = one
+        match d.kind {
+            Dk.Var => w->check_global(one, d)
+            Dk.Struct, Dk.Class, Dk.Enum => {
+                if d.kind == Dk.Class {
+                    w->check_class_domain(one, d)
+                }
+                w->check_sendable(one, one)
+                for i in 0..<w.nominal(one).extensions.len() {
+                    let place: u32 = w.nominal(one).extensions[i]
+                    w.s.ctx = place
+                    w->check_sendable(one, place)
+                }
+            }
+            _ => {}
+        }
+        if (
+            (d.flags & D_OVERRIDE) != 0
+            && (d.kind == Dk.Function || d.kind == Dk.Var || d.kind == Dk.Subscript)
+        ) {
+            w->check_override_domain(one, d)
+        }
+    }
+}
+
+// ---- who doesn't know of actors yet ----
+
+// Whether a file has a type from a module that it imports with `@preconcurrency`.
+fn (w: Program).is_late_import(file: u32, decl: u32) bool {
+    let module: u32 = w.module_of(decl)
+    for one in w.files[usize(file)].late {
+        if one == module || w.modules[usize(one)].exports.contains(module) {
+            return true
+        }
+    }
+    return false
+}
+
+// How sure it is that a type has to be `Sendable` where a file asks it to, or null where the file
+// says that it doesn't want to know.
+fn (w: Program).how_lacking(type: u32, file: u32, loose: bool) ?How {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Nominal && w.is_late_import(file, t.a) {
+        if !w.modules[usize(w.module_of(t.a))].six {
+            return null
+        }
+        return How.Mild
+    }
+    if loose {
+        return How.Mild
+    }
+    return How.Six
+}
+
+// Which types inside of one keep it from being `Sendable`: of `[Box]` it is `Box`.
+fn (w: mut Program)->lacking(type: u32, g: u32, out: mut List<u32>) {
+    let t: Ty = w.types.at(type)
+    if w->sendable_of(type, g) != NOT_SENDABLE {
+        return
+    }
+    match t.kind {
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                w->lacking(w.types.part(type, 2 * i + 1), g, mut out)
+            }
+        }
+        Kd.Inout, Kd.Stored, Kd.Dynamic, Kd.Opened => w->lacking(t.a, g, mut out)
+        Kd.Nominal => {
+            let before: usize = out.len()
+            if w->claim_of(t.a).said == Said.Some {
+                for i in 0..<usize(t.count) {
+                    w->lacking(w.types.part(type, i), g, mut out)
+                }
+            }
+            if out.len() == before && !out.contains(type) {
+                out->push(type)
+            }
+        }
+        _ => {
+            if !out.contains(type) {
+                out->push(type)
+            }
+        }
+    }
+}
+
+// ---- global variables ----
+
+fn (w: mut Program)->check_global(decl: u32, d: Decl) {
+    if (d.flags & (D_COMPUTED | D_REQUIREMENT | D_LOCAL | D_ARGUMENT)) != 0 {
+        return
+    }
+    let holder: u32 = w.holder(decl)
+    if holder == 0 && (d.parent != 0 || w.files[usize(d.file)].main) {
+        return
+    }
+    if (holder != 0 && (d.flags & D_STATIC) == 0) || w.decl(w.subject(holder)).kind == Dk.Protocol {
+        return
+    }
+    let module: u32 = w.module_of(decl)
+    if !w.has_feature(module, W_BIG_GLOBAL_CONCURRENCY) {
+        return
+    }
+    let domain: Domain = w->domain_of(decl)
+    if domain.kind == Dm.Shared || domain.kind == Dm.Unsafe || w->is_made_by_macro(d) {
+        return
+    }
+    let place: u32 = w.place_of_decl(decl)
+    if (d.flags & D_LET) == 0 || (d.flags & D_WRAPPED) != 0 {
+        let text = "${w->words_for(decl)} is not concurrency-safe because it is nonisolated global shared mutable state"
+        w->refuse_at(d.node, place, text, How.Six)
+        return
+    }
+    let type: u32 = w->type_of(decl)
+    if (
+        w->field_sendable(decl, type, w->generics_of(decl)) != NOT_SENDABLE
+        || (w.types.kind(type) == Kd.Function && w.is_made_of_function(d))
+    ) {
+        return
+    }
+    var found = List<u32>.new()
+    w->lacking(type, w->generics_of(decl), mut found)
+    var how: ?How = null
+    for one in found {
+        let here: ?How = w.how_lacking(one, d.file, false)
+        if here != null && how != How.Six {
+            how = here
+        }
+    }
+    if found.len() == 0 {
+        how = How.Six
+    }
+    if how != null {
+        let text = "${w->words_for(decl)} is not concurrency-safe because non-'Sendable' type '${w->told_type(type)}' may have shared mutable state"
+        w->refuse_at(d.node, place, text, how)
+    }
+}
+
+// `@TaskLocal static var x`, `@Tag static var x: Self`: a wrapper here, and a macro of Apple's that
+// leaves nothing that anyone could change.
+fn (w: mut Program)->is_made_by_macro(d: Decl) bool {
+    if (d.flags & D_WRAPPED) == 0 || d.info == 0 {
+        return false
+    }
+    let type: u32 = w->type_of(d.info)
+    if w.types.kind(type) != Kd.Nominal {
+        return false
+    }
+    let wrapper: u32 = w.types.at(type).a
+    let name: String = w.name_of(w.decl(wrapper).name)
+    return w.modules[usize(w.module_of(wrapper))].library && (name == "TaskLocal" || name == "Tag")
+}
+
+// `static let f = g`: what `g` is given for keeps nothing, so it can go everywhere.
+fn (w: Program).is_made_of_function(d: Decl) bool {
+    let n: Node = w.node(d.node)
+    return (
+        n.kind == Nk.Bind
+        && w.node(n.a).kind != Nk.PatternTyped
+        && n.b != 0
+        && w.node(n.b).kind != Nk.Closure
+    )
+}
+
+// ---- types that say `Sendable` ----
+
+// What a type or an extension of it conforms to that makes it `Sendable`
+struct Vow {
+    said: bool,
+    // `Sendable` itself, not a protocol that asks for it
+    named: bool,
+    unchecked: bool,
+    // The protocol was there before actors.
+    loose: bool,
+}
+
+fn (w: mut Program)->vow_at(place: u32) Vow {
+    var out = Vow{ said: false, named: false, unchecked: false, loose: true }
+    let d: Decl = w.decl(place)
+    if d.node == 0 || (d.flags & D_SYNTHETIC) != 0 {
+        return out
+    }
+    for one in w.p.tree.items(w.field(w.node(d.node).c, TY_INHERITS)).clone() {
+        let n: Node = w.node(one)
+        if n.kind == Nk.TypeNot {
+            continue
+        }
+        if w.is_named_sendable(one) {
+            out.named = true
+            out.loose = false
+            out.said = true
+            if n.kind == Nk.TypeMarked && w.has_attribute(n.b, W_UNCHECKED) {
+                out.unchecked = true
+            }
+            continue
+        }
+        if !w->is_asked_sendable(one, place, false) {
+            continue
+        }
+        out.said = true
+        var name: Node = n
+        if name.kind == Nk.TypeMarked {
+            if w.has_attribute(name.b, W_PRECONCURRENCY) {
+                continue
+            }
+            name = w.node(name.a)
+        }
+        if name.kind != Nk.TypeName || name.c != 0 {
+            out.loose = false
+            continue
+        }
+        let protocol: u32 = w->type_named(name.a, place, d.file)
+        out.loose = out.loose && w->is_loose(protocol, d.file, 0)
+    }
+    return out
+}
+
+// Whether a type says itself that it is `Sendable`, so that what a protocol asks for where an
+// extension conforms to it, `extension Item: Transferable`, adds nothing.
+fn (w: mut Program)->is_vowed_before(decl: u32, place: u32) bool {
+    if w->vow_at(decl).said {
+        return true
+    }
+    for i in 0..<w.nominal(decl).extensions.len() {
+        let other: u32 = w.nominal(decl).extensions[i]
+        if other != place && w->vow_at(other).named {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a protocol asks for `Sendable` only because one does that was there before actors.
+fn (w: mut Program)->is_loose(protocol: u32, file: u32, depth: u32) bool {
+    let d: Decl = w.decl(protocol)
+    if w.has_attribute(d.mods, W_PRECONCURRENCY) || w.is_late_import(file, protocol) {
+        return true
+    }
+    for one in w.p.tree.items(w.field(w.node(d.node).c, TY_INHERITS)).clone() {
+        let n: Node = w.node(one)
+        if w.is_named_sendable(one) {
+            return false
+        }
+        if !w->is_asked_sendable(one, protocol, false) {
+            continue
+        }
+        if n.kind != Nk.TypeName || n.c != 0 || n.b != 0 {
+            return false
+        }
+        let above: u32 = w->type_named(n.a, protocol, d.file)
+        if depth > 50 || !w->is_loose(above, file, depth + 1) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (w: mut Program)->check_sendable(decl: u32, place: u32) {
+    let d: Decl = w.decl(decl)
+    let p: Decl = w.decl(place)
+    if w.has_attribute(p.mods, W_UNAVAILABLE) {
+        return
+    }
+    let vow: Vow = w->vow_at(place)
+    let name: String = w.name_of(d.name).clone()
+    if !vow.said || vow.unchecked {
+        if place == decl && d.kind == Dk.Class && !vow.said {
+            w->check_restated(decl, name)
+        }
+        return
+    }
+    if !vow.named && place != decl && w->is_vowed_before(decl, place) {
+        return
+    }
+    if place != decl && !vow.named && w.p.tree.count(w.field(w.node(p.node).c, TY_WHERE)) > 0 {
+        // What `extension Box: P where T: P` says of `Sendable` is another matter.
+        return
+    }
+    if w->claim_of(decl).said == Said.Trusted {
+        return
+    }
+    if vow.loose && w.modules[usize(w.module_of(place))].strict != COMPLETE {
+        return
+    }
+    var how: How = How.Six
+    if vow.loose {
+        how = How.Mild
+    }
+    let shared: bool = w->domain_of(decl).kind == Dm.Shared
+    if p.file != d.file {
+        var late: How = how
+        if shared {
+            late = How.Later
+        }
+        let text = "conformance to 'Sendable' must occur in the same source file as ${w->words_for(decl)}; use '@unchecked Sendable' for retroactive conformance"
+        w->refuse_at(p.node, w.place_of_decl(place), text, late)
+        if !shared && w.modules[usize(w.module_of(place))].six {
+            return
+        }
+    }
+    if d.kind == Dk.Class {
+        w->trace(decl)
+        let above: u32 = w.nominal(decl).superclass
+        if (d.flags & D_FINAL) == 0 && !shared {
+            let text = "non-final class '${name}' cannot conform to the 'Sendable' protocol"
+            w->refuse_at(d.node, w.place_of_decl(decl), text, how)
+            if how == How.Six && w.modules[usize(w.module_of(place))].six {
+                return
+            }
+        }
+        if (
+            above != 0
+            && w->sendable_of(above, w->generics_of(decl)) == NOT_SENDABLE
+            && w.name_of(w.decl(w.types.at(above).a).name) != "NSObject"
+        ) {
+            var late: How = how
+            if shared {
+                late = How.Later
+            }
+            let text = "class '${name}' cannot conform to the 'Sendable' protocol"
+            w->refuse_at(p.node, w.place_of_decl(place), text, late)
+            if late == How.Six && w.modules[usize(w.module_of(place))].six {
+                return
+            }
+        }
+    }
+    if !shared {
+        w->check_storage(decl, d, place, how)
+    }
+}
+
+// `@unchecked Sendable` has to be said again by a class that inherits it.
+fn (w: mut Program)->check_restated(decl: u32, name: String) {
+    w->trace(decl)
+    let above: u32 = w.nominal(decl).superclass
+    if above == 0 || w.types.kind(above) != Kd.Nominal {
+        return
+    }
+    for i in 0..<w.nominal(decl).extensions.len() {
+        if w->vow_at(w.nominal(decl).extensions[i]).said {
+            return
+        }
+    }
+    let over: u32 = w.types.at(above).a
+    if w.modules[usize(w.module_of(over))].library || w->claim_of(over).said != Said.Trusted {
+        return
+    }
+    if w->domain_of(decl).kind == Dm.Shared {
+        return
+    }
+    let text = "class '${name}' must restate inherited '@unchecked Sendable' conformance"
+    w->refuse_at(w.decl(decl).node, w.place_of_decl(decl), text, How.Mild)
+}
+
+// What a type keeps has to be `Sendable` too, and of a class it can't change.
+fn (w: mut Program)->check_storage(decl: u32, d: Decl, place: u32, how: How) {
+    w->open(decl)
+    let g: u32 = w->generics_of(place)
+    var whose: String = w->words_for(decl)
+    let inside: usize = usize(w->generics_of(decl))
+    if w.generics[inside].all.len() > 0 {
+        whose = "generic ${whose}"
+    }
+    for i in 0..<w.nominal(decl).fields.len() {
+        let one: u32 = w.nominal(decl).fields[i]
+        let f: Decl = w.decl(one)
+        var kept: u32 = one
+        if (f.flags & D_WRAPPED) != 0 && f.info != 0 {
+            kept = f.info
+        }
+        let domain: Domain = w->domain_of(one)
+        if domain.is_free() && (domain.kind == Dm.Unsafe || domain.said) {
+            continue
+        }
+        let what: String = w.name_of(w.decl(kept).name).clone()
+        if d.kind == Dk.Class {
+            if (f.flags & D_LET) == 0 && !domain.is_isolated() {
+                let text = "stored property '${what}' of 'Sendable'-conforming ${whose} is mutable"
+                w->refuse_at(f.node, w.place_of_decl(one), text, how)
+                continue
+            }
+            if domain.is_isolated() {
+                continue
+            }
+        }
+        let type: u32 = w->type_of(kept)
+        if w->field_sendable(kept, type, g) != NOT_SENDABLE {
+            continue
+        }
+        w->tell_lacking("stored property", what, whose, type, g, w.place_of_decl(one), f, how)
+    }
+    for i in 0..<w.nominal(decl).cases.len() {
+        let one: u32 = w.nominal(decl).cases[i]
+        w->type_of(one)
+        let c: Decl = w.decl(one)
+        let what: String = w.name_of(c.name).clone()
+        for k in 0..<c.count {
+            let type: u32 = w.params[usize(c.info + k)].type
+            if w->sendable_of(type, g) == NOT_SENDABLE {
+                let at: u32 = w.place_of_decl(one)
+                w->tell_lacking("associated value", what, whose, type, g, at, c, how)
+            }
+        }
+    }
+}
+
+fn (w: mut Program)->tell_lacking(
+    kind: String,
+    what: String,
+    whose: String,
+    type: u32,
+    g: u32,
+    at: u32,
+    d: Decl,
+    how: How,
+) {
+    var found = List<u32>.new()
+    w->lacking(type, g, mut found)
+    if found.len() == 0 {
+        found->push(type)
+    }
+    for one in found {
+        let here: ?How = w.how_lacking(one, d.file, how != How.Six)
+        if here == null {
+            continue
+        }
+        var has = "contains"
+        if one == type {
+            has = "has"
+        }
+        let text = "${kind} '${what}' of 'Sendable'-conforming ${whose} ${has} non-Sendable type '${w->told_type(one)}'"
+        w->refuse_at(d.node, at, text, here)
+    }
+}
+
+// ---- members that stand for others ----
+
+fn (w: mut Program)->check_override_domain(decl: u32, d: Decl) {
+    let above: u32 = w->overridden_by(decl)
+    if above == 0 || (w.decl(above).flags & D_ASYNC) != 0 {
+        return
+    }
+    let here: Domain = w->domain_of(decl)
+    let there: Domain = w->domain_of(above)
+    if !here.is_isolated() || here.is_same(there) || here.kind != Dm.Shared {
+        return
+    }
+    if !there.is_isolated() && w.modules[usize(w.module_of(above))].library {
+        // Which of Apple's classes say nothing of actors isn't known.
+        return
+    }
+    let text = "${w.told_domain(here)} ${w->words_for(decl)} has different actor isolation from ${w.told_domain(there)} overridden declaration"
+    w->refuse_at(d.node, w.place_of_decl(decl), text, How.Hard)
+}
+
+// A class belongs to the actor that the one above it does.
+fn (w: mut Program)->check_class_domain(decl: u32, d: Decl) {
+    w->trace(decl)
+    let above: u32 = w.nominal(decl).superclass
+    if above == 0 || w.types.kind(above) != Kd.Nominal {
+        return
+    }
+    let here: Domain = w->domain_of(decl)
+    let there: Domain = w->domain_of(w.types.at(above).a)
+    if here.kind != Dm.Shared || there.kind != Dm.Shared || here.at == there.at {
+        return
+    }
+    let text = "${w.told_domain(here)} ${w->words_for(decl)} has different actor isolation from ${w.told_domain(there)} superclass '${w.name_of(w.decl(w.types.at(above).a).name)}'"
+    w->refuse_at(d.node, w.place_of_decl(decl), text, How.Hard)
+}

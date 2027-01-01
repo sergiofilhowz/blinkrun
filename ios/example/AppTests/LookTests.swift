@@ -14,7 +14,8 @@ import XCTest
         window.rootViewController = UIHostingController(rootView: v)
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        // So many turns, however long a busy machine takes for one: a sheet comes in one of the first.
+        for _ in 0..<5 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
     }
     /// The whole screen as it is a second from now.
     private func screen() -> Pixels {

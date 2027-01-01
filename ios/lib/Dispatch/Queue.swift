@@ -1,3 +1,4 @@
+import Darwin
 import Native
 
 // Queues of blocks. Each block that runs has a stack of its own, and those of a queue that takes one at a time have one between them;
@@ -10,6 +11,29 @@ public struct DispatchQoS: Equatable, Sendable {
     public static let background = DispatchQoS(qosClass: .background, relativePriority: 0), utility = DispatchQoS(qosClass: .utility, relativePriority: 0)
     public static let `default` = DispatchQoS(qosClass: .default, relativePriority: 0), userInitiated = DispatchQoS(qosClass: .userInitiated, relativePriority: 0)
     public static let userInteractive = DispatchQoS(qosClass: .userInteractive, relativePriority: 0), unspecified = DispatchQoS(qosClass: .unspecified, relativePriority: 0)
+}
+extension DispatchQoS.QoSClass: RawRepresentable {
+    public init?(rawValue: qos_class_t) {
+        switch rawValue.rawValue {
+        case 0x21: self = .userInteractive
+        case 0x19: self = .userInitiated
+        case 0x15: self = .default
+        case 0x11: self = .utility
+        case 0x09: self = .background
+        case 0: self = .unspecified
+        default: return nil
+        }
+    }
+    public var rawValue: qos_class_t {
+        switch self {
+        case .userInteractive: QOS_CLASS_USER_INTERACTIVE
+        case .userInitiated: QOS_CLASS_USER_INITIATED
+        case .default: QOS_CLASS_DEFAULT
+        case .utility: QOS_CLASS_UTILITY
+        case .background: QOS_CLASS_BACKGROUND
+        case .unspecified: QOS_CLASS_UNSPECIFIED
+        }
+    }
 }
 public struct DispatchWorkItemFlags: OptionSet, Sendable {
     public let rawValue: UInt
@@ -47,6 +71,8 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     }
 
     public let label: String, qos: DispatchQoS
+    /// The label for who asks in C, kept as long as the queue
+    fileprivate lazy var inC: UnsafePointer<CChar> = { let at = UnsafeMutablePointer<CChar>.allocate(capacity: label.utf8.count + 1); for (i, c) in label.utf8CString.enumerated() { at[i] = c }; return UnsafePointer(at) }()
     let isMain: Bool, isConcurrent: Bool
     private var isGlobal = false
     private var target: DispatchQueue?
@@ -326,5 +352,17 @@ public final class DispatchSemaphore: DispatchObject, @unchecked Sendable {
     private func wait(until: UInt64) -> DispatchTimeoutResult {
         if value > 0 { value -= 1; return .success }
         return line.wait(until: until) ? .success : .timedOut
+    }
+}
+
+/// Of the queue that it's called on, where none is given
+public func __dispatch_queue_get_label(_ queue: DispatchQueue?) -> UnsafePointer<CChar> { (queue ?? ._current ?? .global()).inC }
+/// A class as `qos_class_t` has it, or one of the four numbers that were there before
+public func __dispatch_get_global_queue(_ identifier: Int, _ flags: UInt) -> DispatchQueue {
+    switch identifier {
+    case 2: return .global(qos: .userInitiated)
+    case -2: return .global(qos: .utility)
+    case Int(Int16.min): return .global(qos: .background)
+    default: return .global(qos: UInt32(exactly: identifier).flatMap { DispatchQoS.QoSClass(rawValue: qos_class_t($0)) } ?? .default)
     }
 }

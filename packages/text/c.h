@@ -21,7 +21,7 @@ static inline uint64_t text_stack_left(void) {
 }
 
 // Tables that lie in the program as they are in `data`, and are read where they lie.
-enum { TEXT_ZONES, TEXT_LOCALES, TEXT_TREES };
+enum { TEXT_ZONES, TEXT_LOCALES, TEXT_TREES, TEXT_WORDS };
 const uint8_t *text_table(uint32_t which, size_t *length);
 
 static inline size_t text_table_length(uint32_t which) {
