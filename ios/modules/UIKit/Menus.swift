@@ -9,6 +9,8 @@ import CoreGraphics
     static weak var now: MenuStage?
     /// Whether a menu is open.
     public static var isOpen: Bool { now != nil }
+    /// Makes another of the menu that is open.
+    public static func change(_ f: (UIMenu) -> UIMenu) { now?.changes(f) }
     /// The menu of a selection is a list of all its words: the keys have no row over them as long as it is.
     fileprivate(set) static weak var list: MenuStage? { didSet { if oldValue !== list { Keyboard.update(again: true) } } }
     /// What was held gets a ground, and the corners of all of them unless it has a shape of its own, in the places of its view.

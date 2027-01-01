@@ -64,6 +64,12 @@ public func compression_decode_scratch_buffer_size(_ algorithm: compression_algo
 @discardableResult
 public func compression_encode_buffer(_ dst_buffer: UnsafeMutablePointer<UInt8>, _ dst_size: Int, _ src_buffer: UnsafePointer<UInt8>, _ src_size: Int, _ scratch_buffer: UnsafeMutableRawPointer?, _ algorithm: compression_algorithm) -> Int {
     guard let name = named(algorithm, packs: true) else { return 0 }
+    // Of nothing LZ4 makes its end alone, and without a frame nothing.
+    if src_size == 0, algorithm == COMPRESSION_LZ4 || algorithm == COMPRESSION_LZ4_RAW {
+        let end: [UInt8] = algorithm == COMPRESSION_LZ4 && dst_size >= 4 ? [0x62, 0x76, 0x34, 0x24] : []
+        for i in end.indices { dst_buffer[i] = end[i] }
+        return end.count
+    }
     let packer = _Unpacker(name), first = packer.push(UnsafeRawBufferPointer(start: src_buffer, count: src_size)) ?? [], rest = packer.finish()
     guard first.count + rest.count <= dst_size else { return 0 }
     first.withUnsafeBufferPointer { if let from = $0.baseAddress { dst_buffer.update(from: from, count: $0.count) } }
@@ -71,10 +77,12 @@ public func compression_encode_buffer(_ dst_buffer: UnsafeMutablePointer<UInt8>,
     return first.count + rest.count
 }
 
-/// Without enough room there is as much as fits.
+/// Without enough room there is as much as fits, of LZMA nothing; and nothing of what was cut off.
 @discardableResult
 public func compression_decode_buffer(_ dst_buffer: UnsafeMutablePointer<UInt8>, _ dst_size: Int, _ src_buffer: UnsafePointer<UInt8>, _ src_size: Int, _ scratch_buffer: UnsafeMutableRawPointer?, _ algorithm: compression_algorithm) -> Int {
-    guard let name = named(algorithm, packs: false), let made = _Unpacker(name).push(UnsafeRawBufferPointer(start: src_buffer, count: src_size)) else { return 0 }
+    guard let name = named(algorithm, packs: false) else { return 0 }
+    let unpacker = _Unpacker(name)
+    guard let made = unpacker.push(UnsafeRawBufferPointer(start: src_buffer, count: src_size)), unpacker.isOver || made.count >= dst_size, algorithm != COMPRESSION_LZMA || made.count <= dst_size else { return 0 }
     let count = min(made.count, dst_size)
     made.withUnsafeBufferPointer { if count > 0 { dst_buffer.update(from: $0.baseAddress!, count: count) } }
     return count
@@ -157,9 +165,9 @@ public enum FilterOperation: RawRepresentable, Sendable {
 }
 
 public enum FilterError: Error {
-    /// It was finished already, or can't begin.
+    /// It can't begin.
     case invalidState
-    /// What it was given is nothing that was packed.
+    /// What it was given is nothing that was packed, or comes after the end.
     case invalidData
 }
 
@@ -194,7 +202,7 @@ public class OutputFilter {
     }
     public func write<D: DataProtocol>(_ data: D?) throws {
         guard let data, !data.isEmpty else { return try finalize() }
-        if finalized { throw FilterError.invalidState }
+        if finalized { throw FilterError.invalidData }
         for region in data.regions {
             try region.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) throws -> Void in
                 guard let from = bytes.bindMemory(to: UInt8.self).baseAddress else { return }

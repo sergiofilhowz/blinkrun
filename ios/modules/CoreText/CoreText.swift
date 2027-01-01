@@ -168,7 +168,7 @@ public final class CTLine: @unchecked Sendable {
                 if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location || turns(at) { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }
                 let run = runs[runs.count - 1]
                 // An emoji is one glyph with all that belongs to it.
-                let isPicture = has.file == nil && (has.isPicture(c) || at + n < end && units[at + n] == 0xFE0F)
+                let isPicture = has.file == nil && (has.isPicture(c) || at + n < end && units[at + n] == 0xFE0F && CTFont.mayBePicture(c))
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
                 let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
                 if let (_, before) = last, arabic[at] == nil {

@@ -2,10 +2,14 @@
 # Runs other people's apps, each at the commit below, and prints the rows of the table in ios/APPS.md: what `check` finds, whether the
 # first screen comes, and how many tests pass. Nothing of an app is run but by blinkrun, which keeps it without a network.
 #
+# The macros of an app's packages are programs that run while it is only being checked. So this works only where all that it starts is
+# shut in, which it takes to be so where there is no network at all: `LONGE=… ios/tools/whole.sh apps`.
+#
 #   ios/tools/apps.sh [name...]      IOS=<binary>, by default the one that packages/ios builds for release;
 #                                    APPS=<folder>, where the apps are fetched to; OUT=<folder>, for the pictures and what was said;
 #                                    JOBS=<how many processes at once>, by default 4; LIMIT=<seconds for a step>, by default 300;
-#                                    DO="check shot test", or some of them
+#                                    DO="check shot test", or some of them;
+#                                    FETCH=1 only fetches them and their packages, and prints where each is
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 ios=${IOS:-$PWD/packages/ios/kova-out/release/ios}
@@ -13,6 +17,10 @@ from=${APPS:-$HOME/.cache/blinkrun/ios/apps}
 out=${OUT:-$HOME/.cache/blinkrun/apps}
 steps=${DO:-check shot test}
 limit=${LIMIT:-300}
+if [ -z "${FETCH:-}" ] && grep -v '|' /proc/net/dev | grep -qv '^ *lo:'; then
+    echo "apps.sh: there is a network here, and other people's macros would run with it in reach. FETCH=1 only fetches; the rest is for LONGE=… ios/tools/whole.sh apps" >&2
+    exit 2
+fi
 mkdir -p "$from" "$out"
 
 # name | repository | commit | project | target, where there are several
@@ -159,6 +167,13 @@ one() {
     }
     local at="$folder/$project" which=() check=- shot=- tests=-
     [ -n "$target" ] && which=(--target "$target")
+    if [ -n "${FETCH:-}" ]; then
+        # It reads the project, for which it fetches the packages, and ends before anything is compiled: its folder can't be made.
+        timeout -k 5 "$limit" "$ios" test "$at" "${which[@]}" --output /proc/nowhere >"$log.fetch" 2>&1 </dev/null
+        grep -qE '/proc/nowhere|has no tests for an iPhone' "$log.fetch" || tail -2 "$log.fetch" >&2
+        echo "$folder"
+        return
+    fi
     if [[ " $steps " == *" check "* ]]; then
         timeout -k 5 "$limit" "$ios" check "$at" "${which[@]}" --output "$log.out" >"$log.check" 2>&1 </dev/null
         check=$(sed -n 's/.* bod[a-z]*, \([0-9]*\) problems\{0,1\} (.*/\1/p' "$log.check" | tail -1)
@@ -189,4 +204,4 @@ while IFS='|' read -r name repository commit project target; do
     if [ $# -gt 0 ] && [[ " $* " != *" $name "* ]]; then continue; fi
     one "$name" "$(trim "$repository")" "$(trim "$commit")" "$(trim "$project")" "$(trim "$target")"
 done <<<"$apps"
-echo "$out"
+[ -n "${FETCH:-}" ] || echo "$out"
