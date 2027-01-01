@@ -1,5 +1,6 @@
 import net::zstd
 import swiftc::cc
+import text::collation
 import text::intl
 
 // What a program reads of the tables that are in this one.
@@ -74,4 +75,21 @@ c fn scalar_names(to: u64, room: u64) u64 {
         return 0
     }
     return cc::handed(all, to, room)
+}
+
+// The order of a place, `sv` or `de+phonebook`, laid out and ready: one more than its number, or 0
+// when the place has none of its own.
+c fn order_of(low: u64, high: u64) u64 {
+    let one: ?collation::PackedOrder = collation::packed_order(text_of(low, high))
+    if one == null {
+        return 0
+    }
+    if !collation::is_laid_out(one.number) {
+        let bytes: ?List<u8> = zstd::unpack_with([], one.bytes)
+        if bytes == null {
+            return 0
+        }
+        collation::keep_order(one.number, bytes)
+    }
+    return u64(one.number) + 1
 }

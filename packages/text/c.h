@@ -21,7 +21,7 @@ static inline uint64_t text_stack_left(void) {
 }
 
 // Tables that lie in the program as they are in `data`, and are read where they lie.
-enum { TEXT_ZONES, TEXT_LOCALES, TEXT_TREES, TEXT_NAMES };
+enum { TEXT_ZONES, TEXT_LOCALES, TEXT_TREES, TEXT_NAMES, TEXT_ORDERS };
 const uint8_t *text_table(uint32_t which, size_t *length);
 
 static inline size_t text_table_length(uint32_t which) {
@@ -42,6 +42,12 @@ static inline uint64_t text_table_get(uint32_t which, size_t at, size_t bytes) {
 
 // What was unpacked of them, which stays as long as the process does. Of two threads that come with
 // the same, one is heard.
-enum { TEXT_KEPT = 32 };
+enum { TEXT_KEPT = 192 };
 const uint8_t *text_kept(uint32_t which);
 void text_keep(uint32_t which, const uint8_t *bytes, size_t length);
+extern uint8_t *text_kept_all[TEXT_KEPT];
+
+// A word of what is kept, which has to be there
+static inline uint32_t text_kept_word(uint32_t which, size_t i) {
+    return ((const uint32_t *)__atomic_load_n(&text_kept_all[which], __ATOMIC_ACQUIRE))[i];
+}

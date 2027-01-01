@@ -13,7 +13,8 @@
 @_native("rt.exit") func _exit(_ code: Int)
 @_native("rt.class_above") func _classAbove(_ type: AnyClass) -> AnyClass?
 @_native("rt.fold") func _fold(_ text: String, _ what: Int) -> String
-@_native("rt.collate") func _collate(_ a: String, _ b: String, _ language: String, _ ignore: Int) -> Int
+@_native("rt.collate") func _collate(_ a: String, _ b: String, _ order: Int, _ ignore: Int) -> Int
+@_native("rt.order_of") func _orderOf(_ place: String) -> Int
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
 @_native("rt.line_breaks") func _lineBreaks(_ at: Int, _ count: Int, _ into: Int) -> Int
 @_native("rt.hyphen_cuts") func _hyphenCuts(_ at: Int, _ count: Int, _ language: Int, _ size: Int, _ into: Int) -> Int
@@ -232,7 +233,9 @@ public func _native_normalize(_ text: String, _ form: Int32) -> String { _strNor
 /// Where `m` bytes are among `n`, or -1. `how` is 1 for the last place, and 2 for letters in either case, those that are looked for being small.
 public func _native_find(_ at: UnsafeRawPointer, _ n: Int, _ what: UnsafeRawPointer, _ m: Int, _ how: Int = 0) -> Int { _memFind(Int(bitPattern: at), n, Int(bitPattern: what), m, how) }
 public func _native_fold(_ text: String, _ what: Int32) -> String { _fold(text, Int(what)) }
-public func _native_collate(_ a: String, _ b: String, _ language: String, _ ignore: Int32) -> Int32 { Int32(_collate(a, b, language, Int(ignore))) }
+/// `order` is what `_nativeOrder` gives for a place, `sv` or `de+phonebook`: 0 when it has none of its own.
+public func _native_collate(_ a: String, _ b: String, _ order: Int, _ ignore: Int32) -> Int32 { Int32(_collate(a, b, order, Int(ignore))) }
+public func _nativeOrder(_ place: String) -> Int { _orderOf(place) }
 public func _native_breaks(_ text: String, _ kind: Int32) -> [Int] {
     var ends = [Int](repeating: 0, count: text.utf8.count + 1)
     let room = ends.count
