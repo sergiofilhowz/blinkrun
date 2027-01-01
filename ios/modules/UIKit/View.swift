@@ -183,7 +183,9 @@ import CoreGraphics
     open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
-    open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; grounds() } }
+    /// Gives its colour to its layer.
+    func grounds() { layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor }
     private var ownTint: UIColor?
     final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
@@ -521,7 +523,7 @@ import CoreGraphics
         lastTraits = now
         if !first, was !== now { Stamps.turned(self) }
         // One that was made before it was anywhere has the colours of nowhere.
-        if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
+        if was !== now, backgroundColor != nil { grounds() }
         // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been like the screen.
         if let was = was ?? (isUnderWindow ? UIScreen.main.traitCollection : nil), was !== now || first {
             now.performAsCurrent {
@@ -719,6 +721,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     func cut(to room: CGFloat) -> CGFloat {
         (rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])).lines(width: max(1, room), atMost: 1, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }.size.width
     }
+    /// Its cell gave it its colour, which stands for more than what an app says of all labels.
+    var isOfCell = false
     open var highlightedTextColor: UIColor?, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
     open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
     open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(b.width, most: n); return CGRect(x: b.minX, y: b.minY + min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3), width: min(b.width, s.width), height: min(b.height, s.height)) }

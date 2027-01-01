@@ -55,7 +55,7 @@ extension ChangedStyle: Changed { var base: any ShapeStyle { own }; var change: 
 
 extension EnvironmentValues {
     /// What `foregroundStyle` said, for each level that it said something for.
-    var foregrounds: [any ShapeStyle] { told["inSegment"] != nil ? [Color(uiColor: .label)] : told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
+    var foregrounds: [any ShapeStyle] { told["inSegment"] != nil ? [Color(uiColor: segmentInk)] : told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
     var tint_: any ShapeStyle { told["tint"]?.first as? any ShapeStyle ?? Color.accentColor }
     /// How things are where this holds, for what UIKit is asked.
     var traits: UITraitCollection { UITraitCollection.current.modifyingTraits { $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light; $0.displayScale = displayScale; $0[UITraitAccessibilityContrast.self] = colorSchemeContrast == .increased ? .high : .normal } }
