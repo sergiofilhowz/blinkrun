@@ -552,7 +552,7 @@ extension _ShapeView: Leaf {
     }
     func box(_ n: Node) -> Box {
         let s = shape, fill = fill, line = line
-        return Filling(n, outline: { [weak n] room, p in let path = s.lies(in: room, n?.env.layoutDirection ?? .leftToRight); return line.map { path.strokedPath($0).contains(p) } ?? path.contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
+        return Filling(n, outline: { [weak n] room, p in let path = s.lies(in: room, n?.env.layoutDirection ?? .leftToRight, by: n?.boxes.first); return line.map { path.strokedPath($0).contains(p) } ?? path.contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
     }
 }
 extension Text: Leaf {
