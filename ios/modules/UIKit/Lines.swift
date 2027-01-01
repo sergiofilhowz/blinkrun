@@ -21,8 +21,8 @@ import CoreGraphics
         public init(count: Int, font: CTFont, kern: CGFloat = 0, lift: CGFloat = 0, room: CGRect? = nil, tall: CTFont? = nil, language: String? = nil, hyphenates: Bool = false, typeset: String? = nil, follows: Bool = false) { (self.count, self.font, self.kern, self.lift, self.room, self.tall, self.language, self.hyphenates, self.typeset, self.follows) = (count, font, kern, lift, room, tall, language, hyphenates, typeset, follows) }
     }
     /// `width` is without the spaces it was broken at, `full` with them as far as there is room, `whole` with all. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
-    /// that has one line because its style says so. `named` is the room that a font by name wants under it. `hang` is how far the blanks of a line that is read from the right go out past its left end.
-    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, edge: CGFloat?; public var baseline: CGFloat { top + height - below } }
+    /// that has one line because its style says so. `named` is the room that a font by name wants under it. `uncut` is how wide a line with dots would be that broke as others do. `hang` is how far the blanks of a line that is read from the right go out past its left end.
+    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, edge: CGFloat?, uncut: CGFloat = 0; public var baseline: CGFloat { top + height - below } }
     /// The ground and the borders of a table or a cell, `deep` ones in others. `whole` is a table with its margins.
     struct Box { var rect: CGRect, whole: CGRect?, border: [CGFloat], inks: [CGColor], ground: CGColor?, deep: Int }
     private(set) var boxes: [Box] = []
@@ -252,17 +252,24 @@ import CoreGraphics
         }
         /// What a line loses for dots to stand there, and how wide it is then: an end keeps as much as fits, of both the first one half, or a hair
         /// more, and the other one what is left. The letters stand beside each other as they did, and no blank is beside the dots.
-        func shorter(_ r: Range<Int>, _ mode: NSLineBreakMode) -> (gone: Range<Int>, width: CGFloat) {
+        func shorter(_ r: Range<Int>, _ mode: NSLineBreakMode) -> (gone: Range<Int>, width: CGFloat, asked: CGFloat) {
             let end = r.first { [10, 13, 0x2028, 0x2029].contains(units[$0]) } ?? r.upperBound, font = one(at: max(r.lowerBound, end - 1))?.font
-            var near = r.lowerBound, at = advances[near]
-            while near + 1 < end, at + advances[near + 1] <= room { near += 1; at += advances[near] }
-            // Beside letters of Chinese or Japanese the dots are as wide as one of them.
-            let dots = font.map { (0x3040...0x9FFF).contains(units[mode == .byTruncatingHead ? end - 1 : near]) ? $0.advance(0x4E00) : $0.advance(0x2026) } ?? 0, most = mode == .byTruncatingMiddle ? (room - dots) / 2 + 0.25 : room - dots
-            var front = r.lowerBound, back = end, wide: CGFloat = 0, rest: CGFloat = 0
+            // They stand for the first letter that is gone, and are as wide as it where it is Chinese. Room for them is kept by the first letter that is past the edge,
+            // or past the middle, and it is this room that a view asks for.
+            let usual = font?.advance(0x2026) ?? 0, large = font?.advance(0x4E00) ?? 0
+            func broad(_ i: Int) -> CGFloat { i < end && Self.isChinese(units[i]) ? large : usual }
+            var front = r.lowerBound, back = end, wide: CGFloat = 0, rest: CGFloat = 0, kept = broad(r.lowerBound)
             if mode != .byTruncatingHead {
+                var i = front, pen: CGFloat = 0
+                while i < end, pen + advances[i] <= (mode == .byTruncatingMiddle ? room / 2 : room) { pen += advances[i]; i += 1 }
+                kept = broad(i)
+                var most = room - kept
+                if mode == .byTruncatingMiddle { most = most / 2 + 0.25 }
                 while front < end, wide + advances[front] <= most { wide += advances[front]; front += 1 }
+                while mode == .byTruncatingTail, front > r.lowerBound, wide + broad(front) > room { front -= 1; wide -= advances[front] }
                 while front > r.lowerBound, units[front - 1] == 0x20 || units[front - 1] == 9 { front -= 1; wide -= advances[front] }
             }
+            let dots = broad(front)
             if mode != .byTruncatingTail {
                 while back > front, wide + rest + advances[back - 1] <= room - dots { back -= 1; rest += advances[back] }
                 // An accent isn't parted from its letter.
@@ -272,7 +279,7 @@ import CoreGraphics
             for k in front..<back { advances[k] = k == front ? dots : 0 }
             var pen: CGFloat = 0
             for k in r { pens[k] = pen; pen += advances[k] }
-            return (front..<back, wide + dots + rest)
+            return (front..<back, wide + dots + rest, wide + kept + rest)
         }
         /// Where the container that is being filled began.
         var opened = (at: 0, fresh: true)
@@ -324,8 +331,9 @@ import CoreGraphics
                 var end = i
                 while end < n, ![10, 13, 0x2028, 0x2029].contains(units[end]) { end += 1; pens[end] = pen; if end < n { pen += advances[end] } }
                 if end < n { pens[end] = min(pens[end], room - 0.001); end += units[end] == 13 && end + 1 < n && units[end + 1] == 10 ? 2 : 1 }
-                let kept = mode == .byClipping ? nil : shorter(at..<end, mode)
+                let uncut = min(room - 0.001, spot > at ? pens[spot] : seen), kept = mode == .byClipping ? nil : shorter(at..<end, mode)
                 close(at, end, kept?.width ?? room - 0.001, indent, last: true, cut: true, ending: mode, gone: kept?.gone)
+                if kept != nil, refused == nil { lines[lines.count - 1].uncut = uncut }
                 let more = end < n, line = end == n && [10, 13, 0x2028, 0x2029].contains(units[n - 1])
                 (at, fresh) = (end, true)
                 if more { continue }
@@ -347,7 +355,10 @@ import CoreGraphics
                     // What begins past the edge stands at it.
                     if wrapped { for k in i + 1..<max(i + 1, end) { pens[k] = room - 0.001 } }
                     close(at, end, wrapped ? room - 0.001 : seen, indent, last: true, cut: true)
-                case let mode: let kept = shorter(at..<end, mode); close(at, end, min(room, kept.width), indent, last: true, cut: true, gone: kept.gone)
+                case let mode:
+                    let uncut = min(room - 0.001, wrapped && spot > at ? pens[spot] : seen), kept = shorter(at..<end, mode), isView = !way.isOlder && !way.isNewer
+                    close(at, end, min(room, isView ? kept.asked : kept.width), indent, last: true, cut: true, gone: kept.gone)
+                    if refused == nil { lines[lines.count - 1].uncut = uncut; if isView { (lines[lines.count - 1].width, lines[lines.count - 1].full, lines[lines.count - 1].whole) = (kept.width, kept.width, kept.width) } }
                 }
                 unlaid = way.isOlder || way.isNewer ? lines.last?.range.upperBound ?? n : n
                 if refused != nil { continue }
@@ -518,6 +529,8 @@ import CoreGraphics
         if truncated, let last = l.lines.last { l.lines[l.lines.count - 1].range = last.range.lowerBound..<end }
         return l
     }
+    /// A letter beside which dots are as wide as it is.
+    static func isChinese(_ c: UInt16) -> Bool { (0x3400...0x9FFF).contains(c) || (0xF900...0xFAFF).contains(c) }
     static func advances(_ given: [UInt16], _ runs: [Run], _ ways: Ways? = nil) -> [CGFloat] {
         var units = given, out = [CGFloat](repeating: 0, count: units.count), at = 0, after = false, flag = false, picture = false, last: Int?
         for run in runs {
