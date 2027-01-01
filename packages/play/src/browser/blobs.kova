@@ -1,7 +1,7 @@
 import net::chromium
 import net::fetch
 import net::headers
-import play::syntax
+import text::plain
 import web
 
 // Requests for `blob:`, which the page answers itself: nothing goes out, and the test hears of them
@@ -97,7 +97,7 @@ fn blob_headers(ask: chromium::Ask, who: chromium::Identity, has_own_name: bool)
     for i in 0..<all.len() {
         let name: String = all.name(i)
         let is_shown: bool
-        match syntax::lower_case(name) {
+        match plain::lower_case(name) {
             "accept-language", "range" => is_shown = true
             // The browser adds its own later, where it and not the page asks.
             "user-agent" => is_shown = has_own_name || (!is_document && !is_worker)

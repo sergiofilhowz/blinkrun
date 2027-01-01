@@ -3,6 +3,7 @@ import dom::html
 import play::selector
 import play::syntax
 import std
+import text::plain
 import web
 
 // Questions that are answered at once: what one element is or says, and `N.query`.
@@ -43,7 +44,7 @@ fn (p: mut Page)->read_now(w: Wait, action: Action) Outcome {
             return Outcome.Done{ data: as_text(page.value(field)) }
         }
         Action.Attribute => {
-            let name: dom::Atom = d.atoms.find(syntax::lower_case(action.name))
+            let name: dom::Atom = d.atoms.find(plain::lower_case(action.name))
             if name == 0 || !d.has_attribute(node, name) {
                 return Outcome.Done{ data: Data.Null }
             }

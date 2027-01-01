@@ -81,3 +81,72 @@ test "what is around a box becomes its mirror image" {
         }
     }
 }
+
+test "what lies below is seen through a filter as in a layer of its own" {
+    let whole = raster::Rect{ left: 0.0, top: 0.0, right: 90.0, bottom: 70.0 }
+    for clip in [_]raster::Rect([
+        whole,
+        raster::Rect{ left: 20.0, top: 31.0, right: 61.0, bottom: 44.0 },
+        raster::Rect{ left: 7.5, top: 0.0, right: 33.0, bottom: 9.25 },
+    ]) {
+        for bounds in [_]raster::Rect([
+            whole,
+            raster::Rect{ left: 11.0, top: 30.0, right: 64.0, bottom: 35.0 },
+            raster::Rect{ left: -20.0, top: -9.0, right: 41.0, bottom: 12.0 },
+            raster::Rect{ left: 40.0, top: 41.0, right: 41.0, bottom: 42.0 },
+            raster::Rect{ left: 200.0, top: 0.0, right: 300.0, bottom: 12.0 },
+        ]) {
+            for sigma in [_]f32([2.0, 6.5, 13.0, 31.0, 60.0]) {
+                for layered in [_]bool([false, true]) {
+                    let a: Surface = seen_through(clip, bounds, sigma, layered, true)
+                    let b: Surface = seen_through(clip, bounds, sigma, layered, false)
+                    testing::expect(a.pixels == b.pixels)
+                }
+            }
+        }
+    }
+}
+
+fn seen_through(
+    clip: raster::Rect,
+    bounds: raster::Rect,
+    sigma: f32,
+    layered: bool,
+    at_once: bool,
+) Surface {
+    var p: Painter = Painter.over(speckled(90, 70))
+    if layered {
+        p->begin_layer(
+            raster::Rect{ left: 5.0, top: 5.0, right: 80.0, bottom: 40.0 },
+            LayerOptions{ opacity: 0.5, .. },
+        )
+        p->fill_rect(
+            raster::Rect{ left: 9.0, top: 20.0, right: 50.0, bottom: 38.0 },
+            Paint.solid(Color{ r: 0.2, g: 0.9, b: 0.1, a: 0.7 }),
+        )
+    }
+    p->save()
+    p->clip_rect(clip, true)
+    let filters = List<Filter>.from([
+        Filter.Blur{ x: sigma, y: sigma },
+        Filter.Tone{
+            chroma: 1.8,
+            curve: [_]f32([0.8, 0.1, 0.0, 0.0]),
+            add: [_]f32([0.05, 0.0, 0.1]),
+        },
+    ])
+    if at_once {
+        p->filter_below(bounds, own filters)
+    } else {
+        p->begin_layer(
+            bounds,
+            LayerOptions{ filters: own filters, see_below: true, mirror: bounds, rough: true, .. },
+        )
+        p->restore()
+    }
+    p->restore()
+    if layered {
+        p->restore()
+    }
+    return p->finish()
+}

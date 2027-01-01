@@ -13,13 +13,17 @@ public typealias CodableAttributedStringKey = EncodableAttributedStringKey & Dec
 extension EncodableAttributedStringKey where Value: Encodable { public static func encode(_ v: Value, to e: any Encoder) throws { try v.encode(to: e) } }
 extension DecodableAttributedStringKey where Value: Decodable { public static func decode(from d: any Decoder) throws -> Value { try Value(from: d) } }
 
-public protocol AttributeScope {}
+public protocol AttributeScope { static func _has(_ name: String) -> Bool }
+/// What an app puts in a scope of its own only its type says, of which there is never a value to look into.
+extension AttributeScope { public static func _has(_ name: String) -> Bool { unready("which attributes are in the scope \(Self.self)") } }
 /// Only its type is ever used: a path through it names a key.
 @dynamicMemberLookup public enum AttributeDynamicLookup { public subscript<T: AttributedStringKey>(_: T.Type) -> T { get { unready("a value of AttributeDynamicLookup") } } }
 public enum AttributeScopes {}
 extension AttributeScopes {
     public var foundation: FoundationAttributes.Type { FoundationAttributes.self }
     public struct FoundationAttributes: AttributeScope {
+        public static func _has(_ name: String) -> Bool { names.contains(name) }
+        private static let names: Set = [LinkAttribute.name, InlinePresentationIntentAttribute.name, PresentationIntentAttribute.name, LanguageIdentifierAttribute.name, AlternateDescriptionAttribute.name, ImageURLAttribute.name, ListItemDelimiterAttribute.name, ReplacementIndexAttribute.name, PersonNameComponentAttribute.name]
         public enum LinkAttribute: CodableAttributedStringKey { public typealias Value = URL; public static let name = "NSLink" }
         public enum InlinePresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = InlinePresentationIntent; public static let name = "NSInlinePresentationIntent" }
         public enum PresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = PresentationIntent; public static let name = "NSPresentationIntent" }
@@ -171,6 +175,12 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
     public init<S: Sequence>(_ s: S, attributes a: AttributeContainer = .init()) where S.Element == Character { self.init(String(s), attributes: a) }
     public init(_ s: AttributedSubstring) { self = s.whole.cut(s.range) }
     public init(stringLiteral s: String) { self.init(s) }
+    /// With only what a scope has names for.
+    public init<S: AttributeScope>(_ t: NSAttributedString, including scope: KeyPath<AttributeScopes, S.Type>) throws { try self.init(t, including: S.self) }
+    public init<S: AttributeScope>(_ t: NSAttributedString, including scope: S.Type) throws {
+        self.init(t)
+        look(0..<text.utf8.count) { $0.all = $0.all.filter { S._has($0.key) } }
+    }
     public init(_ t: NSAttributedString) {
         self.init()
         let s = t.string

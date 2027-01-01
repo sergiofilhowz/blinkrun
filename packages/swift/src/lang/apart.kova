@@ -382,6 +382,7 @@ fn (w: mut Program)->search_apart(step: Step) ?bool {
         return w->search()
     }
     if w.s.best != null && w.s.score > w.s.best.score {
+        w.s.dearer = true
         return false
     }
     w->keep_solution()
@@ -417,7 +418,10 @@ fn (w: mut Program)->solve_group(now: Writing, cons: []u32, vars: []u32) Solved 
     w.s.cons_in = reach_of(cons, w.s.cons.len())
     w.s.vars_in = reach_of(vars, w.s.infos.len())
     w.s.entered = true
+    // What is too dear within the group says nothing of the ways outside it.
+    let dearer: bool = w.s.dearer
     let found: bool = w->search()
+    w.s.dearer = dearer
     w.s.entered = false
     let best: ?Solution = mem::replace(mut w.s.best, null)
     w->undo(m)

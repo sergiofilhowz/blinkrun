@@ -9,10 +9,11 @@ import std::mem
 // and waits there too: the loop finds it when it hears of `PageEvent.Popup`.
 
 // `page.open_now`: gives how a tab is that a script opens, by `page.ask_token`; null when the loop
-// opens it itself once it hears of it.
-pub type OpenNowFn = fn(u64) ?TabOptions
+// opens it itself once it hears of it, or in an app that wants none. An app is given what it hasn't
+// heard yet of the page, too.
+pub type OpenNowFn = fn(u64, WindowWish, []PageEvent) ?TabOptions
 
-pub fn open_later(_: u64) ?TabOptions {
+pub fn open_later(_: u64, _: WindowWish, _: []PageEvent) ?TabOptions {
     return null
 }
 
@@ -104,16 +105,20 @@ fn (p: mut Page)->go_to_tab(vm: mut jsvm::Vm, tab: u32) {
     p.shared.lent->put(here, own other)
 }
 
-// Makes the tab of a window that this script opens, if the loop says how it is.
-fn (p: mut Page)->bear_tab(tab: u32) {
+// How the tab of a window is to be that this script opens, null where it isn't made at once.
+fn (p: mut Page)->ask_for_tab(wish: WindowWish) ?TabOptions {
     if p.shared.machine.realm.len() == 0 {
-        return
+        return null
+    }
+    var earlier = List<PageEvent>.new()
+    if p.options.in_app {
+        earlier = p->take_earlier()
     }
     let open_now: OpenNowFn = p.open_now
-    let given: ?TabOptions = open_now(p.ask_token)
-    if given == null {
-        return
-    }
+    return open_now(p.ask_token, wish, earlier)
+}
+
+fn (p: mut Page)->bear_tab(tab: u32, given: own TabOptions) {
     var options: TabOptions = own given
     options.tab = tab
     options.is_of_secure = p.is_secure()

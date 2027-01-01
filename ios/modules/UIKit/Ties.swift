@@ -198,11 +198,11 @@ struct Side {
     /// What a view says of its own size
     private func own(_ i: Int, _ axis: Int) {
         guard let v = items[i].view, !items[i].stands else { return }
-        let words = v as? UILabel, wraps = v.wrapsWords
+        let wraps = v.wrapsWords
         items[i].wraps = wraps
-        words?.given = wide(i)
+        v.roomGiven = wide(i)
         let n = v.intrinsicContentSize, own = axis == 0 ? n.width : n.height
-        words?.given = nil
+        v.roomGiven = nil
         guard own >= 0, let way = NSLayoutAxis(rawValue: axis) else { return }
         let size = Side(axis == 0 ? .width : .height)
         tie(i, size, .lessThanOrEqual, nil, Side(.notAnAttribute), 0, own, v.contentHuggingPriority(for: way).rawValue)

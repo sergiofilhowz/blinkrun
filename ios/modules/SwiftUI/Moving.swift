@@ -47,7 +47,7 @@ final class MovesInk: Moves {
         case let c as Color: c.resolve(in: e)
         case let c as Color.Resolved: c
         case let s as AnyShapeStyle: color(s.own, e)
-        case is Gradient, is AnyGradient, is LinearGradient, is RadialGradient, is AngularGradient, is EllipticalGradient, is MeshGradient, is Material: nil
+        case is Gradient, is AnyGradient, is LinearGradient, is RadialGradient, is EllipticalGradient, is AngularGradient, is MeshGradient, is Material: nil
         case let s as any ShapeStyle: { let d = e.dye(s); return d.blend == .normal && d.shadows.isEmpty ? d.color.map { Color.Resolved($0) } : nil }()
         default: nil
         }
@@ -117,9 +117,7 @@ class MovesWords: MovesPart {
         var out: [(range: NSRange, at: CGPoint)] = []
         // The last of the letters that a cut text still shows.
         func end(_ l: TextLines, _ i: Int) -> Int {
-            let one = l.lines[i]
-            guard l.truncated, i == l.lines.count - 1 else { return one.range.upperBound }
-            return one.range.first { l.pens[$0 + 1] - l.pens[one.range.lowerBound] > one.width - 0.6 * one.height } ?? one.range.upperBound
+            l.lines[i].gone?.lowerBound ?? l.lines[i].range.upperBound
         }
         for (i, a) in lines.lines.enumerated() {
             for (j, b) in new.lines.enumerated() {
@@ -141,23 +139,30 @@ extension UIFont.Weight {
     }
 }
 /// Digits that roll: whatever animation it is made with, each other one comes from below with a spring of its own, a little after the one
-/// before it, and pushes the old one out at the top.
+/// before it, and pushes the old one out at the top. New ones come where they are to be, and those that stay go there as the animation says.
 final class MovesDigits: MovesWords {
     let down: Bool
-    /// For each letter of the new words the one of the old it was, if it stays.
-    private let same: [Bool], count: Int
+    /// For each letter of the new words the place it had among the old ones, if it was there; and for each old one whether it stays.
+    let from: [Int?], stays: [Bool]
+    /// How many others come, or go, before each.
+    private let coming: [Int], going: [Int]
     @MainActor init(_ b: TextBox, _ e: EnvironmentValues, _ a: Animation, _ new: String, down: Bool) {
         let old = Array(b.string.string.utf16), now = Array(new.utf16)
-        (self.down, count) = (down, max(old.count, now.count))
-        same = (0..<max(old.count, now.count)).map { i in i < old.count && i < now.count && old[i] == now[i] }
+        var long = [[Int]](repeating: [Int](repeating: 0, count: now.count + 1), count: old.count + 1), from = [Int?](repeating: nil, count: now.count), stays = [Bool](repeating: false, count: old.count), i = 0, k = 0
+        // As many as can stay in their order, the first ones sooner than others.
+        for i in old.indices.reversed() { for k in now.indices.reversed() { long[i][k] = old[i] == now[k] ? long[i + 1][k + 1] + 1 : max(long[i + 1][k], long[i][k + 1]) } }
+        while i < old.count, k < now.count {
+            if old[i] == now[k] { (from[k], stays[i]) = (i, true); i += 1; k += 1 } else if long[i + 1][k] >= long[i][k + 1] { i += 1 } else { k += 1 }
+        }
+        func before(_ others: [Bool]) -> [Int] { var n = 0; return others.map { let at = n; if $0 { n += 1 }; return at } }
+        (self.down, self.from, self.stays, coming, going) = (down, from, stays, before(from.map { $0 == nil }), before(stays.map { !$0 }))
         super.init(b, e, a)
     }
     private var age: Double { Frame.time - began }
-    override var isMoving: Bool { let m = age < 0.11 * Double(max(0, same.filter { !$0 }.count - 1)) + 0.9; if m { Frame.moves = true }; return m }
-    func stays(_ i: Int) -> Bool { i < count && same[i] }
-    /// How far the letter there has come, and how much of it is to be seen.
-    func way(_ i: Int) -> (part: CGFloat, share: CGFloat) {
-        let t = age - 0.11 * Double(same[..<min(i, count)].filter { !$0 }.count)
+    override var isMoving: Bool { let m = age < 0.11 * Double(max(coming.last ?? 0, going.last ?? 0)) + 0.9; if m { Frame.moves = true }; return super.isMoving || m }
+    /// How far the letter there has come, or gone, and how much of it is to be seen.
+    func way(_ i: Int, new: Bool) -> (part: CGFloat, share: CGFloat) {
+        let t = age - 0.11 * Double((new ? coming : going)[i])
         guard t > 0 else { return (0, 0) }
         return (CGFloat(Spring(response: 0.34, dampingRatio: 0.55).value(target: 1.0, initialVelocity: 0, time: t)), CGFloat(min(1, Spring(response: 0.5, dampingRatio: 1).value(target: 1.0, initialVelocity: 0, time: t))))
     }
