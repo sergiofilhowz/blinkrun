@@ -1880,8 +1880,7 @@ notice and this notice are preserved.
 Portuguese (`hyph-pt.tex`):
 
 ```text
-Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida,
-2024 Leonardo Araujo and Aline Benevides
+Copyright (C) 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions
@@ -1911,14 +1910,11 @@ WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
-British English, German, French, Spanish, Italian (which also has another licence to choose) and Dutch:
+British English, French, Italian (which also has another licence to choose), Dutch, Danish, Greek, Slovak, Ukrainian and Polish:
 
 ```text
 Copyright (C) 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal
-Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer,
-Gisbert W. Selke, Tobias Wendorf, Keno Wehr
 Copyright (C) 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer
-Copyright (C) 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX
 Copyright (C) 2008-2011 Claudio Beccari
 Copyright (C) 1996 Piet Tutelaers
 Copyright (C) 1994 Frank Jensen
@@ -2001,12 +1997,14 @@ Copyright (C) 1986, 1988, 1989 Kauko Saarinen
 Patterns may be freely distributed
 ```
 
-Catalan, Russian and Swedish (`hyph-ca.tex`, `hyph-ru.tex`, `hyph-sv.tex`) are under the [LaTeX Project Public License](https://www.latex-project.org/lppl/), version 1.2 or later. What is here is changed, in its form and not in its patterns; the files as their authors made them are in [hyph-utf8](https://github.com/hyphenation/tex-hyphen/tree/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex).
+Catalan, Russian, Swedish, and German and Spanish as they were in May 2010 (`hyph-ca.tex`, `hyph-ru.tex`, `hyph-sv.tex`, `hyph-de-1996.tex`, `hyph-es.tex`) are under the [LaTeX Project Public License](https://www.latex-project.org/lppl/), version 1.2 or later; the last two version 1 or later. What is here is changed, in its form and not in its patterns; the files as their authors made them are in [hyph-utf8](https://github.com/hyphenation/tex-hyphen/tree/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex).
 
 ```text
 Copyright (C) December 1991-January 1995, July 2003 Gonçal Badenes
 Copyright (C) 1999-2003 Alexander I. Lebedev
 Copyright (C) 1994 Jan Michael Rynning
+Copyright (C) 2007, 2008 Werner Lemberg
+Copyright (C) 1993, 1997 Javier Bezos, 2001-2009 Javier Bezos and CervanTeX, parts Francesc Carmona
 ```
 
 ## W3C
