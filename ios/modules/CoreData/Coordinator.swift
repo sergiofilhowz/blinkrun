@@ -108,7 +108,10 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
         }
         let shelf: _Shelf
         do {
-            guard let found = try _Shelf.at(path, readOnly: readOnly) else { throw failed(NSFileReadCorruptFileError, "file is not a database", 26) }
+            guard let found = try _Shelf.at(path, readOnly: readOnly) else {
+                if let f = FileHandle(forReadingAtPath: path), (try? f.read(upToCount: 15)) == Data("SQLite format 3".utf8) { NSLog("CoreData: not ready: %@ is a database of SQLite. Stores made by Apple's Core Data aren't read yet", path) }
+                throw failed(NSFileReadCorruptFileError, "file is not a database", 26)
+            }
             shelf = found
         } catch let e as POSIXError {
             throw failed(e.code == .ENOENT && !readOnly || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)", 14)
@@ -211,7 +214,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
 
 extension NSManagedObjectModel {
     /// The entity that a class of an app stands for
-    final func _entity(of t: NSManagedObject.Type) -> NSEntityDescription? {
+    public final func _entity(of t: NSManagedObject.Type) -> NSEntityDescription? {
         if let known = _byClass[ObjectIdentifier(t)] { return known }
         let found = entities.first { $0._type == t }
         if let found { _byClass[ObjectIdentifier(t)] = found }

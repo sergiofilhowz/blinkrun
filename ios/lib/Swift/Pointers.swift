@@ -16,6 +16,11 @@ extension _Pointer {
     var hashValue: Int { return _rawHashValue(seed: 0) }
     var _varArg: (Int, UInt64) { return (0, UInt64(bitPattern: Int64(_address))) }
 }
+@_native("rt.inside_any") func _insideAny(_ at: Int) -> Int
+/// Apple's `Any` begins with the value where it has the room, three words: there it is for who reads it as what it holds.
+@inline(__always) func _rebound<A, B>(_ at: Int, _ from: A.Type, _ to: B.Type) -> Int {
+    return A.self == Any.self && B.self != Any.self && MemoryLayout<B>.size <= 24 ? _insideAny(at) : at
+}
 func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     let text = String(x, radix: 16)
     return String(repeating: "0", count: width - text.utf8.count) + text
@@ -76,7 +81,7 @@ final class _Words {
     func deallocate() { _free(_address) }
     @inline(__always) func distance(to other: UnsafePointer<Pointee>) -> Int { return (other._address - _address) / _stride(Pointee.self) }
     @inline(__always) func advanced(by n: Int) -> UnsafePointer<Pointee> { return UnsafePointer(_address: _address + n * _stride(Pointee.self)) }
-    func withMemoryRebound<T, R>(to type: T.Type, capacity count: Int, _ body: (UnsafePointer<T>) throws -> R) rethrows -> R { return try body(UnsafePointer<T>(_address: _address)) }
+    func withMemoryRebound<T, R>(to type: T.Type, capacity count: Int, _ body: (UnsafePointer<T>) throws -> R) rethrows -> R { return try body(UnsafePointer<T>(_address: _rebound(_address, Pointee.self, type))) }
     static func + (a: UnsafePointer<Pointee>, n: Int) -> UnsafePointer<Pointee> { return a.advanced(by: n) }
     static func - (a: UnsafePointer<Pointee>, n: Int) -> UnsafePointer<Pointee> { return a.advanced(by: 0 - n) }
     static func - (a: UnsafePointer<Pointee>, b: UnsafePointer<Pointee>) -> Int { return b.distance(to: a) }

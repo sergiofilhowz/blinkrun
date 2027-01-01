@@ -165,5 +165,6 @@ public protocol NamedPicture: AnyObject {}
 extension UIImage: NamedPicture {}
 extension NamedPicture where Self == UIImage {
     public nonisolated init?(named: String, in bundle: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let i = Catalogue.of(bundle).picture(named) else { return nil }; self = i }
+    public nonisolated init?(systemName n: String) { guard let i = Symbol.picture(n) else { return nil }; self = i }
     public nonisolated init(resource r: ImageResource) { self = Catalogue.of(r.bundle).picture(r.name) ?? UIImage() }
 }

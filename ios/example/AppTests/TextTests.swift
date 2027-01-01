@@ -176,4 +176,16 @@ import XCTest
         XCTAssertEqual(rows(UIBezierPath(rect: CGRect(x: 0, y: 0, width: 360, height: 33))), ["0,33 The quick brown fox jumps over the lazy dog, ", "0,53 and then it goes home"])
         XCTAssertEqual(rows(UIBezierPath(rect: CGRect(x: 200, y: 0, width: 166, height: 20))).prefix(3), ["0,0 The quick brown fox ", "366,0 j", "0,20 umps over the lazy dog, and then it goes home"])
     }
+    func testWordsAreWrittenAsTheyShouldBe() {
+        let c = UITextChecker(), text = "A silkworm eats mulbery leaves in Paris, recieve it"
+        func wrong(from: Int, wrap: Bool = false) -> String {
+            let r = c.rangeOfMisspelledWord(in: text, range: NSRange(location: 0, length: text.utf16.count), startingAt: from, wrap: wrap, language: "en")
+            return r.location == NSNotFound ? "none" : (text as NSString).substring(with: r)
+        }
+        XCTAssertEqual([wrong(from: 0), wrong(from: 20), wrong(from: 49), wrong(from: 49, wrap: true)], ["mulbery", "recieve", "none", "mulbery"])
+        XCTAssertEqual(c.guesses(forWordRange: NSRange(location: 0, length: 7), in: "recieve", language: "en")?.contains("receive"), true)
+        c.ignoreWord("mulbery")
+        XCTAssertEqual(wrong(from: 0), "recieve")
+        XCTAssertTrue(UITextChecker.availableLanguages.contains("en_US"))
+    }
 }

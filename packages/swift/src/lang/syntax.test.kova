@@ -171,3 +171,14 @@ test "says where a text goes wrong" {
     testing::expect(outline("func f() { g( }") == "14: wanted `)`")
     testing::expect(outline("struct A { x }") == "11: wanted a declaration")
 }
+
+test "a bracket too many is said" {
+    let open: String = "(".repeat(256)
+    let shut: String = ")".repeat(256)
+    testing::expect(!outline("${open}1${shut}").contains("nesting"))
+    testing::expect(
+        outline("(${open}1${shut})") == "256: structure nesting level exceeded maximum of 256",
+    )
+    // What is skipped and what is shut again isn't nested.
+    testing::expect(!outline("@a(b) func c() { (1) }\n".repeat(300)).contains("nesting"))
+}

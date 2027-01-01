@@ -1,0 +1,6 @@
+["a"]
+["bb"]
+["loose c"]
+["other d"]
+[main.A(name: "q")]
+exit 0

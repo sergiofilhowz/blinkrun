@@ -1,0 +1,11 @@
+E
+E a
+E.a
+1
+.a
+failure(main.E.a)
+true 3
+E a
+main.E
+true
+exit 0

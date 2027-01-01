@@ -428,6 +428,7 @@ fn gradient_for(
         spread: gfx::Spread.Pad,
         premultiplied: true,
         matrix: matrix,
+        ..
     }
     if placed.len() == 0 {
         out.stops->push(gfx::Stop{ at: 0.0, color: CLEAR })

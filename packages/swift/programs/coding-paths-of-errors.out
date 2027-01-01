@@ -1,0 +1,12 @@
+1 x.Index 1 Unable to encode Double.nan directly in JSON.
+2 x.c Unable to encode Double.nan directly in JSON.
+3 x.c Unable to encode Double.nan directly in JSON.
+4 x.c.x Unable to encode Double.nan directly in JSON.
+5 x.c Unable to encode Double.nan directly in JSON.
+key x.a
+key x.b
+key x.a.Index 0.b
+key x.b.c
+key x
+{"x":{"a":[{"b":1}],"b":{"c":[2.5]}}}
+exit 0

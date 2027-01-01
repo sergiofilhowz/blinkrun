@@ -1,0 +1,11 @@
+S(_a: main.Loose(wrappedValue: -1), b: false, c: nil, d: "q", e: [true])
+S(_a: main.Loose(wrappedValue: 12), b: true, c: Optional("<x>"), d: "q", e: [])
+-1 true Box<Bool>(v: true, b: true)
+no
+x(true, s: Optional("<t>"))
+{"x":{"_0":1}}
+{"x":{"_0":0,"s":"a"}}
+{"a":-1,"b":1,"n":{"b":1,"v":true}}
+{"b":1,"v":true}
+x(true, s: nil)
+exit 0

@@ -199,4 +199,19 @@ import XCTest
         let list = try await first(List { rows() })
         XCTAssertFalse(list)
     }
+    /// A list asks for its rows as they come in sight, and a control in it for all that there is to pick.
+    func testAPickerInARowHasAllItsSegments() async throws {
+        struct Screen: View {
+            @State var tip = 20
+            var body: some View {
+                NavigationStack {
+                    Form { Section { Picker("Tip", selection: $tip) { ForEach([10, 15, 20, 25, 0], id: \.self) { Text("\($0) of 100") } }.pickerStyle(.segmented) } }.navigationTitle("Split")
+                }
+            }
+        }
+        show(Screen())
+        XCTAssertEqual(words().filter { $0.hasSuffix(" of 100") }, ["10 of 100", "15 of 100", "20 of 100", "25 of 100", "0 of 100"])
+        try await tap("25 of 100")
+        XCTAssertEqual(words().filter { $0.hasSuffix(" of 100") }.count, 5)
+    }
 }
