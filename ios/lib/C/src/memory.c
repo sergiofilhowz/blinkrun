@@ -199,7 +199,7 @@ void *realloc(void *at, size_t size) {
     if (!at) return malloc(size);
     if (!size) {
         free(at);
-        return 0;
+        return malloc(0);
     }
     size_t had = ROOM(at);
     // It stays where it is while no more than half would be lost.

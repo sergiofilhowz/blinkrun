@@ -446,6 +446,8 @@ static int format(struct out *o, const char *f, va_list more) {
         char c = *f;
         if (!c) break;
         f++;
+        // As `ld`, `lu` and `lo`
+        if (c == 'D' || c == 'U' || c == 'O') size = 8, c |= 32;
         switch (c) {
         case 'd':
         case 'i': {
@@ -467,14 +469,9 @@ static int format(struct out *o, const char *f, va_list more) {
             break;
         }
         case 'p': {
-            void *p = NEXT(void *);
-            if (!p) {
-                s.zero = 0;
-                put_number(o, &s, "", "(nil)", 5, 0);
-                break;
-            }
-            s.hash = 1;
-            put_whole(o, &s, (uint64_t)p, "", 16, 0);
+            uint64_t p = (uint64_t)NEXT(void *);
+            s.hash = p != 0;
+            put_whole(o, &s, p, p ? "" : "0x", 16, 0);
             break;
         }
         case 'c': {

@@ -1,28 +1,75 @@
 #pragma once
-#include <sys/types.h>
-#define TCP_NODELAY 1
-#define TCP_MAXSEG 2
-#define TCP_CORK 3
-#define TCP_KEEPIDLE 4
-#define TCP_KEEPINTVL 5
-#define TCP_KEEPCNT 6
-#define TCP_SYNCNT 7
-#define TCP_LINGER2 8
-#define TCP_DEFER_ACCEPT 9
-#define TCP_WINDOW_CLAMP 10
-#define TCP_INFO 11
-#define TCP_QUICKACK 12
-#define TCP_CONGESTION 13
-#define TCP_USER_TIMEOUT 18
-#define TCP_FASTOPEN 23
-#define TCP_NOTSENT_LOWAT 25
-#define TCP_FASTOPEN_CONNECT 30
-struct tcp_info {
-    uint8_t tcpi_state, tcpi_ca_state, tcpi_retransmits, tcpi_probes, tcpi_backoff, tcpi_options;
-    uint8_t tcpi_snd_wscale : 4, tcpi_rcv_wscale : 4;
-    uint32_t tcpi_rto, tcpi_ato, tcpi_snd_mss, tcpi_rcv_mss;
-    uint32_t tcpi_unacked, tcpi_sacked, tcpi_lost, tcpi_retrans, tcpi_fackets;
-    uint32_t tcpi_last_data_sent, tcpi_last_ack_sent, tcpi_last_data_recv, tcpi_last_ack_recv;
-    uint32_t tcpi_pmtu, tcpi_rcv_ssthresh, tcpi_rtt, tcpi_rttvar, tcpi_snd_ssthresh, tcpi_snd_cwnd;
-    uint32_t tcpi_advmss, tcpi_reordering, tcpi_rcv_rtt, tcpi_rcv_space, tcpi_total_retrans;
+#include <_types.h>
+#include <endian.h>
+typedef uint32_t tcp_seq;
+struct tcphdr {
+    unsigned short th_sport;
+    unsigned short th_dport;
+    tcp_seq th_seq;
+    tcp_seq th_ack;
+    unsigned int th_x2 : 4, th_off : 4;
+    unsigned char th_flags;
+    unsigned short th_win;
+    unsigned short th_sum;
+    unsigned short th_urp;
+};
+#define TH_FIN 0x01
+#define TH_SYN 0x02
+#define TH_RST 0x04
+#define TH_PUSH 0x08
+#define TH_ACK 0x10
+#define TH_URG 0x20
+#define TH_ECE 0x40
+#define TH_CWR 0x80
+#define TCP_NODELAY 0x01
+#define TCP_MAXSEG 0x02
+#define TCP_NOPUSH 0x04
+#define TCP_NOOPT 0x08
+#define TCP_KEEPALIVE 0x10
+#define TCP_CONNECTIONTIMEOUT 0x20
+#define TCP_RXT_CONNDROPTIME 0x80
+#define TCP_RXT_FINDROP 0x100
+#define TCP_KEEPINTVL 0x101
+#define TCP_KEEPCNT 0x102
+#define TCP_SENDMOREACKS 0x103
+#define TCP_ENABLE_ECN 0x104
+#define TCP_FASTOPEN 0x105
+#define TCP_CONNECTION_INFO 0x106
+#define TCP_NOTSENT_LOWAT 0x201
+struct tcp_connection_info {
+    uint8_t tcpi_state;
+    uint8_t tcpi_snd_wscale;
+    uint8_t tcpi_rcv_wscale;
+    uint8_t __pad1;
+    uint32_t tcpi_options;
+#define TCPCI_OPT_TIMESTAMPS 0x00000001
+#define TCPCI_OPT_SACK 0x00000002
+#define TCPCI_OPT_WSCALE 0x00000004
+#define TCPCI_OPT_ECN 0x00000008
+    uint32_t tcpi_flags;
+#define TCPCI_FLAG_LOSSRECOVERY 0x00000001
+#define TCPCI_FLAG_REORDERING_DETECTED 0x00000002
+    uint32_t tcpi_rto;
+    uint32_t tcpi_maxseg;
+    uint32_t tcpi_snd_ssthresh;
+    uint32_t tcpi_snd_cwnd;
+    uint32_t tcpi_snd_wnd;
+    uint32_t tcpi_snd_sbbytes;
+    uint32_t tcpi_rcv_wnd;
+    uint32_t tcpi_rttcur;
+    uint32_t tcpi_srtt;
+    uint32_t tcpi_rttvar;
+    uint32_t tcpi_tfo_cookie_req : 1, tcpi_tfo_cookie_rcv : 1, tcpi_tfo_syn_loss : 1,
+        tcpi_tfo_syn_data_sent : 1, tcpi_tfo_syn_data_acked : 1, tcpi_tfo_syn_data_rcv : 1,
+        tcpi_tfo_cookie_req_rcv : 1, tcpi_tfo_cookie_sent : 1, tcpi_tfo_cookie_invalid : 1,
+        tcpi_tfo_cookie_wrong : 1, tcpi_tfo_no_cookie_rcv : 1, tcpi_tfo_heuristics_disable : 1,
+        tcpi_tfo_send_blackhole : 1, tcpi_tfo_recv_blackhole : 1, tcpi_tfo_onebyte_proxy : 1,
+        __pad2 : 17;
+    uint64_t tcpi_txpackets __attribute__((aligned(8)));
+    uint64_t tcpi_txbytes;
+    uint64_t tcpi_txretransmitbytes;
+    uint64_t tcpi_rxpackets;
+    uint64_t tcpi_rxbytes;
+    uint64_t tcpi_rxoutoforderbytes;
+    uint64_t tcpi_txretransmitpackets;
 };

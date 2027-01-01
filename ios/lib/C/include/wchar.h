@@ -2,8 +2,8 @@
 #include <_types.h>
 #include <stdarg.h>
 #include <stddef.h>
-#define WEOF 0xffffffffu
-typedef struct { int __count; unsigned __value; } mbstate_t;
+#define WEOF ((wint_t)-1)
+typedef union { char __mbstate8[128]; long long _mbstateL; } mbstate_t;
 size_t wcslen(const wchar_t *);
 int wcscmp(const wchar_t *, const wchar_t *);
 int wcsncmp(const wchar_t *, const wchar_t *, size_t);

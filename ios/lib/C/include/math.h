@@ -1,16 +1,18 @@
 #pragma once
 typedef float float_t;
 typedef double double_t;
+#define HUGE __builtin_inff()
+#define MAXFLOAT 0x1.fffffep+127f
 #define HUGE_VAL __builtin_inf()
 #define HUGE_VALF __builtin_inff()
 #define HUGE_VALL __builtin_infl()
 #define INFINITY __builtin_inff()
 #define NAN __builtin_nanf("")
-#define FP_NAN 0
-#define FP_INFINITE 1
-#define FP_ZERO 2
-#define FP_SUBNORMAL 3
+#define FP_NAN 1
+#define FP_INFINITE 2
+#define FP_ZERO 3
 #define FP_NORMAL 4
+#define FP_SUBNORMAL 5
 #define FP_ILOGB0 (-2147483647 - 1)
 #define FP_ILOGBNAN (-2147483647 - 1)
 #define MATH_ERRNO 1

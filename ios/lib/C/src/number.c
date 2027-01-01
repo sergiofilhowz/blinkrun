@@ -233,23 +233,43 @@ void qsort(void *list, size_t count, size_t size, order compare) {
 
 // ---- chance ----
 
-static unsigned long seed = 1;
-
-int rand_r(unsigned *at) {
-    unsigned long x = *at;
-    x = x * 1103515245 + 12345;
-    *at = (unsigned)x;
-    return (int)((x >> 1) & 0x7fffffff);
+// The next of a row of numbers up to 2^31 - 1
+static unsigned next_of(unsigned x) {
+    if (!x) x = 123459876;
+    return (unsigned)(x * 16807UL % 2147483647);
 }
+
+int rand_r(unsigned *at) { return (int)(*at = next_of(*at)); }
+
+static unsigned seed = 1;
+int rand(void) { return rand_r(&seed); }
+void srand(unsigned x) { seed = x; }
+
+// Each is the sum of the ones 31 and 3 before it, without its last bit.
+static unsigned row[31];
+static int row_at = -1;
 
 long random(void) {
-    seed = seed * 6364136223846793005UL + 1442695040888963407UL;
-    return (long)(seed >> 33);
+    if (row_at < 0) srandom(1);
+    unsigned *to = &row[row_at];
+    *to += row[row_at < 3 ? row_at + 28 : row_at - 3];
+    row_at = (row_at + 1) % 31;
+    return *to >> 1;
 }
 
-void srandom(unsigned x) { seed = x; }
-int rand(void) { return (int)random(); }
-void srand(unsigned x) { seed = x; }
+void srandom(unsigned x) {
+    row[0] = x;
+    for (int i = 1; i < 31; i++) row[i] = next_of(row[i - 1]);
+    row_at = 0;
+    for (int i = 0; i < 310; i++) random();
+}
+
+static unsigned long wide_seed = 0x1234abcd330e;
+void srand48(long x) { wide_seed = ((unsigned long)x & 0xffffffff) << 16 | 0x330e; }
+static unsigned long wide(void) { return wide_seed = (wide_seed * 0x5deece66d + 11) & 0xffffffffffff; }
+double drand48(void) { return (double)wide() / 281474976710656.0; }
+long lrand48(void) { return (long)(wide() >> 17); }
+long mrand48(void) { return (long)(int)(wide() >> 16); }
 
 void arc4random_buf(void *to, size_t n) {
     while (n) {
