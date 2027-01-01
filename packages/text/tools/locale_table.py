@@ -3,13 +3,16 @@
     python3 tools/locale_table.py <folder of icu4c-*-data.zip, unpacked> <CLDR's likelySubtags.xml> data/locales.bin
 
 What a language says is lines of `key=value|value`, in parts that are read each on its own. A place that says something another way has only those lines."""
-import collections, copy, datetime, functools, multiprocessing, os, re, sys
+import collections, copy, datetime, functools, os, re, subprocess, sys, tempfile
 import compression.zstd as zstd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import icu
 
-PARTS = 'core relative units languages regions money zones calendars intervals words people'.split()
-KINDS = dict(core='locales', relative='locales', units='unit', languages='lang', regions='region', money='curr', zones='zone', calendars='locales', intervals='locales', words='rbnf', people='locales')
+# `times` has the units of time and `coins` the usual money, which many ask for as they start: a small part is soon unpacked.
+PARTS = 'core relative units languages regions money zones calendars intervals words people times coins'.split()
+TIMES = 'year quarter month week day hour minute second millisecond microsecond nanosecond'.split()
+COINS = 'AED AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF IDR ILS INR JPY KRW MXN NOK NZD PLN RUB SAR SEK SGD THB TRY TWD USD ZAR'.split()
+KINDS = dict(times='unit', coins='curr', core='locales', relative='locales', units='unit', languages='lang', regions='region', money='curr', zones='zone', calendars='locales', intervals='locales', words='rbnf', people='locales')
 CASES = 'zero one two few many other'.split()
 WIDTHS = dict(w='wide', a='abbreviated', n='narrow', s='short')
 CALENDARS = 'generic buddhist chinese coptic dangi ethiopic ethiopic-amete-alem hebrew indian islamic japanese persian roc'.split()
@@ -23,7 +26,7 @@ stone ton gigawatt horsepower kilowatt megawatt milliwatt watt bar hectopascal i
 meter-per-second mile-per-hour celsius fahrenheit kelvin generic acre-foot bushel centiliter cubic-centimeter cubic-foot cubic-inch cubic-kilometer cubic-meter cubic-mile cubic-yard cup
 cup-metric deciliter fluid-ounce fluid-ounce-imperial gallon gallon-imperial liter megaliter milliliter pint quart quart-imperial tablespoon teaspoon'''.split())
 
-data = icu.Data(sys.argv[1])
+data = icu.Data(sys.argv[1]); target = os.path.abspath(sys.argv[3])
 chain = data.chain
 
 
@@ -153,8 +156,9 @@ def all_units():
     return [(g, u) for g in t if g not in ('compound', 'coordinate') for u in t[g] if u in UNITS]
 
 
-def units(n, out):
+def units(n, out, times=False):
     for group, u in all_units():
+        if (u in TIMES) != times: continue
         for w, e in ('w', ('', 'Short')), ('s', ('Short',)), ('n', ('Narrow', 'Short')):
             f, more = {}, {}
             for ways in chain(n)[:-1], ['root']:
@@ -164,6 +168,10 @@ def units(n, out):
                         if 'other' not in f: fill(f, {k: v for k, v in t.items() if k in CASES})
                         fill(more, {k: v for k, v in t.items() if k == 'dnam'})
             out.put('u' + w + u, plural(f).split('|') + [k + '~' + more[k] for k in more])
+
+
+def times(n, out):
+    units(n, out, True)
     t = get(n, ['durationUnits'], 'unit') or {}
     out.put('ud', [t.get(k) for k in ('hm', 'hms', 'ms')])
 
@@ -187,9 +195,14 @@ def regions(n, out):
     out.put('Nr', [k + '~' + (short.get(k, v) if k in ('HK', 'MO') else v) for k, v in sorted(clean(get(n, ['Countries'], 'region')).items())])
 
 
-def money(n, out):
+def money(n, out, usual=False):
     narrow, many = clean(get(n, ['Currencies%narrow'], 'curr')), get(n, ['CurrencyPlurals'], 'curr') or {}
-    for c, one in sorted((get(n, ['Currencies'], 'curr') or {}).items()): out.put('c' + c, [one[0], narrow.get(c), one[1], plural(many.get(c), ';')])
+    for c, one in sorted((get(n, ['Currencies'], 'curr') or {}).items()):
+        if (c in COINS) == usual: out.put('c' + c, [one[0], narrow.get(c), one[1], plural(many.get(c), ';')])
+
+
+def coins(n, out):
+    money(n, out, True)
     out.put('cp', plural(get(n, ['CurrencyUnitPatterns'], 'curr')).split('|'))
 
 
@@ -398,7 +411,7 @@ def patch(n, part, out):
         if l == 'ru': item('Ma', 2, 'марта'); [out.__setitem__(k, '|'.join(x.capitalize() for x in out['E' + k[1]].split('|'))) for k in ('Ea', 'ca', 'Es', 'cs')]
         if 'S' in out: out['S'] = '|'.join(k + '~' + v for k, v in sorted(dict(x.split('~', 1) for x in out['S'].split('|')).items()))
     if part == 'relative' and l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))
-    if part == 'money' and l == 'ja': item('cJPY', 0, '¥'); item('cJPY', 1, '￥')
+    if part == 'coins' and l == 'ja': item('cJPY', 0, '¥'); item('cJPY', 1, '￥')
     if part == 'languages':
         if l == 'en': named('Nl', zh_Hans='Chinese, Simplified', zh_Hant='Chinese, Traditional')
         if l == 'ja': swap('Np', ('{0} ({1})', '{0}（{1}）')); swap('Nsa', ('(', '（'), (')', '）'))
@@ -411,19 +424,26 @@ def patch(n, part, out):
     for up in reversed(chain(n)): out.update(MEASURED.get((part, up), {}))
 
 
-MODELS = 'en ru es hi ar de sv zh'.split()
-
-
-def smallest(key):
-    """A part packed by what it has in common with one of the model languages, which one (0 for none), and how."""
-    (l, part), best = key, None
-    for i, m in enumerate(MODELS):
-        if l == 'en' and i or l in MODELS and i: continue
-        known = b'' if l == 'en' else BLOCKS.get((m, part), b'')
-        if i and not known: continue
-        packed = zstd.compress(BLOCKS[key], zstd_dict=zstd.ZstdDict(known, is_raw=True) if len(known) >= 8 else None, options={zstd.CompressionParameter.compression_level: 22, zstd.CompressionParameter.content_size_flag: 1, zstd.CompressionParameter.checksum_flag: 0, zstd.CompressionParameter.dict_id_flag: 0})
-        if not best or len(packed) < len(best[1]): best = (i + 1 if len(known) >= 8 else 0), packed
-    return best
+# Which language says things most like another: a trial of all with these twenty said so.
+NEAR = {l: near for near, all in (x.split(': ') for x in '''de: af fy gsw ksh lb nds nl sv wae
+id: ak asa cy dav dje ebu ga gd guz ha jmc jv kam kde khq ki ksb lkt luo luy mas mer ms mt mua naq nd nmg om rn rof rwk saq ses sn so su sw teo twq tzm vun wo
+sr: am bs chr ckb el ks mk sd ti ug yi
+hi: as bgc bho bn bo brx ccp doi dz gu ka km kn kok kxv lo mai ml mni mr my ne or pa raj sa shn si ta te th xnr zgh
+es: ast bem cgg dyo gl kab ln nso nyn qu sg
+kk: az ba hy ky mn nqo sah tg tt uz
+ru: be ce cv os tyv uk
+hr: bm da dsb ee eo et fi fo gaa hsb hu is kkj kl kw lg lt lv mgo no se sl smn tk xog
+fr: br dua lu mfe mg
+bg: bua
+it: eu fur ia ie ku lij lmo nn pms rm ro sbp sc scn sq st vec
+pt: ewo kea kgp oc seh vmw yrl
+ca: gv xh
+fa: he lrc mgh mzn ps ur
+zh: ii ja ko yue
+tr: prg
+cs: sk
+ar: syr
+pl: szl tn'''.split('\n')) for l in all.split()}
 
 
 def main():
@@ -440,20 +460,58 @@ def main():
     return blocks
 
 
+def every(blocks):
+    """All keys that there are of a part and the names of their items, with how many of ten languages have each."""
+    out = {}
+    for part in PARTS:
+        keys, named, have = collections.Counter(), collections.defaultdict(collections.Counter), 0
+        for l in ['', *sorted({l for l, _ in blocks} - {'', '*'})]:
+            lines = blocks.get((l, part), b'').decode().split('\n')[:-1]; have += bool(lines)
+            for x in lines:
+                if x[0] == '<': own = x[1:] == l or not l; continue
+                k, _, v = x.partition('='); keys[k] += own
+                if k[0] in 'kw' or part == 'zones' and k != 'zc': continue
+                for item in re.split('[|;]' if part in ('money', 'coins') and k != 'cp' else '[|]', v):
+                    name, sign, _ = item.partition('~')
+                    if sign and re.fullmatch('[A-Za-z0-9_/*+:.,-]{1,39}', name): named[k][name] += own
+        level, order = lambda n: str(min(9, n * 10 // (have + 1))), CASES + ['dnam']
+        out['~', part] = ('<~\n' + ''.join(f'{k}={level(keys[k])}' + ''.join(f'|{n}~{level(named[k][n])}' for n in sorted(named[k], key=lambda n: (order.index(n) if n in order else -1, n.encode()))) + '\n' for k in sorted(keys))).encode()
+    return out
+
+
+def frame(text):
+    """A frame of Zstandard without the first four bytes, which are always the same."""
+    p = zstd.CompressionParameter
+    return zstd.compress(text, options={p.compression_level: 22, p.content_size_flag: 1, p.checksum_flag: 0, p.dict_id_flag: 0})[4:]
+
+
 if __name__ == '__main__':
-    BLOCKS = main()
-    with multiprocessing.get_context('fork').Pool(4) as pool: packed = dict(zip(BLOCKS, pool.map(smallest, BLOCKS, chunksize=8)))
-    # How many languages, their names in three bytes each, and for each where its parts lie: 24 bits, and 8 for the model. A part ends where the next begins.
+    BLOCKS = main(); BLOCKS |= every(BLOCKS)
+    FRAMES = '', '*', '~', 'en'
+    folder = sys.argv[4] if len(sys.argv) > 4 else tempfile.mkdtemp()
+    os.makedirs(folder, exist_ok=True)
+    file = lambda l, part: f'{folder}/{l or "root"}.{PARTS.index(part)}'
+    for key, text in BLOCKS.items(): open(file(*key), 'wb').write(text)
+    for l in 'en', '':
+        for part in PARTS:
+            if (l, part) not in BLOCKS: open(file(l, part), 'wb')
+    rest = [k for k in BLOCKS if k[0] not in FRAMES]
+    near = lambda l, part: NEAR[l] if l in NEAR and (NEAR[l], part) in BLOCKS else '-'
+    open(folder + '/list', 'w').write(''.join(f'{l} {near(l, part)} {PARTS.index(part)}\n' for l, part in rest))
+    os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+    subprocess.run(['kova', 'run', '--release', 'cmd/languages', '--', folder], check=True)
+    packed = {k: frame(BLOCKS[k]) if k[0] in FRAMES else open(file(*k) + '.packed', 'rb').read() for k in BLOCKS}
+    # How many languages, their names in three bytes each with the one that is near, and for each where its parts lie: 24 bits, and 8 that say whether it is packed by `src/languages`. A
+    # part ends where the next begins.
     languages_all = sorted({l for l, _ in BLOCKS}); head, body = b'', b''
-    base = 4 + 3 * len(languages_all) + 4 * (len(languages_all) * len(PARTS) + 1)
+    base = 4 + 4 * len(languages_all) + 4 * (len(languages_all) * len(PARTS) + 1)
     for l in languages_all:
         for part in PARTS:
-            model, one = packed.get((l, part), (0, b'    '))
-            # Every frame has the same first four bytes.
-            head += (base + len(body) | model << 24).to_bytes(4, 'little'); body += one[4:]
+            head += (base + len(body) | (l not in FRAMES) << 24).to_bytes(4, 'little'); body += packed.get((l, part), b'')
     head += (base + len(body)).to_bytes(4, 'little')
-    all = len(languages_all).to_bytes(2, 'little') + len(PARTS).to_bytes(2, 'little') + b''.join(l.encode().ljust(3, b'\0') for l in languages_all) + head + body
-    open(sys.argv[3], 'wb').write(all)
-    for part in PARTS: print(f'{part:10} {sum(len(t) for (l, p), t in BLOCKS.items() if p == part):9} {sum(len(t[1]) - 4 for (l, p), t in packed.items() if p == part):8}')
-    print(f"what isn't of a language: {len(BLOCKS['*', PARTS[0]])} {len(packed['*', PARTS[0]][1]) - 4}")
+    names = b''.join(l.encode().ljust(3, b'\0') + bytes([languages_all.index(NEAR[l]) if l in NEAR else 0]) for l in languages_all)
+    all = len(languages_all).to_bytes(2, 'little') + len(PARTS).to_bytes(2, 'little') + names + head + body
+    open(target, 'wb').write(all)
+    for part in PARTS: print(f'{part:10} {sum(len(t) for (l, p), t in BLOCKS.items() if p == part):9} {sum(len(t) for (l, p), t in packed.items() if p == part):8}')
+    for l in FRAMES: print(f'{l or "root":10} {sum(len(t) for (m, _), t in BLOCKS.items() if m == l):9} {sum(len(t) for (m, _), t in packed.items() if m == l):8}')
     print(len(names_all), 'names,', len(languages_all), 'languages,', len(all), 'bytes, the longest part', max(map(len, BLOCKS.values())))
