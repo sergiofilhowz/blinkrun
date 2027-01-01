@@ -2362,6 +2362,9 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             if kind == V_LITERAL {
                 literal = type
                 type = w->default_type(type)
+                if w.is_core(type, W_BIG_INT) {
+                    type = w->number_with(type, c.b)
+                }
             } else if kind == V_KEY_PATH {
                 // `\.a == \.b`: what a path is by itself
                 let from: Con = w.s.cons[usize(w.info(type).source - 1)]
@@ -2537,6 +2540,52 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         return w->no_operator(c.c, c.node, otherwise)
     }
     return w->pick_from(c.a, first, c.d + 1, c.node)
+}
+
+// `(2 * 2 + 1).squareRoot()`: whole numbers by themselves are of the type that has what is asked of
+// what comes of them.
+fn (w: mut Program)->number_with(whole: u32, result: u32) u32 {
+    let name: u32 = w->asked_beyond(result, 0)
+    if name == 0 || w->has_member(whole, name) {
+        return whole
+    }
+    let real: u32 = w->core_of(W_BIG_DOUBLE, [])
+    if w->has_member(real, name) {
+        return real
+    }
+    return whole
+}
+
+// The member that is asked of what comes of an operator, through those that it stands beside; or 0.
+fn (w: mut Program)->asked_beyond(type: u32, depth: usize) u32 {
+    let at: u32 = w->head(type)
+    if w.types.kind(at) != Kd.Var || depth > 8 {
+        return 0
+    }
+    var one: u32 = w.info(at).wait
+    for one != 0 {
+        let wait: Wait = w.s.waits[usize(one)]
+        one = wait.next
+        let c: Con = w.s.cons[usize(wait.con)]
+        if c.done {
+            continue
+        }
+        if c.kind == Ck.Member && w->head(c.a) == at {
+            return c.c
+        }
+        if c.kind == Ck.Operator {
+            return w->asked_beyond(c.b, depth + 1)
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->has_member(type: u32, name: u32) bool {
+    let before: usize = w.s.choices.len()
+    w->look_up(type, name, HOW_PLAIN)
+    let found: bool = w.s.choices.len() > before
+    w.s.choices->keep_first(before)
+    return found
 }
 
 // `.some(x)` and `.none`, which may be of an optional beside what isn't one
@@ -3612,6 +3661,10 @@ fn (w: mut Program)->next_step() Step {
             // `let all: [any P] = [a, b]`: each goes to an `any P`, and not all of them after.
             rank = 8
         }
+        if rank < 30 && info.kind == V_PLAIN && w->is_member_of_nameless(v) {
+            // `setOption(.timeout, value: 3)`: which option it is says what its value is.
+            rank = 331
+        }
         if rank == 250 && info.kind == V_PLAIN && best.rank > 249 && w->has_only_nil(v, b) {
             // Whatever else there is may say of what.
             rank = 940
@@ -4063,7 +4116,7 @@ fn (w: mut Program)->asked_list(v: u32) u32 {
 // Whether nothing that isn't chosen yet may say what a part of a literal is: what is in
 // `f(["a": ["b": 1]])` may be a type of `f`'s that is written so.
 fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
-    if depth > 8 || w->is_given_away(v) || w->is_told_member(v) {
+    if depth > 8 || w->is_given_away(v) || w->is_told_member(v) || w->is_told_beside(v) {
         return false
     }
     for i in 0..<w.s.cons.len() {
@@ -4118,8 +4171,68 @@ fn (w: mut Program)->is_told_member(v: u32) bool {
         if w.types.kind(member) != Kd.Var || w->is_member_of_known(member) {
             return true
         }
+        if member != v && w->is_told_beside(member) {
+            return true
+        }
     }
     return false
+}
+
+// Whether a variable is in a type that goes where others go too: `same(all, Set([[1], [2]]))` of a
+// `Set<Point>` and a `Set` of what those may be.
+fn (w: mut Program)->is_told_beside(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) {
+            continue
+        }
+        let from: u32 = w->head(c.a)
+        let to: u32 = w->head(c.b)
+        if w.types.kind(from) != Kd.Nominal || w.types.kind(to) != Kd.Var {
+            continue
+        }
+        let whole: u32 = w->clear(from)
+        if w.mentions(whole, v) {
+            let b: Bounds = w->bounds_of(to)
+            if b.below > 1 {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether a variable is an associated type of what `.name` is to give, which isn't known yet.
+fn (w: mut Program)->is_member_of_nameless(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done || w->head(c.b) != v {
+            continue
+        }
+        let base: u32 = w->head(w.types.at(c.a).a)
+        if w.types.kind(base) != Kd.Var {
+            continue
+        }
+        if w.is_nameless(base) {
+            return true
+        }
+        for k in 0..<w.s.cons.len() {
+            let d: Con = w.s.cons[k]
+            if d.done || (d.kind != Ck.Convert && d.kind != Ck.Argument) || w->head(d.b) != base {
+                continue
+            }
+            let from: u32 = w->head(d.a)
+            if w.is_nameless(from) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether a variable is what a `.name` is to be of, which isn't known yet
+fn (w: Program).is_nameless(v: u32) bool {
+    return w.types.kind(v) == Kd.Var && w.info(v).kind == V_IMPLICIT
 }
 
 // Whether what a variable is an associated type of comes from something that isn't a literal
@@ -4760,11 +4873,11 @@ fn (w: mut Program)->try_types(v: u32) bool {
         let plain: u32 = ways[0]
         if b.lower == 0 && w.unwrapped(plain) == 0 {
             ways->push(w->optional(plain))
-        } else if w.is_core(plain, W_BIG_ARRAY) {
+        } else if w.is_core(plain, W_BIG_ARRAY) || w.is_core(plain, W_BIG_SET) {
             let element: u32 = w->head(w.types.part(plain, 0))
             if w.types.kind(element) != Kd.Var && w.unwrapped(element) == 0 {
                 let maybe: u32 = w->optional(element)
-                ways->push(w->array(maybe))
+                ways->push(w->core_of(w.decl(w.types.at(plain).a).name, [maybe]))
             }
         }
     }
