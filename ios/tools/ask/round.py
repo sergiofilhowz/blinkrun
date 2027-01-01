@@ -595,6 +595,8 @@ def kept(folder):
     said = "\n".join(read(f) for f in glob.glob(os.path.join(folder, "**/*.swift"), recursive=True))
     if re.search(r"\btypeKey\b", said):
         return "it uses typeKey, after which a phone shows no keyboard of its own any more"
+    if os.path.isdir(os.path.join(folder, "Project")) and "XCUIApplication" not in said:  # words for the compiler: nobody opens its app
+        return None
     if TYPES.search(said) and any(p.marked() for p in PHONES):
         return "it types, and a phone has seen a keyboard with keys"
     if (TYPES.search(said) or SYSTEMS.search(said)) and any(p.region() for p in PHONES):
