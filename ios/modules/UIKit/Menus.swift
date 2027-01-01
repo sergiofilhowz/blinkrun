@@ -494,8 +494,8 @@ extension UIMenuElement {
 }
 extension Looks {
     /// A symbol with its middle there, as near to a whole pixel as it goes.
-    static func symbol(_ name: String, _ size: CGFloat, _ weight: UIFont.Weight, at p: CGPoint, _ ink: CGColor, into list: DisplayList, scale: CGFloat) {
-        let s = Symbol(name), look = Symbol.Look(size: size, weight: weight.rawValue), z = s.size(look)
+    static func symbol(_ name: String, _ size: CGFloat, _ weight: UIFont.Weight, _ grade: Symbol.Scale = .medium, at p: CGPoint, _ ink: CGColor, into list: DisplayList, scale: CGFloat) {
+        let s = Symbol(name), look = Symbol.Look(size: size, weight: weight.rawValue, scale: grade), z = s.size(look)
         s.write(into: list, in: CGRect(x: ((p.x - z.width / 2) * scale).rounded() / scale, y: ((p.y - z.height / 2) * scale).rounded() / scale, width: z.width, height: z.height), look: look, .color(ink))
     }
     /// Draws words or a picture of a menu, or its soft words, as a second line has them. What is soft or can't be chosen takes light

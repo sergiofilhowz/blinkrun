@@ -55,8 +55,10 @@ extension UICalendarSelectionMultiDateDelegate {
     private func at(_ d: Date, _ c: Calendar) -> Int? { selectedDates.firstIndex { c.date(from: $0).map { c.isDate($0, inSameDayAs: d) } ?? false } }
     override func has(_ d: DateComponents) -> Bool { delegate?.multiDateSelection(self, canSelectDate: d) ?? true }
     override func isPicked(_ d: Date, _ c: Calendar) -> Bool { at(d, c) != nil }
+    /// One that is let go is told as it was given.
     override func picks(_ d: DateComponents, _ c: Calendar) {
         if let i = c.date(from: d).flatMap({ at($0, c) }) {
+            var d = selectedDates[i]; d.calendar = c
             guard delegate?.multiDateSelection(self, canDeselectDate: d) != false else { return }
             selectedDates.remove(at: i)
             delegate?.multiDateSelection(self, didDeselectDate: d)
@@ -92,14 +94,14 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
         public static func `default`(color: UIColor? = nil, size: DecorationSize = .medium) -> Self { Self.init(.dot, color, size) }
         public static func image(_ i: UIImage?, color: UIColor? = nil, size: DecorationSize = .medium) -> Self { Self.init(.image(i), color, size) }
         public static func customView(_ p: @escaping () -> UIView) -> Self { Self.init(.view, nil, .medium, p) }
-        private var points: CGFloat { switch size { case .small: 4; case .medium: 6; case .large: 8 } }
+        /// Dots and symbols of Apple's are as large as letters of 11 points.
         func write(into list: DisplayList, at p: CGPoint, _ tint: UIColor, _ t: UITraitCollection, _ scale: CGFloat) {
             let ink = Looks.ink(color ?? .systemFill, t)
             switch kind {
-            case .dot: list.fill(.ellipse(CGRect(x: p.x - points / 2, y: p.y - points / 2, width: points, height: points)), .color(ink))
+            case .dot: let d: CGFloat = size == .small ? 6.43 : size == .large ? 10.61 : 8.21; list.fill(.ellipse(CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)), .color(ink))
             case .image(let i?):
-                let high = points + 6
-                if let n = i.symbolName { Looks.symbol(n, high, .regular, at: p, ink, into: list, scale: scale) } else { let k = high / max(1, i.size.height); i.write(into: list, in: CGRect(x: p.x - i.size.width * k / 2, y: p.y - high / 2, width: i.size.width * k, height: high), tint: ink) }
+                let high: CGFloat = size == .small ? 10 : size == .large ? 14 : 12
+                if let n = i.symbolName { Looks.symbol(n, 11, .regular, size == .small ? .small : size == .large ? .large : .medium, at: p, ink, into: list, scale: scale) } else { let k = high / max(1, i.size.height); i.write(into: list, in: CGRect(x: p.x - i.size.width * k / 2, y: p.y - high / 2, width: i.size.width * k, height: high), tint: ink) }
             default: break
             }
         }
@@ -121,7 +123,7 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
     open func reloadDecorations(forDateComponents: [DateComponents], animated: Bool) { renew() }
     /// Made again, once, when it is laid out: a delegate is asked about each day.
     func renew() { stale = true; setNeedsLayout() }
-    private func parts(_ d: Date, _ all: Set<Calendar.Component> = [.calendar, .timeZone, .era, .year, .month, .day]) -> DateComponents { let c = own; var p = c.dateComponents(all, from: d); p.calendar = c; return p }
+    private func parts(_ d: Date, _ all: Set<Calendar.Component> = [.calendar, .era, .year, .month, .day]) -> DateComponents { let c = own; var p = c.dateComponents(all, from: d); p.calendar = c; return p }
     private var formats: [String: DateFormatter] = [:]
     open override func layoutSubviews() { super.layoutSubviews()
         page.frame = bounds
@@ -129,8 +131,9 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
         if wide != bounds.width { wide = bounds.width; invalidateIntrinsicContentSize() }
         if stale { stale = false; page.show() }
     }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: page.high(bounds.width > 0 ? bounds.width : 320)) }
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: page.high(s.width)) }
+    /// No wider than what it has, nor than 391.
+    open override var intrinsicContentSize: CGSize { sizeThatFits(bounds.size) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { let w = s.width > 0 ? min(391, s.width) : 391; return CGSize(width: w, height: page.high(w)) }
     override open var part: AskedPart? { layoutIfNeeded(); return AskedPart(.other, page.asked) }
 }
 extension UICalendarView: Days {
