@@ -146,24 +146,50 @@ open class Bundle: NSObject, @unchecked Sendable {
         let t = table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", nil)
         if let s = t[k] as? String { return s }
         // Words that change with a number carry their rules with them, for String(format:locale:) to read.
-        if let d = t[k] as? [String: Any], let s = d["NSStringLocalizedFormatKey"] as? String { Plurals.rules[s] = d; return s }
+        if let d = t[k] as? [String: Any], let s = d["NSStringLocalizedFormatKey"] as? String { return Plurals.named(s, d) }
         return value.map { $0.isEmpty ? k : $0 } ?? k
     }
 }
 /// What a `.stringsdict` says: `%#@files@` and, for `files`, a form for one, for few and for the others.
 enum Plurals {
     nonisolated(unsafe) static var rules: [String: [String: Any]] = [:]
-    static func text(_ format: String, _ rule: [String: Any], _ args: [CVarArg], _ locale: Locale?) -> String {
-        var out = format, at = 0
-        while let r = out.range(of: "%#@"), let end = out[r.upperBound...].firstIndex(of: "@") {
-            let name = String(out[r.upperBound..<end])
-            guard let one = rule[name] as? [String: Any], at < args.count else { break }
-            let n = (args[at] as? any BinaryInteger).map { Double(Int64(truncatingIfNeeded: $0)) } ?? (args[at] as? Double) ?? 0, l = (locale ?? .current).held
-            let form = (n == 0 ? one["zero"] as? String : nil) ?? one[l.plural(n)] as? String ?? one["other"] as? String ?? ""
-            out.replaceSubrange(r.lowerBound...end, with: String(format: form, locale: locale, arguments: [args[at]]))
-            at += 1
+    /// The format by which these rules are found. Another key may have the same one with rules of its own: then its parts get names that nobody else has.
+    static func named(_ format: String, _ rule: [String: Any]) -> String {
+        var (format, rule, n) = (format, rule, 1)
+        while let known = rules[format], !NSDictionary(dictionary: known).isEqual(to: rule) {
+            n += 1
+            for (name, forms) in rule where forms is [String: Any] && format.contains("#@\(name)@") {
+                let new = name.components(separatedBy: "\u{2060}")[0] + "\u{2060}\(n)"
+                format = format.replacingOccurrences(of: "#@\(name)@", with: "#@\(new)@")
+                (rule[name], rule[new]) = (nil, forms)
+            }
         }
-        return out
+        rules[format] = rule
+        return format
+    }
+    /// The format with the forms that these numbers ask for, in which each value is named by its place: `%1$lld files` for `%#@files@` and a 3.
+    static func open(_ format: String, _ rule: [String: Any], _ locale: Locale?, _ number: (Int) -> Double) -> String {
+        let held = (locale ?? .current).held
+        var out: [UInt8] = []
+        /// `first` is the value that comes next where none is named, `own` the one that a form is chosen by, which is its `%arg` too.
+        func read(_ f: [UInt8], _ first: Int, _ own: Int?) {
+            var i = 0, next = first
+            while i < f.count {
+                guard f[i] == 37, i + 1 < f.count else { out.append(f[i]); i += 1; continue }
+                i += 1
+                if f[i] == 37 { out += [37, 37]; i += 1; continue }
+                if let own, f[i...].starts(with: "arg".utf8) { out += "%\(own + 1)$lld".utf8; i += 3; continue }
+                var k = i, at = 0
+                while k < f.count, f[k] >= 48, f[k] <= 57 { at = at * 10 + Int(f[k] - 48); k += 1 }
+                if k < f.count, f[k] == 36, at > 0 { at -= 1; i = k + 1 } else { at = next; next += 1 }
+                guard f[i...].starts(with: "#@".utf8), let end = f[(i + 2)...].firstIndex(of: 64) else { out += "%\(at + 1)$".utf8; continue }
+                let forms = rule[String(decoding: f[(i + 2)..<end], as: UTF8.self)] as? [String: Any], n = number(at)
+                read(Array((((n == 0 ? forms?["zero"] : nil) ?? forms?[held.plural(n)] ?? forms?["other"]) as? String ?? "").utf8), at, at)
+                i = end + 1
+            }
+        }
+        read(Array(format.utf8), 0, nil)
+        return String(decoding: out, as: UTF8.self)
     }
 }
 public func NSLocalizedString(_ key: String, tableName: String? = nil, bundle: Bundle = .main, value: String = "", comment: String) -> String { bundle.localizedString(forKey: key, value: value, table: tableName) }
