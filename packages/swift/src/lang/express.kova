@@ -2288,6 +2288,16 @@ fn (w: Program).builder_for(node: u32) u32 {
     return 0
 }
 
+// Whether a closure is put together by a builder of which isn't known yet what it is of.
+fn (w: mut Program)->has_open_builder(node: u32) bool {
+    let builder: u32 = w.builder_for(node)
+    if builder == 0 || !w.types.has(builder, HAS_VAR) {
+        return false
+    }
+    let now: u32 = w->clear(builder)
+    return w.types.has(now, HAS_VAR)
+}
+
 // The names that a closure or a function declares, put into the scope; the new scope.
 fn (w: mut Program)->closure_scope(node: u32, type: u32, scope: u32) u32 {
     let record: u32 = w.node(node).a

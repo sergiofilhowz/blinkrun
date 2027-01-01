@@ -239,11 +239,13 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     if w.decl(x.parent).kind == Dk.Extension || w.decl(y.parent).kind == Dk.Extension {
         let left: String = w.holds_for(a)
         let right: String = w.holds_for(b)
-        if (
-            (left.contains("where") || right.contains("where") || left.contains("<"))
-            && left != right
-        ) {
-            return false
+        if left != right {
+            // `extension [Point]`, `extension Box<Int>`, `extension Int?`: for some of them
+            for one in ["where", "<", "[", "?"] {
+                if left.contains(one) || right.contains(one) {
+                    return false
+                }
+            }
         }
     }
     match x.kind {

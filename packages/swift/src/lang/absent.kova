@@ -16,7 +16,11 @@ pub fn (w: mut Program)->check_imports() {
     var kept = List<Problem>.new()
     for i in 0..<w.problems.len() {
         let p: Problem = w.problems[i].clone()
-        let file: u32 = w.file_with(p.at)
+        var file: u32 = w.file_with(p.at)
+        if p.text.contains("has no member") {
+            // What an import adds to other types is there for all the files of the module.
+            file = w->lacking_beside(file)
+        }
         if !p.is_missing() || file == NO_FILE || !w->has_absent(file) {
             kept->push(own p)
             continue
@@ -46,6 +50,19 @@ fn (p: Problem).is_missing() bool {
         }
     }
     return p.text.contains("has no member") || p.text.contains("is not a member type of")
+}
+
+// This file, or else the first of its module that imports what isn't there.
+fn (w: mut Program)->lacking_beside(file: u32) u32 {
+    if file == NO_FILE || w->has_absent(file) {
+        return file
+    }
+    for i in 0..<w.files.len() {
+        if w.files[i].module == w.files[usize(file)].module && w->has_absent(u32(i)) {
+            return u32(i)
+        }
+    }
+    return file
 }
 
 fn (w: mut Program)->has_absent(file: u32) bool {

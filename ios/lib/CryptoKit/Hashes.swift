@@ -34,12 +34,12 @@ public protocol Digest: Hashable, ContiguousBytes, CustomStringConvertible, Sequ
 public protocol _Hashed: Digest { var _bytes: [UInt8] { get }; static var _name: String { get } }
 extension _Hashed {
     public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { return try _bytes.withUnsafeBytes(body) }
-    public func makeIterator() -> Array<UInt8>.Iterator { return _bytes.makeIterator() }
     public var description: String { return "\(Self._name) digest: \(hexadecimal(_bytes))" }
     public static func == (a: Self, b: Self) -> Bool { return same(a._bytes, b._bytes) }
     public func hash(into h: inout Hasher) { h.combine(_bytes) }
 }
 extension Digest {
+    public func makeIterator() -> Array<UInt8>.Iterator { return withUnsafeBytes { Array($0) }.makeIterator() }
     public static func == <D: DataProtocol>(a: Self, b: D) -> Bool { return same(array(a), Array(b)) }
     public static func != <D: DataProtocol>(a: Self, b: D) -> Bool { return !(a == b) }
 }

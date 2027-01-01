@@ -295,7 +295,7 @@ pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
             if outer == 0 {
                 return 0
             }
-            found = w.nested.get(pair(outer, n.a)) ?? 0
+            found = w.type_seen_in(outer, n.a, file)
         }
     } else {
         found = w->type_named(n.a, 0, file)

@@ -56,6 +56,14 @@ public struct Measurement<UnitType: Unit>: Comparable, Hashable, @unchecked Send
     public static func * (a: Self, k: Double) -> Self { Self(value: a.value * k, unit: a.unit) }
     public static func * (k: Double, a: Self) -> Self { a * k }
     public static func / (a: Self, k: Double) -> Self { Self(value: a.value / k, unit: a.unit) }
+    public static func + (a: Self, b: Self) -> Self {
+        guard a.unit.isEqual(b.unit) else { fatalError("Attempt to add measurements with non-equal units") }
+        return Self(value: a.value + b.value, unit: a.unit)
+    }
+    public static func - (a: Self, b: Self) -> Self {
+        guard a.unit.isEqual(b.unit) else { fatalError("Attempt to subtract measurements with non-equal units") }
+        return Self(value: a.value - b.value, unit: a.unit)
+    }
 }
 extension Measurement where UnitType: Dimension {
     public func converted(to u: UnitType) -> Self { u.isEqual(unit) ? self : Self(value: u.converter.value(fromBaseUnitValue: unit.converter.baseUnitValue(fromValue: value)), unit: u) }

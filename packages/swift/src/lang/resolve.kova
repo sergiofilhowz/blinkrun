@@ -154,23 +154,40 @@ fn (w: Program).nearest_local(head: u32, place: u32) u32 {
     return best
 }
 
-// The first of a chain of declarations that is a type and can be seen. One that holds only at times
-// comes after the others.
+// The first of a chain of declarations that is a type and can be seen. One of this module's own
+// comes before those of others, and one that holds only at times after all of them.
 fn (w: Program).visible_type(head: u32, file: u32) u32 {
     var at: u32 = head
+    var best: u32 = 0
     var other: u32 = 0
     for at != 0 {
         if w.decl(at).kind.names_type() && w.visible(at, file) {
-            if !w.is_conditional(w.decl(at).parent) {
+            if w.is_conditional(w.decl(at).parent) {
+                if other == 0 {
+                    other = at
+                }
+            } else if w.module_of(at) == w.files[usize(file)].module {
                 return at
-            }
-            if other == 0 {
-                other = at
+            } else if best == 0 {
+                best = at
             }
         }
         at = w.decl(at).next
     }
+    if best != 0 {
+        return best
+    }
     return other
+}
+
+// The type of this name in another: one that this file sees, if there is one.
+fn (w: Program).type_seen_in(outer: u32, name: u32, file: u32) u32 {
+    let head: u32 = w.nested.get(pair(outer, name)) ?? 0
+    let seen: u32 = w.visible_type(head, file)
+    if seen == 0 {
+        return head
+    }
+    return seen
 }
 
 // Whether a place is an extension that asks for something.
@@ -994,20 +1011,26 @@ fn (w: mut Program)->dictionary(node: u32, key: u32, value: u32, at: Where) u32 
 // they may rest on. What an expression leaves open is asked for where it is solved.
 fn (w: mut Program)->note_written(node: u32, g: u32, list: []u32, at: Where) {
     let count: usize = w.generics[usize(g)].requirements.len()
-    if count == 0 || w.modules[usize(w.files[usize(at.file)].module)].library {
+    if count == 0 {
         return
     }
+    var open = false
     for one in list {
         if w.types.has(one, HAS_VAR | HAS_ERROR) {
             return
         }
+        open = open || w.types.has(one, HAS_PARAM)
     }
-    if w.applied_at.contains(node) {
+    let library: bool = w.modules[usize(w.files[usize(at.file)].module)].library
+    if (library && !open) || w.applied_at.contains(node) {
         return
     }
     w.applied_at->add(node)
     let pack: u32 = w.types->make(Kd.Pack, 0, list)
     w->ask_by_signature(node, g, pack, at.ctx)
+    if library {
+        return
+    }
     w.applied->push(Written{ node: node, of: g, pack: pack, ctx: at.ctx })
 }
 
@@ -1088,7 +1111,8 @@ fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
         if r.kind == Rk.Same {
             // `func chain<A, B>(_: A, _: B) -> Chain<A, B>`, which wants the same elements of both
             let b: u32 = w->reduce(w->substitute(r.b, of, pack, g), g)
-            if a != b && a != T_ERROR && b != T_ERROR && w.types.has(a, HAS_PARAM) {
+            let asks: bool = w.types.has(a, HAS_PARAM) || w.types.has(b, HAS_PARAM)
+            if a != b && a != T_ERROR && b != T_ERROR && asks {
                 w->require_same(g, a, b)
                 w.reduced->clear()
                 w.bounds->clear()
@@ -1372,7 +1396,7 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
             }
             found = w.type_in_module(module, n.a, d.file)
         } else if w.decl(outer).kind.is_type() {
-            found = w.nested.get(pair(outer, n.a)) ?? 0
+            found = w.type_seen_in(outer, n.a, d.file)
         }
     }
     if found == 0 || found == decl || !w.decl(found).kind.is_type() {

@@ -51,7 +51,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
         var text = ""
         match w.decl(c.protocol).name {
             W_BIG_EQUATABLE => {
-                text = w.equal_text(decl)
+                text = w->equal_text(decl, c.place)
                 if w->equals_by_raw(decl, c.place) {
                     var type = "Self"
                     if w.decl(decl).kind.is_class() {
@@ -61,7 +61,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
                 }
             }
             W_BIG_HASHABLE => text = w.hash_text(decl)
-            W_BIG_COMPARABLE => text = w.less_text(decl)
+            W_BIG_COMPARABLE => text = w->less_text(decl, c.place)
             W_BIG_RAW_REPRESENTABLE => text = w.raw_text(decl)
             W_BIG_CASE_ITERABLE => text = w.cases_text(decl)
             W_BIG_CODING_KEY => text = w.key_text(decl)
@@ -90,7 +90,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
 // Whether two of a type are equal when their raw values are, which goes before all that it keeps.
 // `place` is where it is said to be `Equatable`.
 fn (w: mut Program)->equals_by_raw(decl: u32, place: u32) bool {
-    if w.nominal(decl).raw != 0 || w.has_for_two(decl, W_OP_EQUAL) {
+    if w.nominal(decl).raw != 0 || w->has_for_two(decl, place, W_OP_EQUAL) {
         return false
     }
     let raw: u32 = w.core_type(W_BIG_RAW_REPRESENTABLE)
@@ -124,6 +124,8 @@ fn (w: Program).requires(g: u32, protocol: u32) bool {
 // said. `place` is where the type conforms to what asks for it.
 fn (w: mut Program)->all_have(decl: u32, place: u32, name: u32, first: u32) bool {
     let info: usize = usize(w.decl(decl).info)
+    // `init(from:using:)` isn't `init(from:)`.
+    let asked: usize = 1 + usize(u32(w.is_operator(name)))
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
         w->open(c.protocol)
@@ -136,6 +138,7 @@ fn (w: mut Program)->all_have(decl: u32, place: u32, name: u32, first: u32) bool
                 && w.field(w.node(d.node).c, FN_GENERICS) == 0
                 && w.field(w.node(d.node).c, FN_BODY) != 0
                 && (first == 0 || w.label_first(d) == first)
+                && w.p.tree.count(w.field(w.node(d.node).c, FN_PARAMETERS)) == asked
                 && w->has_all_of(decl, place, d.parent)
                 && w->has_there(decl, place, c.place)
             ) {
@@ -530,7 +533,7 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     if bind.b != 0 || attribute.b != 0 || wanted == 0 {
         return T_ERROR
     }
-    w.problems->keep_first(problems)
+    w->forget(problems, call)
     w.log->keep_first(logged)
     if w.unwrapped(wanted) != 0 {
         // `@Published var x: Int?` begins with nothing in it.
@@ -553,7 +556,7 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
         if made != T_ERROR {
             return made
         }
-        w.problems->keep_first(problems)
+        w->forget(problems, call)
         w.log->keep_first(logged)
     }
     // `@Binding var x: Int`: whoever makes the value gives it.
@@ -901,6 +904,7 @@ fn (w: Program).member_is(decl: u32, name: u32, first: u32) bool {
             (d.kind == Dk.Function || d.kind == Dk.Init)
             && (d.flags & D_SYNTHETIC) == 0
             && w.label_first(d) == first
+            && w.p.tree.count(w.field(w.node(d.node).c, FN_PARAMETERS)) == 1
         ) {
             return true
         }
@@ -929,10 +933,12 @@ fn (w: mut Program)->has_all_of(decl: u32, place: u32, extension: u32) bool {
 }
 
 // Whether a type has an operator for two of its own, in it or beside it. `X == Int` is another one.
-fn (w: Program).has_for_two(decl: u32, name: u32) bool {
+// `place` is where the type conforms to what asks for it: one that is there only for some of what
+// conforms, `extension Box where T: Hashable`, doesn't count.
+fn (w: mut Program)->has_for_two(decl: u32, place: u32, name: u32) bool {
     var at: u32 = w.members.get(pair(decl, name)) ?? 0
     for at != 0 {
-        if w.takes_two(at, decl) {
+        if w.takes_two(at, decl) && w->has_there(decl, place, w.decl(at).parent) {
             return true
         }
         at = w.decl(at).next
@@ -968,8 +974,8 @@ fn (w: Program).is_name_of(type: Node, decl: u32) bool {
     return type.kind == Nk.TypeName && (type.a == W_BIG_SELF || type.a == w.decl(decl).name)
 }
 
-fn (w: Program).equal_text(decl: u32) String {
-    if w.has_for_two(decl, W_OP_EQUAL) || w.decl(decl).kind.is_class() {
+fn (w: mut Program)->equal_text(decl: u32, place: u32) String {
+    if w->has_for_two(decl, place, W_OP_EQUAL) || w.decl(decl).kind.is_class() {
         return ""
     }
     var out = "static func == (a: Self, b: Self) -> Swift.Bool {\n"
@@ -1027,8 +1033,12 @@ fn (w: Program).kept_name(field: u32) String {
 
 // The cases of an enum without raw values are in the order that they are written in, and two of the
 // same case in that of what they hold.
-fn (w: Program).less_text(decl: u32) String {
-    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 || w.has_for_two(decl, W_OP_LESS) {
+fn (w: mut Program)->less_text(decl: u32, place: u32) String {
+    if (
+        w.decl(decl).kind != Dk.Enum
+        || w.nominal(decl).raw != 0
+        || w->has_for_two(decl, place, W_OP_LESS)
+    ) {
         return ""
     }
     if !w.has_payload(decl) {

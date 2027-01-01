@@ -103,13 +103,19 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
             w->constrain(g, type, one.b, at)
         }
     }
-    if params != 0 && requirements != 0 && d.kind != Dk.Alias && !d.kind.is_type() {
+    if params != 0 && d.kind != Dk.Alias && !d.kind.is_type() {
         // `func f<V>(_ all: Table<V>) where V.Key == Int`: what a `Table` asks of its `V` says that
-        // there is a `V.Key`.
+        // there is a `V.Key`. So does what is said to be the same as something.
         for p in w.p.tree.items(w.field(n.c, FN_PARAMETERS)).clone() {
             w->ask_before(g, w.field(w.node(p).c, PA_TYPE), at)
         }
         w->ask_before(g, w.field(n.c, FN_RESULT), at)
+        for r in w.p.tree.items(requirements).clone() {
+            if w.node(r).c != 0 {
+                w->ask_before(g, w.node(r).a, at)
+                w->ask_before(g, w.node(r).b, at)
+            }
+        }
     }
     w->require(g, requirements, at)
     w.generics[usize(g)].ready = true
@@ -370,7 +376,7 @@ fn (w: mut Program)->alias_extended(node: u32, file: u32) u32 {
         if outer == 0 {
             return 0
         }
-        found = w.nested.get(pair(outer, n.a)) ?? 0
+        found = w.type_seen_in(outer, n.a, file)
     }
     if found == 0 || w.decl(found).kind != Dk.Alias || w->open_alias(found) != 0 {
         return 0
@@ -481,7 +487,7 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
     w.wants_value = true
     // `repeat (each S).Element: P` is kept as what is asked of one.
     let subject: u32 = w->read_type(r.a, at)
-    let left: u32 = w.one_of(subject)
+    let left: u32 = w.repeated_in(subject)
     if left == T_ERROR {
         return
     }
@@ -505,11 +511,19 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
             )
             return
         }
-        w->require_same(g, left, w.one_of(right))
+        w->require_same(g, left, w.repeated_in(right))
         w->follow_same(g, left)
     } else {
         w->constrain(g, left, r.b, at)
     }
+}
+
+// `each S` of `repeat each S`; a `(repeat each S)` is a tuple, and that as a whole.
+fn (w: Program).repeated_in(type: u32) u32 {
+    if w.types.kind(type) == Kd.Each {
+        return w.types.at(type).a
+    }
+    return type
 }
 
 // Whether a type names something in what `path` names: `C.Element.ID` something in `C.Element`.

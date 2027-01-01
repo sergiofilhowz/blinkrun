@@ -25,6 +25,32 @@ fn (w: mut Program)->tell(node: u32, text: String, whole: u32) {
     }
 }
 
+// Forgets what was said to be wrong in an expression that is tried in another way.
+fn (w: mut Program)->forget(from: usize, node: u32) {
+    let first: usize = w->said_in(from, node)
+    w.problems->keep_first(first)
+}
+
+// Of what was found wrong from `from` on, the place of the first that is in this expression: what
+// was found on the way in declarations that it uses, which are looked at only once, goes before it.
+fn (w: mut Program)->said_in(from: usize, node: u32) usize {
+    let n: Node = w.node(node)
+    var first: usize = from
+    for i in from..<w.problems.len() {
+        let at: u32 = w.problems[i].at
+        if (at >= n.at && at <= n.end) || w.file_with(at) == NO_FILE {
+            continue
+        }
+        if i != first {
+            let one: Problem = w.problems[i].clone()
+            w.problems->remove_at(i)
+            w.problems->insert_at(first, own one)
+        }
+        first += 1
+    }
+    return first
+}
+
 // Whether something that is asked for in this expression has no type.
 fn (w: mut Program)->has_lost() bool {
     for i in 0..<w.s.args.len() {
@@ -112,7 +138,6 @@ const OF_A_HEAD: [_]String = [
     "cannot be used on instance",
     "extra argument",
     "cannot be applied to",
-    "can't be gone through",
     "'super' cannot",
 ]
 

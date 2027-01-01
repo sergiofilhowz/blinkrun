@@ -327,6 +327,9 @@ pub struct Solver {
     // `$n.Element` and the variable of this solver that stands for it
     member_vars: Map<u32, u32>,
     new_members: List<u32>,
+    // Whether it has variables for what isn't known of a result builder: nothing has to say what
+    // they are.
+    blanks: bool,
 }
 
 pub fn Solver.new(base: u32) Solver {
@@ -373,6 +376,7 @@ pub fn Solver.new(base: u32) Solver {
         many: List<u32>.new(),
         member_vars: Map<u32, u32>.new(),
         new_members: List<u32>.new(),
+        blanks: false,
     }
     s.waits->push(Wait{ con: 0, next: 0 })
     return s
@@ -416,7 +420,8 @@ const SC_VALUE: u32 = 4
 
 const SC_CURRIED: u32 = 0
 
-const SCORES: [13]u32 = [
+const SCORES: [14]u32 = [
+    SC_BARRED,
     SC_WAITS,
     SC_DISFAVORED,
     SC_VIA_OPTIONAL,
@@ -869,7 +874,7 @@ fn (w: mut Program)->run(con: u32) bool {
                     return false
                 }
             }
-            if w->must_wait(a, b, c.kind) {
+            if w->must_wait(a, b, c.kind) || w->waits_for_count(a, b) {
                 return w->later(con)
             }
             if w->relate(a, b, c.kind, c.node) {
@@ -1207,6 +1212,32 @@ fn (w: mut Program)->waits_for_pair(a: u32, b: u32) bool {
     return w.types.kind(whole) == Kd.Var
 }
 
+// `(repeat each A, B)` and `(repeat each C)`, where it isn't known yet of how many any is
+fn (w: mut Program)->waits_for_count(a: u32, b: u32) bool {
+    if w.s.many.len() == 0 || w.types.kind(a) != Kd.Tuple || w.types.kind(b) != Kd.Tuple {
+        return false
+    }
+    let p: u32 = w->clear(a)
+    let q: u32 = w->clear(b)
+    if w.types.kind(p) != Kd.Tuple || w.types.kind(q) != Kd.Tuple {
+        return false
+    }
+    if w.open_repeat(p) == 0 || w.open_repeat(q) == 0 {
+        return false
+    }
+    let count: usize = usize(w.types.at(p).count)
+    if count != usize(w.types.at(q).count) {
+        return true
+    }
+    for i in 0..<(count / 2) {
+        let one: bool = w.types.kind(w.types.part(p, 2 * i + 1)) == Kd.Each
+        if one != (w.types.kind(w.types.part(q, 2 * i + 1)) == Kd.Each) {
+            return true
+        }
+    }
+    return false
+}
+
 // ---- one type beside another ----
 
 // Keeps that something here has no type.
@@ -1263,6 +1294,10 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
         let q: u32 = w->clear(b)
         if counted || p != a || q != b {
             return w->relate(w->head(p), w->head(q), how, node)
+        }
+        if w->waits_for_count(a, b) {
+            w->add(Program.plain(how, a, b, 0, 0, node))
+            return true
         }
     }
     if how == Ck.Equal {
@@ -1714,6 +1749,11 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                         }
                         w->equal(w.one_of(w.types.part(a, k)), w.one_of(other), node)
                     }
+                    continue
+                }
+                let whose: bool = w.types.kind(r.a) == Kd.Member
+                if (whose && b == T_ERROR) || (w.types.kind(r.b) == Kd.Member && a == T_ERROR) {
+                    // `P.Output == Output` of a builder whose `Output` isn't known yet
                     continue
                 }
                 w->equal(a, b, node)

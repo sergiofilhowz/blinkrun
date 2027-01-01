@@ -91,12 +91,12 @@ fn (w: mut Program)->learn_from(node: u32, c: Con, body: u32, names: []u32, open
     if w.node(c.node).kind == Nk.Closure {
         scope = w->closure_scope(c.node, w->clear(c.a), c.c)
         scope = w->scope_before(body, node, scope, names)
-        w.problems->keep_first(problems)
+        w->forget(problems, c.node)
     }
     w.s.scope = scope
     let type: u32 = w->visit(node)
     var out: u32 = w->finish(node, type)
-    if w.problems.len() > problems {
+    if w.problems.len() > w->said_in(problems, node) {
         out = T_ERROR
     }
     var found = List<u32>.new()
@@ -109,7 +109,7 @@ fn (w: mut Program)->learn_from(node: u32, c: Con, body: u32, names: []u32, open
         w.vars[usize(v)] = 0
     }
     w.log = own log
-    w.problems->keep_first(problems)
+    w->forget(problems, c.node)
     if out == T_ERROR {
         return false
     }

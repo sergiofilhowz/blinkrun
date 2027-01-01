@@ -181,7 +181,7 @@ fn (w: Program).apart_groups() Groups {
 }
 
 fn add_scores(a: u64, b: u64) u64 {
-    var out: u64 = 0
+    var out: u64 = ((a | b) >> u64(SC_OPEN)) << u64(SC_OPEN)
     for kind in SCORES {
         let one: u64 = ((a >> u64(kind)) & 15) + ((b >> u64(kind)) & 15)
         out |= math::min(one, 15) << u64(kind)
