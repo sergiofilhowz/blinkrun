@@ -395,15 +395,17 @@ import XCTest
         while Self.why(path) == nil, ProcessInfo.processInfo.systemUptime < end { usleep(5000) }
         guard let why = Self.why(path), !why.isEmpty else { return }
         // What isn't ready here is nothing that Apple's would do: that is said at once.
-        if why.hasPrefix("not ready") { return _XCTSystemFail("The app stopped, \(why)") }
+        if why.hasPrefix(Self.lacks) { return _XCTSystemFail("The app stopped\(why)") }
         XCUIApplication.crashed.append("\(XCUIApplication().name) crashed\(why)")
     }
+    /// How it begins where something isn't ready here (exit code 86)
+    private static let lacks = ", for something isn't ready here:"
     /// How the app of a socket ended, in words; "" where it meant to.
     private static func why(_ path: String) -> String? {
         guard let all = try? String(contentsOfFile: path + ".over", encoding: .utf8), let code = all.split(separator: "\n").first.flatMap({ Int($0) }) else { return nil }
         guard code != 0, code != 265 else { return "" }
-        let lines = all.split(separator: "\n").dropFirst(), told = lines.filter { $0.hasPrefix("not ready: ") || $0.hasPrefix("not understood: ") || $0.hasPrefix("Fatal error") || $0.contains("Fatal error: ") }
-        return (code == 86 ? "not ready: " : told.isEmpty ? code > 256 ? ", by signal \(code - 256)" : ", with \(code)" : "") + ((told.isEmpty ? lines.suffix(6) : told.prefix(6)).map { "\n" + $0 }.joined())
+        let lines = all.split(separator: "\n").dropFirst(), told = lines.filter { $0.contains("not ready yet: ") || $0.hasPrefix("not understood: ") || $0.hasPrefix("Fatal error") || $0.contains("Fatal error: ") }
+        return (code == 86 ? lacks : told.isEmpty ? code > 256 ? ", by signal \(code - 256)" : ", with \(code)" : "") + ((told.isEmpty ? lines.suffix(6) : told.prefix(6)).map { "\n" + $0 }.joined())
     }
     private var brought: [String: Int] = [:], last = 0.0
     /// Notifications that it posted since the last time are posted here.
