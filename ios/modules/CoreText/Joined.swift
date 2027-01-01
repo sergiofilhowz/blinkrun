@@ -68,6 +68,21 @@ extension CTFont {
         close()
         return out
     }
+    /// Put for an accent that is in the letter before it.
+    public static let taken: UInt16 = 0x34F
+    /// Of the system's font only the letters are known, not its glyphs: a letter and its accent are the one letter for both there.
+    public func composed(_ units: [UInt16], _ range: Range<Int>) -> [UInt16] {
+        func joins(_ c: UInt16) -> Bool { (0x300..<0x370).contains(c) }
+        guard file == nil, range.contains(where: { joins(units[$0]) }) else { return units }
+        var out = units
+        for i in range.dropFirst() where joins(units[i]) && !joins(units[i - 1]) {
+            var end = i + 1
+            while end < range.upperBound, joins(units[end]) { end += 1 }
+            let one = Array(String(decoding: units[i - 1..<end], as: UTF16.self).precomposedStringWithCanonicalMapping.utf16)
+            if one.count == 1 { out[i - 1] = one[0]; for k in i..<end { out[k] = Self.taken } }
+        }
+        return out
+    }
     private func shape(_ units: ArraySlice<UInt16>, _ from: Int, _ spaced: Bool) -> JoinedLetters {
         let text = String(decoding: units, as: UTF16.self), key = "\(listName) \(size) \(wishes) \(spaced)"
         func moved(_ j: JoinedLetters) -> JoinedLetters {

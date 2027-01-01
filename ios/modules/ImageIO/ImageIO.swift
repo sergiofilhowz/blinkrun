@@ -28,9 +28,9 @@ public final class CGImageSource: @unchecked Sendable {
         return h
     }
     fileprivate var frames: [(image: CGImage, seconds: Double)] { if let frames_ { return frames_ }; let f = Painter.frames(data); frames_ = f; return f }
-    fileprivate func image(_ at: Int) -> CGImage? {
+    fileprivate func image(_ at: Int, times: Int = 1) -> CGImage? {
         guard let h = header, at >= 0, at < h.frames else { return nil }
-        return h.frames == 1 ? CGImage(file: data) : frames.indices.contains(at) ? frames[at].image : nil
+        return h.frames == 1 ? CGImage(file: data, times: times) : frames.indices.contains(at) ? frames[at].image : nil
     }
     fileprivate func properties(_ at: Int) -> [String: Any]? {
         guard let h = header, at >= 0, at < h.frames else { return nil }
@@ -39,11 +39,12 @@ public final class CGImageSource: @unchecked Sendable {
         let (exif, tiff) = dates()
         if !exif.isEmpty { out["{Exif}"] = exif }
         if !tiff.isEmpty || h.orientation != 1 { out["{TIFF}"] = h.orientation == 1 ? tiff : tiff.merging(["Orientation": h.orientation]) { $1 } }
+        if kind == "public.png", data.count > 28 { out["{PNG}"] = ["InterlaceType": Int(data[data.startIndex + 28])] }
         let name = kind == "com.compuserve.gif" ? "{GIF}" : kind == "org.webmproject.webp" ? "{WebP}" : "{PNG}"
         if h.frames > 1, frames.indices.contains(at) {
             // A picture that says it stands for next to no time stands for a tenth of a second.
             let s = frames[at].seconds
-            out[name] = ["DelayTime": s < 0.011 ? 0.1 : s, "UnclampedDelayTime": s]
+            out[name] = (out[name] as? [String: Any] ?? [:]).merging(["DelayTime": s < 0.011 ? 0.1 : s, "UnclampedDelayTime": s]) { $1 }
         }
         return out
     }
@@ -83,13 +84,15 @@ public func CGImageSourceGetCount(_ s: CGImageSource) -> Int { s.header?.frames 
 public func CGImageSourceGetStatus(_ s: CGImageSource) -> CGImageSourceStatus { s.kind == nil ? .statusUnknownType : s.header == nil ? .statusReadingHeader : .statusComplete }
 public func CGImageSourceCopyProperties(_ s: CGImageSource, _ options: CFDictionary?) -> CFDictionary? { s.header.map { _ in ["FileSize": s.data.count] as NSDictionary as CFDictionary } }
 public func CGImageSourceCopyPropertiesAtIndex(_ s: CGImageSource, _ at: Int, _ options: CFDictionary?) -> CFDictionary? { s.properties(at).map { $0 as NSDictionary as CFDictionary } }
-public func CGImageSourceCreateImageAtIndex(_ s: CGImageSource, _ at: Int, _ options: CFDictionary?) -> CGImage? { s.image(at) }
+public func CGImageSourceCreateImageAtIndex(_ s: CGImageSource, _ at: Int, _ options: CFDictionary?) -> CGImage? { s.image(at, times: number(asked(options, kCGImageSourceSubsampleFactor)).map { Int($0) } ?? 1) }
 private func asked(_ options: CFDictionary?, _ key: CFString) -> Any? { (options as NSDictionary?)?.object(forKey: key as NSString) }
 /// Only what an app asks for is made smaller: a small picture stays as large as it is.
 public func CGImageSourceCreateThumbnailAtIndex(_ s: CGImageSource, _ at: Int, _ options: CFDictionary?) -> CGImage? {
-    guard let i = s.image(at), let h = s.header else { return nil }
-    let most = number(asked(options, kCGImageSourceThumbnailMaxPixelSize)) ?? .infinity, k = min(1, most / Double(max(i.width, i.height)))
-    return i.redrawn(width: max(1, Int((Double(i.width) * k).rounded())), height: max(1, Int((Double(i.height) * k).rounded())), orientation: number(asked(options, kCGImageSourceCreateThumbnailWithTransform)) == 1 ? h.orientation : 1)
+    guard let h = s.header else { return nil }
+    let most = max(1, number(asked(options, kCGImageSourceThumbnailMaxPixelSize)) ?? .infinity), k = min(1, most / Double(max(h.width, h.height)))
+    // Of a large one no more is read than twice what is wanted.
+    guard let i = s.image(at, times: max(1, Int(1 / (2 * k)))) else { return nil }
+    return i.redrawn(width: max(1, Int((Double(h.width) * k).rounded())), height: max(1, Int((Double(h.height) * k).rounded())), orientation: number(asked(options, kCGImageSourceCreateThumbnailWithTransform)) == 1 ? h.orientation : 1)
 }
 
 /// Writes PNG and JPEG, one picture to a file.
@@ -111,7 +114,57 @@ public func CGImageDestinationSetProperties(_ d: CGImageDestination, _ propertie
 @discardableResult public func CGImageDestinationFinalize(_ d: CGImageDestination) -> Bool {
     guard var i = d.image else { return false }
     if let most = number(d.looks["kCGImageDestinationImageMaxPixelSize"]), most < Double(max(i.width, i.height)) { let k = most / Double(max(i.width, i.height)); i = i.redrawn(width: max(1, Int((Double(i.width) * k).rounded())), height: max(1, Int((Double(i.height) * k).rounded())), orientation: 1) }
-    let file = d.type == "public.png" ? Painter.png(i) : Painter.jpeg(i, CGFloat(number(d.looks["kCGImageDestinationLossyCompressionQuality"]) ?? 0.8))
-    if let to = d.data { to.append(file); return true }
-    return (try? file.write(to: d.url!)) != nil
+    let file = d.type == "public.png" ? Painter.png(i, interlaced: number((d.looks["{PNG}"] as? NSDictionary)?.object(forKey: "InterlaceType" as NSString)) == 1) : Painter.jpeg(i, CGFloat(number(d.looks["kCGImageDestinationLossyCompressionQuality"]) ?? 0.8))
+    let whole = told(file, Notes.block(d.looks), d.type == "public.png")
+    if let to = d.data { to.append(whole); return true }
+    return (try? whole.write(to: d.url!)) != nil
+}
+/// What is written down beside a picture, as a camera does it: a TIFF file in itself.
+private enum Notes {
+    static let first: [(tag: Int, name: String)] = [(0x010E, "ImageDescription"), (0x010F, "Make"), (0x0110, "Model"), (0x0131, "Software"), (0x0132, "DateTime"), (0x013B, "Artist"), (0x8298, "Copyright")]
+    static let own: [(tag: Int, name: String)] = [(0x9003, "DateTimeOriginal"), (0x9004, "DateTimeDigitized"), (0x9011, "OffsetTimeOriginal"), (0x9012, "OffsetTimeDigitized")]
+    private static func said(_ v: Any?) -> [String: Any] { var out: [String: Any] = [:]; if let d = v as? NSDictionary { for (k, v) in d { if let k = k as? String { out[k] = v } } }; return out }
+    private static func two(_ n: Int) -> [UInt8] { [UInt8(n & 255), UInt8(n >> 8 & 255)] }
+    private static func four(_ n: Int) -> [UInt8] { two(n & 0xFFFF) + two(n >> 16) }
+    /// A list of fields that starts at `at`; what has no room in its field follows the list.
+    private static func list(_ fields: [(tag: Int, kind: Int, count: Int, value: [UInt8])], at: Int) -> [UInt8] {
+        var head = two(fields.count), rest: [UInt8] = []
+        for f in fields.sorted(by: { $0.tag < $1.tag }) {
+            head += two(f.tag) + two(f.kind) + four(f.count)
+            if f.value.count <= 4 { head += f.value + [UInt8](repeating: 0, count: 4 - f.value.count); continue }
+            head += four(at + 6 + 12 * fields.count + rest.count)
+            rest += f.value + (f.value.count % 2 == 1 ? [0] : [])
+        }
+        return head + four(0) + rest
+    }
+    static func block(_ looks: [String: Any]) -> [UInt8]? {
+        let tiff = said(looks["{TIFF}"]), exif = said(looks["{Exif}"]), way = number(looks["Orientation"]) ?? number(tiff["Orientation"]) ?? 1
+        for (k, all) in [(tiff, first), (exif, own)] { for name in k.keys where name != "Orientation" && !all.contains(where: { $0.name == name }) { unready("writing \(name) beside a picture") as Void } }
+        for name in ["{GPS}", "{IPTC}"] where looks[name] != nil { unready("writing \(name) beside a picture") as Void }
+        func words(_ k: [String: Any], _ all: [(tag: Int, name: String)]) -> [(tag: Int, kind: Int, count: Int, value: [UInt8])] { all.compactMap { one in (k[one.name] as? String).map { s in let b = Array(s.utf8) + [0]; return (one.tag, 2, b.count, b) } } }
+        var fields = words(tiff, first)
+        let more = words(exif, own)
+        if way != 1 { fields.append((0x0112, 3, 1, two(Int(way)))) }
+        if fields.isEmpty, more.isEmpty { return nil }
+        if !more.isEmpty { fields.append((0x8769, 4, 1, four(0))) }
+        var all = list(fields, at: 8)
+        if !more.isEmpty { fields[fields.count - 1].value = four(8 + all.count); let end = 8 + all.count; all = list(fields, at: 8) + list(more, at: end) }
+        return [0x49, 0x49, 0x2A, 0] + four(8) + all
+    }
+}
+/// The file with the notes in the place for them.
+private func told(_ file: Data, _ notes: [UInt8]?, _ isPNG: Bool) -> Data {
+    guard let notes else { return file }
+    func four(_ n: UInt32) -> [UInt8] { [UInt8(n >> 24), UInt8(n >> 16 & 255), UInt8(n >> 8 & 255), UInt8(n & 255)] }
+    let b = [UInt8](file)
+    if isPNG {
+        // After the first chunk, which has the size.
+        let chunk = Array("eXIf".utf8) + notes
+        var sum: UInt32 = 0xFFFF_FFFF
+        for one in chunk { sum ^= UInt32(one); for _ in 0..<8 { sum = sum & 1 == 1 ? sum >> 1 ^ 0xEDB8_8320 : sum >> 1 } }
+        return Data(b[0..<33] + four(UInt32(notes.count)) + chunk + four(~sum) + b[33...])
+    }
+    // Before all else but for what says that it is a JPEG.
+    let at = b.count > 6 && b[2] == 0xFF && b[3] == 0xE0 ? 4 + (Int(b[4]) << 8 | Int(b[5])) : 2, part = Array("Exif".utf8) + [0, 0] + notes
+    return Data(b[0..<at] + [0xFF, 0xE1, UInt8((part.count + 2) >> 8), UInt8((part.count + 2) & 255)] + part + b[at...])
 }

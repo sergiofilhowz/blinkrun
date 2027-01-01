@@ -83,13 +83,14 @@ public final class CTLine: @unchecked Sendable {
     var width: CGFloat = 0
     init(_ text: NSAttributedString) {
         self.text = text
-        let units = Array(text.string.utf16)
+        var units = Array(text.string.utf16)
         var at = 0, last: (CTRun, UInt32)?
         while at < units.count {
             var r = NSRange()
             let a = text.attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let font = (a[.init(kCTFontAttributeName as String)] as? CTFont) ?? CTFont(CTFontDescriptor([kCTFontNameAttribute: "Helvetica"]), size: 12)
             let kern = (number(a[NSAttributedString.Key(rawValue: "CTTracking")]) ?? number(a[.init(kCTKernAttributeName as String)])).map { CGFloat($0) } ?? 0
+            units = font.composed(units, at..<end)
             let joined = font.joined(units[at..<end], spaced: kern != 0)
             var next = 0
             while at < end {
@@ -107,6 +108,7 @@ public final class CTLine: @unchecked Sendable {
                     (at, next, last) = (j.range.upperBound, next + 1, nil)
                     continue
                 }
+                if font.file == nil, units[at] == CTFont.taken { at += 1; continue }
                 let two = units[at] & 0xFC00 == 0xD800 && at + 1 < units.count && units[at + 1] & 0xFC00 == 0xDC00, n = two ? 2 : 1
                 let c = two ? 0x10000 + (UInt32(units[at] & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)) : UInt32(units[at]), has = font.having(c)
                 if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }

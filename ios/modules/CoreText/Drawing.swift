@@ -74,7 +74,7 @@ extension CTFont: SizedFont {
             if has.file != nil, line == nil {
                 var at = i
                 for c in text.unicodeScalars { if let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }
-            } else { letters.append(ListLetter(text, x: x + pens(i), y: y, advance: text.unicodeScalars.reduce(0) { max($0, has.advance($1.value)) })) }
+            } else { letters.append(ListLetter(text, x: x + pens(i), y: y, advance: (text.utf16.count == 1 ? text : text.precomposedStringWithCanonicalMapping).unicodeScalars.reduce(0) { max($0, has.advance($1.value)) })) }
         }
         flush()
     }
