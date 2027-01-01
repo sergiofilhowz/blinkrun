@@ -35,6 +35,8 @@ struct Ground {
     var canvas: Board, whole: CGRect, safe: CGRect, own: CGFloat? = nil, alpha: CGFloat = 1, hidden = false
     /// What was clear of bars before somebody said that he goes on under them
     var bare: CGRect?
+    /// How high the buttons at the bottom are that what scrolls goes on under.
+    var tools: CGFloat = 0
 }
 
 @MainActor class Box {

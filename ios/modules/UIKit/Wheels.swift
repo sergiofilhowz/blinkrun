@@ -12,7 +12,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     var scrolled: ((CGPoint) -> Void)?
     /// Where the picker itself has it turn to.
     private var goal: Int?
-    override init(frame: CGRect) { super.init(frame: frame); delegate = self; contentInsetAdjustmentBehavior = .never; showsVerticalScrollIndicator = false }
+    override init(frame: CGRect) { super.init(frame: frame); delegate = self; contentInsetAdjustmentBehavior = .never; (showsVerticalScrollIndicator, showsHorizontalScrollIndicator) = (false, false) }
     required init?(coder: NSCoder) { nil }
     /// The wheel goes on over and under what is seen of it, with some room at its sides.
     override var part: AskedPart? {
