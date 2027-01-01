@@ -1,0 +1,121 @@
+import net
+import std
+
+// Everything in the protocol is in lines that begin with their length, four hexadecimal digits;
+// lengths below 4 are marks.
+
+enum Mark implements std::Equality {
+    Data,
+    // `0000`, `0001` and `0002`
+    Flush,
+    Between,
+    End,
+}
+
+// Where a line's text is in the input: that is good until the next one is asked for.
+struct Line {
+    kind: Mark,
+    from: usize,
+    to: usize,
+}
+
+fn say(out: mut List<u8>, text: String) {
+    let n: usize = text.len() + 4
+    for shift in [_]usize([12, 8, 4, 0]) {
+        out->push("0123456789abcdef".bytes()[(n >> shift) & 15])
+    }
+    out->append(text.bytes())
+}
+
+// An answer that is read line by line as it comes
+struct Answer {
+    exchange: net::Exchange,
+    input: List<u8>,
+    at: usize,
+    bytes: u64,
+}
+
+fn Answer.new(exchange: own net::Exchange) Answer {
+    return Answer{ exchange: own exchange, input: List<u8>.new(), at: 0, bytes: 0 }
+}
+
+// Waits until so much is there; false when the answer ends before.
+fn (a: mut Answer)->need(n: usize, pool: net::Pool, io: std::Io) bool!GitError {
+    for a.input.len() - a.at < n {
+        if a.at > 0 {
+            a.input->drop_first(a.at)
+            a.at = 0
+        }
+        let piece: ?List<u8>!net::Failure = pool.read(mut a.exchange, io.within(SILENCE))
+        if piece.error != null {
+            return failed(piece.error)
+        }
+        if piece == null {
+            return false
+        }
+        a.bytes += u64(piece.len())
+        a.input->append(own piece)
+    }
+    return true
+}
+
+// The next line; null at the end of the answer.
+fn (a: mut Answer)->next(pool: net::Pool, io: std::Io) ?Line!GitError {
+    if !try a->need(4, pool, io) {
+        if a.input.len() > a.at {
+            return corrupt("the answer stops within a line")
+        }
+        return null
+    }
+    let length: ?usize = usize.parse_hex(String.over(a.input[a.at..<(a.at + 4)]))
+    if length == null || length == 3 {
+        return corrupt("the length of a line")
+    }
+    if length < 4 {
+        a.at += 4
+        match length {
+            0 => return Line{ kind: Mark.Flush, from: a.at, to: a.at }
+            1 => return Line{ kind: Mark.Between, from: a.at, to: a.at }
+            _ => return Line{ kind: Mark.End, from: a.at, to: a.at }
+        }
+    }
+    if !try a->need(length, pool, io) {
+        return corrupt("the answer stops within a line")
+    }
+    let line = Line{ kind: Mark.Data, from: a.at + 4, to: a.at + length }
+    a.at += length
+    let text: String = String.over(a.input[line.from..<line.to])
+    if text.starts_with("ERR ") {
+        if text.contains("not our ref") {
+            return GitError.NoRevision
+        }
+        return GitError.Refused{ words: text.trim_prefix("ERR ").trim().clone() }
+    }
+    return line
+}
+
+// What a server says first: that it knows version 2, and what of it.
+fn (a: mut Answer)->check_greeting(pool: net::Pool, io: std::Io) !GitError {
+    var knows = false
+    var fetches = false
+    for {
+        let line: ?Line = try a->next(pool, io)
+        if line == null {
+            break
+        }
+        if line.kind != Mark.Data {
+            continue
+        }
+        let text: String = String.over(a.input[line.from..<line.to]).trim_end()
+        if text == "version 2" {
+            knows = true
+        } else if text.starts_with("fetch=") && text.contains("shallow") {
+            fetches = true
+        } else if text.starts_with("object-format=") && text != "object-format=sha1" {
+            return GitError.Refused{ words: "its objects have names of another kind, ${text}" }
+        }
+    }
+    if !knows || !fetches {
+        return GitError.NotGit
+    }
+}
