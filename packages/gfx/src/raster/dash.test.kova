@@ -42,3 +42,13 @@ test "the way along a path is of length one" {
     testing::expect(spot != null && spot.way == Point{ x: 0.6, y: 0.8 })
     testing::expect(Path.new().spot_at(1.0, 1.0) == null)
 }
+
+test "iOS measures a quarter of a circle of 129 px as eight lines" {
+    let k: f32 = 129.0 * 0.5522847
+    var p = Path.new()
+    p->move_to(129.0, 0.0)
+    p->cubic_to(129.0, k, k, 129.0, 0.0, 129.0)
+    let all: List<Contour> = p.contours(Slack{ far: 1.0, round: true })
+    testing::expect(all[0].stretches.len() == 8)
+    testing::expect(math::abs(all[0].length - 202.3) < 0.05)
+}

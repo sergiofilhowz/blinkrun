@@ -9,6 +9,17 @@ public enum Outline {
     /// The radii of the corners from the top left clockwise, and whether they bend as the system's do.
     case rounded(CGRect, [CGFloat], smooth: Bool)
     public static func rounded(_ r: CGRect, _ radius: CGFloat, smooth: Bool = true) -> Outline { radius > 0 ? .rounded(r, [radius, radius, radius, radius], smooth: smooth) : .rect(r) }
+    /// As a path, whose beginning is seen in dashes.
+    @_spi(Modules) public var path: CGPath {
+        let p = CGMutablePath()
+        switch self {
+        case .rect(let r): p.addRect(r)
+        case .ellipse(let r): p.addEllipse(in: r)
+        case .path(let own): return own
+        case .rounded(let r, let radii, let smooth): if smooth { p.addSmoothRect(r, radii: radii, middle: true) } else if radii.allSatisfy({ $0 == radii[0] }) { p.addRoundedRect(in: r, cornerWidth: radii[0], cornerHeight: radii[0]) } else { p.addCorners(r, radii) }
+        }
+        return p
+    }
     public var bounds: CGRect { switch self { case .rect(let r), .ellipse(let r), .rounded(let r, _, _): r; case .path(let p): p.boundingBoxOfPath } }
 }
 /// What something is filled with.
@@ -224,6 +235,7 @@ public final class DisplayList: @unchecked Sendable {
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }
     public func stroke(_ s: Outline, _ ink: Ink, _ line: ListLine, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         guard line.width > 0 else { return }
+        let s = line.dash.isEmpty ? s : .path(s.path)
         op(9) {
             put(line.width, line.miter)
             words += [UInt32(line.cap.rawValue), UInt32(line.join.rawValue)]

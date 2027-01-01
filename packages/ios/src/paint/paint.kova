@@ -654,15 +654,15 @@ fn (e: Easel).stroke(h: mut Hand, r: mut Reader) !ListError {
     let paint: gfx::Paint = try e.paint_of(mut h, mut r, blend, opacity)
     let shape: Shape = try r->shape()
     if stroke.width > 0.0 {
-        let plain: bool = stroke.dashes.len() == 0
-        h.painter->set_ramp(shape.is_round() && plain)
-        let bent: ?raster::RoundRect = shape.bent(stroke.join == raster::Join.Miter)
-        if bent != null && plain {
-            h.painter->fill_path(smooth_ring(bent, stroke.width), raster::FillRule.NonZero, paint)
+        let ring: ?raster::Path = shape.ring(stroke.width, stroke.join == raster::Join.Miter)
+        if ring != null && stroke.dashes.len() == 0 {
+            // Only this fades by how far its edge is: other lines are drawn by what they cover.
+            h.painter->set_ramp(true)
+            h.painter->fill_path(ring, raster::FillRule.NonZero, paint)
+            h.painter->set_ramp(false)
         } else {
             h.painter->stroke_path(shape.path(), stroke, paint)
         }
-        h.painter->set_ramp(false)
     }
 }
 

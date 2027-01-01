@@ -66,7 +66,9 @@ import XCTest
         func colours(_ n: String) throws -> Set<[UInt8]> {
             let p = try picture(Image(systemName: n).symbolRenderingMode(.multicolor).foregroundStyle(Color(red: 1, green: 0, blue: 1)))
             let all = Dictionary(grouping: stride(from: 0, to: p.bytes.count, by: 4).filter { p.bytes[$0 + 3] == 255 }.map { Array(p.bytes[$0..<$0 + 3]) }) { $0 }
-            return Set(all.filter { $0.value.count > 20 }.keys)
+            // One off is the same: where a line of a colour ends on that colour it is rounded.
+            let many = all.filter { $0.value.count > 20 }
+            return Set(many.keys.filter { one in !many.contains { more in more.value.count > many[one]!.count && zip(more.key, one).allSatisfy { max($0, $1) - min($0, $1) <= 1 } } })
         }
         let given: [UInt8] = [255, 0, 255], white: [UInt8] = [255, 255, 255], red: [UInt8] = [255, 56, 60], green: [UInt8] = [52, 199, 89], yellow: [UInt8] = [255, 204, 0]
         XCTAssertEqual(try colours("folder.badge.plus"), [given, white, green])
