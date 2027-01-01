@@ -1269,513 +1269,522 @@ static const uint8_t f421[] = {
 #embed "../../ios/modules/CoreText/Forms.swift"
 };
 static const uint8_t f422[] = {
-#embed "../../ios/modules/CoreText/Joined.swift"
+#embed "../../ios/modules/CoreText/Frames.swift"
 };
 static const uint8_t f423[] = {
-#embed "../../ios/modules/CoreText/Letters.swift"
+#embed "../../ios/modules/CoreText/Joined.swift"
 };
 static const uint8_t f424[] = {
-#embed "../../ios/modules/CoreText/Signs.swift"
+#embed "../../ios/modules/CoreText/Letters.swift"
 };
 static const uint8_t f425[] = {
-#embed "../../ios/modules/CoreText/Ways.swift"
+#embed "../../ios/modules/CoreText/Signs.swift"
 };
 static const uint8_t f426[] = {
-#embed "../../ios/modules/CoreTransferable/CoreTransferable.swift"
+#embed "../../ios/modules/CoreText/Ways.swift"
 };
 static const uint8_t f427[] = {
-#embed "../../ios/modules/CoreVideo/CoreVideo.swift"
+#embed "../../ios/modules/CoreTransferable/CoreTransferable.swift"
 };
 static const uint8_t f428[] = {
-#embed "../../ios/modules/GameController/GameController.swift"
+#embed "../../ios/modules/CoreVideo/CoreVideo.swift"
 };
 static const uint8_t f429[] = {
-#embed "../../ios/modules/ImageIO/ImageIO.swift"
+#embed "../../ios/modules/GameController/GameController.swift"
 };
 static const uint8_t f430[] = {
-#embed "../../ios/modules/JavaScriptCore/Functions.swift"
+#embed "../../ios/modules/ImageIO/ImageIO.swift"
 };
 static const uint8_t f431[] = {
-#embed "../../ios/modules/JavaScriptCore/JSContext.swift"
+#embed "../../ios/modules/JavaScriptCore/Functions.swift"
 };
 static const uint8_t f432[] = {
-#embed "../../ios/modules/JavaScriptCore/JSExport.swift"
+#embed "../../ios/modules/JavaScriptCore/JSContext.swift"
 };
 static const uint8_t f433[] = {
-#embed "../../ios/modules/JavaScriptCore/JSValue.swift"
+#embed "../../ios/modules/JavaScriptCore/JSExport.swift"
 };
 static const uint8_t f434[] = {
-#embed "../../ios/modules/JavaScriptCore/JSVirtualMachine.swift"
+#embed "../../ios/modules/JavaScriptCore/JSValue.swift"
 };
 static const uint8_t f435[] = {
-#embed "../../ios/modules/JavaScriptCore/Wire.swift"
+#embed "../../ios/modules/JavaScriptCore/JSVirtualMachine.swift"
 };
 static const uint8_t f436[] = {
-#embed "../../ios/modules/Metal/Metal.swift"
+#embed "../../ios/modules/JavaScriptCore/Wire.swift"
 };
 static const uint8_t f437[] = {
-#embed "../../ios/modules/MetalKit/MetalKit.swift"
+#embed "../../ios/modules/Metal/Metal.swift"
 };
 static const uint8_t f438[] = {
-#embed "../../ios/modules/NaturalLanguage/NaturalLanguage.swift"
+#embed "../../ios/modules/MetalKit/MetalKit.swift"
 };
 static const uint8_t f439[] = {
-#embed "../../ios/modules/Network/Connection.swift"
+#embed "../../ios/modules/NaturalLanguage/NaturalLanguage.swift"
 };
 static const uint8_t f440[] = {
-#embed "../../ios/modules/Network/Network.swift"
+#embed "../../ios/modules/Network/Connection.swift"
 };
 static const uint8_t f441[] = {
-#embed "../../ios/modules/Network/TLS.swift"
+#embed "../../ios/modules/Network/Network.swift"
 };
 static const uint8_t f442[] = {
-#embed "../../ios/modules/Network/WebSocket.swift"
+#embed "../../ios/modules/Network/TLS.swift"
 };
 static const uint8_t f443[] = {
-#embed "../../ios/modules/PDFKit/PDFKit.swift"
+#embed "../../ios/modules/Network/WebSocket.swift"
 };
 static const uint8_t f444[] = {
-#embed "../../ios/modules/PhotosUI/Library.swift"
+#embed "../../ios/modules/PDFKit/PDFKit.swift"
 };
 static const uint8_t f445[] = {
-#embed "../../ios/modules/PhotosUI/PhotosUI.swift"
+#embed "../../ios/modules/PhotosUI/Library.swift"
 };
 static const uint8_t f446[] = {
-#embed "../../ios/modules/QuartzCore/Animations.swift"
+#embed "../../ios/modules/PhotosUI/PhotosUI.swift"
 };
 static const uint8_t f447[] = {
-#embed "../../ios/modules/QuartzCore/Drawing.swift"
+#embed "../../ios/modules/QuartzCore/Animations.swift"
 };
 static const uint8_t f448[] = {
-#embed "../../ios/modules/QuartzCore/Layers.swift"
+#embed "../../ios/modules/QuartzCore/Drawing.swift"
 };
 static const uint8_t f449[] = {
-#embed "../../ios/modules/QuartzCore/Metal.swift"
+#embed "../../ios/modules/QuartzCore/Emitters.swift"
 };
 static const uint8_t f450[] = {
-#embed "../../ios/modules/QuartzCore/Movement.swift"
+#embed "../../ios/modules/QuartzCore/Kinds.swift"
 };
 static const uint8_t f451[] = {
-#embed "../../ios/modules/QuickLook/QuickLook.swift"
+#embed "../../ios/modules/QuartzCore/Layers.swift"
 };
 static const uint8_t f452[] = {
-#embed "../../ios/modules/SafariServices/SafariServices.swift"
+#embed "../../ios/modules/QuartzCore/Metal.swift"
 };
 static const uint8_t f453[] = {
-#embed "../../ios/modules/Security/Keychain.swift"
+#embed "../../ios/modules/QuartzCore/Movement.swift"
 };
 static const uint8_t f454[] = {
-#embed "../../ios/modules/Security/Names.swift"
+#embed "../../ios/modules/QuickLook/QuickLook.swift"
 };
 static const uint8_t f455[] = {
-#embed "../../ios/modules/Security/Security.swift"
+#embed "../../ios/modules/SafariServices/SafariServices.swift"
 };
 static const uint8_t f456[] = {
-#embed "../../ios/modules/SwiftUI/Accessibility.swift"
+#embed "../../ios/modules/Security/Keychain.swift"
 };
 static const uint8_t f457[] = {
-#embed "../../ios/modules/SwiftUI/Animation.swift"
+#embed "../../ios/modules/Security/Names.swift"
 };
 static const uint8_t f458[] = {
-#embed "../../ios/modules/SwiftUI/Asking.swift"
+#embed "../../ios/modules/Security/Security.swift"
 };
 static const uint8_t f459[] = {
-#embed "../../ios/modules/SwiftUI/Bars.swift"
+#embed "../../ios/modules/SwiftUI/Accessibility.swift"
 };
 static const uint8_t f460[] = {
-#embed "../../ios/modules/SwiftUI/Boxes.swift"
+#embed "../../ios/modules/SwiftUI/Animation.swift"
 };
 static const uint8_t f461[] = {
-#embed "../../ios/modules/SwiftUI/Bridge.swift"
+#embed "../../ios/modules/SwiftUI/Asking.swift"
 };
 static const uint8_t f462[] = {
-#embed "../../ios/modules/SwiftUI/Carrying.swift"
+#embed "../../ios/modules/SwiftUI/Bars.swift"
 };
 static const uint8_t f463[] = {
-#embed "../../ios/modules/SwiftUI/Controls.swift"
+#embed "../../ios/modules/SwiftUI/Boxes.swift"
 };
 static const uint8_t f464[] = {
-#embed "../../ios/modules/SwiftUI/Doing.swift"
+#embed "../../ios/modules/SwiftUI/Bridge.swift"
 };
 static const uint8_t f465[] = {
-#embed "../../ios/modules/SwiftUI/Dragging.swift"
+#embed "../../ios/modules/SwiftUI/Carrying.swift"
 };
 static const uint8_t f466[] = {
-#embed "../../ios/modules/SwiftUI/Drawing.swift"
+#embed "../../ios/modules/SwiftUI/Controls.swift"
 };
 static const uint8_t f467[] = {
-#embed "../../ios/modules/SwiftUI/Focusing.swift"
+#embed "../../ios/modules/SwiftUI/Doing.swift"
 };
 static const uint8_t f468[] = {
-#embed "../../ios/modules/SwiftUI/Gestures.swift"
+#embed "../../ios/modules/SwiftUI/Dragging.swift"
 };
 static const uint8_t f469[] = {
-#embed "../../ios/modules/SwiftUI/Glass.swift"
+#embed "../../ios/modules/SwiftUI/Drawing.swift"
 };
 static const uint8_t f470[] = {
-#embed "../../ios/modules/SwiftUI/Graphics.swift"
+#embed "../../ios/modules/SwiftUI/Focusing.swift"
 };
 static const uint8_t f471[] = {
-#embed "../../ios/modules/SwiftUI/Host.swift"
+#embed "../../ios/modules/SwiftUI/Gestures.swift"
 };
 static const uint8_t f472[] = {
-#embed "../../ios/modules/SwiftUI/Hosted.swift"
+#embed "../../ios/modules/SwiftUI/Glass.swift"
 };
 static const uint8_t f473[] = {
-#embed "../../ios/modules/SwiftUI/Keeping.swift"
+#embed "../../ios/modules/SwiftUI/Graphics.swift"
 };
 static const uint8_t f474[] = {
-#embed "../../ios/modules/SwiftUI/Keys.swift"
+#embed "../../ios/modules/SwiftUI/Host.swift"
 };
 static const uint8_t f475[] = {
-#embed "../../ios/modules/SwiftUI/Layout.swift"
+#embed "../../ios/modules/SwiftUI/Hosted.swift"
 };
 static const uint8_t f476[] = {
-#embed "../../ios/modules/SwiftUI/Lazy.swift"
+#embed "../../ios/modules/SwiftUI/Keeping.swift"
 };
 static const uint8_t f477[] = {
-#embed "../../ios/modules/SwiftUI/Letters.swift"
+#embed "../../ios/modules/SwiftUI/Keys.swift"
 };
 static const uint8_t f478[] = {
-#embed "../../ios/modules/SwiftUI/Looks.swift"
+#embed "../../ios/modules/SwiftUI/Layout.swift"
 };
 static const uint8_t f479[] = {
-#embed "../../ios/modules/SwiftUI/Menus.swift"
+#embed "../../ios/modules/SwiftUI/Lazy.swift"
 };
 static const uint8_t f480[] = {
-#embed "../../ios/modules/SwiftUI/Modifiers.swift"
+#embed "../../ios/modules/SwiftUI/Letters.swift"
 };
 static const uint8_t f481[] = {
-#embed "../../ios/modules/SwiftUI/Moving.swift"
+#embed "../../ios/modules/SwiftUI/Looks.swift"
 };
 static const uint8_t f482[] = {
-#embed "../../ios/modules/SwiftUI/Nodes.swift"
+#embed "../../ios/modules/SwiftUI/Menus.swift"
 };
 static const uint8_t f483[] = {
-#embed "../../ios/modules/SwiftUI/Opening.swift"
+#embed "../../ios/modules/SwiftUI/Modifiers.swift"
 };
 static const uint8_t f484[] = {
-#embed "../../ios/modules/SwiftUI/Phases.swift"
+#embed "../../ios/modules/SwiftUI/Moving.swift"
 };
 static const uint8_t f485[] = {
-#embed "../../ios/modules/SwiftUI/Presenting.swift"
+#embed "../../ios/modules/SwiftUI/Nodes.swift"
 };
 static const uint8_t f486[] = {
-#embed "../../ios/modules/SwiftUI/Pressing.swift"
+#embed "../../ios/modules/SwiftUI/Opening.swift"
 };
 static const uint8_t f487[] = {
-#embed "../../ios/modules/SwiftUI/Rows.swift"
+#embed "../../ios/modules/SwiftUI/Phases.swift"
 };
 static const uint8_t f488[] = {
-#embed "../../ios/modules/SwiftUI/Scrolling.swift"
+#embed "../../ios/modules/SwiftUI/Presenting.swift"
 };
 static const uint8_t f489[] = {
-#embed "../../ios/modules/SwiftUI/Searching.swift"
+#embed "../../ios/modules/SwiftUI/Pressing.swift"
 };
 static const uint8_t f490[] = {
-#embed "../../ios/modules/SwiftUI/Shapes.swift"
+#embed "../../ios/modules/SwiftUI/Rows.swift"
 };
 static const uint8_t f491[] = {
-#embed "../../ios/modules/SwiftUI/Sides.swift"
+#embed "../../ios/modules/SwiftUI/Scrolling.swift"
 };
 static const uint8_t f492[] = {
-#embed "../../ios/modules/SwiftUI/Spacing.swift"
+#embed "../../ios/modules/SwiftUI/Searching.swift"
 };
 static const uint8_t f493[] = {
-#embed "../../ios/modules/SwiftUI/Speaking.swift"
+#embed "../../ios/modules/SwiftUI/Shapes.swift"
 };
 static const uint8_t f494[] = {
-#embed "../../ios/modules/SwiftUI/Springs.swift"
+#embed "../../ios/modules/SwiftUI/Sides.swift"
 };
 static const uint8_t f495[] = {
-#embed "../../ios/modules/SwiftUI/State.swift"
+#embed "../../ios/modules/SwiftUI/Spacing.swift"
 };
 static const uint8_t f496[] = {
-#embed "../../ios/modules/SwiftUI/Tabs.swift"
+#embed "../../ios/modules/SwiftUI/Speaking.swift"
 };
 static const uint8_t f497[] = {
-#embed "../../ios/modules/SwiftUI/Text.swift"
+#embed "../../ios/modules/SwiftUI/Springs.swift"
 };
 static const uint8_t f498[] = {
-#embed "../../ios/modules/SwiftUI/Touching.swift"
+#embed "../../ios/modules/SwiftUI/State.swift"
 };
 static const uint8_t f499[] = {
-#embed "../../ios/modules/SwiftUI/Tree.swift"
+#embed "../../ios/modules/SwiftUI/Tabs.swift"
 };
 static const uint8_t f500[] = {
-#embed "../../ios/modules/SwiftUI/Values.swift"
+#embed "../../ios/modules/SwiftUI/Text.swift"
 };
 static const uint8_t f501[] = {
-#embed "../../ios/modules/SwiftUI/Views.swift"
+#embed "../../ios/modules/SwiftUI/Touching.swift"
 };
 static const uint8_t f502[] = {
-#embed "../../ios/modules/SwiftUI/Wheels.swift"
+#embed "../../ios/modules/SwiftUI/Tree.swift"
 };
 static const uint8_t f503[] = {
-#embed "../../ios/modules/SwiftUI/Words.swift"
+#embed "../../ios/modules/SwiftUI/Values.swift"
 };
 static const uint8_t f504[] = {
-#embed "../../ios/modules/SystemConfiguration/Reachability.swift"
+#embed "../../ios/modules/SwiftUI/Views.swift"
 };
 static const uint8_t f505[] = {
-#embed "../../ios/modules/Testing/Exits.swift"
+#embed "../../ios/modules/SwiftUI/Wheels.swift"
 };
 static const uint8_t f506[] = {
-#embed "../../ios/modules/Testing/Testing.swift"
+#embed "../../ios/modules/SwiftUI/Words.swift"
 };
 static const uint8_t f507[] = {
-#embed "../../ios/modules/UIKit/Accessibility.swift"
+#embed "../../ios/modules/SystemConfiguration/Reachability.swift"
 };
 static const uint8_t f508[] = {
-#embed "../../ios/modules/UIKit/Animating.swift"
+#embed "../../ios/modules/Testing/Exits.swift"
 };
 static const uint8_t f509[] = {
-#embed "../../ios/modules/UIKit/Application.swift"
+#embed "../../ios/modules/Testing/Testing.swift"
 };
 static const uint8_t f510[] = {
-#embed "../../ios/modules/UIKit/Around.swift"
+#embed "../../ios/modules/UIKit/Accessibility.swift"
 };
 static const uint8_t f511[] = {
-#embed "../../ios/modules/UIKit/AskedApp.swift"
+#embed "../../ios/modules/UIKit/Animating.swift"
 };
 static const uint8_t f512[] = {
-#embed "../../ios/modules/UIKit/Bars.swift"
+#embed "../../ios/modules/UIKit/Application.swift"
 };
 static const uint8_t f513[] = {
-#embed "../../ios/modules/UIKit/ButtonLook.swift"
+#embed "../../ios/modules/UIKit/Around.swift"
 };
 static const uint8_t f514[] = {
-#embed "../../ios/modules/UIKit/Calendar.swift"
+#embed "../../ios/modules/UIKit/AskedApp.swift"
 };
 static const uint8_t f515[] = {
-#embed "../../ios/modules/UIKit/Catalogue.swift"
+#embed "../../ios/modules/UIKit/Bars.swift"
 };
 static const uint8_t f516[] = {
-#embed "../../ios/modules/UIKit/Cells.swift"
+#embed "../../ios/modules/UIKit/ButtonLook.swift"
 };
 static const uint8_t f517[] = {
-#embed "../../ios/modules/UIKit/Choosing.swift"
+#embed "../../ios/modules/UIKit/Calendar.swift"
 };
 static const uint8_t f518[] = {
-#embed "../../ios/modules/UIKit/Coasting.swift"
+#embed "../../ios/modules/UIKit/Catalogue.swift"
 };
 static const uint8_t f519[] = {
-#embed "../../ios/modules/UIKit/Collection.swift"
+#embed "../../ios/modules/UIKit/Cells.swift"
 };
 static const uint8_t f520[] = {
-#embed "../../ios/modules/UIKit/CollectionCells.swift"
+#embed "../../ios/modules/UIKit/Choosing.swift"
 };
 static const uint8_t f521[] = {
-#embed "../../ios/modules/UIKit/CollectionLayout.swift"
+#embed "../../ios/modules/UIKit/Coasting.swift"
 };
 static const uint8_t f522[] = {
-#embed "../../ios/modules/UIKit/CollectionSource.swift"
+#embed "../../ios/modules/UIKit/Collection.swift"
 };
 static const uint8_t f523[] = {
-#embed "../../ios/modules/UIKit/CollectionTold.swift"
+#embed "../../ios/modules/UIKit/CollectionCells.swift"
 };
 static const uint8_t f524[] = {
-#embed "../../ios/modules/UIKit/Compositional.swift"
+#embed "../../ios/modules/UIKit/CollectionLayout.swift"
 };
 static const uint8_t f525[] = {
-#embed "../../ios/modules/UIKit/Constraints.swift"
+#embed "../../ios/modules/UIKit/CollectionSource.swift"
 };
 static const uint8_t f526[] = {
-#embed "../../ios/modules/UIKit/Content.swift"
+#embed "../../ios/modules/UIKit/CollectionTold.swift"
 };
 static const uint8_t f527[] = {
-#embed "../../ios/modules/UIKit/Controllers.swift"
+#embed "../../ios/modules/UIKit/Compositional.swift"
 };
 static const uint8_t f528[] = {
-#embed "../../ios/modules/UIKit/Controls.swift"
+#embed "../../ios/modules/UIKit/Constraints.swift"
 };
 static const uint8_t f529[] = {
-#embed "../../ios/modules/UIKit/Diffable.swift"
+#embed "../../ios/modules/UIKit/Content.swift"
 };
 static const uint8_t f530[] = {
-#embed "../../ios/modules/UIKit/DragFigure.swift"
+#embed "../../ios/modules/UIKit/Controllers.swift"
 };
 static const uint8_t f531[] = {
-#embed "../../ios/modules/UIKit/Dragging.swift"
+#embed "../../ios/modules/UIKit/Controls.swift"
 };
 static const uint8_t f532[] = {
-#embed "../../ios/modules/UIKit/Drawing.swift"
+#embed "../../ios/modules/UIKit/Diffable.swift"
 };
 static const uint8_t f533[] = {
-#embed "../../ios/modules/UIKit/Events.swift"
+#embed "../../ios/modules/UIKit/DragFigure.swift"
 };
 static const uint8_t f534[] = {
-#embed "../../ios/modules/UIKit/Fingers.swift"
+#embed "../../ios/modules/UIKit/Dragging.swift"
 };
 static const uint8_t f535[] = {
-#embed "../../ios/modules/UIKit/FlowLayout.swift"
+#embed "../../ios/modules/UIKit/Drawing.swift"
 };
 static const uint8_t f536[] = {
-#embed "../../ios/modules/UIKit/Gestures.swift"
+#embed "../../ios/modules/UIKit/Events.swift"
 };
 static const uint8_t f537[] = {
-#embed "../../ios/modules/UIKit/Heights.swift"
+#embed "../../ios/modules/UIKit/Fingers.swift"
 };
 static const uint8_t f538[] = {
-#embed "../../ios/modules/UIKit/Interactions.swift"
+#embed "../../ios/modules/UIKit/FlowLayout.swift"
 };
 static const uint8_t f539[] = {
-#embed "../../ios/modules/UIKit/Keyboard.swift"
+#embed "../../ios/modules/UIKit/Gestures.swift"
 };
 static const uint8_t f540[] = {
-#embed "../../ios/modules/UIKit/LayoutSpecs.swift"
+#embed "../../ios/modules/UIKit/Heights.swift"
 };
 static const uint8_t f541[] = {
-#embed "../../ios/modules/UIKit/Lines.swift"
+#embed "../../ios/modules/UIKit/Interactions.swift"
 };
 static const uint8_t f542[] = {
-#embed "../../ios/modules/UIKit/Looks.swift"
+#embed "../../ios/modules/UIKit/Keyboard.swift"
 };
 static const uint8_t f543[] = {
-#embed "../../ios/modules/UIKit/Menus.swift"
+#embed "../../ios/modules/UIKit/LayoutSpecs.swift"
 };
 static const uint8_t f544[] = {
-#embed "../../ios/modules/UIKit/OpenApp.swift"
+#embed "../../ios/modules/UIKit/Lines.swift"
 };
 static const uint8_t f545[] = {
-#embed "../../ios/modules/UIKit/Pages.swift"
+#embed "../../ios/modules/UIKit/Looks.swift"
 };
 static const uint8_t f546[] = {
-#embed "../../ios/modules/UIKit/Pinching.swift"
+#embed "../../ios/modules/UIKit/Menus.swift"
 };
 static const uint8_t f547[] = {
-#embed "../../ios/modules/UIKit/Pulling.swift"
+#embed "../../ios/modules/UIKit/OpenApp.swift"
 };
 static const uint8_t f548[] = {
-#embed "../../ios/modules/UIKit/RowFingers.swift"
+#embed "../../ios/modules/UIKit/Pages.swift"
 };
 static const uint8_t f549[] = {
-#embed "../../ios/modules/UIKit/RowMenus.swift"
+#embed "../../ios/modules/UIKit/Pinching.swift"
 };
 static const uint8_t f550[] = {
-#embed "../../ios/modules/UIKit/RowSide.swift"
+#embed "../../ios/modules/UIKit/Pulling.swift"
 };
 static const uint8_t f551[] = {
-#embed "../../ios/modules/UIKit/Scroll.swift"
+#embed "../../ios/modules/UIKit/RowFingers.swift"
 };
 static const uint8_t f552[] = {
-#embed "../../ios/modules/UIKit/Search.swift"
+#embed "../../ios/modules/UIKit/RowMenus.swift"
 };
 static const uint8_t f553[] = {
-#embed "../../ios/modules/UIKit/Segments.swift"
+#embed "../../ios/modules/UIKit/RowSide.swift"
 };
 static const uint8_t f554[] = {
-#embed "../../ios/modules/UIKit/Sheets.swift"
+#embed "../../ios/modules/UIKit/Scroll.swift"
 };
 static const uint8_t f555[] = {
-#embed "../../ios/modules/UIKit/Slider.swift"
+#embed "../../ios/modules/UIKit/Search.swift"
 };
 static const uint8_t f556[] = {
-#embed "../../ios/modules/UIKit/SmallControls.swift"
+#embed "../../ios/modules/UIKit/Segments.swift"
 };
 static const uint8_t f557[] = {
-#embed "../../ios/modules/UIKit/Solver.swift"
+#embed "../../ios/modules/UIKit/Sheets.swift"
 };
 static const uint8_t f558[] = {
-#embed "../../ios/modules/UIKit/Stack.swift"
+#embed "../../ios/modules/UIKit/Slider.swift"
 };
 static const uint8_t f559[] = {
-#embed "../../ios/modules/UIKit/Status.swift"
+#embed "../../ios/modules/UIKit/SmallControls.swift"
 };
 static const uint8_t f560[] = {
-#embed "../../ios/modules/UIKit/SymbolDrawings.swift"
+#embed "../../ios/modules/UIKit/Solver.swift"
 };
 static const uint8_t f561[] = {
-#embed "../../ios/modules/UIKit/SymbolSizes.swift"
+#embed "../../ios/modules/UIKit/Stack.swift"
 };
 static const uint8_t f562[] = {
-#embed "../../ios/modules/UIKit/Symbols.swift"
+#embed "../../ios/modules/UIKit/Status.swift"
 };
 static const uint8_t f563[] = {
-#embed "../../ios/modules/UIKit/Table.swift"
+#embed "../../ios/modules/UIKit/SymbolDrawings.swift"
 };
 static const uint8_t f564[] = {
-#embed "../../ios/modules/UIKit/TableChanges.swift"
+#embed "../../ios/modules/UIKit/SymbolSizes.swift"
 };
 static const uint8_t f565[] = {
-#embed "../../ios/modules/UIKit/TableTold.swift"
+#embed "../../ios/modules/UIKit/Symbols.swift"
 };
 static const uint8_t f566[] = {
-#embed "../../ios/modules/UIKit/Tabs.swift"
+#embed "../../ios/modules/UIKit/Table.swift"
 };
 static const uint8_t f567[] = {
-#embed "../../ios/modules/UIKit/Text.swift"
+#embed "../../ios/modules/UIKit/TableChanges.swift"
 };
 static const uint8_t f568[] = {
-#embed "../../ios/modules/UIKit/TextDrag.swift"
+#embed "../../ios/modules/UIKit/TableTold.swift"
 };
 static const uint8_t f569[] = {
-#embed "../../ios/modules/UIKit/TextDrop.swift"
+#embed "../../ios/modules/UIKit/Tabs.swift"
 };
 static const uint8_t f570[] = {
-#embed "../../ios/modules/UIKit/TextInput.swift"
+#embed "../../ios/modules/UIKit/Text.swift"
 };
 static const uint8_t f571[] = {
-#embed "../../ios/modules/UIKit/TextScope.swift"
+#embed "../../ios/modules/UIKit/TextDrag.swift"
 };
 static const uint8_t f572[] = {
-#embed "../../ios/modules/UIKit/Things.swift"
+#embed "../../ios/modules/UIKit/TextDrop.swift"
 };
 static const uint8_t f573[] = {
-#embed "../../ios/modules/UIKit/Ties.swift"
+#embed "../../ios/modules/UIKit/TextInput.swift"
 };
 static const uint8_t f574[] = {
-#embed "../../ios/modules/UIKit/Turning.swift"
+#embed "../../ios/modules/UIKit/TextScope.swift"
 };
 static const uint8_t f575[] = {
-#embed "../../ios/modules/UIKit/Values.swift"
+#embed "../../ios/modules/UIKit/Things.swift"
 };
 static const uint8_t f576[] = {
-#embed "../../ios/modules/UIKit/Vectors.swift"
+#embed "../../ios/modules/UIKit/Ties.swift"
 };
 static const uint8_t f577[] = {
-#embed "../../ios/modules/UIKit/View.swift"
+#embed "../../ios/modules/UIKit/Turning.swift"
 };
 static const uint8_t f578[] = {
-#embed "../../ios/modules/UIKit/Wheels.swift"
+#embed "../../ios/modules/UIKit/Values.swift"
 };
 static const uint8_t f579[] = {
-#embed "../../ios/modules/UIKit/Zooming.swift"
+#embed "../../ios/modules/UIKit/Vectors.swift"
 };
 static const uint8_t f580[] = {
-#embed "../../ios/modules/UniformTypeIdentifiers/UTType.swift"
+#embed "../../ios/modules/UIKit/View.swift"
 };
 static const uint8_t f581[] = {
-#embed "../../ios/modules/UserNotifications/UserNotifications.swift"
+#embed "../../ios/modules/UIKit/Wheels.swift"
 };
 static const uint8_t f582[] = {
-#embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
+#embed "../../ios/modules/UIKit/Zooming.swift"
 };
 static const uint8_t f583[] = {
-#embed "../../ios/modules/WebKit/WebKit.swift"
+#embed "../../ios/modules/UniformTypeIdentifiers/UTType.swift"
 };
 static const uint8_t f584[] = {
-#embed "../../ios/modules/WebRTC/WebRTC.swift"
+#embed "../../ios/modules/UserNotifications/UserNotifications.swift"
 };
 static const uint8_t f585[] = {
-#embed "../../ios/modules/XCTest/Assertions.swift"
+#embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
 };
 static const uint8_t f586[] = {
-#embed "../../ios/modules/XCTest/Issues.swift"
+#embed "../../ios/modules/WebKit/WebKit.swift"
 };
 static const uint8_t f587[] = {
-#embed "../../ios/modules/XCTest/Measuring.swift"
+#embed "../../ios/modules/WebRTC/WebRTC.swift"
 };
 static const uint8_t f588[] = {
-#embed "../../ios/modules/XCTest/Waiting.swift"
+#embed "../../ios/modules/XCTest/Assertions.swift"
 };
 static const uint8_t f589[] = {
-#embed "../../ios/modules/XCTest/XCTest.swift"
+#embed "../../ios/modules/XCTest/Issues.swift"
 };
 static const uint8_t f590[] = {
-#embed "../../ios/modules/XCUIAutomation/Application.swift"
+#embed "../../ios/modules/XCTest/Measuring.swift"
 };
 static const uint8_t f591[] = {
+#embed "../../ios/modules/XCTest/Waiting.swift"
+};
+static const uint8_t f592[] = {
+#embed "../../ios/modules/XCTest/XCTest.swift"
+};
+static const uint8_t f593[] = {
+#embed "../../ios/modules/XCUIAutomation/Application.swift"
+};
+static const uint8_t f594[] = {
 #embed "../../ios/modules/XCUIAutomation/Elements.swift"
 };
 
@@ -2206,176 +2215,179 @@ static const struct {
     {"modules/CoreText/Drawing.swift", f419, sizeof f419},
     {"modules/CoreText/Font.swift", f420, sizeof f420},
     {"modules/CoreText/Forms.swift", f421, sizeof f421},
-    {"modules/CoreText/Joined.swift", f422, sizeof f422},
-    {"modules/CoreText/Letters.swift", f423, sizeof f423},
-    {"modules/CoreText/Signs.swift", f424, sizeof f424},
-    {"modules/CoreText/Ways.swift", f425, sizeof f425},
-    {"modules/CoreTransferable/CoreTransferable.swift", f426, sizeof f426},
-    {"modules/CoreVideo/CoreVideo.swift", f427, sizeof f427},
-    {"modules/GameController/GameController.swift", f428, sizeof f428},
-    {"modules/ImageIO/ImageIO.swift", f429, sizeof f429},
-    {"modules/JavaScriptCore/Functions.swift", f430, sizeof f430},
-    {"modules/JavaScriptCore/JSContext.swift", f431, sizeof f431},
-    {"modules/JavaScriptCore/JSExport.swift", f432, sizeof f432},
-    {"modules/JavaScriptCore/JSValue.swift", f433, sizeof f433},
-    {"modules/JavaScriptCore/JSVirtualMachine.swift", f434, sizeof f434},
-    {"modules/JavaScriptCore/Wire.swift", f435, sizeof f435},
-    {"modules/Metal/Metal.swift", f436, sizeof f436},
-    {"modules/MetalKit/MetalKit.swift", f437, sizeof f437},
-    {"modules/NaturalLanguage/NaturalLanguage.swift", f438, sizeof f438},
-    {"modules/Network/Connection.swift", f439, sizeof f439},
-    {"modules/Network/Network.swift", f440, sizeof f440},
-    {"modules/Network/TLS.swift", f441, sizeof f441},
-    {"modules/Network/WebSocket.swift", f442, sizeof f442},
-    {"modules/PDFKit/PDFKit.swift", f443, sizeof f443},
-    {"modules/PhotosUI/Library.swift", f444, sizeof f444},
-    {"modules/PhotosUI/PhotosUI.swift", f445, sizeof f445},
-    {"modules/QuartzCore/Animations.swift", f446, sizeof f446},
-    {"modules/QuartzCore/Drawing.swift", f447, sizeof f447},
-    {"modules/QuartzCore/Layers.swift", f448, sizeof f448},
-    {"modules/QuartzCore/Metal.swift", f449, sizeof f449},
-    {"modules/QuartzCore/Movement.swift", f450, sizeof f450},
-    {"modules/QuickLook/QuickLook.swift", f451, sizeof f451},
-    {"modules/SafariServices/SafariServices.swift", f452, sizeof f452},
-    {"modules/Security/Keychain.swift", f453, sizeof f453},
-    {"modules/Security/Names.swift", f454, sizeof f454},
-    {"modules/Security/Security.swift", f455, sizeof f455},
-    {"modules/SwiftUI/Accessibility.swift", f456, sizeof f456},
-    {"modules/SwiftUI/Animation.swift", f457, sizeof f457},
-    {"modules/SwiftUI/Asking.swift", f458, sizeof f458},
-    {"modules/SwiftUI/Bars.swift", f459, sizeof f459},
-    {"modules/SwiftUI/Boxes.swift", f460, sizeof f460},
-    {"modules/SwiftUI/Bridge.swift", f461, sizeof f461},
-    {"modules/SwiftUI/Carrying.swift", f462, sizeof f462},
-    {"modules/SwiftUI/Controls.swift", f463, sizeof f463},
-    {"modules/SwiftUI/Doing.swift", f464, sizeof f464},
-    {"modules/SwiftUI/Dragging.swift", f465, sizeof f465},
-    {"modules/SwiftUI/Drawing.swift", f466, sizeof f466},
-    {"modules/SwiftUI/Focusing.swift", f467, sizeof f467},
-    {"modules/SwiftUI/Gestures.swift", f468, sizeof f468},
-    {"modules/SwiftUI/Glass.swift", f469, sizeof f469},
-    {"modules/SwiftUI/Graphics.swift", f470, sizeof f470},
-    {"modules/SwiftUI/Host.swift", f471, sizeof f471},
-    {"modules/SwiftUI/Hosted.swift", f472, sizeof f472},
-    {"modules/SwiftUI/Keeping.swift", f473, sizeof f473},
-    {"modules/SwiftUI/Keys.swift", f474, sizeof f474},
-    {"modules/SwiftUI/Layout.swift", f475, sizeof f475},
-    {"modules/SwiftUI/Lazy.swift", f476, sizeof f476},
-    {"modules/SwiftUI/Letters.swift", f477, sizeof f477},
-    {"modules/SwiftUI/Looks.swift", f478, sizeof f478},
-    {"modules/SwiftUI/Menus.swift", f479, sizeof f479},
-    {"modules/SwiftUI/Modifiers.swift", f480, sizeof f480},
-    {"modules/SwiftUI/Moving.swift", f481, sizeof f481},
-    {"modules/SwiftUI/Nodes.swift", f482, sizeof f482},
-    {"modules/SwiftUI/Opening.swift", f483, sizeof f483},
-    {"modules/SwiftUI/Phases.swift", f484, sizeof f484},
-    {"modules/SwiftUI/Presenting.swift", f485, sizeof f485},
-    {"modules/SwiftUI/Pressing.swift", f486, sizeof f486},
-    {"modules/SwiftUI/Rows.swift", f487, sizeof f487},
-    {"modules/SwiftUI/Scrolling.swift", f488, sizeof f488},
-    {"modules/SwiftUI/Searching.swift", f489, sizeof f489},
-    {"modules/SwiftUI/Shapes.swift", f490, sizeof f490},
-    {"modules/SwiftUI/Sides.swift", f491, sizeof f491},
-    {"modules/SwiftUI/Spacing.swift", f492, sizeof f492},
-    {"modules/SwiftUI/Speaking.swift", f493, sizeof f493},
-    {"modules/SwiftUI/Springs.swift", f494, sizeof f494},
-    {"modules/SwiftUI/State.swift", f495, sizeof f495},
-    {"modules/SwiftUI/Tabs.swift", f496, sizeof f496},
-    {"modules/SwiftUI/Text.swift", f497, sizeof f497},
-    {"modules/SwiftUI/Touching.swift", f498, sizeof f498},
-    {"modules/SwiftUI/Tree.swift", f499, sizeof f499},
-    {"modules/SwiftUI/Values.swift", f500, sizeof f500},
-    {"modules/SwiftUI/Views.swift", f501, sizeof f501},
-    {"modules/SwiftUI/Wheels.swift", f502, sizeof f502},
-    {"modules/SwiftUI/Words.swift", f503, sizeof f503},
-    {"modules/SystemConfiguration/Reachability.swift", f504, sizeof f504},
-    {"modules/Testing/Exits.swift", f505, sizeof f505},
-    {"modules/Testing/Testing.swift", f506, sizeof f506},
-    {"modules/UIKit/Accessibility.swift", f507, sizeof f507},
-    {"modules/UIKit/Animating.swift", f508, sizeof f508},
-    {"modules/UIKit/Application.swift", f509, sizeof f509},
-    {"modules/UIKit/Around.swift", f510, sizeof f510},
-    {"modules/UIKit/AskedApp.swift", f511, sizeof f511},
-    {"modules/UIKit/Bars.swift", f512, sizeof f512},
-    {"modules/UIKit/ButtonLook.swift", f513, sizeof f513},
-    {"modules/UIKit/Calendar.swift", f514, sizeof f514},
-    {"modules/UIKit/Catalogue.swift", f515, sizeof f515},
-    {"modules/UIKit/Cells.swift", f516, sizeof f516},
-    {"modules/UIKit/Choosing.swift", f517, sizeof f517},
-    {"modules/UIKit/Coasting.swift", f518, sizeof f518},
-    {"modules/UIKit/Collection.swift", f519, sizeof f519},
-    {"modules/UIKit/CollectionCells.swift", f520, sizeof f520},
-    {"modules/UIKit/CollectionLayout.swift", f521, sizeof f521},
-    {"modules/UIKit/CollectionSource.swift", f522, sizeof f522},
-    {"modules/UIKit/CollectionTold.swift", f523, sizeof f523},
-    {"modules/UIKit/Compositional.swift", f524, sizeof f524},
-    {"modules/UIKit/Constraints.swift", f525, sizeof f525},
-    {"modules/UIKit/Content.swift", f526, sizeof f526},
-    {"modules/UIKit/Controllers.swift", f527, sizeof f527},
-    {"modules/UIKit/Controls.swift", f528, sizeof f528},
-    {"modules/UIKit/Diffable.swift", f529, sizeof f529},
-    {"modules/UIKit/DragFigure.swift", f530, sizeof f530},
-    {"modules/UIKit/Dragging.swift", f531, sizeof f531},
-    {"modules/UIKit/Drawing.swift", f532, sizeof f532},
-    {"modules/UIKit/Events.swift", f533, sizeof f533},
-    {"modules/UIKit/Fingers.swift", f534, sizeof f534},
-    {"modules/UIKit/FlowLayout.swift", f535, sizeof f535},
-    {"modules/UIKit/Gestures.swift", f536, sizeof f536},
-    {"modules/UIKit/Heights.swift", f537, sizeof f537},
-    {"modules/UIKit/Interactions.swift", f538, sizeof f538},
-    {"modules/UIKit/Keyboard.swift", f539, sizeof f539},
-    {"modules/UIKit/LayoutSpecs.swift", f540, sizeof f540},
-    {"modules/UIKit/Lines.swift", f541, sizeof f541},
-    {"modules/UIKit/Looks.swift", f542, sizeof f542},
-    {"modules/UIKit/Menus.swift", f543, sizeof f543},
-    {"modules/UIKit/OpenApp.swift", f544, sizeof f544},
-    {"modules/UIKit/Pages.swift", f545, sizeof f545},
-    {"modules/UIKit/Pinching.swift", f546, sizeof f546},
-    {"modules/UIKit/Pulling.swift", f547, sizeof f547},
-    {"modules/UIKit/RowFingers.swift", f548, sizeof f548},
-    {"modules/UIKit/RowMenus.swift", f549, sizeof f549},
-    {"modules/UIKit/RowSide.swift", f550, sizeof f550},
-    {"modules/UIKit/Scroll.swift", f551, sizeof f551},
-    {"modules/UIKit/Search.swift", f552, sizeof f552},
-    {"modules/UIKit/Segments.swift", f553, sizeof f553},
-    {"modules/UIKit/Sheets.swift", f554, sizeof f554},
-    {"modules/UIKit/Slider.swift", f555, sizeof f555},
-    {"modules/UIKit/SmallControls.swift", f556, sizeof f556},
-    {"modules/UIKit/Solver.swift", f557, sizeof f557},
-    {"modules/UIKit/Stack.swift", f558, sizeof f558},
-    {"modules/UIKit/Status.swift", f559, sizeof f559},
-    {"modules/UIKit/SymbolDrawings.swift", f560, sizeof f560},
-    {"modules/UIKit/SymbolSizes.swift", f561, sizeof f561},
-    {"modules/UIKit/Symbols.swift", f562, sizeof f562},
-    {"modules/UIKit/Table.swift", f563, sizeof f563},
-    {"modules/UIKit/TableChanges.swift", f564, sizeof f564},
-    {"modules/UIKit/TableTold.swift", f565, sizeof f565},
-    {"modules/UIKit/Tabs.swift", f566, sizeof f566},
-    {"modules/UIKit/Text.swift", f567, sizeof f567},
-    {"modules/UIKit/TextDrag.swift", f568, sizeof f568},
-    {"modules/UIKit/TextDrop.swift", f569, sizeof f569},
-    {"modules/UIKit/TextInput.swift", f570, sizeof f570},
-    {"modules/UIKit/TextScope.swift", f571, sizeof f571},
-    {"modules/UIKit/Things.swift", f572, sizeof f572},
-    {"modules/UIKit/Ties.swift", f573, sizeof f573},
-    {"modules/UIKit/Turning.swift", f574, sizeof f574},
-    {"modules/UIKit/Values.swift", f575, sizeof f575},
-    {"modules/UIKit/Vectors.swift", f576, sizeof f576},
-    {"modules/UIKit/View.swift", f577, sizeof f577},
-    {"modules/UIKit/Wheels.swift", f578, sizeof f578},
-    {"modules/UIKit/Zooming.swift", f579, sizeof f579},
-    {"modules/UniformTypeIdentifiers/UTType.swift", f580, sizeof f580},
-    {"modules/UserNotifications/UserNotifications.swift", f581, sizeof f581},
-    {"modules/VideoToolbox/VideoToolbox.swift", f582, sizeof f582},
-    {"modules/WebKit/WebKit.swift", f583, sizeof f583},
-    {"modules/WebRTC/WebRTC.swift", f584, sizeof f584},
-    {"modules/XCTest/Assertions.swift", f585, sizeof f585},
-    {"modules/XCTest/Issues.swift", f586, sizeof f586},
-    {"modules/XCTest/Measuring.swift", f587, sizeof f587},
-    {"modules/XCTest/Waiting.swift", f588, sizeof f588},
-    {"modules/XCTest/XCTest.swift", f589, sizeof f589},
-    {"modules/XCUIAutomation/Application.swift", f590, sizeof f590},
-    {"modules/XCUIAutomation/Elements.swift", f591, sizeof f591},
+    {"modules/CoreText/Frames.swift", f422, sizeof f422},
+    {"modules/CoreText/Joined.swift", f423, sizeof f423},
+    {"modules/CoreText/Letters.swift", f424, sizeof f424},
+    {"modules/CoreText/Signs.swift", f425, sizeof f425},
+    {"modules/CoreText/Ways.swift", f426, sizeof f426},
+    {"modules/CoreTransferable/CoreTransferable.swift", f427, sizeof f427},
+    {"modules/CoreVideo/CoreVideo.swift", f428, sizeof f428},
+    {"modules/GameController/GameController.swift", f429, sizeof f429},
+    {"modules/ImageIO/ImageIO.swift", f430, sizeof f430},
+    {"modules/JavaScriptCore/Functions.swift", f431, sizeof f431},
+    {"modules/JavaScriptCore/JSContext.swift", f432, sizeof f432},
+    {"modules/JavaScriptCore/JSExport.swift", f433, sizeof f433},
+    {"modules/JavaScriptCore/JSValue.swift", f434, sizeof f434},
+    {"modules/JavaScriptCore/JSVirtualMachine.swift", f435, sizeof f435},
+    {"modules/JavaScriptCore/Wire.swift", f436, sizeof f436},
+    {"modules/Metal/Metal.swift", f437, sizeof f437},
+    {"modules/MetalKit/MetalKit.swift", f438, sizeof f438},
+    {"modules/NaturalLanguage/NaturalLanguage.swift", f439, sizeof f439},
+    {"modules/Network/Connection.swift", f440, sizeof f440},
+    {"modules/Network/Network.swift", f441, sizeof f441},
+    {"modules/Network/TLS.swift", f442, sizeof f442},
+    {"modules/Network/WebSocket.swift", f443, sizeof f443},
+    {"modules/PDFKit/PDFKit.swift", f444, sizeof f444},
+    {"modules/PhotosUI/Library.swift", f445, sizeof f445},
+    {"modules/PhotosUI/PhotosUI.swift", f446, sizeof f446},
+    {"modules/QuartzCore/Animations.swift", f447, sizeof f447},
+    {"modules/QuartzCore/Drawing.swift", f448, sizeof f448},
+    {"modules/QuartzCore/Emitters.swift", f449, sizeof f449},
+    {"modules/QuartzCore/Kinds.swift", f450, sizeof f450},
+    {"modules/QuartzCore/Layers.swift", f451, sizeof f451},
+    {"modules/QuartzCore/Metal.swift", f452, sizeof f452},
+    {"modules/QuartzCore/Movement.swift", f453, sizeof f453},
+    {"modules/QuickLook/QuickLook.swift", f454, sizeof f454},
+    {"modules/SafariServices/SafariServices.swift", f455, sizeof f455},
+    {"modules/Security/Keychain.swift", f456, sizeof f456},
+    {"modules/Security/Names.swift", f457, sizeof f457},
+    {"modules/Security/Security.swift", f458, sizeof f458},
+    {"modules/SwiftUI/Accessibility.swift", f459, sizeof f459},
+    {"modules/SwiftUI/Animation.swift", f460, sizeof f460},
+    {"modules/SwiftUI/Asking.swift", f461, sizeof f461},
+    {"modules/SwiftUI/Bars.swift", f462, sizeof f462},
+    {"modules/SwiftUI/Boxes.swift", f463, sizeof f463},
+    {"modules/SwiftUI/Bridge.swift", f464, sizeof f464},
+    {"modules/SwiftUI/Carrying.swift", f465, sizeof f465},
+    {"modules/SwiftUI/Controls.swift", f466, sizeof f466},
+    {"modules/SwiftUI/Doing.swift", f467, sizeof f467},
+    {"modules/SwiftUI/Dragging.swift", f468, sizeof f468},
+    {"modules/SwiftUI/Drawing.swift", f469, sizeof f469},
+    {"modules/SwiftUI/Focusing.swift", f470, sizeof f470},
+    {"modules/SwiftUI/Gestures.swift", f471, sizeof f471},
+    {"modules/SwiftUI/Glass.swift", f472, sizeof f472},
+    {"modules/SwiftUI/Graphics.swift", f473, sizeof f473},
+    {"modules/SwiftUI/Host.swift", f474, sizeof f474},
+    {"modules/SwiftUI/Hosted.swift", f475, sizeof f475},
+    {"modules/SwiftUI/Keeping.swift", f476, sizeof f476},
+    {"modules/SwiftUI/Keys.swift", f477, sizeof f477},
+    {"modules/SwiftUI/Layout.swift", f478, sizeof f478},
+    {"modules/SwiftUI/Lazy.swift", f479, sizeof f479},
+    {"modules/SwiftUI/Letters.swift", f480, sizeof f480},
+    {"modules/SwiftUI/Looks.swift", f481, sizeof f481},
+    {"modules/SwiftUI/Menus.swift", f482, sizeof f482},
+    {"modules/SwiftUI/Modifiers.swift", f483, sizeof f483},
+    {"modules/SwiftUI/Moving.swift", f484, sizeof f484},
+    {"modules/SwiftUI/Nodes.swift", f485, sizeof f485},
+    {"modules/SwiftUI/Opening.swift", f486, sizeof f486},
+    {"modules/SwiftUI/Phases.swift", f487, sizeof f487},
+    {"modules/SwiftUI/Presenting.swift", f488, sizeof f488},
+    {"modules/SwiftUI/Pressing.swift", f489, sizeof f489},
+    {"modules/SwiftUI/Rows.swift", f490, sizeof f490},
+    {"modules/SwiftUI/Scrolling.swift", f491, sizeof f491},
+    {"modules/SwiftUI/Searching.swift", f492, sizeof f492},
+    {"modules/SwiftUI/Shapes.swift", f493, sizeof f493},
+    {"modules/SwiftUI/Sides.swift", f494, sizeof f494},
+    {"modules/SwiftUI/Spacing.swift", f495, sizeof f495},
+    {"modules/SwiftUI/Speaking.swift", f496, sizeof f496},
+    {"modules/SwiftUI/Springs.swift", f497, sizeof f497},
+    {"modules/SwiftUI/State.swift", f498, sizeof f498},
+    {"modules/SwiftUI/Tabs.swift", f499, sizeof f499},
+    {"modules/SwiftUI/Text.swift", f500, sizeof f500},
+    {"modules/SwiftUI/Touching.swift", f501, sizeof f501},
+    {"modules/SwiftUI/Tree.swift", f502, sizeof f502},
+    {"modules/SwiftUI/Values.swift", f503, sizeof f503},
+    {"modules/SwiftUI/Views.swift", f504, sizeof f504},
+    {"modules/SwiftUI/Wheels.swift", f505, sizeof f505},
+    {"modules/SwiftUI/Words.swift", f506, sizeof f506},
+    {"modules/SystemConfiguration/Reachability.swift", f507, sizeof f507},
+    {"modules/Testing/Exits.swift", f508, sizeof f508},
+    {"modules/Testing/Testing.swift", f509, sizeof f509},
+    {"modules/UIKit/Accessibility.swift", f510, sizeof f510},
+    {"modules/UIKit/Animating.swift", f511, sizeof f511},
+    {"modules/UIKit/Application.swift", f512, sizeof f512},
+    {"modules/UIKit/Around.swift", f513, sizeof f513},
+    {"modules/UIKit/AskedApp.swift", f514, sizeof f514},
+    {"modules/UIKit/Bars.swift", f515, sizeof f515},
+    {"modules/UIKit/ButtonLook.swift", f516, sizeof f516},
+    {"modules/UIKit/Calendar.swift", f517, sizeof f517},
+    {"modules/UIKit/Catalogue.swift", f518, sizeof f518},
+    {"modules/UIKit/Cells.swift", f519, sizeof f519},
+    {"modules/UIKit/Choosing.swift", f520, sizeof f520},
+    {"modules/UIKit/Coasting.swift", f521, sizeof f521},
+    {"modules/UIKit/Collection.swift", f522, sizeof f522},
+    {"modules/UIKit/CollectionCells.swift", f523, sizeof f523},
+    {"modules/UIKit/CollectionLayout.swift", f524, sizeof f524},
+    {"modules/UIKit/CollectionSource.swift", f525, sizeof f525},
+    {"modules/UIKit/CollectionTold.swift", f526, sizeof f526},
+    {"modules/UIKit/Compositional.swift", f527, sizeof f527},
+    {"modules/UIKit/Constraints.swift", f528, sizeof f528},
+    {"modules/UIKit/Content.swift", f529, sizeof f529},
+    {"modules/UIKit/Controllers.swift", f530, sizeof f530},
+    {"modules/UIKit/Controls.swift", f531, sizeof f531},
+    {"modules/UIKit/Diffable.swift", f532, sizeof f532},
+    {"modules/UIKit/DragFigure.swift", f533, sizeof f533},
+    {"modules/UIKit/Dragging.swift", f534, sizeof f534},
+    {"modules/UIKit/Drawing.swift", f535, sizeof f535},
+    {"modules/UIKit/Events.swift", f536, sizeof f536},
+    {"modules/UIKit/Fingers.swift", f537, sizeof f537},
+    {"modules/UIKit/FlowLayout.swift", f538, sizeof f538},
+    {"modules/UIKit/Gestures.swift", f539, sizeof f539},
+    {"modules/UIKit/Heights.swift", f540, sizeof f540},
+    {"modules/UIKit/Interactions.swift", f541, sizeof f541},
+    {"modules/UIKit/Keyboard.swift", f542, sizeof f542},
+    {"modules/UIKit/LayoutSpecs.swift", f543, sizeof f543},
+    {"modules/UIKit/Lines.swift", f544, sizeof f544},
+    {"modules/UIKit/Looks.swift", f545, sizeof f545},
+    {"modules/UIKit/Menus.swift", f546, sizeof f546},
+    {"modules/UIKit/OpenApp.swift", f547, sizeof f547},
+    {"modules/UIKit/Pages.swift", f548, sizeof f548},
+    {"modules/UIKit/Pinching.swift", f549, sizeof f549},
+    {"modules/UIKit/Pulling.swift", f550, sizeof f550},
+    {"modules/UIKit/RowFingers.swift", f551, sizeof f551},
+    {"modules/UIKit/RowMenus.swift", f552, sizeof f552},
+    {"modules/UIKit/RowSide.swift", f553, sizeof f553},
+    {"modules/UIKit/Scroll.swift", f554, sizeof f554},
+    {"modules/UIKit/Search.swift", f555, sizeof f555},
+    {"modules/UIKit/Segments.swift", f556, sizeof f556},
+    {"modules/UIKit/Sheets.swift", f557, sizeof f557},
+    {"modules/UIKit/Slider.swift", f558, sizeof f558},
+    {"modules/UIKit/SmallControls.swift", f559, sizeof f559},
+    {"modules/UIKit/Solver.swift", f560, sizeof f560},
+    {"modules/UIKit/Stack.swift", f561, sizeof f561},
+    {"modules/UIKit/Status.swift", f562, sizeof f562},
+    {"modules/UIKit/SymbolDrawings.swift", f563, sizeof f563},
+    {"modules/UIKit/SymbolSizes.swift", f564, sizeof f564},
+    {"modules/UIKit/Symbols.swift", f565, sizeof f565},
+    {"modules/UIKit/Table.swift", f566, sizeof f566},
+    {"modules/UIKit/TableChanges.swift", f567, sizeof f567},
+    {"modules/UIKit/TableTold.swift", f568, sizeof f568},
+    {"modules/UIKit/Tabs.swift", f569, sizeof f569},
+    {"modules/UIKit/Text.swift", f570, sizeof f570},
+    {"modules/UIKit/TextDrag.swift", f571, sizeof f571},
+    {"modules/UIKit/TextDrop.swift", f572, sizeof f572},
+    {"modules/UIKit/TextInput.swift", f573, sizeof f573},
+    {"modules/UIKit/TextScope.swift", f574, sizeof f574},
+    {"modules/UIKit/Things.swift", f575, sizeof f575},
+    {"modules/UIKit/Ties.swift", f576, sizeof f576},
+    {"modules/UIKit/Turning.swift", f577, sizeof f577},
+    {"modules/UIKit/Values.swift", f578, sizeof f578},
+    {"modules/UIKit/Vectors.swift", f579, sizeof f579},
+    {"modules/UIKit/View.swift", f580, sizeof f580},
+    {"modules/UIKit/Wheels.swift", f581, sizeof f581},
+    {"modules/UIKit/Zooming.swift", f582, sizeof f582},
+    {"modules/UniformTypeIdentifiers/UTType.swift", f583, sizeof f583},
+    {"modules/UserNotifications/UserNotifications.swift", f584, sizeof f584},
+    {"modules/VideoToolbox/VideoToolbox.swift", f585, sizeof f585},
+    {"modules/WebKit/WebKit.swift", f586, sizeof f586},
+    {"modules/WebRTC/WebRTC.swift", f587, sizeof f587},
+    {"modules/XCTest/Assertions.swift", f588, sizeof f588},
+    {"modules/XCTest/Issues.swift", f589, sizeof f589},
+    {"modules/XCTest/Measuring.swift", f590, sizeof f590},
+    {"modules/XCTest/Waiting.swift", f591, sizeof f591},
+    {"modules/XCTest/XCTest.swift", f592, sizeof f592},
+    {"modules/XCUIAutomation/Application.swift", f593, sizeof f593},
+    {"modules/XCUIAutomation/Elements.swift", f594, sizeof f594},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

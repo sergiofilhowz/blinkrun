@@ -216,11 +216,11 @@ extension UITextViewDelegate {
     private var marked: NSRange?, picked = NSRange(location: 0, length: 0)
     open var text: String! {
         get { textStorage.string }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); marked = nil; typingAttributes = look; move(to: NSRange(location: textStorage.length, length: 0)) }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); marked = nil; typingAttributes = look; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)) }
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; move(to: NSRange(location: textStorage.length, length: 0)); learn() }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn() }
     }
     private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; if hasFont { a[.font] = font }; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
@@ -253,7 +253,9 @@ extension UITextViewDelegate {
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var selectedRange: NSRange { get { picked } set { let whole = textStorage.length, at = min(max(0, newValue.location), whole); move(to: NSRange(location: at, length: min(newValue.length, whole - at))) } }
-    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; learn(); inputDelegate?.selectionDidChange(self); choosing.shows(); told?.textViewDidChangeSelection(self) }
+    private func move(to r: NSRange) { if r != picked { moves(to: r); tells(change: false) } }
+    func moves(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; learn(); inputDelegate?.selectionDidChange(self); choosing.shows() }
+    func tells(change: Bool) { if change { said() } else { told?.textViewDidChangeSelection(self) } }
     /// The lines go by the view's width, and its content is as tall as they are.
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -349,6 +351,19 @@ extension UITextViewDelegate {
         changes.registerUndo(withTarget: self) { $0.restore(old, in: new) }
         move(to: NSRange(location: NSMaxRange(new), length: 0))
         said()
+    }
+    /// They take their looks along.
+    func carry(_ r: NSRange, to i: Int) {
+        let words = textStorage.attributedSubstring(from: r), new = NSRange(location: i > r.location ? i - r.length : i, length: r.length)
+        inputDelegate?.textWillChange(self)
+        textStorage.beginEditing()
+        textStorage.deleteCharacters(in: r)
+        textStorage.insert(words, at: new.location)
+        textStorage.endEditing()
+        inputDelegate?.textDidChange(self)
+        changes.registerUndo(withTarget: self) { $0.carry(new, to: i > r.location ? r.location : NSMaxRange(r)); $0.tells(change: false); $0.said() }
+        moves(to: NSRange(location: NSMaxRange(new), length: 0))
+        setNeedsLayout()
     }
     private func said() { setNeedsLayout(); told?.textViewDidChange(self); NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: self) }
     open var hasText: Bool { textStorage.length > 0 }
@@ -488,7 +503,9 @@ extension UITextFieldDelegate {
     private lazy var choosing = Choosing(self)
     /// Fingers are listened to from the moment it is seen.
     open override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { choosing.shows() } }
-    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); choosing.shows(); delegate?.textFieldDidChangeSelection(self) }
+    private func move(to r: NSRange) { if r != picked { moves(to: r); tells(change: false) } }
+    func moves(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); choosing.shows() }
+    func tells(change: Bool) { if change { changedByHand() } else { delegate?.textFieldDidChangeSelection(self) } }
     open override var canBecomeFirstResponder: Bool { isEnabled && isUserInteractionEnabled }
     @discardableResult open override func becomeFirstResponder() -> Bool {
         if isFirstResponder { return true }
@@ -519,6 +536,14 @@ extension UITextFieldDelegate {
         inputDelegate?.textDidChange(self)
         setNeedsLayout()
         changedByHand()
+    }
+    func carry(_ r: NSRange, to i: Int) {
+        let some = (words as NSString).substring(with: r), at = i > r.location ? i - r.length : i
+        inputDelegate?.textWillChange(self)
+        words = ((words as NSString).replacingCharacters(in: r, with: "") as NSString).replacingCharacters(in: NSRange(location: at, length: 0), with: some)
+        inputDelegate?.textDidChange(self)
+        moves(to: NSRange(location: at + r.length, length: 0))
+        setNeedsLayout()
     }
     open var hasText: Bool { !words.isEmpty }
     open func insertText(_ s: String) {

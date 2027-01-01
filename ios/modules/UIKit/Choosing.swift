@@ -15,6 +15,11 @@ import Foundation
     func edge(_ i: Int) -> CGRect
     func parts(_ r: NSRange) -> [CGRect]
     func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat)
+    /// Chooses without a word to the app, which is told later, by `tells`.
+    func moves(to r: NSRange)
+    /// Puts some of its words at another place, also without a word to the app.
+    func carry(_ r: NSRange, to i: Int)
+    func tells(change: Bool)
     /// The app's say in the menu.
     func menu(_ usual: [UIMenuElement]) -> UIMenu?
 }
@@ -199,12 +204,12 @@ final class ChoiceEnds: UIView {
     }
     private var grip: Grip?
     /// The end that stays, and how far the finger is from the one that it took.
-    private struct Grip { let stays: Int, by: CGPoint; var moves = false }
+    private struct Grip { let stays: Int, by: CGPoint, was: NSRange; var moves = false }
     var isHeld: Bool { grip != nil }
     private func near(_ p: CGPoint, _ most: CGFloat = 22) -> Grip? {
         let (a, b) = lines, all = [(true, a.map { CGPoint(x: $0.midX, y: $0.minY - Self.off) }, a), (false, b.map { CGPoint(x: $0.midX, y: $0.maxY + Self.off) }, b)]
         let best = all.compactMap { one in one.1.map { (first: one.0, far: hypot($0.x - p.x, $0.y - p.y), line: one.2!) } }.filter { $0.far <= most }.min { $0.far < $1.far }
-        return best.map { Grip(stays: $0.first ? NSMaxRange(own.chosen) : own.chosen.location, by: CGPoint(x: $0.line.midX - p.x, y: $0.line.midY - p.y)) }
+        return best.map { Grip(stays: $0.first ? NSMaxRange(own.chosen) : own.chosen.location, by: CGPoint(x: $0.line.midX - p.x, y: $0.line.midY - p.y), was: own.chosen) }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { near(p) == nil ? nil : self }
     /// A finger that holds on to what is chosen has an end that is near it.
@@ -215,11 +220,19 @@ final class ChoiceEnds: UIView {
         if !grip.moves { self.grip!.moves = true; by.close() }
         let to = own.convert(CGPoint(x: p.x + grip.by.x, y: p.y + grip.by.y), from: self), i = (own.closestPosition(to: to) as? Place)?.at ?? 0
         // It may pass the other end, which is the first one then, and for a moment nothing is chosen.
-        own.chosen = NSRange(location: min(i, grip.stays), length: abs(i - grip.stays))
+        own.moves(to: NSRange(location: min(i, grip.stays), length: abs(i - grip.stays)))
         by.look(at: own.edge(i), own.convert(p, from: self))
         setNeedsDisplay()
     }
-    func lets(opens: Bool = true) { if let g = grip { grip = nil; by.look(at: nil); if opens, g.moves { by.open() }; by.shows() } }
+    /// The app hears of what is chosen once the finger has let go.
+    func lets(opens: Bool = true) {
+        guard let g = grip else { return }
+        grip = nil
+        by.look(at: nil)
+        if own.chosen != g.was { own.tells(change: false) }
+        if opens, g.moves { by.open() }
+        by.shows()
+    }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let p = t.first?.location(in: self) { grip = near(p) } }
     override func touchesMoved(_ t: Set<UITouch>, with event: UIEvent?) { if let p = t.first?.location(in: self) { goes(p) } }
     override func touchesEnded(_ t: Set<UITouch>, with event: UIEvent?) { lets() }

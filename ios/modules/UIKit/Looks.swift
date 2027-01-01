@@ -171,6 +171,15 @@ import CoreGraphics
         let dark = v.traitCollection.userInterfaceStyle == .dark
         return isBlue(v) ? CGColor(srgbRed: 0, green: 0.345, blue: 0.69, alpha: dark ? 0.33 : 0.2) : ink(v.tintColor, v.traitCollection, dark ? 0.33 : 0.2)
     }
+    /// The plate under words that are carried away: the ground of their text, or if it has none a paler or darker shade of what shows that they are chosen.
+    static func plate(_ v: UIView) -> CGColor {
+        let t = v.traitCollection, dark = t.userInterfaceStyle == .dark
+        if let own = v.backgroundColor.map({ ink($0, t) }), own.alpha > 0 { return own }
+        if isBlue(v) { return dark ? CGColor(srgbRed: 11 / 255, green: 41 / 255, blue: 76 / 255, alpha: 1) : CGColor(srgbRed: 179 / 255, green: 200 / 255, blue: 223 / 255, alpha: 1) }
+        let c = ink(v.tintColor.resolvedColor(with: t), t), k: CGFloat = dark ? 0.33 : 0.3, all = c.components ?? [0, 0, 0, 1], rest: CGFloat = dark ? 0 : 1 - k
+        func part(_ i: Int) -> CGFloat { all[all.count > 2 ? i : 0] * k + rest }
+        return CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1)
+    }
     static func handleInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(srgbRed: 20 / 255, green: 111 / 255, blue: 225 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
     private static func isBlue(_ v: UIView) -> Bool { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor }
     /// The line where the next letter goes, in a view.
