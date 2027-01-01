@@ -134,7 +134,9 @@ public struct CSetting {
     public static func define(_ name: String, to value: String? = nil, _ c: BuildSettingCondition? = nil) -> CSetting { CSetting(one: Setting(kind: "define", words: [name] + (value.map { [$0] } ?? []), condition: c)) }
     public static func unsafeFlags(_ flags: [String], _ c: BuildSettingCondition? = nil) -> CSetting { CSetting(one: Setting(kind: "flags", words: flags, condition: c)) }
     public static func enableWarning(_ name: String, _ c: BuildSettingCondition? = nil) -> CSetting { CSetting(one: Setting(kind: "warning", words: [name], condition: c)) }
-    public static func disableWarning(_ name: String, _ c: BuildSettingCondition? = nil) -> CSetting { CSetting(one: Setting(kind: "warning", words: [name], condition: c)) }
+    public static func disableWarning(_ name: String, _ c: BuildSettingCondition? = nil) -> CSetting { enableWarning(name, c) }
+    public static func treatWarning(_ name: String, as level: SwiftSetting.WarningTreatment, _ c: BuildSettingCondition? = nil) -> CSetting { enableWarning(name, c) }
+    public static func treatAllWarnings(as level: SwiftSetting.WarningTreatment, _ c: BuildSettingCondition? = nil) -> CSetting { enableWarning("all", c) }
 }
 public struct CXXSetting {
     let one: Setting
@@ -142,6 +144,10 @@ public struct CXXSetting {
     public static func headerSearchPath(_ path: String, _ c: BuildSettingCondition? = nil) -> CXXSetting { CXXSetting(one: Setting(kind: "headers", words: [path], condition: c)) }
     public static func define(_ name: String, to value: String? = nil, _ c: BuildSettingCondition? = nil) -> CXXSetting { CXXSetting(one: Setting(kind: "define", words: [name] + (value.map { [$0] } ?? []), condition: c)) }
     public static func unsafeFlags(_ flags: [String], _ c: BuildSettingCondition? = nil) -> CXXSetting { CXXSetting(one: Setting(kind: "flags", words: flags, condition: c)) }
+    public static func enableWarning(_ name: String, _ c: BuildSettingCondition? = nil) -> CXXSetting { CXXSetting(one: Setting(kind: "warning", words: [name], condition: c)) }
+    public static func disableWarning(_ name: String, _ c: BuildSettingCondition? = nil) -> CXXSetting { enableWarning(name, c) }
+    public static func treatWarning(_ name: String, as level: SwiftSetting.WarningTreatment, _ c: BuildSettingCondition? = nil) -> CXXSetting { enableWarning(name, c) }
+    public static func treatAllWarnings(as level: SwiftSetting.WarningTreatment, _ c: BuildSettingCondition? = nil) -> CXXSetting { enableWarning("all", c) }
 }
 public struct SwiftSetting {
     let one: Setting

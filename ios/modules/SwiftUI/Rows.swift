@@ -25,6 +25,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) var edits = false
     override var opens: Bool { true }
     override var holds: Bool { true }
+    override var hosts: Bool { true }
     private var byNode: [ObjectIdentifier: RowBox]?
     /// The row that a view is in: as long as any of that shows, all in it is there.
     func row(of n: Node) -> RowBox? {

@@ -432,6 +432,8 @@ fn (e: Easel).paint_of(
             spread: gfx::Spread.Pad,
             premultiplied: true,
             matrix: matrix,
+            before: (flags & 1) != 0,
+            after: (flags & 2) != 0,
         },
     )
     var paint: gfx::Paint = gfx::Paint.shaded(shader, opacity)

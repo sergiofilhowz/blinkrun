@@ -146,6 +146,84 @@ public func CFStringTokenizerSetString(_ t: CFStringTokenizer!, _ s: CFString!, 
 public func CFStringTokenizerGetCurrentTokenRange(_ t: CFStringTokenizer!) -> CFRange { t.tokens.indices.contains(t.at) ? CFRangeMake(t.tokens[t.at].lowerBound, t.tokens[t.at].count) : CFRangeMake(kCFNotFound, 0) }
 public func CFStringTokenizerCopyCurrentTokenAttribute(_ t: CFStringTokenizer!, _ what: CFOptionFlags) -> CFTypeRef! { unready("what a CFStringTokenizer says of a word besides where it is") }
 
+public typealias CFStringEncoding = UInt32
+public enum CFStringBuiltInEncodings: CFStringEncoding, Sendable {
+    case macRoman = 0, windowsLatin1 = 0x500, isoLatin1 = 0x201, nextStepLatin = 0xB01, ASCII = 0x600, unicode = 0x100, UTF8 = 0x8000100, nonLossyASCII = 0xBFF
+    case UTF16BE = 0x10000100, UTF16LE = 0x14000100, UTF32 = 0xC000100, UTF32BE = 0x18000100, UTF32LE = 0x1C000100
+    public static var UTF16: CFStringBuiltInEncodings { .unicode }
+}
+
+// ---- the parts of a URL, as bytes ----
+
+public enum CFURLComponentType: CFIndex, Sendable {
+    case scheme = 1, netLocation, path, resourceSpecifier, user, password, userInfo, host, port, parameterString, query, fragment
+}
+public func CFURLGetString(_ url: CFURL) -> CFString! { url.relativeString as CFString }
+public func CFURLGetBaseURL(_ url: CFURL) -> CFURL! { url.baseURL.map { $0 as CFURL } }
+public func CFURLCopyAbsoluteURL(_ url: CFURL) -> CFURL! { url.absoluteURL.map { $0 as CFURL } }
+public func CFURLGetBytes(_ url: CFURL, _ buffer: UnsafeMutablePointer<UInt8>!, _ bufferLength: CFIndex) -> CFIndex {
+    let all = Array(url.relativeString.utf8)
+    guard let buffer else { return all.count }
+    if all.count > bufferLength { return -1 }
+    buffer.update(from: all, count: all.count)
+    return all.count
+}
+public func CFURLCreateAbsoluteURLWithBytes(_ allocator: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex, _ encoding: CFStringEncoding, _ baseURL: CFURL!, _ useCompatibilityMode: Bool) -> CFURL! {
+    guard encoding == CFStringBuiltInEncodings.ASCII.rawValue || encoding == CFStringBuiltInEncodings.UTF8.rawValue else { unready("a URL of bytes in the encoding \(encoding)") }
+    guard let text = String(validating: UnsafeBufferPointer(start: bytes, count: length), as: UTF8.self) else { return nil }
+    return URL(string: text, relativeTo: baseURL.map { $0 as URL })?.absoluteURL as CFURL?
+}
+// Who calls a function of C gives it bytes of no type too.
+@_disfavoredOverload public func CFURLCreateAbsoluteURLWithBytes(_ allocator: CFAllocator!, _ bytes: UnsafeRawPointer?, _ length: CFIndex, _ encoding: CFStringEncoding, _ baseURL: CFURL!, _ useCompatibilityMode: Bool) -> CFURL! {
+    CFURLCreateAbsoluteURLWithBytes(allocator, bytes?.assumingMemoryBound(to: UInt8.self), length, encoding, baseURL, useCompatibilityMode)
+}
+/// Where a part is, and with what separates it from the others: where that would be if there is none. What has no `/` after its scheme has but that and the rest.
+public func CFURLGetByteRangeForComponent(_ url: CFURL, _ component: CFURLComponentType, _ rangeIncludingSeparators: UnsafeMutablePointer<CFRange>!) -> CFRange {
+    let all = Array(url.relativeString.utf8), end = all.count
+    func first(of these: String, from: Int, to: Int) -> Int? { all[from..<to].firstIndex { these.utf8.contains($0) } }
+    func tell(_ part: Range<Int>?, _ whole: Range<Int>?) -> CFRange {
+        rangeIncludingSeparators?.pointee = whole.map { CFRange(location: $0.lowerBound, length: $0.count) } ?? CFRange(location: kCFNotFound, length: 0)
+        return part.map { CFRange(location: $0.lowerBound, length: $0.count) } ?? CFRange(location: kCFNotFound, length: 0)
+    }
+    var scheme = 0
+    if let at = first(of: ":/?#", from: 0, to: end), at > 0, all[at] == UInt8(ascii: ":") { scheme = at }
+    let after = scheme > 0 ? scheme + 1 : 0
+    if scheme > 0, after == end || all[after] != UInt8(ascii: "/") {
+        switch component {
+        case .scheme: return tell(0..<scheme, 0..<after)
+        case .resourceSpecifier: return after == end ? tell(nil, end..<end) : tell(after..<end, scheme..<end)
+        default: return tell(nil, nil)
+        }
+    }
+    let hasNet = all[after...].starts(with: "//".utf8), net = hasNet ? after + 2 : after
+    let path = hasNet ? first(of: "/?#", from: net, to: end) ?? end : net
+    let query = first(of: "?#", from: path, to: end) ?? end
+    let fragment = first(of: "#", from: query, to: end) ?? end
+    let info = all[net..<path].lastIndex(of: UInt8(ascii: "@")), host = info.map { $0 + 1 } ?? net
+    let user = info.map { first(of: ":", from: net, to: $0) ?? $0 } ?? net
+    var port = path
+    if let at = all[host..<path].lastIndex(of: UInt8(ascii: ":")), all[at..<path].firstIndex(of: UInt8(ascii: "]")) == nil { port = at }
+    switch component {
+    case .scheme: return scheme > 0 ? tell(0..<scheme, 0..<net) : tell(nil, 0..<0)
+    case .netLocation: return path > net ? tell(net..<path, scheme..<path) : tell(nil, net..<net)
+    case .path:
+        if path == net, path == query { return tell(nil, path..<path) }
+        return tell(path..<query, (path > net ? path : scheme)..<(query < end ? query + 1 : query))
+    case .resourceSpecifier: return query < end ? tell(query + 1..<end, query..<end) : tell(nil, end..<end)
+    case .user: return info != nil ? tell(net..<user, scheme..<user + 1) : tell(nil, net..<net)
+    case .password:
+        guard let info, user < info else { return tell(nil, user..<user) }
+        return tell(user + 1..<info, user..<info + 1)
+    case .userInfo: return info.map { tell(net..<$0, scheme..<$0 + 1) } ?? tell(nil, net..<net)
+    case .host: return path > net ? tell(host..<port, (info ?? scheme)..<(port < path ? port + 1 : port)) : tell(nil, net..<net)
+    case .port: return port < path ? tell(port + 1..<path, port..<path) : tell(nil, path..<path)
+    case .parameterString: return tell(nil, nil)
+    case .query:
+        guard query < end, all[query] == UInt8(ascii: "?") else { return tell(nil, query..<query) }
+        return tell(query + 1..<fragment, query..<(fragment < end ? fragment + 1 : fragment))
+    case .fragment: return fragment < end ? tell(fragment + 1..<end, fragment..<end) : tell(nil, end..<end)
+    }
+}
 // MARK: Notifications
 
 

@@ -73,6 +73,19 @@ public enum FontShelf {
             return nil
         }
     }
+    /// One that an app opened by itself: it answers to its names like the others.
+    static func add(_ f: FontFile) -> CTFontManagerError? {
+        lock.withLock {
+            if files[f.postScript] != nil { return .alreadyRegistered }
+            for name in [f.postScript, f.full, f.family] where files[name] == nil { files[name] = f }
+            return nil
+        }
+    }
+    static func remove(_ f: FontFile) -> Bool { lock.withLock { let all = files.filter { $0.value === f || $0.key == f.postScript }; for k in all.keys { files[k] = nil }; return !all.isEmpty } }
+    /// Those that nobody registered: only who has the font itself finds them.
+    nonisolated(unsafe) private static var loose: [String: FontFile] = [:]
+    static func hold(_ f: FontFile) { lock.withLock { if files[f.postScript] !== f { loose[f.postScript] = f } } }
+    static func held(_ name: String) -> FontFile? { lock.withLock { files[name] ?? loose[name] } }
     static func remove(_ url: URL) { lock.withLock { _ = urls.remove(url.standardizedFileURL) } }
     public static func named(_ name: String) -> FontFile? { lock.withLock { files[name] } }
     public static var families: [String] { lock.withLock { Set(files.values.map(\.family)).sorted() } }
@@ -368,7 +381,7 @@ public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendab
     public init?(coder: NSCoder) { unready("decoding a font") }
     public var name: String? { attributes[kCTFontNameAttribute] as? String }
     public var family: String? { attributes[kCTFontFamilyNameAttribute] as? String }
-    public var file: FontFile? { name.flatMap(FontShelf.named) ?? family.flatMap(FontShelf.named) }
+    public var file: FontFile? { name.flatMap(FontShelf.held) ?? family.flatMap(FontShelf.named) }
     /// A name that nothing has is Helvetica's; those of the system's font begin with a dot.
     public var face: Face? {
         guard file == nil else { return nil }

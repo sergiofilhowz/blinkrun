@@ -101,9 +101,10 @@ extension String {
             public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == String { add("%@", .words(format.format(v))) }
         }
         /// With `marks` the words go on to be read as Markdown, in which those of values have no part.
-        /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none.
-        func said(_ bundle: Bundle?, _ table: String?, _ value: String?, key other: String? = nil, _ l: Locale = .current, marks: Bool = false) -> String {
-            let found = (bundle ?? .main).wording(other ?? key, table)
+        /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none. `spoken`: in the language of
+        /// the locale, as a resource is, and not only with its numbers.
+        func said(_ bundle: Bundle?, _ table: String?, _ value: String?, key other: String? = nil, _ l: Locale = .current, spoken: Bool = false, marks: Bool = false) -> String {
+            let found = (bundle ?? .main).wording(other ?? key, table, spoken ? l : nil)
             if found == nil, plain { return key }
             return (found ?? Wording(format: key, forms: [:])).parts(values.map(\.held), l).map { switch $0 {
             case .own(let s): s
@@ -124,5 +125,5 @@ extension AttributedString {
     public struct FormattingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let applyReplacementIndexAttribute = Self(rawValue: 1) }
     public init(localized v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(words: v.said(bundle, table, nil, locale ?? .current, marks: true), options) }
     public init(localized k: StaticString, defaultValue v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(words: v.said(bundle, table, nil, key: "\(k)", locale ?? .current, marks: true), options) }
-    public init(localized r: LocalizedStringResource) { self.init(words: r.defaultValue.said(r.home, r.table, nil, key: r.key, r.locale, marks: true), []) }
+    public init(localized r: LocalizedStringResource) { self.init(words: r.defaultValue.said(r.home, r.table, nil, key: r.key, r.locale, spoken: true, marks: true), []) }
 }

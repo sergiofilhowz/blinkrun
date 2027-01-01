@@ -576,7 +576,7 @@ struct PlistOld {
 }
 
 open class PropertyListSerialization: NSObject {
-    public enum PropertyListFormat: UInt, Sendable { case openStep = 1, xml = 100, binary = 200 }
+    @_foreign("NSPropertyListFormat") public enum PropertyListFormat: UInt, Sendable { case openStep = 1, xml = 100, binary = 200 }
     public struct MutabilityOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }

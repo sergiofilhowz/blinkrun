@@ -1,0 +1,18 @@
+NSExceptionName(_rawValue: NSGenericException) NSGenericException Optional("Oops!") Optional([AnyHashable("a"): 1]) Oops! Oops!
+NSRangeException Mine
+(null)
+NSGenericException NSRangeException NSInvalidArgumentException NSInternalInconsistencyException NSMallocException NSObjectInaccessibleException NSObjectNotAvailableException NSDestinationInvalidException NSPortTimeoutException NSInvalidSendPortException NSInvalidReceivePortException NSPortSendException NSPortReceiveException NSOldStyleException NSDecimalNumberExactnessException NSDecimalNumberOverflowException NSDecimalNumberUnderflowException NSDecimalNumberDivideByZeroException NSFileHandleOperationException NSParseErrorException NSUnknownKeyException NSCharacterConversionException NSArchiverArchiveInconsistency true 0
+search Optional("a b") search=a b true
+42.0 kg 42.0 kg true false
+42000.0 g 43.0 kg 40.0 kg
+3.0 true
+gregorian GMT 2 1 2 iso8601 roc
+Optional(2026) Optional(5) Optional(9) Optional(6) Optional(7) nil
+13 Optional(2026-05-09 06:00:00 +0000) 2026-05-09 00:00:00 +0000 false 0
+Optional(2026-07-09 06:13:20 +0000) Optional(2026-05-12 06:13:20 +0000) day: 1 hour: 3 
+{1, 31} January Sunday AM false true
+Optional(2026-05-09 03:04:05 +0000) true Calendar Calendar
+[3] 2
+Optional("a.b") Optional("x") true
+5.0 5.0
+exit 0

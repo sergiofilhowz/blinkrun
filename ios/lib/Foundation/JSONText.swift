@@ -7,6 +7,8 @@ struct JSONFault: Error {
         guard let at else { return NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSDebugDescriptionErrorKey: text]) }
         var line = 1, start = 0
         for i in 0..<min(at, bytes.count) where bytes[i] == 10 || bytes[i] == 13 && !(i + 1 < bytes.count && bytes[i + 1] == 10) { line += 1; start = i + 1 }
+        // JSONDecoder counts a line that ends right there.
+        if !old, at < bytes.count, bytes[at] == 10 { line += 1; start = at + 1 }
         return NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSDebugDescriptionErrorKey: "\(text) around line \(line), column \(at - start + (old ? 0 : 1)).", "NSJSONSerializationErrorIndex": at])
     }
 }
@@ -15,19 +17,33 @@ struct JSONFault: Error {
 /// For an array or an object the length is how many are in it, the second is where what follows it is, and what is in it comes next.
 final class JSONText {
     static let null = 0, no = 1, yes = 2, text = 3, escaped = 4, whole = 5, real = 6, list = 7, object = 8
-    let bytes: [UInt8]
+    private(set) var bytes: [UInt8]
+    /// Of JSON5, by the place in the table: where numbers stand that are kept in other words, and what is wrong with those that are none
+    private(set) var written: [Int: Range<Int>] = [:], wrong: [Int: JSONFault] = [:]
     private(set) var table: [Int] = []
 
-    init(_ data: Data, old: Bool, fragments: Bool = true) throws {
+    init(_ data: Data, old: Bool, fragments: Bool = true, five: Bool = false, top: Bool = false) throws {
         bytes = try JSONText.utf8(data)
         var made: [Int] = []
         // As much as most need; what is mostly one long text needs next to nothing.
         made.reserveCapacity(min(bytes.count / 4, 1 << 16) + 4)
+        var more: [UInt8] = []
         try bytes.withUnsafeBufferPointer { b in
-            var r = JSONScan(b: b, n: b.count, old: old)
-            if b.count >= 3, b[0] == 0xef, b[1] == 0xbb, b[2] == 0xbf { r.i = 3 }
-            do { try r.all(&made, fragments) } catch let fault as JSONFault { throw fault.error(b) }
+            let first = b.count >= 3 && b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf ? 3 : 0
+            do {
+                if five {
+                    var r = JSON5Scan(b: b, n: b.count, old: old)
+                    r.i = first
+                    try r.all(&made, fragments, top)
+                    (more, written, wrong) = (r.more, r.written, r.wrong)
+                } else {
+                    var r = JSONScan(b: b, n: b.count, old: old)
+                    r.i = first
+                    try r.all(&made, fragments, top)
+                }
+            } catch let fault as JSONFault { throw fault.error(b) }
         }
+        bytes += more
         table = made
     }
     /// JSON may come in UTF-16 or UTF-32; its first bytes tell, as at least one of them is ASCII.
@@ -57,6 +73,16 @@ final class JSONText {
         }
     }
     func digits(_ i: Int) -> String { String(decoding: bytes[range(i)], as: UTF8.self) }
+    /// Infinity or NaN, which only JSON5 has
+    func odd(_ i: Int) -> Double? {
+        guard kind(i) == JSONText.real else { return nil }
+        let b = bytes[range(i)], minus = b.first == 45
+        switch minus ? b.dropFirst().first : b.first {
+        case 105: return minus ? -.infinity : .infinity
+        case 110: return .nan
+        default: return nil
+        }
+    }
     /// Whether a string is this one, without making it.
     func isSaid(_ i: Int, _ name: String) -> Bool {
         guard kind(i) == JSONText.text else { return (try? string(i)) == name }
@@ -68,10 +94,10 @@ final class JSONText {
     /// nil when it isn't a whole number that fits.
     func int(_ i: Int) -> Int64? {
         let r = range(i)
-        guard kind(i) == JSONText.whole, r.count <= 19 else { return nil }
+        let minus = bytes[r.lowerBound] == 45
+        guard kind(i) == JSONText.whole, r.count <= (minus ? 20 : 19) else { return nil }
         return bytes.withUnsafeBufferPointer { b in
             var at = r.lowerBound, v: UInt64 = 0
-            let minus = b[at] == 45
             if minus { at += 1 }
             while at < r.upperBound { v = v &* 10 &+ UInt64(b[at] &- 48); at += 1 }
             if minus { return v <= 1 << 63 ? Int64(bitPattern: 0 &- v) : nil }
@@ -80,6 +106,7 @@ final class JSONText {
     }
     func double(_ i: Int) -> Double? {
         let r = range(i)
+        if bytes[r.upperBound - 1] > 57 { return odd(i) }
         // Up to 15 digits and a power of ten up to 22 are both exact in a Double, and so one operation on them rounds right.
         let quick: Double? = bytes.withUnsafeBufferPointer { b in
             var at = r.lowerBound, v = 0, digits = 0, power = 0, point = false
@@ -110,18 +137,38 @@ final class JSONText {
     static let tens: [Double] = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22]
 }
 
-@_mayTurn struct JSONScan {
+protocol JSONWords {
+    var b: UnsafeBufferPointer<UInt8> { get }
+    var n: Int { get }
+    var old: Bool { get }
+    var i: Int { get set }
+}
+extension JSONWords {
+    func fault(_ new: String, _ at: Int?) -> JSONFault { JSONFault(text: new, at: at, old: old) }
+    /// What one reader calls so, the other calls otherwise and has it elsewhere.
+    func fault(_ oldText: String, _ oldAt: Int, _ new: String, _ at: Int?) -> JSONFault { old ? JSONFault(text: oldText, at: oldAt, old: true) : JSONFault(text: new, at: at) }
+    func odd(_ at: Int, _ place: String = "") -> String { "Unexpected character '\(Character(UnicodeScalar(b[at])))'\(place)" }
+
+    mutating func word(_ w: StaticString, _ kind: Int, _ t: inout [Int]) throws {
+        for k in 0..<w.utf8CodeUnitCount {
+            guard i + k < n else { throw fault("Unexpected end of file during JSON parse.", i, "Unexpected end of file", nil) }
+            if b[i + k] != w.utf8Start[k] { throw fault("Something looked like a '\(w)' but wasn't", i, odd(i + k, " in expected \(kind == JSONText.null ? "null" : "boolean") value"), i + k) }
+        }
+        i += w.utf8CodeUnitCount
+        t.append(kind)
+    }
+}
+@_mayTurn struct JSONScan: JSONWords {
     let b: UnsafeBufferPointer<UInt8>, n: Int, old: Bool
     var i = 0, depth = 0
 
-    private func fault(_ new: String, _ at: Int?) -> JSONFault { JSONFault(text: new, at: at, old: old) }
-    /// What one reader calls so, the other calls otherwise and has it elsewhere.
-    private func fault(_ oldText: String, _ oldAt: Int, _ new: String, _ at: Int?) -> JSONFault { old ? JSONFault(text: oldText, at: oldAt, old: true) : JSONFault(text: new, at: at) }
-    private func odd(_ at: Int, _ place: String = "") -> String { "Unexpected character '\(Character(UnicodeScalar(b[at])))'\(place)" }
-
     private mutating func space() { while i < n, b[i] == 32 || b[i] == 10 || b[i] == 13 || b[i] == 9 { i += 1 } }
 
-    mutating func all(_ t: inout [Int], _ fragments: Bool) throws {
+    mutating func all(_ t: inout [Int], _ fragments: Bool, _ top: Bool) throws {
+        if top {
+            space()
+            if i == n || b[i] != 123 { return try object(&t, bare: true) }
+        }
         if n == 0 { throw fault(old ? "Unable to parse empty data." : "Unexpected end of file", nil) }
         space()
         if i == n { throw fault("JSON text did not have any content", n, "Unexpected end of file", nil) }
@@ -144,14 +191,6 @@ final class JSONText {
         default: throw fault("Invalid value", i, b[i] < 128 ? odd(i) : odd(i), i)
         }
     }
-    private mutating func word(_ w: StaticString, _ kind: Int, _ t: inout [Int]) throws {
-        for k in 0..<w.utf8CodeUnitCount {
-            guard i + k < n else { throw fault("Unexpected end of file during JSON parse.", i, "Unexpected end of file", nil) }
-            if b[i + k] != w.utf8Start[k] { throw fault("Something looked like a '\(w)' but wasn't", i, odd(i + k, " in expected \(kind == JSONText.null ? "null" : "boolean") value"), i + k) }
-        }
-        i += w.utf8CodeUnitCount
-        t.append(kind)
-    }
     private mutating func list(_ t: inout [Int]) throws {
         let head = t.count, from = i
         try deeper(from)
@@ -173,16 +212,17 @@ final class JSONText {
         i += 1; depth -= 1
         t[head] = JSONText.list | count << 4; t[head + 1] = t.count
     }
-    private mutating func object(_ t: inout [Int]) throws {
+    /// `bare`: an object without its braces, up to the end of the text
+    private mutating func object(_ t: inout [Int], bare: Bool = false) throws {
         let head = t.count
         try deeper(i)
         t.append(JSONText.object); t.append(0)
-        i += 1
+        if !bare { i += 1 }
         var count = 0
         space()
-        if i == n { throw fault("Unexpected end of file during JSON parse.", n - 1, "Unexpected end of file", nil) }
-        while b[i] != 125 {
-            guard b[i] == 34 else { throw fault("No string key for value in object", i, odd(i, " in object"), i) }
+        if i == n, !bare { throw fault("Unexpected end of file during JSON parse.", n - 1, "Unexpected end of file", nil) }
+        while bare ? i < n : b[i] != 125 {
+            guard b[i] == 34 else { throw bare && count == 0 ? fault("No string key for value in object", i, odd(i), i + 1) : fault("No string key for value in object", i, odd(i, " in object"), i) }
             try string(&t)
             space()
             guard i < n else { throw fault("Unexpected end of file", n, "Unexpected end of file", nil) }
@@ -191,13 +231,15 @@ final class JSONText {
             try value(&t)
             count += 1
             space()
+            if i == n, bare { break }
             guard i < n else { throw fault("Unexpected end of file", n, "Unexpected end of file", nil) }
             if b[i] == 44 {
                 i += 1; space()
-                guard i < n else { throw fault("Unexpected end of file during JSON parse.", n - 1, "Unexpected end of file", nil) }
-            } else if b[i] != 125 { throw fault("Badly formed object", i, odd(i, " in object"), i) }
+                guard i < n || bare else { throw fault("Unexpected end of file during JSON parse.", n - 1, "Unexpected end of file", nil) }
+            } else if bare || b[i] != 125 { throw fault("Badly formed object", i, odd(i, b[i] == 125 ? "" : " in object"), i) }
         }
-        i += 1; depth -= 1
+        if !bare { i += 1 }
+        depth -= 1
         t[head] = JSONText.object | count << 4; t[head + 1] = t.count
     }
     private mutating func deeper(_ at: Int) throws { depth += 1; if depth > 512 { throw fault("Too many nested arrays or dictionaries", at) } }
@@ -213,7 +255,7 @@ final class JSONText {
             let c = b[i]
             if c == 34 { break }
             if c == 92 { plain = false; i += 2; continue }
-            if c < 32 { throw fault("Unescaped control character", i, "Unescaped control character '0x\(c < 16 ? "0" : "")\(String(c, radix: 16))'", i) }
+            if c < 32 { throw fault("Unescaped control character", i, "Unescaped control character '0x\(String(c, radix: 16))'", i) }
             if c >= 128 { ascii = false }
             i += 1
         }
@@ -394,8 +436,8 @@ struct JSONOutput {
     }
 
     open class func jsonObject(with data: Data, options: ReadingOptions = []) throws -> Any {
-        if !options.isDisjoint(with: [.json5Allowed, .topLevelDictionaryAssumed]) { unready("JSON5") }
-        let text = try JSONText(data, old: true, fragments: options.contains(.fragmentsAllowed))
+        if options.isSuperset(of: [.fragmentsAllowed, .topLevelDictionaryAssumed]) { fatalError("NSJSONReadingAssumeTopLevelDictionary and NSJSONReadingAllowFragments cannot be set at the same time") }
+        let text = try JSONText(data, old: true, fragments: options.contains(.fragmentsAllowed), five: options.contains(.json5Allowed), top: options.contains(.topLevelDictionaryAssumed))
         return try value(text, 0, options.contains(.mutableContainers))
     }
     private static func value(_ t: JSONText, _ i: Int, _ open: Bool) throws -> Any {
@@ -425,6 +467,7 @@ struct JSONOutput {
     }
     private static func number(_ t: JSONText, _ i: Int) throws -> NSNumber {
         if let v = t.int(i) { return NSNumber(value: v) }
+        if let v = t.odd(i) { return NSNumber(value: v) }
         let said = t.digits(i)
         if t.kind(i) == JSONText.whole, let v = UInt64(said) { return NSNumber(value: v) }
         // More digits than a Double keeps stay, as a decimal.

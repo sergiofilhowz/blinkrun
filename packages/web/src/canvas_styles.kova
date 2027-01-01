@@ -28,6 +28,7 @@ pub fn (g: CanvasGradientState).to_gradient() gfx::Gradient {
         spread: gfx::Spread.Pad,
         premultiplied: false,
         matrix: raster::Matrix{ .. },
+        ..
     }
 }
 

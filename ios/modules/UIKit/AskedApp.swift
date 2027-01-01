@@ -132,6 +132,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         case "home": UIApplication.shared.go(away: true)
         case "back": UIApplication.shared.go(away: false)
         case "look": UIScreen.main.style = rest == "dark" ? .dark : .light
+        case "place": _WhereItIs.say(rest)
         case "turn": if let o = UIDeviceOrientation(rawValue: Int(n.first ?? 1)) { Turning.hold(o) }
         case "open": if let u = URL(string: rest) { UIApplication.shared.take(u) }
         default: break

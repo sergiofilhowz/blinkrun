@@ -144,6 +144,8 @@ extension Notes {
 /// Parts of a tree that aren't the one that shows.
 @MainActor protocol Covers: Node {
     func covers(_ n: Node) -> Bool
+    /// It is covered, and still to be seen on its way out.
+    func lingers(_ n: Node) -> Bool
     /// The screen of its own that a view is in.
     func screen(of n: Node) -> Node?
 }
@@ -157,6 +159,7 @@ public struct NavigationPath: Equatable {
     public mutating func append<V: Hashable>(_ v: V) { all.append(AnyHashable(v)) }
     public mutating func removeLast(_ n: Int = 1) { all.removeLast(n) }
 }
+extension Covers { func lingers(_ n: Node) -> Bool { false } }
 /// The values that lead to the screens, wherever the app keeps them.
 struct Way { let get: () -> [AnyHashable], set: ([AnyHashable]) -> Void }
 public struct NavigationStack<Content: View>: Basic {
@@ -242,15 +245,28 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private var heads: [Head] = []
     private lazy var goesBack = DismissAction { [weak self] in self?.back() }
     private var top: Node? { deep > 0 ? over[deep - 1].node : root }
+    /// The screens that are still on their way out: they hear that they went once they are away.
+    private var leaving: [Node] = []
+    private func leaves(_ n: Node, after s: Double, _ done: @escaping () -> Void) {
+        leaving.append(n)
+        Frame.after(s) { [weak self] in
+            guard let self, let i = leaving.firstIndex(where: { $0 === n }) else { return }
+            leaving.remove(at: i)
+            done()
+        }
+    }
     private struct WeakField { weak var field: UIResponder? }
     private var focus: [(screen: WeakNode, field: WeakField)] = []
     override var kids: [Node] { [root].compactMap { $0 } + over.map(\.node) + [back_].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
     override var opens: Bool { true }
+    override var begins: Bool { true }
+    override var hosts: Bool { true }
     func covers(_ n: Node) -> Bool {
         guard let at = n.ups().first(where: { $0.up === self }) else { return false }
         return at !== top && at !== back_
     }
+    func lingers(_ n: Node) -> Bool { !leaving.isEmpty && n.ups().contains { up in leaving.contains { $0 === up } } }
     func screen(of n: Node) -> Node? { n.ups().first { $0.up === self } }
 
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (of(v), env, false); again() }
@@ -321,13 +337,14 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         }
         let begins = root == nil
         root = grown(root, 0, view.content, inner)
-        if begins, let root { host?.begins(root) }
+        if begins, let root { host?.begins(root, .first) }
         var i = 0
         func put(_ id: AnyHashable, _ v: any View, _ env: EnvironmentValues, _ by: Node? = nil) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
             if old == nil { turns(false); drop(to: i); heads.removeLast(max(0, heads.count - i - 1)) }
             let n = grown(old, i + 1, v, env)
             if i < over.count { over[i].node = n } else { over.append((id, n, by.map { WeakNode(node: $0) })) }
+            if old == nil { host?.begins(n, .pushed) }
             i += 1
         }
         func put(_ all: [Step], by: Node?) { for s in all { put(by.map { [AnyHashable(ObjectIdentifier($0)), s.id] as AnyHashable } ?? s.id, s.to ?? s.value.flatMap { destination($0) } ?? Text(""), s.env, by) } }
@@ -342,6 +359,10 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             put(steps, by: nil)
             if over.count > i { turns(true) }
         } else { put(mine, by: nil) }
+        let moves = turned && turn?.isMoving == true && was !== (i > 0 ? over[i - 1].node : root)
+        // The one that is drawn away is gone as the one below it is at rest.
+        if moves, over.count > i, over.last?.node === was, let gone = over.popLast()?.node { leaves(gone, after: 0.49) { gone.end() } }
+        else if moves, let was { leaves(was, after: 0.54) { [weak self] in self?.host?.view.setNeedsLayout() } }
         drop(to: i)
         heads.removeLast(max(0, heads.count - i - 1))
         bar()
@@ -439,7 +460,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         screen = s
         return [s]
     }
-    override func ended() { finger?.leaves(); (view, turn, pull, finger, screen) = (nil, nil, nil, nil, nil); own = []; links = [] }
+    override func ended() { finger?.leaves(); let out = leaving; leaving = []; for n in out { n.end() }; (view, turn, pull, finger, screen) = (nil, nil, nil, nil, nil); own = []; links = [] }
 }
 
 extension EnvironmentValues {
@@ -582,7 +603,7 @@ final class ScreenBox: Box, Drawn {
         // What stands in the middle is one thing among the buttons. A large title that says nothing is there all the same, and its bar has the name of its class.
         let mid = middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(.other, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: mid)], bare = big == nil && title == nil && large && shows && gone < Self.tall - 10
         let blank = bare ? [piece(.staticText, " ", at: seen(CGRect(x: frame.minX + 16, y: r.minY + 57.667, width: 7.333, height: 40.667)))] : []
-        return (own.flatMap { $0.spoken() }, has ? (big?.words ?? title?.words ?? (bare || lies && shows && title == nil ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + Self.tall) : r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + center + said(trail + over) + blank) : nil, said(low + under))
+        return (own.flatMap { $0.spoken() }.dotsLast, has ? (big?.words ?? title?.words ?? (bare || lies && shows && title == nil ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + Self.tall) : r, said(lead) + ((isBig ? big : title)?.spoken() ?? []) + center + said(trail + over) + blank) : nil, said(low + under))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
@@ -609,7 +630,13 @@ final class ScreenBox: Box, Drawn {
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(0, frame.height - top - bottom))
         g2.safe = CGRect(x: g.safe.minX, y: top > 0 ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (top > 0 ? room.minY : g.safe.minY))
         if hasLow, g.own != nil { g2.own = max(room.maxY, end - lower.up - 10) }
-        for one in own { let p = ProposedViewSize(room.size), s = one.size(p); one.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self) }
+        var place = room
+        if let n = own.first?.node, let screen = (node as? any Covers)?.screen(of: n), let (how, step) = screen.host?.step(of: screen, large || lies) {
+            // Counted on a large title, or on nothing yet
+            if step == 1 { place = CGRect(x: room.minX, y: frame.minY + over_ + Self.high + Self.tall, width: room.width, height: max(0, room.maxY - frame.minY - over_ - Self.high - Self.tall)); g2.safe = place }
+            else { place = how == .first ? .zero : g.whole; (g2.whole, g2.safe) = (place, place) }
+        }
+        for one in own { let p = ProposedViewSize(place.size), s = one.size(p); one.put(CGPoint(x: place.midX - s.width / 2, y: place.midY - s.height / 2), p, g2, by: self) }
 
         let y = frame.minY + over_
         func lay(_ p: Piece, _ x: CGFloat, _ y: CGFloat, _ high: CGFloat) {
