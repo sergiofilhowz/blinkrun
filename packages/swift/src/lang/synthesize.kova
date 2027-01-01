@@ -1480,7 +1480,11 @@ fn (w: mut Program)->decode_text(decl: u32) String {
         before = "required "
     }
     out->append("${before}init(from decoder: any Swift.Decoder) throws {\n")
-    out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
+    if keys.len() > 0 || w.decl(decl).kind == Dk.Enum {
+        // What has nothing to read doesn't ask whether there are keys: an empty struct is read from
+        // a number, too.
+        out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
+    }
     if w.decl(decl).kind == Dk.Enum {
         out->append("switch try Swift._onlyKey(c, decoder, Self.self) {\n")
         let cases: List<u32> = w.nominal(decl).cases.clone()
