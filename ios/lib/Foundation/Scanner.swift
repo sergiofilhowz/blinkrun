@@ -104,3 +104,16 @@ open class Scanner: NSObject, @unchecked Sendable {
     }
     open func scanFloat(representation r: NumberRepresentation = .decimal) -> Float? { scanDouble(representation: r).map { Float($0) } }
 }
+
+// The older way: what was read goes where a pointer says, and the answer is whether there was something.
+extension Scanner {
+    private func give<T>(_ x: T?, _ to: UnsafeMutablePointer<T>?) -> Bool { guard let x else { return false }; to?.pointee = x; return true }
+    public func scanInt(_ to: UnsafeMutablePointer<Int>?) -> Bool { give(scanInt(), to) }
+    public func scanInt32(_ to: UnsafeMutablePointer<Int32>?) -> Bool { give(scanInt32(), to) }
+    public func scanInt64(_ to: UnsafeMutablePointer<Int64>?) -> Bool { give(scanInt64(), to) }
+    public func scanUnsignedLongLong(_ to: UnsafeMutablePointer<UInt64>?) -> Bool { give(scanUInt64(), to) }
+    public func scanFloat(_ to: UnsafeMutablePointer<Float>?) -> Bool { give(scanFloat(), to) }
+    public func scanDouble(_ to: UnsafeMutablePointer<Double>?) -> Bool { give(scanDouble(), to) }
+    public func scanHexInt32(_ to: UnsafeMutablePointer<UInt32>?) -> Bool { give(scanUInt64(representation: .hexadecimal).map { UInt32(clamping: $0) }, to) }
+    public func scanHexInt64(_ to: UnsafeMutablePointer<UInt64>?) -> Bool { give(scanUInt64(representation: .hexadecimal), to) }
+}

@@ -32,6 +32,8 @@ public func CGColorSpaceCreateDeviceGray() -> CGColorSpace { CGColorSpace("kCGCo
 public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendable {
     public let colorSpace: CGColorSpace?
     public let components: [CGFloat]?
+    /// The picture that it repeats, when it is one: from its px to the space of what it fills
+    @_spi(Modules) public var tile: (CGImage, CGAffineTransform)?
     public init?(colorSpace: CGColorSpace, components: UnsafePointer<CGFloat>) { (self.colorSpace, self.components) = (colorSpace, Array(UnsafeBufferPointer(start: components, count: colorSpace.numberOfComponents + 1))) }
     init(_ space: CGColorSpace, _ parts: [CGFloat]) { (colorSpace, components) = (space, parts) }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(.rgb, [red, green, blue, alpha]) }

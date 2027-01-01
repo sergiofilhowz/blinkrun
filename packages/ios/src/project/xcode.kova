@@ -212,6 +212,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
         }
     }
     m.names_assets = t.settings.get("ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS") != "NO"
+    m.names_strings = t.settings.is_on("STRING_CATALOG_GENERATE_SYMBOLS")
     let more: String = t.settings.get(
         "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS",
     )
@@ -510,12 +511,38 @@ fn (x: Xcode).needed(id: String, out: mut List<String>) {
     }
 }
 
+// The apps for an iPhone that a project has.
+fn apps_in(file: String, configuration: String, io: std::Io) List<String>!ProjectError {
+    let x: Xcode = try Xcode.open(file, configuration, io)
+    var out = List<String>.new()
+    for id in x.root.texts_at("targets") {
+        let t: Target = try x.target(id, io)
+        if t.kind == APPLICATION && t.is_for_iphone() {
+            out->push(t.name.clone())
+        }
+    }
+    return out
+}
+
 // What a `.xcodeproj` has for an iPhone: one app, by name when there are several, its tests, and
 // what both are made of.
 pub fn read_xcode(
     file: String,
     wanted: String,
     configuration: String,
+    io: std::Io,
+) Plan!ProjectError {
+    let none = List<String>.new()
+    return try read_xcode_with(file, wanted, configuration, none, "", io)
+}
+
+// The same with the packages that lie beside it in a workspace, and its Package.resolved.
+fn read_xcode_with(
+    file: String,
+    wanted: String,
+    configuration: String,
+    beside: []String,
+    pins: String,
     io: std::Io,
 ) Plan!ProjectError {
     let x: Xcode = try Xcode.open(file, configuration, io)
@@ -598,8 +625,14 @@ pub fn read_xcode(
         x.take_products(id, mut plan)
     }
     x.take_packages(mut plan, io)
-    let resolved_file = "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
-    try plan->add_packages(file, "${file}/${resolved_file}", io)
+    for one in beside {
+        plan.packages->push(Package{ folder: one.clone(), address: "", need: Need.Any })
+    }
+    var resolved_file: String = pins.clone()
+    if resolved_file == "" || !is_file(resolved_file, io) {
+        resolved_file = "${file}/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+    }
+    try plan->add_packages(file, resolved_file, io)
     return plan
 }
 

@@ -34,6 +34,14 @@ enum Formatted {
 
     static func text(_ format: String, _ args: [any CVarArg], _ locale: Locale?, _ list: CVaListPointer? = nil) -> String {
         var format = format
+        // Out of a table of rules
+        if !Plurals.rules.isEmpty, let rule = Plurals.rules[format] {
+            let words = list.flatMap { UnsafePointer<UInt64>(bitPattern: $0._address) }
+            format = Plurals.open(format, rule, locale) { k in
+                guard let v = words.map({ Word(bits: $0[k]) as any CVarArg }) ?? (k < args.count ? args[k] : nil) else { return 0 }
+                return (v as? any BinaryFloatingPoint).map { Double($0) } ?? (v as? NSNumber)?.doubleValue ?? Double(whole(v, 8).signed)
+            }
+        }
         return format.withUTF8 { f in
             guard f.contains(37) else { return String(decoding: f, as: UTF8.self) }
             var out: [UInt8] = [], i = 0, next = 0
