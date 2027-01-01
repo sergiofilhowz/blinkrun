@@ -282,6 +282,15 @@ fn (r: mut Reader)->count_lines() {
     }
 }
 
+// The path of the file that it is in, or nothing
+pub fn (r: Reader).path_of(at: u32) []u8 in r {
+    let file: u32 = r.file_of(at)
+    if file == NO_FILE {
+        return ""
+    }
+    return r.files[usize(file)].path
+}
+
 // `path:line:column`
 pub fn (r: Reader).place_of(at: u32) String {
     let file: u32 = r.file_of(at)

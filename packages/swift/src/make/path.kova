@@ -73,7 +73,13 @@ fn (m: Maker).path_class(parts: []Part) u32 {
         }
         if p.found && p.pick.how != lang::HOW_ITEM && p.pick.how != lang::HOW_SELF {
             out = m.w.path_step(p.pick.decl, out)
-            if (m.w.facts[usize(p.node)].flags & lang::FACT_SEALED) != 0 {
+            // What a struct keeps can be written through its path, though who wrote that couldn't:
+            // the path knows where it is, and not who may set it.
+            let d: lang::Decl = m.w.decl(p.pick.decl)
+            if (
+                (m.w.facts[usize(p.node)].flags & lang::FACT_SEALED) != 0
+                && !(d.is_stored() && m.w.decl(m.w.type_around(d.parent)).kind == lang::Dk.Struct)
+            ) {
                 out = lang::W_BIG_KEY_PATH
             }
         }

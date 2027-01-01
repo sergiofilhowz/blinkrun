@@ -81,6 +81,7 @@ class WritableKeyPath<Root, Value>: KeyPath<Root, Value> {
             write(&root, value)
         })
     }
+    override func appending<More>(path: ReferenceWritableKeyPath<Value, More>) -> ReferenceWritableKeyPath<Root, More> { return super.appending(path: path) }
 }
 class ReferenceWritableKeyPath<Root, Value>: WritableKeyPath<Root, Value> {
     let _put: (Root, Value) -> Void

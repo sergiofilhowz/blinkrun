@@ -415,7 +415,21 @@ fn (w: mut Program)->same_params(a: u32, b: u32) bool {
     for i in 0..<x.count {
         let p: u32 = w.params[usize(x.info + i)].type
         let q: u32 = w.params[usize(y.info + i)].type
-        if p != q && !w.types.has(p, HAS_PARAM) && !w.types.has(q, HAS_PARAM) {
+        if p != q && (w.types.has(p, HAS_PARAM) || w.types.has(q, HAS_PARAM)) {
+            // Of those with parameters only what they are of: one that takes a class below the
+            // other's is another one.
+            let one: Ty = w.types.at(p)
+            let two: Ty = w.types.at(q)
+            if one.kind == Kd.Nominal && two.kind == Kd.Nominal && one.a != two.a {
+                if (
+                    w.decl(one.a).kind.is_class()
+                    && w.decl(two.a).kind.is_class()
+                    && w->as_type(q, one.a, w.env) == 0
+                ) {
+                    return false
+                }
+            }
+        } else if p != q {
             // One that takes more stands for it too.
             if w->clear(p) != w->clear(q) && !w->may_go(q, p, w.env) {
                 return false
@@ -3837,7 +3851,11 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.KeyPath => {
-                let rank: u32 = 400 + 580 * c.b
+                // One that doesn't say where it begins is told by what the others are first:
+                // `(\S.n).appending(path: \.count)`.
+                let root: u32 = w->head(c.c)
+                let behind: u32 = u32(w.types.kind(root) == Kd.Var)
+                let rank: u32 = 400 + 580 * c.b + behind
                 if best.rank > rank {
                     best = Step{ kind: Sk.KeyPath, at: u32(i), rank: rank }
                 }

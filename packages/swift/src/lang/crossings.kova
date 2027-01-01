@@ -1195,7 +1195,7 @@ fn (w: mut Program)->says_actor(decl: u32, d: Decl) bool {
 }
 
 // A variable that is kept, rather than worked out
-fn (d: Decl).is_stored() bool {
+pub fn (d: Decl).is_stored() bool {
     return d.kind == Dk.Var && (d.flags & (D_COMPUTED | D_WRAPPED | D_REQUIREMENT)) == 0
 }
 
