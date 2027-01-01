@@ -41,7 +41,8 @@ import CoreGraphics
     /// UIKit makes its own plain ones pale twice.
     static func offItemInk(loud: Bool, dark: Bool) -> CGColor { let c = offInk(loud: loud, dark: dark); return loud ? c : c.copy(alpha: c.alpha * c.alpha)! }
     /// The system's glass with its shadow. A tint takes the place of the glass's own tone. `open`: what lies next to it shows in it too.
-    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, open: Bool = false, dark: Bool) {
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, open: Bool = false, small: CGFloat? = nil, dark: Bool) {
+        if let pool = list.follower as? GlassPool { return pool.add(s, GlassPool.Look(clear: clear, tint: tint, off: off, what: what, open: open, dark: dark), list) }
         if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
         else if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
         var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, share: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), line: 0.31, glow: 0.133, side: 0.3, cap: 0)
@@ -63,7 +64,7 @@ import CoreGraphics
         // What would have a tint, and can't be pressed.
         if off { g.soft = 0; g.tone = dark ? ListTone(0, [0.231, 0.75, 0, 0]) : ListTone(0, [0.53, 0.31, 0, 0]) }
         // The lens is strong in large pieces, and small ones have none.
-        let small = min(s.bounds.width, s.bounds.height)
+        let small = small ?? min(s.bounds.width, s.bounds.height)
         g.bend = (plain ? dark ? -30 : -48 : 54) * max(0, min(1, (small - 52) / 68))
         list.glass(g, in: s)
     }
@@ -232,6 +233,12 @@ import CoreGraphics
         let over: CGFloat = loose ? 28 : 20, free = room - over
         return (own.map { over + (all < free ? $0 * free / all : $0 - (all - free) / n) }, over)
     }
+    /// Under what an app has over them, few tabs are as wide as that.
+    public static func fullTabs(_ n: Int, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
+        guard n > 1 else { return ([CGFloat](repeating: room, count: n), 0) }
+        let w = (room + 8 * CGFloat(n - 1)) / CGFloat(n) + 1.333
+        return ([CGFloat](repeating: w, count: n), (CGFloat(n) * w - room) / CGFloat(n - 1))
+    }
     /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
     public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)
     public static func tab(lying name: String, _ picture: CGFloat?) -> CGFloat {
@@ -293,6 +300,8 @@ import CoreGraphics
             list.stroke(.path(p), .color(color.copy(alpha: color.alpha * [0.27, 0.27, 0.27, 0.417, 0.56, 0.705, 0.85, 0.27][i])!), ListLine(wide, cap: .round))
         }
     }
+    /// What takes so much of every colour
+    static func darker(_ k: CGFloat) -> [CGFloat] { [k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, 1, 0] }
     /// The round well of a colour picker, 28 points wide.
     public static func well(into list: DisplayList, in r: CGRect, _ color: CGColor, _ t: UITraitCollection) {
         let c = CGPoint(x: r.midX, y: r.midY)

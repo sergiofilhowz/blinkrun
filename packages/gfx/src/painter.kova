@@ -137,6 +137,16 @@ pub fn Painter.over(ground: own Surface) Painter {
     }
 }
 
+// Fills paths by how much of each px they cover rather than as Skia does.
+pub fn (p: mut Painter)->set_exact() {
+    p.filler->set_exact()
+}
+
+// Lets the edges of paths fade evenly, as `Filler->set_ramp` says, until it is taken back.
+pub fn (p: mut Painter)->set_ramp(on: bool) {
+    p.filler->set_ramp(on)
+}
+
 // Ends all layers and gives the surface away, leaving the painter on an empty one of the same size.
 pub fn (p: mut Painter)->finish() Surface {
     let empty: Surface = Surface.new(p.target.width, p.target.height)
@@ -688,6 +698,14 @@ pub fn (p: Painter).pixels_in(part: raster::Region) Surface {
         copy_pixels(mut out.pixels[to..<(to + count)], p.target.pixels[from..<(from + count)])
     }
     return out
+}
+
+// The px of the page that there are, whatever layers are open.
+pub fn (p: Painter).page() raster::Region {
+    if p.layers.len() > 0 {
+        return p.layers[0].area
+    }
+    return p.area
 }
 
 // What is to be seen in a part: under the open layer there is what it lies on, and so on down. How

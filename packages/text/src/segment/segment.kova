@@ -1,7 +1,7 @@
 // Where text may be cut: characters as a reader sees them (grapheme clusters), words, sentences and
 // lines, by UAX #29 and UAX #14 as ICU 77 in Chromium 145 has them. Thai, Lao, Khmer and Burmese
-// are not cut into words, and Chinese and Japanese text is cut by script alone: ICU's dictionaries
-// are not here.
+// are cut by ICU's dictionaries; Chinese and Japanese text is cut by script alone, but for the
+// words of an iPhone.
 //
 // Text is UTF-16 units or UTF-8 bytes; the functions take a `Read` for the kind: `units` or
 // `bytes`.

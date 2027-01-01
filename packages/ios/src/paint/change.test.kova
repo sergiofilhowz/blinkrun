@@ -15,10 +15,22 @@ struct Look {
     // Whether there is one more box before all the others
     more: bool,
     fade: f32,
+    // Whether a shape over the lower half is filled with what is blurred below it, flat or turned
+    through: bool,
+    turned: bool,
 }
 
 fn Look.plain() Look {
-    return Look{ shift: 0.0, box: 20.0, below: 10.0, upon: 10.0, more: false, fade: 1.0 }
+    return Look{
+        shift: 0.0,
+        box: 20.0,
+        below: 10.0,
+        upon: 10.0,
+        more: false,
+        fade: 1.0,
+        through: false,
+        turned: false,
+    }
 }
 
 fn (m: mut Maker)->box(x: f32, y: f32, width: f32, height: f32, blue: f32) {
@@ -57,6 +69,38 @@ fn (l: Look).list() List<u8> {
     m->words([1, n(5.0), n(260.0), n(90.0), n(120.0), n(9.0), n(9.0), n(9.0), n(9.0), 0])
     m->end()
     m->box(30.0, 290.0, l.upon, 8.0, 0.6)
+    if l.through {
+        if l.turned {
+            m->op(1, [])
+            m->op(
+                6,
+                [
+                    n(0.0),
+                    n(300.0),
+                    n(100.0),
+                    n(40.0),
+                    n(0.5),
+                    0,
+                    n(20.0),
+                    0,
+                    n(1.0),
+                    0,
+                    0,
+                    0,
+                    n(1.0),
+                    1,
+                ],
+            )
+        }
+        m->begin(8)
+        m->words([0, 0, n(1.0), 5, 1, 0, n(4.0), n(0.0), n(300.0), n(100.0), n(40.0)])
+        m->words([0, n(0.0), n(300.0), n(100.0), n(40.0)])
+        m->end()
+        if l.turned {
+            m->op(2, [])
+            m->op(2, [])
+        }
+    }
     return m.bytes
 }
 
@@ -179,4 +223,20 @@ fn is_near(a: []u32, b: []u32) bool {
         }
     }
     return a.len() == b.len()
+}
+
+test "what shows the ground is painted again when that changes" (io: std::Io) {
+    for turned in [_]bool([false, true]) {
+        var before: Look = Look.plain()
+        before.through = true
+        before.turned = turned
+        var after: Look = before
+        testing::expect(before.rows_after(after, io) == 0)
+        // Another box is far from it, and this one under it.
+        after.box = 30.0
+        testing::expect(before.rows_after(after, io) < 40)
+        after = before
+        after.below = 20.0
+        testing::expect(before.rows_after(after, io) >= 80)
+    }
 }

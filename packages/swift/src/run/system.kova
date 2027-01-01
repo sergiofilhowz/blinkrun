@@ -64,7 +64,8 @@ fn folded(text: String, what: u64) String {
 }
 
 // How two texts are ordered. Not looked at: 1 case, 2 marks, 4 width; 8: digits count as numbers;
-// 16: signs count less than letters. `own` is what `order_of` gave for a language.
+// 16: signs count less than letters; 32: what only ICU's third weight tells apart counts too, which
+// Apple leaves out but for the case. `own` is what `order_of` gave for a language.
 c fn collate(a: u64, a2: u64, b: u64, b2: u64, own_order: u64, ignore: u64) u64 {
     var x: String = text_of(a, a2)
     var y: String = text_of(b, b2)
@@ -73,20 +74,19 @@ c fn collate(a: u64, a2: u64, b: u64, b2: u64, own_order: u64, ignore: u64) u64 
         y = folded(y, 4)
     }
     var order = collation::Order{
-        has_case_level: (ignore & 3) == 2,
+        has_case_level: (ignore & 1) == 0,
         is_numeric: (ignore & 8) != 0,
         skips_punctuation: (ignore & 16) != 0,
         ..
     }
     if (ignore & 2) != 0 {
         order.levels = 1
-    } else if (ignore & 1) != 0 {
+    } else if (ignore & 32) == 0 {
         order.levels = 2
     }
     if own_order > 0 {
         let letters: collation::Letters = collation::Letters.of(usize(own_order) - 1)
         order.letters = usize(own_order)
-        order.skips_punctuation = order.skips_punctuation || letters.skips_punctuation()
         if letters.puts_capitals_first() {
             order.case_first = collation::CaseFirst.Upper
         }

@@ -35,7 +35,8 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open var maximum: NSNumber?
     open var roundingMode = RoundingMode.halfEven
     open var formatWidth = -1
-    open var paddingCharacter: String! = " "
+    open var paddingCharacter: String! { get { padding ?? (silent ? nil : " ") } set { padding = newValue } }
+    private var padding: String?
     open var paddingPosition = PadPosition.beforePrefix
     open var nilSymbol = ""
     open var zeroSymbol: String?
@@ -54,7 +55,10 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             if numberStyle == .ordinal { p.first = 3; p.second = 3 }
         case .decimal: p = NumberPattern(s[9])
         case .percent: p = NumberPattern(s[10])
-        case .scientific: p = NumberPattern(locale.held.variant == "POSIX" ? "0.000000E+000" : "0.################E0")
+        case .scientific:
+            // `[#E0]` in some languages of India; in a few nothing is said of powers, and there are none.
+            let own = (locale.held.numbering == "latn" ? nil : locale.held.find("nx:" + locale.held.numbering)) ?? locale.held.list("nx"), way = own.count > 2 ? own[2] : "#E0"
+            p = NumberPattern(locale.held.variant == "POSIX" ? "0.000000E+000" : way.contains("E") ? way.replacingOccurrences(of: "#E0", with: "0.################E0") : "0")
         case .currency: p = NumberPattern(s[11])
         case .currencyISOCode: p = NumberPattern(s[11].replacingOccurrences(of: "¤", with: "¤¤"))
         case .currencyAccounting: p = NumberPattern(s[12])
@@ -71,20 +75,24 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         made = p
         return p
     }
+    /// Of a style that writes the name of the money, nothing is said but what was set; the one that writes for it knows.
+    private var silent: Bool { numberStyle == .currencyPlural && !writes }
+    private var writes = false
+    private var writer: NumberFormatter { let f = copy() as! NumberFormatter; f.writes = true; return f }
     private var isMoney: Bool { switch numberStyle { case .currency, .currencyISOCode, .currencyPlural, .currencyAccounting: return true; default: return false } }
-    private func text(_ k: String, _ i: Int) -> String { said.texts[k] ?? locale.held.symbols[i] }
+    private func text(_ k: String, _ i: Int) -> String? { said.texts[k] ?? (silent ? nil : locale.held.symbols[i]) }
 
     open var minimumIntegerDigits: Int { get { said.least ?? pattern.whole } set { said.least = max(newValue, 0); if let m = said.most, m < newValue { said.most = newValue } } }
     open var maximumIntegerDigits: Int { get { said.most ?? (pattern.exponent != nil ? 1 : numberStyle == .none && said.positive == nil ? 42 : 2_000_000_000) } set { said.most = max(newValue, 0); if minimumIntegerDigits > newValue { said.least = newValue } } }
-    open var minimumFractionDigits: Int { get { said.leastFraction ?? min(pattern.least, said.mostFraction ?? .max) } set { said.leastFraction = max(newValue, 0); if let m = said.mostFraction, m < newValue { said.mostFraction = newValue } } }
-    open var maximumFractionDigits: Int { get { said.mostFraction ?? max(numberStyle == .scientific && said.positive == nil && pattern.least == 0 ? 0 : pattern.most, said.leastFraction ?? 0) } set { said.mostFraction = max(newValue, 0); if let m = said.leastFraction, m > newValue { said.leastFraction = newValue } } }
+    open var minimumFractionDigits: Int { get { said.leastFraction ?? (silent ? 0 : min(pattern.least, said.mostFraction ?? .max)) } set { said.leastFraction = max(newValue, 0); if let m = said.mostFraction, m < newValue { said.mostFraction = newValue } } }
+    open var maximumFractionDigits: Int { get { said.mostFraction ?? (silent ? 0 : max(numberStyle == .scientific && said.positive == nil && pattern.least == 0 ? 0 : pattern.most, said.leastFraction ?? 0)) } set { said.mostFraction = max(newValue, 0); if let m = said.leastFraction, m > newValue { said.leastFraction = newValue } } }
     open var usesSignificantDigits: Bool { get { said.usesSignificant ?? (pattern.significant != nil) } set { said.usesSignificant = newValue } }
     open var minimumSignificantDigits: Int { get { said.leastSignificant ?? pattern.significant?.0 ?? (usesSignificantDigits ? 1 : -1) } set { said.leastSignificant = newValue; said.usesSignificant = true; if maximumSignificantDigits < newValue { said.mostSignificant = newValue } } }
     open var maximumSignificantDigits: Int { get { said.mostSignificant ?? pattern.significant?.1 ?? (usesSignificantDigits ? 6 : -1) } set { said.mostSignificant = newValue; said.usesSignificant = true; if minimumSignificantDigits > newValue { said.leastSignificant = newValue } } }
-    open var usesGroupingSeparator: Bool { get { said.usesGroups ?? (pattern.first > 0) } set { if newValue, groupingSize == 0 { grown = true }; said.usesGroups = newValue } }
+    open var usesGroupingSeparator: Bool { get { said.usesGroups ?? (!silent && pattern.first > 0) } set { if newValue, groupingSize == 0 { grown = true }; said.usesGroups = newValue } }
     open var hasThousandSeparators: Bool { get { usesGroupingSeparator } set { usesGroupingSeparator = newValue } }
-    open var groupingSize: Int { get { said.first ?? (pattern.first == 0 && grown ? 3 : pattern.first) } set { said.first = newValue } }
-    open var secondaryGroupingSize: Int { get { said.second ?? (pattern.second == pattern.first ? 0 : pattern.second) } set { said.second = newValue } }
+    open var groupingSize: Int { get { said.first ?? (silent ? 0 : pattern.first == 0 && grown ? 3 : pattern.first) } set { said.first = newValue } }
+    open var secondaryGroupingSize: Int { get { said.second ?? (silent ? 0 : pattern.second == pattern.first ? 0 : pattern.second) } set { said.second = newValue } }
     open var multiplier: NSNumber? { get { said.times ?? ((said.positive?.contains("%") ?? (numberStyle == .percent)) ? 100 : nil) } set { said.times = newValue } }
     open var roundingIncrement: NSNumber! { get { said.step ?? 0 } set { said.step = newValue } }
 
@@ -94,25 +102,25 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open var currencyDecimalSeparator: String! { get { text("cpoint", locale.held.symbols.count > 13 ? 13 : 0) } set { said.texts["cpoint"] = newValue } }
     open var currencyGroupingSeparator: String! { get { text("cgroup", locale.held.symbols.count > 14 ? 14 : 1) } set { said.texts["cgroup"] = newValue } }
     open var percentSymbol: String! { get { text("percent", 2) } set { said.texts["percent"] = newValue } }
-    open var perMillSymbol: String! { get { said.texts["mille"] ?? "‰" } set { said.texts["mille"] = newValue } }
+    open var perMillSymbol: String! { get { said.texts["mille"] ?? (silent ? nil : "‰") } set { said.texts["mille"] = newValue } }
     open var plusSign: String! { get { text("plus", 3) } set { said.texts["plus"] = newValue } }
     open var minusSign: String! { get { text("minus", 4) } set { said.texts["minus"] = newValue } }
     open var exponentSymbol: String! { get { text("e", 5) } set { said.texts["e"] = newValue } }
-    open var positiveInfinitySymbol: String { get { said.texts["+inf"] ?? "+" + locale.held.symbols[6] } set { said.texts["+inf"] = newValue } }
-    open var negativeInfinitySymbol: String { get { said.texts["-inf"] ?? "-" + locale.held.symbols[6] } set { said.texts["-inf"] = newValue } }
+    open var positiveInfinitySymbol: String { get { said.texts["+inf"] ?? "+∞" } set { said.texts["+inf"] = newValue } }
+    open var negativeInfinitySymbol: String { get { said.texts["-inf"] ?? "-∞" } set { said.texts["-inf"] = newValue } }
     open var notANumberSymbol: String! { get { text("nan", 7) } set { said.texts["nan"] = newValue } }
-    open var currencyCode: String! { get { said.texts["code"] ?? locale.held.money ?? "XXX" } set { said.texts["code"] = newValue; made = nil } }
+    open var currencyCode: String! { get { said.texts["code"] ?? (silent ? nil : locale.held.money ?? "XXX") } set { said.texts["code"] = newValue; made = nil } }
     open var internationalCurrencySymbol: String! { get { said.texts["icode"] ?? currencyCode } set { said.texts["icode"] = newValue } }
-    open var currencySymbol: String! { get { said.texts["money"] ?? (currencyCode == "XXX" ? "¤" : locale.held.currency(currencyCode).symbol) } set { said.texts["money"] = newValue } }
+    open var currencySymbol: String! { get { said.texts["money"] ?? (silent ? nil : locale.held.currency(currencyCode).symbol) } set { said.texts["money"] = newValue } }
 
     private func whole(_ s: String) -> String { let s = s.replacingOccurrences(of: "¤¤", with: "¤"); return locale.held.around(s, "", [], money: numberStyle == .currencyISOCode ? currencyCode : currencySymbol, percent: percentSymbol, minus: minusSign, plus: plusSign, touching: false) }
-    open var positivePrefix: String! { get { said.texts["pp"] ?? whole(pattern.prefix) } set { said.texts["pp"] = newValue } }
-    open var positiveSuffix: String! { get { said.texts["ps"] ?? whole(pattern.suffix) } set { said.texts["ps"] = newValue } }
-    open var negativePrefix: String! { get { said.texts["np"] ?? whole(pattern.minusPrefix ?? "-" + pattern.prefix) } set { said.texts["np"] = newValue } }
-    open var negativeSuffix: String! { get { said.texts["ns"] ?? whole(pattern.minusSuffix ?? pattern.suffix) } set { said.texts["ns"] = newValue } }
+    open var positivePrefix: String! { get { said.texts["pp"] ?? (silent ? nil : whole(pattern.prefix)) } set { said.texts["pp"] = newValue } }
+    open var positiveSuffix: String! { get { said.texts["ps"] ?? (silent ? nil : whole(pattern.suffix)) } set { said.texts["ps"] = newValue } }
+    open var negativePrefix: String! { get { said.texts["np"] ?? (silent ? nil : whole(pattern.minusPrefix ?? "-" + pattern.prefix)) } set { said.texts["np"] = newValue } }
+    open var negativeSuffix: String! { get { said.texts["ns"] ?? (silent ? nil : whole(pattern.minusSuffix ?? pattern.suffix)) } set { said.texts["ns"] = newValue } }
 
     private func said(_ p: NumberPattern) -> String {
-        if said.positive == nil, numberStyle == .scientific, maximumFractionDigits == 0 { return "#E0" }
+        if said.positive == nil, numberStyle == .scientific, maximumFractionDigits == 0 { return p.exponent == nil ? "0" : "#E" + (p.plusExponent ? "+" : "") + String(repeating: "0", count: p.exponent!) }
         let first = usesGroupingSeparator ? groupingSize : 0, second = secondaryGroupingSize == 0 ? first : secondaryGroupingSize, plain = said.positive == nil && numberStyle == .none
         var s = "", whole = Array(repeating: Character("#"), count: max(first > 0 ? first + (second == first ? 0 : second) + 1 : 0, minimumIntegerDigits, plain ? maximumIntegerDigits : 1))
         for i in 0..<minimumIntegerDigits { whole[whole.count - 1 - i] = "0" }
@@ -125,10 +133,10 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     private func quoted(_ s: String) -> String {
         s.map { "+-#@.,;%‰¤E*0123456789".contains($0) ? "'\($0)'" : $0 == "'" ? "''" : String($0) }.joined().replacingOccurrences(of: "''", with: s.contains("'") ? "''" : "")
     }
-    open var positiveFormat: String! { get { said.positive ?? (said.texts["pp"].map(quoted) ?? pattern.prefix) + said(pattern) + (said.texts["ps"].map(quoted) ?? pattern.suffix) } set { said.positive = newValue; made = nil; said.leastFraction = nil; said.mostFraction = nil; said.least = nil; said.most = nil; said.usesGroups = nil; said.first = nil; grown = false } }
-    open var negativeFormat: String! { get { said.negative ?? (said.texts["np"].map(quoted) ?? pattern.minusPrefix ?? (["pp", "ps", "ns"].contains { said.texts[$0] != nil } ? "-" : "") + pattern.prefix) + said(pattern) + (said.texts["ns"].map(quoted) ?? pattern.minusSuffix ?? pattern.suffix) } set { said.negative = newValue; made = nil } }
+    open var positiveFormat: String! { get { said.positive ?? (silent ? nil : (said.texts["pp"].map(quoted) ?? pattern.prefix) + said(pattern) + (said.texts["ps"].map(quoted) ?? pattern.suffix)) } set { said.positive = newValue; made = nil; said.leastFraction = nil; said.mostFraction = nil; said.least = nil; said.most = nil; said.usesGroups = nil; said.first = nil; grown = false } }
+    open var negativeFormat: String! { get { said.negative ?? (silent ? nil : (said.texts["np"].map(quoted) ?? pattern.minusPrefix ?? (["pp", "ps", "ns"].contains { said.texts[$0] != nil } ? "-" : "") + pattern.prefix) + said(pattern) + (said.texts["ns"].map(quoted) ?? pattern.minusSuffix ?? pattern.suffix)) } set { said.negative = newValue; made = nil } }
     open var format: String {
-        get { [positiveFormat, zeroSymbol ?? positiveFormat, negativeFormat].joined(separator: ";") }
+        get { [positiveFormat, zeroSymbol ?? positiveFormat, negativeFormat].map { $0 ?? "" }.joined(separator: ";") }
         set { said.whole = true; let p = newValue.split(separator: ";", omittingEmptySubsequences: false).map(String.init); positiveFormat = p[0]; if p.count == 2 { negativeFormat = p[1] } else if p.count > 2 { negativeFormat = p[2] } }
     }
 
@@ -138,10 +146,11 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
     open override func string(for v: Any?) -> String? { (v as? NSNumber ?? v.flatMap(boxed) as? NSNumber).flatMap(string(from:)) }
     open func string(from n: NSNumber) -> String? {
+        if silent { return writer.string(from: n) }
         var d = NumberDigits(n)
         let l = locale.held
         if d.kind == .nan { return notANumberSymbol }
-        if d.kind == .infinite { return d.minus ? negativeInfinitySymbol : positiveInfinitySymbol }
+        if d.kind == .infinite { return said.texts[d.minus ? "-inf" : "+inf"] ?? (d.minus ? "-" : "+") + l.symbols[6] }
         if numberStyle == .spellOut { return n.isReal || n.isDecimal ? l.inWords(n.doubleValue) : l.inWords(n.intValue) }
         if d.isZero, let zeroSymbol { return zeroSymbol }
         if let m = multiplier { d.scale(m.decimalValue) }
@@ -186,7 +195,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         if numberStyle == .currencyPlural {
             let v = max(d.fraction, layout.fraction), name = l.currency(l.money ?? currencyCode).plural.split(separator: ";").map(String.init)
             let s = (d.minus ? minusSign : "") + String(decoding: out, as: UTF8.self)
-            return (l.form(l.list("cp"), abs(n.doubleValue), digits: v) ?? "{0} {1}").replacingOccurrences(of: "}{", with: "}\u{a0}{").replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: l.form(name, abs(n.doubleValue), digits: v) ?? currencyCode)
+            return (l.form(l.list("cp"), abs(n.doubleValue), digits: v) ?? "{0} {1}").drop { $0 != "{" }.replacingOccurrences(of: "}{", with: "}\u{a0}{").replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: l.form(name, abs(n.doubleValue), digits: v) ?? currencyCode)
         }
         if numberStyle == .ordinal { return l.inRow(n.doubleValue) }
         let minus = d.minus
@@ -212,6 +221,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     // MARK: Reading
 
     open func number(from s: String) -> NSNumber? {
+        if silent { return writer.number(from: s) }
         // Only with its sign is what has no end a number, whatever the style.
         let plain = s.trimmingCharacters(in: .whitespaces)
         if plain == positiveInfinitySymbol || plain == "+∞" { return NSNumber(value: Double.infinity) }

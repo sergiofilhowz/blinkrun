@@ -3,7 +3,7 @@
 import SwiftUI
 
 // A player with its controls. It goes along what it plays by the clock; its picture is black and nobody hears it, and the console says so
-// once. Where the controls are, and how they look, is ours: it wasn't compared with Apple's yet.
+// once.
 
 private let skip = 10.0
 
@@ -41,7 +41,7 @@ open class AVPlayerViewController: UIViewController {
     open var videoGravity = AVLayerVideoGravity.resizeAspect
     open weak var delegate: (any AVPlayerViewControllerDelegate)?
     open var allowsPictureInPicturePlayback = true, canStartPictureInPictureAutomaticallyFromInline = false, requiresLinearPlayback = false, updatesNowPlayingInfoCenter = true, entersFullScreenWhenPlaybackBegins = false, exitsFullScreenWhenPlaybackEnds = false, allowsVideoFrameAnalysis = true, showsTimecodes = false
-    open var speeds = AVPlaybackSpeed.systemDefaultSpeeds
+    open var speeds = AVPlaybackSpeed.systemDefaultSpeeds { didSet { controls.speeds = speeds } }
     open private(set) var selectedSpeed: AVPlaybackSpeed? = AVPlaybackSpeed.systemDefaultSpeeds[1]
     open func selectSpeed(_ s: AVPlaybackSpeed) { selectedSpeed = s; player?.defaultRate = s.rate; if let p = player, p.rate != 0 { p.rate = s.rate } }
     /// Over the picture and under the controls
@@ -52,47 +52,68 @@ open class AVPlayerViewController: UIViewController {
         let b = view.bounds, k = videoGravity == .resizeAspectFill ? max(b.width / s.width, b.height / s.height) : min(b.width / s.width, b.height / s.height)
         return videoGravity == .resize ? b : CGRect(x: b.midX - s.width * k / 2, y: b.midY - s.height * k / 2, width: s.width * k, height: s.height * k)
     }
-    private let controls = Controls()
+    private let controls = Controls(), film = UIView()
     open override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        for v in [contentOverlayView!, controls] { v.frame = view.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(v) }
+        for v in [film, contentOverlayView!, controls] { v.frame = view.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(v) }
         controls.close = { [weak self] in self?.dismiss(animated: true) }
+        controls.choose = { [weak self] in self?.selectSpeed($0) }
+        controls.speeds = speeds
+        // Who listens hears of the picture, too.
+        (film.isAccessibilityElement, film.accessibilityLabel) = (true, "Video")
     }
     open override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); controls.hasClose = presentingViewController != nil && parent == nil }
     open override var prefersStatusBarHidden: Bool { presentingViewController != nil && parent == nil }
 }
 
-/// A button in the middle, ones that skip beside it, and the time below. They go by themselves a while after it began to play, and a finger has them again.
+/// Over a darker picture: a button in the middle, ones that skip beside it, its speaker, and the time in a bar below. They come with a tap, and go by
+/// themselves a while after it began to play. Where they are, and what they are called, is as Apple's simulator has them on an iPhone.
 private final class Controls: UIView {
-    private let play = UIButton(type: .system), back = UIButton(type: .system), ahead = UIButton(type: .system), out = UIButton(type: .system), mute = UIButton(type: .system)
-    private let bar = UISlider(), gone = UILabel(), left = UILabel()
+    private let play = UIButton(type: .system), back = UIButton(type: .system), ahead = UIButton(type: .system), out = UIButton(type: .system), mute = UIButton(type: .system), other = UIButton(type: .system), speed = UIButton(type: .system)
+    private let dark = UIView(), below = Controls.glass(), bar = UISlider(), gone = UILabel(), left = UILabel()
+    private var round: [(UIVisualEffectView, UIButton)] = []
     private weak var player: AVPlayer?
     private var watch: Any?, seen: [NSKeyValueObservation] = [], hiding: Timer?
-    var close: () -> Void = {}
-    var hasClose = false { didSet { out.isHidden = !hasClose } }
+    var close: () -> Void = {}, choose: (AVPlaybackSpeed) -> Void = { _ in }
+    var speeds: [AVPlaybackSpeed] = [] { didSet { speed.menu = UIMenu(children: speeds.map { s in UIAction(title: s.localizedName) { [weak self] _ in self?.choose(s) } }) } }
+    var hasClose = false { didSet { out.superview?.superview?.isHidden = !hasClose } }
     var isOff = false { didSet { isHidden = isOff } }
+    private static func glass() -> UIVisualEffectView { let v = UIVisualEffectView(effect: UIGlassEffect(style: .regular)); v.overrideUserInterfaceStyle = .dark; return v }
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for (b, name, word, size) in [(play, "play.fill", "Play", 34.0), (back, "gobackward.10", "Skip Backward", 24), (ahead, "goforward.10", "Skip Forward", 24), (out, "xmark", "Close", 17), (mute, "speaker.wave.2.fill", "Mute", 17)] {
+        dark.backgroundColor = UIColor(white: 0, alpha: 0.4)
+        dark.isUserInteractionEnabled = false
+        addSubview(dark)
+        for (b, name, word, id, size) in [(play, "play.fill", "Play", "Play/Pause", 30.0), (back, "gobackward.10", "Go Backward 10 Seconds", "Skip Backward", 24), (ahead, "goforward.10", "Go Forward 10 Seconds", "Skip Forward", 24), (out, "xmark", "Close", "Close", 17), (other, "airplayvideo", "AirPlay", "AirPlay", 17), (mute, "speaker.slash.fill", "Volume", "Mute/Unmute", 12)] {
+            let g = Self.glass()
             b.tintColor = .white
-            b.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold)), for: .normal)
-            b.accessibilityLabel = word
-            addSubview(b)
+            b.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: size > 24 ? .semibold : .medium)), for: .normal)
+            (b.accessibilityLabel, b.accessibilityIdentifier) = (word, id)
+            g.contentView.addSubview(b); addSubview(g); round.append((g, b))
         }
-        out.isHidden = true
-        for l in [gone, left] { l.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium); l.textColor = .white; addSubview(l) }
-        left.textAlignment = .right
-        (bar.minimumTrackTintColor, bar.maximumTrackTintColor) = (.white, UIColor(white: 1, alpha: 0.3))
-        bar.accessibilityLabel = "Current position"
-        addSubview(bar)
+        hasClose = false
+        mute.accessibilityValue = "0%"
+        addSubview(below)
+        for l in [gone, left] { l.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium); l.textColor = UIColor(white: 1, alpha: 0.4); below.contentView.addSubview(l) }
+        (gone.accessibilityIdentifier, left.accessibilityIdentifier) = ("Elapsed Time", "Remaining Time")
+        (bar.minimumTrackTintColor, bar.maximumTrackTintColor) = (.white, UIColor(white: 1, alpha: 0.45))
+        bar.sliderStyle = .thumbless
+        (bar.accessibilityLabel, bar.accessibilityIdentifier) = ("Current position", "Current position")
+        below.contentView.addSubview(bar)
+        speed.tintColor = .white
+        speed.setImage(UIImage(systemName: "gauge.with.dots.needle.67percent", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.5, weight: .regular)), for: .normal)
+        (speed.accessibilityLabel, speed.accessibilityIdentifier, speed.showsMenuAsPrimaryAction) = ("Playback Speed", "AVPlaybackSpeedControl", true)
+        below.contentView.addSubview(speed)
         play.addAction(UIAction { [weak self] _ in self?.turn() }, for: .touchUpInside)
         back.addAction(UIAction { [weak self] _ in self?.go(-skip) }, for: .touchUpInside)
         ahead.addAction(UIAction { [weak self] _ in self?.go(skip) }, for: .touchUpInside)
         out.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
+        other.addAction(UIAction { _ in unready("the list of what else could play a film (AirPlay)") as Void }, for: .touchUpInside)
         mute.addAction(UIAction { [weak self] _ in self?.player?.isMuted.toggle(); self?.tell() }, for: .touchUpInside)
         bar.addAction(UIAction { [weak self] _ in if let self, let n = length { player?.seek(to: CMTime(seconds: Double(bar.value) * n, preferredTimescale: 600)); stay() } }, for: .valueChanged)
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        parts.forEach { $0.alpha = 0 }
         tell()
     }
     required init?(coder: NSCoder) { nil }
@@ -103,22 +124,23 @@ private final class Controls: UIView {
         (player, watch, seen) = (p, nil, [])
         if let p {
             watch = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.tell() } }
-            seen = [p.observe(\.timeControlStatus) { [weak self] _, _ in MainActor.assumeIsolated { self?.tell(); self?.stay() } }, p.observe(\.currentItem?.status) { [weak self] _, _ in MainActor.assumeIsolated { self?.tell() } }]
+            seen = [p.observe(\.timeControlStatus) { [weak self] _, _ in MainActor.assumeIsolated { self?.tell(); self?.leave() } }, p.observe(\.currentItem?.status) { [weak self] _, _ in MainActor.assumeIsolated { self?.tell() } }]
             _noted("a film's picture isn't drawn and its sound isn't heard: a player is black and goes along its film by the clock")
         }
         tell()
     }
     private static func words(_ s: Double) -> String { let n = Int(s.rounded(.down)); return n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60) }
     private func tell() {
-        let on = player.map { $0.timeControlStatus != .paused } ?? false, at = player?.currentTime().seconds ?? 0, still = UIImage.SymbolConfiguration(pointSize: 34, weight: .semibold)
-        play.setImage(UIImage(systemName: on ? "pause.fill" : "play.fill", withConfiguration: still), for: .normal)
+        let on = player.map { $0.timeControlStatus != .paused } ?? false, at = player?.currentTime().seconds ?? 0
+        play.setImage(UIImage(systemName: on ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)), for: .normal)
         play.accessibilityLabel = on ? "Pause" : "Play"
-        mute.setImage(UIImage(systemName: player?.isMuted == true ? "speaker.slash.fill" : "speaker.wave.2.fill"), for: .normal)
-        mute.accessibilityLabel = player?.isMuted == true ? "Unmute" : "Mute"
         gone.text = length == nil ? "--:--" : Self.words(at)
-        left.text = length.map { "-" + Self.words(max(0, $0 - at)) } ?? "--:--"
+        left.text = length.map { "\u{2212}" + Self.words(max(0, $0 - at)) } ?? "--:--"
+        gone.accessibilityLabel = length == nil ? nil : gone.text! + " elapsed"
+        left.accessibilityLabel = length == nil ? nil : "\u{200E}" + left.text! + " remaining"
         if !bar.isTracking { bar.value = Float(length.map { at / $0 } ?? 0) }
         bar.isEnabled = length != nil
+        setNeedsLayout()
     }
     private func turn() {
         guard let player else { return }
@@ -128,27 +150,34 @@ private final class Controls: UIView {
         player.play()
     }
     private func go(_ by: Double) { guard let player else { return }; player.seek(to: CMTime(seconds: max(0, player.currentTime().seconds + by), preferredTimescale: 600)); stay() }
-    private var parts: [UIView] { [play, back, ahead, out, mute, bar, gone, left] }
+    private var parts: [UIView] { [dark, below] + round.map(\.0) }
     private func show(_ on: Bool) { UIView.animate(withDuration: 0.25) { self.parts.forEach { $0.alpha = on ? 1 : 0 } } }
     /// Seen again, and gone three seconds later if it plays.
-    private func stay() {
-        show(true)
+    private func stay() { show(true); leave() }
+    private func leave() {
         hiding?.invalidate()
-        guard player.map({ $0.timeControlStatus == .playing }) ?? false else { return }
+        guard dark.alpha > 0, player.map({ $0.timeControlStatus == .playing }) ?? false else { return }
         hiding = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.show(false) } }
     }
-    @objc private func tapped() { if play.alpha < 1 { stay() } else if player?.timeControlStatus == .playing { hiding?.invalidate(); show(false) } }
+    @objc private func tapped() { if dark.alpha < 1 { stay() } else { hiding?.invalidate(); show(false) } }
     override func layoutSubviews() {
         super.layoutSubviews()
         let r = bounds.inset(by: safeAreaInsets), c = CGPoint(x: bounds.midX, y: bounds.midY)
-        play.frame = CGRect(x: c.x - 30, y: c.y - 30, width: 60, height: 60)
-        back.frame = CGRect(x: c.x - 30 - 74, y: c.y - 25, width: 50, height: 50)
-        ahead.frame = CGRect(x: c.x + 30 + 24, y: c.y - 25, width: 50, height: 50)
-        out.frame = CGRect(x: r.minX + 12, y: r.minY + 8, width: 44, height: 44)
-        mute.frame = CGRect(x: r.maxX - 56, y: r.minY + 8, width: 44, height: 44)
-        gone.frame = CGRect(x: r.minX + 16, y: r.maxY - 20, width: 80, height: 15)
-        left.frame = CGRect(x: r.maxX - 96, y: r.maxY - 20, width: 80, height: 15)
-        bar.frame = CGRect(x: r.minX + 16, y: r.maxY - 50, width: r.width - 32, height: 28)
+        dark.frame = bounds
+        for (b, side, x, y) in [(play, 72.0, c.x, c.y), (back, 52, c.x - 97.8, c.y), (ahead, 52, c.x + 97.8, c.y), (other, 38, r.minX + (hasClose ? 73 : 27), r.minY + 27.5), (out, 38, r.minX + 27, r.minY + 27.5), (mute, 38, r.maxX - 27, r.minY + 27.5)] {
+            let g = round.first { $0.1 === b }!.0
+            g.frame = CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side)
+            g.layer.cornerRadius = side / 2
+            b.frame = g.bounds
+        }
+        below.frame = CGRect(x: r.minX + 8, y: r.maxY - 43, width: max(0, r.width - 16), height: 38)
+        (below.layer.cornerRadius, below.layer.cornerCurve) = (19, .continuous)
+        // What is said takes the room that it needs, and the bar what is left of it.
+        let w = below.bounds.width, a = gone.intrinsicContentSize, b = left.intrinsicContentSize
+        gone.frame = CGRect(x: 11, y: 19 - a.height / 2, width: a.width, height: a.height)
+        speed.frame = CGRect(x: w - 11 - 23.33, y: 19 - 11.83, width: 23.33, height: 23.67)
+        left.frame = CGRect(x: speed.frame.minX - 8 - b.width, y: 19 - b.height / 2, width: b.width, height: b.height)
+        bar.frame = CGRect(x: gone.frame.maxX + 6, y: 15, width: max(0, left.frame.minX - gone.frame.maxX - 12), height: 8)
     }
 }
 

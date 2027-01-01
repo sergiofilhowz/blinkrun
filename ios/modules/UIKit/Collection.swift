@@ -169,6 +169,21 @@ import CoreGraphics
         guard !isTiling else { return }
         backgroundView?.frame = bounds
         tile()
+        indexed()
+    }
+    /// The letters at its side; whether its source was asked for them
+    private var index: SideIndex?, askedIndex = false
+    private func indexed() {
+        if !askedIndex {
+            askedIndex = true
+            index?.removeFromSuperview()
+            let all = sourceSays.has("indexTitlesFor:") ? source?.indexTitles(for: self) ?? [] : []
+            index = all.isEmpty ? nil : SideIndex(all) { [weak self] t, i in
+                guard let self, let p = source?.collectionView(self, indexPathForIndexTitle: t, at: i), p.section < numberOfSections, p.item < numberOfItems(inSection: p.section) else { return }
+                scrollToItem(at: p, at: .top, animated: false)
+            }
+        }
+        index?.stands(in: self)
     }
     private func make(_ a: UICollectionViewLayoutAttributes) -> UICollectionReusableView {
         isMaking = true
@@ -550,7 +565,7 @@ import CoreGraphics
     // MARK: All anew
     open func reloadData() {
         clear()
-        (picked, fetched, counts, sure, isLaid) = ([], [], nil, [:], false)
+        (picked, fetched, counts, sure, isLaid, askedIndex) = ([], [], nil, [:], false, false)
         plan.moved(by: nil)
         let c = (type(of: plan).invalidationContextClass as! UICollectionViewLayoutInvalidationContext.Type).init()
         (c.invalidateEverything, c.invalidateDataSourceCounts) = (true, true)
@@ -559,7 +574,6 @@ import CoreGraphics
     }
     open override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, sourceSays.has("indexTitlesForCollectionView:"), source?.indexTitles(for: self) != nil { unready("the index at the side of a collection") as Void }
         setNeedsLayout()
     }
     /// What the rows of a list and the cells of a grid have open is theirs again when it is looked at anew.
@@ -843,7 +857,7 @@ import CoreGraphics
     override open var part: AskedPart? {
         func order(_ a: Kept, _ b: Kept) -> Bool { a.path.section != b.path.section ? a.path.section < b.path.section : rank(a) != rank(b) ? rank(a) < rank(b) : a.path < b.path }
         func rank(_ k: Kept) -> Int { k.isPlate ? -1 : k.kind == nil ? 1 : k.kind == Self.elementKindSectionFooter ? 2 : 0 }
-        var all: [NSObject] = [], parts: Set<Int> = [], ways: Set<ObjectIdentifier> = []
+        var all: [NSObject] = index?.superview == nil ? [] : [index!], parts: Set<Int> = [], ways: Set<ObjectIdentifier> = []
         func plate(_ i: Int) { if parts.insert(i).inserted, let r = (plan as? UICollectionViewCompositionalLayout)?.plate(i) { all.append(AskedPiece(self, .other, r, in: [])) } }
         let keys = shown.keys.filter { !$0.isPlate }.sorted(by: order)
         keys.first.map { plate($0.path.section) }

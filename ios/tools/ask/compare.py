@@ -46,7 +46,7 @@ def pictures(a, b, to):
 def compare(folder, most=60):
     """Says what differs, and gives how many files do."""
     ours, theirs, wrong = os.path.join(folder, "ours"), os.path.join(folder, "answer"), 0
-    skip = ("log.txt", "tests.txt", "crash.txt", "failed.txt")
+    skip = ("log.txt", "tests.txt", "cases.txt", "crash.txt", "failed.txt")
     names = sorted({f for d in (ours, theirs) if os.path.isdir(d) for f in os.listdir(d) if f not in skip and not f.endswith((".log", ".tree"))})
     for f in names:
         a, b = os.path.join(ours, f), os.path.join(theirs, f)

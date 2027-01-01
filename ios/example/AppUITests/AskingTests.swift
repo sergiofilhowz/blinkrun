@@ -34,14 +34,56 @@ final class AskingTests: XCTestCase {
 
     func testAMonitorAnswersThePhone() {
         _ = addUIInterruptionMonitor(withDescription: "camera") { alert in
-            XCTAssertTrue(alert.label.contains("Camera"))
-            alert.buttons["Allow"].tap()
+            XCTAssertTrue(alert.label.hasSuffix("to access your camera?"), alert.label)
+            XCTAssertEqual(alert.identifier, "kTCCServiceCamera-alert")
+            // Each of its buttons has another one in it, which is called the same.
+            XCTAssertEqual(alert.buttons.matching(identifier: "Allow").count, 2)
+            alert.buttons["Allow"].firstMatch.tap()
             return true
         }
         app.buttons["Camera"].tap()
         XCTAssertTrue(phone.alerts.firstMatch.waitForExistence(timeout: 2))
         app.buttons["Count"].tap()
         XCTAssertEqual(heard, "Heard camera")
+    }
+
+    /// A key writes what it has with those that are held, and the first letter large, as text that is typed doesn't.
+    func testKeys() {
+        let field = app.textFields["name"]
+        field.tap()
+        field.typeKey("a", modifierFlags: [])
+        field.typeKey("b", modifierFlags: .shift)
+        field.typeKey("c", modifierFlags: [])
+        field.typeKey("1", modifierFlags: .shift)
+        XCTAssertEqual(field.value as? String, "ABc!")
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("d e")
+        XCTAssertEqual(field.value as? String, "d e")
+    }
+
+    /// What nobody takes care of: a question of the phone's gets the answer that it suggests, one of the app's its no.
+    func testWithoutAMonitor() {
+        app.buttons["Camera"].tap()
+        XCTAssertTrue(phone.alerts.firstMatch.waitForExistence(timeout: 2))
+        app.buttons["Count"].tap()
+        XCTAssertEqual(heard, "Heard camera")
+        app.buttons["Ask"].tap()
+        XCTAssertTrue(app.alerts["Sure?"].waitForExistence(timeout: 2))
+        app.buttons["Count"].tap()
+        XCTAssertEqual(heard, "Heard no")
+        XCTAssertEqual(app.staticTexts["count"].label, "Counted 2")
+    }
+
+    /// Whoever says so ten times isn't believed any more.
+    func testAMonitorThatOnlySaysSo() {
+        var asked = 0
+        _ = addUIInterruptionMonitor(withDescription: "liar") { _ in asked += 1; return true }
+        app.buttons["Ask"].tap()
+        XCTAssertTrue(app.alerts["Sure?"].waitForExistence(timeout: 2))
+        XCTExpectFailure { $0.compactDescription.hasPrefix("Failed to tap \"Count\" Button: Handler claimed to have handled \"Sure?\" Alert but it's still interrupting Button, {{") }
+        continueAfterFailure = true
+        app.buttons["Count"].tap()
+        XCTAssertEqual(asked, 10)
     }
 
     func testThePhonesAlertIsInSpringboard() {
@@ -59,7 +101,7 @@ final class AskingTests: XCTestCase {
 
     func testThePhoneAsksOnce() {
         app.buttons["Camera"].tap()
-        phone.alerts.buttons["Allow"].tap()
+        phone.alerts.buttons["Allow"].firstMatch.tap()
         app.terminate()
         app.launch()
         app.buttons["Camera"].tap()
@@ -86,7 +128,7 @@ final class LaunchTests: XCTestCase {
         app.launch()
         let lies = app.frame.width > app.frame.height
         XCTAssertEqual(lies, XCUIDevice.shared.orientation.isLandscape)
-        XCTAssertEqual(app.staticTexts.firstMatch.verticalSizeClass, lies ? .compact : .regular)
+        XCTAssertEqual(app.windows.firstMatch.verticalSizeClass, lies ? .compact : .regular)
     }
     func testLettersByAnArgument() {
         let app = XCUIApplication()
@@ -132,5 +174,40 @@ final class MovingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["This is 1"].exists)
         XCTAssertGreaterThan(there, 0.1)
         XCTAssertLessThan(there, 3)
+    }
+}
+
+/// What is hard to use for who can't see or touch well
+final class AuditTests: XCTestCase {
+    private let app = XCUIApplication()
+    override func setUp() { app.launchArguments = ["-screen", "audited"]; app.launch() }
+    private func found(_ types: XCUIAccessibilityAuditType) throws -> [String] {
+        var all: [String] = []
+        try app.performAccessibilityAudit(for: types) { all.append("\($0.element?.label ?? "-"): \($0.compactDescription)"); return true }
+        return all.sorted()
+    }
+    func testEachKindByItself() throws {
+        XCTAssertEqual(try found(.contrast), ["Nearly: Contrast nearly passed", "Too light: Contrast failed"])
+        XCTAssertEqual(try found(.hitRegion), ["Small: Hit area is too small"])
+        XCTAssertEqual(try found(.sufficientElementDescription), ["photo.png: Label not human-readable"])
+        XCTAssertEqual(try found(.textClipped), ["No room for more: Text clipped"])
+        XCTAssertEqual(try found(.dynamicType), ["Stays: Dynamic Type font sizes are unsupported"])
+    }
+    /// The app has its own letters again after that.
+    func testAllOfThem() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screen", "asking"]
+        app.launch()
+        let usual = app.staticTexts["heard"].frame
+        try app.performAccessibilityAudit { _ in true }
+        XCTAssertEqual(app.staticTexts["heard"].frame, usual)
+    }
+    /// Each is a failure of its own where nobody says that it is none.
+    func testWhatNobodyTakesFails() throws {
+        var all: [String] = []
+        let o = XCTExpectedFailure.Options()
+        o.issueMatcher = { all.append($0.compactDescription); return true }
+        try XCTExpectFailure("as it has two", options: o) { try app.performAccessibilityAudit(for: .contrast) }
+        XCTAssertEqual(all.sorted(), ["Contrast failed", "Contrast nearly passed"])
     }
 }

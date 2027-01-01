@@ -1,0 +1,225 @@
+import c
+import gfx
+import net
+import std
+import std::mem
+
+// The side of the app: it says what it wants and goes on, and takes what the pages have said when
+// the bell rings. The pages run on a thread of their own, which begins with the first thing that is
+// said to them.
+
+enum Heard {
+    App {
+        bytes: List<u8>,
+    },
+    Net {
+        event: net::Event,
+    },
+    // The app is over.
+    End,
+}
+
+// A picture that the app's painter gets, and its number there.
+pub struct Moved {
+    pub number: u32,
+    pub picture: gfx::Surface,
+}
+
+// The files that stand in for an iPhone's own fonts.
+pub struct Typefaces {
+    // The folders of this machine's.
+    pub folders: List<String>,
+    // The path of the system's own, or "".
+    pub given: String,
+    pub sans: List<u8>,
+    pub mono: List<u8>,
+}
+
+// What the thread of the pages has from the app.
+pub struct Line {
+    pages: u64,
+    hears: std::Receiver<Heard>,
+    tells: std::Sender<Heard>,
+    pictures: std::Sender<Moved>,
+    fonts: Typefaces,
+    // Nothing leaves this process.
+    is_offline: bool,
+}
+
+// Where the thread finds it.
+pub struct Seat {
+    line: ?Line,
+}
+
+pub struct Door {
+    pages: u64,
+    tells: std::Sender<Heard>,
+    pictures: std::Receiver<Moved>,
+}
+
+pub fn Door.open(fonts: own Typefaces, is_offline: bool) Door {
+    // More than anybody says before the pages come to hear it: who says more waits for them.
+    let line = std::Channel<Heard>.new(4096)
+    let pictures = std::Channel<Moved>.new(4096)
+    let door = Door{
+        pages: new_pages(),
+        tells: line.sender.clone(),
+        pictures: own pictures.receiver,
+    }
+    var seat = Seat{
+        line: Line{
+            pages: door.pages,
+            hears: own line.receiver,
+            tells: own line.sender,
+            pictures: own pictures.sender,
+            fonts: own fonts,
+            is_offline: is_offline,
+        },
+    }
+    start_pages(door.pages, mut seat)
+    return door
+}
+
+#c(never_blocks)
+fn new_pages() u64 {
+    return c::kv_pages_new()
+}
+
+// The other thread has taken the line from its seat before this is over.
+#c(never_blocks)
+fn start_pages(pages: u64, seat: mut Seat) {
+    c::kv_pages_start(pages, webview_has_nobody, mut seat)
+}
+
+// Nobody will hear anything: tests of this package run the pages themselves.
+export c fn webview_has_nobody(seat: mut Seat) {
+    seat.line = null
+}
+
+#c(never_blocks)
+fn (s: mut Seat)->take() ?Line {
+    let line: ?Line = mem::replace(mut s.line, null)
+    if line != null {
+        c::kv_pages_begun(line.pages)
+    }
+    return line
+}
+
+// A descriptor that can be read from while something waits to be taken.
+#c(never_blocks)
+pub fn (d: Door).bell() i32 {
+    return c::kv_pages_bell(d.pages)
+}
+
+pub fn (d: Door).tell(message: []u8, cpu: std::Cpu) {
+    sends(d.pages)
+    if d.tells.send(Heard.App{ bytes: List<u8>.from(message) }, cpu).error != null {}
+}
+
+// What the pages have said since the last time, each with its length before it, and the pictures
+// that it speaks of.
+pub fn (d: Door).take(pictures: mut List<Moved>, cpu: std::Cpu) List<u8> {
+    var count: u32 = 0
+    let said: List<u8> = take_said(d.pages, mut count)
+    for _ in 0..<count {
+        let one: ?Moved = d.pictures.receive(cpu)
+        if one != null {
+            pictures->push(own one)
+        }
+    }
+    return said
+}
+
+#c(never_blocks)
+fn take_said(pages: u64, pictures: mut u32) List<u8> {
+    var said = List<u8>.filled(c::kv_pages_waiting(pages, mut pictures), 0)
+    c::kv_pages_take(pages, mut said, said.len())
+    return said
+}
+
+// The answer to a question for which a page stands still.
+#c(never_blocks)
+pub fn (d: Door).answer(bytes: []u8) {
+    c::kv_pages_answer(d.pages, bytes, bytes.len())
+}
+
+// The end of the app. Waits a moment for the thread, whose files and connections close; one that
+// stands in a script for longer ends with the process.
+pub fn (d: Door).close(cpu: std::Cpu) {
+    sends(d.pages)
+    if d.tells.send(Heard.End, cpu).error != null {}
+    d.end_pages()
+}
+
+#c(never_blocks)
+fn (d: Door).end_pages() {
+    c::kv_pages_silence(d.pages)
+    if c::kv_pages_ended(d.pages, 1000) {
+        c::kv_pages_free(d.pages)
+    }
+}
+
+// ---- the pages' side
+
+#c(never_blocks)
+fn say(pages: u64, notes: []u8, pictures: u32) {
+    c::kv_pages_say(pages, notes, notes.len(), pictures)
+}
+
+fn say_note(pages: u64, note: Note) {
+    say(pages, note.framed(), 0)
+}
+
+// With its length before it.
+fn (note: Note).framed() List<u8> {
+    var out = List<u8>.from(u32.to_little_endian(u32(note.bytes.len())))
+    out->append(note.bytes)
+    return out
+}
+
+// Asks the app, and stands still until it has answered; empty when nobody does.
+#c(never_blocks)
+fn ask(pages: u64, note: Note) List<u8> {
+    say(pages, note.framed(), 0)
+    var answer = List<u8>.filled(c::kv_pages_answered(pages), 0)
+    c::kv_pages_take_answer(pages, mut answer, answer.len())
+    return answer
+}
+
+// Something goes to the pages.
+#c(never_blocks)
+fn sends(pages: u64) {
+    c::kv_pages_sends(pages)
+}
+
+#c(never_blocks)
+fn took(pages: u64) {
+    c::kv_pages_took(pages)
+}
+
+// Whether something that was said to them hasn't been taken.
+#c(never_blocks)
+fn awaits(pages: u64) bool {
+    return c::kv_pages_awaits(pages)
+}
+
+// Whose turn it is among the pages.
+#c(never_blocks)
+fn turns(pages: u64, view: u32) {
+    c::kv_pages_turns(pages, view)
+}
+
+#c(never_blocks)
+fn whose_turn(pages: u64) u32 {
+    return c::kv_pages_turn(pages)
+}
+
+#c(never_blocks)
+fn is_heard_here(port: u16) bool {
+    return c::kv_pages_listens(port)
+}
+
+#c(never_blocks)
+fn clock() f64 {
+    return c::kv_pages_now()
+}

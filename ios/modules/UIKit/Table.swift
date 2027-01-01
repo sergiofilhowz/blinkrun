@@ -88,7 +88,13 @@ import CoreGraphics
     open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }
     private func swap(_ old: UIView?, _ new: UIView?) { if old !== new { old?.removeFromSuperview() }; if let new { addSubview(new) }; sure = 0; setNeedsLayout() }
-    open var sectionIndexMinimumDisplayRowCount = 0, sectionIndexColor: UIColor?, sectionIndexBackgroundColor: UIColor?, sectionIndexTrackingBackgroundColor: UIColor?
+    open var sectionIndexMinimumDisplayRowCount = 0 { didSet { setNeedsLayout() } }
+    open var sectionIndexColor: UIColor? { didSet { index?.colours = indexColours } }
+    open var sectionIndexBackgroundColor: UIColor? { didSet { index?.colours = indexColours } }
+    open var sectionIndexTrackingBackgroundColor: UIColor? { didSet { index?.colours = indexColours } }
+    private var indexColours: (UIColor?, UIColor?, UIColor?) { (sectionIndexColor, sectionIndexBackgroundColor, sectionIndexTrackingBackgroundColor) }
+    /// The letters at its side; whether its source was asked for them
+    private var index: SideIndex?, askedIndex = false
     private func redress() { for c in cells.values { c.setNeedsLayout() } }
 
     // MARK: Heights
@@ -329,6 +335,7 @@ import CoreGraphics
         known()
         if bounds.width != laidWidth { laidWidth = bounds.width; for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
         tile()
+        indexed()
     }
     /// Brings the rows that are seen, and lets go of the others.
     func tile() {
@@ -490,13 +497,27 @@ import CoreGraphics
         fetched = []
         parts = nil
         sure = 0
+        askedIndex = false
         if source != nil, window != nil { known() }
         setNeedsLayout()
     }
-    open func reloadSectionIndexTitles() {}
+    open func reloadSectionIndexTitles() { askedIndex = false; setNeedsLayout() }
+    private func indexed() {
+        if !askedIndex {
+            askedIndex = true
+            index?.removeFromSuperview()
+            let all = sourceSays.has("sectionIndexTitlesFor:") ? source?.sectionIndexTitles(for: self) ?? [] : []
+            index = all.isEmpty ? nil : SideIndex(all) { [weak self] t, i in
+                guard let self, let n = source?.tableView(self, sectionForSectionIndexTitle: t, at: i), n >= 0, n < numberOfSections else { return }
+                scrollToRow(at: IndexPath(row: 0, section: n), at: .top, animated: false)
+            }
+            index?.colours = indexColours
+        }
+        guard let index else { return }
+        if parts!.reduce(0, { $0 + $1.rows.count }) < sectionIndexMinimumDisplayRowCount { index.removeFromSuperview() } else { index.stands(in: self) }
+    }
     open override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, sourceSays.has("sectionIndexTitlesForTableView:") || sourceSays.has("sectionIndexTitles:"), source?.sectionIndexTitles(for: self) != nil { unready("the index at the side of a table") as Void }
         setNeedsLayout()
     }
 
@@ -691,7 +712,7 @@ import CoreGraphics
         return out
     }
     override open var part: AskedPart? {
-        var inside: [NSObject] = []
+        var inside: [NSObject] = index?.superview == nil ? [] : [index!]
         if let h = tableHeaderView { inside.append(h) }
         if Asked.isOn, window != nil {
             for (s, rows) in askedRows().enumerated() {

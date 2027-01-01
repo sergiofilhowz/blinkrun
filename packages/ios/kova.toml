@@ -11,6 +11,7 @@ git    = { path = "../git" }
 net    = { path = "../net" }
 swiftc = { path = "../swift" }
 text   = { path = "../text" }
+webview = { path = "../webview" }
 
 [release]
 checks = true

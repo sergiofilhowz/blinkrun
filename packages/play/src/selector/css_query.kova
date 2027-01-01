@@ -1,6 +1,6 @@
+import aria
 import css
 import dom
-import play::aria
 import play::syntax
 import std
 import std::math

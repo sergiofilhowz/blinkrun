@@ -112,7 +112,7 @@ extension UIWindow {
         case .keyboardReturnOrEnter, .keypadEnter: input.insertText("\n")
         case .keyboardEscape: break
         case .keyboardTab: if !(first is UITextField) { input.insertText("\t") }
-        default: if !k.characters.isEmpty, !held.contains(.control) { input.insertText(k.characters) }
+        default: if !k.characters.isEmpty, !held.contains(.control) { input.insertText(held.isEmpty && Keyboard.writesLarge ? k.characters.uppercased() : k.characters) }
         }
     }
     /// Who has a finger that lands. What moves by itself and stops for it has it already.
@@ -224,10 +224,7 @@ extension UIWindow {
     private func decide(_ h: Hold) -> Bool {
         guard let first = h.recognizers.first(where: { [.began, .changed, .ended].contains($0.state) }) else { return false }
         for other in h.recognizers where other !== first && other.state != .failed {
-            // A scroll view is moved and made larger at once.
-            if other.view === first.view, let s = first.view as? UIScrollView, s.isOwn(first), s.isOwn(other) { continue }
-            let both = first.delegate?.gestureRecognizer(first, shouldRecognizeSimultaneouslyWith: other) == true || other.delegate?.gestureRecognizer(other, shouldRecognizeSimultaneouslyWith: first) == true
-            if !both, first.canPrevent(other), other.canBePrevented(by: first), !(other.state == .ended) { other.state = other.state == .possible ? .failed : .cancelled }
+            if first.stops(other), !(other.state == .ended) { other.state = other.state == .possible ? .failed : .cancelled }
         }
         guard first.cancelsTouchesInView, !h.taken else { return false }
         h.taken = true
@@ -242,6 +239,15 @@ extension UIGestureRecognizer {
         if let under = fingers.first?.view, under !== view, !under.gestureRecognizerShouldBegin(self) { return false }
         return view?.gestureRecognizerShouldBegin(self) != false && delegate?.gestureRecognizerShouldBegin(self) != false
     }
+    /// Whether another one of the same fingers is over once this one knows.
+    fileprivate func stops(_ other: UIGestureRecognizer) -> Bool {
+        // A scroll view is moved and made larger at once.
+        if other.view === view, let s = view as? UIScrollView, s.isOwn(self), s.isOwn(other) { return false }
+        let both = delegate?.gestureRecognizer(self, shouldRecognizeSimultaneouslyWith: other) == true || other.delegate?.gestureRecognizer(other, shouldRecognizeSimultaneouslyWith: self) == true
+        return !both && canPrevent(other) && other.canBePrevented(by: self)
+    }
+    /// One further in has known it since this same step of the fingers.
+    var isBeaten: Bool { fingers.first?.hears.prefix { $0 !== self }.contains { [.began, .changed].contains($0.state) && $0.stops(self) } ?? false }
     func begin() { if state != .possible { state = .possible } }
     func over() { guard !isPending else { return }; reset(); if state != .possible { state = .possible } }
     func middle(_ all: [UITouch]) -> CGPoint { let n = CGFloat(max(1, all.count)); return CGPoint(x: all.reduce(0) { $0 + $1.location(in: nil).x } / n, y: all.reduce(0) { $0 + $1.location(in: nil).y } / n) }
@@ -268,7 +274,8 @@ extension UIWindow {
 @_spi(Fingers) public final class Finger: UITouch {
     private static var count = 0, all: [Finger] = []
     private weak var glass: UIWindow?
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { glass = window; super.init(); Self.count += 1; (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { glass = window; super.init(); Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
     private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {
         if p == .began { all += these }
@@ -283,11 +290,11 @@ extension UIWindow {
         if p == .ended || p == .cancelled { all.removeAll { f in these.contains { $0 === f } } }
     }
     public static func down(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .began, t) }
-    public static func move(_ f: [(Finger, CGPoint)], at t: TimeInterval? = nil) { for (one, p) in f { one.before = one.now; one.now = p }; send(f.map(\.0), .moved, t) }
+    public static func move(_ f: [(Finger, CGPoint)], at t: TimeInterval? = nil) { for (one, p) in f { one.go(p) }; send(f.map(\.0), .moved, t) }
     public static func up(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .ended, t) }
     /// When it was, if that isn't now.
     public func down(at t: TimeInterval? = nil) { send(.began, t) }
-    public func move(to p: CGPoint, at t: TimeInterval? = nil) { before = now; now = p; send(.moved, t) }
+    public func move(to p: CGPoint, at t: TimeInterval? = nil) { go(p); send(.moved, t) }
     public func up(at t: TimeInterval? = nil) { send(.ended, t) }
     public func cancel() { send(.cancelled, nil) }
 }

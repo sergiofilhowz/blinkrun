@@ -25,6 +25,6 @@ for _ in 0..<2000 {
     check("reflect", Double(length(reflect(a, n: normalize(b)))), Double(length(a)), 3e-6)
 }
 print(bad, "wrong")
-print(mix(SIMD2<Float>(0, 10), SIMD2(10, 20), t: 0.25), smoothstep(SIMD2<Float>(0.2, 2), edge0: SIMD2(0, 0), edge1: SIMD2(1, 1)), clamp(SIMD3<Float>(-1, 0.5, 9), min: 0, max: 1), step(Float(2), edge: 1), sign(SIMD2<Double>(-3, 0)), fract(Float(-1.25)))
+print(mix(SIMD2<Float>(0, 10), SIMD2(10, 20), t: 0.25), smoothstep(SIMD2<Float>(0.2, 2), edge0: SIMD2(0, 0), edge1: SIMD2(1, 1)), clamp(SIMD3<Float>(-1, 0.5, 9), min: 0, max: 1), step(Float(2), edge: 1), sign(SIMD2<Double>(-3, 0)), simd_fract(Float(-1.25)))
 print(simd_make_float4(1, 2, 3, 4), simd_make_float3(SIMD4<Float>(1, 2, 3, 4)), simd_float(SIMD2<Int32>(1, 2)), simd_int(SIMD2<Float>(-1.5, 2.7)), simd_reduce_add(SIMD4<Int32>(1, 2, 3, 4)), simd_any(SIMD2<Int32>(0, -1)), simd_all(SIMD2<Int32>(0, -1)))
 print(simd_float4x4(diagonal: [1, 2, 3, 4]) * 2, simd_float2x3(rows: [[1, 2], [3, 4], [5, 6]]), simd_almost_equal_elements(matrix_identity_float2x2, matrix_identity_float2x2 * 1.0001, 0.001))

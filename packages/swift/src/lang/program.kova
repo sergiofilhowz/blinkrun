@@ -227,6 +227,8 @@ pub struct SourceFile {
     pub sees: List<u32>,
     // Those of which it also sees what isn't public: its own, and what it imports with `@testable`
     pub opened: List<u32>,
+    // Those that it imports with `@_spi`, for what they keep from others
+    pub inner: List<u32>,
     // Those that it imports with `@preconcurrency`
     pub late: List<u32>,
     // Whether its statements are the program

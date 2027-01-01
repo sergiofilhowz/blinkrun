@@ -10,15 +10,32 @@ How a screen of an app becomes a picture, what is drawn as on Apple's simulator 
 
 What a view of SwiftUI wrote is kept until its tree changes (`modules/SwiftUI/Keeping.swift`), so a picture costs what has changed. A view that is given the same again is neither asked for its body nor measured.
 
+## Edges, corners and gradients
+
+Measured on Apple's simulator px by px; on these the gallery's shapes, layers and gradients are the same to a level or two.
+
+- **Edges**: what says what it is (a rectangle, a round one, an ellipse, a layer with round corners) fades by the distance of its edge, evenly, over as much as a px reaches across it: 1 px upright, 1.41 at 45 degrees. In a corner both edges count, as their product. A path covers as much of a px as it does: `packages/gfx/src/raster/exact.kova` does both. So a `Path` of SwiftUI keeps what it is until something is added to it. The browser goes on as Skia does.
+- **Layers** that are turned have hard edges unless `allowsEdgeAntialiasing` or `shouldRasterize` say otherwise; round ones at a fraction of a px touch only px whose middle lies in them.
+- **Round corners** of layers have one curve, whatever `cornerCurve` says. Shapes of SwiftUI and the key caps of the keyboard have that of a path where their corners differ. A line along such a shape lies between a larger and a smaller one of it, each with the curve of its own radius (`packages/ios/src/paint/corner.kova`).
+- **Gradients** of SwiftUI have one step between two colours, half of the way in Oklab; the way there and on goes by the roots of 2.2 of what the eye's three kinds of cells get. Angular and elliptical ones are made in a square and stretched to their room.
+
 ## Letters and symbols
 
 San Francisco can't be shipped. **Inter** stands for it, with Apple's widths, line heights and weights as the simulator gives them; letters that Inter lacks come from this machine's fonts. Words of the same length break in the same places, and the forms of the letters differ.
 
-The room of every system symbol follows Apple's own law (`SymbolLaw.swift`): three measured weights of each of the 9,649 names, and all others mixed from them. Heights and lines are right to the pixel; of widths, one in fourteen is still a pixel off, in the thinnest and boldest weights and the small and large scales above all. Names of before are known, and `UIImage(systemName:)` has the same room for them. 7,083 names have a drawing of our own, put together by rule from some 1,600 written ones (`packages/ios/symbols/drawings.txt`, in hundredths of the letters' size); the others show an empty frame with round corners, of the right size. All of it is one packed table in the program (`packages/ios/tools/symbols.py`, 147 KB), of which a question unpacks the three blocks that it needs.
+A font of the system's says in its descriptor what it is for and how large it is, and no name, as on Apple's (`Systems.swift`): asking for `.SFUI-Regular` by name finds Times New Roman there too. Wider and narrower letters (`UIFont.Width`, `Font.width`) have widths and pairs of their own (`Widths.swift`, which `tools/widths.py` writes); their forms are the usual ones, drawn wider or narrower.
+
+The 305 fonts that an iPhone has by name, ten of which it doesn't list, can't be shipped either. Their names, heights, widths and kerning are tables of ours (`modules/CoreText/FaceTables.swift`, which `tools/faces.py` writes from what the simulator says); the letters are those of a font of this machine that is like it, as high and as wide as the font says: Liberation Sans for Helvetica, Liberation Serif for Times New Roman, and so on (`likes_of` in `packages/ios/src/paint/fonts.kova`), or Inter where there is none. A name that no font has finds Helvetica, or nothing from `UIFont(name:size:)`. Letters that such a font lacks come from one like it, as on Apple's: Times New Roman for those with serifs, Courier New for those of one width, Helvetica for the others. The room that a font wants between lines counts only where one writes.
+
+The room of every system symbol follows Apple's own law (`SymbolLaw.swift`): three measured weights of each of the 9,649 names, and all others mixed from them. At the sizes that apps use, 9 of 77,192 compared measures aren't Apple's. Names of before are known, and `UIImage(systemName:)` has the same room for them. Which layers a symbol has, which colours are its own, which steps a variable value lights, which way it faces from right to left and what it is called are facts of the same table.
+
+The drawings are ours (`packages/ios/symbols/drawings.txt`, 2,400 written ones in a small language that `SymbolParts.swift` explains), and by rule they make 8,907 of the names. Each fills the box that Apple's ink takes, its worst side a third of a hundredth of the letters' size away on average; the lines in it are our own, so a symbol says the same and is not the same picture. The others show what their name begins with, a car for a car's lamp, or a plain frame, in the right size, and say so once on the console; `packages/ios/tools/symbol_sheet.py --missing` lists them. All of it is one packed table in the program (`packages/ios/tools/symbols.py`, 199 KB), of which a question unpacks the blocks that it needs.
+
+Symbols move (`SymbolMoves.swift`): bounce, wiggle, rotate, breathe, pulse, variableColor, scale, appear, disappear and replace, and where they come to rest is as on a phone. The symbols of an app's own catalogue are read and drawn as they are.
 
 ## What draws
 
-- **SwiftUI**: text, images, shapes, gradients, materials, glass, masks, blends, 3D turns, `Canvas` with its filters, layers and views, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
+- **SwiftUI**: text, images, shapes, gradients (linear, radial, elliptical, angular), materials, glass, masks, blends, 3D turns, `Canvas` with its filters, layers and views, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
 - **UIKit**: views, labels, text views with selection, loupe and handles, controls, bars, sheets, alerts, menus, scroll views, date pickers, drag and drop.
 - **Layers**: shapes, gradients, words, replicators, particles, rooms of three dimensions, parts of something larger; lines and columns of CoreText.
 - **Around it**: status bar, home indicator, keyboard, light and dark, right to left.
@@ -29,14 +46,16 @@ The room of every system symbol follows Apple's own law (`SymbolLaw.swift`): thr
 The program ends with code 86 and the name of what it was asked for. It never shows something else in silence.
 
 - Layers: one whose y goes up, its `filters` and the compositing filters that aren't blend modes, a clip by a layer, transitions other than a fade, flips and curls, an animation of a key it doesn't know, particles with other contents than a `CGImage`.
-- Text: words of a material, `Font.width`, more than 2048 different emoji in lines of CoreText, columns of CoreText in a shape that isn't a rectangle.
+- Text: more than 2048 different emoji in lines of CoreText, columns of CoreText in a shape with a hole or around others, and tabs there that end or centre words.
 - SwiftUI: a path out of a string, the backdrop of a `Canvas` and marks of it that are turned in space, the preview of an app's own menu, more than five tabs, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field, tokens and suggestions of a search field.
 - UIKit: anything out of a nib or a storyboard but what the app's own are, the drag and drop delegates of tables and collections, pictures of an app's own for steppers, progress bars, segmented controls and search bars, pages that curl.
 - The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - Web pages, a second scene, a `CGImage` with 16 bits a part, and of PDF and SVG what `unready` names.
 
-Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; words that are dropped are drawn twice for most of a second on Apple's, in their text and on the plate that goes, and here the plate goes at once; the particles of a layer have a chance of their own, so each is elsewhere than on Apple's; `disablesGroup` and `opaque` do nothing to the filters of a canvas; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
+Not measured yet: how wide the neck between two pieces of glass in a container is, what becomes of two tints there, and how near is near where no spacing is said (8 points here); glass that comes and goes with a `glassEffectID` only fades; glass under a finger that isn't a button's stays as it is; what is vibrant has the plain colours of its use.
+
+Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; words that are dropped are drawn twice for most of a second on Apple's, in their text and on the plate that goes, and here the plate goes at once; the particles of a layer have a chance of their own, so each is elsewhere than on Apple's; dashes along a curve are up to a third of a px off; `allowsEdgeAntialiasing` holds for all edges, whatever `edgeAntialiasingMask` says; `minificationFilterBias` does nothing; `disablesGroup` and `opaque` do nothing to the filters of a canvas; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
 
 ## The gallery
 

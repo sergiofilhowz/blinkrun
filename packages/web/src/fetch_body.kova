@@ -458,7 +458,7 @@ fn (p: mut Page)->finish_wait(vm: mut jsvm::Vm, body: u32) {
     if failure == BodyFailure.Aborted {
         reason = p->dom_exception(mut vm, "AbortError", "The user aborted a request.")
     } else {
-        reason = vm->error(jsvm::ErrorKind.Type, "Failed to fetch")
+        reason = vm->error(jsvm::ErrorKind.Type, p.load_failed_text())
     }
     p->settle_wait(mut vm, taken.promise, reason, true)
 }
@@ -516,7 +516,7 @@ fn (p: mut Page)->settle_body(vm: mut jsvm::Vm, wait: BodyWait, bytes: own List<
             let made: ?jsvm::Value = p->read_form(mut vm, wait.mime, bytes)
             if made == null {
                 fails = true
-                value = vm->error(jsvm::ErrorKind.Type, "Failed to fetch")
+                value = vm->error(jsvm::ErrorKind.Type, p.load_failed_text())
             } else if made.is_undefined() {
                 fails = true
                 value = vm->error(jsvm::ErrorKind.Type, "Invalid MIME type")

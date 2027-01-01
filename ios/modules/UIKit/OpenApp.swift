@@ -14,7 +14,7 @@
         case "asked": AskedApp.go(around["BLINKRUN_ASKS"] ?? "")
         default: break
         }
-        while true { RunLoop.main.run(until: .distantFuture) }
+        MainLoop.go()
     }
 
     // MARK: Live
@@ -44,7 +44,7 @@
         Blink.isOn = true
         nextMinute()
         defer { _ = (copies, eye) }
-        while true { RunLoop.main.run(until: .distantFuture) }
+        MainLoop.go()
     }
     /// What there is to look at until the app has a picture of its own
     static func launch() {
@@ -202,7 +202,7 @@
         return try place(of: s)
     }
     private static func window(at p: CGPoint) throws -> UIWindow {
-        guard let w = UIWindow.seen.last(where: { $0.hitTest($0.convert(p, from: nil), with: nil) != nil }) ?? UIApplication.shared.keyWindow else { throw Lost(description: "the app shows no window") }
+        guard let w = UIWindow.under(p) ?? UIApplication.shared.keyWindow else { throw Lost(description: "the app shows no window") }
         return w
     }
     private static func wait(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }

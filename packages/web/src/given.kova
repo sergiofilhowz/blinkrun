@@ -1,0 +1,401 @@
+import dom::names
+import layout
+import net::chromium
+import net::fetch
+import net::headers
+import net::url
+import std
+import std::math
+
+// A page in a web view of an app: documents that the app has itself, its word before every
+// navigation, and a scroll by its own rules.
+
+// A navigation that needs nobody outside, while the app thinks about it. `request` is null for
+// `about:` and for what the app gave, whose text is there already.
+struct LocalNavigation {
+    request: ?FetchRequest,
+    held: ?LocalContent,
+}
+
+// A window that a link or a form wants, while the app thinks about it.
+struct WishedWindow {
+    id: u32,
+    address: url::Url,
+    target: String,
+    features: String,
+    how: NavigationAsk,
+    is_known: bool,
+}
+
+// Shows a document that needs no asking, as if it had come from the address; the number of the
+// navigation. `kind` is what `Content-Type` would say.
+pub fn (t: mut Tab)->show(
+    address: url::Url,
+    kind: String,
+    bytes: own List<u8>,
+    how: NavigationKind,
+) u32 {
+    t.page.navigation_scripts->clear()
+    t.page->drop_navigation()
+    let id: u32 = t.page.shared->take_id()
+    var given = headers::Headers.new()
+    given->add("Content-Type", kind)
+    let now: f64 = t.page.clock.time()
+    t.page.navigation.pending = PendingNavigation{
+        id: id,
+        kind: how,
+        address: address.clone(),
+        item: null,
+        stride: null,
+        load: 0,
+        answer: local_answer(address, own given),
+        bytes: own bytes,
+        ended: true,
+        text: null,
+        referrer: "",
+        ready: true,
+        failure: "",
+        started: now,
+        asked: now,
+        ..
+    }
+    if t.page.options.in_app {
+        t.page->ask_app(NavigationCause.Other, null, null)
+    }
+    return id
+}
+
+// Goes to an address as `how` says. The number is that of the request that `take_io` gives out for
+// it, 0 when nothing came of it.
+pub fn (t: mut Tab)->load(address: url::Url, how: own NavigationAsk) u32 {
+    let id: u32 = t.page->go_to(mut t.vm, address, own how)
+    t.page->after_task(mut t.vm)
+    return id
+}
+
+// The app hears of a navigation that needs no request by one that says so, and answers with
+// `go_on`.
+fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, held: ?LocalContent) {
+    if p.navigation.pending == null {
+        return
+    }
+    var ask: chromium::Ask = p.ask_for(
+        p.navigation.pending.address,
+        chromium::Destination.Document,
+        chromium::Mode.Navigate,
+    )
+    if request != null {
+        ask = request.ask.clone()
+    } else {
+        ask.referrer = null
+    }
+    p.navigation.pending.ready = false
+    p.io->push(
+        IoRequest.Fetch{
+            request: FetchRequest{
+                id: p.navigation.pending.id,
+                frame: p.frame,
+                ask: own ask,
+                resource_type: "document",
+                navigation: true,
+                cause: cause,
+                ..
+            },
+        },
+    )
+    p.navigation.unasked = LocalNavigation{ request: own request, held: held.clone() }
+}
+
+// Whether a script may open a window now.
+fn (p: Page).lets_open() bool {
+    return !p.options.blocks_popups || p.has_activation()
+}
+
+// The app hears of a link or a form that wants a window first, and then of the window.
+fn (p: mut Page)->ask_for_window(
+    address: url::Url,
+    target: String,
+    features: String,
+    how: own NavigationAsk,
+    is_known: bool,
+) {
+    if !p.lets_open() {
+        return
+    }
+    let id: u32 = p.shared->take_id()
+    var ask: chromium::Ask = p.ask_for(
+        address,
+        chromium::Destination.Document,
+        chromium::Mode.Navigate,
+    )
+    ask.method = how.method.clone()
+    if how.content_type != "" {
+        ask.headers->add("Content-Type", how.content_type)
+    }
+    p.io->push(
+        IoRequest.Fetch{
+            request: FetchRequest{
+                id: id,
+                frame: p.frame,
+                ask: own ask,
+                body: how.body.clone(),
+                resource_type: "document",
+                navigation: true,
+                cause: how.cause,
+                new_window: true,
+                ..
+            },
+        },
+    )
+    p.navigation.wished->push(
+        WishedWindow{
+            id: id,
+            address: address.clone(),
+            target: target.clone(),
+            features: features.clone(),
+            how: own how,
+            is_known: is_known,
+        },
+    )
+}
+
+fn (p: mut Page)->take_wish(id: u32) ?WishedWindow {
+    let at: ?usize = p.navigation.wished.index_where(fn(it: WishedWindow) bool {
+        return it.id == id
+    })
+    if at == null {
+        return null
+    }
+    return p.navigation.wished->remove_at(at)
+}
+
+// What the app's own scripts do is as if the user had done it.
+pub fn (t: mut Tab)->act_for_user() {
+    t.page->mark_used(t.page.clock.time())
+}
+
+// The app lets a navigation of a frame go on: a document that was there all the time is shown, for
+// others the request may go out. False when the page itself doesn't want to be left.
+pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
+    if !t->enter(frame) {
+        return false
+    }
+    let goes: bool
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        goes = tab->goes_on(id)
+    } else {
+        goes = false
+    }
+    t->leave(frame)
+    return goes
+}
+
+fn (t: mut Tab)->goes_on(id: u32) bool {
+    let wish: ?WishedWindow = t.page->take_wish(id)
+    if wish != null {
+        t.page->open_tab(wish.address, wish.target, wish.features, wish.how.clone(), wish.is_known)
+        return false
+    }
+    if !t.page.is_going(id) {
+        return false
+    }
+    if !t.page->may_leave(mut t.vm) {
+        t.page->give_up_navigation("net::ERR_ABORTED")
+        return false
+    }
+    // `beforeunload` may have gone elsewhere.
+    if !t.page.is_going(id) {
+        return false
+    }
+    let local: ?LocalNavigation = t.page.navigation.unasked
+    if local == null {
+        return true
+    }
+    let request: ?FetchRequest = local.request.clone()
+    let held: ?LocalContent = local.held.clone()
+    t.page.navigation.unasked = null
+    if request != null {
+        t.page->answer_navigation_here(own request, held)
+    } else if t.page.navigation.pending != null {
+        t.page.navigation.pending.ready = true
+    }
+    return true
+}
+
+fn (p: Page).is_going(id: u32) bool {
+    let pending: ?PendingNavigation = p.navigation.pending
+    return pending != null && pending.id == id
+}
+
+// The app has scrolled the page to a place, which may lie between two px of the page. What the page
+// itself was about to do ends.
+pub fn (t: mut Tab)->scrolled_to(to: Point) {
+    t->ensure_layout()
+    let p: mut Page = mut t.page
+    p->drop_glide(p.document)
+    let range: layout::ScrollRange = p.page_range()
+    let x: f64 = math::min(math::max(to.x, f64(range.min_x)), f64(range.max_x))
+    let y: f64 = math::min(math::max(to.y, f64(range.min_y)), f64(range.max_y))
+    let before: Point = p.scroll_offset(p.document)
+    let next_x = i32(math::round(x * UNIT))
+    let next_y = i32(math::round(y * UNIT))
+    if i32(before.x * UNIT) == next_x && i32(before.y * UNIT) == next_y {
+        return
+    }
+    p.view.boxes->scroll_to(p.document, next_x, next_y)
+    p.view.moves += 1
+    p.scrolling.anchors->remove(p.document)
+    p->ask_scroll_event(p.document, false)
+}
+
+// The app has said no to a navigation: the page stays where it is.
+pub fn (t: mut Tab)->turn_down(frame: u32, id: u32) {
+    if !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null && tab.page->take_wish(id) == null && tab.page.is_going(id) {
+        tab.page->give_up_navigation("net::ERR_ABORTED")
+    }
+    t->leave(frame)
+}
+
+// What is loading ends, and the page stays as it is by now.
+pub fn (t: mut Tab)->stop() {
+    t.page->window_stop(mut t.vm)
+    t.page->after_task(mut t.vm)
+}
+
+// The step of the history that is so many places from where the app sees the tab, counted from the
+// one that the tab is at; null when there is none.
+pub fn (p: Page).stride_of(delta: i32) ?i32 {
+    var at: i32 = i32(p.trail.at)
+    var left: i32 = delta
+    var step: i32 = 1
+    if delta <= 0 {
+        // What is no place of the history lies on top of the place before it.
+        for at >= 0 && p.is_aside(usize(at)) {
+            at -= 1
+        }
+        step = -1
+    }
+    for left != 0 {
+        at += step
+        if at < 0 || at >= i32(p.trail.steps.len()) {
+            return null
+        }
+        if !p.is_aside(usize(at)) {
+            left -= step
+        }
+    }
+    if at < 0 {
+        return null
+    }
+    return at - i32(p.trail.at)
+}
+
+fn (p: Page).is_aside(step: usize) bool {
+    let at: ?usize = p.history.find(p.trail.steps[step].item_of(p.frame))
+    return at != null && p.history.entries[at].is_aside
+}
+
+// Whether the document itself is no place of the history.
+pub fn (p: Page).is_shown_aside() bool {
+    return p.history.entries.len() > 0 && p.history.entries[p.history.index].is_aside
+}
+
+// A place in the history of a tab.
+pub struct JourneyStop implements std::Equality {
+    pub item: u32,
+    // Entries of one document have one number.
+    pub document: u32,
+    pub url: String,
+}
+
+// All of them, the oldest first, as a browser lists them: by what the top frame shows.
+pub fn (p: Page).journey() List<JourneyStop> {
+    var out = List<JourneyStop>.new()
+    for step in p.trail.steps {
+        let item: u32 = step.item_of(p.frame)
+        let at: ?usize = p.history.find(item)
+        if at != null {
+            let entry: HistoryEntry = p.history.entries[at]
+            if entry.is_aside {
+                continue
+            }
+            out->push(
+                JourneyStop{
+                    item: item,
+                    document: entry.document,
+                    url: entry.address.href().clone(),
+                },
+            )
+        }
+    }
+    return out
+}
+
+// Which of them is shown, or is the last one that was.
+pub fn (p: Page).journey_at() usize {
+    var at: usize = 0
+    for i in 0..<math::min(p.trail.at + 1, p.trail.steps.len()) {
+        if !p.is_aside(i) {
+            at += 1
+        }
+    }
+    return math::max(at, 1) - 1
+}
+
+// What a field wants of the phone's keyboard.
+pub struct FieldAsks {
+    // The type of an input, "textarea", or "" for other content that can be edited.
+    pub kind: String,
+    pub mode: String,
+    pub enter: String,
+    pub capitals: String,
+    pub corrects: bool,
+    pub has_text: bool,
+    // In the page.
+    pub box: Rect,
+}
+
+pub fn (p: Page).field_asks(node: u32) FieldAsks {
+    var kind: String = ""
+    var has_text: bool = true
+    if p.is_text_area(node) {
+        kind = "textarea"
+        has_text = p.field_value(node).len() > 0
+    } else if p.is_input(node) {
+        kind = p.input_kind(node).type_name()
+        has_text = p.field_value(node).len() > 0
+    }
+    let at: Point = p.scroll_offset(p.document)
+    var box: Rect = p.rect(node)
+    box.x += at.x
+    box.y += at.y
+    return FieldAsks{
+        kind: own kind,
+        mode: lower_ascii(p.dom.attribute(node, names::INPUTMODE) ?? ""),
+        enter: lower_ascii(p.dom.attribute(node, names::ENTERKEYHINT) ?? ""),
+        capitals: lower_ascii(p.dom.attribute(node, names::AUTOCAPITALIZE) ?? ""),
+        corrects: lower_ascii(p.dom.attribute(node, names::AUTOCORRECT) ?? "") != "off",
+        has_text: has_text,
+        box: box,
+    }
+}
+
+// The smallest and the largest scale that the page lets itself be shown at.
+pub fn (p: Page).scale_range() [2]f64 {
+    let phone: ?Phone = p.phone
+    if phone == null || phone.least == 0.0 {
+        return [1.0, 1.0]
+    }
+    return [phone.least, phone.most]
+}
+
+// Whether a page can be made of an answer: its type, and that it is no file to keep.
+pub fn can_show_answer(answer: fetch::Answer) bool {
+    let how: String = lower_ascii((answer.headers.get("Content-Disposition") ?? "").trim())
+    return (how == "" || how.starts_with("inline")) && can_show(document_type(answer.headers))
+}

@@ -1,0 +1,468 @@
+import gfx
+import jslib
+import jsvm
+import net
+import net::url
+import net::ws
+import std
+import std::fs
+import std::math
+import std::mem
+import web
+
+// The thread of all web pages of an app. One loop owns everything: it gives a turn to every page
+// that has something to do, sends what they want of the network, and says to the app what came of
+// it.
+
+pub struct Engine {
+    line: Line,
+    // What every page starts from.
+    template: web::Tab,
+    // The fonts, with what was measured and drawn of them, and pictures: they lie in the page that
+    // has its turn.
+    machine: web::Machine,
+    stores: Map<u32, Store>,
+    views: Map<u32, View>,
+    // By `flight_key`.
+    flights: Map<u64, Flight>,
+    sockets: Map<u64, Socket>,
+    // Whose the events of the network are.
+    wires: Map<u64, Wire>,
+    next_wire: u64,
+    errands: List<Errand>,
+    questions: Map<u32, Question>,
+    next_question: u32,
+    // The number of the last piece of any page's picture.
+    next_picture: u32,
+    now: f64,
+    has_ended: bool,
+}
+
+enum Errand {
+    Send {
+        request: net::Request,
+        stop: std::Stop,
+    },
+    OpenSocket {
+        request: net::Request,
+        protocols: List<String>,
+        stop: std::Stop,
+    },
+    SendMessage {
+        wire: u64,
+        message: ws::Message,
+    },
+    CloseSocket {
+        wire: u64,
+        code: u16,
+        reason: String,
+    },
+    // A file for a request.
+    Read {
+        store: u32,
+        id: u32,
+        path: String,
+    },
+}
+
+// The life of the thread.
+pub fn (seat: mut Seat)->run_pages(io: std::Io) {
+    let line: ?Line = seat->take()
+    if line == null {
+        return
+    }
+    var engine: Engine = Engine.new(own line)
+    engine->open_fonts(io)
+    engine->serve(io)
+}
+
+// Where the numbers of the pieces begin, far from those that the app's own pictures have.
+const FIRST_PICTURE: u32 = 1 << 31
+
+fn Engine.new(line: own Line) Engine {
+    var realm: jsvm::Vm = jslib::template()
+    realm->speak_webkit()
+    url::give_schemes_origins()
+    let shared: web::Shared = web::Shared.new()
+    return Engine{
+        line: own line,
+        template: web::Tab.template(own realm),
+        machine: own shared.machine,
+        stores: Map<u32, Store>.new(),
+        views: Map<u32, View>.new(),
+        flights: Map<u64, Flight>.new(),
+        sockets: Map<u64, Socket>.new(),
+        wires: Map<u64, Wire>.new(),
+        next_wire: 1,
+        errands: List<Errand>.new(),
+        questions: Map<u32, Question>.new(),
+        next_question: 1,
+        next_picture: FIRST_PICTURE,
+        now: 0,
+        has_ended: false,
+    }
+}
+
+const MOST_OF_A_FONT: usize = 1 << 28
+
+fn read_font(at: String, io: std::Io) List<u8>!std::IoError {
+    var input: fs::FileReader = try fs::FileReader.open(at, io)
+    let text: String = try input->read_all(MOST_OF_A_FONT, io)
+    return List<u8>.from(text.bytes())
+}
+
+fn (e: mut Engine)->open_fonts(io: std::Io) {
+    let fonts: gfx::FontSystem!std::IoError = gfx::FontSystem.open(e.line.fonts.folders, io)
+    if fonts.error == null {
+        e.machine.fonts = own fonts
+    }
+    if e.line.fonts.given != "" {
+        let file: List<u8>!std::IoError = read_font(e.line.fonts.given, io)
+        if file.error == null {
+            e.line.fonts.sans = own file
+        } else {
+            e.line.fonts.given = ""
+        }
+    }
+}
+
+// The app says how wide the letters of the system's font are, which its own texts go by too.
+fn (e: mut Engine)->take_letters(r: mut Reader) {
+    var letters = gfx::LetterWidths{
+        ranges: List<u32>.new(),
+        widths: List<u16>.new(),
+        sizes: List<[3]f32>.new(),
+        pairs: Map<u32, [4]i16>.new(),
+    }
+    for _ in 0..<r->word() {
+        letters.ranges->push(r->word())
+    }
+    for part in r->data().chunks(2) {
+        letters.widths->push(u16.from_little_endian(part))
+    }
+    for _ in 0..<r->word() {
+        letters.sizes->push([f32(r->real()), f32(r->real()), f32(r->real())])
+    }
+    for _ in 0..<r->word() {
+        let pair: u32 = r->word()
+        var by: [4]i16 = [0, 0, 0, 0]
+        for i in 0..<4 {
+            by[i] = i16.wrap(u16(r->byte()) | (u16(r->byte()) << 8))
+        }
+        letters.pairs->put(pair, by)
+    }
+    let sans: List<u8> = mem::replace(mut e.line.fonts.sans, List<u8>.new())
+    let mono: List<u8> = mem::replace(mut e.line.fonts.mono, List<u8>.new())
+    var widths: ?gfx::LetterWidths = null
+    if e.line.fonts.given == "" {
+        widths = own letters
+    }
+    if e.machine.fonts != null && e.machine.fonts->be_phone(own sans, own mono, own widths) {}
+}
+
+fn (e: mut Engine)->serve(io: std::Io) {
+    let pool: net::Pool = net::Pool.new()
+    let wire = std::Channel<net::Event>.new(256)
+    let from_net: std::Receiver<net::Event> = own wire.receiver
+    let over = std::Stop.new()
+    let io_run: std::Io = io.until(over)
+    let cpu: std::Cpu = io_run.cpu()
+    taskgroup (io) {
+        spawn forward(from_net, e.line.tells.clone(), e.line.pages, cpu)
+        for !e.has_ended {
+            e.now = clock()
+            e->run(cpu)
+            e->keep_stores()
+            for let errand = e.errands->pop_first() {
+                match errand {
+                    Errand.Send => {
+                        spawn pool.run_request(
+                            own errand.request,
+                            own errand.stop,
+                            wire.sender.clone(),
+                            io_run,
+                        )
+                    }
+                    Errand.OpenSocket => {
+                        pool.add_socket(errand.request.id)
+                        spawn pool.run_socket(
+                            own errand.request,
+                            own errand.protocols,
+                            own errand.stop,
+                            wire.sender.clone(),
+                            io_run,
+                        )
+                    }
+                    Errand.SendMessage => pool.send(errand.wire, own errand.message)
+                    Errand.CloseSocket => pool.close_socket(errand.wire, errand.code, errand.reason)
+                    Errand.Read => e->read_file(errand.store, errand.id, errand.path, io)
+                }
+            }
+            e->wait(io)
+        }
+        over.request()
+    }
+}
+
+// The network speaks its own language only.
+fn forward(from: std::Receiver<net::Event>, to: own std::Sender<Heard>, pages: u64, cpu: std::Cpu) {
+    for let event = from.receive(cpu) {
+        sends(pages)
+        if to.send(Heard.Net{ event: own event }, cpu).error != null {
+            return
+        }
+    }
+}
+
+// Sleeps until somebody says something or the next page has something to do.
+fn (e: mut Engine)->wait(io: std::Io) {
+    let due: f64 = e.next_deadline()
+    let now: f64 = clock()
+    var heard: ?Heard = null
+    if awaits(e.line.pages) || due == f64.INF {
+        heard = e.line.hears.receive(io)
+    } else if due > now {
+        heard = e.line.hears.receive(io.within(1us.scaled(math::ceil((due - now) * 1000))))
+    }
+    for heard != null {
+        took(e.line.pages)
+        match heard {
+            Heard.App => e->obey(own heard.bytes)
+            Heard.Net => e->hear_net(own heard.event)
+            Heard.End => {
+                e.has_ended = true
+                return
+            }
+        }
+        // All that has come meanwhile goes in before the pages have their turns.
+        heard = null
+        if awaits(e.line.pages) {
+            heard = e.line.hears.receive(io)
+        }
+    }
+}
+
+fn (e: Engine).next_deadline() f64 {
+    var first: f64 = f64.INF
+    for view in e.views.values() {
+        if view.inbox.len() > 0 || view.inbound.len() > 0 || view.letters.len() > 0 {
+            return 0
+        }
+        first = math::min(first, view.next_deadline())
+    }
+    if e.errands.len() > 0 {
+        return 0
+    }
+    for store in e.stores.values() {
+        first = math::min(first, store.keep_at)
+    }
+    return first
+}
+
+// ---- turns -------------------------------------------------------------------------------------
+
+const TURNS_AT_ONCE: u32 = 16
+
+// Gives every page that has something to do a turn, until none has, or it has gone on for long.
+fn (e: mut Engine)->run(cpu: std::Cpu) {
+    for _ in 0..<TURNS_AT_ONCE {
+        var due = List<u32>.new()
+        for view in e.views.values() {
+            if view.wants_turn(e.now) {
+                due->push(view.id)
+            }
+        }
+        if due.len() == 0 {
+            break
+        }
+        for id in due {
+            e->turn_view(id, cpu)
+        }
+        e.now = clock()
+    }
+}
+
+fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
+    let taken: ?View = e.views->remove(id)
+    if taken == null {
+        return
+    }
+    var view: View = own taken
+    let store: ?mut Store = mut e.stores->get(view.store)
+    if store == null {
+        return
+    }
+    store->lend_tabs(view.store, view.tab.page.options.tab, mut e.views, e.template)
+    store->lend(mut view.tab, mut e.machine)
+    turns(e.line.pages, id)
+    view.tiling.next = e.next_picture
+    view->turn(e.template)
+    store->take_back(mut view.tab, mut e.machine)
+    store->take_tabs_back(mut e.views)
+    let letters: List<web::Letter> = store.shared->take_mail()
+    let store_id: u32 = view.store
+    e.next_picture = view.tiling.next
+    let shown: List<Shown> = mem::replace(mut view.shown, List<Shown>.new())
+    var asked: List<web::IoRequest> = mem::replace(mut view.asked, List<web::IoRequest>.new())
+    let is_closed: bool = view.is_closed
+    if is_closed {
+        store.shared->end_tab(view.tab.page.options.tab)
+    }
+    for letter in letters {
+        match letter {
+            web::Letter.Storage => store.has_moved = store.has_moved || letter.tab == 0
+            _ => {}
+        }
+    }
+    if letters.len() > 0 {
+        view.letters->append(letters.clone())
+        for other in mut e.views->values() {
+            if other.store == store_id {
+                other.letters->append(letters.clone())
+            }
+        }
+    }
+    if !is_closed {
+        e.views->put(id, own view)
+    }
+    e.show(own shown, cpu)
+    for let wish = asked->pop_first() {
+        e->ask_outside(store_id, id, own wish)
+    }
+    e->look_at_store(store_id)
+    if is_closed {
+        e->drop_view(store_id, id)
+    }
+}
+
+// Pictures go ahead of the words that speak of them.
+fn (e: Engine).show(shown: own List<Shown>, cpu: std::Cpu) {
+    for let it = shown->pop_first() {
+        let count: u32 = u32(it.pictures.len())
+        var pictures: List<Moved> = own it.pictures
+        for let one = pictures->pop_first() {
+            if e.line.pictures.send(own one, cpu).error != null {
+                return
+            }
+        }
+        say(e.line.pages, it.note.framed(), count)
+    }
+}
+
+fn (e: Engine).say_note(note: Note) {
+    say_note(e.line.pages, note)
+}
+
+// ---- from the app ------------------------------------------------------------------------------
+
+fn (e: mut Engine)->obey(word: own List<u8>) {
+    var r: Reader = Reader.new(word.clone())
+    let kind: u8 = r->byte()
+    let id: u32 = r->word()
+    match kind {
+        APP_OPENS => e->open_view(id, mut r)
+        APP_DECIDES => e->decide(mut r)
+        APP_HEADS => e->take_head(mut r)
+        APP_FEEDS => e->take_feed(mut r)
+        APP_ENDS => e->take_end(mut r)
+        APP_STORES => e->open_store(mut r)
+        APP_LETTERS => e->take_letters(mut r)
+        APP_COOKIES, APP_SETS_COOKIE, APP_DROPS_COOKIE, APP_RECORDS, APP_CLEARS => {
+            var at: Reader = Reader.new(word.clone())
+            at.at = 5
+            let store: u32 = at->word()
+            e->obey_about(kind, mut r)
+            e->look_at_store(store)
+        }
+        _ => {
+            let view: ?mut View = mut e.views->get(id)
+            if view != null {
+                view.inbox->push(own word)
+            }
+        }
+    }
+}
+
+// How the app wants a page to be.
+fn (r: mut Reader)->tab_options() web::TabOptions {
+    let size = web::Size{ width: math::max(r->real(), 0), height: math::max(r->real(), 0) }
+    let screen = web::Size{ width: r->real(), height: r->real() }
+    let scale: f64 = r->real()
+    let agent: String = r->text()
+    let locale: String = r->text()
+    let zone: String = r->text()
+    return web::TabOptions{
+        viewport: size,
+        screen: screen,
+        scale: scale,
+        mobile: true,
+        touch: true,
+        user_agent: own agent,
+        locale: own locale,
+        timezone: own zone,
+        scripts: r->flag(),
+        in_app: true,
+        blocks_popups: r->flag(),
+        ..
+    }
+}
+
+fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
+    let store: u32 = r->word()
+    let born: u32 = r->word()
+    let is_opaque: bool = r->flag()
+    var options: web::TabOptions = r->tab_options()
+    let scale: f64 = options.scale
+    var schemes = List<String>.new()
+    for _ in 0..<r->word() {
+        schemes->push(r->text())
+    }
+    if !e.stores.contains(store) {
+        e.stores->put(store, Store.new(options.user_agent))
+    }
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    options.seed = u64(id) << 53
+    options.tab = home.next_tab
+    // A script may have made it already, and written into it.
+    var tab: web::Tab = home.shared.lent->remove(born) ?? e.template.open(own options)
+    home.next_tab += 1
+    tab.page.ask = ask_app
+    tab.page.ask_token = e.line.pages
+    tab.page.open_now = ask_for_window
+    e.views->put(
+        id,
+        View{
+            id: id,
+            store: store,
+            tab: own tab,
+            inbox: List<List<u8>>.new(),
+            inbound: List<web::IoEvent>.new(),
+            letters: List<web::Letter>.new(),
+            pages: e.line.pages,
+            shown: List<Shown>.new(),
+            asked: List<web::IoRequest>.new(),
+            schemes: own schemes,
+            calls: List<Call>.new(),
+            extra: Map<u32, List<String>>.new(),
+            tiling: web::Tiling.new(e.next_picture),
+            seen: web::Rect{ x: 0, y: 0, width: 0, height: 0 },
+            zoom: 0,
+            screen_scale: scale,
+            is_opaque: is_opaque,
+            said: Said{ .. },
+            journey: List<web::JourneyStop>.new(),
+            at_stop: 0,
+            titles: Map<u32, String>.new(),
+            at: web::Point{ x: 0, y: 0 },
+            focus: 0,
+            is_by_finger: false,
+            is_closed: false,
+            parts: List<Part>.new(),
+            next_part: 1,
+            parts_version: 0,
+        },
+    )
+}

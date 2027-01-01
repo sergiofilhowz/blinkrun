@@ -69,7 +69,7 @@ fn (m: Maker).path_class(parts: []Part) u32 {
     var out: u32 = lang::W_BIG_WRITABLE_KEY_PATH
     for p in parts {
         if p.kind == lang::Nk.PathChain {
-            out = lang::W_BIG_KEY_PATH
+            return lang::W_BIG_KEY_PATH
         }
         if p.found && p.pick.how != lang::HOW_ITEM && p.pick.how != lang::HOW_SELF {
             out = m.w.path_step(p.pick.decl, out)

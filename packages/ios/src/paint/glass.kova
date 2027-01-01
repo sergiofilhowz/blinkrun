@@ -51,7 +51,7 @@ fn (h: Hand).spread(area: raster::Region, sigma: f32) gfx::Surface {
         right: math::min(area.right + more, seen.right),
         bottom: math::min(area.bottom + more, seen.bottom),
     }
-    let ground: gfx::Surface = h.painter.seen_in(from)
+    let ground: gfx::Surface = h.seen_in(from)
     let step: u32 = math::max(u32(sigma / 6.0), 1)
     var low = gfx::Surface.new((ground.width + step - 1) / step, (ground.height + step - 1) / step)
     for y in 0..<low.height {
@@ -355,7 +355,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
     if area.left >= area.right || area.top >= area.bottom || scale <= 0.0 {
         return
     }
-    let ground: gfx::Surface = h.painter.seen_in(area)
+    let ground: gfx::Surface = h.seen_in(area)
     let left: f32 = f32(area.left)
     let top: f32 = f32(area.top)
     let inside: raster::Region = raster::Rect{
@@ -371,7 +371,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
     let height: usize = usize(ground.height)
     // What fades as one is drawn by itself first, and then nothing of the ground may be in it but
     // under the glass.
-    let alone: bool = h.painter.in_layer()
+    let alone: bool = h.painter.in_layer() || h.is_turned()
     let here = Pane{
         path: own path,
         matrix: m,
@@ -606,6 +606,7 @@ fn (l: mut Lens)->grind(here: Pane, g: Glass, first: usize) {
     let last: usize = math::min(first + BAND, here.height)
     let from: usize = math::max(first, far) - far
     var cut = gfx::Painter.new(u32(width), u32(math::min(last + far, here.height) - from))
+    cut->set_exact()
     cut->translate(-here.left, -here.top - f32(from))
     cut->transform(here.matrix)
     cut->fill_path(here.path, raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))

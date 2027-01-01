@@ -1,10 +1,10 @@
-import std::utf8
+import gfx::codec
+import jsvm
+import play::zip
 import std
 import std::ascii
-import jsvm
-import gfx::codec
-import play::zip
 import std::math
+import std::utf8
 import web
 
 // `page.pdf()`: the page is laid out on paper, and each sheet holds a picture of its part with the

@@ -51,7 +51,11 @@ pub fn (p: mut Page)->free_dom_exception(handle: u32) {
 }
 
 // A new `DOMException` that nobody threw yet.
-pub fn (p: mut Page)->dom_exception(vm: mut jsvm::Vm, name: String, message: String) jsvm::Value {
+pub fn (p: mut Page)->dom_exception(vm: mut jsvm::Vm, name: String, given: String) jsvm::Value {
+    var message: String = given.clone()
+    if p.options.in_app {
+        message = webkit_exception_text(name) ?? own message
+    }
     let handle: u32 = p->new_dom_exception(message.clone(), name.clone())
     let object: jsvm::Value = p->wrap_dom_exception(mut vm, handle)
     // One made by the browser knows where; the trace is that of an error made here.

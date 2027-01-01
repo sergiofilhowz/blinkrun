@@ -163,10 +163,29 @@ private struct Spot {
     var x: CGFloat, y: CGFloat, z: CGFloat
     static func + (a: Spot, b: Spot) -> Spot { Spot(x: a.x + b.x, y: a.y + b.y, z: a.z + b.z) }
     static func * (a: Spot, k: CGFloat) -> Spot { Spot(x: a.x * k, y: a.y * k, z: a.z * k) }
+    /// A way as it is when what lay to the right (1, 0, 0) is turned here, by the shortest turn there is.
+    func turned(_ w: Spot) -> Spot {
+        guard self.x > -0.999_999 else { return Spot(x: -w.x, y: -w.y, z: w.z) }
+        // Around what stands on both
+        let k = Spot(x: 0, y: -z, z: y), c = Spot(x: k.y * w.z - k.z * w.y, y: k.z * w.x - k.x * w.z, z: k.x * w.y - k.y * w.x), d = (k.y * w.y + k.z * w.z) / (1 + x)
+        return w * x + c + k * d
+    }
+    /// A way turned to somewhere in a cone around it, as much as half as wide as the range on each side, and every part of its end as likely.
+    func within(_ range: CGFloat, _ a: CGFloat, _ b: CGFloat) -> Spot {
+        let c = 1 - (a + 1) / 2 * (1 - cos(min(range / 2, .pi))), s = max(0, 1 - c * c).squareRoot(), f = b * .pi
+        // Two ways across it
+        let u = abs(z) < 0.9 ? Spot(x: y, y: -x, z: 0) : Spot(x: 0, y: z, z: -y), l = (u.x * u.x + u.y * u.y + u.z * u.z).squareRoot(), p = u * (1 / l)
+        let q = Spot(x: y * p.z - z * p.y, y: z * p.x - x * p.z, z: x * p.y - y * p.x)
+        return self * c + p * (s * cos(f)) + q * (s * sin(f))
+    }
 }
 private final class Particle {
-    let born: Double, life: Double, from: Spot, way: Spot, size: CGFloat, spin: CGFloat, ink: [CGFloat], kids: [Emission]
-    init(born: Double, life: Double, from: Spot, way: Spot, size: CGFloat, spin: CGFloat, ink: [CGFloat], kids: [Emission]) { (self.born, self.life, self.from, self.way, self.size, self.spin, self.ink, self.kids) = (born, life, from, way, size, spin, ink, kids) }
+    let born: Double, life: Double, from: Spot, way: Spot, size: CGFloat, turn: CGFloat, spin: CGFloat, ink: [CGFloat], kids: [Emission]
+    init(born: Double, life: Double, from: Spot, way: Spot, size: CGFloat, turn: CGFloat, spin: CGFloat, ink: [CGFloat], kids: [Emission]) { (self.born, self.life, self.from, self.way, self.size, self.turn, self.spin, self.ink, self.kids) = (born, life, from, way, size, turn, spin, ink, kids) }
+    /// How large it is after some seconds, how far it is turned then and in what colour.
+    func size(_ age: Double, _ c: CAEmitterCell) -> CGFloat { size + c.scaleSpeed * CGFloat(age) }
+    func angle(_ age: Double) -> CGFloat { turn + spin * CGFloat(age) }
+    func shade(_ i: Int, _ age: Double, _ c: CAEmitterCell) -> CGFloat { max(0, min(1, ink[i] + CGFloat([c.redSpeed, c.greenSpeed, c.blueSpeed, c.alphaSpeed][i]) * CGFloat(age))) }
     func place(_ age: Double, _ c: CAEmitterCell) -> Spot { let a = CGFloat(age); return from + way * a + Spot(x: c.xAcceleration, y: c.yAcceleration, z: c.zAcceleration) * (a * a / 2) }
 }
 /// Numbers between -1 and 1 that are the same for the same one of a row.
@@ -186,26 +205,42 @@ private struct Chance {
 private final class Emission {
     let cell: CAEmitterCell, seed: UInt64
     private var count = 0.0, last: Double?
+    /// Of a layer that is seen already: there is nothing of it from before.
+    var isNew = false
+    /// The layer has other cells now. Those that it gave off live on.
+    var isOver = false
     private(set) var all: [Particle] = []
     init(_ c: CAEmitterCell, _ s: UInt64) { (cell, seed) = (c, s) }
     /// A cell makes no more than this at a time, whatever its rate.
     private static let most = 20_000.0
     /// Goes on to a time of whoever has the cell. `until` is when he is no more.
-    func step(to time: Double, until: Double = .infinity, rate more: Double, life: Double, _ make: (Double, Int, Double) -> Particle) {
-        func own(_ t: Double) -> Double { (t - cell.beginTime) * Double(cell.speed) + cell.timeOffset }
-        let t = own(time)
+    func step(to time: Double, until: Double = .infinity, rate more: Double, life: Double, runs: Bool, _ make: (Double, Int, Double) -> Particle) {
+        // The cell's speed says how fast they come and go, not how they move; a clock that goes gives nothing off where there is a `timeOffset`.
+        let t = time - cell.beginTime, pace = Double(cell.speed)
         if let last, t < last { (self.last, count, all) = (nil, 0, []) }
-        let rate = cell.isEnabled ? Double(cell.birthRate) * more : 0, end = min(t, own(until), cell.duration)
-        let from = last ?? max(0, t - cell.reach * max(1, life) - (rate > 0 ? 1 / rate : 0))
+        // Who comes when its time is over finds none, unless it is to be filled. That time may be many times its duration, in the first of which all are born.
+        let long = cell.duration / max(pace, 1e-9), stays = cell.fillMode == .forwards || cell.fillMode == .both
+        guard t < long * max(1, Double(cell.repeatCount)) || stays || last != nil || until < .infinity else { return }
+        let rate = cell.isEnabled && !isOver && (cell.timeOffset == 0 || !runs) ? Double(cell.birthRate) * more * pace : 0, close = min(until - cell.beginTime, long), end = min(t, close)
+        let from = last ?? max(0, isNew ? t : t - cell.reach * max(1, life) - (rate > 0 ? 1 / rate : 0))
+        // One that begins at a moment of its own gives off the first at once, the others after the time that one takes.
+        let first = cell.beginTime == 0 ? 1.0 : 0
         if last == nil { count = from * rate }
         if rate > 0, end >= from {
             let to = count + (end - from) * rate
-            var i = max(count.rounded(.down) + 1, (to - Self.most).rounded(.up))
-            while i <= to { all.append(make(from + (i - count) / rate, Int(i), t)); i += 1 }
+            var i = max(from == 0 ? first : count.rounded(.down) + 1, (to - Self.most).rounded(.up))
+            while i <= to {
+                let born = from + (i - count) / rate
+                // Not at the very end of its time
+                if born < close - 1e-6 { all.append(make(born, Int(i), t)) }
+                i += 1
+            }
             count = to
         }
         last = max(t, from)
-        all.removeAll { p in t - p.born >= p.life && p.kids.allSatisfy(\.all.isEmpty) }
+        // The last one takes the place of one that goes: measured.
+        var at = 0
+        while at < all.count { if t - all[at].born >= all[at].life, all[at].kids.allSatisfy(\.all.isEmpty) { let end = all.removeLast(); if at < all.count { all[at] = end } } else { at += 1 } }
     }
     /// The time by its own clock.
     var now: Double { last ?? 0 }
@@ -213,7 +248,16 @@ private final class Emission {
 
 /// A layer that gives off particles.
 @MainActor @preconcurrency open class CAEmitterLayer: CALayer, @unchecked Sendable {
-    open var emitterCells: [CAEmitterCell]? { didSet { rows = []; Frame.ask() } }
+    open var emitterCells: [CAEmitterCell]? { didSet {
+        let old = rows
+        rows = []
+        if !old.isEmpty {
+            for (i, c) in (emitterCells ?? []).enumerated() { let r = old.first { $0.cell === c && !$0.isOver } ?? row(c, i); if old.contains(where: { $0 === r }) == false { r.isNew = true }; rows.append(r) }
+            for r in old where !rows.contains(where: { $0 === r }) { r.isOver = true; rows.append(r) }
+        }
+        Frame.ask()
+    } }
+    private func row(_ c: CAEmitterCell, _ i: Int) -> Emission { Emission(c, UInt64(seed) &* 0x1_0000_0001 &+ UInt64(i) &* 0x1_0001) }
     open var birthRate: Float = 1 { didSet { turned("birthRate", oldValue) } }
     open var lifetime: Float = 1 { didSet { turned("lifetime", oldValue) } }
     open var emitterPosition = CGPoint.zero { didSet { turned("emitterPosition", oldValue) } }
@@ -228,57 +272,77 @@ private final class Emission {
     open var seed: UInt32 = 0
     private var rows: [Emission] = []
 
-    /// Where one begins, and which way is out of the shape there.
-    private func origin(_ c: inout Chance) -> (Spot, CGFloat) {
+    /// Where one begins, and the way out of the shape there, to which all ways are turned.
+    private func origin(_ c: inout Chance) -> (Spot, Spot?) {
         let w = emitterSize.width, h = emitterSize.height, a = c.next(), b = c.next(), d = c.next()
-        var p = Spot(x: 0, y: 0, z: 0), turn: CGFloat = 0
-        func edge(_ w: CGFloat, _ h: CGFloat) -> (CGFloat, CGFloat) {
-            // Along the four sides, from a corner on.
+        var p = Spot(x: 0, y: 0, z: 0), out: Spot?
+        func edge() -> (CGFloat, CGFloat, Spot) {
+            // Along the four sides, from a corner on, and away from each.
             var s = (a + 1) / 2 * 2 * (w + h)
-            if s < w { return (s - w / 2, -h / 2) }
+            if s < w { return (s - w / 2, -h / 2, Spot(x: 0, y: -1, z: 0)) }
             s -= w
-            if s < h { return (w / 2, s - h / 2) }
+            if s < h { return (w / 2, s - h / 2, Spot(x: 1, y: 0, z: 0)) }
             s -= h
-            return s < w ? (w / 2 - s, h / 2) : (-w / 2, h / 2 - (s - w))
+            return s < w ? (w / 2 - s, h / 2, Spot(x: 0, y: 1, z: 0)) : (-w / 2, h / 2 - (s - w), Spot(x: -1, y: 0, z: 0))
         }
         switch emitterShape {
-        case .line: p.x = emitterMode == .points ? (a < 0 ? -w / 2 : w / 2) : a * w / 2
-        case .rectangle, .cuboid:
+        case .line:
+            p.x = emitterMode == .points ? (a < 0 ? -w / 2 : w / 2) : a * w / 2
+            if emitterMode != .points { out = Spot(x: 0, y: -1, z: 0) }
+        case .rectangle:
             switch emitterMode {
             case .points: (p.x, p.y) = (a < 0 ? -w / 2 : w / 2, b < 0 ? -h / 2 : h / 2)
-            case .outline: (p.x, p.y) = edge(w, h)
+            case .outline: (p.x, p.y, out) = edge()
             default: (p.x, p.y) = (a * w / 2, b * h / 2)
             }
-            if emitterShape == .cuboid { p.z = (emitterMode == .points || emitterMode == .outline ? (d < 0 ? -1 : 1) : d) * emitterDepth / 2 }
+        case .cuboid:
+            var n = Spot(x: a, y: b, z: d)
+            let side = CGFloat(c.next())
+            // One of its twelve edges or six sides, whatever their size
+            func end(_ v: CGFloat) -> CGFloat { v < 0 ? -1 : 1 }
+            if emitterMode == .points { n = Spot(x: end(a), y: end(b), z: end(d)) } else if emitterMode != .volume {
+                let along = min(2, Int((side + 1) / 2 * 3)), outline = emitterMode == .outline
+                if (along == 0) != outline { n.x = end(a) }
+                if (along == 1) != outline { n.y = end(b) }
+                if (along == 2) != outline { n.z = end(d) }
+                let k: CGFloat = outline ? 0.5.squareRoot() : 1
+                out = Spot(x: (along == 0) != outline ? n.x * k : 0, y: (along == 1) != outline ? n.y * k : 0, z: (along == 2) != outline ? n.z * k : 0)
+            }
+            p = Spot(x: n.x * w / 2, y: n.y * h / 2, z: n.z * emitterDepth / 2)
         case .circle, .sphere:
-            turn = a * .pi
-            if emitterMode == .points { (p, turn) = (Spot(x: 0, y: 0, z: 0), 0); break }
-            var r = w
-            if emitterShape == .sphere { let up = b; (r, p.z) = (w * (1 - up * up).squareRoot(), w * up) }
-            if emitterMode == .volume || emitterMode == .surface && emitterShape == .circle { let k = ((d + 1) / 2).squareRoot(); (r, p.z) = (r * k, p.z * k) }
-            (p.x, p.y) = (cos(turn) * r, sin(turn) * r)
+            if emitterMode == .points { break }
+            let ball = emitterShape == .sphere, up = ball ? b : 0, flat = (1 - up * up).squareRoot(), n = Spot(x: cos(a * .pi) * flat, y: sin(a * .pi) * flat, z: up)
+            let full = emitterMode == .volume || emitterMode == .surface && !ball
+            p = n * (w / 2 * (full ? pow((d + 1) / 2, ball ? 1 / 3 : 1 / 2) : 1))
+            if !full { out = n }
         default: break
         }
-        return (Spot(x: emitterPosition.x, y: emitterPosition.y, z: emitterZPosition) + p, turn)
+        return (Spot(x: emitterPosition.x, y: emitterPosition.y, z: emitterZPosition) + p, out)
     }
-    private func make(_ row: Emission, _ born: Double, _ i: Int, top: Bool, _ from: Spot?) -> Particle {
-        let c = row.cell
+    /// One that another gives off begins where that is, and is as much larger, turned and coloured as it is then.
+    private func make(_ row: Emission, _ born: Double, _ i: Int, of up: (one: Particle, cell: CAEmitterCell)? = nil) -> Particle {
+        let c = row.cell, then = born + c.beginTime, parent = up.map { u in (at: u.one.place(then, u.cell), size: u.one.size(then, u.cell), turn: u.one.angle(then), ink: (0..<4).map { u.one.shade($0, then, u.cell) }) }
         var chance = Chance(row.seed, i)
-        func some(_ v: CGFloat, _ range: CGFloat) -> CGFloat { range == 0 ? v : v + range * chance.next() }
-        let (spot, turn) = from.map { ($0, 0) } ?? origin(&chance)
-        let life = Double(some(CGFloat(c.lifetime), CGFloat(c.lifetimeRange))) * (top ? Double(lifetime) : 1)
-        let speed = some(c.velocity, c.velocityRange) * (top ? CGFloat(velocity) : 1), across = some(c.emissionLongitude, c.emissionRange) + turn, up = c.emissionLatitude
-        let way = Spot(x: cos(up) * cos(across), y: cos(up) * sin(across), z: sin(up)) * speed
-        let size = some(c.scale, c.scaleRange) * (top ? CGFloat(scale) : 1), spin = some(c.spin, c.spinRange) * (top ? CGFloat(self.spin) : 1), k = (c.color ?? .white).rgba
-        let ink = [some(k.0, CGFloat(c.redRange)), some(k.1, CGFloat(c.greenRange)), some(k.2, CGFloat(c.blueRange)), some(k.3, CGFloat(c.alphaRange))]
+        func some(_ v: CGFloat, _ range: CGFloat) -> CGFloat { range == 0 ? v : v + range / 2 * chance.next() }
+        let (spot, out) = parent.map { ($0.at, nil) } ?? origin(&chance)
+        let life = Double(some(CGFloat(c.lifetime), CGFloat(c.lifetimeRange))) * Double(lifetime) / max(Double(c.speed), 1e-9)
+        let speed = some(c.velocity, c.velocityRange) * CGFloat(velocity), across = c.emissionLongitude, up = c.emissionLatitude
+        var way = Spot(x: cos(up) * cos(across), y: cos(up) * sin(across), z: sin(up))
+        if let out { way = out.turned(way) }
+        // Twice, as Apple's: near the middle there are more, and some are as far from it as the whole range.
+        if c.emissionRange != 0 { for _ in 0..<2 { let a = chance.next(), b = chance.next(); way = way.within(abs(c.emissionRange), a, b) } }
+        way = way * speed
+        let size = some(c.scale, c.scaleRange) * (parent?.size ?? CGFloat(scale)), spin = some(c.spin, c.spinRange) * CGFloat(self.spin), k = (c.color ?? .white).rgba
+        var ink = [some(k.0, CGFloat(c.redRange)), some(k.1, CGFloat(c.greenRange)), some(k.2, CGFloat(c.blueRange)), some(k.3, CGFloat(c.alphaRange))]
+        if let parent { for i in 0..<4 { ink[i] *= parent.ink[i] } }
         let kids = (c.emitterCells ?? []).enumerated().map { n, one in Emission(one, row.seed &* 31 &+ UInt64(i) &* 7 &+ UInt64(n) &+ 1) }
-        return Particle(born: born, life: life, from: spot, way: way, size: size, spin: spin, ink: ink, kids: kids)
+        return Particle(born: born, life: life, from: spot, way: way, size: size, turn: parent?.turn ?? 0, spin: spin, ink: ink, kids: kids)
     }
     private func goOn(_ row: Emission) {
         for p in row.all where !p.kids.isEmpty {
             let age = row.now - p.born
             for k in p.kids {
-                k.step(to: age, until: p.life, rate: 1, life: 1) { born, i, _ in make(k, born, i, top: false, p.place(born, row.cell)) }
+                k.step(to: age, until: p.life, rate: 1, life: 1, runs: speed != 0) { born, i, _ in make(k, born, i, of: (p, row.cell)) }
                 goOn(k)
             }
         }
@@ -286,19 +350,21 @@ private final class Emission {
     private func draw(_ row: Emission, into list: DisplayList) {
         let c = row.cell, order = renderMode == .oldestLast ? Array(row.all.reversed()) : row.all, blend: CGBlendMode = renderMode == .additive ? .plusLighter : .normal
         if let (image, done) = c.picture() {
+            let plain = (c.color ?? .white).rgba
             let w = CGFloat(image.width), h = CGFloat(image.height), part = CGRect(x: c.contentsRect.minX * w, y: c.contentsRect.minY * h, width: c.contentsRect.width * w, height: c.contentsRect.height * h)
             let s = CGSize(width: part.width / c.contentsScale, height: part.height / c.contentsScale), r = CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height)
             for p in order {
-                let age = row.now - p.born, a = CGFloat(age)
-                guard age >= 0, age < p.life else { continue }
-                func shade(_ i: Int, _ by: Float) -> CGFloat { max(0, min(1, p.ink[i] + CGFloat(by) * a)) }
-                let at = p.place(age, c), k = p.size + c.scaleSpeed * a, alpha = shade(3, c.alphaSpeed)
-                guard k > 0, alpha > 0 else { continue }
+                let age = row.now - p.born
+                guard age > 0, age < p.life else { continue }
+                let at = p.place(age, c), k = p.size(age, c), alpha = p.shade(3, age, c), (r0, g0, b0) = (p.shade(0, age, c), p.shade(1, age, c), p.shade(2, age, c))
+                // One that got smaller than nothing is there again, the other way round.
+                guard k != 0, alpha > 0 else { continue }
                 list.save()
-                list.transform(CGAffineTransform(translationX: at.x, y: at.y).rotated(by: p.spin * a).scaledBy(x: k, y: k))
-                if done { list.image(image, from: part, to: r, blend: blend, opacity: alpha) } else {
-                    list.layer(opacity: alpha, blend: blend, bounds: r.insetBy(dx: -1, dy: -1), filters: [CAEmitterCell.times(shade(0, c.redSpeed), shade(1, c.greenSpeed), shade(2, c.blueSpeed))])
-                    list.image(image, from: part, to: r)
+                list.transform(CGAffineTransform(translationX: at.x, y: at.y).rotated(by: p.angle(age)).scaledBy(x: k, y: k))
+                // One that another gave off may have got its colour from that.
+                if done, r0 == plain.0, g0 == plain.1, b0 == plain.2 { list.image(image, from: part, to: r, blend: blend, opacity: alpha, smooth: false) } else {
+                    list.layer(opacity: alpha, blend: blend, bounds: r.insetBy(dx: -1, dy: -1), filters: [CAEmitterCell.times(r0, g0, b0)])
+                    list.image(c.contents as! CGImage, from: part, to: r, smooth: false)
                     list.restore()
                 }
                 list.restore()
@@ -307,14 +373,16 @@ private final class Emission {
         for p in order { for k in p.kids { draw(k, into: list) } }
     }
     override func writeLayers(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
-        if under == nil, let cells = emitterCells, !cells.isEmpty {
+        let cells = emitterCells ?? []
+        if under == nil, !cells.isEmpty || !rows.isEmpty {
             let t = clock(Frame.time)
-            if rows.isEmpty { rows = cells.enumerated().map { Emission($1, UInt64(seed) &* 0x1_0000_0001 &+ UInt64($0) &* 0x1_0001) } }
+            if rows.isEmpty { rows = cells.enumerated().map { row($1, $0) } }
             for row in rows {
-                row.step(to: t, rate: Double(birthRate), life: Double(lifetime)) { born, i, _ in make(row, born, i, top: true, nil) }
+                row.step(to: t, rate: Double(birthRate), life: Double(lifetime), runs: speed != 0) { born, i, _ in make(row, born, i) }
                 goOn(row)
                 draw(row, into: list)
             }
+            rows.removeAll { $0.isOver && $0.all.isEmpty }
             if speed != 0, !Self.isStill { Frame.moves = true }
         }
         super.writeLayers(into: list, scale: scale, under: under)

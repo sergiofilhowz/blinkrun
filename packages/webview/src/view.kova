@@ -1,0 +1,654 @@
+import gfx
+import jsvm
+import net::url
+import std
+import std::ascii
+import std::mem
+import web
+
+// One web view: its page, what the app has said to it and not heard the end of, and its picture.
+
+// What the app was told last.
+struct Said implements std::Equality {
+    url: String = "about:blank",
+    title: String = "",
+    can_go_back: bool = false,
+    can_go_forward: bool = false,
+    width: f64 = 0,
+    height: f64 = 0,
+    scale: f64 = 0,
+    least: f64 = 0,
+    most: f64 = 0,
+}
+
+// A note that speaks of pictures, which go along with it.
+struct Shown {
+    note: Note,
+    pictures: List<Moved>,
+}
+
+pub struct View {
+    id: u32,
+    store: u32,
+    tab: web::Tab,
+    // What the app has said, and what came for the page since its last turn.
+    inbox: List<List<u8>>,
+    inbound: List<web::IoEvent>,
+    letters: List<web::Letter>,
+    // The line to the app.
+    pages: u64,
+    // Pictures, and what is said of them.
+    shown: List<Shown>,
+    // What the page wants of the network.
+    asked: List<web::IoRequest>,
+    // Requests that the app answers, by their scheme.
+    schemes: List<String>,
+    calls: List<Call>,
+    // Headers that the app wants to go along with what it loads.
+    extra: Map<u32, List<String>>,
+    tiling: web::Tiling,
+    // The part of the page that the app shows, in px of the page, and how many px of the screen one
+    // of them is wide. Nothing is painted while there is none.
+    seen: web::Rect,
+    zoom: f64,
+    screen_scale: f64,
+    is_opaque: bool,
+    said: Said,
+    // What the app was told of the history, and the titles of its documents.
+    journey: List<web::JourneyStop>,
+    at_stop: usize,
+    titles: Map<u32, String>,
+    // Where the page was scrolled to when both sides last agreed.
+    at: web::Point,
+    // The element with the focus that the app knows of, and whether a finger is at work.
+    focus: u32,
+    is_by_finger: bool,
+    is_closed: bool,
+    // What scrolls within the page, as the app was told of it, and when somebody looked last.
+    parts: List<Part>,
+    next_part: u32,
+    parts_version: u64,
+}
+
+fn (v: View).say(note: Note) {
+    say_note(v.pages, note)
+}
+
+// A frame by the app's word for it, 0 for the top one.
+fn (r: mut Reader)->frame() u32 {
+    let frame: u32 = r->word()
+    if frame == 0 {
+        return web::MAIN_FRAME
+    }
+    return frame
+}
+
+// ---- turns -------------------------------------------------------------------------------------
+
+fn (v: View).wants_turn(now: f64) bool {
+    return (
+        v.inbox.len() > 0 || v.inbound.len() > 0 || v.letters.len() > 0 || v.next_deadline() <= now
+    )
+}
+
+// When it has something to do by itself: a timer, a frame, a piece of the picture that is owed.
+fn (v: View).next_deadline() f64 {
+    if v.is_closed {
+        return f64.INF
+    }
+    var first: f64 = v.tab.next_deadline() ?? f64.INF
+    if v.owes_picture() {
+        first = 0
+    }
+    return first
+}
+
+const MOST_ROUNDS: u32 = 64
+
+// One turn: what came goes in, tasks run, a frame is drawn if one is due, and the app hears of it
+// all.
+fn (v: mut View)->turn(template: web::Tab) {
+    v.tab->know_template(template)
+    for let event = v.inbound->pop_first() {
+        v.tab->finish(own event)
+    }
+    if v.letters.len() > 0 {
+        v.tab->receive(v.letters)
+        v.letters->clear()
+    }
+    for let word = v.inbox->pop_first() {
+        v->obey(own word)
+        v->look_around()
+    }
+    if v.is_closed {
+        return
+    }
+    for _ in 0..<MOST_ROUNDS {
+        let now: f64 = clock()
+        v.tab->run_tasks(template, now)
+        v->look_around()
+        let due: ?f64 = v.tab.next_deadline()
+        if due == null || due > now || v.tab.page.wants_frame() || v.asked.len() > 0 {
+            break
+        }
+    }
+    v.tab->render(clock())
+    v->look_around()
+    v->settle_calls()
+    v.tab.page->after_task(mut v.tab.vm)
+    v->tell_state()
+    v->tell_journey()
+    v->tell_scroll()
+    v->tell_parts()
+    v->tell_focus()
+    v->paint()
+}
+
+// What the page has said and asked for since the last look.
+fn (v: mut View)->look_around() {
+    for let event = v.tab.page.events->pop_first() {
+        v->hear(own event)
+    }
+    v.asked->append(v.tab->take_io())
+}
+
+// ---- from the app ------------------------------------------------------------------------------
+
+fn (v: mut View)->obey(word: own List<u8>) {
+    var r: Reader = Reader.new(own word)
+    let kind: u8 = r->byte()
+    r->word()
+    match kind {
+        APP_CLOSES => {
+            v.tab->close(false)
+            v.is_closed = true
+        }
+        APP_SIZES => v->take_size(mut r)
+        APP_SCROLLS => v->take_scroll(mut r)
+        APP_LOOKS => v->take_looks(mut r)
+        APP_LOADS => v->load(mut r)
+        APP_SHOWS => v->show(mut r)
+        APP_GOES => {
+            let number: u32 = r->word()
+            let stride: ?i32 = v.tab.page.stride_of(i32.wrap(r->word()))
+            var id: u32 = 0
+            if stride != null {
+                id = v.tab->go(stride)
+            }
+            v.begin_trip(id, number)
+        }
+        APP_RELOADS => v->reload(mut r)
+        APP_STOPS => v.tab->stop()
+        APP_RUNS => v->run(mut r)
+        APP_SCRIPTS => v->take_scripts(mut r)
+        APP_LISTENS => v->take_listeners(mut r)
+        APP_REPLIES => v->reply(mut r)
+        APP_TOUCHES => v->touch(mut r)
+        APP_TYPES => v.tab->insert_text(r->text())
+        APP_PRESSES => v->press(r->text())
+        APP_FOCUSES => v->leave_focus()
+        APP_SCROLLS_PART => v->scroll_part(mut r)
+        APP_PANS => v->answer_pan(mut r)
+        APP_SNAPS => v->snap(mut r)
+        APP_FINDS => v->find(mut r)
+        APP_READS => v->read_aloud(r->word())
+        _ => {}
+    }
+}
+
+// The page's number for what the app has begun under its own, 0 when nothing came of it: the page
+// is where it was.
+fn (v: View).begin_trip(id: u32, number: u32) {
+    var note: Note = Note.new(SAYS_STARTS, v.id)
+    note->word(number)
+    note->word(id)
+    v.say(note)
+}
+
+fn (v: mut View)->load(r: mut Reader) {
+    let number: u32 = r->word()
+    let address: ?url::Url = url::Url.parse(r->text(), null)
+    var how = web::NavigationAsk{ referrer: "", by_user: true, from_outside: true, .. }
+    how.method = r->text()
+    how.body = r->data()
+    var extra = List<String>.new()
+    for _ in 0..<r->word() {
+        let name: String = r->text()
+        let value: String = r->text()
+        match lower(name) {
+            "referer" => how.referrer = value.clone()
+            "content-type" => how.content_type = value.clone()
+            _ => {
+                extra->push(own name)
+                extra->push(own value)
+            }
+        }
+    }
+    if address == null {
+        v.begin_trip(0, number)
+        return
+    }
+    let id: u32 = v.tab->load(address, own how)
+    if extra.len() > 0 {
+        v.extra->put(id, own extra)
+    }
+    v.begin_trip(id, number)
+}
+
+fn lower(text: String) String {
+    return ascii::lower(text)
+}
+
+// A document that the app has itself.
+fn (v: mut View)->show(r: mut Reader) {
+    let number: u32 = r->word()
+    let address: url::Url = url::Url.parse(r->text(), null) ?? blank()
+    let kind: String = r->text()
+    let bytes: List<u8> = r->data()
+    let how: web::NavigationKind
+    if r->flag() {
+        how = web::NavigationKind.Push
+    } else {
+        how = web::NavigationKind.Aside
+    }
+    let id: u32 = v.tab->show(address, kind, own bytes, how)
+    v.begin_trip(id, number)
+}
+
+fn blank() url::Url {
+    let it: ?url::Url = url::Url.parse("about:blank", null)
+    if it == null {
+        panic("webview: about:blank is an address")
+    }
+    return it
+}
+
+fn (v: mut View)->reload(r: mut Reader) {
+    let number: u32 = r->word()
+    let how = web::NavigationAsk{
+        kind: web::NavigationKind.Reload,
+        referrer: v.tab.page.document_referrer(v.tab.page.document),
+        by_user: true,
+        from_outside: true,
+        cause: web::NavigationCause.Reload,
+        ..
+    }
+    let id: u32 = v.tab->load(v.tab.page.address.clone(), own how)
+    v.begin_trip(id, number)
+}
+
+fn (v: mut View)->take_size(r: mut Reader) {
+    let size = web::Size{ width: r->real(), height: r->real() }
+    v.screen_scale = r->real()
+    v.is_opaque = r->flag()
+    if size.width > 0 && size.height > 0 {
+        v.tab->set_viewport(size)
+    }
+}
+
+fn (v: mut View)->take_scroll(r: mut Reader) {
+    let at = web::Point{ x: r->real(), y: r->real() }
+    v.seen = web::Rect{ x: at.x, y: at.y, width: r->real(), height: r->real() }
+    v.zoom = r->real()
+    v.tab->scrolled_to(at)
+    v.at = v.tab.page.scroll_offset(v.tab.page.document)
+}
+
+fn (v: mut View)->take_looks(r: mut Reader) {
+    var media: web::Media = v.tab.page.options.media
+    if r->flag() {
+        media.color_scheme = web::ColorScheme.Dark
+    } else {
+        media.color_scheme = web::ColorScheme.Light
+    }
+    media.reduced_motion = r->flag()
+    if r->flag() {
+        media.contrast = web::Contrast.More
+    } else {
+        media.contrast = web::Contrast.NoPreference
+    }
+    v.tab->set_media(media)
+}
+
+// All of them, for the documents to come.
+fn (v: mut View)->take_scripts(r: mut Reader) {
+    v.tab.page.options.init_scripts->clear()
+    for _ in 0..<r->word() {
+        let at_end: bool = r->flag()
+        let only_on_top: bool = r->flag()
+        let world: u32 = r->word()
+        v.tab->add_init_script(
+            web::InitScript{
+                source: r->text(),
+                url: "user-script",
+                at_end: at_end,
+                only_on_top: only_on_top,
+                world: world,
+                ..
+            },
+        )
+    }
+}
+
+fn (v: mut View)->take_listeners(r: mut Reader) {
+    var all = List<web::AppHandler>.new()
+    for _ in 0..<r->word() {
+        all->push(web::AppHandler{ name: r->text(), answers: r->flag(), world: r->word() })
+    }
+    v.tab->set_app_handlers(own all)
+}
+
+fn (v: mut View)->reply(r: mut Reader) {
+    let frame: u32 = r->word()
+    let call: u32 = r->word()
+    let ok: bool = r->flag()
+    let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
+    if tab == null {
+        return
+    }
+    let value: jsvm::Value
+    if ok {
+        value = r->value(mut tab.vm)
+    } else {
+        value = tab.vm->error(jsvm::ErrorKind.Error, r->text())
+    }
+    v.tab->answer(frame, call, ok, value)
+}
+
+const TOUCH_KINDS: [4]web::TouchKind = [
+    web::TouchKind.Start,
+    web::TouchKind.Move,
+    web::TouchKind.End,
+    web::TouchKind.Cancel,
+]
+
+fn (v: mut View)->touch(r: mut Reader) {
+    let kind: web::TouchKind = TOUCH_KINDS[usize(r->byte())]
+    var points = List<web::Point>.new()
+    // The app's view is the page, `touch` takes places in its window.
+    let at: web::Point = v.tab.page.scroll_offset(v.tab.page.document)
+    for _ in 0..<r->word() {
+        points->push(web::Point{ x: r->real() - at.x, y: r->real() - at.y })
+    }
+    v.is_by_finger = true
+    v.tab->touch(kind, points, 0)
+}
+
+// A key of the phone's keyboard is one of any other to a page: `Shift+Tab`.
+fn (v: mut View)->press(text: String) {
+    var keys: web::UsKeyboard = web::UsKeyboard.new()
+    let all: List<String> = web::split_keys(text)
+    for key in all {
+        keys->press(mut v.tab, key)
+    }
+    for i in (0..<all.len()).reversed() {
+        keys->let_go(mut v.tab, all[i])
+    }
+}
+
+fn (v: mut View)->leave_focus() {
+    let node: u32 = v.tab.page.focused()
+    if node != 0 {
+        v.tab->blur(web::MAIN_FRAME, node)
+    }
+}
+
+// ---- from the page -----------------------------------------------------------------------------
+
+fn (v: mut View)->hear(event: own web::PageEvent) {
+    match event {
+        web::PageEvent.Committed => {
+            if !event.same_document {
+                v->drop_calls(event.frame)
+                v->tell_state()
+                v->tell_journey()
+            }
+        }
+        web::PageEvent.Loaded => {
+            v->tell_state()
+            v->tell_journey()
+        }
+        _ => {}
+    }
+    tell_event(v.pages, v.id, event)
+}
+
+// Tells the app of what was in a page, also in the middle of a script of it.
+fn tell_event(pages: u64, view: u32, event: web::PageEvent) {
+    match event {
+        web::PageEvent.Committed => {
+            if event.frame == web::MAIN_FRAME && !event.same_document {
+                var note: Note = Note.new(SAYS_COMMITTED, view)
+                note->word(event.navigation)
+                note->text(event.url)
+                say_note(pages, note)
+            }
+        }
+        web::PageEvent.Loaded => {
+            if event.frame == web::MAIN_FRAME {
+                if event.state == web::LoadState.DomContentLoaded {
+                    say_note(pages, Note.new(SAYS_READ, view))
+                } else {
+                    say_note(pages, Note.new(SAYS_FINISHED, view))
+                }
+            }
+        }
+        web::PageEvent.NavigationFailed => {
+            if event.frame == web::MAIN_FRAME {
+                var note: Note = Note.new(SAYS_FAILED, view)
+                note->word(event.navigation)
+                note->text(event.url)
+                note->text(event.text)
+                say_note(pages, note)
+            }
+        }
+        web::PageEvent.AppMessage => {
+            var note: Note = Note.new(SAYS_MESSAGE, view)
+            note->word(event.frame)
+            note->text(event.url)
+            note->word(event.call)
+            note->word(event.world)
+            note->text(event.name)
+            note.bytes->append(event.value)
+            say_note(pages, note)
+        }
+        web::PageEvent.Closed => say_note(pages, Note.new(SAYS_CLOSED, view))
+        _ => {}
+    }
+}
+
+// Tells the app what has changed of the page as a whole.
+fn (v: mut View)->tell_state() {
+    let title: String = v.tab.page.document_title(v.tab.page.document)
+    var now = Said{
+        url: v.tab.page.url.clone(),
+        title: own title,
+        can_go_back: v.tab.page.stride_of(-1) != null,
+        can_go_forward: v.tab.page.stride_of(1) != null,
+        ..
+    }
+    let is_laid: bool = v.tab.page.window_size().width > 0 && !v.is_closed
+    if is_laid {
+        v.tab->ensure_layout()
+        let size: web::Size = v.tab.page.page_extent()
+        now.width = size.width
+        now.height = size.height
+        now.scale = v.tab.page.page_scale()
+        let range: [2]f64 = v.tab.page.scale_range()
+        now.least = range[0]
+        now.most = range[1]
+    }
+    if now == v.said {
+        return
+    }
+    let before: Said = mem::replace(mut v.said, own now)
+    if (
+        v.said.width != before.width
+        || v.said.height != before.height
+        || v.said.scale != before.scale
+        || v.said.least != before.least
+        || v.said.most != before.most
+    ) {
+        var size: Note = Note.new(SAYS_SIZE, v.id)
+        size->real(v.said.width)
+        size->real(v.said.height)
+        size->real(v.said.scale)
+        size->real(v.said.least)
+        size->real(v.said.most)
+        v.say(size)
+    }
+    var note: Note = Note.new(SAYS_STATE, v.id)
+    note->text(v.said.url)
+    note->text(v.said.title)
+    note->flag(v.said.can_go_back)
+    note->flag(v.said.can_go_forward)
+    v.say(note)
+}
+
+// Where the page has been and could go again, when that has changed.
+fn (v: mut View)->tell_journey() {
+    let stops: List<web::JourneyStop> = v.tab.page.journey()
+    let at: usize = v.tab.page.journey_at()
+    var is_new: bool = stops.len() != v.journey.len() || at != v.at_stop
+    if at < stops.len() && !v.tab.page.is_shown_aside() {
+        let here: u32 = stops[at].document
+        if (v.titles.get(here) ?? "") != v.said.title {
+            v.titles->put(here, v.said.title.clone())
+            is_new = true
+        }
+    }
+    for i, stop in stops {
+        is_new = is_new || stop != v.journey[i]
+    }
+    if !is_new {
+        return
+    }
+    var note: Note = Note.new(SAYS_HISTORY, v.id)
+    note->word(u32(at))
+    note->word(u32(stops.len()))
+    for stop in stops {
+        note->word(stop.item)
+        note->text(stop.url)
+        note->text(v.titles.get(stop.document) ?? "")
+    }
+    v.say(note)
+    v.journey = own stops
+    v.at_stop = at
+}
+
+// The page has scrolled itself.
+fn (v: mut View)->tell_scroll() {
+    let at: web::Point = v.tab.page.scroll_offset(v.tab.page.document)
+    if at == v.at {
+        return
+    }
+    v.at = at
+    var note: Note = Note.new(SAYS_SCROLL, v.id)
+    note->real(at.x)
+    note->real(at.y)
+    v.say(note)
+}
+
+// Another element has the focus, and the app shows its keys for it, or hides them.
+fn (v: mut View)->tell_focus() {
+    let node: u32 = v.tab.page.focused()
+    let is_by_finger: bool = v.is_by_finger
+    v.is_by_finger = false
+    if node == v.focus {
+        return
+    }
+    v.focus = node
+    var note: Note = Note.new(SAYS_FOCUS, v.id)
+    note->flag(is_by_finger)
+    let takes: bool = node != 0 && v.tab.page.takes_text(node)
+    note->flag(takes)
+    if takes {
+        let field: web::FieldAsks = v.tab.page.field_asks(node)
+        note->text(field.kind)
+        note->text(field.mode)
+        note->text(field.enter)
+        note->text(field.capitals)
+        note->flag(field.corrects)
+        note->flag(field.has_text)
+        note->real(field.box.x)
+        note->real(field.box.y)
+        note->real(field.box.width)
+        note->real(field.box.height)
+    }
+    v.say(note)
+}
+
+// ---- the picture -------------------------------------------------------------------------------
+
+fn (v: View).has_picture() bool {
+    return !v.is_closed && v.seen.width > 0 && v.seen.height > 0 && v.zoom > 0
+}
+
+fn (v: View).owes_picture() bool {
+    return v.has_picture() && v.tiling.owes
+}
+
+// How far around what is seen there is a picture, in heights of the window.
+const AROUND: f64 = 1.0
+
+fn (v: mut View)->paint() {
+    let scale: f64 = v.zoom * v.screen_scale
+    if !v.has_picture() || v.tiling.is_of(v.tab, scale, v.is_opaque) {
+        return
+    }
+    let near = web::Rect{
+        x: v.seen.x,
+        y: v.seen.y - v.seen.height * AROUND,
+        width: v.seen.width,
+        height: v.seen.height * (1.0 + 2.0 * AROUND),
+    }
+    var news: web::TileNews = v.tab->paint_tiles(mut v.tiling, v.seen, near, scale, v.is_opaque)
+    if news.fresh.len() == 0 && news.gone.len() == 0 {
+        return
+    }
+    var note: Note = Note.new(SAYS_TILES, v.id)
+    note->real(scale)
+    note->real(f64(news.base.r))
+    note->real(f64(news.base.g))
+    note->real(f64(news.base.b))
+    note->real(f64(news.base.a))
+    note->word(u32(news.gone.len()))
+    for id in news.gone {
+        note->word(id)
+    }
+    note->word(u32(news.fresh.len()))
+    var pictures = List<Moved>.new()
+    for let one = news.fresh->pop_first() {
+        note->word(one.id)
+        note->word(one.left)
+        note->word(one.top)
+        note->word(one.picture.width)
+        note->word(one.picture.height)
+        pictures->push(Moved{ number: one.id, picture: own one.picture })
+    }
+    v.shown->push(Shown{ note: own note, pictures: own pictures })
+}
+
+// A picture of a part of the page, in px of the page, for an app that asks for one.
+fn (v: mut View)->snap(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    let part = web::Rect{ x: r->real(), y: r->real(), width: r->real(), height: r->real() }
+    let picture: gfx::Surface = v.tab->picture_of(part, r->real(), v.is_opaque)
+    v.tiling.next += 1
+    note->word(v.tiling.next)
+    note->word(picture.width)
+    note->word(picture.height)
+    var pictures = List<Moved>.new()
+    pictures->push(Moved{ number: v.tiling.next, picture: own picture })
+    v.shown->push(Shown{ note: own note, pictures: own pictures })
+}
+
+fn (v: mut View)->find(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    let words: String = r->text()
+    let how = web::FindAsk{ backwards: r->flag(), minds_case: r->flag(), wraps: r->flag() }
+    note->flag(v.tab->find_words(words, how))
+    v.say(note)
+}

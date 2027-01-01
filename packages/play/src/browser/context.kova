@@ -200,7 +200,7 @@ struct Opening {
 
 // `page.open_now`: a script opens a window, and goes on with it at once.
 #c(never_blocks)
-fn options_at_once(line: u64) ?web::TabOptions {
+fn options_at_once(line: u64, _: web::WindowWish, _: []web::PageEvent) ?web::TabOptions {
     var made = Opening{ .. }
     c::kv_line_open(line, play_options_at_once, mut made)
     return mem::replace(mut made.options, null)

@@ -335,7 +335,7 @@ fn (w: Program).path_written(node: u32) u32 {
             }
         }
         if w.node(part).kind == Nk.PathChain {
-            out = W_BIG_KEY_PATH
+            return W_BIG_KEY_PATH
         }
     }
     return out

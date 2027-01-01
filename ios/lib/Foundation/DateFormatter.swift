@@ -100,8 +100,8 @@ let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: 
     open var shortStandaloneQuarterSymbols: [String]! { get { names("qa", "Qa") } set { ownNames["qa"] = newValue } }
     open var eraSymbols: [String]! { get { names("Ga", "Ga") } set { ownNames["Ga"] = newValue } }
     open var longEraSymbols: [String]! { get { names("Gw", "Ga") } set { ownNames["Gw"] = newValue } }
-    open var amSymbol: String! { get { names("aw", "aw")[0] } set { ownNames["aw"] = [newValue ?? "", pmSymbol] } }
-    open var pmSymbol: String! { get { names("aw", "aw")[1] } set { ownNames["aw"] = [amSymbol, newValue ?? ""] } }
+    open var amSymbol: String! { get { names("aa", "aw")[0] } set { ownNames["aa"] = [newValue ?? "", pmSymbol] } }
+    open var pmSymbol: String! { get { names("aa", "aw")[1] } set { ownNames["aa"] = [amSymbol, newValue ?? ""] } }
 }
 
 open class ISO8601DateFormatter: Formatter, @unchecked Sendable {

@@ -7,25 +7,30 @@ extension CTFont: SizedFont {
     /// How fonts that differ in no more than their size are the same for the painter.
     public var listName: String {
         if let file { return "\(file.postScript) \(ObjectIdentifier(file).hashValue) \(cut?.key ?? []) \(slant)" }
-        return "\(system) \(cssWeight.rounded()) \(slant)"
+        if let face { return "\(face.postScript) \(slant)" }
+        return "\(system) \(cssWeight.rounded()) \(slant)" + (width == 0 ? "" : " \(width)")
     }
     public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
         guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c) || text.unicodeScalars.dropFirst().first?.value == 0xFE0F else { return nil }
         return pictureBox
     }
-    public var listKind: UInt32 { file == nil ? system.rawValue : 0 }
+    public var listKind: UInt32 { file != nil ? 0 : face != nil ? System.serif.rawValue : system.rawValue }
     public var listWeight: CGFloat { file == nil ? cssWeight.rounded() : 400 }
     public var listSlant: CGFloat { slant }
-    public var listAxes: [(tag: UInt32, value: CGFloat)] { file.map { f in zip(f.axes, cut?.key ?? []).map { ($0.tag, CGFloat($1)) } } ?? [] }
-    public var listFile: [UInt8] { file?.bytes ?? [] }
+    public var listAxes: [(tag: UInt32, value: CGFloat)] {
+        if let file { return zip(file.axes, cut?.key ?? []).map { ($0.tag, CGFloat($1)) } }
+        // How high its capitals are, "capH", that its letters lean by themselves, "ital", and that they have serifs, "serf".
+        return listKind == System.serif.rawValue ? [(0x6361_7048, capHeightOfFile / max(size, 0.001)), (0x6974_616C, face?.isItalic == true ? 1 : 0), (0x7365_7266, face?.hasSerifs != false ? 1 : 0)] : []
+    }
+    /// The file, or the name of a family that the painter finds something like.
+    public var listFile: [UInt8] { file?.bytes ?? (listKind == System.serif.rawValue ? Array((face?.family ?? "New York").utf8) : []) }
     public var listSize: CGFloat { size }
     public func listAdvance(_ glyph: CGGlyph) -> CGFloat { advance(ofGlyph: glyph) }
 
     /// How far its letters lean to the right on their way up.
     public var slant: CGFloat {
-        let leans = number((descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any])?[kCTFontSymbolicTrait]) ?? 0
-        return matrix.c + (file == nil && UInt32(leans) & 1 != 0 ? 0.176 : 0)
+        matrix.c + (isSystem && Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0) & 1 != 0 ? 0.176 : 0)
     }
     /// The same letters without what its matrix does to them.
     public var upright: CTFont { CTFont(descriptor.matrix == nil ? descriptor : descriptor.adding([kCTFontMatrixAttribute: NSNull()]), size: size) }
@@ -34,18 +39,30 @@ extension CTFont: SizedFont {
     func isPicture(ofGlyph g: CGGlyph) -> Bool { file == nil && (Clusters.text(g) != nil || isPicture(UInt32(g))) }
     /// The font that has a letter: this one, the ones it names for what it lacks, or the system's.
     public func having(_ c: UInt32) -> CTFont {
-        guard let file, file.glyphs[c] == nil else { return self }
-        if let one = rest.first(where: { $0.file?.glyphs[c] != nil }) { return one }
+        guard !isSystem, !has(c) else { return self }
+        if let one = rest.first(where: { !$0.isSystem && $0.has(c) }) ?? instead(c) { return one }
         if fallback == nil { fallback = makeFallback() }
         return fallback!
     }
+    private static let other = NSLock()
+    /// The font by name that writes a letter which this one by name lacks.
+    func instead(_ c: UInt32) -> CTFont? {
+        guard let face, c >= 0x20, c < 0x2E80, let other = Faces.instead(of: face, c) else { return nil }
+        return Self.other.withLock {
+            if let one = others[other.postScript] { return one }
+            let one = CTFont(CTFontDescriptor([kCTFontNameAttribute: other.postScript]), size: size, matrix: matrix)
+            others[other.postScript] = one
+            return one
+        }
+    }
+    func has(_ c: UInt32) -> Bool { file.map { $0.glyphs[c] != nil } ?? face.map { c < 0x20 || $0.advance(c) != nil } ?? true }
     private func makeFallback() -> CTFont {
-        let f = CTFont(CTFontDescriptor([kCTFontNameAttribute: isWide ? ".AppleSystemUIFontMonospaced-Regular" : ".SFUI-Regular", kCTFontTraitsAttribute: [kCTFontWeightTrait: weight]]), size: size)
-        f.isForeign = true
+        let f = CTFont(.system(weight, mono: isWide), size: size)
+        (f.isForeign, f.hasSerifs) = (true, face?.hasSerifs == true)
         return f
     }
     /// Whether every letter of it is as wide as the others, which its stand-in should then be too.
-    private var isWide: Bool { guard let i = file?.glyphs[0x69], let m = file?.glyphs[0x4D], let cut else { return false }; return cut.width(i) == cut.width(m) }
+    private var isWide: Bool { if let face { return face.isWide }; guard let i = file?.glyphs[0x69], let m = file?.glyphs[0x4D], let cut else { return false }; return cut.width(i) == cut.width(m) }
 
     /// The shapes of glyphs, y up, at the font's size. Those of the system's font are our letters', as wide as its own; an emoji has none.
     func outlines(_ all: [CGGlyph]) -> [CGPath] {
@@ -59,13 +76,14 @@ extension CTFont: SizedFont {
     }
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.
     var underline: (position: CGFloat, thickness: CGFloat) {
+        if let face { return (face.under.position * size, face.under.thickness * size) }
         guard let file, let post = file.tables["post"] else { return (-size * 0.135, size * (0.0625 + 0.0885 * max(-0.4, weight))) }
         func i16(_ at: Int) -> CGFloat { at + 1 < file.bytes.count ? CGFloat(Int16(bitPattern: UInt16(file.bytes[at]) << 8 | UInt16(file.bytes[at + 1]))) : 0 }
         return (i16(post + 8) * size / CGFloat(file.unitsPerEm), i16(post + 10) * size / CGFloat(file.unitsPerEm))
     }
 
     /// The line through words: how far its middle is above the one they stand on.
-    public var strike: CGFloat { file == nil ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
+    public var strike: CGFloat { isSystem ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
 
     /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
     public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
@@ -97,6 +115,10 @@ extension CTFont: SizedFont {
                 let all = Array(units[i..<end])
                 letters.append(ListLetter(String(decoding: all, as: UTF16.self), x: x + (i..<end).reduce(CGFloat.infinity) { min($0, pens($1)) }, y: y, advance: has.arabic(all, 0..<all.count).values.reduce(0, +)))
                 done = end
+            } else if has.file == nil, case let to = has.syllable(units, i), to > i + 1 {
+                let all = units[i..<to]
+                letters.append(ListLetter(String(decoding: all, as: UTF16.self), x: x + pens(i), y: y, advance: has.advance(ofSyllable: all)))
+                done = to
             } else if has.file != nil, line == nil {
                 var at = i
                 for c in text.unicodeScalars { if let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }

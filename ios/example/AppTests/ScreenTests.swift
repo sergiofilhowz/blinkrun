@@ -141,6 +141,14 @@ import XCTest
         XCTAssertEqual(scroll.contentOffset.y, 2500 - 54)
         XCTAssertEqual(place("50")?.minY, 54)
     }
+    /// What a stack's first screen asks for as it comes: a list goes there, a lazy stack has no size yet.
+    func testAListGoesToARowAsItComes() throws {
+        struct Screen<C: View>: View { @ViewBuilder let what: C; var body: some View { NavigationStack { ScrollViewReader { p in what.onAppear { p.scrollTo(12, anchor: .top) } } } } }
+        show(Screen { List(0..<40) { Text("Row \($0)").id($0) } })
+        XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y > 300, true)
+        show(Screen { ScrollView { LazyVStack { ForEach(0..<40) { Text("Row \($0)").id($0).frame(height: 50) } } } })
+        XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y < 0, true)
+    }
     func testAFieldTellsItsBinding() throws {
         final class Box { var text = "one" }
         struct Screen: View { let box: Box; @State private var text = ""; var body: some View { TextField("Name", text: Binding(get: { text }, set: { text = $0; box.text = $0 })) } }
@@ -495,7 +503,8 @@ import XCTest
         window!.type(.keyboardDownArrow); settle()
         window!.type(.keyboardDeleteOrBackspace); settle()
         window!.type(.keyboardS, "s", holding: .command); settle()
-        XCTAssertEqual(log, ["a", "q", "down", "", "saved"])
+        // The first letter of a text is large, by a key too.
+        XCTAssertEqual(log, ["A", "q", "down", "", "saved"])
         log = []
         let red = (view.accessibilityElements as? [NSObject])?.first { $0.accessibilityLabel == "Red" }
         XCTAssertEqual(red?.accessibilityActivate(), true); settle()

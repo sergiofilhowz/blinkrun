@@ -156,7 +156,7 @@ extension UIGestureRecognizerDelegate {
     /// Without the next step for so long, it isn't it.
     private func within(_ seconds: TimeInterval) {
         later?.invalidate()
-        later = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.state == .possible, !self.waits { self.fails(); self.view?.window?.frees(); if self.fingers.isEmpty { self.over() } } } }
+        later = Timer.inAnyMode(withTimeInterval: seconds, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.state == .possible, !self.waits { self.fails(); self.view?.window?.frees(); if self.fingers.isEmpty { self.over() } } } }
     }
     private func fails() { state = .failed }
     override func forgets() { later?.invalidate(); taps = 0 }
@@ -206,7 +206,7 @@ extension UIGestureRecognizerDelegate {
             if fingers.count == these.count { (start, at, began) = (p, p, t) } else { (start, at) = (CGPoint(x: start.x + p.x - at.x, y: start.y + p.y - at.y), p) }
             guard fingers.count == numberOfTouchesRequired else { return }
             if minimumPressDuration <= 0 { return begin(.began) }
-            later = Timer.scheduledTimer(withTimeInterval: minimumPressDuration, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.state == .possible, !self.fingers.isEmpty { self.begin(.began); self.took() } } }
+            later = Timer.inAnyMode(withTimeInterval: minimumPressDuration, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.state == .possible, !self.fingers.isEmpty { self.begin(.began); self.took() } } }
         case .moved:
             at = p
             if state == .possible { if hypot(p.x - start.x, p.y - start.y) > allowableMovement { fails() } else if fingers.count == numberOfTouchesRequired, t - began >= minimumPressDuration { begin(.began) } } else if going { state = .changed }
@@ -242,7 +242,7 @@ extension UIGestureRecognizerDelegate {
     private var isHeld = false
     private func holds() {
         isHeld = true
-        later = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.isHeld, self.state == .possible, !self.fingers.isEmpty { self.starts(); if self.state == .began { self.took() } } } }
+        later = Timer.inAnyMode(withTimeInterval: 0.02, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, self.isHeld, self.state == .possible, !self.fingers.isEmpty { self.starts(); if self.state == .began { self.took() } } } }
     }
     private func starts() {
         later?.invalidate()
@@ -251,7 +251,7 @@ extension UIGestureRecognizerDelegate {
     }
     override func beginsLate() { if let scroll { scroll.taken() } }
     /// Whether it goes a way that is one for this one.
-    func fits(_ d: CGPoint) -> Bool { scroll?.follows(d) ?? true }
+    func fits(_ d: CGPoint) -> Bool { scroll.map { $0.follows(d) && !isBeaten } ?? true }
     open override var numberOfTouches: Int { state == .ended || state == .cancelled ? fingers.count { ![.ended, .cancelled].contains($0.phase) } : isNew ? fingers.count { $0.phase != .ended } : super.numberOfTouches }
     /// How far its fingers went, with what it takes to know that they do.
     @_spi(Modules) public var whole: CGPoint { gone }

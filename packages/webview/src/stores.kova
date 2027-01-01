@@ -1,0 +1,292 @@
+import net::cookies
+import net::url
+import web
+
+// What pages leave behind in a `WKWebsiteDataStore`: the app reads it, puts cookies in, takes away
+// what a site has, and keeps it all in a file of its own for the next time.
+
+// Apple's kinds of data, each a bit.
+const HAS_COOKIES: u32 = 1
+const HAS_CACHE: u32 = 2
+const HAS_SESSION_STORAGE: u32 = 4
+const HAS_LOCAL_STORAGE: u32 = 8
+const HAS_DATABASES: u32 = 16
+const HAS_FETCH_CACHE: u32 = 32
+const HAS_SERVICES: u32 = 64
+
+// How long it takes until the app hears of changes that it keeps, in ms: pages write often.
+const KEEP_AFTER: f64 = 200
+
+// What the last time left. It comes before the first page of a store.
+fn (e: mut Engine)->open_store(r: mut Reader) {
+    let id: u32 = r->word()
+    let agent: String = r->text()
+    var store: Store = Store.new(agent)
+    store.is_kept = r->flag()
+    for _ in 0..<r->word() {
+        store.session.jar->put(r->cookie(), e.now / 1000)
+    }
+    for _ in 0..<r->word() {
+        var area = web::StorageArea{ origin: r->text(), .. }
+        for _ in 0..<r->word() {
+            let name: String = r->text()
+            area.items->put(own name, r->text())
+        }
+        store.shared.storage->push(own area)
+    }
+    store.revision = store.session.jar.revision()
+    e.stores->put(id, own store)
+}
+
+fn (r: mut Reader)->cookie() cookies::Cookie {
+    var it = cookies::Cookie{
+        name: r->text(),
+        value: r->text(),
+        domain: r->text(),
+        path: r->text(),
+        expires: null,
+        http_only: r->flag(),
+        secure: r->flag(),
+        same_site: cookies::SameSite.of(r->text()),
+        partition: "",
+        created: 0,
+        order: 0,
+    }
+    if r->flag() {
+        it.expires = r->real()
+    }
+    return it
+}
+
+fn (n: mut Note)->cookie(it: cookies::Cookie) {
+    n->text(it.name)
+    n->text(it.value)
+    n->text(it.domain)
+    n->text(it.path)
+    n->flag(it.http_only)
+    n->flag(it.secure)
+    if it.same_site == cookies::SameSite.Unspecified {
+        n->text("")
+    } else {
+        n->text(it.same_site.name())
+    }
+    n->flag(it.expires != null)
+    if it.expires != null {
+        n->real(it.expires)
+    }
+}
+
+// What the app asks of a store, or does to it.
+fn (e: mut Engine)->obey_about(kind: u8, r: mut Reader) {
+    let store: ?mut Store = mut e.stores->get(r->word())
+    var answer: Note = Note.new(SAYS_ANSWER, 0)
+    answer->word(r->word())
+    let now: f64 = e.now / 1000
+    if store != null {
+        match kind {
+            APP_COOKIES => answer->cookies(store.session.jar, now)
+            APP_SETS_COOKIE => store.session.jar->put(r->cookie(), now)
+            APP_DROPS_COOKIE => {
+                let name: String = r->text()
+                let domain: String = r->text()
+                let path: String = r->text()
+                store.session.jar->remove_where(fn(it: cookies::Cookie) bool {
+                    return it.name == name && it.domain == domain && it.path == path
+                })
+            }
+            APP_RECORDS => answer->records(store.records())
+            _ => {
+                let kinds: u32 = r->word()
+                let since: f64 = r->real()
+                let is_all: bool = r->flag()
+                var sites = List<String>.new()
+                for _ in 0..<r->word() {
+                    sites->push(r->text())
+                }
+                if is_all {
+                    store->clear(kinds, since, null)
+                } else {
+                    store->clear(kinds, since, sites)
+                }
+            }
+        }
+    }
+    e.say_note(answer)
+}
+
+fn (n: mut Note)->cookies(jar: cookies::Jar, now: f64) {
+    let all: List<cookies::Cookie> = jar.list([], now)
+    n->word(u32(all.len()))
+    for it in all {
+        n->cookie(it)
+    }
+}
+
+struct SiteRecord {
+    site: String,
+    kinds: u32,
+}
+
+fn (n: mut Note)->records(all: []SiteRecord) {
+    n->word(u32(all.len()))
+    for it in all {
+        n->text(it.site)
+        n->word(it.kinds)
+    }
+}
+
+// The site that data of a host is shown under.
+fn site_of_host(host: String) String {
+    let plain: String = host.trim_prefix(".")
+    return url::registrable_domain(plain) ?? plain.clone()
+}
+
+fn site_of_origin(origin: String) String {
+    let address: ?url::Url = url::Url.parse(origin, null)
+    if address == null {
+        return origin.clone()
+    }
+    return site_of_host(address.hostname())
+}
+
+fn note_site(out: mut List<SiteRecord>, site: String, kind: u32) {
+    for it in mut out {
+        if it.site == site {
+            it.kinds |= kind
+            return
+        }
+    }
+    out->push(SiteRecord{ site: site.clone(), kinds: kind })
+}
+
+fn (s: Store).records() List<SiteRecord> {
+    var out = List<SiteRecord>.new()
+    for it in s.session.jar.list([], 0) {
+        note_site(mut out, site_of_host(it.domain), HAS_COOKIES)
+    }
+    for host in s.session.cache.hosts() {
+        note_site(mut out, site_of_host(host), HAS_CACHE)
+    }
+    for it in s.shared.storage {
+        if it.items.len() == 0 {
+            continue
+        }
+        if it.tab == 0 {
+            note_site(mut out, site_of_origin(it.origin), HAS_LOCAL_STORAGE)
+        } else {
+            note_site(mut out, site_of_origin(it.origin), HAS_SESSION_STORAGE)
+        }
+    }
+    for it in s.shared.vault.databases {
+        note_site(mut out, site_of_origin(it.origin), HAS_DATABASES)
+    }
+    for it in s.shared.caches {
+        note_site(mut out, site_of_origin(it.origin), HAS_FETCH_CACHE)
+    }
+    for it in s.shared.services.registrations {
+        note_site(mut out, site_of_origin(it.origin), HAS_SERVICES)
+    }
+    return out
+}
+
+fn is_among(sites: ?List<String>, site: String) bool {
+    return sites == null || sites.contains(site)
+}
+
+// Takes away what the sites have of these kinds, null for all of them. Only cookies know how old
+// they are; `since` is in seconds since 1970.
+fn (s: mut Store)->clear(kinds: u32, since: f64, sites: ?List<String>) {
+    if (kinds & HAS_COOKIES) != 0 {
+        s.session.jar->remove_where(fn(it: cookies::Cookie) bool {
+            return it.created >= since && is_among(sites, site_of_host(it.domain))
+        })
+    }
+    if (kinds & HAS_CACHE) != 0 {
+        s.session.cache->forget_hosts(fn(host: String) bool {
+            return is_among(sites, site_of_host(host))
+        })
+    }
+    s.shared.storage->keep_where(fn(it: web::StorageArea) bool {
+        let kind: u32
+        if it.tab == 0 {
+            kind = HAS_LOCAL_STORAGE
+        } else {
+            kind = HAS_SESSION_STORAGE
+        }
+        return (kinds & kind) == 0 || !is_among(sites, site_of_origin(it.origin))
+    })
+    if (kinds & HAS_DATABASES) != 0 {
+        // One that a page has open stays until nobody has.
+        s.shared.vault.databases->keep_where(fn(it: web::VaultDatabase) bool {
+            let is_used: bool = it.connections.len() > 0 || it.jobs.len() > 0
+            return is_used || !is_among(sites, site_of_origin(it.origin))
+        })
+    }
+    if (kinds & HAS_FETCH_CACHE) != 0 {
+        s.shared.caches->keep_where(fn(it: web::CacheStore) bool {
+            return !is_among(sites, site_of_origin(it.origin))
+        })
+    }
+    s.has_moved = true
+}
+
+// ---- what the app keeps ------------------------------------------------------------------------
+
+// Notes what has changed since the last look, and tells of cookies at once.
+fn (e: mut Engine)->look_at_store(id: u32) {
+    let store: ?mut Store = mut e.stores->get(id)
+    if store == null {
+        return
+    }
+    let now: u64 = store.session.jar.revision()
+    if now != store.revision {
+        store.revision = now
+        store.has_moved = true
+        var note: Note = Note.new(SAYS_COOKIES_MOVED, 0)
+        note->word(id)
+        say_note(e.line.pages, note)
+    }
+    if store.has_moved {
+        store.has_moved = false
+        if store.is_kept && store.keep_at == f64.INF {
+            store.keep_at = e.now + KEEP_AFTER
+        }
+    }
+}
+
+// Gives the app what it keeps of the stores whose time has come.
+fn (e: mut Engine)->keep_stores() {
+    var due = List<u32>.new()
+    for entry in e.stores.entries() {
+        if entry.value.keep_at <= e.now {
+            due->push(entry.key)
+        }
+    }
+    for id in due {
+        let store: ?mut Store = mut e.stores->get(id)
+        if store == null {
+            continue
+        }
+        store.keep_at = f64.INF
+        var note: Note = Note.new(SAYS_KEPT, 0)
+        note->word(id)
+        note->cookies(store.session.jar, e.now / 1000)
+        var count: u32 = 0
+        for it in store.shared.storage {
+            count += u32(it.tab == 0 && it.items.len() > 0)
+        }
+        note->word(count)
+        for it in store.shared.storage {
+            if it.tab != 0 || it.items.len() == 0 {
+                continue
+            }
+            note->text(it.origin)
+            note->word(u32(it.items.len()))
+            for item in it.items.entries() {
+                note->text(item.key)
+                note->text(item.value)
+            }
+        }
+        say_note(e.line.pages, note)
+    }
+}

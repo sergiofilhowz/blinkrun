@@ -85,6 +85,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     var names: List<String> = of.clone()
     var script = ""
+    var alone = ""
     for i in 0..<given.len() {
         if given[i].files.len() == 0 {
             continue
@@ -93,6 +94,10 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             script = given[i].files[given[i].files.len() - 1].path.clone()
         }
         all->add_module_with(given[i].name, given[i].files.clone(), given[i].ways.clone())
+        alone = ""
+        if given[i].files.len() == 1 {
+            alone = given[i].files[0].path.clone()
+        }
         if i == given.len() - 1 {
             names->push(given[i].name.clone())
             of->push(given[i].name.clone())
@@ -107,6 +112,10 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var w: lang::Program = all->program(names)
     for i in 0..<w.files.len() {
         if script != "" && w.files[i].path == script {
+            w.files[i].main = true
+        }
+        if script == "" && alone != "" && w.files[i].path == alone && w.has_statements(i) {
+            // A file by itself that has statements is the program.
             w.files[i].main = true
         }
     }

@@ -29,6 +29,8 @@ struct Timer {
     order: u64,
     // A step of the browser's own in place of the callback.
     task: ?Task = null,
+    // Where its callback runs when that is text.
+    realm: u32 = 0,
 }
 
 // `setTimeout` and `setInterval`.
@@ -154,6 +156,7 @@ pub fn (t: mut Timers)->add_step(due: f64, task: Task) u32 {
             nesting: 0,
             order: 0,
             task: task,
+            ..
         },
     )
     t->schedule(id, due, false)
@@ -194,6 +197,7 @@ fn (p: mut Page)->run_timer(vm: mut jsvm::Vm, time: f64) {
     let callback: jsvm::Value = timer.callback
     let args: List<jsvm::Value> = timer.args.clone()
     let nesting: u32 = timer.nesting
+    let realm: u32 = timer.realm
     let interval: f64 = timer.interval
     if interval < 0.0 {
         p.timers.active->remove(entry.id)
@@ -202,14 +206,15 @@ fn (p: mut Page)->run_timer(vm: mut jsvm::Vm, time: f64) {
         p.timers->schedule(entry.id, time + timer_delay(i32(interval), nesting + 1), false)
     }
     p.timers.nesting = nesting
-    let global: jsvm::Value = p.realm.global
     let result: jsvm::Value!jsvm::Thrown
     if vm.is_callable(callback) {
-        result = vm->call(mut p, callback, global, args)
+        result = vm->call(mut p, callback, p.window_for(vm, callback), args)
     } else {
         let code: String = vm.text(callback).clone()
+        let before: u32 = vm->enter_realm(realm)
         // Its frames name no file.
         result = vm->evaluate(mut p, code, "")
+        vm->enter_realm(before)
         if result.error == jsvm::Thrown.Exception {
             let read: jsvm::Code!syntax::SyntaxError = jsvm::compile(code, "", jsvm::Options{ .. })
             if read.error != null {
@@ -255,7 +260,12 @@ fn (p: mut Page)->timer_from(
     if !vm.is_callable(handler) {
         callback = try vm->to_string(mut p, handler)
     }
-    return i32(p->set_timer(callback, own args, delay, repeat))
+    let id: u32 = p->set_timer(callback, own args, delay, repeat)
+    let timer: ?mut Timer = mut p.timers.active->get(id)
+    if timer != null {
+        timer.realm = vm.running_realm()
+    }
+    return i32(id)
 }
 
 pub fn (p: mut Page)->window_set_timeout(

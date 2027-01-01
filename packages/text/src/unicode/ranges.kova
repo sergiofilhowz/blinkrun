@@ -92,6 +92,25 @@ fn binary_ranges(id: usize) List<u32> {
     return out
 }
 
+// Whether a character has the property of yes or no whose number in `BINARY_IDS` is `id`
+pub fn has_binary(cp: u32, id: usize) bool {
+    if id + 1 >= BINARY_AT.len() {
+        return false
+    }
+    var at: u32 = 0
+    var open: bool = false
+    for gap in BINARY_GAPS[usize(BINARY_AT[id])..<usize(BINARY_AT[id + 1])] {
+        at += u32(gap)
+        if at > cp {
+            return open
+        }
+        if gap != 0xFFFF {
+            open = !open
+        }
+    }
+    return open
+}
+
 // The set of `\p{name}` (`value` null) or `\p{name=value}`; null when there is no such property.
 // Names match in their exact case, as ECMAScript asks.
 pub fn property_ranges(name: String, value: ?String) ?List<u32> {

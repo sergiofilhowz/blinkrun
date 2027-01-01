@@ -1,9 +1,10 @@
+import aria
 import css
 import dom
 import dom::names
-import play::aria
 import play::syntax
 import std
+import text::plain
 import text::regexp
 import text::utf16
 import web
@@ -150,7 +151,7 @@ fn (e: mut Engine)->node_of(look: web::Look, node: u32, walk: Walk, refs: mut Ar
         } else {
             out.role = role.text()
         }
-        out.name = syntax::fold_spaces(e.aria->name_of(look, node, false))
+        out.name = plain::fold_spaces(e.aria->name_of(look, node, false))
         if out.role == "generic" && is_inline(look, node) {
             let only: u32 = d.node(node).first_child
             if only != 0 && d.is_text(only) && d.node(only).next == 0 {
@@ -350,7 +351,7 @@ fn (n: mut AriaNode)->join_texts() {
         match child {
             AriaChild.Text => run->append(child.text)
             AriaChild.Node => {
-                let text: String = syntax::fold_spaces(run)
+                let text: String = plain::fold_spaces(run)
                 run->clear()
                 if text != "" {
                     out->push(AriaChild.Text{ text: own text })
@@ -361,7 +362,7 @@ fn (n: mut AriaNode)->join_texts() {
             }
         }
     }
-    let text: String = syntax::fold_spaces(run)
+    let text: String = plain::fold_spaces(run)
     if text != "" && !(out.len() == 0 && text == n.name) {
         out->push(AriaChild.Text{ text: own text })
     }
@@ -421,7 +422,7 @@ fn is_control(b: u8) bool {
 
 fn yaml_needs_quotes(text: String) bool {
     let bytes: []u8 = text.bytes()
-    if bytes.len() == 0 || syntax::trim_text(text).len() != text.len() {
+    if bytes.len() == 0 || plain::trim_text(text).len() != text.len() {
         return true
     }
     match bytes[0] {
@@ -437,7 +438,7 @@ fn yaml_needs_quotes(text: String) bool {
         if b == 0xC2 && i + 1 < bytes.len() && bytes[i + 1] < 0xA0 {
             return true
         }
-        if b == 58 && (i + 1 == bytes.len() || syntax::space_length(bytes, i + 1) > 0) {
+        if b == 58 && (i + 1 == bytes.len() || plain::space_length(bytes, i + 1) > 0) {
             return true
         }
         if b == 35 && i > 0 && (bytes[i - 1] == 32 || bytes[i - 1] == 9) {
@@ -447,7 +448,7 @@ fn yaml_needs_quotes(text: String) bool {
     if aria::js_number(text) != null {
         return true
     }
-    match syntax::lower_case(text) {
+    match plain::lower_case(text) {
         "y", "n", "yes", "no", "true", "false", "on", "off", "null" => return true
         _ => return false
     }
@@ -569,7 +570,7 @@ fn (node: AriaNode).adds_something(text: String) bool {
             left = text.replace_all(common, "")
         }
     }
-    return f64(utf16::length(syntax::trim_text(left))) / f64(a.len()) > 0.1
+    return f64(utf16::length(plain::trim_text(left))) / f64(a.len()) > 0.1
 }
 
 fn longest_common(a: []u16, b: []u16) String {

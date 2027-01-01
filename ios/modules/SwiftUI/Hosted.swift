@@ -19,7 +19,8 @@ final class HostedBox: Box {
             view.keepsClear(of: e == .zero ? nil : e)
         } else { view.keepsClear(of: nil) }
         if let edge { surround(edge.view, g); g.canvas.add(edge.view, frame, g) }
-        let f = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame
+        // It begins on a whole px.
+        let k = max(1, env.displayScale), all = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame, f = CGRect(x: (all.minX * k + 1e-4).rounded() / k, y: (all.minY * k + 1e-4).rounded() / k, width: all.width, height: all.height)
         fits?(f.size)
         g.canvas.add(view, f, g)
     }
@@ -112,7 +113,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     if let d: Bool = e.told("autocorrectionDisabled") { v.autocorrectionType = d ? .no : .default }
     if let l: SubmitLabel = e.told("submitLabel") { v.returnKeyType = l.own }
     if e[told: "searchField"] != nil {
-        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
+        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (e.told("searchField") != true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
         // No words are guessed for it.
         if e.told["autocorrectionDisabled"] == nil { v.autocorrectionType = .no }
     }
@@ -189,7 +190,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             guard let self else { return .zero }
             let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.001).rounded(.up) / px, border = field.borderStyle == .roundedRect
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width ?? max(words, 10), height: border ? max(34, h + 12) : h)
+            return CGSize(width: p.width ?? max(words, 10), height: border ? max(34, h + 12) : words == 0 ? field.bare : h)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }

@@ -30,6 +30,25 @@ import XCTest
     }
     private func chosen(_ t: UITextView) -> String { (t.text as NSString).substring(with: t.selectedRange) }
 
+    /// A window may be smaller than the screen and lie anywhere on it: a finger is told where it is in the window, and the screen where its views are.
+    func testAWindowThatIsNotAsLargeAsTheScreen() {
+        let small = UIWindow(windowScene: window.windowScene!), b = UIButton(frame: CGRect(x: 10, y: 5, width: 100, height: 40)), root = UIViewController()
+        var hits = 0, at = CGPoint.zero
+        small.frame = CGRect(x: 50, y: 700, width: 200, height: 50)
+        (small.windowLevel, small.rootViewController, small.isHidden) = (.alert, root, false)
+        root.view.addSubview(b)
+        b.addAction(UIAction { _ in hits += 1 }, for: .touchUpInside)
+        small.layoutIfNeeded()
+        XCTAssertTrue(UIWindow.under(CGPoint(x: 70, y: 720)) === small)
+        XCTAssertTrue(UIWindow.under(CGPoint(x: 300, y: 720)) === window)
+        let f = Finger(CGPoint(x: 70, y: 720), in: small); f.down(); at = f.location(in: b); f.up()
+        XCTAssertEqual(hits, 1)
+        XCTAssertEqual(at, CGPoint(x: 10, y: 15))
+        XCTAssertEqual(b.convert(b.bounds, to: nil), CGRect(x: 10, y: 5, width: 100, height: 40))
+        XCTAssertEqual(b.convert(b.bounds, to: UIScreen.main.coordinateSpace), CGRect(x: 60, y: 705, width: 100, height: 40))
+        XCTAssertEqual(b.accessibilityFrame, CGRect(x: 60, y: 705, width: 100, height: 40))
+        small.isHidden = true
+    }
     func testATapPutsTheCaretAtTheEndOfAWord() {
         let t = area()
         touch(75, 98)
@@ -206,6 +225,19 @@ import XCTest
         XCTAssertEqual(ear.taps, 0)
         touch(150, 420)
         XCTAssertEqual([pressed, ear.taps], [1, 1])
+        // Segments and a field keep theirs too, and neither tells of a finger that lifts; a slider's knob loses it, and tells its value then.
+        let parts = UISegmentedControl(items: ["left", "right"]), field = UITextField(), knob = UISlider()
+        var heard: [String] = []
+        for (i, (c, n)) in ([(parts, "parts"), (field, "field"), (knob, "knob")] as [(UIControl, String)]).enumerated() {
+            c.frame = CGRect(x: 100, y: 460 + CGFloat(i) * 50, width: 200, height: 40)
+            c.addAction(UIAction { _ in heard.append(n) }, for: [.valueChanged, .touchUpInside, .editingDidBegin])
+            back.addSubview(c)
+        }
+        window.layoutIfNeeded()
+        touch(130, 480); touch(130, 530); touch(115, 580)
+        XCTAssertEqual(heard, ["parts", "field", "knob"])
+        XCTAssertEqual(ear.taps, 2)
+        field.resignFirstResponder()
     }
     func testTheKeysAsATestFindsThem() {
         let f = UITextField(frame: CGRect(x: 20, y: 100, width: 200, height: 40))

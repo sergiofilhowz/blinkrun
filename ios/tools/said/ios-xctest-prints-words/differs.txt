@@ -1,0 +1,2 @@
+JWords/testAttachments: measured without Xcode, where attachments aren't kept by themselves; the type of an .xcresult comes with Xcode
+JWords/testSkipWords: the test cuts it after 80 letters, and a place in memory has more of them here

@@ -49,7 +49,7 @@ extension AttributedString {
     public func inflected() -> AttributedString { inflected(Bundle.main.preferredLocalizations.first ?? "en", []) }
 
     /// `counts`: the values of the text, for a word that goes with one of them (`agreeWithArgument: 1`).
-    func inflected(_ language: String, _ counts: [Double?]) -> AttributedString {
+    @_spi(Modules) public func inflected(_ language: String, _ counts: [Double?]) -> AttributedString {
         typealias All = AttributeScopes.FoundationAttributes
         guard parts.contains(where: { $0.look[All.InflectionRuleAttribute.self] != nil }) else { return self }
         var out = self, i = parts.count
@@ -77,7 +77,7 @@ extension NSAttributedString {
     public func inflected() -> NSAttributedString { NSAttributedString(AttributedString(self).inflected()) }
 }
 
-@_spi(Modules) public enum Grammar {
+enum Grammar {
     static func knows(_ language: String) -> Bool { language == "en" || language.hasPrefix("en-") || language.hasPrefix("en_") }
 
     /// What is between the brackets of `^[words](inflect: true, morphology: { number: "plural" })`.
@@ -128,17 +128,6 @@ extension NSAttributedString {
         if let n = d["agreeWithArgument"] as? Int { c[All.AgreementArgumentAttribute.self] = n }
         if let n = d["agreeWithConcept"] as? Int { c[All.AgreementConceptAttribute.self] = n }
         if let n = d["referentConcept"] as? Int { c[All.ReferentConceptAttribute.self] = n }
-    }
-    /// What changes in words that are marked with this: which letters, and what is there instead.
-    public static func bent(_ s: String, marked with: String, in language: String, _ counts: [Double?]) -> [(Range<Int>, String)] {
-        var c = AttributeContainer()
-        looks(with, &c)
-        typealias All = AttributeScopes.FoundationAttributes
-        guard let rule = c[All.InflectionRuleAttribute.self] else { return [] }
-        if c[All.AgreementConceptAttribute.self] != nil || c[All.ReferentConceptAttribute.self] != nil { unready("words that go with a concept (agreeWithConcept) in a text") as Void }
-        var number: Morphology.GrammaticalNumber?
-        if case .explicit(let m) = rule { number = m.number } else if let n = c[All.AgreementArgumentAttribute.self], n > 0, n <= counts.count, let v = counts[n - 1] { number = abs(v) == 1 ? .singular : .plural }
-        return bent(s, in: language, number)
     }
     /// `number`: that of the words before any number in them.
     static func bent(_ s: String, in language: String, _ number: Morphology.GrammaticalNumber?) -> [(Range<Int>, String)] {

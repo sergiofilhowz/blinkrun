@@ -1,0 +1,162 @@
+import dom
+import dom::names
+import std
+import std::math
+import text::plain
+import web
+
+// The states of an element, native ones and those of ARIA: Playwright's `getAriaChecked` and its
+// like.
+
+pub enum Tri implements std::Equality {
+    Off,
+    On,
+    Mixed,
+}
+
+pub fn (t: Tri).text() String {
+    match t {
+        Tri.Off => return "false"
+        Tri.On => return "true"
+        Tri.Mixed => return "mixed"
+    }
+}
+
+pub fn tri(on: bool) Tri {
+    if on {
+        return Tri.On
+    }
+    return Tri.Off
+}
+
+fn attribute_is(d: dom::Dom, node: dom::NodeId, name: dom::Atom, value: String) bool {
+    let written: ?String = d.attribute(node, name)
+    return written != null && written == value
+}
+
+pub fn is_selected(look: web::Look, node: dom::NodeId) bool {
+    let d: dom::Dom = look.tree()
+    if d.node(node).name == TAG_OPTION {
+        return look.selected(node)
+    }
+    let role: ?Role = role_of(d, node)
+    if role == null || !role.has_selected() {
+        return false
+    }
+    return plain::lower_case(d.attribute(node, names::ARIA_SELECTED) ?? "") == "true"
+}
+
+// Null: the element can't be checked.
+pub fn checked_state(look: web::Look, node: dom::NodeId, with_mixed: bool) ?Tri {
+    let d: dom::Dom = look.tree()
+    if d.node(node).name == TAG_INPUT {
+        if with_mixed && look.indeterminate(node) {
+            return Tri.Mixed
+        }
+        let kind: InputType = input_type(d, node)
+        if kind == InputType.Checkbox || kind == InputType.Radio {
+            return tri(look.checked(node))
+        }
+    }
+    let role: ?Role = role_of(d, node)
+    if role == null || !role.has_checked() {
+        return null
+    }
+    if with_mixed && attribute_is(d, node, names::ARIA_CHECKED, "mixed") {
+        return Tri.Mixed
+    }
+    return tri(attribute_is(d, node, names::ARIA_CHECKED, "true"))
+}
+
+pub fn pressed_state(d: dom::Dom, node: dom::NodeId) Tri {
+    let role: ?Role = role_of(d, node)
+    if role != null && role == Role.Button {
+        if attribute_is(d, node, names::ARIA_PRESSED, "mixed") {
+            return Tri.Mixed
+        }
+        return tri(attribute_is(d, node, names::ARIA_PRESSED, "true"))
+    }
+    return Tri.Off
+}
+
+// Null: nothing says so.
+pub fn is_expanded(d: dom::Dom, node: dom::NodeId) ?bool {
+    if d.node(node).name == TAG_DETAILS {
+        return d.has_attribute(node, names::OPEN)
+    }
+    let role: ?Role = role_of(d, node)
+    if role == null || !role.has_expanded() {
+        return null
+    }
+    let written: ?String = d.attribute(node, names::ARIA_EXPANDED)
+    if written == null {
+        return null
+    }
+    return written == "true"
+}
+
+// 0 for none.
+pub fn level_of(d: dom::Dom, node: dom::NodeId) f64 {
+    match d.node(node).name {
+        TAG_H1 => return 1
+        TAG_H2 => return 2
+        TAG_H3 => return 3
+        TAG_H4 => return 4
+        TAG_H5 => return 5
+        TAG_H6 => return 6
+        _ => {}
+    }
+    let role: ?Role = role_of(d, node)
+    if role == null || !role.has_level() {
+        return 0
+    }
+    let written: ?String = d.attribute(node, names::ARIA_LEVEL)
+    if written == null {
+        return 0
+    }
+    let level: f64 = js_number(written) ?? 0
+    if level >= 1 && math::floor(level) == level {
+        return level
+    }
+    return 0
+}
+
+// Null: the element has no such state.
+pub fn is_readonly(look: web::Look, node: dom::NodeId) ?bool {
+    let d: dom::Dom = look.tree()
+    match d.node(node).name {
+        TAG_INPUT, TAG_TEXTAREA, TAG_SELECT => return d.has_attribute(node, names::READONLY)
+        _ => {}
+    }
+    let role: ?Role = role_of(d, node)
+    if role != null && role.has_readonly() {
+        return attribute_is(d, node, names::ARIA_READONLY, "true")
+    }
+    if look.editable(node) {
+        return false
+    }
+    return null
+}
+
+pub fn is_disabled(d: dom::Dom, node: dom::NodeId) bool {
+    if is_natively_disabled(d, node) {
+        return true
+    }
+    let role: ?Role = role_of(d, node)
+    if role == null || !role.has_disabled() {
+        return false
+    }
+    var at: dom::NodeId = node
+    for at != 0 {
+        let written: ?String = d.attribute(at, names::ARIA_DISABLED)
+        if written != null {
+            match plain::lower_case(written) {
+                "true" => return true
+                "false" => return false
+                _ => {}
+            }
+        }
+        at = parent_or_host(d, at)
+    }
+    return false
+}

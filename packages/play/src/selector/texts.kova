@@ -1,9 +1,10 @@
+import aria
 import dom
 import dom::names
-import play::aria
 import play::pattern
 import play::syntax
 import std
+import text::plain
 import text::unicode
 import text::utf16
 import web
@@ -91,7 +92,7 @@ fn (t: mut Texts)->add(text: String) {
             i += 1
             continue
         }
-        let space: usize = syntax::space_length(bytes, i)
+        let space: usize = plain::space_length(bytes, i)
         if space > 0 {
             if t.folded.len() > 0 && t.folded[t.folded.len() - 1] != 32 {
                 t.folded->push(32)
@@ -100,7 +101,7 @@ fn (t: mut Texts)->add(text: String) {
             i += space
             continue
         }
-        let hidden: usize = syntax::invisible_length(bytes, i)
+        let hidden: usize = plain::invisible_length(bytes, i)
         if hidden > 0 {
             i += hidden
             continue
@@ -271,7 +272,7 @@ pub enum TextMatch implements std::Equality {
 }
 
 pub fn TextMatcher.of(kind: TextKind, text: String) TextMatcher {
-    let folded: String = syntax::fold_spaces(text)
+    let folded: String = plain::fold_spaces(text)
     if kind == TextKind.Lax {
         return TextMatcher{ kind: kind, expected: lower_each(folded), pattern: null }
     }
@@ -339,9 +340,9 @@ pub fn (m: TextMatcher).fits_text(text: String) bool {
             return pattern != null && pattern.found_in(text)
         }
         TextKind.Lax => {
-            return m.expected == "" || lower_each(syntax::fold_spaces(text)).contains(m.expected)
+            return m.expected == "" || lower_each(plain::fold_spaces(text)).contains(m.expected)
         }
-        _ => return syntax::fold_spaces(text) == m.expected
+        _ => return plain::fold_spaces(text) == m.expected
     }
 }
 
@@ -408,7 +409,7 @@ fn own_run_fits(look: web::Look, node: dom::NodeId, expected: String) bool {
     let d: dom::Dom = look.tree()
     let shown: ?String = button_text(look, node)
     if shown != null {
-        return syntax::fold_spaces(shown) == expected
+        return plain::fold_spaces(shown) == expected
     }
     var run: String = ""
     var found: bool = false
@@ -420,7 +421,7 @@ fn own_run_fits(look: web::Look, node: dom::NodeId, expected: String) bool {
             _ => {
                 if run != "" {
                     found = true
-                    if syntax::fold_spaces(run) == expected {
+                    if plain::fold_spaces(run) == expected {
                         return true
                     }
                     run->clear()
@@ -430,7 +431,7 @@ fn own_run_fits(look: web::Look, node: dom::NodeId, expected: String) bool {
         child = d.node(child).next
     }
     if run != "" {
-        return syntax::fold_spaces(run) == expected
+        return plain::fold_spaces(run) == expected
     }
     return !found && expected == ""
 }
