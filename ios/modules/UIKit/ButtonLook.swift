@@ -85,19 +85,29 @@ extension UIButton.Configuration {
         // One that is chosen is as the one that says more.
         let now: Look = on ? look == .plain || look == .gray ? .tinted : look == .tinted ? .filled : look == .glass ? .loudGlass : look == .clearGlass ? .loudClearGlass : look : look
         let base = baseBackgroundColor ?? tint
-        var front: UIColor, ground: UIColor?, dims = 0.75
+        var front: UIColor, ground: UIColor?
+        // Pressed, both are clearer in the light, and in the dark most are nearer to white.
+        typealias Press = (UIColor, Bool) -> UIColor
+        func clearer(_ k: CGFloat) -> Press { { c, _ in c.withAlphaComponent(c.cgColor.alpha * k) } }
+        func lighter(_ k: CGFloat) -> Press { { c, dark in dark ? c.whiter(k) : c.withAlphaComponent(c.cgColor.alpha * 0.75) } }
+        var press = (lighter(0.2), lighter(0.2))
         switch now {
-        case .filled, .loudGlass, .loudClearGlass: (front, ground) = (baseForegroundColor ?? .white, base)
-        case .tinted: (front, ground, dims) = (baseForegroundColor ?? tint, UIColor { base.resolvedColor(with: $0).withAlphaComponent(0.18) }, 0.65)
-        case .gray: (front, ground) = (baseForegroundColor ?? .label, baseBackgroundColor ?? .secondarySystemFill)
+        case .filled, .loudGlass, .loudClearGlass: (front, ground, press.0) = (baseForegroundColor ?? .white, base, clearer(0.75))
+        case .tinted:
+            (front, ground) = (baseForegroundColor ?? tint, UIColor { base.resolvedColor(with: $0).withAlphaComponent($0.userInterfaceStyle == .dark ? 0.25 : 0.18) })
+            press = (lighter(0.1), { c, dark in c.withAlphaComponent(c.cgColor.alpha * (dark ? 0.7 : 0.65)) })
+        case .gray:
+            (front, ground) = (baseForegroundColor ?? .label, baseBackgroundColor ?? .secondarySystemFill)
+            if baseBackgroundColor == nil { press.1 = { c, dark in c.withAlphaComponent(c.cgColor.alpha * (dark ? 1.275 : 0.75)) } }
         case .glass, .clearGlass: front = baseForegroundColor ?? .label
         case .plain: front = baseForegroundColor ?? tint
         }
+        func pressed(_ c: UIColor, _ how: @escaping Press) -> UIColor { UIColor { how(c.resolvedColor(with: $0), $0.userInterfaceStyle == .dark) } }
         // The glass itself says that it is pressed.
         if look.isGlass, on, down, baseForegroundColor == nil, !look.isLoud { front = .label }
-        c.ink = off ? .tertiaryLabel : down && !(look.isGlass && look.isLoud) ? UIColor { f in let r = front.resolvedColor(with: f); return r.withAlphaComponent(r.cgColor.alpha * 0.75) } : front
+        c.ink = off ? .tertiaryLabel : down && !(look.isGlass && look.isLoud) ? pressed(front, press.0) : front
         if c.background.backgroundColor == .clear {
-            c.background.backgroundColor = off ? now == .plain || now.isGlass ? .clear : .tertiarySystemFill : down && !now.isGlass ? ground.map { g in UIColor { let r = g.resolvedColor(with: $0); return r.withAlphaComponent(r.cgColor.alpha * dims) } } ?? .clear : ground ?? .clear
+            c.background.backgroundColor = off ? now == .plain || now.isGlass ? .clear : .tertiarySystemFill : down && !now.isGlass ? ground.map { pressed($0, press.1) } ?? .clear : ground ?? .clear
         }
         return c
     }
@@ -229,12 +239,20 @@ extension UIButton.Configuration {
         let c = seen, t = button.traitCollection, r = button.bounds
         guard r.width > 0, r.height > 0 else { return }
         if c.look.isGlass {
-            let ground = c.background.backgroundColor.map { Looks.ink($0, t) }
-            Looks.glass(into: list, .rounded(r, c.corner(r.size), smooth: true), clear: c.look == .clearGlass || c.look == .loudClearGlass, tint: ground.flatMap { $0.alpha > 0 ? $0 : nil }, off: !button.isEnabled, dark: t.userInterfaceStyle == .dark)
+            let ground = c.background.backgroundColor.map { Looks.ink($0, t) }, loud = c.look == .loudGlass || c.look == .loudClearGlass
+            Looks.glass(into: list, .rounded(r, c.corner(r.size), smooth: true), clear: c.look == .clearGlass || c.look == .loudClearGlass, tint: ground.flatMap { $0.alpha > 0 ? $0 : nil }, off: loud && !button.isEnabled, dark: t.userInterfaceStyle == .dark)
             return
         }
         var g = c.background
         g.cornerRadius = c.corner(r.size)
         g.write(into: list, r, button)
+    }
+}
+extension UIColor {
+    fileprivate func whiter(_ k: CGFloat) -> UIColor {
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        func up(_ v: CGFloat) -> CGFloat { v + (1 - v) * k }
+        return UIColor(red: up(r), green: up(g), blue: up(b), alpha: a)
     }
 }

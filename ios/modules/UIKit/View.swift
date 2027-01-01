@@ -260,7 +260,8 @@ import CoreGraphics
     /// How high it is depends on how wide.
     var wraps: Bool { false }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
-    open func sizeToFit() { bounds.size = sizeThatFits(bounds.size) }
+    /// Its first corner stays where it is.
+    open func sizeToFit() { let at = frame.origin; bounds.size = sizeThatFits(bounds.size); let now = frame.origin; if now != at { center = CGPoint(x: center.x + at.x - now.x, y: center.y + at.y - now.y) } }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
     open func invalidateIntrinsicContentSize() { superview?.setNeedsLayout(); if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() } }
     public nonisolated static let noIntrinsicMetric: CGFloat = -1, layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)

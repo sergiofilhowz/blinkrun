@@ -14,7 +14,13 @@ import CoreGraphics
     open var buttonType = ButtonType.custom
     // Once a configuration says what it is like, that is all that counts.
     private var look: ButtonLook?, isStale = false, isUpdating = false
-    public convenience init(configuration c: Configuration, primaryAction: UIAction? = nil) { self.init(type: .system, primaryAction: primaryAction); configuration = c }
+    public convenience init(configuration c: Configuration, primaryAction: UIAction? = nil) {
+        self.init(type: .system, primaryAction: primaryAction)
+        // What the action is called goes before what the configuration says.
+        var c = c
+        if let a = primaryAction { if !a.title.isEmpty { c.title = a.title }; if let i = a.image { c.image = i } }
+        configuration = c
+    }
     open var configuration: Configuration? {
         get { look?.said }
         set {

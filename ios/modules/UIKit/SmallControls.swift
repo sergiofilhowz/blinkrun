@@ -6,6 +6,8 @@ import CoreGraphics
 @MainActor @preconcurrency open class UIStepper: UIControl {
     public override init(frame: CGRect) { super.init(frame: CGRect(origin: frame.origin, size: Looks.stepperSize)) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
+    /// It is as large as it is, whatever it is told.
+    open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(origin: newValue.origin, size: Looks.stepperSize) } }
     private var now = 0.0, least = 0.0, most = 100.0
     open var value: Double { get { now } set { set(newValue) } }
     private func set(_ v: Double) { let v = max(least, min(most, v)); if v != now { now = v; setNeedsDisplay() } }
@@ -14,9 +16,8 @@ import CoreGraphics
     open var maximumValue: Double { get { most } set { most = newValue; least = min(least, newValue); set(now); setNeedsDisplay() } }
     open var stepValue = 1.0, isContinuous = true, autorepeat = true
     open var wraps = false { didSet { setNeedsDisplay() } }
-    open override var isEnabled: Bool { didSet { setNeedsDisplay() } }
-    private var less: Bool { isEnabled && (wraps || now > least) }
-    private var more: Bool { isEnabled && (wraps || now < most) }
+    private var less: Bool { wraps || now > least }
+    private var more: Bool { wraps || now < most }
     open override var intrinsicContentSize: CGSize { Looks.stepperSize }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { Looks.stepperSize }
     override var usualHug: UILayoutPriority { .defaultHigh }
@@ -54,6 +55,7 @@ import CoreGraphics
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         if flip { list.save(); list.mirror(in: CGRect(origin: bounds.origin, size: Looks.stepperSize)) }
+        // One that is off looks like one that is on.
         Looks.stepper(into: list, at: bounds.origin, less: less, more: more, traitCollection)
         if flip { list.restore() }
     }
@@ -63,16 +65,19 @@ import CoreGraphics
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State) { unready("the pictures of a stepper") }
     open override var part: AskedPart? {
         func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, name, name: name, CGRect(x: x, y: 0, width: 47, height: 32), enabled: on) }
-        return AskedPart(.stepper, [half(0, "Decrement", less), half(47, "Increment", more)])
+        return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(47, "Increment", isEnabled && more)])
     }
 }
 
 @MainActor @preconcurrency open class UIProgressView: UIView {
     @_foreign("UIProgressViewStyle") public nonisolated enum Style: Int, Sendable { case `default`, bar }
-    public override init(frame: CGRect) { super.init(frame: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 4)) }
-    public convenience init(progressViewStyle s: Style) { self.init(frame: .zero); progressViewStyle = s }
+    public override init(frame: CGRect) { super.init(frame: frame); self.frame = frame }
+    public convenience init(progressViewStyle s: Style) { self.init(frame: .zero); progressViewStyle = s; frame.size.width = 160 }
+    private var high: CGFloat { progressViewStyle == .bar ? 8 / 3.0 : 4 }
+    /// It is never higher than it is.
+    open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(x: newValue.minX, y: newValue.minY, width: newValue.width, height: high) } }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open var progressViewStyle = Style.default { didSet { invalidateIntrinsicContentSize(); setNeedsDisplay() } }
+    open var progressViewStyle = Style.default { didSet { if progressViewStyle != oldValue { let f = frame; frame = f; invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
     private var part_: Float = 0, chase = Chase(0, 16)
     open var progress: Float { get { part_ } set { setProgress(newValue, animated: false) } }
     open func setProgress(_ p: Float, animated: Bool) {
@@ -88,15 +93,15 @@ import CoreGraphics
     open var observedProgress: Progress? {
         didSet { observes = observedProgress.map { p in p.observe(\.fractionCompleted, options: [.initial]) { [weak self] p, _ in let v = Float(p.fractionCompleted); DispatchQueue.main.async { self?.setProgress(v, animated: true) } } } }
     }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 4) }
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: 4) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: progressViewStyle == .bar ? 5 / 3.0 : 4) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: high) }
     override var usualHug: UILayoutPriority { .defaultLow }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "\(Int((Double(part_) * 100).rounded()))%", .updatesFrequently) }
-    open override var part: AskedPart? { AskedPart(.progressIndicator, []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Progress", "\(Int((Double(part_) * 100).rounded()))%", .updatesFrequently) }
+    open override var part: AskedPart? { AskedPart(.progressIndicator, [], frame: convert(bounds.insetBy(dx: 0, dy: -10), to: nil)) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         if flip { list.save(); list.mirror(in: bounds) }
-        Looks.progress(into: list, in: bounds, part: chase.now(), tint: Looks.ink(progressTintColor ?? tintColor, t), track: trackTintColor.map { Looks.ink($0, t) }, t)
+        Looks.progress(into: list, in: bounds, part: chase.now(), tint: Looks.ink(progressTintColor ?? tintColor, t), track: trackTintColor.map { Looks.ink($0, t) }, round: progressViewStyle == .default, t)
         if flip { list.restore() }
         if !chase.rests { Frame.moves = true }
     }
@@ -112,7 +117,7 @@ import CoreGraphics
     open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.well(into: list, in: bounds, Looks.ink(selectedColor ?? .clear, traitCollection), traitCollection) }
     open override func endTracking(_ t: UITouch?, with event: UIEvent?) { if isTouchInside { unready("the colours that a UIColorWell brings") } }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (title ?? "Color well", nil, .button) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Color", selectedColor?.accessibilityName, .button) }
 }
 
 /// The dots of pages. A tap on one side of the one that shows goes a page that way.

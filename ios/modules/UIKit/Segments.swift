@@ -25,12 +25,12 @@ import CoreGraphics
     public convenience init(items: [Any]?) {
         self.init(frame: .zero)
         for one in items ?? [] { if let s = one as? String { put(ones.count) { $0.words.text = s } } else if let i = one as? UIImage { put(ones.count) { $0.image = i } } else if let a = one as? UIAction { insertSegment(action: a, at: ones.count, animated: false) } }
-        bounds.size = intrinsicContentSize
+        frame.size = intrinsicContentSize
     }
     public convenience init(frame: CGRect = .zero, actions: [UIAction]) {
         self.init(frame: frame)
         for a in actions { insertSegment(action: a, at: ones.count, animated: false) }
-        if frame == .zero { bounds.size = intrinsicContentSize }
+        if frame == .zero { self.frame.size = intrinsicContentSize }
     }
     private func put(_ i: Int, _ set: (One) -> Void) {
         let one = One(self), i = max(0, min(ones.count, i))
@@ -40,7 +40,7 @@ import CoreGraphics
         if chosen >= i { chosen += 1; plate.put(CGFloat(chosen)) }
         changed()
     }
-    private func changed() { dress(); invalidateIntrinsicContentSize(); setNeedsLayout(); setNeedsDisplay() }
+    private func changed() { dims(); dress(); invalidateIntrinsicContentSize(); setNeedsLayout(); setNeedsDisplay() }
 
     // MARK: What there is to choose
     open var numberOfSegments: Int { ones.count }
@@ -52,7 +52,8 @@ import CoreGraphics
         guard !ones.isEmpty else { return }
         let i = max(0, min(ones.count - 1, i))
         ones.remove(at: i).removeFromSuperview()
-        if chosen == i { chosen = Self.noSegment } else if chosen > i { chosen -= 1; plate.put(CGFloat(chosen)) }
+        // Apple's says -2 then, not `noSegment`.
+        if chosen == i { chosen = -2 } else if chosen > i { chosen -= 1; plate.put(CGFloat(chosen)) }
         changed()
     }
     open func removeAllSegments() { for o in ones { o.removeFromSuperview() }; (ones, chosen) = ([], Self.noSegment); changed() }
@@ -74,7 +75,11 @@ import CoreGraphics
     open var isMomentary = false { didSet { if isMomentary { chosen = Self.noSegment; changed() } } }
     open var apportionsSegmentWidthsByContent = false { didSet { changed() } }
     open var isSpringLoaded = false
+    /// All of it is pale then, its words not by themselves.
     open override var isEnabled: Bool { didSet { changed() } }
+    private var clear: CGFloat = 1
+    open override var alpha: CGFloat { get { clear } set { clear = newValue; dims() } }
+    private func dims() { let a = clear * (isEnabled ? 1 : 0.5); if super.alpha != a { super.alpha = a } }
 
     private func choose(_ i: Int) {
         guard i != chosen else { return }
@@ -96,7 +101,7 @@ import CoreGraphics
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State, barMetrics: UIBarMetrics) { if i != nil { unready("the pictures of a segmented control") } }
     private func dress() {
         for (i, o) in ones.enumerated() {
-            let on = i == chosen, off = !isEnabled || !o.isOn
+            let on = i == chosen, off = !o.isOn
             var a = words[.normal] ?? [:]
             if on { a.merge(words[.selected] ?? [:]) { $1 } }
             if off { a.merge(words[.disabled] ?? [:]) { $1 } }
@@ -106,7 +111,7 @@ import CoreGraphics
             a[.font] = nil
             a[.foregroundColor] = nil
             if let t, !a.isEmpty { a[.font] = font; a[.foregroundColor] = ink; o.words.attributedText = NSAttributedString(string: t, attributes: a) }
-            o.picture.image = o.image.map { m in let m = m.renderingMode == .automatic ? m.withRenderingMode(.alwaysTemplate) : m; return m.symbolName != nil && m.symbolLook == Symbol.Look() ? m.with(look: Symbol.Look(size: 13, weight: on ? 0.23 : 0)) : m }
+            o.picture.image = o.image.map { m in let m = m.renderingMode == .automatic ? m.withRenderingMode(.alwaysTemplate) : m; return m.symbolName != nil && m.symbolLook == Symbol.Look() ? m.with(look: Symbol.Look(size: 13, weight: on ? 0.23 : 0, scale: .large)) : m }
             o.picture.tintColor = ink
             if o.image != nil, o.picture.superview == nil { o.addSubview(o.picture) } else if o.image == nil, o.picture.superview != nil { o.picture.removeFromSuperview() }
         }
@@ -116,17 +121,19 @@ import CoreGraphics
     /// How wide what is in it is at its boldest: so that nothing moves when it is chosen.
     private func wants(_ o: One) -> CGFloat {
         if o.wide > 0 { return o.wide }
-        if let m = o.picture.image { return m.size.width.rounded(.up) + 11 }
-        guard let t = o.words.text, !t.isEmpty else { return 11 }
+        let least: CGFloat = bounds.height == 32 ? 32 : 31
+        if let m = o.picture.image { return max(least, m.size.width.rounded(.up) + 18) }
+        guard let t = o.words.text, !t.isEmpty else { return least }
         let font = words[.normal]?[.font] as? UIFont ?? .systemFont(ofSize: 13, weight: .medium)
-        return NSAttributedString(string: t, attributes: [.font: font]).size().width.rounded(.up) + 11
+        return max(least, NSAttributedString(string: t, attributes: [.font: font]).size().width.rounded(.up) + 18)
     }
-    open override var intrinsicContentSize: CGSize {
+    /// By itself it is a point lower than what it asks for when somebody fits it.
+    open override var intrinsicContentSize: CGSize { CGSize(width: ones.isEmpty ? UIView.noIntrinsicMetric : room, height: 31) }
+    private var room: CGFloat {
         let all = ones.map(wants), most = zip(ones, all).filter { $0.0.wide == 0 }.map(\.1).max() ?? 0
-        let w = apportionsSegmentWidthsByContent ? all.reduce(0, +) : zip(ones, all).reduce(0) { $0 + ($1.0.wide > 0 ? $1.1 : most) }
-        return CGSize(width: w, height: 32)
+        return apportionsSegmentWidthsByContent ? all.reduce(0, +) : zip(ones, all).reduce(0) { $0 + ($1.0.wide > 0 ? $1.1 : most) }
     }
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: room, height: 32) }
     override var usualHug: UILayoutPriority { .defaultLow }
     /// From where to where each is: whole points, as even as they can be.
     private func edges() -> [CGFloat] {
@@ -134,18 +141,19 @@ import CoreGraphics
         var out: [CGFloat] = [0], x: CGFloat = 0
         let all = apportionsSegmentWidthsByContent ? ones.map(wants) : [], sum = all.reduce(0, +)
         for (i, o) in ones.enumerated() {
-            x += apportionsSegmentWidthsByContent ? all[i] + (w - sum) / CGFloat(ones.count) : o.wide > 0 ? o.wide : max(0, w - set) / CGFloat(max(1, free))
+            x += apportionsSegmentWidthsByContent ? all[i] * w / max(1, sum) : o.wide > 0 ? o.wide : max(0, w - set) / CGFloat(max(1, free))
             out.append(i == ones.count - 1 && free > 0 ? w : x.rounded(.down))
         }
         return out
     }
     open override func layoutSubviews() {
         super.layoutSubviews()
+        if layer.cornerRadius != bounds.height / 2 { layer.cornerRadius = bounds.height / 2 }
         let e = edges(), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, px = max(1, traitCollection.displayScale)
         for (i, o) in ones.enumerated() {
             let w = e[i + 1] - e[i]
             o.frame = CGRect(x: flip ? bounds.width - e[i + 1] : e[i], y: 0, width: w, height: bounds.height)
-            let s = o.words.intrinsicContentSize, t = CGSize(width: min(s.width, max(0, w - 2)), height: s.height), m = o.picture.image?.size ?? .zero
+            let s = o.words.intrinsicContentSize, t = CGSize(width: min(s.width, max(0, w - 8)), height: s.height), m = o.picture.image?.size ?? .zero
             func middle(_ s: CGSize) -> CGRect { CGRect(x: (((w - s.width) / 2 + o.off.width) * px).rounded() / px, y: (((bounds.height - s.height) / 2 + o.off.height) * px).rounded() / px, width: s.width, height: s.height) }
             (o.words.frame, o.picture.frame) = (middle(t), middle(m))
         }
@@ -159,7 +167,6 @@ import CoreGraphics
             let a = e[i] + (e[j] - e[i]) * k, b = e[i + 1] + (e[j + 1] - e[i + 1]) * k
             on = CGRect(x: flip ? bounds.width - b : a, y: 0, width: b - a, height: bounds.height)
         }
-        if let c = backgroundColor, c != .clear { _ = c }
         Looks.segments(into: list, in: bounds, on: on, ink: selectedSegmentTintColor.map { Looks.ink($0, t) }, t)
         if !plate.rests { Frame.moves = true }
     }

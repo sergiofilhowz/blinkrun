@@ -216,16 +216,20 @@ import CoreGraphics
             line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY))
         }
     }
-    /// The dots of pages, seven points wide each.
-    public static let dotStep: CGFloat = 17.5
-    public static func dots(into list: DisplayList, middle c: CGPoint, _ n: Int, at: Int, on: CGColor, off: CGColor, scale: CGFloat) {
+    /// The dots of pages. `less`: how many at each end are smaller, for there are more of them than are seen.
+    public static let dotStep: CGFloat = 53 / 3.0, dotSize: CGFloat = 7.6
+    public static func dots(into list: DisplayList, middle c: CGPoint, _ n: Int, at: Int, on: CGColor, off: CGColor, scale: CGFloat, less: (Int, Int) = (0, 0)) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        for i in 0..<n { list.fill(.ellipse(CGRect(x: px(c.x + (CGFloat(i) - CGFloat(n - 1) / 2) * dotStep - 3.5), y: px(c.y - 3.5), width: 7, height: 7)), .color(i == at ? on : off)) }
+        let x = px(c.x - CGFloat(n - 1) / 2 * dotStep)
+        for i in 0..<n { let s = dotSize * small(i, n, less); list.fill(.ellipse(CGRect(x: x + CGFloat(i) * dotStep - s / 2, y: c.y - s / 2, width: s, height: s)), .color(i == at ? on : off)) }
     }
-    public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, track: CGColor? = nil, _ t: UITraitCollection) {
-        list.fill(capsule(r), .color(track ?? ink(.systemFill, t)))
-        let w = r.width * max(0, min(1, part))
-        if w > 0 { list.fill(capsule(CGRect(x: r.minX, y: r.minY, width: w, height: r.height)), .color(tint)) }
+    static func small(_ i: Int, _ n: Int, _ less: (Int, Int)) -> CGFloat { let d = min(less.0 > 0 ? i : 2, less.1 > 0 ? n - 1 - i : 2); return d == 0 ? 0.447 : d == 1 ? 0.76 : 1 }
+    public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, track: CGColor? = nil, round: Bool = true, _ t: UITraitCollection) {
+        func bar(_ w: CGFloat) -> Outline { let r = CGRect(x: r.minX, y: r.minY, width: w, height: r.height); return round ? capsule(r) : .rect(r) }
+        list.fill(bar(r.width), .color(track ?? ink(.systemFill, t)))
+        // However little it is, it can be seen.
+        let p = max(0, min(1, part)), w = round && p > 0 ? max(2 * r.height, r.width * p) : r.width * p
+        if w > 0 { list.fill(bar(min(w, r.width)), .color(tint)) }
     }
     /// Eight strokes, one brighter than the next. It is seen at one moment of its turn, always the same.
     public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {
