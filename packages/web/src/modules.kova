@@ -545,10 +545,11 @@ pub fn (p: mut Page)->import_module(
 fn (p: mut Page)->finish_import(vm: mut jsvm::Vm, wait: ModuleWait, graph: Graph) !jsvm::Thrown {
     if graph.missing {
         let address: String = p.modules.entry(wait.entry).address.clone()
-        let reason: jsvm::Value = vm->error(
-            jsvm::ErrorKind.Type,
-            "Failed to fetch dynamically imported module: ${address}",
-        )
+        var words = "Failed to fetch dynamically imported module: ${address}"
+        if p.options.in_app {
+            words = "Importing a module script failed."
+        }
+        let reason: jsvm::Value = vm->error(jsvm::ErrorKind.Type, words)
         try vm->reject(mut p, wait.promise, reason)
         return
     }

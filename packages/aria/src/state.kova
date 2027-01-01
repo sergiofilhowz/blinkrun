@@ -1,8 +1,8 @@
 import dom
 import dom::names
-import play::syntax
 import std
 import std::math
+import text::plain
 import web
 
 // The states of an element, native ones and those of ARIA: Playwright's `getAriaChecked` and its
@@ -22,7 +22,7 @@ pub fn (t: Tri).text() String {
     }
 }
 
-fn tri(on: bool) Tri {
+pub fn tri(on: bool) Tri {
     if on {
         return Tri.On
     }
@@ -43,7 +43,7 @@ pub fn is_selected(look: web::Look, node: dom::NodeId) bool {
     if role == null || !role.has_selected() {
         return false
     }
-    return syntax::lower_case(d.attribute(node, names::ARIA_SELECTED) ?? "") == "true"
+    return plain::lower_case(d.attribute(node, names::ARIA_SELECTED) ?? "") == "true"
 }
 
 // Null: the element can't be checked.
@@ -150,7 +150,7 @@ pub fn is_disabled(d: dom::Dom, node: dom::NodeId) bool {
     for at != 0 {
         let written: ?String = d.attribute(at, names::ARIA_DISABLED)
         if written != null {
-            match syntax::lower_case(written) {
+            match plain::lower_case(written) {
                 "true" => return true
                 "false" => return false
                 _ => {}

@@ -104,7 +104,7 @@ extension CALayer {
         if !animations.isEmpty { displayIfNeeded() }
         let undo = animations.isEmpty || Self.isStill ? nil : enact(Frame.time)
         defer { undo?() }
-        guard !isHidden, !away, opacity > 0 else { return }
+        guard !isHidden, !away, opacity > 0, hasTime else { return }
         var place = toSuper3D
         if let under { place = place.then(under) }
         if spreads { return writeLayers(into: list, scale: scale, under: place) }
@@ -143,8 +143,10 @@ extension CALayer {
         if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b), smooth: smooth) }
         if cut, holds { list.restore() }
         if masksToBounds { list.save(); if cut { list.clip(.rect(bounds), smooth: false) }; list.clip(outline, smooth: smooth) }
-        paint(into: list, scale: scale)
-        writeLayers(into: list, scale: scale, under: nil)
+        if let around { around(self, list) { paint(into: $0, scale: scale); writeLayers(into: $0, scale: scale, under: nil) } } else {
+            paint(into: list, scale: scale)
+            writeLayers(into: list, scale: scale, under: nil)
+        }
         if masksToBounds { list.restore() }
         if borderWidth > 0, let c = borderColor, c.alpha > 0 {
             // A border is smooth also where the edge it lies along shows its steps.

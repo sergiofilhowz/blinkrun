@@ -121,7 +121,8 @@ pub fn (s: mut Shared)->take_tab() u32 {
 
 // ---- opening --------------------------------------------------------------------------------------------------------------------
 
-// Asks for a new tab, and tells it where to go once it is there. Gives the number of its window.
+// Asks for a new tab, and tells it where to go once it is there. Gives the number of its window, 0
+// when an app wants none.
 fn (p: mut Page)->open_tab(
     address: ?url::Url,
     target: String,
@@ -130,6 +131,31 @@ fn (p: mut Page)->open_tab(
     is_known: bool,
 ) u32 {
     let tab: u32 = p.shared->take_tab()
+    let shown: String
+    if address == null {
+        shown = ""
+    } else {
+        shown = address.href().clone()
+    }
+    var options: ?TabOptions = null
+    if is_known || p.options.in_app {
+        options = p->ask_for_tab(
+            WindowWish{
+                frame: p.frame,
+                tab: tab,
+                url: shown.clone(),
+                features: features.clone(),
+                cause: how.cause,
+            },
+        )
+    }
+    if p.options.in_app {
+        if options == null {
+            return 0
+        }
+        // The document that is there begins, whatever asked for it.
+        how.cause = NavigationCause.Other
+    }
     let name: String
     if lower_ascii(target) == "_blank" {
         name = ""
@@ -145,23 +171,20 @@ fn (p: mut Page)->open_tab(
         window.address = blank_address()
         p->copy_session(tab)
     }
-    let shown: String
-    if address == null {
-        shown = ""
-    } else {
-        shown = address.href().clone()
-        if shown != "about:blank" {
-            how.kind = NavigationKind.Replace
-            how.is_first = true
-            window.is_blank = false
-            window.orders->push(
-                WindowOrder.Go{ address: address.clone(), how: p.sent_from_here(address, own how) },
-            )
-        }
+    if address != null && shown != "about:blank" {
+        how.kind = NavigationKind.Replace
+        how.is_first = true
+        window.is_blank = false
+        window.orders->push(
+            WindowOrder.Go{ address: address.clone(), how: p.sent_from_here(address, own how) },
+        )
     }
     p.shared.windows->put(tab, own window)
-    if is_known {
-        p->bear_tab(tab)
+    if options != null {
+        p->bear_tab(tab, own options)
+    }
+    if p.options.in_app {
+        return OTHER_TABS | tab
     }
     p.events->push(
         PageEvent.Popup{

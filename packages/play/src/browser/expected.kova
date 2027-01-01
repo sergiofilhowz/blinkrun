@@ -1,5 +1,5 @@
 import play::pattern
-import play::syntax
+import text::plain
 
 // `ExpectedText` of native.d.ts: what a text must be, contain or match.
 
@@ -55,10 +55,10 @@ fn Matcher.of(e: ExpectedText) Matcher!ElementError {
 fn (m: Matcher).normal(text: String) String {
     var out: String = text.clone()
     if m.one_space {
-        out = syntax::fold_spaces(out)
+        out = plain::fold_spaces(out)
     }
     if m.ignore_case {
-        out = syntax::lower_case(out)
+        out = plain::lower_case(out)
     }
     return out
 }

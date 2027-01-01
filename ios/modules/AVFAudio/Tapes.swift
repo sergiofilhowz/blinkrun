@@ -13,9 +13,11 @@ private struct Going {
     static var now: Double { ProcessInfo.processInfo.systemUptime }
     var at: Double { place + (since.map { (Self.now - $0) * speed } ?? 0) }
     var goes: Bool { since != nil }
+    /// What was heard goes up in pieces of 1024 samples.
+    var heard: Double { place + (since.map { ((Self.now - $0) / 0.0232).rounded(.down) * 0.0232 * speed } ?? 0) }
     mutating func set(_ p: Double) { place = p; if goes { since = Self.now } }
     mutating func go(_ s: Double = 1) { place = at; (since, speed) = (Self.now, s) }
-    mutating func stop() { place = at; since = nil }
+    mutating func stop() { place = heard; since = nil }
 }
 private func later(_ s: Double, _ f: @escaping () -> Void) -> Timer { let t = Timer(timeInterval: Swift.max(0.001, s), repeats: false) { _ in f() }; RunLoop.main.add(t, forMode: .common); return t }
 
@@ -43,17 +45,28 @@ open class AVAudioPlayer: NSObject, @unchecked Sendable {
     public convenience init(data d: Data) throws { try self.init(data: d, fileTypeHint: nil) }
     public init(data d: Data, fileTypeHint: String?) throws { (url, data, film) = (nil, d, try Self.film(d)); super.init() }
     private static func film(_ d: Data) throws -> Film {
+        guard !d.isEmpty else { throw wrong(-39) }
         guard let f = try? Film.read(FilmPieces(d)), f.tracks.contains(where: { !$0.isPicture }), f.isPlayable else { throw wrong(1954115647) }
         return f
     }
     private var look: AudioStreamBasicDescription? { film.tracks.first { !$0.isPicture }?.format.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee } }
     open var duration: TimeInterval { film.duration.seconds }
     open var numberOfChannels: Int { Int(look?.mChannelsPerFrame ?? 0) }
-    open var format: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: look?.mSampleRate ?? 44100, channels: look?.mChannelsPerFrame ?? 1)! }
-    open var settings: [String: Any] { [AVFormatIDKey: look?.mFormatID ?? 0, AVSampleRateKey: look?.mSampleRate ?? 0, AVNumberOfChannelsKey: numberOfChannels] }
+    /// What it unpacks into, or what it has if it isn't packed
+    open var format: AVAudioFormat {
+        let l = look, isPlain = l?.mFormatID == kAudioFormatLinearPCM, isFloat = (l?.mFormatFlags ?? 0) & kAudioFormatFlagIsFloat != 0
+        let kind: AVAudioCommonFormat = !isPlain ? .pcmFormatFloat32 : switch l!.mBitsPerChannel { case 16: .pcmFormatInt16; case 64: .pcmFormatFloat64; case 32 where !isFloat: .pcmFormatInt32; default: .pcmFormatFloat32 }
+        return AVAudioFormat(commonFormat: kind, sampleRate: l?.mSampleRate ?? 44100, channels: l?.mChannelsPerFrame ?? 1, interleaved: isPlain)!
+    }
+    open var settings: [String: Any] {
+        guard let l = look else { return [:] }
+        var s: [String: Any] = [AVFormatIDKey: Int(l.mFormatID), AVSampleRateKey: Int(l.mSampleRate), AVNumberOfChannelsKey: numberOfChannels, AVAudioFileTypeKey: 0x57415645, AVEncoderBitRateKey: Int(film.tracks.first { !$0.isPicture }?.bits ?? 0)]
+        if l.mFormatID == kAudioFormatLinearPCM { s.merge([AVLinearPCMBitDepthKey: Int(l.mBitsPerChannel), AVLinearPCMIsFloatKey: l.mFormatFlags & kAudioFormatFlagIsFloat != 0 ? 1 : 0, AVLinearPCMIsBigEndianKey: l.mFormatFlags & kAudioFormatFlagIsBigEndian != 0 ? 1 : 0, AVLinearPCMIsNonInterleaved: 0] as [String: Any]) { $1 } }
+        return s
+    }
     open var deviceCurrentTime: TimeInterval { Going.now }
     open var isPlaying: Bool { clock.goes }
-    open var currentTime: TimeInterval { get { Swift.min(clock.at, duration) } set { clock.set(Swift.max(0, newValue < duration ? newValue : 0)); if clock.goes { wait() } } }
+    open var currentTime: TimeInterval { get { Swift.min(clock.heard, duration) } set { clock.set(Swift.max(0, newValue < duration ? newValue : 0)); if clock.goes { wait() } } }
     @discardableResult open func prepareToPlay() -> Bool { true }
     @discardableResult open func play() -> Bool {
         guard !clock.goes else { return true }
@@ -79,9 +92,11 @@ open class AVAudioPlayer: NSObject, @unchecked Sendable {
     /// It stays where it is, as when it pauses.
     open func stop() { pause() }
     open func setVolume(_ v: Float, fadeDuration: TimeInterval) { volume = v }
-    open func updateMeters() {}
-    open func averagePower(forChannel: Int) -> Float { -160 }
-    open func peakPower(forChannel: Int) -> Float { -160 }
+    /// As loud as silence, once somebody measured it
+    private var level: Float = -160
+    open func updateMeters() { if isMeteringEnabled, isPlaying { level = -120 } }
+    open func averagePower(forChannel: Int) -> Float { level }
+    open func peakPower(forChannel: Int) -> Float { level }
 }
 
 // MARK: Recorder
@@ -100,24 +115,27 @@ open class AVAudioRecorder: NSObject, @unchecked Sendable {
 
     public init(url u: URL, settings s: [String: Any]) throws {
         func number(_ k: String) -> Double? { (s[k] as? NSNumber)?.doubleValue }
-        (url, kind, rate, channels) = (u, AudioFormatID(number(AVFormatIDKey) ?? Double(kAudioFormatLinearPCM)), number(AVSampleRateKey) ?? 44100, Int(number(AVNumberOfChannelsKey) ?? 2))
-        settings = s
+        (url, kind, rate, channels) = (u, AudioFormatID(number(AVFormatIDKey) ?? Double(kAudioFormatLinearPCM)), number(AVSampleRateKey) ?? 48000, Int(number(AVNumberOfChannelsKey) ?? 1))
+        isReal = u.path == "/dev/null" || FileManager.default.isWritableFile(atPath: u.deletingLastPathComponent().path)
+        var all: [String: Any] = [AVFormatIDKey: Int(kind), AVSampleRateKey: Int(rate), AVNumberOfChannelsKey: channels, AVAudioFileTypeKey: switch u.pathExtension.lowercased() { case "caf": 0x63616666; case "wav": 0x42573634; case "m4a": 0x6D346166; case "aif", "aiff": 0x41494646; case let e: e.utf8.prefix(4).reduce(0) { $0 << 8 | Int($1) } }]
+        if kind == kAudioFormatLinearPCM { for (k, v) in [AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: 0, AVLinearPCMIsBigEndianKey: 0, AVLinearPCMIsNonInterleaved: 0] { all[k] = number(k).map(Int.init) ?? v } }
+        for k in s.keys where all[k] == nil && !k.hasPrefix("AVLinearPCM") { all[k] = s[k] }
+        // Where there can't be a file, it has nothing to say, and can't begin.
+        settings = isReal ? all : [:]
         super.init()
-        settings[AVFormatIDKey] = kind
-        settings[AVSampleRateKey] = rate
-        settings[AVNumberOfChannelsKey] = channels
-        guard rate > 0, (1...8).contains(channels) else { throw wrong(1718449215) }
-        // A file that can't be made is known now.
-        guard u.path == "/dev/null" || FileManager.default.isWritableFile(atPath: u.deletingLastPathComponent().path) else { throw wrong(2003334207) }
+        guard rate > 0, (1...8).contains(channels), Self.known.contains(kind) else { throw wrong(1718449215) }
     }
+    private let isReal: Bool
+    private static let known: Set<AudioFormatID> = Set(["lpcm", "aac ", "aacl", "aace", "aach", "aacp", "aacf", "aacg", "alac", "ulaw", "alaw", "ima4", "ilbc", "opus", "flac"].map { $0.utf8.reduce(0) { $0 << 8 | UInt32($1) } })
     public convenience init(url u: URL, format f: AVAudioFormat) throws { try self.init(url: u, settings: f.settings) }
     open var format: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: rate, channels: AVAudioChannelCount(channels))! }
     open var isRecording: Bool { clock.goes }
     open var currentTime: TimeInterval { clock.at }
     open var deviceCurrentTime: TimeInterval { Going.now }
-    @discardableResult open func prepareToRecord() -> Bool { if !isOpen { isOpen = true; clock = Going(); write(0) }; return true }
+    @discardableResult open func prepareToRecord() -> Bool { guard isReal else { return false }; if !isOpen { isOpen = true; clock = Going(); write(0) }; return true }
     @discardableResult open func record() -> Bool {
         guard !clock.goes else { return true }
+        guard isReal else { return false }
         _noted("there is no microphone: what is recorded is silence")
         // Somebody is asked, and it goes on meanwhile.
         if AVAudioApplication.shared.recordPermission == .undetermined { AVAudioApplication.requestRecordPermission { _ in } }
@@ -130,11 +148,9 @@ open class AVAudioRecorder: NSObject, @unchecked Sendable {
     @discardableResult open func record(atTime t: TimeInterval, forDuration s: TimeInterval) -> Bool { ending = later(t - Going.now) { [weak self] in _ = self?.record(forDuration: s) }; return true }
     open func pause() { clock.stop(); ending?.invalidate() }
     open func stop() {
-        guard isOpen else { return }
-        pause()
-        write(clock.at)
-        (isOpen, clock) = (false, Going())
-        RunLoop.main.perform(inModes: [.common]) { [self] in delegate?.audioRecorderDidFinishRecording?(self, successfully: true) }
+        let wasOpen = isOpen
+        if wasOpen { pause(); write(clock.at); (isOpen, clock) = (false, Going()) }
+        RunLoop.main.perform(inModes: [.common]) { [self] in delegate?.audioRecorderDidFinishRecording?(self, successfully: wasOpen) }
     }
     @discardableResult open func deleteRecording() -> Bool { guard !clock.goes else { return false }; return (try? FileManager.default.removeItem(at: url)) != nil }
     open func updateMeters() {}
@@ -166,11 +182,12 @@ private struct Silence {
     private var sound: Data { Data(count: frames * channels * bits / 8) }
     private var wave: Data {
         let block = channels * bits / 8, d = sound
-        return word("RIFF") + little(36 + d.count, 4) + word("WAVEfmt ") + little(16, 4) + little(float ? 3 : 1, 2) + little(channels, 2) + little(Int(rate), 4) + little(Int(rate) * block, 4) + little(block, 2) + little(bits, 2) + word("data") + little(d.count, 4) + d
+        // What is heard begins at 4096, as in a file that Apple's wrote.
+        return word("RIFF") + little(4088 + d.count, 4) + word("WAVEJUNK") + little(28, 4) + Data(count: 28) + word("fmt ") + little(16, 4) + little(float ? 3 : 1, 2) + little(channels, 2) + little(Int(rate), 4) + little(Int(rate) * block, 4) + little(block, 2) + little(bits, 2) + word("FLLR") + little(4008, 4) + Data(count: 4008) + word("data") + little(d.count, 4) + d
     }
     private var caf: Data {
         let block = channels * bits / 8, d = sound
-        return word("caff") + big(1, 2) + big(0, 2) + word("desc") + big(32, 8) + big(Int(rate.bitPattern), 8) + word("lpcm") + big(float ? 3 : 2) + big(block) + big(1) + big(channels) + big(bits) + word("data") + big(d.count + 4, 8) + big(0) + d
+        return word("caff") + big(1, 2) + big(0, 2) + word("desc") + big(32, 8) + big(Int(rate.bitPattern), 8) + word("lpcm") + big(float ? 3 : 2) + big(block) + big(1) + big(channels) + big(bits) + word("free") + big(4016, 8) + Data(count: 4016) + word("data") + big(d.count + 4, 8) + big(0) + d
     }
     private func box(_ name: String, _ inner: Data...) -> Data { let all = inner.reduce(Data(), +); return big(8 + all.count) + word(name) + all }
     /// AAC in a film's file. A frame is 1024 samples; one that is silent is an empty one for each channel, or for two.
@@ -182,6 +199,8 @@ private struct Silence {
         let say = Data([3, 25, 0, 0, 0, 4, 17, 0x40, 0x15, 0, 0, 0]) + big(64000) + big(64000) + Data([5, 2]) + big(about, 2) + Data([6, 1, 2])
         let entry = box("mp4a", Data(count: 6), big(1, 2), Data(count: 8), big(channels, 2), big(16, 2), big(0), big(scale << 16), box("esds", big(0), say))
         let table = box("stbl", box("stsd", big(0), big(1), entry), box("stts", big(0), big(1), big(count), big(1024)), box("stsc", big(0), big(1), big(1), big(max(1, count)), big(1)), box("stsz", big(0), big(one.count), big(count)), box("stco", big(0), big(1), big(start.count + 8)))
+        // Before anything is recorded it only says what it is.
+        if frames == 0 { return start }
         let media = box("mdia", box("mdhd", big(0), big(0), big(0), big(scale), big(frames), big(0x55C40000)), box("hdlr", big(0), big(0), word("soun"), Data(count: 13)), box("minf", box("smhd", big(0), big(0)), box("dinf", box("dref", big(0), big(1), box("url ", big(1)))), table))
         let track = box("trak", box("tkhd", big(7), big(0), big(0), big(1), big(0), big(frames), Data(count: 8), big(0, 2), big(0, 2), big(0x0100, 2), big(0, 2), same, big(0), big(0)), media)
         return start + body + box("moov", box("mvhd", big(0), big(0), big(0), big(scale), big(frames), big(0x10000), big(0x0100, 2), Data(count: 10), same, Data(count: 24), big(2)), track)

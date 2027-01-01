@@ -1,0 +1,345 @@
+import NaturalLanguage
+import XCTest
+
+/// Text that an app lays out itself, with either of UIKit's two ways, and where lines and words end.
+@MainActor final class TextKitTests: XCTestCase {
+    private let font = UIFont.systemFont(ofSize: 17)
+    private let words = "The quick brown fox jumps over the lazy dog and runs away from it\nSecond paragraph of it\n\nLast"
+    private func newer(_ s: String, _ width: CGFloat = 200, _ a: [NSAttributedString.Key: Any] = [:]) -> (NSTextContentStorage, NSTextLayoutManager, NSTextContainer) {
+        let k = NSTextContentStorage(), l = NSTextLayoutManager(), c = NSTextContainer(size: CGSize(width: width, height: 1e5))
+        c.lineFragmentPadding = 0
+        k.addTextLayoutManager(l)
+        l.textContainer = c
+        k.attributedString = NSAttributedString(string: s, attributes: a.merging([.font: font]) { $1 })
+        return (k, l, c)
+    }
+    private func lines(_ s: String, _ width: CGFloat, _ set: (NSMutableParagraphStyle) -> Void) -> [String] {
+        let p = NSMutableParagraphStyle(); set(p)
+        let store = NSTextStorage(string: s, attributes: [.font: font, .paragraphStyle: p]), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: width, height: 1e5))
+        c.lineFragmentPadding = 0
+        store.addLayoutManager(m)
+        m.addTextContainer(c)
+        var all: [String] = []
+        m.enumerateLineFragments(forGlyphRange: m.glyphRange(for: c)) { _, _, _, r, _ in all.append((s as NSString).substring(with: r)) }
+        return all
+    }
+
+    func testAParagraphIsAFragmentWithLines() {
+        let (k, l, c) = newer(words)
+        XCTAssertNil(c.layoutManager)
+        XCTAssertTrue(c.textLayoutManager === l)
+        var all: [[NSRange]] = [], last = -1.0
+        l.enumerateTextLayoutFragments(from: nil, options: .ensuresLayout) { f in
+            all.append(f.textLineFragments.map(\.characterRange))
+            XCTAssertGreaterThan(f.layoutFragmentFrame.minY, last)
+            last = f.layoutFragmentFrame.minY
+            XCTAssertEqual(f.layoutFragmentFrame.height, f.textLineFragments.last!.typographicBounds.maxY, accuracy: 0.01)
+            return true
+        }
+        XCTAssertEqual(all.map(\.count), [3, 1, 1, 1])
+        XCTAssertEqual(all[0].reduce(0) { $0 + $1.length }, 66)
+        XCTAssertEqual(all[3], [NSRange(location: 0, length: 4)])
+        // Places are counted from the start of the document.
+        let at = k.location(k.documentRange.location, offsetBy: 70)!
+        XCTAssertEqual(k.offset(from: k.documentRange.location, to: l.textLayoutFragment(for: at)!.rangeInElement.location), 66)
+        XCTAssertNil(k.location(k.documentRange.location, offsetBy: 1000))
+    }
+    func testASelectionGoesByWordsAndLines() {
+        let (k, l, _) = newer(words)
+        func at(_ i: Int) -> any NSTextLocation { k.location(k.documentRange.location, offsetBy: i)! }
+        func units(_ r: NSTextRange?) -> [Int] { r.map { [k.offset(from: k.documentRange.location, to: $0.location), k.offset(from: k.documentRange.location, to: $0.endLocation)] } ?? [] }
+        let nav = l.textSelectionNavigation, here = NSTextSelection(at(5), affinity: .downstream)
+        func go(_ d: NSTextSelectionNavigation.Direction, _ to: NSTextSelectionNavigation.Destination, extending: Bool = false) -> [Int] { units(nav.destinationSelection(for: here, direction: d, destination: to, extending: extending, confined: false)?.textRanges.first) }
+        XCTAssertEqual(go(.forward, .character), [6, 6])
+        XCTAssertEqual(go(.forward, .word, extending: true), [5, 9])
+        XCTAssertEqual(go(.backward, .word), [4, 4])
+        XCTAssertEqual(go(.forward, .document), [94, 94])
+        XCTAssertEqual(units(nav.textSelection(for: .word, enclosing: here).textRanges.first), [4, 9])
+        XCTAssertEqual(units(nav.textSelection(for: .paragraph, enclosing: here).textRanges.first), [0, 66])
+        XCTAssertEqual(nav.deletionRanges(for: here, direction: .backward, destination: .word, allowsDecomposition: false).map(units), [[4, 5]])
+        var pieces = 0
+        l.enumerateTextSegments(in: NSTextRange(location: at(5), end: at(75))!, type: .standard) { _, r, _, _ in pieces += 1; XCTAssertGreaterThan(r.width, 0); return true }
+        XCTAssertEqual(pieces, 4)
+    }
+    private final class Told: NSObject, NSTextContentStorageDelegate, NSTextLayoutManagerDelegate {
+        final class Own: NSTextLayoutFragment { static var drawn = 0; override func draw(at p: CGPoint, in c: CGContext) { Self.drawn += 1; super.draw(at: p, in: c) } }
+        func textContentStorage(_ s: NSTextContentStorage, textParagraphWith r: NSRange) -> NSTextParagraph? {
+            guard r.location == 66 else { return nil }
+            return NSTextParagraph(attributedString: NSAttributedString(string: (s.attributedString!.string as NSString).substring(with: r), attributes: [.font: UIFont.systemFont(ofSize: 34)]))
+        }
+        func textContentManager(_ m: NSTextContentManager, shouldEnumerate e: NSTextElement, options: NSTextContentManager.EnumerationOptions) -> Bool { (e as? NSTextParagraph)?.attributedString.string != "\n" }
+        func textLayoutManager(_ m: NSTextLayoutManager, textLayoutFragmentFor l: any NSTextLocation, in e: NSTextElement) -> NSTextLayoutFragment { Own(textElement: e, range: e.elementRange) }
+    }
+    func testADelegateShowsParagraphsItsWayAndLeavesSomeOut() {
+        let (k, l, _) = newer(words), told = Told()
+        var was: [CGFloat] = [], now: [CGFloat] = []
+        l.enumerateTextLayoutFragments(from: nil) { was.append($0.layoutFragmentFrame.height); return true }
+        (k.delegate, l.delegate) = (told, told)
+        l.enumerateTextLayoutFragments(from: nil, options: .ensuresLayout) { now.append($0.layoutFragmentFrame.height); XCTAssertTrue($0 is Told.Own); return true }
+        XCTAssertEqual(was.count, 4)
+        XCTAssertEqual(now.count, 3)
+        XCTAssertGreaterThan(now[1], was[1] * 2)
+        XCTAssertEqual(l.usageBoundsForTextContainer.height, now.reduce(0, +), accuracy: 0.01)
+        // The text itself is as it was.
+        XCTAssertEqual(k.attributedString?.attribute(.font, at: 70, effectiveRange: nil) as? UIFont, font)
+    }
+    func testATextViewHasTheNewerLayoutUntilTheOlderIsAskedFor() {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 200, height: 200)), told = Told()
+        v.text = "One\nTwo"
+        XCTAssertNotNil(v.textLayoutManager)
+        XCTAssertTrue(v.textContainer.textLayoutManager === v.textLayoutManager)
+        v.textLayoutManager?.delegate = told
+        Told.Own.drawn = 0
+        _ = UIGraphicsImageRenderer(size: v.bounds.size).image { c in v.layer.render(in: c.cgContext) }
+        XCTAssertEqual(Told.Own.drawn, 2)
+        XCTAssertTrue(v.layoutManager.textStorage === v.textStorage)
+        XCTAssertNil(v.textLayoutManager)
+        XCTAssertNil(UITextView(usingTextLayoutManager: false).textLayoutManager)
+    }
+    private final class Switch: NSTextAttachmentViewProvider {
+        override init(textAttachment: NSTextAttachment, parentView: UIView?, textLayoutManager: NSTextLayoutManager?, location: any NSTextLocation) { super.init(textAttachment: textAttachment, parentView: parentView, textLayoutManager: textLayoutManager, location: location); tracksTextAttachmentViewBounds = true }
+        override func loadView() { let v = UILabel(frame: CGRect(x: 0, y: 0, width: 60, height: 40)); v.text = "view"; view = v }
+    }
+    func testAViewStandsInTheText() {
+        NSTextAttachment.registerViewProviderClass(Switch.self, forFileType: "dev.blinkrun.switch")
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200)), a = NSTextAttachment(data: nil, ofType: "dev.blinkrun.switch"), s = NSMutableAttributedString(string: "before ", attributes: [.font: font])
+        s.append(NSAttributedString(attachment: a))
+        s.append(NSAttributedString(string: " after", attributes: [.font: font]))
+        v.attributedText = s
+        v.layoutIfNeeded()
+        let one = v.subviews.first { $0 is UILabel }
+        XCTAssertEqual(one?.frame.size, CGSize(width: 60, height: 40))
+        XCTAssertEqual(one?.frame.minX ?? 0, 5 + ("before " as NSString).size(withAttributes: [.font: font]).width, accuracy: 1)
+        v.text = "nothing"
+        v.layoutIfNeeded()
+        XCTAssertNil(one?.superview)
+    }
+    private final class Rounded: NSLayoutManager {
+        var grounds = 0, rules = 0
+        override func fillBackgroundRectArray(_ r: UnsafePointer<CGRect>, count n: Int, forCharacterRange c: NSRange, color: UIColor) { grounds += n }
+        override func drawUnderline(forGlyphRange g: NSRange, underlineType t: NSUnderlineStyle, baselineOffset: CGFloat, lineFragmentRect r: CGRect, lineFragmentGlyphRange l: NSRange, containerOrigin p: CGPoint) { rules += 1 }
+    }
+    private final class Asked: NSObject, NSLayoutManagerDelegate {
+        func layoutManager(_ m: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt i: Int) -> Bool { (m.textStorage!.string as NSString).character(at: i - 1) != 0x3A }
+        func layoutManager(_ m: NSLayoutManager, lineSpacingAfterGlyphAt: Int, withProposedLineFragmentRect: CGRect) -> CGFloat { 10 }
+    }
+    func testAnOwnLayoutManagerDrawsItsGroundsAndRules() {
+        let s = NSTextStorage(string: "one two three four five", attributes: [.font: font, .backgroundColor: UIColor.red, .underlineStyle: 1]), m = Rounded(), c = NSTextContainer(size: CGSize(width: 100, height: 1e5)), asked = Asked()
+        s.addLayoutManager(m)
+        m.addTextContainer(c)
+        let was = m.usedRect(for: c).height
+        _ = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { _ in m.drawBackground(forGlyphRange: m.glyphRange(for: c), at: .zero); m.drawGlyphs(forGlyphRange: m.glyphRange(for: c), at: .zero) }
+        XCTAssertGreaterThan(was, 30)
+        XCTAssertGreaterThan(m.grounds, 0)
+        XCTAssertGreaterThan(m.rules, 1)
+        m.delegate = asked
+        m.invalidateLayout(forCharacterRange: NSRange(location: 0, length: s.length), actualCharacterRange: nil)
+        XCTAssertGreaterThanOrEqual(m.usedRect(for: c).height, was + 10)
+    }
+    private final class Heard: NSLayoutManager, NSLayoutManagerDelegate {
+        var said: [String] = [], space: [CGFloat] = [0, 0, 0]
+        func layoutManager(_ m: NSLayoutManager, lineSpacingAfterGlyphAt i: Int, withProposedLineFragmentRect r: CGRect) -> CGFloat { said.append("line \(i)"); return space[0] }
+        func layoutManager(_ m: NSLayoutManager, paragraphSpacingBeforeGlyphAt i: Int, withProposedLineFragmentRect r: CGRect) -> CGFloat { said.append("before \(i)"); return space[1] }
+        func layoutManager(_ m: NSLayoutManager, paragraphSpacingAfterGlyphAt i: Int, withProposedLineFragmentRect r: CGRect) -> CGFloat { said.append("after \(i)"); return space[2] }
+        override func drawUnderline(forGlyphRange r: NSRange, underlineType t: NSUnderlineStyle, baselineOffset b: CGFloat, lineFragmentRect l: CGRect, lineFragmentGlyphRange g: NSRange, containerOrigin p: CGPoint) { said.append("under \(r.location) \(r.length) \((b * 10).rounded())") }
+    }
+    func testALayoutManagerAsksForTheRoomAroundLinesAndParagraphs() {
+        let s = NSTextStorage(string: "The quick brown fox jumps over the lazy dog\nand internationalization runs away", attributes: [.font: font]), m = Heard(), c = NSTextContainer(size: CGSize(width: 130, height: 1e5))
+        s.addLayoutManager(m)
+        m.addTextContainer(c)
+        m.delegate = m
+        m.ensureLayout(for: c)
+        XCTAssertEqual(Set(m.said.filter { !$0.hasPrefix("line") }), Set(["before 0", "after 43", "before 44"]))
+        XCTAssertTrue(Set(["line 9", "line 19", "line 34", "line 42", "line 47"]).isSubset(of: m.said))
+        m.space = [10, 7, 0]
+        m.invalidateLayout(forCharacterRange: NSRange(location: 0, length: s.length), actualCharacterRange: nil)
+        XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, 37.287, accuracy: 0.01)
+        XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 12, effectiveRange: nil).height, 30.287, accuracy: 0.01)
+        // Each part with its own attributes has its line, and the blank at the end of a line has none.
+        s.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 4, length: 12))
+        s.addAttribute(.underlineColor, value: UIColor.red, range: NSRange(location: 4, length: 8))
+        m.delegate = nil
+        m.said = []
+        _ = UIGraphicsImageRenderer(size: CGSize(width: 130, height: 200)).image { _ in m.drawGlyphs(forGlyphRange: m.glyphRange(for: c), at: .zero) }
+        XCTAssertEqual(m.said, ["under 4 5 41.0", "under 10 2 41.0", "under 12 4 41.0"])
+    }
+    func testATextComesBackOutOfAnArchiveWithAllItsLooks() throws {
+        let style = NSMutableParagraphStyle(), shadow = NSShadow(), picture = NSTextAttachment(image: UIGraphicsImageRenderer(size: CGSize(width: 4, height: 3)).image { _ in UIRectFill(CGRect(x: 0, y: 0, width: 4, height: 3)) })
+        (style.alignment, style.headIndent, style.textLists, style.tabStops) = (.center, 12, [NSTextList(markerFormat: .decimal, options: 0)], [NSTextTab(textAlignment: .right, location: 50)])
+        (shadow.shadowBlurRadius, shadow.shadowColor) = (3, UIColor.red)
+        picture.bounds = CGRect(x: 0, y: -2, width: 9, height: 9)
+        let t = NSMutableAttributedString(string: "Plain ", attributes: [.font: UIFont.preferredFont(forTextStyle: .body)])
+        t.append(NSAttributedString(string: "bold", attributes: [.font: UIFont.boldSystemFont(ofSize: 20), .foregroundColor: UIColor.red, .paragraphStyle: style, .shadow: shadow]))
+        t.append(NSAttributedString(string: String(repeating: " long", count: 60), attributes: [.font: UIFont(name: "Georgia", size: 12)!, .link: URL(string: "https://example.com")!, .underlineStyle: 1]))
+        let whole = NSRange(location: 0, length: t.length), words = NSAttributedString(attributedString: t)
+        t.append(NSAttributedString(attachment: picture))
+        let back = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: NSKeyedArchiver.archivedData(withRootObject: t, requiringSecureCoding: true)))
+        XCTAssertEqual(back.attributedSubstring(from: whole), words)
+        let one = back.attribute(.attachment, at: whole.length, effectiveRange: nil) as? NSTextAttachment
+        XCTAssertEqual(one?.bounds, picture.bounds)
+        XCTAssertEqual(one?.image?.size, CGSize(width: 4, height: 3))
+    }
+    func testWhereLinesEndGoesByTheStrategyAndTheFactor() {
+        // A last word isn't left alone under one line.
+        let s = "The quick brown fox jumps over"
+        let plain = lines(s, 190) { $0.lineBreakStrategy = [] }, pushed = lines(s, 190) { $0.lineBreakStrategy = .pushOut }
+        XCTAssertEqual(plain.count, 2)
+        XCTAssertEqual(pushed.count, 2)
+        XCTAssertLessThanOrEqual(pushed[0].count, plain[0].count)
+        XCTAssertEqual(pushed.joined(), s)
+        // A factor cuts words where a line is emptier than it says.
+        let long = "An extraordinarily internationalization", whole = lines(long, 160) { _ in }, cut = lines(long, 160) { $0.hyphenationFactor = 1 }
+        XCTAssertEqual(whole.first, "An extraordinarily ")
+        XCTAssertGreaterThan(cut[0].count, whole[0].count)
+        // A paragraph of one line, and one that ends at any letter.
+        XCTAssertEqual(lines(long + "\nnext", 100) { $0.lineBreakMode = .byTruncatingTail }.count, 2)
+        XCTAssertEqual(lines("abcdefghijklmnopqrstuvwxyz", 100) { $0.lineBreakMode = .byCharWrapping }.joined(), "abcdefghijklmnopqrstuvwxyz")
+    }
+    func testCoreFoundationCutsWordsAndSentences() {
+        func cuts(_ w: String, _ l: String) -> String {
+            let n = w.utf16.count, loc = Locale(identifier: l) as CFLocale
+            var k = n, all: [Int] = []
+            while true { var c: UTF32Char = 0; k = CFStringGetHyphenationLocationBeforeIndex(w as CFString, k, CFRangeMake(0, n), 0, loc, &c); if k <= 0 { break }; all.append(k) }
+            return w.utf16.enumerated().map { i, u in (all.contains(i) ? "-" : "") + String(utf16CodeUnits: [u], count: 1) }.joined()
+        }
+        // As an iPhone with iOS 27.2 cuts them.
+        XCTAssertEqual([cuts("information", "en"), cuts("server", "en"), cuts("conteúdo", "pt_BR"), cuts("Bluetooth", "pt_BR"), cuts("región", "es")], ["in-for-ma-tion", "server", "con-teú-do", "Blue-tooth", "re-gión"])
+        XCTAssertTrue(CFStringIsHyphenationAvailableForLocale(Locale(identifier: "de") as CFLocale))
+        XCTAssertFalse(CFStringIsHyphenationAvailableForLocale(Locale(identifier: "ja") as CFLocale))
+        func tokens(_ s: String, _ unit: CFOptionFlags) -> [String] {
+            let t = CFStringTokenizerCreate(nil, s as CFString, CFRangeMake(0, s.utf16.count), unit, nil)
+            var all: [String] = []
+            while CFStringTokenizerAdvanceToNextToken(t) != [] { let r = CFStringTokenizerGetCurrentTokenRange(t); all.append((s as NSString).substring(with: NSRange(location: r.location, length: r.length))) }
+            return all
+        }
+        XCTAssertEqual(tokens("Hello, big world.", kCFStringTokenizerUnitWord), ["Hello", "big", "world"])
+        XCTAssertEqual(tokens("ภาษาไทยง่าย", kCFStringTokenizerUnitWord), ["ภาษาไทย", "ง่าย"])
+    }
+    /// Each as a simulator of iOS 27.2 cuts it.
+    func testWordsAreFoundWithoutBlanksAndTagged() {
+        func words(_ s: String) -> String {
+            let t = NLTokenizer(unit: .word)
+            t.string = s
+            return t.tokens(for: s.startIndex..<s.endIndex).map { s[$0] }.joined(separator: "|")
+        }
+        for s in ["新しい|メッセージ|が|届き|まし|た", "彼女|は|毎朝|コーヒー|を|飲み|ながら|新聞|を|読む", "今天|天气|很|好", "中华|人民|共和国|成立|于|1949|年", "กรุณา|ใส่|รหัสผ่าน", "วันนี้|อากาศ|ดีมาก", "안녕하세요|세계"] {
+            XCTAssertEqual(words(s.replacingOccurrences(of: s.hasPrefix("안") ? "" : "|", with: "").replacingOccurrences(of: "|", with: " ")), s)
+        }
+        let s = "It's 3.50 (or 2 €). 😀 Mail a@b.co\nok"
+        XCTAssertEqual(words(s), "It's|3.50|or|2|😀|Mail|a|b|co|ok")
+        var kinds: [UInt] = []
+        let t = NLTokenizer(unit: .word)
+        t.string = s
+        t.enumerateTokens(in: s.startIndex..<s.endIndex) { kinds.append($1.rawValue); return true }
+        XCTAssertEqual(kinds, [0, 3, 0, 1, 4, 0, 0, 0, 0, 0])
+        let g = NLTagger(tagSchemes: [.tokenType, .language, .script])
+        g.string = "It's 2 €. 😀"
+        func tags(_ k: NLTagScheme, _ u: NLTokenUnit = .word, _ o: NLTagger.Options = []) -> [String] { let s = g.string!; return g.tags(in: s.startIndex..<s.endIndex, unit: u, scheme: k, options: o).map { "\(s[$0.1])=\($0.0?.rawValue ?? "-")" } }
+        XCTAssertEqual(tags(.tokenType), ["It=Word", "'s=Word", " =Whitespace", "2=Word", " =Whitespace", "€=Other", ".=Punctuation", " =Whitespace", "😀=Other"])
+        XCTAssertEqual(tags(.language, .word, [.omitWhitespace, .omitPunctuation, .omitOther]), ["It=en", "'s=en", "2=-"])
+        g.string = "私はiPhoneが好きです。"
+        XCTAssertEqual(tags(.script), ["私=Jpan", "は=Jpan", "iPhone=Latn", "が=Jpan", "好き=Jpan", "です=Jpan", "。=-"])
+        XCTAssertEqual(tags(.script, .sentence), ["私はiPhoneが好きです。=Jpan"])
+        XCTAssertEqual(tags(.tokenType, .document), ["私はiPhoneが好きです。=-"])
+    }
+    func testATokenizerFindsWordsSentencesAndLines() {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 150, height: 300)), all = "Hello, big world. Again here\nand there"
+        v.font = font
+        v.text = all
+        v.layoutIfNeeded()
+        func p(_ i: Int) -> UITextPosition { v.position(from: v.beginningOfDocument, offset: i)! }
+        let t = v.tokenizer, forward = UITextDirection.storage(.forward), back = UITextDirection.storage(.backward)
+        func around(_ i: Int, _ g: UITextGranularity, _ d: UITextDirection) -> String? { t.rangeEnclosingPosition(p(i), with: g, inDirection: d).flatMap { v.text(in: $0) } }
+        XCTAssertEqual([around(8, .word, forward), around(5, .word, back), around(5, .word, forward)], ["big", "Hello", nil])
+        XCTAssertEqual(around(20, .sentence, forward), "Again here")
+        // Before the line break a place is still in what it ends, and the last of a text is in its last line.
+        XCTAssertEqual([around(28, .sentence, forward), around(28, .paragraph, forward), around(all.utf16.count, .line, forward), around(all.utf16.count, .paragraph, forward)], ["Again here", "Hello, big world. Again here", "and there", nil])
+        XCTAssertNil(around(3, .character, forward))
+        XCTAssertEqual(around(3, .character, back), "l")
+        XCTAssertEqual(around(33, .paragraph, forward), "and there")
+        XCTAssertEqual(t.position(from: p(8), toBoundary: .word, inDirection: forward).map { v.offset(from: v.beginningOfDocument, to: $0) }, 10)
+        XCTAssertTrue(t.isPosition(p(10), atBoundary: .word, inDirection: forward))
+        XCTAssertFalse(t.isPosition(p(9), atBoundary: .word, inDirection: forward))
+        XCTAssertEqual(around(30, .line, forward), "and there")
+    }
+    func testWordsAreMeasuredAsLargeAsTheyAreWhateverAContextAllows() {
+        let c = NSStringDrawingContext(), s = "Words that are too long for it" as NSString
+        c.minimumScaleFactor = 0.5
+        let r = s.boundingRect(with: CGSize(width: 180, height: 22), options: .usesLineFragmentOrigin, attributes: [.font: font], context: c)
+        XCTAssertEqual(c.actualScaleFactor, 1)
+        XCTAssertEqual(c.totalBounds, r)
+        XCTAssertEqual([r.width, r.height].map { ($0 * 100).rounded() }, [17824, 2029])
+    }
+
+    /// What a paragraph keeps free at its start is at the right where it is read from there, and the blank that a line was broken at goes out past its left end.
+    func testParagraphsFromTheRightKeepTheirStartFreeThere() {
+        func used(_ a: NSTextAlignment, _ way: NSWritingDirection, _ width: CGFloat = 120) -> ([[CGFloat]], [CGFloat]) {
+            let p = NSMutableParagraphStyle()
+            (p.alignment, p.baseWritingDirection, p.firstLineHeadIndent, p.headIndent) = (a, way, 20, 30)
+            let words = NSAttributedString(string: "שלום עולם זה משפט ארוך שנשבר לכמה שורות", attributes: [.font: UIFont.systemFont(ofSize: 17), .paragraphStyle: p])
+            let store = NSTextStorage(attributedString: words), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: width, height: 1e4))
+            c.lineFragmentPadding = 0; store.addLayoutManager(m); m.addTextContainer(c)
+            var out: [[CGFloat]] = []
+            m.enumerateLineFragments(forGlyphRange: m.glyphRange(for: c)) { _, r, _, _, _ in out.append([r.minX, r.width]) }
+            let k = NSTextContentStorage(), l = NSTextLayoutManager(), d = NSTextContainer(size: CGSize(width: width, height: 1e4))
+            d.lineFragmentPadding = 0; k.addTextLayoutManager(l); l.textContainer = d; k.attributedString = words
+            var frame = CGRect.zero
+            l.enumerateTextLayoutFragments(from: l.documentRange.location, options: .ensuresLayout) { frame = $0.layoutFragmentFrame; return true }
+            return (out, [frame.minX, frame.width])
+        }
+        func equal(_ a: ([[CGFloat]], [CGFloat]), _ b: ([[CGFloat]], [CGFloat]), line: UInt = #line) {
+            XCTAssertEqual(a.0.count, b.0.count, line: line)
+            for (x, y) in zip(a.0.flatMap { $0 } + a.1, b.0.flatMap { $0 } + b.1) { XCTAssertEqual(x, y, accuracy: 0.02, line: line) }
+        }
+        equal(used(.right, .rightToLeft), ([[0.175, 99.825], [3.257, 86.743], [35.431, 54.569], [5.540, 84.460]], [0.175, 99.825]))
+        equal(used(.left, .rightToLeft), ([[0, 95.476], [0, 82.394], [0, 50.220], [0, 84.460]], [0, 95.476]))
+        equal(used(.center, .rightToLeft), ([[0, 97.738], [0, 86.197], [15.541, 54.569], [2.770, 84.460]], [0, 97.738]))
+        // Where the style doesn't say which way it goes, the newer layout keeps the left side free, and puts the words at the right.
+        equal(used(.natural, .natural, 500), ([[0, 325.598]], [174.402, 325.598]))
+        equal(used(.natural, .rightToLeft, 500), ([[154.402, 325.598]], [154.402, 325.598]))
+    }
+
+    /// A container that is full ends the text, or hands it on to the next one. As a simulator says.
+    func testFullContainersHandTheTextOn() {
+        let words = "The quick brown fox jumps over the lazy dog and runs away from it.\nThen it comes back to sleep, and the dog with it, until the sun is up.\n\nNobody knows why.\n"
+        let look: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 17)]
+        let store = NSTextStorage(string: words, attributes: look), m = NSLayoutManager(), all = (0..<4).map { _ in NSTextContainer(size: CGSize(width: 150, height: 70)) }
+        store.addLayoutManager(m); all.forEach(m.addTextContainer)
+        XCTAssertEqual(all.map { m.glyphRange(for: $0) }, [NSRange(location: 0, length: 53), NSRange(location: 53, length: 47), NSRange(location: 100, length: 39), NSRange(location: 139, length: 18)])
+        XCTAssertEqual(all.map { ($0.size.height > 0 ? m.usedRect(for: $0).width : 0) * 10 }.map { $0.rounded() }, [1500, 1500, 1479, 1274])
+        XCTAssertTrue(m.textContainer(forGlyphAt: 120, effectiveRange: nil) === all[2])
+        XCTAssertTrue(m.extraLineFragmentTextContainer === all[3])
+        XCTAssertEqual(m.boundingRect(forGlyphRange: NSRange(location: 0, length: 157), in: all[0]).width, 140, accuracy: 0.01)
+        // With a container less there is no room for the end.
+        m.removeTextContainer(at: 1)
+        var left = NSRange()
+        XCTAssertNil(m.textContainer(forGlyphAt: 150, effectiveRange: &left))
+        XCTAssertEqual(left, NSRange(location: 139, length: 18))
+        XCTAssertEqual(m.glyphIndex(for: CGPoint(x: 60, y: 900), in: all[3]), 138)
+        // One that is too low for a line has one all the same, and one that ends in dots has the rest of the paragraph.
+        func lines(_ h: CGFloat, _ mode: NSLineBreakMode) -> [Int] {
+            let s = NSTextStorage(string: words, attributes: look), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: 150, height: h))
+            c.lineBreakMode = mode; s.addLayoutManager(m); m.addTextContainer(c)
+            var out: [Int] = []
+            m.enumerateLineFragments(forGlyphRange: m.glyphRange(for: c)) { _, _, _, r, _ in out.append(r.length) }
+            return withExtendedLifetime(s) { out }
+        }
+        XCTAssertEqual(lines(10, .byWordWrapping), [16])
+        XCTAssertEqual(lines(70, .byWordWrapping), [16, 19, 18])
+        XCTAssertEqual(lines(70, .byTruncatingTail), [16, 19, 32])
+        // The newer layout has no fragments for what there is no room for, and cuts the last one.
+        func fragments(_ h: CGFloat, _ most: Int = 0) -> [[Int]] {
+            let (k, l, c) = newer(words, 150, look)
+            (c.size.height, c.maximumNumberOfLines, c.lineFragmentPadding) = (h, most, 5)
+            var out: [[Int]] = []
+            l.enumerateTextLayoutFragments(from: l.documentRange.location, options: .ensuresLayout) { f in
+                out.append([k.offset(from: k.documentRange.location, to: f.rangeInElement.endLocation), Int(f.layoutFragmentFrame.height.rounded())]); return true
+            }
+            return out
+        }
+        XCTAssertEqual(fragments(0), [[67, 81], [138, 81], [139, 20], [157, 41]])
+        XCTAssertEqual(fragments(41), [[35, 41]])
+        XCTAssertEqual(fragments(0, 2), [[35, 41]])
+        XCTAssertEqual(fragments(15), [[16, 15]])
+    }
+}

@@ -69,6 +69,8 @@ pub struct Navigation {
     fell_through: bool = false,
     // In an app: what needs nobody outside, until the app has said that it may be shown.
     unasked: ?LocalNavigation = null,
+    // The same for links and forms that want a window of their own.
+    wished: List<WishedWindow> = List<WishedWindow>.new(),
 }
 
 pub fn Navigation.new() Navigation {
@@ -1096,6 +1098,10 @@ pub fn (p: mut Page)->go_in_target(
         && !features.contains("noreferrer")
         && (name != "_blank" || features.contains("opener"))
     )
+    if p.options.in_app {
+        p->ask_for_window(address, target, features, own how, is_known)
+        return
+    }
     p->open_tab(address, target, features, own how, is_known)
 }
 
