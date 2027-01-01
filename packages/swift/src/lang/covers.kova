@@ -1,0 +1,534 @@
+// Whether a `switch` has something for each value that there is. Each `case` is a row of shapes,
+// and the values are gone through column by column: where no row takes all of a type, each way that
+// a value of it can be is looked at by itself. One that no row takes is what is left out, and is
+// told.
+//
+// Where it isn't known whether a pattern always holds, nothing is said.
+
+// It takes all that there is.
+const ALL: u8 = 0
+
+// One case of an enum, or `true` or `false`, with a shape for each of its values
+const ONE: u8 = 1
+
+// A tuple, with a shape for each part
+const PARTS: u8 = 2
+
+// Some of what there is, and nobody knows which: `1`, `1...3`, `is T`
+const SOME: u8 = 3
+
+struct Taken {
+    kind: u8,
+    // The case; `true` is 1, and `false` 0
+    which: u32,
+    // Where its parts are in `parts`, and how many
+    from: usize,
+    count: usize,
+}
+
+struct Cover {
+    shapes: List<Taken>,
+    parts: List<u32>,
+    steps: u32,
+    // It is not known whether a pattern always holds, or there is too much to look at.
+    unsure: bool,
+    // What is left out, the first part last
+    left: List<String>,
+}
+
+const MOST_LOOKED_AT: u32 = 20000
+
+const ALL_OF_IT: u32 = 0
+
+// What always holds, what may not, and what isn't known here
+const ALWAYS: u8 = 0
+
+const SOMETIMES: u8 = 1
+
+const WHO_KNOWS: u8 = 2
+
+fn (w: mut Program)->check_covers() {
+    let all: List<u32> = w.switches.clone()
+    w.switches->clear()
+    if w.problems.len() != w.told || (!w.whole && w.modules[usize(w.module_of(w.s.ctx))].library) {
+        return
+    }
+    var seen = Set<u32>.new()
+    for node in all {
+        if seen.contains(node) {
+            continue
+        }
+        seen->add(node)
+        w->check_cover(node)
+    }
+}
+
+fn (w: mut Program)->check_cover(node: u32) {
+    let n: Node = w.node(node)
+    let type: u32 = w.facts[usize(n.a)].type
+    if type == 0 || type == T_ERROR {
+        return
+    }
+    var c = Cover{
+        shapes: List<Taken>.new(),
+        parts: List<u32>.new(),
+        steps: 0,
+        unsure: false,
+        left: List<String>.new(),
+    }
+    c.shapes->push(Taken{ kind: ALL, which: 0, from: 0, count: 0 })
+    var rows = List<u32>.new()
+    for i in 0..<w.p.tree.count(n.b) {
+        let one: Node = w.node(w.p.tree.item(n.b, i))
+        if one.a == 0 {
+            return
+        }
+        for k in 0..<w.p.tree.count(one.a) {
+            let item: Node = w.node(w.p.tree.item(one.a, k))
+            if item.b != 0 {
+                // `where`
+                continue
+            }
+            let shape: u32 = w->shape(item.a, type, false, mut c)
+            if c.unsure {
+                return
+            }
+            if c.shapes[usize(shape)].kind == ALL {
+                return
+            }
+            if !c.has_some(shape) {
+                rows->push(shape)
+            }
+        }
+    }
+    if !w->leaves_out(rows, rows.len(), [type], mut c) || c.unsure {
+        return
+    }
+    let left: String = c.left[0].clone()
+    if left == "_" {
+        w->problem(node, "this `switch` needs a `default`: it doesn't take all that there is")
+    } else {
+        w->problem(node, "this `switch` leaves something out: `${left}`")
+    }
+}
+
+fn (c: Cover).has_some(shape: u32) bool {
+    let s: Taken = c.shapes[usize(shape)]
+    if s.kind == SOME {
+        return true
+    }
+    for i in s.from..<(s.from + s.count) {
+        if c.has_some(c.parts[i]) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (c: mut Cover)->add(kind: u8, which: u32, parts: []u32) u32 {
+    let from: usize = c.parts.len()
+    c.parts->append(parts)
+    c.shapes->push(Taken{ kind: kind, which: which, from: from, count: parts.len() })
+    return u32(c.shapes.len()) - 1
+}
+
+// The shape of a pattern for a value of a type. `names`: a name by itself is a new one.
+fn (w: mut Program)->shape(node: u32, type: u32, names: bool, c: mut Cover) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Discard => return ALL_OF_IT
+        Nk.Binding => return w->shape(n.a, type, true, mut c)
+        Nk.Paren => return w->shape(n.a, type, names, mut c)
+        Nk.Name => {
+            if names {
+                return ALL_OF_IT
+            }
+        }
+        Nk.Chain => {
+            let inner: u32 = w.unwrapped(type)
+            if inner == 0 {
+                return w->shape(n.a, type, names, mut c)
+            }
+            let held: u32 = w->shape(n.a, inner, names, mut c)
+            return w->some_of(type, held, mut c)
+        }
+        Nk.Tuple => {
+            let count: usize = w.p.tree.count(n.a)
+            if count == 0 {
+                return ALL_OF_IT
+            }
+            if w.types.kind(type) == Kd.Tuple && usize(w.types.at(type).count) == 2 * count {
+                var parts = List<u32>.new()
+                var all = true
+                for i in 0..<count {
+                    let item: Node = w.node(w.p.tree.item(n.a, i))
+                    let part: u32 = w.types.part(type, 2 * i + 1)
+                    let one: u32 = w->shape(item.b, part, names, mut c)
+                    all = all && c.shapes[usize(one)].kind == ALL
+                    parts->push(one)
+                }
+                if all {
+                    return ALL_OF_IT
+                }
+                return c->add(PARTS, 0, parts)
+            }
+        }
+        Nk.BoolLiteral => {
+            var of: u32 = type
+            for w.unwrapped(of) != 0 {
+                of = w.unwrapped(of)
+            }
+            if w.is_core(of, W_BIG_BOOL) {
+                return w->wrapped(type, of, c->add(ONE, n.a, []), mut c)
+            }
+        }
+        Nk.NilLiteral => {
+            if w.unwrapped(type) != 0 {
+                return c->add(ONE, w->case_of(type, W_NONE), [])
+            }
+        }
+        Nk.IsPattern => {
+            match w->holds(type, w.facts[usize(n.a)].type) {
+                ALWAYS => return ALL_OF_IT
+                WHO_KNOWS => c.unsure = true
+                _ => {}
+            }
+        }
+        Nk.Cast => {
+            if n.c == 0 {
+                let to: u32 = w.facts[usize(n.b)].type
+                let how: u8 = w->holds(type, to)
+                if how == ALWAYS {
+                    let one: u32 = w->shape(n.a, to, names, mut c)
+                    if to == type || c.shapes[usize(one)].kind == ALL {
+                        return one
+                    }
+                }
+                c.unsure = c.unsure || how != SOMETIMES
+            }
+        }
+        Nk.Member, Nk.Call => {
+            let p: Pick = w.case_picked(node)
+            if p.decl != 0 {
+                return w->case_shape(n, p, type, names, mut c)
+            }
+        }
+        _ => {}
+    }
+    return c->add(SOME, 0, [])
+}
+
+// The case that a pattern asks for, if that is what it is.
+fn (w: Program).case_picked(node: u32) Pick {
+    let none = Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 }
+    var out: Pick = none
+    var at: u32 = w.facts[usize(node)].pick
+    for at != 0 {
+        let p: Pick = w.picks[usize(at)]
+        if p.how == HOW_MATCH {
+            return none
+        }
+        if p.how == HOW_STATIC && w.decl(p.decl).kind == Dk.Case && out.decl == 0 {
+            out = p
+        }
+        at = p.next
+    }
+    return out
+}
+
+fn (w: mut Program)->case_shape(n: Node, p: Pick, type: u32, names: bool, c: mut Cover) u32 {
+    var of: u32 = type
+    let decl: u32 = w.decl(p.decl).parent
+    for !w.is_of(of, decl) && w.unwrapped(of) != 0 {
+        of = w.unwrapped(of)
+    }
+    if !w.is_of(of, decl) {
+        // `catch E.a`, and an enum in an `any`
+        return c->add(SOME, 0, [])
+    }
+    let has: List<u32> = w->comes_with(p.decl, of)
+    var parts: List<u32> = List<u32>.filled(has.len(), ALL_OF_IT)
+    if n.kind == Nk.Call {
+        let count: usize = w.p.tree.count(n.b)
+        if count == 1 && has.len() > 1 {
+            var list = List<u32>.new()
+            for one in has {
+                list->push(0)
+                list->push(one)
+            }
+            let tuple: u32 = w.types->make(Kd.Tuple, 0, list)
+            let whole: u32 = w->shape(w.node(w.p.tree.item(n.b, 0)).b, tuple, names, mut c)
+            let s: Taken = c.shapes[usize(whole)]
+            if s.kind == SOME {
+                return whole
+            }
+            for i in 0..<s.count {
+                parts[i] = c.parts[s.from + i]
+            }
+        } else {
+            for i in 0..<count {
+                if i < has.len() {
+                    let item: Node = w.node(w.p.tree.item(n.b, i))
+                    parts[i] = w->shape(item.b, has[i], names, mut c)
+                }
+            }
+        }
+    }
+    return w->wrapped(type, of, c->add(ONE, p.decl, parts), mut c)
+}
+
+fn (w: Program).is_of(type: u32, decl: u32) bool {
+    return w.types.kind(type) == Kd.Nominal && w.types.at(type).a == w.subject(decl)
+}
+
+// A shape for what is in an optional, as one for the optional
+fn (w: mut Program)->wrapped(type: u32, of: u32, shape: u32, c: mut Cover) u32 {
+    if type == of {
+        return shape
+    }
+    let inner: u32 = w->wrapped(w.unwrapped(type), of, shape, mut c)
+    return w->some_of(type, inner, mut c)
+}
+
+fn (w: mut Program)->some_of(type: u32, held: u32, c: mut Cover) u32 {
+    return c->add(ONE, w->case_of(type, W_SOME), [held])
+}
+
+fn (w: mut Program)->case_of(type: u32, name: u32) u32 {
+    let decl: u32 = w.types.at(type).a
+    w->open(decl)
+    for one in w.nominals[usize(w.decl(decl).info)].cases {
+        if w.decl(one).name == name {
+            return one
+        }
+    }
+    return 0
+}
+
+// The types of what a case has with it, for an enum that is of `type`.
+fn (w: mut Program)->comes_with(decl: u32, type: u32) List<u32> {
+    var out = List<u32>.new()
+    let of: u32 = w->type_of(decl)
+    if w.types.kind(of) != Kd.Function {
+        return out
+    }
+    let args: List<u32> = w.types.list_of(type).clone()
+    let pack: u32 = w.types->make(Kd.Pack, 0, args)
+    let whole: u32 = w->substitute(of, w->generics_of(decl), pack, w.env)
+    for i in 0..<w.types.arity(whole) {
+        out->push(w.types.param(whole, i))
+    }
+    return out
+}
+
+// Whether each value of a type is a `to`.
+fn (w: mut Program)->holds(type: u32, to: u32) u8 {
+    if type == to || to == T_ANY {
+        return ALWAYS
+    }
+    if w.unwrapped(to) != 0 {
+        return w->holds(type, w.unwrapped(to))
+    }
+    let from: Ty = w.types.at(type)
+    let into: Ty = w.types.at(to)
+    if from.kind == Kd.Meta && into.kind == Kd.Meta {
+        return w->holds(from.a, into.a)
+    }
+    if w.unwrapped(type) != 0 && into.kind == Kd.Nominal {
+        return SOMETIMES
+    }
+    let object: bool = w->is_object(type, w.env)
+    match into.kind {
+        Kd.Nominal => {
+            if w.decl(into.a).kind.is_class() {
+                if w->as_type(type, into.a, w.env) != 0 {
+                    return ALWAYS
+                }
+                if !object && w.modules[usize(w.module_of(into.a))].library {
+                    // `error as NSError`: what one is in the other language
+                    return WHO_KNOWS
+                }
+            }
+            if from.kind == Kd.Nominal && w.module_of(from.a) == w.core && from.count > 0 {
+                // `[Dog]` as `[Animal]`
+                return WHO_KNOWS
+            }
+            if from.kind == Kd.Nominal || from.kind == Kd.Any {
+                return SOMETIMES
+            }
+        }
+        Kd.Any => {
+            if into.a != 0 || w.unwrapped(type) != 0 {
+                return WHO_KNOWS
+            }
+            for i in 0..<(usize(into.count) / 2) {
+                let protocol: u32 = w.types.part(to, 2 * i)
+                if w.types.part(to, 2 * i + 1) != 0 {
+                    return WHO_KNOWS
+                }
+                if object && w.decl(protocol).name == W_BIG_ANY_OBJECT {
+                    continue
+                }
+                if from.kind == Kd.Any && w->has_protocol(from, type, protocol) {
+                    continue
+                }
+                if w->conformance(type, protocol, w.env) == 0 {
+                    return SOMETIMES
+                }
+            }
+            return ALWAYS
+        }
+        _ => {}
+    }
+    return WHO_KNOWS
+}
+
+// Whether an `any` is of a protocol, or of one that asks for it.
+fn (w: mut Program)->has_protocol(of: Ty, type: u32, protocol: u32) bool {
+    for i in 0..<(usize(of.count) / 2) {
+        let one: u32 = w.types.part(type, 2 * i)
+        if one == protocol || w->refined(one).contains(protocol) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether there is a value that no row takes; what it is like is added to `left`. `rows`: `count`
+// of them, each with a shape for each of `types`.
+fn (w: mut Program)->leaves_out(rows: []u32, count: usize, types: []u32, c: mut Cover) bool {
+    c.steps += 1
+    if c.steps > MOST_LOOKED_AT {
+        c.unsure = true
+        return false
+    }
+    for one in types {
+        if w->holds_empty(one) {
+            // There is no such value.
+            return false
+        }
+    }
+    let wide: usize = types.len()
+    if count == 0 {
+        for _ in 0..<wide {
+            c.left->push("_")
+        }
+        return true
+    }
+    if wide == 0 {
+        return false
+    }
+    var apart = false
+    for i in 0..<count {
+        apart = apart || c.shapes[usize(rows[i * wide])].kind != ALL
+    }
+    let rest: List<u32> = types[1..].clone()
+    if !apart {
+        var less = List<u32>.new()
+        for i in 0..<count {
+            less->append(rows[(i * wide + 1)..<((i + 1) * wide)])
+        }
+        if !w->leaves_out(less, count, rest, mut c) {
+            return false
+        }
+        c.left->push("_")
+        return true
+    }
+    let type: u32 = types[0]
+    if w.types.kind(type) == Kd.Tuple {
+        var has = List<u32>.new()
+        for i in 0..<(usize(w.types.at(type).count) / 2) {
+            has->push(w.types.part(type, 2 * i + 1))
+        }
+        return w->way_left(rows, count, wide, ALL_OF_IT, has, rest, "", mut c)
+    }
+    if w.is_core(type, W_BIG_BOOL) {
+        return (
+            w->way_left(rows, count, wide, 1, [], rest, "true", mut c)
+            || w->way_left(rows, count, wide, 0, [], rest, "false", mut c)
+        )
+    }
+    let decl: u32 = w.types.at(type).a
+    if w.types.kind(type) != Kd.Nominal || w.decl(decl).kind != Dk.Enum {
+        c.unsure = true
+        return false
+    }
+    w->open(decl)
+    let cases: List<u32> = w.nominals[usize(w.decl(decl).info)].cases.clone()
+    for one in cases {
+        if w.is_unavailable(one) {
+            continue
+        }
+        let has: List<u32> = w->comes_with(one, type)
+        let name: String = ".${w.name_of(w.decl(one).name)}"
+        if w->way_left(rows, count, wide, one, has, rest, name, mut c) {
+            return true
+        }
+    }
+    return false
+}
+
+// The same for the values whose first part is made in one way: it is the case `which`, or a tuple.
+// `has`: the types of what that has with it, which take the place of it.
+fn (w: mut Program)->way_left(
+    rows: []u32,
+    count: usize,
+    wide: usize,
+    which: u32,
+    has: []u32,
+    rest: []u32,
+    name: String,
+    c: mut Cover,
+) bool {
+    var types: List<u32> = has.clone()
+    types->append(rest)
+    var next = List<u32>.new()
+    var much: usize = 0
+    for i in 0..<count {
+        let s: Taken = c.shapes[usize(rows[i * wide])]
+        if s.kind == ONE && s.which != which {
+            continue
+        }
+        for k in 0..<has.len() {
+            if s.kind == ALL {
+                next->push(ALL_OF_IT)
+            } else {
+                next->push(c.parts[s.from + k])
+            }
+        }
+        next->append(rows[(i * wide + 1)..<((i + 1) * wide)])
+        much += 1
+    }
+    if !w->leaves_out(next, much, types, mut c) {
+        return false
+    }
+    var said: String = name.clone()
+    for k in 0..<has.len() {
+        if k == 0 {
+            said->append("(")
+        } else {
+            said->append(", ")
+        }
+        said->append(c.left->pop() ?? "_")
+    }
+    if has.len() > 0 {
+        said->append(")")
+    }
+    c.left->push(own said)
+    return true
+}
+
+// `@available(*, unavailable)`: nobody can write it.
+fn (w: Program).is_unavailable(decl: u32) bool {
+    let mods: u32 = w.decl(decl).mods
+    if mods == 0 {
+        return false
+    }
+    let a: u32 = w.attribute_of(mods, W_AVAILABLE)
+    if a == 0 {
+        return false
+    }
+    let n: Node = w.node(a)
+    let said: String = w.p.src[usize(n.at)..<usize(n.end)]
+    return said.contains("unavailable") && (said.contains("*") || said.contains("iOS"))
+}

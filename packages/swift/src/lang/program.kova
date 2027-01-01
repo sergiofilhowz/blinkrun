@@ -411,6 +411,8 @@ pub struct Program {
     places: List<Spot>,
     // The bodies of what is checked, which are gone through once all of it is known
     ways: List<Way>,
+    // Each `switch` of it
+    switches: List<u32>,
     // The `self` of what is checked, and how many problems there were before
     entry_self: u32,
     told: usize,
@@ -531,6 +533,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         derived: Set<u64>.new(),
         places: List<Spot>.new(),
         ways: List<Way>.new(),
+        switches: List<u32>.new(),
         entry_self: 0,
         told: 0,
         whole: false,

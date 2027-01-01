@@ -1005,6 +1005,10 @@ fn (w: Program).cases_text(decl: u32) String {
     }
     var out = "static var allCases: [Self] { return ["
     for i, one in w.nominal(decl).cases {
+        if w.is_unavailable(one) {
+            // Apple's leaves it to whoever wrote the enum.
+            return ""
+        }
         if i > 0 {
             out->append(", ")
         }

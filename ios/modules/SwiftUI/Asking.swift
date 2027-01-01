@@ -57,7 +57,7 @@ extension Box {
                 return p
             }
             return cell(inside, b.frame.offsetBy(dx: by, dy: 0)).map { c in if let v = c as? Voiced { v.more!.inside! += buttons }; return c }
-        case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.over, width: b.frame.width - 2 * b.side, height: b.frame.height - b.over))
+        case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.above, width: b.frame.width - 2 * b.side, height: b.frame.height - b.above))
         default: return nil
         }
     }
@@ -220,8 +220,8 @@ extension Box {
 /// What is over or under the rows of a section.
 final class HeadBox: Around {
     /// How far from the edges what is its own begins, and how far under what it follows
-    let side: CGFloat, over: CGFloat
-    init(_ own: Box, side: CGFloat, over: CGFloat = 0, _ n: Node) { (self.side, self.over) = (side, over); super.init(own, n) }
+    let side: CGFloat, above: CGFloat
+    init(_ own: Box, side: CGFloat, over: CGFloat = 0, _ n: Node) { (self.side, self.above) = (side, over); super.init(own, n) }
 }
 protocol OptionalProtocol_ { var some: Any? { get } }
 extension Optional: OptionalProtocol_ { var some: Any? { self } }

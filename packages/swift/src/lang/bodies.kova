@@ -835,6 +835,7 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
         }
         Nk.Switch => {
             let subject: u32 = w->solve(n.a, 0, scope)
+            w.switches->push(node)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
                 let inside: u32 = w->case_items(c.a, subject, scope)
@@ -1094,6 +1095,7 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
         }
         Nk.Switch => {
             let subject: u32 = w->solve(n.a, 0, scope)
+            w.switches->push(node)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
                 let inside: u32 = w->case_items(c.a, subject, scope)
@@ -1944,6 +1946,7 @@ fn (w: mut Program)->end_body() {
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
     w->check_places()
+    w->check_covers()
     w->check_ways()
 }
 
