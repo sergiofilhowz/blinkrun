@@ -59,7 +59,8 @@ import XCTest
         let f = Finger(CGPoint(x: 200, y: from), in: window)
         f.down()
         for i in 1...20 { f.move(to: CGPoint(x: 200, y: from + by * CGFloat(i) / 20)); try await Task.sleep(for: .milliseconds(5)) }
-        try await Task.sleep(for: .milliseconds(120))
+        // It leaves from where it rests: one that says nothing more is as fast as it was last.
+        for _ in 1...5 { try await Task.sleep(for: .milliseconds(20)); f.move(to: CGPoint(x: 200, y: from + by)) }
         f.up()
         try await Task.sleep(for: .milliseconds(700))
     }

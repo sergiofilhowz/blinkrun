@@ -2,3 +2,4 @@ from a, 2, 5, 5
 none no entry
 1 5
 true 0 0
+exit 0
