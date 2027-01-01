@@ -123,8 +123,7 @@ final class Hairline: UIView {
         guard isStale else { return }
         isStale = false
         let s = configurationState
-        updateConfiguration(using: s)
-        configurationUpdateHandler?(self, s)
+        hears(.configuration, { ($0 as! UITableViewCell).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) }
     }
     open override func traitCollectionDidChange(_ was: UITraitCollection?) { super.traitCollectionDidChange(was); setNeedsUpdateConfiguration() }
 
@@ -348,7 +347,8 @@ final class Hairline: UIView {
         var at = hasHandle ? w - 64 : w - 20
         if let v = edits ? editingAccessoryView : accessoryView, v.superview === self {
             let s = v.frame.size
-            put(v, CGRect(x: at - s.width, y: snap((h - s.height) / 2), width: s.width, height: s.height))
+            // Over the line under the row
+            put(v, CGRect(x: at - s.width, y: snap((h - 1 / px - s.height) / 2), width: s.width, height: s.height))
             (end, held) = (at - s.width, true)
         }
         for e in ends {
@@ -540,7 +540,7 @@ extension Looks {
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
     open override func layoutSubviews() {
         super.layoutSubviews()
-        if isStale { isStale = false; let s = configurationState; updateConfiguration(using: s); configurationUpdateHandler?(self, s) }
+        if isStale { isStale = false; let s = configurationState; hears(.configuration, { ($0 as! UITableViewHeaderFooterView).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) } }
         backgroundView?.frame = bounds
         arrange()
     }

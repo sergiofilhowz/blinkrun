@@ -68,6 +68,7 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // optimized            compiled with -O, for much counting; so is what has a limit over 300
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
+    // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
 
 Each case opens the app anew, so one that crashes or hangs costs the others nothing. What an app wrote or was allowed stays from case to case, and

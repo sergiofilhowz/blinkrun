@@ -166,10 +166,15 @@ public enum _DarwinNotes {
     nonisolated(unsafe) private static var counts: [String: Int] = [:], ears: [Int32: (String, DispatchQueue, (Int32) -> Void)] = [:], last: Int32 = 0
     /// Who tells other processes of them
     nonisolated(unsafe) public static var also: ((String) -> Void)?
+    /// Asks the others for what they have posted, where nobody else brings it.
+    nonisolated(unsafe) public static var pull: (() -> Void)?
+    nonisolated(unsafe) private static var own: [String: Int] = [:]
+    /// How often each was posted in this process, for the others
+    public static var posted: [String: Int] { lock.withLock { own } }
     /// How often one of this name was posted
     public static func count(_ name: String) -> Int { lock.withLock { counts[name] ?? 0 } }
     public static func post(_ name: String, here: Bool = false) {
-        let who = lock.withLock { counts[name, default: 0] += 1; return ears.filter { $0.value.0 == name } }
+        let who = lock.withLock { counts[name, default: 0] += 1; if !here { own[name, default: 0] += 1 }; return ears.filter { $0.value.0 == name } }
         for (token, w) in who { w.1.async { w.2(token) } }
         RunLoop.main.perform(inModes: [.common]) { CFNotificationCenter.darwin.tell(name, nil, nil) }
         if !here { also?(name) }
