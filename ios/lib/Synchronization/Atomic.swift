@@ -9,20 +9,16 @@ public struct _Atomic32BitStorage: _AtomicStorage { var bits: UInt32 }
 public struct _Atomic64BitStorage: _AtomicStorage { var bits: UInt64 }
 public struct _Atomic128BitStorage: _AtomicStorage { var low: UInt64, high: UInt64 }
 
-/// The bits are `_AtomicBits` and `_AtomicOptionalBits` here, and what Apple calls them stands for that: the package swift-atomics
-/// gives the same types an `AtomicRepresentation` of its own, and the compiler knows one of a name.
 public protocol AtomicRepresentable: ~Copyable {
-    associatedtype _AtomicBits: _AtomicStorage
-    static func encodeAtomicRepresentation(_ value: consuming Self) -> _AtomicBits
-    static func decodeAtomicRepresentation(_ storage: consuming _AtomicBits) -> Self
+    associatedtype AtomicRepresentation: _AtomicStorage
+    static func encodeAtomicRepresentation(_ value: consuming Self) -> AtomicRepresentation
+    static func decodeAtomicRepresentation(_ storage: consuming AtomicRepresentation) -> Self
 }
-extension AtomicRepresentable where Self: ~Copyable { public typealias AtomicRepresentation = _AtomicBits }
 public protocol AtomicOptionalRepresentable: AtomicRepresentable {
-    associatedtype _AtomicOptionalBits: _AtomicStorage
-    static func encodeAtomicOptionalRepresentation(_ value: consuming Self?) -> _AtomicOptionalBits
-    static func decodeAtomicOptionalRepresentation(_ representation: consuming _AtomicOptionalBits) -> Self?
+    associatedtype AtomicOptionalRepresentation: _AtomicStorage
+    static func encodeAtomicOptionalRepresentation(_ value: consuming Self?) -> AtomicOptionalRepresentation
+    static func decodeAtomicOptionalRepresentation(_ representation: consuming AtomicOptionalRepresentation) -> Self?
 }
-extension AtomicOptionalRepresentable where Self: ~Copyable { public typealias AtomicOptionalRepresentation = _AtomicOptionalBits }
 
 // MARK: The atomic
 
@@ -33,7 +29,7 @@ private final class Place<Storage: _AtomicStorage> {
 }
 
 @frozen public struct Atomic<Value: AtomicRepresentable & ~Copyable>: ~Copyable, @unchecked Sendable {
-    private let place: Place<Value._AtomicBits>
+    private let place: Place<Value.AtomicRepresentation>
     public init(_ initialValue: consuming Value) { place = Place(Value.encodeAtomicRepresentation(initialValue)) }
 
     public borrowing func load(ordering: AtomicLoadOrdering) -> Value { return Value.decodeAtomicRepresentation(place.now) }

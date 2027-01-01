@@ -807,7 +807,7 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
 // `T.Element` in an expression, or 0.
 fn (w: mut Program)->type_of_param(base: u32, name: u32) u32 {
     match w.types.kind(base) {
-        Kd.Param, Kd.Member, Kd.Opaque => {
+        Kd.Param, Kd.Member, Kd.Opaque, Kd.Nominal => {
             let at = Where{ ctx: w.s.ctx, file: w.decl(w.s.ctx).file, some: Some.No, whose: 0 }
             let type: u32 = w->type_in(base, name, at)
             if type <= T_VOID {

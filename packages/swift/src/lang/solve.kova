@@ -846,7 +846,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 return w->later(con)
             }
             let of: u32 = w->clear(base)
-            let member: u32 = w->member_type(of, w.types.part(c.a, 0), w.env)
+            let member: u32 = w->member_asked(of, w.types.part(c.a, 0), w.env, w->asker_of(c.a, 0))
             if member == T_ERROR && of != T_ERROR {
                 let text: String = w->show_type(of)
                 return w->fail(c.node, "`${text}` has no type `${w.name_of(w.types.part(c.a, 0))}`")

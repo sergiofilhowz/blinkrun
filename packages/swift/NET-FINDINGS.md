@@ -128,27 +128,6 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 30. ~~The `deinit` of a structure that isn't `Copyable` is never called.~~ Done on ios-net (`programs/noncopyable`, `noncopyable-more`, `noncopyable-parts`, `noncopyable-calls`): such a value is moved, never copied, and ends where the Mac ends it. What would have to copy one ends the run with `unready`. `Atomic` and `Mutex` (`ios/lib/Synchronization`) still hold an object each; on Apple's they are the value itself (`MemoryLayout<Atomic<UInt8>>.size` is 1 there and 8 here), which would ask for `@_rawLayout`.
 
-31. An associated type that is only known from what a function gives isn't a member of the type in an expression: "`S.Type` has no member `A`". With a `typealias` it is right.
+31. ~~An associated type that is only known from what a function gives isn't a member of the type in an expression.~~ Done on ios-net (`programs/asked-members`).
 
-   ```swift
-   protocol P { associatedtype A; static func f() -> A }
-   struct S: P { static func f() -> Int { 1 } }
-   print(S.A.self)   // Int
-   ```
-
-32. What a type answers for an associated type is kept by its name, without the protocol. Two modules that each give `Int` a `T`, for a protocol of their own, get each other's. swift-atomics and Synchronization do that with `AtomicRepresentation`; ours has another name inside because of it.
-
-   ```swift
-   // module A
-   public protocol P { associatedtype T; static func p() -> T }
-   extension Int: P { public struct T {}; public static func p() -> T { T() } }
-   // module B
-   public protocol Q { associatedtype T; static func q() -> T }
-   extension Int: Q { public typealias T = Bool; public static func q() -> Bool { true } }
-   // the program
-   import A
-   import B
-   func first<X: P>(_ x: X) -> X.T { return X.p() }
-   func second<X: Q>(_ x: X) -> X.T { return X.q() }
-   print(first(1), second(1))   // T() true; here "`Int` has no `p`"
-   ```
+32. ~~What a type answers for an associated type is kept by its name, without the protocol.~~ Done on ios-net (`programs/two-askers`, with modules of its own in `two-askers.lib`): where two protocols of different modules ask for the same name, each answer is kept by its protocol too, and `Synchronization` calls its own `AtomicRepresentation`.

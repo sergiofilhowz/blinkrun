@@ -466,7 +466,7 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
         w->look_up(base, c.c, HOW_PLAIN)
     }
     if w.s.choices.len() == usize(first) && w.types.kind(base) == Kd.Meta {
-        // `T.Element`
+        // `T.Element`, or what a type answers a protocol without saying it
         let of: u32 = w->head(w.types.at(base).a)
         let type: u32 = w->type_of_param(of, c.c)
         if type != 0 {
@@ -2664,6 +2664,10 @@ fn (w: mut Program)->next_step() Step {
             // `let all: [any P] = [a, b]`: each goes to an `any P`, and not all of them after.
             rank = 8
         }
+        if rank == 250 && info.kind == V_PLAIN && best.rank > 189 && w->is_asked_member(v) {
+            // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
+            rank = 189
+        }
         if info.kind == V_LITERAL && rank > 28 && w->is_member_base(i) {
             // `"a,b".split(…)`: nothing else says what it is.
             rank = 28
@@ -2918,7 +2922,17 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
     return true
 }
 
-// Whether a member of this variable is waited for
+// Whether a member of this variable is waited for Whether an associated type of it is waited for.
+fn (w: mut Program)->is_asked_member(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Assoc && !c.done && w->head(w.types.at(c.a).a) == v {
+            return true
+        }
+    }
+    return false
+}
+
 fn (w: mut Program)->is_member_base(variable: usize) bool {
     var at: u32 = w.s.infos[variable].wait
     for at != 0 {

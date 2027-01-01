@@ -168,6 +168,13 @@ pub struct Nominal {
     pub primary: u32,
 }
 
+// An associated type of a type, and the protocol that it is for
+pub struct Asked implements std::Equality, std::Hash {
+    pub type: u32,
+    pub name: u32,
+    pub protocol: u32,
+}
+
 pub struct Conformance {
     pub type: u32,
     pub protocol: u32,
@@ -316,6 +323,15 @@ pub struct Program {
     reduced: Map<u64, u32>,
     // type and name: what its associated type of that name is
     witnesses: Map<u64, u32>,
+    // Names of associated types that protocols of several modules have, and the first module of
+    // each name, + 1: what a type answers hangs on which protocol asks then.
+    asked_in: Map<u32, u32>,
+    shared: Set<u32>,
+    shared_answers: Map<Asked, u32>,
+    // The generics of the extension that says an answer: `Wrapped.T` is of who it names there.
+    answered_in: Map<Asked, u32>,
+    // `$n.T` of such a name: which protocol asks
+    askers: Map<u32, u32>,
     operators: Map<u32, u32>,
     groups: List<Precedence>,
     extensions: List<u32>,
@@ -429,6 +445,11 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         bounds: Map<u64, u32>.new(),
         reduced: Map<u64, u32>.new(),
         witnesses: Map<u64, u32>.new(),
+        asked_in: Map<u32, u32>.new(),
+        shared: Set<u32>.new(),
+        shared_answers: Map<Asked, u32>.new(),
+        answered_in: Map<Asked, u32>.new(),
+        askers: Map<u32, u32>.new(),
         operators: Map<u32, u32>.new(),
         groups: List<Precedence>.new(),
         extensions: List<u32>.new(),
