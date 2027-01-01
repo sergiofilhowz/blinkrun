@@ -1320,9 +1320,13 @@ fn (w: Program).cases_text(decl: u32) String {
     return out
 }
 
-// An enum of keys without a raw type
+// An enum of keys without a raw type, or one of numbers, whose keys have the names of the cases too
 fn (w: Program).key_text(decl: u32) String {
-    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 {
+    if w.decl(decl).kind != Dk.Enum {
+        return ""
+    }
+    let numbered: bool = w.nominal(decl).raw != 0
+    if numbered && !w.is_core(w.nominal(decl).raw, W_BIG_INT) {
         return ""
     }
     var values = ""
@@ -1341,10 +1345,10 @@ fn (w: Program).key_text(decl: u32) String {
             out = "var stringValue: Swift.String {\nswitch self {\n${values}}\n}\n"
         }
     }
-    if !w.keeps(decl, W_INT_VALUE) {
+    if !numbered && !w.keeps(decl, W_INT_VALUE) {
         out->append("var intValue: Swift.Int? { return nil }\n")
     }
-    if !w.member_is(decl, W_INIT, W_INT_VALUE) {
+    if !numbered && !w.member_is(decl, W_INIT, W_INT_VALUE) {
         out->append("init?(intValue: Swift.Int) { return nil }\n")
     }
     if !w.member_is(decl, W_INIT, W_STRING_VALUE) {
