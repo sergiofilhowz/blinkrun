@@ -63,6 +63,7 @@ public struct qos_class_t: RawRepresentable, Hashable, Sendable { public var raw
 public let QOS_CLASS_USER_INTERACTIVE = qos_class_t(0x21), QOS_CLASS_USER_INITIATED = qos_class_t(0x19), QOS_CLASS_DEFAULT = qos_class_t(0x15), QOS_CLASS_UTILITY = qos_class_t(0x11), QOS_CLASS_BACKGROUND = qos_class_t(9), QOS_CLASS_UNSPECIFIED = qos_class_t(0)
 @discardableResult public func pthread_attr_set_qos_class_np(_ a: UnsafeMutablePointer<pthread_attr_t>, _ c: qos_class_t, _ less: Int32) -> Int32 { return 0 }
 @discardableResult public func pthread_set_qos_class_self_np(_ c: qos_class_t, _ less: Int32) -> Int32 { return 0 }
+public func qos_class_main() -> qos_class_t { return QOS_CLASS_USER_INTERACTIVE }
 public func qos_class_self() -> qos_class_t { return _onMain() ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT }
 
 // MARK: What each thread keeps

@@ -1,0 +1,1052 @@
+tcp true
+   debug 4 bytes [0]
+   acceptconn errno 42
+   reuseaddr 4 bytes [0]
+   keepalive 4 bytes [0]
+   dontroute 4 bytes [0]
+   broadcast 4 bytes [0]
+   useloopback 4 bytes [0]
+   oobinline 4 bytes [0]
+   reuseport 4 bytes [0]
+   timestamp 4 bytes [0]
+   error 4 bytes [0]
+   type 4 bytes [1]
+   nread 4 bytes [0]
+   nosigpipe 4 bytes [0]
+   sndlowat 4 bytes [2048]
+   rcvlowat 4 bytes [1]
+   linger 8 bytes [0, 0]
+   linger sec 8 bytes [0, 0]
+   sndtimeo 16 bytes [0, 0, 0, 0]
+   rcvtimeo 16 bytes [0, 0, 0, 0]
+   nwrite 4 bytes [0]
+   reuseaddr = 1 done
+   reuseaddr 4 bytes [4]
+   reuseaddr = 0 done
+   reuseaddr 4 bytes [0]
+   keepalive = 1 done
+   keepalive 4 bytes [8]
+   keepalive = 0 done
+   keepalive 4 bytes [0]
+   broadcast = 1 done
+   broadcast 4 bytes [32]
+   broadcast = 0 done
+   broadcast 4 bytes [0]
+   reuseport = 1 done
+   reuseport 4 bytes [512]
+   reuseport = 0 done
+   reuseport 4 bytes [0]
+   timestamp = 1 done
+   timestamp 4 bytes [1024]
+   timestamp = 0 done
+   timestamp 4 bytes [0]
+   oobinline = 1 done
+   oobinline 4 bytes [256]
+   oobinline = 0 done
+   oobinline 4 bytes [0]
+   nosigpipe = 1 done
+   nosigpipe 4 bytes [1]
+   nosigpipe = 0 done
+   nosigpipe 4 bytes [0]
+   dontroute = 1 done
+   dontroute 4 bytes [16]
+   dontroute = 0 done
+   dontroute 4 bytes [0]
+   sndbuf = 20000 done
+   sndbuf 4 bytes [20000]
+   sndbuf = 7777 done
+   sndbuf 4 bytes [7777]
+   rcvbuf = 20000 done
+   rcvbuf 4 bytes [20000]
+   rcvbuf = 7777 done
+   rcvbuf 4 bytes [7777]
+   rcvlowat = 20000 done
+   rcvlowat 4 bytes [7777]
+   rcvlowat = 7777 done
+   rcvlowat 4 bytes [7777]
+   sndlowat = 20000 done
+   sndlowat 4 bytes [7777]
+   sndlowat = 7777 done
+   sndlowat 4 bytes [7777]
+   linger 0
+   linger 8 bytes [1, 300]
+   linger sec 8 bytes [1, 3]
+   linger sec 0
+   linger 8 bytes [1, 200]
+   linger sec 8 bytes [1, 2]
+   nodelay 4 bytes [0]
+   nodelay = 1 done
+   nodelay 4 bytes [4]
+   nodelay = 10 done
+   nodelay 4 bytes [4]
+   nodelay = 0 done
+   nodelay 4 bytes [0]
+   nopush 4 bytes [0]
+   nopush = 1 done
+   nopush 4 bytes [4096]
+   nopush = 10 done
+   nopush 4 bytes [4096]
+   nopush = 0 done
+   nopush 4 bytes [0]
+   noopt 4 bytes [0]
+   noopt = 1 done
+   noopt 4 bytes [8]
+   noopt = 10 done
+   noopt 4 bytes [8]
+   noopt = 0 done
+   noopt 4 bytes [0]
+   keepalive 4 bytes [7200]
+   keepalive = 1 done
+   keepalive 4 bytes [1]
+   keepalive = 10 done
+   keepalive 4 bytes [10]
+   keepalive = 0 done
+   keepalive 4 bytes [7200]
+   keepintvl 4 bytes [75]
+   keepintvl = 1 done
+   keepintvl 4 bytes [1]
+   keepintvl = 10 done
+   keepintvl 4 bytes [10]
+   keepintvl = 0 done
+   keepintvl 4 bytes [75]
+   keepcnt 4 bytes [8]
+   keepcnt = 1 done
+   keepcnt 4 bytes [1]
+   keepcnt = 10 done
+   keepcnt 4 bytes [10]
+   keepcnt = 0 done
+   keepcnt 4 bytes [8]
+   connectiontimeout 4 bytes [0]
+   connectiontimeout = 1 done
+   connectiontimeout 4 bytes [1]
+   connectiontimeout = 10 done
+   connectiontimeout 4 bytes [10]
+   connectiontimeout = 0 done
+   connectiontimeout 4 bytes [0]
+   fastopen errno 45
+   fastopen = 1 errno 22
+   fastopen errno 45
+   fastopen = 10 errno 22
+   fastopen errno 45
+   fastopen = 0 errno 22
+   fastopen errno 45
+   notsent 4 bytes [0]
+   notsent = 1 done
+   notsent 4 bytes [1]
+   notsent = 10 done
+   notsent 4 bytes [10]
+   notsent = 0 done
+   notsent 4 bytes [0]
+   conndrop 4 bytes [0]
+   conndrop = 1 done
+   conndrop 4 bytes [1]
+   conndrop = 10 done
+   conndrop 4 bytes [10]
+   conndrop = 0 done
+   conndrop 4 bytes [0]
+   findrop 4 bytes [0]
+   findrop = 1 done
+   findrop 4 bytes [1]
+   findrop = 10 done
+   findrop 4 bytes [1]
+   findrop = 0 done
+   findrop 4 bytes [0]
+   maxseg 4 bytes [512]
+   tos 4 bytes [0]
+   tos = 1 done
+   tos 4 bytes [1]
+   tos = 2 done
+   tos 4 bytes [2]
+   tos = 0 done
+   tos 4 bytes [0]
+   ttl 4 bytes [64]
+   ttl = 1 done
+   ttl 4 bytes [1]
+   ttl = 2 done
+   ttl 4 bytes [2]
+   ttl = 0 done
+   ttl 4 bytes [0]
+   recvtos 4 bytes [0]
+   recvtos = 1 done
+   recvtos 4 bytes [1]
+   recvtos = 2 done
+   recvtos 4 bytes [1]
+   recvtos = 0 done
+   recvtos 4 bytes [0]
+   recvttl 4 bytes [0]
+   recvttl = 1 done
+   recvttl 4 bytes [1]
+   recvttl = 2 done
+   recvttl 4 bytes [1]
+   recvttl = 0 done
+   recvttl 4 bytes [0]
+   recvpktinfo 4 bytes [0]
+   recvpktinfo = 1 done
+   recvpktinfo 4 bytes [1]
+   recvpktinfo = 2 done
+   recvpktinfo 4 bytes [1]
+   recvpktinfo = 0 done
+   recvpktinfo 4 bytes [0]
+   dontfrag 4 bytes [0]
+   dontfrag = 1 done
+   dontfrag 4 bytes [1]
+   dontfrag = 2 done
+   dontfrag 4 bytes [1]
+   dontfrag = 0 done
+   dontfrag 4 bytes [0]
+   bound if 4 bytes [0]
+   bound if = 1 done
+   bound if 4 bytes [1]
+   bound if = 2 done
+   bound if 4 bytes [2]
+   bound if = 0 done
+   bound if 4 bytes [0]
+   multicast if errno 102
+   multicast if = 1 errno 102
+   multicast if errno 102
+   multicast if = 2 errno 102
+   multicast if errno 102
+   multicast if = 0 errno 102
+   multicast if errno 102
+   multicast ifindex errno 102
+   multicast ifindex = 1 errno 102
+   multicast ifindex errno 102
+   multicast ifindex = 1 errno 102
+   multicast ifindex errno 102
+   multicast ifindex = 0 errno 102
+   multicast ifindex errno 102
+   multicast ttl errno 102
+   multicast ttl = 1 errno 102
+   multicast ttl errno 102
+   multicast ttl = 2 errno 102
+   multicast ttl errno 102
+   multicast ttl = 0 errno 102
+   multicast ttl errno 102
+   multicast loop errno 102
+   multicast loop = 1 errno 102
+   multicast loop errno 102
+   multicast loop = 2 errno 102
+   multicast loop errno 102
+   multicast loop = 0 errno 102
+   multicast loop errno 102
+   hdrincl errno 42
+   hdrincl = 1 errno 42
+   hdrincl errno 42
+   hdrincl = 2 errno 42
+   hdrincl errno 42
+   hdrincl = 0 errno 42
+   hdrincl errno 42
+   portrange 4 bytes [0]
+   portrange = 1 done
+   portrange 4 bytes [1]
+   portrange = 2 done
+   portrange 4 bytes [2]
+   portrange = 0 done
+   portrange 4 bytes [0]
+   nothing errno 42
+   nothing = 1 errno 42
+   nothing errno 42
+tcp 6 true
+   debug 4 bytes [0]
+   acceptconn errno 42
+   reuseaddr 4 bytes [0]
+   keepalive 4 bytes [0]
+   dontroute 4 bytes [0]
+   broadcast 4 bytes [0]
+   useloopback 4 bytes [0]
+   oobinline 4 bytes [0]
+   reuseport 4 bytes [0]
+   timestamp 4 bytes [0]
+   error 4 bytes [0]
+   type 4 bytes [1]
+   nread 4 bytes [0]
+   nosigpipe 4 bytes [0]
+   sndlowat 4 bytes [2048]
+   rcvlowat 4 bytes [1]
+   linger 8 bytes [0, 0]
+   linger sec 8 bytes [0, 0]
+   sndtimeo 16 bytes [0, 0, 0, 0]
+   rcvtimeo 16 bytes [0, 0, 0, 0]
+   nwrite 4 bytes [0]
+   reuseaddr = 1 done
+   reuseaddr 4 bytes [4]
+   reuseaddr = 0 done
+   reuseaddr 4 bytes [0]
+   keepalive = 1 done
+   keepalive 4 bytes [8]
+   keepalive = 0 done
+   keepalive 4 bytes [0]
+   broadcast = 1 done
+   broadcast 4 bytes [32]
+   broadcast = 0 done
+   broadcast 4 bytes [0]
+   reuseport = 1 done
+   reuseport 4 bytes [512]
+   reuseport = 0 done
+   reuseport 4 bytes [0]
+   timestamp = 1 done
+   timestamp 4 bytes [1024]
+   timestamp = 0 done
+   timestamp 4 bytes [0]
+   oobinline = 1 done
+   oobinline 4 bytes [256]
+   oobinline = 0 done
+   oobinline 4 bytes [0]
+   nosigpipe = 1 done
+   nosigpipe 4 bytes [1]
+   nosigpipe = 0 done
+   nosigpipe 4 bytes [0]
+   dontroute = 1 done
+   dontroute 4 bytes [16]
+   dontroute = 0 done
+   dontroute 4 bytes [0]
+   sndbuf = 20000 done
+   sndbuf 4 bytes [20000]
+   sndbuf = 7777 done
+   sndbuf 4 bytes [7777]
+   rcvbuf = 20000 done
+   rcvbuf 4 bytes [20000]
+   rcvbuf = 7777 done
+   rcvbuf 4 bytes [7777]
+   rcvlowat = 20000 done
+   rcvlowat 4 bytes [7777]
+   rcvlowat = 7777 done
+   rcvlowat 4 bytes [7777]
+   sndlowat = 20000 done
+   sndlowat 4 bytes [7777]
+   sndlowat = 7777 done
+   sndlowat 4 bytes [7777]
+   linger 0
+   linger 8 bytes [1, 300]
+   linger sec 8 bytes [1, 3]
+   linger sec 0
+   linger 8 bytes [1, 200]
+   linger sec 8 bytes [1, 2]
+   nodelay 4 bytes [0]
+   nodelay = 1 done
+   nodelay 4 bytes [4]
+   nodelay = 10 done
+   nodelay 4 bytes [4]
+   nodelay = 0 done
+   nodelay 4 bytes [0]
+   nopush 4 bytes [0]
+   nopush = 1 done
+   nopush 4 bytes [4096]
+   nopush = 10 done
+   nopush 4 bytes [4096]
+   nopush = 0 done
+   nopush 4 bytes [0]
+   noopt 4 bytes [0]
+   noopt = 1 done
+   noopt 4 bytes [8]
+   noopt = 10 done
+   noopt 4 bytes [8]
+   noopt = 0 done
+   noopt 4 bytes [0]
+   keepalive 4 bytes [7200]
+   keepalive = 1 done
+   keepalive 4 bytes [1]
+   keepalive = 10 done
+   keepalive 4 bytes [10]
+   keepalive = 0 done
+   keepalive 4 bytes [7200]
+   keepintvl 4 bytes [75]
+   keepintvl = 1 done
+   keepintvl 4 bytes [1]
+   keepintvl = 10 done
+   keepintvl 4 bytes [10]
+   keepintvl = 0 done
+   keepintvl 4 bytes [75]
+   keepcnt 4 bytes [8]
+   keepcnt = 1 done
+   keepcnt 4 bytes [1]
+   keepcnt = 10 done
+   keepcnt 4 bytes [10]
+   keepcnt = 0 done
+   keepcnt 4 bytes [8]
+   connectiontimeout 4 bytes [0]
+   connectiontimeout = 1 done
+   connectiontimeout 4 bytes [1]
+   connectiontimeout = 10 done
+   connectiontimeout 4 bytes [10]
+   connectiontimeout = 0 done
+   connectiontimeout 4 bytes [0]
+   fastopen errno 45
+   fastopen = 1 errno 22
+   fastopen errno 45
+   fastopen = 10 errno 22
+   fastopen errno 45
+   fastopen = 0 errno 22
+   fastopen errno 45
+   notsent 4 bytes [0]
+   notsent = 1 done
+   notsent 4 bytes [1]
+   notsent = 10 done
+   notsent 4 bytes [10]
+   notsent = 0 done
+   notsent 4 bytes [0]
+   conndrop 4 bytes [0]
+   conndrop = 1 done
+   conndrop 4 bytes [1]
+   conndrop = 10 done
+   conndrop 4 bytes [10]
+   conndrop = 0 done
+   conndrop 4 bytes [0]
+   findrop 4 bytes [0]
+   findrop = 1 done
+   findrop 4 bytes [1]
+   findrop = 10 done
+   findrop 4 bytes [1]
+   findrop = 0 done
+   findrop 4 bytes [0]
+   maxseg 4 bytes [1024]
+   v6only 4 bytes [0]
+   v6only = 1 done
+   v6only 4 bytes [1]
+   v6only = 2 done
+   v6only 4 bytes [1]
+   v6only = 0 done
+   v6only 4 bytes [0]
+   hops 4 bytes [-1]
+   hops = 1 done
+   hops 4 bytes [1]
+   hops = 2 done
+   hops 4 bytes [2]
+   hops = 0 done
+   hops 4 bytes [0]
+   multicast if errno 102
+   multicast if = 1 errno 102
+   multicast if errno 102
+   multicast if = 2 errno 102
+   multicast if errno 102
+   multicast if = 0 errno 102
+   multicast if errno 102
+   multicast hops errno 102
+   multicast hops = 1 errno 102
+   multicast hops errno 102
+   multicast hops = 2 errno 102
+   multicast hops errno 102
+   multicast hops = 0 errno 102
+   multicast hops errno 102
+   multicast loop errno 102
+   multicast loop = 1 errno 102
+   multicast loop errno 102
+   multicast loop = 2 errno 102
+   multicast loop errno 102
+   multicast loop = 0 errno 102
+   multicast loop errno 102
+   recvtclass 4 bytes [0]
+   recvtclass = 1 done
+   recvtclass 4 bytes [1]
+   recvtclass = 2 done
+   recvtclass 4 bytes [1]
+   recvtclass = 0 done
+   recvtclass 4 bytes [0]
+   tclass 4 bytes [0]
+   tclass = 1 done
+   tclass 4 bytes [1]
+   tclass = 2 done
+   tclass 4 bytes [2]
+   tclass = 0 done
+   tclass 4 bytes [0]
+   bound if 4 bytes [0]
+   bound if = 1 done
+   bound if 4 bytes [1]
+   bound if = 2 done
+   bound if 4 bytes [2]
+   bound if = 0 done
+   bound if 4 bytes [0]
+   recvpktinfo 4 bytes [0]
+   recvpktinfo = 1 done
+   recvpktinfo 4 bytes [1]
+   recvpktinfo = 2 done
+   recvpktinfo 4 bytes [1]
+   recvpktinfo = 0 done
+   recvpktinfo 4 bytes [0]
+   dontfrag 4 bytes [0]
+   dontfrag = 1 done
+   dontfrag 4 bytes [0]
+   dontfrag = 2 done
+   dontfrag 4 bytes [0]
+   dontfrag = 0 done
+   dontfrag 4 bytes [0]
+   recvhoplimit 4 bytes [0]
+   recvhoplimit = 1 done
+   recvhoplimit 4 bytes [1]
+   recvhoplimit = 2 done
+   recvhoplimit 4 bytes [1]
+   recvhoplimit = 0 done
+   recvhoplimit 4 bytes [0]
+   nothing errno 42
+   nothing = 1 errno 22
+   nothing errno 22
+udp true
+   debug 4 bytes [0]
+   acceptconn errno 42
+   reuseaddr 4 bytes [0]
+   keepalive 4 bytes [0]
+   dontroute 4 bytes [0]
+   broadcast 4 bytes [0]
+   useloopback 4 bytes [0]
+   oobinline 4 bytes [0]
+   reuseport 4 bytes [0]
+   timestamp 4 bytes [0]
+   error 4 bytes [0]
+   type 4 bytes [2]
+   nread 4 bytes [0]
+   nosigpipe 4 bytes [0]
+   sndlowat 4 bytes [2048]
+   rcvlowat 4 bytes [1]
+   linger 8 bytes [0, 0]
+   linger sec 8 bytes [0, 0]
+   sndtimeo 16 bytes [0, 0, 0, 0]
+   rcvtimeo 16 bytes [0, 0, 0, 0]
+   nwrite 4 bytes [0]
+   reuseaddr = 1 done
+   reuseaddr 4 bytes [4]
+   reuseaddr = 0 done
+   reuseaddr 4 bytes [0]
+   keepalive = 1 done
+   keepalive 4 bytes [8]
+   keepalive = 0 done
+   keepalive 4 bytes [0]
+   broadcast = 1 done
+   broadcast 4 bytes [32]
+   broadcast = 0 done
+   broadcast 4 bytes [0]
+   reuseport = 1 done
+   reuseport 4 bytes [512]
+   reuseport = 0 done
+   reuseport 4 bytes [0]
+   timestamp = 1 done
+   timestamp 4 bytes [1024]
+   timestamp = 0 done
+   timestamp 4 bytes [0]
+   oobinline = 1 done
+   oobinline 4 bytes [256]
+   oobinline = 0 done
+   oobinline 4 bytes [0]
+   nosigpipe = 1 done
+   nosigpipe 4 bytes [1]
+   nosigpipe = 0 done
+   nosigpipe 4 bytes [0]
+   dontroute = 1 done
+   dontroute 4 bytes [16]
+   dontroute = 0 done
+   dontroute 4 bytes [0]
+   sndbuf = 20000 done
+   sndbuf 4 bytes [20000]
+   sndbuf = 7777 done
+   sndbuf 4 bytes [7777]
+   rcvbuf = 20000 done
+   rcvbuf 4 bytes [20000]
+   rcvbuf = 7777 done
+   rcvbuf 4 bytes [7777]
+   rcvlowat = 20000 done
+   rcvlowat 4 bytes [7777]
+   rcvlowat = 7777 done
+   rcvlowat 4 bytes [7777]
+   sndlowat = 20000 done
+   sndlowat 4 bytes [7777]
+   sndlowat = 7777 done
+   sndlowat 4 bytes [7777]
+   linger 0
+   linger 8 bytes [1, 300]
+   linger sec 8 bytes [1, 3]
+   linger sec 0
+   linger 8 bytes [1, 200]
+   linger sec 8 bytes [1, 2]
+   nodelay errno 22
+   nodelay = 1 errno 22
+   nodelay errno 22
+   nodelay = 10 errno 22
+   nodelay errno 22
+   nodelay = 0 errno 22
+   nodelay errno 22
+   nopush errno 22
+   nopush = 1 errno 22
+   nopush errno 22
+   nopush = 10 errno 22
+   nopush errno 22
+   nopush = 0 errno 22
+   nopush errno 22
+   noopt errno 22
+   noopt = 1 errno 22
+   noopt errno 22
+   noopt = 10 errno 22
+   noopt errno 22
+   noopt = 0 errno 22
+   noopt errno 22
+   keepalive errno 22
+   keepalive = 1 errno 22
+   keepalive errno 22
+   keepalive = 10 errno 22
+   keepalive errno 22
+   keepalive = 0 errno 22
+   keepalive errno 22
+   keepintvl errno 22
+   keepintvl = 1 errno 22
+   keepintvl errno 22
+   keepintvl = 10 errno 22
+   keepintvl errno 22
+   keepintvl = 0 errno 22
+   keepintvl errno 22
+   keepcnt errno 22
+   keepcnt = 1 errno 22
+   keepcnt errno 22
+   keepcnt = 10 errno 22
+   keepcnt errno 22
+   keepcnt = 0 errno 22
+   keepcnt errno 22
+   connectiontimeout errno 22
+   connectiontimeout = 1 errno 22
+   connectiontimeout errno 22
+   connectiontimeout = 10 errno 22
+   connectiontimeout errno 22
+   connectiontimeout = 0 errno 22
+   connectiontimeout errno 22
+   fastopen errno 22
+   fastopen = 1 errno 22
+   fastopen errno 22
+   fastopen = 10 errno 22
+   fastopen errno 22
+   fastopen = 0 errno 22
+   fastopen errno 22
+   notsent errno 22
+   notsent = 1 errno 22
+   notsent errno 22
+   notsent = 10 errno 22
+   notsent errno 22
+   notsent = 0 errno 22
+   notsent errno 22
+   conndrop errno 22
+   conndrop = 1 errno 22
+   conndrop errno 22
+   conndrop = 10 errno 22
+   conndrop errno 22
+   conndrop = 0 errno 22
+   conndrop errno 22
+   findrop errno 22
+   findrop = 1 errno 22
+   findrop errno 22
+   findrop = 10 errno 22
+   findrop errno 22
+   findrop = 0 errno 22
+   findrop errno 22
+   maxseg errno 22
+   tos 4 bytes [0]
+   tos = 1 done
+   tos 4 bytes [1]
+   tos = 2 done
+   tos 4 bytes [2]
+   tos = 0 done
+   tos 4 bytes [0]
+   ttl 4 bytes [64]
+   ttl = 1 done
+   ttl 4 bytes [1]
+   ttl = 2 done
+   ttl 4 bytes [2]
+   ttl = 0 done
+   ttl 4 bytes [0]
+   recvtos 4 bytes [0]
+   recvtos = 1 done
+   recvtos 4 bytes [1]
+   recvtos = 2 done
+   recvtos 4 bytes [1]
+   recvtos = 0 done
+   recvtos 4 bytes [0]
+   recvttl 4 bytes [0]
+   recvttl = 1 done
+   recvttl 4 bytes [1]
+   recvttl = 2 done
+   recvttl 4 bytes [1]
+   recvttl = 0 done
+   recvttl 4 bytes [0]
+   recvpktinfo 4 bytes [0]
+   recvpktinfo = 1 done
+   recvpktinfo 4 bytes [1]
+   recvpktinfo = 2 done
+   recvpktinfo 4 bytes [1]
+   recvpktinfo = 0 done
+   recvpktinfo 4 bytes [0]
+   dontfrag 4 bytes [0]
+   dontfrag = 1 done
+   dontfrag 4 bytes [1]
+   dontfrag = 2 done
+   dontfrag 4 bytes [1]
+   dontfrag = 0 done
+   dontfrag 4 bytes [0]
+   bound if 4 bytes [0]
+   bound if = 1 done
+   bound if 4 bytes [1]
+   bound if = 2 done
+   bound if 4 bytes [2]
+   bound if = 0 done
+   bound if 4 bytes [0]
+   multicast if 4 bytes [0]
+   multicast if = 1 errno 49
+   multicast if 4 bytes [0]
+   multicast if = 2 errno 49
+   multicast if 4 bytes [0]
+   multicast if = 0 done
+   multicast if 4 bytes [0]
+   multicast ifindex 4 bytes [0]
+   multicast ifindex = 1 done
+   multicast ifindex 4 bytes [1]
+   multicast ifindex = 1 done
+   multicast ifindex 4 bytes [1]
+   multicast ifindex = 0 done
+   multicast ifindex 4 bytes [0]
+   multicast ttl 4 bytes [1]
+   multicast ttl = 1 done
+   multicast ttl 4 bytes [1]
+   multicast ttl = 2 done
+   multicast ttl 4 bytes [2]
+   multicast ttl = 0 done
+   multicast ttl 4 bytes [0]
+   multicast loop 4 bytes [1]
+   multicast loop = 1 done
+   multicast loop 4 bytes [1]
+   multicast loop = 2 done
+   multicast loop 4 bytes [1]
+   multicast loop = 0 done
+   multicast loop 4 bytes [0]
+   hdrincl errno 42
+   hdrincl = 1 errno 42
+   hdrincl errno 42
+   hdrincl = 2 errno 42
+   hdrincl errno 42
+   hdrincl = 0 errno 42
+   hdrincl errno 42
+   portrange 4 bytes [0]
+   portrange = 1 done
+   portrange 4 bytes [1]
+   portrange = 2 done
+   portrange 4 bytes [2]
+   portrange = 0 done
+   portrange 4 bytes [0]
+   nothing errno 42
+   nothing = 1 errno 42
+   nothing errno 42
+udp 6 true
+   debug 4 bytes [0]
+   acceptconn errno 42
+   reuseaddr 4 bytes [0]
+   keepalive 4 bytes [0]
+   dontroute 4 bytes [0]
+   broadcast 4 bytes [0]
+   useloopback 4 bytes [0]
+   oobinline 4 bytes [0]
+   reuseport 4 bytes [0]
+   timestamp 4 bytes [0]
+   error 4 bytes [0]
+   type 4 bytes [2]
+   nread 4 bytes [0]
+   nosigpipe 4 bytes [0]
+   sndlowat 4 bytes [2048]
+   rcvlowat 4 bytes [1]
+   linger 8 bytes [0, 0]
+   linger sec 8 bytes [0, 0]
+   sndtimeo 16 bytes [0, 0, 0, 0]
+   rcvtimeo 16 bytes [0, 0, 0, 0]
+   nwrite 4 bytes [0]
+   reuseaddr = 1 done
+   reuseaddr 4 bytes [4]
+   reuseaddr = 0 done
+   reuseaddr 4 bytes [0]
+   keepalive = 1 done
+   keepalive 4 bytes [8]
+   keepalive = 0 done
+   keepalive 4 bytes [0]
+   broadcast = 1 done
+   broadcast 4 bytes [32]
+   broadcast = 0 done
+   broadcast 4 bytes [0]
+   reuseport = 1 done
+   reuseport 4 bytes [512]
+   reuseport = 0 done
+   reuseport 4 bytes [0]
+   timestamp = 1 done
+   timestamp 4 bytes [1024]
+   timestamp = 0 done
+   timestamp 4 bytes [0]
+   oobinline = 1 done
+   oobinline 4 bytes [256]
+   oobinline = 0 done
+   oobinline 4 bytes [0]
+   nosigpipe = 1 done
+   nosigpipe 4 bytes [1]
+   nosigpipe = 0 done
+   nosigpipe 4 bytes [0]
+   dontroute = 1 done
+   dontroute 4 bytes [16]
+   dontroute = 0 done
+   dontroute 4 bytes [0]
+   sndbuf = 20000 done
+   sndbuf 4 bytes [20000]
+   sndbuf = 7777 done
+   sndbuf 4 bytes [7777]
+   rcvbuf = 20000 done
+   rcvbuf 4 bytes [20000]
+   rcvbuf = 7777 done
+   rcvbuf 4 bytes [7777]
+   rcvlowat = 20000 done
+   rcvlowat 4 bytes [7777]
+   rcvlowat = 7777 done
+   rcvlowat 4 bytes [7777]
+   sndlowat = 20000 done
+   sndlowat 4 bytes [7777]
+   sndlowat = 7777 done
+   sndlowat 4 bytes [7777]
+   linger 0
+   linger 8 bytes [1, 300]
+   linger sec 8 bytes [1, 3]
+   linger sec 0
+   linger 8 bytes [1, 200]
+   linger sec 8 bytes [1, 2]
+   nodelay errno 22
+   nodelay = 1 errno 22
+   nodelay errno 22
+   nodelay = 10 errno 22
+   nodelay errno 22
+   nodelay = 0 errno 22
+   nodelay errno 22
+   nopush errno 22
+   nopush = 1 errno 22
+   nopush errno 22
+   nopush = 10 errno 22
+   nopush errno 22
+   nopush = 0 errno 22
+   nopush errno 22
+   noopt errno 22
+   noopt = 1 errno 22
+   noopt errno 22
+   noopt = 10 errno 22
+   noopt errno 22
+   noopt = 0 errno 22
+   noopt errno 22
+   keepalive errno 22
+   keepalive = 1 errno 22
+   keepalive errno 22
+   keepalive = 10 errno 22
+   keepalive errno 22
+   keepalive = 0 errno 22
+   keepalive errno 22
+   keepintvl errno 22
+   keepintvl = 1 errno 22
+   keepintvl errno 22
+   keepintvl = 10 errno 22
+   keepintvl errno 22
+   keepintvl = 0 errno 22
+   keepintvl errno 22
+   keepcnt errno 22
+   keepcnt = 1 errno 22
+   keepcnt errno 22
+   keepcnt = 10 errno 22
+   keepcnt errno 22
+   keepcnt = 0 errno 22
+   keepcnt errno 22
+   connectiontimeout errno 22
+   connectiontimeout = 1 errno 22
+   connectiontimeout errno 22
+   connectiontimeout = 10 errno 22
+   connectiontimeout errno 22
+   connectiontimeout = 0 errno 22
+   connectiontimeout errno 22
+   fastopen errno 22
+   fastopen = 1 errno 22
+   fastopen errno 22
+   fastopen = 10 errno 22
+   fastopen errno 22
+   fastopen = 0 errno 22
+   fastopen errno 22
+   notsent errno 22
+   notsent = 1 errno 22
+   notsent errno 22
+   notsent = 10 errno 22
+   notsent errno 22
+   notsent = 0 errno 22
+   notsent errno 22
+   conndrop errno 22
+   conndrop = 1 errno 22
+   conndrop errno 22
+   conndrop = 10 errno 22
+   conndrop errno 22
+   conndrop = 0 errno 22
+   conndrop errno 22
+   findrop errno 22
+   findrop = 1 errno 22
+   findrop errno 22
+   findrop = 10 errno 22
+   findrop errno 22
+   findrop = 0 errno 22
+   findrop errno 22
+   maxseg errno 22
+   v6only 4 bytes [0]
+   v6only = 1 done
+   v6only 4 bytes [1]
+   v6only = 2 done
+   v6only 4 bytes [1]
+   v6only = 0 done
+   v6only 4 bytes [0]
+   hops 4 bytes [-1]
+   hops = 1 done
+   hops 4 bytes [1]
+   hops = 2 done
+   hops 4 bytes [2]
+   hops = 0 done
+   hops 4 bytes [0]
+   multicast if 4 bytes [0]
+   multicast if = 1 done
+   multicast if 4 bytes [1]
+   multicast if = 2 done
+   multicast if 4 bytes [2]
+   multicast if = 0 errno 22
+   multicast if 4 bytes [2]
+   multicast hops 4 bytes [1]
+   multicast hops = 1 done
+   multicast hops 4 bytes [1]
+   multicast hops = 2 done
+   multicast hops 4 bytes [2]
+   multicast hops = 0 done
+   multicast hops 4 bytes [0]
+   multicast loop 4 bytes [1]
+   multicast loop = 1 done
+   multicast loop 4 bytes [1]
+   multicast loop = 2 errno 22
+   multicast loop 4 bytes [1]
+   multicast loop = 0 done
+   multicast loop 4 bytes [0]
+   recvtclass 4 bytes [0]
+   recvtclass = 1 done
+   recvtclass 4 bytes [1]
+   recvtclass = 2 done
+   recvtclass 4 bytes [1]
+   recvtclass = 0 done
+   recvtclass 4 bytes [0]
+   tclass 4 bytes [0]
+   tclass = 1 done
+   tclass 4 bytes [1]
+   tclass = 2 done
+   tclass 4 bytes [2]
+   tclass = 0 done
+   tclass 4 bytes [0]
+   bound if 4 bytes [0]
+   bound if = 1 done
+   bound if 4 bytes [1]
+   bound if = 2 done
+   bound if 4 bytes [2]
+   bound if = 0 done
+   bound if 4 bytes [0]
+   recvpktinfo 4 bytes [0]
+   recvpktinfo = 1 done
+   recvpktinfo 4 bytes [1]
+   recvpktinfo = 2 done
+   recvpktinfo 4 bytes [1]
+   recvpktinfo = 0 done
+   recvpktinfo 4 bytes [0]
+   dontfrag 4 bytes [0]
+   dontfrag = 1 done
+   dontfrag 4 bytes [1]
+   dontfrag = 2 done
+   dontfrag 4 bytes [1]
+   dontfrag = 0 done
+   dontfrag 4 bytes [0]
+   recvhoplimit 4 bytes [0]
+   recvhoplimit = 1 done
+   recvhoplimit 4 bytes [1]
+   recvhoplimit = 2 done
+   recvhoplimit 4 bytes [1]
+   recvhoplimit = 0 done
+   recvhoplimit 4 bytes [0]
+   nothing errno 42
+   nothing = 1 errno 22
+   nothing errno 22
+unix true
+   debug 4 bytes [0]
+   acceptconn errno 42
+   reuseaddr 4 bytes [0]
+   keepalive 4 bytes [0]
+   dontroute 4 bytes [0]
+   broadcast 4 bytes [0]
+   useloopback 4 bytes [0]
+   oobinline 4 bytes [0]
+   reuseport 4 bytes [0]
+   timestamp 4 bytes [0]
+   error 4 bytes [0]
+   type 4 bytes [1]
+   nread 4 bytes [0]
+   nosigpipe 4 bytes [0]
+   sndlowat 4 bytes [2048]
+   rcvlowat 4 bytes [1]
+   linger 8 bytes [0, 0]
+   linger sec 8 bytes [0, 0]
+   sndtimeo 16 bytes [0, 0, 0, 0]
+   rcvtimeo 16 bytes [0, 0, 0, 0]
+   nwrite 4 bytes [0]
+   reuseaddr = 1 done
+   reuseaddr 4 bytes [4]
+   reuseaddr = 0 done
+   reuseaddr 4 bytes [0]
+   keepalive = 1 done
+   keepalive 4 bytes [8]
+   keepalive = 0 done
+   keepalive 4 bytes [0]
+   broadcast = 1 done
+   broadcast 4 bytes [32]
+   broadcast = 0 done
+   broadcast 4 bytes [0]
+   reuseport = 1 done
+   reuseport 4 bytes [512]
+   reuseport = 0 done
+   reuseport 4 bytes [0]
+   timestamp = 1 done
+   timestamp 4 bytes [1024]
+   timestamp = 0 done
+   timestamp 4 bytes [0]
+   oobinline = 1 done
+   oobinline 4 bytes [256]
+   oobinline = 0 done
+   oobinline 4 bytes [0]
+   nosigpipe = 1 done
+   nosigpipe 4 bytes [1]
+   nosigpipe = 0 done
+   nosigpipe 4 bytes [0]
+   dontroute = 1 done
+   dontroute 4 bytes [16]
+   dontroute = 0 done
+   dontroute 4 bytes [0]
+   sndbuf = 20000 done
+   sndbuf 4 bytes [20000]
+   sndbuf = 7777 done
+   sndbuf 4 bytes [7777]
+   rcvbuf = 20000 done
+   rcvbuf 4 bytes [20000]
+   rcvbuf = 7777 done
+   rcvbuf 4 bytes [7777]
+   rcvlowat = 20000 done
+   rcvlowat 4 bytes [7777]
+   rcvlowat = 7777 done
+   rcvlowat 4 bytes [7777]
+   sndlowat = 20000 done
+   sndlowat 4 bytes [7777]
+   sndlowat = 7777 done
+   sndlowat 4 bytes [7777]
+   linger 0
+   linger 8 bytes [1, 300]
+   linger sec 8 bytes [1, 3]
+   linger sec 0
+   linger 8 bytes [1, 200]
+   linger sec 8 bytes [1, 2]
+   nothing errno 42
+   nothing = 1 errno 102
+   nothing errno 102
+join 0 again -1 48
+leave 0 again -1 49
+through 0
+   multicast if 4 bytes [16777343]
+join 0 again -1 48
+leave 0 again -1 49
+no group -1 22
+vsock false 19
+exit 0

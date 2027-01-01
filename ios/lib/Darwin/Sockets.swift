@@ -99,26 +99,58 @@ public let EAI_AGAIN: Int32 = 2, EAI_BADFLAGS: Int32 = 3, EAI_FAIL: Int32 = 4, E
 
 // MARK: How the program sees a file
 
-private struct Manner { var blocks = true, sends: UInt64 = 0, receives: UInt64 = 0, connecting = false }
+struct Manner {
+    var blocks = true, sends: UInt64 = 0, receives: UInt64 = 0
+    /// Of a socket, with Apple's numbers; 0 of a pipe
+    var family: Int32 = 0, type: Int32 = 0
+    /// A stream that neither calls nor is called
+    var isIdle = false, isListening = false
+    /// What went wrong with it, as errno has it, when a queue of events has said so: for the next that reads, writes or asks
+    var problem: Int32 = 0
+    /// What options were set to, by level and name
+    var said: [UInt64: Int32] = [:]
+    var isDatagram: Bool { return type == SOCK_DGRAM }
+}
 /// The files that never block, though the program may think so
-private var manners: [Int32: Manner] = [:]
+var manners: [Int32: Manner] = [:]
+private var tries = 0
 
 /// Goes on until the call has been done, or can't be: -35 is that it would have to wait.
-private func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> Int {
+func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> Int {
     guard let manner = manners[file] else {
         // A file of somebody else's, that would hold up everybody, unless it is one that nobody is to wait for
-        if _look([(file, events)])[0] == 0, !dont, _native_call(72, Int(file), Int(F_GETFL)) & Int(O_NONBLOCK) == 0 { _ = _waitFile(file, events) }
+        if _look([(file, events)])[0] == 0, !dont, _native_call(72, Int(file), 3) & 0o4000 == 0 { _ = _waitFile(file, events) }
         return done(call())
     }
+    if events == 4, manner.problem != 0 { return done(-Int(theProblem(file))) }
     let time = events == 4 ? manner.sends : manner.receives, until = time == 0 ? UInt64.max : _now(0) &+ time
     while true {
         let r = call()
-        if r != -35 || dont || !manner.blocks { return done(r) }
+        if r <= 0, r == 0 || r == -35, let e = manners[file]?.problem, e != 0 { return done(-Int(theProblem(file))) }
+        if r != -35 { return done(r) }
+        if dont || !manner.blocks {
+            // Who asks again and again, and never waits, lets others go on now and then.
+            tries += 1
+            if tries % 32 == 0 { _yieldStack() }
+            return done(r)
+        }
         if _waitFile(file, events, until: until) == 0 { return done(-35) }
         if manners[file] == nil { return done(-9) }
     }
 }
-private func linux(_ a: UnsafePointer<sockaddr>, _ size: socklen_t) -> _Address {
+/// What went wrong, which is told once
+func theProblem(_ s: Int32) -> Int32 {
+    guard let e = manners[s]?.problem, e != 0 else { return _problem(s) }
+    manners[s]!.problem = 0
+    return e
+}
+/// The same, and it stays to be told.
+func problem(_ s: Int32) -> Int32 {
+    guard let m = manners[s], m.family != 0 else { return 0 }
+    if m.problem == 0 { manners[s]!.problem = _problem(s) }
+    return manners[s]!.problem
+}
+func linux(_ a: UnsafeRawPointer, _ size: socklen_t) -> _Address {
     let raw = UnsafeRawBufferPointer(start: a, count: Int(size))
     var all = Array(raw), family = raw.count > 1 ? raw[1] : 0
     if family == 30 { family = 10 }
@@ -127,7 +159,7 @@ private func linux(_ a: UnsafePointer<sockaddr>, _ size: socklen_t) -> _Address 
     if family == 1, let end = all[2...].firstIndex(of: 0) { all = Array(all[...end]) }
     return _Address(raw: all)
 }
-private func give(_ a: _Address, _ to: UnsafeMutablePointer<sockaddr>?, _ size: UnsafeMutablePointer<socklen_t>?) {
+func give(_ a: _Address, _ to: UnsafeMutableRawPointer?, _ size: UnsafeMutablePointer<socklen_t>?) {
     guard let to, let size else { return }
     var all = a.raw
     if all.count > 1 { (all[0], all[1]) = (UInt8(min(255, all.count)), a.isV6 ? 30 : UInt8(a.family)) }
@@ -137,13 +169,14 @@ private func give(_ a: _Address, _ to: UnsafeMutablePointer<sockaddr>?, _ size: 
 private func family(_ f: Int32) -> Int { return f == 30 ? 10 : Int(f) }
 
 public func socket(_ domain: Int32, _ type: Int32, _ protocol: Int32) -> Int32 {
+    if domain == AF_VSOCK { return done(-ENODEV) }
     let s = done(_socket(family(domain), Int(type), Int(`protocol`)))
-    if s >= 0 { manners[s] = Manner() }
+    if s >= 0 { manners[s] = Manner(family: domain, type: type, isIdle: type == SOCK_STREAM) }
     return s
 }
 public func socketpair(_ domain: Int32, _ type: Int32, _ protocol: Int32, _ two: UnsafeMutablePointer<Int32>!) -> Int32 {
     guard let (a, b) = _socketPair(family(domain), Int(type)) else { return done(Int32(-102)) }
-    (two[0], two[1], manners[a], manners[b]) = (a, b, Manner(), Manner())
+    (two[0], two[1], manners[a], manners[b]) = (a, b, Manner(family: domain, type: type), Manner(family: domain, type: type))
     return 0
 }
 public func pipe(_ two: UnsafeMutablePointer<Int32>!) -> Int32 {
@@ -153,21 +186,32 @@ public func pipe(_ two: UnsafeMutablePointer<Int32>!) -> Int32 {
     return 0
 }
 public func bind(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int32 { return done(_bind(s, linux(address, size))) }
-public func listen(_ s: Int32, _ most: Int32) -> Int32 { return done(_listen(s, most)) }
+public func listen(_ s: Int32, _ most: Int32) -> Int32 {
+    let r = done(_listen(s, most))
+    if r == 0 { manners[s]?.isListening = true; awake(s) }
+    return r
+}
 public func accept(_ s: Int32, _ from: UnsafeMutablePointer<sockaddr>!, _ size: UnsafeMutablePointer<socklen_t>!) -> Int32 {
     var who: _Address?
     let r = Int32(done(s, 1, false) { let (r, a) = _accept(s); who = a; return Int(r) })
-    if r >= 0 { manners[r] = Manner(); if let who { give(who, from, size) } }
+    guard r >= 0 else { return r }
+    // It is as the one that took it in, but for waiting a time.
+    var new = manners[s] ?? Manner()
+    (new.isListening, new.sends, new.receives) = (false, 0, 0)
+    manners[r] = new
+    if let who { give(who, from, size) }
     return r
 }
 public func connect(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int32 {
     let r = _beginConnect(s, linux(address, size))
+    awake(s)
     guard r == -36 || r == -37, manners[s]?.blocks ?? true else { return done(r) }
-    _ = _waitFile(s, 4)
+    let most = manners[s]?.said[key(IPPROTO_TCP, TCP_CONNECTIONTIMEOUT)] ?? 0
+    if _waitFile(s, 4, until: most > 0 ? _now(0) + UInt64(most) * 1_000_000_000 : .max) == 0 { return done(-60) }
     return done(-_problem(s))
 }
 public func shutdown(_ s: Int32, _ how: Int32) -> Int32 { return done(_shutdown(s, how)) }
-private func flags(_ f: Int32) -> Int { return Int(f & 3) | (f & MSG_WAITALL != 0 ? 0x100 : 0) }
+func flags(_ f: Int32) -> Int { return Int(f & 7) | (f & MSG_WAITALL != 0 ? 0x100 : 0) | (f & MSG_EOR != 0 ? 0x80 : 0) }
 @discardableResult public func send(_ s: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ flags: Int32) -> Int { return sendto(s, from, count, flags, nil, 0) }
 @discardableResult public func sendto(_ s: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ how: Int32, _ to: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int {
     let address = to.map { linux($0, size) }
@@ -208,38 +252,9 @@ public func getpeername(_ s: Int32, _ to: UnsafeMutablePointer<sockaddr>!, _ siz
     return 0
 }
 
-/// Linux's level and name of an option; nil for one that it doesn't have.
-private func option(_ level: Int32, _ name: Int32) -> (Int, Int)? {
-    let all: [Int32: Int], own: Int
-    switch level {
-    case SOL_SOCKET: (own, all) = (1, [1: 1, 4: 2, 8: 9, 0x20: 6, 0x80: 13, 0x1080: 13, 0x200: 15, 0x1001: 7, 0x1002: 8, 0x1007: 4, 0x1008: 3])
-    case IPPROTO_TCP: (own, all) = (6, [1: 1, 0x10: 4, 0x101: 5, 0x102: 6])
-    case IPPROTO_IPV6: (own, all) = (41, [27: 26, 4: 16])
-    case IPPROTO_IP: (own, all) = (0, [4: 2, 9: 32, 10: 33, 11: 34, 12: 35, 13: 36])
-    default: return nil
-    }
-    return all[name].map { (own, $0) }
-}
-public func setsockopt(_ s: Int32, _ level: Int32, _ name: Int32, _ value: UnsafeRawPointer!, _ size: socklen_t) -> Int32 {
-    if level == SOL_SOCKET, name == SO_NOSIGPIPE { return 0 }
-    if level == SOL_SOCKET, name == SO_SNDTIMEO || name == SO_RCVTIMEO {
-        guard size >= 16, manners[s] != nil else { return done(Int32(-22)) }
-        let t = value.loadUnaligned(as: timeval.self), n = UInt64(max(0, t.tv_sec)) * 1_000_000_000 + UInt64(max(0, t.tv_usec)) * 1000
-        if name == SO_SNDTIMEO { manners[s]!.sends = n } else { manners[s]!.receives = n }
-        return 0
-    }
-    guard let (l, n) = option(level, name) else { return done(Int32(-42)) }
-    return done(_setOption(s, l, n, value, Int(size)))
-}
-public func getsockopt(_ s: Int32, _ level: Int32, _ name: Int32, _ value: UnsafeMutableRawPointer!, _ size: UnsafeMutablePointer<socklen_t>!) -> Int32 {
-    if level == SOL_SOCKET, name == SO_ERROR { value.storeBytes(of: _problem(s), as: Int32.self); size.pointee = 4; return 0 }
-    if level == SOL_SOCKET, name == SO_NREAD { value.storeBytes(of: Int32(max(0, _native_waiting(s))), as: Int32.self); size.pointee = 4; return 0 }
-    guard let (l, n) = option(level, name) else { return done(Int32(-42)) }
-    return done(_option(s, l, n, value, size))
-}
-
 @discardableResult public func close(_ file: Int32) -> Int32 {
     manners[file] = nil
+    forget(file)
     return done(_native_close(file))
 }
 @discardableResult public func read(_ file: Int32, _ into: UnsafeMutableRawPointer!, _ count: Int) -> Int { return done(file, 1, false) { _native_read(file, into, count) } }
@@ -253,25 +268,10 @@ public func getsockopt(_ s: Int32, _ level: Int32, _ name: Int32, _ value: Unsaf
         if gone >= count || n == 0 || !(manners[file]?.blocks ?? false) { return gone }
     }
 }
-@discardableResult public func fcntl(_ file: Int32, _ what: Int32) -> Int32 { return fcntl(file, what, 0) }
-@discardableResult public func fcntl(_ file: Int32, _ what: Int32, _ value: Int32) -> Int32 {
-    switch what {
-    case F_FULLFSYNC: return fsync(file)
-    // No process here gets a SIGPIPE.
-    case F_SETNOSIGPIPE: return 0
-    case F_SETFL where manners[file] != nil: manners[file]!.blocks = value & O_NONBLOCK == 0; return 0
-    default: break
-    }
-    let r = Int32(done(_native_call(72, Int(file), Int(what), Int(value))))
-    guard r >= 0, let manner = manners[file] else { return r }
-    if what == F_GETFL { return manner.blocks ? r & ~O_NONBLOCK : r }
-    if what == F_DUPFD || what == F_DUPFD_CLOEXEC { manners[r] = manner }
-    return r
-}
 public func dup(_ file: Int32) -> Int32 { return fcntl(file, F_DUPFD, 0) }
 @discardableResult public func dup2(_ from: Int32, _ to: Int32) -> Int32 {
     let r = Int32(done(_native_call(33, Int(from), Int(to))))
-    if r >= 0 { manners[r] = manners[from] }
+    if r >= 0, from != to { forget(r); manners[r] = manners[from] }
     return r
 }
 public func poll(_ files: UnsafeMutablePointer<pollfd>!, _ count: nfds_t, _ timeout: Int32) -> Int32 {
@@ -333,7 +333,6 @@ private func lasting(_ text: String) -> UnsafeMutablePointer<CChar> {
 }
 public func inet_ntoa(_ a: in_addr) -> UnsafeMutablePointer<CChar>! { return lasting(withUnsafeBytes(of: a.s_addr) { _Address(v4: Array($0)) }.text) }
 public func gethostname(_ to: UnsafeMutablePointer<CChar>!, _ room: Int) -> Int32 { return put(_hostName(), to, room) ? 0 : done(Int32(-63)) }
-public func if_nametoindex(_ name: String) -> UInt32 { return _wholeFile("/sys/class/net/\(name)/ifindex").flatMap { UInt32(String(decoding: $0.prefix { $0 != 10 }, as: UTF8.self)) } ?? 0 }
 public func gai_strerror(_ code: Int32) -> UnsafePointer<CChar>! {
     let all = ["Unknown error", "Address family for nodename not supported", "Temporary failure in name resolution", "Invalid value for ai_flags", "Non-recoverable failure in name resolution", "ai_family not supported", "Memory allocation failure", "No address associated with nodename", "nodename nor servname provided, or not known", "servname not supported for ai_socktype", "ai_socktype not supported", "System error", "Bad hints", "ai_protocol not supported", "argument buffer overflow"]
     return UnsafePointer(lasting(code > 0 && Int(code) < all.count ? all[Int(code)] : "Unknown error"))

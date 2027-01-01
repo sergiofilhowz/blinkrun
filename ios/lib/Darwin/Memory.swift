@@ -1,7 +1,19 @@
 // Memory and the texts that end in a zero.
 
+import Native
+
 public func malloc(_ size: Int) -> UnsafeMutableRawPointer! { return UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16) }
 public func calloc(_ count: Int, _ size: Int) -> UnsafeMutableRawPointer! { let p = malloc(count * size)!; return memset(p, 0, count * size) }
+/// The same block for as long as it holds that much
+public func realloc(_ p: UnsafeMutableRawPointer!, _ size: Int) -> UnsafeMutableRawPointer! {
+    guard let p else { return malloc(size) }
+    let had = malloc_size(p)
+    if size <= had { return p }
+    let to = malloc(size)!
+    memcpy(to, p, had)
+    free(p)
+    return to
+}
 public func free(_ p: UnsafeMutableRawPointer!) { if let p { p.deallocate() } }
 public func free<T>(_ p: UnsafeMutablePointer<T>!) { if let p { p.deallocate() } }
 @discardableResult public func memcpy(_ to: UnsafeMutableRawPointer!, _ from: UnsafeRawPointer!, _ count: Int) -> UnsafeMutableRawPointer! { if count > 0 { to.copyMemory(from: from, byteCount: count) }; return to }
@@ -92,3 +104,19 @@ public func arc4random() -> UInt32 { return UInt32.random(in: 0 ... .max) }
 public func arc4random_uniform(_ below: UInt32) -> UInt32 { return below < 2 ? 0 : UInt32.random(in: 0..<below) }
 public func arc4random_buf(_ at: UnsafeMutableRawPointer!, _ count: Int) { let p = at.assumingMemoryBound(to: UInt8.self); for i in 0..<count { p[i] = UInt8.random(in: 0...255) } }
 public func getentropy(_ at: UnsafeMutableRawPointer!, _ count: Int) -> Int32 { arc4random_buf(at, count); return 0 }
+
+// MARK: Memory of files
+
+public let MAP_FAILED: UnsafeMutableRawPointer! = UnsafeMutableRawPointer(bitPattern: -1)
+private func apple(_ r: Int) -> UnsafeMutableRawPointer! { if r < 0 && r > -4096 { _ = done(r); return MAP_FAILED }; return UnsafeMutableRawPointer(bitPattern: r) }
+public func mmap(_ at: UnsafeMutableRawPointer!, _ count: Int, _ may: Int32, _ how: Int32, _ file: Int32, _ from: off_t) -> UnsafeMutableRawPointer! {
+    guard how & (MAP_SHARED | MAP_PRIVATE) != 0 else { return apple(-Int(EINVAL)) }
+    return apple(_native_map(Int(bitPattern: at), count, Int(may & 7), Int(how & 0x13) | (how & MAP_ANON != 0 ? 0x20 : 0) | (how & MAP_NORESERVE != 0 ? 0x4000 : 0), how & MAP_ANON != 0 ? -1 : Int(file), Int(from)))
+}
+@discardableResult public func munmap(_ at: UnsafeMutableRawPointer!, _ count: Int) -> Int32 { return Int32(done(_native_call(11, Int(bitPattern: at), count))) }
+@discardableResult public func mprotect(_ at: UnsafeMutableRawPointer!, _ count: Int, _ may: Int32) -> Int32 { return Int32(done(_native_call(10, Int(bitPattern: at), count, Int(may & 7)))) }
+@discardableResult public func msync(_ at: UnsafeMutableRawPointer!, _ count: Int, _ how: Int32) -> Int32 { return Int32(done(_native_call(26, Int(bitPattern: at), count, Int(how & 3) | (how & MS_ASYNC == 0 ? 4 : 0)))) }
+/// What isn't needed stays as it was written, where Linux would empty it: so it is only told of what may go.
+@discardableResult public func madvise(_ at: UnsafeMutableRawPointer!, _ count: Int, _ what: Int32) -> Int32 { return what == MADV_DONTNEED ? 0 : Int32(done(_native_call(28, Int(bitPattern: at), count, what == MADV_FREE ? 8 : Int(what & 3)))) }
+/// An app shares no memory by a name.
+@discardableResult public func shm_unlink(_ name: UnsafePointer<CChar>!) -> Int32 { return done(-ENOENT) }

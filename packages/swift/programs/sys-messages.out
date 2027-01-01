@@ -1,0 +1,113 @@
+sizes 16 48 12 12 20 8 20 12 32 112 32 1048 56 72
+sends 13
+in pieces 13 name 16 flags 0 control 0
+   ["one", " two ", "three....."]
+sends 17
+cut 5 name 16 flags 16 control 0
+   ["too l"]
+sends 0
+nothing 0 name 16 flags 0 control 0
+   ["....."]
+sends 4
+looks 4 name 16 flags 2 control 0
+   ["look."]
+takes 4 name 16 flags 0 control 0
+   ["look."]
+is left errno 35 name 128 flags 0 control 200
+   ["....."]
+sends 10
+words 10 name 16 flags 0 control 56
+   along 13 ttl [64]
+   along 24 info 12 at 1 to [127, 0, 0, 1]
+   along 13 tos [40]
+   ["with words.........."]
+sends 3
+marked 3 name 16 flags 0 control 56
+   along 13 ttl [64]
+   along 24 info 12 at 1 to [127, 0, 0, 1]
+   along 13 tos [2]
+   ["ecn................."]
+sends 5
+no room 5 name 16 flags 0 control 16
+   along 13 ttl [64]
+   ["short..............."]
+room for 13 5 name 16 flags 32 control 13
+   along 13 ttl [64]
+   ["short..............."]
+room for 14 5 name 16 flags 32 control 14
+   along 13 ttl [64]
+   ["short..............."]
+room for 20 5 name 16 flags 32 control 20
+   along 13 ttl [64]
+   ["short..............."]
+room for 30 5 name 16 flags 32 control 30
+   along 13 ttl [64]
+   along 24 info 2 at 1 to []
+   ["short..............."]
+room for 52 5 name 16 flags 32 control 52
+   along 13 ttl [64]
+   along 24 info 12 at 1 to [127, 0, 0, 1]
+   along 13 tos []
+   ["short..............."]
+room for 53 5 name 16 flags 32 control 53
+   along 13 ttl [64]
+   along 24 info 12 at 1 to [127, 0, 0, 1]
+   along 13 tos [40]
+   ["short..............."]
+at once 7 name 16 flags 130 control 56
+   along 13 ttl [64]
+   along 24 info 12 at 1 to [127, 0, 0, 1]
+   along 13 tos [40]
+   ["at once............."]
+whole 7 name 16 flags 64 control 56
+   along 13 ttl [64]
+   along 24 info 12 at 1 to [127, 0, 0, 1]
+   along 13 tos [40]
+   ["at once............."]
+sends 4
+none 4 name 16 flags 0 control 0
+   ["none................"]
+sends 3
+sends 8
+six 8 name 28 flags 0 control 48
+   along 32 info [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0]
+   along 16 class [40, 0, 0, 0]
+   ["over six............"]
+sends 3
+marked 3 name 28 flags 0 control 48
+   along 32 info [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0]
+   along 16 class [1, 0, 0, 0]
+   ["ecn................."]
+gives 9
+a file 9 name 0 flags 0 control 16
+   along 16 65535 1 4
+   ["take this..........."]
+writes 10
+reads 10 and the end 0
+nobody yet errno 35 name 128 flags 0 control 200
+   ["....."]
+writev 15 -1 22
+readv 15 ["in t", "hree pieces........."]
+all of it 3000077
+came 3000077
+all 0  went 20
+   0123456789abcdefghij
+a part 0  went 6
+   56789a
+to the end 0  went 5
+   fghij
+beyond 0  went 0
+with words around 0  went 22
+   <0123456789abcdefghij>
+counted 0  went 13
+   <<<0123456>>>
+only words 0  went 6
+   <<<>>>
+before the start -1 errno 22 went 0
+no file -1 errno 9 went 0
+a pipe -1 errno 45 went 0
+to a file -1 errno 38 went 0
+to none -1 errno 9 went 0
+to datagrams -1 errno 22 went 0
+to nobody -1 errno 57 went 0
+exit 0
