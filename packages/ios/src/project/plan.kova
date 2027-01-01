@@ -65,6 +65,8 @@ pub struct Module {
     // What its catalogues have gets names of Swift, and the types of colours and pictures have them
     // too.
     names_assets: bool,
+    // Whether the keys of its catalogues of texts have names in Swift
+    names_strings: bool,
     extends_assets: bool,
 }
 
@@ -83,6 +85,7 @@ pub fn Module.of(name: String) Module {
         bundle: "",
         outside: false,
         names_assets: true,
+        names_strings: false,
         extends_assets: false,
     }
 }
