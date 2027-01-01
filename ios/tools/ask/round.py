@@ -574,9 +574,9 @@ def named(q):
 
 
 def turn(q):
-    """Who is named comes first, then who has waited longest since it was ready."""
+    """Who is named comes first, then who has a part of its answer, then who has waited longest since it was ready."""
     at, place = os.path.join(q.folder, "ready"), named(q)
-    return 1000 if place is None else place, os.path.getmtime(at) if os.path.exists(at) else 0, q.name
+    return 1000 if place is None else place, not os.path.exists(os.path.join(q.folder, ".answered")), os.path.getmtime(at) if os.path.exists(at) else 0, q.name
 
 
 TYPES = re.compile(r"typeText|typeKey|XCUIKeyboardKey|[bB]ecomeFirstResponder|FocusState|defaultFocus|searchFields|[tT]extFields|textViews|\.keyboards")
