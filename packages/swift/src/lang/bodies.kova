@@ -1,4 +1,5 @@
 import std::mem
+import swiftc::raw
 
 // Bodies: their statements in order, each expression solved by itself, and what is found of them
 // written down.
@@ -104,7 +105,7 @@ fn (w: mut Program)->solve_split(node: u32, literal: u32, to: u32, scope: u32) ?
     w.split = NO_SPLIT
     if out == null {
         w.log->keep_first(logged)
-        w.problems->keep_first(told)
+        w->forget(told, node)
     }
     return out
 }
@@ -169,11 +170,11 @@ fn (w: mut Program)->solve_apart(node: u32, to: u32, scope: u32) ?u32 {
     let logged: usize = w.log.len()
     let told: usize = w.problems.len()
     let out: u32 = w->solve_ways(node, to, scope)
-    if w.problems.len() == told {
+    if w->said_in(told, node) == w.problems.len() {
         return out
     }
     w.log->keep_first(logged)
-    w.problems->keep_first(told)
+    w->forget(told, node)
     return null
 }
 
@@ -246,7 +247,7 @@ pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
         return out
     }
     w.log->keep_first(logged)
-    w.problems->keep_first(told)
+    w->forget(told, node)
     w.forward = true
     let again: u32 = w->solve_once(node, to, scope, mut backward)
     w.forward = false
@@ -333,17 +334,18 @@ fn (w: mut Program)->solve_for(pattern: u32, node: u32, to: u32, scope: u32) u32
     if w.node(pattern).kind != Nk.PatternTuple || to != 0 || w.has_parts(given, count) {
         return given
     }
-    let problems: List<Problem> = w.problems[told..].clone()
+    let from: usize = w->said_in(told, node)
+    let problems: List<Problem> = w.problems[from..].clone()
     let notes: List<Note> = w.log[logged..].clone()
     w.log->keep_first(logged)
-    w.problems->keep_first(told)
+    w.problems->keep_first(from)
     let again: u32 = w->solve_tuple(node, count, scope)
     if again != T_ERROR {
         return again
     }
     w.log->keep_first(logged)
     w.log->append(own notes)
-    w.problems->keep_first(told)
+    w->forget(from, node)
     w.problems->append(own problems)
     return given
 }
@@ -417,16 +419,18 @@ fn (w: Program).needs_goal(node: u32) bool {
     return n.kind == Nk.NilLiteral || w.is_empty_list(node)
 }
 
-// Solves what a loop goes through where the type of its elements is written:
-// `for c: UInt8 in 1..<9`.
-fn (w: mut Program)->solve_over(node: u32, wanted: u32, scope: u32) u32 {
+// Solves what a loop goes through where the type of its elements is written,
+// `for c: UInt8 in 1..<9`, or what is to conform to `all`.
+fn (w: mut Program)->solve_over(node: u32, wanted: u32, all: u32, scope: u32) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
     w.s.place = saved.place
     let type: u32 = w->visit(node)
-    if !w.is_wide(wanted) && w.types.has(type, HAS_VAR) {
+    if all != 0 {
+        w->add(Program.plain(Ck.Conforms, type, all, 0, 0, node))
+    } else if !w.is_wide(wanted) && w.types.has(type, HAS_VAR) {
         let element: u32 = w.types->make(Kd.Member, type, [W_BIG_ELEMENT])
         w->convert(w->clear(element), wanted, node)
     }
@@ -458,8 +462,15 @@ pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
     let n: Node = w.node(node)
     match n.kind {
         Nk.TypeHole => return true
-        Nk.TypeOptional => return w->leaves_open(n.a, at)
+        Nk.TypeOptional, Nk.TypeForced => return w->leaves_open(n.a, at)
         Nk.TypeArray, Nk.TypeDictionary => return w->leaves_open(n.a, at) || w->leaves_open(n.b, at)
+        Nk.TypeTuple => {
+            for x in w.p.tree.items(n.a).clone() {
+                if w->leaves_open(w.node(x).b, at) {
+                    return true
+                }
+            }
+        }
         _ => {}
     }
     if n.kind == Nk.TypeName && n.b != 0 {
@@ -469,11 +480,23 @@ pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
             }
         }
     }
-    if n.kind != Nk.TypeName || n.b != 0 || n.c != 0 || n.a == W_BIG_SELF || n.a == W_BIG_ANY {
+    if n.kind != Nk.TypeName || (n.c == 0 && (n.a == W_BIG_SELF || n.a == W_BIG_ANY)) {
         return false
     }
-    let decl: u32 = w->type_named(n.a, at.ctx, at.file)
+    let decl: u32 = w->decl_written(node, at)
     if decl == 0 || w.decl(decl).kind == Dk.Protocol || w.decl(decl).kind == Dk.Generic {
+        return false
+    }
+    if n.c != 0 {
+        // Another name in a type that says too little of itself doesn't say the rest.
+        if w.decl(decl).kind == Dk.Alias {
+            return false
+        }
+        if w->leaves_open(n.c, at) {
+            return true
+        }
+    }
+    if n.b != 0 {
         return false
     }
     let g: usize = usize(w->generics_of(decl))
@@ -496,7 +519,7 @@ fn (w: mut Program)->solve_given(node: u32, to: u32, scope: u32) {
         return
     }
     w.log->keep_first(logged)
-    w.problems->keep_first(told)
+    w->forget(told, node)
     w.forward = true
     w->solve_given_once(node, to, scope)
     w.forward = false
@@ -538,6 +561,19 @@ fn (w: mut Program)->open_hidden(type: u32) u32 {
             let all: u32 = w->promised(type)
             for i in 0..<(usize(w.types.at(all).count) / 2) {
                 w->add(Program.plain(Ck.Conforms, made, w.types.part(all, 2 * i), 0, 0, 0))
+                let args: u32 = w.types.part(all, 2 * i + 1)
+                if args == 0 {
+                    continue
+                }
+                // `some Parser<Substring, Int>`: what is in it may take from that what it reads.
+                let primary: u32 = w.primary_names(w.types.part(all, 2 * i))
+                let names: List<u32> = w.p.tree.items(primary).clone()
+                for k, name in names {
+                    if 2 * k + 1 < usize(w.types.at(args).count) {
+                        let member: u32 = w.types->make(Kd.Member, made, [name])
+                        w->equal(w->clear(member), w.types.part(args, 2 * k + 1), 0)
+                    }
+                }
             }
             w.s.hidden->push([made, w.types.part(type, 0)])
             return made
@@ -603,6 +639,19 @@ fn (w: mut Program)->solve_name(node: u32, name: u32, scope: u32) u32 {
 
 // Goes through all that was asked for, and notes what comes of it. The type that `type` stands for.
 fn (w: mut Program)->finish(node: u32, type: u32) u32 {
+    if w.slow_from == 0 {
+        return w->find_types(node, type)
+    }
+    let from: u64 = raw::clock(false)
+    let out: u32 = w->find_types(node, type)
+    let took: u64 = raw::clock(false) - from
+    if took >= w.slow_from {
+        w.slow->push(Slow{ node: node, took: took })
+    }
+    return out
+}
+
+fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
     if w.s.wrong.len() > 0 {
         // It is wrong whatever the types turn out to be.
         var at: u32 = w.s.wrong_node
@@ -610,7 +659,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         let text: String = w.in_words(at, w.s.wrong.clone())
-        w->say_wrong(at, text)
+        w->say_wrong(at, text, node)
         return T_ERROR
     }
     let ready: bool = w->settle()
@@ -640,6 +689,24 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     }
     var best: ?Solution = mem::replace(mut w.s.best, null)
     if !found || best == null {
+        if ready && text.len() > 0 && text != TOO_MUCH && !w.s.wrong_sure {
+            // Of ways that all fail, the one that got on the furthest knows best what is wrong.
+            let first: u32 = w.s.wrong_node
+            w->undo(all)
+            w.s.wrong = ""
+            w.s.wrong_after = 0
+            // What went wrong in a group is to be said again.
+            w.s.solved->clear()
+            w.s.far = true
+            w.s.steps = LOOSE_FROM
+            w->search()
+            w.s.best = null
+            if w.s.wrong.len() > 0 && w.s.wrong != TOO_MUCH {
+                text = w.s.wrong.clone()
+            } else {
+                w.s.wrong_node = first
+            }
+        }
         if text.len() == 0 {
             text = "this can't be made out"
         }
@@ -648,7 +715,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             at = node
         }
         w->undo(all)
-        w->say_wrong(at, w.in_words(at, text))
+        w->say_wrong(at, w.in_words(at, text), node)
         return T_ERROR
     }
     for i, to in best.binds {
@@ -668,7 +735,8 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         w->solve_notes(mut best.notes)
     }
     if w.types.has(out, HAS_VAR) && w.has_own_var(out) {
-        w->problem(node, "`${w->show_type(out)}`: not enough is said to know the type")
+        let open: String = w->show_type(out)
+        w->tell(node, "`${open}`: not enough is said to know the type", node)
         out = T_ERROR
     }
     if w.s.keyed {
@@ -685,13 +753,15 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             if w.types.has(n.b, HAS_VAR) && w.has_own_var(n.b) {
                 // `{ "a \($0)" }` that goes nowhere
                 let name: String = w.name_of(w.decl(n.a).name)
-                w->problem(w.decl(n.a).node, "nothing says what `${name}` is")
+                w->tell(w.decl(n.a).node, "nothing says what `${name}` is", node)
                 w.decls[usize(n.a)].type = T_ERROR
             }
         } else if n.what == Nt.Tied {
             w->problem(n.node, "ambiguous use of `init`")
             out = T_ERROR
-        } else if n.what == Nt.Pick && out != T_ERROR && !w.learning && w->nobody_says(n) {
+        } else if (
+            n.what == Nt.Pick && out != T_ERROR && !w.learning && !w.s.blanks && w->nobody_says(n)
+        ) {
             out = T_ERROR
         }
     }
@@ -699,6 +769,10 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     w.log->append(own best.notes)
     if w.catching {
         w->thrown_by(from)
+    }
+    if best.lost {
+        // What is without a type makes the whole be without one.
+        out = T_ERROR
     }
     if w.learning {
         // What is in a text says nothing of anything, and its types may be open yet.
@@ -731,11 +805,14 @@ fn (w: mut Program)->nobody_says(n: Note) bool {
 }
 
 // What came of an expression that can't be made out
-fn (w: mut Program)->say_wrong(node: u32, text: String) {
+fn (w: mut Program)->say_wrong(node: u32, text: String, whole: u32) {
     let before: usize = w.problems.len()
-    w->problem(node, text)
+    w->tell(node, text, whole)
     if w.problems.len() > before {
         w.problems[before].sure = w.s.wrong_sure
+        if w.s.wrong_itself {
+            w.problems[before].follows = false
+        }
     }
 }
 
@@ -894,10 +971,11 @@ fn (w: mut Program)->call_known(
     let logged: usize = w.log.len()
     let type: u32 = w->finish(node, out)
     var failed = false
-    if w.problems.len() > problems {
+    let wrong: usize = w->said_in(problems, node)
+    if w.problems.len() > wrong {
         failed = true
         if quiet {
-            w.problems->keep_first(problems)
+            w.problems->keep_first(wrong)
         }
     }
     for i in logged..<w.log.len() {
@@ -1012,12 +1090,19 @@ fn (w: mut Program)->check_inside(
     w->leave(own saved)
     var wrong = ""
     var wrong_node: u32 = 0
+    var follows = false
     var wrong_sure = false
-    if w.problems.len() > problems {
-        wrong = w.problems[problems].text.clone()
-        wrong_node = w.problems[problems].node
-        wrong_sure = w.problems[problems].sure
-        w.problems->keep_first(problems)
+    let inner: usize = w->said_in(problems, node)
+    if w.problems.len() > inner {
+        var told: usize = inner
+        for told + 1 < w.problems.len() && w.problems[told].follows {
+            told += 1
+        }
+        wrong = w.problems[told].text.clone()
+        wrong_node = w.problems[told].node
+        follows = w.problems[told].follows
+        wrong_sure = w.problems[told].sure
+        w.problems->keep_first(inner)
     }
     let notes: List<Note> = mem::replace(mut w.log, own log)
     let id: u32 = u32(w.checked.len())
@@ -1030,6 +1115,7 @@ fn (w: mut Program)->check_inside(
             notes: own notes,
             wrong: own wrong,
             wrong_node: wrong_node,
+            follows: follows,
             wrong_sure: wrong_sure,
             next: w.checked_at.get(key) ?? 0,
         },
@@ -1447,6 +1533,27 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
     return scope
 }
 
+fn (w: mut Program)->say_no_loop(over: u32, type: u32, all: u32) {
+    let text: String = w->told_type(type)
+    var hint = ""
+    if w.unwrapped(type) != 0 {
+        hint = "; did you mean to unwrap optional?"
+    }
+    w->problem(over, "for-in loop requires '${text}' to conform to '${w.name_of(all)}'${hint}")
+}
+
+// Whether a loop can go through this, `all` being the protocol of such things; or nothing is known.
+fn (w: mut Program)->loops_through(type: u32, all: u32) bool {
+    match w.types.kind(type) {
+        Kd.Any, Kd.Each, Kd.Error => return true
+        _ => {}
+    }
+    return (
+        (all == W_BIG_SEQUENCE && w->satisfies(type, w.core_type(W_BIG_ITERABLE), w.env))
+        || w->satisfies(type, w.core_type(all), w.env)
+    )
+}
+
 fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
     let record: u32 = w.node(node).a
     let over: u32 = w.field(record, FOR_OVER)
@@ -1458,9 +1565,10 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         goal = w->core_of(W_BIG_ARRAY, [w->type_at(w.node(pattern).b, w.s.ctx)])
     }
     var type: u32 = 0
+    let notes: usize = w.log.len()
     if goal == 0 && w.node(pattern).kind == Nk.PatternTyped {
         let wanted: u32 = w->type_at(w.node(pattern).b, w.s.ctx)
-        type = w->solve_over(over, wanted, scope)
+        type = w->solve_over(over, wanted, 0, scope)
     } else {
         let logged: usize = w.log.len()
         let told: usize = w.problems.len()
@@ -1479,6 +1587,41 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
             }
         }
     }
+    if w.unwrapped(type) != 0 && w.is_forced_name(over, notes) {
+        // `for x in all` of an `all: [Int]!`: as if `all!` were written
+        let n: Node = w.node(over)
+        let inside: u32 = w.p.tree->push(n)
+        w.p.tree.nodes[usize(over)] = Node{
+            kind: Nk.Force,
+            at: n.at,
+            end: n.end,
+            a: inside,
+            b: 0,
+            c: 0,
+        }
+        w.log->keep_first(notes)
+        type = w->solve(over, 0, scope)
+    }
+    // What can be waited for, and what is there, are gone through in ways of their own.
+    var all: u32 = W_BIG_SEQUENCE
+    if (flags & 2) != 0 {
+        all = W_BIG_ASYNC_SEQUENCE
+    }
+    if !w->loops_through(type, all) {
+        // `for x in makeIterator()`, where a protocol asks for one and an extension of it has one
+        // that is a sequence
+        let told: usize = w.problems.len()
+        let first: List<Note> = w.log[notes..].clone()
+        w.log->keep_first(notes)
+        let other: u32 = w->solve_over(over, 0, w.core_type(all), scope)
+        if other != T_ERROR {
+            type = other
+        } else {
+            w->forget(told, over)
+            w.log->keep_first(notes)
+            w.log->append(own first)
+        }
+    }
     var element: u32 = T_ERROR
     if w.types.kind(type) == Kd.Each {
         // `for x in repeat each t`: once for each type of the pack
@@ -1491,24 +1634,12 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
             element = w->bound_member(type, W_BIG_ELEMENT)
         }
         if element == T_ERROR {
-            let text: String = w->show_type(type)
-            w->problem(over, "`${text}` can't be gone through")
+            w->say_no_loop(over, type, all)
         }
     }
     w.log->push(Note{ what: Nt.Type, how: 0, node: node, a: element, b: 0, c: 0 })
-    if element != T_ERROR && w.types.kind(type) != Kd.Any {
-        // What can be waited for, and what is there, are gone through in ways of their own.
-        var all: u32 = W_BIG_SEQUENCE
-        if (flags & 2) != 0 {
-            all = W_BIG_ASYNC_SEQUENCE
-        }
-        let lent: bool = (
-            all == W_BIG_SEQUENCE && w->satisfies(type, w.core_type(W_BIG_ITERABLE), w.env)
-        )
-        if !lent && !w->satisfies(type, w.core_type(all), w.env) {
-            let text: String = w->show_type(type)
-            w->problem(over, "`${text}` isn't a `${w.name_of(all)}`, as this `for` asks for")
-        }
+    if element != T_ERROR && !w->loops_through(type, all) {
+        w->say_no_loop(over, type, all)
     }
     if (flags & 2) != 0 && element != T_ERROR {
         var error: u32 = w->member_type(type, W_BIG_FAILURE, w.env)
@@ -1523,6 +1654,17 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         }
     }
     return w->for_inside(record, pattern, element, flags, scope)
+}
+
+// Whether a name or a member was found, by what was noted from `from` on, to be a variable of a
+// `T!`.
+fn (w: Program).is_forced_name(node: u32, from: usize) bool {
+    for n in w.log[from..] {
+        if n.what == Nt.Pick && n.node == node && n.a != 0 {
+            return w.decl(n.a).kind == Dk.Var && (w.decl(n.a).flags & D_FORCED) != 0
+        }
+    }
+    return false
 }
 
 // The names that a `for` has for one element, and its `where`.
@@ -1793,7 +1935,9 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
             flags |= D_SETTABLE
         }
         if type == 0 && b.b == 0 {
-            w->problem(bind, "this has neither a type nor a value")
+            if pattern.kind != Nk.PatternTyped {
+                w->problem(bind, "this has neither a type nor a value")
+            }
             type = T_ERROR
         }
         if b.c != 0 {
@@ -1841,8 +1985,7 @@ fn (w: mut Program)->bind_names(pattern: u32, type: u32, scope: u32, flags: u32)
             let count: usize = w.p.tree.count(n.a)
             if !w.has_parts(type, count) {
                 if type != T_ERROR {
-                    let text: String = w->show_type(type)
-                    w->problem(pattern, "`${text}` hasn't ${count} parts")
+                    w->problem(pattern, w->said_parts(type))
                 }
                 for i in 0..<count {
                     at = w->bind_names(w.node(w.p.tree.item(n.a, i)).b, T_ERROR, at, flags)
@@ -2091,6 +2234,9 @@ fn (w: mut Program)->pattern(node: u32, type: u32, scope: u32, names: bool, shar
         }
         _ => {}
     }
+    if type == T_ERROR || w.binds_names(node) {
+        return w->no_pattern(node, type, scope, names)
+    }
     // Any other expression: `pattern ~= value`
     w->solve_pattern(node, type, scope)
     return scope
@@ -2106,7 +2252,9 @@ fn (w: mut Program)->case_parts(
 ) u32 {
     let of: u32 = w->type_of(found[0])
     if w.types.kind(of) != Kd.Function {
-        return scope
+        let name: String = w.name_of(w.decl(found[0]).name)
+        w->problem(node, "pattern with associated values does not match enum case '${name}'")
+        return w->bind_lost(node, scope, names)
     }
     let g: u32 = w->generics_of(found[0])
     let args: List<u32> = w.types.list_of(found[1]).clone()
@@ -2313,8 +2461,11 @@ fn (w: mut Program)->check_one(decl: u32) {
                 w->generics_of(decl)
                 let type: u32 = w.field(w.node(d.node).c, AL_TYPE)
                 let here = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
-                // `typealias List = Array` says it where it is used.
-                if type != 0 && !w->leaves_open(type, here) {
+                // `typealias List = Array` says it where it is used, `Table.Row` doesn't.
+                let around: u32 = w.node(type).c
+                let whole: bool = type == 0 || !w->leaves_open(type, here)
+                let named: bool = type != 0 && w.node(type).kind == Nk.TypeName
+                if type != 0 && (whole || (named && w->leaves_open(around, here))) {
                     w->alias_type(decl)
                 }
             }
@@ -2345,10 +2496,7 @@ fn (w: mut Program)->begin_body(decl: u32) {
 
 // Writes what was found where the nodes are.
 fn (w: mut Program)->end_body() {
-    if w.facts.len() < w.p.tree.nodes.len() {
-        let count: usize = w.p.tree.nodes.len() - w.facts.len()
-        w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
-    }
+    w.facts->reach(w.p.tree.nodes.len())
     if w.sunk != 0 {
         // What goes through it now would go as deep.
         w.log->clear()
@@ -2374,10 +2522,9 @@ fn (w: mut Program)->end_body() {
 fn (w: mut Program)->write(notes: []Note) {
     for i in 0..<notes.len() {
         let n: Note = notes[i]
-        let at: usize = usize(n.node)
         w->keep_place(n)
         match n.what {
-            Nt.Type => w.facts[at].type = n.a
+            Nt.Type => w.facts->of(n.node).type = n.a
             Nt.Pick, Nt.Operator => {
                 if n.b != 0 || w.decl(n.a).kind != Dk.Case {
                     // (A pattern may name a case that nobody can make.)
@@ -2386,12 +2533,12 @@ fn (w: mut Program)->write(notes: []Note) {
                 let id: u32 = u32(w.picks.len())
                 w.picks->push(Pick{ decl: n.a, pack: n.b, base: n.c, next: 0, how: n.how })
                 if n.a != 0 && n.how != HOW_ITEM && !w.can_set(n.a) {
-                    w.facts[at].flags |= FACT_SEALED
+                    w.facts->of(n.node).flags |= FACT_SEALED
                 }
-                if w.facts[at].pick == 0 {
-                    w.facts[at].pick = id
+                if w.facts.at(n.node).pick == 0 {
+                    w.facts->of(n.node).pick = id
                 } else {
-                    var last: u32 = w.facts[at].pick
+                    var last: u32 = w.facts.at(n.node).pick
                     for w.picks[usize(last)].next != 0 {
                         last = w.picks[usize(last)].next
                     }
@@ -2400,34 +2547,34 @@ fn (w: mut Program)->write(notes: []Note) {
             }
             Nt.Body => {
                 if w.checked[usize(n.a)].builder != 0 {
-                    w.facts[at].flags |= FACT_BUILT
+                    w.facts->of(n.node).flags |= FACT_BUILT
                 }
                 let inner: List<Note> = w.checked[usize(n.a)].notes.clone()
                 w->write(inner)
             }
-            Nt.Function => w.facts[at].flags |= FACT_FUNCTION
+            Nt.Function => w.facts->of(n.node).flags |= FACT_FUNCTION
             Nt.Local => {
                 w.picks->push(
                     Pick{
                         decl: n.a,
                         pack: 0,
                         base: u32(n.how),
-                        next: w.facts[at].pick,
+                        next: w.facts.at(n.node).pick,
                         how: HOW_LOCAL,
                     },
                 )
-                w.facts[at].pick = u32(w.picks.len()) - 1
+                w.facts->of(n.node).pick = u32(w.picks.len()) - 1
             }
-            Nt.Forced => w.facts[at].flags |= FACT_FORCED
-            Nt.Splat => w.facts[at].flags |= FACT_SPLAT
+            Nt.Forced => w.facts->of(n.node).flags |= FACT_FORCED
+            Nt.Splat => w.facts->of(n.node).flags |= FACT_SPLAT
             Nt.Does => w->keep_effects(n)
             Nt.Later => {
-                w.facts[at].flags |= FACT_LATER
+                w.facts->of(n.node).flags |= FACT_LATER
                 if (u32(n.how) & EFFECT_THROWS) != 0 {
-                    w.facts[at].flags |= FACT_LATER_THROWS
+                    w.facts->of(n.node).flags |= FACT_LATER_THROWS
                 }
                 if (u32(n.how) & EFFECT_ASYNC) != 0 {
-                    w.facts[at].flags |= FACT_LATER_WAITS
+                    w.facts->of(n.node).flags |= FACT_LATER_WAITS
                 }
             }
             Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place => {}
@@ -2436,12 +2583,11 @@ fn (w: mut Program)->write(notes: []Note) {
 }
 
 fn (w: mut Program)->keep_effects(n: Note) {
-    let at: usize = usize(n.node)
     if (u32(n.how) & EFFECT_ASYNC) != 0 {
-        w.facts[at].flags |= FACT_WAITS
+        w.facts->of(n.node).flags |= FACT_WAITS
     }
     if (u32(n.how) & EFFECT_THROWS) != 0 && !w.is_never(n.a) {
-        w.facts[at].flags |= FACT_THROWS
+        w.facts->of(n.node).flags |= FACT_THROWS
         if w->said_error(n.a) != 0 {
             w.errors->put(n.node, n.a)
         }
@@ -2711,13 +2857,22 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 inside = scope
             }
             var to: u32 = 0
+            var partly = false
             if w.node(n.a).kind == Nk.PatternTyped {
                 to = type
-                if w.node(w.node(n.a).a).kind != Nk.PatternName {
-                    to = w->type_at(w.node(n.a).b, d.parent)
+                if w.node(w.node(n.a).a).kind == Nk.PatternTuple {
+                    let at = Where{ ctx: d.parent, file: d.file, some: Some.No, whose: 0 }
+                    partly = w->leaves_open(w.node(n.a).b, at)
+                    if !partly {
+                        to = w->resolve(w.node(n.a).b, at)
+                    }
                 }
             }
-            w->solve_for(n.a, n.b, to, inside)
+            if partly {
+                w->solve_partly(n.b, w.node(n.a).b, inside)
+            } else {
+                w->solve_for(n.a, n.b, to, inside)
+            }
             w->keep_way(VALUE, n.b, 0)
         }
         if (d.flags & D_SYNTHETIC) != 0 {
@@ -2808,11 +2963,11 @@ pub fn (w: Program).default_says(decl: u32, type: u32) bool {
     return false
 }
 
-// The first of the type parameters around a function that a call of it decides: of an `init` those
-// of the type too.
+// The first of the type parameters around a function that a call of it decides: of an `init` and of
+// what is `static` those of the type too.
 fn (w: Program).first_own(decl: u32) usize {
     let g: usize = usize(w.decl(decl).generics)
-    if w.decl(decl).kind == Dk.Init {
+    if w.decl(decl).kind == Dk.Init || (w.decl(decl).flags & D_STATIC) != 0 {
         return 0
     }
     if w.generics[g].owner != decl {
@@ -2826,11 +2981,35 @@ fn (w: Program).always_said(decl: u32, param: u32) bool {
     let d: Decl = w.decl(decl)
     for i in 0..<usize(d.count) {
         let p: ParamInfo = w.params[usize(d.info) + i]
-        if p.value == 0 && w.decides(p.type, param) {
+        if p.value == 0 && w.decides(p.type, param) && !w.is_within(p.type, param) {
             return true
         }
     }
     return false
+}
+
+// Whether a type parameter is one of what a type is in, and not of its own: in a `Channel<T>` a
+// `Source.Strategy` is a `Channel<T>.Source.Strategy`, which nobody reads as something of a `T`.
+fn (w: Program).is_within(type: u32, param: u32) bool {
+    let t: Ty = w.types.at(type)
+    if t.kind != Kd.Nominal || w.decl(t.a).kind == Dk.Protocol {
+        return false
+    }
+    let g: usize = usize(w.decl(t.a).generics)
+    if g >= w.generics.len() {
+        return false
+    }
+    // Where it has none of its own, its parameters are those of what it is in.
+    var around: usize = usize(t.count)
+    if w.generics[g].owner == t.a {
+        around = usize(w.generics[g].count_around)
+    }
+    for i in around..<usize(t.count) {
+        if w.decides(w.types.part(type, i), param) {
+            return false
+        }
+    }
+    return around > 0
 }
 
 // Whether a value of a type says what a type parameter is: a `[T]` does, a `T.Element` doesn't.
@@ -2883,11 +3062,11 @@ fn (w: mut Program)->solve_default(decl: u32, p: ParamInfo) u32 {
     let problems: usize = w.problems.len()
     let notes: usize = w.log.len()
     let said: u32 = w->solve_saying(decl, p)
-    if w.problems.len() == problems {
+    if w->said_in(problems, p.value) == w.problems.len() {
         return said
     }
     // `options: Options = .init()` in a `Box<T>` says nothing of `T`: others have to.
-    w.problems->keep_first(problems)
+    w->forget(problems, p.value)
     w.log->keep_first(notes)
     w->solve(p.value, to, w.outside.get(decl) ?? 0)
     return p.type
@@ -2900,6 +3079,7 @@ fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = decl
     w.s.scope = w.outside.get(decl) ?? 0
+    w.s.says = true
     let type: u32 = w->visit(p.value)
     let g: u32 = w->generics_of(decl)
     let all: List<u32> = w.generics[usize(g)].all.clone()

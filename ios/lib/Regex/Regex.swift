@@ -59,7 +59,8 @@ public struct Regex<Output>: RegexComponent, @unchecked Sendable {
         held.program = try RegexProgram(.pattern(pattern), base)
         guard held.shape.fits([Substring.self] + held.program.maybe.map { $0 ? Substring?.self : Substring.self }) else {
             let parts = held.program.maybe.enumerated().map { n, maybe in (held.program.names.first { $0.1 == n + 1 }.map { "\($0.0): " } ?? "") + (maybe ? "Optional<Substring>" : "Substring") }
-            throw RegexFault(text: "Cast to incorrect type 'Regex<\(Output.self)>', expected 'Regex<\(parts.isEmpty ? "Substring" : "(" + (["Substring"] + parts).joined(separator: ", ") + ")")>'", at: 0)
+            let wanted = parts.isEmpty ? "Substring" : "(Substring, \(parts.joined(separator: ", ")))"
+            throw RegexFault(text: "Cast to incorrect type 'Regex<\(Output.self)>', expected 'Regex<\(wanted)>'", at: 0)
         }
     }
     public init(verbatim s: String) where Output == Substring { self.init(_tree: .text(s)) }
@@ -186,24 +187,35 @@ struct RegexShape {
     private func put<T>(_ type: T.Type, _ at: UnsafeMutableRawPointer, _ v: Any?) { at.initializeMemory(as: T.self, to: (T.self as? any Maybe.Type).map { $0.holding(v) as! T } ?? v! as! T) }
 }
 /// An optional, however many there are in it, around what a group has
-private protocol Maybe { static func holding(_ v: Any?) -> Any }
-extension Optional: Maybe { static func holding(_ v: Any?) -> Any { guard let v else { return Self.none as Any }; return Self.some((Wrapped.self as? any Maybe.Type).map { $0.holding(v) as! Wrapped } ?? v as! Wrapped) as Any } }
+private protocol Maybe { static var inner: Any.Type { get }; static func holding(_ v: Any?) -> Any }
+extension Optional: Maybe { static var inner: Any.Type { Wrapped.self }; static func holding(_ v: Any?) -> Any { guard let v else { return Self.none as Any }; return Self.some((Wrapped.self as? any Maybe.Type).map { $0.holding(v) as! Wrapped } ?? v as! Wrapped) as Any } }
 
 /// An output whose type is only known while running
 public struct AnyRegexOutput: RandomAccessCollection, @unchecked Sendable {
     public struct Element {
         public let name: String?, range: Range<String.Index>?, type: Any.Type, value: Any?
-        fileprivate let text: String
+        fileprivate let text: String, own: Any?
         public var substring: Substring? { range.map { text[$0] } }
     }
+    /// What a mirror shows of each, as Apple's keep it
+    struct ElementRepresentation { let optionalDepth: Int, content: (range: Range<String.Index>, value: Any?)?, name: String?, referenceID: Int?, visibleInTypedOutput: Bool }
     private let all: [Element], found: RegexFound
-    fileprivate init(_ f: RegexFound) { found = f; all = zip(f.ranges, f.types).enumerated().map { i, r in Element(name: f.names.first { $0.1 == i }?.0, range: r.0, type: r.1, value: f.value(i) ?? (r.1 as? any Maybe.Type)?.holding(nil), text: f.text) } }
+    fileprivate init(_ f: RegexFound) { found = f; all = zip(f.ranges, f.types).enumerated().map { i, r in Element(name: f.names.first { $0.1 == i }?.0, range: r.0, type: r.1, value: f.value(i) ?? (r.1 as? any Maybe.Type)?.holding(nil), text: f.text, own: f.values.isEmpty ? nil : f.values[i]) } }
     public init<Output>(_ match: Regex<Output>.Match) { self.init(match.found) }
     public func extractValues<Output>(as: Output.Type = Output.self) -> Output? { let shape = RegexShape(Output.self); return shape.fits(found.types) ? shape.make(found) : nil }
     public var startIndex: Int { 0 }
     public var endIndex: Int { all.count }
     public subscript(i: Int) -> Element { all[i] }
     public subscript(name: String) -> Element? { all.first { $0.name == name } }
+}
+extension AnyRegexOutput: CustomReflectable { public var customMirror: Mirror { Mirror(self, children: ["input": found.text, "_elements": all.map(\.shown)], displayStyle: .struct) } }
+extension AnyRegexOutput.Element: CustomReflectable {
+    fileprivate var shown: AnyRegexOutput.ElementRepresentation {
+        var depth = 0, t = type
+        while let o = t as? any Maybe.Type { (depth, t) = (depth + 1, o.inner) }
+        return .init(optionalDepth: depth, content: range.map { ($0, own) }, name: name, referenceID: nil, visibleInTypedOutput: true)
+    }
+    public var customMirror: Mirror { Mirror(self, children: ["representation": shown, "input": text], displayStyle: .struct) }
 }
 extension Regex where Output == AnyRegexOutput {
     public init(_ pattern: String) throws { held = Held(.pattern(pattern), RegexShape(Output.self)); held.program = try RegexProgram(.pattern(pattern), base) }

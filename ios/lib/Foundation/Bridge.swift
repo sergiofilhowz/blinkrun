@@ -28,8 +28,10 @@ extension URLRequest: ReferenceConvertible { public typealias ReferenceType = NS
 extension UUID: ReferenceConvertible { public typealias ReferenceType = NSUUID }
 
 /// A name that is a text and no more, as those of files' attributes: its object is the text's.
-public protocol NamedText: ObjectBridged, RawRepresentable where RawValue == String, _ObjectiveCType == NSString {}
+public protocol NamedText: ObjectBridged, RawRepresentable, _HashesAsOther where RawValue == String, _ObjectiveCType == NSString {}
 extension NamedText {
+    /// As a key it is the same as its text.
+    public var _plainBox: _HashableBox { _ConcreteHashable(rawValue) }
     public func _bridgeToObjectiveC() -> NSString { NSString(holding: rawValue) }
     public static func from(_ o: NSString) -> Self? { Self(rawValue: o.held) }
 }

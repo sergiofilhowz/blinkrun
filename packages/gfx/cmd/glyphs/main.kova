@@ -1,0 +1,53 @@
+// Shapes the lines of standard input with a font file: glyphs <file.ttf>. Each answer is a line
+// with `glyph,letter,advance,x,y` for each glyph, in units of the font. `oracle/shapes.py` sets the
+// answers beside HarfBuzz's.
+
+import gfx::sfnt
+import gfx::shape
+import std
+import std::fs
+import std::stdout
+import std::utf8
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 2 {
+        return 2
+    }
+    var reader = try fs::FileReader.open(args[1], io)
+    let file: String = try reader->read_all(64 << 20, io)
+    let opened: ?sfnt::Face = sfnt::Face.open(
+        sfnt::FontBytes.Owned{ bytes: file.bytes().clone() },
+        0,
+    )
+    if opened == null {
+        return 2
+    }
+    var face: sfnt::Face = own opened
+    var layout: shape::FaceLayout = shape::FaceLayout.open(face, [])
+    var buf: shape::Buffer = shape::Buffer.new()
+    var input = std::BufferedReader<fs::FileReader>.new(try fs::FileReader.open("/dev/stdin", io))
+    var out = ""
+    for let line = try input->read_line(1 << 20, io) {
+        var letters = List<u32>.new()
+        for c in utf8::code_points(line.bytes()) {
+            letters->push(c)
+        }
+        if letters.len() == 0 {
+            out->append("\n")
+            continue
+        }
+        layout->shape_alone(mut face, letters, null, mut buf)
+        for i, info in buf.info {
+            let p: shape::Position = buf.pos[i]
+            // What isn't seen is a blank for HarfBuzz.
+            var glyph: u32 = info.glyph
+            if info.is_ignorable() {
+                glyph = face->glyph(0x20)
+            }
+            out->append("${glyph},${info.cluster},${p.advance},${p.x},${p.y} ")
+        }
+        out->append("\n")
+    }
+    try stdout::print(out, io)
+    return 0
+}

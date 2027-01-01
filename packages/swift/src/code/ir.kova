@@ -104,6 +104,8 @@ pub enum Op implements std::Equality {
     Trap,
     // Nothing: another stack of the program may have its turn here, if this one is stopped
     Turn,
+    // Nothing: from the one with cc 1 to the next with 0, no other stack has its turn.
+    Whole,
     // To the address in a, which is that of one of the labels in list c
     JumpTo,
     // The address of a label: a

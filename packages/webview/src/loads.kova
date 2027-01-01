@@ -125,6 +125,8 @@ struct Flight {
     // The app thinks about the answer; what comes meanwhile.
     is_held: bool = false,
     held: List<web::IoEvent> = List<web::IoEvent>.new(),
+    // A rule of the app's lets it go without cookies.
+    drops_cookies: bool = false,
 }
 
 // What the app has to say yes to.
@@ -305,6 +307,8 @@ fn (e: mut Engine)->decide(r: mut Reader) {
 
 // WebKit's own error 102.
 const INTERRUPTED: String = "interrupted"
+// 104, and the word for what isn't a document.
+const BLOCKED: String = "blocked"
 
 fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool) {
     let flight: ?Flight = e.flight(store, id)
@@ -370,8 +374,81 @@ fn (e: mut Engine)->forget(store: u32, id: u32) {
 
 // ---- out ---------------------------------------------------------------------------------------
 
+// What the app's rules say to a request; false when it mayn't go out.
+fn (e: mut Engine)->goes_by_rules(store: u32, id: u32) bool {
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null {
+        return false
+    }
+    let view: ?View = e.views.get(flight.view)
+    if view == null || view.rules.len() == 0 || flight.request.ask.url.scheme() == "data" {
+        return true
+    }
+    let number: u32 = flight.view
+    let frame: u32 = flight.frame
+    let is_navigation: bool = flight.request.navigation
+    let wanted: Wanted = view.wanted(
+        flight.request.ask.url,
+        kind_number(flight.request),
+        frame,
+        flight.request.ask.method,
+    )
+    let verdict: Verdict = e.judge(view, wanted)
+    if verdict.is_blocked {
+        e->fail(store, id, BLOCKED)
+        return false
+    }
+    if verdict.hides.len() > 0 {
+        if is_navigation {
+            let to: ?mut View = mut e.views->get(number)
+            if to != null {
+                to.hides->put(frame, own verdict.hides)
+            }
+        } else {
+            e->in_page(number, fn(v: mut View) bool {
+                v->hide(frame, verdict.hides.clone())
+                return true
+            })
+        }
+    }
+    let again: ?mut Flight = mut e->flight_mut(store, id)
+    if again != null {
+        again.drops_cookies = verdict.drops_cookies
+        if (
+            verdict.makes_https
+            && again.request.ask.url.scheme() == "http"
+            && again.request.ask.url.port() == null
+        ) {
+            again.request.ask.url->set_protocol("https")
+        }
+    }
+    return true
+}
+
+// A redirect leads to where no rule lets it.
+fn (e: Engine).is_blocked_at(store: u32, id: u32, address: url::Url) bool {
+    let flight: ?Flight = e.flight(store, id)
+    if flight == null {
+        return false
+    }
+    let view: ?View = e.views.get(flight.view)
+    if view == null || view.rules.len() == 0 {
+        return false
+    }
+    let wanted: Wanted = view.wanted(
+        address,
+        kind_number(flight.request),
+        flight.frame,
+        flight.request.ask.method,
+    )
+    return e.judge(view, wanted).is_blocked
+}
+
 // A request goes to whoever answers it.
 fn (e: mut Engine)->go(store: u32, id: u32) {
+    if !e->goes_by_rules(store, id) {
+        return
+    }
     let home: ?mut Store = mut e.stores->get(store)
     if home == null {
         return
@@ -439,6 +516,8 @@ fn (e: mut Engine)->go(store: u32, id: u32) {
         flight.request.initiator,
     )
     made.is_foreign = flight.request.foreign
+    made.is_bare = flight.drops_cookies
+    home.session.who.user_agent = view.tab.page.user_agent().clone()
     let step: fetch::Step = home.session->begin(mut made, e.now / 1000)
     flight.fetch = own made
     e->follow(store, id, own step)
@@ -629,6 +708,10 @@ fn (e: mut Engine)->hear_head(
     if flight == null || flight.fetch == null {
         return
     }
+    let asks: ?View = e.views.get(flight.view)
+    if asks != null {
+        home.session.who.user_agent = asks.tab.page.user_agent().clone()
+    }
     let hops: usize = flight.fetch.addresses.len()
     flight.fetch->took(response.timing)
     let step: fetch::Step = home.session->answered(
@@ -641,13 +724,17 @@ fn (e: mut Engine)->hear_head(
     let is_redirect: bool = flight.fetch.addresses.len() != hops
     match step {
         fetch::Step.Send => {
-            if !is_redirect || !flight.request.navigation {
-                e->send(store, id, own step.request)
-                return
-            }
             let request: web::FetchRequest = flight.request.clone()
             let view: u32 = flight.view
             let address: String = flight.fetch.hop.url.href().clone()
+            if is_redirect && e.is_blocked_at(store, id, step.request.url) {
+                e->break_off(store, id, BLOCKED)
+                return
+            }
+            if !is_redirect || !request.navigation {
+                e->send(store, id, own step.request)
+                return
+            }
             let question: u32 = e->ask_question(
                 Question.Redirect{ store: store, id: id, request: own step.request },
             )

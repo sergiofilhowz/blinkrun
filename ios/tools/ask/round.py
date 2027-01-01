@@ -16,6 +16,7 @@ SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever run
 INCOMING, OUT, WORK, ROOT, DERIVED = (os.path.join(BUILD, x) for x in ("incoming", "out", "work", "project", "DerivedData"))
 PRODUCTS = os.path.join(DERIVED, "Build/Products/Debug-iphonesimulator")
 RUNTIME, MODEL = "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+DEVICES = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")
 REPORTS = os.path.expanduser("~/Library/Logs/DiagnosticReports")
 RUNNING = []
 
@@ -91,7 +92,7 @@ class Phone:
 
     def is_ours(self):
         """Whether what has this number still is what we made: nobody else's is ever touched."""
-        at = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices/%s/device.plist" % self.udid)
+        at = os.path.join(DEVICES, self.udid, "device.plist")
         try:
             with open(at, "rb") as f:
                 d = plistlib.load(f)
@@ -116,6 +117,23 @@ class Phone:
         there = together(("listapps", self.udid), *self.look())[0][1]
         together(*[("uninstall", self.udid, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of the round before, which has no time for it
         say("simulator %s is open" % self.letter)
+
+    def keeps(self, file, key):
+        """What the phone has written down for itself. This only reads: nothing of it is ever changed from here."""
+        try:
+            with open(os.path.join(DEVICES, self.udid, "data/Library/Preferences", file + ".plist"), "rb") as f:
+                return plistlib.load(f).get(key)
+        except (OSError, ValueError):
+            return None
+
+    def region(self):
+        """The languages and the region that it was made with, if that isn't en_US: its apps are opened with en_US, but what the system itself writes isn't."""
+        languages, place = self.keeps(".GlobalPreferences", "AppleLanguages") or [], self.keeps(".GlobalPreferences", "AppleLocale")
+        return None if place == "en_US" and languages[:1] == ["en-US"] else ", ".join(languages) or place or "unknown"
+
+    def marked(self):
+        """Once a test has pressed the keys of a keyboard (`typeKey`), the phone remembers that it has one, and from its next start on it shows none of its own."""
+        return bool(self.keeps("com.apple.keyboard.preferences", "HardwareKeyboardLastSeen"))
 
     def turn(self, dark):
         """XCUIDevice makes the simulator dark only seconds later, if at all, so that is done from outside, for all that want it in one go."""
@@ -413,6 +431,11 @@ def watch(phone, log, questions, over):
             simctl("terminate", phone.udid, "dev.blinkrun.ask.xctrunner")
 
 
+def noted(phone):
+    """What whoever reads an answer has to know of the phone that gave it."""
+    return "region %s: bar 09:41, no suggestions (or not always)\n" % phone.region() if phone.region() else ""
+
+
 def chunk(phone, part):
     """Runs some launches of some questions on a phone in one go: a list of a question and the names of its units. Gives whether anything ran."""
     began, questions = time.time(), [q for q, _ in part]
@@ -451,7 +474,7 @@ def chunk(phone, part):
         for u in us:
             if u in ran:
                 DURATIONS[u] = ran[u]
-        text = ""
+        text = noted(phone)
         for m in re.finditer(r"(?ms)^Test Case '-\[(?:Asks\.)?%s (\w+)\]' started.*?^Test Case '-\[(?:Asks\.)?%s \1\]' \w+ .*?$" % (q.module, q.module), said):
             text += m.group(0) + "\n"
         for m in re.finditer(r"(?ms)^Test Suite '%s_\w+\.xctest' started.*?^Test Suite '%s_\w+\.xctest' \w+ at .*?$" % (q.module, q.module), said):
@@ -462,7 +485,7 @@ def chunk(phone, part):
             if printed.strip():
                 text += "\n--- the app printed, opened with %s:\n%s" % (os.path.basename(f)[:-4], printed)
             os.unlink(f)
-        for name, what in (("tests.txt", told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) or "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
+        for name, what in (("tests.txt", told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) if text != noted(phone) else text + "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
             if what:
                 with open(os.path.join(to, name), "a", encoding="utf-8") as f:  # after what the parts before this one had
                     f.write(what)
@@ -499,7 +522,7 @@ def project(phone, q):
         shutil.rmtree(to, ignore_errors=True)
         return False
     all, raw = results(bundle)
-    write(os.path.join(to, "log.txt"), plain(said, q))
+    write(os.path.join(to, "log.txt"), noted(phone) + plain(said, q))
     write(os.path.join(to, "tests.txt"), told(all) or "no test ran\n")
     if all:
         write(os.path.join(to, "tests.json"), raw)
@@ -534,18 +557,47 @@ def late(q):
     return int(read(at) or 1) if os.path.exists(at) else 0
 
 
-def turn(q):
-    """Whoever others wait for comes first, as order.txt says; then who has waited longest, and of those the shortest."""
+def named(q):
+    """Its place in order.txt, which has those that somebody can't go on without; None if it isn't there."""
     at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "order.txt")
-    order = read(at).split() if os.path.exists(at) else []
-    return next((i for i, o in enumerate(order) if fnmatch.fnmatch(q.name, o)), len(order)), -late(q), expected(q)
+    return next((i for i, o in enumerate(read(at).split() if os.path.exists(at) else []) if fnmatch.fnmatch(q.name, o)), None)
+
+
+def turn(q):
+    """Who is named comes first, then who has waited longest since it was ready."""
+    at, place = os.path.join(q.folder, "ready"), named(q)
+    return 1000 if place is None else place, os.path.getmtime(at) if os.path.exists(at) else 0, q.name
+
+
+TYPES = re.compile(r"typeText|typeKey|XCUIKeyboardKey|[bB]ecomeFirstResponder|FocusState|defaultFocus|searchFields|[tT]extFields|textViews|\.keyboards")
+SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker|WKWebView|\bWeb(View|Page)\b
+    |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteboard|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
+
+
+def kept(folder):
+    """Why a question has to wait for more than its turn, or None."""
+    at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hold.txt")
+    if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in (read(at).split() if os.path.exists(at) else [])):
+        return "hold.txt"
+    said = "\n".join(read(f) for f in glob.glob(os.path.join(folder, "**/*.swift"), recursive=True))
+    if re.search(r"\btypeKey\b", said):
+        return "it uses typeKey, after which a phone shows no keyboard of its own any more"
+    if TYPES.search(said) and any(p.marked() for p in PHONES):
+        return "it types, and a phone has seen a keyboard with keys"
+    if (TYPES.search(said) or SYSTEMS.search(said)) and any(p.region() for p in PHONES):
+        return "it types or shows what the system writes, and the phones aren't in en_US"
+    return None
 
 
 def take():
     """What is complete and waits. From here on it's ours: what comes under the same name is another question."""
-    got = []
+    got, held = [], {}
     for name in sorted(os.listdir(INCOMING), key=lambda n: os.path.getmtime(os.path.join(INCOMING, n))):
         if name.startswith("."):
+            continue
+        why = kept(os.path.join(INCOMING, name))
+        if why:
+            held.setdefault(why, []).append(name)
             continue
         to = os.path.join(WORK, name)
         shutil.rmtree(to, ignore_errors=True)
@@ -558,6 +610,8 @@ def take():
             os.makedirs(os.path.join(OUT, name), exist_ok=True)
             write(os.path.join(OUT, name, "failed.txt"), "not a question yet: %s\n" % e)
             write(os.path.join(OUT, name + ".whole"), "")
+    for why, names in held.items():
+        say("kept back: %s: %s" % (why, ", ".join(names)))
     return got
 
 
@@ -589,32 +643,43 @@ def groups(questions):
     return [g for g, _ in all]
 
 
-def choose(questions, seconds, first):
-    """What is run in the time that is left: in the first half of it what costs little, whoever asks; then what costs more, in turn, and of
-    something long as much as there's time for; then again what costs little."""
-    plan, left = [], seconds
+def choose(questions, seconds, first, two=False):
+    """What is run in the time that is left, which is that of all phones together: who is named; in a quarter of it what costs next to nothing, whoever
+    asks; then all in turn, the long and the short, and of something long as much as there's time for."""
+    plan, left, alone, spare = [], seconds, seconds / 3, seconds / 4
 
-    def add(q, us):
-        nonlocal left
-        plan.append((q, us))
-        left -= sum(sec for _, sec in us)
-    cheap = [q for q in questions if expected(q) <= 45]
-    for q in cheap:
-        if left - expected(q) > seconds / 2:
-            add(q, units(q))
-    for q in questions + cheap:
+    def put(q, most=None):
+        nonlocal left, alone, spare
         if q in [x for x, _ in plan]:
-            continue
-        us = units(q)
-        if sum(sec for _, sec in us) <= left:
-            add(q, us)
-        elif expected(q) > 100 and left > 60 or first and not plan:
-            some, sum_ = [], 0
+            return
+        twice = 2 if q.quiet and two else 1  # the other phone stands still meanwhile
+        room = min(left, alone if q.quiet else left, spare if most else left) / twice
+        us, sum_ = units(q), 0
+        if most and expected(q) > most:
+            return
+        if expected(q) > room:
+            if not (expected(q) > 100 and room > 60 or first and not plan):
+                return
+            some = []
             for u in us:
-                if not some or sum_ + u[1] <= left:
+                if not some or sum_ + u[1] <= room:
                     some.append(u)
                     sum_ += u[1]
-            add(q, some)
+            us = some
+        sum_ = sum(sec for _, sec in us) * twice
+        plan.append((q, us))
+        left -= sum_
+        if q.quiet:
+            alone -= sum_
+        if most:
+            spare -= sum_
+    for q in questions:
+        if named(q) is not None:
+            put(q)
+    for q in questions:
+        put(q, 15)
+    for q in questions:
+        put(q)
     return plan
 
 
@@ -626,8 +691,9 @@ class Errands:
     """What the phones have to do until `until`, each taking the next that waits. An errand is a question, its units that want the same phone, and what that is like."""
     def __init__(self, plan, until, first):
         self.all, self.until, self.first, self.lock = [], until, first, threading.Condition()
+        self.alone = self.gone = False  # whether the first phone is at something quiet, and whether it's done with everything
         self.at = {}  # which phone a question is on: on one only, as all that it says goes into one folder
-        for quiet in False, True:
+        for quiet in True, False:
             for dark in False, True:
                 for q, us in plan:
                     mine = [u for u in us if (u[0] in nights(q)) == dark]
@@ -639,14 +705,18 @@ class Errands:
         with self.lock:
             while True:
                 fits = [e for e in self.all if e[0].settings.get("phone", "" if phone.trial else phone.letter) == phone.letter]
-                # Who measures time has the machine to itself: the first phone, once the others are done.
+                # Who measures time has the machine to itself: on the first phone, before all others.
                 if phone is not PHONES[0]:
-                    fits = [e for e in fits if not e[3]]
-                elif fits and all(e[3] for e in fits) and any(p for p in self.at.values() if p is not phone):
-                    fits = [e for e in fits if not e[3]]
-                    if not phone.busy:
+                    if not self.gone and (self.alone or any(e[3] and e[0].settings.get("phone", PHONES[0].letter) == PHONES[0].letter for e in self.all)):
                         self.lock.wait(2)
                         continue
+                    fits = [e for e in fits if not e[3]]
+                elif any(e[3] for e in fits):
+                    quiet = [e for e in fits if e[3] and (self.first or passed() + phone.ahead + cost(e) <= self.until)]
+                    if not quiet:  # too late for them
+                        self.all = [e for e in self.all if not e[3]]
+                        continue
+                    fits = quiet
                 if not fits or phone.resting or phone.falls > 2:
                     return None
                 free = [e for e in fits if self.at.get(e[0].name, phone) is phone]
@@ -661,12 +731,13 @@ class Errands:
                 kind = next((e for e in free if e[2] == phone.wants), free[0])
                 part, sum_ = [], 0
                 for e in [e for e in free if e[2:] == kind[2:]]:
-                    if part and (sum_ + cost(e) > 90 or passed() + phone.ahead + sum_ + cost(e) > self.until):
+                    if part and (sum_ + cost(e) > (240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.until):
                         break
                     part.append(e)
                     sum_ += cost(e)
                 self.first = False
                 phone.wants = kind[2]
+                self.alone = self.alone or kind[3]
                 for e in part:
                     self.all.remove(e)
                     self.at[e[0].name] = phone
@@ -674,6 +745,8 @@ class Errands:
 
     def done(self, part, phone, still):
         with self.lock:
+            if any(e[3] for e in part):
+                self.alone = False
             for e in part:
                 if e[0].name not in still:
                     self.at.pop(e[0].name, None)
@@ -696,20 +769,24 @@ def serve(phone, errands):
     """One phone's work. While it does one part, the apps of the next one are put on it."""
     phone.opening.join()
     phone.busy, phone.ahead, phone.wants = False, 0, phone.dark
-    with ThreadPoolExecutor(1) as beside:
-        now = ready(phone, errands.next(phone))
-        while now:
-            part, seconds, dark = now
-            phone.busy, phone.ahead = True, seconds
-            following = beside.submit(lambda: ready(phone, errands.next(phone)))
-            todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
-            if todo:
-                phone.turn(dark)
-                phone.falls += not chunk(phone, todo)
-            now = following.result()
-            phone.busy, phone.ahead = False, 0
-            errands.done(part, phone, [e[0].name for e in now[0]] if now else [])
-            now = now or ready(phone, errands.next(phone))
+    try:
+        with ThreadPoolExecutor(1) as beside:
+            now = ready(phone, errands.next(phone))
+            while now:
+                part, seconds, dark = now
+                phone.busy, phone.ahead = True, seconds
+                following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
+                todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
+                if todo:
+                    phone.turn(dark)
+                    phone.falls += not chunk(phone, todo)
+                now = following and following.result()
+                phone.busy, phone.ahead = False, 0
+                errands.done(part, phone, [e[0].name for e in now[0]] if now else [])
+                now = now or ready(phone, errands.next(phone))
+    finally:
+        if phone is PHONES[0]:
+            errands.gone = True
 
 
 def load(over):
@@ -767,7 +844,7 @@ def work(questions):
         while good and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < SOFT + 60):
             able = [p for p in PHONES if not p.resting and not p.trial and p.falls < 3]
             time_ = sum(max(0, (soft if p is one else SOFT) + 30 - passed()) for p in able)
-            plan = choose(sorted(good, key=turn), time_, first) + [(q, units(q)) for q in good if "phone" in q.settings]
+            plan = choose(sorted(good, key=turn), time_, first, len(able) > 1) + [(q, units(q)) for q in good if "phone" in q.settings]
             plan = [x for i, x in enumerate(plan) if x[0] not in [y[0] for y in plan[:i]]]
             if not plan:
                 break
@@ -808,6 +885,8 @@ if __name__ == "__main__":
     DURATIONS = json.loads(read(memory)) if os.path.exists(memory) else {}
     say("the slot is ours")
     for p in phones():
+        if p.region() or p.marked():
+            say("%s: %s" % (p.letter, "; ".join(x for x in ("its region is " + p.region() if p.region() else "", "it has seen a keyboard with keys, so it shows none of its own" if p.marked() else "") if x)))
         p.opening = threading.Thread(target=p.open, daemon=True)
         p.opening.start()
     try:

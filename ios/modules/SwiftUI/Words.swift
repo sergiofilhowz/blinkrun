@@ -214,7 +214,12 @@ extension Text {
                 m.append(NSAttributedString(string: String(t[run.range].characters), attributes: b))
             }
             return m
+        case .formed(let f): return written(f.words(e.locale))
+        case .between(let from, let to): return written(Self.say(from, to, e.locale, e.timeZone))
         case .image(let i):
+            // It is as large as the letters beside it.
+            var e = e
+            if !(voice.all == e.voice.all) { e.font = voice.all; for name in ["fontWeight", "fontDesign", "italic", "monospaced", "fontWidth", "monospacedDigit"] { e[told: name] = nil } }
             let s = i.natural(e), at = NSTextAttachment(), sign = i.sign(e), below = sign?.baseline(e.symbolLook) ?? 0
             at.bounds = CGRect(x: 0, y: -below, width: s.width, height: s.height)
             at.image = i.symbolName != nil ? sign?.image(e.symbolLook) : i.pixels(e).map { UIImage(cgImage: $0.0, scale: CGFloat($0.0.width) / $0.1.width, orientation: .up) }
@@ -227,8 +232,22 @@ extension Text {
         default: return written(words)
         }
     }
+    /// From one moment to another: the hours where both are of one day, else the days.
+    nonisolated static func say(_ a: Date, _ b: Date, _ l: Locale, _ zone: TimeZone) -> String {
+        var c = Calendar.current
+        c.timeZone = zone
+        if c.isDate(a, inSameDayAs: b) {
+            let f = DateIntervalFormatter()
+            (f.locale, f.timeZone, f.timeStyle) = (l, zone, .short)
+            return ["\u{2009}\u{2013}\u{2009}", " \u{2013} "].reduce(f.string(from: a, to: b)) { $0.replacingOccurrences(of: $1, with: "\u{2013}") }
+        }
+        let f = DateFormatter()
+        (f.locale, f.timeZone) = (l, zone)
+        f.setLocalizedDateFormatFromTemplate("MMMd")
+        return f.string(from: a) + " \u{2013} " + f.string(from: b)
+    }
     static func say(_ d: Date, _ style: DateStyle, _ e: EnvironmentValues) -> String {
-        if style == .time || style == .date { let f = DateFormatter(); f.locale = e.locale; f.dateStyle = style == .date ? .long : .none; f.timeStyle = style == .time ? .short : .none; return f.string(from: d) }
+        if style == .time || style == .date { let f = DateFormatter(); f.locale = e.locale; f.timeZone = e.timeZone; f.dateStyle = style == .date ? .long : .none; f.timeStyle = style == .time ? .short : .none; return f.string(from: d) }
         let n = Int(abs(d.timeIntervalSinceNow))
         if style == .timer { return n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60) }
         return n < 60 ? "\(n) sec" : n < 3600 ? "\(n / 60) min, \(n % 60) sec" : n < 86_400 ? "\(n / 3600) hr, \(n / 60 % 60) min" : "\(n / 86_400) days, \(n / 3600 % 24) hr"

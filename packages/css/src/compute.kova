@@ -774,7 +774,10 @@ const NAMED_FIXED_SIZES: [8]f64 = [9.0, 10.0, 12.0, 13.0, 16.0, 20.0, 26.0, 39.0
 const SMALLEST_FONT: f64 = 6.0
 
 // The size of the font of an element whose `font-size` is `size`.
-fn font_shown(size: f64, may_grow: bool) f64 {
+fn (t: StyleTables).font_shown(size: f64, may_grow: bool) f64 {
+    if size > 0.0 && size < t.least_font {
+        return t.least_font
+    }
     if may_grow && size > 0.0 && size < SMALLEST_FONT {
         return SMALLEST_FONT
     }
@@ -984,10 +987,10 @@ fn (t: mut StyleTables)->compute_property(
                 Value.Percent => {
                     // Whole ones, of the font that is there.
                     let share: f64 = math::trunc(v.v)
-                    return px(font_shown(m.em, m.may_grow) * share / 100.0)
+                    return px(t.font_shown(m.em, m.may_grow) * share / 100.0)
                 }
                 Value.Function => {
-                    let size: f64 = t->font_size_of(v, font_shown(m.em, m.may_grow), false, mut m)
+                    let size: f64 = t->font_size_of(v, t.font_shown(m.em, m.may_grow), false, mut m)
                     return px(size).in_64ths(scale)
                 }
                 _ => {}

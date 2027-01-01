@@ -274,11 +274,9 @@ CONTROLLER = """import UIKit
     static var window: UIWindow?
     static weak var scene: UIWindowScene?
     static func open() {
-        #if BLINKRUN_IOS
-        let w = UIWindow(frame: UIScreen.main.bounds)
-        Ask.own = w
-        #else
         let w = UIWindow(windowScene: scene!)
+        #if BLINKRUN_IOS
+        Ask.own = w
         #endif
         w.rootViewController = ROOT
         window = w
@@ -290,21 +288,15 @@ CONTROLLER = """import UIKit
         window = nil
     }
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        #if BLINKRUN_IOS
-        Self.open()
-        #endif
         %s
         return true
     }
-    #if !BLINKRUN_IOS
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let c = UISceneConfiguration(name: nil, sessionRole: session.role)
         c.delegateClass = AskedScene.self
         return c
     }
-    #endif
 }
-#if !BLINKRUN_IOS
 final class AskedScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow? { get { AskedApp.window } set {} }
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
@@ -312,7 +304,6 @@ final class AskedScene: UIResponder, UIWindowSceneDelegate {
         AskedApp.open()
     }
 }
-#endif
 """
 
 

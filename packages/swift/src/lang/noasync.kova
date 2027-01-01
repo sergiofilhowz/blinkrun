@@ -1,0 +1,87 @@
+// What mustn't be used where something may wait: `@available(*, noasync)`, as of a lock that is
+// held by a thread. A synchronous function or closure inside of an `async` one may use it.
+
+// What it says of itself, or null where it may be used anywhere
+fn (w: mut Program)->said_noasync(decl: u32) ?String {
+    let d: Decl = w.decl(decl)
+    if d.mods == 0 {
+        return null
+    }
+    let known: ?String = w.rules.noasync.get(decl)
+    if known != null {
+        if known == "" {
+            return null
+        }
+        return known.clone()
+    }
+    var out = ""
+    for one in w.p.tree.items(w.node(d.mods).b) {
+        let of: Node = w.node(one)
+        if of.a == W_AVAILABLE {
+            let said: Stated = w.stated(one)
+            if said.noasync {
+                out = "noasync ${said.message}"
+            }
+        } else if w.name_of(of.a) == "_unavailableFromAsync" {
+            let text: String = w.p.src[usize(of.at)..<usize(of.end)]
+            let quoted: ?usize = text.index_of("\"")
+            out = "noasync "
+            if quoted != null {
+                out->append(unquoted(text[quoted..<(text.len() - 1)].trim()))
+            }
+        }
+    }
+    w.rules.noasync->put(decl, out.clone())
+    if out == "" {
+        return null
+    }
+    return out
+}
+
+// Whether something may wait in the function or the closure that is right around a place.
+fn (w: Program).is_in_async(room: u32) bool {
+    var at: u32 = room
+    for w.rules.rooms[usize(at)].kind == Rm.Defer {
+        at = w.rules.rooms[usize(at)].up
+    }
+    let here: Room = w.rules.rooms[usize(at)]
+    return here.waits && (here.kind == Rm.Function || here.kind == Rm.Closure)
+}
+
+// Something that is used here
+fn (w: mut Program)->check_noasync(node: u32, decl: u32, room: u32) {
+    if w.decl(decl).mods == 0 || !w.is_in_async(room) {
+        return
+    }
+    let said: ?String = w->said_noasync(decl)
+    if said == null {
+        return
+    }
+    var name: String = w.name_of(w.decl(decl).name).clone()
+    if w.decl(decl).kind == Dk.Init {
+        name = "init"
+    }
+    var text = "${w.told_kind(decl)} '${name}' is unavailable from asynchronous contexts"
+    let message: String = said["noasync ".len()..]
+    if message.len() > 0 {
+        text->append("; ${message}")
+    }
+    var how: How = How.Six
+    if w.has_attribute(w.decl(decl).mods, W_PRECONCURRENCY) {
+        how = How.Mild
+    }
+    w->refuse(node, text, how)
+}
+
+// What waits itself is for nothing else than where something waits.
+fn (w: mut Program)->check_noasync_of(decl: u32) {
+    let d: Decl = w.decl(decl)
+    if (d.flags & D_ASYNC) != 0 && w->said_noasync(decl) != null {
+        w->refuse_at(
+            d.node,
+            w.place_of_decl(decl),
+            "asynchronous ${w->words_for(decl)} must be available from asynchronous contexts",
+            How.Hard,
+        )
+    }
+}

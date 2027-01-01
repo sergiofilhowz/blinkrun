@@ -41,3 +41,10 @@ func theSealIsOfTheNamesAlone(names: [String]) {
     names.forEach(basket.add)
     #expect(basket.seal == "7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78")
 }
+
+private func line(at place: SourceLocation = #_sourceLocation) -> Int { place.line }
+
+@Test func aHelperIsToldWhereItWasCalled() {
+    let here = #line, there = line()
+    #expect(here == there && #_sourceLocation.line == there + 1)
+}
