@@ -358,7 +358,7 @@ extension UIApplication {
                 v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 addSubview(v)
             }
-            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); there() } else { swap(); left?() }
+            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); Frame.over(there) } else { swap(); left?() }
         }
     }
     open override var isHidden: Bool {
@@ -367,7 +367,7 @@ extension UIApplication {
             // A window that hides tells its controllers nothing, and neither does one that shows again.
             if !isHidden { rootViewController?.appear() }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
-            Frame.pass = { for one in Self.shown { one.window?.layoutIfNeeded() } }
+            Frame.pass = { for one in Self.shown { one.window?.passes() } }
             setNeedsLayout()
             if first != nil { Keyboard.update(again: true) }
         }

@@ -77,6 +77,7 @@ import CoreGraphics
     override var mainWay: NSLayoutConstraint.Axis? { plan.mainWay }
     open override var bounds: CGRect { get { super.bounds } set { if newValue != super.bounds { asks(newValue) }; super.bounds = newValue } }
     override func resizes(_ s: CGSize) { super.resizes(s); asks(CGRect(origin: bounds.origin, size: s)) }
+    override var tilesItself: Bool { true }
     open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); if counts != nil, plan.usesMargins { plan.invalidateLayout() } }
     open override func landing(_ to: CGPoint, from: CGPoint, _ v: CGPoint) -> CGPoint { plan.targetContentOffset(forProposedContentOffset: to, withScrollingVelocity: CGPoint(x: v.x / 1000, y: v.y / 1000)) }
 

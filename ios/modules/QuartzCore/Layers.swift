@@ -43,8 +43,11 @@ extension NSNull: CAAction { public func run(forKey event: String, object: Any, 
     func action(for layer: CALayer, forKey event: String) -> (any CAAction)?
     /// What a view of UIKit's own shows, straight into the list.
     func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat)
+    /// It is this layer's turn, which has nothing to lay out, but asked for it.
+    func turns(_ layer: CALayer)
 }
 extension CALayerDelegate {
+    public func turns(_ layer: CALayer) {}
     public func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     public func display(_ layer: CALayer) {}
     public func draw(_ layer: CALayer, in ctx: CGContext) {}
@@ -73,7 +76,13 @@ extension CALayerDelegate {
         for (layer, a) in fresh { a.beginTime = layer.clock(t) }
         fresh = []
         isPassing = false
+        let all = rest
+        rest = []
+        for f in all { f() }
     }
+    nonisolated(unsafe) private static var rest: [() -> Void] = []
+    /// Once what is asked for by now is laid out.
+    public static func over(_ f: @escaping () -> Void) { guard pass != nil else { return after(0, f) }; rest.append(f); ask() }
     /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does
     /// that waits, still sees things move.
     public static func after(_ seconds: Double, _ body: @escaping () -> Void) {
@@ -228,12 +237,22 @@ extension CALayerDelegate {
     open func setNeedsLayout() { layout_ = true; Frame.ask() }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
-        if let superlayer, superlayer.layout_ { return superlayer.layoutIfNeeded() }
+        if let superlayer, superlayer.layout_, !superlayer.isLaying { return superlayer.layoutIfNeeded() }
         layoutDown()
     }
+    /// What its view has to do in its turn, even if there is nothing to lay out
+    @_spi(Modules) public final var isDue = false { didSet { if isDue { Frame.ask() } } }
+    /// It is laying out what is in it: who of those asks for a layout gets its own, and not this one again.
+    private var isLaying = false
     private func layoutDown() {
         var tries = 0
-        while layout_, tries < 100 { layout_ = false; tries += 1; layoutSublayers() }
+        while !isLaying, layout_ || isDue, tries < 100 {
+            let lays = layout_
+            (layout_, isDue, tries) = (false, false, tries + 1)
+            isLaying = true
+            defer { isLaying = false }
+            if lays { layoutSublayers() } else { MainActor.assumeIsolated { delegate?.turns(self) } }
+        }
         if Frame.isPassing { isSeen = true }
         for one in sublayers ?? [] { one.layoutDown() }
     }

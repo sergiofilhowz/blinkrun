@@ -45,13 +45,6 @@ import CoreGraphics
     open func updatePropertiesIfNeeded() { viewIfLoaded?.updatePropertiesIfNeeded() }
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
-    /// What it was last told that its view has to keep clear of.
-    private var edges = UIEdgeInsets.zero
-    func hearsOfEdges() {
-        guard let v = viewIfLoaded, v.window != nil, v.safeAreaInsets != edges else { return }
-        edges = v.safeAreaInsets
-        viewSafeAreaInsetsDidChange()
-    }
     /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
     open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
     open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
@@ -71,17 +64,22 @@ import CoreGraphics
     /// Whether those in it hear from here that they come and go. An app that says no tells them itself.
     open var shouldAutomaticallyForwardAppearanceMethods: Bool { true }
     private var byHand: (() -> Void)?
-    open func beginAppearanceTransition(_ comes: Bool, animated: Bool) { byHand = comes ? coming(animated) : parts(animated) }
+    open func beginAppearanceTransition(_ comes: Bool, animated: Bool) { if comes, seen { seen = false }; byHand = comes ? coming(animated) : parts(animated) }
     open func endAppearanceTransition() { let end = byHand; byHand = nil; end?() }
     /// Its parent is taking it in, or letting it go, and says so once it is there, or away.
     var moving: Bool?
     /// `lasts`: how long it takes to get there.
-    func appear(_ moves: Bool = false, _ lasts: Double = 0) { let there = coming(moves); if lasts > 0 { Frame.after(lasts, there) } else { there() } }
+    func appear(_ moves: Bool = false, _ lasts: Double = 0) { let there = coming(moves); if lasts > 0 { Frame.after(lasts, there) } else { Frame.over(there) } }
+    /// Its view is where it is to be seen, and hasn't been laid out there: it is told so in the view's turn.
+    private var due: Bool?, comings = 0
+    func appears() { if let m = due { due = nil; viewIsAppearing(m) } }
     /// Says that it comes, `enters` being what puts its view into the window; and what is to be called once it is there.
     func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
         guard !seen else { enters(); return {} }
         let late = tellsFirst && (cameOnce || tellsFirstAtOnce)
         (seen, cameOnce) = (true, true)
+        comings += 1
+        let now = comings
         _ = view
         var rest: [() -> Void] = []
         func others() { guard shouldAutomaticallyForwardAppearanceMethods else { return }; rest = children.filter { $0.viewIfLoaded?.window != nil }.map { $0.coming(moves) } }
@@ -89,12 +87,13 @@ import CoreGraphics
         if late { lies(); others() }
         viewWillAppear(moves)
         if !late { lies() }
-        viewIsAppearing(moves)
+        due = moves
+        view.layer.isDue = true
         if !late { others() }
         // One that is gone again before that never says that it is there.
         return { [weak self] in
             if self?.tellsFirst == true { rest.forEach { $0() } }
-            if let self, seen { viewDidAppear(moves); moved() }
+            if let self, seen, comings == now { appears(); viewDidAppear(moves); moved() }
             if self?.tellsFirst != true { rest.forEach { $0() } }
         }
     }
@@ -110,14 +109,13 @@ import CoreGraphics
     /// A child whose view comes into a window later than that of its parent is told at once that it comes, and a turn later that it is there; so is one that goes.
     func moved(in there: Bool) {
         guard let parent, parent.seen, !parent.arrives, parent.shouldAutomaticallyForwardAppearanceMethods else { return }
-        let done = there ? coming(false) : parts(false)
-        DispatchQueue.main.async(execute: done)
+        if there { Frame.over(coming(false)) } else { DispatchQueue.main.async(execute: parts(false)) }
     }
     func disappear() { parts(false)() }
     /// Says that it goes; and what is to be called once it is away, which one that isn't the last of many is told as if it hadn't moved.
     func parts(_ moves: Bool, last: Bool = true) -> () -> Void {
         guard seen else { return {} }
-        seen = false
+        (seen, due) = (false, nil)
         var rest: [() -> Void] = []
         let own = shouldAutomaticallyForwardAppearanceMethods ? children : []
         if tellsFirst { rest = own.map { $0.parts(moves, last: last) } }
@@ -324,6 +322,9 @@ import CoreGraphics
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
     open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
     static var someWantMore = false
+    /// How far its view goes where bars are, and whether that goes for bars that nobody sees through too
+    open var edgesForExtendedLayout = UIRectEdge.all { didSet { if edgesForExtendedLayout != oldValue { edgesChanged() } } }
+    open var extendedLayoutIncludesOpaqueBars = false { didSet { if extendedLayoutIncludesOpaqueBars != oldValue { edgesChanged() } } }
     open var additionalSafeAreaInsets = UIEdgeInsets.zero { didSet { if additionalSafeAreaInsets != oldValue { Self.someWantMore = true; viewIfLoaded?.clearChanged(); viewSafeAreaInsetsDidChange() } } }
 
     open var activePresentationController: UIPresentationController? { presentingViewController == nil ? nil : presentationController }

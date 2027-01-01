@@ -242,7 +242,7 @@ import CoreGraphics
         line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))
         if let badge {
             // At the picture's corner, and no further out of the tab than the glass goes
-            let f = UIFont.systemFont(ofSize: 12, weight: .medium), w = min(64, max(18.333, NSAttributedString(string: badge, attributes: [.font: f]).size().width + 8)), b = CGRect(x: px(lies ? across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? -2 : 2, width: w, height: 18.333)
+            let f = UIFont.systemFont(ofSize: 12, weight: .medium), w = min(64, max(18.333, (NSAttributedString(string: badge, attributes: [.font: f]).size().width * 3).rounded(.up) / 3 + 8)), b = CGRect(x: px(lies ? across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? -2 : 2, width: w, height: 18.333)
             list.fill(capsule(b), .color(ground))
             line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY), w - 7.9)
         }

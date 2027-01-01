@@ -181,7 +181,8 @@ final class BarButton: UIControl {
 
 @MainActor @preconcurrency open class UINavigationBar: UIView {
     open var prefersLargeTitles = false { didSet { changed() } }
-    open var isTranslucent = true, barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?, largeTitleTextAttributes: [NSAttributedString.Key: Any]?
+    open var isTranslucent = true { didSet { if isTranslucent != oldValue { superview?.setNeedsLayout() } } }
+    open var barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?, largeTitleTextAttributes: [NSAttributedString.Key: Any]?
     open var standardAppearance = UINavigationBarAppearance(), scrollEdgeAppearance: UINavigationBarAppearance?, compactAppearance: UINavigationBarAppearance?
     open private(set) var items: [UINavigationItem]? = []
     open var topItem: UINavigationItem? { items?.last }
@@ -378,7 +379,8 @@ final class BarButton: UIControl {
 @MainActor @preconcurrency open class UIToolbar: UIView {
     open var items: [UIBarButtonItem]? { didSet { dressed = false; setNeedsLayout() } }
     open func setItems(_ all: [UIBarButtonItem]?, animated: Bool) { items = all }
-    open var isTranslucent = true, barTintColor: UIColor?, standardAppearance = UIToolbarAppearance(), scrollEdgeAppearance: UIToolbarAppearance?
+    open var isTranslucent = true { didSet { if isTranslucent != oldValue { superview?.setNeedsLayout() } } }
+    open var barTintColor: UIColor?, standardAppearance = UIToolbarAppearance(), scrollEdgeAppearance: UIToolbarAppearance?
     private var pieces: [BarPiece?] = [], dressed = false
     /// The field of a search, and which of the pieces it stands for. While one searches there is nothing else.
     var seat: LowSeat? { didSet { if seat !== oldValue { oldValue?.removeFromSuperview(); dressed = false; setNeedsLayout() } } }
@@ -480,13 +482,26 @@ extension UINavigationControllerDelegate {
     open weak var delegate: (any UINavigationControllerDelegate)?
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? (topViewController as? UINavigationController)?.visibleViewController ?? topViewController }
-    public let navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
+    public private(set) var navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
+    final var hands: BarHands?
     open var isNavigationBarHidden: Bool { get { hidesBar || navigationBar.isSought } set { hidesBar = newValue } }
     private var hidesBar = false { didSet { viewIfLoaded?.setNeedsLayout() } }
-    open func setNavigationBarHidden(_ h: Bool, animated: Bool) { isNavigationBarHidden = h }
+    open func setNavigationBarHidden(_ h: Bool, animated: Bool) { if h != isNavigationBarHidden { slides(animated, navigationBar) { isNavigationBarHidden = h } } }
     open var isToolbarHidden = true { didSet { viewIfLoaded?.setNeedsLayout() } }
-    open func setToolbarHidden(_ h: Bool, animated: Bool) { isToolbarHidden = h }
+    open func setToolbarHidden(_ h: Bool, animated: Bool) { if h != isToolbarHidden { slides(animated, toolbar) { isToolbarHidden = h } } }
+    /// A bar goes out at its end of the screen, or comes from there, and the screen gets its room meanwhile.
+    private func slides(_ animated: Bool, _ bar: UIView, _ change: () -> Void) {
+        guard animated, outer == nil, let v = viewIfLoaded as? Screens, v.window != nil, UIView.areAnimationsEnabled else { return change() }
+        v.layoutIfNeeded()
+        change()
+        v.slides(bar)
+    }
     open lazy var interactivePopGestureRecognizer: UIGestureRecognizer? = UIScreenEdgePanGestureRecognizer()
+    public init(navigationBarClass b: AnyClass?, toolbarClass t: AnyClass?) {
+        super.init(nibName: nil, bundle: nil)
+        if let b = b as? UINavigationBar.Type { navigationBar = b.init(frame: .zero) }
+        if let t = t as? UIToolbar.Type { toolbar = t.init(frame: .zero) }
+    }
     public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -564,7 +579,7 @@ extension UINavigationControllerDelegate {
             lay()
             var there: (() -> Void)?
             if let c {
-                c.view.frame = room.bounds
+                c.view.frame = place(c)
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; c.givesFocusBack(); own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.isBack()
@@ -580,7 +595,7 @@ extension UINavigationControllerDelegate {
         }
         private func run(_ turn: PageTurn?, _ done: @escaping () -> Void) {
             self.turn = turn
-            guard let turn else { return done() }
+            guard let turn else { return Frame.over { [weak own] in if own != nil { done() } } }
             (room.layer.away, own.navigationBar.layer.away) = (true, true)
             setNeedsDisplay()
             turn.swing.after { [weak self] in
@@ -601,15 +616,41 @@ extension UINavigationControllerDelegate {
         /// What its bars leave of the screen
         private var clear: UIEdgeInsets {
             var i = safeAreaInsets
-            if !own.navigationBar.isHidden, !own.navigationBar.isAway { i.top = own.navigationBar.frame.minY + own.navigationBar.stands }
-            if !own.toolbar.isHidden { i.bottom = BarSize.toolsRoom }
+            if hasBar, !own.navigationBar.isAway { i.top = max(safeAreaInsets.top + roomOverBar, BarSize.drop) + own.navigationBar.stands }
+            // A bar without anything in it takes no room from what goes on under it.
+            if hasTools { i.bottom = BarSize.toolsRoom }
             return i
         }
+        private var hasBar: Bool { !own.isNavigationBarHidden && own.outer == nil }
+        private var hasTools: Bool { own.toolbar.seat != nil || !own.isToolbarHidden && own.toolbar.items?.isEmpty == false }
+        /// Where the view of a screen goes: up to the bars, if it doesn't go on under them
+        private func place(_ c: UIViewController) -> CGRect {
+            var r = room.bounds
+            let free = clear
+            if hasBar, !c.goesUnder(.top, clear: own.navigationBar.isTranslucent) { r.origin.y = free.top; r.size.height -= free.top }
+            if !own.isToolbarHidden, !c.goesUnder(.bottom, clear: own.toolbar.isTranslucent) { r.size.height -= hasTools ? free.bottom : BarSize.tools }
+            return r
+        }
+        /// The bar that is on its way in or out
+        private var slider: UIView?, slid = 0
+        func slides(_ bar: UIView) {
+            let first = bar.isHidden
+            (slider, slid) = (bar, slid + 1)
+            let mine = slid
+            if first { UIView.performWithoutAnimation { lay(); bar.frame.origin.y = out(bar) } }
+            UIView.animate(withDuration: UINavigationController.hideShowBarDuration) { self.setNeedsLayout(); self.layoutIfNeeded() } completion: { [weak self] _ in
+                guard let self, self.slid == mine else { return }
+                self.slider = nil
+                self.lay()
+            }
+        }
+        private func out(_ bar: UIView) -> CGFloat { bar === own.toolbar ? bounds.height : -bar.frame.height }
         /// The bar got lower, or higher.
         func folds() {
             let bar = own.navigationBar
             bar.frame.size.height = bar.stands + bar.over
             room.safe = clear
+            if let c = shown, !c.goesUnder(.top, clear: bar.isTranslucent) { c.viewIfLoaded?.frame = place(c) }
         }
         /// Only what lies lowest counts.
         private func first(_ v: UIView) -> UIScrollView? { var at: UIView? = v; while let one = at { if let s = one as? UIScrollView { return s }; at = one.subviews.first }; return nil }
@@ -617,11 +658,11 @@ extension UINavigationControllerDelegate {
             let safe = safeAreaInsets, bar = own.navigationBar, low = own.toolbar!
             if window != nil { shown?.navigationItem.places(true) }
             let item = own.outer == nil ? own.line.last?.navigationItem : nil, seeker = item?.isStacked == false && item?.isSqueezed == false ? item?.searchController : nil, away = bar.isAway
-            bar.isHidden = own.isNavigationBarHidden || own.outer != nil
+            bar.isHidden = !hasBar && slider !== bar
             seeker?.searchBar.place = .low
             low.seat = seeker?.seat
-            low.isHidden = own.isToolbarHidden && low.seat == nil
-            low.items = own.isToolbarHidden ? nil : own.topViewController?.toolbarItems
+            low.isHidden = own.isToolbarHidden && low.seat == nil && slider !== low
+            if !own.isToolbarHidden || slider !== low { low.items = own.isToolbarHidden ? nil : own.topViewController?.toolbarItems }
             bar.follows(own.outer == nil ? own.line.last.flatMap { c in c.contentScrollView(for: .top) ?? c.viewIfLoaded.flatMap(first) } : nil)
             bar.frame = CGRect(x: 0, y: max(safe.top + roomOverBar, BarSize.drop), width: bounds.width, height: away ? 0 : bar.stands + bar.over)
             if (bar.alpha == 0) != away {
@@ -633,9 +674,12 @@ extension UINavigationControllerDelegate {
             let keys = window.map { convert(CGPoint(x: 0, y: Keyboard.top(in: $0)), from: $0).y } ?? bounds.height
             low.isOverKeys = seeker?.isActive == true && keys < bounds.height
             low.frame = CGRect(x: 0, y: low.isOverKeys ? keys - BarSize.toolsOverKeys : bounds.height - BarSize.toolsUp, width: bounds.width, height: BarSize.tools)
+            if own.outer == nil, !hasBar { bar.frame.origin.y = out(bar) }
+            if slider === low, own.isToolbarHidden, low.seat == nil { low.frame.origin.y = out(low) }
             room.frame = bounds
             room.safe = clear
-            shown?.viewIfLoaded?.frame = room.bounds
+            if let c = shown { c.viewIfLoaded?.frame = place(c) }
         }
+        override func traitCollectionDidChange(_ t: UITraitCollection?) { super.traitCollectionDidChange(t); own.hands?.turned() }
     }
 }

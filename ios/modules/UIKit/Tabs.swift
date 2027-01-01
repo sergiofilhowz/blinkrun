@@ -106,7 +106,8 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     open var isCustomizing: Bool { false }
     open var barTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var unselectedItemTintColor: UIColor? { didSet { ones.forEach { $0.setNeedsDisplay() } } }
-    open var isTranslucent = true, barStyle = UIBarStyle.default, itemPositioning = ItemPositioning.automatic, itemWidth: CGFloat = 0, itemSpacing: CGFloat = 0
+    open var isTranslucent = true { didSet { if isTranslucent != oldValue { superview?.setNeedsLayout() } } }
+    open var barStyle = UIBarStyle.default, itemPositioning = ItemPositioning.automatic, itemWidth: CGFloat = 0, itemSpacing: CGFloat = 0
     open var backgroundImage: UIImage?, shadowImage: UIImage?, selectionIndicatorImage: UIImage?
     open var standardAppearance = UITabBarAppearance() { didSet { ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } }
     open var scrollEdgeAppearance: UITabBarAppearance? { didSet { ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } }
@@ -354,7 +355,7 @@ extension UITabBarControllerDelegate {
             if !first { goes() }
             if let c {
                 if c.parent == nil { own.addChild(c); c.didMove(toParent: own) }
-                c.view.frame = room.bounds
+                c.view.frame = place(c)
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 if own.seen { there = c.coming(false) { room.addSubview(c.view) } } else { room.addSubview(c.view) }
             }
@@ -367,12 +368,12 @@ extension UITabBarControllerDelegate {
         private func passes(_ was: UIViewController, _ c: UIViewController, _ mover: any UIViewControllerAnimatedTransitioning, _ told: (() -> Void)?) {
             own.passing?.completeTransition(true)
             var left: (() -> Void)?, there: (() -> Void)?
-            let p = Passing(in: room, from: was, was.view, to: c, c.view, mover: mover, hand: own.delegate?.tabBarController(own, interactionControllerFor: mover), stands: { [room] _, _ in room.bounds }) { [weak self, weak own] ok in
+            let p = Passing(in: room, from: was, was.view, to: c, c.view, mover: mover, hand: own.delegate?.tabBarController(own, interactionControllerFor: mover), stands: { [unowned self] _, _ in place(c) }) { [weak self, weak own] ok in
                 guard let self, let own else { return }
                 own.passing = nil
                 if ok {
                     was.viewIfLoaded?.removeFromSuperview()
-                    if c.view.superview !== room { c.view.frame = room.bounds; room.addSubview(c.view) }
+                    if c.view.superview !== room { c.view.frame = place(c); room.addSubview(c.view) }
                     left?(); there?()
                 } else {
                     let back = was.coming(true), out = c.parts(true)
@@ -383,7 +384,7 @@ extension UITabBarControllerDelegate {
                 }
             }
             own.passing = p
-            c.view.frame = room.bounds
+            c.view.frame = place(c)
             c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             left = was.parts(true)
             there = c.coming(true) { p.begins(); room.layoutIfNeeded() }
@@ -392,14 +393,21 @@ extension UITabBarControllerDelegate {
         /// Whether a screen that was pushed doesn't want the bar
         private var away: Bool { own.hides || (shown as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
         /// What its bar leaves of the screen
-        private var clear: UIEdgeInsets { var i = safeAreaInsets; if !away, !own.tabBar.isHidden { i.bottom += BarSize.tabs }; return i }
+        private var clear: UIEdgeInsets { var i = safeAreaInsets; if hasBar, own.tabBar.isTranslucent || shown?.goesUnder(.bottom, clear: false) != true { i.bottom += BarSize.tabs }; return i }
+        private var hasBar: Bool { !away && !own.tabBar.isHidden }
+        /// Where the view of a screen goes: up to the bar, if it doesn't go on under it
+        private func place(_ c: UIViewController) -> CGRect {
+            var r = room.bounds
+            if hasBar, !c.goesUnder(.bottom, clear: own.tabBar.isTranslucent) { r.size.height -= clear.bottom }
+            return r
+        }
         override func layoutSubviews() { super.layoutSubviews(); lay() }
         private func lay() {
             let high = BarSize.tabs + safeAreaInsets.bottom
             own.tabBar.frame = CGRect(x: 0, y: away ? bounds.height : bounds.height - high, width: bounds.width, height: high)
             room.frame = bounds
             room.safe = clear
-            shown?.viewIfLoaded?.frame = room.bounds
+            if let c = shown { c.viewIfLoaded?.frame = place(c) }
         }
     }
 }
