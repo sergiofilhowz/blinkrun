@@ -2111,6 +2111,9 @@ static const uint8_t modules_UIKit_ButtonLook_swift[] = {
 static const uint8_t modules_UIKit_Calendar_swift[] = {
 #embed "../../ios/modules/UIKit/Calendar.swift"
 };
+static const uint8_t modules_UIKit_CalendarView_swift[] = {
+#embed "../../ios/modules/UIKit/CalendarView.swift"
+};
 static const uint8_t modules_UIKit_Catalogue_swift[] = {
 #embed "../../ios/modules/UIKit/Catalogue.swift"
 };
@@ -3159,6 +3162,7 @@ static const struct {
     {"modules/UIKit/Bodies.swift", modules_UIKit_Bodies_swift, sizeof modules_UIKit_Bodies_swift},
     {"modules/UIKit/ButtonLook.swift", modules_UIKit_ButtonLook_swift, sizeof modules_UIKit_ButtonLook_swift},
     {"modules/UIKit/Calendar.swift", modules_UIKit_Calendar_swift, sizeof modules_UIKit_Calendar_swift},
+    {"modules/UIKit/CalendarView.swift", modules_UIKit_CalendarView_swift, sizeof modules_UIKit_CalendarView_swift},
     {"modules/UIKit/Catalogue.swift", modules_UIKit_Catalogue_swift, sizeof modules_UIKit_Catalogue_swift},
     {"modules/UIKit/Cells.swift", modules_UIKit_Cells_swift, sizeof modules_UIKit_Cells_swift},
     {"modules/UIKit/Choosing.swift", modules_UIKit_Choosing_swift, sizeof modules_UIKit_Choosing_swift},

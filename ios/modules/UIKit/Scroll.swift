@@ -384,5 +384,26 @@ extension UIScrollViewDelegate {
     public private(set) lazy var contextMenuInteraction: UIContextMenuInteraction? = UIContextMenuInteraction(own: { [weak self] in (self as? UIButton).flatMap { $0.showsMenuAsPrimaryAction ? nil : $0.menu } })
 }
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
-@MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }
-extension UIPickerViewDelegate { public func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String? { nil }; public func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) {} }
+@MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol {
+    func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?
+    func pickerView(_ v: UIPickerView, attributedTitleForRow: Int, forComponent: Int) -> NSAttributedString?
+    func pickerView(_ v: UIPickerView, viewForRow: Int, forComponent: Int, reusing: UIView?) -> UIView
+    func pickerView(_ v: UIPickerView, widthForComponent: Int) -> CGFloat
+    func pickerView(_ v: UIPickerView, rowHeightForComponent: Int) -> CGFloat
+    func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int)
+}
+@MainActor @preconcurrency public protocol UIPickerViewAccessibilityDelegate: UIPickerViewDelegate {
+    func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String?
+    func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String?
+}
+extension UIPickerViewAccessibilityDelegate {
+    public func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String? { nil }
+    public func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String? { nil }
+}
+extension UIPickerViewDelegate {
+    public func pickerView(_ v: UIPickerView, attributedTitleForRow: Int, forComponent: Int) -> NSAttributedString? { nil }
+    public func pickerView(_ v: UIPickerView, viewForRow: Int, forComponent: Int, reusing: UIView?) -> UIView { UIView() }
+    public func pickerView(_ v: UIPickerView, widthForComponent: Int) -> CGFloat { 0 }
+    public func pickerView(_ v: UIPickerView, rowHeightForComponent: Int) -> CGFloat { 32 }
+    public func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String? { nil }; public func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) {}
+}
