@@ -3,6 +3,8 @@
 public typealias CFString = NSString
 public typealias CFMutableString = NSMutableString
 public typealias CFData = NSData
+public typealias CFAttributedString = NSAttributedString
+public typealias CFMutableAttributedString = NSMutableAttributedString
 public typealias CFMutableData = NSMutableData
 public typealias CFDictionary = NSDictionary
 public typealias CFMutableDictionary = NSMutableDictionary
@@ -97,7 +99,8 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     case is SecAccessControl: SecAccessControlGetTypeID()
     case is SecKey: SecKeyGetTypeID()
     case let k as any _CFKind: k._cfType
-    default: unready("CFGetTypeID of a \(type(of: of))")
+    // Any other object is no more than that to Core Foundation.
+    default: 1
     }
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
@@ -253,8 +256,6 @@ public func CFArrayGetCount(_ a: CFArray) -> CFIndex { a.count }
 public func CFArrayGetValueAtIndex(_ a: CFArray, _ i: CFIndex) -> UnsafeRawPointer! { UnsafeRawPointer(Unmanaged.passUnretained(a.object(at: i) as AnyObject).toOpaque()) }
 public func CFDictionaryGetCount(_ d: CFDictionary) -> CFIndex { d.count }
 public func CFDictionaryGetValue(_ d: CFDictionary, _ key: UnsafeRawPointer!) -> UnsafeRawPointer! { d.object(forKey: Unmanaged<AnyObject>.fromOpaque(key).takeUnretainedValue()).map { UnsafeRawPointer(Unmanaged.passUnretained($0 as AnyObject).toOpaque()) } }
-public typealias CFAttributedString = NSAttributedString
-public typealias CFMutableAttributedString = NSMutableAttributedString
 private func _looks(_ d: CFDictionary?) -> [NSAttributedString.Key: Any] { var out: [NSAttributedString.Key: Any] = [:]; for (k, v) in d ?? NSDictionary() { out[NSAttributedString.Key(rawValue: (k as? NSString).map { $0 as String } ?? k as! String)] = v }; return out }
 public func CFAttributedStringCreate(_ a: CFAllocator?, _ s: CFString!, _ looks: CFDictionary!) -> CFAttributedString! { NSAttributedString(string: s as String, attributes: _looks(looks)) }
 public func CFAttributedStringCreateMutable(_ a: CFAllocator?, _ most: CFIndex) -> CFMutableAttributedString! { NSMutableAttributedString() }

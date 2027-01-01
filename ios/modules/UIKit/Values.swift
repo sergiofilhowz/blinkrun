@@ -8,6 +8,7 @@
 @_exported import CoreLocation
 @_exported import ImageIO
 @_exported import CoreImage
+@_exported import Metal
 @_exported import Security
 @_exported import UserNotifications
 @_exported import Symbols
