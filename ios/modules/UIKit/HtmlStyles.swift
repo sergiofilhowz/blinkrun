@@ -13,8 +13,21 @@ nonisolated struct HtmlLook {
     var alignment = NSTextAlignment.natural, high = High.usual, kern: CGFloat = 0, indent: CGFloat = 0, space = Space.normal, transform = "none", isLeftward = false, hyphenates = false, mark = "disc"
     var shadow: (x: CGFloat, y: CGFloat, blur: CGFloat, color: CGColor)?, stroke: (width: CGFloat, color: CGColor?) = (0, nil), hasCapitals = false
     /// What is its own: how it stands among the others, its colour, and what it keeps free at its top, right, bottom and left.
-    var display = "inline", ground: CGColor?, lift = Lift.none, margin: [CGFloat] = [0, 0, 0, 0], padding: [CGFloat] = [0, 0, 0, 0], width: CGFloat?, height: CGFloat?
-    var inherited: HtmlLook { var l = self; (l.display, l.margin, l.padding, l.width, l.height) = ("inline", [0, 0, 0, 0], [0, 0, 0, 0], nil, nil); return l }
+    var display = "inline", ground: CGColor?, lift = Lift.none, margin: [CGFloat] = [0, 0, 0, 0], padding: [CGFloat] = [0, 0, 0, 0], width: CGFloat?, height: CGFloat?, share: CGFloat?
+    /// The lines around it: how thick, whether they are there, and their colour, if not that of its letters.
+    var thick: [CGFloat] = [3, 3, 3, 3], lined = [false, false, false, false], ink: [CGColor?] = [nil, nil, nil, nil]
+    var borders: [CGFloat] { zip(thick, lined).map { $1 ? $0 : 0 } }
+    var inks: [CGColor] { ink.map { $0 ?? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1) } }
+    /// Of tables: what is between the cells, whether two of them have one border, and whether the table itself is in the middle of its room. Where words are in a cell that is higher than they are.
+    var spacing: CGFloat?, collapses = false, centres = false, lies: String?
+    var inherited: HtmlLook {
+        var l = self
+        (l.margin, l.padding, l.width, l.height, l.share) = ([0, 0, 0, 0], [0, 0, 0, 0], nil, nil, nil)
+        (l.thick, l.lined, l.ink) = ([3, 3, 3, 3], [false, false, false, false], [nil, nil, nil, nil])
+        if !display.hasPrefix("table-row") { l.lies = nil }
+        l.display = "inline"
+        return l
+    }
 }
 
 nonisolated struct HtmlSheet {
@@ -22,8 +35,11 @@ nonisolated struct HtmlSheet {
     private struct Part { var name = "", id = "", classes: [String] = [], values: [(String, String?)] = [], isParent = false, never = false }
     private struct Rule { let parts: [Part], weight: Int, says: [(key: String, value: String, isStrong: Bool)] }
     private var rules: [Rule] = []
+    /// Whether the page is one of old, where words in tables are as large as those of a page that says nothing.
+    private let isOld: Bool
 
-    init(_ s: String) {
+    init(_ s: String, isOld o: Bool) {
+        isOld = o
         var u = s
         while let a = u.range(of: "/*") { u.replaceSubrange(a.lowerBound..<(u.range(of: "*/", range: a.upperBound..<u.endIndex)?.upperBound ?? u.endIndex), with: " ") }
         for c in ["<!--", "-->"] { u = u.replacingOccurrences(of: c, with: " ") }
@@ -141,6 +157,16 @@ nonisolated struct HtmlSheet {
     /// As large as another one, letters are never less than nine points.
     private static func size(_ v: String, _ now: CGFloat) -> CGFloat? { sizes[v] ?? (v == "smaller" ? max(9, now / 1.2) : v == "larger" ? now * 1.2 : length(v, now, of: now, bare: true).map { v.hasSuffix("em") || v.hasSuffix("%") ? max(9, $0) : $0 }) }
     private static func weight(_ v: String, _ now: Int) -> Int? { v == "normal" ? 400 : v == "bold" ? 700 : v == "bolder" ? (now < 400 ? 400 : now < 600 ? 700 : 900) : v == "lighter" ? (now < 600 ? 100 : now < 800 ? 400 : 700) : Int(v) }
+    /// How thick a border is, whether there is one, and its colour: as much of it as some words say.
+    private static func border(_ v: String, _ l: inout HtmlLook, _ sides: [Int], all: Bool) {
+        for i in sides { if all { (l.thick[i], l.lined[i], l.ink[i]) = (3, false, nil) } }
+        for w in words(v) {
+            let thick: CGFloat? = ["thin": 1, "medium": 3, "thick": 5][w] ?? length(w, l.size)
+            for i in sides {
+                if let thick { l.thick[i] = thick } else if ["none", "hidden"].contains(w) { l.lined[i] = false } else if ["solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset"].contains(w) { l.lined[i] = true } else if let c = color(w, l.color) { l.ink[i] = c }
+            }
+        }
+    }
     private static func families(_ v: String) -> [String] { v.split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"'")) }.filter { !$0.isEmpty } }
     private static func high(_ v: String, _ em: CGFloat) -> HtmlLook.High? { v == "normal" ? .usual : Double(v).map { .times(CGFloat($0)) } ?? length(v, em, of: em).map { .points($0) } }
 
@@ -185,21 +211,22 @@ nonisolated struct HtmlSheet {
         case "line-height": if let h = high(v, l.size) { l.high = h }
         case "letter-spacing": l.kern = length(v, l.size) ?? 0
         case "text-indent": l.indent = length(v, l.size) ?? 0
+        case "text-align" where v == "-webkit-center": (l.alignment, l.centres) = (.center, true)
         case "text-align" where v == "match-parent": if l.alignment == .natural { l.alignment = l.isLeftward ? .right : .left }
-        case "text-align": l.alignment = ["left": .left, "right": .right, "center": .center, "justify": .justified, "-webkit-center": .center, "start": .natural, "end": .right][v] ?? l.alignment
+        case "text-align": (l.alignment, l.centres) = (["left": .left, "right": .right, "center": .center, "justify": .justified, "start": .natural, "end": .right][v] ?? l.alignment, false)
         case "text-decoration", "text-decoration-line", "-webkit-text-decoration":
             if v.contains("none") { (l.isUnder, l.isStruck) = (false, false) }
             if v.contains("underline") { l.isUnder = true }
             if v.contains("line-through") { l.isStruck = true }
         case "text-transform": l.transform = v
-        case "vertical-align": l.lift = v == "super" ? .up : v == "sub" ? .down : v.hasSuffix("%") ? .none : length(v, l.size).map { .by($0) } ?? .none
+        case "vertical-align": l.lies = v; l.lift = v == "super" ? .up : v == "sub" ? .down : v.hasSuffix("%") ? .none : length(v, l.size).map { .by($0) } ?? .none
         case "white-space": l.space = ["pre": .pre, "pre-wrap": .pre, "pre-line": .preLine, "nowrap": .noWrap][v] ?? .normal
         case "direction": l.isLeftward = v == "rtl"
         case "display": l.display = v
         case "visibility": if v == "hidden" { l.display = "none" }
         case "hyphens", "-webkit-hyphens": l.hyphenates = v == "auto"
         case "list-style", "list-style-type": for w in words(v) where w != "inside" && w != "outside" { l.mark = w }
-        case "margin": if let s = sides(v, l.size) { l.margin = s }
+        case "margin": if let s = sides(v, l.size) { l.margin = s }; if l.display == "table" { let w = words(v); l.centres = w.count > 0 && w.count < 4 && w[w.count == 1 ? 0 : 1] == "auto" || w.count == 4 && w[1] == "auto" && w[3] == "auto" }
         case "padding": if let s = sides(v, l.size) { l.padding = s }
         case "margin-top": l.margin[0] = length(v, l.size) ?? 0
         case "margin-right", "margin-inline-end": l.margin[1] = length(v, l.size) ?? 0
@@ -209,7 +236,20 @@ nonisolated struct HtmlSheet {
         case "padding-right": l.padding[1] = length(v, l.size) ?? 0
         case "padding-bottom": l.padding[2] = length(v, l.size) ?? 0
         case "padding-left", "padding-inline-start": l.padding[3] = length(v, l.size) ?? 0
-        case "width": l.width = length(v, l.size)
+        case "width": if v.hasSuffix("%") { (l.width, l.share) = (nil, length(v, 0, of: 100)) } else { (l.width, l.share) = (length(v, l.size), nil) }
+        case "border": border(v, &l, [0, 1, 2, 3], all: true)
+        case "border-top": border(v, &l, [0], all: true)
+        case "border-right": border(v, &l, [1], all: true)
+        case "border-bottom": border(v, &l, [2], all: true)
+        case "border-left": border(v, &l, [3], all: true)
+        case "border-width", "border-style", "border-color":
+            let w = words(v)
+            guard (1...4).contains(w.count) else { break }
+            for i in 0..<4 { border(w[w.count == 1 ? 0 : w.count == 2 ? i % 2 : w.count == 3 && i == 3 ? 1 : i], &l, [i], all: false) }
+        case let k where k.hasPrefix("border-") && ["-width", "-style", "-color"].contains(where: { k.hasSuffix($0) }):
+            if let i = ["top", "right", "bottom", "left"].firstIndex(where: { k.hasPrefix("border-" + $0 + "-") }) { border(v, &l, [i], all: false) }
+        case "border-collapse": l.collapses = v == "collapse"
+        case "border-spacing": l.spacing = words(v).first.flatMap { length($0, l.size) }
         case "height": l.height = length(v, l.size)
         case "text-shadow":
             let all = words(v), n = all.compactMap { length($0, l.size) }
@@ -228,11 +268,11 @@ nonisolated struct HtmlSheet {
         var all: [String: [(String, String)]] = [:]
         for (names, says) in [
             ("html address article aside blockquote body center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend main menu nav ol p pre section summary ul", "display: block"),
-            ("li", "display: list-item"), ("table", "display: table"), ("tr", "display: table-row"), ("td th", "display: table-cell"), ("thead tbody tfoot", "display: table-row-group"), ("caption", "display: table-caption; text-align: center"),
+            ("li", "display: list-item"), ("table", "display: table; text-align: start"), ("tr", "display: table-row"), ("td th", "display: table-cell"), ("thead tbody tfoot", "display: table-row-group"), ("caption", "display: table-caption; text-align: center"), ("body", "margin: 8px"), ("td th", "padding: 1px"),
             ("script style title head meta link template noscript object audio video canvas iframe", "display: none"),
             ("p dl", "margin: 1em 0"), ("blockquote figure", "margin: 1em 40px"), ("ul ol menu dir", "margin: 1em 0; padding-left: 40px"), ("dd", "margin-left: 40px"), ("ol", "list-style-type: decimal"),
             ("h1", "font-size: 2em; margin: .67em 0"), ("h2", "font-size: 1.5em; margin: .83em 0"), ("h3", "font-size: 1.17em; margin: 1em 0"), ("h4", "margin: 1.33em 0"), ("h5", "font-size: .83em; margin: 1.67em 0"), ("h6", "font-size: .67em; margin: 2.33em 0"),
-            ("h1 h2 h3 h4 h5 h6 th", "font-weight: bold"), ("b strong", "font-weight: bolder"), ("li", "text-align: match-parent"), ("th center", "text-align: center"), ("i em cite var dfn address", "font-style: italic"), ("code tt kbd samp pre", "font-family: monospace"), ("pre", "white-space: pre; margin: 1em 0"),
+            ("h1 h2 h3 h4 h5 h6 th", "font-weight: bold"), ("b strong", "font-weight: bolder"), ("li", "text-align: match-parent"), ("th", "text-align: center"), ("center", "text-align: -webkit-center"), ("i em cite var dfn address", "font-style: italic"), ("code tt kbd samp pre", "font-family: monospace"), ("pre", "white-space: pre; margin: 1em 0"),
             ("u ins", "text-decoration: underline"), ("s strike del", "text-decoration: line-through"), ("sub", "vertical-align: sub; font-size: smaller"), ("sup", "vertical-align: super; font-size: smaller"), ("small", "font-size: smaller"), ("big", "font-size: larger"),
             ("mark", "background-color: yellow; color: black"), ("nobr", "white-space: nowrap"), ("hr", "color: gray; margin: .5em 0"), ("button input select textarea", "font: 11px system-ui; background-color: #e9e9ea"), ("input textarea", "background-color: white"),
         ] { for n in names.split(separator: " ") { all[String(n), default: []] += says.split(separator: ";").map { let p = $0.split(separator: ":"); return (p[0].trimmingCharacters(in: .whitespaces), p[1].trimmingCharacters(in: .whitespaces)) } } }
@@ -243,6 +283,7 @@ nonisolated struct HtmlSheet {
         // What a table has under it isn't under its words.
         if over.display.hasPrefix("table") { l.ground = nil }
         let v = n.values, said = said(of: n)
+        if isOld, n.name == "table" { (l.size, l.weight, l.isItalic, l.high, l.hasCapitals, l.space) = (12, 400, false, .usual, false, .normal) }
         for (k, s) in Self.usual[n.name] ?? [] { Self.apply(k, s, &l, over: over) }
         if n.name == "a", v["href"] != nil { (l.color, l.isUnder) = (CGColor(srgbRed: 0, green: 0, blue: 238.0 / 255, alpha: 1), true) }
         // What old pages say beside the element.
@@ -253,7 +294,18 @@ nonisolated struct HtmlSheet {
         }
         if let c = v["bgcolor"] { Self.apply("background-color", c, &l, over: over) }
         if n.name == "body", let c = v["text"] { Self.apply("color", c, &l, over: over) }
-        if n.name != "img", let a = v["align"] { Self.apply("text-align", a, &l, over: over) }
+        if n.name == "table" {
+            l.centres = over.centres
+            // Words in a table are where they usually are, whatever is around it, but the table itself may be in the middle.
+            if let b = v["border"] { let w = b.isEmpty ? 1 : Int(b) ?? 1; (l.thick, l.lined) = ([CGFloat](repeating: CGFloat(w), count: 4), [Bool](repeating: w > 0, count: 4)) }
+            if let s = v["cellspacing"].flatMap({ Self.length($0, l.size, bare: true) }) { l.spacing = s }
+            if let a = v["align"]?.lowercased() { l.centres = a == "center" }
+        } else if n.name != "img", let a = v["align"] { Self.apply("text-align", a.lowercased() == "center" ? "-webkit-center" : a, &l, over: over) }
+        if n.name == "td" || n.name == "th", let t = sequence(first: n, next: \.over).first(where: { $0.name == "table" }) {
+            if let p = t.values["cellpadding"].flatMap({ Self.length($0, l.size, bare: true) }) { l.padding = [p, p, p, p] }
+            if let b = t.values["border"], b != "0" { (l.thick, l.lined) = ([1, 1, 1, 1], [true, true, true, true]) }
+        }
+        if let a = v["valign"]?.lowercased() { l.lies = a }
         if n.name == "abbr" || n.name == "acronym", v["title"] != nil { l.isUnder = true }
         if let d = v["dir"] { l.isLeftward = d.lowercased() == "rtl" }
         if let t = v["type"], ["ol", "ul", "li"].contains(n.name) { l.mark = ["1": "decimal", "a": "lower-alpha", "A": "upper-alpha", "i": "lower-roman", "I": "upper-roman"][t] ?? t.lowercased() }
