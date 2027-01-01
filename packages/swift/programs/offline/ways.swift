@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import Native
 import Network
+import SystemConfiguration
 
 // Every way out that there is, tried against a program that listens on this machine; with a network, all of them arrive.
 
@@ -118,6 +119,17 @@ print("its own listener:", await first(NWConnection(host: "127.0.0.1", port: lis
 let monitor = NWPathMonitor()
 let status: NWPath = await withCheckedContinuation { k in monitor.pathUpdateHandler = { monitor.pathUpdateHandler = nil; k.resume(returning: $0) }; monitor.start(queue: queue) }
 print("the path:", status)
+
+print("-- SystemConfiguration")
+func flags(_ r: SCNetworkReachability) -> UInt32 { var f = SCNetworkReachabilityFlags(rawValue: 99); _ = SCNetworkReachabilityGetFlags(r, &f); return f.rawValue }
+func reachable(_ host: String) -> UInt32 { at(address(host, 0)) { a, _ in flags(SCNetworkReachabilityCreateWithAddress(nil, a)!) } }
+print("everywhere", reachable("0.0.0.0"), "its address", reachable(own), "itself", reachable("127.0.0.1"), "a name", flags(SCNetworkReachabilityCreateWithName(nil, "example.com")!))
+if isOff {
+    let watched = SCNetworkReachabilityCreateWithName(nil, "example.com")!
+    SCNetworkReachabilitySetCallback(watched, { _, f, _ in print("told of a name:", f.rawValue) }, nil)
+    SCNetworkReachabilitySetDispatchQueue(watched, queue)
+    try await Task.sleep(for: .milliseconds(100))
+}
 
 print("-- by the kernel's own numbers")
 func kernel(_ n: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> String { let r = _native_call(n, a, b, c, d, e); return r >= 0 ? "went" : String(cString: strerror(Int32(-r))) }

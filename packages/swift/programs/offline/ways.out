@@ -43,6 +43,9 @@ waiting(POSIXErrorCode(rawValue: 51): Network is unreachable)
 waiting(POSIXErrorCode(rawValue: 50): Network is down)
 its own listener: ready
 the path: unsatisfied (No network route)
+-- SystemConfiguration
+everywhere 0 its address 0 itself 2 a name 0
+told of a name: 0
 -- by the kernel's own numbers
 connect Network is unreachable - connect of x32 Function not implemented
 with its first bytes Network is unreachable

@@ -132,6 +132,22 @@ letters are the same too.
 What it doesn't do: `WebAssembly` isn't there; `JSExport` of static variables and of members that throw or wait isn't ready, nor is a function with more than 16 parameters, and both say so; a closure without
 `@convention(block)` can be called, which Apple refuses.
 
+## Without a network
+
+With `BLINKRUN_NETWORK=off` in the environment that a program begins with, it is on a phone in flight mode: nothing that it does reaches another machine, nor another program of this one, on loopback as little as at the machine's own
+addresses. Only its own sockets find each other, and files' names (`AF_UNIX`) are as they were.
+
+- **One place.** Every call of the kernel that a program makes, in Swift or in C, goes through `packages/swift/src/raw/flight.kova`. What is compiled has no instructions of its own for one, and there is no `syscall`.
+- **Outwards**, `connect`, `sendto`, `sendmsg` and `sendmmsg` are let through only to a loopback address and port where a socket of the same process waits, seen each time by its own open files. A port that is shared with another process, by
+  `SO_REUSEPORT` or for datagrams `SO_REUSEADDR`, isn't its own. What is refused says what a Mac says without a route: `ENETUNREACH` for IPv4, `EHOSTUNREACH` for IPv6.
+- **Inwards**, each socket is bound to the interface `lo` when it is made, so the kernel takes nothing for it from elsewhere.
+- **Around it**: sockets of other families, `io_uring`, `ptrace`, files of other processes, the calls' other numbers (x32) and pages with code that somebody wrote at run time are refused. A program that is begun gets no sockets of ours, and
+  the kernel makes it none (seccomp).
+- **Above it**, `getaddrinfo` has nobody for a name without asking, `URLSession` says −1009, `NWConnection` waits, `NWPathMonitor` is unsatisfied, `SCNetworkReachability` has no flags and `en0` no address.
+
+It keeps an app from reaching what it shouldn't by mistake; it is no prison for one that sets out to get through, which still has the files of whoever runs it. `packages/swift/tools/offline.sh` tries every way, beside another process that
+listens; `ON=1` shows that each of them leads there when there is a network.
+
 ## The command
 
 ```

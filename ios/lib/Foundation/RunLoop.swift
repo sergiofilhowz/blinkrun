@@ -196,9 +196,12 @@ open class Timer: NSObject, @unchecked Sendable {
 
 // MARK: The same by its other names
 
-public typealias CFRunLoopMode = RunLoop.Mode
-extension RunLoop.Mode {
-    public static let defaultMode = RunLoop.Mode.default, commonModes = RunLoop.Mode.common
+public struct CFRunLoopMode: RawRepresentable, Hashable, @unchecked Sendable {
+    public var rawValue: CFString
+    public init(_ rawValue: CFString) { self.rawValue = rawValue }
+    public init(rawValue: CFString) { self.rawValue = rawValue }
+    public static let defaultMode: CFRunLoopMode! = CFRunLoopMode("kCFRunLoopDefaultMode" as CFString), commonModes: CFRunLoopMode! = CFRunLoopMode("kCFRunLoopCommonModes" as CFString)
+    fileprivate var own: RunLoop.Mode { RunLoop.Mode(rawValue as String) }
 }
 public struct CFRunLoopActivity: OptionSet, Sendable {
     public let rawValue: UInt
@@ -225,14 +228,14 @@ public func CFRunLoopObserverCreateWithHandler(_ allocator: CFAllocator?, _ acti
 }
 public func CFRunLoopAddObserver(_ loop: CFRunLoop!, _ o: CFRunLoopObserver!, _ mode: CFRunLoopMode!) {
     if !loop.own.observers.contains(where: { $0 === o }) { loop.own.observers.append(o) }
-    o.modes.insert(mode)
+    o.modes.insert(mode.own)
 }
 public func CFRunLoopRemoveObserver(_ loop: CFRunLoop!, _ o: CFRunLoopObserver!, _ mode: CFRunLoopMode!) {
-    if mode == .common { o.modes = [] } else { o.modes.remove(mode) }
+    if mode.own == .common { o.modes = [] } else { o.modes.remove(mode.own) }
     if o.modes.isEmpty { loop.own.observers.removeAll { $0 === o } }
 }
 public func CFRunLoopObserverInvalidate(_ o: CFRunLoopObserver!) { o.isValid = false }
-public func CFRunLoopContainsObserver(_ loop: CFRunLoop!, _ o: CFRunLoopObserver!, _ mode: CFRunLoopMode!) -> Bool { loop.own.observers.contains { $0 === o && $0.modes.contains(mode) } }
+public func CFRunLoopContainsObserver(_ loop: CFRunLoop!, _ o: CFRunLoopObserver!, _ mode: CFRunLoopMode!) -> Bool { loop.own.observers.contains { $0 === o && $0.modes.contains(mode.own) } }
 public func CFRunLoopWakeUp(_ loop: CFRunLoop!) { loop.own.wake() }
 public func CFRunLoopStop(_ loop: CFRunLoop!) { loop.own.stop() }
 /// A main file that waits goes on beside the loop.
@@ -242,7 +245,7 @@ func _serveMain(_ body: @escaping () async throws -> Void) {
 }
 public func CFRunLoopRun() { _ = RunLoop.current.turn(.default, .max, oneSource: false) }
 public func CFRunLoopRunInMode(_ mode: CFRunLoopMode!, _ seconds: CFTimeInterval, _ oneSource: Bool) -> CFRunLoopRunResult {
-    switch RunLoop.current.turn(mode, _uptime(after: seconds), oneSource: oneSource) {
+    switch RunLoop.current.turn(mode.own, _uptime(after: seconds), oneSource: oneSource) {
     case .finished: .finished
     case .stopped: .stopped
     case .timedOut: .timedOut
@@ -250,5 +253,5 @@ public func CFRunLoopRunInMode(_ mode: CFRunLoopMode!, _ seconds: CFTimeInterval
     }
 }
 public func CFRunLoopPerformBlock(_ loop: CFRunLoop!, _ mode: CFTypeRef!, _ block: (() -> Void)!) { loop.own.ask([RunLoop.Mode("\(mode!)")], block) }
-public func CFRunLoopCopyCurrentMode(_ loop: CFRunLoop!) -> CFRunLoopMode? { loop.own.currentMode }
-public func CFRunLoopAddTimer(_ loop: CFRunLoop!, _ timer: Timer!, _ mode: CFRunLoopMode!) { loop.own.add(timer, forMode: mode) }
+public func CFRunLoopCopyCurrentMode(_ loop: CFRunLoop!) -> CFRunLoopMode? { loop.own.currentMode.map { CFRunLoopMode($0.rawValue as CFString) } }
+public func CFRunLoopAddTimer(_ loop: CFRunLoop!, _ timer: Timer!, _ mode: CFRunLoopMode!) { loop.own.add(timer, forMode: mode.own) }
