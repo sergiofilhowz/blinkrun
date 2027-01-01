@@ -1,3 +1,5 @@
+import std::stack
+
 // What `#if` asks about: names as atoms.
 pub struct Config {
     pub flags: Set<u32> = Set<u32>.new(),
@@ -34,7 +36,20 @@ fn (c: Config).is_set(all: Set<u32>, word: u32, at: usize) bool {
 pub struct Failure {
     pub at: u32,
     pub wanted: String,
+    // Nothing is wanted there: it is nested deeper than is read.
+    pub deep: bool,
 }
+
+pub fn (f: Failure).said() String {
+    if f.deep {
+        return "structure nesting level exceeded maximum of ${DEEPEST}"
+    }
+    return "wanted ${f.wanted}"
+}
+
+// How many brackets may be open at once. It is what `swiftc` takes, which counts more than
+// brackets.
+const DEEPEST: u32 = 256
 
 pub struct Parser {
     pub src: String,
@@ -46,6 +61,8 @@ pub struct Parser {
     at: usize,
     limit: usize,
     last_end: u32,
+    // How many brackets are open
+    depth: u32,
     // In the head of an `if`, a brace opens its block and no closure
     plain: bool,
     // In a pattern, `let x` is an operand
@@ -68,6 +85,7 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         at: 0,
         limit: size,
         last_end: 0,
+        depth: 0,
         plain: false,
         matching: false,
         failure: null,
@@ -111,6 +129,7 @@ fn (p: mut Parser)->begin(from: u32, to: u32) {
     p.limit = usize(to)
     p.tok = NO_TOKEN
     p.last_end = from
+    p.depth = 0
     p.plain = false
     p.matching = false
 }
@@ -138,11 +157,28 @@ pub fn (p: mut Parser)->body(node: u32) u32 {
 
 pub fn (p: mut Parser)->fail(at: u32, wanted: String) {
     if p.failure == null {
-        p.failure = Failure{ at: at, wanted: wanted.clone() }
+        p.failure = Failure{ at: at, wanted: wanted.clone(), deep: false }
     }
     p.tok = Token{ kind: Tk.End, at: at, end: at, atom: 0, fresh: true, quoted: false }
     p.at = p.src.len()
     p.limit = 0
+}
+
+fn (p: mut Parser)->fail_deep() {
+    if p.failure == null {
+        p.failure = Failure{ at: p.tok.at, wanted: "", deep: true }
+    }
+    p->fail(p.tok.at, "")
+}
+
+// Whether the stack is running out: then nothing more is read. Asked by all that is read by itself
+// again without a bracket, as the `b ? 1 : c ? 2 : 3` and the `(A) -> (B) -> C` are.
+fn (p: mut Parser)->sinks() bool {
+    if !stack::is_low() {
+        return false
+    }
+    p->fail_deep()
+    return true
 }
 
 // ---- what the rest is written with ----
@@ -152,6 +188,7 @@ struct Place {
     at: usize,
     limit: usize,
     last_end: u32,
+    depth: u32,
     nodes: usize,
     lists: usize,
 }
@@ -162,6 +199,7 @@ fn (p: Parser).place() Place {
         at: p.at,
         limit: p.limit,
         last_end: p.last_end,
+        depth: p.depth,
         nodes: p.tree.nodes.len(),
         lists: p.tree.lists.len(),
     }
@@ -172,6 +210,7 @@ fn (p: mut Parser)->back(to: Place) {
     p.at = to.at
     p.limit = to.limit
     p.last_end = to.last_end
+    p.depth = to.depth
     p.tree.nodes->keep_first(to.nodes)
     p.tree.lists->keep_first(to.lists)
 }
@@ -234,6 +273,15 @@ fn (p: mut Parser)->want_word(atom: u32) {
         p->fail(p.tok.at, "`${name}`")
         return
     }
+    p->next()
+}
+
+// Goes on behind a bracket that is skipped with all that is in it.
+fn (p: mut Parser)->close_at(past: usize) {
+    p.at = past
+    p.tok.end = u32(past)
+    // It was never counted as open.
+    p.tok.kind = Tk.End
     p->next()
 }
 

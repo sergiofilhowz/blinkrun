@@ -192,6 +192,9 @@ fn (m: mut Maker)->take_part(whole: Val, part: Val) Val {
 // ---- one node ----
 
 fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
+    if m->sinks() {
+        return m->room(type)
+    }
     let n: lang::Node = m.w.node(node)
     match n.kind {
         lang::Nk.IntLiteral, lang::Nk.FloatLiteral => return m->number_literal(node, false, type)

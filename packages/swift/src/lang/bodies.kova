@@ -224,7 +224,7 @@ pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
     let told: usize = w.problems.len()
     var backward = false
     let out: u32 = w->solve_once(node, to, scope, mut backward)
-    if out != T_ERROR || !backward {
+    if out != T_ERROR || !backward || w.sunk != 0 {
         return out
     }
     w.log->keep_first(logged)
@@ -1127,6 +1127,9 @@ fn (w: mut Program)->declare_local(node: u32) u32 {
 
 // Checks one statement; the scope for what follows it.
 fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
+    if w->sinks(node) {
+        return scope
+    }
     let before: u32 = w.s.place
     w.s.place = w.node(node).at
     let out: u32 = w->statement_here(node, scope, mut f)
@@ -2048,6 +2051,17 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
 
 // Checks what a function, an accessor or a variable's value says, and writes down what it finds.
 pub fn (w: mut Program)->check(decl: u32) {
+    w->surface()
+    let told: usize = w.problems.len()
+    w->check_one(decl)
+    if w.sunk != 0 {
+        // Nothing of what was said on the way is true.
+        w.problems->keep_first(told)
+        w->surface()
+    }
+}
+
+fn (w: mut Program)->check_one(decl: u32) {
     let d: Decl = w.decl(decl)
     match d.kind {
         Dk.Function, Dk.Init, Dk.Deinit => {
@@ -2114,6 +2128,14 @@ fn (w: mut Program)->begin_body(decl: u32) {
 
 // Writes what was found where the nodes are.
 fn (w: mut Program)->end_body() {
+    if w.sunk != 0 {
+        // What goes through it now would go as deep.
+        w.log->clear()
+        w.places->clear()
+        w.ways->clear()
+        w.switches->clear()
+        return
+    }
     if w.facts.len() < w.p.tree.nodes.len() {
         let count: usize = w.p.tree.nodes.len() - w.facts.len()
         w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))

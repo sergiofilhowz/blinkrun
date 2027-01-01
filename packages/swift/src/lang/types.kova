@@ -1,6 +1,9 @@
 // Types, and what may stand in brackets after a name.
 
 pub fn (p: mut Parser)->type_whole() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     let mods: u32 = p->type_mods()
     var inner: u32 = 0
@@ -105,6 +108,9 @@ fn (p: mut Parser)->type_all() u32 {
 }
 
 fn (p: mut Parser)->type_postfix() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     if p.begins('~') {
         p->split(1)
@@ -406,7 +412,5 @@ fn (p: mut Parser)->requirements() u32 {
 }
 
 fn (p: mut Parser)->skip_group() {
-    p.at = p.past_group(usize(p.tok.at))
-    p.tok.end = u32(p.at)
-    p->next()
+    p->close_at(p.past_group(usize(p.tok.at)))
 }

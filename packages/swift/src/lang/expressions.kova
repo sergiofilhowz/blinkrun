@@ -2,6 +2,9 @@
 // are read.
 
 pub fn (p: mut Parser)->expression() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     let first: u32 = p->operand()
     if !p.goes_on() {
@@ -61,6 +64,9 @@ fn (p: Parser).goes_on() bool {
 
 // What stands between two operators. `try` and `await` take all that follows them.
 fn (p: mut Parser)->operand() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     match p.tok.kind {
         Tk.Name => {

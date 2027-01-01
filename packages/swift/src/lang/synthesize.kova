@@ -276,7 +276,14 @@ fn (w: mut Program)->type_of_wrapper(decl: u32) u32 {
             // `@Environment` has no `$x`: nobody can write it.
             return T_ERROR
         }
-        return w->value_of_member(decl, storage, W_PROJECTED_VALUE)
+        // A wrapper may have one for some values only, as `@UIApplicationDelegateAdaptor` of what
+        // is an `ObservableObject`: that there is none is said to who writes `$x`.
+        let told: usize = w.problems.len()
+        let type: u32 = w->value_of_member(decl, storage, W_PROJECTED_VALUE)
+        if type == T_ERROR {
+            w.problems->keep_first(told)
+        }
+        return type
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     let env: u32 = w.env

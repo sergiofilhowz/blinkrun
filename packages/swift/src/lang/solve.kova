@@ -430,11 +430,32 @@ fn (w: mut Program)->note_vars() {
     }
 }
 
+// Whether a variable belongs to who waits for this, a closure around a text perhaps: nothing that
+// is asked here says what it is, and nothing is known of it here.
+fn (w: Program).is_outer(var_type: u32) bool {
+    return w.types.at(var_type).a < w.s.base
+}
+
 fn (w: Program).info(var_type: u32) VarInfo {
+    if w.is_outer(var_type) {
+        return VarInfo{
+            wait: 0,
+            kind: V_PLAIN,
+            lit: 0,
+            node: 0,
+            picked: 0,
+            source: 0,
+            extra: 0,
+            apart: false,
+        }
+    }
     return w.s.infos[usize(w.types.at(var_type).a - w.s.base)]
 }
 
 fn (w: mut Program)->set_kind(var_type: u32, kind: u8, lit: u32) {
+    if w.is_outer(var_type) {
+        return
+    }
     let i: usize = usize(w.types.at(var_type).a - w.s.base)
     w.s.infos[i].kind = kind
     w.s.infos[i].lit = u8(lit)
@@ -487,6 +508,9 @@ pub fn (w: mut Program)->clear(type: u32) u32 {
 }
 
 fn (w: mut Program)->bind(var_type: u32, to: u32) {
+    if w.is_outer(var_type) {
+        return
+    }
     let v: u32 = w.types.at(var_type).a
     w.vars[usize(v)] = to
     w.s.trail->push(Undo{ what: Uk.Bind, at: v, old: 0 })
@@ -518,7 +542,7 @@ pub fn (w: mut Program)->add(con: Con) {
 pub fn (w: mut Program)->add_for(result: u32, con: Con) {
     w->add(con)
     let at: u32 = w->head(result)
-    if w.types.kind(at) == Kd.Var {
+    if w.types.kind(at) == Kd.Var && !w.is_outer(at) {
         let i: usize = usize(w.types.at(at).a - w.s.base)
         w.s.trail->push(Undo{ what: Uk.Source, at: u32(i), old: w.s.infos[i].source })
         w.s.infos[i].source = u32(w.s.cons.len())
@@ -1144,6 +1168,9 @@ fn (w: mut Program)->unify(a: u32, b: u32) bool {
 
 // What is still to say what `from` is says it of `to` from now on.
 fn (w: mut Program)->keep_source(from: u32, to: u32) {
+    if w.is_outer(to) {
+        return
+    }
     let source: u32 = w.info(from).source
     let other: u32 = w.info(to).source
     if source == 0 || w.s.cons[usize(source - 1)].done {

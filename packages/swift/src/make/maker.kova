@@ -1,4 +1,5 @@
 import std
+import std::stack
 import swiftc::code
 import swiftc::lang
 import swiftc::raw
@@ -172,6 +173,8 @@ pub struct Maker {
     node: u32,
     serial: u32,
     pub problems: List<String>,
+    // The stack was running out in the body that is made.
+    sunk: bool,
     chains: List<ChainEnd>,
     // `self.init(…)!`: one that gives nothing ends the program.
     must: bool,
@@ -328,6 +331,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         node: 0,
         serial: 0,
         problems: List<String>.new(),
+        sunk: false,
         chains: List<ChainEnd>.new(),
         must: false,
         writes: List<u32>.new(),
@@ -412,6 +416,23 @@ pub fn (m: mut Maker)->say(text: String) {
     if m.problems.len() < 1000 {
         m.problems->push("${at}: ${text}")
     }
+}
+
+// Whether the stack is running out: then the body isn't made, as is said once.
+fn (m: mut Maker)->sinks() bool {
+    if m.sunk {
+        return true
+    }
+    if !stack::is_low() {
+        return false
+    }
+    m.sunk = true
+    if m.node == 0 && m.frames.len() > 0 {
+        let whole: u32 = m.insts[usize(m.frames[0].inst)].key.decl
+        m.node = m.w.decl(whole).node
+    }
+    m->say(lang::TOO_DEEP)
+    return true
 }
 
 // ---- types ----

@@ -117,6 +117,9 @@ fn (w: mut Program)->link_of(node: u32, call: u32) u32 {
 
 // `call` is the call that this is called in, + 1.
 fn (w: mut Program)->step(node: u32, call: u32) u32 {
+    if w->sinks(node) {
+        return T_ERROR
+    }
     let n: Node = w.node(node)
     match n.kind {
         Nk.IntLiteral => return w->literal(node, LIT_INT)

@@ -4,7 +4,7 @@
 // extensions do.
 pub fn (w: mut Program)->trace(decl: u32) {
     let info: usize = usize(w.decl(decl).info)
-    if w.nominals[info].lineage != S_NEW {
+    if w.nominals[info].lineage != S_NEW || w->sinks(w.decl(decl).node) {
         return
     }
     let d: Decl = w.decl(decl)
@@ -66,6 +66,8 @@ fn (w: mut Program)->trace_part(decl: u32, place: u32) {
         if above != 0 {
             if w.decl(decl).kind == Dk.Enum {
                 w.nominals[info].raw = above
+            } else if w.goes_up_to(above, decl) {
+                w->problem(d.node, "`${w.name_of(w.decl(decl).name)}` inherits from itself")
             } else {
                 w.nominals[info].superclass = above
             }
@@ -74,6 +76,18 @@ fn (w: mut Program)->trace_part(decl: u32, place: u32) {
             w->conform(decl, found[2 * k], place)
         }
     }
+}
+
+// Whether a class is the other or one under it, as far as is known by now.
+fn (w: Program).goes_up_to(type: u32, decl: u32) bool {
+    var at: u32 = type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        if w.types.at(at).a == decl {
+            return true
+        }
+        at = w.nominal(w.types.at(at).a).superclass
+    }
+    return false
 }
 
 // Notes that a type conforms to a protocol, and so to all that it refines.

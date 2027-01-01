@@ -27,6 +27,9 @@ fn (m: mut Maker)->statement(node: u32) {
 
 // `name`: what it is called, for `break` and `continue`.
 fn (m: mut Maker)->statement_named(node: u32, name: u32) {
+    if m->sinks() {
+        return
+    }
     let before: u32 = m.node
     let n: lang::Node = m.w.node(node)
     m.node = node
@@ -1018,7 +1021,7 @@ fn (m: mut Maker)->names_in(out: mut List<u32>, node: u32) {
 // Goes on where it is, with its names, if the value is as the pattern says; else to `no`. The value
 // stays as it is until the names end.
 fn (m: mut Maker)->pattern(node: u32, v: Val, changes: bool, mark: u32, no: u32) {
-    if m.c.ended() {
+    if m.c.ended() || m->sinks() {
         return
     }
     let n: lang::Node = m.w.node(node)
