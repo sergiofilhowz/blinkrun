@@ -7,8 +7,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 from=${BLINKRUN_IOS_PACKAGES:?where the packages are}
-out=${OUT:-$(mktemp -d)}
-mkdir -p "$out"
+. tools/out.sh
 names=("$@")
 if [ $# -eq 0 ]; then
     for file in programs/nio/*.swift; do names+=("$(basename "$file" .swift)"); done

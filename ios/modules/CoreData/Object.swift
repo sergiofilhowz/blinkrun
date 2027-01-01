@@ -1,0 +1,423 @@
+import Combine
+
+// One thing that an app keeps. Until somebody asks for what it has it is a fault: it knows who it is, and the store knows the rest.
+
+public struct _Key: Hashable, Sendable { let table: Int32, pk: Int64 }
+
+open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
+    public final let entity: NSEntityDescription
+    private final weak var store: NSPersistentStore?
+    private final let of: String
+    final let _key: _Key
+    nonisolated(unsafe) private static var last: Int64 = 0
+    /// Of an object that no store has yet
+    init(new e: NSEntityDescription) { NSManagedObjectID.last -= 1; (entity, store, of, _key) = (e, nil, "", _Key(table: -1, pk: NSManagedObjectID.last)) }
+    init(_ e: NSEntityDescription, _ s: NSPersistentStore, _ k: _Key) { (entity, store, of, _key) = (e, s, s.identifier, k) }
+    open var persistentStore: NSPersistentStore? { store }
+    open var isTemporaryID: Bool { _key.table < 0 }
+    open func uriRepresentation() -> URL { URL(string: text)! }
+    private var text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : "x-coredata://\(of)/\(entity.name ?? "")/p\(_key.pk)" }
+    /// Temporary ones are told apart from those of another run.
+    private static let run = UUID().uuidString
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSManagedObjectID).map { $0._key == _key } ?? false }
+    open override var hash: Int { Int(truncatingIfNeeded: _key.pk) ^ Int(_key.table) << 40 }
+    open override var description: String { "0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) <\(text)>" }
+}
+public struct NSSnapshotEventType: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let undoInsertion = Self(rawValue: 2), undoDeletion = Self(rawValue: 4), undoUpdate = Self(rawValue: 8), rollback = Self(rawValue: 16), refresh = Self(rawValue: 32), mergePolicy = Self(rawValue: 64)
+}
+
+/// Which of its properties somebody has set
+struct _Marks {
+    private var low: UInt64 = 0, high = Set<Int>()
+    var isEmpty: Bool { low == 0 && high.isEmpty }
+    subscript(i: Int) -> Bool {
+        get { i < 64 ? low >> UInt64(i) & 1 == 1 : high.contains(i) }
+        set { if i < 64 { if newValue { low |= 1 << UInt64(i) } else { low &= ~(1 << UInt64(i)) } } else if newValue { high.insert(i) } else { high.remove(i) } }
+    }
+    var all: [Int] { (0..<64).filter { low >> UInt64($0) & 1 == 1 } + high.sorted() }
+}
+
+open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
+    /// What is so of it in its context
+    struct State: OptionSet { let rawValue: UInt8; init(rawValue: UInt8) { self.rawValue = rawValue }; static let inserted = Self(rawValue: 1), updated = Self(rawValue: 2), deleted = Self(rawValue: 4), fault = Self(rawValue: 8), gone = Self(rawValue: 16), quiet = Self(rawValue: 32), waking = Self(rawValue: 64) }
+    /// What it was before the event that is being dealt with
+    struct Before { let values: [_Kept], state: State, marks: _Marks }
+
+    public final let entity: NSEntityDescription
+    final unowned(unsafe) var _context: NSManagedObjectContext?
+    final var _id: NSManagedObjectID
+    final var _values: [_Kept] = []
+    /// What the store, or the context above, had when it was last asked
+    final var _row: _Row?
+    final var _state: State = []
+    final var _marks = _Marks()
+    final var _before: Before?
+    /// Who stands for it in SwiftData
+    public final unowned(unsafe) var _model: AnyObject?
+
+    /// An object that is known already is made here, as `init` is the same for all of them.
+    nonisolated(unsafe) static var found: (NSManagedObjectID, NSManagedObjectContext)?
+
+    public init(entity: NSEntityDescription, insertInto context: NSManagedObjectContext?) {
+        self.entity = entity
+        if let (id, c) = NSManagedObject.found {
+            NSManagedObject.found = nil
+            (_id, _context, _state) = (id, c, .fault)
+            super.init()
+            return
+        }
+        if entity.isAbstract { fatalError("Cannot create object with abstract entity '\(entity.name ?? "")'") }
+        _id = NSManagedObjectID(new: entity)
+        _values = entity._beginning
+        super.init()
+        context?.insert(self)
+    }
+    public convenience init(context: NSManagedObjectContext) {
+        let me = type(of: self) as NSManagedObject.Type
+        guard let e = context._modelHere?._entity(of: me) ?? me._entity else { fatalError("An NSManagedObject of class '\(NSStringFromClass(me))' must have a valid NSEntityDescription.") }
+        self.init(entity: e, insertInto: context)
+    }
+    deinit { _context?._forget(self) }
+
+    private final class var _entity: NSEntityDescription? { NSPersistentStoreCoordinator._models.reversed().lazy.compactMap { $0()?._entity(of: self) }.first }
+    open class func entity() -> NSEntityDescription {
+        guard let e = _entity else { fatalError("+[\(NSStringFromClass(self)) entity] Failed to find a unique match for an NSEntityDescription to a managed object subclass") }
+        return e
+    }
+    open class func fetchRequest() -> NSFetchRequest<any NSFetchRequestResult> { NSFetchRequest(entityName: _entity?.name ?? NSStringFromClass(self).split(separator: ".").last.map(String.init)!) }
+    open class var contextShouldIgnoreUnmodeledPropertyChanges: Bool { true }
+
+    open var managedObjectContext: NSManagedObjectContext? { _context }
+    open var objectID: NSManagedObjectID { _id }
+    open var isInserted: Bool { _state.contains(.inserted) }
+    open var isUpdated: Bool { _state.contains(.updated) && !_state.contains(.inserted) && !_state.contains(.deleted) }
+    open var isDeleted: Bool { _state.contains(.deleted) }
+    open var isFault: Bool { _state.contains(.fault) }
+    open var hasChanges: Bool { !_state.intersection([.inserted, .updated, .deleted]).isEmpty }
+    open var hasPersistentChangedValues: Bool { isInserted || _marks.all.contains { !entity._all[$0].isTransient && !_isSame($0) } }
+    open var faultingState: Int { isFault ? 1 : 0 }
+
+    final var _told: ObservableObjectPublisher?
+    public final var objectWillChange: ObservableObjectPublisher { if let _told { return _told }; let p = ObservableObjectPublisher(); _told = p; return p }
+
+    // MARK: What happens to it
+
+    open func awakeFromFetch() {}
+    open func awakeFromInsert() {}
+    open func awake(fromSnapshotEvents flags: NSSnapshotEventType) {}
+    open func prepareForDeletion() {}
+    open func willSave() {}
+    open func didSave() {}
+    open func willTurnIntoFault() {}
+    open func didTurnIntoFault() {}
+
+    // MARK: What it has
+
+    /// Becomes what the store has of it.
+    final func _fire() {
+        guard let c = _context else { _state.remove(.fault); _values = entity._beginning; return }
+        guard let r = c._newest(self) else {
+            guard c.shouldDeleteInaccessibleFaults else { fatalError("CoreData could not fulfill a fault for '\(_id)'") }
+            _state.remove(.fault)
+            _state.insert(.gone)
+            _values = entity._all.map { $0 is NSRelationshipDescription && ($0 as! NSRelationshipDescription).isToMany ? .many(nil) : .none }
+            c._lost(self)
+            return
+        }
+        (_row, _values) = (r, r.values)
+        _state.remove(.fault)
+        _quietly { awakeFromFetch() }
+    }
+    final func _quietly(_ f: () -> Void) { let was = _state.contains(.quiet); _state.insert(.quiet); f(); if !was { _state.remove(.quiet) } }
+    /// What is in this place, in the form that objects have it
+    public final func _get(_ i: Int) -> _Kept {
+        if _state.contains(.fault) { _fire() }
+        let v = _values[i]
+        switch v {
+        case .link(let l):
+            let o = _context.flatMap { $0._object(l, near: self) }
+            let now = o.map { _Kept.one($0) } ?? .none
+            _values[i] = now
+            return now
+        case .none, .links:
+            guard let r = entity._all[i] as? NSRelationshipDescription, r.isToMany else { return v }
+            let now = _Kept.many(_context?._members(of: self, r, v))
+            _values[i] = now
+            return now
+        case .blob(let b):
+            guard let a = entity._all[i] as? NSAttributeDescription, a.attributeType == .transformableAttributeType else { return v }
+            let now = _Turning.back(b.data, a)
+            _values[i] = now
+            return now
+        default: return v
+        }
+    }
+    /// The same, for what wants neither objects nor what is made of bytes: whether anything is there
+    final func _isSame(_ i: Int) -> Bool {
+        guard let r = _row else { return false }
+        if case .many = _values[i] { return Set(_many(i).map(\._id)) == Set(_committed(i).map { ($0 as? _Many)?.list.map(\._id) ?? [] } ?? []) }
+        let there = r.values[i], now = _values[i]
+        if case .one(let o) = now { if case .link(let l) = there { return _context?._key(l, near: self) == o._id._key }; return false }
+        if case .any(let t) = now, case .blob(let b) = there { return t.bytes.map { $0 == b.data } ?? false }
+        return _Kept.same(there, now)
+    }
+    private func _committed(_ i: Int) -> Any? { guard let r = _row, let d = entity._all[i] as? NSRelationshipDescription else { return nil }; return _context?._members(of: self, d, r.values[i], committed: true) }
+    final func _many(_ i: Int) -> [NSManagedObject] { if case .many(let m) = _get(i) { return m?.list ?? [] }; return [] }
+    public final func _one(_ i: Int) -> NSManagedObject? { if case .one(let o) = _get(i) { return o }; return nil }
+
+    /// Notes that something will be different, before it is.
+    final func _touch(_ i: Int) {
+        if _state.contains(.quiet) { return }
+        if _before == nil { _before = Before(values: _values, state: _state, marks: _marks); _context?._waits(self) }
+        _marks[i] = true
+        if !_state.contains(.updated) { _state.insert(.updated); _context?._note(self) }
+        _told?.send()
+    }
+    /// Puts a value into its place, and tells who is on the other side.
+    public final func _set(_ i: Int, _ v: _Kept) {
+        if _state.contains(.fault) { _fire() }
+        let p = entity._all[i]
+        if let r = p as? NSRelationshipDescription { _relate(i, r, v); return }
+        let told = _tells
+        let old = told ? _plain(i) : nil
+        _touch(i)
+        _values[i] = v
+        if told { _dynamicTold?(self, p.name, old as Any, _plain(i) as Any) }
+    }
+    private final var _tells: Bool { _dynamicTold != nil }
+    /// Sets a relationship: who isn't on the other side any more hears of it, and who is there now.
+    private func _relate(_ i: Int, _ r: NSRelationshipDescription, _ v: _Kept) {
+        let old = _tells ? _plain(i) : nil
+        if r.isToMany {
+            let was = _many(i)
+            var now: [NSManagedObject] = []
+            if case .many(let m) = v { now = m?.list ?? [] }
+            for o in now { _belongs(o, r) }
+            _touch(i)
+            let kept = _Many(now)
+            _values[i] = .many(kept)
+            if let back = r.inverseRelationship {
+                let before = _Many(was)
+                for o in was where kept.place(o) == nil { o._lose(back, self) }
+                for o in now where before.place(o) == nil { o._gain(back, self) }
+            }
+        } else {
+            let was = _one(i)
+            var now: NSManagedObject?
+            if case .one(let o) = v { now = o; _belongs(o, r) }
+            _touch(i)
+            _values[i] = v
+            if was !== now, let back = r.inverseRelationship { was?._lose(back, self); now?._gain(back, self) }
+        }
+        if _tells { _dynamicTold?(self, r.name, old as Any, _plain(i) as Any) }
+    }
+    private func _belongs(_ o: NSManagedObject, _ r: NSRelationshipDescription) {
+        if let a = _context, let b = o._context, a !== b { fatalError("Illegal attempt to establish a relationship '\(r.name)' between objects in different contexts (source = \(self) , destination = \(o))") }
+        if let to = r.destinationEntity, !o.entity.isKindOf(entity: to) { fatalError("Unacceptable type of value for to-\(r.isToMany ? "many" : "one") relationship: property = \"\(r.name)\"; desired type = \(to.managedObjectClassName ?? ""); given type = \(NSStringFromClass(type(of: o))); value = \(o).") }
+        // Who belongs to an object of a context comes into it too.
+        if let c = _context, o._context == nil, !o._state.contains(.gone) { c.insert(o) }
+    }
+    /// One more, and one less, of a relationship to many
+    final func _add(_ i: Int, _ r: NSRelationshipDescription, _ o: NSManagedObject) {
+        _ = _get(i)
+        _belongs(o, r)
+        guard case .many(let m) = _values[i], m?.place(o) == nil else { return }
+        _gain(r, o)
+        if let back = r.inverseRelationship { o._gain(back, self) }
+    }
+    final func _take(_ i: Int, _ r: NSRelationshipDescription, _ o: NSManagedObject) {
+        _ = _get(i)
+        guard case .many(let m?) = _values[i], m.place(o) != nil else { return }
+        _lose(r, o)
+        if let back = r.inverseRelationship { o._lose(back, self) }
+    }
+    /// The other side says that they belong together no more.
+    final func _lose(_ r: NSRelationshipDescription, _ o: NSManagedObject) {
+        if _state.contains(.gone) { return }
+        if _state.contains(.fault) { _fire() }
+        let i = r._at
+        if r.isToMany {
+            guard case .many(let m?) = _get(i), m.place(o) != nil else { return }
+            let told = _tells, old = told ? _plain(i) : nil
+            _touch(i)
+            let c = _own(m, i)
+            c.remove(o, ordered: r._keepsOrder)
+            if told { _dynamicTold?(self, r.name, old as Any, _plain(i) as Any) }
+        } else if _one(i) === o {
+            let told = _tells, old = told ? _plain(i) : nil
+            _touch(i)
+            _values[i] = .none
+            if told { _dynamicTold?(self, r.name, old as Any, NSNull()) }
+        }
+    }
+    final func _gain(_ r: NSRelationshipDescription, _ o: NSManagedObject) {
+        if _state.contains(.fault) { _fire() }
+        let i = r._at
+        let told = _tells
+        if r.isToMany {
+            guard case .many(let m) = _get(i), m?.place(o) == nil else { return }
+            let old = told ? _plain(i) : nil
+            _touch(i)
+            if let m { _own(m, i).add(o) } else { _values[i] = .many(_Many([o])) }
+            if told { _dynamicTold?(self, r.name, old as Any, _plain(i) as Any) }
+        } else {
+            let was = _one(i)
+            if was === o { return }
+            _touch(i)
+            _values[i] = .one(o)
+            if let was, let back = r.inverseRelationship { was._lose(back, self) }
+            if told { _dynamicTold?(self, r.name, was as Any, o) }
+        }
+    }
+    /// The list that may be changed: what it was before the event stays as it is.
+    private func _own(_ m: _Many, _ i: Int) -> _Many {
+        if let b = _before, i < b.values.count, case .many(let was) = b.values[i], was === m { let c = m.copied(); _values[i] = .many(c); return c }
+        return m
+    }
+
+    // MARK: By the names
+
+    /// As the key gives it
+    final func _plain(_ i: Int) -> Any? {
+        let p = entity._all[i]
+        switch _get(i) {
+        case .one(let o): return o
+        case .many(let m): return (p as! NSRelationshipDescription).isOrdered ? NSOrderedSet(array: m?.list ?? []) : NSSet(array: m?.list ?? [])
+        case .none where p is NSFetchedPropertyDescription: return _context?._fetched(self, p as! NSFetchedPropertyDescription)
+        case let v: return v.plain((p as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType)
+        }
+    }
+    /// What the key was given, as it is kept
+    final func _taken(_ v: Any?, _ p: NSPropertyDescription) -> _Kept {
+        if let a = p as? NSAttributeDescription { return _Kept(v, as: a) }
+        guard let r = p as? NSRelationshipDescription, let v, !(v is NSNull) else { return p is NSRelationshipDescription && (p as! NSRelationshipDescription).isToMany ? .many(nil) : .none }
+        func wrong() -> Never { fatalError("Unacceptable type of value for to-\(r.isToMany ? "many" : "one") relationship: property = \"\(r.name)\"; desired type = \(r.isToMany ? r.isOrdered ? "NSOrderedSet" : "NSSet" : r.destinationEntity?.managedObjectClassName ?? ""); given type = \(type(of: v)); value = \(v).") }
+        if !r.isToMany { guard let o = v as? NSManagedObject else { wrong() }; return .one(o) }
+        let all: [Any]
+        if let s = v as? NSOrderedSet { all = s.array } else if let s = v as? NSSet { all = s.allObjects } else if let s = v as? Set<NSManagedObject> { all = Array(s) } else if let s = v as? [NSManagedObject] { all = s } else { wrong() }
+        let m = _Many()
+        for x in all { guard let o = x as? NSManagedObject else { wrong() }; m.add(o) }
+        return .many(m)
+    }
+    open override func value(forKey key: String) -> Any? { if let i = entity._place(key) { return _plain(i) }; return super.value(forKey: key) }
+    open override func setValue(_ v: Any?, forKey key: String) {
+        guard let i = entity._place(key) else { return super.setValue(v, forKey: key) }
+        _set(i, _taken(v, entity._all[i]))
+    }
+    open override func value(forUndefinedKey key: String) -> Any? { fatalError("[<\(NSStringFromClass(type(of: self))) 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> valueForUndefinedKey:]: the entity \(entity.name ?? "") is not key value coding-compliant for the key \"\(key)\".") }
+    open override func setValue(_ value: Any?, forUndefinedKey key: String) { fatalError("[<\(NSStringFromClass(type(of: self))) 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> setValue:forUndefinedKey:]: the entity \(entity.name ?? "") is not key value coding-compliant for the key \"\(key)\".") }
+    open func primitiveValue(forKey key: String) -> Any? { guard let i = entity._place(key) else { return value(forUndefinedKey: key) }; return _plain(i) }
+    open func setPrimitiveValue(_ v: Any?, forKey key: String) {
+        guard let i = entity._place(key) else { return setValue(v, forUndefinedKey: key) }
+        if _state.contains(.fault) { _fire() }
+        _values[i] = _taken(v, entity._all[i])
+    }
+    open func willAccessValue(forKey key: String?) { if _state.contains(.fault) { _fire() } }
+    open func didAccessValue(forKey key: String?) {}
+    private var _changing: [Int: [NSManagedObject]] { get { _context?._changing[ObjectIdentifier(self)] ?? [:] } set { _context?._changing[ObjectIdentifier(self)] = newValue.isEmpty ? nil : newValue } }
+    /// Who writes a setter by hand says so before and after: then it counts as set.
+    open override func willChangeValue(forKey key: String) {
+        super.willChangeValue(forKey: key)
+        guard let i = entity._place(key) else { return }
+        if _state.contains(.fault) { _fire() }
+        if let r = entity._all[i] as? NSRelationshipDescription { _changing[i] = r.isToMany ? _many(i) : _one(i).map { [$0] } ?? [] }
+        _touch(i)
+    }
+    open override func didChangeValue(forKey key: String) {
+        if let i = entity._place(key), let r = entity._all[i] as? NSRelationshipDescription, let was = _changing[i] {
+            _changing[i] = nil
+            let now = r.isToMany ? _many(i) : _one(i).map { [$0] } ?? []
+            if let back = r.inverseRelationship {
+                for o in was where !now.contains(where: { $0 === o }) { o._lose(back, self) }
+                for o in now where !was.contains(where: { $0 === o }) { o._gain(back, self) }
+            }
+        }
+        super.didChangeValue(forKey: key)
+    }
+    open func willChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) { willChangeValue(forKey: key) }
+    open func didChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) { didChangeValue(forKey: key) }
+    open func mutableSetValue(forKey key: String) -> NSMutableSet { guard let i = entity._place(key) else { return value(forUndefinedKey: key) as! NSMutableSet }; return LiveSet(self, i) }
+    open func mutableOrderedSetValue(forKey key: String) -> NSMutableOrderedSet { guard let i = entity._place(key) else { return value(forUndefinedKey: key) as! NSMutableOrderedSet }; return LiveOrderedSet(self, i) }
+    open func dictionaryWithValues(forKeys keys: [String]) -> [String: Any] { Dictionary(keys.map { ($0, value(forKey: $0) ?? NSNull()) }) { $1 } }
+    open func setValuesForKeys(_ all: [String: Any]) { for (k, v) in all { setValue(v is NSNull ? nil : v, forKey: k) } }
+
+    open func hasFault(forRelationshipNamed key: String) -> Bool {
+        guard let i = entity._place(key), let r = entity._all[i] as? NSRelationshipDescription else { return false }
+        if isFault { return true }
+        switch _values[i] { case .link, .links: return true; case .none: return r.isToMany; case .one(let o): return o.isFault; default: return false }
+    }
+    open func objectIDs(forRelationshipNamed key: String) -> [NSManagedObjectID] { entity._place(key).map { i in (entity._all[i] as? NSRelationshipDescription)?.isToMany == true ? _many(i).map(\._id) : _one(i).map { [$0._id] } ?? [] } ?? [] }
+    open func changedValues() -> [String: Any] { Dictionary(_marks.all.filter { isInserted || !_isSame($0) }.map { (entity._all[$0].name, _plain($0) ?? NSNull()) }) { $1 } }
+    open func changedValuesForCurrentEvent() -> [String: Any] {
+        guard let b = _before else { return [:] }
+        return Dictionary(_marks.all.filter { !b.marks[$0] || $0 < b.values.count && !_Kept.same(b.values[$0], _values[$0]) }.map { i in
+            let old: Any? = i < b.values.count ? _past(b.values[i], i) : nil
+            return (entity._all[i].name, old ?? NSNull())
+        }) { $1 }
+    }
+    private func _past(_ v: _Kept, _ i: Int) -> Any? {
+        switch v {
+        case .one(let o): o
+        case .many(let m): NSSet(array: m?.list ?? [])
+        case .link(let l): _context?._object(l, near: self)
+        case .links: _context.map { NSSet(array: $0._members(of: self, entity._all[i] as! NSRelationshipDescription, v, committed: true).list) }
+        case .blob(let b) where (entity._all[i] as? NSAttributeDescription)?.attributeType == .transformableAttributeType: _Turning.back(b.data, entity._all[i] as! NSAttributeDescription).plain(.transformableAttributeType)
+        default: v.plain((entity._all[i] as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType)
+        }
+    }
+    open func committedValues(forKeys keys: [String]?) -> [String: Any] {
+        guard let r = _row else { return [:] }
+        var out: [String: Any] = [:]
+        for k in keys ?? entity._all.map(\.name) {
+            guard let i = entity._place(k) else { continue }
+            if let d = entity._all[i] as? NSRelationshipDescription, d.isToMany { out[k] = NSSet(array: (_context?._members(of: self, d, r.values[i], committed: true).list) ?? []) } else { out[k] = _past(r.values[i], i) ?? NSNull() }
+        }
+        return out
+    }
+
+    // MARK: Whether it may be saved
+
+    open func validateValue(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>, forKey key: String) throws {
+        guard let i = entity._place(key) else { return }
+        if let e = _wrong(i, _taken(value.pointee, entity._all[i]), value.pointee) { throw e }
+    }
+    open func validateForInsert() throws { try _validate() }
+    open func validateForUpdate() throws { try _validate() }
+    open func validateForDelete() throws { let all = _denied(); if !all.isEmpty { throw _several(all) } }
+
+    open override var description: String { "<\(NSStringFromClass(type(of: self)).split(separator: ".").last ?? ""): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entity.name ?? ""); id: \(_id); data: \(_listed))" }
+    private var _listed: String {
+        if isFault { return "<fault>" }
+        func one(_ i: Int) -> String {
+            let p = entity._all[i]
+            func id(_ o: NSManagedObject) -> String { "\"\(o._id)\"" }
+            switch _values[i] {
+            case .many(let m): return (m?.list ?? []).isEmpty ? "(\n    )" : "(\n" + m!.list.map { "        \(id($0))" }.joined(separator: ",\n") + "\n    )"
+            case .one(let o): return id(o)
+            case .link(let l): return _context?._object(l, near: self).map(id) ?? "nil"
+            case .links: return "\"<relationship fault: 0x0 '\(p.name)'>\""
+            case .none: return (p as? NSRelationshipDescription)?.isToMany == true ? "\"<relationship fault: 0x0 '\(p.name)'>\"" : "nil"
+            default: return NSDictionary(dictionary: ["": _plain(i) ?? NSNull()]).description.split(separator: "=", maxSplits: 1).last.map { String($0.dropFirst().prefix { $0 != "\n" }.dropLast()) } ?? ""
+            }
+        }
+        return "{\n" + entity._all.indices.map { "    \(entity._all[$0].name) = \(one($0));\n" }.joined() + "}"
+    }
+}
+@_foreign public enum NSKeyValueSetMutationKind: UInt, Sendable { case union = 1, minus, intersect, set }
+extension NSRelationshipDescription { final var _keepsOrder: Bool { isOrdered || entity.managedObjectModel?._isSwiftData ?? false } }
+
+/// What is at a key of an object, for who wants to change it in place
+private final class LiveSet: NSMutableSet, @unchecked Sendable {
+    private var of: NSManagedObject?, at = 0
+    convenience init(_ o: NSManagedObject, _ i: Int) { self.init(array: o._many(i)); (of, at) = (o, i) }
+    override func _changed() { if let of { of._set(at, of._taken(NSSet(set: self), of.entity._all[at])) } }
+}
+private final class LiveOrderedSet: NSMutableOrderedSet, @unchecked Sendable {
+    private var of: NSManagedObject?, at = 0
+    convenience init(_ o: NSManagedObject, _ i: Int) { self.init(array: o._many(i)); (of, at) = (o, i) }
+    override func _changed() { if let of { of._set(at, of._taken(NSOrderedSet(array: array), of.entity._all[at])) } }
+}

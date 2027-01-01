@@ -9,8 +9,7 @@ set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 swift=$(realpath "${SWIFT:-kova-out/dev/swift}")
 cc=$(realpath "${CC:-kova-out/dev/cc}")
-out=${OUT:-$(mktemp -d)}
-mkdir -p "$out"
+. tools/out.sh
 libs=(--lib=../../ios/lib --lib=../../ios/modules)
 network=BLINKRUN_NETWORK=off
 [ -n "${ON:-}" ] && network=BLINKRUN_NETWORK=on

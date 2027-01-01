@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks `programs/refused/*.swift` and compares the lines that our compiler refuses with those that
-# Apple's Swift 6.4 refuses, which end with `// refused` in the program. What it says of them is its
-# own.
+# Apple's Swift 6.4 refuses, which end with `// refused` in the program. Where that is followed by
+# words, as in `// refused: 'f()' is unavailable`, ours have them as well. A program that begins with
+# `// ways: --language=6 --warnings` is checked with those options.
 #
 #   tools/refused.sh [name...]       IN=<folder of `swift` and `check`>, by default the development ones
 set -u
@@ -17,13 +18,24 @@ for name in "${names[@]}"; do
     # The first looks at what a file declares, the second at what it does.
     libs=(--lib=../../ios/lib)
     if grep -qE '^import (SwiftUI|Testing)' "$file"; then libs+=(--lib=../../ios/modules); fi
-    said=$(for one in check swift; do timeout -k 2 20 "$in/$one" "${libs[@]}" "$file" 2>&1 </dev/null; done)
+    read -ra ways < <(sed -n '1s,^// ways: ,,p' "$file")
+    if [ ${#ways[@]} -gt 0 ]; then
+        said=$(timeout -k 2 20 "$in/check" "${libs[@]}" "${ways[@]}" "$file" 2>&1 </dev/null)
+    else
+        said=$(for one in check swift; do timeout -k 2 20 "$in/$one" "${libs[@]}" "$file" 2>&1 </dev/null; done)
+    fi
     ours=$(grep -o "^$file:[0-9]*:" <<<"$said" | cut -d: -f2 | sort -nu)
-    theirs=$(grep -n '// refused$' "$file" | cut -d: -f1)
-    if [ "$ours" != "$theirs" ]; then
+    theirs=$(grep -nE '// refused(:.*)?$' "$file" | cut -d: -f1)
+    other=""
+    while IFS=: read -r line rest; do
+        words=${rest#*// refused: }
+        if ! grep "^$file:$line:" <<<"$said" | grep -qF -- "$words"; then other+="$line: $words"$'\n'; fi
+    done < <(grep -n '// refused: ' "$file")
+    if [ "$ours" != "$theirs" ] || [ -n "$other" ]; then
         bad=$((bad + 1))
         echo "=== $name"
         diff <(echo "$theirs") <(echo "$ours")
+        printf '%s' "$other"
         head -5 <<<"$said"
     fi
 done

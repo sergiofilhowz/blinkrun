@@ -77,13 +77,25 @@ import XCTest
         XCTAssertTrue((-160 ..< 300).contains(s.contentOffset.y))
         wait(0.9)
         XCTAssertEqual(at(n, s), [106, 168, -168])
-        // Nobody knows which of two is meant.
+        // One within another doesn't count while it is at its top.
         let t = UIScrollView(frame: CGRect(x: 0, y: 400, width: 402, height: 100))
         s.addSubview(t)
         s.contentOffset.y = 300
         f.down(); f.up()
-        wait(0.1)
-        XCTAssertEqual(s.contentOffset.y, 352)
+        wait(1.2)
+        XCTAssertEqual(at(n, s), [106, 168, -168])
+    }
+    /// Of two beside each other the one under the finger goes, and of two over each other first the upper one.
+    func testATapOnTheClockWithTwo() {
+        let v = UIView(frame: window.bounds), all = [CGRect(x: 0, y: 0, width: 201, height: 874), CGRect(x: 201, y: 0, width: 201, height: 400), CGRect(x: 201, y: 400, width: 201, height: 474)].map { UIScrollView(frame: $0) }
+        for s in all { s.contentInsetAdjustmentBehavior = .never; s.contentSize = CGSize(width: 201, height: 3000); s.contentOffset.y = 900; v.addSubview(s) }
+        window.rootViewController = UIViewController()
+        window.rootViewController!.view = v
+        window.makeKeyAndVisible()
+        func tap(_ x: CGFloat) -> [CGFloat] { let f = Finger(CGPoint(x: x, y: 20), in: window); f.down(); f.up(); wait(1.2); return all.map(\.contentOffset.y) }
+        XCTAssertEqual(tap(300), [900, 0, 900])
+        XCTAssertEqual(tap(300), [900, 0, 0])
+        XCTAssertEqual(tap(60), [0, 0, 0])
     }
 
     /// Says when it comes and goes.

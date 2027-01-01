@@ -205,6 +205,90 @@ import XCTest
         XCTAssertEqual(from.selectedRange.length, 9)
         XCTAssertEqual(ear.said, [])
     }
+    private final class Heard: NSObject, UITextViewDelegate, UITextDragDelegate, UITextDropDelegate {
+        let name: String, log: (String) -> Void
+        init(_ n: String, _ l: @escaping (String) -> Void) { (name, log) = (n, l) }
+        func textViewDidChange(_ v: UITextView) { log("\(name) changed") }
+        func textViewDidChangeSelection(_ v: UITextView) { log("\(name) has \(v.selectedRange.location)+\(v.selectedRange.length)") }
+        func textViewDidBeginEditing(_ v: UITextView) { log("\(name) begins") }
+        func textViewDidEndEditing(_ v: UITextView) { log("\(name) ends") }
+        func textDraggableView(_ v: UIView & UITextDraggable, dragSessionWillBegin: any UIDragSession) { log("\(name) drag begins") }
+        func textDraggableView(_ v: UIView & UITextDraggable, dragSessionDidEnd: any UIDragSession, with o: UIDropOperation) { log("\(name) drag ends \(o.rawValue)") }
+        func textDroppableView(_ v: UIView & UITextDroppable, willPerformDrop r: any UITextDropRequest) { log("\(name) gets") }
+        func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnter: any UIDropSession) { log("\(name) entered") }
+        func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession) { log("\(name) left") }
+        func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession) { log("\(name) drop ends") }
+    }
+    /// As seen on Apple's simulator (iOS 27.2), but for a text that is entered twice there as the words are taken up in it.
+    func testATextHearsOfTheWordsThatAreCarried() {
+        let c = UIViewController(), text = UITextView(frame: CGRect(x: 16, y: 80, width: 370, height: 110)), fixed = UITextView(frame: CGRect(x: 16, y: 300, width: 370, height: 40))
+        var said: [String] = [], keys = 0
+        let (one, other) = (Heard("text") { said.append($0) }, Heard("fixed") { said.append($0) })
+        (text.text, text.font, text.delegate, text.textDragDelegate, text.textDropDelegate) = ("The quick brown fox jumps over the lazy dog and sleeps in the shade", .systemFont(ofSize: 17), one, one, one)
+        (fixed.text, fixed.font, fixed.isEditable, fixed.delegate, fixed.textDragDelegate) = ("Only to be read", .systemFont(ofSize: 17), false, other, other)
+        [text, fixed].forEach(c.view.addSubview)
+        window.rootViewController = c
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        func x(_ v: UITextView, _ i: Int) -> CGFloat { v.convert(v.caretRect(for: v.position(from: v.beginningOfDocument, offset: i)!), to: nil).midX }
+        // To another text, which writes them with a space on both sides and has no keyboard for that.
+        fixed.becomeFirstResponder()
+        fixed.selectedRange = NSRange(location: 0, length: 15)
+        let seen = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: nil) { _ in keys += 1 }
+        said = []
+        carry(CGPoint(x: x(fixed, 8), y: 318), CGPoint(x: x(text, 23), y: 118))
+        wait(0.6)
+        XCTAssertEqual(text.text, "The quick brown fox jum Only to be read ps over the lazy dog and sleeps in the shade")
+        XCTAssertEqual(said, ["fixed drag begins", "text entered", "text gets", "fixed drag ends 2", "fixed has 0+0", "text begins", "text has 23+0", "text has 40+0", "text changed", "text has 39+0", "text ends", "text drop ends"])
+        XCTAssertEqual(keys, 0)
+        NotificationCenter.default.removeObserver(seen)
+        // To another place of its own: as they are.
+        text.text = "The quick brown fox jumps over the lazy dog and sleeps in the shade"
+        func choose() { text.becomeFirstResponder(); text.selectedRange = NSRange(location: 10, length: 15); said = [] }
+        choose()
+        carry(CGPoint(x: x(text, 17), y: 98), CGPoint(x: x(text, 3), y: 118))
+        XCTAssertEqual(text.text, "Thebrown fox jumps quick  over the lazy dog and sleeps in the shade")
+        XCTAssertEqual(said, ["text ends", "text drag begins", "text entered", "text gets", "text begins", "text ends", "text drag ends 3"])
+        wait(0.6)
+        XCTAssertEqual(said.suffix(2).first, "text changed")
+        XCTAssertEqual(said.last, "text drop ends")
+        XCTAssertEqual(text.selectedRange, NSRange(location: 18, length: 0))
+        text.undoManager?.undo()
+        XCTAssertEqual(text.text, "The quick brown fox jumps over the lazy dog and sleeps in the shade")
+        // Over themselves, and where nobody has them.
+        choose()
+        carry(CGPoint(x: x(text, 17), y: 98), CGPoint(x: x(text, 20), y: 118))
+        wait(0.6)
+        XCTAssertEqual(said, ["text ends", "text drag begins", "text entered", "text gets", "text begins", "text ends", "text drag ends 3", "text has 25+0", "text drop ends"])
+        choose()
+        carry(CGPoint(x: x(text, 17), y: 98), CGPoint(x: 200, y: 600))
+        XCTAssertEqual(said, ["text ends", "text drag begins", "text entered", "text left", "text has 0+0", "text drop ends"])
+        wait(0.6)
+        XCTAssertEqual(said.suffix(2), ["text has 10+15", "text drag ends 0"])
+        XCTAssertFalse(text.isFirstResponder)
+    }
+    /// A handle that goes along with the finger tells the app once, as it is let go.
+    func testAHandleTellsWhenItIsLetGo() {
+        let c = UIViewController(), text = UITextView(frame: CGRect(x: 16, y: 80, width: 370, height: 110))
+        var said: [String] = []
+        let ear = Heard("text") { said.append($0) }
+        (text.text, text.font, text.delegate) = ("The quick brown fox jumps over the lazy dog", .systemFont(ofSize: 17), ear)
+        c.view.addSubview(text)
+        window.rootViewController = c
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        text.becomeFirstResponder()
+        text.selectedRange = NSRange(location: 10, length: 5)
+        func end(_ i: Int) -> CGPoint { let r = text.caretRect(for: text.position(from: text.beginningOfDocument, offset: i)!); return text.convert(CGPoint(x: r.midX, y: r.maxY + 4), to: nil) }
+        said = []
+        let f = Finger(end(15), in: window)
+        f.down()
+        for i in 16...25 { f.move(to: end(i)) }
+        XCTAssertEqual(text.selectedRange, NSRange(location: 10, length: 15))
+        XCTAssertEqual(said, [])
+        f.up()
+        XCTAssertEqual(said, ["text has 10+15"])
+    }
     /// What goes with the finger: as it was, larger, with a sign of what would become of it.
     func testThePictureGoesWithTheFinger() {
         show(column { row(.clear); Color(red: 1, green: 0, blue: 0).frame(width: 100, height: 50).draggable("x"); Color.white.frame(width: 402, height: 250); row(.white).dropDestination(for: String.self) { _, _ in true } }.background(.white))

@@ -1,9 +1,17 @@
 @_spi(Modules) import UIKit
 /// What a canvas is asked to draw, in order. Each mark is kept with the state it was made in: they become px when somebody looks.
 public struct GraphicsContext: @unchecked Sendable {
-    public struct BlendMode: Hashable, Sendable { let own: SwiftUI.BlendMode; public static let normal = Self(own: .normal), multiply = Self(own: .multiply), screen = Self(own: .screen), overlay = Self(own: .overlay), darken = Self(own: .darken), lighten = Self(own: .lighten), plusLighter = Self(own: .plusLighter), sourceAtop = Self(own: .sourceAtop), destinationOut = Self(own: .destinationOut), destinationOver = Self(own: .destinationOver); public static let clear = Self(own: .destinationOut), copy = Self(own: .normal), sourceIn = Self(own: .sourceAtop) }
+    public struct BlendMode: Hashable, Sendable {
+        let own: CGBlendMode
+        public static let normal = Self(own: .normal), multiply = Self(own: .multiply), screen = Self(own: .screen), overlay = Self(own: .overlay), darken = Self(own: .darken), lighten = Self(own: .lighten)
+        public static let colorDodge = Self(own: .colorDodge), colorBurn = Self(own: .colorBurn), softLight = Self(own: .softLight), hardLight = Self(own: .hardLight), difference = Self(own: .difference), exclusion = Self(own: .exclusion)
+        public static let hue = Self(own: .hue), saturation = Self(own: .saturation), color = Self(own: .color), luminosity = Self(own: .luminosity)
+        public static let clear = Self(own: .clear), copy = Self(own: .copy), sourceIn = Self(own: .sourceIn), sourceOut = Self(own: .sourceOut), sourceAtop = Self(own: .sourceAtop)
+        public static let destinationOver = Self(own: .destinationOver), destinationIn = Self(own: .destinationIn), destinationOut = Self(own: .destinationOut), destinationAtop = Self(own: .destinationAtop)
+        public static let xor = Self(own: .xor), plusDarker = Self(own: .plusDarker), plusLighter = Self(own: .plusLighter)
+    }
     public struct Shading: Sendable {
-        indirect enum Own: Sendable { case backdrop, foreground, color(Color), style(any ShapeStyle), palette([Shading]), linear(Gradient, CGPoint, CGPoint), radial(Gradient, CGPoint, CGFloat, CGFloat), conic(Gradient, CGPoint, Angle), tiled(Image, CGPoint, CGRect, CGFloat) }
+        indirect enum Own: Sendable { case backdrop, foreground, color(Color), style(any ShapeStyle), palette([Shading]), linear(Gradient, CGPoint, CGPoint, GradientOptions), radial(Gradient, CGPoint, CGFloat, CGFloat, GradientOptions), conic(Gradient, CGPoint, Angle, GradientOptions), tiled(Image, CGPoint, CGRect, CGFloat) }
         let own: Own
         public static let foreground = Self(own: .foreground), backdrop = Self(own: .backdrop)
         public static func color(_ c: Color) -> Self { Self(own: .color(c)) }
@@ -11,24 +19,39 @@ public struct GraphicsContext: @unchecked Sendable {
         public static func color(_ s: Color.RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) -> Self { color(Color(s, white: white, opacity: opacity)) }
         public static func style<S: ShapeStyle>(_ s: S) -> Self { Self(own: .style(s)) }
         public static func palette(_ all: [Self]) -> Self { Self(own: .palette(all)) }
-        public static func linearGradient(_ g: Gradient, startPoint a: CGPoint, endPoint b: CGPoint, options: GradientOptions = []) -> Self { Self(own: .linear(g, a, b)) }
-        public static func radialGradient(_ g: Gradient, center: CGPoint, startRadius a: CGFloat, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .radial(g, center, a, b)) }
-        public static func conicGradient(_ g: Gradient, center: CGPoint, angle: Angle = .zero, options: GradientOptions = []) -> Self { Self(own: .conic(g, center, angle)) }
+        public static func linearGradient(_ g: Gradient, startPoint a: CGPoint, endPoint b: CGPoint, options: GradientOptions = []) -> Self { Self(own: .linear(g, a, b, options)) }
+        public static func radialGradient(_ g: Gradient, center: CGPoint, startRadius a: CGFloat, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .radial(g, center, a, b, options)) }
+        public static func conicGradient(_ g: Gradient, center: CGPoint, angle: Angle = .zero, options: GradientOptions = []) -> Self { Self(own: .conic(g, center, angle, options)) }
         public static func tiledImage(_ i: Image, origin: CGPoint = .zero, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> Self { Self(own: .tiled(i, origin, sourceRect, scale)) }
     }
     public struct GradientOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let `repeat` = Self(rawValue: 1), mirror = Self(rawValue: 2), linearColor = Self(rawValue: 4) }
     public struct ClipOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let inverse = Self(rawValue: 1) }
     public struct Filter: Sendable {
-        let name: String, values: [any Sendable]
-        public static func blur(radius: CGFloat, options: BlurOptions = []) -> Self { Self(name: "blur", values: [radius]) }
-        public static func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0, blendMode: BlendMode = .normal, options: ShadowOptions = []) -> Self { Self(name: "shadow", values: [color, radius, x, y]) }
-        public static func colorMultiply(_ c: Color) -> Self { Self(name: "colorMultiply", values: [c]) }
-        public static func brightness(_ v: Double) -> Self { Self(name: "brightness", values: [v]) }
-        public static func saturation(_ v: Double) -> Self { Self(name: "saturation", values: [v]) }
-        public static func alphaThreshold(min: Double, max: Double = 1, color: Color = .black) -> Self { Self(name: "alphaThreshold", values: [min, max, color]) }
+        let parts: @Sendable (EnvironmentValues) -> [ListFilter]
+        private static func colors(_ m: [CGFloat]) -> Self { Self { _ in [.colors(m)] } }
+        public static func projectionTransform(_ m: ProjectionTransform) -> Self { unready("a canvas whose marks are turned in space") }
+        public static func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0, blendMode: BlendMode = .normal, options: ShadowOptions = []) -> Self {
+            Self { e in
+                let by = CGSize(width: x, height: y), c = color.resolve(in: e).cgColor
+                return [options.isEmpty && blendMode == .normal ? .shadow(by, radius, c) : .shade(by, radius, c, blendMode.own, above: options.contains(.shadowAbove), only: options.contains(.shadowOnly), inverted: options.contains(.invertsAlpha))]
+            }
+        }
+        public static func colorMultiply(_ c: Color) -> Self { Self { e in let c = c.resolve(in: e); return [.colors([CGFloat(c.red), 0, 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, 0, 0, CGFloat(c.opacity), 0])] } }
+        public static func colorMatrix(_ m: ColorMatrix) -> Self { colors([m.r1, m.r2, m.r3, m.r4, m.r5, m.g1, m.g2, m.g3, m.g4, m.g5, m.b1, m.b2, m.b3, m.b4, m.b5, m.a1, m.a2, m.a3, m.a4, m.a5].map { CGFloat($0) }) }
+        public static func hueRotation(_ a: Angle) -> Self { Self { _ in [.hue(CGFloat(a.radians))] } }
+        public static func saturation(_ v: Double) -> Self { Self { _ in [.saturation(CGFloat(v))] } }
+        public static func brightness(_ v: Double) -> Self { let b = CGFloat(v); return colors([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0]) }
+        public static func contrast(_ v: Double) -> Self { let c = CGFloat(v), t = (1 - c) / 2; return colors([c, 0, 0, 0, t, 0, c, 0, 0, t, 0, 0, c, 0, t, 0, 0, 0, 1, 0]) }
+        public static func colorInvert(_ v: Double = 1) -> Self { let a = CGFloat(v), k = 1 - 2 * a; return colors([k, 0, 0, 0, a, 0, k, 0, 0, a, 0, 0, k, 0, a, 0, 0, 0, 1, 0]) }
+        public static func grayscale(_ v: Double) -> Self { saturation(1 - max(0, min(1, v))) }
+        public static var luminanceToAlpha: Self { Self { _ in [.luminance] } }
+        public static func blur(radius: CGFloat, options: BlurOptions = []) -> Self { Self { _ in [.blur(radius)] } }
+        public static func alphaThreshold(min: Double, max: Double = 1, color: Color = .black) -> Self {
+            Self { e in let c = color.resolve(in: e); return [.threshold(CGFloat(min), CGFloat(max)), .colors([0, 0, 0, 0, CGFloat(c.red), 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, CGFloat(c.opacity), 0])] }
+        }
     }
-    public struct BlurOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let opaque = Self(rawValue: 1) }
-    public struct ShadowOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let shadowOnly = Self(rawValue: 1), invertsAlpha = Self(rawValue: 2) }
+    public struct BlurOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let opaque = Self(rawValue: 1), dithersResult = Self(rawValue: 2) }
+    public struct ShadowOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let shadowAbove = Self(rawValue: 1), shadowOnly = Self(rawValue: 2), invertsAlpha = Self(rawValue: 4), disablesGroup = Self(rawValue: 8) }
     public struct FilterOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let linearColor = Self(rawValue: 1) }
     public struct ResolvedText {
         let own: Text, env: EnvironmentValues
@@ -40,10 +63,35 @@ public struct GraphicsContext: @unchecked Sendable {
         public func lastBaseline(in s: CGSize) -> CGFloat { lines(s).lines.last?.baseline ?? 0 }
     }
     public struct ResolvedImage { let own: Image, env: EnvironmentValues; public var shading: Shading?; public var size: CGSize { own.natural(env) }; public var baseline: CGFloat { size.height } }
-    public struct ResolvedSymbol { public var size: CGSize { unready("the size of a view in a canvas") } }
+    /// A view among the canvas's symbols, as it is drawn by itself.
+    public struct ResolvedSymbol { let list: DisplayList; public let size: CGSize }
+    @MainActor final class Book {
+        private let all: any View, env: EnvironmentValues
+        private var found: [AnyHashable: ResolvedSymbol?] = [:]
+        init(_ v: any View, _ e: EnvironmentValues) { (all, env) = (v, e) }
+        func find<ID: Hashable>(_ id: ID) -> ResolvedSymbol? {
+            if let had = found[id] { return had }
+            func only<C: View>(_ c: C) -> any View { Only(tag: id, content: c) }
+            let v = HostView(frame: .zero), e = env, size: CGSize
+            v.host.still = true
+            v.host.more = { $0 = e }
+            v.host.show(only(all))
+            size = v.host.size(.unspecified)
+            v.frame = CGRect(origin: .zero, size: size)
+            v.layoutIfNeeded()
+            let list = DisplayList(), none = !Options<ID>(under: v.host.root).all.contains { $0.tag == id }
+            if !none { v.layer.writeOwn(into: list, scale: e.displayScale) }
+            v.host.end()
+            let one = none ? nil : ResolvedSymbol(list: list, size: size)
+            found[id] = one
+            return one
+        }
+    }
+    var book: Book?
 
-    public enum Mark { case fill(Path, Shading, FillStyle), stroke(Path, Shading, StrokeStyle), text(ResolvedText, CGRect?, CGPoint, UnitPoint), image(ResolvedImage, CGRect?, CGPoint, UnitPoint), layer([Drawn]), letters(LaidLine, Range<Int>, CGSize), core(CGContext) }
-    struct Clip { let path: Path, evenOdd: Bool, inverse: Bool }
+    public enum Mark { case fill(Path, Shading, FillStyle), stroke(Path, Shading, StrokeStyle), text(ResolvedText, CGRect?, CGPoint, UnitPoint), image(ResolvedImage, CGRect?, CGPoint, UnitPoint), layer([Drawn]), symbol(ResolvedSymbol, CGRect), letters(LaidLine, Range<Int>, CGSize), core(CGContext) }
+    /// What cuts a mark off: a path in the canvas's own space, or how opaque other marks are.
+    enum Clip { case path(Path, evenOdd: Bool, inverse: Bool), layer([Drawn], CGAffineTransform, Double, inverse: Bool) }
     /// A mark and how things stood when it was made. What cuts it off is in the canvas's own space.
     public struct Drawn { let mark: Mark, opacity: Double, blend: BlendMode, transform: CGAffineTransform, clips: [Clip], filters: [Filter] }
     final class Marks { var all: [Drawn] = [] }
@@ -52,18 +100,19 @@ public struct GraphicsContext: @unchecked Sendable {
     public var opacity = 1.0, blendMode = BlendMode.normal, transform = CGAffineTransform.identity
     public internal(set) var environment = EnvironmentValues()
     var clips: [Clip] = [], filters: [Filter] = []
-    public var clipBoundingRect: CGRect { clips.reduce(.infinite) { $1.inverse ? $0 : $0.intersection($1.path.boundingRect) } }
+    public var clipBoundingRect: CGRect { clips.reduce(.infinite) { if case .path(let p, _, false) = $1 { $0.intersection(p.boundingRect) } else { $0 } } }
     public mutating func scaleBy(x: CGFloat, y: CGFloat) { transform = transform.scaledBy(x: x, y: y) }
     public mutating func translateBy(x: CGFloat, y: CGFloat) { transform = transform.translatedBy(x: x, y: y) }
     public mutating func rotate(by a: Angle) { transform = transform.rotated(by: a.radians) }
     public mutating func concatenate(_ t: CGAffineTransform) { transform = t.concatenating(transform) }
-    public mutating func clip(to p: Path, style: FillStyle = FillStyle(), options: ClipOptions = []) { clips.append(Clip(path: p.applying(transform), evenOdd: style.isEOFilled, inverse: options.contains(.inverse))) }
-    public mutating func clipToLayer(opacity: Double = 1, options: ClipOptions = [], content: (inout GraphicsContext) throws -> Void) rethrows { unready("a clip by a layer") as Void }
-    public mutating func addFilter(_ f: Filter, options: FilterOptions = []) { filters.append(f) }
+    public mutating func clip(to p: Path, style: FillStyle = FillStyle(), options: ClipOptions = []) { clips.append(.path(p.applying(transform), evenOdd: style.isEOFilled, inverse: options.contains(.inverse))) }
+    public mutating func clipToLayer(opacity: Double = 1, options: ClipOptions = [], content: (inout GraphicsContext) throws -> Void) rethrows { clips.append(.layer(try inner(content), transform, opacity, inverse: options.contains(.inverse))) }
+    /// The one that is added last comes first.
+    public mutating func addFilter(_ f: Filter, options: FilterOptions = []) { filters.insert(options.contains(.linearColor) ? Filter { [.toLinear] + f.parts($0) + [.fromLinear] } : f, at: 0) }
     public func resolve(_ t: Text) -> ResolvedText { ResolvedText(own: t, env: environment) }
     public func resolve(_ i: Image) -> ResolvedImage { ResolvedImage(own: i, env: environment) }
     public func resolve(_ s: Shading) -> Shading { s }
-    public func resolveSymbol<ID: Hashable>(id: ID) -> ResolvedSymbol? { unready("a view in a canvas") }
+    public func resolveSymbol<ID: Hashable>(id: ID) -> ResolvedSymbol? { MainActor.assumeIsolated { book?.find(id) } }
     public func fill(_ p: Path, with s: Shading, style: FillStyle = FillStyle()) { add(.fill(p, s, style)) }
     public func stroke(_ p: Path, with s: Shading, style: StrokeStyle) { add(.stroke(p, s, style)) }
     public func stroke(_ p: Path, with s: Shading, lineWidth: CGFloat = 1) { stroke(p, with: s, style: StrokeStyle(lineWidth: lineWidth)) }
@@ -75,13 +124,22 @@ public struct GraphicsContext: @unchecked Sendable {
     public func draw(_ i: ResolvedImage, at p: CGPoint, anchor: UnitPoint = .center) { add(.image(i, nil, p, anchor)) }
     public func draw(_ i: Image, in r: CGRect, style: FillStyle = FillStyle()) { draw(resolve(i), in: r) }
     public func draw(_ i: Image, at p: CGPoint, anchor: UnitPoint = .center) { draw(resolve(i), at: p, anchor: anchor) }
-    public func draw(_ s: ResolvedSymbol, in r: CGRect) { unready("a view in a canvas") as Void }
-    public func draw(_ s: ResolvedSymbol, at p: CGPoint, anchor: UnitPoint = .center) { unready("a view in a canvas") as Void }
+    public func draw(_ s: ResolvedSymbol, in r: CGRect) { add(.symbol(s, r)) }
+    public func draw(_ s: ResolvedSymbol, at p: CGPoint, anchor: UnitPoint = .center) { draw(s, in: CGRect(x: p.x - s.size.width * anchor.x, y: p.y - s.size.height * anchor.y, width: s.size.width, height: s.size.height)) }
     public func draw(_ l: Text.Layout.Line, options: Text.Layout.DrawingOptions = []) { add(.letters(l.of, l.of.all, l.moved)) }
     public func draw(_ l: Text.Layout.Run, options: Text.Layout.DrawingOptions = []) { add(.letters(l.line.of, l.units, l.line.moved)) }
     public func draw(_ l: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = []) { add(.letters(l.run.line.of, l.units, l.run.line.moved)) }
-    public func drawLayer(content: (inout GraphicsContext) throws -> Void) rethrows { var c = GraphicsContext(); c.environment = environment; try content(&c); add(.layer(c.marks.all)) }
+    private func inner(_ content: (inout GraphicsContext) throws -> Void) rethrows -> [Drawn] { var c = GraphicsContext(); (c.environment, c.book) = (environment, book); try content(&c); return c.marks.all }
+    public func drawLayer(content: (inout GraphicsContext) throws -> Void) rethrows { add(.layer(try inner(content))) }
     public func withCGContext(content: (CGContext) throws -> Void) rethrows { let c = CGContext(marksIn: .zero); try content(c); add(.core(c)) }
+}
+/// Five numbers for each part of a colour: what of red, green, blue and alpha becomes it, and what is added.
+@frozen public struct ColorMatrix: Equatable, Sendable {
+    public var r1: Float = 1, r2: Float = 0, r3: Float = 0, r4: Float = 0, r5: Float = 0
+    public var g1: Float = 0, g2: Float = 1, g3: Float = 0, g4: Float = 0, g5: Float = 0
+    public var b1: Float = 0, b2: Float = 0, b3: Float = 1, b4: Float = 0, b5: Float = 0
+    public var a1: Float = 0, a2: Float = 0, a3: Float = 0, a4: Float = 1, a5: Float = 0
+    public init() {}
 }
 extension Text.Layout { public struct DrawingOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let disablesSubpixelQuantization = Self(rawValue: 1) } }
 public struct Canvas<Symbols: View>: Basic {
@@ -93,14 +151,14 @@ extension Canvas where Symbols == EmptyView { public nonisolated init(opaque: Bo
 /// Where a canvas is. Once all is in its place it is asked what it draws, as it would be for a frame, and again when that, its
 /// size or something that it read is another.
 final class InkBox: Box {
-    private var ink: (inout GraphicsContext, CGSize) -> Void, drawn: CGSize?, listed = false
+    private var ink: (inout GraphicsContext, CGSize) -> Void, symbols: (any View)?, drawn: CGSize?, listed = false
     /// What it drew last.
     private(set) var marks: [GraphicsContext.Drawn] = []
-    init(_ n: Node, _ ink: @escaping (inout GraphicsContext, CGSize) -> Void) { self.ink = ink; super.init(n) }
+    init(_ n: Node, _ ink: @escaping (inout GraphicsContext, CGSize) -> Void, _ symbols: (any View)? = nil) { (self.ink, self.symbols) = (ink, symbols); super.init(n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     override func forget() { super.forget(); drawn = nil }
     override func place(_ g: Ground) { if drawn != frame.size { waits() } }
-    func take(_ other: @escaping (inout GraphicsContext, CGSize) -> Void) { ink = other; drawn = nil; waits() }
+    func take(_ other: @escaping (inout GraphicsContext, CGSize) -> Void, _ symbols: (any View)? = nil) { (ink, self.symbols) = (other, symbols); drawn = nil; waits() }
     private func waits() { if !listed, let h = node?.host { listed = true; h.draws(self) } }
     /// Whether it could be drawn: it is on the screen, and there is something of it.
     func draw(_ h: Host) -> Bool {
@@ -111,6 +169,7 @@ final class InkBox: Box {
         guard frame.width > 0, frame.height > 0 else { return true }
         var c = GraphicsContext()
         c.environment = env
+        if let symbols { c.book = GraphicsContext.Book(symbols, env) }
         withObservationTracking { ink(&c, frame.size) } onChange: { [weak self] in
             DispatchQueue.main.async { if let self, self.drawn != nil { self.drawn = nil; self.waits() } }
         }

@@ -38,6 +38,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
 | [Inter](https://github.com/rsms/inter), © 2020 The Inter Project Authors, and [Geist Mono](https://github.com/vercel/geist-font), © 2024 The Geist Project Authors | The letters that stand in for an iPhone's own, unchanged as Google Fonts has them: `packages/ios/fonts` | [OFL 1.1](#sil-open-font-license) |
+| [Swift](https://github.com/swiftlang/swift) 6.4, © 2014-2026 Apple Inc. and the Swift project authors | The words in which the compiler refuses a program, and the rules of who may use what of an actor, which follow `lib/Sema/TypeCheckConcurrency.cpp`: `packages/swift/src/lang` | [Apache 2.0 with the Runtime Library Exception](#apache-license-20) |
 | [Node.js](https://nodejs.org) | Its modules are written anew; messages, codes and the layout of `util.inspect` are its own: `packages/play/lib/node` | [MIT](#nodejs) |
 
 ### LGPL
@@ -78,7 +79,7 @@ What Kova 0.3 puts into the programs it builds, as its own `THIRD_PARTY_NOTICES.
 
 ## Apache License 2.0
 
-For Playwright and Puppeteer, diff-match-patch, Kova, HACL\*, fiat-crypto and mlkem-native.
+For Playwright and Puppeteer, diff-match-patch, Kova, Swift, HACL\*, fiat-crypto and mlkem-native.
 
 ```text
                                  Apache License
@@ -299,6 +300,13 @@ conflicts with the conditions of the GPLv2, you may retroactively and
 prospectively choose to deem waived or otherwise exclude such Section(s) of
 the License, but only in their entirety and only with respect to the Combined
 Software.
+
+---- Runtime Library Exception to the Apache 2.0 License, for Swift ----
+
+As an exception, if you use this Software to compile your source code and
+portions of this Software are embedded into the binary product as a result,
+you may redistribute such product without providing attribution as would
+otherwise be required by Sections 4(a), 4(b) and 4(d) of the License.
 ```
 
 ## GNU Lesser General Public License 2.1
