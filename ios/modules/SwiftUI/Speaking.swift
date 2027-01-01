@@ -46,6 +46,18 @@ final class Voiced: UIAccessibilityElement {
     override func accessibilityDecrement() { step?(.decrement) }
     override func accessibilityPerformEscape() -> Bool { guard let escape else { return false }; escape(); return true }
 }
+extension Voiced: Lettered {
+    var lettering: [Lettering] { box?.lettering ?? [] }
+}
+extension Box {
+    /// Of all the words in it
+    fileprivate var lettering: [Lettering] {
+        guard let t = self as? TextBox else { return inside.flatMap(\.lettering) }
+        guard !t.env.isBlank, t.string.length > 0 else { return [] }
+        let f = t.string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? t.env.words, room = CGSize(width: t.frame.width + 0.5, height: t.frame.height + 0.5)
+        return [Lettering(size: f.pointSize, isCut: t.laid(ProposedViewSize(room)).truncated)]
+    }
+}
 extension UIAccessibilityTraits {
     init(_ t: AccessibilityTraits) {
         self = []
@@ -175,6 +187,11 @@ extension Marked {
             // The number is the value of what it is beside.
             let all = own.spoken()
             if all.count == 2, let v = all.first as? Voiced { v.accessibilityValue = values[0] as? String; v.more = v.more ?? AskedPart(); v.more!.fillsRow = true }
+            return all
+        case "badge" where Asked.isOn && node?.inList != true:
+            // Anywhere else it is the value of all there is in it.
+            let all = own.spoken(), told = (values[0] as? Int).map { $0 == 0 ? "" : "\($0)" } ?? words(values[0]) ?? ""
+            if !told.isEmpty { for case let v as Voiced in all where v.accessibilityValue?.isEmpty != false { v.accessibilityValue = told } }
             return all
         case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn, "rotation3DEffect" where Asked.isOn, "projectionEffect" where Asked.isOn, "visualEffect" where Asked.isOn, "scrollTransition" where Asked.isOn: return turnedToo(own.spoken())
         case "labelled":

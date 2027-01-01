@@ -24,20 +24,20 @@ An **operation** is a word that says which, a word that says how many words foll
 | 1 | save | none |
 | 2 | restore | none. Ends the last `save`, `layer` or `turned`, with its matrix and its clip |
 | 3 | transform | `a b c d tx ty`: what follows goes through this matrix first |
-| 4 | clip | a rule, a shape: what follows is only seen inside of it |
+| 4 | clip | a rule, with 256 added where its edges aren't smoothed, a shape: what follows is only seen inside of it |
 | 5 | layer | a blend, an opacity, `u` whether bounds follow, the bounds (`x y width height`), `u` how many filters, the filters. What follows is drawn by itself; `restore` lays it down. Without bounds the painter finds out by itself how much room it takes |
-| 6 | turned | `x y width height`, then 9 `f`: a matrix of three rows. What follows is drawn on a picture with these bounds, which `restore` lays down through the matrix: x is `(m0 x + m1 y + m2) / (m6 x + m7 y + m8)` |
+| 6 | turned | `x y width height`, then 9 `f`: a matrix of three rows, `u` 1 where its edges are smoothed. What follows is drawn on a picture with these bounds, which `restore` lays down through the matrix: x is `(m0 x + m1 y + m2) / (m6 x + m7 y + m8)` |
 | 7 | backdrop | `u` how many filters, the filters, a rule, a shape: what was painted so far goes through the filters, inside of the shape. At its edge the filters see it mirrored. It sees through layers that are open, down to the ground |
 | 8 | fill | a rule, a blend, an opacity, a paint, a shape |
 | 9 | stroke | width, miter limit, `u` cap (0 butt, 1 round, 2 square), `u` join (0 miter, 1 round, 2 bevel), the dash's phase, `u` how many dashes, the dashes, a blend, an opacity, a paint, a shape |
 | 10 | shadow | `dx dy sigma`, a colour, `u` 1 to leave out what lies under the shape itself, a rule, a shape |
-| 11 | image | `u` the image, `x y width height` of the part of it in px, `x y width height` of where it goes, `u` quality (0 the nearest px, 1 between px, 2 the same and halved first where it is drawn small), a blend, an opacity, `u` whether a colour follows, the colour: the image is then a stencil for it |
+| 11 | image | `u` the image, `x y width height` of the part of it in px, `x y width height` of where it goes, `u` quality (0 the nearest px, 1 between px, 2 the same and halved first where it is drawn small; with 256 added where its edges aren't smoothed), a blend, an opacity, `u` whether a colour follows, the colour: the image is then a stencil for it |
 | 12 | letters | `u` the font, `f` size, `u` flags (1 every letter is fitted to its advance, 2 a line to draw along the letters follows, 4 each cluster is an emoji: a picture in a square whose lower left corner is at its place and that is as wide as its advance), the width of that line if there is one, a blend, an opacity, a paint, `u` how many clusters, for each `u` bytes, `x y advance`, then the UTF-8 of all, filled up to a word |
 | 13 | glyphs | `u` the font, `f` size, a blend, an opacity, a paint, `u` how many, for each `u` the glyph, `x y` |
 | 14 | glass | a glass, a shape: what was painted so far is seen through it, as by `backdrop` |
 | 15 | if light | `x y width height`, `f` a limit, `u` how many words: those that follow are left out unless what is painted there so far is brighter on the whole, from 0 to 1 |
 | 16 | go on | `u` how many words that follow are left out |
-| 20 | font | `u` the number it gets, `u` kind (0 a file, 1 the system's, 2 the system's with one width, 3 rounded, 4 with serifs), weight (`f`, 400 is regular), `f` slant (the tangent), `u` how many axes, for each `u` the tag and `f` the value, `u` bytes, the file filled up to a word |
+| 20 | font | `u` the number it gets, `u` kind (0 a file, 1 the system's, 2 the system's with one width, 3 rounded, 4 one by the name of its family, whose letters the machine's fonts stand in for), weight (`f`, 400 is regular), `f` slant (the tangent), `u` how many axes, for each `u` the tag and `f` the value, `u` bytes, the file filled up to a word; of kind 4 the family's name. Its axes are `capH`, how high its capitals are as a part of its size, `ital`, 1 if its letters lean by themselves, and `serf`, 1 if they have serifs |
 
 Fonts stay after the list that brought them, for all that are painted by the same painter: a file goes over once. Pictures aren't in lists: the painter keeps them under the numbers that lists name, whether they came as files, as px or were painted
 there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
@@ -47,7 +47,7 @@ there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
 - A **rule**: `u`, 0 what the outline winds around, 1 even-odd.
 - A **shape**: `u` kind, then
   - 0 a rectangle: `x y width height`;
-  - 1 a rounded one: `x y width height`, the radii of the corners from the top left clockwise, `u` 0 for circles, 1 for the system's continuous corners;
+  - 1 a rounded one: `x y width height`, the radii of the corners from the top left clockwise, `u` 0 for circles, 1 for the system's continuous corners (which are a little other ones where round corners differ);
   - 2 an ellipse: `x y width height`;
   - 3 a path: `u` steps, `u` points, the steps a byte each and filled up to a word (0 move, 1 line, 2 a curve with one control point, 3 with two, 4 close), then `x y` of the points in the order of drawing: control points first.
 - A **paint**: `u` kind, with 256 added where edges aren't smoothed, then

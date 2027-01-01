@@ -82,6 +82,27 @@ import XCTest
         let under = try XCTUnwrap(find("A subtitle")).accessibilityFrame, large = try XCTUnwrap(find("Title")).accessibilityFrame
         XCTAssertEqual(large.minY, 122.7, accuracy: 0.5); XCTAssertEqual(under.minY, 161, accuracy: 0.5); XCTAssertEqual(under.minX, 16, accuracy: 0.5)
     }
+    /// Words that are too long take all that the buttons leave, from the left.
+    func testALongTitleBeginsAtTheLeft() throws {
+        show(NavigationStack { Text("In it").navigationTitle("A title that is longer than the bar has room for it").navigationSubtitle("And a subtitle that is longer than that by far, too").navigationBarTitleDisplayMode(.inline).toolbar { Button("One") {}; Button("Two") {} } })
+        for s in ["A title that is longer than the bar has room for it", "And a subtitle that is longer than that by far, too"] {
+            let r = try XCTUnwrap(find(s), s).accessibilityFrame
+            XCTAssertEqual(r.minX, 16, accuracy: 0.5); XCTAssertEqual(r.width, 241.3, accuracy: 0.7)
+        }
+    }
+    /// A large title is open over a field that is always there.
+    func testALargeTitleOverAFieldThatStays() throws {
+        show(NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Title").searchable(text: .constant(""), placement: .navigationBarDrawer(displayMode: .always)) })
+        XCTAssertEqual(try XCTUnwrap(find("Title")).accessibilityFrame.minY, 119.7, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(find("Row 0")).accessibilityFrame.minY, 222, accuracy: 16)
+    }
+    /// Who is pushed on an old `NavigationView` and has no title leaves no room for a large one.
+    func testAnOldLinkWithoutATitle() async throws {
+        struct Old: View { @State private var on = true; var body: some View { NavigationView { NavigationLink(destination: Text("There"), isActive: $on) { Text("Link") }.navigationTitle("Old") }.navigationViewStyle(.stack) } }
+        show(Old())
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(try XCTUnwrap(find("There")).accessibilityFrame.midY, 478, accuracy: 0.7)
+    }
 
     private struct Token: Identifiable { let id: String }
     private struct Finds: View {

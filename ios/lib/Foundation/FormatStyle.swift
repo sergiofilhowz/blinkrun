@@ -99,9 +99,9 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         let l = locale.held, s = l.symbols
         guard d.kind == .finite else { return signed(d, Array((d.kind == .nan ? s[7] : s[6]).utf8), l) }
         if let scale { d.scale(NumberDigits(scale).decimal) }
-        let how = Rounding(NumberStyling.rules[rule]), compact = notation == 2
+        let how = Rounding(NumberStyling.rules[rule]), compact = notation == 2, money = code != nil && presentation != 3
         (layout.point, layout.always, layout.digits) = (code != nil && s.count > 14 ? s[13] : s[0], point, l.digits)
-        if grouping, notation != 1 { let p = LocaleData.groups(l); (layout.group, layout.first, layout.second, layout.leastGrouped) = (code != nil && s.count > 14 ? s[14] : s[1], p.0, p.1, compact ? max(2, Int(s[8]) ?? 1) : Int(s[8]) ?? 1) }
+        if grouping, notation != 1 { let p = LocaleData.groups(l, percent ? 10 : code == nil || presentation == 3 || compact ? 9 : books ? 12 : 11); (layout.group, layout.first, layout.second, layout.leastGrouped) = (code != nil && s.count > 14 ? s[14] : s[1], p.0, p.1, compact ? max(2, Int(s[8]) ?? 1) : Int(s[8]) ?? 1) }
         var name: String?, wide = 0
 
         func round(_ d: inout NumberDigits) {
@@ -118,7 +118,7 @@ public struct NumberStyling: Codable, Hashable, Sendable {
             wide = d.isZero ? 0 : was - 1 + d.point - 1
             if !d.isZero { d.point = 1 }
         } else if compact {
-            let forms = l.list(presentation == 3 ? "kl" : "ks")
+            let k = presentation == 3 ? "kl" : money ? "kc" : "ks", forms = l.numbering == "latn" ? l.list(k) : l.find(k + ":" + l.numbering) ?? l.list(k)
             func fit(_ d: NumberDigits) -> (Int, String)? {
                 guard d.point >= 4, !forms.isEmpty else { return nil }
                 let f = forms[min(d.point - 4, forms.count - 1)], sample = f.drop { $0 != "~" }.isEmpty ? f[...] : f.drop { $0 != "~" }.dropFirst(), zeros = sample.prefix { $0 != ";" }.filter { $0 == "0" }.count
@@ -139,11 +139,11 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         if notation == 1 { out += s[5].utf8; if wide < 0 { out += s[4].utf8 }; out += l.ownDigits(Array(String(abs(wide)).utf8)) }
         if let name {
             let form = l.form(name.split(separator: ";").map(String.init), d.decimal.doubleValue.magnitude, digits: d.fraction) ?? name, p = NumberPattern(form)
-            return signed(d, out, l, (p.prefix, p.suffix), plural: max(d.fraction, layout.fraction))
+            return money ? signed(d, out, l, p) : signed(d, out, l, name: (p.prefix, p.suffix), plural: max(d.fraction, layout.fraction))
         }
         return signed(d, out, l, plural: max(d.fraction, layout.fraction))
     }
-    private func signed(_ d: NumberDigits, _ number: [UInt8], _ l: LocaleData, _ name: (String, String)? = nil, plural: Int = 0) -> String {
+    private func signed(_ d: NumberDigits, _ number: [UInt8], _ l: LocaleData, _ own: NumberPattern? = nil, name: (String, String)? = nil, plural: Int = 0) -> String {
         let s = l.symbols, minus = d.minus && sign != .never && !(sign == .exceptZero && d.isZero), plus = !d.minus && (sign == .always || sign == .exceptZero && !d.isZero && d.kind != .nan)
         var number = number
         if let name { number = Array(name.0.utf8) + number + Array(name.1.utf8) }
@@ -154,9 +154,9 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         if code != nil, presentation == 3 {
             if minus { number = Array(s[4].utf8) + number } else if plus { number = Array(s[3].utf8) + number }
             let v = abs(d.decimal.doubleValue), forms = l.currency(code!).plural.split(separator: ";").map(String.init)
-            return (l.form(l.list("cp"), v, digits: plural) ?? "{0} {1}").replacingOccurrences(of: "{0}", with: String(decoding: number, as: UTF8.self)).replacingOccurrences(of: "{1}", with: l.form(forms, v, digits: plural) ?? code!)
+            return l.called(number, v, plural, l.form(forms, v, digits: plural) ?? code!, l.currency(code!).symbol)
         }
-        let p = LocaleData.pattern(percent ? s[10] : books ? s[12] : s[11])
+        let p = own ?? LocaleData.pattern(percent ? s[10] : books ? s[12] : s[11])
         var (before, after) = (p.prefix, p.suffix)
         if minus { (before, after) = p.minusPrefix.map { ($0, p.minusSuffix ?? after) } ?? ("-" + before, after) }
         else if plus { if let m = p.minusPrefix, m.contains("-") { before = m.replacingOccurrences(of: "-", with: "+") } else { before = "+" + before } }
@@ -166,7 +166,7 @@ public struct NumberStyling: Codable, Hashable, Sendable {
     /// The number that a text starts with; what comes after it is let be.
     func read(_ said: String, lenient: Bool) -> (value: NumberReader.Value, minus: Bool)? { reader(lenient: lenient, said).map { ($0.value, $0.minus) } }
     func reader(lenient: Bool, _ said: String) -> (value: NumberReader.Value, minus: Bool, end: Int, count: Int)? {
-        let l = locale.held, s = l.symbols, p = LocaleData.pattern(percent ? s[10] : code == nil ? s[9] : books ? s[12] : s[11]), g = LocaleData.groups(l)
+        let l = locale.held, s = l.symbols, kind = percent ? 10 : code == nil ? 9 : books ? 12 : 11, p = LocaleData.pattern(s[kind]), g = LocaleData.groups(l, kind)
         var r = NumberReader(s)
         r.lenient = lenient
         if code != nil, s.count > 14 { (r.point, r.group) = (s[13], s[14]) }
@@ -183,7 +183,14 @@ public struct NumberStyling: Codable, Hashable, Sendable {
 extension LocaleData {
     nonisolated(unsafe) private static var patterns: [String: NumberPattern] = [:]
     static func pattern(_ s: String) -> NumberPattern { if let p = patterns[s] { return p }; let p = NumberPattern(s); patterns[s] = p; return p }
-    static func groups(_ l: LocaleData) -> (Int, Int) { let w = l.wholes; return (w.first, w.second) }
+    /// So much of a money by its name. Switzerland's French says its sign as well.
+    func called(_ number: [UInt8], _ v: Double, _ digits: Int, _ name: String, _ sign: String) -> String {
+        let way = form(list("cp"), v, digits: digits) ?? "{0} {1}", b = way.prefix { $0 != "{" }
+        let s = b.isEmpty ? String(decoding: number, as: UTF8.self) : around(String(b), "", number, money: sign)
+        return way.dropFirst(b.count).replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: name)
+    }
+    /// How many digits go together in numbers that are written by one of its patterns. Money in books may have them otherwise than money is.
+    static func groups(_ l: LocaleData, _ i: Int) -> (Int, Int) { if i == 9 { let w = l.wholes; return (w.first, w.second) }; let w = pattern(l.symbols[i]); return (w.first, w.second) }
 }
 /// What the styles of numbers all do.
 public protocol NumberStyled: FormatStyle { var how: NumberStyling { get set } }

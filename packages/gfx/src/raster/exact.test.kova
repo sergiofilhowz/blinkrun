@@ -1,0 +1,151 @@
+import std::math
+import std::testing
+
+// The px that a path covers by its true cover, each at most 255, added up over a region.
+fn (path: Path).true_cover(within: Region) u64 {
+    var filler = Filler.new()
+    filler->set_exact()
+    filler->start(path, FillRule.NonZero, within)
+    var sum: u64 = 0
+    for let row = filler->next_row() {
+        for c in filler.coverage(row) {
+            sum += u64(c)
+        }
+    }
+    return sum
+}
+
+fn disc(x: f32, y: f32, r: f32) Path {
+    var p = Path.new()
+    p->add_ellipse(x, y, r, r)
+    return p
+}
+
+test "the true cover of a circle is its area, in whatever parts it is taken" {
+    let p: Path = disc(30.3, 31.7, 25.0)
+    let all: u64 = p.true_cover(Region{ left: 0, top: 0, right: 70, bottom: 70 })
+    let area: f64 = math::PI * 25.0 * 25.0
+    testing::expect(math::abs(f64(all) / 255.0 - area) < 0.6)
+    var parts: u64 = 0
+    for i in i32(0)..<7 {
+        for j in i32(0)..<7 {
+            parts += p.true_cover(
+                Region{ left: i * 10, top: j * 10, right: i * 10 + 10, bottom: j * 10 + 10 },
+            )
+        }
+    }
+    testing::expect(parts == all)
+}
+
+test "the true cover of a slope that is nearly level grows evenly" {
+    var p = Path.new()
+    p->move_to(0.0, 1.0)
+    p->line_to(20.0, 0.0)
+    p->line_to(20.0, 3.0)
+    p->line_to(0.0, 3.0)
+    var filler = Filler.new()
+    filler->set_exact()
+    filler->start(p, FillRule.NonZero, Region{ left: 0, top: 0, right: 20, bottom: 3 })
+    let row: ?Row = filler->next_row()
+    if row == null {
+        testing::expect(false)
+        return
+    }
+    for i, c in filler.coverage(row) {
+        testing::expect(math::abs(f32(c) / 255.0 - (f32(i) + 0.5) / 20.0) < 0.003)
+    }
+}
+
+test "what runs the other way cuts a hole into the true cover" {
+    var p: Path = disc(20.0, 20.0, 15.0)
+    let full: u64 = p.true_cover(Region{ left: 0, top: 0, right: 40, bottom: 40 })
+    p->move_to(10.0, 10.0)
+    p->line_to(10.0, 30.0)
+    p->line_to(30.0, 30.0)
+    p->line_to(30.0, 10.0)
+    p->close()
+    let rest: u64 = p.true_cover(Region{ left: 0, top: 0, right: 40, bottom: 40 })
+    testing::expect(full - rest == 400 * 255)
+}
+
+// The cover of the px at (x, y) where edges fade evenly.
+fn (path: Path).faded_at(x: i32, y: i32, within: Region) i32 {
+    var filler = Filler.new()
+    filler->set_exact()
+    filler->set_ramp(true)
+    filler->start(path, FillRule.NonZero, within)
+    for let row = filler->next_row() {
+        if row.y == y && x >= row.left && x < row.right {
+            return i32(filler.coverage(row)[usize(x - row.left)])
+        }
+    }
+    return 0
+}
+
+test "an edge that runs askew fades evenly, whichever way it goes" {
+    let all = Region{ left: 0, top: 0, right: 40, bottom: 40 }
+    for turned in [false, true] {
+        var p = Path.new()
+        // x + y = 20.5
+        p->move_to(20.5, 0.0)
+        if turned {
+            p->line_to(40.0, 0.0)
+            p->line_to(40.0, 40.0)
+            p->line_to(0.0, 40.0)
+            p->line_to(0.0, 20.5)
+        } else {
+            p->line_to(0.0, 20.5)
+            p->line_to(0.0, 40.0)
+            p->line_to(40.0, 40.0)
+            p->line_to(40.0, 0.0)
+        }
+        p->close()
+        // The middles of these lie 1.5, 0.5, -0.5 and -1.5 px beyond it in x.
+        testing::expect(p.faded_at(11, 10, all) == 255)
+        testing::expect(p.faded_at(10, 10, all) == 191)
+        testing::expect(p.faded_at(9, 10, all) == 64)
+        testing::expect(p.faded_at(8, 10, all) == 0)
+        // The same where the region begins or ends beside it.
+        testing::expect(
+            p.faded_at(10, 10, Region{ left: 10, top: 10, right: 40, bottom: 11 }) == 191,
+        )
+    }
+}
+
+test "between two rings edges fade to both sides" {
+    var p: Path = disc(20.0, 20.0, 15.0)
+    let wide: i32 = p.faded_at(5, 19, Region{ left: 0, top: 0, right: 40, bottom: 40 })
+    testing::expect(wide > 240)
+    p->add_path(disc(20.0, 20.0, 12.0), Matrix{ a: -1.0, d: 1.0, e: 40.0, .. })
+    let all = Region{ left: 0, top: 0, right: 40, bottom: 40 }
+    testing::expect(p.faded_at(5, 19, all) == wide)
+    testing::expect(p.faded_at(7, 19, all) > 250)
+    testing::expect(p.faded_at(8, 19, all) < 15)
+    testing::expect(p.faded_at(20, 20, all) == 0)
+}
+
+test "a px in a corner has its share of both edges" {
+    let all = Region{ left: 0, top: 0, right: 40, bottom: 40 }
+    var p = Path.new()
+    p->add_rect(Rect{ left: 5.5, top: 5.5, right: 30.5, bottom: 30.5 })
+    testing::expect(p.faded_at(5, 5, all) == 64)
+    testing::expect(p.faded_at(5, 20, all) == 128)
+    testing::expect(p.faded_at(20, 20, all) == 255)
+    // What the hole takes away there is a quarter too.
+    var hole = Path.new()
+    hole->add_rect(Rect{ left: 10.5, top: 10.5, right: 25.5, bottom: 25.5 })
+    p->add_path(hole.reversed(), Matrix{ .. })
+    testing::expect(p.faded_at(5, 5, all) == 64)
+    testing::expect(p.faded_at(5, 20, all) == 128)
+    testing::expect(p.faded_at(10, 10, all) == 191)
+    testing::expect(p.faded_at(10, 20, all) == 128)
+    testing::expect(p.faded_at(20, 20, all) == 0)
+}
+
+test "a row may be very long" {
+    var p = Path.new()
+    p->add_rect(Rect{ left: 59990.0, top: 0.0, right: 60000.0, bottom: 4.0 })
+    let all = Region{ left: 0, top: 0, right: 60000, bottom: 4 }
+    testing::expect(p.faded_at(59989, 2, all) == 0)
+    testing::expect(p.faded_at(59991, 2, all) == 255)
+}

@@ -88,6 +88,7 @@ struct Running {
     // Of the test that is on: what is wrong with it, and the files that it put by
     wrong: List<String>,
     files: List<String>,
+    steps: List<String>,
     known: usize,
     opened: bool,
     // It took too long and was asked to end, and is made to then.
@@ -330,6 +331,7 @@ fn (o: Order).start(
                     between: "",
                     wrong: List<String>.new(),
                     files: List<String>.new(),
+                    steps: List<String>.new(),
                     known: 0,
                     opened: false,
                     late: false,
@@ -365,6 +367,8 @@ fn (o: Order).start(
             }
             var screen = Screen.new(r.environment)
             let code: u8!std::IoError = r->run_in(mut screen, io)
+            let cpu_end: std::Cpu = io.cpu()
+            screen.end(cpu_end)
             if code.error != null {
                 workers::leave(1)
             } else {
@@ -530,10 +534,12 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                 round.running[at].since = time::monotonic(io)
                 round.running[at].wrong->clear()
                 round.running[at].files->clear()
+                round.running[at].steps->clear()
                 round.running[at].known = 0
             }
             "wrong", "why" => round.running[at].wrong->push(own words)
             "kept" => round.running[at].files->push(own words)
+            "step" => round.running[at].steps->push(own words)
             "known" => round.running[at].known += 1
             // Something around the tests of a class
             "aside" => {
@@ -550,6 +556,7 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                         said: "${whose.after}\n",
                         printed: "",
                         files: List<String>.new(),
+                        steps: List<String>.new(),
                         known: 0,
                         took: 0s,
                     },
@@ -580,6 +587,7 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                     said: own said,
                     printed: round.running[at].between.clone(),
                     files: round.running[at].files.clone(),
+                    steps: round.running[at].steps.clone(),
                     known: round.running[at].known,
                     took: time::monotonic(io) - round.running[at].since,
                 }
@@ -708,6 +716,7 @@ fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
                 said: "${why}\n${said}",
                 printed: "",
                 files: List<String>.new(),
+                steps: List<String>.new(),
                 known: 0,
                 took: 0s,
             },
@@ -737,6 +746,7 @@ fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
             said: own all,
             printed: "",
             files: gone.files.clone(),
+            steps: gone.steps.clone(),
             known: gone.known,
             took: time::monotonic(io) - gone.since,
         }

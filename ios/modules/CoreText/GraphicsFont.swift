@@ -60,7 +60,7 @@ public func CTFontCreateWithGraphicsFont(_ f: CGFont, _ size: CGFloat, _ matrix:
     let own = CTFontDescriptor([kCTFontNameAttribute: f.name])
     return CTFont(d.map { own.adding($0.attributes) } ?? own, size: size, matrix: matrix?.pointee ?? .identity)
 }
-public func CTFontCopyGraphicsFont(_ f: CTFont, _ d: UnsafeMutablePointer<Unmanaged<CTFontDescriptor>?>?) -> CGFont { CGFont(f.file, f.file?.postScript ?? f.descriptor.name ?? ".SFUI-Regular") }
+public func CTFontCopyGraphicsFont(_ f: CTFont, _ d: UnsafeMutablePointer<Unmanaged<CTFontDescriptor>?>?) -> CGFont { CGFont(f.file, f.names.postScript) }
 private func say(_ e: CTFontManagerError, _ to: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Bool { to?.pointee = .passRetained(NSError(domain: "com.apple.CoreText.CTFontManagerErrorDomain", code: e.rawValue)); return false }
 public func CTFontManagerRegisterGraphicsFont(_ f: CGFont, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Bool { guard let file = f.file else { return say(.alreadyRegistered, error) }; return FontShelf.add(file).map { say($0, error) } ?? true }
 public func CTFontManagerUnregisterGraphicsFont(_ f: CGFont, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Bool { guard let file = f.file, FontShelf.remove(file) else { return say(.notRegistered, error) }; return true }

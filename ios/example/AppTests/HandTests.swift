@@ -30,6 +30,25 @@ import XCTest
     }
     private func chosen(_ t: UITextView) -> String { (t.text as NSString).substring(with: t.selectedRange) }
 
+    /// A window may be smaller than the screen and lie anywhere on it: a finger is told where it is in the window, and the screen where its views are.
+    func testAWindowThatIsNotAsLargeAsTheScreen() {
+        let small = UIWindow(windowScene: window.windowScene!), b = UIButton(frame: CGRect(x: 10, y: 5, width: 100, height: 40)), root = UIViewController()
+        var hits = 0, at = CGPoint.zero
+        small.frame = CGRect(x: 50, y: 700, width: 200, height: 50)
+        (small.windowLevel, small.rootViewController, small.isHidden) = (.alert, root, false)
+        root.view.addSubview(b)
+        b.addAction(UIAction { _ in hits += 1 }, for: .touchUpInside)
+        small.layoutIfNeeded()
+        XCTAssertTrue(UIWindow.under(CGPoint(x: 70, y: 720)) === small)
+        XCTAssertTrue(UIWindow.under(CGPoint(x: 300, y: 720)) === window)
+        let f = Finger(CGPoint(x: 70, y: 720), in: small); f.down(); at = f.location(in: b); f.up()
+        XCTAssertEqual(hits, 1)
+        XCTAssertEqual(at, CGPoint(x: 10, y: 15))
+        XCTAssertEqual(b.convert(b.bounds, to: nil), CGRect(x: 10, y: 5, width: 100, height: 40))
+        XCTAssertEqual(b.convert(b.bounds, to: UIScreen.main.coordinateSpace), CGRect(x: 60, y: 705, width: 100, height: 40))
+        XCTAssertEqual(b.accessibilityFrame, CGRect(x: 60, y: 705, width: 100, height: 40))
+        small.isHidden = true
+    }
     func testATapPutsTheCaretAtTheEndOfAWord() {
         let t = area()
         touch(75, 98)

@@ -1,5 +1,6 @@
 import dom::names
 import jsvm
+import std::mem
 
 // What the browser itself asks the user: `alert`, `confirm`, `prompt`, `print` and the file
 // chooser. The outside answers while the script waits; when nobody listens, dialogs are dismissed.
@@ -14,8 +15,20 @@ fn (p: mut Page)->ask_user(
         p->warn("Blocked ${name}('${message}') during beforeunload.")
         return null
     }
+    return p->put_question(kind, message, value)
+}
+
+fn (p: mut Page)->put_question(kind: DialogKind, message: String, value: String) DialogAnswer {
     let ask: AskFn = p.ask
-    return ask(p.ask_token, kind, message, value)
+    if !p.options.in_app {
+        return ask(p.ask_token, kind, message, value, [])
+    }
+    var earlier = List<PageEvent>.new()
+    if p.above.len() > 0 {
+        earlier->append(mem::replace(mut p.above[0].tab.page.events, List<PageEvent>.new()))
+    }
+    earlier->append(mem::replace(mut p.events, List<PageEvent>.new()))
+    return ask(p.ask_token, kind, message, value, earlier)
 }
 
 pub fn (p: mut Page)->window_alert(message: ?String) {

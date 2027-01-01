@@ -1,0 +1,11 @@
+true 3 64 true
+99 true
+4 88 4 false true
+false [0, 1, 2, 99] [60, 61, 62, 63] Optional(63) true Optional(50)
+[60, 61, 62, 63, 7, 0, 1] 60 67 88 true
+[5] false
+done true 64
+none 0
+0
+8
+exit 0

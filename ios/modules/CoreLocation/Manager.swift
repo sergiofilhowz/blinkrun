@@ -65,7 +65,7 @@ enum Satellites {
             // Where nobody can answer, in a test inside of the app, it is as if nobody had: the test says what it wants by `BLINKRUN_…`.
             guard let show = _Permissions.show else { return }
             asks = true
-            show("Allow “\(name)” to use your location?", use, ["Allow Once", "Allow While Using App", "Don’t Allow"]) { n in
+            show("location", "Allow “\(name)” to use your location?", use, ["Allow Once", "Allow While Using App", "Don’t Allow"]) { n in
                 asks = false
                 // Who was asked for always and says "while using" is asked again by the phone much later; until then the app has always.
                 if n == 0 { once = true; told() } else { changed(n == 1 ? .granted : .denied, always: n == 1 && always) }
@@ -73,7 +73,7 @@ enum Satellites {
         } else if always, now == .authorizedWhenInUse, !once, _Permissions.status("location asked") == .undetermined, let show = _Permissions.show {
             asks = true
             _Permissions.set("location asked", .granted)
-            show("Allow “\(name)” to also use your location even when you are not using the app?", both, ["Keep Only While Using", "Change to Always Allow"]) { n in asks = false; if n == 1 { changed(.granted, always: true) } }
+            show("location", "Allow “\(name)” to also use your location even when you are not using the app?", both, ["Keep Only While Using", "Change to Always Allow"]) { n in asks = false; if n == 1 { changed(.granted, always: true) } }
         }
     }
     static func told() { DispatchQueue.main.async { each { $0.allowed() }; ears.values.forEach { $0() } } }
@@ -175,6 +175,6 @@ public enum _LocationOnce {
         func yes() { if !Satellites.mayKnow { Satellites.once = true; Satellites.told() }; then() }
         guard !Satellites.mayKnow, _Permissions.status("location button") == .undetermined, let show = _Permissions.show else { return yes() }
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
-        show("Share Current Location?", "“\(name)” gets your current location each time you tap this button.", ["Not Now", "OK"]) { if $0 == 1 { _Permissions.set("location button", .granted); yes() } else { then() } }
+        show("location button", "Share Current Location?", "“\(name)” gets your current location each time you tap this button.", ["Not Now", "OK"]) { if $0 == 1 { _Permissions.set("location button", .granted); yes() } else { then() } }
     }
 }

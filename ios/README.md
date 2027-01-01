@@ -37,6 +37,20 @@ not ready: the gesture RotateGesture3D
 
 `blinkrun ios test` counts those apart from what fails, by what they asked for.
 
+## Tests
+
+`blinkrun ios test` runs XCTest, Swift Testing and XCUITest, and says for a test that failed what it printed, and for one that drives the app also its steps (`What it did:`). `--printed` says that of all. In the folder of `--output` are
+`results.json`, `junit.xml` and what tests attached; a test of the interface that fails leaves the screen there, and all that was on it.
+
+- `--timeout` is the limit of one test, also of one whose thread never comes back. Without it a test has 60 s, and one that drives an app 600.
+- A test waits no longer than it has to: `waitForExistence` ends as soon as the element is there, where Xcode's looks for it once a second.
+- What the phone asks, such as for the camera, is asked and answered as there: by an interruption monitor, by the test itself, or by the answer that is suggested. `resetAuthorizationStatus` forgets it.
+- `performAccessibilityAudit` finds low contrast, places too small for a finger, things without words, text that is cut and letters that keep their size. Traits and things on the picture that are no elements are not looked for: an audit of all
+  kinds says so once, and one that names them is not ready.
+- Swift Testing's tests run one after the other, where Apple's run side by side.
+
+Not ready are the icons of the home screen, apps other than the one that is tested, and Siri.
+
 ## How near it is
 
 Numbers of Apple's simulator, an iPhone 17 with iOS 27.2, are what each part was made after: it was asked where things are, in which picture they move, what a finger makes of them, and what its XCTest says. What was measured, and what

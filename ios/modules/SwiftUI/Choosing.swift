@@ -41,7 +41,7 @@ final class Chooser: Node, Pressed {
     var isOff: Bool { false }
     var isApart: Bool { false }
     var role: ButtonRole? { nil }
-    var isDown: Bool { down != nil }
+    var isMarked: Bool { down != nil }
     let lift = Looks.Lift()
     func press(_ d: Bool) { list?.press(d ? key : nil) }
     func fire() { list?.choose(key) }

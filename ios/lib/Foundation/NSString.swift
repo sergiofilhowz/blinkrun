@@ -281,6 +281,13 @@ open class NSMutableString: NSString, @unchecked Sendable {
     open func deleteCharacters(in r: NSRange) { held.removeSubrange(places.range(r, held)) }
     open func replaceCharacters(in r: NSRange, with s: String) { held.replaceSubrange(places.range(r, held), with: s) }
     open func setString(_ s: String) { held = s }
+    /// False for a transform that isn't there, and nothing is changed then.
+    @discardableResult open func applyTransform(_ t: StringTransform, reverse: Bool, range r: NSRange, updatedRange to: NSRangePointer?) -> Bool {
+        guard let new = substring(with: r).applyingTransform(t, reverse: reverse) else { return false }
+        replaceCharacters(in: r, with: new)
+        to?.pointee = NSRange(location: r.location, length: new.utf16.count)
+        return true
+    }
     @discardableResult open func replaceOccurrences(of a: String, with b: String, options o: CompareOptions = [], range r: NSRange) -> Int {
         let within = places.range(r, held)
         if o.contains(.regularExpression) {

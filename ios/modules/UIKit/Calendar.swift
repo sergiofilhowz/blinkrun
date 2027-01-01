@@ -4,14 +4,54 @@ import Foundation
 
 // The days of a month to pick one from, in its place or on a plate of glass over the rest, and the small plates that open it.
 
+/// Whose the days are: a picker's, or a view's that shows a month.
+@MainActor protocol Days: AnyObject {
+    var own: Calendar { get }
+    /// The first day that there is, and the last
+    var from: Date? { get }
+    var until: Date? { get }
+    /// A day of the month that is seen at first
+    var lookedAt: Date { get }
+    func say(_ d: Date, _ template: String, day: DateFormatter.Style, time: DateFormatter.Style) -> String
+    func has(_ d: Date) -> Bool
+    func isPicked(_ d: Date) -> Bool
+    func picks(_ d: Date)
+    /// What stands under a day, where anything does
+    func mark(_ d: Date) -> UICalendarView.Decoration?
+    var hasMarks: Bool { get }
+    func turned(to month: Date)
+    /// The letters that its days are in
+    var design: UIFontDescriptor.SystemDesign { get }
+}
+extension Days {
+    func font(_ size: CGFloat, _ w: UIFont.Weight) -> UIFont { let f = UIFont.systemFont(ofSize: size, weight: w); return design == .default ? f : f.fontDescriptor.withDesign(design).map { UIFont(descriptor: $0, size: size) } ?? f }
+}
+extension UIDatePicker: Days {
+    var from: Date? { minimumDate }
+    var until: Date? { maximumDate }
+    var lookedAt: Date { date }
+    func has(_ d: Date) -> Bool { isEnabled }
+    func isPicked(_ d: Date) -> Bool { own.isDate(d, inSameDayAs: date) }
+    func picks(_ d: Date) {
+        let c = own, t = c.dateComponents([.hour, .minute, .second], from: date)
+        var all = c.dateComponents([.year, .month, .day], from: d)
+        (all.hour, all.minute, all.second) = (t.hour, t.minute, t.second)
+        pick(c.date(from: all) ?? d)
+    }
+    func mark(_ d: Date) -> UICalendarView.Decoration? { nil }
+    var hasMarks: Bool { false }
+    func turned(to month: Date) {}
+    var design: UIFontDescriptor.SystemDesign { .default }
+}
+
 /// A month: its name, the days of the week, and a row for each week.
 final class MonthView: UIView {
     /// Over other things it is a little smaller, and its arrows are in black.
     private let floats: Bool
-    private unowned let picker: UIDatePicker
-    private var month = Date(), cells: [Cell] = [], wheels: UIDatePicker?
+    fileprivate unowned let picker: any Days
+    private(set) var month = Date(), cells: [Cell] = [], wheels: UIDatePicker?
     private let title = Part(.title), back = Part(.back), ahead = Part(.ahead)
-    init(_ p: UIDatePicker, floats: Bool) {
+    init(_ p: any Days, floats: Bool) {
         (picker, self.floats) = (p, floats)
         super.init(frame: .zero)
         for (v, go) in [(title, { [unowned self] in years() }), (back, { [unowned self] in turn(-1) }), (ahead, { [unowned self] in turn(1) })] as [(Part, () -> Void)] { v.page = self; v.go = go; addSubview(v) }
@@ -32,10 +72,10 @@ final class MonthView: UIView {
 
     /// The month of the day that is picked.
     func show() {
-        month = own.dateInterval(of: .month, for: picker.date)?.start ?? picker.date
+        month = own.dateInterval(of: .month, for: picker.lookedAt)?.start ?? picker.lookedAt
         fill()
     }
-    private func fill() {
+    func fill() {
         let c = own, start = month, count = c.range(of: .day, in: .month, for: start)?.count ?? 30, skip = (c.component(.weekday, from: start) - c.firstWeekday + 7) % 7
         while cells.count > count { cells.removeLast().removeFromSuperview() }
         while cells.count < count { let v = Cell(); v.page = self; cells.append(v); addSubview(v) }
@@ -43,15 +83,16 @@ final class MonthView: UIView {
             let d = c.date(byAdding: .day, value: i, to: start) ?? start
             v.day = d
             v.at = skip + i
-            (v.words, v.isNow, v.isSelected) = ("\(i + 1)", c.isDateInToday(d), c.isDate(d, inSameDayAs: picker.date))
-            v.isEnabled = picker.isEnabled && has(d)
-            v.accessibilityLabel = (v.isNow ? "Today, " : "") + picker.say(d, "EEEEMMMMd")
+            (v.words, v.isNow, v.isSelected) = ("\(i + 1)", c.isDateInToday(d), picker.isPicked(d))
+            v.isEnabled = has(d) && picker.has(d)
+            v.accessibilityLabel = (v.isNow ? "Today, " : "") + picker.say(d, "EEEEMMMMd", day: .none, time: .none)
+            v.mark = picker.hasMarks ? picker.mark(d) : nil
             v.setNeedsDisplay()
         }
         weeks = (skip + count + 6) / 7
-        title.words = picker.say(start, "yMMMM")
-        back.isEnabled = picker.minimumDate.map { $0 < start } ?? true
-        ahead.isEnabled = picker.maximumDate.map { m in c.date(byAdding: .month, value: 1, to: start).map { $0 <= m } ?? true } ?? true
+        title.words = picker.say(start, "yMMMM", day: .none, time: .none)
+        back.isEnabled = picker.from.map { $0 < start } ?? true
+        ahead.isEnabled = picker.until.map { m in c.date(byAdding: .month, value: 1, to: start).map { $0 <= m } ?? true } ?? true
         [title, back, ahead].forEach { $0.setNeedsDisplay() }
         setNeedsLayout(); setNeedsDisplay()
     }
@@ -65,21 +106,16 @@ final class MonthView: UIView {
     }
     private func has(_ d: Date) -> Bool {
         let c = own
-        if let m = picker.minimumDate, d < c.startOfDay(for: m) { return false }
-        if let m = picker.maximumDate, d > m { return false }
+        if let m = picker.from, d < c.startOfDay(for: m) { return false }
+        if let m = picker.until, d > m { return false }
         return true
     }
-    fileprivate func pick(_ d: Date) {
-        let c = own, t = c.dateComponents([.hour, .minute, .second], from: picker.date)
-        var all = c.dateComponents([.year, .month, .day], from: d)
-        (all.hour, all.minute, all.second) = (t.hour, t.minute, t.second)
-        picker.pick(c.date(from: all) ?? d)
-        fill()
-    }
+    fileprivate func pick(_ d: Date) { picker.picks(d); fill() }
     private func turn(_ n: Int) {
         guard let to = own.date(byAdding: .month, value: n, to: month) else { return }
         month = to
         fill()
+        picker.turned(to: to)
     }
     /// The name of the month leads to wheels for the month and the year, and back.
     private func years() {
@@ -88,10 +124,10 @@ final class MonthView: UIView {
             wheels = nil
         } else {
             let w = UIDatePicker()
-            (w.calendar, w.locale, w.timeZone) = (picker.calendar, picker.locale, picker.timeZone)
+            (w.calendar, w.locale, w.timeZone) = (own, own.locale, own.timeZone)
             w.datePickerMode = .yearAndMonth
             w.date = month
-            w.addAction(UIAction { [weak self, weak w] _ in guard let self, let w else { return }; month = own.dateInterval(of: .month, for: w.date)?.start ?? month; fill() }, for: .valueChanged)
+            w.addAction(UIAction { [weak self, weak w] _ in guard let self, let w else { return }; month = own.dateInterval(of: .month, for: w.date)?.start ?? month; fill(); picker.turned(to: month) }, for: .valueChanged)
             wheels = w
             addSubview(w)
         }
@@ -115,7 +151,7 @@ final class MonthView: UIView {
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard wheels == nil else { return }
-        let g = Self.grid(bounds.width, floats), c = own, names = c.shortStandaloneWeekdaySymbols, f = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        let g = Self.grid(bounds.width, floats), c = own, names = c.shortStandaloneWeekdaySymbols, f = picker.font(13, .semibold)
         for i in 0..<7 {
             let s = NSAttributedString(string: names[(c.firstWeekday - 1 + i) % 7].uppercased(with: c.locale), attributes: [.font: f]), l = s.lines(font: f), x = g.left + (CGFloat(i) + 0.5) * g.all / 7
             s.write(l, at: CGPoint(x: ((x - l.size.width / 2) * scale).rounded() / scale, y: 209 / 3), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list)
@@ -126,21 +162,27 @@ final class MonthView: UIView {
     /// One day.
     private final class Cell: UIControl {
         weak var page: MonthView?
+        /// What stands under its number
+        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { own.isUserInteractionEnabled = false; addSubview(own) } } } }
+        private var own: UIView?
+        override func layoutSubviews() { super.layoutSubviews(); if let own { let s = own.intrinsicContentSize.width > 0 ? own.intrinsicContentSize : own.bounds.size; own.frame = CGRect(x: (bounds.width - s.width) / 2, y: bounds.midY + 16, width: s.width, height: s.height) } }
         var day = Date(), at = 0, words = "", isNow = false, round: CGFloat = 44
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words, nil, UIAccessibilityTraits.button.union(isSelected ? .selected : []).union(isEnabled ? [] : .notEnabled)) }
         override func sendActions(for e: Event) { super.sendActions(for: e); if e == .touchUpInside { page?.pick(day) } }
+        private var font: UIFont { page?.picker.font(20, isSelected ? .semibold : .regular) ?? .systemFont(ofSize: 20) }
         /// Where its number is, as large as the letters are.
         var wordsRoom: CGRect {
-            let f = UIFont.systemFont(ofSize: 20, weight: isSelected ? .semibold : .regular), w = NSAttributedString(string: words, attributes: [.font: f]).lines(font: f).size.width
+            let f = font, w = NSAttributedString(string: words, attributes: [.font: f]).lines(font: f).size.width
             return CGRect(x: bounds.midX - w / 2, y: bounds.midY - 12, width: w, height: 24)
         }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-            let t = traitCollection, f = UIFont.systemFont(ofSize: 20, weight: isSelected ? .semibold : .regular), s = NSAttributedString(string: words, attributes: [.font: f]), l = s.lines(font: f)
+            let t = traitCollection, f = font, s = NSAttributedString(string: words, attributes: [.font: f]), l = s.lines(font: f)
             let mid = CGPoint(x: ((bounds.midX + 1 / 3) * scale).rounded() / scale, y: (bounds.midY * scale).rounded(.down) / scale)
             if isSelected { list.fill(.ellipse(CGRect(x: mid.x - round / 2, y: mid.y - round / 2, width: round, height: round)), .color(isNow ? Looks.ink(tintColor, t) : Looks.ink(.label, t))) }
             else if isNow, isEnabled { let c = Looks.ink(tintColor, t); list.fill(.ellipse(CGRect(x: mid.x - round / 2, y: mid.y - round / 2, width: round, height: round)), .color(c.copy(alpha: c.alpha * 0.12) ?? c)) }
             let ink = isSelected ? (isNow ? CGColor(gray: 1, alpha: 1) : Looks.ink(.systemBackground, t)) : Looks.ink(!isEnabled ? .tertiaryLabel : isNow ? tintColor : .label, t)
             s.write(l, at: CGPoint(x: ((mid.x - 1 / 3 - l.size.width / 2) * scale).rounded() / scale, y: mid.y - 12), font: f, color: ink, into: list)
+            mark?.write(into: list, at: CGPoint(x: mid.x, y: mid.y + round / 2 + 3), tintColor, t, scale)
         }
     }
     /// The name of the month, or an arrow.
@@ -154,15 +196,15 @@ final class MonthView: UIView {
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (kind == .title ? words : kind == .back ? "Previous Month" : "Next Month", nil, isEnabled ? .button : [.button, .notEnabled]) }
         override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { setNeedsDisplay() } } }
         override func sendActions(for e: Event) { super.sendActions(for: e); if e == .touchUpInside { go?() } }
-        private static let font = UIFont.systemFont(ofSize: 17, weight: .semibold)
-        private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: words, attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
+        private var font: UIFont { page?.picker.font(17, .semibold) ?? .systemFont(ofSize: 17, weight: .semibold) }
+        private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: words, attributes: [.font: font]); return (s, s.lines(font: font)) }
         var fit: CGFloat { text.1.size.width + 22 }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
             let t = traitCollection, tint = Looks.ink(tintColor, t), black = Looks.ink(.label, t), share: CGFloat = isHighlighted ? 0.2 : 1
             func faint(_ c: CGColor) -> CGColor { c.copy(alpha: c.alpha * share) ?? c }
             guard kind == .title else { return Looks.symbol(kind == .back ? "chevron.left" : "chevron.right", 19.2, .semibold, at: CGPoint(x: bounds.midX, y: 18.833), !isEnabled ? Looks.ink(.tertiaryLabel, t) : page?.floats == true ? faint(black) : faint(tint), into: list, scale: scale) }
             let (s, l) = text
-            s.write(l, at: CGPoint(x: 4, y: bounds.midY - l.size.height / 2), font: Self.font, color: faint(isSelected ? tint : black), into: list)
+            s.write(l, at: CGPoint(x: 4, y: bounds.midY - l.size.height / 2), font: font, color: faint(isSelected ? tint : black), into: list)
             let mid = CGPoint(x: 4 + l.size.width + 10.5, y: 18.833)
             list.save()
             // Open, it points down.

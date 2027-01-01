@@ -1,0 +1,133 @@
+import jsvm
+
+// `window.webkit.messageHandlers`: what an app listens to, each with a `postMessage`. A message is
+// a `PageEvent.AppMessage`, and the app's answer to it, if it has one, settles its promise by
+// `tab->answer`.
+
+const INTERNAL_APP_MESSAGE: u32 = 4001
+
+// All of them from now on. A document that began without any has no `window.webkit` and gets none.
+pub fn (t: mut Tab)->set_app_handlers(all: own List<AppHandler>) {
+    t.page->set_app_handlers(mut t.vm, all)
+}
+
+fn (p: mut Page)->set_app_handlers(vm: mut jsvm::Vm, all: []AppHandler) {
+    let before: List<AppHandler> = p.options.app_handlers.clone()
+    for it in before {
+        let object: jsvm::Value = p.handlers_of(it.world)
+        if object.is_object() && !all.contains(it) {
+            let gone: bool!jsvm::Thrown = vm->delete(mut p, object, vm->key(it.name))
+            if gone.error != null {
+                vm->take_exception()
+            }
+        }
+    }
+    for it in all {
+        let object: jsvm::Value = p.handlers_of(it.world)
+        if object.is_object() && !before.contains(it) {
+            add_app_handler(mut vm, object, it)
+        }
+    }
+    p.options.app_handlers = all.clone()
+    for i in 0..<p.children.len() {
+        p.children[i].tab->set_app_handlers(all.clone())
+    }
+}
+
+// The `webkit.messageHandlers` of a world, undefined when it has none.
+fn (p: Page).handlers_of(world: u32) jsvm::Value {
+    if world == PAGE_WORLD {
+        return p.outside.handlers
+    }
+    for it in p.outside.worlds {
+        if it.id == world {
+            return it.handlers
+        }
+    }
+    return jsvm::UNDEFINED
+}
+
+// Its message handler's number in the list may change: it goes by what it is called.
+fn add_app_handler(vm: mut jsvm::Vm, all: jsvm::Value, it: AppHandler) {
+    let one: jsvm::Value = named_object(mut vm, "UserMessageHandler")
+    let data: jsvm::Value = vm->string("${it.world}/${it.name}")
+    let post: jsvm::Value = vm->native_closure(
+        internal_id(INTERNAL_APP_MESSAGE),
+        "postMessage",
+        1,
+        data,
+    )
+    vm->define(one, vm->key("postMessage"), post, jsvm::PLAIN)
+    vm->define(all, vm->key(it.name), one, jsvm::PLAIN)
+}
+
+// An object whose prototype says its name.
+fn named_object(vm: mut jsvm::Vm, name: String) jsvm::Value {
+    let proto: jsvm::Value = vm->object()
+    let tag: jsvm::Value = vm->string(name)
+    vm->define(proto, jsvm::Key.atom(jsvm::SYM_TO_STRING_TAG), tag, jsvm::CONFIGURABLE)
+    return vm->object_with(proto)
+}
+
+// For a new document, before any script.
+fn (p: mut Page)->greet_app(vm: mut jsvm::Vm) {
+    p.outside.handlers = p.greet_world(mut vm, PAGE_WORLD, p.realm.global)
+}
+
+fn (p: Page).greet_world(vm: mut jsvm::Vm, world: u32, global: jsvm::Value) jsvm::Value {
+    let first: ?usize = p.options.app_handlers.index_where(fn(it: AppHandler) bool {
+        return it.world == world
+    })
+    if first == null {
+        return jsvm::UNDEFINED
+    }
+    let handlers: jsvm::Value = named_object(mut vm, "UserMessageHandlersNamespace")
+    for it in p.options.app_handlers {
+        if it.world == world {
+            add_app_handler(mut vm, handlers, it)
+        }
+    }
+    let webkit: jsvm::Value = named_object(mut vm, "WebKitNamespace")
+    vm->define(webkit, vm->key("messageHandlers"), handlers, jsvm::PLAIN)
+    vm->define(global, vm->key("webkit"), webkit, jsvm::PLAIN)
+    return handlers
+}
+
+// What is sent is copied at once, as for another window: later changes don't reach the app.
+fn (p: mut Page)->post_to_app(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    if args.count == 0 {
+        return vm->throw_type("Not enough arguments")
+    }
+    let parcel: Parcel = try p->clone_value(mut vm, vm.arg(args, 0), Moving{ .. }, "")
+    let opened: Opened = p->open_parcel(mut vm, own parcel)
+    let value: List<u8> = p->tree_of(mut vm, opened.value) ?? List<u8>.from([T_NULL])
+    let whose: String = vm.text(vm.function_data(vm.callee(args)))
+    let at: usize = whose.index_of("/") ?? 0
+    let it: ?usize = p.options.app_handlers.index_where(fn(it: AppHandler) bool {
+        return it.name == whose[(at + 1)..] && "${it.world}" == whose[..<at]
+    })
+    if it == null {
+        return vm->throw_type("The handler is gone")
+    }
+    let handler: AppHandler = p.options.app_handlers[it].clone()
+    let promise: jsvm::Value = vm->promise()
+    var call: u32 = 0
+    if handler.answers {
+        call = p.outside.next_call
+        p.outside.next_call += 1
+        p.outside.calls->push(OutsideCall{ id: call, promise: promise })
+    } else {
+        try vm->resolve(mut p, promise, jsvm::UNDEFINED)
+    }
+    p.events->push(
+        PageEvent.AppMessage{
+            frame: p.frame,
+            url: p.url.clone(),
+            world: handler.world,
+            name: handler.name.clone(),
+            call: call,
+            value: own value,
+        },
+    )
+    return promise
+}

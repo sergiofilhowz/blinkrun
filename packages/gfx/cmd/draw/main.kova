@@ -497,6 +497,7 @@ fn main(args: []String, io: std::Io) !std::IoError {
                     quality: w->quality(),
                     apart: w->text() == "1",
                     live: w->text() == "1",
+                    ..
                 }
                 painter->draw_image(pictures[pictures.len() - 1], from, to, sampling, paint)
             }

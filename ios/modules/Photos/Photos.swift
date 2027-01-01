@@ -241,7 +241,7 @@ open class PHPhotoLibrary: NSObject, @unchecked Sendable {
             let n = b.gone.count, name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "", answered = DispatchSemaphore(value: 0)
             nonisolated(unsafe) var yes = false
             precondition(!Thread.isMainThread, "performChangesAndWait must not be called from the main thread while it asks")
-            DispatchQueue.main.async { show("Allow “\(name)” to delete \(n == 1 ? "this photo" : "\(n) photos")?", "\(n == 1 ? "This photo" : "These photos") will be deleted from iCloud Photos on all your devices.", ["Don’t Allow", "Delete"]) { yes = $0 == 1; answered.signal() } }
+            DispatchQueue.main.async { show("photos-delete", "Allow “\(name)” to delete \(n == 1 ? "this photo" : "\(n) photos")?", "\(n == 1 ? "This photo" : "These photos") will be deleted from iCloud Photos on all your devices.", ["Don’t Allow", "Delete"]) { yes = $0 == 1; answered.signal() } }
             answered.wait()
             if !yes { throw PHPhotosError(.userCancelled) }
         }

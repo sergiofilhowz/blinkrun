@@ -34,8 +34,8 @@ extension UIScrollViewDelegate {
 }
 
 @MainActor @preconcurrency open class UIScrollView: UIView, UIGestureRecognizerDelegate {
-    public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    public override init(frame: CGRect) { super.init(frame: frame); clipsToBounds = true }
+    public required init?(coder: NSCoder) { super.init(coder: coder); clipsToBounds = true; coder.nib?.read(self) }
     @_foreign public nonisolated enum KeyboardDismissMode: Int, Sendable { case none, onDrag, interactive, onDragWithAccessory, interactiveWithAccessory }
     @_foreign public nonisolated enum ContentInsetAdjustmentBehavior: Int, Sendable { case automatic, scrollableAxes, never, always }
     @_foreign public nonisolated enum IndicatorStyle: Int, Sendable { case `default`, black, white }
@@ -80,6 +80,8 @@ extension UIScrollViewDelegate {
     @_spi(Modules) public var loose = UIEdgeInsets.zero
     open func adjustedContentInsetDidChange() {}
     private var wasInset = UIEdgeInsets.zero, wasBars: CGFloat = 0
+    /// While a tap takes a bar away or brings it back: what is at the top goes up with it, and doesn't come down again. Measured
+    static var isByHand = false
     /// What is at the top stays there when a bar comes or goes.
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -89,6 +91,7 @@ extension UIScrollViewDelegate {
         // Nothing that fits stays pushed up as its room changes.
         defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
         guard contentInsetAdjustmentBehavior != .never else { return wasInset = i }
+        if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return adjustedContentInsetDidChange() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
         // More room that the app itself asks for is there to be scrolled to.
@@ -104,7 +107,7 @@ extension UIScrollViewDelegate {
         glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }) { p }
     }
     private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
-    private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("ScrollDeceleration", coasting != nil); if coasting == nil, !hand { marks("ScrollDraggingAndDeceleration", false) } } } }
+    private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("Scroll_Deceleration", coasting != nil); if coasting == nil, !hand { marks("Scroll_DraggingAndDeceleration", false) } } } }
     /// For a test that measures how long it moved
     func marks(_ what: String, _ goes: Bool) { _Signposts.own(goes ? .begin : .end, what, self) }
     private var bars: ScrollBars?
@@ -115,6 +118,7 @@ extension UIScrollViewDelegate {
     @_spi(Modules) public internal(set) var going = Going.stands {
         didSet {
             guard going != oldValue else { return }
+            MainLoop.scrolls(self, going == .held || going == .coasts)
             if going == .held || going == .coasts { wentByHand = true }
             if going == .held || going == .coasts { if bars == nil { bars = ScrollBars(self) }; bars?.show() } else { bars?.rest() }
             went(from: oldValue, to: going)
@@ -203,7 +207,7 @@ extension UIScrollViewDelegate {
     var hand = false {
         didSet {
             if hand { stops(); going = .held }
-            if hand != oldValue { marks("ScrollDragging", hand); if hand { marks("ScrollDraggingAndDeceleration", true) } }
+            if hand != oldValue { marks("Scroll_Dragging", hand); if hand { marks("Scroll_DraggingAndDeceleration", true) } }
         }
     }
     /// Fingers are on it, and it could go with them.
@@ -217,6 +221,8 @@ extension UIScrollViewDelegate {
     open var minimumZoomScale: CGFloat = 1 { didSet { unpinches() } }
     open var maximumZoomScale: CGFloat = 1 { didSet { unpinches() } }
     var zoom: Zoom?
+    /// What of it two fingers make larger
+    @_spi(Modules) open var zoomed: UIView? { delegate?.viewForZooming(in: self) }
     private var pan: UIPanGestureRecognizer?
     public var panGestureRecognizer: UIPanGestureRecognizer {
         if let pan { return pan }
@@ -262,6 +268,8 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency open class UIControl: UIView {
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    /// A finger goes through one that is off, to what is behind it: measured.
+    open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let hit = super.hitTest(p, with: event); return hit === self && !isEnabled ? nil : hit }
     /// What a finger does to a control is the control's, and nothing of who is behind it, as long as that is what the control is for.
     open override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard isEnabled, g.view !== self else { return true }
@@ -381,5 +389,26 @@ extension UIScrollViewDelegate {
     public private(set) lazy var contextMenuInteraction: UIContextMenuInteraction? = UIContextMenuInteraction(own: { [weak self] in (self as? UIButton).flatMap { $0.showsMenuAsPrimaryAction ? nil : $0.menu } })
 }
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
-@MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }
-extension UIPickerViewDelegate { public func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String? { nil }; public func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) {} }
+@MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol {
+    func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?
+    func pickerView(_ v: UIPickerView, attributedTitleForRow: Int, forComponent: Int) -> NSAttributedString?
+    func pickerView(_ v: UIPickerView, viewForRow: Int, forComponent: Int, reusing: UIView?) -> UIView
+    func pickerView(_ v: UIPickerView, widthForComponent: Int) -> CGFloat
+    func pickerView(_ v: UIPickerView, rowHeightForComponent: Int) -> CGFloat
+    func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int)
+}
+@MainActor @preconcurrency public protocol UIPickerViewAccessibilityDelegate: UIPickerViewDelegate {
+    func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String?
+    func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String?
+}
+extension UIPickerViewAccessibilityDelegate {
+    public func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String? { nil }
+    public func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String? { nil }
+}
+extension UIPickerViewDelegate {
+    public func pickerView(_ v: UIPickerView, attributedTitleForRow: Int, forComponent: Int) -> NSAttributedString? { nil }
+    public func pickerView(_ v: UIPickerView, viewForRow: Int, forComponent: Int, reusing: UIView?) -> UIView { UIView() }
+    public func pickerView(_ v: UIPickerView, widthForComponent: Int) -> CGFloat { 0 }
+    public func pickerView(_ v: UIPickerView, rowHeightForComponent: Int) -> CGFloat { 32 }
+    public func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String? { nil }; public func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) {}
+}

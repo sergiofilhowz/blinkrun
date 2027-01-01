@@ -41,15 +41,15 @@ public final class XCTClockMetric: NSObject, XCTMetric {
 public struct _Used: Sendable {
     public var seconds = 0.0, memory = 0.0, most = 0.0, written = 0.0
     public init(seconds: Double = 0, memory: Double = 0, most: Double = 0, written: Double = 0) { (self.seconds, self.memory, self.most, self.written) = (seconds, memory, most, written) }
-    /// Of this process or its thread, or of another one that is known by its number
-    public static func now(ofThread: Bool = false, of pid: pid_t? = nil) -> _Used {
+    /// Of this process, or of another one that is known by its number
+    public static func now(of pid: pid_t? = nil) -> _Used {
         let place = "/proc/\(pid.map { "\($0)" } ?? "self")/"
         func lines(_ file: String, _ names: String...) -> [Double] {
             let all = ((try? String(contentsOfFile: place + file, encoding: .utf8)) ?? "").split(separator: "\n")
             return names.map { n in all.first { $0.hasPrefix(n) }.flatMap { $0.dropFirst(n.count).split(whereSeparator: { $0 == " " || $0 == "\t" }).first }.flatMap { Double($0) } ?? 0 }
         }
         var t = timespec()
-        if pid == nil { clock_gettime(ofThread ? CLOCK_THREAD_CPUTIME_ID : CLOCK_PROCESS_CPUTIME_ID, &t) } else {
+        if pid == nil { clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) } else {
             // Each thread says how many nanoseconds it ran.
             let all = (try? FileManager.default.contentsOfDirectory(atPath: place + "task")) ?? []
             let ran = all.reduce(0) { sum, one in sum + ((try? String(contentsOfFile: place + "task/\(one)/schedstat", encoding: .utf8))?.split(separator: " ").first.flatMap { Int($0) } ?? 0) }
@@ -62,23 +62,31 @@ public struct _Used: Sendable {
 /// What is used between two moments, by this process or by an app that is driven from outside.
 @MainActor private struct Between {
     let ask: () -> _Used
+    /// The app that it is about, by its bundle
+    let app: String?
     var from = _Used(), to = _Used()
-    init(_ ask: @escaping () -> _Used) { self.ask = ask }
+    init(_ app: String? = nil, _ ask: @escaping () -> _Used) { (self.app, self.ask) = (app, ask) }
+    var again: Between { Between(app, ask) }
+    func found(_ kind: String, _ what: String, _ title: String, _ value: Double, _ unit: String) -> XCTPerformanceMeasurement {
+        let whose = app.map { "-" + $0 } ?? "", name = app.map { " (\($0.split(separator: ".").last ?? ""))" } ?? ""
+        return XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_\(kind)\(whose).\(what)", displayName: title + name, doubleValue: value, unitSymbol: unit)
+    }
     mutating func begin() { from = ask() }
     mutating func end() { to = ask() }
 }
-/// What the process, or one thread of it, took of the processor. How many instructions that were isn't known here.
+/// What the process took of the processor. How many instructions and cycles that were isn't known here, and of one thread Apple's simulator says
+/// nothing at all.
 public final class XCTCPUMetric: NSObject, XCTMetric {
-    private var used: Between
+    private var used: Between, isOfThread = false
     private init(_ b: Between) { used = b }
     public convenience override init() { self.init(Between { .now() }) }
-    public convenience init(limitingToCurrentThread t: Bool) { self.init(Between { .now(ofThread: t) }) }
-    public convenience init(_asking f: @escaping () -> _Used) { self.init(Between(f)) }
-    public func copy(with zone: NSZone? = nil) -> Any { XCTCPUMetric(Between(used.ask)) }
+    public convenience init(limitingToCurrentThread t: Bool) { self.init(Between { .now() }); isOfThread = t }
+    public convenience init(_of app: String, _ f: @escaping () -> _Used) { self.init(Between(app, f)) }
+    public func copy(with zone: NSZone? = nil) -> Any { { let m = XCTCPUMetric(used.again); m.isOfThread = isOfThread; return m }() }
     public func willBeginMeasuring() { used.begin() }
     public func didStopMeasuring() { used.end() }
     public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
-        [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_CPU.time", displayName: "CPU Time", doubleValue: used.to.seconds - used.from.seconds, unitSymbol: "s")]
+        isOfThread ? [] : [used.found("CPU", "time", "CPU Time", used.to.seconds - used.from.seconds, "s")]
     }
 }
 /// How much more memory the process has after it.
@@ -86,13 +94,13 @@ public final class XCTMemoryMetric: NSObject, XCTMetric {
     private var used: Between
     private init(_ b: Between) { used = b }
     public convenience override init() { self.init(Between { .now() }) }
-    public convenience init(_asking f: @escaping () -> _Used) { self.init(Between(f)) }
-    public func copy(with zone: NSZone? = nil) -> Any { XCTMemoryMetric(Between(used.ask)) }
+    public convenience init(_of app: String, _ f: @escaping () -> _Used) { self.init(Between(app, f)) }
+    public func copy(with zone: NSZone? = nil) -> Any { XCTMemoryMetric(used.again) }
     public func willBeginMeasuring() { used.begin() }
     public func didStopMeasuring() { used.end() }
     public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
-        [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_Memory.physical_peak", displayName: "Memory Peak Physical", doubleValue: used.to.most, unitSymbol: "kB"),
-         XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_Memory.physical", displayName: "Memory Physical", doubleValue: used.to.memory - used.from.memory, unitSymbol: "kB")]
+        [used.found("Memory", "physical_peak", "Memory Peak Physical", used.to.most, "kB"), used.found("Memory", "physical", "Memory Physical", used.to.memory - used.from.memory, "kB")]
+            + (used.app == nil ? [] : [used.found("Memory", "physical_absolute", "Absolute Memory Physical", used.to.memory, "kB")])
     }
 }
 /// How much was written to files.
@@ -100,12 +108,12 @@ public final class XCTStorageMetric: NSObject, XCTMetric {
     private var used: Between
     private init(_ b: Between) { used = b }
     public convenience override init() { self.init(Between { .now() }) }
-    public convenience init(_asking f: @escaping () -> _Used) { self.init(Between(f)) }
-    public func copy(with zone: NSZone? = nil) -> Any { XCTStorageMetric(Between(used.ask)) }
+    public convenience init(_of app: String, _ f: @escaping () -> _Used) { self.init(Between(app, f)) }
+    public func copy(with zone: NSZone? = nil) -> Any { XCTStorageMetric(used.again) }
     public func willBeginMeasuring() { used.begin() }
     public func didStopMeasuring() { used.end() }
     public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
-        [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_Disk.logical_writes", displayName: "Disk Logical Writes", doubleValue: used.to.written - used.from.written, unitSymbol: "kB")]
+        [used.found("Disk", "logical_writes", "Disk Logical Writes", used.to.written - used.from.written, "kB")]
     }
 }
 /// The time between two signposts, of the tests or of an app that they drive.
@@ -117,9 +125,9 @@ public final class XCTOSSignpostMetric: NSObject, XCTMetric {
     private convenience init(own: String) { self.init(subsystem: "com.apple.UIKit", category: "UIKit", name: own) }
     public class var navigationTransitionMetric: any XCTMetric { XCTOSSignpostMetric(own: "NavigationTransition") }
     public class var customNavigationTransitionMetric: any XCTMetric { XCTOSSignpostMetric(own: "CustomNavigationTransition") }
-    public class var scrollingAndDecelerationMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDraggingAndDeceleration") }
-    public class var scrollDecelerationMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDeceleration") }
-    public class var scrollDraggingMetric: any XCTMetric { XCTOSSignpostMetric(own: "ScrollDragging") }
+    public class var scrollingAndDecelerationMetric: any XCTMetric { XCTOSSignpostMetric(own: "Scroll_DraggingAndDeceleration") }
+    public class var scrollDecelerationMetric: any XCTMetric { XCTOSSignpostMetric(own: "Scroll_Deceleration") }
+    public class var scrollDraggingMetric: any XCTMetric { XCTOSSignpostMetric(own: "Scroll_Dragging") }
     /// Older than the metric that it stands for
     private var launch: XCTApplicationLaunchMetric?
     public class var applicationLaunch: XCTOSSignpostMetric { let m = XCTOSSignpostMetric(own: "ApplicationLaunch"); m.launch = XCTApplicationLaunchMetric(); return m }
@@ -134,11 +142,11 @@ public final class XCTOSSignpostMetric: NSObject, XCTMetric {
         return [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_OSSignpost-\(name).duration", displayName: "Duration (\(name))", doubleValue: all.reduce(0) { $0 + Double($1.1 - $1.0) / 1e9 }, unitSymbol: "s")]
     }
 }
-/// What an app had to leave out of what it was to show. Every picture is made here, each in its turn, so nothing is ever left out.
+/// What an app had to leave out of what it was to show. Apple's simulator measures nothing of it either: only a phone does.
 public final class XCTHitchMetric: NSObject, XCTMetric {
     public override init() {}
     public func copy(with zone: NSZone? = nil) -> Any { XCTHitchMetric() }
-    public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] { unready("how smoothly an app moves, which XCTHitchMetric measures") }
+    public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] { [] }
 }
 /// From when an app was asked to open until it shows its first screen, or until it answers a finger.
 public final class XCTApplicationLaunchMetric: NSObject, XCTMetric {
@@ -149,7 +157,7 @@ public final class XCTApplicationLaunchMetric: NSObject, XCTMetric {
     public init(waitUntilResponsive w: Bool) { waits = w }
     public func copy(with zone: NSZone? = nil) -> Any { XCTApplicationLaunchMetric(waitUntilResponsive: waits) }
     public func reportMeasurements(from a: XCTPerformanceMeasurementTimestamp, to b: XCTPerformanceMeasurementTimestamp) throws -> [XCTPerformanceMeasurement] {
-        let all = Self._launches.filter { $0.from >= a.absoluteTime && $0.seen <= b.absoluteTime }, name = waits ? "ApplicationLaunchUntilResponsive" : "AppLaunch"
+        let all = Self._launches.filter { $0.from >= a.absoluteTime && $0.seen <= b.absoluteTime }, name = waits ? "ApplicationFirstFramePresentationResponsive" : "AppLaunch"
         if all.isEmpty { return [] }
         return [XCTPerformanceMeasurement(identifier: "com.apple.dt.XCTMetric_ApplicationLaunch-\(name).duration", displayName: "Duration (\(name))", doubleValue: all.reduce(0) { $0 + Double((waits ? $1.ready : $1.seen) - $1.from) / 1e9 } / Double(all.count), unitSymbol: "s")]
     }
@@ -177,7 +185,9 @@ public final class XCTMeasureOptions: NSObject, NSCopying, @unchecked Sendable {
     private var from: XCTPerformanceMeasurementTimestamp?, to: XCTPerformanceMeasurementTimestamp?
     /// What the block did that it shouldn't have, said when all are over
     private(set) var wrong: Wrong?
-    init(_ m: [any XCTMetric], _ o: XCTMeasureOptions.InvocationOptions) { (metrics, manual) = (m, o) }
+    /// And what the one of the turn before did
+    let before: Wrong?
+    init(_ m: [any XCTMetric], _ o: XCTMeasureOptions.InvocationOptions, _ w: Wrong?) { (metrics, manual, before) = (m, o, w) }
     func start() { for m in metrics { m.willBeginMeasuring() }; from = XCTPerformanceMeasurementTimestamp() }
     private func end() { to = XCTPerformanceMeasurementTimestamp(); for m in metrics { m.didStopMeasuring() } }
     /// Asked for by the block
