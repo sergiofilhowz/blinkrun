@@ -257,6 +257,29 @@ open class NSCharacterSet: NSObject, NSCopying, NSMutableCopying, @unchecked Sen
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSCharacterSet)?.held == held || o as? CharacterSet == held }
     open override var hash: Int { held.hashValue }
 }
+extension NSCharacterSet {
+    open class var controlCharacters: CharacterSet { .controlCharacters }
+    open class var whitespaces: CharacterSet { .whitespaces }
+    open class var whitespacesAndNewlines: CharacterSet { .whitespacesAndNewlines }
+    open class var decimalDigits: CharacterSet { .decimalDigits }
+    open class var letters: CharacterSet { .letters }
+    open class var lowercaseLetters: CharacterSet { .lowercaseLetters }
+    open class var uppercaseLetters: CharacterSet { .uppercaseLetters }
+    open class var nonBaseCharacters: CharacterSet { .nonBaseCharacters }
+    open class var alphanumerics: CharacterSet { .alphanumerics }
+    open class var decomposables: CharacterSet { .decomposables }
+    open class var illegalCharacters: CharacterSet { .illegalCharacters }
+    open class var punctuation: CharacterSet { .punctuationCharacters }
+    open class var capitalizedLetters: CharacterSet { .capitalizedLetters }
+    open class var symbols: CharacterSet { .symbols }
+    open class var newlines: CharacterSet { .newlines }
+    open class var urlUserAllowed: CharacterSet { .urlUserAllowed }
+    open class var urlPasswordAllowed: CharacterSet { .urlPasswordAllowed }
+    open class var urlHostAllowed: CharacterSet { .urlHostAllowed }
+    open class var urlPathAllowed: CharacterSet { .urlPathAllowed }
+    open class var urlQueryAllowed: CharacterSet { .urlQueryAllowed }
+    open class var urlFragmentAllowed: CharacterSet { .urlFragmentAllowed }
+}
 open class NSMutableCharacterSet: NSCharacterSet, @unchecked Sendable {
     public convenience init() { self.init(set: CharacterSet()) }
     open func addCharacters(in text: String) { held.insert(charactersIn: text) }
