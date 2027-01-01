@@ -99,7 +99,7 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         guard d.kind == .finite else { return signed(d, Array((d.kind == .nan ? s[7] : s[6]).utf8), l) }
         if let scale { d.scale(NumberDigits(scale).decimal) }
         let how = Rounding(NumberStyling.rules[rule]), compact = notation == 2
-        (layout.point, layout.always) = (code != nil && s.count > 14 ? s[13] : s[0], point)
+        (layout.point, layout.always, layout.digits) = (code != nil && s.count > 14 ? s[13] : s[0], point, l.digits)
         if grouping, notation != 1 { let p = LocaleData.groups(l); (layout.group, layout.first, layout.second, layout.leastGrouped) = (code != nil && s.count > 14 ? s[14] : s[1], p.0, p.1, compact ? max(2, Int(s[8]) ?? 1) : Int(s[8]) ?? 1) }
         var name: String?, wide = 0
 
@@ -134,10 +134,9 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         } else { round(&d) }
         if let w = precision?.whole { layout.least = w.lowerBound; if w.upperBound < 999 { layout.mostWhole = w.upperBound } }
         layout.put(d, &out)
-        if notation == 1 { out += s[5].utf8; if wide < 0 { out += s[4].utf8 }; out += String(abs(wide)).utf8 }
+        if notation == 1 { out += s[5].utf8; if wide < 0 { out += s[4].utf8 }; out += l.ownDigits(Array(String(abs(wide)).utf8)) }
         if let name {
-            let v = Double(String(decoding: out, as: UTF8.self).replacingOccurrences(of: s[0], with: ".")) ?? 0
-            let form = l.form(name.split(separator: ";").map(String.init), v, digits: d.fraction) ?? name, p = NumberPattern(form)
+            let form = l.form(name.split(separator: ";").map(String.init), d.decimal.doubleValue.magnitude, digits: d.fraction) ?? name, p = NumberPattern(form)
             return signed(d, out, l, (p.prefix, p.suffix), plural: max(d.fraction, layout.fraction))
         }
         return signed(d, out, l, plural: max(d.fraction, layout.fraction))
@@ -183,7 +182,7 @@ public struct NumberStyling: Codable, Hashable, Sendable {
 extension LocaleData {
     nonisolated(unsafe) private static var patterns: [String: NumberPattern] = [:]
     static func pattern(_ s: String) -> NumberPattern { if let p = patterns[s] { return p }; let p = NumberPattern(s); patterns[s] = p; return p }
-    static func groups(_ l: LocaleData) -> (Int, Int) { let p = pattern(l.symbols[9]); return (p.first, p.second) }
+    static func groups(_ l: LocaleData) -> (Int, Int) { let w = l.wholes; return (w.first, w.second) }
 }
 /// What the styles of numbers all do.
 public protocol NumberStyled: FormatStyle { var how: NumberStyling { get set } }
@@ -461,6 +460,7 @@ private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: 
     let s = l.symbols
     var layout = NumberLayout(), out: [UInt8] = []
     (layout.point, layout.group, layout.first, layout.second, layout.leastGrouped) = (s[0], s[1], 3, 3, Int(s[8]) ?? 1)
+    layout.digits = l.digits
     if pad { layout.fraction = least }
     if n < 0 { out += s[4].utf8 }
     layout.put(d, &out)
@@ -525,7 +525,7 @@ extension Duration {
         var d = NumberDigits(Int(whole)), layout = NumberLayout(), out: [UInt8] = []
         if !d.isZero { d.point -= parts }
         let s = l.symbols
-        (layout.point, layout.least, layout.fraction) = (s[0], least, fraction)
+        (layout.point, layout.least, layout.fraction, layout.digits) = (s[0], least, fraction, l.digits)
         if grouping { (layout.group, layout.first, layout.second, layout.leastGrouped) = (s[1], 3, 3, Int(s[8]) ?? 1) }
         layout.put(d, &out)
         return String(decoding: out, as: UTF8.self)

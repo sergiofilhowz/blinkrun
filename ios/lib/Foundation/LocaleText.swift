@@ -63,6 +63,10 @@ final class LocaleText: @unchecked Sendable {
         guard let all = places[place], let r = seek(key, all, 10, 61) else { return nil }
         return bytes[r].split(separator: 124, omittingEmptySubsequences: false).map { text($0.startIndex..<$0.endIndex) }
     }
+    func keys(_ start: String, _ place: String) -> [String] {
+        guard let all = places[place] else { return [] }
+        return bytes[all].split(separator: 10).filter { $0.starts(with: start.utf8) }.map { text($0.startIndex..<$0.firstIndex(of: 61)!) }
+    }
     /// Of a line of names and what they stand for, one.
     func name(_ key: String, _ of: String, _ place: String) -> (found: Bool, String?) {
         guard let all = places[place], let r = seek(key, all, 10, 61) else { return (false, nil) }

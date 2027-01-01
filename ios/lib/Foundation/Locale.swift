@@ -57,7 +57,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public var collation: Collation { Collation(held.keywords["collation"] ?? "standard") }
     public var collationIdentifier: String? { held.keywords["collation"] }
     public var collatorIdentifier: String? { identifier }
-    public var numberingSystem: NumberingSystem { NumberingSystem(held.keywords["numbers"] ?? "latn") }
+    public var numberingSystem: NumberingSystem { NumberingSystem(held.keywords["numbers"] ?? held.numbering) }
     public var availableNumberingSystems: [NumberingSystem] { [numberingSystem] }
     public var timeZone: TimeZone? { held.keywords["timezone"].flatMap { TimeZone(identifier: $0) } }
     public var calendar: Calendar { var c = Calendar(identifier: held.calendar); c.locale = self; return c }
@@ -109,11 +109,11 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
 
     // MARK: Lists
 
-    public static var isoLanguageCodes: [String] { LocaleData.of("en").pairs("Nl").map { $0.0 }.filter { !$0.contains("_") } }
-    public static var isoRegionCodes: [String] { LocaleData.of("en").pairs("Nr").map { $0.0 }.filter { $0.utf8.count == 2 } }
-    public static var isoCurrencyCodes: [String] { LocaleText.world("money").map { String($0.prefix(3)) } }
-    public static var commonISOCurrencyCodes: [String] { isoCurrencyCodes }
-    public static var availableIdentifiers: [String] { LocaleText.world("names").filter { $0 != "root" } }
+    public static var isoLanguageCodes: [String] { LocaleText.world("isolanguages") }
+    public static var isoRegionCodes: [String] { LocaleText.world("isoregions").filter { $0.utf8.first! > 57 && !["QO", "EU", "EZ", "UN"].contains($0) } }
+    public static var isoCurrencyCodes: [String] { LocaleText.world("isomoney") }
+    public static var commonISOCurrencyCodes: [String] { LocaleText.world("commonmoney") }
+    public static var availableIdentifiers: [String] { LocaleText.world("available") }
     public static func characterDirection(forLanguage l: String) -> LanguageDirection { Language(identifier: l).characterDirection }
     public static func lineDirection(forLanguage l: String) -> LanguageDirection { .topToBottom }
 
@@ -144,20 +144,30 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
         public init(_ s: String) { identifier = s }
         public enum IdentifierType: Codable, Sendable { case alpha2, alpha3 }
         public var isISOLanguage: Bool { Locale.isoLanguageCodes.contains(identifier) }
-        public func identifier(_ t: IdentifierType) -> String? { if t == .alpha2 && identifier.utf8.count == 2 || t == .alpha3 && identifier.utf8.count == 3 { return identifier }; unready("Locale.LanguageCode.identifier(.alpha3)") }
+        public func identifier(_ t: IdentifierType) -> String? {
+            let n = identifier.utf8.count, threes = LocaleText.world("threes")
+            switch t {
+            case .alpha3: return n == 3 ? identifier : threes.first { $0.hasPrefix(identifier + "~") }.map { String($0.suffix(3)) }
+            case .alpha2: return n == 2 ? identifier : threes.first { $0.hasSuffix("~" + identifier) }.map { String($0.prefix(2)) } ?? (isISOLanguage ? identifier : nil)
+            }
+        }
         public static var isoLanguageCodes: [Self] { Locale.isoLanguageCodes.map { Self($0) } }
     }
     public struct Region: LocaleCode {
         public var identifier: String
         public init(_ s: String) { identifier = s }
         public var isISORegion: Bool { Locale.isoRegionCodes.contains(identifier) }
-        public static var isoRegions: [Self] { Locale.isoRegionCodes.map { Self($0) } }
+        public static var isoRegions: [Self] { LocaleText.world("isoregions").map { Self($0) } }
     }
     public struct Script: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s } }
     public struct Variant: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s }; public static let posix: Self = "POSIX" }
     public struct Subdivision: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s } }
-    public struct Collation: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s }; public static let standard: Self = "standard", searchRules: Self = "search" }
-    public struct NumberingSystem: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s } }
+    public struct Collation: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s }; public static let standard: Self = "standard", searchRules: Self = "search"; public static var availableCollations: [Self] { LocaleText.world("collations").map { Self($0) } } }
+    public struct NumberingSystem: LocaleCode {
+        public var identifier: String
+        public init(_ s: String) { identifier = s }
+        public static var availableNumberingSystems: [Self] { LocaleText.world("numberings").map { Self($0) } }
+    }
     public struct MeasurementSystem: LocaleCode {
         public var identifier: String
         public init(_ s: String) { identifier = s }
@@ -256,7 +266,8 @@ final class LocaleData: @unchecked Sendable {
     /// `said` is how Apple writes what was asked for: `en-GB` and `en_GB` stay two names of one place.
     let identifier: String, said: String, scriptSaid: String?, language: String?, script: String?, region: String?, variant: String?, keywords: [String: String]
     private var read: [String: [String]] = [:]
-    var formats: [String: String] = [:]
+    var formats: [String: String] = [:], intervals: [String: IntervalText] = [:]
+    private(set) lazy var wholes = WholeNumbers(self)
 
     nonisolated(unsafe) private static var known: [String: LocaleData] = [:]
     static func of(_ s: String) -> LocaleData {
@@ -364,6 +375,8 @@ final class LocaleData: @unchecked Sendable {
         return nil
     }
     func list(_ key: String) -> [String] { find(key) ?? [] }
+    /// All keys that begin so and aren't said to be nothing.
+    func keys(_ start: String) -> [String] { var all: Set<String> = []; for p in places { all.formUnion(part(p, start).keys(start, p)) }; return all.sorted().filter { find($0) != nil } }
     func pairs(_ key: String) -> [(String, String)] { list(key).map { let kv = $0.split(separator: "~", maxSplits: 1, omittingEmptySubsequences: false); return kv.count == 2 ? (String(kv[0]), String(kv[1])) : ("", $0) } }
     func name(_ key: String, _ of: String) -> String? {
         for p in places { let one = part(p, key).name(key, of, p); if one.found { return one.1 } }
@@ -372,8 +385,26 @@ final class LocaleData: @unchecked Sendable {
     /// Decimal, thousands, percent, plus, minus, exponent, infinity, not a number, how few digits are still grouped, and the patterns: plain, percent, money, money in books.
     lazy var symbols: [String] = {
         if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤\u{a0}0.00", "¤#,##0.00;(¤#,##0.00)"] }
-        return list("n")
+        return (numbering == "latn" ? nil : find("n:" + numbering)) ?? list("n")
     }()
+    /// The digits that it writes, by their name: those that are asked for, or its language's. What isn't digits but letters of old writes the language's own here.
+    lazy var numbering: String = {
+        let own = list("nu")
+        guard let asked = keywords["numbers"] else { return own.first ?? "latn" }
+        if asked == "native" { return own.last ?? "latn" }
+        return asked == "latn" || LocaleText.world("digits", asked) != nil ? asked : own.first ?? "latn"
+    }()
+    /// How it writes 0 to 9, when that is otherwise.
+    lazy var digits: [[UInt8]]? = numbering == "latn" ? nil : LocaleText.world("digits", numbering).map { $0.unicodeScalars.map { Array(String($0).utf8) } }
+    func ownDigits(_ b: [UInt8]) -> [UInt8] {
+        guard let digits else { return b }
+        var out: [UInt8] = []
+        for c in b { if c >= 48, c <= 57 { out += digits[Int(c - 48)] } else { out.append(c) } }
+        return out
+    }
+    private var inWords: [String: NumberWords?] = [:]
+    /// The rules for numbers in words (`ws`) and in a row (`wo`).
+    func words(_ key: String) -> NumberWords? { if let had = inWords[key] { return had }; let w = NumberWords(key, self); inWords[key] = .some(w); return w }
     private var coins: [String: (symbol: String, narrow: String, name: String, plural: String)] = [:]
     func currency(_ code: String) -> (symbol: String, narrow: String, name: String, plural: String) {
         if let one = coins[code] { return one }
@@ -434,6 +465,11 @@ open class NSLocale: NSObject, NSCopying, @unchecked Sendable {
     open class var current: Locale { .current }
     open class var preferredLanguages: [String] { Locale.preferredLanguages }
     open class var system: Locale { Locale(identifier: "") }
+    open class var availableLocaleIdentifiers: [String] { Locale.availableIdentifiers }
+    open class var isoLanguageCodes: [String] { Locale.isoLanguageCodes }
+    open class var isoCountryCodes: [String] { Locale.isoRegionCodes }
+    open class var isoCurrencyCodes: [String] { Locale.isoCurrencyCodes }
+    open class var commonISOCurrencyCodes: [String] { Locale.commonISOCurrencyCodes }
     open var localeIdentifier: String { held.identifier }
     open var languageCode: String { held.languageCode ?? "" }
     open var countryCode: String? { held.regionCode }

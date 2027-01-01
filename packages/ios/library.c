@@ -869,6 +869,9 @@ static const uint8_t lib_Foundation_DateComponentsFormatter_swift[] = {
 static const uint8_t lib_Foundation_DateFormatter_swift[] = {
 #embed "../../ios/lib/Foundation/DateFormatter.swift"
 };
+static const uint8_t lib_Foundation_DateIntervals_swift[] = {
+#embed "../../ios/lib/Foundation/DateIntervals.swift"
+};
 static const uint8_t lib_Foundation_DatePattern_swift[] = {
 #embed "../../ios/lib/Foundation/DatePattern.swift"
 };
@@ -946,6 +949,9 @@ static const uint8_t lib_Foundation_NumberFormatter_swift[] = {
 };
 static const uint8_t lib_Foundation_NumberText_swift[] = {
 #embed "../../ios/lib/Foundation/NumberText.swift"
+};
+static const uint8_t lib_Foundation_NumberWords_swift[] = {
+#embed "../../ios/lib/Foundation/NumberWords.swift"
 };
 static const uint8_t lib_Foundation_Objects_swift[] = {
 #embed "../../ios/lib/Foundation/Objects.swift"
@@ -2091,6 +2097,7 @@ static const struct {
     {"lib/Foundation/Date.swift", lib_Foundation_Date_swift, sizeof lib_Foundation_Date_swift},
     {"lib/Foundation/DateComponentsFormatter.swift", lib_Foundation_DateComponentsFormatter_swift, sizeof lib_Foundation_DateComponentsFormatter_swift},
     {"lib/Foundation/DateFormatter.swift", lib_Foundation_DateFormatter_swift, sizeof lib_Foundation_DateFormatter_swift},
+    {"lib/Foundation/DateIntervals.swift", lib_Foundation_DateIntervals_swift, sizeof lib_Foundation_DateIntervals_swift},
     {"lib/Foundation/DatePattern.swift", lib_Foundation_DatePattern_swift, sizeof lib_Foundation_DatePattern_swift},
     {"lib/Foundation/DateStyle.swift", lib_Foundation_DateStyle_swift, sizeof lib_Foundation_DateStyle_swift},
     {"lib/Foundation/Decimal.swift", lib_Foundation_Decimal_swift, sizeof lib_Foundation_Decimal_swift},
@@ -2117,6 +2124,7 @@ static const struct {
     {"lib/Foundation/Notifications.swift", lib_Foundation_Notifications_swift, sizeof lib_Foundation_Notifications_swift},
     {"lib/Foundation/NumberFormatter.swift", lib_Foundation_NumberFormatter_swift, sizeof lib_Foundation_NumberFormatter_swift},
     {"lib/Foundation/NumberText.swift", lib_Foundation_NumberText_swift, sizeof lib_Foundation_NumberText_swift},
+    {"lib/Foundation/NumberWords.swift", lib_Foundation_NumberWords_swift, sizeof lib_Foundation_NumberWords_swift},
     {"lib/Foundation/Objects.swift", lib_Foundation_Objects_swift, sizeof lib_Foundation_Objects_swift},
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift},

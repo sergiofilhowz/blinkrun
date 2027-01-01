@@ -224,8 +224,12 @@ def intervals(n, out):
             elif isinstance(v, dict): out.put(tail + ':' + k, [a + '~' + b for a, b in sorted(clean(v).items())])
 
 
+def apart(n): return n != 'root' and '_' in n and 'root' in chain(n)[1:2] and not data.own(n, 'rbnf')
+
+
 def words(n, out):
-    """How numbers are spelled: a rule each, as ICU writes them."""
+    """How numbers are spelled: a rule each, as ICU writes them. Who has none spells them as in English, but a language in another script than its own writes figures."""
+    if n == 'root': return
     for k, name in ('ws', 'SpelloutRules'), ('wo', 'OrdinalRules'), ('wn', 'NumberingSystemRules'):
         t = get(n, ['RBNFRules', name], 'rbnf')
         if t: assert not any('\n' in x or '\x1f' in x for x in t); out[k] = '\x1f'.join(t)
@@ -242,7 +246,7 @@ def people(n, out):
 def says(n, part):
     """Whether a file has anything there but where it takes from."""
     own = data.own(n, KINDS[part]) or {}
-    return any(not k.startswith('%%') and k != 'Version' for k in own)
+    return part == 'words' and apart(n) or any(not k.startswith('%%') and k != 'Version' for k in own)
 
 
 @functools.cache
@@ -337,11 +341,26 @@ def world():
     alias = misc('metadata')['alias']['language']
     out.put('threes', [v['replacement'] + '~' + k for k, v in alias.items() if v['reason'] == 'overlong' and len(k) == 3 and len(v['replacement']) == 2])
     out.put('eras', [k + '~' + ','.join(map(str, v['start'])) for k, v in sorted(sup['calendarData']['japanese']['eras'].items(), key=lambda x: int(x[0])) if 'start' in v])
+    out.update(MEASURED['world', '*'])
     return out
+
+
+def measured():
+    """The lines of measured.txt, by part and place."""
+    out = collections.defaultdict(dict)
+    for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'measured.txt'), encoding='utf-8'):
+        if l[0] == '#': continue
+        part, place, one = l.rstrip('\n').split(' ', 2); k, v = one.split('=', 1)
+        out[part, place][k] = v
+    return out
+
+
+MEASURED = measured()
 
 
 def patch(n, part, out):
     """What Apple's says otherwise, as it was measured on a simulator of iOS 27."""
+    out.update(MEASURED.get((part, n), {}))
     l = n.split('_')[0]
     def swap(keys, *pairs):
         for k in keys.split():

@@ -130,7 +130,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         let l = locale.held
         if d.kind == .nan { return notANumberSymbol }
         if d.kind == .infinite { return d.minus ? negativeInfinitySymbol : positiveInfinitySymbol }
-        if numberStyle == .spellOut { return spelled(n) }
+        if numberStyle == .spellOut { return n.isReal || n.isDecimal ? l.inWords(n.doubleValue) : l.inWords(n.intValue) }
         if d.isZero, let zeroSymbol { return zeroSymbol }
         if let m = multiplier { d.scale(m.decimalValue) }
         let p = pattern, how = Rounding(roundingMode)
@@ -139,6 +139,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         layout.least = minimumIntegerDigits
         layout.point = isMoney ? currencyDecimalSeparator : decimalSeparator
         layout.always = alwaysShowsDecimalSeparator
+        layout.digits = l.digits
         if usesGroupingSeparator { (layout.first, layout.group) = (groupingSize, isMoney ? currencyGroupingSeparator : groupingSeparator); layout.second = secondaryGroupingSize == 0 ? groupingSize : secondaryGroupingSize; layout.leastGrouped = Int(l.symbols[8]) ?? 1 }
         if let e = p.exponent {
             // One digit before the point, or as many as were asked for.
@@ -158,7 +159,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             out += exponentSymbol.utf8
             if power < 0 { out += minusSign.utf8 } else if p.plusExponent { out += plusSign.utf8 }
             let s = String(abs(power))
-            out += [UInt8](repeating: 48, count: max(0, e - s.utf8.count)) + Array(s.utf8)
+            out += l.ownDigits([UInt8](repeating: 48, count: max(0, e - s.utf8.count)) + Array(s.utf8))
         } else {
             if let step = said.step ?? p.step.map(NSDecimalNumber.init(decimal:)), step.decimalValue != 0 { d.round(step: step.decimalValue, how) }
             if usesSignificantDigits {
@@ -174,7 +175,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             let s = (d.minus ? minusSign : "") + String(decoding: out, as: UTF8.self)
             return (l.form(l.list("cp"), abs(n.doubleValue), digits: v) ?? "{0} {1}").replacingOccurrences(of: "}{", with: "}\u{a0}{").replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: l.form(name, abs(n.doubleValue), digits: v) ?? currencyCode)
         }
-        if numberStyle == .ordinal { return ordinal(String(decoding: out, as: UTF8.self), d, l) }
+        if numberStyle == .ordinal { return l.inRow(n.doubleValue) }
         let minus = d.minus
         var before = minus ? p.minusPrefix ?? "-" + p.prefix : p.prefix, after = minus ? p.minusSuffix ?? p.suffix : p.suffix
         if before.contains("¤¤") { before = before.replacingOccurrences(of: "¤¤", with: "¤") }
@@ -195,24 +196,6 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         case .beforeSuffix: let k = (minus ? negativeSuffix : positiveSuffix)!.count; return s.dropLast(k) + fill + s.suffix(k)
         }
     }
-    private func ordinal(_ s: String, _ d: NumberDigits, _ l: LocaleData) -> String {
-        let sign = d.minus ? "−" : "", n = Int(s.filter { $0.isASCII && $0.isNumber }) ?? 0
-        switch l.language ?? "en" {
-        case "en":
-            let t = n % 100
-            return sign + s + (t / 10 == 1 ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th")
-        case "pt", "es", "it": return sign + s + (l.language == "es" ? ".º" : "º")
-        case "fr": return sign + s + (n == 1 ? "er" : "e")
-        case "de", "da", "nb", "fi", "pl", "cs", "tr", "hu": return sign + s + "."
-        case "ja", "zh": return "第" + sign + s
-        default: unready("ordinal numbers in \(l.identifier)")
-        }
-    }
-    private func spelled(_ n: NSNumber) -> String {
-        if n.isReal, n.doubleValue != n.doubleValue.rounded() { unready("fractions in words") }
-        return inWords(n.intValue, locale.held)
-    }
-
     // MARK: Reading
 
     open func number(from s: String) -> NSNumber? {
@@ -279,17 +262,4 @@ extension Rounding {
         case .halfUp: self = .halfUp
         }
     }
-}
-
-/// `one thousand two hundred thirty-four`
-func inWords(_ v: Int, _ l: LocaleData) -> String {
-    guard (l.language ?? "en") == "en", abs(v) < 1_000_000_000_000_000 else { unready("numbers in words, but in English") }
-    let ones = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"], tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
-    func words(_ v: Int) -> String {
-        if v < 20 { return ones[v] }
-        if v < 100 { return tens[v / 10] + (v % 10 == 0 ? "" : "-" + ones[v % 10]) }
-        for (k, w) in [(1_000_000_000_000, "trillion"), (1_000_000_000, "billion"), (1_000_000, "million"), (1000, "thousand"), (100, "hundred")] where v >= k { return words(v / k) + " " + w + (v % k == 0 ? "" : " " + words(v % k)) }
-        return ""
-    }
-    return (v < 0 ? "minus " : "") + words(abs(v))
 }

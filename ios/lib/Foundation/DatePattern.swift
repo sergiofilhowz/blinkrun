@@ -42,10 +42,15 @@ struct DatePattern {
         if cal.identifier != .gregorian, cal.identifier != .iso8601 { unready("dates as text in the calendar \(cal.identifier.rawValue)") }
         var out: [UInt8] = []
         out.reserveCapacity(24)
-        func name(_ key: String, _ other: String, _ i: Int) { let all = names[key] ?? l.find(key) ?? names[other] ?? l.list(other); if i < all.count { out += all[i].utf8 } }
+        let digits = l.digits
+        var named = false
+        func name(_ key: String, _ other: String, _ i: Int) { named = true; let all = names[key] ?? l.find(key) ?? names[other] ?? l.list(other); if i < all.count { out += all[i].utf8 } }
         func more(_ c: Calendar.Component) -> Int { cal.component(c, from: d) }
         for piece in pieces {
             guard case let .field(c, n) = piece else { if case let .text(s) = piece { out += s.utf8 }; continue }
+            let from = out.count
+            named = false
+            defer { if digits != nil, !named { let own = l.ownDigits(Array(out[from...])); out.removeLast(out.count - from); out += own } }
             switch c {
             case 121, 117: // y u
                 let y = c == 117 ? p.year : more(.year)
@@ -75,7 +80,7 @@ struct DatePattern {
             case 98, 66: // Noon is a name of its own when no minute after it is shown.
                 let sharp = !pieces.contains { if case let .field(f, _) = $0 { return f == 109 && w.second % 3600 >= 60 || f == 115 && w.second % 60 > 0 }; return false }
                 let part = c == 98 ? w.second / 3600 == 12 && sharp ? "noon" : "" : DatePattern.part(w.second / 3600, sharp, locale)
-                if let s = part.isEmpty ? nil : l.name(n <= 3 ? "Ba" : n == 4 ? "Bw" : "Bn", part) ?? l.name("Ba", part) ?? l.name("Bw", part) { out += s.utf8 } else { fallthrough }
+                if let s = part.isEmpty ? nil : l.name(n <= 3 ? "Ba" : n == 4 ? "Bw" : "Bn", part) ?? l.name("Ba", part) ?? l.name("Bw", part) { named = true; out += s.utf8 } else { fallthrough }
             case 97: name(n <= 3 ? "aa" : n == 4 ? "aw" : "an", "aw", w.second >= 43200 ? 1 : 0)
             case 71: name(n <= 3 ? "Ga" : n == 4 ? "Gw" : "Gn", "Ga", more(.era))
             case 81: n > 2 ? name(n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", "Qa", (p.month - 1) / 3) : Civil.put((p.month - 1) / 3 + 1, n, &out)
