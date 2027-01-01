@@ -319,6 +319,28 @@ fn (w: Program).has_designated(decl: u32) bool {
     return false
 }
 
+// Whether both wait or neither does: `setUp() async` is another one than `setUp()`.
+pub fn (w: Program).waits_alike(one: u32, other: u32) bool {
+    return ((w.decl(one).flags ^ w.decl(other).flags) & D_ASYNC) == 0
+}
+
+// Whether some of these choices wait and others don't
+fn (w: Program).waits_differ(ways: []u32) bool {
+    var some = false
+    var all = true
+    for k in ways {
+        let d: Decl = w.decl(w.s.choices[usize(k)].decl)
+        if d.kind != Dk.Function && d.kind != Dk.Init {
+            // A property costs the same wherever it is read.
+            continue
+        }
+        let waits: bool = (d.flags & D_ASYNC) != 0
+        some = some || waits
+        all = all && waits
+    }
+    return some && !all
+}
+
 // Of the choices from `split` on, those that a choice before it overrides go.
 fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
     var i: usize = split
@@ -331,7 +353,11 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
                 (w.decl(own_one).flags & D_OVERRIDE) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
             ) {
-                if w.same_labels(own_one, above) && w->same_params(own_one, above) {
+                if (
+                    w.same_labels(own_one, above)
+                    && w.waits_alike(own_one, above)
+                    && w->same_params(own_one, above)
+                ) {
                     hidden = true
                 }
             }
@@ -531,6 +557,7 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: var_type,
             b: call,
             c: first,
@@ -791,6 +818,7 @@ fn (w: mut Program)->maybe_forced(type: u32, is_function: bool, node: u32) u32 {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: 0,
             c: first,
@@ -839,6 +867,7 @@ fn (w: mut Program)->take_dynamic(c: Choice, type: u32, pack: u32, into: u32, no
                 done: false,
                 queued: false,
                 now: false,
+                waits: false,
                 a: root,
                 b: value,
                 c: name,
@@ -1302,6 +1331,7 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: c.b,
             c: c.c,
@@ -1360,6 +1390,7 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: c.b,
             c: c.c,
@@ -1538,6 +1569,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                     done: false,
                     queued: false,
                     now: false,
+                    waits: false,
                     a: a,
                     b: b,
                     c: 0,
@@ -3078,6 +3110,7 @@ fn (w: mut Program)->try_types(v: u32) bool {
         ways->push(T_ANY)
     }
     let is_any: bool = b.lower == T_ANY || b.upper == T_ANY
+    var found = false
     for type in ways {
         if type == T_ANY && !is_any && w.s.best != null {
             break
@@ -3086,13 +3119,21 @@ fn (w: mut Program)->try_types(v: u32) bool {
         if type == T_ANY && !is_any {
             w->cost(SC_DISFAVORED)
         }
+        let score: u64 = w.s.score
         if w->unify(v, type) && w->search() {
             w->undo(m)
-            return true
+            let best: ?Solution = w.s.best
+            let past: u64 = u64(SC_VIA_OPTIONAL)
+            if info.kind != V_IMPLICIT || best == null || (best.score >> past) <= (score >> past) {
+                return true
+            }
+            // `own ?? (on ? .up : nil)`: a `.up` of what is in the optional asks for less.
+            found = true
+            continue
         }
         w->undo(m)
     }
-    return false
+    return found
 }
 
 fn (w: mut Program)->try_choices(con: u32) bool {
@@ -3100,10 +3141,16 @@ fn (w: mut Program)->try_choices(con: u32) bool {
     var ways = List<u32>.new()
     for k in c.c..<c.d {
         let one: Choice = w.s.choices[usize(k)]
+        if !w.s.loose && w.is_last_resort(one.decl) {
+            // For when nothing else is found: in a long sum each would be tried at every `+`.
+            w.s.numbers = true
+            continue
+        }
         if c.b == 0 || w->plausible(one, c.b - 1) {
             ways->push(k)
         }
     }
+    let mixed: bool = w.waits_differ(ways)
     if ways.len() == 1 {
         w->close(con)
         let one: Choice = w.s.choices[usize(ways[0])]
@@ -3137,6 +3184,11 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         }
         let m: Mark = w.mark()
         w->close(con)
+        let chosen: Decl = w.decl(choice.decl)
+        let works: bool = chosen.kind == Dk.Function || chosen.kind == Dk.Init
+        if mixed && works && ((chosen.flags & D_ASYNC) != 0) != c.waits {
+            w->cost(SC_WAITS)
+        }
         if w->take(c.a, choice, c.node, c.b) && w->search() {
             found = true
             let best: ?Solution = w.s.best
@@ -3150,6 +3202,14 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         w->undo(m)
     }
     return found
+}
+
+// An operator of the standard library that stands for a conversion Apple's compiler does by itself
+fn (w: Program).is_last_resort(decl: u32) bool {
+    if decl == 0 || (w.decl(decl).flags & D_DISFAVORED) == 0 {
+        return false
+    }
+    return w.is_operator(w.decl(decl).name) && w.module_of(decl) == w.core
 }
 
 fn (w: mut Program)->is_plain_operator(choice: Choice) bool {

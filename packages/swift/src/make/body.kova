@@ -2027,7 +2027,7 @@ fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
             if d.kind == lang::Dk.Var {
                 return Found{ decl: one, pack: m->pack_of(at), type: at }
             }
-            if !m.w.same_labels(one, decl) {
+            if !m.w.same_labels(one, decl) || !m.w.waits_alike(one, decl) {
                 continue
             }
             let made: ?u32 = m->pack_like(one, at, decl, pack, own_type)

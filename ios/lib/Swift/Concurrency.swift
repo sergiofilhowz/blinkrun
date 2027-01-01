@@ -32,6 +32,9 @@ enum _Main {
     // Who has lent the thread to the one after it
     static var lenders: [Int] = []
     static var hasWork: Bool { return first < entries.count && !serving }
+    // Where a program may put what takes the pool's work to do elsewhere, which then is the main thread
+    static var hook: UnsafeMutableRawPointer? = nil
+    static var hasHook: Bool { if let hook { return hook.load(as: Int.self) != 0 }; return false }
     static func add(_ entry: @escaping () -> Void) {
         entries.append(entry)
         if rests != 0 { _wake(rests) }
@@ -65,13 +68,17 @@ enum _Main {
         while _mainAt() != me { _park() }
     }
 }
+public func _setPoolHook(_ place: UnsafeMutableRawPointer) { _Main.hook = place }
 func _enterMain() {
     let me = _currentStack()
     if _mainAt() == me { return }
     _Main.add { _Main.lend(me, parked: true) }
     while _mainAt() != me { _park() }
 }
-func _leaveMain() {
+// What isn't for the main actor begins, or goes on.
+func _leaveMain() { if !_Main.hasHook { _giveMain() } }
+// Others may have the main thread while this one waits.
+func _giveMain() {
     if !_onMain() || _Main.lenders.isEmpty { return }
     let to = _Main.lenders.removeLast()
     _setMainAt(to)
@@ -128,7 +135,7 @@ class _Job {
     func wait() {
         if done { return }
         waiting.append(_currentStack())
-        _leaveMain()
+        _giveMain()
         while !done { _park() }
     }
 }
@@ -152,7 +159,7 @@ final class _Work<Success>: _Job {
         do { result = .success(try _now { try await operation() }) } catch { result = .failure(error) }
         _setJob(nil)
         finish()
-        _leaveMain()
+        _giveMain()
     }
 }
 // Calls what is `async` from where nothing is: it is the same call.
@@ -222,7 +229,7 @@ extension Task where Success == Never, Failure == Never {
     static var currentPriority: TaskPriority { return _currentJob()?.priority ?? .userInitiated }
     static var basePriority: TaskPriority? { return _currentJob()?.priority }
     static func checkCancellation() throws { if _currentJob()?.cancelled ?? false { throw CancellationError() } }
-    static func yield() async { _leaveMain(); _yieldStack() }
+    static func yield() async { _giveMain(); _yieldStack() }
     static func sleep(nanoseconds duration: UInt64) async throws { try _sleep(_now(0) + duration) }
     static func sleep(_ duration: UInt64) async { try? _sleep(_now(0) + duration) }
     static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C = ContinuousClock()) async throws { try await clock.sleep(until: deadline, tolerance: tolerance) }
@@ -237,7 +244,7 @@ func _sleep(_ until: UInt64) throws {
         if job?.cancelled ?? false { throw CancellationError() }
         job?.sleeping = me
         _wakeAt(me, until)
-        _leaveMain()
+        _giveMain()
         _park()
         job?.sleeping = 0
     }
@@ -319,7 +326,7 @@ final class _Group<Child> {
         while finished.isEmpty {
             if running.isEmpty { return nil }
             waiter = _currentStack()
-            _leaveMain()
+            _giveMain()
             _park()
         }
         return finished.removeFirst()
@@ -470,7 +477,7 @@ final class _Resumer<T> {
     func wait() -> Result<T, any Error> {
         if result == nil {
             stack = _currentStack()
-            _leaveMain()
+            _giveMain()
             while result == nil { _park() }
         }
         return result!
@@ -593,7 +600,7 @@ protocol GlobalActor {
     static let shared = MainActor()
     init() {}
     nonisolated func enqueue(_ job: UnownedJob) { Task { @MainActor in job._run() } }
-    nonisolated static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T { _leaveMain(); return try await body() }
+    nonisolated static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T { _giveMain(); return try await body() }
     nonisolated static func assumeIsolated<T: Sendable>(_ operation: @MainActor () throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T {
         if !_onMain() { fatalError("Incorrect actor executor assumption; expected 'MainActor' executor.", file: file, line: line) }
         return try operation()
@@ -869,7 +876,7 @@ final class _Stream<Element> {
             if job?.cancelled ?? false { end(nil, true); return nil }
             waiters.append(me)
             job?.sleeping = me
-            _leaveMain()
+            _giveMain()
             _park()
             job?.sleeping = 0
             waiters.removeAll(where: { $0 == me })

@@ -373,6 +373,8 @@ pub struct Program {
     // for again: what rests on one that isn't done yet isn't kept.
     reducing: List<u64>,
     cut: usize,
+    // Whether what is checked is the body of something `async`
+    pub may_wait: bool,
     // Inside of a `do` with a `catch`: what is thrown there so far, or 0
     pub catching: bool,
     pub thrown: u32,
@@ -450,6 +452,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         core: 0,
         reducing: List<u64>.new(),
         cut: NO_CUT,
+        may_wait: false,
         catching: false,
         thrown: 0,
         throwing: 0,
