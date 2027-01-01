@@ -30,6 +30,15 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         if !animated, turning, !own { rests() }
     }
     private func rests() { let r = row; goal = nil; super.setContentOffset(CGPoint(x: 0, y: CGFloat(r) * Self.tall), animated: false); turned?(r) }
+    /// Let go, it slows down as anything that scrolls, and comes to rest at a row.
+    override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { CGPoint(x: 0, y: max(0, min(CGFloat(rows - 1), (to.y / Self.tall).rounded())) * Self.tall) }
+    /// A tap brings another row to the middle.
+    func turn(by n: Int) {
+        let to = max(0, min(rows - 1, row + n))
+        guard to != row else { return }
+        goal = nil
+        super.setContentOffset(CGPoint(x: 0, y: CGFloat(to) * Self.tall), animated: true)
+    }
     func scrollViewDidScroll(_ v: UIScrollView) { scrolled?(contentOffset) }
     func scrollViewDidEndScrollingAnimation(_ v: UIScrollView) { if goal == nil { rests() } else { goal = nil } }
     func scrollViewDidEndDragging(_ v: UIScrollView, willDecelerate: Bool) { goal = nil; if !willDecelerate { rests() } }
@@ -44,6 +53,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private func fill() -> [[Wheel]] {
         guard asked else { return columns }
         asked = false
+        if tap == nil {
+            let t = RowTap(target: nil, action: nil)
+            t.told = { [weak self] in if let self { self.tapped($0.location(in: self)) } }
+            addGestureRecognizer(t)
+            tap = t
+        }
         let n = dataSource?.numberOfComponents(in: self) ?? 0, was = columns.map { $0[0].row }
         if n != columns.count {
             columns.joined().forEach { $0.removeFromSuperview() }
@@ -70,6 +85,25 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open func selectedRow(inComponent c: Int) -> Int { let all = fill(); return all.indices.contains(c) && numberOfRows(inComponent: c) > 0 ? all[c][0].row : -1 }
     open func reloadAllComponents() { asked = true; setNeedsLayout() }
     open func reloadComponent(_ c: Int) { reloadAllComponents() }
+    private static let turn: CGFloat = 0.35875
+    /// How large the drum is that the rows lie on.
+    private var around: CGFloat { band < 33 ? 85 : 89 }
+    private final class RowTap: UITapGestureRecognizer {
+        var told: ((RowTap) -> Void)?
+        override var state: State { didSet { if state == .ended { told?(self) } } }
+    }
+    private var tap: RowTap?
+    private func column(at x: CGFloat) -> Int { max(0, min(columns.count - 1, Int(x / max(1, bounds.width) * CGFloat(columns.count)))) }
+    private func tapped(_ p: CGPoint) {
+        let y = p.y - bounds.midY
+        guard !columns.isEmpty, abs(y) > band / 2 else { return }
+        columns[column(at: p.x)][0].turn(by: Int((asin(max(-1, min(1, y / around))) / Self.turn).rounded()))
+    }
+    /// A finger turns a wheel wherever it is on it.
+    open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let v = super.hitTest(p, with: event) else { return nil }
+        return (v is Wheel || v === self) && !columns.isEmpty ? columns[column(at: p.x)][0] : v
+    }
     /// Who draws a row in its room: the list, the row, the column, the room, whether it is the one in the middle, px to a point.
     @_spi(Modules) public var draws: ((DisplayList, Int, Int, CGRect, Bool, CGFloat) -> Void)?
     /// The height of the band in the middle, and where columns are that aren't as wide as each other.
@@ -82,7 +116,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     /// The rows lie on a drum that is seen from the front; the ones on it are pale, and those far up or down paler still.
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let all = fill(), mid = bounds.midY, high = Wheel.tall, half = band / 2, around: CGFloat = band < 33 ? 85 : 89, turn: CGFloat = 0.35875, wide = CGRect(x: 0, y: mid - 108, width: bounds.width, height: 216)
+        let all = fill(), mid = bounds.midY, high = Wheel.tall, half = band / 2, around = around, turn = Self.turn, wide = CGRect(x: 0, y: mid - 108, width: bounds.width, height: 216)
         guard !all.isEmpty else { return }
         seen {
             list.save()

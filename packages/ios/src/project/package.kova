@@ -1,5 +1,4 @@
 import std
-import std::env
 import std::fs
 import std::json
 import std::path
@@ -11,8 +10,9 @@ struct Graph {
     all: List<Manifest>,
     // By identity, and by name for older manifests
     places: Map<String, usize>,
-    pins: Map<String, Pin>,
-    store: String,
+    choice: Choice,
+    // The manifests that were read, by folder
+    read: Map<String, Manifest>,
     // What is asked for and not read yet: where it is, by identity
     missing: Map<String, Package>,
     // The targets that are in, as `package/target`, and where each one's headers and those of what
@@ -20,6 +20,19 @@ struct Graph {
     taken: Set<String>,
     headers: Map<String, Reach>,
     modules: List<Module>,
+}
+
+fn Graph.new(choice: own Choice) Graph {
+    return Graph{
+        all: List<Manifest>.new(),
+        places: Map<String, usize>.new(),
+        choice: own choice,
+        read: Map<String, Manifest>.new(),
+        missing: Map<String, Package>.new(),
+        taken: Set<String>.new(),
+        headers: Map<String, Reach>.new(),
+        modules: List<Module>.new(),
+    }
 }
 
 // The targets in C that somebody sees: where their headers are, and their names
@@ -41,110 +54,62 @@ fn (r: mut Reach)->add(other: Reach) {
     }
 }
 
-// Which state of a package a Package.resolved chose
-struct Pin {
-    address: String,
-    revision: String,
-    version: String,
-}
-
-// A target that is wanted
-struct Wanted {
-    package: usize,
-    target: String,
-}
-
 // `https://github.com/apple/swift-nio.git` is `swift-nio`.
 fn identity_of(address: String) String {
     let plain: String = address.trim_suffix("/").trim_suffix(".git").clone()
     return in_case(path::basename(plain.replace_all(":", "/")), 'A', 'Z')
 }
 
-// Where packages from elsewhere lie: BLINKRUN_IOS_PACKAGES, or the user's data folder.
-fn store_folder(io: std::Io) String {
-    let chosen: String = env::get("BLINKRUN_IOS_PACKAGES", io) ?? ""
-    if chosen != "" {
-        return chosen
-    }
-    let home: String = env::get("HOME", io) ?? "/root"
-    return "${env::get("XDG_DATA_HOME", io) ?? "${home}/.local/share"}/blinkrun/ios/packages"
-}
-
-// What a Package.resolved chose, by identity.
-fn read_pins(file: String, io: std::Io) Map<String, Pin>!ProjectError {
-    var out = Map<String, Pin>.new()
-    if !is_file(file, io) {
-        return out
-    }
-    let v: json::Value!std::serde::DocumentError = json::deserialize<json::Value>(
-        try read_text(file, io),
-    )
-    if v.error != null {
-        return wrong("${file}: ${v.error}")
-    }
-    var pins: List<json::Value> = items_at(v, "pins")
-    let old: ?json::Value = v.get("object")
-    if old != null {
-        pins = items_at(old, "pins")
-    }
-    for one in pins {
-        var address: String = text_at(one, "location")
-        if address == "" {
-            address = text_at(one, "repositoryURL")
-        }
-        let state: ?json::Value = one.get("state")
-        if state == null {
-            continue
-        }
-        out->put(
-            identity_of(address),
-            Pin{
-                address: address.clone(),
-                revision: text_at(state, "revision"),
-                version: text_at(state, "version"),
-            },
-        )
-    }
-    return out
-}
-
-// The folder of a package that somebody asks for.
-fn (g: Graph).folder_of(identity: String, one: Package, io: std::Io) String!ProjectError {
-    if one.folder != "" {
-        return one.folder.clone()
-    }
-    let pin: ?Pin = g.pins.get(identity)
-    if pin != null {
-        let at: String = "${g.store}/${identity}-${pin.revision:.12}"
-        if is_folder(at, io) {
-            return at
-        }
-    }
-    let plain: String = "${g.store}/${identity}"
-    if is_folder(plain, io) {
-        return plain
-    }
-    return wrong("the package ${one.address} isn't there: ${plain}")
-}
-
-// Reads all that is missing, at once.
-fn (g: mut Graph)->read_missing(io: std::Io) !ProjectError {
-    var folders = List<String>.new()
+// Reads all that is missing, at once. False when it has to begin again.
+fn (g: mut Graph)->read_missing(io: std::Io) bool!ProjectError {
     var names = List<String>.new()
+    var elsewhere = List<String>.new()
     for e in g.missing.entries() {
-        folders->push(try g.folder_of(e.key, e.value, io))
         names->push(e.key.clone())
+        if e.value.folder == "" && g.choice.store == "" {
+            elsewhere->push(e.key.clone())
+        }
+    }
+    if !try g.choice->take(elsewhere, io) {
+        return false
+    }
+    var folders = List<String>.new()
+    var new_folders = List<String>.new()
+    var new_names = List<String>.new()
+    for name in names {
+        let one: ?Package = g.missing.get(name)
+        var folder = ""
+        if one != null && one.folder != "" {
+            folder = one.folder.clone()
+        } else if g.choice.store != "" {
+            folder = try g.choice->take_stored(name, io)
+        } else {
+            folder = g.choice.folder_of(name)
+        }
+        if !g.read.contains(folder) {
+            new_folders->push(folder.clone())
+            new_names->push(name.clone())
+        }
+        folders->push(own folder)
     }
     g.missing->clear()
-    for one in try read_manifests(folders, names, io) {
+    for one in try read_manifests(new_folders, new_names, io) {
+        g.read->put(one.folder.clone(), one.clone())
+    }
+    for i, folder in folders {
+        let one: ?Manifest = g.read.get(folder)
+        if one == null {
+            continue
+        }
         let at: usize = g.all.len()
-        g.places->put(one.identity.clone(), at)
+        g.places->put(names[i].clone(), at)
         let name: String = in_case(one.name(), 'A', 'Z')
         if !g.places.contains(name) {
             g.places->put(own name, at)
         }
         g.all->push(one.clone())
     }
+    return true
 }
 
 // Whether what has these platforms is for an iPhone.
@@ -197,7 +162,7 @@ fn (m: Manifest).traits() Set<String> {
 fn (g: mut Graph)->package(by: usize, named: String) ?usize {
     let name: String = in_case(named, 'A', 'Z')
     for one in items_at(g.all[by].says, "dependencies") {
-        var wanted = Package{ folder: "", address: text_at(one, "url"), revision: "", version: "" }
+        var wanted = Package{ folder: "", address: text_at(one, "url"), need: need_of(one) }
         var identity = ""
         if text_at(one, "path") != "" {
             wanted.folder = path::resolve(text_at(one, "path"), g.all[by].folder)
@@ -211,31 +176,52 @@ fn (g: mut Graph)->package(by: usize, named: String) ?usize {
             own_name = in_case(g.all[known].name(), 'A', 'Z')
         }
         if identity == name || in_case(text_at(one, "name"), 'A', 'Z') == name || own_name == name {
-            if known == null && !g.missing.contains(identity) {
-                g.missing->put(own identity, own wanted)
-            }
+            g->want(own wanted, by)
             return known
         }
     }
     return g.places.get(name)
 }
 
+// What a dependency from a registry, `scope.name`, is called there; empty where it isn't from one.
+fn (m: Manifest).registered(named: String) String {
+    for one in items_at(m.says, "dependencies") {
+        let id: String = text_at(one, "registry")
+        if id != "" && (named == "" || in_case(named, 'A', 'Z') == in_case(id, 'A', 'Z')) {
+            return id
+        }
+    }
+    return ""
+}
+
 // Every package that a manifest names, for a product of which nobody says whose it is.
 fn (g: mut Graph)->all_packages(by: usize) {
     for one in items_at(g.all[by].says, "dependencies") {
+        var wanted = Package{ folder: "", address: text_at(one, "url"), need: need_of(one) }
         if text_at(one, "path") != "" {
-            let folder: String = path::resolve(text_at(one, "path"), g.all[by].folder)
-            g->want(Package{ folder: own folder, address: "", revision: "", version: "" })
-        } else {
-            g->want(Package{ folder: "", address: text_at(one, "url"), revision: "", version: "" })
+            wanted.folder = path::resolve(text_at(one, "path"), g.all[by].folder)
+        }
+        if wanted.folder != "" || wanted.address != "" {
+            g->want(own wanted, by)
         }
     }
 }
 
-fn (g: mut Graph)->want(one: own Package) {
+// Notes that a package is wanted, by another or by the project itself.
+fn (g: mut Graph)->want(one: own Package, by: ?usize) {
     var identity: String = identity_of(one.address)
     if one.folder != "" {
         identity = identity_of(one.folder)
+    } else {
+        var limit = Limit{ by: "", version: "", need: one.need.clone() }
+        if by != null {
+            limit.by = g.all[by].identity.clone()
+            let taken: ?Pin = g.choice.taken.get(limit.by)
+            if taken != null {
+                limit.version = taken.version.clone()
+            }
+        }
+        g.choice->want(identity, one.address, own limit)
     }
     if !g.places.contains(identity) && !g.missing.contains(identity) {
         g.missing->put(own identity, own one)
@@ -303,6 +289,12 @@ fn (g: mut Graph)->take_target(at: usize, name: String, io: std::Io) bool!Projec
             }
             if of == null {
                 if g.missing.len() == 0 {
+                    let id: String = g.all[at].registered(text_at(one, "package"))
+                    if id != "" {
+                        return wrong(
+                            "not ready: ${g.all[at].name()} has ${id} from a registry of packages, and only repositories are read",
+                        )
+                    }
                     return wrong("${g.all[at].name()} needs ${wanted}, which no package has")
                 }
                 ready = false
@@ -457,7 +449,7 @@ fn (g: mut Graph)->add_target(
     }
     if kind == "binary" {
         return wrong(
-            "${g.all[at].name()}: ${name} comes as a binary, which only Apple's systems run",
+            "not ready: the package ${g.all[at].name()} has ${name} as a binary, which only Apple's systems run",
         )
     }
     let folder: String = try g.all[at].folder_of(target, io)
@@ -559,26 +551,47 @@ fn (m: Manifest).language() [2]u32 {
     return [5, 0]
 }
 
-// Adds the modules of the products that a plan names.
-fn (plan: mut Plan)->add_packages(pins: own Map<String, Pin>, io: std::Io) !ProjectError {
+const MOST_ROUNDS: usize = 1000
+
+// Adds the modules of the products that a plan names, in the states that a Package.resolved has.
+fn (plan: mut Plan)->add_packages(project: String, pins: String, io: std::Io) !ProjectError {
     if plan.products.len() == 0 {
         return
     }
-    var g = Graph{
-        all: List<Manifest>.new(),
-        places: Map<String, usize>.new(),
-        pins: own pins,
-        store: store_folder(io),
-        missing: Map<String, Package>.new(),
-        taken: Set<String>.new(),
-        headers: Map<String, Reach>.new(),
-        modules: List<Module>.new(),
+    var g: Graph = Graph.new(try Choice.new(project, pins, io))
+    try g->build_all(plan, io)
+    try g.choice.keep(io)
+    var all: List<Module> = g.modules.clone()
+    all->append(plan.modules.clone())
+    plan.modules = own all
+}
+
+fn (g: mut Graph)->build_all(plan: Plan, io: std::Io) !ProjectError {
+    for _ in 0..<MOST_ROUNDS {
+        if try g->build(plan, io) {
+            return
+        }
+        // What was found out stays known, and leaves fewer versions every time.
+        g.all->clear()
+        g.places->clear()
+        g.missing->clear()
+        g.taken->clear()
+        g.headers->clear()
+        g.modules->clear()
+        g.choice->begin()
     }
+    return wrong("no states of the packages were found that suit all of them")
+}
+
+// False when a version that was taken turned out not to suit somebody.
+fn (g: mut Graph)->build(plan: Plan, io: std::Io) bool!ProjectError {
     for one in plan.packages {
-        g->want(one.clone())
+        g->want(one.clone(), null)
     }
     for {
-        try g->read_missing(io)
+        if !try g->read_missing(io) {
+            return false
+        }
         var ready = true
         for name in plan.products {
             let at: ?usize = g.find_product(name)
@@ -586,12 +599,12 @@ fn (plan: mut Plan)->add_packages(pins: own Map<String, Pin>, io: std::Io) !Proj
                 return wrong("no package of the project has the product ${name}")
             }
             ready = (try g->take_product(at, name, io)) && ready
+            if g.choice.again {
+                return false
+            }
         }
         if ready {
-            break
+            return true
         }
     }
-    var all: List<Module> = g.modules.clone()
-    all->append(plan.modules.clone())
-    plan.modules = own all
 }

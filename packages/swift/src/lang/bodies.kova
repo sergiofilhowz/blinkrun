@@ -28,6 +28,22 @@ struct Frame {
 
 // Solves an expression; `to` is the type it goes to, or 0. Its own type.
 pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
+    let logged: usize = w.log.len()
+    let told: usize = w.problems.len()
+    var backward = false
+    let out: u32 = w->solve_once(node, to, scope, mut backward)
+    if out != T_ERROR || !backward {
+        return out
+    }
+    w.log->keep_first(logged)
+    w.problems->keep_first(told)
+    w.forward = true
+    let again: u32 = w->solve_once(node, to, scope, mut backward)
+    w.forward = false
+    return again
+}
+
+fn (w: mut Program)->solve_once(node: u32, to: u32, scope: u32, backward: mut bool) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
@@ -37,6 +53,7 @@ pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
         w->convert(type, w->open_hidden(to), node)
     }
     let out: u32 = w->finish(node, type)
+    backward.* = w.s.backward && !w.forward
     w->leave(own saved)
     return out
 }
@@ -121,6 +138,20 @@ pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
 
 // The one expression of a body, which may also be a call that never comes back.
 fn (w: mut Program)->solve_given(node: u32, to: u32, scope: u32) {
+    let logged: usize = w.log.len()
+    let told: usize = w.problems.len()
+    if w->solve_given_once(node, to, scope) {
+        return
+    }
+    w.log->keep_first(logged)
+    w.problems->keep_first(told)
+    w.forward = true
+    w->solve_given_once(node, to, scope)
+    w.forward = false
+}
+
+// False if it is to be tried again.
+fn (w: mut Program)->solve_given_once(node: u32, to: u32, scope: u32) bool {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
@@ -128,8 +159,10 @@ fn (w: mut Program)->solve_given(node: u32, to: u32, scope: u32) {
     let type: u32 = w->visit(node)
     let into: u32 = w->open_hidden(to)
     w->add(Program.plain(Ck.Give, type, into, 0, 0, node))
-    w->finish(node, type)
+    let out: u32 = w->finish(node, type)
+    let again: bool = out == T_ERROR && w.s.backward && !w.forward
     w->leave(own saved)
+    return !again
 }
 
 // A body gives `some P` of its own: which type that is, is found by what it gives.
@@ -438,7 +471,9 @@ fn (w: mut Program)->check_inside(
     let n: Node = w.node(node)
     let catching: bool = w.catching
     let throwing: u32 = w.throwing
+    let waits: bool = w.may_wait
     if n.kind == Nk.Closure {
+        w.may_wait = w->shape_of(node).awaits
         w.catching = false
         w.throwing = w.typed_error(type)
     }
@@ -474,6 +509,7 @@ fn (w: mut Program)->check_inside(
     } else {
         given = w->branches(node, scope, result)
     }
+    w.may_wait = waits
     w.catching = catching
     w.throwing = throwing
     w->leave(own saved)
@@ -1583,7 +1619,10 @@ pub fn (w: mut Program)->check(decl: u32) {
                     builder = w->asked_builder(decl)
                 }
                 w.throwing = w.typed_error(type)
+                let waits: bool = w.may_wait
+                w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
                 w->check_body(body, w->entry_scope(decl), result, builder)
+                w.may_wait = waits
                 w.throwing = 0
             }
             w->end_body()
@@ -1897,7 +1936,10 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 }
             }
         }
+        let waits: bool = w.may_wait
+        w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
         w->check_body(inner, inside, result, builder)
+        w.may_wait = waits
     }
     w->end_body()
 }

@@ -49,7 +49,7 @@ extension Box {
         case let m as Marked: return m.marked()
         case let s as ScrollNode.ScrollBox: return (s.node as? ScrollNode)?.scroll.map { [$0] } ?? []
         default:
-            var all = inside.filter { !($0.node.map { n in n.host?.shows(n) == false && n.host?.view.window != nil } ?? false) }.map { (rank: $0.voiceRank, of: $0.spoken()) }
+            var all = inside.filter { !hides($0) && !($0.node.map { n in n.host?.shows(n) == false && n.host?.view.window != nil } ?? false) }.map { (rank: $0.voiceRank, of: $0.spoken()) }
             if all.contains(where: { $0.rank != 0 }) { all = all.enumerated().sorted { ($1.element.rank, $0.offset) < ($0.element.rank, $1.offset) }.map(\.element) }
             return all.flatMap(\.of)
         }

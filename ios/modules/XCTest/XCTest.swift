@@ -215,7 +215,7 @@ public func XCTMain(_ suites: [XCTSuite], app: () -> Void = {}) -> Never {
     }
     test.invokeTest()
     test.goes = {}
-    if let skipped { print("\(skipped.file):\(skipped.line): \(Going.name) : Test skipped\(skipped.message.map { " - \($0)" } ?? "")") }
+    if let it = skipped?.skippedTestContext { print("\(it.file):\(it.line): \(Going.name) : Test skipped\(it.said)\(it.message.map { " - \($0)" } ?? "")") }
     let how = Going.failures > 0 ? "failed" : skipped != nil ? "skipped" : "passed"
     if let why = skipped?.message, how == "skipped" { _TestReport.tell("why", why) }
     _TestReport.tell(how)

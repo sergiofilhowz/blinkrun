@@ -110,7 +110,7 @@ extension UIScrollView {
         let e = ends, g = gives, way = goes, rate = -1000 * log(decelerationRate.rawValue)
         // What a refresh control let it go further isn't so any more.
         let from = CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y))
-        func left(_ v: CGFloat, _ on: Bool, _ from: CGFloat, _ e: ClosedRange<CGFloat>) -> CGFloat { on && abs(v) >= (isPagingEnabled ? 300 : e.contains(from) ? 250 : 0) ? -v : 0 }
+        func left(_ v: CGFloat, _ on: Bool, _ from: CGFloat, _ e: ClosedRange<CGFloat>) -> CGFloat { on && abs(v) >= (isPagingEnabled || e.contains(from) ? 300 : 0) ? -v : 0 }
         let v = CGPoint(x: left(speed.x, way.x, from.x, e.x), y: left(speed.y, way.y, from.y, e.y))
         func goal(_ from: CGFloat, _ v: CGFloat, _ e: ClosedRange<CGFloat>, _ page: CGFloat) -> CGFloat {
             var to = Coast.rest(from, v, rate)

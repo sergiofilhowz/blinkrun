@@ -152,6 +152,12 @@ pub fn (w: World).function_count() u32 {
     return u32(w.m.functions.len())
 }
 
+// Whether a function is one of the C library's
+pub fn (w: World).is_of_library(number: u32) bool {
+    let id: u32 = w.m.functions[usize(number)]
+    return w.r.place_of(w.decls[usize(id)].at).starts_with("${w.r.library}/")
+}
+
 pub fn (w: World).function_name(number: u32) String {
     let id: u32 = w.m.functions[usize(number)]
     let name: u32 = w.decls[usize(id)].name

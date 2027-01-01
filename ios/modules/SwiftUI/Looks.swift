@@ -91,7 +91,7 @@ struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { 
 /// Of a screen with nothing on it: the picture stands over the name.
 struct EmptyLabelStyle: LabelStyle {
     func makeBody(configuration c: Configuration) -> some View {
-        VStack(spacing: 0) { c.icon.font(.system(size: 41)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)).frame(height: 60.667, alignment: .top); c.title.font(.system(size: 20, weight: .bold)) }
+        VStack(spacing: 19) { c.icon.font(.system(size: 40)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)); c.title.font(.title3.bold()) }
     }
 }
 /// The look of a switch that is a button.

@@ -546,16 +546,8 @@ pub fn read_xcode(
         }
         return wrong("${file} has several apps, say which by --target:${names}")
     }
-    var plan = Plan{
-        app: "",
-        product: "",
-        tests: List<String>.new(),
-        modules: List<Module>.new(),
-        info: Map<String, plist::Value>.new(),
-        left: own left,
-        packages: List<Package>.new(),
-        products: List<String>.new(),
-    }
+    var plan: Plan = Plan.new()
+    plan.left = own left
     var ids = List<String>.new()
     for t in apps {
         plan.app = t.module_name()
@@ -586,7 +578,7 @@ pub fn read_xcode(
     }
     x.take_packages(mut plan, io)
     let resolved_file = "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
-    try plan->add_packages(try read_pins("${file}/${resolved_file}", io), io)
+    try plan->add_packages(file, "${file}/${resolved_file}", io)
     return plan
 }
 
@@ -603,11 +595,12 @@ fn (x: Xcode).take_products(target: String, plan: mut Plan) {
 fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) {
     for id in x.root.texts_at("packageReferences") {
         let o: plist::Value = x.object(id)
-        var one = Package{ folder: "", address: "", revision: "", version: "" }
+        var one = Package{ folder: "", address: "", need: Need.Any }
         if o.text_at("isa") == "XCLocalSwiftPackageReference" {
             one.folder = path::resolve(o.text_at("relativePath"), x.folder)
         } else {
             one.address = o.text_at("repositoryURL")
+            one.need = need_in(o.get("requirement") ?? plist::Value.dict())
         }
         plan.packages->push(own one)
     }
@@ -616,9 +609,7 @@ fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) {
         if e.value.text_at("isa") == "PBXFileReference" {
             let at: String = x.place_of(e.key)
             if at != "" && is_file("${at}/Package.swift", io) {
-                plan.packages->push(
-                    Package{ folder: own at, address: "", revision: "", version: "" },
-                )
+                plan.packages->push(Package{ folder: own at, address: "", need: Need.Any })
             }
         }
     }

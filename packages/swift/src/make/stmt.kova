@@ -115,7 +115,15 @@ fn (m: mut Maker)->local_vars(_: u32, n: lang::Node) {
             continue
         }
         let mark: u32 = m.mark()
-        let v: Val = m->take(m->expr_to(b.b, type))
+        var v: Val = m->expr_to(b.b, type)
+        if m.w.node(name).kind == lang::Nk.PatternName {
+            let decl: u32 = m.local_at(name)
+            if decl != 0 && (m.w.decl(decl).flags & (lang::D_WEAK | lang::D_UNOWNED)) != 0 {
+                // What it is given doesn't live on for it.
+                v = m->to_kept(m->solid(v), m->local_type(decl))
+            }
+        }
+        v = m->take(v)
         m->close(mark)
         if m.c.ended() {
             return
@@ -528,6 +536,8 @@ fn (m: mut Maker)->guard(n: lang::Node) {
     let mark: u32 = m.mark()
     m->nest()
     m->conditions(n.a, other, mark)
+    // What is asked may never come back: then nothing after it is made.
+    let over: bool = m.c.ended()
     let top: u32 = m.top
     m.c->jump(on)
     m->cut(mark)
@@ -535,7 +545,9 @@ fn (m: mut Maker)->guard(n: lang::Node) {
     m->block(n.b)
     m.c->trap(code::TRAP_ENDED)
     m.top = top
-    m.c->put(on)
+    if !over {
+        m.c->put(on)
+    }
 }
 
 // ---- loops ----

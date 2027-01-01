@@ -153,6 +153,8 @@ extension FixedWidthInteger {
     var bitWidth: Int { return Self.bitWidth }
     var _lowWord: UInt64 { return UInt64(truncatingIfNeeded: self) }
     var _highWord: UInt64 { return self < (0 as Self) ? UInt64.max : 0 }
+    /// Apple's, which packages use as well: the place of the highest bit.
+    func _binaryLogarithm() -> Int { precondition(self > (0 as Self)); return Self.bitWidth - 1 - leadingZeroBitCount }
     static func &+= (lhs: inout Self, rhs: Self) { lhs = lhs &+ rhs }
     static func &-= (lhs: inout Self, rhs: Self) { lhs = lhs &- rhs }
     static func &*= (lhs: inout Self, rhs: Self) { lhs = lhs &* rhs }

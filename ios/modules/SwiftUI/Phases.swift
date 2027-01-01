@@ -130,7 +130,7 @@ struct Keyframed<Of: View, Value, T: Equatable, V: View>: View {
     private func go() {
         let l = KeyframeTimeline(rests ?? first, keyframes(rests ?? first)), began = Date()
         (line, from) = (l, began)
-        if isTold || !repeats { DispatchQueue.main.asyncAfter(deadline: .now() + l.duration) { if from == began { rests = l.value(time: l.duration); line = nil } } }
+        if isTold || !repeats { Frame.after(l.duration) { if from == began { rests = l.value(time: l.duration); line = nil } } }
     }
     var body: some View {
         TimelineView(.animation(paused: line == nil)) { c in content(PlaceholderContentView<Of>(), now(c.date)).environment(\.[told: "placeholder"], [own]) }

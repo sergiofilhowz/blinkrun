@@ -75,6 +75,8 @@ pub struct Con {
     pub queued: bool,
     // Nothing more is to be waited for
     pub now: bool,
+    // It stands where something `async` may be waited for: `Program.may_wait`.
+    pub waits: bool,
     pub a: u32,
     pub b: u32,
     pub c: u32,
@@ -259,6 +261,8 @@ pub struct Solver {
     loose: bool,
     // Whether it has a number written with digits
     numbers: bool,
+    // Whether a closure after a call went to the last that takes one, not to the first
+    backward: bool,
     pub scope: u32,
     pub ctx: u32,
     // While a chain of members and calls is read: what its `.x` is a member of, and whether it has
@@ -293,6 +297,7 @@ pub fn Solver.new(base: u32) Solver {
         steps: 0,
         loose: false,
         numbers: false,
+        backward: false,
         scope: 0,
         ctx: 0,
         implicit: 0,
@@ -305,6 +310,9 @@ pub fn Solver.new(base: u32) Solver {
 }
 
 // ---- how much a way asks for: the first of these counts most ----
+
+// One that waits where nothing may, or one that doesn't where another of its name does
+const SC_WAITS: u32 = 54
 
 const SC_DISFAVORED: u32 = 50
 
@@ -333,7 +341,8 @@ const SC_VALUE: u32 = 4
 
 const SC_CURRIED: u32 = 0
 
-const SCORES: [12]u32 = [
+const SCORES: [13]u32 = [
+    SC_WAITS,
     SC_DISFAVORED,
     SC_VIA_OPTIONAL,
     SC_FORCED,
@@ -427,6 +436,7 @@ pub fn (w: mut Program)->clear(type: u32) u32 {
                 done: false,
                 queued: false,
                 now: false,
+                waits: false,
                 a: member,
                 b: made,
                 c: 0,
@@ -461,6 +471,7 @@ fn (w: mut Program)->wake(con: u32) {
 pub fn (w: mut Program)->add(con: Con) {
     var c: Con = con
     c.queued = true
+    c.waits = w.may_wait
     w.s.cons->push(c)
     w.s.work->push(u32(w.s.cons.len()) - 1)
 }
@@ -487,6 +498,7 @@ pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: a,
             b: b,
             c: 0,
@@ -503,6 +515,7 @@ pub fn (w: mut Program)->equal(a: u32, b: u32, node: u32) {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: a,
             b: b,
             c: 0,
@@ -650,7 +663,10 @@ fn (w: mut Program)->settle() bool {
         w.s.cons[usize(c)].done = true
         w.s.trail->push(Undo{ what: Uk.Done, at: c, old: 0 })
         w.s.steps += 1
-        if !w->run(c) {
+        let around: bool = w.may_wait
+        let good: bool = w->run(c)
+        w.may_wait = around
+        if !good {
             return false
         }
     }
@@ -689,6 +705,7 @@ fn (w: mut Program)->wake_operator(type: u32) {
 
 fn (w: mut Program)->run(con: u32) bool {
     let c: Con = w.s.cons[usize(con)]
+    w.may_wait = c.waits
     match c.kind {
         Ck.Convert, Ck.Argument, Ck.Equal => {
             let a: u32 = w->head(c.a)
@@ -934,6 +951,7 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
                 done: false,
                 queued: false,
                 now: false,
+                waits: false,
                 a: a,
                 b: b,
                 c: 0,
@@ -1308,6 +1326,7 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                         done: false,
                         queued: false,
                         now: false,
+                        waits: false,
                         a: a,
                         b: r.b,
                         c: 0,

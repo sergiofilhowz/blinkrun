@@ -5,7 +5,7 @@ import Native
 /// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs. The px of a picture stay with the painter,
 /// under a number; what the requests are is in packages/ios/src/paint/answer.kova and screen.kova.
 public enum Painter {
-    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere }
+    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller }
     /// Whether the painter sees this program's memory, so that an address is enough.
     static let isHere = _native_host(0, []) != nil
     private static let lock = NSRecursiveLock()
@@ -80,6 +80,7 @@ public enum Painter {
 
     nonisolated(unsafe) private static var numbers: [String: UInt32] = [:], hasFonts: Set<UInt32> = [], last: UInt32 = 0
     static func number(_ font: String) -> UInt32 { lock.withLock { if let n = numbers[font] { return n }; let n = UInt32(numbers.count + 1); numbers[font] = n; return n } }
+    static func knows(_ font: UInt32) -> Bool { lock.withLock { hasFonts.contains(font) } }
     /// The first of so many numbers for pictures.
     static func nextImage(_ count: Int = 1) -> UInt32 { lock.withLock { last += UInt32(count); return last - UInt32(count) + 1 } }
     static func forget(_ image: UInt32) { _ = must(.forget, four(image)) }
@@ -139,7 +140,7 @@ public enum Painter {
         return (Int(number(a, 0)), Int(number(a, 4)), Int(number(a, 8)), Int(number(a, 12)))
     }
     /// Has the painter keep the picture in a file; false when there is none.
-    static func keep(_ id: UInt32, file: Data) -> Bool { var problem = ""; return ask(.decode, four(id) + [UInt8](file), problem: &problem) != nil }
+    static func keep(_ id: UInt32, file: Data, times: Int = 1) -> Bool { var problem = ""; return ask(times == 1 ? .decode : .decodeSmaller, four(id) + (times == 1 ? [] : four(UInt32(times))) + [UInt8](file), problem: &problem) != nil }
     /// Every picture of a file that moves, with how long it stands in seconds.
     public static func frames(_ file: Data) -> [(image: CGImage, seconds: Double)] {
         guard let count = header(file)?.frames else { return [] }
@@ -151,7 +152,7 @@ public enum Painter {
             return (CGImage(painted: first + UInt32(i), width: Int(number(a, at + 4)), height: Int(number(a, at + 8))), Double(number(a, at)) / 1000)
         }
     }
-    public static func png(_ i: CGImage) -> Data { i.bring(); return Data(must(.encodePNG, four(i.listNumber))) }
+    public static func png(_ i: CGImage, interlaced: Bool = false) -> Data { i.bring(); return Data(must(.encodePNG, four(i.listNumber) + four(interlaced ? 1 : 0))) }
     /// `quality` from 0 to 1.
     public static func jpeg(_ i: CGImage, _ quality: CGFloat) -> Data { i.bring(); return Data(must(.encodeJPEG, four(UInt32((max(0, min(1, quality)) * 100).rounded())) + four(i.listNumber))) }
 }

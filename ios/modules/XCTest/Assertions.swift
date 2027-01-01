@@ -3,10 +3,29 @@
 
 // What a test says must be so. The words of a failure are XCTest's own.
 
+/// What a skip says, and where
+public final class XCTSkippedTestContext: NSObject {
+    public let message: String?
+    let said: String, file: StaticString, line: UInt
+    init(_ message: String?, _ said: String, _ file: StaticString, _ line: UInt) { (self.message, self.said, self.file, self.line) = (message, said, file, line) }
+}
 /// A test that has no more to say: skipped.
-public struct XCTSkip: Error { public let message: String?, file: StaticString, line: UInt; public init(_ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) { (message, self.file, self.line) = (m(), file, line) } }
-public func XCTSkipIf(_ on: @autoclosure () throws -> Bool, _ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) throws { if try on() { throw XCTSkip(m(), file: file, line: line) } }
-public func XCTSkipUnless(_ on: @autoclosure () throws -> Bool, _ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) throws { if try !on() { throw XCTSkip(m(), file: file, line: line) } }
+public struct XCTSkip: Error, CustomNSError {
+    let skippedTestContext: XCTSkippedTestContext
+    public let errorCode: Int
+    public static var errorDomain: String { "com.apple.XCTestErrorDomain" }
+    public var errorUserInfo: [String: Any] { ["XCTestErrorUserInfoKeyShouldIgnore": true, "XCTestErrorUserInfoKeySkippedTestContext": skippedTestContext] }
+    public var message: String? { skippedTestContext.message }
+    public init(_ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) { self.init(m(), "", file, line) }
+    init(_ m: String?, _ said: String, _ file: StaticString, _ line: UInt) { (skippedTestContext, errorCode) = (XCTSkippedTestContext(m, said, file, line), 106) }
+}
+/// What is asked before a skip may throw, which is a skip as well.
+private func skip(_ m: () -> String?, _ file: StaticString, _ line: UInt, _ on: () throws -> Bool) throws {
+    do { guard try on() else { return } } catch { throw XCTSkip(m(), ": threw error \"\(error.localizedDescription)\"", file, line) }
+    throw XCTSkip(m(), "", file, line)
+}
+public func XCTSkipIf(_ on: @autoclosure () throws -> Bool, _ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) throws { try skip(m, file, line) { try on() } }
+public func XCTSkipUnless(_ on: @autoclosure () throws -> Bool, _ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) throws { try skip(m, file, line) { try !on() } }
 
 struct Unwrapped: Error, CustomStringConvertible { let description: String }
 
@@ -15,7 +34,11 @@ public func XCTFail(_ m: String = "", file: StaticString = #filePath, line: UInt
 /// One assertion: `wrong` says what is wrong, or nil.
 private func check(_ name: String, _ m: () -> String, _ file: StaticString, _ line: UInt, _ wrong: () throws -> String?) {
     let said: String
-    do { guard let w = try wrong() else { return }; said = w } catch { said = ": threw error \"\(error)\"" }
+    var name = name
+    do { guard let w = try wrong() else { return }; said = w } catch {
+        said = ": threw error \"\(error)\""
+        if name.hasSuffix("WithAccuracy") { name.removeLast("WithAccuracy".count) }
+    }
     let more = m()
     Going.fail("\(name) failed\(said.isEmpty ? "" : said.hasPrefix(":") ? said : ": \(said)")\(more.isEmpty ? "" : " - \(more)")", "\(file)", line)
 }
@@ -26,8 +49,12 @@ public func XCTAssertFalse(_ e: @autoclosure () throws -> Bool, _ m: @autoclosur
 public func XCTAssertNil(_ e: @autoclosure () throws -> Any?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNil", m, file, line) { try e().map { "\"\($0)\"" } } }
 public func XCTAssertNotNil(_ e: @autoclosure () throws -> Any?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertNotNil", m, file, line) { try e() == nil ? "" : nil } }
 public func XCTUnwrap<T>(_ e: @autoclosure () throws -> T?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) throws -> T {
-    if let v = try e() { return v }
-    let said = "XCTUnwrap failed: expected non-nil value of type \"\(T.self)\"" + (m().isEmpty ? "" : " - \(m())")
+    let more = { let m = m(); return m.isEmpty ? "" : " - \(m)" }
+    do { if let v = try e() { return v } } catch {
+        Going.fail("XCTUnwrap failed: threw error \"\(error)\"" + more(), "\(file)", line)
+        throw error
+    }
+    let said = "XCTUnwrap failed: expected non-nil value of type \"\(T.self)\"" + more()
     Going.fail(said, "\(file)", line)
     throw Unwrapped(description: said)
 }

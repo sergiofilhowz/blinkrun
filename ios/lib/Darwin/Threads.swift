@@ -14,17 +14,17 @@ public func pthread_equal(_ a: pthread_t!, _ b: pthread_t!) -> Int32 { return a 
 public func pthread_main_np() -> Int32 { return _onMain() ? 1 : 0 }
 public func pthread_mach_thread_np(_ thread: pthread_t!) -> mach_port_t { return mach_port_t(UInt(bitPattern: thread)) }
 /// The main one has 1 MB on an iPhone, and the others half of one.
-public func pthread_get_stacksize_np(_ thread: pthread_t!) -> Int { return Int(bitPattern: thread) == 1 ? 1 << 20 : 512 << 10 }
+public func pthread_get_stacksize_np(_ thread: pthread_t!) -> Int { return _stackRoom(Int(bitPattern: thread)) }
 public func pthread_threadid_np(_ thread: pthread_t?, _ out: UnsafeMutablePointer<UInt64>!) -> Int32 { out.pointee = UInt64(thread.map { Int(bitPattern: $0) } ?? me()); return 0 }
 public func pthread_create(_ out: UnsafeMutablePointer<pthread_t?>!, _ how: UnsafePointer<pthread_attr_t>!, _ body: @convention(c) (UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?, _ given: UnsafeMutableRawPointer!) -> Int32 {
     let one = Running(), given = given ?? UnsafeMutableRawPointer(bitPattern: 8)!
     var serial = 0
-    _ = _spawn {
+    _ = _spawn({
         serial = _stackSerial()
         Running.all[serial] = one
         one.result = body(given)
         finish(one, _stackSerial())
-    }
+    }, room: how?.pointee._size ?? 0)
     // Its number is known once it is there.
     while serial == 0 { _yieldStack() }
     out.pointee = OpaquePointer(bitPattern: serial)

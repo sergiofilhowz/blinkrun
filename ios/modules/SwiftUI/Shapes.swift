@@ -74,7 +74,17 @@ public struct RectangleCornerRadii: Hashable, Sendable, Animatable {
 }
 
 public enum ShapeRole: Sendable { case fill, stroke, separator }
-public nonisolated protocol Shape: Sendable, Animatable, View { nonisolated func path(in rect: CGRect) -> Path; nonisolated static var role: ShapeRole { get }; nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize }
+public nonisolated protocol Shape: Sendable, Animatable, View { nonisolated func path(in rect: CGRect) -> Path; nonisolated static var role: ShapeRole { get }; nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize; nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { get } }
+/// Whether what is drawn for words from the left is turned over for those from the right.
+public enum LayoutDirectionBehavior: Hashable, Sendable { case fixed, mirrors(in: LayoutDirection); public static var mirrors: Self { .mirrors(in: .rightToLeft) } }
+extension Shape { public nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors } }
+extension Shape {
+    /// Its path where words go this way.
+    func lies(in r: CGRect, _ way: LayoutDirection) -> Path {
+        guard case .mirrors(let turned) = layoutDirectionBehavior, turned == way else { return path(in: r) }
+        return path(in: r).applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.minX + r.maxX, ty: 0))
+    }
+}
 extension Shape { public nonisolated static var role: ShapeRole { .fill }; public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() } }
 extension Shape { public var body: _ShapeView<Self, ForegroundStyle> { _ShapeView(shape: self, style: ForegroundStyle(), fill: FillStyle()) } }
 public nonisolated protocol InsettableShape: Shape { associatedtype InsetShape: InsettableShape; nonisolated func inset(by: CGFloat) -> InsetShape }

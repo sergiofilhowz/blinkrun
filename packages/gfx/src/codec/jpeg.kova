@@ -359,7 +359,7 @@ fn (r: mut JpegReader)->restart(file: []u8) bool {
     return false
 }
 
-fn decode_jpeg(b: []u8) ?Picture {
+fn decode_jpeg(b: []u8, by: u32) ?Picture {
     let file: ?JpegFile = read_jpeg(b, true)
     if file == null {
         return null
@@ -370,7 +370,9 @@ fn decode_jpeg(b: []u8) ?Picture {
     for part in file.parts {
         planes->push(part.samples(file.scales[part.scale]))
     }
-    var pixels = List<u32>.filled(width * height, 0)
+    var all = Gathering.new(file.width, file.height, by)
+    var line = List<u32>.filled(width, 0)
+    let tint: ?Tint = file.tint(b)
     var rows = List<List<u8>>.new()
     for _ in file.parts {
         rows->push(List<u8>.filled(width + 16, 0))
@@ -387,7 +389,6 @@ fn decode_jpeg(b: []u8) ?Picture {
                 mut rows[k],
             )
         }
-        let line: mut []u32 = mut pixels[(y * width)..<((y + 1) * width)]
         match colors {
             JpegColors.Gray => {
                 for x in 0..<width {
@@ -416,12 +417,12 @@ fn decode_jpeg(b: []u8) ?Picture {
                 }
             }
         }
+        if tint != null {
+            tint.turn_all(mut line)
+        }
+        all->push(line)
     }
-    let tint: ?Tint = file.tint(b)
-    if tint != null {
-        tint.turn_all(mut pixels)
-    }
-    return Picture{ width: file.width, height: file.height, pixels: own pixels }
+    return all.out
 }
 
 fn (f: JpegFile).tint(b: []u8) ?Tint {

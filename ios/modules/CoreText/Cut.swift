@@ -151,18 +151,21 @@ public final class FontCut: @unchecked Sendable {
     }
 }
 extension FontFile {
-    /// The glyphs that a feature puts in the place of others, one for one: `tnum`, with digits as wide as each other, or a font's own other letters.
-    func others(_ tag: String) -> [UInt16: UInt16] {
+    /// The glyphs that features put in the place of others, one for one: `tnum`, with digits as wide as each other, or a font's own other letters.
+    /// One step after the other, in the order that the file has for them, whatever the order they were asked for in.
+    func others(_ tags: [String]) -> [[UInt16: UInt16]] {
         lock.withLock {
-            if let known = swaps[tag] { return known }
-            var all: [UInt16: UInt16] = [:]
+            let asked = tags.joined(separator: " ")
+            if let known = swaps[asked] { return known }
+            var steps: [[UInt16: UInt16]] = []
             func u16(_ i: Int) -> Int { i >= 0 && i + 1 < bytes.count ? Int(bytes[i]) << 8 | Int(bytes[i + 1]) : 0 }
             func u32(_ i: Int) -> Int { u16(i) << 16 | u16(i + 2) }
             if let g = tables["GSUB"] {
-                let features = g + u16(g + 6), lookups = g + u16(g + 8), want = tag.utf8.reduce(0) { $0 << 8 | Int($1) }
+                let features = g + u16(g + 6), lookups = g + u16(g + 8), want = tags.map { $0.utf8.reduce(0) { $0 << 8 | Int($1) } }
                 var found: Set<Int> = []
-                for k in 0..<u16(features) where u32(features + 2 + 6 * k) == want { let t = features + u16(features + 6 + 6 * k); for i in 0..<u16(t + 2) { found.insert(u16(t + 4 + 2 * i)) } }
+                for k in 0..<u16(features) where want.contains(u32(features + 2 + 6 * k)) { let t = features + u16(features + 6 + 6 * k); for i in 0..<u16(t + 2) { found.insert(u16(t + 4 + 2 * i)) } }
                 for l in found.sorted().map({ lookups + u16(lookups + 2 + 2 * $0) }) {
+                    var all: [UInt16: UInt16] = [:]
                     for k in 0..<u16(l + 4) {
                         var t = l + u16(l + 6 + 2 * k), type = u16(l)
                         if type == 7 { type = u16(t + 2); t += u32(t + 4) }
@@ -172,10 +175,11 @@ extension FontFile {
                         if u16(c) == 1 { from = (0..<u16(c + 2)).map { u16(c + 4 + 2 * $0) } } else { for i in 0..<u16(c + 2) { let r = c + 4 + 6 * i; if u16(r) <= u16(r + 2) { from += Array(u16(r)...u16(r + 2)) } } }
                         for (i, g) in from.enumerated() where all[UInt16(g)] == nil { all[UInt16(g)] = UInt16(truncatingIfNeeded: u16(t) == 1 ? g + u16(t + 4) : u16(t + 6 + 2 * i)) }
                     }
+                    if !all.isEmpty { steps.append(all) }
                 }
             }
-            swaps[tag] = all
-            return all
+            swaps[asked] = steps
+            return steps
         }
     }
     /// The axis that a number or its four letters name.

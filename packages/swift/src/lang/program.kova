@@ -227,6 +227,8 @@ pub struct Module {
     pub main: bool,
     // `async` functions that don't say otherwise stay where they are called from.
     pub stays: bool,
+    // Its language is Swift 6, not 5
+    pub six: bool,
 }
 
 // One name that a body has declared, and those before it.
@@ -366,6 +368,12 @@ pub struct Program {
     // Of each closure where it begins and ends, and those that the main queue is given
     closures: List<[2]u32>,
     pub on_main: Set<u32>,
+    // The names of result builders
+    builders: Set<u32>,
+    // Closures after a call go to the first parameter that takes one: to the last, it was wrong.
+    forward: bool,
+    // Those closures that did
+    forwards: Set<u32>,
     // `Array` without arguments and `_` are variables, not mistakes
     open_holes: bool,
     core: u32,
@@ -373,6 +381,8 @@ pub struct Program {
     // for again: what rests on one that isn't done yet isn't kept.
     reducing: List<u64>,
     cut: usize,
+    // Whether what is checked is the body of something `async`
+    pub may_wait: bool,
     // Inside of a `do` with a `catch`: what is thrown there so far, or 0
     pub catching: bool,
     pub thrown: u32,
@@ -446,10 +456,14 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         actors: Set<u32>.new(),
         closures: List<[2]u32>.new(),
         on_main: Set<u32>.new(),
+        builders: Set<u32>.new(),
+        forward: false,
+        forwards: Set<u32>.new(),
         open_holes: false,
         core: 0,
         reducing: List<u64>.new(),
         cut: NO_CUT,
+        may_wait: false,
         catching: false,
         thrown: 0,
         throwing: 0,

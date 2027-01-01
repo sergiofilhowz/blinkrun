@@ -185,10 +185,12 @@ final class TextBox: Box {
     private func string(_ k: CGFloat) -> NSAttributedString {
         if let w = words.first(where: { $0.k == k }) { return w.of }
         var t = k == 1 ? text.attributed(env) : string(1)
-        if k != 1 || env.lineSpacing > 0, t.length > 0 {
+        let high: AttributedString.LineHeight? = k == 1 ? env.told("lineHeight") : nil
+        if k != 1 || env.lineSpacing > 0 || high?.pitch != nil, t.length > 0 {
             let m = NSMutableAttributedString(attributedString: t), all = NSRange(location: 0, length: m.length)
             if k != 1 { t.enumerateAttribute(.font, in: all) { f, r, _ in if let f = f as? UIFont { m.addAttribute(.font, value: f.withSize(f.pointSize * k), range: r) } } }
-            else { let p = NSMutableParagraphStyle(); p.lineSpacing = env.lineSpacing; m.addAttribute(.paragraphStyle, value: p, range: all) }
+            if let pitch = high?.pitch { m.addAttribute(.pitch, value: HeldPitch(pitch), range: all) }
+            if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); p.lineSpacing = env.lineSpacing; m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
         if words.count > 8 { words.removeSubrange(1..<5) }

@@ -68,6 +68,13 @@ extension NSString {
     @MainActor public func draw(in r: CGRect, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(in: r) }
     @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).boundingRect(with: s, options: options, context: context) }
 }
+/// A `String` has what Objective-C gives its `NSString`.
+extension String {
+    @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { (self as NSString).size(withAttributes: a) }
+    @MainActor public func draw(at p: CGPoint, withAttributes a: [NSAttributedString.Key: Any]? = nil) { (self as NSString).draw(at: p, withAttributes: a) }
+    @MainActor public func draw(in r: CGRect, withAttributes a: [NSAttributedString.Key: Any]? = nil) { (self as NSString).draw(in: r, withAttributes: a) }
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { (self as NSString).boundingRect(with: s, options: options, attributes: a, context: context) }
+}
 extension NSAttributedString {
     @MainActor public func size() -> CGSize { lines().size }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size())) }

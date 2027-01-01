@@ -33,9 +33,9 @@ extension Node {
     }
 }
 extension Lazy {
-    /// Whether what `n` shows is out of sight.
+    /// Whether what `n` shows is out of sight. What stands for many rows, as a modifier of all of them does, never is as a whole.
     func hides(_ n: Node) -> Bool {
-        guard let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView, let mine = n.lone(under: self), mine.canvas === canvas else { return false }
+        guard n.boxes.count < 2, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView, let mine = n.lone(under: self), mine.canvas === canvas else { return false }
         return scroll.bounds.width > 0 && !mine.frame.insetBy(dx: -0.01, dy: -0.01).intersects(scroll.bounds)
     }
     /// Gives a view to those that came into sight. What is over the top of the screen moves nothing under it.

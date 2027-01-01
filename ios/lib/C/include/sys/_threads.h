@@ -5,7 +5,7 @@ typedef unsigned int pthread_key_t;
 typedef int pthread_once_t;
 typedef volatile int pthread_spinlock_t;
 struct __pthread_mutex { int __held, __kind; pthread_t __owner; int __rest[6]; };
-struct __pthread_cond { int __waiting; int __rest[11]; };
+struct __pthread_cond { int __clock; int __rest[11]; };
 struct __pthread_rwlock { int __readers, __writer; int __rest[12]; };
 typedef union { struct __pthread_mutex __data; char __size[40]; long __align; } pthread_mutex_t;
 typedef union { struct __pthread_cond __data; char __size[48]; long __align; } pthread_cond_t;

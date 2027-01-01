@@ -1,0 +1,263 @@
+import git
+import ios::plist
+import std
+import std::json
+
+// Semantic versions, what somebody wants of a package, and which tag of a repository that is, as
+// Swift's own package manager decides it: `version.test.kova` has its answers.
+
+struct Version {
+    numbers: [3]u64,
+    // `beta` and `1` of `1.0.0-beta.1`
+    before: List<String>,
+}
+
+fn is_plain(text: String) bool {
+    for b in text.bytes() {
+        let lower: u8 = b | 32
+        if !((b >= '0' && b <= '9') || (lower >= 'a' && lower <= 'z') || b == '-') {
+            return false
+        }
+    }
+    return text != ""
+}
+
+// What a tag or a manifest writes: `1.2.0`, `v1.2.0`, `1.2`; null for what is no version.
+fn Version.parse(text: String) ?Version {
+    var rest: String = text.trim_prefix("v").clone()
+    let build: ?std::Cut = rest.cut("+")
+    if build != null {
+        rest = build.before.clone()
+    }
+    var out = Version{ numbers: [0, 0, 0], before: List<String>.new() }
+    let before: ?std::Cut = rest.cut("-")
+    if before != null {
+        for one in before.after.split(".") {
+            if !is_plain(one) {
+                return null
+            }
+            out.before->push(one.clone())
+        }
+        rest = before.before.clone()
+    }
+    var count: usize = 0
+    for one in rest.split(".") {
+        let number: ?u64 = u64.parse(one)
+        if number == null || count == 3 {
+            return null
+        }
+        out.numbers[count] = number
+        count += 1
+    }
+    if count < 2 {
+        return null
+    }
+    return out
+}
+
+fn (v: Version).text() String {
+    var out = "${v.numbers[0]}.${v.numbers[1]}.${v.numbers[2]}"
+    for i, one in v.before {
+        if i == 0 {
+            out->append("-")
+        } else {
+            out->append(".")
+        }
+        out->append(one)
+    }
+    return out
+}
+
+fn (a: Version).is_below(b: Version) bool {
+    for i in 0..<3 {
+        if a.numbers[i] != b.numbers[i] {
+            return a.numbers[i] < b.numbers[i]
+        }
+    }
+    // What comes before a version is below it.
+    if a.before.len() == 0 || b.before.len() == 0 {
+        return a.before.len() > 0 && b.before.len() == 0
+    }
+    for i, one in a.before {
+        if i == b.before.len() {
+            return false
+        }
+        let other: String = b.before[i]
+        if one == other {
+            continue
+        }
+        let x: ?u64 = u64.parse(one)
+        let y: ?u64 = u64.parse(other)
+        if x != null && y != null {
+            if x == y {
+                continue
+            }
+            return x < y
+        }
+        if x != null || y != null {
+            return x != null
+        }
+        return one < other
+    }
+    return a.before.len() < b.before.len()
+}
+
+fn (a: Version).is_same(b: Version) bool {
+    return !a.is_below(b) && !b.is_below(a)
+}
+
+// What a manifest or a project wants of a package
+enum Need {
+    Any,
+    // From the first to below the second
+    Range {
+        from: Version,
+        to: Version,
+    },
+    Exact {
+        version: Version,
+    },
+    Branch {
+        name: String,
+    },
+    Revision {
+        name: String,
+    },
+}
+
+fn (n: Need).text() String {
+    match n {
+        Need.Any => return "any version"
+        Need.Range => return "${n.from.text()} to below ${n.to.text()}"
+        Need.Exact => return n.version.text()
+        Need.Branch => return "the branch ${n.name}"
+        Need.Revision => return "the revision ${n.name}"
+    }
+}
+
+fn (n: Need).allows(v: Version) bool {
+    match n {
+        Need.Range => {
+            // What comes before a version is only for who speaks of such himself, and never what
+            // comes before the end.
+            if v.before.len() > 0 {
+                if n.from.before.len() == 0 && n.to.before.len() == 0 {
+                    return false
+                }
+                if n.to.before.len() == 0 && v.numbers == n.to.numbers {
+                    return false
+                }
+            }
+            return !v.is_below(n.from) && v.is_below(n.to)
+        }
+        Need.Exact => return v.is_same(n.version)
+        _ => return v.before.len() == 0
+    }
+}
+
+// What our PackageDescription prints of a dependency
+fn need_of(says: json::Value) Need {
+    if text_at(says, "branch") != "" {
+        return Need.Branch{ name: text_at(says, "branch") }
+    }
+    if text_at(says, "revision") != "" {
+        return Need.Revision{ name: text_at(says, "revision") }
+    }
+    let from: ?Version = Version.parse(text_at(says, "from"))
+    let to: ?Version = Version.parse(text_at(says, "to"))
+    if from == null {
+        return Need.Any
+    }
+    if to == null {
+        return Need.Exact{ version: from.clone() }
+    }
+    return Need.Range{ from: from.clone(), to: to.clone() }
+}
+
+// What a project of Xcode says at `requirement`
+fn need_in(says: plist::Value) Need {
+    var from: ?Version = Version.parse(says.text_at("minimumVersion"))
+    var to: ?Version = Version.parse(says.text_at("maximumVersion"))
+    match says.text_at("kind") {
+        "branch" => return Need.Branch{ name: says.text_at("branch") }
+        "revision" => return Need.Revision{ name: says.text_at("revision") }
+        "exactVersion" => {
+            from = Version.parse(says.text_at("version"))
+            if from == null {
+                return Need.Any
+            }
+            return Need.Exact{ version: from.clone() }
+        }
+        "upToNextMajorVersion" => {
+            if from != null {
+                to = Version{ numbers: [from.numbers[0] + 1, 0, 0], before: List<String>.new() }
+            }
+        }
+        "upToNextMinorVersion" => {
+            if from != null {
+                to = Version{
+                    numbers: [from.numbers[0], from.numbers[1] + 1, 0],
+                    before: List<String>.new(),
+                }
+            }
+        }
+        _ => {}
+    }
+    if from == null || to == null {
+        return Need.Any
+    }
+    return Need.Range{ from: from.clone(), to: to.clone() }
+}
+
+const TAGS: String = "refs/tags/"
+
+// The newest version that suits everybody and isn't in `never`, and its commit. Of two tags that
+// are the same version, `1.0` and `v1.0.0`, the one that says more counts, then the one without a
+// `v`, then the last by name.
+fn newest(refs: []git::Ref, needs: []Need, never: []String) ?Pin {
+    var best: ?Version = null
+    var tag = ""
+    var revision = ""
+    for one in refs {
+        if !one.name.starts_with(TAGS) {
+            continue
+        }
+        let name: String = one.name.trim_prefix(TAGS)
+        let v: ?Version = Version.parse(name)
+        if v == null || never.contains(v.text()) {
+            continue
+        }
+        var suits = true
+        for need in needs {
+            suits = suits && need.allows(v)
+        }
+        if !suits {
+            continue
+        }
+        if best != null {
+            if v.is_below(best) || (v.is_same(best) && is_less(name, tag)) {
+                continue
+            }
+        }
+        best = v.clone()
+        tag = name.clone()
+        revision = one.revision.clone()
+    }
+    if best == null {
+        return null
+    }
+    return Pin{ address: "", revision: own revision, version: best.text(), branch: "" }
+}
+
+// Whether the first of two tags for one version is the one that doesn't count.
+fn is_less(a: String, b: String) bool {
+    let x: usize = a.count(".")
+    let y: usize = b.count(".")
+    if x != y {
+        return x < y
+    }
+    if a.starts_with("v") != b.starts_with("v") {
+        return a.starts_with("v")
+    }
+    return a < b
+}

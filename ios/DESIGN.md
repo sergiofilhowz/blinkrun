@@ -12,10 +12,31 @@ So these go, one by one, and each has its place taken by our own:
 | Linux's Foundation, ICU | `ios/lib/Foundation`: our own, in Swift, over `packages/text` and `packages/net` |
 | swift-crypto (BoringSSL) | CryptoKit and Security over Kova's `std::crypto` and `packages/net` |
 | `ios/tools/*.py` | `packages/ios`: the command |
+| `git`, `swift package resolve` | `packages/git` and `packages/ios/src/project/choice.kova` |
 
 Until all of it stands, stage 2's container goes on being the judge of what we write: what our compiler runs has to do what `swiftc`'s does.
 
 What an app brings as *source* is compiled like the app: its Swift packages, its C targets (`cmark`, `quickjs`). What it brings as a binary of Apple's kind (`.xcframework`) can't run; a module of ours has the same names.
+
+### Where packages come from
+
+A project's packages are fetched the first time, each as the one state that is wanted: `packages/git` speaks version 2 of git's protocol over HTTPS and asks for a commit without its history (`deepen 1`). Every object is checked
+against its name, which for the commit is the revision that the `Package.resolved` has. The files go to `~/.cache/blinkrun/ios/packages/<package>-<revision>`, read-only, and the folder gets its name once it is whole. The next run
+finds them there and opens no connection.
+
+What a `Package.resolved` doesn't say, or says of a version that no longer suits, is the newest version by the repository's tags, as SwiftPM picks it (`version.test.kova` has what it answered on a Mac). What was chosen is kept in the cache, in `resolved`,
+and never written into the project. Only packages of which something is used are read: of an app with four packages, Xcode 27 takes eight and we seven, in the same versions.
+
+Nothing that was fetched is run but its `Package.swift`, by our own compiler. Only public repositories are read, at their HTTPS address also where a project has the one for SSH. `BLINKRUN_IOS_PACKAGES` names a folder that has all of them, for who wants
+no network or has private ones. Binary targets and registries end the run with `not ready`. Files that a repository keeps by Git LFS stay the short texts that stand for them.
+
+Five times each, the median, against `git clone --depth 1`, both from GitHub, on January 1, 2027:
+
+| | On the wire | Time, ours / git | Memory, ours / git | On disk, ours / git |
+| --- | --- | --- | --- | --- |
+| swift-nio 2.104.0 | 1.6 MB | 1.8 s / 1.7 s | 5 MB / 18 MB | 9.3 MB / 11.0 MB |
+| swift-collections 1.7.8 | 6.3 MB | 2.5 s / 1.9 s | 8 MB / 18 MB | 14.3 MB / 20.8 MB |
+| firebase-ios-sdk 11.0.0 | 15.6 MB | 3.0 s / 3.3 s | 26 MB / 40 MB | 64.9 MB / 81.3 MB |
 
 ## The compiler
 

@@ -40,7 +40,7 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
         viewWillAppear(moves)
         viewIsAppearing(moves)
         // One that is gone again before that never says that it is there.
-        if lasts > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + lasts) { [weak self] in if let self, seen { viewDidAppear(moves) } } } else { viewDidAppear(moves) }
+        if lasts > 0 { Frame.after(lasts) { [weak self] in if let self, seen { viewDidAppear(moves) } } } else { viewDidAppear(moves) }
         for one in children where one.viewIfLoaded?.window != nil { one.appear(moves, lasts) }
     }
     /// A child whose view comes into a window later than that of its parent appears then, once all is in its place.

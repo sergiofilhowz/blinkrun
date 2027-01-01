@@ -21,6 +21,19 @@ pub struct Plan {
     pub products: List<String>,
 }
 
+fn Plan.new() Plan {
+    return Plan{
+        app: "",
+        product: "",
+        tests: List<String>.new(),
+        modules: List<Module>.new(),
+        info: Map<String, plist::Value>.new(),
+        left: List<String>.new(),
+        packages: List<Package>.new(),
+        products: List<String>.new(),
+    }
+}
+
 pub struct Module {
     pub name: String,
     // `.swift` files
@@ -69,8 +82,7 @@ pub struct Resource {
 pub struct Package {
     pub folder: String,
     pub address: String,
-    pub revision: String,
-    pub version: String,
+    need: Need,
 }
 
 // Why a project can't be read, in words for who asked.
