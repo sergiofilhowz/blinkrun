@@ -87,6 +87,26 @@ struct PixelKind {
     }
     /// What any memory has as R G B A, multiplied by the opacity.
     func read(_ p: UnsafePointer<UInt8>, _ width: Int, _ height: Int, row: Int) -> [UInt8] {
+        if let k = packed {
+            let (r, g, b, a) = k.order
+            return [UInt8](unsafeUninitializedCapacity: width * height * 4) { all, count in
+                var o = all.baseAddress!
+                for y in 0..<height {
+                    var q = p + y * row
+                    switch k.alpha {
+                    case .multiplied: for _ in 0..<width { (o[0], o[1], o[2], o[3]) = (q[r], q[g], q[b], q[a]); o += 4; q += 4 }
+                    case .none: for _ in 0..<width { (o[0], o[1], o[2], o[3]) = (q[r], q[g], q[b], 255); o += 4; q += 4 }
+                    case .apart:
+                        for _ in 0..<width {
+                            let n = Int(q[a])
+                            func times(_ v: UInt8) -> UInt8 { UInt8((Int(v) * n * 2 + 255) / 510) }
+                            (o[0], o[1], o[2], o[3]) = (times(q[r]), times(q[g]), times(q[b]), q[a]); o += 4; q += 4
+                        }
+                    }
+                }
+                count = width * height * 4
+            }
+        }
         var out = [UInt8](repeating: 255, count: width * height * 4)
         let n = isMask ? 1 : space?.numberOfComponents ?? 1, all = each / max(1, bits == 5 || bits == 10 ? 1 : bits), has = isMask || alpha == .alphaOnly ? false : [.premultipliedLast, .premultipliedFirst, .last, .first].contains(alpha)
         let first = isFirst ? 1 : 0, at = isFirst ? 0 : n, apart = alpha == .last || alpha == .first, plain = isPlain, table = space?.model == .indexed, most = CGFloat(1 << min(bits, 16) - 1)
@@ -121,6 +141,13 @@ struct PixelKind {
 
     /// R G B A, multiplied by the opacity, as this kind of memory has it.
     func write(_ px: [UInt8], to p: UnsafeMutablePointer<UInt8>, _ width: Int, _ height: Int, row: Int) {
+        if let k = packed {
+            let (r, g, b, a) = k.order
+            return px.withUnsafeBufferPointer { all in
+                var q = all.baseAddress!
+                for y in 0..<height { var o = p + y * row; for _ in 0..<width { (o[r], o[g], o[b], o[a]) = (q[0], q[1], q[2], q[3]); o += 4; q += 4 } }
+            }
+        }
         let n = space?.numberOfComponents ?? 1, first = isFirst ? 1 : 0, has = [CGImageAlphaInfo.premultipliedLast, .premultipliedFirst, .last, .first].contains(alpha), skips = alpha == .noneSkipLast || alpha == .noneSkipFirst
         let weights = Self.grays, plain = isPlain
         var known: (UInt8, UInt8, UInt8, UInt8)?, is_ = [CGFloat](repeating: 0, count: n + 1)
