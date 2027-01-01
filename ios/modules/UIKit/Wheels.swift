@@ -13,7 +13,13 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private var goal: Int?
     override init(frame: CGRect) { super.init(frame: frame); delegate = self; contentInsetAdjustmentBehavior = .never; showsVerticalScrollIndicator = false }
     required init?(coder: NSCoder) { nil }
-    override var part: AskedPart? { AskedPart(.pickerWheel, [], frame: superview.map { p in p.convert(CGRect(x: frame.minX, y: 0, width: frame.width, height: p.bounds.height), to: nil) }) }
+    /// The wheel goes on over and under what is seen of it, with some room at its sides.
+    override var part: AskedPart? {
+        AskedPart(.pickerWheel, [], frame: superview.map { p in
+            let n = (p.bounds.width / max(1, frame.width)).rounded(), i = (frame.minX / max(1, frame.width)).rounded(), wide = (p.bounds.width - 18 - 5 * (n - 1)) / max(1, n)
+            return p.convert(CGRect(x: 9 + i * (wide + 5), y: -37.5, width: wide, height: p.bounds.height + 75), to: nil)
+        })
+    }
     override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
     override var accessibilityTraits: UIAccessibilityTraits { get { isChosen ? [.adjustable, .selected] : .adjustable } set {} }
     /// Apple's says so of the wheels of a date, and beside a day of those of its time, but not of a time alone.
@@ -269,7 +275,14 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private func said(_ s: String, _ p: Part) -> String { switch p { case .day: s.split(separator: " ").count == 3 ? s.replacing(" ", with: ", ", maxReplacements: 1) : s; case .hour: halves ? s + " o’clock" : s; case .minute: s + " minutes"; default: s } }
     override open var part: AskedPart? {
         let all = [time, day].compactMap { $0 }
-        if let month = subviews.first(where: { $0 is MonthView }) as? MonthView { return AskedPart(.datePicker, month.asked) }
+        if let month = subviews.first(where: { $0 is MonthView }) as? MonthView {
+            guard datePickerMode == .dateAndTime, let time else { return AskedPart(.datePicker, month.asked) }
+            // The button of the time is as long as its line, and what opens is at the end of it.
+            let r = CGRect(x: month.frame.minX + 29 / 3, y: time.frame.minY, width: month.frame.width - 19, height: 36), f = UIFont.systemFont(ofSize: 17, weight: .semibold)
+            let word = CGRect(x: r.minX, y: r.minY + 8, width: NSAttributedString(string: "Time", attributes: [.font: f]).lines(font: f).size.width, height: 61 / 3)
+            let inside = [AskedPiece(self, .button, words(day: false), r, enabled: isEnabled, point: convert(CGPoint(x: time.frame.midX, y: time.frame.midY), to: nil)), AskedPiece(self, .staticText, "Time", word)]
+            return AskedPart(.datePicker, month.asked + [AskedPiece(self, .other, "Time Picker", CGRect(x: r.minX - 8, y: r.minY, width: r.width + 16, height: 38), in: inside)])
+        }
         if all.isEmpty || isInline { return AskedPart(.datePicker) }
         if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? "Date Picker" : "Time Picker", value: words(day: all[0] === day), all[0].frame, enabled: isEnabled)]) }
         return AskedPart(.datePicker, [AskedPiece(self, .button, "Date and Time Picker", value: "\(words(day: false)), \(words(day: true))", in: [day!, time!], enabled: isEnabled)])
