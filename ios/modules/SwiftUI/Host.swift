@@ -127,7 +127,7 @@
         leaving.append(l)
         flowing = true
         guard wait.isFinite else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak l] in
+        Frame.after(wait) { [weak self, weak l] in
             guard let self, let l, let i = leaving.firstIndex(where: { $0 === l }) else { return }
             leaving.remove(at: i)
             l.node.end()

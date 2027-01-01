@@ -40,7 +40,7 @@ import CoreGraphics
         (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, .both)
         l.add(s, forKey: "swing " + key)
     }
-    func after(_ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: DispatchTime.now() + lasts, execute: { f() }) }
+    func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
 }
 
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
@@ -111,7 +111,7 @@ import CoreGraphics
         guard let done else { return }
         // Where nothing moves, the end is here already.
         if !used || !UIView.areAnimationsEnabled { return DispatchQueue.main.async { done(true) } }
-        if !options.contains(.repeat) { DispatchQueue.main.asyncAfter(deadline: .now() + duration + delay) { done(true) } }
+        if !options.contains(.repeat) { Frame.after(duration + delay) { done(true) } }
     }
     /// A spring by how much it swings of which a thousandth is left after a time, looked for as UIKit does it: from 5 a second, in twelve steps.
     static func spring(_ d: Double, _ ratio: Double, _ push: Double) -> (Double, Double, Double) {
@@ -143,7 +143,7 @@ extension UIView {
         view.layer.add(t, forKey: kCATransition)
         // What is changed in it is there at once, under the picture of what was.
         if options.contains(.allowAnimatedContent) { Motion(d, 0, options).run(animations ?? {}, nil) } else { performWithoutAnimation(animations ?? {}) }
-        if let completion { DispatchQueue.main.asyncAfter(deadline: .now() + d) { completion(true) } }
+        if let completion { Frame.after(d) { completion(true) } }
     }
     public class func transition(from: UIView, to: UIView, duration d: TimeInterval, options: AnimationOptions = [], completion: ((Bool) -> Void)? = nil) {
         guard let room = from.superview else { completion?(true); return }

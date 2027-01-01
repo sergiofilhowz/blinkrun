@@ -88,7 +88,7 @@ public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrow
     defer { Moving.now = was }
     let r = try body()
     // Of an animation that moves nothing the end is here already.
-    for (isAway, end) in t.ends { nonisolated(unsafe) let end = end; let wait = m.touched ? (isAway ? m.animation?.rests : m.animation?.lasts) ?? 0 : 0; if wait > 0 { if wait.isFinite { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { end() } } } else { DispatchQueue.main.async { end() } } }
+    for (isAway, end) in t.ends { nonisolated(unsafe) let end = end; let wait = m.touched ? (isAway ? m.animation?.rests : m.animation?.lasts) ?? 0 : 0; if wait > 0 { if wait.isFinite { Frame.after(wait) { end() } } } else { DispatchQueue.main.async { end() } } }
     return r
 }
 public func withTransaction<R, V>(_ path: WritableKeyPath<Transaction, V>, _ v: V, _ body: () throws -> R) rethrows -> R { var t = Transaction(animation: Moving.now?.animation); t[keyPath: path] = v; return try withTransaction(t, body) }

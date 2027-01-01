@@ -122,7 +122,8 @@ final class Platter: UIView {
     private var rush: CGFloat {
         guard let v = list?.scroll, key != nil, falls == nil, moved else { return 0 }
         let i = v.adjustedContentInset, top = i.top + 68 - finger.y, bottom = finger.y - (v.bounds.height - i.bottom - 68)
-        func speed(_ d: CGFloat) -> CGFloat { 0.2262 * d * d }
+        // A twelfth of the height further on it is as fast as it gets.
+        func speed(_ d: CGFloat) -> CGFloat { let k = min(1, 12 * d / v.bounds.height); return 1200 * k * k }
         return bottom > 0 ? speed(bottom) : top > 0 ? -speed(top) : 0
     }
     private func hurry() {
@@ -177,7 +178,7 @@ final class Platter: UIView {
             }
             self.paints()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in MainActor.assumeIsolated { if let self, self.key == key, let t = self.falls, Frame.time - t >= 0.54 { self.end() } } }
+        Frame.after(0.55) { [weak self] in MainActor.assumeIsolated { if let self, self.key == key, let t = self.falls, Frame.time - t >= 0.54 { self.end() } } }
     }
     func end() {
         beats?.invalidate(); beats = nil

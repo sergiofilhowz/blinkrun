@@ -176,10 +176,10 @@ extension Box {
             if m.name == "allowsHitTesting", m.values[0] as? Bool == false { return nil }
             if m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return nil }
             if ["clipShape", "clipped", "cornerRadius"].contains(m.name), !frame.contains(p) { return nil }
-            if m.name == "clipShape", let s = m.values[0] as? any Shape, !s.path(in: frame).contains(p, eoFill: (m.values[1] as? FillStyle)?.isEOFilled == true) { return nil }
+            if m.name == "clipShape", let s = m.values[0] as? any Shape, !s.lies(in: frame, env.layoutDirection).contains(p, eoFill: (m.values[1] as? FillStyle)?.isEOFilled == true) { return nil }
             // What is touched is the shape, whatever is drawn; a shape for another end, as the menu's preview, changes nothing here.
             if m.name == "contentShape", frame.contains(p), (m.values[0] as? ContentShapeKinds)?.contains(.interaction) != false {
-                guard let s = m.values.lazy.compactMap({ $0 as? any Shape }).first, s.path(in: frame).contains(p, eoFill: m.values.last as? Bool == true) else { return nil }
+                guard let s = m.values.lazy.compactMap({ $0 as? any Shape }).first, s.lies(in: frame, env.layoutDirection).contains(p, eoFill: m.values.last as? Bool == true) else { return nil }
                 return m.own.hit(p, e) ?? self
             }
         }
