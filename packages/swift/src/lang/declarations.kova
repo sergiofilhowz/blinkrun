@@ -278,13 +278,13 @@ pub fn (p: mut Parser)->attribute() u32 {
     }
     var given: u32 = 0
     // `@autoclosure() -> Bool`: these take nothing, and a function's type begins right behind.
-    let bare: bool = ["autoclosure", "escaping", "Sendable"].contains(p.atoms.name(name))
+    let text: String = p.atoms.name(name)
+    let bare: bool = ["autoclosure", "escaping", "Sendable"].contains(text)
     if p.touches(Tk.LeftParen) && !bare {
         var raw = false
         match name {
             W_AVAILABLE, W_OBJC, W_ISOLATED => raw = true
             _ => {
-                let text: String = p.atoms.name(name)
                 raw = (
                     (
                         begins == '_'
@@ -329,7 +329,7 @@ pub fn (p: mut Parser)->declaration(member: bool) u32 {
     let word: u32 = p.tok.atom
     match word {
         W_IMPORT => return p->import_declaration(at, mods)
-        W_LET, W_VAR => return p->variables(at, mods, word == W_LET)
+        W_LET, W_VAR => return p->variables(at, mods, word == W_LET, member)
         W_FUNC => {
             p->next()
             let name: u32 = p->function_name()
@@ -435,13 +435,17 @@ fn (p: mut Parser)->import_declaration(at: u32, mods: u32) u32 {
     return p->node(Nk.Import, at, list, mods, part)
 }
 
-fn (p: mut Parser)->variables(at: u32, mods: u32, fixed: bool) u32 {
+fn (p: mut Parser)->variables(at: u32, mods: u32, fixed: bool, member: bool) u32 {
     p->next()
     let plain: bool = p.plain
     p.plain = false
     var out = List<u32>.new()
     for {
         let here: u32 = p.tok.at
+        if member && p.tok.quoted && p.tok.atom == W_SELF {
+            // Only `x.`self`` names one of a type.
+            p.tok.atom = NAMED_SELF
+        }
         let pattern: u32 = p->pattern_typed()
         var value: u32 = 0
         if p->take(Tk.Assign) {

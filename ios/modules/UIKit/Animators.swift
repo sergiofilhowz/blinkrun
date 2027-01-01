@@ -79,8 +79,8 @@ extension UITimingCurveProvider {
             let b = s.body, push = axis == .x ? Double(s.initialVelocity.dx) : axis == .y ? Double(s.initialVelocity.dy) : s.push
             if let r = s.ratio {
                 guard d > 0 else { return (0, { _ in 1 }) }
-                // Measured: a place goes by the spring that it would have without a push, and whatever else by one that is found with it.
-                let (k, c, _) = Motion.spring(d, r, axis == .whole ? push : 0)
+                // Measured: a place goes by the stiffer of the springs that are found for its two pushes, and whatever else by that for the one across.
+                let v = s.initialVelocity, one = Motion.spring(d, r, Double(axis == .whole ? s.push : v.dx)), other = axis == .whole ? one : Motion.spring(d, r, Double(v.dy)), (k, c, _) = one.0 >= other.0 ? one : other
                 return (d, { springs($0, mass: 1, stiffness: k, damping: c, push: push) })
             }
             return (s.isSystems ? 0.5058 : s.settlingDuration, { springs($0, mass: b.mass, stiffness: b.stiffness, damping: b.damping, push: push) })
@@ -220,6 +220,8 @@ extension UITimingCurveProvider {
         wakes()
         // Where nothing is to move, it is over at once.
         if fresh, paces.allSatisfy(\.isEmpty) { return goes(timing, from: isReversed ? 0 : 1, lasts: 0, after: d) }
+        // A spring that was held, or stood somewhere, is another one for what is left: measured.
+        if !fresh, d == 0, timing.springTimingParameters != nil { return springs(timing, part(0), duration) }
         goes(timing, from: isEven ? when(stands, timing) : stands, lasts: duration, after: d)
     }
     open func startAnimation(afterDelay d: TimeInterval) { starts(after: max(0, d)) }
@@ -229,7 +231,7 @@ extension UITimingCurveProvider {
         let p = part(0), left = isReversed ? p : 1 - p, by = t ?? timing
         // So much of its time is left as there is of its way, or as it says.
         let whole = k == 0 || left == 0 ? duration : duration * Double(k) / left
-        if t?.springTimingParameters != nil { springs(by, p, whole) } else { goes(by, from: isEven ? when(stands, by) : stands, lasts: whole) }
+        if by.springTimingParameters != nil { springs(by, p, whole) } else { goes(by, from: isEven ? when(stands, by) : stands, lasts: whole) }
     }
     /// A spring takes it from there to its end.
     private func springs(_ by: any UITimingCurveProvider, _ p: Double, _ whole: Double) {

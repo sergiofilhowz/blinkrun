@@ -18,7 +18,7 @@ open nonisolated class PDFPage: NSObject, NSCopying, @unchecked Sendable {
     private(set) var first: PDFDict?, dict = PDFDict(["Type": .name("Page"), "MediaBox": .box(CGRect(x: 0, y: 0, width: 612, height: 792))])
     /// The one that the file belongs to goes with its pages wherever they go.
     private(set) var file: PDFFile?, picture: UIImage?
-    private(set) var notes: [PDFAnnotation]?
+    var notes: [PDFAnnotation]?
     public required override init() { super.init() }
     public convenience init?(image: UIImage) { self.init(image: image, options: [:]) }
     public convenience init?(image i: UIImage, options o: [ImageInitializationOption: Any]) {
@@ -78,8 +78,10 @@ open nonisolated class PDFPage: NSObject, NSCopying, @unchecked Sendable {
     }
     /// On white, as large as it fits.
     open func thumbnail(of s: CGSize, for b: PDFDisplayBox) -> UIImage {
-        let own = size(b), k = min(s.width / own.width, s.height / own.height), room = CGSize(width: (own.width * k).rounded(.up), height: (own.height * k).rounded(.up))
-        return UIGraphicsImageRenderer(size: room).image { c in
+        let own = size(b), k = min(s.width / own.width, s.height / own.height), room = CGSize(width: max(1, (own.width * k + 1e-6).rounded(.down)), height: max(1, (own.height * k + 1e-6).rounded(.down)))
+        let one = UIGraphicsImageRendererFormat()
+        one.scale = 1
+        return UIGraphicsImageRenderer(size: room, format: one).image { c in
             UIColor.white.setFill()
             c.fill(CGRect(origin: .zero, size: room))
             c.cgContext.translateBy(x: 0, y: room.height)
@@ -122,7 +124,7 @@ open nonisolated class PDFPage: NSObject, NSCopying, @unchecked Sendable {
         return w
     }
     open var numberOfCharacters: Int { words.text.length }
-    open var string: String? { words.string }
+    open var string: String? { file == nil ? nil : words.string }
     open var attributedString: NSAttributedString? {
         let w = words, all = NSMutableAttributedString(string: w.string)
         var i = 0

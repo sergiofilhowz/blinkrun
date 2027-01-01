@@ -60,7 +60,8 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         inner[told: "inForm"] = v is any Filled ? [true] : nil
         let choice = (v as? any Choosing)?.choice
         inner[told: "chooses"] = choice.map { !$0.many } == true ? [true] : nil
-        super.take(v, inner)
+        // Made anew each time, it may say what it said before, and the rows have nothing to do then.
+        super.take(v, inner.kept(self.env))
         let hidden = (env.told("scrollContentBackground") as Visibility?) == .hidden
         ground = hidden || env.told["onGlass"] != nil ? nil : look.ground
         host?.watch(self)

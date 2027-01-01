@@ -150,7 +150,8 @@ extension UIImage {
         switch own {
         case .none: return
         case .symbol(let name):
-            let s = Symbol(name), i = Ink.color(ink ?? .black), said = more?.said
+            // By itself one is black; one that wants to have several colours has that of buttons for what it is given.
+            let s = Symbol(name), i = Ink.color(ink ?? (s.wish == .hierarchical || s.wish == .multicolor ? UIColor.systemBlue.cgColor : .black)), said = more?.said
             var dye = SymbolDye.one(i)
             if self.tint == nil {
                 switch said?.way {
@@ -164,7 +165,7 @@ extension UIImage {
             s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend)
         case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks, .lines:
-            guard let image = if case .lines(let v) = own { v.pixels } else { cgImage } else { return }
+            guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
             if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }; return }
             if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil) }

@@ -51,6 +51,16 @@ public struct RegexSet {
         case let .folded(a): return has(c, a, many: many) || !many && { let l = lower(c), u = upper(c); return l != c && has(l, a) || u != c && has(u, a) || u != c && { let k = lower(u); return k != c && has(k, a) }() }()
         }
     }
+    /// Whatever the case: `[^a]` has neither `a` nor `A` then, so each part is made wider before it is turned round or taken away.
+    static func folded(_ r: Rule) -> Rule {
+        switch r {
+        case let .any(all): return .any(all.map(folded))
+        case let .both(a, b): return .both(folded(a), folded(b))
+        case let .without(a, b): return .without(folded(a), folded(b))
+        case let .not(a): return .not(folded(a))
+        default: return .folded(r)
+        }
+    }
     /// The one scalar that is the same as a letter and its accent, when there is one.
     static func composed(_ s: String) -> UInt32? {
         let all = s.unicodeScalars, first = all.first!.value
@@ -333,7 +343,7 @@ struct RegexParser {
         let f = RegexSet.fold(c)
         return .char(f, folded: RegexSet.upper(f) != f || c != f)
     }
-    private func set(_ r: RegexSet.Rule) -> RegexNode { .set(RegexSet(o.contains(.ignoreCase) ? .folded(r) : r)) }
+    private func set(_ r: RegexSet.Rule) -> RegexNode { .set(RegexSet(o.contains(.ignoreCase) ? RegexSet.folded(r) : r)) }
 
     private mutating func atom() throws -> RegexNode? {
         let c = b[i]
