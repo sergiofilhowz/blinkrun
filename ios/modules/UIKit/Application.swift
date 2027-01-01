@@ -199,7 +199,7 @@ extension UIApplicationDelegate {
     open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
     open func beginBackgroundTask(expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
     open func endBackgroundTask(_ t: UIBackgroundTaskIdentifier) {}
-    open var backgroundTimeRemaining: TimeInterval { .greatestFiniteMagnitude }
+    nonisolated open var backgroundTimeRemaining: TimeInterval { .greatestFiniteMagnitude }
     /// Nobody sends any to this phone, so an app hears what one without leave to receive them does.
     open func registerForRemoteNotifications() {
         DispatchQueue.main.async { [self] in delegate?.application(self, didFailToRegisterForRemoteNotificationsWithError: NSError(domain: NSCocoaErrorDomain, code: 3000, userInfo: [NSLocalizedDescriptionKey: "no valid “aps-environment” entitlement string found for application"])) }
@@ -286,8 +286,8 @@ extension UIApplication {
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
     @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
-    public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem? }
-    public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
+    @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem? }
+    @MainActor @preconcurrency public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
     public let session: UISceneSession
     open var activationState = ActivationState.foregroundActive, title: String! = "", delegate: (any UISceneDelegate)?
     public required init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }

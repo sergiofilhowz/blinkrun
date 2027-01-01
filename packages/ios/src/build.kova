@@ -147,6 +147,7 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
         cases->append(w->add_tests(w->module_named(name)))
     }
     if w.problems.len() > 0 {
+        w->check_imports()
         return Failure{ message: problems_of(w, 50) }
     }
     let folder: String = try lay_app(plan, output, io)

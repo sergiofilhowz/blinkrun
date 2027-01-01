@@ -215,7 +215,7 @@ struct Stand {
     open var canGoBack: Bool { stand.back }
     open var canGoForward: Bool { stand.forward }
     open var hasOnlySecureContent: Bool { stand.url.hasPrefix("https:") }
-    open var themeColor: UIColor? { nil }
+    open nonisolated var themeColor: UIColor? { nil }
 
     /// What the app has begun, by its own number, until the page has one for it; what is under way, by the page's; and what is there and not done.
     private var asked: [UInt32: WKNavigation] = [:], trips: [UInt32: WKNavigation] = [:], here: WKNavigation?, frames: [UInt32: URLRequest] = [:]

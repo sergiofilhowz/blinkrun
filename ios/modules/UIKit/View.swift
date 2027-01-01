@@ -349,7 +349,8 @@ import CoreGraphics
     open func sizeToFit() { guard transform == .identity else { bounds.size = sizeThatFits(bounds.size); return }; let at = frame.origin; bounds.size = sizeThatFits(bounds.size); let now = frame.origin; if now != at { center = CGPoint(x: center.x + at.x - now.x, y: center.y + at.y - now.y) } }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
     open func invalidateIntrinsicContentSize() { if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() } }
-    public nonisolated static let noIntrinsicMetric: CGFloat = -1, layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
+    public static let noIntrinsicMetric: CGFloat = -1
+    public nonisolated static let layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
     open func systemLayoutSizeFitting(_ size: CGSize) -> CGSize { systemLayoutSizeFitting(size, withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel) }
     open func systemLayoutSizeFitting(_ size: CGSize, withHorizontalFittingPriority: UILayoutPriority, verticalFittingPriority: UILayoutPriority) -> CGSize {
         bringRules()
@@ -557,7 +558,7 @@ final class TraitChanges: UITraitOverrides {
 /// Carries a value out of a closure that says it runs on the main actor.
 nonisolated struct Given<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
 
-@MainActor @preconcurrency open class UIFocusEffect: NSObject {}
+open class UIFocusEffect: NSObject {}
 @MainActor @preconcurrency public protocol UIFocusEnvironment: NSObjectProtocol { var parentFocusEnvironment: (any UIFocusEnvironment)? { get }; var focusItemContainer: (any UIFocusItemContainer)? { get } }
 @MainActor @preconcurrency public protocol UIFocusItemContainer: AnyObject { var coordinateSpace: any UICoordinateSpace { get } }
 @MainActor @preconcurrency public protocol UIFocusItem: UIFocusEnvironment { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }

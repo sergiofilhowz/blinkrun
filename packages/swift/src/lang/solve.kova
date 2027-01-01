@@ -133,6 +133,7 @@ enum Uk {
     Kind,
     Picked,
     Source,
+    Lost,
 }
 
 struct Undo {
@@ -253,6 +254,8 @@ pub struct Solution {
     pub score: u64,
     pub binds: List<u32>,
     pub notes: List<Note>,
+    // Something in it has no type.
+    pub lost: bool,
 }
 
 pub struct Solver {
@@ -287,8 +290,18 @@ pub struct Solver {
     wrong: String,
     // Whether that is only one type that isn't another
     wrong_kind: bool,
+    // What is told is not what fails first but what fails after the most was known, `wrong_after`.
+    far: bool,
+    wrong_after: usize,
+    // Something in it has no type, because something else is wrong: in any way that was tried, and
+    // in this one
+    spoilt: bool,
+    lost: bool,
     // Whether no way makes it right, as with a name that isn't there
     wrong_sure: bool,
+    // It was wrong before any type was asked for, and nothing was without one: it follows from
+    // nothing.
+    wrong_itself: bool,
     steps: usize,
     // Where the conditions and the variables lie of the group that is solved now
     cons_in: Reach,
@@ -331,6 +344,9 @@ pub struct Solver {
     // `$n.Element` and the variable of this solver that stands for it
     member_vars: Map<u32, u32>,
     new_members: List<u32>,
+    // Whether it has variables for what isn't known of a result builder: nothing has to say what
+    // they are.
+    blanks: bool,
 }
 
 pub fn Solver.new(base: u32) Solver {
@@ -357,7 +373,12 @@ pub fn Solver.new(base: u32) Solver {
         wrong_node: 0,
         wrong: "",
         wrong_kind: false,
+        far: false,
+        wrong_after: 0,
+        spoilt: false,
+        lost: false,
         wrong_sure: false,
+        wrong_itself: false,
         steps: 0,
         cons_in: EVERYWHERE,
         vars_in: EVERYWHERE,
@@ -381,6 +402,7 @@ pub fn Solver.new(base: u32) Solver {
         many: List<u32>.new(),
         member_vars: Map<u32, u32>.new(),
         new_members: List<u32>.new(),
+        blanks: false,
     }
     s.waits->push(Wait{ con: 0, next: 0 })
     return s
@@ -606,8 +628,8 @@ pub const OF_A_BOUND: u32 = 2
 // The path of `x[keyPath: p]`, which may also be one of which not all is known.
 pub const OF_A_PATH: u32 = 3
 
-// The same of what a closure gives, which may never come back.
-const OF_A_BODY: u32 = 3
+// What a closure gives, which may never come back.
+const OF_A_BODY: u32 = 4
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -744,6 +766,7 @@ fn (w: mut Program)->undo(to: Mark) {
             Uk.Kind => w.s.infos[at].kind = u8(last.old)
             Uk.Picked => w.s.infos[at].picked = last.old
             Uk.Source => w.s.infos[at].source = last.old
+            Uk.Lost => w.s.lost = false
         }
     }
     for x in w.s.work {
@@ -769,12 +792,22 @@ fn (w: mut Program)->undo(to: Mark) {
 }
 
 fn (w: mut Program)->fail(node: u32, text: String) bool {
-    // The first thing that is wrong on the first way is most often what is wrong.
-    if w.s.wrong.len() == 0 {
+    return w->fail_after(w.s.trail.len() << 32, node, text)
+}
+
+// In the body of a closure, which did up to `node`.
+fn (w: mut Program)->fail_inside(node: u32, text: String) bool {
+    return w->fail_after((w.s.trail.len() << 32) + usize(w.node(node).at), node, text)
+}
+
+fn (w: mut Program)->fail_after(known: usize, node: u32, text: String) bool {
+    if w.s.wrong.len() == 0 || (w.s.far && !w.s.wrong_sure && known > w.s.wrong_after) {
         w.s.wrong = text.clone()
         w.s.wrong_node = node
         w.s.wrong_kind = false
+        w.s.wrong_after = known
         w.s.wrong_sure = false
+        w.s.wrong_itself = w.s.steps == 0 && !w.s.spoilt && !w->has_lost()
     }
     return false
 }
@@ -790,6 +823,15 @@ fn (w: mut Program)->fail_surely(node: u32, text: String) bool {
         w.s.wrong_sure = true
     }
     return false
+}
+
+// Whether what is wrong now is worth more than what was wrong before. The first thing that is wrong
+// on the first way is most often what is wrong.
+fn (w: Program).may_say() bool {
+    return (
+        w.s.wrong.len() == 0
+        || (w.s.far && !w.s.wrong_sure && (w.s.trail.len() << 32) > w.s.wrong_after)
+    )
 }
 
 // Goes on with what is known until nothing more follows. False if it can't be.
@@ -880,7 +922,7 @@ fn (w: mut Program)->run(con: u32) bool {
                     return false
                 }
             }
-            if w->must_wait(a, b, c.kind) {
+            if w->must_wait(a, b, c.kind) || w->waits_for_count(a, b) {
                 return w->later(con)
             }
             if c.kind == Ck.Convert && c.c == OF_A_PATH && w.is_part_of_path(a) {
@@ -1115,6 +1157,11 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             // Its parameters come first.
             if w.has_open_params(type) && !(c.now && w->is_single(c.node)) {
+                if w->gives_nothing(c) && !w->unify(w->head(c.b), T_VOID) {
+                    // `with { box in box.look(); … }` of a `Box<T>` that gives a `T`: that says
+                    // what `T` is, before what is in it is looked at.
+                    return false
+                }
                 w.s.cons[usize(con)].done = false
                 for i in 0..<w.types.arity(type) {
                     w->wait_on(con, w.types.param(type, i))
@@ -1154,7 +1201,7 @@ fn (w: Program).has_open_params(type: u32) bool {
 }
 
 fn (w: mut Program)->fail_between(node: u32, a: u32, b: u32) bool {
-    if w.s.wrong.len() > 0 {
+    if !w.may_say() {
         return false
     }
     let left: u32 = w->clear(a)
@@ -1219,12 +1266,51 @@ fn (w: mut Program)->waits_for_pair(a: u32, b: u32) bool {
     return w.types.kind(whole) == Kd.Var
 }
 
+// `(repeat each A, B)` and `(repeat each C)`, where it isn't known yet of how many any is
+fn (w: mut Program)->waits_for_count(a: u32, b: u32) bool {
+    if w.s.many.len() == 0 || w.types.kind(a) != Kd.Tuple || w.types.kind(b) != Kd.Tuple {
+        return false
+    }
+    let p: u32 = w->clear(a)
+    let q: u32 = w->clear(b)
+    if w.types.kind(p) != Kd.Tuple || w.types.kind(q) != Kd.Tuple {
+        return false
+    }
+    if w.open_repeat(p) == 0 || w.open_repeat(q) == 0 {
+        return false
+    }
+    let count: usize = usize(w.types.at(p).count)
+    if count != usize(w.types.at(q).count) {
+        return true
+    }
+    for i in 0..<(count / 2) {
+        let one: bool = w.types.kind(w.types.part(p, 2 * i + 1)) == Kd.Each
+        if one != (w.types.kind(w.types.part(q, 2 * i + 1)) == Kd.Each) {
+            return true
+        }
+    }
+    return false
+}
+
 // ---- one type beside another ----
+
+// Keeps that something here has no type.
+fn (w: mut Program)->lose() {
+    w.s.spoilt = true
+    if !w.s.lost {
+        w.s.lost = true
+        w.s.trail->push(Undo{ what: Uk.Lost, at: 0, old: 0 })
+    }
+}
 
 // Makes `a` go where `b` is wanted, or be the same. Neither is a variable that is known. False if
 // it can't be.
 fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
-    if a == b || a == T_ERROR || b == T_ERROR {
+    if a == T_ERROR || b == T_ERROR {
+        w->lose()
+        return true
+    }
+    if a == b {
         return true
     }
     let x: Ty = w.types.at(a)
@@ -1262,6 +1348,10 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
         let q: u32 = w->clear(b)
         if counted || p != a || q != b {
             return w->relate(w->head(p), w->head(q), how, node)
+        }
+        if w->waits_for_count(a, b) {
+            w->add(Program.plain(how, a, b, 0, 0, node))
+            return true
         }
     }
     if how == Ck.Equal {
@@ -1713,6 +1803,11 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                         }
                         w->equal(w.one_of(w.types.part(a, k)), w.one_of(other), node)
                     }
+                    continue
+                }
+                let whose: bool = w.types.kind(r.a) == Kd.Member
+                if (whose && b == T_ERROR) || (w.types.kind(r.b) == Kd.Member && a == T_ERROR) {
+                    // `P.Output == Output` of a builder whose `Output` isn't known yet
                     continue
                 }
                 w->equal(a, b, node)

@@ -821,7 +821,7 @@ fn (w: mut Program)->is_made_alone(class: u32) bool {
         for one in w->members_of(decl, W_INIT) {
             w->type_of(one)
             let d: Decl = w.decl(one)
-            if (d.flags & D_CONVENIENCE) != 0 {
+            if (d.flags & D_CONVENIENCE) != 0 || !w.visible(one, w.decl(w.s.ctx).file) {
                 continue
             }
             count += 1

@@ -2,7 +2,8 @@
 # Checks `programs/refused/*.swift` and compares the lines that our compiler refuses with those that
 # Apple's Swift 6.4 refuses, which end with `// refused` in the program. Where that is followed by
 # words, as in `// refused: 'f()' is unavailable`, ours have them as well. A program that begins with
-# `// ways: --language=6 --warnings` is checked with those options.
+# `// ways: --language=6 --warnings` is checked with those options, and modules that it imports are in
+# `<name>.lib`, each in a folder of its name.
 #
 #   tools/refused.sh [name...]       IN=<folder of `swift` and `check`>, by default the development ones
 set -u
@@ -17,7 +18,8 @@ for name in "${names[@]}"; do
     file=programs/refused/$name.swift
     # The first looks at what a file declares, the second at what it does.
     libs=(--lib=../../ios/lib)
-    if grep -qE '^import (SwiftUI|Testing|CoreTransferable|UniformTypeIdentifiers)' "$file"; then libs+=(--lib=../../ios/modules); fi
+    if grep -qE '^import (SwiftUI|UIKit|CoreGraphics|Testing|CoreTransferable|UniformTypeIdentifiers)' "$file"; then libs+=(--lib=../../ios/modules); fi
+    if [ -d "programs/refused/$name.lib" ]; then libs+=("--lib=programs/refused/$name.lib"); fi
     read -ra ways < <(sed -n '1s,^// ways: ,,p' "$file")
     if [ ${#ways[@]} -gt 0 ]; then
         said=$(timeout -k 2 20 "$in/check" "${libs[@]}" "${ways[@]}" "$file" 2>&1 </dev/null)
