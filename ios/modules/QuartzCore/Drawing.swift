@@ -54,6 +54,8 @@ extension CALayer {
         func of(_ c: CACornerMask) -> CGFloat { maskedCorners.contains(c) ? k : 0 }
         return .rounded(r, [of(.layerMinXMinYCorner), of(.layerMaxXMinYCorner), of(.layerMaxXMaxYCorner), of(.layerMinXMaxYCorner)], smooth: cornerCurve == .continuous)
     }
+    /// Edges that lie askew show their steps, unless the layer is asked to smooth them; round corners are smooth in any case.
+    var isSmooth: Bool { allowsEdgeAntialiasing && !edgeAntialiasingMask.isEmpty || corners != nil || cornerRadius > 0 }
     /// From its own space to its superlayer's, depth and all.
     var toSuper3D: CATransform3D {
         CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
@@ -104,7 +106,7 @@ extension CALayer {
         } else {
             // Turned away from who looks at it.
             if !isDoubleSided { let m = place.onPlane; if (m[0] * m[4] - m[1] * m[3]) * m[8] < 0 { return } }
-            list.turned(reach, place.onPlane)
+            list.turned(reach, place.onPlane, smooth: isSmooth)
         }
         writeOwn(into: list, scale: scale)
         list.restore()
@@ -126,12 +128,13 @@ extension CALayer {
             // The shadow of what is really drawn.
             else { list.layer(filters: [.shadow(shadowOffset, shadowRadius, c)]); ends += 1 }
         }
-        if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b)) }
-        if masksToBounds { list.save(); list.clip(outline) }
+        let smooth = isSmooth
+        if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b), smooth: smooth) }
+        if masksToBounds { list.save(); list.clip(outline, smooth: smooth) }
         paint(into: list, scale: scale)
         writeLayers(into: list, scale: scale, under: nil)
         if masksToBounds { list.restore() }
-        if borderWidth > 0, let c = borderColor, c.alpha > 0 { list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth)) }
+        if borderWidth > 0, let c = borderColor, c.alpha > 0 { list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth), smooth: smooth) }
         if let mask { list.layer(blend: .destinationIn); mask.write(into: list, scale: scale); list.restore() }
         for _ in 0..<ends { list.restore() }
     }
@@ -155,12 +158,12 @@ extension CALayer {
         let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
         let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), quality: CGInterpolationQuality = magnificationFilter == .nearest ? .none : .default
         let to = CALayer.place(size, in: bounds, contentsGravity)
-        guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, quality: quality) }
+        guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, quality: quality, smooth: isSmooth) }
         // Its edges keep their size, and what is between them stretches.
         let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
         let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
         let us = [from.minX, from.minX + c.minX * from.width, from.minX + c.maxX * from.width, from.maxX], vs = [from.minY, from.minY + c.minY * from.height, from.minY + c.maxY * from.height, from.maxY]
-        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { list.image(image, from: CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), to: CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), quality: quality) } }
+        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { list.image(image, from: CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), to: CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), quality: quality, smooth: isSmooth) } }
     }
     /// Where something of a size goes in a room.
     public static func place(_ s: CGSize, in r: CGRect, _ g: CALayerContentsGravity) -> CGRect {
@@ -243,9 +246,9 @@ extension CAGradientLayer {
             // An ellipse, whose half width and height the end point says.
             let rx = abs(b.x - a.x), ry = abs(b.y - a.y)
             guard rx > 0, ry > 0 else { return }
-            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y)))
-        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x)))
-        default: list.fill(outline, .linear(stops, a, b))
+            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y)), smooth: isSmooth)
+        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x)), smooth: isSmooth)
+        default: list.fill(outline, .linear(stops, a, b), smooth: isSmooth)
         }
     }
 }

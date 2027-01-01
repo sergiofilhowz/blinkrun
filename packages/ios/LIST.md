@@ -24,14 +24,14 @@ An **operation** is a word that says which, a word that says how many words foll
 | 1 | save | none |
 | 2 | restore | none. Ends the last `save`, `layer` or `turned`, with its matrix and its clip |
 | 3 | transform | `a b c d tx ty`: what follows goes through this matrix first |
-| 4 | clip | a rule, a shape: what follows is only seen inside of it |
+| 4 | clip | a rule, with 256 added where its edges aren't smoothed, a shape: what follows is only seen inside of it |
 | 5 | layer | a blend, an opacity, `u` whether bounds follow, the bounds (`x y width height`), `u` how many filters, the filters. What follows is drawn by itself; `restore` lays it down. Without bounds the painter finds out by itself how much room it takes |
-| 6 | turned | `x y width height`, then 9 `f`: a matrix of three rows. What follows is drawn on a picture with these bounds, which `restore` lays down through the matrix: x is `(m0 x + m1 y + m2) / (m6 x + m7 y + m8)` |
+| 6 | turned | `x y width height`, then 9 `f`: a matrix of three rows, `u` 1 where its edges are smoothed. What follows is drawn on a picture with these bounds, which `restore` lays down through the matrix: x is `(m0 x + m1 y + m2) / (m6 x + m7 y + m8)` |
 | 7 | backdrop | `u` how many filters, the filters, a rule, a shape: what was painted so far goes through the filters, inside of the shape. At its edge the filters see it mirrored. It sees through layers that are open, down to the ground |
 | 8 | fill | a rule, a blend, an opacity, a paint, a shape |
 | 9 | stroke | width, miter limit, `u` cap (0 butt, 1 round, 2 square), `u` join (0 miter, 1 round, 2 bevel), the dash's phase, `u` how many dashes, the dashes, a blend, an opacity, a paint, a shape |
 | 10 | shadow | `dx dy sigma`, a colour, `u` 1 to leave out what lies under the shape itself, a rule, a shape |
-| 11 | image | `u` the image, `x y width height` of the part of it in px, `x y width height` of where it goes, `u` quality (0 the nearest px, 1 between px, 2 the same and halved first where it is drawn small), a blend, an opacity, `u` whether a colour follows, the colour: the image is then a stencil for it |
+| 11 | image | `u` the image, `x y width height` of the part of it in px, `x y width height` of where it goes, `u` quality (0 the nearest px, 1 between px, 2 the same and halved first where it is drawn small; with 256 added where its edges aren't smoothed), a blend, an opacity, `u` whether a colour follows, the colour: the image is then a stencil for it |
 | 12 | letters | `u` the font, `f` size, `u` flags (1 every letter is fitted to its advance, 2 a line to draw along the letters follows, 4 each cluster is an emoji: a picture in a square whose lower left corner is at its place and that is as wide as its advance), the width of that line if there is one, a blend, an opacity, a paint, `u` how many clusters, for each `u` bytes, `x y advance`, then the UTF-8 of all, filled up to a word |
 | 13 | glyphs | `u` the font, `f` size, a blend, an opacity, a paint, `u` how many, for each `u` the glyph, `x y` |
 | 14 | glass | a glass, a shape: what was painted so far is seen through it, as by `backdrop` |

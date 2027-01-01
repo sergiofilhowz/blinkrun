@@ -13,10 +13,8 @@ struct Turned {
     matrix: [9]f32,
     bounds: raster::Rect,
     scale: f32,
+    smooth: bool,
 }
-
-// Added to the kind of a paint whose edges aren't smoothed.
-const HARD: u32 = 256
 
 // Paints lists. Fonts and pictures that one of them brought stay for those after it.
 pub struct Easel {
@@ -140,9 +138,10 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
         2 => try h->restore()
         3 => h.painter->transform(r->matrix())
         4 => {
+            let smooth: bool = r->edges()
             let rule: raster::FillRule = r->rule()
             let shape: Shape = try r->shape()
-            h->clip(shape, rule)
+            h->clip(shape, rule, smooth)
         }
         5 => try h->begin_layer(mut r)
         6 => h->begin_turned(mut r)
@@ -235,13 +234,15 @@ fn (h: mut Hand)->restore() !ListError {
         right: i32(picture.width),
         bottom: i32(picture.height),
     }
-    h.painter->draw_projected(picture, whole, through, gfx::Paint.solid(gfx::BLACK))
+    var paint: gfx::Paint = gfx::Paint.solid(gfx::BLACK)
+    paint.smooth = t.smooth
+    h.painter->draw_projected(picture, whole, through, paint)
 }
 
-fn (h: mut Hand)->clip(shape: Shape, rule: raster::FillRule) {
+fn (h: mut Hand)->clip(shape: Shape, rule: raster::FillRule, smooth: bool) {
     match shape {
-        Shape.Round => h.painter->clip_round_rect(shape.shape, true)
-        Shape.Outline => h.painter->clip_path(shape.path, rule, true)
+        Shape.Round => h.painter->clip_round_rect(shape.shape, smooth)
+        Shape.Outline => h.painter->clip_path(shape.path, rule, smooth)
     }
 }
 
@@ -273,6 +274,7 @@ fn (h: mut Hand)->begin_turned(r: mut Reader) {
     for i in 0..<9 {
         matrix[i] = r->number()
     }
+    let smooth: bool = r->word() != 0
     if r.bad {
         return
     }
@@ -287,7 +289,9 @@ fn (h: mut Hand)->begin_turned(r: mut Reader) {
     painter->scale(scale, scale)
     painter->translate(-bounds.left, -bounds.top)
     let below: gfx::Painter = mem::replace(mut h.painter, own painter)
-    h.levels->push(Turned{ below: own below, matrix: matrix, bounds: bounds, scale: scale })
+    h.levels->push(
+        Turned{ below: own below, matrix: matrix, bounds: bounds, scale: scale, smooth: smooth },
+    )
 }
 
 fn (h: mut Hand)->backdrop(r: mut Reader) !ListError {
@@ -299,7 +303,7 @@ fn (h: mut Hand)->backdrop(r: mut Reader) !ListError {
     }
     let bounds: raster::Rect = shape.bounds()
     h.painter->save()
-    h->clip(shape, rule)
+    h->clip(shape, rule, true)
     h.painter->begin_layer(
         bounds,
         gfx::LayerOptions{ filters: own filters, see_below: true, mirror: bounds, rough: true, .. },
@@ -497,6 +501,7 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
     let id: u32 = r->word()
     let from: raster::Rect = r->rect()
     let to: raster::Rect = r->rect()
+    let smooth: bool = r->edges()
     let quality: gfx::Quality = r->quality()
     let blend: gfx::Blend = try r->blend()
     let opacity: f32 = r->share()
@@ -507,6 +512,7 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
     }
     var paint: gfx::Paint = gfx::Paint.solid(gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: opacity })
     paint.blend = blend
+    paint.smooth = smooth
     let sampling = gfx::Sampling{ quality: quality, .. }
     if !stencil {
         h.painter->draw_image(picture, from, to, sampling, paint)
@@ -544,7 +550,9 @@ fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
             ..
         },
     )
-    h.painter->draw_image(picture, from, to, sampling, gfx::Paint.solid(gfx::BLACK))
+    paint = gfx::Paint.solid(gfx::BLACK)
+    paint.smooth = smooth
+    h.painter->draw_image(picture, from, to, sampling, paint)
     h.painter->restore()
 }
 

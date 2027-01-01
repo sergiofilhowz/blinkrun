@@ -120,6 +120,7 @@ test "what is turned out of the plane gets narrower" (sim: testing::World) {
             n(0.0),
             n(0.0),
             n(1.0),
+            1,
         ],
     )
     m->red_box(0.0, 0.0, 20.0, 20.0)

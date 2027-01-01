@@ -82,6 +82,8 @@ public final class CTLine: @unchecked Sendable {
     public private(set) var runs: [CTRun] = []
     /// How wide it is, and where it begins in the text that it was taken from.
     var width: CGFloat = 0, from = 0
+    /// How much of that text it stands for, if it says less than all.
+    var stands: Int?
     init(_ text: NSAttributedString) {
         self.text = text
         var units = Array(text.string.utf16)
@@ -192,7 +194,9 @@ public final class CTRun: @unchecked Sendable {
     fileprivate func part(_ r: CFRange) -> Range<Int> { r.location..<(r.length == 0 ? glyphs.count : r.location + r.length) }
     func draw(_ ctx: CGContext, _ r: Range<Int>) {
         ctx.saveGState()
+        // Without a colour they are black, whatever the context has, unless they say that they want its own.
         if let c = looks[.init(kCTForegroundColorAttributeName as String)] { ctx.setFillColor(c as! CGColor) }
+        else if (looks[.init(kCTForegroundColorFromContextAttributeName as String)] as? NSNumber)?.boolValue != true { ctx.setFillColor(.black) }
         let at = ctx.textPosition
         if font.file != nil { ctx.add(.glyphs(r.map { glyphs[$0] }, r.map { CGPoint(x: places[$0], y: ups[$0]) }, font: font)) }
         else { ctx.concatenate(ctx.textMatrix); ctx.add(.letters(font, font.size, r.map { ListLetter(texts[$0], x: places[$0], y: 0, advance: words[$0] ?? font.advance(ofLetter: texts[$0])) }, line: nil, up: true)) }
@@ -262,4 +266,4 @@ public func CTTypesetterSuggestClusterBreakWithOffset(_ t: CTTypesetter, _ start
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }
 public final class CTParagraphStyle: @unchecked Sendable { public let settings: [CTParagraphStyleSpecifier: Data]; init(_ s: [CTParagraphStyleSpecifier: Data]) { settings = s } }
 public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?, _ n: Int) -> CTParagraphStyle { CTParagraphStyle(Dictionary(UnsafeBufferPointer(start: s, count: n).map { ($0.spec, Data(bytes: $0.value, count: $0.valueSize)) }) { $1 }) }
-nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTParagraphStyleAttributeName = "NSParagraphStyle" as CFString, kCTLigatureAttributeName = "NSLigature" as CFString, kCTForegroundColorAttributeName = "CTForegroundColor" as CFString, kCTWritingDirectionAttributeName = "NSWritingDirection" as CFString, kCTKernAttributeName = "NSKern" as CFString
+nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTParagraphStyleAttributeName = "NSParagraphStyle" as CFString, kCTLigatureAttributeName = "NSLigature" as CFString, kCTForegroundColorAttributeName = "CTForegroundColor" as CFString, kCTForegroundColorFromContextAttributeName = "CTForegroundColorFromContext" as CFString, kCTWritingDirectionAttributeName = "NSWritingDirection" as CFString, kCTKernAttributeName = "NSKern" as CFString

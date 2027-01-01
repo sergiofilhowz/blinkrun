@@ -39,7 +39,7 @@ extension CTParagraphStyle: ParagraphSaying {
 
 extension CTLine {
     /// The pen before each unit of its text, as if all were read from the left, and after the last one.
-    private var pens: [CGFloat] {
+    fileprivate var pens: [CGFloat] {
         var wide = [CGFloat](repeating: 0, count: text.length + 1)
         for r in runs { for (k, i) in r.indices.enumerated() where i < text.length { wide[i] += r.advances[k] } }
         var pen: CGFloat = 0
@@ -59,7 +59,7 @@ extension CTLine {
         return pens[max(0, min(i, text.length))]
     }
 }
-public func CTLineGetStringRange(_ l: CTLine) -> CFRange { CFRange(location: l.from, length: l.text.length) }
+public func CTLineGetStringRange(_ l: CTLine) -> CFRange { CFRange(location: l.from, length: l.stands ?? l.text.length) }
 public func CTLineGetGlyphCount(_ l: CTLine) -> Int { l.runs.reduce(0) { $0 + $1.glyphs.count } }
 public func CTLineGetTrailingWhitespaceWidth(_ l: CTLine) -> Double { Double(l.tail) }
 public func CTLineGetPenOffsetForFlush(_ l: CTLine, _ factor: CGFloat, _ width: Double) -> Double { max(0, (width - Double(l.width - l.tail)) * Double(max(0, min(1, factor)))) }
@@ -95,25 +95,27 @@ public func CTLineGetImageBounds(_ l: CTLine, _ ctx: CGContext?) -> CGRect {
 public func CTLineCreateTruncatedLine(_ l: CTLine, _ width: Double, _ kind: CTLineTruncationType, _ token: CTLine?) -> CTLine? {
     if Double(l.width - l.tail) <= width { return l }
     let token = token ?? CTLine(NSAttributedString(string: "\u{2026}", attributes: l.text.length > 0 ? l.text.attributes(at: kind == .start ? 0 : l.text.length - 1, effectiveRange: nil) : [:]))
-    guard Double(token.width) <= width else { return nil }
-    let n = l.text.length, whole = l.text.string as NSString
-    func made(_ head: Int, _ end: Int) -> CTLine {
-        let s = NSMutableAttributedString(attributedString: l.text.attributedSubstring(from: NSRange(location: 0, length: head)))
-        s.append(token.text)
-        s.append(l.text.attributedSubstring(from: NSRange(location: n - end, length: end)))
-        let out = CTLine(s)
-        out.from = l.from
-        return out
+    let room = CGFloat(width) - token.width
+    guard room >= 0 else { return nil }
+    let n = l.text.length, whole = l.text.string as NSString, u = Array(l.text.string.utf16), pens = l.pens
+    // As much from each end as fits into its share of the room, no letter cut, and no blanks beside what stands for the rest.
+    var head = 0, end = n
+    if kind != .start {
+        let most = kind == .middle ? room / 2 : room
+        while head < n, pens[NSMaxRange(whole.rangeOfComposedCharacterSequence(at: head))] <= most + 1e-6 { head = NSMaxRange(whole.rangeOfComposedCharacterSequence(at: head)) }
+        while head > 0, LineEnds.isBlank(u[head - 1]) { head -= 1 }
     }
-    /// So many units from one end that no letter is cut.
-    func head(_ k: Int) -> Int { k == 0 || k >= n ? k : { let r = whole.rangeOfComposedCharacterSequence(at: k); return r.location == k ? k : r.location }() }
-    func end(_ k: Int) -> Int { k == 0 || k >= n ? k : { let r = whole.rangeOfComposedCharacterSequence(at: n - k); return r.location == n - k ? k : n - NSMaxRange(r) }() }
-    func part(_ k: Int) -> (Int, Int) { switch kind { case .start: (0, end(k)); case .end: (head(k), 0); case .middle: (head((k + 1) / 2), end(k / 2)) } }
-    // The most that there is room for.
-    var low = 0, high = n
-    while low < high { let k = (low + high + 1) / 2, (a, b) = part(k); if Double(made(a, b).width) <= width { low = k } else { high = k - 1 } }
-    let (a, b) = part(low)
-    return made(a, b)
+    if kind != .end {
+        let most = kind == .middle ? room / 2 : room
+        while end > head, pens[n] - pens[whole.rangeOfComposedCharacterSequence(at: end - 1).location] <= most + 1e-6 { end = whole.rangeOfComposedCharacterSequence(at: end - 1).location }
+        while end < n, LineEnds.isBlank(u[end]) { end += 1 }
+    }
+    let s = NSMutableAttributedString(attributedString: l.text.attributedSubstring(from: NSRange(location: 0, length: head)))
+    s.append(token.text)
+    s.append(l.text.attributedSubstring(from: NSRange(location: end, length: n - end)))
+    let out = CTLine(s)
+    (out.from, out.stands) = (l.from, l.stands ?? n)
+    return out
 }
 /// A line as wide as that, if it isn't wider: what is missing goes between its words.
 public func CTLineCreateJustifiedLine(_ l: CTLine, _ factor: CGFloat, _ width: Double) -> CTLine? {
@@ -154,7 +156,8 @@ public final class CTFrame: @unchecked Sendable {
             let whole = line
             if line.width - line.tail > room, look.wrap.rawValue > 2 { line = CTLineCreateTruncatedLine(line, Double(room), look.wrap == .byTruncatingHead ? .start : look.wrap == .byTruncatingTail ? .end : .middle, nil) ?? line }
             var (up, down, lead) = whole.heights
-            (up, down, lead) = (up.rounded(.up), down.rounded(.up), lead)
+            let exact = up + down + lead
+            (up, down) = (up.rounded(), down.rounded())
             var high = up + down + lead
             if look.multiple > 0 { up += high * (look.multiple - 1); high *= look.multiple }
             if look.least > high { up += look.least - high; high = look.least }
@@ -171,9 +174,9 @@ public final class CTFrame: @unchecked Sendable {
             at += count
             fresh = LineEnds.ends(units[at - 1])
             if fresh { y += look.after }
-            if at == end { y -= look.spacing + (fresh ? look.after : 0) }
+            if at == end { y -= look.spacing + (fresh ? look.after : 0); if look.multiple == 0, look.least == 0, look.most == 0 { y += exact - high } }
         }
-        (self.path, asked, self.lines, self.origins, seen, used) = (path, CFRange(location: from, length: end - from), lines, origins, at - from, CGSize(width: wide, height: y))
+        (self.path, asked, self.lines, self.origins, seen, used) = (path, CFRange(location: from, length: end - from), lines, origins, at - from, CGSize(width: wide, height: y.rounded(.up)))
     }
 }
 public func CTFramesetterCreateWithAttributedString(_ s: NSAttributedString) -> CTFramesetter { CTFramesetter(s) }

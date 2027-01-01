@@ -161,6 +161,18 @@ fn (r: mut Reader)->bytes(length: usize) List<u8> {
     return out
 }
 
+// Added to a word that says how something is laid down, where its edges aren't smoothed.
+const HARD: u32 = 256
+
+// Whether the edges are smoothed, as the next word says, which is then without it.
+fn (r: mut Reader)->edges() bool {
+    if r.at >= r.end || (r.words[r.at] & HARD) == 0 {
+        return true
+    }
+    r.words[r.at] &= ~HARD
+    return false
+}
+
 fn (r: mut Reader)->rule() raster::FillRule {
     let kind: u32 = r->word()
     if kind == 1 {

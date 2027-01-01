@@ -253,8 +253,8 @@ private final class Emission {
         case .circle, .sphere:
             turn = a * .pi
             if emitterMode == .points { (p, turn) = (Spot(x: 0, y: 0, z: 0), 0); break }
-            var r = w
-            if emitterShape == .sphere { let up = b; (r, p.z) = (w * (1 - up * up).squareRoot(), w * up) }
+            var r = w / 2
+            if emitterShape == .sphere { let up = b; (r, p.z) = (r * (1 - up * up).squareRoot(), r * up) }
             if emitterMode == .volume || emitterMode == .surface && emitterShape == .circle { let k = ((d + 1) / 2).squareRoot(); (r, p.z) = (r * k, p.z * k) }
             (p.x, p.y) = (cos(turn) * r, sin(turn) * r)
         default: break
@@ -264,7 +264,7 @@ private final class Emission {
     private func make(_ row: Emission, _ born: Double, _ i: Int, top: Bool, _ from: Spot?) -> Particle {
         let c = row.cell
         var chance = Chance(row.seed, i)
-        func some(_ v: CGFloat, _ range: CGFloat) -> CGFloat { range == 0 ? v : v + range * chance.next() }
+        func some(_ v: CGFloat, _ range: CGFloat) -> CGFloat { range == 0 ? v : v + range / 2 * chance.next() }
         let (spot, turn) = from.map { ($0, 0) } ?? origin(&chance)
         let life = Double(some(CGFloat(c.lifetime), CGFloat(c.lifetimeRange))) * (top ? Double(lifetime) : 1)
         let speed = some(c.velocity, c.velocityRange) * (top ? CGFloat(velocity) : 1), across = some(c.emissionLongitude, c.emissionRange) + turn, up = c.emissionLatitude
@@ -290,15 +290,15 @@ private final class Emission {
             let s = CGSize(width: part.width / c.contentsScale, height: part.height / c.contentsScale), r = CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height)
             for p in order {
                 let age = row.now - p.born, a = CGFloat(age)
-                guard age >= 0, age < p.life else { continue }
+                guard age > 0, age < p.life else { continue }
                 func shade(_ i: Int, _ by: Float) -> CGFloat { max(0, min(1, p.ink[i] + CGFloat(by) * a)) }
                 let at = p.place(age, c), k = p.size + c.scaleSpeed * a, alpha = shade(3, c.alphaSpeed)
                 guard k > 0, alpha > 0 else { continue }
                 list.save()
                 list.transform(CGAffineTransform(translationX: at.x, y: at.y).rotated(by: p.spin * a).scaledBy(x: k, y: k))
-                if done { list.image(image, from: part, to: r, blend: blend, opacity: alpha) } else {
+                if done { list.image(image, from: part, to: r, blend: blend, opacity: alpha, smooth: false) } else {
                     list.layer(opacity: alpha, blend: blend, bounds: r.insetBy(dx: -1, dy: -1), filters: [CAEmitterCell.times(shade(0, c.redSpeed), shade(1, c.greenSpeed), shade(2, c.blueSpeed))])
-                    list.image(image, from: part, to: r)
+                    list.image(image, from: part, to: r, smooth: false)
                     list.restore()
                 }
                 list.restore()
