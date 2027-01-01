@@ -32,7 +32,8 @@ import CoreGraphics
         public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
         public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
     }
-    @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
+    /// The seventh has no name: what the keyboard goes by, and a hand that lets go.
+    @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear, _keys = 7 }
 
     public let layer: CALayer
     open class var layerClass: AnyClass { CALayer.self }
@@ -498,6 +499,7 @@ import CoreGraphics
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection, first = was == nil
         lastTraits = now
+        if !first, was !== now { Stamps.turned(self) }
         // One that was made before it was anywhere has the colours of nowhere.
         if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
         // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been like the screen.

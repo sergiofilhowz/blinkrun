@@ -8,6 +8,8 @@ extension Frame {
     nonisolated(unsafe) public static var stands: CFTimeInterval?
     /// Whether something was on its way in the last picture, so that the next one will be another.
     nonisolated(unsafe) public static var moves = false
+    /// Whether what goes round for ever stands still: a test that waits until nothing moves doesn't wait for that, as Apple's doesn't.
+    nonisolated(unsafe) public static var spinsNot = false
     public static var time: CFTimeInterval { stands ?? CACurrentMediaTime() }
 }
 
@@ -22,7 +24,7 @@ extension Frame {
     return along((lo + hi) / 2, y1, y2)
 }
 extension CAMediaTimingFunction {
-    func value(at x: Double) -> Double { bow(Double(points.0), Double(points.1), Double(points.2), Double(points.3), at: x) }
+    @_spi(Modules) public func value(at x: Double) -> Double { bow(Double(points.0), Double(points.1), Double(points.2), Double(points.3), at: x) }
     public func getControlPoint(at i: Int, values: UnsafeMutablePointer<Float>) { (values[0], values[1]) = i <= 0 ? (0, 0) : i == 1 ? (points.0, points.1) : i == 2 ? (points.2, points.3) : (1, 1) }
 }
 
