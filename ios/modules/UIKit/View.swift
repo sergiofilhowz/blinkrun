@@ -498,6 +498,7 @@ import CoreGraphics
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection, first = was == nil
         lastTraits = now
+        if !first, was !== now { Stamps.turned(self) }
         // One that was made before it was anywhere has the colours of nowhere.
         if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
         // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been like the screen.

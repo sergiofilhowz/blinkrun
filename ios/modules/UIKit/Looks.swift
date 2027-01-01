@@ -278,8 +278,8 @@ import CoreGraphics
     public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {
         let k = min(r.width, r.height), large = k > 28, out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
         // Round once a second, from one of the eight to the next.
-        let step = Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
-        Frame.moves = true
+        let step = Frame.spinsNot ? 0 : Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
+        if !Frame.spinsNot { Frame.moves = true }
         for i in 0..<8 {
             let a = CGFloat(i + step) * .pi / 4 - .pi / 2, p = CGMutablePath()
             p.move(to: CGPoint(x: r.midX + cos(a) * (out - long + wide / 2), y: r.midY + sin(a) * (out - long + wide / 2)))

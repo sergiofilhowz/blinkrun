@@ -220,6 +220,28 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool) u
     return w->objc_other(class, name)
 }
 
+// The variables of a class that an app's own files, not those that come with blinkrun, say that
+// Objective-C may write. What only comes of another name for it isn't among them.
+pub fn (w: mut Program)->objc_written(class: u32) List<String> {
+    var out = List<String>.new()
+    w->open(class)
+    for i in 1..<w.decls.len() {
+        let d: Decl = w.decl(u32(i))
+        let set: bool = (d.flags & D_SETTABLE) != 0 && (d.flags & D_LET) == 0
+        if d.kind != Dk.Var || !set || (d.flags & (D_STATIC | D_LOCAL | D_OVERRIDE)) != 0 {
+            continue
+        }
+        let holder: u32 = w.holder(u32(i))
+        if holder == 0 || w.modules[usize(w.module_of(u32(i)))].library {
+            continue
+        }
+        if w.subject(holder) == class && w->is_objc(u32(i)) {
+            out->push(w.name_of(d.name).clone())
+        }
+    }
+    return out
+}
+
 // A class by the name that Objective-C has for it: `Module.Outer.Inner`, or what its `@objc(…)`
 // says. Those that come with blinkrun go by their own name alone, too.
 pub fn (w: mut Program)->class_by_name(name: String) u32 {

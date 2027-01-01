@@ -184,6 +184,10 @@ fn (r: mut Runner)->tell_function(name: String, which: u64, before: u64) {
             r->tell_made(which, before, [raw::get64(asked(0)), 0], text)
             return
         }
+        "rt.written_name" => {
+            r->tell_made(which, before, [raw::get64(asked(1)), 0], null)
+            return
+        }
         "rt.class_named" => {
             r->tell_made(which, before, [0, 0], text_of(asked(0), asked(1)))
             return
@@ -348,6 +352,7 @@ fn (r: mut Runner)->learn_answer(name: String, about: u64) {
         "meta_cast" => r->meta_cast(a, b)
         "rt.message" => r->message_of(a, text_of_lesson(about + 16), b)
         "rt.class_named" => r->class_named(text_of_lesson(about + 16))
+        "rt.written_name" => r->written_name(a, 0)
         "rt.message_holder" => r->message_holder(a, text_of_lesson(about + 16))
         "rt.opener" => {
             let text: String = text_of_lesson(about + 16)

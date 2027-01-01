@@ -435,6 +435,28 @@ fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
     return 0
 }
 
+// The name of one of the variables that the files of an app let Objective-C write, of the class
+// that is known so and of those above it, or "".
+fn (r: mut Runner)->written_name(info: u64, index: u64) String {
+    let names: ?List<String> = r.written.get(info)
+    if names != null {
+        if index < u64(names.len()) {
+            return names[usize(index)].clone()
+        }
+        return ""
+    }
+    var all = List<String>.new()
+    var at: u32 = r.m.info_types.get(info) ?? 0
+    for at != 0 {
+        for name in r.m.w->objc_written(r.m.decl_of(at)) {
+            all->push(name.clone())
+        }
+        at = r.m->plain_above(at)
+    }
+    r.written->put(info, own all)
+    return r->written_name(info, index)
+}
+
 // The class that has the method of this name, of the object's own and those above it: 0 for none.
 fn (r: mut Runner)->message_holder(info: u64, name: String) u64 {
     var at: u32 = r.m.info_types.get(info) ?? 0

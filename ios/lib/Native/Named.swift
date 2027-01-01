@@ -22,6 +22,13 @@ public func _messageHolder(_ object: AnyObject, _ name: String) -> Any.Type? {
     return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self)
 }
 
+@_native("rt.written_name") func _writtenName(_ object: AnyObject, _ i: Int) -> String
+/// The variables that the files of an app, its extensions of our classes too, let Objective-C write in an object of this kind
+public func _written(_ object: AnyObject) -> [String] {
+    var all: [String] = []
+    while true { let n = _writtenName(object, all.count); if n.isEmpty { return all }; all.append(n) }
+}
+
 @_native("rt.class_named") func _class(_ name: String) -> Int
 /// The class that goes by this name: `Module.Class`, or what its `@objc(…)` says; of those that come with blinkrun, its own alone
 public func _classNamed(_ name: String) -> AnyClass? {

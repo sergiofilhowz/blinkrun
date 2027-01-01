@@ -8,6 +8,8 @@ extension Frame {
     nonisolated(unsafe) public static var stands: CFTimeInterval?
     /// Whether something was on its way in the last picture, so that the next one will be another.
     nonisolated(unsafe) public static var moves = false
+    /// Whether what goes round for ever stands still: a test that waits until nothing moves doesn't wait for that, as Apple's doesn't.
+    nonisolated(unsafe) public static var spinsNot = false
     public static var time: CFTimeInterval { stands ?? CACurrentMediaTime() }
 }
 

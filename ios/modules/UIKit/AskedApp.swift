@@ -48,6 +48,8 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
     /// A picture of the screen is asked of it as if it were to be seen: that is when things are laid out, and go on.
     private static func turn() {
         Frame.moves = false
+        Frame.spinsNot = true
+        defer { Frame.spinsNot = false }
         let list = UIScreen.main.list(scale: 1), now = CACurrentMediaTime(), same = shown.map { list.isSame(as: $0) } ?? false
         shown = list
         guard let w = waits else { return }
