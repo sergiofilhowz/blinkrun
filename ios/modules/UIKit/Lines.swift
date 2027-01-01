@@ -105,8 +105,8 @@ import CoreGraphics
                 (below, lead, under) = (h - size, 0, 0)
             }
             if fresh, from > 0 { top += way.before }
-            // What a paragraph says is between its lines takes the place of what the font does.
-            let gap = (way.spacing > 0 ? max(lead, way.spacing) : lead) + (last ? way.after : 0)
+            // What a paragraph says is between its lines takes the place of what the system's font does, and comes to what another one does.
+            let gap = (way.spacing > 0 ? max(lead, under + way.spacing) : lead) + (last ? way.after : 0)
             lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, full: max(width, min(more, room)), under: under, space: row.first, hyphen: hyphen, ending: ending))
             lying.append((way.alignment, (row.first?.from ?? 0) + indent + room - 0.001, last))
             widest = max(widest, lines.last!.x + width)

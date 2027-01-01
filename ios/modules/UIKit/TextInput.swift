@@ -673,8 +673,8 @@ extension UITextFieldDelegate {
     open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let shown = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, w = lines(shown.isEmpty ? " " : shown.replacingOccurrences(of: "\n", with: " ")).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        // A font of a style brings its own room between lines, another one gets a little.
-        let high = font?.lineHeight ?? 0, more = font?.leading ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
+        // A font of a style brings its own room between lines, another one gets a little, also one by name that wants room.
+        let high = font?.lineHeight ?? 0, more = font.map { $0.isSystem ? $0.leading : 0 } ?? 0, up = { (v: CGFloat) in (v * px - 0.001).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
         return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, tall + 8)) : CGSize(width: w.rounded(.up), height: tall)
     }
     open override var intrinsicContentSize: CGSize { sizeThatFits(.zero) }
