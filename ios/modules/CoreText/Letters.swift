@@ -3,8 +3,8 @@ import Foundation
 // Written by tools/letters.py: how wide the letters of an iPhone's own fonts are, as its simulator says.
 
 enum Letters {
-    /// What the letters of a table are.
-    static let ranges: [Range<UInt32>] = [0x20..<0x180, 0x370..<0x400, 0x400..<0x460, 0x2010..<0x2050, 0x2070..<0x2095, 0x20A0..<0x20C0, 0x2100..<0x2150, 0x2190..<0x2200, 0x2200..<0x2300, 0x2460..<0x2500, 0x2500..<0x2600], latin: [Range<UInt32>] = [0x20..<0x180, 0x2010..<0x2050]
+    /// What the letters of a table are: from where to where, one after the other.
+    static let ranges: [UInt32] = [0x20, 0x180, 0x370, 0x400, 0x400, 0x460, 0x2010, 0x2050, 0x2070, 0x2095, 0x20A0, 0x20C0, 0x2100, 0x2150, 0x2190, 0x2200, 0x2200, 0x2300, 0x2460, 0x2500, 0x2500, 0x2600], latin: [UInt32] = [0x20, 0x180, 0x2010, 0x2050]
     /// In 16384ths of the size, 0 where the font has no such letter: ultra light, regular and black for small letters, then for large ones.
     static let system = numbers("""
         Hw5nEHIXiCWIJWs0Sy39D+wT7BNfHYgl/Q9fHf0Prg/wJT8YrCM/JAMn5iSQJUsi+iWQJf0P/Q+IJYgliCVbHEI48Cf0JS0rXytVImIhBCzeKq8Lgx/6JG8gpzNyKwQuWCQELoAlKSVDJTEr8CfiOY8nLCY0JuwTrg/sE4gldSNgHjohKyUa\

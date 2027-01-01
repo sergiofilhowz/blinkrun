@@ -24,6 +24,7 @@
     private var last: (CGRect, CGRect, CGFloat?)?
     /// The buttons that the app wants over the keys.
     private var keysRow: KeysRow?
+    private var overKeys_: (at: Int, all: [Notes.Item])?
     var overKeys: UIView? { keysRow }
     /// What else its views see: a sheet can be dismissed.
     var more: (inout EnvironmentValues) -> Void = { _ in }
@@ -50,13 +51,16 @@
     }
     /// Something is about to change in another way than what waits: that goes first.
     func part() { if !busy, let last = late.last, !Moving.alike(last.how, Moving.now) { pass() } }
-    func unplaced() { unplaced_ = true; if !busy { view.setNeedsLayout() } }
+    /// Counts what was changed in the tree: who went through all of it needn't again while nothing was.
+    private(set) var changes = 0
+    func unplaced() { changes += 1; unplaced_ = true; if !busy { view.setNeedsLayout() } }
     func watch(_ n: Node) { if !n.watched { n.watched = true; watching.append(WeakNode(node: n)) } }
     func count() { puts += 1 }
 
     /// Asks again those that something changed for, from the top down: all that changed in one way.
     @discardableResult func renew() -> Bool {
         guard !late.isEmpty else { return false }
+        changes += 1
         (motion, isStill, overrides) = (late[0].how?.animation, late[0].how?.isStill == true, [:])
         turn += 1
         var turns = 0, all: [Node] = []
@@ -216,7 +220,8 @@
     /// Who has the focus in this tree has the buttons over the keys that the views on the screen want there; and it is brought into sight.
     private func overKeysLook() {
         guard let w = view.window, w !== Keyboard.window, let first = w.holder, let here = first as? UIView, here.isDescendant(of: view) else { keysRow = nil; return }
-        let items = Notes(keysOf: root).items, had = keysRow
+        if overKeys_?.at != changes { overKeys_ = (changes, Notes(keysOf: root).items) }
+        let items = overKeys_!.all, had = keysRow
         if items.isEmpty { keysRow = nil } else { let r = keysRow ?? KeysRow(self); r.fill(items, root); keysRow = r }
         if had !== keysRow { first.reloadInputViews() }
         guard lastTop != keysTop || lastFocus !== first else { return }

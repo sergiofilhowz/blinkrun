@@ -127,9 +127,11 @@ extension CATransform3D {
         slant[1] = dot(r[0], r[2]); r[2] = less(r[2], r[0], slant[1])
         slant[2] = dot(r[1], r[2]); r[2] = less(r[2], r[1], slant[2])
         s[2] = size(r[2]); if s[2] > 0 { r[2] = r[2].map { $0 / s[2] }; slant[1] /= s[2]; slant[2] /= s[2] }
-        let cross = [r[1][1] * r[2][2] - r[1][2] * r[2][1], r[1][2] * r[2][0] - r[1][0] * r[2][2], r[1][0] * r[2][1] - r[1][1] * r[2][0]]
+        func across(_ a: Int, _ b: Int) -> Double { let one = r[1][a] * r[2][b], two = r[1][b] * r[2][a]; return one - two }
+        let cross: [Double] = [across(1, 2), across(2, 0), across(0, 1)]
         if dot(r[0], cross) < 0 { for i in 0..<3 { s[i] = -s[i]; r[i] = r[i].map { -$0 } } }
-        let q = [0.5 * max(1 + r[0][0] - r[1][1] - r[2][2], 0).squareRoot(), 0.5 * max(1 - r[0][0] + r[1][1] - r[2][2], 0).squareRoot(), 0.5 * max(1 - r[0][0] - r[1][1] + r[2][2], 0).squareRoot(), 0.5 * max(1 + r[0][0] + r[1][1] + r[2][2], 0).squareRoot()]
+        func part(_ x: Double, _ y: Double, _ z: Double) -> Double { let all = 1 + x * r[0][0] + y * r[1][1] + z * r[2][2]; return 0.5 * max(all, 0).squareRoot() }
+        let q: [Double] = [part(1, -1, -1), part(-1, 1, -1), part(-1, -1, 1), part(1, 1, 1)]
         let qx = r[2][1] > r[1][2] ? -q[0] : q[0], qy = r[0][2] > r[2][0] ? -q[1] : q[1], qz = r[1][0] > r[0][1] ? -q[2] : q[2]
         var all: [Double] = [Double(m41), Double(m42), Double(m43)]
         all += s
@@ -140,14 +142,20 @@ extension CATransform3D {
     }
     init(taken n: [Double]) {
         let (x, y, z, w) = (n[9], n[10], n[11], n[12])
-        let r = [[1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)]]
-        func row(_ k: [Double]) -> [Double] { (0..<3).map { c in k[0] * r[0][c] + k[1] * r[1][c] + k[2] * r[2][c] } }
+        func two(_ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double { 2 * (a * b + c * d) }
+        let r: [[Double]] = [[1 - two(y, y, z, z), two(x, y, z, w), two(x, z, -y, w)], [two(x, y, -z, w), 1 - two(x, x, z, z), two(y, z, x, w)], [two(x, z, y, w), two(y, z, -x, w), 1 - two(x, x, y, y)]]
+        func row(_ k: [Double]) -> [Double] {
+            var all: [Double] = [0, 0, 0]
+            for i in 0..<3 { for c in 0..<3 { all[c] += k[i] * r[i][c] } }
+            return all
+        }
         let a = row([n[3], 0, 0]), b = row([n[6] * n[4], n[4], 0]), c = row([n[7] * n[5], n[8] * n[5], n[5]])
-        self.init([a[0], a[1], a[2], n[13], b[0], b[1], b[2], n[14], c[0], c[1], c[2], n[15], n[0], n[1], n[2], n[16]].map { CGFloat($0) })
+        let all: [Double] = [a[0], a[1], a[2], n[13], b[0], b[1], b[2], n[14], c[0], c[1], c[2], n[15], n[0], n[1], n[2], n[16]]
+        self.init(all.map { CGFloat($0) })
     }
     /// The turns around x, y and z, in this order.
     private var turns: [Double] {
-        let r = CATransform3D(taken: [0, 0, 0, 1, 1, 1, 0, 0, 0] + taken[9..<13] + [0, 0, 0, 1])
+        let r = CATransform3D(taken: ([0, 0, 0, 1, 1, 1, 0, 0, 0] as [Double]) + Array(taken[9..<13]) + ([0, 0, 0, 1] as [Double]))
         return [atan2(Double(r.m23), Double(r.m33)), asin(max(-1, min(1, Double(-r.m13)))), atan2(Double(r.m12), Double(r.m11))]
     }
     func part(_ name: Substring) -> Any? {

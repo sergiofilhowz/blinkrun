@@ -159,12 +159,24 @@ private func told(_ file: Data, _ notes: [UInt8]?, _ isPNG: Bool) -> Data {
     let b = [UInt8](file)
     if isPNG {
         // After the first chunk, which has the size.
-        let chunk = Array("eXIf".utf8) + notes
+        var chunk = Array("eXIf".utf8)
+        chunk += notes
         var sum: UInt32 = 0xFFFF_FFFF
         for one in chunk { sum ^= UInt32(one); for _ in 0..<8 { sum = sum & 1 == 1 ? sum >> 1 ^ 0xEDB8_8320 : sum >> 1 } }
-        return Data(b[0..<33] + four(UInt32(notes.count)) + chunk + four(~sum) + b[33...])
+        var all = Array(b[0..<33])
+        all += four(UInt32(notes.count))
+        all += chunk
+        all += four(~sum)
+        all += b[33...]
+        return Data(all)
     }
     // Before all else but for what says that it is a JPEG.
-    let at = b.count > 6 && b[2] == 0xFF && b[3] == 0xE0 ? 4 + (Int(b[4]) << 8 | Int(b[5])) : 2, part = Array("Exif".utf8) + [0, 0] + notes
-    return Data(b[0..<at] + [0xFF, 0xE1, UInt8((part.count + 2) >> 8), UInt8((part.count + 2) & 255)] + part + b[at...])
+    let at = b.count > 6 && b[2] == 0xFF && b[3] == 0xE0 ? 4 + (Int(b[4]) << 8 | Int(b[5])) : 2, size = notes.count + 8
+    var all = Array(b[0..<at])
+    all += [0xFF, 0xE1, UInt8(size >> 8), UInt8(size & 255)] as [UInt8]
+    all += Array("Exif".utf8)
+    all += [0, 0] as [UInt8]
+    all += notes
+    all += b[at...]
+    return Data(all)
 }
