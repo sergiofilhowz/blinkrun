@@ -935,3 +935,10 @@ int scandir(const char *path, struct dirent ***to, int (*wanted)(const struct di
     *to = list;
     return n;
 }
+
+// ---- what mach's headers have as variables: they are here, since `apple.c` is read only for its functions ----
+
+#include <mach/mach_init.h>
+mach_port_t mach_task_self_ = 0x103, bootstrap_port = 0x707;
+vm_size_t vm_page_size = 16384, vm_page_mask = 16383, vm_kernel_page_size = 16384, vm_kernel_page_mask = 16383;
+int vm_page_shift = 14, vm_kernel_page_shift = 14;

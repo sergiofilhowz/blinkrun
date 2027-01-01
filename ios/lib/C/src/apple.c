@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libkern/OSAtomic.h>
+#include <limits.h>
 #include <libkern/OSCacheControl.h>
 #include <mach/clock.h>
 #include <mach/mach.h>
@@ -61,6 +62,16 @@ static const char kernel_errors[] =
     "thread not waiting\0operation timed out\0code signing error\0policy is static\0insufficient input buffer size\0denied by security policy\0"
     "missing kernel collection\0invalid kernel collection\0result not found\0access to unmapped guard-object slot attempted\0";
 
+static const char send_errors[] =
+    "no error\0send in progress\0invalid data\0invalid destination port\0timed out\0invalid voucher\0unused error\0interrupted\0msg too small\0"
+    "invalid reply port\0invalid port right\0invalid notify port\0invalid memory\0no msg buffer\0msg too large\0invalid msg-type\0"
+    "invalid msg-header\0invalid msg-trailer\0invalid context for reply\0unused error\0unused error\0out-of-line buffer too large\0"
+    "destination does not accept OOL ports\0";
+static const char receive_errors[] =
+    "no error\0receive in progress\0invalid name\0timed out\0msg too large\0interrupted\0port changed\0invalid notify port\0invalid data\0"
+    "port died\0port in set\0header error\0body error\0invalid scatter list entry\0overwrite region too small\0invalid msg-trailer\0"
+    "DIPC transport error\0";
+
 char *mach_error_type(mach_error_t e) {
     if (!(e & ~0x3fff)) return "(os/kern)";
     if ((e & ~0x3fff) == 0x10000000) return "(ipc/send)";
@@ -68,13 +79,17 @@ char *mach_error_type(mach_error_t e) {
     return "(?/?)";
 }
 char *mach_error_string(mach_error_t e) {
-    static char text[80];
-    if (e & ~0x3fff) __not_ready("mach_error_string", e);
-    const char *at = kernel_errors;
-    for (mach_error_t i = 0; i < e && *at; i++) at += strlen(at) + 1;
+    // Each stays what it was.
+    static char *said[3][64];
+    char *type = mach_error_type(e);
+    if (type[1] == '?') return 0;
+    int kind = type[1] == 'o' ? 0 : type[5] == 's' ? 1 : 2;
+    const char *at = kind == 0 ? kernel_errors : kind == 1 ? send_errors : receive_errors;
+    for (int i = e & 0x3fff; i && *at; i--) at += strlen(at) + 1;
     if (!*at) return "unknown error code";
-    snprintf(text, sizeof text, "(os/kern) %s", at);
-    return text;
+    char **to = &said[kind][e & 0x3fff];
+    if (!*to) asprintf(to, "%s %s", type, at);
+    return *to;
 }
 void mach_error(const char *what, mach_error_t e) { fprintf(stderr, "%s %s\n", what, mach_error_string(e)); }
 
@@ -178,7 +193,7 @@ kern_return_t task_info(task_name_t task, task_flavor_t what, task_info_t to, ma
             if (vm_info_versions[i] <= *count) words = vm_info_versions[i];
         if (!words) return KERN_INVALID_ARGUMENT;
         info.vm.virtual_size = all;
-        info.vm.page_size = 4096;
+        info.vm.page_size = PAGE;
         info.vm.resident_size = here;
         info.vm.resident_size_peak = most;
         info.vm.internal = info.vm.phys_footprint = own;
@@ -292,10 +307,36 @@ bool malloc_zone_check(malloc_zone_t *z) { return 1; }
 
 // ---- the program ----
 
+#ifdef __IN_SWIFT
+// As it is now: what one changes in it is seen by who asks here only.
+char ***_NSGetEnviron(void) {
+    static char **now;
+    if (now) {
+        for (char **at = now; *at; at++) free(*at);
+        free(now);
+    }
+    now = __all_given(1, 0);
+    return &now;
+}
+static void begin_arguments(void) {
+    if (!__arguments) __arguments = __all_given(0, &__argument_count);
+}
+#else
 char ***_NSGetEnviron(void) { return &environ; }
-char ***_NSGetArgv(void) { return &__arguments; }
-int *_NSGetArgc(void) { return &__argument_count; }
-char **_NSGetProgname(void) { return (char **)&__progname; }
+static void begin_arguments(void) {}
+#endif
+char ***_NSGetArgv(void) {
+    begin_arguments();
+    return &__arguments;
+}
+int *_NSGetArgc(void) {
+    begin_arguments();
+    return &__argument_count;
+}
+char **_NSGetProgname(void) {
+    getprogname();
+    return (char **)&__progname;
+}
 
 // ---- a lock of four bytes ----
 
@@ -399,35 +440,256 @@ int os_sync_wake_by_address_all(void *at, size_t size, os_sync_wake_by_address_f
 
 // ---- mach's semaphores ----
 
-// Their numbers are ports', which end in 3; one that is over leaves its place to another.
+// Their numbers are ports', which end in 3. One that is over leaves its number to another.
 struct semaphore {
+    struct semaphore *next;
+    semaphore_t name;
     int count, used;
     struct waiting *line;
 };
 static struct semaphore *semaphores;
-static unsigned semaphore_room;
-#define SEMAPHORE(i) (((i) + 16) << 8 | 3)
+enum { ENDED = 2, NO_SUCH_RIGHT = 0x1000000a };
 
-static struct semaphore *semaphore_of(semaphore_t s) {
-    unsigned i = (s >> 8) - 16;
-    return (s & 0xff) == 3 && i < semaphore_room && semaphores[i].used ? &semaphores[i] : 0;
+static struct semaphore *semaphore_of(semaphore_t name) {
+    for (struct semaphore *s = semaphores; s; s = s->next)
+        if (s->name == name) return s->used ? s : 0;
+    return 0;
 }
 kern_return_t semaphore_create(task_t task, semaphore_t *to, int policy, int value) {
-    if (value < 0 || policy < 0 || policy > SYNC_POLICY_PREPOST) return KERN_INVALID_ARGUMENT;
-    unsigned i = 0;
-    while (i < semaphore_room && semaphores[i].used) i++;
-    if (i == semaphore_room) {
-        unsigned room = i ? i * 2 : 8;
-        // Who waits has where the line begins: the list stays where it is while somebody does.
-        for (unsigned k = 0; k < i; k++)
-            if (semaphores[k].line) __not_ready("more semaphores while one is waited for", i);
-        struct semaphore *more = realloc(semaphores, room * sizeof *more);
-        if (!more) return KERN_RESOURCE_SHORTAGE;
-        memset(more + i, 0, (room - i) * sizeof *more);
-        semaphores = more;
-        semaphore_room = room;
+    if (value < 0 || policy < 0 || policy > SYNC_POLICY_LIFO) return KERN_INVALID_ARGUMENT;
+    struct semaphore *s = semaphores;
+    while (s && s->used) s = s->next;
+    if (!s) {
+        s = malloc(sizeof *s);
+        if (!s) return KERN_RESOURCE_SHORTAGE;
+        s->name = semaphores ? semaphores->name + 0x100 : 0x1003;
+        s->next = semaphores;
+        semaphores = s;
     }
-    semaphores[i] = (struct semaphore){value, 1, 0};
-    *to = SEMAPHORE(i);
+    s->count = value;
+    s->used = 1;
+    s->line = 0;
+    *to = s->name;
     return KERN_SUCCESS;
+}
+kern_return_t semaphore_destroy(task_t task, semaphore_t name) {
+    struct semaphore *s = semaphore_of(name);
+    if (!s) return NO_SUCH_RIGHT;
+    while (s->line) {
+        struct waiting *w = s->line;
+        tell(&s->line, 0);
+        w->told = ENDED;
+    }
+    s->used = 0;
+    return KERN_SUCCESS;
+}
+static kern_return_t signal_one(semaphore_t name, int all) {
+    struct semaphore *s = semaphore_of(name);
+    if (!s) return KERN_INVALID_NAME;
+    if (s->line) tell(&s->line, all);
+    else if (!all) s->count++;
+    return KERN_SUCCESS;
+}
+kern_return_t semaphore_signal(semaphore_t name) { return signal_one(name, 0); }
+kern_return_t semaphore_signal_all(semaphore_t name) { return signal_one(name, 1); }
+static kern_return_t wait_for(semaphore_t name, unsigned long until) {
+    struct semaphore *s = semaphore_of(name);
+    if (!s) return KERN_INVALID_NAME;
+    if (s->count > 0) {
+        s->count--;
+        return KERN_SUCCESS;
+    }
+    struct waiting me;
+    wait_begin(&me, &s->line);
+    if (!wait_end(&me, &s->line, until)) return KERN_OPERATION_TIMED_OUT;
+    return me.told == ENDED ? KERN_TERMINATED : KERN_SUCCESS;
+}
+static unsigned long in(mach_timespec_t t) { return mach_absolute_time() + t.tv_sec * 1000000000UL + t.tv_nsec; }
+kern_return_t semaphore_wait(semaphore_t name) { return wait_for(name, 0); }
+kern_return_t semaphore_timedwait(semaphore_t name, mach_timespec_t t) { return wait_for(name, in(t)); }
+kern_return_t semaphore_wait_signal(semaphore_t name, semaphore_t other) {
+    kern_return_t r = semaphore_signal(other);
+    return r ? r : semaphore_wait(name);
+}
+kern_return_t semaphore_timedwait_signal(semaphore_t name, semaphore_t other, mach_timespec_t t) {
+    kern_return_t r = semaphore_signal(other);
+    return r ? r : semaphore_timedwait(name, t);
+}
+
+// ---- lists that need no lock: nobody else runs meanwhile ----
+
+#define NEXT(at, offset) (*(void **)((char *)(at) + (offset)))
+void OSAtomicEnqueue(OSQueueHead *list, void *one, size_t offset) {
+    NEXT(one, offset) = list->opaque1;
+    list->opaque1 = one;
+}
+void *OSAtomicDequeue(OSQueueHead *list, size_t offset) {
+    void *one = list->opaque1;
+    if (one) list->opaque1 = NEXT(one, offset);
+    return one;
+}
+void OSAtomicFifoEnqueue(OSFifoQueueHead *list, void *one, size_t offset) {
+    NEXT(one, offset) = 0;
+    if (list->opaque2) NEXT(list->opaque2, offset) = one;
+    else list->opaque1 = one;
+    list->opaque2 = one;
+}
+void *OSAtomicFifoDequeue(OSFifoQueueHead *list, size_t offset) {
+    void *one = list->opaque1;
+    if (!one) return 0;
+    list->opaque1 = NEXT(one, offset);
+    if (!list->opaque1) list->opaque2 = 0;
+    return one;
+}
+
+// ---- questions to the system ----
+
+// What an iPhone has, as `Darwin/Apple.swift` says it, with the numbers that a Mac has for the names. A size of 0 is a text,
+// and -1 a name to which there is no answer.
+static const struct question {
+    const char *name;
+    short a, b, size;
+    long value;
+    const char *text;
+} questions[] = {
+    {"kern.ostype", CTL_KERN, KERN_OSTYPE, 0, 0, "Darwin"},
+    {"kern.osrelease", CTL_KERN, KERN_OSRELEASE, 0, 0, "27.2.0"},
+    {"kern.osrevision", CTL_KERN, KERN_OSREV, 4, 199506},
+    {"kern.version", CTL_KERN, KERN_VERSION, 0, 0, "Darwin Kernel Version 27.2.0"},
+    {"kern.argmax", CTL_KERN, KERN_ARGMAX, 4, 1048576},
+    {"kern.hostname", CTL_KERN, KERN_HOSTNAME, 0, 0, "iPhone"},
+    {"kern.posix1version", CTL_KERN, KERN_POSIX1, 4, 200112},
+    {"kern.ngroups", CTL_KERN, KERN_NGROUPS, 4, 16},
+    {"kern.job_control", CTL_KERN, KERN_JOB_CONTROL, 4, 1},
+    {"kern.saved_ids", CTL_KERN, KERN_SAVED_IDS, 4, 1},
+    {"kern.osversion", CTL_KERN, KERN_OSVERSION, 0, 0, "24C100"},
+    {"kern.osproductversion", CTL_KERN, 138, 0, 0, "27.2"},
+    {"hw.machine", CTL_HW, HW_MACHINE, 0, 0, "arm64"},
+    {"hw.model", CTL_HW, HW_MODEL, 0, 0, "iPhone18,1"},
+    {"hw.product", CTL_HW, HW_PRODUCT, 0, 0, "iPhone18,1"},
+    {"hw.ncpu", CTL_HW, HW_NCPU, 4, CPUS},
+    {"hw.activecpu", CTL_HW, HW_AVAILCPU, 4, CPUS},
+    {"hw.physicalcpu", CTL_HW, 105, 4, CPUS},
+    {"hw.physicalcpu_max", CTL_HW, 106, 4, CPUS},
+    {"hw.logicalcpu", CTL_HW, 107, 4, CPUS},
+    {"hw.logicalcpu_max", CTL_HW, 108, 4, CPUS},
+    {"hw.byteorder", CTL_HW, HW_BYTEORDER, 4, 1234},
+    {"hw.memsize", CTL_HW, HW_MEMSIZE, 8, MEMORY},
+    {"hw.cputype", CTL_HW, 109, 4, CPU_TYPE_ARM64},
+    {"hw.cpusubtype", CTL_HW, 110, 4, CPU_SUBTYPE_ARM64E},
+    {"hw.cpu64bit_capable", CTL_HW, 111, 4, 1},
+    {"hw.pagesize", CTL_HW, 116, 8, PAGE},
+    {"hw.pagesize32", CTL_HW, 117, 8, PAGE},
+    {"hw.cachelinesize", CTL_HW, 124, 8, 128},
+    {"hw.busfrequency", CTL_HW, 118, -1},
+    {"hw.cpufrequency", CTL_HW, 121, -1},
+    {"hw.tbfrequency", CTL_HW, 129, 8, 24000000},
+    {"hw.packages", CTL_HW, 131, 4, 1},
+    {"hw.epoch", CTL_HW, HW_EPOCH, 4, 1},
+    {"hw.vectorunit", CTL_HW, HW_VECTORUNIT, 4, 0},
+    {"hw.optional.arm64", CTL_HW, 100, 4, 1},
+    {"hw.optional.neon", CTL_HW, 100, 4, 1},
+    {"hw.optional.floatingpoint", CTL_HW, 100, 4, 1},
+    {"vm.pagesize", CTL_VM, 265, 4, PAGE},
+    {"sysctl.proc_translated", 0, 100, 4, 0},
+    {"sysctl.proc_native", 0, 101, 4, 1},
+    {"user.cs_path", CTL_USER, USER_CS_PATH, 0, 0, "/usr/bin:/bin:/usr/sbin:/sbin"},
+    {"user.line_max", CTL_USER, USER_LINE_MAX, 4, LINE_MAX},
+    // By number only: smaller than what the name gives
+    {0, CTL_HW, HW_PAGESIZE, 4, PAGE},
+    {0, CTL_HW, HW_CACHELINE, 4, 128},
+    {0, CTL_HW, HW_TB_FREQ, 4, 24000000},
+};
+static int refused(int why) {
+    errno = why;
+    return -1;
+}
+static int give(const void *from, size_t n, void *to, size_t *room) {
+    if (to && *room < n) {
+        // A number of eight bytes says so where there are four.
+        if (n == 8 && *room == 4) return refused(ERANGE);
+        *room = 0;
+        return refused(ENOMEM);
+    }
+    if (to) memcpy(to, from, n);
+    if (room) *room = n;
+    return 0;
+}
+static int answer(const struct question *q, void *to, size_t *room) {
+    if (q->size < 0) return refused(ENOENT);
+    if (!q->size) return give(q->text, strlen(q->text) + 1, to, room);
+    return give(&q->value, q->size, to, room);
+}
+// This process only: an app sees no other.
+static int this_process(void *to, size_t *room) {
+    struct kinfo_proc k;
+    memset(&k, 0, sizeof k);
+    k.kp_proc.p_pid = getpid();
+    k.kp_proc.p_stat = SRUN;
+    k.kp_proc.p_flag = P_LP64;
+    strlcpy(k.kp_proc.p_comm, getprogname(), sizeof k.kp_proc.p_comm);
+    k.kp_eproc.e_ppid = getppid();
+    k.kp_eproc.e_pgid = getpgrp();
+    k.kp_eproc.e_pcred.p_ruid = k.kp_eproc.e_pcred.p_svuid = getuid();
+    k.kp_eproc.e_pcred.p_rgid = k.kp_eproc.e_pcred.p_svgid = getgid();
+    k.kp_eproc.e_ucred.cr_uid = geteuid();
+    k.kp_eproc.e_ucred.cr_ngroups = 1;
+    k.kp_eproc.e_ucred.cr_groups[0] = getegid();
+    return give(&k, sizeof k, to, room);
+}
+static int since(void *to, size_t *room) {
+    struct timeval now, boot;
+    gettimeofday(&now, 0);
+    boot.tv_sec = now.tv_sec - (time_t)(mach_absolute_time() / 1000000000);
+    boot.tv_usec = 0;
+    return give(&boot, sizeof boot, to, room);
+}
+int sysctl(int *mib, u_int count, void *to, size_t *room, void *new, size_t new_size) {
+    if (new) return refused(EPERM);
+    if (count < 2) return refused(count ? EISDIR : EINVAL);
+    if (mib[0] == CTL_KERN && mib[1] == KERN_BOOTTIME) return since(to, room);
+    if (mib[0] == CTL_KERN && mib[1] == KERN_PROC) {
+        if (count == 4 && mib[2] == KERN_PROC_PID && mib[3] == getpid()) return this_process(to, room);
+        __not_ready("sysctl of other processes", count > 2 ? mib[2] : 0);
+    }
+    if (count == 2)
+        for (size_t i = 0; i < sizeof questions / sizeof *questions; i++)
+            if (questions[i].a == mib[0] && questions[i].b == mib[1]) return answer(&questions[i], to, room);
+    return refused(ENOENT);
+}
+// What an iPhone answers and isn't known here
+static const char *const unanswered[] = {
+    "hw.physmem", "hw.usermem", "hw.l1dcachesize", "hw.l1icachesize", "hw.l2cachesize", "hw.cpufamily", "hw.cpusubfamily", "hw.target", "hw.targettype",
+    "hw.nperflevels", "hw.perflevel0.physicalcpu", "hw.perflevel1.physicalcpu", "hw.perflevel0.logicalcpu", "hw.perflevel1.logicalcpu", "kern.maxproc",
+    "kern.maxfiles", "kern.maxfilesperproc", "kern.maxprocperuid", "kern.ipc.somaxconn", "kern.ipc.maxsockbuf", "kern.uuid", "kern.bootsessionuuid",
+    "kern.waketime", "kern.sleeptime", "kern.proc.pid", "kern.proc.all", "machdep.cpu.brand_string", "machdep.cpu.core_count", "vm.swapusage", "vm.loadavg",
+    "vm.page_free_count", "kern.memorystatus_vm_pressure_level", "kern.monotonicclock_usecs",
+};
+static const struct question *named(const char *name) {
+    for (size_t i = 0; i < sizeof unanswered / sizeof *unanswered; i++)
+        if (!strcmp(unanswered[i], name)) {
+            char text[64];
+            snprintf(text, sizeof text, "sysctl `%s`", name);
+            __not_ready(text, 0);
+        }
+    for (size_t i = 0; questions[i].name; i++)
+        if (!strcmp(questions[i].name, name)) return &questions[i];
+    return 0;
+}
+int sysctlbyname(const char *name, void *to, size_t *room, void *new, size_t new_size) {
+    if (new) return refused(EPERM);
+    if (!strcmp(name, "kern.boottime")) return since(to, room);
+    const struct question *q = named(name);
+    return q ? answer(q, to, room) : refused(ENOENT);
+}
+int sysctlnametomib(const char *name, int *mib, size_t *count) {
+    const struct question *q = named(name);
+    int boot = !strcmp(name, "kern.boottime");
+    // Those of a third number have no place in the list.
+    if ((!q || q->b == 100) && !boot) return refused(ENOENT);
+    if (*count < 2) return refused(ENOMEM);
+    mib[0] = boot ? CTL_KERN : q->a;
+    mib[1] = boot ? KERN_BOOTTIME : q->b;
+    *count = 2;
+    return 0;
 }

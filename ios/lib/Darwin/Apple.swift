@@ -93,7 +93,7 @@ public func task_info(_ task: task_t, _ flavor: task_flavor_t, _ out: task_info_
     case TASK_VM_INFO:
         guard let words = versions.first(where: { $0 <= Int(count.pointee) }) else { return KERN_INVALID_ARGUMENT }
         var info = task_vm_info_data_t()
-        (info.virtual_size, info.page_size, info.resident_size, info.resident_size_peak) = (all, 4096, here, most)
+        (info.virtual_size, info.page_size, info.resident_size, info.resident_size_peak) = (all, 16384, here, most)
         (info.internal, info.internal_peak, info.external, info.external_peak) = (own, max(own, most - min(most, ofFiles)), ofFiles, ofFiles)
         (info.phys_footprint, info.ledger_phys_footprint_peak) = (own, Int64(info.internal_peak))
         return give(info, words)
@@ -154,11 +154,41 @@ public func sysctlbyname(_ name: String, _ out: UnsafeMutableRawPointer!, _ size
     }
     switch name {
     case "hw.machine": return text("arm64")
-    case "hw.model": return text("iPhone18,1")
-    case "hw.ncpu", "hw.activecpu", "hw.logicalcpu", "hw.physicalcpu": return number(6, 4)
+    case "hw.model", "hw.product": return text("iPhone18,1")
+    case "hw.ncpu", "hw.activecpu", "hw.logicalcpu", "hw.logicalcpu_max", "hw.physicalcpu", "hw.physicalcpu_max": return number(6, 4)
     case "hw.memsize": return number(8 << 30, 8)
-    case "hw.pagesize": return number(16384, 8)
+    case "hw.pagesize", "hw.pagesize32": return number(16384, 8)
+    case "hw.cachelinesize": return number(128, 8)
+    case "hw.tbfrequency": return number(24_000_000, 8)
+    case "hw.byteorder": return number(1234, 4)
+    case "hw.cputype": return number(16_777_228, 4)
+    case "hw.cpusubtype": return number(2, 4)
+    case "hw.cpu64bit_capable", "hw.packages", "hw.epoch", "hw.optional.arm64", "hw.optional.neon", "hw.optional.floatingpoint", "sysctl.proc_native": return number(1, 4)
+    case "hw.vectorunit", "sysctl.proc_translated": return number(0, 4)
+    case "vm.pagesize": return number(16384, 4)
+    case "kern.ostype": return text("Darwin")
+    case "kern.osrelease": return text("27.2.0")
+    case "kern.osrevision": return number(199_506, 4)
+    case "kern.version": return text("Darwin Kernel Version 27.2.0")
     case "kern.osversion": return text("24C100")
+    case "kern.osproductversion": return text("27.2")
+    case "kern.hostname": return text("iPhone")
+    case "kern.argmax": return number(1 << 20, 4)
+    case "kern.posix1version": return number(200_112, 4)
+    case "kern.ngroups": return number(16, 4)
+    case "kern.job_control", "kern.saved_ids": return number(1, 4)
+    case "kern.boottime":
+        var boot = timeval()
+        boot.tv_sec = Int(_now(1) / 1_000_000_000) - Int(_now(0) / 1_000_000_000)
+        if let out { guard size.pointee >= 16 else { return done(-ENOMEM) }; out.storeBytes(of: boot, as: timeval.self) }
+        size.pointee = 16
+        return 0
+    // What an iPhone answers and isn't known here
+    case "hw.physmem", "hw.usermem", "hw.l1dcachesize", "hw.l1icachesize", "hw.l2cachesize", "hw.cpufamily", "hw.cpusubfamily", "hw.target", "hw.targettype", "hw.nperflevels",
+         "hw.perflevel0.physicalcpu", "hw.perflevel1.physicalcpu", "hw.perflevel0.logicalcpu", "hw.perflevel1.logicalcpu", "kern.maxproc", "kern.maxfiles", "kern.maxfilesperproc",
+         "kern.maxprocperuid", "kern.ipc.somaxconn", "kern.ipc.maxsockbuf", "kern.uuid", "kern.bootsessionuuid", "kern.waketime", "kern.sleeptime", "kern.proc.pid", "kern.proc.all",
+         "machdep.cpu.brand_string", "machdep.cpu.core_count", "vm.swapusage", "vm.loadavg", "vm.page_free_count", "kern.memorystatus_vm_pressure_level",
+         "kern.monotonicclock_usecs": unready("sysctl `\(name)`")
     default: return done(-ENOENT)
     }
 }

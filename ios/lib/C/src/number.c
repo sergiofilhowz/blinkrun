@@ -260,7 +260,8 @@ long random(void) {
 void srandom(unsigned x) {
     row[0] = x;
     for (int i = 1; i < 31; i++) row[i] = next_of(row[i - 1]);
-    row_at = 0;
+    // Which is added to which begins three further.
+    row_at = 3;
     for (int i = 0; i < 310; i++) random();
 }
 
@@ -270,6 +271,21 @@ static unsigned long wide(void) { return wide_seed = (wide_seed * 0x5deece66d + 
 double drand48(void) { return (double)wide() / 281474976710656.0; }
 long lrand48(void) { return (long)(wide() >> 17); }
 long mrand48(void) { return (long)(int)(wide() >> 16); }
+// The same, with the last number kept by who asks
+static unsigned long wide_of(unsigned short at[3]) {
+    unsigned long x = (((unsigned long)at[2] << 32 | (unsigned long)at[1] << 16 | at[0]) * 0x5deece66d + 11) & 0xffffffffffff;
+    for (int i = 0; i < 3; i++) at[i] = (unsigned short)(x >> 16 * i);
+    return x;
+}
+double erand48(unsigned short at[3]) { return (double)wide_of(at) / 281474976710656.0; }
+long nrand48(unsigned short at[3]) { return (long)(wide_of(at) >> 17); }
+long jrand48(unsigned short at[3]) { return (long)(int)(wide_of(at) >> 16); }
+unsigned short *seed48(unsigned short to[3]) {
+    static unsigned short had[3];
+    for (int i = 0; i < 3; i++) had[i] = (unsigned short)(wide_seed >> 16 * i);
+    wide_seed = (unsigned long)to[2] << 32 | (unsigned long)to[1] << 16 | to[0];
+    return had;
+}
 
 void arc4random_buf(void *to, size_t n) {
     while (n) {

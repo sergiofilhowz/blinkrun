@@ -126,10 +126,11 @@ extern const struct in6_addr in6addr_loopback;
 #define IN6_IS_ADDR_SITELOCAL(a) ((a)->s6_addr[0] == 0xfe && ((a)->s6_addr[1] & 0xc0) == 0xc0)
 #define IN6_IS_ADDR_MULTICAST(a) ((a)->s6_addr[0] == 0xff)
 #define IN6_ARE_ADDR_EQUAL(a, b) (__builtin_memcmp(a, b, 16) == 0)
-uint32_t htonl(uint32_t);
-uint16_t htons(uint16_t);
-uint32_t ntohl(uint32_t);
-uint16_t ntohs(uint16_t);
+// In brackets: there are macros of these names.
+uint32_t (htonl)(uint32_t);
+uint16_t (htons)(uint16_t);
+uint32_t (ntohl)(uint32_t);
+uint16_t (ntohs)(uint16_t);
 #define IPPROTO_GGP 3
 #define IPPROTO_IPIP IPPROTO_IPV4
 #define IPPROTO_EGP 8
