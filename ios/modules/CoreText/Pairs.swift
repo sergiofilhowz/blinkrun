@@ -4,10 +4,10 @@ import Foundation
 /// tables say it of classes. Each was measured on a simulator: Latin, Greek and Cyrillic letters and the signs of ordinary texts, and the accented ones beside ASCII.
 struct Pairs {
     /// The class of each letter as the first and as the second of a pair, and for two classes which numbers are theirs; 0 is none.
-    private var first = [UInt8](repeating: 0, count: 0x823), second = [UInt8](repeating: 0, count: 0x823), cells: [UInt16], near: [Int16]
+    private var first = [UInt8](repeating: 0, count: 0x923), second = [UInt8](repeating: 0, count: 0x923), cells: [UInt16], near: [Int16]
     private let across: Int, kinds: Int
-    /// Letters up to Cyrillic, then from the Latin ones with more accents to the signs.
-    private static func place(_ c: UInt32) -> Int? { c < 0x500 ? Int(c) : c >= 0x1E00 && c < 0x2123 ? Int(c) - 0x1900 : nil }
+    /// Letters up to Hebrew, then from the Latin ones with more accents to the signs.
+    private static func place(_ c: UInt32) -> Int? { c < 0x600 ? Int(c) : c >= 0x1E00 && c < 0x2123 ? Int(c) - 0x1800 : nil }
     /// `text`: for each two classes that have numbers how many without are before them, and the numbers, each seven bits at a time.
     private init(_ firsts: String, _ seconds: String, _ kinds: Int, _ text: String) {
         func classes(_ s: String, _ out: inout [UInt8]) -> Int { var n: UInt8 = 1; for u in s.unicodeScalars { if u == " " { n += 1 } else if let k = Self.place(u.value) { out[k] = n } }; return Int(n) + 1 }
@@ -248,5 +248,19 @@ struct Pairs {
         TycAdzsATycE0wLlAQBPYwUnRQAnMQAnEwCLAUUET2MBABQBAAkBY2METycMTycAxwHbAQBPOwRPJwE7HQNjMQBPJwMAOwJPYwHTArMBAQAJAAAJAAATAAAdAQAUAScxAWNFAAAKFAAdBAAdBAAdAwATAgAKAZsEjwMB7wHbAQCzAb0BADtZAI8DmQMNAAkAAAkAAAkHAB0FAAkAOx0AExMEYzEJ\
         nwFPAQAdAAATAAAJAHd3AycTATsdKLcDgwIBnwGLAQA7WQHvAe8BEwAeAwAdAKsCjQIAswGLAQQAJwV3WQAAHQOfAb0BArMBgQEB3wPvAQE7JwAnHQBPYwB3lQEBABQBJzEBOzsEAAkCAB4AAB4AAB4DAB4DAB0A7wHvAQBPYwQAEwAAEwEAEwJ3WQAAHQOLAbMBAmNZAY8DxwEBJx0AAAkAT2MA\
         d5UBAQAeAScdAQAdBAAJAgAeCU9PBQATACcxAScTAAATAp8BdwBPTwU7OwATJwGHBIMCAScdAAAJAYsBiwEDJx0BJzsEAAkCAB4DOx0FOx0GTycBOx0DdzsAOx0FABMBJxMA8wP5AQFPWQAAOwGfAdEBBU8nAxMJOTsd
+        """)
+    /// Hebrew letters in the usual font, as `system`.
+    static let hebrew = Self("\u{5d0} \u{5d1}\u{5db} \u{5d2} \u{5d3}\u{5da}\u{5e8} \u{5d4} \u{5d5}\u{5d7}\u{5dd}\u{5df} \u{5d6} \u{5d8}\u{5e1}\u{5e9} \u{5d9} \u{5dc} \u{5de} \u{5e0} \u{5e2} \u{5e4} \u{5e6} \u{5e7} \u{5ea} \u{5f3}\u{5f4}", "\u{5d1} \u{5d2} \u{5d3} \u{5d4}\u{5d7}\u{5da}\u{5dd}\u{5e3}\u{5e8}\u{5ea} \u{5d5}\u{5df} \u{5d6} \u{5d8}\u{5db}\u{5de}\u{5e1}\u{5e4} \u{5d9} \u{5dc}\u{5e7} \u{5e0} \u{5e2} \u{5e5} \u{5e6} \u{5e9} \u{5f3}\u{5f4}", 4, """
+        BjExMTEIAAASEgEyMkREAgAAMjIAd3dNTQAoKBYWAABQICAGHh4eHgQAABERAEVFNTUAHR0nJwYAOwAAAL8CvwKTApMCALMBswGjAaMBAEZGUFAAqQGpAX9/AAAAGhoAMjJERACfAZ8BbW0AMjI8PAAyMkREAG1tNzcAAAAiIgAoKCgoAB4eJCQAKCg4OAkAABISCAAAIiICAAAgIAIAACIiBrMBswGTAZMBAGNjfX0AMjJE\
+        RABZWUlJAAAAICAAADIsLABjY0NDADIyPDwAMjJERAA7OxsbAAAAMjIAAAASEgAAABISAAAAICABqQGpAX9/AC8vMzMAKCgyMgAnJyEhAQAAICAAHR0NDQAeHh4eAAAAICACAAAgIAAAACAgAtMC0wKNAo0CAIsBiwGRAZEBADIyPDwAaWlNTQEyMjw8ACcnFRUAHh4ODgAyMjw8ADs7GxsBHh4ODgEeHh4eAecC5wKrAqsC\
+        AL0BvQGhAaEBADIyREQAnwGfAXNzAAAAIiIAMjJERACpAakBXV0AMjI8PAAyMkREAGNjMTEAAAAiIgAAACIiAB4eNDQAAAAgIAAAPAAAAigoFhYDAAAZGQEeHg4OCAAAICACAAAqKgBtbUFBAQAAICAGAAAQEAEoKBYWA0FBPT0BMjIYGAaLAYsBWVkBAAAaGgUAABAQBicnFRUCMTEXFwKVAZUBa2sCMTEXFwcAABISAgAA\
+        EhICAAASEgYAABISAQAAKioCAAAiIgCVAYsBX18BAAAgIAYAswEAAAEAUAAAAABjAAACAE8AAAEAUAAA\
+
+        """)
+    /// And in the round one, in every weight.
+    static let hebrewRounded = Self("\u{5d0} \u{5d1}\u{5db} \u{5d2} \u{5d3}\u{5da}\u{5e8} \u{5d6} \u{5d8}\u{5e1}\u{5e9} \u{5d9} \u{5dc} \u{5de} \u{5e0} \u{5e2} \u{5e4} \u{5e6} \u{5ea} \u{5be} \u{5f3}\u{5f4}", "\u{5d1} \u{5d2} \u{5d3} \u{5d4}\u{5d7}\u{5da}\u{5dd}\u{5e3}\u{5e8}\u{5ea} \u{5d6} \u{5d8}\u{5db}\u{5de}\u{5e1}\u{5e4} \u{5d9} \u{5dc}\u{5e7} \u{5e0} \u{5e5}\u{5e9} \u{5e6} \u{5be} \u{5f3}\u{5f4}", 1, """
+        BTEJMgJ3ACgAUAM8AUYERQAdBCgAOwCXAgCzAQBGAKkBADIAnwEAMgAyAG0AKAAeADwBswEAYwAyAFkAMgBjADIAMgA7AjwBqQEALwAoACcBHQAeBqsCAIEBADIAXwAyAB0AHgAyADsAHgO/AgC9AQAyAKkBADIAqQEAPAAyAGMBHgA8ADwCKAQeCm0JKAJBATIFiwEMJwIxAZUBAjEEHgSLAQfTAgDvAQA8AMcBADwAswEB\
+        PAXnAgCfAQBQAGMAKABPAVAAOw==\
+
         """)
 }

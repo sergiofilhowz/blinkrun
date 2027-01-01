@@ -453,7 +453,7 @@ extension NSLayoutManagerDelegate {
             TextLines.Page(width: isEndless(c) ? .infinity : max(0, c.size.width - 2 * c.lineFragmentPadding), height: c.size.height > 0 ? c.size.height : .infinity, pad: c.lineFragmentPadding, lines: c.maximumNumberOfLines, cutting: c.lineBreakMode, around: around(c))
         }
         let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .bare, hidden: hidden(storage)) { way in
-            (way.sides, way.isNewer, way.usualHyphens) = (writes && startsParagraphsApart, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
+            (way.sides, way.isNewer, way.usualHyphens) = (startsParagraphsApart, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
             (way.isOlder, way.asLettersAre, way.leading) = (!startsParagraphsApart, !writes, usesFontLeading ? .all : .none)
             way.cutting = startsParagraphsApart && c.lineBreakMode == .byClipping ? .byWordWrapping : c.lineBreakMode
             if let delegate {
@@ -482,6 +482,8 @@ extension NSLayoutManagerDelegate {
             if let s = line.space { (rect.origin.x, rect.size.width) = (s.from, s.to - s.from) }
             // What is free over a paragraph and under it isn't used.
             var used = CGRect(x: line.x, y: line.top + down, width: line.space == nil ? line.full + 2 * pad : min(line.full + 2 * pad, rect.maxX - line.x), height: end - line.top - (more ? line.after : 0)), base = line.baseline - top
+            // What is read from the right has its blanks at the left.
+            if text.ways?.level(ofParagraphAt: line.range.lowerBound) ?? 0 & 1 == 1 { used.origin.x -= line.hang; used.size.width = line.width + line.hang + 2 * pad }
             let was = rect.height
             if let delegate, !line.range.isEmpty { laid = Laid(text: text, sizes: sizes, count: count); _ = delegate.layoutManager(self, shouldSetLineFragmentRect: &rect, lineFragmentUsedRect: &used, baselineOffset: &base, in: c, forGlyphRange: NSRange(line.range)) }
             if folds.contains(where: { NSLocationInRange(line.range.lowerBound, $0) }) { rect.size.height = 0; used.size.height = 0 }
@@ -526,7 +528,7 @@ extension NSLayoutManagerDelegate {
         func end(_ n: Int) -> CGFloat { let one = l.text.lines[n]; return l.tops[n] + (l.rects[n].height > 0 ? one.height + (n + 1 < l.rects.count ? one.after : 0) : 0) }
         // The first line of a list's item begins where what stands before it has its room.
         let mark = one.range.isEmpty ? nil : l.text.marks[one.range.lowerBound], lead = mark == nil ? 0 : one.indent
-        return Row(range: one.range, mark: mark, rect: CGRect(x: l.rects[n].minX, y: l.tops[n], width: l.rects[n].width, height: high), x: pad + one.x - lead, width: max(0, l.used[n].width - 2 * pad) + lead, base: l.bases[n] - (l.tops[n] - l.rects[n].minY), top: n == 0 ? l.rects[0].minY : end(n - 1), bottom: end(n), font: one.range.isEmpty ? nil : textStorage?.attribute(.font, at: one.range.lowerBound, effectiveRange: nil) as? UIFont)
+        return Row(range: one.range, mark: mark, rect: CGRect(x: l.rects[n].minX, y: l.tops[n], width: l.rects[n].width, height: high), x: pad + one.x - one.hang - lead, width: max(0, l.used[n].width - 2 * pad) + lead, base: l.bases[n] - (l.tops[n] - l.rects[n].minY), top: n == 0 ? l.rects[0].minY : end(n - 1), bottom: end(n), font: one.range.isEmpty ? nil : textStorage?.attribute(.font, at: one.range.lowerBound, effectiveRange: nil) as? UIFont)
     }
     /// What the paragraphs take of the container.
     var usage: CGRect {

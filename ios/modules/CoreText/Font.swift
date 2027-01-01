@@ -198,7 +198,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// The same as style sheets count it, from 100 to 900 with 400 for regular.
     public static func weight(css w: CGFloat) -> CGFloat { between(w, [(100, -0.8), (200, -0.6), (300, -0.4), (400, 0), (500, 0.23), (600, 0.3), (700, 0.4), (800, 0.56), (900, 0.62)]) }
     public var cssWeight: CGFloat { Self.between(weight, [(-0.8, 100), (-0.6, 200), (-0.4, 300), (0, 400), (0.23, 500), (0.3, 600), (0.4, 700), (0.56, 800), (0.62, 900)]) }
-    static func between(_ x: CGFloat, _ all: [(CGFloat, CGFloat)]) -> CGFloat {
+    public static func between(_ x: CGFloat, _ all: [(CGFloat, CGFloat)]) -> CGFloat {
         guard x > all[0].0 else { return all[0].1 }
         for i in 1..<all.count where x <= all[i].0 { let (a, b) = (all[i - 1], all[i]); return a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0) }
         return all[all.count - 1].1
@@ -251,6 +251,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
             guard system != .mono, a < 0x1_0000, b < 0x1_0000 else { return 0 }
             // How much of it is large and how much bold; the looks of a table are regular and bold, and of each the small one comes first.
             let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = p.large
+            if (0x5BE..<0x5F5).contains(a) || (0x5BE..<0x5F5).contains(b) { return (system == .rounded ? Pairs.hebrewRounded(a, b) { _ in 1 } : system == .serif ? 0 : Pairs.hebrew(a, b) { ($0 & 1 == 0 ? 1 - l : l) * ($0 < 2 ? 1 - w : w) }) * size / 2048 }
             if system == .rounded { return Pairs.rounded(a, b) { $0 == 0 ? 1 - w : w } * size / 2048 }
             return (system == .serif ? Pairs.serif : Pairs.system)(a, b) { ($0 & 1 == 0 ? 1 - l : l) * ($0 < 2 ? 1 - w : w) } * size / 2048
         }
@@ -310,6 +311,15 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 || Self.isMark(c) { return 0 }
         if isPicture(c) { return picture.advance }
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
+        // Bold is here as the system calls it, a little lighter than a bold font; other fonts have nothing between it and the regular one.
+        // Dashes, quotes and squares aren't among them, and most texts have no other letters than those.
+        if c >= 0x180, !(0x2012..<0x2015).contains(c), !(0x2018..<0x201B).contains(c), !(0x201C..<0x201F).contains(c), c != 0x2022, c != 0x2026, !(0x3400..<0xA000).contains(c), !(0xAC00..<0xD7A4).contains(c), system != .serif || !(0x2000..<0x2C00).contains(c), let one = Scripts.width(c, large: place.large, bold: (place.light == 1 ? place.between : 0) / 0.317), !isMono || !one.own { return (one.width + (one.own ? place.more : 0)) / 2048 * size }
+        // The bold letters have no Greek ones with a breathing: those come from a font for code.
+        if (0x1F00..<0x1F70).contains(c) || (0x1F74..<0x1FB0).contains(c), isSystem, system != .serif, place.light == 1, place.between > 0.3 { return 1233 / 2048 * size }
+        // With more than one accent a letter is as wide as without, but for a horn.
+        if (0x1E00..<0x2000).contains(c) || (0x180..<0x250).contains(c), case let parts = String(UnicodeScalar(c) ?? " ").decomposedStringWithCanonicalMapping.unicodeScalars.map(\.value), parts.count > 1 {
+            return freshAdvance(parts.contains(0x31B) ? [0x4F: 0x1A0, 0x6F: 0x1A1, 0x55: 0x1AF, 0x75: 0x1B0][parts[0]].flatMap { $0 == c ? nil : $0 } ?? parts[0] : parts[0])
+        }
         if isMono, c < 0x2E80 { return sign != 0 ? CGFloat(sign) / 16_384 * size : size * 1266 / 2048 }
         if c == 0xA0 { return freshAdvance(0x20) }
         if let w = Self.width(c, system == .serif ? Letters.serif : Letters.system, system == .serif ? Letters.latin : Letters.ranges, place) ?? (system == .serif ? Self.width(c, Letters.system, Letters.ranges, place) : nil) { return (w + leaning(c)) * size }
@@ -319,7 +329,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         // Chinese, Japanese and Korean fill a square; other scripts are about as wide as a Latin letter.
         if (0xAC00..<0xD7B0).contains(c) { return size * 0.865 }
         if (0x3041..<0x3100).contains(c) { return size * part(Signs.kana) }
-        if (0x2E80..<0xA4D0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFF00..<0xFF61).contains(c) || (0x20000..<0x40000).contains(c) { return size * part(Signs.squares) }
+        if (0x2E80..<0xA4D0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFE10..<0xFE70).contains(c) || (0xFF00..<0xFFF0).contains(c) || (0x20000..<0x40000).contains(c) { return size * part(Signs.squares) }
         return size * 0.6
     }
     /// The white ones between letters, and what has no letter of its own, by what each is a part of: the em, a digit, a full stop, the usual space. What comes to each

@@ -107,7 +107,7 @@ struct Voice {
     }
 }
 /// Whose rules words are written by: those of the phone's language or of another.
-public struct TypesettingLanguage: Sendable, Equatable {
+public struct TypesettingLanguage: Sendable, Hashable {
     let language: Locale.Language?
     public static let automatic = Self(language: nil)
     public static func explicit(_ l: Locale.Language) -> Self { Self(language: l) }
@@ -159,6 +159,7 @@ extension Text {
             case "kerning": a[.kern] = NSNumber(value: Double(v as! CGFloat))
             case "tracking": a[.tracking] = NSNumber(value: Double(v as! CGFloat))
             case "baselineOffset": a[.baselineOffset] = NSNumber(value: Double(v as! CGFloat))
+            case "typesettingLanguage": if let l = (v as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier; a[.typeset] = l.languageCode?.identifier }
             case "foregroundColor", "foregroundStyle": if let s = v as? any ShapeStyle { Self.ink(s, e, &a) }
             case "underline": Self.rule(v as! [AnyHashable], .underlineStyle, e, &a)
             case "strikethrough": Self.rule(v as! [AnyHashable], .strikethroughStyle, e, &a)

@@ -242,4 +242,32 @@ import XCTest
         XCTAssertEqual(c.totalBounds, r)
         XCTAssertEqual([r.width, r.height].map { ($0 * 100).rounded() }, [17824, 2029])
     }
+
+    /// What a paragraph keeps free at its start is at the right where it is read from there, and the blank that a line was broken at goes out past its left end.
+    func testParagraphsFromTheRightKeepTheirStartFreeThere() {
+        func used(_ a: NSTextAlignment, _ way: NSWritingDirection, _ width: CGFloat = 120) -> ([[CGFloat]], [CGFloat]) {
+            let p = NSMutableParagraphStyle()
+            (p.alignment, p.baseWritingDirection, p.firstLineHeadIndent, p.headIndent) = (a, way, 20, 30)
+            let words = NSAttributedString(string: "שלום עולם זה משפט ארוך שנשבר לכמה שורות", attributes: [.font: UIFont.systemFont(ofSize: 17), .paragraphStyle: p])
+            let store = NSTextStorage(attributedString: words), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: width, height: 1e4))
+            c.lineFragmentPadding = 0; store.addLayoutManager(m); m.addTextContainer(c)
+            var out: [[CGFloat]] = []
+            m.enumerateLineFragments(forGlyphRange: m.glyphRange(for: c)) { _, r, _, _, _ in out.append([r.minX, r.width]) }
+            let k = NSTextContentStorage(), l = NSTextLayoutManager(), d = NSTextContainer(size: CGSize(width: width, height: 1e4))
+            d.lineFragmentPadding = 0; k.addTextLayoutManager(l); l.textContainer = d; k.attributedString = words
+            var frame = CGRect.zero
+            l.enumerateTextLayoutFragments(from: l.documentRange.location, options: .ensuresLayout) { frame = $0.layoutFragmentFrame; return true }
+            return (out, [frame.minX, frame.width])
+        }
+        func equal(_ a: ([[CGFloat]], [CGFloat]), _ b: ([[CGFloat]], [CGFloat]), line: UInt = #line) {
+            XCTAssertEqual(a.0.count, b.0.count, line: line)
+            for (x, y) in zip(a.0.flatMap { $0 } + a.1, b.0.flatMap { $0 } + b.1) { XCTAssertEqual(x, y, accuracy: 0.02, line: line) }
+        }
+        equal(used(.right, .rightToLeft), ([[0.175, 99.825], [3.257, 86.743], [35.431, 54.569], [5.540, 84.460]], [0.175, 99.825]))
+        equal(used(.left, .rightToLeft), ([[0, 95.476], [0, 82.394], [0, 50.220], [0, 84.460]], [0, 95.476]))
+        equal(used(.center, .rightToLeft), ([[0, 97.738], [0, 86.197], [15.541, 54.569], [2.770, 84.460]], [0, 97.738]))
+        // Where the style doesn't say which way it goes, the newer layout keeps the left side free, and puts the words at the right.
+        equal(used(.natural, .natural, 500), ([[0, 325.598]], [174.402, 325.598]))
+        equal(used(.natural, .rightToLeft, 500), ([[154.402, 325.598]], [154.402, 325.598]))
+    }
 }

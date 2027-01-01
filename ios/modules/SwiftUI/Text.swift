@@ -177,6 +177,8 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated func strikethrough(_ on: Bool = true, pattern: LineStyle.Pattern = .solid, color: Color? = nil) -> Text { look("strikethrough", [on, pattern, color] as [AnyHashable]) }
     public nonisolated func underline(_ on: Bool = true, pattern: LineStyle.Pattern = .solid, color: Color? = nil) -> Text { look("underline", [on, pattern, color] as [AnyHashable]) }
     public nonisolated func kerning(_ k: CGFloat) -> Text { look("kerning", k) }
+    public nonisolated func typesettingLanguage(_ l: Locale.Language, isEnabled: Bool = true) -> Text { typesettingLanguage(.explicit(l), isEnabled: isEnabled) }
+    public nonisolated func typesettingLanguage(_ l: TypesettingLanguage, isEnabled: Bool = true) -> Text { isEnabled ? look("typesettingLanguage", l) : self }
     public nonisolated func tracking(_ k: CGFloat) -> Text { look("tracking", k) }
     public nonisolated func baselineOffset(_ k: CGFloat) -> Text { look("baselineOffset", k) }
     public nonisolated func customAttribute<T: TextAttribute>(_ a: T) -> Text { look("customAttribute", a) }
