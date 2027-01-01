@@ -1,0 +1,90 @@
+import c
+import std::crypto
+import std::ptr
+import swiftc::raw
+
+// What CryptoKit and a login ask of hashes. The state of one that goes on lies in the program's own
+// memory: so a copy of it is one of its own, as with any Swift value. It is numbers and no more.
+
+// `what`: 0 begins, 1 takes `count` bytes, 2 puts the hash at `out`. `kind`: 0 MD5, 1 SHA-1, 3
+// SHA-256, 4 SHA-384, 5 SHA-512.
+#c(never_blocks)
+c fn digest_step(kind: u64, what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
+    var bytes = List<u8>.new()
+    if what == 1 {
+        raw::take(from, count, mut bytes)
+    }
+    match kind {
+        0 => {
+            var h = crypto::Md5.new()
+            if what != 0 {
+                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_take(p, state, 88)
+                h->update(bytes)
+            }
+            if what == 2 {
+                raw::put(out, h.digest())
+            } else {
+                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_put(state, q, 88)
+            }
+        }
+        1 => {
+            var h = crypto::Sha1.new()
+            if what != 0 {
+                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_take(p, state, 96)
+                h->update(bytes)
+            }
+            if what == 2 {
+                raw::put(out, h.digest())
+            } else {
+                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_put(state, q, 96)
+            }
+        }
+        3 => {
+            var h = crypto::Sha256.new()
+            if what != 0 {
+                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_take(p, state, 104)
+                h->update(bytes)
+            }
+            if what == 2 {
+                raw::put(out, h.digest())
+            } else {
+                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_put(state, q, 104)
+            }
+        }
+        4 => {
+            var h = crypto::Sha384.new()
+            if what != 0 {
+                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_take(p, state, 200)
+                h->update(bytes)
+            }
+            if what == 2 {
+                raw::put(out, h.digest())
+            } else {
+                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_put(state, q, 200)
+            }
+        }
+        _ => {
+            var h = crypto::Sha512.new()
+            if what != 0 {
+                let p: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_take(p, state, 200)
+                h->update(bytes)
+            }
+            if what == 2 {
+                raw::put(out, h.digest())
+            } else {
+                let q: Ptr<u8> = ptr::cast(ptr::of(mut h))
+                c::sw_put(state, q, 200)
+            }
+        }
+    }
+    return 0
+}

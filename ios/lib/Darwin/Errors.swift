@@ -148,3 +148,13 @@ private let posixTexts = """
     Previous owner died
     Interface output queue is full
     """
+
+/// C's `Boolean`, of a byte
+@frozen public struct DarwinBoolean: ExpressibleByBooleanLiteral, CustomStringConvertible, CustomReflectable, Equatable, Sendable {
+    private var byte: UInt8
+    public init(_ value: Bool) { byte = value ? 1 : 0 }
+    public init(booleanLiteral value: Bool) { self.init(value) }
+    public var boolValue: Bool { return byte != 0 }
+    public var description: String { return boolValue.description }
+    public var customMirror: Mirror { return Mirror(reflecting: boolValue) }
+}

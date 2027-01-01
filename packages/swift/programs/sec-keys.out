@@ -1,0 +1,84 @@
+rsa private true 128 609 true
+rsa public true 128 140 true
+rsa bits true 128 609 true
+rsa other bits true 128 609 true
+rsa spki true 128 140 true
+rsa p8 false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - RSA private key creation from data failed)
+rsa pub as priv false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - RSA private key creation from data failed)
+rsa priv as pub false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - RSA public key creation from data failed)
+rsa cut false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - RSA private key creation from data failed)
+rsa more true 128 609 true
+rsa pub cut false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - RSA public key creation from data failed)
+rsa pub more true 128 140 true
+empty false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - RSA public key creation from data failed)
+no kind false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - Unsupported key type: (null))
+no class false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - Unsupported key class: (null))
+no class pub false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - Unsupported key class: (null))
+nothing false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - Unsupported key type: (null))
+other kind false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - Unsupported private key type: 99)
+ec private true 32 97 true
+ec public true 32 65 true
+ec pub as priv false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - EC private key creation from data failed)
+ec priv as pub false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - EC public key creation from data failed)
+ec cut false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - EC private key creation from data failed)
+ec secret only false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - EC private key creation from data failed)
+ec off false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - EC public key creation from data failed)
+ec short false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - EC public key creation from data failed)
+ec bits true 32 97 true
+ec other true 32 97 true
+compressed false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - EC public key creation from data failed)
+true false true
+["asen", "bsiz", "class", "decr", "drve", "encr", "esiz", "extr", "kcls", "klbl", "modi", "next", "perm", "priv", "sens", "sign", "snrc", "type", "unwp", "v_Data", "vrfy", "vyrc", "wrap"] 20 609
+["asen", "bsiz", "class", "decr", "drve", "encr", "esiz", "extr", "kcls", "klbl", "modi", "next", "perm", "priv", "sens", "sign", "snrc", "type", "unwp", "v_Data", "vrfy", "vyrc", "wrap"] 20 140
+["asen", "bsiz", "class", "decr", "drve", "encr", "esiz", "extr", "kcls", "klbl", "modi", "next", "perm", "priv", "sens", "sign", "snrc", "type", "unwp", "v_Data", "vrfy", "vyrc", "wrap"] 20 97
+55c6534e8c65c07769117549ba4bd34388b2fefb true
+36d3f8c8ed18acc962adda9a9a08dc2cf9508cd1553869df2e7b7c15bd3ad97905213a3b65054c120ed4a7cb9ae2ec3d8078e5f2d18c9b379d2bba1e2dc1c08cd507815f4e0b0be764eeaed8ae26b6f10f1fa9c1ba179f3193e67a5da4bb1aa125083247ec84277d0622a9638a9ca6789220eb44aaebe2a2a8b6c123b516e306
+9fe9448bc46bd21a5fca43a4b9a1a7f0507023fed392de72fc111cb89b26d2abb904784289a7376ebfd0eced61497d9d5365b43652ee0131e0c3ed37e970c560c573ce8b9d7f6d4ec8d7173cf44fe017f74ee07a3971a045bac00b336fa21e22eda3dd113553a21c322859bfc50cdc4e783459910441c8eaf18af36696f23f4e
+00d81e7ebeebb99183b522979ed67d3ab8ce02eb65fd9c13f08769302380322b8581e94ae69910b91100e9bc9a2b128939b4109fc80593dc2202f8bea0f850cd54fdce085f3a4682a0f701388469c7b6d0fb56239cb295be028c061f3a65bde9e52eb62477898bb176b2b27a6f3ec69c997b94b0943d605b595ed8281330e0eb
+2af64725570881ec3122689d775c2181bedf0f51663e465e308cdd3f7160db5376f879c4904a3c82326ee7d13b3ff25c321e7501d5dccd5c4af120062acde1d901f95cf26c18a542762895a7d41ad41be4ce798a631da524be792f6132eb83322f34b1c0d769c54d561ee45169675267ebccb8cd06738487e695905314015b95
+c0b7935b5d9fae97d2a0138b3418119aa9deb309bdaeadf608b968802ad921a7e4b993f32f152401154cc70fd20f57edd63def5c9556bf7271c9d8249a0b3cc62a53fad782d958980f7f21eb46646459d2897af547787c77869dd50f7939a60eb232142b944171cf681b75217d300a72da1324b4380b5a34089dc20190762848
+3ae9a446947d47f58a2ef5f575c44f0338b1e40bbd1af2d5bcc7a4f784a0bb2fcf6df549238a7fdac87777dc7ae71fb6a79a74e8089637cfde3ee40798ca233dbea85a8099765569aa3c563d4418ce9368e9ae6e6097a0311c4fd324a3a2796b99d14830103b327834bf6f7d5cae4e1d0cd3015cc76ca4b34f0fccc314395340
+-1 NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - <SecKeyRef algorithm id: 1, key type: RSAPrivateKey, version: 4, 1024 bits (block size: 128), addr>: sign - digest too big (128 bytes))
+-1 NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - RSApubkey wrong size of buffer to encrypt)
+-1 NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - RSAencrypt wrong input size (err -23))
+-1 NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - <SecKeyRef algorithm id: 1, key type: RSAPrivateKey, version: 4, 1024 bits (block size: 128), addr>: sign - input buffer bad size (304 bytes))
+one false NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - EC private key creation from data failed)
+algid:keyexchange:ECDH 32 true 
+32 no error
+algid:keyexchange:ECDHC 32 true 
+32 no error
+algid:keyexchange:ECDH:KDFX963:SHA256 40 true 
+-1 NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - kSecKeyKeyExchangeParameterRequestedSize is missing)
+algid:keyexchange:ECDHC:KDFX963:SHA512 40 true 
+-1 NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - kSecKeyKeyExchangeParameterRequestedSize is missing)
+-1 NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - algid:keyexchange:ECDH: algorithm not supported by the key <SecKeyRef curve type: kSecECCurveSecp256r1, algorithm id: 3, key type: ECPrivateKey, version: 4, block size: 256 bits, addr>)
+-1 NSOSStatusErrorDomain -50 The operation couldn’t be completed. (OSStatus error -50 - algid:keyexchange:ECDH: algorithm not supported by the key <SecKeyRef algorithm id: 1, key type: RSAPrivateKey, version: 4, 1024 bits (block size: 128), addr>)
+<SecKeyRef algorithm id: 1, key type: RSAPrivateKey, version: 4, 1024 bits (block size: 128), addr>
+<SecKeyRef algorithm id: 1, key type: RSAPublicKey, version: 4, 1024 bits (block size: 128), exponent: {hex: 10001, decimal: 65537}, modulus: C42AF69B75BFF7303F39EAEFB503EF097AE434720F9BE061743F3E5C667593607A498F053FA359D24A817934DE2D154986D29E641C4A12CC3EFE93E85E65052F7D3D3824151F6B5D5248463AEA6FB01EC200FE19BA32CFF7300BFB38E07FCE4375C87FABF9D998F8C7DA6FD62293785C29BB24DC443D6DE38A1D4B9BB45FF15F, addr>
+algid:encrypt:RSA:PKCS1 a message of ours
+algid:encrypt:RSA:OAEP:SHA1 a message of ours
+algid:encrypt:RSA:OAEP:SHA256 a message of ours
+algid:encrypt:RSA:OAEP:SHA256:AESGCM a message of ours
+algid:encrypt:ECIES:ECDH:KDFX963:SHA256:AESGCM a message of ours
+algid:encrypt:ECIES:ECDHC:KDFX963:SHA1:AESGCM a message of ours
+algid:encrypt:ECIES:ECDH:KDFX963:SHA256:AESGCM-KDFIV a message of ours
+algid:encrypt:ECIES:ECDHC:KDFX963:SHA512:AESGCM-KDFIV a message of ours
+algid:encrypt:RSA:PKCS1 a message of ours
+algid:encrypt:RSA:OAEP:SHA1 a message of ours
+algid:encrypt:RSA:OAEP:SHA256 a message of ours
+algid:encrypt:RSA:OAEP:SHA256:AESGCM a message of ours
+algid:encrypt:ECIES:ECDH:KDFX963:SHA256:AESGCM a message of ours
+algid:encrypt:ECIES:ECDHC:KDFX963:SHA1:AESGCM a message of ours
+algid:encrypt:ECIES:ECDH:KDFX963:SHA256:AESGCM-KDFIV a message of ours
+algid:encrypt:ECIES:ECDHC:KDFX963:SHA512:AESGCM-KDFIV a message of ours
+algid:sign:RSA:message-PSS:SHA256:SHA256:32 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - RSA signature verification failed, no match)
+algid:sign:RSA:message-PSS:SHA1:SHA1:20 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - RSA signature verification failed, no match)
+algid:sign:ECDSA:message-X962:SHA256 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - EC signature verification failed, no match)
+algid:sign:ECDSA:message-X962:SHA512 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - EC signature verification failed, no match)
+algid:sign:ECDSA:RFC4754 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - EC signature verification failed, no match)
+algid:sign:RSA:message-PSS:SHA256:SHA256:32 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - RSA signature verification failed, no match)
+algid:sign:RSA:message-PSS:SHA1:SHA1:20 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - RSA signature verification failed, no match)
+algid:sign:ECDSA:message-X962:SHA256 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - EC signature verification failed, no match)
+algid:sign:ECDSA:message-X962:SHA512 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - EC signature verification failed, no match)
+algid:sign:ECDSA:RFC4754 true false NSOSStatusErrorDomain -67808 The operation couldn’t be completed. (OSStatus error -67808 - EC signature verification failed, no match)
+exit 0

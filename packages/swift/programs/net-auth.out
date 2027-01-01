@@ -1,0 +1,65 @@
+good
+  asked NSURLAuthenticationMethodHTTPBasic 1 127.0.0.1 http false false nil true true 0 nil 401
+   200 in fine
+bad then good
+  asked NSURLAuthenticationMethodHTTPBasic 2 127.0.0.1 http false false nil true true 0 nil 401
+  asked NSURLAuthenticationMethodHTTPBasic 2 127.0.0.1 http false false nil true true 1 u wrong true 0 401
+   200 in fine
+bad then nothing
+  asked NSURLAuthenticationMethodHTTPBasic 3 127.0.0.1 http false false nil true true 0 nil 401
+  asked NSURLAuthenticationMethodHTTPBasic 3 127.0.0.1 http false false nil true true 1 u wrong true 0 401
+   401 out nothing fine
+cancel
+  asked NSURLAuthenticationMethodHTTPBasic 4 127.0.0.1 http false false nil true true 0 nil 401
+   -1  -999 cancelled
+reject
+  asked NSURLAuthenticationMethodHTTPBasic 5 127.0.0.1 http false false nil true true 0 nil 401
+   401 out nothing fine
+default
+  asked NSURLAuthenticationMethodHTTPBasic 6 127.0.0.1 http false false nil true true 0 nil 401
+   401 out nothing fine
+use nothing
+  asked NSURLAuthenticationMethodHTTPBasic 7 127.0.0.1 http false false nil true true 0 nil 401
+   401 out nothing fine
+digest
+  asked NSURLAuthenticationMethodHTTPDigest me@here 127.0.0.1 http false true nil true true 0 nil 401
+   200 algorithm="MD5", cnonce="-", nc=00000001, nonce="abc", opaque="xyz", qop="auth", realm="me@here", response="-", uri="/digest", username="Mufasa" fine
+both
+  asked NSURLAuthenticationMethodHTTPDigest d 127.0.0.1 http false true nil true true 0 nil 401
+   200 digest fine
+both, first refused
+  asked NSURLAuthenticationMethodHTTPDigest d 127.0.0.1 http false true nil true true 0 nil 401
+  asked NSURLAuthenticationMethodHTTPBasic d 127.0.0.1 http false false nil true true 0 nil 401
+  asked NSURLAuthenticationMethodHTTPDigest d 127.0.0.1 http false true nil true true 1 u p true 0 401
+  asked NSURLAuthenticationMethodHTTPBasic d 127.0.0.1 http false false nil true true 1 u p true 0 401
+   401 out fine
+bearer
+   401 token please fine
+none
+   401 no way fine
+in the address
+   200 in fine
+   200 Basic dTpw fine
+   200 algorithm="MD5", cnonce="-", nc=00000001, nonce="abc", opaque="xyz", qop="auth", realm="me@here", response="-", uri="/digest", username="u" fine
+again in the same session
+  asked NSURLAuthenticationMethodHTTPBasic B 127.0.0.1 http false false nil true true 0 nil 401
+   200 in fine
+  asked NSURLAuthenticationMethodHTTPBasic B 127.0.0.1 http false false nil true true 0 nil 401
+   200 in fine
+   200 nothing fine
+  asked NSURLAuthenticationMethodHTTPBasic B 127.0.0.1 http false false nil true true 0 nil 401
+   200 in fine
+   200 in fine
+   200 Basic dTpw fine
+from the storage
+true false
+true
+u ["u"]
+  asked NSURLAuthenticationMethodHTTPBasic C 127.0.0.1 http false false nil true true 0 u p true 1 401
+   200 in fine
+   200 in fine
+   200 in fine
+with no delegate
+   200 in
+   401 out nothing
+exit 0

@@ -1,0 +1,399 @@
+good no anchor: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -25318 “localhost” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -25318 Certificate 0 “localhost” has errors: Unable to build chain to root (possible missing intermediate);
+good+ca no anchor: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67843 “Blinkrun Test Root” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -67843 Certificate 1 “Blinkrun Test Root” has errors: Root is not trusted;
+good anchored: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+good+ca anchored: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+good anchored not only: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+good nil name: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+good basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+long: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67901 “localhost” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67901 Certificate 0 “localhost” has errors: Certificate exceeds maximum temporal validity period;
+long basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+old: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;
+old then: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “Blinkrun Test Root” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 1 “Blinkrun Test Root” has errors: Certificate is not temporally valid;
+old no anchor: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -25318 “localhost” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -25318 Certificate 0 “localhost” has errors: Certificate is not temporally valid, Unable to build chain to root (possible missing intermediate);
+other: 0 5 false 5 chain ["other.example", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67602 “other.example” certificate name does not match input
+     NSUnderlyingError: NSOSStatusErrorDomain -67602 Certificate 0 “other.example” has errors: SSL hostname does not match name(s) in certificate;
+other no anchor: 0 5 false 5 chain ["other.example"]
+   NSOSStatusErrorDomain -25318 “other.example” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -25318 Certificate 0 “other.example” has errors: SSL hostname does not match name(s) in certificate, Unable to build chain to root (possible missing intermediate);
+other basic: 0 4 true 4 chain ["other.example", "Blinkrun Test Root"]
+self: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -67843 “localhost” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -67843 Certificate 0 “localhost” has errors: Root is not trusted;
+self anchored: 0 4 true 4 chain ["localhost"]
+rsa: 0 4 true 4 chain ["rsa.example"]
+rsa star: 0 4 true 4 chain ["rsa.example"]
+rsa star star: 0 5 false 5 chain ["rsa.example"]
+   NSOSStatusErrorDomain -67602 “rsa.example” certificate name does not match input
+     NSUnderlyingError: NSOSStatusErrorDomain -67602 Certificate 0 “rsa.example” has errors: SSL hostname does not match name(s) in certificate;
+under: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -25318 “localhost” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -25318 Certificate 0 “localhost” has errors: Unable to build chain to root (possible missing intermediate);
+under+mid: 0 4 true 4 chain ["localhost", "Blinkrun Test Middle", "Blinkrun Test Root"]
+under+mid+ca: 0 4 true 4 chain ["localhost", "Blinkrun Test Middle", "Blinkrun Test Root"]
+under mid anchored: 0 4 true 4 chain ["localhost", "Blinkrun Test Middle"]
+mid+under: 0 5 false 5 chain ["Blinkrun Test Middle", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67901 “Blinkrun Test Middle” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67901 Certificate 0 “Blinkrun Test Middle” has errors: SSL hostname does not match name(s) in certificate, Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+nosan: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67602 “localhost” certificate name does not match input
+     NSUnderlyingError: NSOSStatusErrorDomain -67602 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate;
+noeku: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67609 “localhost” certificate is not permitted for this usage
+     NSUnderlyingError: NSOSStatusErrorDomain -67609 Certificate 0 “localhost” has errors: Extended key usage does not match certificate usage;
+client: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67609 “localhost” certificate is not permitted for this usage
+     NSUnderlyingError: NSOSStatusErrorDomain -67609 Certificate 0 “localhost” has errors: Extended key usage does not match certificate usage, Extended key usage does not match certificate usage;
+client as client: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+empty anchors: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -25318 “localhost” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -25318 Certificate 0 “localhost” has errors: Unable to build chain to root (possible missing intermediate);
+old other: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67602 “localhost” certificate name does not match input
+     NSUnderlyingError: NSOSStatusErrorDomain -67602 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate, Certificate is not temporally valid;
+ca basic: 0 4 true 4 chain ["Blinkrun Test Root"]
+ca basic none: 0 5 false 5 chain ["Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67843 “Blinkrun Test Root” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -67843 Certificate 0 “Blinkrun Test Root” has errors: Root is not trusted;
+-50 true
+0 true true
+1
+true true
+true
+good localhost 0 localhost
+ serial 20 data true
+ issuer MDYxFzAVBgNVBAoMDkJsaW5rcnVuIFRlc3RzMRswGQYDVQQDDBJCbGlua3J1biBUZXN0IFJvb3Q=
+ subject MC0xFzAVBgNVBAoMDkJsaW5rcnVuIFRlc3RzMRIwEAYDVQQDDAlsb2NhbGhvc3Q=
+ mails 0 []
+ key 32 73 256 0 65
+ keys ["asen", "bsiz", "class", "decr", "drve", "encr", "esiz", "extr", "kcls", "klbl", "modi", "next", "perm", "priv", "sens", "sign", "snrc", "type", "unwp", "v_Data", "vrfy", "vyrc", "wrap"]
+rsa rsa.example 0 rsa.example
+ serial 20 data true
+ issuer MC8xFzAVBgNVBAoMDkJsaW5rcnVuIFRlc3RzMRQwEgYDVQQDDAtyc2EuZXhhbXBsZQ==
+ subject MC8xFzAVBgNVBAoMDkJsaW5rcnVuIFRlc3RzMRQwEgYDVQQDDAtyc2EuZXhhbXBsZQ==
+ mails 0 ["a@rsa.example"]
+ key 256 42 2048 0 270
+ keys ["asen", "bsiz", "class", "decr", "drve", "encr", "esiz", "extr", "kcls", "klbl", "modi", "next", "perm", "priv", "sens", "sign", "snrc", "type", "unwp", "v_Data", "vrfy", "vyrc", "wrap"]
+ca Blinkrun Test Root 0 Blinkrun Test Root
+ serial 20 data true
+ issuer MDYxFzAVBgNVBAoMDkJsaW5rcnVuIFRlc3RzMRswGQYDVQQDDBJCbGlua3J1biBUZXN0IFJvb3Q=
+ subject MDYxFzAVBgNVBAoMDkJsaW5rcnVuIFRlc3RzMRswGQYDVQQDDBJCbGlua3J1biBUZXN0IFJvb3Q=
+ mails 0 []
+ key 32 73 256 0 65
+ keys ["asen", "bsiz", "class", "decr", "drve", "encr", "esiz", "extr", "kcls", "klbl", "modi", "next", "perm", "priv", "sens", "sign", "snrc", "type", "unwp", "v_Data", "vrfy", "vyrc", "wrap"]
+self localhost 0 localhost
+ serial 20 data true
+ issuer MC0xFzAVBgNVBAoMDkJsaW5rcnVuIFRlc3RzMRIwEAYDVQQDDAlsb2NhbGhvc3Q=
+ subject MC0xFzAVBgNVBAoMDkJsaW5rcnVuIFRlc3RzMRIwEAYDVQQDDAlsb2NhbGhvc3Q=
+ mails 0 []
+ key 32 73 256 0 65
+ keys ["asen", "bsiz", "class", "decr", "drve", "encr", "esiz", "extr", "kcls", "klbl", "modi", "next", "perm", "priv", "sens", "sign", "snrc", "type", "unwp", "v_Data", "vrfy", "vyrc", "wrap"]
+true true false
+The certificate was not trusted. | An expired certificate was detected. | The specified item could not be found in the keychain. | OSStatus -1
+Optional({
+    SecPolicyName = localhost;
+    SecPolicyOid = "1.2.840.113635.100.1.3";
+})
+Optional({
+    SecPolicyOid = "1.2.840.113635.100.1.2";
+})
+SecTrust SecCertificate SecPolicy SecKey
+oldeku: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67609 “localhost” certificate is not permitted for this usage
+     NSUnderlyingError: NSOSStatusErrorDomain -67609 Certificate 0 “localhost” has errors: Certificate is not temporally valid, Extended key usage does not match certificate usage;
+oldeku basic: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;
+othereku: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67609 “localhost” certificate is not permitted for this usage
+     NSUnderlyingError: NSOSStatusErrorDomain -67609 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate, Extended key usage does not match certificate usage;
+othereku basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+longeku: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67901 “localhost” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67901 Certificate 0 “localhost” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+longeku basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+otherlong: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67901 “localhost” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67901 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate, Certificate exceeds maximum temporal validity period;
+otherlong basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+oldlong: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;
+oldlong basic: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;
+weak: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67735 “localhost” certificate is using a broken key size
+     NSUnderlyingError: NSOSStatusErrorDomain -67735 Certificate 0 “localhost” has errors: Key size is not permitted for this use;
+weak basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+sha1: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67815 “localhost” certificate is using a broken signature algorithm
+     NSUnderlyingError: NSOSStatusErrorDomain -67815 Certificate 0 “localhost” has errors: Signature hash algorithm is not permitted for this use;
+sha1 basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+p384: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+p384 basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+future: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;
+future basic: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;
+crit: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67603 “localhost” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67603 Certificate 0 “localhost” has errors: Found unknown critical extensions;
+crit basic: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67603 “localhost” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67603 Certificate 0 “localhost” has errors: Found unknown critical extensions;
+caleaf: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+caleaf basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+nokus: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+nokus basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+d825: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+d825 basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+d826: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67901 “localhost” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67901 Certificate 0 “localhost” has errors: Certificate exceeds maximum temporal validity period;
+d826 basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+p521: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+p521 basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+ed: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67735 “localhost” certificate is using a broken key size
+     NSUnderlyingError: NSOSStatusErrorDomain -67735 Certificate 0 “localhost” has errors: Key size is not permitted for this use;
+ed basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+v1: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67609 “localhost” certificate is not permitted for this usage
+     NSUnderlyingError: NSOSStatusErrorDomain -67609 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate, Extended key usage does not match certificate usage;
+v1 basic: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+selfold: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -67843 “localhost” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -67843 Certificate 0 “localhost” has errors: Certificate is not temporally valid, Root is not trusted;
+selfold anchored: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;
+self other: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -67843 “localhost” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -67843 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate, Root is not trusted;
+self other anchored: 0 5 false 5 chain ["localhost"]
+   NSOSStatusErrorDomain -67602 “localhost” certificate name does not match input
+     NSUnderlyingError: NSOSStatusErrorDomain -67602 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate;
+undernot: 0 5 false 5 chain ["localhost", "Not A CA", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67605 “Not A CA” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67605 Certificate 1 “Not A CA” has errors: Non-CA certificate used as a CA, Key usage does not match certificate usage;
+undernot anchored: 0 5 false 5 chain ["localhost", "Not A CA"]
+   NSOSStatusErrorDomain -67605 “Not A CA” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67605 Certificate 1 “Not A CA” has errors: Non-CA certificate used as a CA, Key usage does not match certificate usage;
+good ip: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+good LOCALHOST.: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+good ca other: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67843 “Blinkrun Test Root” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -67843 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate;Certificate 1 “Blinkrun Test Root” has errors: Root is not trusted;
+good+junk: 0 4 true 4 chain ["localhost", "Blinkrun Test Root"]
+old+ca: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67843 “Blinkrun Test Root” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -67843 Certificate 0 “localhost” has errors: Certificate is not temporally valid;Certificate 1 “Blinkrun Test Root” has errors: Root is not trusted;
+long+ca: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67901 “localhost” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67901 Certificate 0 “localhost” has errors: Certificate exceeds maximum temporal validity period;Certificate 1 “Blinkrun Test Root” has errors: Root is not trusted;
+noeku+ca: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67843 “Blinkrun Test Root” certificate is not trusted
+     NSUnderlyingError: NSOSStatusErrorDomain -67843 Certificate 0 “localhost” has errors: Extended key usage does not match certificate usage;Certificate 1 “Blinkrun Test Root” has errors: Root is not trusted;
+longother: 0 5 false 5 chain ["localhost", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67901 “localhost” certificate is not standards compliant
+     NSUnderlyingError: NSOSStatusErrorDomain -67901 Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate, Certificate exceeds maximum temporal validity period;
+under expired mid: 0 4 true 4 chain ["localhost", "Blinkrun Test Middle", "Blinkrun Test Root"]
+under later: 0 5 false 5 chain ["localhost", "Blinkrun Test Middle", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;Certificate 1 “Blinkrun Test Middle” has errors: Certificate is not temporally valid;
+under much later: 0 5 false 5 chain ["localhost", "Blinkrun Test Middle", "Blinkrun Test Root"]
+   NSOSStatusErrorDomain -67818 “localhost” certificate is expired
+     NSUnderlyingError: NSOSStatusErrorDomain -67818 Certificate 0 “localhost” has errors: Certificate is not temporally valid;Certificate 1 “Blinkrun Test Middle” has errors: Certificate is not temporally valid;Certificate 2 “Blinkrun Test Root” has errors: Certificate is not temporally valid;
+long false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { OtherTrustValidityPeriod = 0; }, { } )
+ TrustResultValue: 5
+noeku false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { ServerAuthEKU = 0; }, { } )
+ TrustResultValue: 5
+client false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { ExtendedKeyUsage = 0; ServerAuthEKU = 0; }, { } )
+ TrustResultValue: 5
+weak false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { KeySize = 0; }, { } )
+ TrustResultValue: 5
+sha1 false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { SignatureHashAlgorithms = 0; }, { } )
+ TrustResultValue: 5
+crit false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { CriticalExtensions = 0; }, { } )
+ TrustResultValue: 5
+v1 false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { SSLHostname = 0; ServerAuthEKU = 0; }, { } )
+ TrustResultValue: 5
+ed false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { KeySize = 0; }, { } )
+ TrustResultValue: 5
+oldeku false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { ServerAuthEKU = 0; TemporalValidity = 0; }, { } )
+ TrustResultValue: 5
+undernot false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { }, { BasicConstraintsCA = 0; KeyUsage = 0; }, { } )
+ TrustResultValue: 5
+good ca false
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { }, { AnchorTrusted = 0; } )
+ TrustResultValue: 5
+self false
+ TrustResultDetails: ( { AnchorTrusted = 0; } )
+ TrustResultValue: 5
+x@y.example
+-26276 nil
+3052310b300906035504061302425231153013060355040a130c4f4444204e414d45204c54443110300e060355040b1407556e697420c7c3311a301806092a864886f70d010901160b6140422e6578616d706c65
+0 ["x@y.example", "a@B.example"]
+<cert(0x) s: x@y.example i: Unit ÇÃ>
+Optional(2027-01-01 01:01:45 +0000) Optional(2035-03-20 01:01:45 +0000)
+name a.odd.example false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name odd.example false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: SSL hostname does not match name(s) in certificate, Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name a.b.odd.example false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: SSL hostname does not match name(s) in certificate, Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name mixed.example false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name MIXED.example false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name 10.0.0.1 false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name 2001:db8::1 false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name [2001:db8::1] false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name 2001:0db8:0:0::1 false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name 10.0.0.2 false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: SSL hostname does not match name(s) in certificate, Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name  false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: SSL hostname does not match name(s) in certificate, Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name *.odd.example false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+name x@y.example false
+   NSOSStatusErrorDomain -67901 “x@y.example” certificate is not standards compliant
+    Certificate 0 “x@y.example” has errors: SSL hostname does not match name(s) in certificate, Certificate exceeds maximum temporal validity period, Extended key usage does not match certificate usage;
+pss false 5
+   NSOSStatusErrorDomain -25318 “localhost” certificate is not trusted
+    Certificate 0 “localhost” has errors: Unable to build chain to root (possible missing intermediate);
+byrsa false 5
+   NSOSStatusErrorDomain -67605 “rsa.example” certificate is not standards compliant
+    Certificate 1 “rsa.example” has errors: Non-CA certificate used as a CA, Key usage does not match certificate usage;
+pss basic false 5
+   NSOSStatusErrorDomain -25318 “localhost” certificate is not trusted
+    Certificate 0 “localhost” has errors: Unable to build chain to root (possible missing intermediate);
+count 1
+ TrustResultDetails: ( { MissingIntermediate = 0; } )
+ TrustResultValue: 5
+false 5
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { SSLHostname = 0; TemporalValidity = 0; }, { } )
+ TrustResultValue: 5
+exceptions true 1
+true 1
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { }, { } )
+ TrustResultValue: 1
+none false 5
+less excused true 5
+false
+   NSOSStatusErrorDomain -25318 “localhost” certificate is not trusted
+    Certificate 0 “localhost” has errors: Unable to build chain to root (possible missing intermediate);
+other certificate false 5
+junk true 5
+good 4 true
+ RevocationInfo: ( { ocsp = { }; }, { ocsp = { }; } )
+ TrustResultDetails: ( { }, { } )
+ TrustResultValue: 4
+0 1
+0 5
+false
+   NSOSStatusErrorDomain -67602 “localhost” certificate name does not match input
+    Certificate 0 “localhost” has errors: SSL hostname does not match name(s) in certificate;
+0 4
+false
+1000.0 5
+true 65
+0 1
+0 true
+0 false 0 0 false
+async 0
+answer true false
+   NSOSStatusErrorDomain -25318 “localhost” certificate is not trusted
+    Certificate 0 “localhost” has errors: Unable to build chain to root (possible missing intermediate);
+Optional({
+    SecPolicyClient = 1;
+    SecPolicyName = h;
+    SecPolicyOid = "1.2.840.113635.100.1.3";
+})
+Optional({
+    SecPolicyOid = "1.2.840.113635.100.1.3";
+})
+Optional({
+    SecPolicyOid = "1.2.840.113635.100.1.21";
+})
+Optional({
+    SecPolicyName = n;
+    SecPolicyOid = "1.2.840.113635.100.1.3";
+})
+1.2.840.113635.100.1.2 1.2.840.113635.100.1.3 SecPolicyOid SecPolicyName SecPolicyClient SecPolicyRevocationFlags TrustEvaluationDate TrustResultValue TrustExtendedValidation Organization TrustRevocationChecked
+0 No error.
+-50 One or more parameters passed to a function were not valid.
+-4 Function or operation not implemented.
+-25299 The specified item already exists in the keychain.
+-25300 The specified item could not be found in the keychain.
+-25291 No keychain is available. You may need to restart your computer.
+-25293 The user name or passphrase you entered is not correct.
+-25308 User interaction is not allowed.
+-34018 A required entitlement is not present.
+-128 User canceled the operation.
+-26275 Unable to decode the provided data.
+-67808 A cryptographic verification failure has occurred.
+-67843 The certificate was not trusted.
+-67818 An expired certificate was detected.
+-67602 A host name mismatch has occurred.
+-67609 The extended key usage is not valid.
+-25318 One or more certificates required to validate this certificate cannot be found.
+-67901 The validity period in the certificate exceeds the maximum allowed.
+-25317 The contents of this item cannot be modified.
+-61 Write permissions error.
+1 OSStatus 1
+exit 0

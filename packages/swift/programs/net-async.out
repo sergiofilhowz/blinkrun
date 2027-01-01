@@ -1,0 +1,53 @@
+GET /a 0 200
+POST /b 4 200
+POST /b 6 200
+POST /b 11 200
+GET /c 0 200 tmp
+with a delegate of the session
+    session created
+    session redirect
+    session metrics 1
+    session created
+    session sent 1 1 1
+    session metrics 0
+    session created
+    session metrics 0
+    session created
+    session challenge
+    session metrics 0
+401
+with one of the task
+    task created
+    task redirect
+    task metrics 1
+200
+bytes
+200
+  line one
+  line two
+  line three
+  line four
+  line five
+3
+480
+[111, 110, 101, 10, 116, 119, 111, 13, 10, 13, 10, 116, 104, 114, 101, 101, 13, 102, 111, 117, 114, 8232, 102, 105, 118, 101]
+bytes with a delegate
+    session created
+    session metrics 0
+errors
+  threw NSURLError NSURLErrorDomain -1004 Could not connect to the server. false
+  threw NSURLError NSURLErrorDomain -1005 The network connection was lost. false
+200
+  threw NSURLError NSURLErrorDomain -1005 The network connection was lost. false
+  threw NSURLError NSURLErrorDomain -1005 The network connection was lost. false
+  threw NSURLError NSURLErrorDomain -1004 Could not connect to the server. false
+cancelling
+  threw NSURLError NSURLErrorDomain -999 cancelled false
+  threw NSURLError NSURLErrorDomain -999 cancelled false
+  line one
+  threw CancellationError Swift.CancellationError 1 The operation couldn’t be completed. (Swift.CancellationError error 1.) true
+all the tasks
+2 1 0 1 true true
+0
+["GET /1 0", "GET /2 0", "GET /3 0"]
+exit 0

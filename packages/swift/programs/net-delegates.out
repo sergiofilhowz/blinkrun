@@ -1,0 +1,182 @@
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+data 1
+  response 1 sent 0/0 got 0/6 200 
+  data abcdef 0 sent 0/0 got 6/6 200 
+  cache 6 0 0 sent 0/0 got 6/6 200 
+  metrics 0 ["/two 200 1 http/1.1"] 3 sent 0/0 got 6/6 200 
+  complete 0 true 3 sent 0/0 got 6/6 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+post 1
+  sent 4 4 4 0 sent 4/4 got 0/0 -1 
+  response 1 sent 4/4 got 0/113 200 
+  data Connection: keep-alive;Content-Length: 4;Content-Type: application/x-www-form-urlencoded;POST /echo HTTP/1.1;body 0 sent 4/4 got 113/113 200 
+  cache 113 0 0 sent 4/4 got 113/113 200 
+  metrics 0 ["/echo 200 1 http/1.1"] 3 sent 4/4 got 113/113 200 
+  complete 0 true 3 sent 4/4 got 113/113 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+upload 1
+  sent 5 5 5 0 sent 5/5 got 0/0 -1 
+  response 1 sent 5/5 got 0/166 200 
+  data Connection: keep-alive;Content-Length: 5;Content-Type: application/x-www-form-urlencoded;POST /echo HTTP/1.1;Upload-Complete: ?1;Upload-Draft-Interop-Version: 6;upped 0 sent 5/5 got 166/166 200 
+  cache 166 0 0 sent 5/5 got 166/166 200 
+  metrics 0 ["/echo 200 3 nil", "/echo 200 1 http/1.1"] 0 sent 5/5 got 166/166 200 
+  complete 0 true 3 sent 5/5 got 166/166 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+uploadGET 1
+  metrics 0 ["/echo 200 3 nil", "/echo -1 1 nil"] 0 sent 0/0 got 0/0 -1 
+  complete -1103 false 3 sent 0/0 got 0/0 -1 
+  after 3 -1103
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+download 1
+  wrote 6 6 6 0 sent 0/0 got 6/6 200 
+  metrics 0 ["/two 200 3 nil", "/two 200 1 http/1.1"] 0 sent 0/0 got 6/6 200 
+  file abcdef tmp 0 sent 0/0 got 6/6 200 
+  complete 0 true 3 sent 0/0 got 6/6 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+redirect 1
+  redirect 302 to GET /two [] /redirect 0 sent 0/0 got 0/0 -1 
+  response 1 sent 0/0 got 0/6 200 
+  data abcdef 0 sent 0/0 got 6/6 200 
+  cache 6 0 0 sent 0/0 got 6/6 200 
+  metrics 1 ["/redirect 302 1 http/1.1", "/two 200 3 nil", "/two 200 1 http/1.1"] 3 sent 0/0 got 6/6 200 
+  complete 0 true 3 sent 0/0 got 6/6 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+redirect refused 1
+  redirect 302 to GET /two [] /redirect 0 sent 0/0 got 0/0 -1 
+  response 1 sent 0/0 got 0/4 302 
+  data gone 0 sent 0/0 got 4/4 302 
+  metrics 0 ["/redirect 302 1 http/1.1"] 3 sent 0/0 got 4/4 302 
+  complete 0 true 3 sent 0/0 got 4/4 302 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+POST /redirect301 1
+  sent 4 4 4 0 sent 4/4 got 0/0 -1 
+  redirect 301 to GET /echo ["X-Mine=1"] /redirect301 0 sent 4/4 got 0/0 -1 
+  response 1 sent 4/4 got 0/52 200 
+  data Connection: keep-alive;GET /echo HTTP/1.1;X-Mine: 1; 0 sent 4/4 got 52/52 200 
+  cache 52 0 0 sent 4/4 got 52/52 200 
+  metrics 1 ["/redirect301 301 1 http/1.1", "/echo 200 3 nil", "/echo 200 1 http/1.1"] 3 sent 4/4 got 52/52 200 
+  complete 0 true 3 sent 4/4 got 52/52 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+POST /redirect303 1
+  sent 4 4 4 0 sent 4/4 got 0/0 -1 
+  redirect 303 to GET /echo ["X-Mine=1"] /redirect303 0 sent 4/4 got 0/0 -1 
+  response 1 sent 4/4 got 0/52 200 
+  data Connection: keep-alive;GET /echo HTTP/1.1;X-Mine: 1; 0 sent 4/4 got 52/52 200 
+  cache 52 0 0 sent 4/4 got 52/52 200 
+  metrics 1 ["/redirect303 303 1 http/1.1", "/echo 200 3 nil", "/echo 200 1 http/1.1"] 3 sent 4/4 got 52/52 200 
+  complete 0 true 3 sent 4/4 got 52/52 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+POST /redirect307 1
+  sent 4 4 4 0 sent 4/4 got 0/0 -1 
+  redirect 307 to POST /echo ["Content-Length=4", "Content-Type=text/x", "X-Mine=1"] /redirect307 0 sent 4/4 got 0/0 -1 
+  sent 4 4 4 0 sent 4/4 got 0/0 -1 
+  response 1 sent 4/4 got 0/96 200 
+  data Connection: keep-alive;Content-Length: 4;Content-Type: text/x;POST /echo HTTP/1.1;X-Mine: 1;body 0 sent 4/4 got 96/96 200 
+  cache 96 0 0 sent 4/4 got 96/96 200 
+  metrics 1 ["/redirect307 307 1 http/1.1", "/echo 200 3 nil", "/echo 200 1 http/1.1"] 3 sent 4/4 got 96/96 200 
+  complete 0 true 3 sent 4/4 got 96/96 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+PUT /redirect301 1
+  sent 4 4 4 0 sent 4/4 got 0/0 -1 
+  redirect 301 to PUT /echo ["Content-Length=4"] /redirect301 0 sent 4/4 got 0/0 -1 
+  sent 4 4 4 0 sent 4/4 got 0/0 -1 
+  response 1 sent 4/4 got 0/64 200 
+  data Connection: keep-alive;Content-Length: 4;PUT /echo HTTP/1.1;body 0 sent 4/4 got 64/64 200 
+  metrics 1 ["/redirect301 301 3 nil", "/redirect301 301 1 http/1.1", "/echo 200 3 nil", "/echo 200 1 http/1.1"] 3 sent 4/4 got 64/64 200 
+  complete 0 true 3 sent 4/4 got 64/64 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+auth 1
+  challenge NSURLAuthenticationMethodHTTPBasic here 127.0.0.1 http true false false 0 nil 401 true 0 sent 0/0 got 0/0 -1 
+  response 1 sent 0/0 got 0/2 200 
+  data in 0 sent 0/0 got 2/2 200 
+  cache 2 0 0 sent 0/0 got 2/2 200 
+  metrics 0 ["/auth 401 1 http/1.1", "/auth 200 1 http/1.1"] 3 sent 0/0 got 2/2 200 
+  complete 0 true 3 sent 0/0 got 2/2 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+half 1
+  metrics 0 ["/half 200 1 http/1.1"] 3 sent 0/0 got 0/0 -1 
+  complete -1005 false 3 sent 0/0 got 0/0 -1 
+  after 3 -1005
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+refused 1
+  metrics 0 ["/ -1 1 nil"] 3 sent 0/0 got 0/0 -1 
+  complete -1004 false 3 sent 0/0 got 0/0 -1 
+  after 3 -1004
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+cancelled by answer 1
+  response 1 sent 0/0 got 0/6 200 
+  metrics 0 ["/two 200 3 nil", "/two 200 1 http/1.1"] 3 sent 0/0 got 0/6 200 
+  complete -999 false 3 sent 0/0 got 0/6 200 
+  after 3 -999
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+become 1
+  response 1 sent 0/0 got 0/6 200 
+  became true 1 sent 0/0 got 0/6 200 
+  wrote 6 6 6 0 sent 0/0 got 6/6 200 
+  metrics 0 ["/two 200 3 nil", "/two 200 1 http/1.1"] 0 sent 0/0 got 6/6 200 
+  file abcdef tmp 0 sent 0/0 got 6/6 200 
+  complete 0 true 3 sent 0/0 got 6/6 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+handler 1
+  redirect 302 to GET /two [] /redirect 0 sent 0/0 got 0/0 -1 
+  metrics 1 ["/redirect 302 1 http/1.1", "/two 200 3 nil", "/two 200 1 http/1.1"] 3 sent 0/0 got 6/6 200 
+  handler 6 true
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+handler download 1
+  metrics 0 ["/two 200 3 nil", "/two 200 1 http/1.1"] 0 sent 0/0 got 6/6 200 
+  handler abcdef true
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+own delegate 1
+  task: response 1 sent 0/0 got 0/6 200 
+  task: data abcdef 0 sent 0/0 got 6/6 200 
+  task: cache 6 0 0 sent 0/0 got 6/6 200 
+  task: metrics 0 ["/two 200 3 nil", "/two 200 1 http/1.1"] 3 sent 0/0 got 6/6 200 
+  task: complete 0 true 3 sent 0/0 got 6/6 200 
+  after 3 nil
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+cancel
+2
+  metrics 0 ["/slow 200 1 http/1.1"] 3 sent 0/0 got 0/0 -1 
+  complete -999 false 3 sent 0/0 got 0/0 -1 
+3
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+cancel first
+2
+  metrics 0 [] 3 sent 0/0 got 0/0 -1 
+  complete -999 false 3 sent 0/0 got 0/0 -1 
+3
+  created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+finish
+  response 1 sent 0/0 got 0/6 200 
+  data abcdef 0 sent 0/0 got 6/6 200 
+  cache 6 0 0 sent 0/0 got 6/6 200 
+  metrics 0 ["/slow 200 1 http/1.1"] 3 sent 0/0 got 6/6 200 
+  complete 0 true 3 sent 0/0 got 6/6 200 
+  invalid true  
+  2: created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+invalidate
+  2: metrics 0 ["/slow 200 1 http/1.1"] 3 sent 0/0 got 0/0 -1 
+  2: complete -999 false 3 sent 0/0 got 0/0 -1 
+  2: invalid true  
+queue nil 1
+  3: created 1 sent 0/0 got 0/0 -1 other queue NSOperationQueue Main Queue
+  3: response 1 sent 0/0 got 0/1 200 other queue nil
+  3: data x 0 sent 0/0 got 1/1 200 other queue nil
+  3: cache 1 0 0 sent 0/0 got 1/1 200 other queue nil
+  3: metrics 0 ["/ 200 1 http/1.1"] 3 sent 0/0 got 1/1 200 other queue nil
+  3: complete 0 true 3 sent 0/0 got 1/1 200 other queue nil
+exit 0

@@ -1,0 +1,770 @@
+// A client's TLS 1.3 and 1.2 without a socket: what came is given to it and what has to go is taken
+// from it, and it never waits. For who has many stacks on one thread and waits for files by itself,
+// as Swift's runtime does: with `tls::Connection`, which reads and writes, one slow server would
+// hold up everybody, and a thread of its own for that would cost a stack and two wakeups a read.
+// The handshake stops once the server's flight is there and proven, and goes on when somebody has
+// said whether its certificates are good (`trust`): an app may be asked, and take its time.
+import std
+import std::crypto
+import std::random
+import std::x509
+
+pub enum Phase implements std::Equality {
+    // Hands are being shaken.
+    Shaking,
+    // `chain` waits for a word about it.
+    Judging,
+    Open,
+    // The server has said that it sends nothing more.
+    Over,
+    Failed,
+}
+
+// The message that is waited for.
+enum Awaited implements std::Equality {
+    Hello,
+    Extensions,
+    Certificate,
+    Verify,
+    Finished,
+    Exchange12,
+    Done12,
+    Finished12,
+}
+
+pub struct Engine {
+    // What has come and isn't a whole record yet: `input[from..]`.
+    input: List<u8>,
+    from: usize,
+    out: List<u8>,
+    keys: ?RecordKeys,
+    messages: List<u8>,
+    plain: List<u8>,
+    taken: usize,
+    pub phase: Phase,
+    awaited: Awaited,
+    // 0x0304 or 0x0303; 0 before the server has said.
+    pub version: u16,
+    suite: Suite,
+    // TLS 1.2's read side still in the clear, its key set.
+    read_clear: bool,
+    update_owed: bool,
+    useless: usize,
+    // The alert that ended it, and whether it is the server's.
+    pub alert: u8,
+    pub heard: bool,
+    // What the server showed, its own first.
+    pub chain: List<x509::Certificate>,
+    // The server would like a certificate of this side's. It gets an empty list.
+    pub requested: bool,
+    // The one that the server chose, empty for none.
+    pub protocol: List<u8>,
+    // What only the handshake needs.
+    shake: Shake,
+}
+
+struct Shake {
+    random: List<u8>,
+    session_id: List<u8>,
+    host: String,
+    protocols: List<u8>,
+    suites: List<Suite>,
+    shares: List<KeyShare>,
+    transcript: List<u8>,
+    // A HelloRetryRequest has come, and with the second hello the change_cipher_spec has gone.
+    retried: bool,
+    schedule: ?Schedule,
+    traffic: ?Traffic,
+    // TLS 1.2's: the server's random, whether it takes the extended master secret, and its key.
+    server_random: List<u8>,
+    extended: bool,
+    share: ?KeyShare,
+    premaster: ?crypto::Secret,
+    master: ?crypto::Secret,
+}
+
+fn Shake.new() Shake {
+    return Shake{
+        random: List<u8>.new(),
+        session_id: List<u8>.new(),
+        host: "",
+        protocols: List<u8>.new(),
+        suites: List<Suite>.new(),
+        shares: List<KeyShare>.new(),
+        transcript: List<u8>.new(),
+        retried: false,
+        schedule: null,
+        traffic: null,
+        server_random: List<u8>.new(),
+        extended: false,
+        share: null,
+        premaster: null,
+        master: null,
+    }
+}
+
+// The suites in the order in which an iPhone offers them: of TLS 1.2, the longer keys first. A server
+// that leaves the choice to the client shows it.
+fn phone_suites() List<Suite> {
+    return List<Suite>.from([
+        Suite.Aes128GcmSha256,
+        Suite.Aes256GcmSha384,
+        Suite.ChaCha20Poly1305Sha256,
+        Suite.EcdheEcdsaAes256GcmSha384,
+        Suite.EcdheEcdsaAes128GcmSha256,
+        Suite.EcdheEcdsaChaCha20Poly1305Sha256,
+        Suite.EcdheRsaAes256GcmSha384,
+        Suite.EcdheRsaAes128GcmSha256,
+        Suite.EcdheRsaChaCha20Poly1305Sha256,
+    ])
+}
+
+// Begins with a server, for `name`; `protocols` are offered in their order, and of TLS 1.2 and 1.3
+// those that are asked for. The hello is in `out` at once.
+pub fn Engine.client(
+    name: String,
+    protocols: []String,
+    tls12: bool,
+    tls13: bool,
+    io: std::Io,
+) Engine {
+    var suites = List<Suite>.new()
+    for suite in phone_suites() {
+        if (suite.tls12() && tls12) || (!suite.tls12() && tls13) {
+            suites->push(suite)
+        }
+    }
+    var names = List<u8>.new()
+    for protocol in protocols {
+        names->push(u8(protocol.len()))
+        names->append(protocol)
+    }
+    var shares = List<KeyShare>.new()
+    if tls13 {
+        shares->push(KeyShare.new(Group.X25519MlKem768, io))
+        shares->push(KeyShare.new(Group.X25519, io))
+    }
+    var drawn = List<u8>.filled(64, 0)
+    random::fill(mut drawn, io)
+    let host: String = server_name(name).clone()
+    let hello: List<u8> = client_hello(drawn[..<32], drawn[32..], suites, host, shares, names, "")
+    var shake = Shake.new()
+    shake.random = drawn[..<32].clone()
+    shake.session_id = drawn[32..].clone()
+    shake.host = own host
+    shake.protocols = own names
+    shake.shares = own shares
+    shake.transcript->append(hello[0..])
+    let first: Suite = suites[0]
+    shake.suites = own suites
+    return Engine{
+        input: List<u8>.new(),
+        from: 0,
+        out: plain_record(HANDSHAKE, FIRST_HELLO_RECORD_VERSION, hello),
+        keys: null,
+        messages: List<u8>.new(),
+        plain: List<u8>.new(),
+        taken: 0,
+        phase: Phase.Shaking,
+        awaited: Awaited.Hello,
+        version: 0,
+        suite: first,
+        read_clear: false,
+        update_owed: false,
+        useless: 0,
+        alert: 0,
+        heard: false,
+        chain: List<x509::Certificate>.new(),
+        requested: false,
+        protocol: List<u8>.new(),
+        shake: own shake,
+    }
+}
+
+// The suite's number on the wire.
+pub fn (e: Engine).suite_code() u16 {
+    return e.suite.code()
+}
+
+// What is there to read: the start of what the server sent and nobody has passed yet.
+pub fn (e: Engine).readable() []u8 in e {
+    return e.plain[e.taken..]
+}
+
+// The first `n` bytes that were readable have been read. More may be after it.
+pub fn (e: mut Engine)->pass(n: usize, io: std::Io) {
+    e.taken += n
+    if e.taken == e.plain.len() {
+        e.plain = List<u8>.new()
+        e.taken = 0
+        e->go_on(io)
+    }
+}
+
+// What is to be sent.
+pub fn (e: Engine).sendable() []u8 in e {
+    return e.out
+}
+
+// The first `n` bytes of it have gone.
+pub fn (e: mut Engine)->sent(n: usize) {
+    if n == e.out.len() {
+        e.out = List<u8>.new()
+    } else {
+        e.out->drop_first(n)
+    }
+}
+
+// Takes what came, and goes as far as it gets with it. No more than a record of data is opened
+// before it is read: the rest stays as it came.
+pub fn (e: mut Engine)->feed(bytes: []u8, io: std::Io) {
+    if e.from > 0 {
+        e.input->drop_first(e.from)
+        e.from = 0
+    }
+    e.input->append(bytes)
+    e->go_on(io)
+}
+
+// Seals `bytes`, to be sent.
+pub fn (e: mut Engine)->write(bytes: []u8) {
+    if e.keys == null || e.phase == Phase.Failed {
+        return
+    }
+    for piece in bytes.chunks(MAX_CONTENT) {
+        if e.update_owed || e.keys.write.due() {
+            e.out->append(e.keys->update_write())
+            e.update_owed = false
+        }
+        e.out->append(e.keys.write->seal(APPLICATION_DATA, piece, 0))
+    }
+}
+
+// Tells the server that nothing more comes.
+pub fn (e: mut Engine)->close() {
+    if e.phase != Phase.Failed {
+        e->put(ALERT, [WARNING, Alert.CloseNotify.code()])
+    }
+}
+
+// The word about `chain`: the handshake goes on, or ends.
+pub fn (e: mut Engine)->trust(good: bool, io: std::Io) {
+    if e.phase != Phase.Judging {
+        return
+    }
+    if !good {
+        e->fail(Alert.UnknownCa)
+        return
+    }
+    e.phase = Phase.Shaking
+    if e.version == TLS13 {
+        e->answer()
+    } else {
+        e->answer12()
+    }
+    e->go_on(io)
+}
+
+fn (e: mut Engine)->fail(alert: Alert) {
+    e.phase = Phase.Failed
+    e.alert = alert.code()
+    e->put(ALERT, [FATAL, alert.code()])
+    e.shake = Shake.new()
+}
+
+fn (e: mut Engine)->put(content_type: u8, content: []u8) {
+    if e.keys == null || content_type == CHANGE_CIPHER_SPEC {
+        e.out->append(plain_record(content_type, LEGACY_VERSION, content))
+        return
+    }
+    e.out->append(e.keys.write->seal(content_type, content, 0))
+}
+
+// Goes through what has come until there is data to read, or a word to be had, or nothing whole.
+fn (e: mut Engine)->go_on(io: std::Io) {
+    for e.taken == e.plain.len() && (e.phase == Phase.Shaking || e.phase == Phase.Open) {
+        let went: bool!Alert = e->one_step(io)
+        if went.error != null {
+            e->fail(went.error)
+            return
+        }
+        if !went {
+            return
+        }
+    }
+}
+
+// Deals with one message or one record; false when there is none whole.
+fn (e: mut Engine)->one_step(io: std::Io) bool!Alert {
+    let said: ?List<u8> = try e->take_message()
+    if said != null {
+        e.useless = 0
+        if e.phase == Phase.Open {
+            try e->hear_later(said)
+        } else {
+            try e->hear(own said, io)
+        }
+        return true
+    }
+    let next: ?Opened = try e->next_record()
+    if next == null {
+        return false
+    }
+    let record: Opened = own next
+    if record.content_type == HANDSHAKE && record.content.len() > 0 {
+        e.messages->append(own record.content)
+        if e.phase == Phase.Open {
+            try e->idle()
+        }
+        return true
+    }
+    // Part of a message, then a record of another type (RFC 8446, 5.1).
+    if e.messages.len() > 0 {
+        return Alert.UnexpectedMessage
+    }
+    if record.content_type == ALERT {
+        try e->hear_alert(record.content)
+        return true
+    }
+    if record.content_type == APPLICATION_DATA && e.phase == Phase.Open {
+        if record.content.len() == 0 {
+            try e->idle()
+            return true
+        }
+        e.useless = 0
+        e.plain = own record.content
+        e.taken = 0
+        return true
+    }
+    if record.content_type == CHANGE_CIPHER_SPEC && e.phase == Phase.Shaking {
+        if !record.middlebox() {
+            return Alert.IllegalParameter
+        }
+        if e.version != TLS12 {
+            try e->idle()
+            return true
+        }
+        // TLS 1.2's turns the server's key on (RFC 5246, 7.1), once this side's flight has gone.
+        if e.awaited == Awaited.Finished12 && e.read_clear {
+            e.read_clear = false
+            return true
+        }
+    }
+    return Alert.UnexpectedMessage
+}
+
+// A record that gave nothing: so many in a row are an attack.
+fn (e: mut Engine)->idle() !Alert {
+    e.useless += 1
+    if e.useless > MAX_USELESS {
+        return Alert.UnexpectedMessage
+    }
+}
+
+fn (e: mut Engine)->hear_alert(content: []u8) !Alert {
+    if content.len() != 2 {
+        return Alert.DecodeError
+    }
+    if content[1] == Alert.CloseNotify.code() && e.phase == Phase.Open {
+        e.phase = Phase.Over
+        return
+    }
+    let warns: bool = content[0] == WARNING && e.version != TLS13
+    if (content[1] == USER_CANCELED && content[0] == WARNING) || (warns && content[1] != Alert.CloseNotify.code()) {
+        try e->idle()
+        return
+    }
+    // None is sent back.
+    e.phase = Phase.Failed
+    e.alert = content[1]
+    e.heard = true
+    e.shake = Shake.new()
+}
+
+// The next whole record, opened, or null; as it came where there is no key yet.
+fn (e: mut Engine)->next_record() ?Opened!Alert {
+    let have: usize = e.input.len() - e.from
+    if have < HEADER_LEN {
+        return null
+    }
+    var header = [5]u8.filled(0)
+    header[..] = e.input[e.from..<(e.from + HEADER_LEN)]
+    // Before all else, as an iPhone: who doesn't speak TLS is most often of another version.
+    if header[1] != 3 {
+        return Alert.ProtocolVersion
+    }
+    let clear: bool = e.keys == null || e.read_clear
+    let parsed: Header!Refused = Header.parse(header, !clear && e.version == TLS12)
+    if parsed.error != null {
+        return parsed.error.alert()
+    }
+    if have < HEADER_LEN + parsed.length {
+        return null
+    }
+    let at: usize = e.from + HEADER_LEN
+    let end: usize = at + parsed.length
+    e.from = end
+    if e.keys == null || e.read_clear || header[0] == CHANGE_CIPHER_SPEC {
+        if header[0] == APPLICATION_DATA {
+            return Alert.UnexpectedMessage
+        }
+        return Opened{ content_type: header[0], content: e.input[at..<end].clone() }
+    }
+    let opened: Opened!Refused = e.keys.read->open(header, e.input[at..<end])
+    if opened.error != null {
+        return opened.error.alert()
+    }
+    return opened
+}
+
+fn (e: mut Engine)->take_message() ?List<u8>!Alert {
+    if e.messages.len() < 4 {
+        return null
+    }
+    var r = Cursor.over(e.messages)
+    let kind: u8 = try r->byte(e.messages)
+    let n: usize = try r->uint24(e.messages)
+    let most: usize
+    if kind == CERTIFICATE {
+        most = MAX_CERTIFICATE
+    } else {
+        most = MAX_MESSAGE
+    }
+    if n > most {
+        return Alert.IllegalParameter
+    }
+    if r.end - r.at < n {
+        return null
+    }
+    let whole: List<u8> = e.messages[..<(4 + n)].clone()
+    e.messages->drop_first(4 + n)
+    return whole
+}
+
+// A key changes after the message: nothing may follow it in its record (RFC 8446, 5.1).
+fn (e: Engine).is_last() !Alert {
+    if e.messages.len() > 0 {
+        return Alert.UnexpectedMessage
+    }
+}
+
+// After the handshake (RFC 8446, 4.6): tickets are for who resumes sessions, which this doesn't.
+fn (e: mut Engine)->hear_later(said: []u8) !Alert {
+    if e.version == TLS12 {
+        if said[0] == HELLO_REQUEST {
+            return Alert.NoRenegotiation
+        }
+        return Alert.UnexpectedMessage
+    }
+    if said[0] == NEW_SESSION_TICKET {
+        try read_new_session_ticket(said)
+        try e->idle()
+        return
+    }
+    if said[0] != KEY_UPDATE || e.keys == null {
+        return Alert.UnexpectedMessage
+    }
+    let requested: bool = try read_key_update(said)
+    try e.is_last()
+    e.keys.read = e.keys.read.updated()
+    e.update_owed = e.update_owed || requested
+    try e->idle()
+}
+
+// One message of the handshake.
+fn (e: mut Engine)->hear(said: own List<u8>, io: std::Io) !Alert {
+    let kind: u8 = said[0]
+    match e.awaited {
+        Awaited.Hello => {
+            if kind != SERVER_HELLO {
+                return Alert.UnexpectedMessage
+            }
+            try e->hear_hello(own said, io)
+            return
+        }
+        Awaited.Extensions => {
+            if kind != ENCRYPTED_EXTENSIONS {
+                return Alert.UnexpectedMessage
+            }
+            let chosen: Cursor = try read_encrypted_extensions(
+                said,
+                e.shake.host.len() > 0,
+                e.shake.protocols.len() > 0,
+            )
+            try e->choose(chosen.rest(said))
+            e.awaited = Awaited.Certificate
+        }
+        Awaited.Certificate => {
+            if kind == CERTIFICATE_REQUEST && e.version == TLS13 && !e.requested {
+                try read_certificate_request(said)
+                e.requested = true
+            } else if kind != CERTIFICATE {
+                return Alert.UnexpectedMessage
+            } else if e.version == TLS13 {
+                e.chain = try read_certificate(said)
+                e.awaited = Awaited.Verify
+            } else {
+                e.chain = try read_certificate12(said)
+                // The leaf's key is of the suite's kind (RFC 8422, 5.3; RFC 5246, 7.4.2).
+                if !key_fits(e.chain[0].public_key, e.suite) {
+                    return Alert.IllegalParameter
+                }
+                e.awaited = Awaited.Exchange12
+            }
+        }
+        Awaited.Verify => {
+            if kind != CERTIFICATE_VERIFY {
+                return Alert.UnexpectedMessage
+            }
+            let signed: CertificateVerify = try read_certificate_verify(said)
+            var content = List<u8>.filled(64, 0x20)
+            content->append(SERVER_SIGNATURE_CONTEXT)
+            content->push(0)
+            content->append(e.suite.hash_algorithm().digest(e.shake.transcript))
+            try verify_signature(
+                e.chain[0].public_key,
+                signed.scheme,
+                content,
+                signed.signature.rest(said),
+            )
+            e.awaited = Awaited.Finished
+        }
+        Awaited.Finished => {
+            if kind != FINISHED || e.shake.traffic == null {
+                return Alert.UnexpectedMessage
+            }
+            let checked: !crypto::CryptoError = e.shake.traffic.check_finished(
+                Side.Server,
+                e.shake.transcript,
+                said[4..],
+            )
+            if checked.error != null {
+                return Alert.DecryptError
+            }
+            try e.is_last()
+            e.phase = Phase.Judging
+        }
+        Awaited.Exchange12 => {
+            if kind != SERVER_KEY_EXCHANGE {
+                return Alert.UnexpectedMessage
+            }
+            try e->hear_exchange12(said, io)
+            e.awaited = Awaited.Done12
+        }
+        Awaited.Done12 => {
+            if kind == CERTIFICATE_REQUEST && !e.requested {
+                try read_certificate_request12(said)
+                e.requested = true
+            } else if kind != SERVER_HELLO_DONE {
+                return Alert.UnexpectedMessage
+            } else if said.len() != 4 {
+                return Alert.DecodeError
+            } else {
+                // The server sends nothing after it until this side's flight.
+                try e.is_last()
+                e.phase = Phase.Judging
+            }
+        }
+        Awaited.Finished12 => {
+            if kind != FINISHED || e.read_clear || e.shake.master == null {
+                return Alert.UnexpectedMessage
+            }
+            let expected: crypto::Secret = verify_data(
+                e.suite.hash_algorithm(),
+                e.shake.master,
+                "server finished",
+                e.shake.transcript,
+            )
+            if !crypto::constant_time_equal(said[4..], expected.bytes()) {
+                return Alert.DecryptError
+            }
+            try e.is_last()
+            e->open()
+            return
+        }
+    }
+    e.shake.transcript->append(own said)
+}
+
+// Hands have been shaken: what only that needed goes.
+fn (e: mut Engine)->open() {
+    e.phase = Phase.Open
+    e.shake = Shake.new()
+}
+
+// The server's protocol is one of those that were offered (RFC 7301, 3.2).
+fn (e: mut Engine)->choose(name: []u8) !Alert {
+    if name.len() == 0 {
+        return
+    }
+    var r = Cursor.over(e.shake.protocols)
+    for !r.empty() {
+        let one: Cursor = try r->vector8(e.shake.protocols)
+        if one.rest(e.shake.protocols) == name {
+            e.protocol = name.clone()
+            return
+        }
+    }
+    return Alert.IllegalParameter
+}
+
+fn (e: mut Engine)->hear_hello(said: own List<u8>, io: std::Io) !Alert {
+    let read: ServerHello = try read_server_hello(
+        said,
+        e.shake.session_id,
+        e.shake.suites,
+        e.shake.host.len() > 0,
+        e.shake.protocols.len() > 0,
+    )
+    if e.shake.retried && (read.retry || read.tls12 || read.suite != e.suite) {
+        return Alert.IllegalParameter
+    }
+    e.suite = read.suite
+    if read.tls12 {
+        e.version = TLS12
+        e.shake.server_random = said[read.random.at..<read.random.end].clone()
+        e.shake.extended = read.extended_master_secret
+        try e->choose(read.protocol.rest(said))
+        e.awaited = Awaited.Certificate
+        e.shake.transcript->append(own said)
+        return
+    }
+    e.version = TLS13
+    if read.retry {
+        try e.is_last()
+        try e->begin_again(read, own said, io)
+        return
+    }
+    let shared: crypto::Secret = try shared_secret(
+        e.shake.shares,
+        read.group,
+        read.share.rest(said),
+    )
+    e.shake.transcript->append(own said)
+    var schedule = Schedule.new(e.suite)
+    schedule->handshake(shared)
+    let traffic: Traffic = schedule.traffic(e.shake.transcript)
+    if !e.shake.retried {
+        // For middleboxes, before the first record under a key (RFC 8446, D.4).
+        e->put(CHANGE_CIPHER_SPEC, [u8(1)])
+    }
+    e.keys = traffic.keys(Side.Client)
+    e.shake.schedule = own schedule
+    e.shake.traffic = own traffic
+    e.shake.shares = List<KeyShare>.new()
+    e.awaited = Awaited.Extensions
+    try e.is_last()
+}
+
+// A second hello, as a HelloRetryRequest asks for (RFC 8446, 4.1.4).
+fn (e: mut Engine)->begin_again(read: ServerHello, said: own List<u8>, io: std::Io) !Alert {
+    let cookie: List<u8> = read.cookie.rest(said).clone()
+    if read.group != null {
+        let group: ?Group = group_of(read.group)
+        if group == null || sent_share(e.shake.shares, group) {
+            return Alert.IllegalParameter
+        }
+        e.shake.shares = List<KeyShare>.new()
+        e.shake.shares->push(KeyShare.new(group, io))
+    } else if cookie.len() == 0 {
+        // It would change nothing.
+        return Alert.IllegalParameter
+    }
+    if cookie.len() > MAX_CONTENT / 2 {
+        return Alert.IllegalParameter
+    }
+    let second: List<u8> = client_hello(
+        e.shake.random,
+        e.shake.session_id,
+        e.shake.suites,
+        e.shake.host,
+        e.shake.shares,
+        e.shake.protocols,
+        cookie,
+    )
+    // The first hello stands in the transcript as its hash (4.4.1).
+    let hash: crypto::HashAlgorithm = e.suite.hash_algorithm()
+    e.shake.transcript = message(MESSAGE_HASH, hash.digest(e.shake.transcript))
+    e.shake.transcript->append(own said)
+    e->put(CHANGE_CIPHER_SPEC, [u8(1)])
+    e->put(HANDSHAKE, second)
+    e.shake.transcript->append(own second)
+    e.shake.retried = true
+}
+
+// This side's flight of TLS 1.3: an empty Certificate where one was asked for, then its Finished.
+fn (e: mut Engine)->answer() {
+    if e.shake.traffic == null || e.shake.schedule == null {
+        return
+    }
+    e.shake.schedule->master()
+    let application: Traffic = e.shake.schedule.traffic(e.shake.transcript)
+    if e.requested {
+        let empty: List<u8> = message(CERTIFICATE, [u8(0), 0, 0, 0])
+        e.shake.transcript->append(empty[0..])
+        e->put(HANDSHAKE, empty)
+    }
+    if e.shake.traffic != null {
+        let finished: List<u8> = e.shake.traffic.finished(Side.Client, e.shake.transcript)
+        e->put(HANDSHAKE, message(FINISHED, finished))
+    }
+    e.keys = application.keys(Side.Client)
+    e->open()
+}
+
+// The server's half of TLS 1.2's key, which it has signed with both randoms (RFC 8422, 5.4).
+fn (e: mut Engine)->hear_exchange12(said: []u8, io: std::Io) !Alert {
+    let offer: ServerKeyExchange = try read_server_key_exchange(said)
+    var signed: List<u8> = e.shake.random.clone()
+    signed->append(e.shake.server_random[0..])
+    signed->append(offer.params.rest(said))
+    try verify_signature12(e.chain[0].public_key, offer.scheme, signed, offer.signature.rest(said))
+    let group: ?Group = group12(offer.group)
+    if group == null {
+        return Alert.IllegalParameter
+    }
+    let share = KeyShare.new(group, io)
+    e.shake.premaster = try share.agree(offer.public.rest(said))
+    e.shake.share = own share
+}
+
+// This side's flight of TLS 1.2.
+fn (e: mut Engine)->answer12() {
+    if e.shake.share == null || e.shake.premaster == null {
+        return
+    }
+    let hash: crypto::HashAlgorithm = e.suite.hash_algorithm()
+    var records = List<u8>.new()
+    if e.requested {
+        let empty: List<u8> = message(CERTIFICATE, [u8(0), 0, 0])
+        records->append(plain_record(HANDSHAKE, LEGACY_VERSION, empty))
+        e.shake.transcript->append(own empty)
+    }
+    var point = List<u8>.new()
+    point->push(u8(e.shake.share.public.len()))
+    point->append(e.shake.share.public[0..])
+    let exchange: List<u8> = message(CLIENT_KEY_EXCHANGE, point)
+    records->append(plain_record(HANDSHAKE, LEGACY_VERSION, exchange))
+    e.shake.transcript->append(own exchange)
+    var randoms: List<u8> = e.shake.random.clone()
+    randoms->append(e.shake.server_random[0..])
+    let master: crypto::Secret = master_secret(
+        hash,
+        e.shake.premaster,
+        e.shake.extended,
+        randoms,
+        e.shake.transcript,
+    )
+    records->append(plain_record(CHANGE_CIPHER_SPEC, LEGACY_VERSION, [u8(1)]))
+    e.out->append(own records)
+    e.keys = e.suite.key_block(master, e.shake.random, e.shake.server_random)
+    e.read_clear = true
+    let mine: List<u8> = message(
+        FINISHED,
+        verify_data(hash, master, "client finished", e.shake.transcript).bytes(),
+    )
+    e.shake.transcript->append(mine[0..])
+    e.shake.master = own master
+    e.awaited = Awaited.Finished12
+    e->put(HANDSHAKE, mine)
+}

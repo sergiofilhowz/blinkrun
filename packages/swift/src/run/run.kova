@@ -1,7 +1,9 @@
+import net::tls
 import std
 import std::fs
 import swiftc::cc
 import swiftc::code
+import swiftc::crypt
 import swiftc::lang
 import swiftc::make
 import swiftc::raw
@@ -95,6 +97,8 @@ pub struct Runner {
     // Where functions in C are called, and how many of these doors there are
     c_doors: u64,
     c_hung: u32,
+    unpackers: List<Unpacker>,
+    secures: List<?tls::Engine>,
 }
 
 pub fn Runner.new(w: own lang::Program) Runner {
@@ -170,6 +174,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
         messages: Map<String, u64>.new(),
         c_doors: 0,
         c_hung: 0,
+        unpackers: List<Unpacker>.new(),
+        secures: List<?tls::Engine>.new(),
     }
     r.m.make_stub = ways.make
     r.m.current_at = shared + CURRENT
@@ -293,7 +299,7 @@ c fn co_set_job(job: u64) u64 {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [38]String = [
+const ASKS: [41]String = [
     "trap",
     "unready",
     "try_failed",
@@ -326,6 +332,9 @@ const ASKS: [38]String = [
     "rt.flush",
     "rt.exit",
     "rt.given",
+    "rt.unpack",
+    "rt.tls",
+    "rt.rsa_new",
     "rt.is_main",
     "rt.host",
     "rt.host_take",
@@ -335,6 +344,11 @@ const ASKS: [38]String = [
 ]
 
 fn (r: mut Runner)->name_functions() {
+    r->name("rt.digest", raw::at6(digest_step))
+    r->name("rt.curve", raw::at8(curve_step))
+    r->name("rt.twisted", raw::at6(twisted_step))
+    r->name("rt.rsa", raw::at4(rsa_step))
+    r->name("rt.cipher", raw::at4(cipher_step))
     r->name("rt.str_make", raw::at3(str_make))
     r->name("rt.str_repair", raw::at3(str_repair))
     r->name("rt.str_valid", raw::at2(str_valid))
@@ -753,6 +767,9 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             try r->fail(text_to_zero(asked(0)), r.node_of_caller(), io)
             r.code = u8(asked(1) & 0xFF)
         }
+        "rt.unpack" => return r->unpack(asked(0), asked(1), asked(2), asked(3))
+        "rt.tls" => return r->secure(asked(0), asked(1), asked(2), asked(3), io)
+        "rt.rsa_new" => raw::put(asked(1), crypt::rsa_new(usize(asked(0)), io))
         "rt.scalar_name" => set_words(asked(0), 0, ASCII)
         _ => panic("`${name}` isn't answered")
     }

@@ -13,6 +13,8 @@ public struct timespec: Sendable {
 }
 public struct timeval: Sendable {
     public var tv_sec: Int, tv_usec: suseconds_t
+    /// C's structure ends where the next one would begin.
+    private var pad: Int32 = 0
     public init() { (tv_sec, tv_usec) = (0, 0) }
     public init(tv_sec: Int, tv_usec: suseconds_t) { (self.tv_sec, self.tv_usec) = (tv_sec, tv_usec) }
 }

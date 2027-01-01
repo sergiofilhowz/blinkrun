@@ -26,25 +26,11 @@ public let RENAME_EXCL: Int32 = 4, RENAME_SWAP: Int32 = 2
 
 public func open(_ path: UnsafePointer<CChar>, _ flags: Int32) -> Int32 { return done(_native_open(String(cString: path), flags, 0)) }
 public func open(_ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t) -> Int32 { return done(_native_open(String(cString: path), flags, Int32(mode))) }
-@discardableResult public func close(_ file: Int32) -> Int32 { return done(_native_close(file)) }
-/// The stack that reads waits, and nobody else does, unless the file is one that nobody is to wait for.
-public func read(_ file: Int32, _ to: UnsafeMutableRawPointer!, _ count: Int) -> Int { _ready(file, 1); return done(_native_read(file, to, count)) }
-@discardableResult public func write(_ file: Int32, _ from: UnsafeRawPointer!, _ count: Int) -> Int { _ready(file, 4); return done(_native_write(file, from, count)) }
 public func pread(_ file: Int32, _ to: UnsafeMutableRawPointer!, _ count: Int, _ at: off_t) -> Int { return done(_native_call(17, Int(file), Int(bitPattern: to), count, Int(at))) }
 public func pwrite(_ file: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ at: off_t) -> Int { return done(_native_call(18, Int(file), Int(bitPattern: from), count, Int(at))) }
-func _ready(_ file: Int32, _ events: UInt16) { if _native_call(72, Int(file), 3) & 0o4000 == 0 { _ = _waitFile(file, events) } }
 @discardableResult public func lseek(_ file: Int32, _ to: off_t, _ from: Int32) -> off_t { return off_t(done(_native_seek(file, Int(to), from))) }
 @discardableResult public func ftruncate(_ file: Int32, _ size: off_t) -> Int32 { return done(_native_truncate(file, Int(size))) }
 @discardableResult public func fsync(_ file: Int32) -> Int32 { return done(_native_sync(file)) }
-@discardableResult public func fcntl(_ file: Int32, _ what: Int32) -> Int32 { return what == F_FULLFSYNC ? fsync(file) : Int32(done(_native_call(72, Int(file), Int(what)))) }
-@discardableResult public func fcntl(_ file: Int32, _ what: Int32, _ value: Int32) -> Int32 {
-    if what == F_FULLFSYNC { return fsync(file) }
-    // No process here gets a SIGPIPE.
-    return what == F_SETNOSIGPIPE ? 0 : Int32(done(_native_call(72, Int(file), Int(what), Int(value))))
-}
-public func dup(_ file: Int32) -> Int32 { return Int32(done(_native_call(32, Int(file)))) }
-@discardableResult public func dup2(_ from: Int32, _ to: Int32) -> Int32 { return Int32(done(_native_call(33, Int(from), Int(to)))) }
-public func pipe(_ ends: UnsafeMutablePointer<Int32>!) -> Int32 { return Int32(done(_native_call(22, Int(bitPattern: ends)))) }
 public func isatty(_ file: Int32) -> Int32 { return _native_stat(file).first.map { mode_t($0) & S_IFMT == S_IFCHR } == true ? 1 : 0 }
 @discardableResult public func flock(_ file: Int32, _ how: Int32) -> Int32 {
     var next = _now(0)
