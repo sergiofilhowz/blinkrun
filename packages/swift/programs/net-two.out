@@ -1,0 +1,337 @@
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=3
+   new connections: 1
+[]
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=7
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=6
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=5
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=3
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=2
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=1
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=0
+/head
+   200 123 Content-Length: 123
+   123 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+priority: u=0
+/head
+   200 169 Content-Length: 169
+   169 :method :scheme :path
+:method: GET
+:path: /head
+:scheme: https
+accept-encoding: gzip, deflate, br
+accept: */*
+cookie: a=b
+cookie: c=d
+priority: u=1
+te: trailers
+x-own: V
+/head
+   sent 3
+   200 205 Content-Length: 205
+   205 
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+/big
+   200 -1 
+   3000000 
+/long
+   200 3000000 Content-Length: 3000000
+   3000000 
+/none
+   204 -1 
+   0 
+/empty
+   200 -1 
+   0 
+/hints
+   informed 103 [AnyHashable("Link"): </a>]
+   200 -1 
+   10 with hints
+/trailers
+   200 -1 trailer: x-t
+   4 body
+/upper
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+   ["reset 1"]
+/connection
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+   ["reset 1"]
+/unknown
+   200 13 Content-Length: 13
+   13 unknown frame
+/padded
+   200 -1 
+   6 padded
+/parts
+   200 -1 x-long: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+   8 in parts
+/known
+   200 12 Content-Length: 12, x-k: a
+   12 with a table
+/known2
+   200 -1 x-k: a
+   14 from the table
+/many
+   200 -1 Set-Cookie: a=1, b=2, x-two: 1, 2
+   1 m
+/to
+   200 3 Content-Length: 3
+   3 ok 
+/ping
+   200 11 Content-Length: 11
+   11 pinged true
+   ["pong"]
+/ok
+   200 3 Content-Length: 3
+   0 
+/post
+   sent 3000000
+   200 28 Content-Length: 28
+   28 3000000 -6501954921762380960
+/post
+   200 26 Content-Length: 26
+   26 100000 4307385197953819472
+/post
+   sent 1
+   200 5 Content-Length: 5
+   5 1 120
+/reset0
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+/reset1
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+/reset2
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+/reset3
+   NSURLErrorDomain -1017 cannot parse response | _kCFStreamErrorCodeKey=-1 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1017 _kCFStreamErrorCodeKey=-1 _kCFStreamErrorDomainKey=4
+/reset4
+   NSURLErrorDomain -1001 The request timed out. | _kCFStreamErrorCodeKey=60 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1001 _kCFStreamErrorCodeKey=60 _kCFStreamErrorDomainKey=1
+/reset5
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=53 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=53 _kCFStreamErrorDomainKey=1
+/reset6
+   NSURLErrorDomain -1000 bad URL | _kCFStreamErrorCodeKey=22 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1000 _kCFStreamErrorCodeKey=22 _kCFStreamErrorDomainKey=1
+/reset8
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+/reset9
+   NSURLErrorDomain -1017 cannot parse response | _kCFStreamErrorCodeKey=-1 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1017 _kCFStreamErrorCodeKey=-1 _kCFStreamErrorDomainKey=4
+/reset10
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+/reset11
+   kCFErrorDomainCFNetwork 303 The operation couldn’t be completed. (kCFErrorDomainCFNetwork error 303.) | _kCFStreamErrorCodeKey=-2205 _kCFStreamErrorDomainKey=4
+/reset12
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=54 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=54 _kCFStreamErrorDomainKey=1
+/reset14
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+/reset99
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+/reset7
+   200 10 Content-Length: 10
+   10 second try
+/half0
+   200 -1 Content-Type: text/plain; charset=utf-8
+   600 
+/half1
+   200 -1 Content-Type: text/plain; charset=utf-8
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+/half5
+   200 -1 Content-Type: text/plain; charset=utf-8
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=53 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=53 _kCFStreamErrorDomainKey=1
+/half7
+   200 -1 Content-Type: text/plain; charset=utf-8
+   NSURLErrorDomain -1004 Could not connect to the server. | _kCFStreamErrorCodeKey=-2200 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1004 _kCFStreamErrorCodeKey=-2200 _kCFStreamErrorDomainKey=4
+/half8
+   200 -1 Content-Type: text/plain; charset=utf-8
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+/half11
+   200 -1 Content-Type: text/plain; charset=utf-8
+   kCFErrorDomainCFNetwork 303 The operation couldn’t be completed. (kCFErrorDomainCFNetwork error 303.) | _kCFStreamErrorCodeKey=-2205 _kCFStreamErrorDomainKey=4
+/halfclose
+   200 -1 
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+   new connections: 1
+/close
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=-4 _kCFStreamErrorDomainKey=4
+   new connections: 8
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+   new connections: 1
+/away
+   200 13 Content-Length: 13
+   13 after away 11
+   ["away 0 0"]
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+   new connections: 1
+/away0
+   200 5 Content-Length: 5
+   5 again
+   ["away 0 0"]
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+/away11
+   kCFErrorDomainCFNetwork 303 The operation couldn’t be completed. (kCFErrorDomainCFNetwork error 303.) | _kCFStreamErrorCodeKey=-2205 _kCFStreamErrorDomainKey=4
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+   new connections: 1
+/short
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+   ["reset 1"]
+/over
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+   ["reset 1"]
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+/nostatus
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+   ["reset 1"]
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+/badpack
+   NSURLErrorDomain -1017 cannot parse response | _kCFStreamErrorCodeKey=-1 _kCFStreamErrorDomainKey=4
+     under: kCFErrorDomainCFNetwork -1017 _kCFStreamErrorCodeKey=-1 _kCFStreamErrorDomainKey=4
+   ["away 0 9"]
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+   new connections: 1
+/push
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+   ["away 0 1"]
+/ok
+   200 3 Content-Length: 3
+   3 ok 
+   new connections: 1
+/headbody
+   NSURLErrorDomain -1005 The network connection was lost. | _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+     under: kCFErrorDomainCFNetwork -1005 _kCFStreamErrorCodeKey=57 _kCFStreamErrorDomainKey=1
+   ["reset 1"]
+/401
+   401 2 Content-Length: 2, Www-Authenticate: Basic realm="r"
+   2 no
+cancel
+   -999
+   ["reset 8"]
+one at a time
+   1 1
+   0 4
+   1 1
+   1 0
+   0 0
+   sent 5000
+   5000 0
+many
+   0 0
+   0 0
+the old way
+/reset13
+   200 11 Content-Length: 11
+   11 the old way
+/ok
+   200 11 Content-Length: 11
+   11 the old way
+h2 false true true 9
+["hello to localhost offers [\"h2\", \"http/1.1\"] speaks [771, 772]", "hello to localhost offers [\"http/1.1\"] speaks [771, 772]", "open 1.3"]
+exit 0

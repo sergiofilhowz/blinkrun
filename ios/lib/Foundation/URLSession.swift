@@ -88,7 +88,7 @@ open class URLSession: NSObject, @unchecked Sendable {
     open func finishTasksAndInvalidate() { if self === URLSession.one { return }; ending = true; end() }
     open func invalidateAndCancel() { if self === URLSession.one { return }; ending = true; for t in running { t.cancel() }; end() }
     open func reset(completionHandler h: @escaping @Sendable () -> Void) { settings.httpCookieStorage?.removeCookies(since: .distantPast); settings.urlCache?.removeAllCachedResponses(); logins = [:]; flush(completionHandler: h) }
-    open func flush(completionHandler h: @escaping @Sendable () -> Void) { pool.closeIdle(); call(h) }
+    open func flush(completionHandler h: @escaping @Sendable () -> Void) { pool.leave(); call(h) }
     public func reset() async { await withCheckedContinuation { k in reset { k.resume() } } }
     public func flush() async { await withCheckedContinuation { k in flush { k.resume() } } }
     open func getTasksWithCompletionHandler(_ h: @escaping @Sendable ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) -> Void) { let all = lists; call { h(all.0, all.1, all.2) } }

@@ -133,7 +133,7 @@ open class HTTPURLResponse: URLResponse, @unchecked Sendable {
     }
     public required init?(coder c: NSCoder) { statusCode = c.decodeInteger(forKey: "NS.statusCode"); version = nil; isHeard = false; fields = ((c.decodeObject(forKey: "NS.allHeaderFields") as? [String: String]) ?? [:]).map { ($0.key, $0.value) }; super.init(coder: c) }
     open override func encode(with c: NSCoder) { super.encode(with: c); c.encode(statusCode, forKey: "NS.statusCode"); c.encode(Dictionary(fields, uniquingKeysWith: { $1 }), forKey: "NS.allHeaderFields") }
-    open var allHeaderFields: [AnyHashable: Any] { Dictionary(fields.map { (AnyHashable($0.0), $0.1 as Any) }) { $1 } }
+    open var allHeaderFields: [AnyHashable: Any] { Dictionary(fields.map { (AnyHashable($0.0), $0.1 as NSString as Any) }) { $1 } }
     open func value(forHTTPHeaderField f: String) -> String? { let l = f.lowercased(); return fields.first { $0.0.lowercased() == l }?.1 }
     open override func isEqual(_ o: Any?) -> Bool { (o as AnyObject?) === self }
     open override var suggestedFilename: String? {

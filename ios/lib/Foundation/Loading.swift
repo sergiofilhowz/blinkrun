@@ -66,6 +66,11 @@ final class Load {
             if _now(0) >= until { try check(); throw late }
         }
     }
+    /// Waits until this has something to read (1), or takes something (4).
+    private func wait(_ l: Link, _ events: UInt16) throws -> UInt16 {
+        guard let lane = l.lane else { return try wait(l.file, events) }
+        while true { try check(); let now = lane.may(events); if now != 0 { return now }; try wait() }
+    }
     /// A task that was suspended does nothing until it goes on.
     private func pause() throws { while task.state == .suspended { try wait(patient: true); active = _now(0) } }
 
@@ -128,6 +133,20 @@ final class Load {
     static func unmarked(_ n: NSError) -> NSError { NSURLError(domain: n.domain, code: n.code, userInfo: n.userInfo.filter { !["_NSURLErrorRelatedURLSessionTaskErrorKey", "_NSURLErrorFailingURLSessionTaskErrorKey"].contains($0.key) }) }
     private func lost() -> any Error { failure(-1005, stream: (-4, 4)) }
     private func unread() -> any Error { failure(-1017, stream: (-1, 4)) }
+    /// Why a lane came to its end, in an app's words for the protocol's numbers
+    private func lost(_ l: Lane) -> any Error {
+        switch l.wrong {
+        case 1, 2, 8, 10: failure(-1005, stream: (57, 1))
+        case 3, 9: unread()
+        case 4: failure(-1001, stream: (60, 1))
+        case 5: failure(-1005, stream: (53, 1))
+        case 6: failure(-1000, stream: (22, 1))
+        case 7: failure(-1004, stream: (-2200, 4))
+        case 11: NSError(domain: "kCFErrorDomainCFNetwork", code: 303, userInfo: marked(["_kCFStreamErrorCodeKey": NSNumber(value: -2205), "_kCFStreamErrorDomainKey": NSNumber(value: 4)]))
+        case 12: failure(-1005, stream: (54, 1))
+        default: lost()
+        }
+    }
 
     // MARK: From beginning to end
 
@@ -179,13 +198,13 @@ final class Load {
         if let h = data?.handler {
             let bytes = Data(whole: whole)
             whole = []
-            session.call { task.state = .completed; task.progressed(); h(e == nil ? bytes : nil, e == nil ? response : nil, e) }
+            session.call { task.state = .completed; task.progressed(); h(e == nil ? bytes : nil, response, e) }
         } else if let h = download?.handler {
             let keeps = download!.keeps
             session.call {
                 task.state = .completed
                 task.progressed()
-                h(file.map { URL(fileURLWithPath: $0) }, e == nil ? response : nil, e)
+                h(file.map { URL(fileURLWithPath: $0) }, response, e)
                 if let file, !keeps { _ = _native_unlink(file) }
             }
         } else if let f = data?.feed {
@@ -518,8 +537,24 @@ final class Load {
         return next
     }
 
-    /// What goes over the wire before the body.
-    private func head(_ more: [(String, String)], _ noCache: Bool) -> String {
+    /// What goes over the wire before the body
+    private func head(_ all: [(String, String)]) -> String { "\(request.httpMethod!) \(target) HTTP/1.1\r\n" + all.map { "\($0.0): \($0.1)\r\n" }.joined() + "\r\n" }
+    /// The same for HTTP/2: what is said of the connection isn't, each cookie is by itself, and how urgent it is goes along.
+    private func laneHead(_ all: [(String, String)]) -> [(String, String)] {
+        var out = [(":method", request.httpMethod!), (":scheme", "https"), (":path", target)], urgent = false
+        for (k, v) in all {
+            let k = k.lowercased()
+            switch k {
+            case "host": out.insert((":authority", v), at: 3)
+            case "connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade": break
+            case "cookie": for c in v.split(separator: ";") { out.append((k, c.trimmingCharacters(in: .whitespaces))) }
+            default: urgent = urgent || k == "priority"; out.append((k, v))
+            }
+        }
+        if !urgent { out.append(("priority", "u=\(max(0, 7 - Int((task.priority * 8).rounded(.up))))")) }
+        return out
+    }
+    private func fields(_ more: [(String, String)], _ noCache: Bool) -> [(String, String)] {
         let url = request.url!, secure = url.scheme!.lowercased() == "https", method = request.httpMethod!
         var all: [(String, String)] = []
         func has(_ k: String) -> Bool { let l = k.lowercased(); return all.contains { $0.0.lowercased() == l } }
@@ -543,7 +578,7 @@ final class Load {
         if uploads { add("Upload-Complete", "?1"); add("Upload-Draft-Interop-Version", "6") }
         if let n = sent.size { if n > 0 || !(method == "GET" || method == "HEAD") { add("Content-Length", "\(n)") } } else { add("Transfer-Encoding", "chunked") }
         add("Accept-Encoding", secure ? "gzip, deflate, br" : "gzip, deflate")
-        return "\(method) \(target) HTTP/1.1\r\n" + all.map { "\($0.0): \($0.1)\r\n" }.joined() + "\r\n"
+        return all
     }
     private var target: String {
         let u = request.url!, p = u.path(percentEncoded: true)
@@ -603,6 +638,7 @@ final class Load {
 
     /// The connection goes to who needs one next, or is closed.
     private func letGo(_ good: Bool) {
+        if let lane = link?.lane { link = nil; lane.close(); return }
         guard let key else { return }
         self.key = nil
         let l = link
@@ -613,6 +649,13 @@ final class Load {
         let secure = url.scheme!.lowercased() == "https", host = url.host()!, n = port(url), own = task is URLSessionWebSocketTask || task is URLSessionStreamTask, k = "\(own ? "own" : secure ? "s" : "p")|\(host.lowercased())|\(n)"
         now!.domainLookupStartDate = nil
         if fresh { session.pool.closeIdle() }
+        var makes = false
+        if secure, !own {
+            let (lane, first) = try session.pool.lane(k, task.priority) { try self.wait() }
+            if let lane { link = lane; now!.isReusedConnection = true; return true }
+            makes = first
+        }
+        defer { if makes { session.pool.made(k, nil) } }
         if let l = try session.pool.take(k, own ? .max : session.settings.httpMaximumConnectionsPerHost, task.priority, { try self.wait() }) {
             (link, key) = (l, k)
             now!.isReusedConnection = true
@@ -639,6 +682,16 @@ final class Load {
                     link = Link(k, f)
                     active = _now(0)
                     if secure { try self.secure(host) }
+                    if secure, !own {
+                        if link!.secure!.protocol == "h2" {
+                            let s = Shared(link!)
+                            link = try s.open(task.priority) {}
+                            key = nil
+                            session.pool.give(k, nil)
+                            session.pool.made(k, s)
+                        } else { session.pool.made(k, nil, isOld: true) }
+                        makes = false
+                    }
                     m.connectEndDate = Date()
                     return false
                 case .failure(.stopped): try check(); throw failure(-999)
@@ -662,7 +715,7 @@ final class Load {
     /// Agrees with the server on keys that nobody else has, when it is who it says it is.
     func secure(_ host: String) throws {
         let l = link!, m = now!, c = session.settings, start = Date(), name = host.lowercased()
-        let s = _Secure(l.file, name, task is URLSessionStreamTask ? [] : ["http/1.1"], old: c.tlsMinimumSupportedProtocolVersion != .TLSv13, new: c.tlsMaximumSupportedProtocolVersion == .TLSv13)
+        let s = _Secure(l.file, name, task is URLSessionStreamTask ? [] : task is URLSessionWebSocketTask || session.pool.refusing.contains(l.key) ? ["http/1.1"] : ["h2", "http/1.1"], old: c.tlsMinimumSupportedProtocolVersion != .TLSv13, new: c.tlsMaximumSupportedProtocolVersion == .TLSv13)
         l.secure = s
         while true {
             let (phase, n) = s.shake()
@@ -742,7 +795,7 @@ final class Load {
         while at < bytes.count {
             let n = l.give(bytes.baseAddress! + at, bytes.count - at)
             if n > 0 { at += n; active = _now(0); continue }
-            if n != -35 { throw Broken() }
+            if n != -35 { if let lane = l.lane, lane.wrong == nil { return false }; throw Broken() }
             if try !goes(l) { return false }
         }
         while l.owes { let n = l.secure!.flush(); if n == 0 { break }; if n != -35 { throw Broken() }; if try !goes(l) { return false } }
@@ -750,6 +803,8 @@ final class Load {
     }
     /// Waits until more may be sent. False: an answer came first.
     private func goes(_ l: Link) throws -> Bool {
+        // Both ends of a lane may speak at once.
+        if l.lane != nil { _ = try wait(l, 4); return true }
         let came = try wait(l.file, 5)
         if came & 4 != 0 || came & 1 == 0 { return true }
         // What came over a secured one may be for itself.
@@ -761,6 +816,7 @@ final class Load {
     private func told(_ n: Int) {
         task.countOfBytesSent += Int64(n)
         now!.countOfRequestBodyBytesSent += Int64(n)
+        now!.countOfRequestBodyBytesBeforeEncoding += Int64(n)
         let b = task.countOfBytesExpectedToSend, task = task, session = session
         gone += Int64(n)
         // One who is slow to hear it hears it all at once.
@@ -771,19 +827,29 @@ final class Load {
     /// Sends the request and takes the head of its answer. A connection that was used before and has died meanwhile is no fault of the
     /// request's: one that changes nothing goes again.
     func exchange(_ questions: [(String, String)], _ noCache: Bool) throws -> HTTPAnswer {
-        var again = false
+        var again = false, turns = 0
         while true {
             let m = URLSessionTaskTransactionMetrics(request)
             now = m
             metrics.transactionMetrics.append(m)
             let used = try connect(request.url!, fresh: again)
-            m.networkProtocolName = "http/1.1"
-            if used, let s = link?.secure { (m.negotiatedTLSProtocolVersion, m.negotiatedTLSCipherSuite) = (tls_protocol_version_t(rawValue: s.version), tls_ciphersuite_t(rawValue: s.suite)) }
+            m.networkProtocolName = link?.lane != nil ? "h2" : "http/1.1"
+            if used, let s = link?.carrier.secure { (m.negotiatedTLSProtocolVersion, m.negotiatedTLSCipherSuite) = (tls_protocol_version_t(rawValue: s.version), tls_ciphersuite_t(rawValue: s.suite)) }
             if let l = link { (m.localAddress, m.localPort, m.remoteAddress, m.remotePort) = (l.own?.text, l.own.map { Int($0.port) }, l.peer?.text, l.peer.map { Int($0.port) }) }
             do {
                 try sendAll(questions, noCache)
                 return try takeHead()
             } catch is Broken {
+                if let lane = link!.lane {
+                    turns += 1
+                    if lane.wrong == 13 { session.pool.refuse(lane.key) }
+                    // What the server hasn't looked at may go again, whatever it is; what it may have seen, if that changes nothing.
+                    guard turns < 9, lane.isRefused || lane.wrong == 13 || lane.wrong == Lane.cut && ["GET", "HEAD"].contains(request.httpMethod!) else { throw lost(lane) }
+                    letGo(false)
+                    if case .stream = sent { sent = .stream(try newStream(), nil) }
+                    metrics.transactionMetrics.removeLast()
+                    continue
+                }
                 if used, !again, link!.count == 0, !["POST", "PATCH"].contains(request.httpMethod!) {
                     if case .stream = sent { throw lost() }
                     letGo(false)
@@ -800,10 +866,14 @@ final class Load {
         m.requestStartDate = Date()
         var out = questions
         if var l = login { out.append(("Authorization", l.field(request.httpMethod!, target))); login = l }
-        var first = Array(head(out, noCache).utf8)
-        m.countOfRequestHeaderBytesSent = Int64(first.count)
+        let lane = link!.lane, said = fields(out, noCache)
+        var first: [UInt8] = []
+        if let lane {
+            lane.left = sent.size
+            m.countOfRequestHeaderBytesSent = Int64(lane.ask(laneHead(said), ends: lane.left == 0, bare: request.httpMethod == "HEAD"))
+        } else { first = Array(head(said).utf8); m.countOfRequestHeaderBytesSent = Int64(first.count) }
         if !sent.isNone { (task.countOfBytesSent, task.countOfBytesExpectedToSend) = (0, sent.size.map { Int64($0) } ?? NSURLSessionTransferSizeUnknown) }
-        if request.value(forHTTPHeaderField: "Expect")?.lowercased() == "100-continue", !sent.isNone {
+        if request.value(forHTTPHeaderField: "Expect")?.lowercased() == "100-continue", !sent.isNone, lane == nil {
             guard try first.withUnsafeBytes({ try send($0) }) else { return }
             first = []
             // A server that doesn't know of this says nothing: then it goes all the same.
@@ -848,12 +918,13 @@ final class Load {
             while true {
                 let n = s.read(&room, maxLength: 32768)
                 if n < 0 { throw s.streamError ?? failure(-1021) }
-                if size == nil { let h = Array((String(n, radix: 16) + "\r\n").utf8); guard try (n == 0 ? h + [13, 10] : h + room[..<n] + [13, 10]).withUnsafeBytes({ try send($0) }) else { return } }
+                if size == nil, lane == nil { let h = Array((String(n, radix: 16) + "\r\n").utf8); guard try (n == 0 ? h + [13, 10] : h + room[..<n] + [13, 10]).withUnsafeBytes({ try send($0) }) else { return } }
                 else if n > 0 { guard try room.withUnsafeBytes({ try send(UnsafeRawBufferPointer(rebasing: $0[..<n])) }) else { return } }
                 if n == 0 { break }
                 told(n)
                 active = _now(0)
             }
+            lane?.endSending()
         }
         m.requestEndDate = Date()
     }
@@ -865,12 +936,27 @@ final class Load {
             if n > 0 { active = _now(0); return true }
             if n == 0 { return false }
             if n == -40 { throw unread() }
-            if n != -35 { throw Broken() }
-            _ = try wait(l.file, 1)
+            if n != -35 { if let lane = l.lane { throw lost(lane) }; throw Broken() }
+            _ = try wait(l, 1)
         }
     }
     private func takeHead() throws -> HTTPAnswer {
         let l = link!, m = now!
+        if let lane = l.lane {
+            m.countOfRequestBodyBytesSent += Int64(lane.around.sent)
+            while true {
+                guard let (code, fields, n) = lane.head() else {
+                    if lane.wrong != nil { throw Broken() }
+                    _ = try wait(lane, 1)
+                    continue
+                }
+                active = _now(0)
+                if m.responseStartDate == nil { m.responseStartDate = Date() }
+                m.countOfResponseHeaderBytesReceived += Int64(n)
+                if code >= 200 { return answer("HTTP/2.0", code, fields) }
+                if code != 100 { inform("HTTP/2.0", code, fields) }
+            }
+        }
         while true {
             // The line that says how it went, and what it is called
             var end = 0, looked = 0
@@ -904,12 +990,13 @@ final class Load {
                 fields.append((String(line[..<c]), line[line.index(after: c)...].trimmingCharacters(in: .whitespaces)))
             }
             if code < 200, code != 101 {
-                if code != 100 { let r = HTTPURLResponse(request.url!, code, String(status[0]), fields), task = task, session = session; tell { $0.urlSession(session, task: task, didReceiveInformationalResponse: r) } }
+                if code != 100 { inform(String(status[0]), code, fields) }
                 continue
             }
             return answer(String(status[0]), code, fields)
         }
     }
+    private func inform(_ version: String, _ code: Int, _ fields: [(String, String)]) { let r = HTTPURLResponse(request.url!, code, version, fields), task = task, session = session; tell { $0.urlSession(session, task: task, didReceiveInformationalResponse: r) } }
     private func answer(_ version: String, _ code: Int, _ came: [(String, String)]) -> HTTPAnswer {
         func all(_ k: String) -> [String] { came.filter { $0.0.lowercased() == k }.map(\.1) }
         let url = request.url!, connection = all("connection").joined(separator: ",").lowercased()
@@ -922,7 +1009,8 @@ final class Load {
         if code != 401, let (s, c) = accepted, c.persistence != .none, let login { session.logins[s] = login; session.settings.urlCredentialStorage?.set(c, for: s) }
         if code != 401 { accepted = nil }
         now!.response = r
-        return HTTPAnswer(self, link!, r, none ? .none : chunked ? .chunks : length.map { .length($0) } ?? .untilEnd, keeps: keeps, plain: false)
+        // A lane that gives nothing still says that it ends.
+        return HTTPAnswer(self, link!, r, link!.isEnded && link!.count == 0 ? .none : link!.lane != nil ? .untilEnd : none ? .none : chunked ? .chunks : length.map { .length($0) } ?? .untilEnd, keeps: keeps, plain: false)
     }
 
     /// What the answer holds, to who asked. What it is may have to be seen first: until then nobody hears of it.
@@ -943,8 +1031,12 @@ final class Load {
             }
         }
         let guessed = a.isPlain ? "text/plain" : Kinds.guess(r), waits = guessed != nil
-        var first: [UInt8] = [], ended = false
-        while first.count < (waits ? 512 : 1), !ended { if let p = try next() { if first.isEmpty { first = p } else { first += p } } else { ended = true } }
+        var first: [UInt8] = [], ended = false, broke: (any Error)?
+        while first.count < (waits ? 512 : 1), !ended {
+            do { if let p = try next() { if first.isEmpty { first = p } else { first += p } } else { ended = true } }
+            // What is known to be coming is told of, though it never comes.
+            catch let e as NSURLError where e.code == -1005 && !waits { (broke, ended) = (e, true) }
+        }
         // How long it is unpacked is known when all of it is here already.
         while packed, !ended, a.isHere { if let p = try next() { first += p } else { ended = true } }
         if waits { r.mimeType = Kinds.type(of: first, guessed!) }
@@ -953,9 +1045,11 @@ final class Load {
         let keeps = r.mayBeKept(method) && session.settings.urlCache != nil
         keep = keeps ? [] : nil
         try begin(r, resumed: r.statusCode == 206 ? 1 : nil)
+        if let broke { throw broke }
         if !first.isEmpty { try give(first) }
         while !ended, let p = try next() { try give(p) }
         now!.countOfResponseBodyBytesAfterDecoding = task.countOfBytesReceived
+        if let lane = link?.lane { now!.countOfResponseBodyBytesReceived += Int64(lane.around.came) }
         letGo(a.isWhole)
         if keeps { try store(r, .allowed) }
     }
@@ -974,7 +1068,7 @@ final class HTTPAnswer {
     }
     var isLong: Bool { framing != .none }
     /// Whether the next piece has come already
-    var isHere: Bool { done || link.count > 0 || link.fill() > 0 }
+    var isHere: Bool { done || link.isEnded || link.count > 0 || link.fill() > 0 }
     /// All of it was read, and the connection may serve another
     var isWhole: Bool { done && keeps && !link.cut && framing != .untilEnd && link.count == 0 }
     /// Nobody wants the rest. A little is read over; for more, a new connection is sooner there.
@@ -990,8 +1084,7 @@ final class HTTPAnswer {
             return nil
         }
         if link.count == 0, try !load.more() { done = true; broken = true; return nil }
-        let n = min(left, link.count), piece = Array(link.bytes[..<n])
-        link.drop(n)
+        let n = min(left, link.count), piece = link.piece(n)
         if left != .max { left -= n }
         if left == 0, framing != .chunks { done = true }
         return piece
