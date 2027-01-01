@@ -59,6 +59,9 @@ final class AskedPiece: UIAccessibilityElement {
 @_spi(Modules) public enum Asked {
     /// A test asks, not somebody who hears the screen: what things are in is told too.
     @MainActor public static var isOn = false
+    /// What lies under a menu or a sheet, or beside what takes all of one's attention, is told too. Whoever looks for an element finds it there;
+    /// only a snapshot is without it.
+    @MainActor static var seesBelow = false
     /// What a test of the interface would find: how deep it is, its kind, what it says, and where it is
     @MainActor public static func tree() -> [(depth: Int, kind: Kind, label: String, frame: CGRect)] {
         var out: [(depth: Int, kind: Kind, label: String, frame: CGRect)] = []
@@ -81,6 +84,11 @@ final class AskedPiece: UIAccessibilityElement {
         guard by != .zero else { return self }
         (corner, frame, kids) = (by, frame.offsetBy(dx: by.x, dy: by.y), kids.map { $0.moved(by) })
         return self
+    }
+    static func whole() -> Thing {
+        Asked.seesBelow = true
+        defer { Asked.seesBelow = false }
+        return app()
     }
     static func app() -> Thing {
         Asked.isOn = true
@@ -137,7 +145,7 @@ final class AskedPiece: UIAccessibilityElement {
     private static func inWindow(_ o: NSObject) -> CGRect { let c = ((o as? UIAccessibilityElement)?.accessibilityContainer as? UIView)?.window?.frame.origin ?? .zero; return o.accessibilityFrame.offsetBy(dx: -c.x, dy: -c.y) }
     /// What one of its buttons is found by
     private static func answer(_ title: String) -> String { Board.service.map { $0 + (title == "Don’t Allow" ? "-deny-button" : "-allow-button") } ?? title }
-    private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 || Menus.took($0) } == true }
+    private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 || !Asked.seesBelow && Menus.took($0) } == true }
     /// It, or what is in it where it is nothing by itself.
     private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
         if let r = o as? FarRow { return [r.now(isNext: r.isNext)] }
@@ -165,7 +173,7 @@ final class AskedPiece: UIAccessibilityElement {
         default: break
         }
         var over: [NSObject]?
-        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || $0 is MenuStage }) { over = Array(w.subviews[i...]) }
+        if Asked.seesBelow {} else if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || $0 is MenuStage || ($0.next as? UIViewController)?.hidesAll == true }) { over = Array(w.subviews[i...]) }
         // What an app says takes all of one's attention hides those beside it.
         else if part?.inside == nil, let v = view?.subviews.last(where: { $0.accessibilityViewIsModal && !isGone($0) }) { over = [v] }
         let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
