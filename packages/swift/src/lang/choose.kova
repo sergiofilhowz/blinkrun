@@ -1619,6 +1619,18 @@ fn (w: Program).picked_for(var_type: u32) u32 {
     return 0
 }
 
+// `EFFECT_…` of a function with these flags
+fn effects_of(flags: u32) u8 {
+    var out: u32 = 0
+    if (flags & FUN_ASYNC) != 0 {
+        out |= EFFECT_ASYNC
+    }
+    if (flags & FUN_THROWS) != 0 {
+        out |= EFFECT_THROWS
+    }
+    return u8(out)
+}
+
 fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
     let call: CallInfo = w.s.calls[usize(c.c)]
     var decl: u32 = 0
@@ -1645,6 +1657,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
             let of: u32 = w->head(wanted)
             if w.types.kind(of) == Kd.Function {
                 wanted = w.types.result(of)
+                w->note(Nt.Later, arg.node, 0, 0, 0, effects_of(w.types.at(of).a))
             }
         }
         if (flags & ARG_INOUT) != 0 {
@@ -1731,6 +1744,10 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
     }
     if w.catching && (w.types.at(f).a & FUN_THROWS) != 0 {
         w->note(Nt.Throws, c.node, w.types.part(f, 1), 0, 0, 0)
+    }
+    let does: u8 = effects_of(w.types.at(f).a)
+    if does != 0 {
+        w->note(Nt.Does, c.node, w.types.part(f, 1), 0, 0, does)
     }
     var result: u32 = w->clear(w.types.result(f))
     if opened_any {
@@ -4074,7 +4091,7 @@ fn (w: Program).is_called(node: u32) bool {
 fn (w: mut Program)->solve_notes(notes: mut List<Note>) {
     for i in 0..<notes.len() {
         match notes[i].what {
-            Nt.Type, Nt.Builder, Nt.Throws, Nt.Texts => notes[i].a = w->solved(notes[i].a)
+            Nt.Type, Nt.Builder, Nt.Throws, Nt.Does, Nt.Texts => notes[i].a = w->solved(notes[i].a)
             Nt.Function => {
                 notes[i].a = w->solved(notes[i].a)
                 notes[i].b = w->solved(notes[i].b)

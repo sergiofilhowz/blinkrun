@@ -154,7 +154,8 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 59. ~~A short method of a class called through an `any P` whose `P` asks for that class had the whole `any` as its `self`, two words: `v ?? tag` in it read address 0.~~ Done on ios-net (`programs/classes-asked-for`).
 
-60. Nobody looks at `try` and `await`: `func f() { try g() }`, a call that throws without `try`, `throw` in a function that doesn't throw, what is thrown where a `catch` doesn't take all, a call of something `async` without `await` or in a function that isn't `async`.
+60. ~~Nobody looks at `try` and `await`: a call that throws without `try`, `throw` or `try` where nobody takes what is thrown, a `catch` that doesn't take all, `throws(E)` that is given another, a call of something `async` without `await` or in a function that isn't one.~~ Done on ios-net (`src/lang/tries.kova`; `programs/refused/try-and-await`, `try-in-detail`, `try-in-closures`, `try-with-types`, `try-with-operators`, `rethrows`), line by line as the Mac's, with what `rethrows` may pass on. Found on the way: `do throws(E) { throw .a }` didn't know its `E`, and what `throw` throws was of its own type in the `catch` where Apple's has an `any Error` (`programs/throws-in-do`); `for x in` took an `AsyncSequence`.
+    What is accepted though Apple's refuses it: `try` in `#expect(…)` of a function that takes nothing that is thrown; what has to be waited for only because it is on another actor; `await` of an `async let` of a program's first file that is missing. Apple's warnings (a `try` or an `await` around nothing that throws or waits) aren't said.
 
 61. ~~A key path that goes through an optional (`\.a?.count`) was taken by the checker, and ended the run with "a key path of which nothing is known".~~ Done on ios-net (`programs/paths-through-optionals`).
     Still accepted: an index in a key path that isn't `Hashable` (`\.[String.self]`).

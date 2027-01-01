@@ -211,6 +211,10 @@ pub enum Nt implements std::Equality {
     Texts,
     // A call that may throw: a: what it throws
     Throws,
+    // What a call does, whoever takes it: a: what it throws, how: `EFFECT_…`
+    Does,
+    // What is given is worked out later: how: `EFFECT_…` that it may have then
+    Later,
     // What is thrown inside of the node doesn't leave it
     Quiet,
     // The node may name another as well as what was chosen.
