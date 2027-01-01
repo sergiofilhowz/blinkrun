@@ -181,9 +181,9 @@ final class RowBox: Around {
         func look(_ b: Box) -> Marked? { if let m = b as? Marked, m.name == "contextMenu", m.env.isEnabled { return m }; return b.inside.lazy.compactMap(look).first }
         return look(own)
     }
-    /// The finger is on it.
-    private var isDown: Bool {
-        func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.showsRow && p.pressed?.isDown == true }; return b.inside.contains(where: look) }
+    /// The finger is on it, or where it leads to lies over it.
+    private var mark: CGFloat {
+        func look(_ b: Box) -> CGFloat { if let p = b as? PressBox { return p.showsRow ? p.pressed?.mark ?? 0 : 0 }; for one in b.inside { let m = look(one); if m > 0 { return m } }; return 0 }
         return look(own)
     }
     /// Where the sign is that takes it away.
@@ -220,7 +220,7 @@ final class RowBox: Around {
     func wears(_ m: Marked) -> Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { $0 === m } }
     /// Itself, as the first or the last of its section, and with the line under it.
     func face(_ pen: Pen, first: Bool, last: Bool, lined: Bool) {
-        let side = list?.sides.side(of: self), e = env, isDown = side == nil && isDown, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
+        let side = list?.sides.side(of: self), e = env, mark = side == nil ? mark : 0, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
         if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: false)) }
         if let side {
             let card = Looks.ink(kind == .plain ? .systemBackground : .secondarySystemGroupedBackground, e.traits)
@@ -232,15 +232,15 @@ final class RowBox: Around {
             return
         }
         if let under { for one in under { one.write(pen) } } else if kind != .plain { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
-        if isDown { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
+        if mark > 0 { pen.one { p in let c = Looks.ink(.systemGray4, e.traits); p.list.fill(.rect(r), .color(mark < 1 ? c.copy(alpha: c.alpha * mark)! : c)) } }
         own.write(pen)
         signs(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), ink) } }
         if lined, kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         // The line goes with what is next to it too.
-        let open = next.map { n in n.isDown || self.list?.sides.side(of: n) != nil } ?? false
-        if lined, !isDown, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
+        let open = next.map { n in n.mark > 0 || self.list?.sides.side(of: n) != nil } ?? false
+        if lined, mark == 0, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
             if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16 + (self.list?.keeps.trailing ?? 0)), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }
         }

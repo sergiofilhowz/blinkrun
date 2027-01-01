@@ -284,6 +284,7 @@ extension CTFont {
     public nonisolated var withEvenDigits: CTFont { let had = descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? []; return CTFont(descriptor.adding([kCTFontFeatureSettingsAttribute: had + [[AnyHashable(kCTFontOpenTypeFeatureTag): "tnum", AnyHashable(kCTFontOpenTypeFeatureValue): 1]]]), size: size, matrix: matrix) }
     /// This font at another weight, if its file has them all.
     public nonisolated func atWeight(_ w: CGFloat) -> CTFont {
+        if let face { return Faces.like(face, weight: w, traits: face.traits).map { $0 === face ? self : CTFont(CTFontDescriptor([kCTFontNameAttribute: $0.postScript]), size: size, matrix: matrix) } ?? self }
         let wght: UInt32 = 0x7767_6874
         guard let file, file.axes.contains(where: { $0.tag == wght }) else { return self }
         let all: [(CGFloat, CGFloat)] = [(-0.8, 100), (-0.6, 200), (-0.4, 300), (0, 400), (0.23, 500), (0.3, 600), (0.4, 700), (0.56, 800), (0.62, 900)], i = max(1, all.firstIndex { $0.0 >= w - 0.001 } ?? all.count - 1), (a, b) = (all[i - 1], all[i])
@@ -299,12 +300,12 @@ extension CTFont {
     @_spi(Modules) public nonisolated func leaded(_ s: TextStyle) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: s.leading / s.points, CTFontDescriptor.usage: s.rawValue]), size: size) }
     /// With lines so much further from each other.
     @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile + by) / size]), size: size) }
-    public nonisolated convenience init?(name: String, size: CGFloat) { guard FontShelf.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
+    public nonisolated convenience init?(name: String, size: CGFloat) { guard FontShelf.named(name) != nil || Faces.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
     public nonisolated convenience init(descriptor: CTFontDescriptor, size: CGFloat) { self.init(descriptor, size: size) }
     public nonisolated var fontDescriptor: CTFontDescriptor { descriptor }
     public nonisolated var pointSize: CGFloat { size }
-    public nonisolated var fontName: String { file?.postScript ?? descriptor.name ?? "" }
-    public nonisolated var familyName: String { file?.family ?? ".AppleSystemUIFont" }
+    public nonisolated var fontName: String { names.postScript }
+    public nonisolated var familyName: String { names.family }
     public nonisolated var ascender: CGFloat { ascentOfFile }
     public nonisolated var descender: CGFloat { -descentOfFile }
     public nonisolated var leading: CGFloat { leadingOfFile }
@@ -312,8 +313,8 @@ extension CTFont {
     public nonisolated var capHeight: CGFloat { capHeightOfFile }
     public nonisolated var lineHeight: CGFloat { ascentOfFile + descentOfFile }
     public nonisolated func withSize(_ size: CGFloat) -> CTFont { CTFont(descriptor, size: size) }
-    public nonisolated class var familyNames: [String] { FontShelf.families }
-    public nonisolated class func fontNames(forFamilyName family: String) -> [String] { FontShelf.members(of: family) }
+    public nonisolated class var familyNames: [String] { Set(FontShelf.families + Faces.families).sorted() }
+    public nonisolated class func fontNames(forFamilyName family: String) -> [String] { let own = FontShelf.members(of: family); return own.isEmpty ? Faces.members(of: family).map(\.postScript) : own }
     public nonisolated class var systemFontSize: CGFloat { 14 }
     public nonisolated class var labelFontSize: CGFloat { 17 }
 }
@@ -322,17 +323,32 @@ extension CTFontDescriptor {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let name = Self(rawValue: "NSFontNameAttribute"), family = Self(rawValue: "NSFontFamilyAttribute"), size = Self(rawValue: "NSFontSizeAttribute"), featureSettings = Self(rawValue: "NSCTFontFeatureSettingsAttribute"), cascadeList = Self(rawValue: "NSCTFontCascadeListAttribute"), traits = Self(rawValue: "NSCTFontTraitsAttribute")
+        public static let face = Self(rawValue: "NSFontFaceAttribute"), visibleName = Self(rawValue: "NSFontVisibleNameAttribute"), matrix = Self(rawValue: "NSCTFontMatrixAttribute"), textStyle = Self(rawValue: "NSCTFontUIUsageAttribute"), characterSet = Self(rawValue: "NSCTFontCharacterSetAttribute"), fixedAdvance = Self(rawValue: "NSCTFontFixedAdvanceAttribute")
     }
-    public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Dictionary(uniqueKeysWithValues: a.map { ($0.rawValue as NSString, $1) })) }
+    @_foreign("UIFontDescriptorTraitKey") public nonisolated struct TraitKey: Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let symbolic = Self(rawValue: "NSCTFontSymbolicTrait"), weight = Self(rawValue: "NSCTFontWeightTrait"), width = Self(rawValue: "NSCTFontProportionTrait"), slant = Self(rawValue: "NSCTFontSlantTrait")
+    }
+    @_foreign("UIFontDescriptorFeatureKey") public nonisolated struct FeatureKey: Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let type = Self(rawValue: "CTFeatureTypeIdentifier"), selector = Self(rawValue: "CTFeatureSelectorIdentifier"), featureIdentifier = type, typeIdentifier = selector
+    }
+    /// Traits and features may be named by UIKit's own keys: here they are all CoreText's.
+    private nonisolated static func plain(_ a: [AttributeName: Any]) -> [NSString: Any] {
+        func value(_ v: Any) -> Any { if let w = v as? UIFont.Weight { return w.rawValue }; if let s = v as? SymbolicTraits { return s.rawValue }; return v }
+        var out: [NSString: Any] = [:]
+        for (k, v) in a {
+            if let t = v as? [TraitKey: Any] { out[k.rawValue as NSString] = Dictionary(uniqueKeysWithValues: t.map { ($0.key.rawValue as NSString, value($0.value)) }) as [NSString: Any] }
+            else if let all = v as? [[FeatureKey: Any]] { out[k.rawValue as NSString] = all.map { one in Dictionary(uniqueKeysWithValues: one.map { (AnyHashable($0.key.rawValue as NSString), $0.value) }) as [AnyHashable: Any] } }
+            else { out[k.rawValue as NSString] = v }
+        }
+        return out
+    }
+    public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Self.plain(a)) }
     @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024) }
-    /// The style of text that it is for.
-    fileprivate nonisolated static let usage: NSString = "NSCTFontUIUsageAttribute"
-    private nonisolated var traits: [NSString: Any] { attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:] }
-    private nonisolated var file: FontFile? { name.flatMap(FontShelf.named) ?? family.flatMap(FontShelf.named) }
-    public nonisolated var symbolicTraits: SymbolicTraits {
-        if let f = file { let s = f.subfamily.lowercased(); return (s.contains("bold") ? .traitBold : SymbolicTraits()).union(s.contains("italic") || s.contains("oblique") ? .traitItalic : []) }
-        return SymbolicTraits(rawValue: UInt32(number(traits[kCTFontSymbolicTrait]) ?? 0)).union((number(traits[kCTFontWeightTrait]) ?? 0) >= 0.3 ? .traitBold : [])
-    }
+    public nonisolated var symbolicTraits: SymbolicTraits { SymbolicTraits(rawValue: signs) }
     @_foreign("UIFontDescriptorSystemDesign") public nonisolated struct SystemDesign: Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
@@ -340,19 +356,30 @@ extension CTFontDescriptor {
         var name: String { self == .rounded ? ".AppleSystemUIFontRounded-Regular" : self == .monospaced ? ".AppleSystemUIFontMonospaced-Regular" : self == .serif ? ".AppleSystemUIFontSerif-Regular" : ".SFUI-Regular" }
     }
     /// The system's font in another of its forms. A font of a file has no other.
-    public nonisolated func withDesign(_ d: SystemDesign) -> CTFontDescriptor? { file == nil ? adding([kCTFontNameAttribute: d.name]) : nil }
+    public nonisolated func withDesign(_ d: SystemDesign) -> CTFontDescriptor? { file == nil && face == nil ? adding([kCTFontNameAttribute: d.name]) : nil }
     /// The same family with these traits. Nil when a family of files has no such member.
-    public nonisolated func withSymbolicTraits(_ t: SymbolicTraits) -> CTFontDescriptor? {
-        guard let f = file else {
-            // The letters that are lighter than usual or a little heavier have no bold ones. Large titles are bolder than other words.
-            let w = CGFloat(number(traits[kCTFontWeightTrait]) ?? 0), style = attributes[Self.usage] as? String, large = ["UICTFontTextStyleTitle0", "UICTFontTextStyleTitle1", "UICTFontTextStyleTitle2"].contains(style)
-            let now = t.contains(.traitBold) ? w == 0 ? large ? UIFont.Weight.bold.rawValue : UIFont.Weight.semibold.rawValue : w : w >= 0.3 ? 0 : w
-            return adding([kCTFontTraitsAttribute: traits.merging([kCTFontSymbolicTrait: t.rawValue, kCTFontWeightTrait: now]) { $1 }])
-        }
-        return FontShelf.members(of: f.family).lazy.map { CTFontDescriptor([kCTFontNameAttribute: $0]) }.first { $0.symbolicTraits.isSuperset(of: t) && $0.symbolicTraits.isDisjoint(with: SymbolicTraits([.traitBold, .traitItalic]).subtracting(t)) }
+    public nonisolated func withSymbolicTraits(_ t: SymbolicTraits) -> CTFontDescriptor? { with(signs: t.rawValue) }
+    public nonisolated func withSize(_ size: CGFloat) -> CTFontDescriptor { adding([kCTFontSizeAttribute: size]) }
+    public nonisolated func withFamily(_ f: String) -> CTFontDescriptor { CTFontDescriptor(attributes.filter { ![kCTFontNameAttribute, CTFontDescriptor.style].contains($0.key) }).adding([kCTFontFamilyNameAttribute: f]) }
+    /// The one of its family that is called so: "Bold".
+    public nonisolated func withFace(_ f: String) -> CTFontDescriptor {
+        let named = file?.family ?? face?.family ?? family
+        return CTFontDescriptor(attributes.filter { $0.key != kCTFontNameAttribute }).adding([kCTFontFamilyNameAttribute: named ?? "", CTFontDescriptor.style: f])
     }
+    public nonisolated class func preferredFontDescriptor(withTextStyle s: UIFont.TextStyle, compatibleWith t: UITraitCollection? = nil) -> CTFontDescriptor { let f = UIFont.preferredFont(forTextStyle: s, compatibleWith: t); return f.descriptor.withSize(f.size) }
+    public nonisolated var pointSize: CGFloat { size ?? 0 }
+    public nonisolated var postscriptName: String { CTFont(self, size: 12).names.postScript }
+    public nonisolated var fontAttributes: [AttributeName: Any] { Dictionary(uniqueKeysWithValues: attributes.map { (AttributeName(rawValue: $0.key as String), $0.value) }) }
+    /// What was said of it, or what the font that it finds says.
+    public nonisolated func object(forKey k: AttributeName) -> Any? {
+        if k == .traits { return CTFontCopyTraits(CTFont(self, size: 12)) }
+        if let it = attributes[k.rawValue as NSString] { return it }
+        let n = CTFont(self, size: 12).names
+        return switch k { case .name: n.postScript; case .family: n.family; case .face: n.style; case .visibleName: n.full; default: nil }
+    }
+    public nonisolated func matchingFontDescriptors(withMandatoryKeys keys: Set<AttributeName>?) -> [CTFontDescriptor] { found }
     public nonisolated func withMatrix(_ m: CGAffineTransform) -> CTFontDescriptor { adding([kCTFontMatrixAttribute: NSValue(holding: m)]) }
-    public nonisolated func addingAttributes(_ a: [AttributeName: Any]) -> CTFontDescriptor { adding(Dictionary(uniqueKeysWithValues: a.map { ($0.rawValue as NSString, $1) })) }
+    public nonisolated func addingAttributes(_ a: [AttributeName: Any]) -> CTFontDescriptor { adding(Self.plain(a)) }
 }
 public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
     let style: UIFont.TextStyle

@@ -37,7 +37,7 @@ An **operation** is a word that says which, a word that says how many words foll
 | 14 | glass | a glass, a shape: what was painted so far is seen through it, as by `backdrop` |
 | 15 | if light | `x y width height`, `f` a limit, `u` how many words: those that follow are left out unless what is painted there so far is brighter on the whole, from 0 to 1 |
 | 16 | go on | `u` how many words that follow are left out |
-| 20 | font | `u` the number it gets, `u` kind (0 a file, 1 the system's, 2 the system's with one width, 3 rounded, 4 with serifs), weight (`f`, 400 is regular), `f` slant (the tangent), `u` how many axes, for each `u` the tag and `f` the value, `u` bytes, the file filled up to a word |
+| 20 | font | `u` the number it gets, `u` kind (0 a file, 1 the system's, 2 the system's with one width, 3 rounded, 4 one by the name of its family, whose letters the machine's fonts stand in for), weight (`f`, 400 is regular), `f` slant (the tangent), `u` how many axes, for each `u` the tag and `f` the value, `u` bytes, the file filled up to a word; of kind 4 the family's name. Its axes are `capH`, how high its capitals are as a part of its size, `ital`, 1 if its letters lean by themselves, and `serf`, 1 if they have serifs |
 
 Fonts stay after the list that brought them, for all that are painted by the same painter: a file goes over once. Pictures aren't in lists: the painter keeps them under the numbers that lists name, whether they came as files, as px or were painted
 there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.

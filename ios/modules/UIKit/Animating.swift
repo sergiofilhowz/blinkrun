@@ -59,8 +59,8 @@ import CoreGraphics
     /// Calls it once all is where it belongs; one with a finger says so itself.
     func after(_ f: @escaping () -> Void) { if pull == nil { swing.after(f) } }
     static let lasts = Swing.page.lasts
-    /// What comes or goes within a part of the time. With a finger it is a part of the way.
-    private func within(_ a: Double, _ b: Double) -> CGFloat { guard let pull else { return swing.part(from: a, to: b) }; let x = max(0, min(1, (pull.part - a) / (b - a))); return x * x * (3 - 2 * x) }
+    /// What comes or goes within a part of the time. With a finger that begins as it lets go.
+    public func within(_ a: Double, _ b: Double) -> CGFloat { pull?.part(from: a, to: b) ?? swing.part(from: a, to: b) }
     /// The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
     public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
@@ -69,9 +69,9 @@ import CoreGraphics
         list.transform(CGAffineTransform(translationX: snap(-0.3 * wide * (1 - far)), y: 0))
         if back { page() } else { list.append(self.page) }
         list.restore()
-        list.fill(.rect(CGRect(x: whole.minX, y: whole.minY, width: x + 62 - whole.minX, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.115 * (1 - far))))
+        list.fill(.rect(CGRect(x: whole.minX, y: whole.minY, width: x + 62 - whole.minX, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.1 * (1 - far))))
         let edge = Outline.rounded(room, 62)
-        list.shadow(edge, .zero, sigma: 10, CGColor(gray: 0, alpha: 0.04), hollow: true)
+        list.shadow(edge, .zero, sigma: 12, CGColor(gray: 0, alpha: 0.04), hollow: true)
         list.save()
         list.clip(edge)
         list.fill(.rect(room), .color(ground))

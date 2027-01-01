@@ -14,6 +14,8 @@ What a view of SwiftUI wrote is kept until its tree changes (`modules/SwiftUI/Ke
 
 San Francisco can't be shipped. **Inter** stands for it, with Apple's widths, line heights and weights as the simulator gives them; letters that Inter lacks come from this machine's fonts. Words of the same length break in the same places, and the forms of the letters differ.
 
+The 295 fonts that an iPhone has by name can't be shipped either. Their names, heights, widths and kerning are tables of ours (`modules/CoreText/FaceTables.swift`, which `tools/faces.py` writes from what the simulator says); the letters are those of a font of this machine that is like it, as high and as wide as the font says: Liberation Sans for Helvetica, Liberation Serif for Times New Roman, and so on (`likes_of` in `packages/ios/src/paint/fonts.kova`), or Inter where there is none. A name that no font has finds Helvetica, or nothing from `UIFont(name:size:)`.
+
 The room that each system symbol takes is Apple's (`SymbolSizes.swift`, some 550 names). 66 have a drawing of our own (`SymbolDrawings.swift`): those that the gallery and `example` use and the most common ones. The others show an empty frame with round corners, of the right size. A drawing is a line in that file, in hundredths of the letter's size.
 
 ## What draws
@@ -29,7 +31,7 @@ The room that each system symbol takes is Apple's (`SymbolSizes.swift`, some 550
 The program ends with code 86 and the name of what it was asked for. It never shows something else in silence.
 
 - Layers: one whose y goes up, its `filters` and the compositing filters that aren't blend modes, a clip by a layer, transitions other than a fade, flips and curls, an animation of a key it doesn't know, particles with other contents than a `CGImage`.
-- Text: words of a material, `Font.width`, more than 2048 different emoji in lines of CoreText, columns of CoreText in a shape that isn't a rectangle.
+- Text: words of a material, `Font.width`, more than 2048 different emoji in lines of CoreText, columns of CoreText in a shape with a hole or around others, and tabs there that end or centre words.
 - SwiftUI: a path out of a string, the backdrop of a `Canvas` and marks of it that are turned in space, the preview of an app's own menu, more than five tabs, the wheels of a timer, keyframes of a type of the app's, default toolbar items other than the search field, tokens and suggestions of a search field.
 - UIKit: anything out of a nib or a storyboard but what the app's own are, the drag and drop delegates of tables and collections, pictures of an app's own for steppers, progress bars, segmented controls and search bars, pages that curl.
 - The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….

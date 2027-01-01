@@ -85,10 +85,10 @@ import XCTest
         func words(_ how: (CATextLayer) -> Void) -> CATextLayer { let l = CATextLayer(); (l.string, l.font, l.fontSize, l.foregroundColor) = ("one two three four", UIFont.systemFont(ofSize: 5), 20, UIColor.red.cgColor); how(l); return l }
         let line = words { _ in }.preferredFrameSize()
         XCTAssertGreaterThan(line.width, 150)
-        let two = words { $0.isWrapped = true; $0.bounds.size.width = 100 }.preferredFrameSize()
-        XCTAssertLessThanOrEqual(two.width, 100)
-        XCTAssertEqual(two.height, line.height * 2, accuracy: 0.01)
-        XCTAssertEqual(words { $0.string = "" }.preferredFrameSize(), .zero)
+        // One that wraps says no more than its font's size, and the size of others is whole and a point wider than the words.
+        XCTAssertEqual(words { $0.isWrapped = true; $0.bounds.size.width = 100 }.preferredFrameSize(), CGSize(width: 1, height: 20))
+        XCTAssertEqual(words { $0.string = "" }.preferredFrameSize(), CGSize(width: 1, height: 0))
+        XCTAssertEqual(words { ($0.font, $0.fontSize, $0.string) = (nil, 17, "two\nlines") }.preferredFrameSize(), CGSize(width: 36, height: 41))
         // Where there is ink, and of what colour.
         func ink(_ how: @escaping (CATextLayer) -> Void) -> (from: CGFloat, to: CGFloat, low: CGFloat) {
             let p = picture(CGSize(width: 300, height: 100)) { $0.addSublayer(words { $0.frame = CGRect(x: 0, y: 0, width: 300, height: 100); how($0) }) }

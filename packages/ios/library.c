@@ -1265,6 +1265,12 @@ static const uint8_t modules_CoreText_Cut_swift[] = {
 static const uint8_t modules_CoreText_Drawing_swift[] = {
 #embed "../../ios/modules/CoreText/Drawing.swift"
 };
+static const uint8_t modules_CoreText_FaceTables_swift[] = {
+#embed "../../ios/modules/CoreText/FaceTables.swift"
+};
+static const uint8_t modules_CoreText_Faces_swift[] = {
+#embed "../../ios/modules/CoreText/Faces.swift"
+};
 static const uint8_t modules_CoreText_Font_swift[] = {
 #embed "../../ios/modules/CoreText/Font.swift"
 };
@@ -2223,6 +2229,8 @@ static const struct {
     {"modules/CoreText/CoreText.swift", modules_CoreText_CoreText_swift, sizeof modules_CoreText_CoreText_swift},
     {"modules/CoreText/Cut.swift", modules_CoreText_Cut_swift, sizeof modules_CoreText_Cut_swift},
     {"modules/CoreText/Drawing.swift", modules_CoreText_Drawing_swift, sizeof modules_CoreText_Drawing_swift},
+    {"modules/CoreText/FaceTables.swift", modules_CoreText_FaceTables_swift, sizeof modules_CoreText_FaceTables_swift},
+    {"modules/CoreText/Faces.swift", modules_CoreText_Faces_swift, sizeof modules_CoreText_Faces_swift},
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift},
     {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift},

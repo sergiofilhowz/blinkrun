@@ -156,6 +156,31 @@ test "letters fill the places the list gives them" (sim: testing::World) {
     testing::expect(alpha(s, 4, 5) < 200 && s.pixel(4, 21) == 0)
 }
 
+test "a font by name that the machine lacks has its capitals as high all the same" (
+    sim: testing::World,
+) {
+    var m = Maker.new(40, 40, 1.0)
+    // "Courier", whose capitals are a quarter of its size
+    m->op(20, [1, 4, n(400.0), n(0.0), 1, 0x63617048, n(0.25), 7, 0x72756F43, 0x00726569])
+    m->begin(12)
+    m->words([1, n(40.0), 1, 0, n(1.0), 0, 0, 0, 0, n(1.0), 1])
+    m->words([1, n(2.0), n(30.0), n(24.0), 0x00000048])
+    m->end()
+    let s: gfx::Surface = m.painted(sim.io())
+    var top: u32 = 40
+    var foot: u32 = 0
+    for y in u32(0)..<40 {
+        for x in u32(0)..<40 {
+            if alpha(s, x, y) > 100 {
+                top = math::min(top, y)
+                foot = math::max(foot, y + 1)
+            }
+        }
+    }
+    testing::expect(foot == 30)
+    testing::expect(top == 20)
+}
+
 test "what isn't a list, or not all of one, is refused" (sim: testing::World) {
     var short = Maker.new(4, 4, 1.0)
     short->words([8, 40, 0])

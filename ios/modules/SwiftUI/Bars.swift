@@ -134,7 +134,9 @@ extension Notes {
 
 /// Has screens one over the other, and shows the last.
 @MainActor protocol Navigates: Node {
-    func go(_ v: Any?, _ to: (() -> any View)?)
+    func go(from n: Node, _ v: Any?, _ to: (() -> any View)?)
+    /// How strongly the row of a link is marked: fully while what it leads to lies over it, and less and less as that goes.
+    func mark(_ n: Node, _ v: Any?) -> CGFloat
     func back()
     /// While something says so, a screen of its own over the others.
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?)
@@ -196,6 +198,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
         turn = PageTurn(page: page, buttons: buttons, back: ids.count < over.count)
+        goes = ids.count < over.count ? over[ids.count].id : nil
     }
     /// The upper screen goes away under a finger, or comes back from there: the one below it is what there is until then.
     private var pull: PagePull?, finger: PageFinger?
@@ -228,6 +231,8 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     /// The screens over the first: of the app's path, or of links.
     private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node)] = [], back_: Node?
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
+    /// The screen that goes, by what led to it.
+    private var goes: AnyHashable?
     /// What is over a screen: a large title, or something else that a list begins right after.
     private struct Head: Equatable { let large: Bool, tight: Bool, drawer: Seek.At?, scheme: ColorScheme? }
     private var heads: [Head] = []
@@ -323,8 +328,18 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         for n in kids { look(n) }
         return found
     }
-    func go(_ v: Any?, _ to: (() -> any View)?) {
-        if let to { links.append(Link_(id: UUID(), to: to, off: nil)); return changed() }
+    private struct Led: Hashable { let by: ObjectIdentifier, no: Int }
+    private var ledCount = 0
+    func mark(_ n: Node, _ v: Any?) -> CGFloat {
+        guard let from = screen(of: n) else { return 0 }
+        let at = from === root ? 0 : (over.firstIndex { $0.node === from } ?? over.count) + 1, by = ObjectIdentifier(n)
+        func led(_ id: AnyHashable) -> Bool { if let l = id.base as? Led { return l.by == by }; return (v as? AnyHashable).map { id == [AnyHashable(at), $0] as AnyHashable } ?? false }
+        if at < over.count, led(over[at].id) { return 1 - (pull == nil ? 0 : turn?.within(0, 0.35) ?? 0) }
+        guard at == over.count, let goes, led(goes), let turn, turn.isMoving else { return 0 }
+        return 1 - turn.within(0, 0.35)
+    }
+    func go(from n: Node, _ v: Any?, _ to: (() -> any View)?) {
+        if let to { ledCount += 1; links.append(Link_(id: Led(by: ObjectIdentifier(n), no: ledCount), to: to, off: nil)); return changed() }
         guard let v = v as? AnyHashable else { return }
         if let way = view?.way { way.set(way.get() + [v]) } else { own.append(v) }
         changed()

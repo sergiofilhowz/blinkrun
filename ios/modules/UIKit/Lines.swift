@@ -257,7 +257,10 @@ extension NSParagraphStyle: ParagraphSaying {
         l.isLeftward = baseWritingDirection == .rightToLeft
         (l.first, l.head, l.tail, l.multiple) = (firstLineHeadIndent, headIndent, tailIndent, lineHeightMultiple)
         (l.least, l.most, l.spacing, l.after, l.before) = (minimumLineHeight, maximumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore)
+        l.tabs = tabStops.map { $0.alignment == .right || $0.alignment == .center ? nil : $0.location }
+        l.every = defaultTabInterval
         return l
     }
 }
 extension UIColor: CoreColored {}
+extension NSShadow: CoreShaded { @_spi(Modules) public nonisolated var cast: (offset: CGSize, blur: CGFloat, color: CGColor) { (shadowOffset, shadowBlurRadius, (shadowColor as? UIColor)?.cgColor ?? shadowColor.map { $0 as! CGColor } ?? CGColor(gray: 0, alpha: 1 / 3)) } }

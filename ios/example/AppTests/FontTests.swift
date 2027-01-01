@@ -1,0 +1,153 @@
+import CoreText
+import SwiftUI
+import UIKit
+import XCTest
+
+/// Fonts by name, and Core Text's lines and frames. The numbers are what an iPhone says.
+final class FontTests: XCTestCase {
+    private func words(_ s: String, _ f: UIFont, _ more: [NSAttributedString.Key: Any] = [:]) -> NSAttributedString {
+        let own: [NSAttributedString.Key: Any] = [.font: f]
+        return NSAttributedString(string: s, attributes: own.merging(more) { $1 })
+    }
+    private func line(_ s: String, _ f: UIFont) -> CTLine { CTLineCreateWithAttributedString(words(s, f)) }
+    private func places(_ l: CTLine?) -> [CGFloat] {
+        (l.map { CTLineGetGlyphRuns($0) as! [CTRun] } ?? []).flatMap { r in
+            var all = [CGPoint](repeating: .zero, count: CTRunGetGlyphCount(r))
+            CTRunGetPositions(r, CFRange(location: 0, length: 0), &all)
+            return all.map(\.x)
+        }
+    }
+    private func check(_ l: CTLine?, _ want: [CGFloat], file: StaticString = #filePath, at: UInt = #line) {
+        let got = places(l)
+        XCTAssertEqual(got.count, want.count, file: file, line: at)
+        for (a, b) in zip(got, want) { XCTAssertEqual(a, b, accuracy: 0.02, file: file, line: at) }
+    }
+
+    func testFontsAreFoundByTheirNames() throws {
+        for (name, found) in [("Helvetica", "Helvetica"), ("helvetica", "Helvetica"), ("Helvetica Bold", "Helvetica-Bold"), ("Avenir Next", "AvenirNext-Regular"), ("Times", "TimesNewRomanPSMT"), ("Georgia-BoldItalic", "Georgia-BoldItalic")] {
+            XCTAssertEqual(UIFont(name: name, size: 17)?.fontName, found, name)
+        }
+        XCTAssertNil(UIFont(name: "No such font", size: 17))
+        // Core Text has an answer all the same.
+        XCTAssertEqual(CTFontCopyPostScriptName(CTFontCreateWithName("No such font" as CFString, 17, nil)) as String, "Helvetica")
+        XCTAssertEqual(UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: "Georgia"]), size: 17).familyName, "Georgia")
+        XCTAssertTrue(UIFont.familyNames.contains("Helvetica Neue"))
+        XCTAssertEqual(UIFont.fontNames(forFamilyName: "Georgia").sorted(), ["Georgia", "Georgia-Bold", "Georgia-BoldItalic", "Georgia-Italic"])
+        XCTAssertEqual(UIFont.fontNames(forFamilyName: "No such font"), [])
+    }
+    func testAFontByNameHasItsOwnMeasures() throws {
+        let f = try XCTUnwrap(UIFont(name: "Helvetica", size: 17))
+        XCTAssertEqual(f.ascender, 15.640, accuracy: 0.001)
+        XCTAssertEqual(f.descender, -3.910, accuracy: 0.001)
+        XCTAssertEqual(f.capHeight, 12.194, accuracy: 0.001)
+        XCTAssertEqual(f.xHeight, 8.890, accuracy: 0.001)
+        // To Core Text this one font stands lower.
+        XCTAssertEqual(CTFontGetAscent(f), 13.090, accuracy: 0.001)
+        check(line("The quick", f), [0, 10.384, 19.839, 29.293, 34.017, 43.471, 52.926, 56.703, 65.203])
+        for (name, width, height) in [("Helvetica", 49, 19.667), ("Georgia", 50, 19.333), ("AvenirNext-Regular", 50.667, 23.333), ("Menlo-Regular", 51.333, 20), ("AmericanTypewriter", 51, 19.667)] as [(String, CGFloat, CGFloat)] {
+            let l = UILabel()
+            (l.font, l.text) = (UIFont(name: name, size: 17), "Words")
+            XCTAssertEqual(l.intrinsicContentSize.width, width, accuracy: 0.01, name)
+            XCTAssertEqual(l.intrinsicContentSize.height, height, accuracy: 0.01, name)
+        }
+    }
+    func testAFamilysOtherFonts() throws {
+        func turned(_ name: String, _ t: UIFontDescriptor.SymbolicTraits) throws -> String? { try XCTUnwrap(UIFont(name: name, size: 17)).fontDescriptor.withSymbolicTraits(t).map { UIFont(descriptor: $0, size: 0).fontName } }
+        XCTAssertEqual(try turned("Helvetica", .traitBold), "Helvetica-Bold")
+        XCTAssertEqual(try turned("Helvetica", .traitItalic), "Helvetica-Oblique")
+        XCTAssertEqual(try turned("Helvetica", [.traitBold, .traitItalic]), "Helvetica-BoldOblique")
+        XCTAssertNil(try turned("AmericanTypewriter", .traitItalic))
+        XCTAssertTrue(try XCTUnwrap(UIFont(name: "Georgia-Bold", size: 17)).fontDescriptor.symbolicTraits.contains(.traitBold))
+        func width(_ t: Text) -> CGFloat { UIHostingController(rootView: t).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width }
+        let next = Text("Hamburg").font(.custom("AvenirNext-Regular", fixedSize: 17)), bold = Text("Hamburg").font(.custom("AvenirNext-Bold", fixedSize: 17))
+        XCTAssertEqual(width(next.bold()), width(bold))
+        XCTAssertNotEqual(width(next), width(bold))
+        XCTAssertEqual(width(Text("Hamburg").font(.custom("No such font", fixedSize: 17))), width(Text("Hamburg").font(.custom("Helvetica", fixedSize: 17))))
+    }
+    func testWhatCoreTextSaysOfAFont() throws {
+        let f = CTFontCreateWithName("Georgia-BoldItalic" as CFString, 20, nil)
+        XCTAssertEqual(CTFontCopyFamilyName(f) as String, "Georgia")
+        XCTAssertEqual(CTFontCopyName(f, kCTFontStyleNameKey) as String?, "Bold Italic")
+        XCTAssertEqual(CTFontGetSymbolicTraits(f).intersection([.traitBold, .traitItalic]), [.traitBold, .traitItalic])
+        XCTAssertEqual(CTFontCreateCopyWithSymbolicTraits(f, 0, nil, [], .traitBold).map { CTFontCopyPostScriptName($0) as String }, "Georgia-Italic")
+        XCTAssertEqual((CTFontDescriptorCreateMatchingFontDescriptors(UIFontDescriptor(fontAttributes: [.family: "Georgia"]), nil) as? [CTFontDescriptor])?.count, 4)
+    }
+
+    /// Blanks get room first, up to half the font's size; then letters; then blanks again.
+    func testALineIsFilledAsCoreTextFillsIt() {
+        let l = line("The quick", .systemFont(ofSize: 17)), w = CTLineGetTypographicBounds(l, nil, nil, nil)
+        check(CTLineCreateJustifiedLine(l, 1, w + 2), [0, 10.343, 19.914, 29.194, 35.543, 45.471, 54.959, 58.728, 67.809])
+        check(CTLineCreateJustifiedLine(l, 1, w + 40), [0, 15.189, 29.606, 38.886, 54.159, 68.933, 83.267, 91.881, 105.809])
+        check(CTLineCreateJustifiedLine(l, 1, w + 120), [0, 15.257, 29.742, 39.022, 133.887, 148.729, 163.131, 171.813, 185.809])
+        check(CTLineCreateJustifiedLine(l, 0.5, w + 40), [0, 12.112, 23.452, 32.732, 46.467, 58.163, 69.421, 74.958, 85.809])
+        check(CTLineCreateJustifiedLine(l, 1, w - 20), [0, 8.882, 16.992, 26.272, 19.387, 27.854, 35.881, 38.188, 45.809])
+        XCTAssertNil(CTLineCreateJustifiedLine(l, 0.5, w - 4))
+        let one = line("one", .systemFont(ofSize: 17))
+        check(CTLineCreateJustifiedLine(one, 1, CTLineGetTypographicBounds(one, nil, nil, nil) + 10), [0, 14.612, 29.1])
+        // The blanks at the end lose their width, and what stands before a tab stays.
+        let blank = line("ends in blanks   ", .systemFont(ofSize: 17)), filled = CTLineCreateJustifiedLine(blank, 1, 131.499)!
+        XCTAssertEqual(CTLineGetTypographicBounds(filled, nil, nil, nil), 131.499, accuracy: 0.01)
+        XCTAssertEqual(CTLineGetTrailingWhitespaceWidth(filled), 0)
+        let tab = line("tab\there now", .systemFont(ofSize: 17))
+        check(tab, [0, 5.744, 14.692, 24.703, 28, 37.571, 46.851, 52.645, 61.925, 66.275, 75.763, 85.043])
+        XCTAssertEqual(places(CTLineCreateJustifiedLine(tab, 1, 137.776))[1], 5.744, accuracy: 0.01)
+    }
+    func testALineThatIsCutKeepsItsLetters() {
+        let f = UIFont.systemFont(ofSize: 17), l = line("The quick brown fox jumps over the lazy dog and sleeps in the shade of a tree", f), dots = line("\u{2026}", f)
+        func told(_ l: CTLine?) -> [Int] { (l.map { CTLineGetGlyphRuns($0) as! [CTRun] } ?? []).flatMap { r in var all = [CFIndex](repeating: 0, count: CTRunGetGlyphCount(r)); CTRunGetStringIndices(r, CFRange(location: 0, length: 0), &all); return all } }
+        let cut = CTLineCreateTruncatedLine(l, 80, .middle, dots)
+        XCTAssertEqual(told(cut), [0, 1, 2, 3, 73, 74, 75, 76])
+        check(cut, [0, 10.343, 19.914, 29.194, 42.442, 48.186, 53.980, 63.260])
+        XCTAssertEqual(told(CTLineCreateTruncatedLine(l, 60, .start, dots)).first, 0)
+        // Nothing stands for the rest if nobody says what.
+        XCTAssertEqual(told(CTLineCreateTruncatedLine(l, 160, .end, nil)), Array(0..<19))
+        XCTAssertNil(CTLineCreateTruncatedLine(l, 10, .end, dots))
+    }
+    func testAFramesLines() {
+        func frame(_ s: NSAttributedString, _ size: CGSize, _ path: CGPath? = nil) -> [CGPoint] {
+            let f = CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(s), CFRange(location: 0, length: 0), path ?? CGPath(rect: CGRect(origin: .zero, size: size), transform: nil), nil)
+            var all = [CGPoint](repeating: .zero, count: CFArrayGetCount(CTFrameGetLines(f)))
+            CTFrameGetLineOrigins(f, CFRange(location: 0, length: 0), &all)
+            return all
+        }
+        func size(_ s: NSAttributedString, _ width: CGFloat) -> CGSize { CTFramesetterSuggestFrameSizeWithConstraints(CTFramesetterCreateWithAttributedString(s), CFRange(location: 0, length: 0), nil, CGSize(width: width, height: 10_000), nil) }
+        let long = "The quick brown fox jumps over the lazy dog and sleeps in the shade of a tree", room = CGSize(width: 150, height: 130), sf = UIFont.systemFont(ofSize: 17)
+        XCTAssertEqual(frame(words(long, sf), room).map(\.y), [114, 94, 74, 54, 34])
+        XCTAssertEqual(frame(words(long, UIFont(name: "Helvetica", size: 34)!), room).map(\.y), [97, 56, 15])
+        XCTAssertEqual(size(words(long, sf), 150).height, 101)
+        XCTAssertEqual(size(words(long, UIFont(name: "Helvetica", size: 34)!), 150).height, 369)
+        func styled(_ make: (NSMutableParagraphStyle) -> Void) -> NSAttributedString { let p = NSMutableParagraphStyle(); make(p); return words("One paragraph that is long\nand another one\n\nand the last", sf, [.paragraphStyle: p]) }
+        XCTAssertEqual(frame(styled { $0.minimumLineHeight = 30 }, room).map(\.y), [109, 79, 49, 19])
+        XCTAssertEqual(frame(styled { $0.maximumLineHeight = 15 }, room).map(\.y), [117, 102, 87, 72, 57])
+        XCTAssertEqual(frame(styled { $0.lineHeightMultiple = 1.3 }, room).map(\.y), [108, 82, 56, 30])
+        XCTAssertEqual(frame(styled { ($0.paragraphSpacing, $0.paragraphSpacingBefore, $0.lineSpacing) = (8, 5, 2) }, room).map(\.y), [114, 92, 57, 22])
+        // The letters' tails have to be in it.
+        XCTAssertEqual(frame(words(long, sf), CGSize(width: 150, height: 40.2)).count, 2)
+        XCTAssertEqual(frame(words(long, sf), CGSize(width: 150, height: 39)).count, 1)
+        // In a shape a line has the room that is free over all of its height.
+        let small = words(long + " " + long, .systemFont(ofSize: 11)), round = frame(small, room, CGPath(ellipseIn: CGRect(origin: .zero, size: room), transform: nil))
+        XCTAssertEqual(round.map(\.y), [107, 94, 81, 68, 55, 42, 29])
+        for (a, b) in zip(round.map(\.x), [30.411, 15.339, 6.332, 1.512, 1.512, 6.332, 15.339]) { XCTAssertEqual(a, b, accuracy: 0.002) }
+    }
+    /// A place in a line that an app fills itself.
+    func testARunMayHaveRoomOfItsOwn() throws {
+        var calls = CTRunDelegateCallbacks(version: kCTRunDelegateVersion1, dealloc: { _ in }, getAscent: { _ in 30 }, getDescent: { _ in 4 }, getWidth: { _ in 50 })
+        let s = NSMutableAttributedString(attributedString: words("a\u{FFFC}b", .systemFont(ofSize: 17)))
+        s.addAttribute(NSAttributedString.Key(kCTRunDelegateAttributeName as String), value: try XCTUnwrap(CTRunDelegateCreate(&calls, nil)), range: NSRange(location: 1, length: 1))
+        var up: CGFloat = 0, down: CGFloat = 0
+        let l = CTLineCreateWithAttributedString(s)
+        _ = CTLineGetTypographicBounds(l, &up, &down, nil)
+        XCTAssertEqual(up, 30)
+        XCTAssertEqual(down, 4.101, accuracy: 0.001)
+        check(l, [0, 8.948, 58.948])
+    }
+    func testCoreFoundationsTextsAndArrays() {
+        let s = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0)!
+        CFAttributedStringReplaceString(s, CFRangeMake(0, 0), "Some words" as CFString)
+        CFAttributedStringSetAttribute(s, CFRangeMake(0, 4), kCTFontAttributeName, CTFontCreateWithName("Georgia" as CFString, 20, nil))
+        let runs = CTLineGetGlyphRuns(CTLineCreateWithAttributedString(s))
+        XCTAssertEqual(CFArrayGetCount(runs), 2)
+        let first = unsafeBitCast(CFArrayGetValueAtIndex(runs, 0), to: CTRun.self)
+        XCTAssertEqual(CTRunGetGlyphCount(first), 4)
+    }
+}
