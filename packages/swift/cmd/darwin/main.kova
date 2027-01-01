@@ -107,10 +107,24 @@ fn headers(io: std::Io) List<String>!std::IoError {
     return out
 }
 
+// Whether who imports a module has the name by it. All of `Swift` and of `__C` is for everybody,
+// and says nothing of it.
+fn is_seen(p: lang::Program, module: u32, name: u32, all: bool) bool {
+    var at: u32 = p.global_named(module, name)
+    for at != 0 {
+        if all || u32(p.decl(at).access) >= lang::ACCESS_PACKAGE {
+            return true
+        }
+        at = p.decl(at).next
+    }
+    return false
+}
+
 fn main(args: []String, io: std::Io) u8!std::IoError {
     var all: sources::Sources = sources::Sources.new()
     try all->add_folder(LIBRARY, io)
     var p: lang::Program = all->program(["Darwin"])
+    let darwin: u32 = p->module_named("Darwin")
     var modules = List<u32>.new()
     for name in BEFORE {
         modules->push(p->module_named(name))
@@ -130,18 +144,23 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
 
     let hidden: Set<String> = words_of(HIDDEN)
-    var passed: Set<String> = words_of(NOT_SEEN)
+    let unseen: Set<String> = words_of(NOT_SEEN)
+    // A structure and a variable of one name may be in two headers.
+    var passed = Set<String>.new()
     var by = Map<String, String>.new()
     for one in names {
         let name: String = one[1]
-        if hidden.contains(one[0]) || passed.contains(name) || is_two_texts(name) {
+        if hidden.contains(one[0]) || unseen.contains(name) || is_two_texts(name) {
             continue
         }
-        passed->add(name.clone())
+        if passed.contains("${one[0]} ${name}") {
+            continue
+        }
+        passed->add("${one[0]} ${name}")
         let atom: u32 = p.p.atoms->intern(name.bytes())
         var known = false
         for m in modules {
-            known = known || p.global_named(m, atom) != 0
+            known = known || is_seen(p, m, atom, m != darwin)
         }
         if !known {
             by->put(one[0].clone(), "${by.get(one[0]) ?? one[0]} ${name}")

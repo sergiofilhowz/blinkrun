@@ -4,12 +4,12 @@ import Native
 // down to how what goes along is laid out (12 bytes before each part, at multiples of 4); Linux's (16, at multiples of 8) are made of
 // them in a room of their own, which nobody else needs meanwhile: there is one thread, and no call of these waits with it in hand.
 
-public struct iovec {
+@_foreign public struct iovec {
     public var iov_base: UnsafeMutableRawPointer!, iov_len: Int
     public init() { (iov_base, iov_len) = (nil, 0) }
     public init(iov_base: UnsafeMutableRawPointer!, iov_len: Int) { (self.iov_base, self.iov_len) = (iov_base, iov_len) }
 }
-public struct msghdr {
+@_foreign public struct msghdr {
     public var msg_name: UnsafeMutableRawPointer!, msg_namelen: socklen_t, msg_iov: UnsafeMutablePointer<iovec>!, msg_iovlen: Int32
     public var msg_control: UnsafeMutableRawPointer!, msg_controllen: socklen_t, msg_flags: Int32
     public init() { (msg_name, msg_namelen, msg_iov, msg_iovlen, msg_control, msg_controllen, msg_flags) = (nil, 0, nil, 0, nil, 0, 0) }
@@ -18,39 +18,38 @@ public struct msghdr {
         (self.msg_control, self.msg_controllen, self.msg_flags) = (msg_control, msg_controllen, msg_flags)
     }
 }
-public struct cmsghdr {
+@_foreign public struct cmsghdr {
     public var cmsg_len: socklen_t, cmsg_level: Int32, cmsg_type: Int32
     public init() { (cmsg_len, cmsg_level, cmsg_type) = (0, 0, 0) }
     public init(cmsg_len: socklen_t, cmsg_level: Int32, cmsg_type: Int32) { (self.cmsg_len, self.cmsg_level, self.cmsg_type) = (cmsg_len, cmsg_level, cmsg_type) }
 }
-public struct sf_hdtr {
+@_foreign @_layout(32, 8) public struct sf_hdtr {
     public var headers: UnsafeMutablePointer<iovec>!, hdr_cnt: Int32, trailers: UnsafeMutablePointer<iovec>!, trl_cnt: Int32
-    private var pad: Int32 = 0
     public init() { (headers, hdr_cnt, trailers, trl_cnt) = (nil, 0, nil, 0) }
     public init(headers: UnsafeMutablePointer<iovec>!, hdr_cnt: Int32, trailers: UnsafeMutablePointer<iovec>!, trl_cnt: Int32) { (self.headers, self.hdr_cnt, self.trailers, self.trl_cnt) = (headers, hdr_cnt, trailers, trl_cnt) }
 }
-public struct in_pktinfo {
+@_foreign public struct in_pktinfo {
     public var ipi_ifindex: UInt32, ipi_spec_dst: in_addr, ipi_addr: in_addr
     public init() { (ipi_ifindex, ipi_spec_dst, ipi_addr) = (0, in_addr(), in_addr()) }
     public init(ipi_ifindex: UInt32, ipi_spec_dst: in_addr, ipi_addr: in_addr) { (self.ipi_ifindex, self.ipi_spec_dst, self.ipi_addr) = (ipi_ifindex, ipi_spec_dst, ipi_addr) }
 }
-public struct in6_pktinfo {
+@_foreign public struct in6_pktinfo {
     public var ipi6_addr: in6_addr, ipi6_ifindex: UInt32
     public init() { (ipi6_addr, ipi6_ifindex) = (in6_addr(), 0) }
     public init(ipi6_addr: in6_addr, ipi6_ifindex: UInt32) { (self.ipi6_addr, self.ipi6_ifindex) = (ipi6_addr, ipi6_ifindex) }
 }
-public struct ip_mreq {
+@_foreign public struct ip_mreq {
     public var imr_multiaddr: in_addr, imr_interface: in_addr
     public init() { (imr_multiaddr, imr_interface) = (in_addr(), in_addr()) }
     public init(imr_multiaddr: in_addr, imr_interface: in_addr) { (self.imr_multiaddr, self.imr_interface) = (imr_multiaddr, imr_interface) }
 }
-public struct ipv6_mreq {
+@_foreign public struct ipv6_mreq {
     public var ipv6mr_multiaddr: in6_addr, ipv6mr_interface: UInt32
     public init() { (ipv6mr_multiaddr, ipv6mr_interface) = (in6_addr(), 0) }
     public init(ipv6mr_multiaddr: in6_addr, ipv6mr_interface: UInt32) { (self.ipv6mr_multiaddr, self.ipv6mr_interface) = (ipv6mr_multiaddr, ipv6mr_interface) }
 }
 /// Of a socket to a machine within this one, which no iPhone has: `socket` says so.
-public struct sockaddr_vm {
+@_foreign public struct sockaddr_vm {
     public var svm_len: UInt8, svm_family: sa_family_t, svm_reserved1: UInt16, svm_port: UInt32, svm_cid: UInt32
     public init() { (svm_len, svm_family, svm_reserved1, svm_port, svm_cid) = (0, 0, 0, 0, 0) }
     public init(svm_len: UInt8, svm_family: sa_family_t, svm_reserved1: UInt16, svm_port: UInt32, svm_cid: UInt32) {
@@ -101,7 +100,7 @@ private func unlay(_ count: Int, _ to: UnsafeMutableRawPointer?, _ size: Int) ->
             for i in 0..<length / 4 { take(data.load(fromByteOffset: i * 4, as: Int32.self)) }
         } else if level == 1 {
             let s = data.load(as: Int.self), us = data.load(fromByteOffset: 8, as: Int.self)
-            data.storeBytes(of: timeval(tv_sec: s, tv_usec: Int32(us)), as: timeval.self)
+            data.storeBytes(of: (s, us), as: (Int, Int).self)
         }
     }
     guard let to else { return (0, false) }

@@ -1,0 +1,144 @@
+timeval(tv_sec: 1, tv_usec: 2)
+__C.timeval(tv_sec: 1, tv_usec: 2)
+__C.timeval timeval
+▿ __C.timeval
+  - tv_sec: 1
+  - tv_usec: 2
+timespec(tv_sec: 1, tv_nsec: 2)
+__C.timespec(tv_sec: 1, tv_nsec: 2)
+__C.timespec timespec
+▿ __C.timespec
+  - tv_sec: 1
+  - tv_nsec: 2
+in_addr(s_addr: 1)
+__C.in_addr(s_addr: 1)
+__C.in_addr in_addr
+▿ __C.in_addr
+  - s_addr: 1
+sockaddr_in(sin_len: 0, sin_family: 0, sin_port: 0, sin_addr: __C.in_addr(s_addr: 0), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
+__C.sockaddr_in(sin_len: 0, sin_family: 0, sin_port: 0, sin_addr: __C.in_addr(s_addr: 0), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
+__C.sockaddr_in sockaddr_in
+▿ __C.sockaddr_in
+  - sin_len: 0
+  - sin_family: 0
+  - sin_port: 0
+  ▿ sin_addr: __C.in_addr
+    - s_addr: 0
+  ▿ sin_zero: (8 elements)
+    - .0: 0
+    - .1: 0
+    - .2: 0
+    - .3: 0
+    - .4: 0
+    - .5: 0
+    - .6: 0
+    - .7: 0
+clockid_t(rawValue: 6)
+__C.clockid_t(rawValue: 6)
+__C.clockid_t clockid_t
+▿ __C.clockid_t
+  - rawValue: 6
+qos_class_t(rawValue: 17)
+__C.qos_class_t(rawValue: 17)
+__C.qos_class_t qos_class_t
+▿ __C.qos_class_t
+  - rawValue: 17
+linger(l_onoff: 1, l_linger: 2)
+__C.linger(l_onoff: 1, l_linger: 2)
+__C.linger linger
+▿ __C.linger
+  - l_onoff: 1
+  - l_linger: 2
+pollfd(fd: 1, events: 2, revents: 3)
+__C.pollfd(fd: 1, events: 2, revents: 3)
+__C.pollfd pollfd
+▿ __C.pollfd
+  - fd: 1
+  - events: 2
+  - revents: 3
+timespec(tv_sec: 0, tv_nsec: 0)
+__C.timespec(tv_sec: 0, tv_nsec: 0)
+__C.timespec timespec
+▿ __C.timespec
+  - tv_sec: 0
+  - tv_nsec: 0
+flock(l_start: 0, l_len: 0, l_pid: 0, l_type: 0, l_whence: 0)
+__C.flock(l_start: 0, l_len: 0, l_pid: 0, l_type: 0, l_whence: 0)
+__C.flock flock
+▿ __C.flock
+  - l_start: 0
+  - l_len: 0
+  - l_pid: 0
+  - l_type: 0
+  - l_whence: 0
+iovec(iov_base: nil, iov_len: 0)
+__C.iovec(iov_base: nil, iov_len: 0)
+__C.iovec iovec
+▿ __C.iovec
+  - iov_base: nil
+  - iov_len: 0
+winsize(ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0)
+__C.winsize(ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0)
+__C.winsize winsize
+▿ __C.winsize
+  - ws_row: 0
+  - ws_col: 0
+  - ws_xpixel: 0
+  - ws_ypixel: 0
+sched_param(sched_priority: 0, __opaque: (0, 0, 0, 0))
+__C.sched_param(sched_priority: 0, __opaque: (0, 0, 0, 0))
+__C.sched_param sched_param
+▿ __C.sched_param
+  - sched_priority: 0
+  ▿ __opaque: (4 elements)
+    - .0: 0
+    - .1: 0
+    - .2: 0
+    - .3: 0
+os_unfair_lock_s(_os_unfair_lock_opaque: 0)
+__C.os_unfair_lock_s(_os_unfair_lock_opaque: 0)
+__C.os_unfair_lock_s os_unfair_lock_s
+▿ __C.os_unfair_lock_s
+  - _os_unfair_lock_opaque: 0
+mach_timebase_info(numer: 0, denom: 0)
+__C.mach_timebase_info(numer: 0, denom: 0)
+__C.mach_timebase_info mach_timebase_info
+▿ __C.mach_timebase_info
+  - numer: 0
+  - denom: 0
+div_t(quot: 1, rem: 2)
+__C.div_t(quot: 1, rem: 2)
+__C.div_t div_t
+▿ __C.div_t
+  - quot: 1
+  - rem: 2
+rlimit(rlim_cur: 1, rlim_max: 2)
+__C.rlimit(rlim_cur: 1, rlim_max: 2)
+__C.rlimit rlimit
+▿ __C.rlimit
+  - rlim_cur: 1
+  - rlim_max: 2
+0
+0
+Swift.Int32 Int32
+- 0
+128
+128
+Swift.Int Int
+- 128
+0
+0
+Swift.Int Int
+- 0
+true
+true
+Darwin.DarwinBoolean DarwinBoolean
+- true
+["ss_len", "ss_family", "__ss_pad1", "__ss_align", "__ss_pad2"]
+["d_ino", "d_seekoff", "d_reclen", "d_namlen", "d_type", "d_name"]
+["ident", "filter", "flags", "fflags", "data", "udata"]
+["cmsg_len", "cmsg_level", "cmsg_type"]
+["sin6_len", "sin6_family", "sin6_port", "sin6_flowinfo", "sin6_addr", "sin6_scope_id"]
+["ru_utime", "ru_stime", "ru_maxrss", "ru_ixrss", "ru_idrss", "ru_isrss", "ru_minflt", "ru_majflt", "ru_nswap", "ru_inblock", "ru_oublock", "ru_msgsnd", "ru_msgrcv", "ru_nsignals", "ru_nvcsw", "ru_nivcsw"]
+["e_paddr", "e_sess", "e_pcred", "e_ucred", "e_vm", "e_ppid", "e_pgid", "e_jobc", "e_tdev", "e_tpgid", "e_tsess", "e_wmesg", "e_xsize", "e_xrssize", "e_xccount", "e_xswrss", "e_flag", "e_login", "e_spare"]
+exit 0

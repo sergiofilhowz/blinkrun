@@ -146,7 +146,8 @@ public func getsockopt(_ s: Int32, _ level: Int32, _ name: Int32, _ value: Unsaf
     case (SOL_SOCKET, SO_NWRITE): return tell(unsent(s))
     case (SOL_SOCKET, SO_SNDTIMEO), (SOL_SOCKET, SO_RCVTIMEO):
         let n = name == SO_SNDTIMEO ? m.sends : m.receives
-        return tell(timeval(tv_sec: Int(n / 1_000_000_000), tv_usec: Int32(n % 1_000_000_000 / 1000)))
+        // As two words, so that what a `timeval` leaves empty is 0.
+        return tell((Int(n / 1_000_000_000), Int(n % 1_000_000_000 / 1000)))
     case (SOL_SOCKET, SO_LINGER), (SOL_SOCKET, SO_LINGER_SEC):
         let n = m.said[key(level, SO_LINGER)] ?? -1, ticks = n < 0 ? -1 - n : n
         return tell(linger(l_onoff: n < 0 ? 0 : 1, l_linger: name == SO_LINGER ? ticks : ticks / 100))
@@ -170,12 +171,30 @@ func unsent(_ s: Int32) -> Int32 {
     return withUnsafeMutablePointer(to: &n) { _native_call(16, Int(s), 0x5411, Int(bitPattern: $0)) } < 0 ? 0 : n
 }
 
-public struct tcp_connection_info {
+@_foreign public struct tcp_connection_info {
     public var tcpi_state: UInt8 = 0, tcpi_snd_wscale: UInt8 = 0, tcpi_rcv_wscale: UInt8 = 0, __pad1: UInt8 = 0
     public var tcpi_options: UInt32 = 0, tcpi_flags: UInt32 = 0, tcpi_rto: UInt32 = 0, tcpi_maxseg: UInt32 = 0, tcpi_snd_ssthresh: UInt32 = 0, tcpi_snd_cwnd: UInt32 = 0, tcpi_snd_wnd: UInt32 = 0, tcpi_snd_sbbytes: UInt32 = 0
     public var tcpi_rcv_wnd: UInt32 = 0, tcpi_rttcur: UInt32 = 0, tcpi_srtt: UInt32 = 0, tcpi_rttvar: UInt32 = 0
     private var fast: UInt32 = 0
     public var tcpi_txpackets: UInt64 = 0, tcpi_txbytes: UInt64 = 0, tcpi_txretransmitbytes: UInt64 = 0, tcpi_rxpackets: UInt64 = 0, tcpi_rxbytes: UInt64 = 0, tcpi_rxoutoforderbytes: UInt64 = 0, tcpi_txretransmitpackets: UInt64 = 0
+    private func bits(_ at: UInt32, _ n: UInt32) -> UInt32 { return fast >> at & (1 << n - 1) }
+    private mutating func set(_ at: UInt32, _ n: UInt32, _ v: UInt32) { fast = fast & ~((1 << n - 1) << at) | (v & (1 << n - 1)) << at }
+    public var tcpi_tfo_cookie_req: UInt32 { get { bits(0, 1) } set { set(0, 1, newValue) } }
+    public var tcpi_tfo_cookie_rcv: UInt32 { get { bits(1, 1) } set { set(1, 1, newValue) } }
+    public var tcpi_tfo_syn_loss: UInt32 { get { bits(2, 1) } set { set(2, 1, newValue) } }
+    public var tcpi_tfo_syn_data_sent: UInt32 { get { bits(3, 1) } set { set(3, 1, newValue) } }
+    public var tcpi_tfo_syn_data_acked: UInt32 { get { bits(4, 1) } set { set(4, 1, newValue) } }
+    public var tcpi_tfo_syn_data_rcv: UInt32 { get { bits(5, 1) } set { set(5, 1, newValue) } }
+    public var tcpi_tfo_cookie_req_rcv: UInt32 { get { bits(6, 1) } set { set(6, 1, newValue) } }
+    public var tcpi_tfo_cookie_sent: UInt32 { get { bits(7, 1) } set { set(7, 1, newValue) } }
+    public var tcpi_tfo_cookie_invalid: UInt32 { get { bits(8, 1) } set { set(8, 1, newValue) } }
+    public var tcpi_tfo_cookie_wrong: UInt32 { get { bits(9, 1) } set { set(9, 1, newValue) } }
+    public var tcpi_tfo_no_cookie_rcv: UInt32 { get { bits(10, 1) } set { set(10, 1, newValue) } }
+    public var tcpi_tfo_heuristics_disable: UInt32 { get { bits(11, 1) } set { set(11, 1, newValue) } }
+    public var tcpi_tfo_send_blackhole: UInt32 { get { bits(12, 1) } set { set(12, 1, newValue) } }
+    public var tcpi_tfo_recv_blackhole: UInt32 { get { bits(13, 1) } set { set(13, 1, newValue) } }
+    public var tcpi_tfo_onebyte_proxy: UInt32 { get { bits(14, 1) } set { set(14, 1, newValue) } }
+    public var __pad2: UInt32 { get { bits(15, 17) } set { set(15, 17, newValue) } }
     public init() {}
 }
 /// What `struct tcp_info` of Linux's says, in Apple's words
@@ -225,7 +244,14 @@ public func open(_ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t) -
     return file
 }
 
-public struct flock {
+public func openat(_ folder: Int32, _ path: UnsafePointer<CChar>, _ flags: Int32) -> Int32 { return openat(folder, path, flags, 0) }
+public func openat(_ folder: Int32, _ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t) -> Int32 {
+    if folder == AT_FDCWD || path.pointee == 47 { return open(path, flags, mode) }
+    guard let at = _native_readlink("/proc/self/fd/\(folder)") else { return done(-EBADF) }
+    return open(at + "/" + String(cString: path), flags, mode)
+}
+
+@_foreign public struct flock {
     public var l_start: off_t, l_len: off_t, l_pid: pid_t, l_type: Int16, l_whence: Int16
     public init() { (l_start, l_len, l_pid, l_type, l_whence) = (0, 0, 0, 0, 0) }
     public init(l_start: off_t, l_len: off_t, l_pid: pid_t, l_type: Int16, l_whence: Int16) { (self.l_start, self.l_len, self.l_pid, self.l_type, self.l_whence) = (l_start, l_len, l_pid, l_type, l_whence) }
@@ -284,7 +310,7 @@ public struct flock {
 
 // MARK: ioctl
 
-public struct winsize {
+@_foreign public struct winsize {
     public var ws_row: UInt16, ws_col: UInt16, ws_xpixel: UInt16, ws_ypixel: UInt16
     public init() { (ws_row, ws_col, ws_xpixel, ws_ypixel) = (0, 0, 0, 0) }
     public init(ws_row: UInt16, ws_col: UInt16, ws_xpixel: UInt16, ws_ypixel: UInt16) { (self.ws_row, self.ws_col, self.ws_xpixel, self.ws_ypixel) = (ws_row, ws_col, ws_xpixel, ws_ypixel) }
