@@ -427,10 +427,16 @@ fn letters_hold(units: []Unit, at: usize, regional: usize) bool {
 fn standard_breaks<T>(text: []T, read: fn([]T, usize) utf16::Decoded, custom: Custom) List<usize> {
     let units: List<Unit> = units_of(text, read, custom)
     var out = List<usize>.new()
+    let meetings: List<usize> = word_meetings(text, read)
+    var met: usize = 0
     var solid: ?usize = null
     var regional: usize = 0
     for i, unit in units {
-        if i > 0 && breaks_between(units, i, solid, regional, custom) {
+        for met < meetings.len() && meetings[met] < unit.start {
+            met += 1
+        }
+        let words_meet: bool = met < meetings.len() && meetings[met] == unit.start
+        if i > 0 && (words_meet || breaks_between(units, i, solid, regional, custom)) {
             out->push(unit.start)
         }
         if unit.class != LB_SP {

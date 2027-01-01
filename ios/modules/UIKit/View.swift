@@ -274,8 +274,9 @@ import CoreGraphics
         bringRules()
         // None says anything of it.
         if tied?.held.isEmpty != false, !(self is UIStackView), !subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) {
-            let own = intrinsicContentSize, free = translatesAutoresizingMaskIntoConstraints ? bounds.size : .zero
-            func one(_ own: CGFloat, _ free: CGFloat, _ to: CGFloat, _ p: UILayoutPriority) -> CGFloat { p == .required ? to : own >= 0 ? own : free }
+            // What knows its own size keeps it, whatever is asked; words in lines are as large as they are in that width.
+            let own = wrapsWords && size.width > 0 ? sizeThatFits(size) : intrinsicContentSize, free = translatesAutoresizingMaskIntoConstraints ? bounds.size : .zero
+            func one(_ own: CGFloat, _ free: CGFloat, _ to: CGFloat, _ p: UILayoutPriority) -> CGFloat { own >= 0 ? own : p == .required ? to : free }
             return CGSize(width: one(own.width, free.width, size.width, withHorizontalFittingPriority), height: one(own.height, free.height, size.height, verticalFittingPriority))
         }
         let n = Ties(self, fit: (size, withHorizontalFittingPriority.rawValue, verticalFittingPriority.rawValue)).fitting, k = max(1, traitCollection.displayScale)
