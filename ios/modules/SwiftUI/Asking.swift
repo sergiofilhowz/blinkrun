@@ -57,7 +57,7 @@ extension Box {
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()
                 for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(whole(b.frame)) }
-                return cell(all, b.frame)
+                return cell(all, b.frame, chosen: b.isChosen)
             }
             // It is where it was moved to, and the buttons at its side are in it.
             let by = side.right ? -side.aside.to : side.aside.to, inside = b.own.spoken()
@@ -74,12 +74,14 @@ extension Box {
         }
     }
     /// A row of a list, unless it is out of sight. What is alone in it is as large as it is.
-    private func cell(_ inside: [NSObject], _ r: CGRect) -> [NSObject] {
+    private func cell(_ inside: [NSObject], _ r: CGRect, chosen: Bool = false) -> [NSObject] {
         let r = seen(whole(r))
         if let v = canvas?.view, v.window != nil, !v.convert(v.bounds, to: nil).intersects(r) { return [] }
         let units = inside.filter { ($0 as? Voiced)?.isMore != true }
         if units.count == 1, let v = units[0] as? Voiced, v.more?.kind != .slider, v.isAccessibilityElement { v.more = v.more ?? AskedPart(); v.more!.frame = r }
-        return [piece(.cell, at: r, in: inside, byPlace: true)]
+        let all = piece(.cell, at: r, in: inside, byPlace: true)
+        if chosen { for one in [all] + inside { one.accessibilityTraits.insert(.selected) } }
+        return [all]
     }
 }
 extension ScreenBox {
@@ -219,23 +221,36 @@ extension Marked {
             // The words come after what they are of.
             return [voice { $0.accessibilityLabel = words(values[0]); $0.accessibilityValue = UIColor(values[1] as! Color).accessibilityName; $0.more = AskedPart(.button) }] + all
         case "sign":
-            let n = values[0] as! String
+            let n = values[0] as! String, inRow = node?.inList == true && env.told["inHead"] == nil
             let at = switch n {
             case "chevron.forward": CGRect(x: frame.minX + 0.333, y: frame.minY + 1, width: 7, height: 12)
-            case "collapsed" where node?.inList == true, "expanded" where node?.inList == true: CGRect(x: frame.minX - 0.667, y: frame.minY, width: 10.333, height: 14)
+            case "collapsed" where inRow, "expanded" where inRow: CGRect(x: frame.minX - 0.667, y: frame.minY, width: 10.333, height: 14)
             case "collapsed": CGRect(x: frame.minX + 2, y: frame.minY + 1, width: 7, height: 12)
             case "expanded": CGRect(x: frame.minX - 1.5, y: frame.minY + 4.667, width: 12, height: 7)
             default: frame
             }
             let picture = piece(.image, name: n, at: at)
             picture.isMore = true
-            return [n == "chevron.forward" ? picture : n == "bar" ? { picture.more!.symbol = "bar"; return picture }() : node?.inList == true ? piece(.button, at: frame, in: [picture]) : picture]
+            return [n == "chevron.forward" ? picture : n == "bar" ? { picture.more!.symbol = "bar"; return picture }() : inRow ? piece(.button, at: frame, in: [picture]) : picture]
+        case "named":
+            // The button is as large as its words.
+            guard let b = all.first as? Voiced, let name = values[0] as? String else { return all }
+            let font = UINavigationBar.words(large: false)[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: .semibold), size = NSAttributedString(string: name, attributes: [.font: font]).size(), k = max(1, env.displayScale), y = ((self.frame.midY - size.height / 2) * k).rounded(.down) / k
+            b.accessibilityLabel = name
+            b.more = AskedPart(.button, [], frame: seen(CGRect(x: self.frame.minX, y: y, width: (size.width * k).rounded(.up) / k, height: 20.667)))
+            return [b]
+        case "token":
+            let one = piece(.other, all.compactMap(\.accessibilityLabel).last ?? "", at: CGRect(x: frame.minX - 1.667, y: frame.midY - 10.167, width: frame.width + 3, height: 20.333))
+            if values[0] as? Bool == true { one.accessibilityTraits.insert(.selected) }
+            return [one]
         case "sought":
             // The field with its glass and what empties it.
             let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, "Search", name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 20))
             return [voice {
                 $0.accessibilityLabel = words(values[0]) ?? "Search"
-                $0.accessibilityValue = field?.text
+                // A token counts as its words and the sign that stands for it.
+                let tokens = all.compactMap { ($0 as? Voiced)?.more?.kind == .other ? $0.accessibilityLabel : nil }.map { $0 + ", \u{FFFC}" }.joined()
+                $0.accessibilityValue = tokens + (field?.text ?? "")
                 // At the top it is the glass, at the bottom what is within it.
                 var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
                 (p.placeholder, p.hasFocus) = ($0.accessibilityLabel, field?.isFirstResponder == true)

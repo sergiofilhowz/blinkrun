@@ -148,6 +148,8 @@ struct Stand {
     private func takesSize(_ r: inout Reader) {
         let size = CGSize(width: r.real(), height: r.real()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
         let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
+        // Where the page couldn't go yet when it was told, it can now perhaps.
+        let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - room.height / was) || seen.0.minX > max(0, before.width - room.width / was)
         self.scale = scale
         let k = stays ? max(least, min(was, most)) : scale
         content.transform = .identity
@@ -160,6 +162,7 @@ struct Stand {
         scroll.contentSize = CGSize(width: size.width * k, height: size.height * k)
         // At another scale of its own the page shows the same corner as before, not the same middle.
         if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - room.width)) - i.left, y: max(0, min(corner.y * k, scroll.contentSize.height - room.height)) - i.top) }
+        if isShort { seen = (.zero, 0) }
         looksElsewhere()
     }
 

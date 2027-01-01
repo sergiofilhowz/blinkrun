@@ -41,7 +41,10 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         func plate(_ p: Plate) { kid = growAny(kid, p.around(Inked(label: label, plate: p)), inner) }
         switch env[told: "buttonStyle"]?.first {
         case is HeldButtonStyle, is BorderlessButtonStyle, is BorderedButtonStyle, is BorderedProminentButtonStyle, is GlassButtonStyle, is GlassProminentButtonStyle: centred()
-        case nil, is DefaultButtonStyle: if env.told["inList"] == nil || view.isApart { centred() }
+        case nil, is DefaultButtonStyle:
+            if env.told["inList"] == nil || view.isApart { centred() }
+            // Over or under the rows of a list it looks as it does in one.
+            if env.told["inHead"] != nil { (inner.font, inner[told: "foregroundStyle"]) = (.body, nil) }
         default: break
         }
         switch env[told: "buttonStyle"]?.first {
@@ -76,7 +79,7 @@ extension Label: Made {
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
         if n.env[told: "inSegment"] != nil { return s is IconOnlyLabelStyle ? AnyView(AnyView(icon).kept("labelled", title)) : AnyView(title.accessibilityIdentifier((icon as? Image)?.symbolName ?? "")) }
         // In a list the pictures stand in a column of their own, in the tint.
-        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
+        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon, list: true).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
         return AnyView(AnyView(own).kept("labelled", title))
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { s.makeBody(configuration: c) }
@@ -96,7 +99,16 @@ extension Toggle: Made {
     private func erased<S: ToggleStyle>(_ s: S, _ c: ToggleStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
 /// In the tint, unless somebody chose an ink.
-struct Tinted<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let bare = n.env.foregrounds.isEmpty, tint = n.env.tinted; if bare { own.foregroundStyle(tint) } else { own } } }
+struct Tinted<V: View>: Made {
+    let own: V
+    /// A picture in a list, which has an ink of its own if somebody says it: that of the words, for one in a single colour.
+    var list = false
+    func made(_ n: Node) -> some View {
+        let said = list ? n.env[told: "listItemTint"]?.first as? ListItemTint : nil
+        let bare = n.env.foregrounds.isEmpty || said != nil, tint = said.map { $0.color.map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.label) } ?? n.env.tinted
+        if bare { own.foregroundStyle(tint) } else { own }
+    }
+}
 private struct Switch: UIViewRepresentable {
     let isOn: Binding<Bool>, tint: Color?
     final class Ear { var isOn: Binding<Bool>; init(_ b: Binding<Bool>) { isOn = b } }
@@ -127,7 +139,6 @@ extension NavigationLink: Made {
     }
 }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
-extension GroupBox: Made { func made(_ n: Node) -> some View { VStack(alignment: .leading) { label.font(.headline); content.frame(maxWidth: .infinity) }.padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
         // Where there is no room for it, it scrolls, and goes without its picture.
         ViewThatFits(in: .vertical) {
@@ -146,18 +157,23 @@ extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
     }
 }
 extension DisclosureGroup: Made {
-    func made(_ n: Node) -> some View { let c = content, l = label, o = open; return Disclosing(given: o, rows: n.inList, label: AnyView(l)) { AnyView(c()) } }
+    func made(_ n: Node) -> some View { let c = content, l = label, o = open; return Disclosing(given: o, rows: n.inList, chooses: n.env.told["chooses"] != nil, label: AnyView(l)) { AnyView(c()) } }
 }
 private struct Disclosing: View {
-    let given: Binding<Bool>?, rows: Bool, label: AnyView, content: () -> AnyView
+    let given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: () -> AnyView
     @State private var own = false
-    init(given: Binding<Bool>?, rows: Bool, label: AnyView, content: @escaping () -> AnyView) { (self.given, self.rows, self.label, self.content) = (given, rows, label, content) }
+    init(given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: @escaping () -> AnyView) { (self.given, self.rows, self.chooses, self.label, self.content) = (given, rows, chooses, label, content) }
     /// What opens it, and each thing in it: in a list, rows of the list.
     private func parts(_ on: Binding<Bool>) -> some View {
         Group {
-            let what = HStack { label; Spacer(minLength: 0); Chevron(open: on.wrappedValue, black: true) }.contentShape(Rectangle())
-            if rows { Button(action: { on.wrappedValue.toggle() }) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: { on.wrappedValue.toggle() }) { what.padding(.vertical, 4).kept("opens") } }
-            if on.wrappedValue { if rows { content().padding(.leading, 20) } else { VStack { content() } } }
+            let arrow = Chevron(open: on.wrappedValue, black: true), open = { on.wrappedValue.toggle() }
+            // A row that can be chosen is chosen by a finger on it, and only its arrow opens it.
+            if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()) }
+            else {
+                let what = HStack { label; Spacer(minLength: 0); arrow }.contentShape(Rectangle())
+                if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } }
+            }
+            if rows { Inside(open: on.wrappedValue) { AnyView(content().padding(.leading, 20)) } } else if on.wrappedValue { VStack { content() } }
         }
     }
     var body: some View { let on = given ?? $own; if rows { parts(on) } else { VStack(spacing: 0) { parts(on) } } }

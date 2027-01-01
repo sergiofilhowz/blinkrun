@@ -11,7 +11,7 @@ final class Stage: UIView {
     let plate = Panel()
     private let grabber = Grabber()
     init(_ c: UIViewController, _ way: Way, in window: UIWindow) {
-        (shown, self.way) = (c, way)
+        (shown, self.way, hall) = (c, way, window)
         super.init(frame: window.bounds)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(plate)
@@ -60,7 +60,7 @@ final class Stage: UIView {
     var lining: UIView? { didSet { if oldValue !== lining { oldValue?.removeFromSuperview(); if let lining { plate.insertSubview(lining, at: 0) }; setNeedsLayout() } } }
     func place() {
         guard let c = shown, let view = c.viewIfLoaded else { return }
-        let safe = edges, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: window))
+        let safe = edges, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: hall))
         grabber.isHidden = true
         plate.transform = .identity
         switch way {
@@ -82,7 +82,7 @@ final class Stage: UIView {
                 if above != nil { plate.transform = steppedBack }
                 below?.covered(by: self, nil)
             }
-            plate.safe = UIEdgeInsets(top: window?.windowScene == nil ? max(0, Phone.current.statusBar - plate.frame.minY) : 0, left: 0, bottom: safe.bottom, right: 0)
+            plate.safe = UIEdgeInsets(top: hall?.windowScene == nil ? max(0, Phone.current.statusBar - plate.frame.minY) : 0, left: 0, bottom: safe.bottom, right: 0)
             if fills { plate.safe = safe }
             plate.overBar = fills ? 0 : 16
             grabber.isHidden = fills || !s.prefersGrabberVisible
@@ -112,12 +112,14 @@ final class Stage: UIView {
 
     /// How much of it is up, of the height that it is laid out with, while a finger has it or it finds its place again.
     private var reach: CGFloat?, moving: Timer?, goal: CGFloat?
+    /// Whose sheet it is: it takes its place before it is in there.
+    private weak var hall: UIWindow?
     /// A sheet begins below what the screen keeps clear. In a window without a scene it begins at the top, and keeps clear of the hour itself.
-    private var edges: UIEdgeInsets { window.map { $0.windowScene == nil ? .zero : $0.rootInsets } ?? .zero }
+    private var edges: UIEdgeInsets { hall.map { $0.windowScene == nil ? .zero : $0.rootInsets } ?? .zero }
     /// As high as it gets.
     private var full: CGFloat { fills ? bounds.height : bounds.height - edges.top - (below == nil ? 0 : 10) }
     /// On a phone that lies on its side a sheet takes all of the screen, if the app doesn't want it at an edge.
-    var fills: Bool { way == .sheet && window?.windowScene != nil && traitCollection.verticalSizeClass == .compact && shown?.sheetPresentationController?.prefersEdgeAttachedInCompactHeight != true }
+    var fills: Bool { way == .sheet && hall?.windowScene != nil && traitCollection.verticalSizeClass == .compact && shown?.sheetPresentationController?.prefersEdgeAttachedInCompactHeight != true }
     /// Where it may stand, the lowest first.
     private var heights: [(high: CGFloat, at: UISheetPresentationController.Detent)] {
         guard let s = shown?.sheetPresentationController else { return [] }

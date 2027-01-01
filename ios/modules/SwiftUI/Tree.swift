@@ -25,6 +25,8 @@ enum Reading {
     private final var awaits = false
     final func rest() { rests = true; each { n in (n.shown, n.last) = (nil, nil); if n.watched { (n.watched, n.awaits) = (false, true) } } }
     final func comes() { rests = false; each { n in if n.awaits { n.awaits = false; n.host?.watch(n) } } }
+    /// What is around it is folded: it keeps what it keeps, and nobody sees it.
+    final var folded = false { didSet { if folded { rest() } else if oldValue { comes() } } }
     final var waiting = false
     /// The turn of its host that it was made in.
     let born: Int

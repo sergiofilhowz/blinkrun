@@ -1,0 +1,22 @@
+aa1abcdk,l
+<1-k,l-m<1-k,l-m<1-k,l-m<1-k,l-m
+ta11b11c2x1-29d3e
+a2abm1a3-abm11m
+32
+11.75
+true
+[1, 2, 1, 3, 1, 4, 4, 1, 5, 1, 2, 1, 3, 1, 4, 4, 1, 5]
+["x", "m", "z", "k", "l", "m", "m"]
+[1.0, 2.5, 3.0, 4.5, 5.0, 6.5]
+["s6.0x", "b7.0x", "none ax"]
+["a6.0bc6.0e", "a7.0bc7.0e", "f8.0g", "hmk", "lm3.0n1q", "lm3.0n2q", "rs1tw", "x1.0y", "a2.0b"]
+["akbd", "albd", "ef1.0gh", "ef2.0g-f3.0gh", "i4.0jk", "l5.0mn", "o6.0pq", "r7.0st", "u8.0vw", "x9.0yz"]
+[3, 5, 8, 8, 9, 18, 12] 342
+Optional(1) nil nil Optional(5) nil 1
+Optional(2) nil Optional(5)
+is 1
+is m
+Optional(3) a Optional("m") Int Optional<Int> Optional<Int> String
+1.0 [Optional(1), Optional(1), nil] [1, 1] [1, 1] [Optional(1), Optional(1)]
+m 9
+exit 0

@@ -263,7 +263,7 @@ public struct WebView: View {
     @MainActor final class WebPageOfAView { lazy var page = WebPage() }
     private struct Held: UIViewRepresentable {
         let page: WebPage
-        final class Watch { var spot: ScrollPosition?, seen: NSKeyValueObservation?, more: NSKeyValueObservation?, watches: [(ScrollGeometry) -> Void] = [] }
+        final class Watch { var spot: ScrollPosition?, waits = false, seen: NSKeyValueObservation?, more: NSKeyValueObservation?, watches: [(ScrollGeometry) -> Void] = [] }
         func makeCoordinator() -> Watch { Watch() }
         func makeUIView(context c: Context) -> WKWebView {
             let w = c.coordinator, v = page.web
@@ -272,7 +272,7 @@ public struct WebView: View {
                 for f in w.watches { f(g) }
             }
             w.seen = v.scrollView.observe(\.contentOffset) { s, _ in MainActor.assumeIsolated { tells(s) } }
-            w.more = v.scrollView.observe(\.contentSize) { s, _ in MainActor.assumeIsolated { tells(s) } }
+            w.more = v.scrollView.observe(\.contentSize) { [weak w] s, _ in MainActor.assumeIsolated { if let w, w.waits, let p = w.spot { w.waits = !goes(s, p, false) }; tells(s) } }
             return v
         }
         func updateUIView(_ v: WKWebView, context c: Context) {
@@ -285,11 +285,17 @@ public struct WebView: View {
             if v.isOpaque != r.hasGround { v.isOpaque = r.hasGround; if !r.hasGround { v.backgroundColor = .clear } }
             guard let spot = r.spot?.wrappedValue, spot != w.spot else { return }
             w.spot = spot
+            w.waits = !goes(s, spot, c.transaction.animation != nil)
+        }
+        /// False as long as there is no page yet that could go there
+        private func goes(_ s: UIScrollView, _ spot: ScrollPosition, _ animated: Bool) -> Bool {
+            guard s.contentSize.height > 0, s.window != nil else { return false }
             let i = s.adjustedContentInset, b = s.bounds.size, far = CGPoint(x: max(-i.left, s.contentSize.width + i.right - b.width), y: max(-i.top, s.contentSize.height + i.bottom - b.height))
             var to = s.contentOffset
             if let p = spot.point { to = CGPoint(x: p.x - i.left, y: p.y - i.top) }
             switch spot.edge { case .top?: to.y = -i.top; case .bottom?: to.y = far.y; case .leading?: to.x = -i.left; case .trailing?: to.x = far.x; default: break }
-            s.setContentOffset(to, animated: c.transaction.animation != nil)
+            s.setContentOffset(to, animated: animated)
+            return true
         }
     }
 }

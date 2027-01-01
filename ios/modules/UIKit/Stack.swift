@@ -3,6 +3,7 @@ import CoreGraphics
 /// Views in a row or in a column. It says to `Ties` what it wants of them, with the weights that the phone's has for each, so that
 /// what gives way when there is too much or too little room is the same.
 @MainActor @preconcurrency open class UIStackView: UIView {
+    open override class var requiresConstraintBasedLayout: Bool { true }
     @_foreign("UIStackViewDistribution") public nonisolated enum Distribution: Int, Sendable { case fill, fillEqually, fillProportionally, equalSpacing, equalCentering }
     @_foreign("UIStackViewAlignment") public nonisolated enum Alignment: Int, Sendable { case fill, leading, firstBaseline, center, trailing, lastBaseline; public static let top = Self.leading, bottom = Self.trailing }
     public class nonisolated var spacingUseDefault: CGFloat { CGFloat(Float.greatestFiniteMagnitude) }

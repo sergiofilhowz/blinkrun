@@ -147,6 +147,9 @@ public struct ReplaceSymbolEffect: SymbolEffect, ContentTransitionSymbolEffect, 
     public var downUp: Self { with("downUp") }
     public var upUp: Self { with("upUp") }
     public var offUp: Self { with("offUp") }
+    public static var downUp: Self { Self().downUp }
+    public static var upUp: Self { Self().upUp }
+    public static var offUp: Self { Self().offUp }
     public var byLayer: Self { with("byLayer") }
     public var wholeSymbol: Self { with("wholeSymbol") }
     public func magic(fallback: Self) -> MagicReplace { MagicReplace() }

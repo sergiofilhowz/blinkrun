@@ -11,6 +11,11 @@ pub struct Worker {
     output: i32,
 }
 
+// No process
+pub fn Worker.nobody() Worker {
+    return Worker{ pid: -1, events: -1, output: -1 }
+}
+
 pub enum Begun {
     // For the one who started it
     Here {
@@ -90,6 +95,12 @@ pub fn (w: Worker).kill() {
     c::ios_kill(w.pid)
 }
 
+// It may say where it is before it ends: see `says_where` of `run::Runner`.
+#c(never_blocks)
+pub fn (w: Worker).ask_to_end() {
+    c::ios_ask_to_end(w.pid)
+}
+
 // Waits for the end of one whose files have ended, and lets its files go.
 #c(never_blocks)
 pub fn (w: Worker).end() End {
@@ -99,6 +110,41 @@ pub fn (w: Worker).end() End {
     var memory: i64 = 0
     let code: i32 = c::ios_ended(w.pid, mut ms, mut memory)
     return End{ code: code, cpu: 1ms * ms, memory: memory }
+}
+
+// Of each test of each worker whose it is: of nobody yet, of the worker, who has begun it, or of
+// this program, which gives it to another. Who is first has it.
+pub struct Turns {
+    at: u64,
+    used: u64,
+}
+
+const TURNS: u64 = 1 << 20
+
+#c(never_blocks)
+pub fn Turns.new() Turns {
+    return Turns{ at: c::ios_words(usize(TURNS)), used: 0 }
+}
+
+// Room for those of another worker: where its first one is. 0 when there is none: it does all then.
+pub fn (t: mut Turns)->of(count: usize) u64 {
+    if t.at == 0 || t.used + u64(count) > TURNS {
+        return 0
+    }
+    t.used += u64(count)
+    return t.at + (t.used - u64(count)) * 4
+}
+
+// What a worker does as it comes to one, in its own language; here for who tests that.
+#c(never_blocks)
+pub fn begins(at: u64) bool {
+    return at != 0 && c::ios_change(at, 0, 1) != 0
+}
+
+// Takes one away from who would have come to it later. False when it is too late for that.
+#c(never_blocks)
+pub fn take(at: u64) bool {
+    return at != 0 && c::ios_change(at, 0, 2) != 0
 }
 
 #c(never_blocks)

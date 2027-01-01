@@ -191,6 +191,21 @@ pub fn results_json(all: []TestResult) String {
     return text
 }
 
+// How long each took the last time that it ran, whichever those of the last round were.
+pub fn times_json(past: Map<String, f64>) String {
+    var out = Map<String, json::Value>.new()
+    for e in past.entries() {
+        var row = Map<String, json::Value>.new()
+        row->put("seconds", number(e.value))
+        out->put(e.key.clone(), json::Value.Object{ members: own row })
+    }
+    let text: String!serde::SerializeError = json::serialize(json::Value.Object{ members: own out })
+    if text.error != null {
+        return "{}"
+    }
+    return text
+}
+
 // How long each test took in the round that left this file.
 pub fn past_times(text: String) Map<String, f64> {
     var out = Map<String, f64>.new()
@@ -378,10 +393,17 @@ pub fn summary(all: []TestResult, wall: std::Duration) String {
             }
             out->append("\n  ${bad}) ${one.title()}\n\n")
             if one.verdict == Verdict.Late {
-                out->append("    It took longer than it may\n")
+                out->append(
+                    "    It took longer than it may, and was stopped after ${duration_text(one.took)}\n",
+                )
+            }
+            var most: usize = SHOWN_LINES
+            if one.verdict == Verdict.Late {
+                // Where it was, and where its app was
+                most = 4 * SHOWN_LINES
             }
             for n, line in one.said.lines() {
-                if n < SHOWN_LINES {
+                if n < most {
                     out->append("    ${line.trim_end()}\n")
                 }
             }

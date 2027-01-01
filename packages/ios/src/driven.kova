@@ -2,6 +2,7 @@ import ios::workers
 import std
 import std::json
 import std::serde
+import std::time
 import swiftc::run
 
 // Apps that a test opens and drives from outside. The test asks for one in a line, `launch` and
@@ -28,6 +29,8 @@ fn (app: mut Driven)->give(out: mut String) {
 
 struct Driven {
     worker: workers::Worker,
+    // It was asked to end, and is made to then.
+    ends: ?std::Instant,
     socket: String,
     told: List<u8>,
     printed: List<u8>,
@@ -75,6 +78,7 @@ fn (o: Order).launch(
             round.running[at].apps->push(
                 Driven{
                     worker: begun.worker,
+                    ends: null,
                     socket: read.socket.clone(),
                     told: List<u8>.new(),
                     printed: List<u8>.new(),
@@ -87,6 +91,7 @@ fn (o: Order).launch(
             r.arguments->push(b.executable.clone())
             r.arguments->append(own read.arguments)
             r.environment = o.app_surroundings(b, home, round, io)
+            r.says_where = "The app"
             r.environment->push("BLINKRUN_STAGE=asked")
             r.environment->push("BLINKRUN_ASKS=${read.socket}")
             r.environment->append(own read.environment)
@@ -110,6 +115,55 @@ fn (o: Order).launch(
 // SIGKILL: who ends an app on purpose
 const ENDED: i32 = 256 + 9
 
+// How long a process has to say where it is before it is made to end
+const LAST_WORDS: std::Duration = 2s
+
+// The test asks for the end of an app. One that it can't wait for any more says where it is first.
+fn (round: mut Round)->end_app(at: usize, socket: String, asks: bool, io: std::Io) !Failure {
+    for i in 0..<round.running[at].apps.len() {
+        if round.running[at].apps[i].socket != socket {
+            continue
+        }
+        if asks {
+            round.running[at].apps[i]->ask_to_end(io)
+        } else {
+            round.running[at].apps[i].worker.kill()
+        }
+        return
+    }
+    // It had no turn yet, or has ended by itself.
+    let pid: i32 = round.running[at].worker.pid
+    for i in 0..<round.asked.len() {
+        if round.asked[i].pid == pid {
+            round.asked->remove_at(i)
+            try write_whole("${socket}.over", "1\nit never had its turn\n".bytes(), io)
+            return
+        }
+    }
+}
+
+fn (app: mut Driven)->ask_to_end(io: std::Io) {
+    if app.ends == null {
+        app.ends = time::monotonic(io) + LAST_WORDS
+    }
+    app.worker.ask_to_end()
+}
+
+// Those that were asked to end are asked again, should they not have heard it, or made to.
+fn (round: Round).press_apps(at: usize, io: std::Io) {
+    let now: std::Instant = time::monotonic(io)
+    for app in round.running[at].apps {
+        if app.ends == null {
+            continue
+        }
+        if now > app.ends {
+            app.worker.kill()
+        } else {
+            app.worker.ask_to_end()
+        }
+    }
+}
+
 // Reads what the apps of a test say, and buries those that have ended.
 fn (round: mut Round)->tend(at: usize, io: std::Io) !Failure {
     var i: usize = 0
@@ -127,7 +181,13 @@ fn (round: mut Round)->tend(at: usize, io: std::Io) !Failure {
         round->count(end)
         // The test that waits for it waits no more.
         try write_whole("${gone.socket}.over", "${end.code}\n${tail_of(gone.printed)}".bytes(), io)
-        if end.code != ENDED && end.code != 0 {
+        if gone.ends != null {
+            var last: String = tail_of(gone.printed)
+            if end.code != i32(run::TOLD_TO_END) {
+                last->append("The app didn't say where it was: ${end_text(end.code)}\n")
+            }
+            round.running[at].stopped->append(last)
+        } else if end.code != ENDED && end.code != 0 {
             round.running[at].printed->append("the app ended: ${end_text(end.code)}\n".bytes())
             round.running[at].printed->append(tail_of(gone.printed).bytes())
         } else {

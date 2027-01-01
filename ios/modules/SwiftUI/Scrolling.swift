@@ -60,7 +60,6 @@ final class HostingScrollView: UIScrollView {
 }
 extension ScrollView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ScrollNode(Self.self, up, host, env, { ($0 as! Self).content }) { v in let v = v as! Self; return (v.axes, v.showsIndicators) } } }
 extension List: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }
-extension Form: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }
 class ScrollNode: OneNode, Scrolls {
     private let view = HostingScrollView(frame: .zero), of: (Any) -> any View, about: (Any) -> (Axis.Set, Bool)
     private(set) var axes: Axis.Set = .vertical
@@ -190,7 +189,8 @@ class ScrollNode: OneNode, Scrolls {
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
         let had = tall, went = view.contentOffset.y + view.contentInset.top - view.drawer
         view.drawer = drawer
-        tall = env.told("largeTitle") == true && axes.contains(.vertical) && frame.minY - room.minY > ScreenBox.tall ? ScreenBox.tall : 0
+        let title: CGFloat = env.told("largeTitle") == true ? env.told("largeTitle", 1) ?? ScreenBox.tall : 0
+        tall = axes.contains(.vertical) && frame.minY - room.minY > title ? title : 0
         let inside = keeps(frame.minX - room.minX, room.maxX - frame.maxX)
         let under = UIEdgeInsets(top: frame.minY - room.minY + margins.top + drawer, left: (inside ? 0 : frame.minX - room.minX) + margins.leading, bottom: room.maxY - frame.maxY + margins.bottom, right: (inside ? 0 : room.maxX - frame.maxX) + margins.trailing)
         let was = (offset: view.contentOffset, inset: view.contentInset, size: view.contentSize, bounds: lastRoom), seen = CGSize(width: room.width - under.left - under.right, height: room.height - under.top + drawer - under.bottom)
@@ -336,7 +336,7 @@ extension Node {
         if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) } }
     }
 }
-@MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get } }
+@MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get }; /* how often it was said anew */ var toldTurn: Int { get } }
 
 extension ScrollViewReader: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, n in v.content(ScrollViewProxy(node: WeakNode(node: n))) } } }
 extension ScrollGeometry { @MainActor init(_ v: UIScrollView) { let i = (v as? HostingScrollView)?.shown ?? v.adjustedContentInset; self.init(contentOffset: v.contentOffset, contentSize: v.contentSize, contentInsets: EdgeInsets(top: i.top, leading: i.left, bottom: i.bottom, trailing: i.right), containerSize: v.bounds.inset(by: i).size) } }
@@ -346,8 +346,7 @@ final class ScrollWatch<T: Equatable>: Doing {
     /// What it said before the scroll view had its insets, and where that was then.
     private struct First { let screen: Early?, at: CGPoint; var silent: ScrollGeometry? }
     nonisolated init(_ of: @escaping (ScrollGeometry) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    /// What wasn't said is once what is around it is made again.
-    override func began(after old: Doing?) { if let old = old as? ScrollWatch<T> { (was, first) = (old.was, old.first?.silent == nil ? old.first : nil) } }
+    override func began(after old: Doing?) { if let old = old as? ScrollWatch<T> { (was, first) = (old.was, old.first) } }
     override func settle(_ h: Host) {
         guard let node, let v = node.firstScroll?.scroll else { return }
         if was == nil {

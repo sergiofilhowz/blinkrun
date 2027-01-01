@@ -4,6 +4,8 @@
 @_exported import CoreText
 @_exported @_spi(Modules) import DeveloperToolsSupport
 @_exported import UniformTypeIdentifiers
+@_exported import UserNotifications
+@_exported import CoreLocation
 @_exported import ImageIO
 @_exported import Security
 @_exported import Symbols
@@ -593,12 +595,14 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     @_spi(Modules) public private(set) var tint: UIColor?
     public func withTintColor(_ c: UIColor, renderingMode m: RenderingMode = .automatic) -> UIImage { let i = with(m); i.tint = c; return i }
     public func withTintColor(_ c: UIColor) -> UIImage { withTintColor(c, renderingMode: .automatic) }
-    public func preparingThumbnail(of size: CGSize) -> UIImage? { MainActor.assumeIsolated { pixels(size, scale: scale) }.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
+    /// A picture is made on any thread, as its bytes are; what draws it here is the main actor's by name only.
+    private func anywhere<T>(_ make: @MainActor () -> T) -> T { withoutActuallyEscaping(make) { unsafeBitCast($0, to: (() -> T).self)() } }
+    public func preparingThumbnail(of size: CGSize) -> UIImage? { anywhere { pixels(size, scale: scale) }.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
     public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { await MainActor.run { preparingThumbnail(of: size) } }
     public func preparingForDisplay() -> UIImage? { self }
     public func resizableImage(withCapInsets c: UIEdgeInsets, resizingMode m: ResizingMode = .tile) -> UIImage { let i = with(); i.edges = Edges(caps: c, tiles: m == .tile); return i }
     /// The picture as it lies in the file that is made has no turn to be told of.
-    private var flatPixels: CGImage? { if case .pixels(let c) = own, tint == nil, edges == nil { return c.redrawn(width: c.width, height: c.height, orientation: exif) }; return MainActor.assumeIsolated { pixels() } }
+    private var flatPixels: CGImage? { if case .pixels(let c) = own, tint == nil, edges == nil { return c.redrawn(width: c.width, height: c.height, orientation: exif) }; return anywhere { pixels() } }
     public func pngData() -> Data? { flatPixels.map { Painter.png($0) } }
     public func jpegData(compressionQuality q: CGFloat) -> Data? { flatPixels.map { Painter.jpeg($0, q) } }
     @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
@@ -606,3 +610,9 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
     @MainActor public func draw(at p: CGPoint, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: CGRect(origin: p, size: size), blendMode: blendMode, alpha: alpha) }
 }
+
+// MARK: What Xcode shows as a swatch or a picture in the code
+
+public func _macro_colorLiteral(red r: Float, green g: Float, blue b: Float, alpha a: Float) -> UIColor { UIColor(red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)) }
+@_disfavoredOverload public func _macro_colorLiteral(red r: Float, green g: Float, blue b: Float, alpha a: Float) -> CGColor { CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)) }
+public func _macro_imageLiteral(resourceName n: String) -> UIImage { guard let i = UIImage(named: n) else { fatalError("Unexpectedly found nil while unwrapping an Optional value: there is no picture \(n)") }; return i }

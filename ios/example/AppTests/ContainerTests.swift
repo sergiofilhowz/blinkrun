@@ -71,8 +71,9 @@ import XCTest
         XCTAssertEqual(gap(list(b).listSectionSpacing(0)), usual - 35, accuracy: 0.5)
         XCTAssertEqual(gap(list(b).listSectionSpacing(60)), usual + 25, accuracy: 0.5)
         XCTAssertEqual(gap(list(b.listSectionSpacing(5))), usual - 30, accuracy: 0.5)
-        // Of two that differ the smaller counts.
-        XCTAssertEqual(gap(list(b.listSectionSpacing(90))), usual, accuracy: 0.5)
+        // One that says nothing takes what the other says; of two that differ each gives half of its own, as Apple's do.
+        XCTAssertEqual(gap(list(b.listSectionSpacing(90))), usual + 55, accuracy: 0.5)
+        XCTAssertEqual(gap(List { Section { Text("A") }.listSectionSpacing(.compact); b.listSectionSpacing(60) }), usual + 1, accuracy: 0.5)
     }
     func testWhatIsSaidOfASectionIsSaidOfItsRows() {
         show(List { Section { Text("A"); Text("B").listRowInsets(.leading, 50) }.listRowInsets(EdgeInsets(top: 0, leading: 30, bottom: 0, trailing: 0)); Text("C") })
