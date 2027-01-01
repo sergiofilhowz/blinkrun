@@ -64,7 +64,7 @@ extension Box {
             let written = t.string.string
             if env.isTakenOut { return written.isEmpty ? [] : [voice { $0.accessibilityLabel = Self.blank(written); $0.accessibilityTraits = .staticText }] }
             // Small capitals are only drawn.
-            let words = written.hasPrefix("\u{200B}") ? t.text.words : written.replacingOccurrences(of: "\u{FFFC}", with: "")
+            let words = t.string.isInCapitals ? t.text.words : written.replacingOccurrences(of: "\u{FFFC}", with: "")
             let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
             return words.isEmpty ? [] : [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words

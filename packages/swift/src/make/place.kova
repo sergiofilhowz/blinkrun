@@ -116,6 +116,9 @@ fn (m: mut Maker)->place_of(node: u32) Val {
     match n.kind {
         lang::Nk.Paren, lang::Nk.Await => return m->place_of(n.a)
         lang::Nk.Try, lang::Nk.Marked => {
+            if n.kind == lang::Nk.Marked && n.a == lang::W_EACH && m.each.whole != 0 {
+                return m->place_of_each(n.b)
+            }
             if n.kind == lang::Nk.Marked || n.a == 0 {
                 return m->place_of(n.b)
             }
@@ -175,6 +178,21 @@ fn (m: mut Maker)->place_of(node: u32) Val {
         return v
     }
     return m->in_memory(v)
+}
+
+// `&(each x)`: where one part of the tuple `x` is
+fn (m: mut Maker)->place_of_each(node: u32) Val {
+    let now: Each = m.each
+    let pack: u32 = m.frames[m.at].pack
+    m.frames[m.at].pack = now.whole
+    m.each = Each{ whole: 0, at: 0, count: 0 }
+    let all: Val = m->in_memory(m->place_of(node))
+    m.frames[m.at].pack = pack
+    m.each = now
+    if now.count == 1 {
+        return all
+    }
+    return m->part_number(all, now.at)
 }
 
 fn (m: mut Maker)->place_forced(node: u32, place: Val) Val {

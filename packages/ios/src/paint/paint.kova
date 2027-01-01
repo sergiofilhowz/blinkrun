@@ -176,7 +176,7 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
             }
         }
         16 => h.over = usize(r->word())
-        20 => try e.fonts->add(mut r)
+        20 => try e.fonts->add(mut r, io)
         _ => return ListError.Unknown{ what: "operation", code: code }
     }
 }

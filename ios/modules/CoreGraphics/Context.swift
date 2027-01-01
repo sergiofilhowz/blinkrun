@@ -5,12 +5,23 @@ public struct Pen: @unchecked Sendable {
     public var transform = CGAffineTransform.identity, fill = CGColor.black, stroke = CGColor.black, alpha: CGFloat = 1, blend = CGBlendMode.normal
     public var lineWidth: CGFloat = 1, cap = CGLineCap.butt, join = CGLineJoin.miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0
     public var shadow: (offset: CGSize, blur: CGFloat, color: CGColor?)?
-    /// In the space of the device, as the masks' own transforms lead there.
-    public var clips: [(path: CGPath, rule: CGPathFillRule)] = [], masks: [(image: CGImage, room: CGRect, transform: CGAffineTransform)] = [], interpolation = CGInterpolationQuality.default, antialias = true, textMatrix = CGAffineTransform.identity
+    /// In the space of the device.
+    public var clips: [(path: CGPath, rule: CGPathFillRule)] = [], masks: [Veil] = [], interpolation = CGInterpolationQuality.default, antialias = true, textMatrix = CGAffineTransform.identity
+    /// How many of them a layer that this is in has done already.
+    var done = (clips: 0, masks: 0)
+    /// Where patterns start, and what numbers alone are colours of.
+    var phase = CGSize.zero, fillSpace = CGColorSpace.gray, strokeSpace = CGColorSpace.gray
+    var letters = CGTextDrawingMode.fill, spacing: CGFloat = 0, font: AnyObject?, fontSize: CGFloat = 0
+}
+/// What lets a part through of what is drawn: a picture, or a drawing in the space of the device by its opacity or by how light it is.
+public final class Veil: @unchecked Sendable {
+    enum Kind { case picture(CGImage, CGRect, CGAffineTransform), drawing(DisplayList, [ListFilter]) }
+    let kind: Kind
+    init(_ k: Kind) { kind = k }
 }
 public enum Mark: @unchecked Sendable {
     case fill(CGPath, CGPathFillRule), stroke(CGPath), image(CGImage, CGRect), tiles(CGImage, CGRect), clear(CGRect), glyphs([CGGlyph], [CGPoint], font: AnyObject)
-    case linear(CGGradient, CGPoint, CGPoint, CGGradientDrawingOptions), radial(CGGradient, CGPoint, CGFloat, CGPoint, CGFloat, CGGradientDrawingOptions), beginLayer(CGRect?), endLayer
+    case linear(CGGradient, CGPoint, CGPoint, CGGradientDrawingOptions), radial(CGGradient, CGPoint, CGFloat, CGPoint, CGFloat, CGGradientDrawingOptions), shading(CGShading), beginLayer(CGRect?), endLayer
     /// Letters where they stand: y goes down from line to line, and `up` says that it goes up where they are drawn.
     case letters(any ListFont, CGFloat, [ListLetter], line: CGFloat?, up: Bool), list(DisplayList)
 }
@@ -116,6 +127,18 @@ public final class CGContext: @unchecked Sendable {
     public func setFillColor(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { pen.fill = CGColor(red: red, green: green, blue: blue, alpha: alpha) }
     public func setStrokeColor(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { pen.stroke = CGColor(red: red, green: green, blue: blue, alpha: alpha) }
     public func setFillColor(gray: CGFloat, alpha: CGFloat) { pen.fill = CGColor(gray: gray, alpha: alpha) }
+    public func setStrokeColor(gray: CGFloat, alpha: CGFloat) { pen.stroke = CGColor(gray: gray, alpha: alpha) }
+    public func setFillColor(cyan: CGFloat, magenta: CGFloat, yellow: CGFloat, black: CGFloat, alpha: CGFloat) { pen.fill = CGColor(genericCMYKCyan: cyan, magenta: magenta, yellow: yellow, black: black, alpha: alpha) }
+    public func setStrokeColor(cyan: CGFloat, magenta: CGFloat, yellow: CGFloat, black: CGFloat, alpha: CGFloat) { pen.stroke = CGColor(genericCMYKCyan: cyan, magenta: magenta, yellow: yellow, black: black, alpha: alpha) }
+    public func setFillColorSpace(_ s: CGColorSpace) { (pen.fillSpace, pen.fill) = (s, s.first) }
+    public func setStrokeColorSpace(_ s: CGColorSpace) { (pen.strokeSpace, pen.stroke) = (s, s.first) }
+    public func setFillColor(_ parts: UnsafePointer<CGFloat>) { if let c = CGColor(colorSpace: pen.fillSpace, components: parts) { pen.fill = c } }
+    public func setStrokeColor(_ parts: UnsafePointer<CGFloat>) { if let c = CGColor(colorSpace: pen.strokeSpace, components: parts) { pen.stroke = c } }
+    public func setFillPattern(_ p: CGPattern, colorComponents: UnsafePointer<CGFloat>) { if let c = CGColor(patternSpace: pen.fillSpace, pattern: p, components: colorComponents) { pen.fill = c } }
+    public func setStrokePattern(_ p: CGPattern, colorComponents: UnsafePointer<CGFloat>) { if let c = CGColor(patternSpace: pen.strokeSpace, pattern: p, components: colorComponents) { pen.stroke = c } }
+    public func setPatternPhase(_ s: CGSize) { pen.phase = s }
+    public func setRenderingIntent(_ i: CGColorRenderingIntent) {}
+    public func setFlatness(_ f: CGFloat) {}
     public func setAlpha(_ a: CGFloat) { pen.alpha = a }
     public func setBlendMode(_ m: CGBlendMode) { pen.blend = m }
     public func setLineWidth(_ w: CGFloat) { pen.lineWidth = w }
@@ -152,6 +175,13 @@ public final class CGContext: @unchecked Sendable {
     public func closePath() { outline.closeSubpath() }
     public var path: CGPath? { outline.isEmpty ? nil : outline.copy() }
     public var isPathEmpty: Bool { outline.isEmpty }
+    public var boundingBoxOfPath: CGRect { outline.boundingBox }
+    public var currentPointOfPath: CGPoint { outline.isEmpty ? .zero : outline.currentPoint }
+    public func pathContains(_ p: CGPoint, mode: CGPathDrawingMode) -> Bool {
+        let even = mode == .eoFill || mode == .eoFillStroke
+        return mode != .stroke && outline.contains(p, using: even ? .evenOdd : .winding) || mode != .fill && mode != .eoFill && outline.drawn(pen).contains(p)
+    }
+    public func replacePathWithStrokedPath() { outline = outline.drawn(pen).mutableCopy()! }
     private func taken() -> CGPath { defer { beginPath() }; return outline }
 
     public func fillPath(using rule: CGPathFillRule = .winding) { add(.fill(taken(), rule)) }
@@ -172,15 +202,32 @@ public final class CGContext: @unchecked Sendable {
     public func clip(using rule: CGPathFillRule = .winding) { let path = taken(); pen.clips.append((path.copy(using: [pen.transform])!, rule)) }
     public func clip(to r: CGRect) { pen.clips.append((CGPath(rect: r, transform: [pen.transform]), .winding)) }
     public func clip(to all: [CGRect]) { let path = CGMutablePath(); path.addRects(all, transform: pen.transform); pen.clips.append((path, .winding)) }
-    public func clip(to r: CGRect, mask: CGImage) { pen.masks.append((mask, r, pen.transform)) }
+    public func clip(to r: CGRect, mask: CGImage) { pen.masks.append(Veil(.picture(mask, r, pen.transform))) }
+    func clip(by v: Veil) { pen.masks.append(v) }
+    func limitMasks(_ n: Int) { pen.masks.removeLast(max(0, pen.masks.count - max(n, pen.done.masks))) }
+    /// The outline cuts as it is, whatever leads to the device.
+    func clipInDevice() { pen.clips.append((taken(), .winding)) }
+    public func resetClip() { (pen.clips, pen.masks, pen.done) = ([], [], (0, 0)) }
     public var boundingBoxOfClipPath: CGRect { pen.clips.reduce(CGRect(x: 0, y: 0, width: width, height: height)) { $0.intersection($1.path.boundingBoxOfPath) }.applying(pen.transform.inverted()) }
     public func draw(_ image: CGImage, in r: CGRect, byTiling: Bool = false) { add(byTiling ? .tiles(image, r) : .image(image, r)) }
+    public func drawShading(_ s: CGShading) { add(.shading(s)) }
     public func drawLinearGradient(_ g: CGGradient, start: CGPoint, end: CGPoint, options: CGGradientDrawingOptions) { add(.linear(g, start, end, options)) }
     public func drawRadialGradient(_ g: CGGradient, startCenter: CGPoint, startRadius: CGFloat, endCenter: CGPoint, endRadius: CGFloat, options: CGGradientDrawingOptions) { add(.radial(g, startCenter, startRadius, endCenter, endRadius, options)) }
-    public func beginTransparencyLayer(auxiliaryInfo: CFDictionary?) { add(.beginLayer(nil)); saveGState(); (pen.alpha, pen.shadow, pen.blend) = (1, nil, .normal) }
-    public func beginTransparencyLayer(in r: CGRect, auxiliaryInfo: CFDictionary?) { add(.beginLayer(r)); saveGState(); (pen.alpha, pen.shadow, pen.blend) = (1, nil, .normal) }
+    public func beginTransparencyLayer(auxiliaryInfo: CFDictionary?) { beginLayer(nil) }
+    public func beginTransparencyLayer(in r: CGRect, auxiliaryInfo: CFDictionary?) { beginLayer(r) }
+    private func beginLayer(_ r: CGRect?) { add(.beginLayer(r)); saveGState(); (pen.alpha, pen.shadow, pen.blend, pen.done) = (1, nil, .normal, (pen.clips.count, pen.masks.count)) }
     public func endTransparencyLayer() { restoreGState(); add(.endLayer) }
+    public var userSpaceToDeviceSpaceTransform: CGAffineTransform { pen.transform }
     public func convertToDeviceSpace(_ p: CGPoint) -> CGPoint { p.applying(pen.transform) }
+    public func convertToDeviceSpace(_ s: CGSize) -> CGSize { s.applying(pen.transform) }
+    public func convertToDeviceSpace(_ r: CGRect) -> CGRect { r.applying(pen.transform) }
+    public func convertToUserSpace(_ p: CGPoint) -> CGPoint { p.applying(pen.transform.inverted()) }
+    public func convertToUserSpace(_ s: CGSize) -> CGSize { s.applying(pen.transform.inverted()) }
+    public func convertToUserSpace(_ r: CGRect) -> CGRect { r.applying(pen.transform.inverted()) }
+}
+extension CGPath {
+    /// The area that a line along it covers.
+    func drawn(_ p: Pen) -> CGPath { (p.dash.isEmpty ? self : copy(dashingWithPhase: p.dashPhase, lengths: p.dash)).copy(strokingWithWidth: p.lineWidth, lineCap: p.cap, lineJoin: p.join, miterLimit: p.miterLimit) }
 }
 @_foreign public enum CGPathDrawingMode: Int32, Sendable { case fill, eoFill, stroke, fillStroke, eoFillStroke }
 
@@ -192,34 +239,44 @@ extension CGContext {
     public func write(into list: DisplayList) {
         list.save()
         if flipped { list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(height))) }
-        // Marks that are cut out alike share their clip.
-        var held: Pen?
-        func alike(_ a: Pen, _ b: Pen) -> Bool { a.clips.count == b.clips.count && a.masks.count == b.masks.count && zip(a.clips, b.clips).allSatisfy { $0.path === $1.path && $0.rule == $1.rule } && zip(a.masks, b.masks).allSatisfy { $0.image === $1.image && $0.room == $1.room && $0.transform == $1.transform } }
-        func drop() { if let h = held { for m in h.masks.reversed() { Self.end(m, list) }; list.restore(); held = nil } }
+        // Marks that are cut out alike share their clip, and their masks as long as none lies on another: what is seen of both is less than of one.
+        var held: Pen?, taken: [CGRect] = []
+        func alike(_ a: Pen, _ b: Pen) -> Bool { a.clips.count == b.clips.count && a.masks.count == b.masks.count && a.done == b.done && zip(a.clips, b.clips).allSatisfy { $0.path === $1.path && $0.rule == $1.rule } && zip(a.masks, b.masks).allSatisfy { $0 === $1 } }
+        // The masks of the layers that are open: each is laid on when its layer ends.
+        var veils: [[Veil]] = []
+        func drop() { if let h = held { for m in h.masks.dropFirst(h.done.masks).reversed() { Self.end(m, list) }; list.restore(); held = nil } }
         for (mark, pen) in marks {
-            if let h = held, !alike(h, pen) { drop() }
-            if held == nil, !pen.clips.isEmpty || !pen.masks.isEmpty {
+            let clips = pen.clips.dropFirst(pen.done.clips), masks = pen.masks.dropFirst(pen.done.masks), room = masks.isEmpty ? nil : reach(mark, pen)
+            // The blending is that of what the masks leave.
+            let blend = masks.isEmpty ? pen.blend : .normal
+            if let h = held, !alike(h, pen) || !masks.isEmpty && (h.blend != pen.blend || blend != pen.blend || taken.count > 200 || taken.contains { room == nil || $0.intersects(room!) }) { drop() }
+            if held == nil, !clips.isEmpty || !masks.isEmpty {
                 list.save()
-                for c in pen.clips { list.clip(Self.outline(c.path), c.rule) }
-                for _ in pen.masks { list.layer() }
+                for c in clips { list.clip(Self.outline(c.path), c.rule) }
+                for i in masks.indices { list.layer(blend: i == masks.startIndex ? pen.blend : .normal) }
                 held = pen
+                taken = []
             }
+            if !masks.isEmpty { taken.append(room ?? .infinite) }
             switch mark {
             case .beginLayer(let r):
                 // It ends after marks that may be cut out otherwise, so its clip is its own.
                 drop()
                 list.save()
-                for c in pen.clips { list.clip(Self.outline(c.path), c.rule) }
-                if !pen.masks.isEmpty { unready("a layer of a CGContext under a mask") }
-                begin(list, pen, r.map { $0.applying(pen.transform) }, always: true)
+                for c in clips { list.clip(Self.outline(c.path), c.rule) }
+                for i in masks.indices { list.layer(blend: i == masks.startIndex ? pen.blend : .normal) }
+                veils.append(Array(masks))
+                begin(list, pen, blend, r.map { $0.applying(pen.transform) }, always: true)
             case .endLayer:
                 drop()
-                list.restore(); list.restore(); list.restore()
+                list.restore(); list.restore()
+                for m in (veils.popLast() ?? []).reversed() { Self.end(m, list) }
+                list.restore()
             default:
                 let alone = pen.shadow != nil
-                if alone { list.save(); begin(list, pen, nil, always: false) } else { list.save() }
+                if alone { list.save(); begin(list, pen, blend, nil, always: false) } else { list.save() }
                 list.transform(pen.transform)
-                paint(mark, pen, list, alone ? 1 : pen.alpha, alone ? .normal : pen.blend)
+                paint(mark, pen, list, (alone ? 1 : pen.alpha) * Self.opacity(mark, pen), alone ? .normal : blend, pen.transform)
                 list.restore()
                 if alone { list.restore(); list.restore() }
             }
@@ -227,21 +284,47 @@ extension CGContext {
         drop()
         list.restore()
     }
+    /// How much there is of a pattern that has its own colours.
+    private static func opacity(_ mark: Mark, _ pen: Pen) -> CGFloat {
+        let c: CGColor? = switch mark {
+        case .stroke, .letters(_, _, _, _?, _): pen.stroke
+        case .image(let i, _): i.isMask ? pen.fill : nil
+        case .fill, .glyphs, .letters: pen.fill
+        default: nil
+        }
+        return c?.pattern.map { $0.isColored ? c!.alpha : 1 } ?? 1
+    }
+    /// Where a mark may leave something, in the device; nothing if that isn't easy to say.
+    private func reach(_ mark: Mark, _ pen: Pen) -> CGRect? {
+        if pen.shadow != nil { return nil }
+        switch mark {
+        case .fill(let p, _): return p.boundingBox.applying(pen.transform)
+        case .stroke(let p): let w = pen.lineWidth * (pen.join == .miter ? max(1, pen.miterLimit) : 1.5) / 2; return p.boundingBox.insetBy(dx: -w, dy: -w).applying(pen.transform)
+        case .image(_, let r), .clear(let r): return r.applying(pen.transform)
+        default: return nil
+        }
+    }
     /// A layer with the shadow, the opacity and the blending of a pen: two levels, of which the outer one has the space that shadows are counted in.
-    private func begin(_ list: DisplayList, _ pen: Pen, _ bounds: CGRect?, always: Bool) {
+    private func begin(_ list: DisplayList, _ pen: Pen, _ blend: CGBlendMode, _ bounds: CGRect?, always: Bool) {
         list.save()
         list.transform(base)
         var filters: [ListFilter] = []
         if let s = pen.shadow, let c = s.color { filters.append(.shadow(CGSize(width: s.offset.width, height: s.offset.height), s.blur / 2, c)) }
         let back = base.inverted()
-        list.layer(opacity: pen.alpha, blend: pen.blend, bounds: filters.isEmpty ? bounds.map { $0.applying(back) } : nil, filters: filters)
+        list.layer(opacity: pen.alpha, blend: blend, bounds: filters.isEmpty ? bounds.map { $0.applying(back) } : nil, filters: filters)
         list.transform(back)
     }
-    private static func end(_ m: (image: CGImage, room: CGRect, transform: CGAffineTransform), _ list: DisplayList) {
-        list.layer(blend: .destinationIn, filters: m.image.isMask ? [] : [.luminance])
-        list.transform(m.transform)
-        upright(m.room, list)
-        list.image(m.image, to: m.room)
+    private static func end(_ m: Veil, _ list: DisplayList) {
+        switch m.kind {
+        case .picture(let image, let room, let t):
+            list.layer(blend: .destinationIn, filters: image.isMask ? [] : [.luminance])
+            list.transform(t)
+            upright(room, list)
+            list.image(image, to: room)
+        case .drawing(let other, let filters):
+            list.layer(blend: .destinationIn, filters: filters)
+            list.append(other)
+        }
         list.restore()
         list.restore()
     }
@@ -251,15 +334,32 @@ extension CGContext {
     /// Everything that a mark without an edge may reach.
     private func all(_ t: CGAffineTransform) -> Outline { .rect(CGRect(x: -20_000, y: -20_000, width: 40_000, height: 40_000).applying(t.inverted())) }
 
-    private func paint(_ mark: Mark, _ pen: Pen, _ list: DisplayList, _ alpha: CGFloat, _ blend: CGBlendMode) {
+    /// With a pattern that is no ink by itself: what is drawn cuts out of it.
+    private func cover(_ dye: Dye, _ list: DisplayList, _ alpha: CGFloat, _ blend: CGBlendMode, _ cut: () -> Void) {
+        if alpha < 1 || blend != .normal { list.layer(opacity: alpha, blend: blend) } else { list.save() }
+        cut()
+        dye.cover(list, CGSize(width: width, height: height))
+        list.restore()
+    }
+    /// `way` leads from where the mark is to the device.
+    private func paint(_ mark: Mark, _ pen: Pen, _ list: DisplayList, _ alpha: CGFloat, _ blend: CGBlendMode, _ way: CGAffineTransform) {
         let line = ListLine(pen.lineWidth, cap: pen.cap, join: pen.join, miter: pen.miterLimit, dash: pen.dash, phase: pen.dashPhase)
         switch mark {
-        case .fill(let p, let rule): list.fill(Self.outline(p), .color(pen.fill), rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias)
-        case .stroke(let p): list.stroke(Self.outline(p), .color(pen.stroke), line, blend: blend, opacity: alpha, smooth: pen.antialias)
+        case .fill(let p, let rule):
+            guard let dye = Dye(pen.fill, pen, base, way, flipped ? CGFloat(height) : nil) else { return list.fill(Self.outline(p), .color(pen.fill), rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias) }
+            if let ink = dye.ink { list.fill(Self.outline(p), ink, rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias) } else { cover(dye, list, alpha, blend) { list.clip(Self.outline(p), rule) } }
+        case .stroke(let p):
+            guard let dye = Dye(pen.stroke, pen, base, way, flipped ? CGFloat(height) : nil) else { return list.stroke(Self.outline(p), .color(pen.stroke), line, blend: blend, opacity: alpha, smooth: pen.antialias) }
+            if let ink = dye.ink { list.stroke(Self.outline(p), ink, line, blend: blend, opacity: alpha, smooth: pen.antialias) } else { cover(dye, list, alpha, blend) { list.clip(Self.outline(p.drawn(pen))) } }
+        case .shading(let s): s.write(into: list, seen: CGRect(x: -1, y: -1, width: width + 2, height: height + 2).applying(way.inverted()), scale: hypot(way.a, way.b), blend: blend, opacity: alpha)
         case .clear(let r): list.fill(.rect(r), .color(.black), blend: .clear)
         case .image(let i, let r):
             Self.upright(r, list)
-            list.image(i, to: r, quality: pen.interpolation, blend: blend, opacity: alpha, tint: i.isMask ? pen.fill : nil)
+            guard i.isMask, let dye = Dye(pen.fill, pen, base, CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY).concatenating(way), flipped ? CGFloat(height) : nil) else { return list.image(i, to: r, quality: pen.interpolation, blend: blend, opacity: alpha, tint: i.isMask ? pen.fill : nil) }
+            list.layer(opacity: alpha, blend: blend)
+            if let ink = dye.ink { list.fill(.rect(r), ink) } else { cover(dye, list, 1, .normal) { list.clip(.rect(r)) } }
+            list.image(i, to: r, quality: pen.interpolation, blend: .destinationIn)
+            list.restore()
         case .tiles(let i, let r):
             let k = CGAffineTransform(a: r.width / CGFloat(i.width), b: 0, c: 0, d: -r.height / CGFloat(i.height), tx: r.minX, ty: r.maxY)
             list.fill(all(pen.transform), .tiles(i, k), blend: blend, opacity: alpha)
@@ -268,14 +368,27 @@ extension CGContext {
         case .glyphs(let all, let at, let font):
             guard let font = font as? any ListFont, let size = (font as? any SizedFont)?.listSize else { unready("glyphs of \(type(of: font))") }
             // Glyphs stand up where y goes up.
-            list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0).concatenating(pen.textMatrix))
-            let down = at.map { CGPoint(x: $0.x, y: -$0.y) }
-            if font.listKind == 0 { list.glyphs(font, size: size, Array(zip(all, down)), .color(pen.fill), blend: blend, opacity: alpha) }
+            let text = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0).concatenating(pen.textMatrix)
+            list.transform(text)
+            let down = at.map { CGPoint(x: $0.x, y: -$0.y) }, dye = Dye(pen.fill, pen, base, text.concatenating(way), flipped ? CGFloat(height) : nil), ink = dye == nil ? .color(pen.fill) : dye!.ink
+            guard let ink else {
+                let whole = CGMutablePath()
+                for (p, at) in zip(DisplayList.outlines(font, size: size, all, wide: font.listKind == 0 ? nil : all.map { (font as! any SizedFont).listAdvance($0) }), down) { whole.addPath(p, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: at.x, ty: at.y)) }
+                return cover(dye!, list, alpha, blend) { list.clip(Self.outline(whole)) }
+            }
+            if font.listKind == 0 { list.glyphs(font, size: size, Array(zip(all, down)), ink, blend: blend, opacity: alpha) }
             // The system's font isn't here: its glyphs have the numbers of their letters.
-            else { list.letters(font, size: size, zip(all, down).map { ListLetter(Clusters.text($0) ?? String(decoding: [$0], as: UTF16.self), x: $1.x, y: $1.y, advance: (font as! any SizedFont).listAdvance($0)) }, .color(pen.fill), blend: blend, opacity: alpha) }
+            else { list.letters(font, size: size, zip(all, down).map { ListLetter(Clusters.text($0) ?? String(decoding: [$0], as: UTF16.self), x: $1.x, y: $1.y, advance: (font as! any SizedFont).listAdvance($0)) }, ink, blend: blend, opacity: alpha) }
         case .letters(let font, let size, let all, let line, let up):
-            if up { list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0)) }
-            list.letters(font, size: size, all, .color(line == nil ? pen.fill : pen.stroke), line: line, blend: blend, opacity: alpha)
+            let over = up ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0) : .identity, color = line == nil ? pen.fill : pen.stroke
+            list.transform(over)
+            guard let dye = Dye(color, pen, base, over.concatenating(way), flipped ? CGFloat(height) : nil) else { return list.letters(font, size: size, all, .color(color), line: line, blend: blend, opacity: alpha) }
+            if let ink = dye.ink { return list.letters(font, size: size, all, ink, line: line, blend: blend, opacity: alpha) }
+            // The letters are cut out of what covers everything.
+            list.layer(opacity: alpha, blend: blend)
+            dye.cover(list, CGSize(width: width, height: height))
+            list.letters(font, size: size, all, .color(.black), line: line, blend: .destinationIn)
+            list.restore()
         case .list(let other):
             if alpha < 1 || blend != .normal { list.layer(opacity: alpha, blend: blend); list.append(other); list.restore() } else { list.append(other) }
         case .beginLayer, .endLayer: break

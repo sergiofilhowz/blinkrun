@@ -54,6 +54,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
             block: block,
             sees: List<u32>.new(),
             opened: List<u32>.from([module]),
+            late: List<u32>.new(),
             main: path.ends_with("/main.swift") || path == "main.swift",
         },
     )
@@ -115,6 +116,9 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
     }
     if w.has_attribute(n.b, W_TESTABLE) {
         w.files[usize(file)].opened->push(module)
+    }
+    if w.has_attribute(n.b, W_PRECONCURRENCY) {
+        w.files[usize(file)].late->push(module)
     }
     if w.has_attribute(n.b, W_X_EXPORTED) {
         let own_module: u32 = w.files[usize(file)].module

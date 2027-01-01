@@ -7,11 +7,14 @@ __attribute__((constructor(101))) static void give_back_at_once(void) {
   setenv("MIMALLOC_PURGE_DELAY", "0", 0);
 }
 
-volatile sig_atomic_t ios_told_to_stop;
+// The second is the process that is to end as soon as this one is told to stop, or 0.
+volatile sig_atomic_t ios_told_to_stop, ios_beside;
 
 static void told(int signal) {
-  (void)signal;
-  ios_told_to_stop = 1;
+  int was = errno;
+  ios_told_to_stop = signal;
+  if (ios_beside > 0) kill(ios_beside, SIGKILL);
+  errno = was;
 }
 
 void ios_listen(void) {
@@ -19,4 +22,7 @@ void ios_listen(void) {
   struct sigaction how = {.sa_handler = told};
   sigaction(SIGINT, &how, NULL);
   sigaction(SIGTERM, &how, NULL);
+  // The terminal was closed; `nohup` has it that this is nothing.
+  struct sigaction was;
+  if (sigaction(SIGHUP, NULL, &was) == 0 && was.sa_handler != SIG_IGN) sigaction(SIGHUP, &how, NULL);
 }

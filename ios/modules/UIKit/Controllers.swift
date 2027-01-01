@@ -8,6 +8,8 @@ import CoreGraphics
     public init(nibName: String?, bundle: Bundle?) { super.init(); if nibName != nil || bundle != nil { nib = (nibName, bundle) } }
     /// What it was told of a nib, and where it is in a storyboard
     var nib: (name: String?, bundle: Bundle?), scene: BoardSeat?
+    /// Nothing is kept of a screen from one time to the next.
+    open var restorationIdentifier: String?
     public override convenience init() { self.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { super.init(); coder.nib?.read(self) }
     private var made: UIView?
@@ -332,7 +334,7 @@ import CoreGraphics
     open var additionalSafeAreaInsets = UIEdgeInsets.zero { didSet { if additionalSafeAreaInsets != oldValue { Self.someWantMore = true; viewIfLoaded?.clearChanged(); viewSafeAreaInsetsDidChange() } } }
 
     open var activePresentationController: UIPresentationController? { presentingViewController == nil ? nil : presentationController }
-    open var restorationIdentifier: String?, restorationClass: (any UIViewControllerRestoration.Type)?
+    open var restorationClass: (any UIViewControllerRestoration.Type)?
     open func encodeRestorableState(with c: NSCoder) {}
     open func decodeRestorableState(with c: NSCoder) {}
     open func applicationFinishedRestoringState() {}
