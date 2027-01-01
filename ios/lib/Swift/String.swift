@@ -146,21 +146,14 @@ protocol StringProtocol: BidirectionalCollection, Comparable, ExpressibleByStrin
     var _to: Int { get }
     init(_ part: Substring)
 }
-struct _CharacterIterator: IteratorProtocol {
-    typealias Element = Character
-    let _base: String
-    var _at: Int
-    let _to: Int
-    mutating func next() -> Character? {
-        if _at >= _to { return nil }
-        let from = _at
-        _at = _after(_base, from, _to)
-        return _character(_base, from, _at)
-    }
-}
 extension StringProtocol {
-    typealias Iterator = _CharacterIterator
-    func makeIterator() -> _CharacterIterator { return _CharacterIterator(_base: _base, _at: _from, _to: _to) }
+    func _step(_ at: inout String.Index) -> Character? {
+        if at._at >= _to { return nil }
+        let from = _begin(_base, at, _from, _to)
+        let to = _after(_base, from, _to)
+        at = String.Index(_character: to, in: _from)
+        return _character(_base, from, to)
+    }
     var _whole: String { return _strSlice(_base, _from, _to) }
     var startIndex: String.Index { return String.Index(_character: _from, in: _from) }
     var endIndex: String.Index { return String.Index(_character: _to, in: _from) }
@@ -304,6 +297,18 @@ extension String: StringProtocol, RangeReplaceableCollection {
     typealias ExtendedGraphemeClusterLiteralType = String
     typealias StringLiteralType = String
     typealias StringInterpolation = DefaultStringInterpolation
+    struct Iterator: IteratorProtocol {
+        let _base: String
+        var _at: Int
+        let _to: Int
+        mutating func next() -> Character? {
+            if _at >= _to { return nil }
+            let from = _at
+            _at = _after(_base, from, _to)
+            return _character(_base, from, _at)
+        }
+    }
+    func makeIterator() -> Iterator { return Iterator(_base: self, _at: 0, _to: _count) }
     @inline(__always) var _base: String { return self }
     @inline(__always) var _from: Int { return 0 }
     @inline(__always) var _to: Int { return _count }

@@ -59,7 +59,46 @@ extension DefaultIndices: BidirectionalCollection where Elements: BidirectionalC
 }
 extension DefaultIndices: RandomAccessCollection where Elements: RandomAccessCollection {}
 
+// Ours, of which the iterator has what the places have, and sooner
+protocol _Iterated: Collection {}
+extension _Iterated {
+    @inline(__always) func _mapByPlaces<T, E: Error>(_ transform: (Element) throws(E) -> T) throws(E) -> [T]? { return nil }
+}
+extension Array: _Iterated {}
+extension ArraySlice: _Iterated {}
+extension Range: _Iterated where Bound: Strideable, Bound.Stride: SignedInteger {}
+extension ClosedRange: _Iterated where Bound: Strideable, Bound.Stride: SignedInteger {}
+extension Set: _Iterated {}
+extension Dictionary: _Iterated {}
+extension Dictionary.Keys: _Iterated {}
+extension Dictionary.Values: _Iterated {}
+extension String: _Iterated {}
+extension String.UTF8View: _Iterated {}
+extension String.UTF16View: _Iterated {}
+extension String.UnicodeScalarView: _Iterated {}
+extension Substring: _Iterated {}
+extension Substring.UTF8View: _Iterated {}
+extension Substring.UTF16View: _Iterated {}
+extension Substring.UnicodeScalarView: _Iterated {}
+extension UnsafeBufferPointer: _Iterated {}
+extension UnsafeMutableBufferPointer: _Iterated {}
+extension UnsafeRawBufferPointer: _Iterated {}
+extension UnsafeMutableRawBufferPointer: _Iterated {}
+extension ReversedCollection: _Iterated {}
+extension EnumeratedSequence: _Iterated where Base: _Iterated {}
 extension Collection {
+    func _mapByPlaces<T, E: Error>(_ transform: (Element) throws(E) -> T) throws(E) -> [T]? {
+        let n = count
+        var out: [T] = []
+        out.reserveCapacity(n)
+        var i = startIndex
+        for _ in 0..<n {
+            out.append(try transform(self[i]))
+            formIndex(after: &i)
+        }
+        precondition(i == endIndex, "invalid Collection: count differed in successive traversals")
+        return out
+    }
     @inline(__always) func _customIndexOfEquatableElement(_ element: Element) -> Index?? { return nil }
     @inline(__always) func _customLastIndexOfEquatableElement(_ element: Element) -> Index?? { return nil }
     @inline(__always) func _customFind<C: Collection>(_ other: C, _ from: Index) -> Range<Index>?? where C.Element == Element { return nil }
@@ -533,8 +572,13 @@ protocol RangeReplaceableCollection<Element>: Collection where SubSequence: Rang
     mutating func removeFirst(_ k: Int)
     mutating func removeAll(keepingCapacity keepCapacity: Bool)
     mutating func removeAll(where shouldBeRemoved: (Element) throws -> Bool) rethrows
+    // What a type does of its own to lose its last, if it does.
+    mutating func _customRemoveLast() -> Element?
+    mutating func _customRemoveLast(_ n: Int) -> Bool
 }
 extension RangeReplaceableCollection {
+    mutating func _customRemoveLast() -> Element? { return nil }
+    mutating func _customRemoveLast(_ n: Int) -> Bool { return false }
     init(repeating repeatedValue: Element, count: Int) {
         self.init()
         var n = 0
@@ -569,7 +613,9 @@ extension RangeReplaceableCollection {
         if k == 0 { return }
         removeSubrange(startIndex..<index(startIndex, offsetBy: k))
     }
-    mutating func removeAll(keepingCapacity keepCapacity: Bool = false) { self = Self() }
+    mutating func removeAll(keepingCapacity keepCapacity: Bool = false) {
+        if keepCapacity { replaceSubrange(startIndex..<endIndex, with: EmptyCollection<Element>()) } else { self = Self() }
+    }
     mutating func removeAll(where shouldBeRemoved: (Element) throws -> Bool) rethrows {
         var kept = Self()
         for one in self where try !shouldBeRemoved(one) { kept.append(one) }
@@ -616,15 +662,18 @@ extension RangeReplaceableCollection where Self: MutableCollection {
 extension RangeReplaceableCollection where Self: BidirectionalCollection {
     mutating func popLast() -> Element? {
         if isEmpty { return nil }
-        return remove(at: index(before: endIndex))
+        return _customRemoveLast() ?? remove(at: index(before: endIndex))
     }
     @discardableResult mutating func removeLast() -> Element {
         precondition(!isEmpty, "Can't remove last element from an empty collection")
-        return remove(at: index(before: endIndex))
+        return _customRemoveLast() ?? remove(at: index(before: endIndex))
     }
     mutating func removeLast(_ k: Int) {
         if k == 0 { return }
-        removeSubrange(index(endIndex, offsetBy: 0 - k)..<endIndex)
+        precondition(k >= 0, "Number of elements to remove should be non-negative")
+        if _customRemoveLast(k) { return }
+        guard let at = index(endIndex, offsetBy: 0 - k, limitedBy: startIndex) else { fatalError("Can't remove more items from a collection than it contains") }
+        removeSubrange(at..<endIndex)
     }
 }
 struct Slice<Base: Collection>: Collection {
@@ -660,6 +709,9 @@ extension Slice: BidirectionalCollection where Base: BidirectionalCollection {
 }
 extension Slice: RandomAccessCollection where Base: RandomAccessCollection {}
 extension Slice: RangeReplaceableCollection where Base: RangeReplaceableCollection {
+    // Of its base, as what conforms here isn't known to go backwards
+    mutating func _customRemoveLast() -> Base.Element? { return nil }
+    mutating func _customRemoveLast(_ n: Int) -> Bool { return false }
     init() {
         let none = Base()
         self.init(base: none, bounds: none.startIndex..<none.endIndex)
@@ -696,17 +748,31 @@ extension RangeReplaceableCollection where SubSequence == Self {
     }
 }
 extension RangeReplaceableCollection where Self: BidirectionalCollection, SubSequence == Self {
+    mutating func _customRemoveLast() -> Element? {
+        let at = index(before: endIndex)
+        let one = self[at]
+        self = self[startIndex..<at]
+        return one
+    }
+    mutating func _customRemoveLast(_ n: Int) -> Bool {
+        guard let at = index(endIndex, offsetBy: 0 - n, limitedBy: startIndex) else { fatalError("Can't remove more items from a collection than it contains") }
+        self = self[startIndex..<at]
+        return true
+    }
     mutating func popLast() -> Element? {
         if isEmpty { return nil }
-        return remove(at: index(before: endIndex))
+        return _customRemoveLast() ?? remove(at: index(before: endIndex))
     }
     @discardableResult mutating func removeLast() -> Element {
         precondition(!isEmpty, "Can't remove last element from an empty collection")
-        return remove(at: index(before: endIndex))
+        return _customRemoveLast() ?? remove(at: index(before: endIndex))
     }
     mutating func removeLast(_ k: Int) {
         if k == 0 { return }
-        removeSubrange(index(endIndex, offsetBy: 0 - k)..<endIndex)
+        precondition(k >= 0, "Number of elements to remove should be non-negative")
+        if _customRemoveLast(k) { return }
+        guard let at = index(endIndex, offsetBy: 0 - k, limitedBy: startIndex) else { fatalError("Can't remove more items from a collection than it contains") }
+        removeSubrange(at..<endIndex)
     }
 }
 extension Slice: MutableCollection where Base: MutableCollection {

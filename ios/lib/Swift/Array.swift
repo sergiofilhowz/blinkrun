@@ -199,6 +199,7 @@ final class _Buffer<Element> {
         return remove(at: count - 1)
     }
     mutating func popLast() -> Element? { return count == 0 ? nil : remove(at: count - 1) }
+    mutating func _customRemoveLast() -> Element? { return removeLast() }
     @discardableResult mutating func removeFirst() -> Element {
         precondition(count > 0, "Can't remove first element from an empty collection")
         return remove(at: 0)
