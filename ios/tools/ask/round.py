@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 BUILD = os.path.expanduser("~/claude-builds/blinkrun-ask")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
-from project import Question, Wrong, allowed, finish, generate, owner, read, write
+from project import Question, Wrong, allowed, finish, generate, limit, owner, read, write
 
 BEGAN = time.time()
 SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
@@ -658,7 +658,7 @@ def choose(questions, seconds, first, two=False):
         twice = 2 if q.quiet and two else 1  # the other phone stands still meanwhile
         room = min(left, alone if q.quiet else left, spare if most else left) / twice
         us, sum_ = units(q), 0
-        if most and expected(q) > most:
+        if most and (expected(q) > most or max([limit(s) for _, s in q.cases], default=0) > 60):  # who asks for longer may take it
             return
         if expected(q) > room:
             if not (expected(q) > 100 and room > 60 or first and not plan):
