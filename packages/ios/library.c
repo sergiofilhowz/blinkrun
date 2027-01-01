@@ -336,6 +336,9 @@ IN_A_ROW modules_UIKit_Paper_swift[] = {
 IN_A_ROW modules_UIKit_Pages_swift[] = {
 #embed "../../ios/modules/UIKit/Pages.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_OwnDocuments_swift[] = {
+#embed "../../ios/modules/UIKit/OwnDocuments.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_OpenApp_swift[] = {
 #embed "../../ios/modules/UIKit/OpenApp.swift" suffix(,)
 10};
@@ -3890,6 +3893,7 @@ static const struct {
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift - 1},
     {"modules/UIKit/OldNames.swift", modules_UIKit_OldNames_swift, sizeof modules_UIKit_OldNames_swift - 1},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift - 1},
+    {"modules/UIKit/OwnDocuments.swift", modules_UIKit_OwnDocuments_swift, sizeof modules_UIKit_OwnDocuments_swift - 1},
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift - 1},
     {"modules/UIKit/Paper.swift", modules_UIKit_Paper_swift, sizeof modules_UIKit_Paper_swift - 1},
     {"modules/UIKit/Pasting.swift", modules_UIKit_Pasting_swift, sizeof modules_UIKit_Pasting_swift - 1},
