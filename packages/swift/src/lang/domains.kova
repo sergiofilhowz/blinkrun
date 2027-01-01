@@ -723,8 +723,13 @@ fn (w: mut Program)->domain_from_above(decl: u32, d: Decl) Domain {
         }
         w->refine(decl)
         var found: Domain = NO_DOMAIN
-        for i in 0..<w.nominal(decl).refines.len() {
-            let one: Domain = w->domain_of(w.nominal(decl).refines[i])
+        var above: List<u32> = w.nominal(decl).refines.clone()
+        let class: u32 = w.nominal(decl).superclass
+        if class != 0 && w.types.kind(class) == Kd.Nominal {
+            above->push(w.types.at(class).a)
+        }
+        for under in above {
+            let one: Domain = w->domain_of(under)
             if one.kind != Dm.Shared {
                 continue
             }
@@ -876,13 +881,22 @@ fn (w: mut Program)->asked_domain(decl: u32, d: Decl, holder: u32) Domain {
     return found
 }
 
-// A function inside of another belongs where that one does.
+// A function inside of another belongs where that one does. One inside of a closure is nobody's: it
+// is looked at before anybody knows whose the closure is (measured: it can't call what is the main
+// actor's, though the closure beside it can).
 fn (w: Program).local_domain(decl: u32, d: Decl) Domain {
-    let room: u32 = w.rules.room_of.get(decl) ?? 0
+    var room: u32 = w.rules.room_of.get(decl) ?? 0
     if room == 0 {
         return NO_DOMAIN
     }
-    let around: Domain = w.rules.rooms[usize(room)].domain
+    for w.rules.rooms[usize(room)].kind == Rm.Defer {
+        room = w.rules.rooms[usize(room)].up
+    }
+    let kept: Rm = w.rules.rooms[usize(room)].kind
+    var around: Domain = w.rules.rooms[usize(room)].domain
+    if kept == Rm.Closure || kept == Rm.Auto {
+        around = NO_DOMAIN
+    }
     if around.is_isolated() {
         return Domain{ kind: around.kind, at: around.at, soft: around.soft, said: false }
     }

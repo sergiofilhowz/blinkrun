@@ -755,6 +755,7 @@ fn (w: mut Program)->throws_no_more(one: u32, above: u32, at: u32, env: u32) boo
 fn (w: mut Program)->check_available(decl: u32, node: u32, ctx: u32) {
     if w.whole {
         w->note_use(decl, node, ctx)
+        w->check_access(decl, node, ctx)
     }
     if decl == 0 || (w.decl(decl).mods == 0 && w.holder(decl) == 0) {
         return
