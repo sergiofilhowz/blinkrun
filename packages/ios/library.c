@@ -1058,6 +1058,9 @@ static const uint8_t lib_Foundation_UUID_swift[] = {
 static const uint8_t lib_Foundation_UserDefaults_swift[] = {
 #embed "../../ios/lib/Foundation/UserDefaults.swift"
 };
+static const uint8_t lib_Foundation_Wording_swift[] = {
+#embed "../../ios/lib/Foundation/Wording.swift"
+};
 static const uint8_t lib_Foundation_XMLParser_swift[] = {
 #embed "../../ios/lib/Foundation/XMLParser.swift"
 };
@@ -1490,6 +1493,9 @@ static const uint8_t modules_SwiftUI_Presenting_swift[] = {
 static const uint8_t modules_SwiftUI_Pressing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Pressing.swift"
 };
+static const uint8_t modules_SwiftUI_Resources_swift[] = {
+#embed "../../ios/modules/SwiftUI/Resources.swift"
+};
 static const uint8_t modules_SwiftUI_Rows_swift[] = {
 #embed "../../ios/modules/SwiftUI/Rows.swift"
 };
@@ -1513,6 +1519,9 @@ static const uint8_t modules_SwiftUI_Speaking_swift[] = {
 };
 static const uint8_t modules_SwiftUI_Springs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Springs.swift"
+};
+static const uint8_t modules_SwiftUI_Stacks_swift[] = {
+#embed "../../ios/modules/SwiftUI/Stacks.swift"
 };
 static const uint8_t modules_SwiftUI_State_swift[] = {
 #embed "../../ios/modules/SwiftUI/State.swift"
@@ -2175,6 +2184,7 @@ static const struct {
     {"lib/Foundation/URLSession.swift", lib_Foundation_URLSession_swift, sizeof lib_Foundation_URLSession_swift},
     {"lib/Foundation/UUID.swift", lib_Foundation_UUID_swift, sizeof lib_Foundation_UUID_swift},
     {"lib/Foundation/UserDefaults.swift", lib_Foundation_UserDefaults_swift, sizeof lib_Foundation_UserDefaults_swift},
+    {"lib/Foundation/Wording.swift", lib_Foundation_Wording_swift, sizeof lib_Foundation_Wording_swift},
     {"lib/Foundation/XMLParser.swift", lib_Foundation_XMLParser_swift, sizeof lib_Foundation_XMLParser_swift},
     {"lib/Native/Crypt.swift", lib_Native_Crypt_swift, sizeof lib_Native_Crypt_swift},
     {"lib/Native/DER.swift", lib_Native_DER_swift, sizeof lib_Native_DER_swift},
@@ -2319,6 +2329,7 @@ static const struct {
     {"modules/SwiftUI/Phases.swift", modules_SwiftUI_Phases_swift, sizeof modules_SwiftUI_Phases_swift},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift},
+    {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift},
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift},
     {"modules/SwiftUI/Searching.swift", modules_SwiftUI_Searching_swift, sizeof modules_SwiftUI_Searching_swift},
@@ -2327,6 +2338,7 @@ static const struct {
     {"modules/SwiftUI/Spacing.swift", modules_SwiftUI_Spacing_swift, sizeof modules_SwiftUI_Spacing_swift},
     {"modules/SwiftUI/Speaking.swift", modules_SwiftUI_Speaking_swift, sizeof modules_SwiftUI_Speaking_swift},
     {"modules/SwiftUI/Springs.swift", modules_SwiftUI_Springs_swift, sizeof modules_SwiftUI_Springs_swift},
+    {"modules/SwiftUI/Stacks.swift", modules_SwiftUI_Stacks_swift, sizeof modules_SwiftUI_Stacks_swift},
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift},
     {"modules/SwiftUI/Tabs.swift", modules_SwiftUI_Tabs_swift, sizeof modules_SwiftUI_Tabs_swift},
     {"modules/SwiftUI/Text.swift", modules_SwiftUI_Text_swift, sizeof modules_SwiftUI_Text_swift},
