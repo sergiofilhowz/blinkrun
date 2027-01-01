@@ -361,6 +361,7 @@ extension Marked {
         }
         switch name {
         case "hidden": break
+        case "matchedTransitionSource": pen.live { [weak self] in if let self, v[0] as? ZoomKey != ZoomSource.away || ZoomSource.away == nil { own.write($0) } }
         case "opacity": let o = max(0, min(1, number(0))); if o > 0 { var p = pen; p.fade *= o; own.write(p) }
         case "background" where v.count > 1, "overlay" where v.count > 1:
             guard let s = v[0] as? any ShapeStyle else { return own.write(pen) }

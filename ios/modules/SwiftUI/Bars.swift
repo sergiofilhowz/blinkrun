@@ -191,7 +191,12 @@ public struct NavigationStack<Content: View>: Basic {
 }
 extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) { $0 as! Self } } }
 
-@MainActor protocol Turns: Node { var turn: PageTurn? { get }; var rest: Rest? { get } }
+@MainActor protocol Turns: Node {
+    var turn: PageTurn? { get }
+    var rest: Rest? { get }
+    /// What the screen that goes came out of
+    var zoomed: ZoomKey? { get }
+}
 /// What a search takes from the screen as it begins or ends, as it looked: a title goes up as it fades.
 @MainActor final class Rest {
     private let list: DisplayList, far: CGFloat, began = Frame.time
@@ -210,7 +215,7 @@ extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host
 final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private let of: (Any) -> NavigationStack<C>
     init(_ t: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> NavigationStack<C>) { self.of = of; super.init(t, up, host, env) }
-    private(set) var turn: PageTurn?, rest: Rest?
+    private(set) var turn: PageTurn?, rest: Rest?, zoomed: ZoomKey?
     private var screen: ScreenBox?
     /// Keeps how the screen looks, before another one comes.
     private func turns(back: Bool) {
@@ -221,6 +226,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
         turn = PageTurn(page: page, buttons: buttons, back: back)
+        zoomed = back ? screen.own.first?.node?.zooms : nil
         turn?.marks()
     }
     /// The upper screen goes away under a finger, or comes back from there: the one below it is what there is until then.
@@ -493,6 +499,11 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             // The title and what is under it are back at once, and only the field has some way to go.
             if !s.isSought, let top { host.moves(under: top, nil); if let n = notes.seek?.node { host.moves(under: n, .keys) } }
         }
+        // It grows out of something in the screen that was there, which is drawn anew without that.
+        if let t = turn, !t.back, t.zoom == nil, t.isMoving, let was = screen, let k = top?.zooms, let n = was.own.first?.node, let v = was.canvas?.view, let host {
+            let scale = host.view.traitCollection.displayScale
+            host.view.seen { Box.drawn { if let z = ZoomSource(k, under: n)?.zoom(in: v, scale) { (turn!.zoom, turn!.page) = (z, ZoomSource.without(k) { was.picture(scale).0 }) } } }
+        }
         screen = s
         return [s]
     }
@@ -553,7 +564,8 @@ final class ScreenBox: Box, Drawn {
     /// What goes back, if it is this screen's own
     private weak var back: Box?
     private let ground: (any ShapeStyle)?, stays: Bool, scheme: ColorScheme?
-    private let own: [Box], title: TitleBox?, big: TitleBox?, called: Box?, name: String?, middle: [Box], more: CGFloat,
+    let own: [Box]
+    private let title: TitleBox?, big: TitleBox?, called: Box?, name: String?, middle: [Box], more: CGFloat,
         /// What is under the title, and under the large one: words, or a view of the app's own
         line: Box?, bigLine: Box?, shows: Bool, large: Bool
     private var lead: [Piece] = [], trail: [Piece] = [], low: [Piece?] = [], centre: Piece?
@@ -793,7 +805,9 @@ final class ScreenBox: Box, Drawn {
         guard let t = (node as? any Turns)?.turn, t.isMoving, let whole = canvas?.view.bounds else { page(pen); return pen.live { [weak self] in if let self { buttons(pieces, $0) } } }
         // It goes on under what isn't safe, if it reaches that.
         let safe = canvas?.view.safeAreaInsets ?? .zero, top = frame.minY <= whole.minY + safe.top + 0.5 ? whole.minY : frame.minY, end = frame.maxY >= whole.maxY - safe.bottom - 0.5 ? whole.maxY : frame.maxY
-        t.look(into: pen.list, CGRect(x: frame.minX, y: top, width: frame.width, height: end - top), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: parts(pen.scale)) { page(pen) }
+        var t = t, away: ZoomKey?
+        if t.back, t.pull == nil, let k = (node as? any Turns)?.zoomed, let n = own.first?.node, let v = canvas?.view, let s = ZoomSource(k, under: n) { (t.zoom, away) = (s.zoom(in: v, pen.scale), k) }
+        t.look(into: pen.list, CGRect(x: frame.minX, y: top, width: frame.width, height: end - top), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: parts(pen.scale)) { ZoomSource.without(away) { page(pen) } }
     }
     /// What there is of it only as long as one doesn't search, or as one does.
     func leftover(_ scale: CGFloat) -> DisplayList {
