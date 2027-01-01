@@ -489,6 +489,11 @@ fn (w: mut Program)->run_member(con: u32, c: Con) bool {
     }
     if w.s.choices.len() == usize(first) {
         let text: String = w->show_type(w->clear(base))
+        if w.s.wrong_kind && w.node(c.node).kind == Nk.PathMember {
+            // `@Environment(\.nobodyHasThis)`: that a key path isn't a type, which `Environment`
+            // takes as well, says nothing.
+            w.s.wrong = ""
+        }
         return w->fail(c.node, "`${text}` has no member `${w.name_of(c.c)}`")
     }
     return w->pick_from(c.b, first, c.d, c.node)

@@ -269,6 +269,8 @@ pub struct Solver {
     // The first thing that went wrong on the way that got furthest
     wrong_node: u32,
     wrong: String,
+    // Whether that is only one type that isn't another
+    wrong_kind: bool,
     steps: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
@@ -315,6 +317,7 @@ pub fn Solver.new(base: u32) Solver {
         best: null,
         wrong_node: 0,
         wrong: "",
+        wrong_kind: false,
         steps: 0,
         loose: false,
         numbers: false,
@@ -677,6 +680,7 @@ fn (w: mut Program)->fail(node: u32, text: String) bool {
     if w.s.wrong.len() == 0 {
         w.s.wrong = text.clone()
         w.s.wrong_node = node
+        w.s.wrong_kind = false
     }
     return false
 }
@@ -940,7 +944,9 @@ fn (w: mut Program)->fail_between(node: u32, a: u32, b: u32) bool {
     }
     let from: String = w->show_type(w->clear(a))
     let to: String = w->show_type(w->clear(b))
-    return w->fail(node, "`${from}` isn't `${to}`")
+    w->fail(node, "`${from}` isn't `${to}`")
+    w.s.wrong_kind = true
+    return false
 }
 
 // Whether a conversion says nothing yet: one side isn't known at all.
