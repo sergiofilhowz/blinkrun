@@ -1382,6 +1382,9 @@ static const uint8_t modules_CoreGraphics_Painter_swift[] = {
 static const uint8_t modules_CoreGraphics_Path_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Path.swift"
 };
+static const uint8_t modules_CoreGraphics_PictureFile_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PictureFile.swift"
+};
 static const uint8_t modules_CoreGraphics_Pixels_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Pixels.swift"
 };
@@ -1442,8 +1445,17 @@ static const uint8_t modules_DeveloperToolsSupport_Resources_swift[] = {
 static const uint8_t modules_GameController_GameController_swift[] = {
 #embed "../../ios/modules/GameController/GameController.swift"
 };
+static const uint8_t modules_ImageIO_Files_swift[] = {
+#embed "../../ios/modules/ImageIO/Files.swift"
+};
 static const uint8_t modules_ImageIO_ImageIO_swift[] = {
 #embed "../../ios/modules/ImageIO/ImageIO.swift"
+};
+static const uint8_t modules_ImageIO_Keys_swift[] = {
+#embed "../../ios/modules/ImageIO/Keys.swift"
+};
+static const uint8_t modules_ImageIO_Notes_swift[] = {
+#embed "../../ios/modules/ImageIO/Notes.swift"
 };
 static const uint8_t modules_JavaScriptCore_Functions_swift[] = {
 #embed "../../ios/modules/JavaScriptCore/Functions.swift"
@@ -2517,6 +2529,7 @@ static const struct {
     {"modules/CoreGraphics/PDFWriting.swift", modules_CoreGraphics_PDFWriting_swift, sizeof modules_CoreGraphics_PDFWriting_swift},
     {"modules/CoreGraphics/Painter.swift", modules_CoreGraphics_Painter_swift, sizeof modules_CoreGraphics_Painter_swift},
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
+    {"modules/CoreGraphics/PictureFile.swift", modules_CoreGraphics_PictureFile_swift, sizeof modules_CoreGraphics_PictureFile_swift},
     {"modules/CoreGraphics/Pixels.swift", modules_CoreGraphics_Pixels_swift, sizeof modules_CoreGraphics_Pixels_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
     {"modules/CoreGraphics/Shading.swift", modules_CoreGraphics_Shading_swift, sizeof modules_CoreGraphics_Shading_swift},
@@ -2537,7 +2550,10 @@ static const struct {
     {"modules/CoreVideo/CoreVideo.swift", modules_CoreVideo_CoreVideo_swift, sizeof modules_CoreVideo_CoreVideo_swift},
     {"modules/DeveloperToolsSupport/Resources.swift", modules_DeveloperToolsSupport_Resources_swift, sizeof modules_DeveloperToolsSupport_Resources_swift},
     {"modules/GameController/GameController.swift", modules_GameController_GameController_swift, sizeof modules_GameController_GameController_swift},
+    {"modules/ImageIO/Files.swift", modules_ImageIO_Files_swift, sizeof modules_ImageIO_Files_swift},
     {"modules/ImageIO/ImageIO.swift", modules_ImageIO_ImageIO_swift, sizeof modules_ImageIO_ImageIO_swift},
+    {"modules/ImageIO/Keys.swift", modules_ImageIO_Keys_swift, sizeof modules_ImageIO_Keys_swift},
+    {"modules/ImageIO/Notes.swift", modules_ImageIO_Notes_swift, sizeof modules_ImageIO_Notes_swift},
     {"modules/JavaScriptCore/Functions.swift", modules_JavaScriptCore_Functions_swift, sizeof modules_JavaScriptCore_Functions_swift},
     {"modules/JavaScriptCore/JSContext.swift", modules_JavaScriptCore_JSContext_swift, sizeof modules_JavaScriptCore_JSContext_swift},
     {"modules/JavaScriptCore/JSExport.swift", modules_JavaScriptCore_JSExport_swift, sizeof modules_JavaScriptCore_JSExport_swift},

@@ -15,7 +15,8 @@ import text::utf16
 //   1 the number that the picture gets, a list: paints it
 //   3 the number that it gets, the file of a picture: width, height
 //   4 the number of a picture, 1 if it is to be interlaced: a PNG
-//   5 quality from 0 to 100, the number of a picture: a JPEG
+//   5 the number of a picture, 64 bytes of how coarse light is to be and 64 of colour: a JPEG with
+//     half as much colour each way
 //   6 the file of a picture: width and height as it lies there, how it is to be turned (1 to 8, as
 //     Exif counts), how many pictures follow each other
 //   7 a number, the file of a picture: all that are in it get that number and those after it; how
@@ -91,11 +92,7 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
             }
         }
         4, 5, 9 => {
-            var at: usize = 0
-            if kind == 5 {
-                at = 4
-            }
-            let id: u32 = word_at(bytes, at)
+            let id: u32 = word_at(bytes, 0)
             let picture: ?gfx::Surface = e.kept(id)
             if picture == null {
                 problem.* = "no such picture: ${id}"
@@ -104,7 +101,23 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
             } else if kind == 4 {
                 return picture.encode_png()
             } else if kind == 5 {
-                return picture.encode_jpeg(word_at(bytes, 0))
+                var light: [64]u32 = [64]u32.filled(1)
+                var color: [64]u32 = [64]u32.filled(1)
+                if bytes.len() >= 132 {
+                    for i in 0..<64 {
+                        light[i] = math::max(u32(bytes[4 + i]), 1)
+                        color[i] = math::max(u32(bytes[68 + i]), 1)
+                    }
+                }
+                return codec::write_jpeg(
+                    picture.width,
+                    picture.height,
+                    picture.pixels,
+                    light,
+                    color,
+                    true,
+                    [],
+                )
             } else {
                 return picture.bytes()
             }

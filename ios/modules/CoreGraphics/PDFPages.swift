@@ -13,7 +13,7 @@ public final class CGDataConsumer {
         guard let put = c.putBytes else { return nil }
         (take, end) = ({ b in _ = b.withUnsafeBytes { put(info, $0.baseAddress!, b.count) } }, { c.releaseConsumer?(info) })
     }
-    func put(_ b: [UInt8]) { if !b.isEmpty { take(b) } }
+    @_spi(Modules) public func put(_ b: [UInt8]) { if !b.isEmpty { take(b) } }
     func finish() { if !ended { ended = true; end() } }
     deinit { finish() }
 }
