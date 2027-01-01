@@ -441,17 +441,17 @@ extension TextBox {
         guard text.length > 0 else { return }
         let r = CGRect(x: pen.snap(room.minX), y: pen.snap(room.minY), width: room.width, height: room.height)
         // Words that are taken out leave a bar as wide as each line, from the letters' foot to a capital's head.
-        if e.redactionReasons.contains(.placeholder) {
-            let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
-            for one in lines.lines {
-                let bar = CGRect(x: r.minX + (r.width - one.width) * k, y: pen.snap(r.minY + one.baseline) - high, width: one.width, height: high)
-                pen.list.fill(.rounded(bar, [2, 2, 2, 2], smooth: true), d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
+        if e.isBlank {
+            let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, round = high / 6, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
+            for (i, one) in lines.lines.enumerated() {
+                let w = isFull(i, lines) ? r.width : one.width, bar = pen.snap(CGRect(x: r.minX + (r.width - w) * k, y: pen.snap(r.minY + one.baseline) - high, width: w, height: high))
+                pen.list.fill(.rounded(bar, [round, round, round, round], smooth: true), d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
             }
             return
         }
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: e).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
-        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: r.width + 0.01, into: pen.list)
+        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: r.width + 0.01, apart: true, into: pen.list)
         if d.share < 1 || d.blend != .normal { pen.list.restore() }
         for _ in d.shadows { pen.list.restore() }
     }
@@ -496,7 +496,10 @@ extension Image {
         guard !r.isEmpty else { return }
         let mode: TemplateRenderingMode? = look("renderingMode"), quality: CGInterpolationQuality = switch look("interpolation") ?? Interpolation.medium { case .none: .none; case .low: .low; case .high: .high; default: .default }
         let ink = pen.dye(ForegroundStyle(), e)
-        if e.redactionReasons.contains(.placeholder) { return pen.list.fill(.rect(pen.snap(r)), ink.ink(r), blend: ink.blend.core, opacity: ink.share * 0.16) }
+        if e.isBlank {
+            let s = e.blankSymbol.side, r = symbolName == nil ? r : CGRect(x: r.midX - s / 2, y: r.midY - s / 2, width: s, height: s)
+            return pen.list.fill(.rect(pen.snap(r)), ink.ink(r), blend: ink.blend.core, opacity: ink.share * 0.16)
+        }
         func symbol(_ name: String) {
             if mode == .original { unready("a symbol in its own colours") as Void }
             Symbol(e.varied(name)).write(into: pen.list, in: r, look: e.symbolLook, ink.ink(r), opacity: ink.share, blend: ink.blend.core, turned: e.isTurned)
@@ -535,6 +538,13 @@ extension Image {
     }
 }
 extension EnvironmentValues {
+    /// Taken out: as all is, or as what is private.
+    var isBlank: Bool { redactionReasons.contains(.placeholder) || redactionReasons.contains(.privacy) && told("privacySensitive") == true }
+    /// The room of a symbol that is taken out, whichever it is, and the square that it leaves there.
+    var blankSymbol: (room: CGFloat, side: CGFloat) {
+        let l = symbolLook, (room, side): (CGFloat, CGFloat) = switch l.scale { case .small: (0.92, 0.78); case .medium: (1.162, 1); case .large: (1.51, 1.275) }
+        return ((room * l.size * 3).rounded() / 3, (side * l.size * 3).rounded() / 3)
+    }
     var symbolLook: Symbol.Look { let f = words, s: Image.Scale = told("imageScale") ?? .medium; return Symbol.Look(size: f.pointSize, weight: f.weight, scale: s == .small ? .small : s == .large ? .large : .medium) }
     /// The symbol's name with what `symbolVariant` adds to it.
     func varied(_ name: String) -> String {
@@ -585,7 +595,7 @@ extension GraphicsContext {
                 let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
                 let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
                 let (text, lines) = t.drawn(in: size)
-                text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: d.ink(room), room: size.width, into: list)
+                text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: d.ink(room), room: size.width, apart: true, into: list)
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env

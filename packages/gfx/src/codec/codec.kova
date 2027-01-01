@@ -268,7 +268,7 @@ pub fn read_header(bytes: []u8) ?Header {
         }
     }
     if is_jpeg(bytes) {
-        let file: ?JpegFile = read_jpeg(bytes, false)
+        let file: ?JpegFile = read_jpeg(bytes, null)
         if file == null {
             return null
         }

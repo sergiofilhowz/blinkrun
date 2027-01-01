@@ -227,6 +227,9 @@ struct JpegReader {
     before: [4]i32,
     // Blocks to come without anything new.
     blank: u32,
+    // Units between restarts, 0 for none, and those until the next one.
+    every: u32,
+    left: u32,
 }
 
 fn (r: mut JpegReader)->block(
