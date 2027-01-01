@@ -7,6 +7,8 @@ extension CGPath {
     fileprivate struct Part { var points: [CGPoint], smooth: [Bool], closed = false }
     fileprivate func parts() -> [Part] {
         let size = boundingBox, near = max(1e-6, max(size.width, size.height) / 2000)
+        // What was moved in by more than it is large is nowhere.
+        guard size.minX.isFinite, size.minY.isFinite, size.width.isFinite, size.height.isFinite else { return [] }
         var out: [Part] = [], from = CGPoint.zero, begin = CGPoint.zero
         func to(_ p: CGPoint, _ inside: Bool = false) {
             if out.isEmpty || out[out.count - 1].closed { out.append(Part(points: [from], smooth: [false])) }

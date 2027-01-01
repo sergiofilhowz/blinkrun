@@ -181,11 +181,12 @@ extension Solved {
             var to = i + 1
             while to < r.upperBound, forms[to].effects.count > deep, forms[to].effects[deep].id == e.id { to += 1 }
             var d = c
-            let these = i..<to, all = CGRect(origin: .zero, size: field)
+            let these = i..<to
             switch e.what {
             case .blur(let n): d.addFilter(.blur(radius: n)); d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
             case .shadow(let ink, let n, let x, let y): d.addFilter(.shadow(color: ink, radius: n, x: x, y: y)); d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
-            case .clip(let s, let style): d.clip(to: s.path(in: all), style: style); draw(&d, these, paths, deep + 1)
+            // The shape is as large as what it cuts: a bar, or all that is in a group.
+            case .clip(let s, let style): d.clip(to: s.path(in: these.reduce(CGRect.null) { $0.union(paths[$1].boundingRect) }), style: style); draw(&d, these, paths, deep + 1)
             case .mask(let marks): let cut = forms(of: marks); d.clipToLayer { c in for f in cut { self.draw(f, f.path, &c) } }; draw(&d, these, paths, deep + 1)
             case .together: d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
             }
