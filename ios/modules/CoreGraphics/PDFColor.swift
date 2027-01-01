@@ -157,7 +157,11 @@ public final class PDFFunction {
     /// Where along 0…1 of its first number it bends or jumps: what lies between two of these is smooth.
     func bends(_ a: CGFloat, _ b: CGFloat) -> [CGFloat] {
         switch kind {
-        case .stitched(_, let cuts, _): cuts.filter { $0 > min(a, b) && $0 < max(a, b) }
+        case .stitched(let all, let cuts, let encode): cuts.filter { $0 > min(a, b) && $0 < max(a, b) } + all.indices.flatMap { i -> [CGFloat] in
+            let from = i == 0 ? domain[0] : cuts[i - 1], to = i == cuts.count ? domain[1] : cuts[i]
+            guard 2 * i + 1 < encode.count, to > from, encode[2 * i] != encode[2 * i + 1] else { return [] }
+            return all[i].bends(encode[2 * i], encode[2 * i + 1]).map { from + ($0 - encode[2 * i]) / (encode[2 * i + 1] - encode[2 * i]) * (to - from) }
+        }
         case .many(let all): all.flatMap { $0.bends(a, b) }
         case .sampled(let size, _, _, _, _) where size.count == 1 && size[0] <= 256: (1..<max(2, size[0] - 1)).map { domain[0] + (domain[1] - domain[0]) * CGFloat($0) / CGFloat(max(1, size[0] - 1)) }
         default: []

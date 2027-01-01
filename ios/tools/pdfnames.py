@@ -124,6 +124,8 @@ for name, file in [("sans", "Helvetica"), ("sansBold", "Helvetica-Bold"), ("seri
     print('    static let %s = wide("%s")' % (name, wide(afm + "/" + file + ".afm")))
 for name, file in [("ofSymbol", "Symbol"), ("ofDingbats", "ZapfDingbats")]:
     print('    static let %s = numbers("%s")' % (name, wides(afm + "/" + file + ".afm")))
+signs = {code - 32: n for code, _, n in metrics(afm + "/ZapfDingbats.afm") if code > 32}
+print('    /// The names of the dingbats, in the order of their numbers.\n    static let ofSigns: [String: Int] = { var d: [String: Int] = [:]; for (i, n) in "%s".split(separator: " ").enumerated() { d[String(n)] = i + 1 }; return d }()' % " ".join(signs.get(i, ".") for i in range(1, 224)))
 print('    /// What a compact font has no need to say: names by their numbers.\n    static let strings = "%s".split(separator: " ").map(String.init)' % " ".join(strings.split()))
 print('    private static let all = """')
 for l in lines:

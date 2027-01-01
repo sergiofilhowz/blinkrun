@@ -24,7 +24,8 @@ final class PDFMap {
     private var ranges: [(low: Int, high: Int, to: Int)] = [], single: [Int: Int] = [:], texts: [Int: String] = [:], textRanges: [(low: Int, high: Int, to: [UInt16])] = [], sorted = false
     private(set) var isDown = false
     /// The code itself is its number; or, in the second kind, the letter.
-    private(set) var isPlain = false, isLetters = false
+    private(set) var isPlain = false
+    var isLetters = false
     init() {}
     static func named(_ n: String) -> PDFMap {
         let m = PDFMap()
@@ -123,6 +124,7 @@ public final class PDFFont {
         if bare.contains("_") { let all = bare.split(separator: "_").map { letter(String($0)) }; return all.contains { $0 == nil } ? nil : all.compactMap { $0 }.joined() }
         func hex(_ s: Substring) -> String? { UInt32(s, radix: 16).flatMap(Unicode.Scalar.init).map { String($0) } }
         if n.hasPrefix("uni"), n.utf8.count >= 7 { let u = n.dropFirst(3); return (u.utf8.count % 4 == 0 && u.utf8.count > 4 ? stride(from: 0, to: u.utf8.count, by: 4).map { hex(u.dropFirst($0).prefix(4)) ?? "" }.joined() : hex(u.prefix(4))) }
+        if let i = PDFNames.ofSigns[n], let u = Unicode.Scalar(PDFNames.dingbats[i]) { return String(u) }
         if n.hasPrefix("u"), (5...7).contains(n.utf8.count) { return hex(n.dropFirst()) }
         return nil
     }
@@ -139,7 +141,7 @@ public final class PDFFont {
         let fixed = low.contains("courier") || low.contains("mono") || marks & 1 != 0, sans = ["helvetica", "arial", "sans", "verdana", "tahoma", "calibri", "myriad"].contains { low.contains($0) }, serif = !sans && (low.contains("times") || low.contains("serif") || low.contains("georgia") || low.contains("garamond") || low.contains("palatino") || low.contains("roman") || marks & 2 != 0)
         face = PDFFace(like: name, fixed: fixed, serif: serif, bold: bold, italic: italic)
         (ascent, descent) = (looks?.number("Ascent").flatMap { $0 == 0 ? nil : $0 } ?? (serif ? 683 : 718), looks?.number("Descent").flatMap { $0 == 0 ? nil : -abs($0) } ?? -207)
-        if case .stream(let s)? = d["ToUnicode"] { letters = PDFMap(s) }
+        if case .stream(let s)? = d["ToUnicode"] { letters = PDFMap(s) } else if d.name("ToUnicode")?.hasPrefix("Identity") == true { letters = PDFMap(); letters!.isLetters = true }
         if kind == "Type0" {
             switch d["Encoding"] { case .name(let n)?: map = .named(n); case .stream(let s)?: map = PDFMap(s); default: map = .named("Identity-H") }
             usual = parts.number("DW") ?? 1000
@@ -169,7 +171,7 @@ public final class PDFFont {
         }
         load(looks)
         // One of those that every reader has to know.
-        if wide.isEmpty, isStand {
+        if wide.isEmpty, isStand || usual == 0 {
             if fixed { usual = 600 }
             else if symbol || dingbats { for (i, w) in (symbol ? PDFNames.ofSymbol : PDFNames.ofDingbats).enumerated() { wide[i + 32] = w } }
             else { let all = serif ? bold ? italic ? PDFNames.serifBoldItalic : PDFNames.serifBold : italic ? PDFNames.serifItalic : PDFNames.serif : bold ? PDFNames.sansBold : PDFNames.sans; for (c, n) in names { if let u = PDFNames.letters[n], let w = all[u] { wide[c] = w } } }
@@ -198,7 +200,8 @@ public final class PDFFont {
         func take(_ f: [UInt8]) { (face, isStand) = (PDFFace(file: f), false) }
         if start == [0, 1, 0, 0] || start == Array("true".utf8) || start == Array("OTTO".utf8) || start == Array("ttcf".utf8) {
             let f = OldFont.Tables(bytes)
-            if f["glyf"] != nil || f["CFF "] != nil { take(bytes) }
+            guard f.isWhole else { return }
+            take(bytes)
             if let r = f["CFF "], let c = OldFont(compact: Array(bytes[r])) { number(c) } else if map == nil { number(f) }
         } else if start[0] == 1, let c = OldFont(compact: bytes) {
             take(OldFont.wrapped(bytes, c.count, c.units))
@@ -218,15 +221,15 @@ public final class PDFFont {
         for (c, g) in f.direct where glyphs[c] == nil { glyphs[c] = CGGlyph(g) }
     }
     private func number(_ f: OldFont.Tables) {
-        let all = f.letters(), posts = f.posts()
+        let all = f.letters(), posts = f.posts(), none = f["cmap"] == nil && posts.isEmpty
         func unicode(_ c: Int) -> Int? { names[c].flatMap { n in PDFFont.letter(n).flatMap { all.windows[Int($0.unicodeScalars.first!.value)] } } }
         func old(_ c: Int) -> Int? { names[c].flatMap { PDFNames.letters[$0] }.flatMap { u in PDFNames.mac.firstIndex(of: u) }.flatMap { all.mac[$0 + 32] } }
         func own(_ c: Int) -> Int? { all.symbol[c] ?? all.symbol[0xF000 + c] ?? all.symbol[0xF100 + c] ?? all.mac[c] }
         let signs = marks & 4 != 0 && marks & 32 == 0, plain = PDFNames.standard
         for c in 0..<256 {
-            let named = names[c] == nil ? nil : unicode(c) ?? old(c) ?? names[c].flatMap { posts[$0] }
+            let named = names[c] == nil ? nil : unicode(c) ?? old(c) ?? names[c].flatMap { posts[$0] ?? ($0.hasPrefix("g") ? Int($0.dropFirst()) : nil) }
             let g = dict["Encoding"] == nil || signs && !all.symbol.isEmpty ? own(c) ?? named : named ?? own(c)
-            if let g = g ?? all.windows[c >= 32 && plain[c - 32] != 0 ? Int(plain[c - 32]) : c], g != 0 { glyphs[c] = CGGlyph(truncatingIfNeeded: g) }
+            if let g = g ?? (none ? c : nil) ?? all.windows[c >= 32 && plain[c - 32] != 0 ? Int(plain[c - 32]) : c], g != 0 { glyphs[c] = CGGlyph(truncatingIfNeeded: g) }
         }
         // What nothing leads to a letter from, the font itself does.
         if letters == nil { for (u, g) in all.windows.sorted(by: { $0.key < $1.key }) { if backwards[g] == nil { backwards[g] = UInt32(u) } } }
@@ -261,9 +264,3 @@ public final class PDFFont {
     func drawing(_ c: Int) -> PDFStream? { names[c].flatMap { drawings?[$0] } }
 }
 extension String { func padded(_ n: Int) -> String { String(repeating: "0", count: max(0, n - utf8.count)) + self } }
-extension PDFFont {
-    public var says: String {
-        let s = isComposite ? signs(Array(0..<64)) : signs(Array(33..<127))
-        return "\(name) \(isStand ? "stand-in \(face.listKind)" : "file \(face.listFile.count)") glyphs \(s.filter { ($0.glyph ?? 0) != 0 }.count) texts \(s.filter { $0.text != nil }.count) \(s.prefix(40).compactMap(\.text).joined()) wide \(s.prefix(6).map { Int($0.wide) })"
-    }
-}

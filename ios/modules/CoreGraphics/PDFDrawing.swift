@@ -23,6 +23,8 @@ public final class PDFDrawer {
     private var text = CGAffineTransform.identity, line = CGAffineTransform.identity, textCut: CGMutablePath?
     /// The stream's own beginning, which patterns are counted from.
     private var start = CGAffineTransform.identity, deep = 0, colorless = false
+    /// How many states were kept when this stream began: it can't take those back.
+    private var level = 0
     /// Layers that aren't to be seen: how many parts of them are open.
     private var hidden = 0, parts: [Bool] = []
     private lazy var off: Set<Int> = Self.off(file)
@@ -38,7 +40,16 @@ public final class PDFDrawer {
     /// A page, whose space is that of the context as it is now.
     public func draw(page: PDFDict) {
         guard let b = Self.content(page) else { return }
+        fresh()
         run(b, page.dict("Resources"))
+        ctx?.restoreGState()
+    }
+    /// Begins as every page does, whatever the context was made to do before.
+    private func fresh() {
+        guard let ctx else { return }
+        ctx.saveGState()
+        setInk()
+        ctx.setLineWidth(1); ctx.setLineCap(.butt); ctx.setLineJoin(.miter); ctx.setMiterLimit(10); ctx.setLineDash(phase: 0, lengths: [])
     }
     /// What a page says, in one piece.
     public static func content(_ page: PDFDict) -> [UInt8]? {
@@ -49,12 +60,13 @@ public final class PDFDrawer {
         }
     }
     /// Another drawing in the same place, as the look of an annotation is.
-    public func draw(form: PDFStream) { s.way = .identity; self.form(form) }
+    public func draw(form: PDFStream) { s.way = .identity; fresh(); self.form(form); ctx?.restoreGState() }
 
     private func run(_ b: [UInt8], _ has: PDFDict?) {
         guard deep < 24 else { return }
         deep += 1
-        let (from, was, level) = (start, path, kept.count)
+        let (from, was, old) = (start, path, level)
+        level = kept.count
         start = ctx?.ctm ?? s.way
         path = CGMutablePath()
         var r = PDFReader(PDFBytes(Data(b)), file: file), held: [PDFThing] = []
@@ -68,7 +80,7 @@ public final class PDFDrawer {
             }
         }
         while kept.count > level { restore() }
-        (start, path) = (from, was)
+        (start, path, level) = (from, was, old)
         deep -= 1
     }
 
@@ -85,7 +97,7 @@ public final class PDFDrawer {
         func p(_ i: Int) -> CGPoint { CGPoint(x: n[i], y: n[i + 1]) }
         switch w {
         case "q": save()
-        case "Q": if kept.count > 0 { restore() }
+        case "Q": if kept.count > level { restore() }
         case "cm": if n.count >= 6 { concat(CGAffineTransform(a: n[0], b: n[1], c: n[2], d: n[3], tx: n[4], ty: n[5])) }
         case "w": if let v = n.first { ctx?.setLineWidth(abs(v)) }
         case "J": if let v = n.first { ctx?.setLineCap(CGLineCap(rawValue: Int32(v)) ?? .butt) }
@@ -420,7 +432,13 @@ public final class PDFDrawer {
         var filters: [ListFilter] = light ? [.luminance] : []
         if let t = d["TR"], t.name != "Identity", let f = PDFFunction.read(t) {
             let (a, m, z) = (f.of([0]).first ?? 0, f.of([0.5]).first ?? 0.5, f.of([1]).first ?? 1)
-            if abs((a + z) / 2 - m) > 0.02 { unready("a soft mask of a PDF through a function that isn't straight") }
+            if abs((a + z) / 2 - m) > 0.02 {
+                // Not straight: every px is looked up.
+                let whole = CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height), px = list.image(width: ctx.width, height: ctx.height, scale: 1).pixels, table = (0..<256).map { UInt8(max(0, min(255, ((f.of([CGFloat($0) / 255]).first ?? 0) * 255).rounded()))) }
+                let all = stride(from: 0, to: px.count, by: 4).map { table[light ? (Int(px[$0]) * 54 + Int(px[$0 + 1]) * 183 + Int(px[$0 + 2]) * 19 + 128) >> 8 : Int(px[$0 + 3])] }, through = DisplayList()
+                through.image(CGImage(width: ctx.width, height: ctx.height, space: .rgb) { Data(all.flatMap { [0, 0, 0, $0] }) }, to: whole, quality: .none)
+                return Veil(.drawing(through, []))
+            }
             filters.append(.colors([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, z - a, a]))
         }
         return Veil(.drawing(list, filters))
@@ -444,9 +462,14 @@ public final class PDFDrawer {
 
     private func inline(_ r: inout PDFReader, _ has: PDFDict?) {
         let d = PDFDict([:], file), long = ["W": "Width", "H": "Height", "BPC": "BitsPerComponent", "CS": "ColorSpace", "D": "Decode", "IM": "ImageMask", "F": "Filter", "DP": "DecodeParms", "I": "Interpolate", "L": "Length"]
-        while case .thing(let k) = r.next(), let n = k.name { guard let v = r.thing() else { return }; d.all[long[n] ?? n] = v }
+        // Who says both the short and the long name means the short one.
+        var short: Set<String> = []
+        while case .thing(let k) = r.next(), let n = k.name {
+            guard let v = r.thing() else { return }
+            if let l = long[n] { d.all[l] = v; short.insert(l) } else if !short.contains(n) { d.all[n] = v }
+        }
         // `ID`, a blank, and the bytes up to an `EI` by itself.
-        r.at += 1
+        r.at += r.at + 1 < r.end && r.bytes.at[r.at] == 13 && r.bytes.at[r.at + 1] == 10 ? 2 : 1
         let from = r.at, n = r.end
         var at = from
         if d.all["Filter"] == nil, let w = d.whole("Width"), let h = d.whole("Height") {
@@ -465,16 +488,15 @@ public final class PDFDrawer {
         r.at = min(n, at + 2)
         image(PDFStream(d, bytes: b), has)
     }
-    private var pictures: [ObjectIdentifier: CGImage] = [:]
+    /// With what each was read from, which keeps its place from being given to another.
+    private var pictures: [String: (image: CGImage, from: PDFStream)] = [:]
     private func image(_ x: PDFStream, _ has: PDFDict?) {
         guard let ctx, hidden == 0 else { return }
-        let key = ObjectIdentifier(x)
-        guard let i = pictures[key] ?? PDFPicture.make(x, has) else { return }
-        pictures[key] = i
-        ctx.setAlpha(s.fillAlpha)
         // A picture is a unit wide and high.
-        let soft = x.dict.bool("Interpolate") == true
-        _ = soft
+        let t = ctx.ctm, room = CGSize(width: hypot(t.a, t.b), height: hypot(t.c, t.d)), key = "\(ObjectIdentifier(x)) \(Int(room.width)) \(Int(room.height))"
+        guard let i = pictures[key]?.image ?? PDFPicture.make(x, has, room: room) else { return }
+        pictures[key] = (i, x)
+        ctx.setAlpha(s.fillAlpha)
         ctx.add(.image(i, CGRect(x: 0, y: 0, width: 1, height: 1)))
     }
 }

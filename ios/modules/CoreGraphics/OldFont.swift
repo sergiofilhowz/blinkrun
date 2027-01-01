@@ -119,7 +119,7 @@ final class OldFont {
         guard let chars = find("/CharStrings", in: inner) else { return nil }
         var subs: [Int: [UInt8]] = [:]
         if var i = find("/Subrs", in: inner) {
-            while let d = find("dup", in: inner, from: i), d < chars || subs.isEmpty { guard let (n, j) = number(inner, d + 3), let (s, k) = piece(j) else { i = d + 3; continue }; subs[n] = plain(s); i = k; if k > chars, d > chars { break } }
+            while let d = find("dup", in: inner, from: i), d < chars || subs.isEmpty { guard let (n, j) = number(inner, d + 3), let (s, k) = piece(j) else { i = d + 3; continue }; if subs[n] != nil { break }; subs[n] = plain(s); i = k; if k > chars, d > chars { break } }
         }
         var says: [(String, [UInt8])] = [], i = chars + 12
         while i < inner.count {
@@ -297,6 +297,8 @@ final class OldFont {
             if b.starts(with: Array("ttcf".utf8)) { at = u32(12) }
             for i in 0..<min(64, u16(at + 4)) { let e = at + 12 + 16 * i, from = u32(e + 8); if e + 16 <= b.count, from < b.count { all[String(decoding: b[e..<(e + 4)], as: UTF8.self)] = from..<min(b.count, from + u32(e + 12)) } }
         }
+        /// Whether the painter can use it.
+        var isWhole: Bool { (self["glyf"] != nil && self["loca"] != nil || self["CFF "] != nil) && (self["maxp"]?.count ?? 0) >= 6 && self["head"].map { $0.count >= 54 && u32($0.lowerBound + 12) == 0x5F0F_3CF5 && u16($0.lowerBound + 18) > 0 } ?? false }
         subscript(_ n: String) -> Range<Int>? { all[n].flatMap { $0.isEmpty ? nil : $0 } }
         private func u16(_ i: Int) -> Int { i >= 0 && i + 1 < b.count ? Int(b[i]) << 8 | Int(b[i + 1]) : 0 }
         private func u32(_ i: Int) -> Int { u16(i) << 16 | u16(i + 2) }
@@ -329,13 +331,18 @@ final class OldFont {
         }
         /// The glyphs by their names.
         func posts() -> [String: Int] {
-            guard let p = self["post"], u32(p.lowerBound) == 0x20000 else { return [:] }
+            guard let p = self["post"] else { return [:] }
+            if u32(p.lowerBound) == 0x10000 { return Dictionary(Self.usual.enumerated().map { ($1, $0) }) { a, _ in a } }
+            guard u32(p.lowerBound) == 0x20000 else { return [:] }
             let n = u16(p.lowerBound + 32)
             var out: [String: Int] = [:], names: [String] = [], i = p.lowerBound + 34 + 2 * n
             while i < p.upperBound { let l = Int(b[i]); guard i + 1 + l <= p.upperBound else { break }; names.append(String(decoding: b[(i + 1)..<(i + 1 + l)], as: UTF8.self)); i += 1 + l }
-            for g in 0..<n { let k = u16(p.lowerBound + 34 + 2 * g) - 258; if k >= 0, k < names.count { out[names[k]] = g } }
+            for g in 0..<n { let k = u16(p.lowerBound + 34 + 2 * g); if k < 258 { out[Self.usual[k]] = g } else if k - 258 < names.count { out[names[k - 258]] = g } }
             return out
         }
+        /// The names that need no saying, in their order: those of the Macintosh, and a few more.
+        private static let usual: [String] = [".notdef", ".null", "nonmarkingreturn"] + PDFNames.mac.enumerated().compactMap { i, c in i == 95 ? nil : i == 187 ? "currency" : PDFNames.names[c] ?? "apple" }
+            + "Lslash lslash Scaron scaron Zcaron zcaron brokenbar Eth eth Yacute yacute Thorn thorn minus multiply onesuperior twosuperior threesuperior onehalf onequarter threequarters franc Gbreve gbreve Idotaccent Scedilla scedilla Cacute cacute Ccaron ccaron dcroat".split(separator: " ").map(String.init)
         /// In thousandths of the size.
         func widths() -> [CGFloat] {
             guard let m = self["hmtx"]?.lowerBound, let h = self["hhea"]?.lowerBound, let u = self["head"].map({ u16($0.lowerBound + 18) }), u > 0, let n = self["maxp"].map({ u16($0.lowerBound + 4) }) else { return [] }

@@ -174,6 +174,7 @@ public final class CGPattern: @unchecked Sendable {
     /// Whether the matrix leads to the device and not to the space that the context began with.
     let isWhole: Bool
     private var release: (() -> Void)?
+    var isColored: Bool { if case .cells(_, _, _, let c, _) = kind { c } else { true } }
     init(_ k: Kind, _ m: CGAffineTransform, whole: Bool = false) { (kind, matrix, isWhole) = (k, m, whole) }
     public convenience init?(info: UnsafeMutableRawPointer?, bounds: CGRect, matrix: CGAffineTransform, xStep: CGFloat, yStep: CGFloat, tiling: CGPatternTiling, isColored: Bool, callbacks: UnsafePointer<CGPatternCallbacks>) {
         let calls = callbacks.pointee

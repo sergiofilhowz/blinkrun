@@ -515,7 +515,11 @@ enum PDFFilters {
         }
         return out
     }
-    private static func fax(_ b: [UInt8], _ p: PDFDict?, _ d: PDFDict) -> [UInt8] { unready("a fax in a PDF") }
+    private static func fax(_ b: [UInt8], _ p: PDFDict?, _ d: PDFDict) -> [UInt8] {
+        var f = Fax(b)
+        (f.kind, f.columns, f.rows, f.aligned, f.blackIsOne) = (p?.whole("K") ?? 0, max(1, min(1 << 16, p?.whole("Columns") ?? 1728)), p?.whole("Rows") ?? d.whole("Height") ?? d.whole("H") ?? 0, p?.bool("EncodedByteAlign") ?? false, p?.bool("BlackIs1") ?? false)
+        return f.rows()
+    }
     /// What was written as the difference from what is beside it and above it.
     private static func predicted(_ d: [UInt8], _ p: PDFDict?) -> [UInt8] {
         guard let p, let kind = p.whole("Predictor"), kind > 1 else { return d }
