@@ -1551,6 +1551,13 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
     // `x(…)` where `x` has a `callAsFunction`
     let first: u32 = w->begin_choices()
     w->look_up(f, W_CALL_AS_FUNCTION, HOW_PLAIN)
+    for w.s.choices.len() > usize(first) && w.s.choices[w.s.choices.len() - 1].how == HOW_DYNAMIC {
+        // `@dynamicMemberLookup` has every name, and isn't asked for this one.
+        w.s.choices->pop()
+    }
+    if w.s.choices.len() == usize(first) && w->is_called_dynamically(f) {
+        return w->call_dynamically(c, f)
+    }
     if w.s.choices.len() == usize(first) {
         let text: String = w->told_type(w->clear(f))
         return w->fail(c.node, "cannot call value of non-function type '${text}'")
@@ -1634,6 +1641,141 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
         },
     )
     return true
+}
+
+// Whether a type or a class above it says `@dynamicCallable`.
+fn (w: mut Program)->is_called_dynamically(type: u32) bool {
+    var at: u32 = type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        if w.has_attribute(w.decl(w.types.at(at).a).mods, W_DYNAMIC_CALLABLE) {
+            return true
+        }
+        at = w->superclass(at, w.env)
+    }
+    return false
+}
+
+// `x(1, a: 2)` of something `@dynamicCallable` becomes `x.dynamicallyCall(withArguments: [1, 2])`,
+// or `x.dynamicallyCall(withKeywordArguments: ["": 1, "a": 2])` where something has a label or
+// there is only that.
+fn (w: mut Program)->call_dynamically(c: Con, f: u32) bool {
+    let call: CallInfo = w.s.calls[usize(c.c)]
+    let args: List<ArgInfo> = List<ArgInfo>.from(
+        w.s.args[usize(call.first)..<usize(call.first + call.count)],
+    )
+    let first: u32 = w->begin_choices()
+    w->look_up(f, W_DYNAMICALLY_CALL, HOW_PLAIN)
+    var by_name = false
+    for arg in args {
+        by_name = by_name || arg.label != 0
+    }
+    if !by_name {
+        by_name = !w->has_labelled(usize(first), W_WITH_ARGUMENTS)
+    }
+    var label: u32 = W_WITH_ARGUMENTS
+    if by_name {
+        label = W_WITH_KEYWORD_ARGUMENTS
+    }
+    let n: Node = w.node(c.node)
+    var member: u32 = n.a
+    var literal: u32 = 0
+    if w.node(n.a).kind == Nk.Member && w.node(n.a).b == W_DYNAMICALLY_CALL {
+        // An earlier try has done it.
+        literal = w.node(w.p.tree.item(n.b, 0)).b
+    } else {
+        var parts = List<u32>.new()
+        for i in 0..<args.len() {
+            let given: u32 = w.p.tree.item(n.b, i)
+            let one: Node = w.node(given)
+            if by_name {
+                // The label is the text; `at` is where that stands.
+                var from: u32 = one.at
+                if one.a != 0 && w.p.src.bytes()[usize(from)] == '`' {
+                    from += 1
+                }
+                var to: u32 = from
+                if one.a != 0 {
+                    to += u32(w.name_of(one.a).len())
+                }
+                parts->push(
+                    w.p.tree->push(
+                        Node{ kind: Nk.TextLiteral, at: one.at, end: one.at, a: from, b: to, c: 0 },
+                    ),
+                )
+            }
+            parts->push(one.b)
+        }
+        var kind: Nk = Nk.ArrayLiteral
+        if by_name {
+            kind = Nk.DictionaryLiteral
+        }
+        let list: u32 = w.p.tree->list(parts)
+        let called: Node = w.node(n.a)
+        literal = w.p.tree->push(
+            Node{ kind: kind, at: called.end, end: n.end, a: list, b: 0, c: 0 },
+        )
+        member = w.p.tree->push(
+            Node{
+                kind: Nk.Member,
+                at: called.at,
+                end: called.end,
+                a: n.a,
+                b: W_DYNAMICALLY_CALL,
+                c: 0,
+            },
+        )
+        let only: u32 = w.p.tree->push(
+            Node{ kind: Nk.Argument, at: called.end, end: n.end, a: label, b: literal, c: 0 },
+        )
+        let all: u32 = w.p.tree->list([only])
+        w.p.tree.nodes[usize(c.node)] = Node{
+            kind: n.kind,
+            at: n.at,
+            end: n.end,
+            a: member,
+            b: all,
+            c: 0,
+        }
+    }
+    let element: u32 = w->new_var(literal)
+    var type: u32 = 0
+    if by_name {
+        let key: u32 = w->new_var(literal)
+        for i in 0..<args.len() {
+            let text: u32 = w.p.tree.item(w.node(literal).a, 2 * i)
+            let said: u32 = w->visit(text)
+            w->convert(said, key, text)
+            w->convert(args[i].type, element, args[i].node)
+        }
+        type = w->collection_of(literal, LIT_DICTIONARY, key, element)
+    } else {
+        for arg in args {
+            w->convert(arg.type, element, arg.node)
+        }
+        type = w->collection_of(literal, LIT_ARRAY, element, 0)
+    }
+    w->note(Nt.Type, literal, type, 0, 0, 0)
+    let made_call: u32 = w->made_call(c.node, [label], [type], [literal])
+    let made: u32 = w->new_var(member)
+    w->note(Nt.Type, member, made, 0, 0, 0)
+    if !w->pick_from(made, first, made_call + 1, member) {
+        return false
+    }
+    w->add_for(c.b, Program.plain(Ck.Apply, made, c.b, made_call, 0, c.node))
+    return true
+}
+
+// Whether one of the choices takes something by this label first.
+fn (w: mut Program)->has_labelled(first: usize, label: u32) bool {
+    for i in first..<w.s.choices.len() {
+        let decl: u32 = w.s.choices[i].decl
+        w->type_of(decl)
+        let d: Decl = w.decl(decl)
+        if d.count == 1 && w.params[usize(d.info)].label == label {
+            return true
+        }
+    }
+    return false
 }
 
 // `Grid(spacing: 8) { … }` where no `init` takes the closure and a `callAsFunction` does
