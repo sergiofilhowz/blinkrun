@@ -17,7 +17,9 @@ struct Stand {
     public var scrollView: UIScrollView { scroll }
     private(set) lazy var content = WKContentView(self)
     public let backForwardList = WKBackForwardList()
-    open weak var navigationDelegate: (any WKNavigationDelegate)?
+    open weak var navigationDelegate: (any WKNavigationDelegate)? { didSet { let judges = Challenges.judges(navigationDelegate); if judges != self.judges { self.judges = judges; behaves() } } }
+    /// Whether it looks at servers' certificates
+    private var judges = false
     open weak var uiDelegate: (any WKUIDelegate)?
     open var allowsBackForwardNavigationGestures = false { didSet { if allowsBackForwardNavigationGestures != oldValue { swipe?.ends(); swipe = allowsBackForwardNavigationGestures ? PageSwipe(self) : nil } } }
     private var swipe: PageSwipe?
@@ -79,6 +81,7 @@ struct Stand {
         n.word(UInt32(c.schemes.count))
         for s in c.schemes.keys.sorted() { n.text(s) }
         Pages.tell(n)
+        if judges { behaves() }
         dresses()
         scripts()
         if !configuration.userContentController.rules.isEmpty { rules() }
@@ -99,7 +102,7 @@ struct Stand {
         n.real(configuration.preferences.minimumFontSize)
         return n
     }
-    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize) } } }
+    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize); n.flag(judges) } } }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
@@ -316,7 +319,7 @@ struct Stand {
         case .chooses: Choice.begins(&r, in: self)
         case .goesWithin: asksToMove(&r)
         case .missing: unready("a page's \(r.text())") as Void
-        case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved: break
+        case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved, .challenge: break
         }
     }
 

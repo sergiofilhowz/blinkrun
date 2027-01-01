@@ -117,6 +117,10 @@ public let WKErrorDomain = "WKErrorDomain"
     func webView(_ w: WKWebView, didFail: WKNavigation!, withError: any Error)
     func webView(_ w: WKWebView, didFailProvisionalNavigation: WKNavigation!, withError: any Error)
     func webViewWebContentProcessDidTerminate(_ w: WKWebView)
+    func webView(_ w: WKWebView, didReceive: URLAuthenticationChallenge, completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void)
+    func webView(_ w: WKWebView, respondTo: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?)
+    func webView(_ w: WKWebView, authenticationChallenge: URLAuthenticationChallenge, shouldAllowDeprecatedTLS: @escaping @MainActor @Sendable (Bool) -> Void)
+    func webView(_ w: WKWebView, shouldAllowDeprecatedTLSFor: URLAuthenticationChallenge) async -> Bool
     func webView(_ w: WKWebView, navigationAction: WKNavigationAction, didBecome: WKDownload)
     func webView(_ w: WKWebView, navigationResponse: WKNavigationResponse, didBecome: WKDownload)
 }
@@ -128,6 +132,11 @@ extension WKNavigationDelegate {
     public func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy { a.shouldPerformDownload ? .download : .allow }
     public func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) { Task { decisionHandler(await webView(w, decidePolicyFor: r)) } }
     public func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse) async -> WKNavigationResponsePolicy { r.canShowMIMEType ? .allow : .cancel }
+    public func webView(_ w: WKWebView, didReceive c: URLAuthenticationChallenge, completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) { Task { let (d, with) = await webView(w, respondTo: c); completionHandler(d, with) } }
+    public func webView(_ w: WKWebView, respondTo: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) { (.performDefaultHandling, nil) }
+    /// Nobody speaks anything older than TLS 1.2 here, so nobody is asked.
+    public func webView(_ w: WKWebView, authenticationChallenge c: URLAuthenticationChallenge, shouldAllowDeprecatedTLS h: @escaping @MainActor @Sendable (Bool) -> Void) { Task { h(await webView(w, shouldAllowDeprecatedTLSFor: c)) } }
+    public func webView(_ w: WKWebView, shouldAllowDeprecatedTLSFor: URLAuthenticationChallenge) async -> Bool { false }
     public func webView(_ w: WKWebView, didStartProvisionalNavigation: WKNavigation!) {}
     public func webView(_ w: WKWebView, didReceiveServerRedirectForProvisionalNavigation: WKNavigation!) {}
     public func webView(_ w: WKWebView, didCommit: WKNavigation!) {}

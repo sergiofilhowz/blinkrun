@@ -152,6 +152,8 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
 - **Fingers and keys** go to the page as touches, which make the mouse's events and the click as on a phone. A field that gets the focus says so, and the app's keyboard comes.
 - **Loading.** Each request passes through the thread's loop: the navigation delegate is asked there before it goes out and when its answer's head has come, a scheme of the app's own is answered by its handler, and with
   `BLINKRUN_NETWORK=off` only this process's own servers are reached. Cookies, caches and `localStorage` belong to a `WKWebsiteDataStore`.
+- **Servers that ask.** A 401 waits while the navigation delegate is asked for a name. Certificates are looked at only for a delegate that has `didReceive challenge`: the library shakes hands with the server once by itself to see them, the
+  delegate says what it thinks of them, and the page's requests to that server go by that.
 - **Where WebKit isn't Chromium**, a page in an app sees WebKit: `packages/web` has one option for it, which no Playwright test sets.
 - **Order.** What an app hears of a navigation comes in the order that Apple's answers show (`ios-web-order`): the action, the start, the response, the commit, the end, and between them the observers. A script's result comes before what the
   script led to. The title comes by itself, mostly after the end.

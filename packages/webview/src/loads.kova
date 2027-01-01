@@ -25,6 +25,10 @@ struct Store {
     // The app keeps it for the next time, and when it is told of it: see stores.kova.
     is_kept: bool,
     keep_at: f64,
+    // Servers whose certificates the app has looked at, and whether any will do; and who waits for
+    // its word on one.
+    judged: Map<String, bool>,
+    unsure: Map<String, List<Unsure>>,
     // The views whose tabs lie in `shared.lent` for a turn, and what stands in for a tab meanwhile.
     away: List<LentTab>,
     spares: List<web::Tab>,
@@ -47,6 +51,8 @@ fn Store.new(agent: String) Store {
         has_moved: false,
         is_kept: false,
         keep_at: f64.INF,
+        judged: Map<String, bool>.new(),
+        unsure: Map<String, List<Unsure>>.new(),
         away: List<LentTab>.new(),
         spares: List<web::Tab>.new(),
     }
@@ -127,6 +133,12 @@ struct Flight {
     // The app thinks about the answer; what comes meanwhile.
     is_held: bool = false,
     held: List<web::IoEvent> = List<web::IoEvent>.new(),
+    // The server wants a name, for which the app is asked; what comes meanwhile, how many names it
+    // didn't take, and whether the app has none.
+    is_asleep: bool = false,
+    asleep: List<net::Event> = List<net::Event>.new(),
+    tries: u32 = 0,
+    is_settled: bool = false,
     // A rule of the app's lets it go without cookies.
     drops_cookies: bool = false,
     // The app's number for the file that it becomes: see saves.kova.
@@ -152,6 +164,15 @@ enum Question {
     Response {
         store: u32,
         id: u32,
+    },
+    // A name for a server, and whether it is who it says it is: see logins.kova.
+    Name {
+        store: u32,
+        id: u32,
+    },
+    Trust {
+        store: u32,
+        place: String,
     },
 }
 
@@ -282,6 +303,7 @@ fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest,
     e.say_note(note)
 }
 
+const SAYS_NO: u8 = 0
 const SAYS_YES: u8 = 1
 // It becomes a file, and its number comes next.
 const SAYS_SAVE: u8 = 2
@@ -351,6 +373,8 @@ fn (e: mut Engine)->decide(r: mut Reader) {
             }
             e->drop_ended(question.store, question.id)
         }
+        Question.Name => e->decide_name(question.store, question.id, word, mut r)
+        Question.Trust => e->decide_trust(question.store, question.place, word)
     }
 }
 
@@ -671,6 +695,16 @@ fn (e: mut Engine)->send(store: u32, id: u32, request: own net::Request) {
         e->fail(store, id, "net::ERR_INTERNET_DISCONNECTED")
         return
     }
+    let asks: ?Flight = e.flight(store, id)
+    if asks == null {
+        return
+    }
+    let target: url::Url = request.url.clone()
+    let view: u32 = asks.view
+    if e->asks_trust(store, view, target, Unsure.Flight{ id: id, request: request.clone() }) {
+        return
+    }
+    request.any_certificate = e.takes_any_certificate(store, target)
     let wire: u64 = e.next_wire
     e.next_wire += 1
     let flight: ?mut Flight = mut e->flight_mut(store, id)
@@ -770,6 +804,13 @@ fn (e: mut Engine)->hear_net(event: own net::Event) {
     }
     match whose {
         Wire.Flight => {
+            if e->asks_name(whose.store, whose.id, event) {
+                let asks: ?mut Flight = mut e->flight_mut(whose.store, whose.id)
+                if asks != null {
+                    asks.asleep->push(own event)
+                }
+                return
+            }
             let home: ?mut Store = mut e.stores->get(whose.store)
             if home == null {
                 return

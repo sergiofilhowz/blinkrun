@@ -89,6 +89,8 @@ pub struct View {
     // before its time for them.
     late: List<Note> = List<Note>.new(),
     is_cut: bool = false,
+    // The app looks at servers' certificates: see logins.kova.
+    judges: bool = false,
 }
 
 fn (v: View).say(note: Note) {
@@ -198,7 +200,10 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SIZES => v->take_size(mut r)
         APP_SCROLLS => v->take_scroll(mut r)
         APP_LOOKS => v->take_looks(mut r)
-        APP_WAYS => v.tab->behave(r->text(), r->real())
+        APP_WAYS => {
+            v.tab->behave(r->text(), r->real())
+            v.judges = r->flag()
+        }
         APP_LOADS => v->load(mut r)
         APP_SHOWS => v->show(mut r)
         APP_GOES => {

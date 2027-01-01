@@ -42,6 +42,8 @@ pub struct Session {
     random: u64,
     // Origins that took a login: it goes along from the first.
     welcome: Map<String, String>,
+    // Names that somebody gave when asked, by origin: see `Fetch.takes_name`.
+    names: Map<String, login::Login>,
     // Addresses of other origins that turned out to be audio or video: parts of them may come.
     media: Map<String, bool>,
 }
@@ -62,6 +64,7 @@ pub fn Session.new(who: own chromium::Identity, cache_bytes: usize) Session {
         next: 1,
         random: 0x9E3779B97F4A7C15,
         welcome: Map<String, String>.new(),
+        names: Map<String, login::Login>.new(),
         media: Map<String, bool>.new(),
     }
 }
@@ -130,6 +133,9 @@ pub struct Fetch {
     tried_login: bool,
     // It said at once who was taken before.
     said_login: bool,
+    // The name that it was given on its way, and whether others to that origin may have it.
+    given: ?login::Login,
+    shares_login: bool,
     trip: Trip,
     // When the last redirect came.
     turned: f64,
@@ -169,6 +175,8 @@ pub fn Fetch.new(
         kept: List<u8>.new(),
         tried_login: false,
         said_login: false,
+        given: null,
+        shares_login: false,
         trip: Trip{ .. },
         turned: 0.0,
     }
@@ -518,6 +526,7 @@ pub fn (s: mut Session)->answered(
     if status == 401 && (f.tried_login || f.said_login) {
         // Who was refused is forgotten, and so is who was taken before.
         s.welcome->remove(f.hop.url.origin().serialize())
+        s.names->remove(f.hop.url.origin().serialize())
         f.said_login = false
     }
     if status == 401 && f.may_log_in() {
@@ -530,7 +539,11 @@ pub fn (s: mut Session)->answered(
         // It was taken: from now on it goes along at once.
         let place: String = f.hop.url.origin().serialize()
         let said: ?String = s.basic_for(f.hop.url)
-        if said != null {
+        if f.given != null {
+            if f.shares_login {
+                s.names->put(own place, f.given.clone())
+            }
+        } else if said != null {
             s.welcome->put(own place, said.clone())
         }
     }
@@ -582,12 +595,47 @@ fn (f: Fetch).may_log_in() bool {
     return !f.tried_login && f.uses_credentials() && !f.ask.headers.has("authorization")
 }
 
+// What somebody may be asked for a name for: the server wants one, and nobody here has one that it
+// takes.
+pub fn (s: Session).wants_name(f: Fetch, response: net::Response) ?login::Offer {
+    if (
+        response.status != 401
+        || f.stage != Stage.Main
+        || !f.uses_credentials()
+        || f.ask.headers.has("authorization")
+        || (!f.tried_login && s.login_for(f, response.headers) != null)
+    ) {
+        return null
+    }
+    return login::offer_of(response.headers, f.hop.url)
+}
+
+// Whether the server didn't take the name that it was given.
+pub fn (f: Fetch).was_refused() bool {
+    return f.tried_login
+}
+
+// Somebody gave it: the answer that asked for it is to be taken once more.
+pub fn (f: mut Fetch)->takes_name(who: own login::Login, shares: bool) {
+    who.origin = f.hop.url.origin().serialize()
+    f.given = own who
+    f.shares_login = shares
+    f.tried_login = false
+}
+
 // What to say to a 401, with the nonce that `s.random` makes; null when nobody has a name for that
 // server or it wants another way.
 fn (s: Session).login_for(f: Fetch, answer: headers::Headers) ?String {
     var who: ?login::Login = login::Login.of(f.hop.url)
+    if f.given != null && f.given.is_for(f.hop.url) {
+        who = f.given.clone()
+    }
     if who == null && s.login != null && s.login.is_for(f.hop.url) {
         who = s.login.clone()
+    }
+    if who == null {
+        let known: ?login::Login = s.names.get(f.hop.url.origin().serialize())
+        who = known.clone()
     }
     if who == null {
         return null
@@ -666,6 +714,7 @@ fn (s: mut Session)->judge(f: mut Fetch, now: f64, from_cache: bool, body: own ?
     if next != null {
         f.hop = next.clone()
         f.tried_login = false
+        f.given = null
         f.trip.hops += 1
         f.trip->forget_steps()
         f.turned = now
