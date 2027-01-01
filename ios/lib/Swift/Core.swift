@@ -310,6 +310,8 @@ func === (lhs: AnyObject?, rhs: AnyObject?) -> Bool {
 func !== (lhs: AnyObject?, rhs: AnyObject?) -> Bool { return !(lhs === rhs) }
 
 func ~= <T: Equatable>(a: T, b: T) -> Bool { return a == b }
+func ~= (a: Substring, b: String) -> Bool { return a == b }
+func ~= (a: String, b: Substring) -> Bool { return a == b }
 
 func min<T: Comparable>(_ x: T, _ y: T) -> T { return y < x ? y : x }
 func max<T: Comparable>(_ x: T, _ y: T) -> T { return y >= x ? y : x }
