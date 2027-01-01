@@ -140,8 +140,8 @@ final class BarButton: UIControl {
             list.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
             if faint < 1 { list.layer(opacity: faint) }
             if let (a, l) = text { a.write(l, at: r.origin, font: font, color: ink, into: list) }
-            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), moving: item.moving) }
-            else if let i = item.image { i.write(into: list, in: r, tint: ink, moving: item.moving) }
+            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, moving: item.moving) }
+            else if let i = item.image { if turns(i) { list.mirror(in: r) }; i.write(into: list, in: r, tint: ink, moving: item.moving); if turns(i) { list.mirror(in: r) } }
             if faint < 1 { list.restore() }
             list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
         }
@@ -172,6 +172,12 @@ final class BarButton: UIControl {
         for c in cells { let w = wide(c, deep); c.frame = CGRect(x: at, y: y, width: w, height: deep ? 44 : 48); at += w + (deep ? 16 : 14) }
         frame = CGRect(x: x, y: y, width: width(deep), height: deep ? 44 : 48)
         for c in cells { (c.lift, c.piece) = (lift, frame) }
+    }
+    /// It was laid out from where words begin in `v`.
+    mutating func settle(in v: UIView) {
+        guard v.effectiveUserInterfaceLayoutDirection == .rightToLeft else { return }
+        frame = v.mirrored(frame)
+        for c in cells { (c.frame, c.piece) = (v.mirrored(c.frame), frame) }
     }
     func paint(_ v: UIView, into list: DisplayList) {
         let dark = v.traitCollection.userInterfaceStyle == .dark
@@ -287,7 +293,7 @@ final class BarButton: UIControl {
         guard let i = topItem, !inPlace else { (lead, trail) = ([], []); return }
         lead = BarPiece.of(i.leftBarButtonItems ?? [], deep: true)
         if (items?.count ?? 0) > 1, !i.hidesBackButton, lead.isEmpty || i.leftItemsSupplementBackButton {
-            let own = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: nil, action: nil), b = BarButton(own, deep: true) { [weak self] in self?.goBack() }
+            let own = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), style: .plain, target: nil, action: nil), b = BarButton(own, deep: true) { [weak self] in self?.goBack() }
             b.accessibilityLabel = backItem?.backBarButtonItem?.title ?? backItem?.backButtonTitle ?? backItem?.title ?? stack.flatMap { s in let all = s.line; return all.count > 1 ? all[all.count - 2].title : nil } ?? "Back"
             b.isBack = true
             lead.insert(BarPiece(cells: [b]), at: 0)
@@ -302,7 +308,7 @@ final class BarButton: UIControl {
         var all: [NSObject] = (lead + trail).flatMap(\.cells)
         if inPlace {} else if let v = topItem?.titleView { all.append(v) } else if let title, !title.isEmpty {
             let big = isLarge && up < Self.tall - 10, s = big ? NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 34, weight: .bold)]).size() : words()?.1.size ?? .zero
-            let r = big ? CGRect(x: 16, y: Self.high + 3.67 - up, width: s.width, height: s.height) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
+            let r = big ? mirrored(CGRect(x: 16, y: Self.high + 3.67 - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
             // Whole pixels around it, as a label has
             let wide = (r.width * px).rounded(.up) / px, x = big ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
@@ -328,7 +334,9 @@ final class BarButton: UIControl {
         }
         // A field of a search takes all of it, and reaches under it.
         if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 64); at = nil }
-        else if inPlace { at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = CGRect(origin: middle(s), size: s); at = nil } else if let l = words(right - x) { at = middle(l.1.size) } else { at = nil }
+        else if inPlace { at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if let l = words(right - x) { at = mirrored(CGRect(origin: middle(l.1.size), size: l.1.size)).origin } else { at = nil }
+        for i in lead.indices { lead[i].settle(in: self) }
+        for i in trail.indices { trail[i].settle(in: self) }
     }
     private func words(_ room: CGFloat = .infinity) -> (NSAttributedString, TextLines, UIFont)? {
         guard let title, !title.isEmpty else { return nil }
@@ -356,7 +364,7 @@ final class BarButton: UIControl {
             let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .systemFont(ofSize: 34, weight: .bold), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
             list.save()
             if up > 0 { list.clip(.rect(CGRect(x: 0, y: Self.high, width: bounds.width, height: Self.tall))) }
-            s.write(l, at: CGPoint(x: 16, y: Self.high + 3.67 - up), font: f, color: ink, into: list)
+            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: Self.high + 3.67 - up), size: l.size)).origin, font: f, color: ink, into: list)
             list.restore()
         }
         if !buttons, let v = topItem?.titleView { list.save(); list.transform(CGAffineTransform(translationX: v.frame.minX, y: v.frame.minY)); v.layer.writeOwn(into: list, scale: scale); list.restore() }
@@ -425,12 +433,15 @@ final class BarButton: UIControl {
             for i in pieces.indices {
                 if i == seatAt { seat.frame = CGRect(x: x, y: 0, width: max(0, rest), height: BarSize.tools); x = seat.frame.maxX + 12 } else if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + 12 }
             }
+            seat.frame = mirrored(seat.frame)
+            for i in pieces.indices { pieces[i]?.settle(in: self) }
             seat.setNeedsLayout()
             return
         }
         let taken = pieces.reduce(0) { $0 + ($1?.width(deep) ?? 0) }, gaps = pieces.filter { $0 == nil }.count, side = BarSize.toolsSide, one = gaps > 0 ? max(0, bounds.width - 2 * side - taken) / CGFloat(gaps) : 0
         var x = gaps > 0 ? side : bounds.midX - (taken + 12 * CGFloat(max(0, pieces.count - 1))) / 2
         for i in pieces.indices { if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + (gaps > 0 ? 0 : 12) } else { x += one } }
+        for i in pieces.indices { pieces[i]?.settle(in: self) }
     }
     /// It went up with the keys.
     var isOverKeys = false
@@ -600,7 +611,7 @@ extension UINavigationControllerDelegate {
                 if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.plate); list.append(b.sign) } }
                 return
             }
-            turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
+            turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
         }
         func show(_ c: UIViewController?) {
             if let p = ownPass, let c, c === p.to, shown !== c { ownPass = nil; host.kept = nil; return passes(p.passing, c, p.before) }

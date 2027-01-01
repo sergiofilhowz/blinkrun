@@ -125,7 +125,7 @@ final class InkedNode: OneNode {
 struct Chevron: View {
     var open = false, black = false
     var body: some View {
-        Sketch(width: 9.667, height: 14) { r, e, pen in
+        Sketch(width: 9.667, height: 14, mirrors: true) { r, e, pen in
             let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 2.5, y: r.midY - 3) : CGPoint(x: r.minX + 0.33, y: r.midY - 6)
             if open { m.move(to: CGPoint(x: at.x + 1, y: at.y + 1)); m.addLine(to: CGPoint(x: at.x + 6, y: at.y + 6)); m.addLine(to: CGPoint(x: at.x + 11, y: at.y + 1)) }
             else { m.move(to: CGPoint(x: at.x + 1, y: at.y + 1)); m.addLine(to: CGPoint(x: at.x + 6, y: at.y + 6)); m.addLine(to: CGPoint(x: at.x + 1, y: at.y + 11)) }

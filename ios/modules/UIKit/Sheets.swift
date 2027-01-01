@@ -529,10 +529,11 @@ final class QuestionView: UIView {
     private func fit(less: CGFloat) -> CGFloat {
         let dark = traitCollection.userInterfaceStyle == .dark
         words.vibrance = dark ? 0.302 : 0.4
+        let start = effectiveUserInterfaceLayoutDirection == .rightToLeft ? NSTextAlignment.right : .left
         let said = !(c.message ?? "").isEmpty, room = CGSize(width: wide - 60, height: .greatestFiniteMagnitude), px: CGFloat = 3
         func up(_ x: CGFloat) -> CGFloat { (x * px).rounded(.up) / px }
-        set(title, c.title, .systemFont(ofSize: 17, weight: said ? .semibold : .regular), .label, said ? .left : .center, 0)
-        set(words, c.message, .systemFont(ofSize: 15), .secondaryLabel, title.isHidden ? .center : .left, 2)
+        set(title, c.title, .systemFont(ofSize: 17, weight: said ? .semibold : .regular), .label, said ? start : .center, 0)
+        set(words, c.message, .systemFont(ofSize: 15), .secondaryLabel, title.isHidden ? .center : start, 2)
         var y: CGFloat = 65 / px - less * 0.4
         if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY }
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
@@ -558,7 +559,7 @@ final class QuestionView: UIView {
         if buttons.map(\.own) != all { buttons.forEach { $0.removeFromSuperview() }; buttons = all.map { a in Answer(a, first: a === c.preferredAction) { [weak c] in c?.answer(a) } }; buttons.forEach(addSubview) }
         for (i, b) in buttons.enumerated() {
             b.isEnabled = b.own.isEnabled
-            b.frame = two ? CGRect(x: 16 + CGFloat(i) * (half + 8), y: y, width: half, height: 48) : CGRect(x: 16, y: y + CGFloat(i) * 56, width: wide - 32, height: 48)
+            b.frame = two ? mirrored(CGRect(x: 16 + CGFloat(i) * (half + 8), y: y, width: half, height: 48)) : CGRect(x: 16, y: y + CGFloat(i) * 56, width: wide - 32, height: 48)
         }
         return (buttons.last?.frame.maxY ?? y - 16) + 16
     }
