@@ -163,7 +163,7 @@ extension WKUIDelegate {
     @discardableResult open func go(to: WKBackForwardListItem) -> WKNavigation? { unready("showing a web page") }
     open func stopLoading() {}
     open func evaluateJavaScript(_ s: String) async throws -> Any? { unready("running a page's JavaScript") }
-    open func evaluateJavaScript(_ s: String, completionHandler: (@MainActor (Any?, (any Error)?) -> Void)?) { unready("running a page's JavaScript") as Void }
+    open func evaluateJavaScript(_ s: String, completionHandler: (@MainActor (Any?, (any Error)?) -> Void)? = nil) { unready("running a page's JavaScript") as Void }
     open func evaluateJavaScript(_ s: String, in: WKFrameInfo?, in w: WKContentWorld, completionHandler: (@MainActor (Result<Any, any Error>) -> Void)? = nil) { unready("running a page's JavaScript") as Void }
     open func evaluateJavaScript(_ s: String, in: WKFrameInfo?, contentWorld: WKContentWorld) async throws -> Any? { unready("running a page's JavaScript") }
     open func callAsyncJavaScript(_ s: String, arguments: [String: Any] = [:], in: WKFrameInfo? = nil, contentWorld: WKContentWorld) async throws -> Any? { unready("running a page's JavaScript") }

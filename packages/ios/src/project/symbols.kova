@@ -38,8 +38,8 @@ fn (s: mut Shelf)->take(folder: String, before: String, io: std::Io) {
             if said != "" && !s.colours.contains(said) {
                 s.colours->put(own said, "${before}${name}")
             }
-        } else if one.name.ends_with(".imageset") {
-            let name: String = one.name.trim_suffix(".imageset").clone()
+        } else if one.name.ends_with(".imageset") || one.name.ends_with(".symbolset") {
+            let name: String = one.name.trim_suffix(".imageset").trim_suffix(".symbolset").clone()
             let said: String = symbol_of(name, false)
             if said != "" && !s.pictures.contains(said) {
                 s.pictures->put(own said, "${before}${name}")
@@ -473,7 +473,7 @@ fn (m: Module).symbols_of(all: Shelf, shows: bool) String {
     if m.bundle != "" {
         out->append("private nonisolated let resourceBundle = Foundation.Bundle.module\n")
     } else {
-        out->append("private class ResourceBundleClass {}\n")
+        out->append("nonisolated private class ResourceBundleClass {}\n")
         out->append(
             "private nonisolated let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
         )

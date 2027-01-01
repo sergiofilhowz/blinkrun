@@ -24,7 +24,7 @@ Predicate Expression Model PersistentModel Transient Attribute Relationship Mode
 SwiftUI EnvironmentValues ContainerValues Transaction FocusedValues defaultValue
 IBAction IBSegueAction IBDesignable
 StrictConcurrency DisableOutwardActorInference IsolatedDefaultValues GlobalConcurrency InferSendableFromCaptures RegionBasedIsolation DynamicActorIsolation GlobalActorIsolatedTypesUsability InferIsolatedConformances NonisolatedNonsendingByDefault ImmutableWeakCaptures ExistentialAny MemberImportVisibility StrictMemorySafety
-unchecked GlobalActor AnyIsolated _unsafeInheritExecutor _allowFeatureSuppression sharedUnownedExecutor unownedExecutor
+unchecked GlobalActor AnyIsolated _unsafeInheritExecutor _allowFeatureSuppression sharedUnownedExecutor unownedExecutor _always
 """.split()
 MARKS = [('ASSIGN', '='), ('ARROW', '->'), ('LESS', '<'), ('GREATER', '>'), ('AMP', '&'), ('QUESTION', '?'), ('BANG', '!'), ('DOT', '.'), ('STAR', '*'), ('MINUS', '-'),
          ('PLUS', '+'), ('TILDE', '~'), ('ELLIPSIS', '...'), ('HALF_OPEN', '..<'), ('AND', '&&'), ('OR', '||'), ('COALESCE', '??'), ('EQUAL', '=='), ('MATCH', '~='), ('SLASH', '/'),

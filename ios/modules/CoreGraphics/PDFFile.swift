@@ -487,7 +487,7 @@ enum PDFFilters {
         if n > 1 { for _ in n..<5 { v = v &* 85 &+ 84 }; put(n - 1) }
         return out
     }
-    private static func runs(_ b: [UInt8]) -> [UInt8] {
+    static func runs(_ b: [UInt8]) -> [UInt8] {
         var out: [UInt8] = [], i = 0
         while i < b.count, b[i] != 128 {
             let n = Int(b[i])

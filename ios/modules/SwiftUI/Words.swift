@@ -390,6 +390,12 @@ extension Image {
         case .named: return kept?.size ?? .zero
         }
     }
+    /// What of a symbol sticks out at the left and at the right, as a badge does: nothing keeps clear of that.
+    func sides(_ e: EnvironmentValues) -> (CGFloat, CGFloat) {
+        guard !stretches, !e.isBlank, let s = sign(e) else { return (0, 0) }
+        let i = s.insets(e.symbolLook)
+        return e.isTurned && s.turns ? (i.right, i.left) : (i.left, i.right)
+    }
     private var picture: UIImage? { if case .ui(let i) = own { i } else { kept } }
     var stretches: Bool { looks.contains { $0.0 == "resizable" } || picture?.isStretched == true }
     /// The edges that stay as they are when the rest is stretched: it gets no smaller than those.
@@ -402,7 +408,7 @@ extension Image {
 final class PictureBox: Box {
     let image: Image
     init(_ i: Image, _ n: Node) { image = i; super.init(n) }
-    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env); guard image.stretches else { return s }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env), (l, t) = image.sides(env); guard image.stretches else { return CGSize(width: s.width - l - t, height: s.height) }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {

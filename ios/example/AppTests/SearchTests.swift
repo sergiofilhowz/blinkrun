@@ -65,6 +65,13 @@ import XCTest
         try await Task.sleep(for: .milliseconds(700))
     }
 
+    /// In a tab, over what doesn't scroll, the field stays under a bar that is empty, and the rest begins under both.
+    func testTheFieldOfATabThatDoesNotScroll() throws {
+        window.rootViewController = UIHostingController(rootView: TabView { NavigationStack { Text("Here").searchable(text: .constant(""), prompt: "Find a row") }.tabItem { Text("One") }; Text("B").tabItem { Text("Two") } })
+        window.makeKeyAndVisible()
+        XCTAssertEqual(try XCTUnwrap(room("Find a row")).midY, 138, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(room("Here")).midY, 480.5, accuracy: 0.5)
+    }
     func testTheFieldIsAtTheBottomAndGoesOverTheKeys() throws {
         let said = show(), low = try XCTUnwrap(room("Find a row")), first = try XCTUnwrap(room("Row 0"))
         XCTAssertEqual(low.midY, 822, accuracy: 1)

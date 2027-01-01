@@ -155,7 +155,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
     /// Nobody's stack waits, or somebody has to be told first: what goes wrong is heard as if another thread had found it.
     var isLater = false
     public init(delegate: (any XCTWaiterDelegate)?) { self.delegate = delegate }
-    public override init() {}
+    public convenience override init() { self.init(delegate: nil) }
 
     /// What is known by now: how it ended, or nil while it goes on.
     enum State { case met, inverted(XCTestExpectation), order(XCTestExpectation, needed: XCTestExpectation), missing([XCTestExpectation]), cut(by: XCTWaiter) }

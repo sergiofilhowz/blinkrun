@@ -110,6 +110,8 @@ import CoreGraphics
     var ends = 0
     /// What is free at its edges, where somebody said so: by sides, or by the way it reads.
     var margins: UIEdgeInsets?, ways: NSDirectionalEdgeInsets?
+    /// What bars that no view has leave of it, where it is among SwiftUI's
+    var clear: UIEdgeInsets?
     var hugs: [UILayoutPriority?] = [nil, nil], resists: [UILayoutPriority?] = [nil, nil]
     /// For the views in it: what was worked out, whether that is so no longer, and those that are to go to another place.
     var ties: Ties?, isOld = false, waiting: [UIView] = []

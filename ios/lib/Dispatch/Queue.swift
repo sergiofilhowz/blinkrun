@@ -1,4 +1,4 @@
-import Darwin
+@_exported import Darwin
 import Native
 
 // Queues of blocks. Each block that runs has a stack of its own, and those of a queue that takes one at a time have one between them;
@@ -61,12 +61,15 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     public enum GlobalQueuePriority: Sendable { case high, `default`, low, background }
 
     public static let main = DispatchQueue(label: "com.apple.main-thread", isMain: true)
-    private static var shared: [DispatchQoS.QoSClass: DispatchQueue] = [:]
-    public class func global(qos: DispatchQoS.QoSClass = .default) -> DispatchQueue {
-        if let one = shared[qos] { return one }
-        let one = DispatchQueue(label: "com.apple.root.\(qos)-qos", qos: DispatchQoS(qosClass: qos, relativePriority: 0), attributes: .concurrent)
-        one.isGlobal = true
-        shared[qos] = one
+    private static var shared: [[DispatchQoS.QoSClass: DispatchQueue]] = [[:], [:]]
+    public class func global(qos: DispatchQoS.QoSClass = .default) -> DispatchQueue { return root(qos, false) }
+    /// The queues that all others end in, each class in two kinds: a queue that takes one at a time is in the one that always has
+    /// another thread, unless it's told where to be.
+    fileprivate static func root(_ qos: DispatchQoS.QoSClass, _ hasMore: Bool) -> DispatchQueue {
+        let qos = qos == .unspecified ? .default : qos
+        if let one = shared[hasMore ? 1 : 0][qos] { return one }
+        let one = DispatchQueue(label: "com.apple.root.\(qos == .userInitiated ? "user-initiated" : qos == .userInteractive ? "user-interactive" : "\(qos)")-qos\(hasMore ? ".overcommit" : "")", root: qos)
+        shared[hasMore ? 1 : 0][qos] = one
         return one
     }
 
@@ -74,8 +77,9 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     /// The label for who asks in C, kept as long as the queue
     fileprivate lazy var inC: UnsafePointer<CChar> = { let at = UnsafeMutablePointer<CChar>.allocate(capacity: label.utf8.count + 1); for (i, c) in label.utf8CString.enumerated() { at[i] = c }; return UnsafePointer(at) }()
     let isMain: Bool, isConcurrent: Bool
-    private var isGlobal = false
-    private var target: DispatchQueue?
+    private let isGlobal: Bool
+    /// The one that its blocks run on, and the global one that it ends in where there is none
+    private var target: DispatchQueue?, root: DispatchQueue?
     private var held = 0
     private var specific: [ObjectIdentifier: Any] = [:]
     /// What waits for its turn: a block, or somebody who is to go on by themselves.
@@ -89,15 +93,19 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     private var first = 0
     private var running = 0, inBarrier = false, hasStack = false
 
-    private init(label: String, isMain: Bool) { (self.label, qos, self.isMain, isConcurrent) = (label, .userInteractive, isMain, false) }
+    private init(label: String, isMain: Bool) { (self.label, qos, self.isMain, isConcurrent, isGlobal) = (label, .userInteractive, isMain, false, false) }
+    private init(label: String, root: DispatchQoS.QoSClass) { (self.label, qos, isMain, isConcurrent, isGlobal) = (label, DispatchQoS(qosClass: root, relativePriority: 0), false, true, true) }
     public init(label: String, qos: DispatchQoS = .unspecified, attributes: Attributes = [], autoreleaseFrequency: AutoreleaseFrequency = .inherit, target: DispatchQueue? = nil) {
-        (self.label, self.qos, isMain, isConcurrent) = (label, qos, false, attributes.contains(.concurrent))
+        (self.label, self.qos, isMain, isConcurrent, isGlobal) = (label, qos, false, attributes.contains(.concurrent), false)
         super.init()
         if attributes.contains(.initiallyInactive) { held = 1 }
         setTarget(queue: target)
     }
     public convenience init(__label label: UnsafePointer<Int8>?, attr: Int?) { self.init(label: label.map { String(cString: $0) } ?? "") }
-    public override func setTarget(queue: DispatchQueue?) { target = queue?.isGlobal ?? true ? nil : queue }
+    public override func setTarget(queue: DispatchQueue?) {
+        target = queue?.isGlobal ?? true ? nil : queue
+        root = target != nil ? nil : queue.map { qos.qosClass == .unspecified || $0.qos == qos ? $0 : .root(qos.qosClass, $0.label.hasSuffix("overcommit")) } ?? .root(qos.qosClass, !isConcurrent)
+    }
     public override func activate() { if held > 0 { resume() } }
     public override func suspend() { held += 1 }
     public override func resume() {
@@ -164,19 +172,19 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     /// For each stack, the queues whose blocks it is in
     private static var current: [Int: [DispatchQueue]] = [:]
     private func within<T>(_ body: () throws -> T) rethrows -> T {
-        let me = _stackSerial()
+        let me = _hostSerial()
         DispatchQueue.current[me, default: []].append(self)
         defer {
             if DispatchQueue.current[me]!.count == 1 { DispatchQueue.current[me] = nil } else { DispatchQueue.current[me]!.removeLast() }
         }
         return try body()
     }
-    public static var _current: DispatchQueue? { return current[_stackSerial()]?.last ?? (_onMain() ? main : nil) }
+    public static var _current: DispatchQueue? { return current[_hostSerial()]?.last ?? (_onMain() ? main : nil) }
     private static func isWithin(_ queue: DispatchQueue) -> Bool {
         if queue.isMain && _onMain() { return true }
-        for one in current[_stackSerial()] ?? [] {
+        for one in current[_hostSerial()] ?? [] {
             var at: DispatchQueue? = one
-            while let queue2 = at { if queue2 === queue { return true }; at = queue2.target }
+            while let queue2 = at { if queue2 === queue { return true }; at = queue2.target ?? queue2.root }
         }
         return false
     }
@@ -192,7 +200,7 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
         var at = _current
         while let queue = at {
             if let value = queue.specific[ObjectIdentifier(key)] { return value as? T }
-            at = queue.target
+            at = queue.target ?? queue.root
         }
         return nil
     }
@@ -263,7 +271,19 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     public func asyncAndWait(execute workItem: DispatchWorkItem) { sync(execute: workItem) }
     public func asyncAndWait<T>(execute work: () throws -> T) rethrows -> T { return try turn(false, work) }
 
-    public class func concurrentPerform(iterations: Int, execute work: (Int) -> Void) { for i in 0..<max(0, iterations) { work(i) } }
+    /// The caller does one after the other, and as soon as one waits for something, others take the next ones: as many as there are processors.
+    public class func concurrentPerform(iterations: Int, execute work: (Int) -> Void) {
+        var next = 0, others = min(iterations, _processors) - 1
+        func go() { while next < iterations { next += 1; work(next - 1) } }
+        if others < 1 { return go() }
+        withoutActuallyEscaping(go) { go in
+            let line = _Line(), queue = global()
+            for _ in 0..<others { _ = _spawn { queue.within(go); others -= 1; if others == 0 { line.callAll() } } }
+            go()
+            while others > 0 { line.wait() }
+        }
+    }
+    private static let _processors = max(2, sysconf(Int32(_SC_NPROCESSORS_ONLN)))
 }
 extension DispatchQueue: CustomStringConvertible, CustomDebugStringConvertible, Hashable {
     public var description: String { return "<OS_dispatch_queue_\(isMain ? "main" : isConcurrent ? "concurrent" : "serial"): \(label)>" }
@@ -359,10 +379,11 @@ public final class DispatchSemaphore: DispatchObject, @unchecked Sendable {
 public func __dispatch_queue_get_label(_ queue: DispatchQueue?) -> UnsafePointer<CChar> { (queue ?? ._current ?? .global()).inC }
 /// A class as `qos_class_t` has it, or one of the four numbers that were there before
 public func __dispatch_get_global_queue(_ identifier: Int, _ flags: UInt) -> DispatchQueue {
+    let more = flags & 2 != 0
     switch identifier {
-    case 2: return .global(qos: .userInitiated)
-    case -2: return .global(qos: .utility)
-    case Int(Int16.min): return .global(qos: .background)
-    default: return .global(qos: UInt32(exactly: identifier).flatMap { DispatchQoS.QoSClass(rawValue: qos_class_t($0)) } ?? .default)
+    case 2: return .root(.userInitiated, more)
+    case -2: return .root(.utility, more)
+    case Int(Int16.min): return .root(.background, more)
+    default: return .root(UInt32(exactly: identifier).flatMap { DispatchQoS.QoSClass(rawValue: qos_class_t($0)) } ?? .default, more)
     }
 }

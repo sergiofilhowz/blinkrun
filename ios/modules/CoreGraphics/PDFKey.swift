@@ -27,6 +27,22 @@ final class PDFKey {
         metadata = e.bool("EncryptMetadata") ?? true
         id = trailer.list("ID")?.first.flatMap { if case .text(let b) = $0 { b } else { nil } } ?? []
     }
+    /// For a file that is being written: who has neither password sees nothing, and who has the first may do what is allowed.
+    init(user w: [UInt8], owner o: [UInt8], allowed p: Int32, id: [UInt8]) {
+        (revision, length, allowed, self.id, openOwner, openUser, metadata, words, streams) = (3, 16, p, id, [], [], true, .rc4, .rc4)
+        var k = Self.md5(Self.padded(o.isEmpty ? w : o))
+        for _ in 0..<50 { k = Self.md5(k) }
+        var e = Self.padded(w)
+        for i in 0..<20 { e = Self.rc4(e, k.map { $0 ^ UInt8(i) }) }
+        owner = e
+        k = Self.md5(Self.padded(w) + e + (0..<4).map { UInt8(truncatingIfNeeded: UInt32(bitPattern: p) >> UInt32(8 * $0)) } + id)
+        for _ in 0..<50 { k = Self.md5(k) }
+        var u = Self.md5(Self.fill + id)
+        for i in 0..<20 { u = Self.rc4(u, k.map { $0 ^ UInt8(i) }) }
+        (user, key, isOwner) = (u + [UInt8](repeating: 0, count: 16), k, true)
+    }
+    /// What the file says of it.
+    var said: PDFThing { .dict(PDFDict(["Filter": .name("Standard"), "V": .whole(2), "R": .whole(3), "Length": .whole(128), "P": .whole(Int(allowed)), "O": .text(owner), "U": .text(user)])) }
     /// Whether a password opens it: one that owns it or one that reads it.
     func unlock(_ word: [UInt8]) -> Bool {
         if revision >= 5 {
