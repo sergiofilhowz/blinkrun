@@ -20,6 +20,8 @@ public nonisolated struct Symbol: Sendable {
     public static func isKnown(_ name: String) -> Bool { SymbolFacts.of(name) != nil }
     /// What it is called: an app's own by its name in the catalogue.
     public var title: String { own?.title ?? name }
+    /// How an app's own one is coloured where nobody says it
+    @_spi(Modules) public var wish: SymbolWish? { own.flatMap { $0.wish.flatMap(SymbolWish.init) } }
     /// Whether it is another picture where words go from right to left. Apple's are the same seen in a mirror, but for a digit, a tick
     /// or a stroke in a few of them; here all of it is turned over.
     public var turns: Bool { name.hasPrefix("/") ? false : facts.turn > 0 }
@@ -34,6 +36,8 @@ public nonisolated struct Symbol: Sendable {
     public func baseline(_ look: Look) -> CGFloat { room(look).baseline }
     /// What it is lined up by is as high as a line of the letters it goes with: so much of the picture is left out at the top and at the bottom.
     public func insets(_ look: Look) -> (top: CGFloat, bottom: CGFloat) { let r = room(look); return (r.top, r.bottom) }
+    /// What is free around what it is painted of, in whole pixels: a test is told where it is without that.
+    public func free(_ look: Look) -> (top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) { let r = room(look); return (r.margin, r.left, r.margin, r.right) }
     /// What its lines fill of a room that has its size, or is stretched.
     public func drawn(in r: CGRect, look: Look = Look(size: 100)) -> CGRect {
         let m = room(look), x = r.width / max(0.01, m.size.width), y = r.height / max(0.01, m.size.height)
@@ -59,6 +63,16 @@ public nonisolated struct Symbol: Sendable {
     /// Whether there is more to see than a frame.
     @_spi(Modules) public var isDrawn: Bool { SymbolMaker(line: 8, per: 1, weight: 0).pieces(plain, in: drawn(in: CGRect(origin: .zero, size: size(Look(size: 100))))) != nil }
 
+    /// The layers of its drawing, for who compares them: the rank, the colour and from which value on it is lit.
+    @_spi(Modules) public var layers: [(rank: Int, colour: UInt8, from: CGFloat?)] { let l = Look(size: 100); return pieces(size: size(l), look: l).filter { $0.cut != .always }.map { ($0.rank, $0.colour, $0.from) } }
+
+    nonisolated(unsafe) private static var pictures: [String: UIImage] = [:]
+    /// The one picture of a name, for all who ask for it without saying more.
+    static func picture(_ n: String) -> UIImage? { lock.withLock { pictures[n] ?? UIImage(systemName: n, withConfiguration: nil).map { pictures[n] = $0; return $0 } } }
+
+    /// A picture of it as it looks there, in a colour that is given to it or in those that were asked for.
+    @_spi(Modules) public func image(_ look: Look, _ how: UIImage.SymbolConfiguration? = nil) -> UIImage { let i = UIImage(.symbol(name), points: nil, scale: 3); if let how { i.take(how) }; return i.with(look: look) }
+
     // What was put together stays, for the next time that it is drawn.
     private struct Made: Hashable { var name: String, size: CGSize, look: Look }
     private static let lock = NSLock()
@@ -73,6 +87,8 @@ public nonisolated struct Symbol: Sendable {
         return all
     }
 }
+
+@_spi(Modules) public enum SymbolWish: String, Sendable { case template, hierarchical, multicolor, automatic }
 
 /// What is known of one of the system's symbols. It comes out of a table in the program, name by name.
 nonisolated struct SymbolFacts: Sendable {

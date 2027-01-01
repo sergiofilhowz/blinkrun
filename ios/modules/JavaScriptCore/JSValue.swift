@@ -242,7 +242,7 @@ open class JSValue: NSObject {
 }
 
 /// How one value stands to another.
-public enum JSRelationCondition: UInt32, Sendable { case undefined, equal, greaterThan, lessThan }
+@_foreign public enum JSRelationCondition: UInt32, Sendable { case undefined, equal, greaterThan, lessThan }
 
 public let JSPropertyDescriptorWritableKey: String! = "writable"
 public let JSPropertyDescriptorEnumerableKey: String! = "enumerable"

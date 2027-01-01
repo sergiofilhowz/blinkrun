@@ -19,8 +19,17 @@ pub fn Atoms.new() Atoms {
     for word in WORDS {
         a->intern(word)
     }
+    for word in [W_INIT, W_DEINIT, W_SUBSCRIPT, W_SELF] {
+        a.spans->push(a.spans[usize(word)])
+    }
     return a
 }
+
+// Members that are called `init`, `deinit`, `subscript` and `self`, and are none
+pub const NAMED_INIT: u32 = u32(WORD_COUNT) + 1
+pub const NAMED_DEINIT: u32 = u32(WORD_COUNT) + 2
+pub const NAMED_SUBSCRIPT: u32 = u32(WORD_COUNT) + 3
+pub const NAMED_SELF: u32 = u32(WORD_COUNT) + 4
 
 fn hash_of(bytes: []u8) u32 {
     var h: u32 = 0x811c9dc5

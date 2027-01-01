@@ -172,6 +172,13 @@ open class NSBatchDeleteRequest: NSPersistentStoreRequest, @unchecked Sendable {
 
 // MARK: History
 
+extension NSManagedObjectContext {
+    /// Forgets these transactions and no others, which only SwiftData asks for.
+    public func _forget(_ gone: Set<Int64>) throws {
+        for s in persistentStoreCoordinator?.persistentStores ?? [] { if let f = s._shelf, f.tracks { try f.together { try f.forgetDeeds(Set(gone.map { Int($0) })) } } }
+    }
+}
+
 open class NSPersistentHistoryToken: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public static var supportsSecureCoding: Bool { true }
     public final let _numbers: [String: Int]

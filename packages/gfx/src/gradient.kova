@@ -44,6 +44,10 @@ pub struct Gradient {
     pub premultiplied: bool,
     // From the gradient's own space to that of the shape it fills.
     pub matrix: raster::Matrix,
+    // Whether circles go on before the first stop and after the last. Where two circles of a cone
+    // reach a px, the larger that is there gives its colour.
+    pub before: bool = true,
+    pub after: bool = true,
 }
 
 // Between two stops each channel is `scale * t + shift`.
@@ -106,6 +110,8 @@ struct Shader {
     // Of two circles: see `cone`.
     radius: f32,
     growth: f32,
+    before: bool,
+    after: bool,
     // The alpha of the paint.
     fade: f32,
     grid: Grid,
@@ -212,6 +218,8 @@ fn (g: Gradient).shader(matrix: raster::Matrix, fade: f32, grid: Grid, dither: b
         kind: ShaderKind.Linear,
         radius: 0.0,
         growth: 1.0,
+        before: g.before,
+        after: g.after,
         fade: fade,
         grid: grid,
         dither: dither,
@@ -322,7 +330,7 @@ fn (s: Shader).cone(x: f32, y: f32) f32 {
 }
 
 fn (s: Shader).reached(t: f32) f32 {
-    if s.radius + t * s.growth < 0.0 {
+    if s.radius + t * s.growth < 0.0 || (t < 0.0 && !s.before) || (t > 1.0 && !s.after) {
         return f32.NAN
     }
     return t

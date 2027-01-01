@@ -1,6 +1,9 @@
 // Types, and what may stand in brackets after a name.
 
 pub fn (p: mut Parser)->type_whole() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     let mods: u32 = p->type_mods()
     var inner: u32 = 0
@@ -8,12 +11,16 @@ pub fn (p: mut Parser)->type_whole() u32 {
         inner = p->type_bounded()
     } else if p.word(W_REPEAT) {
         p->next()
+        let before: u32 = p.eaches
+        p.repeats += 1
         let of: u32 = p->type_whole()
-        inner = p->node(Nk.TypeRepeat, at, of, 0, 0)
+        p.repeats -= 1
+        inner = p->node(Nk.TypeRepeat, at, of, u32(p.eaches == before), 0)
     } else if p.word(W_EACH) {
         p->next()
+        p.eaches += 1
         let of: u32 = p->type_postfix()
-        inner = p->node(Nk.TypeEach, at, of, 0, 0)
+        inner = p->node(Nk.TypeEach, at, of, u32(p.repeats == 0), 0)
     } else {
         inner = p->type_all()
     }
@@ -133,6 +140,9 @@ fn (p: mut Parser)->type_all() u32 {
 }
 
 fn (p: mut Parser)->type_postfix() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     if p.begins('~') {
         p->split(1)
@@ -200,7 +210,8 @@ fn (p: mut Parser)->type_simple() u32 {
                 p->next()
                 let arguments: u32 = p->type_arguments()
                 of = p->node(Nk.TypeName, at, atom, arguments, of)
-                if !p.is(Tk.Dot) || p.tok.fresh {
+                // The `.` may be on a line of its own.
+                if !p.is(Tk.Dot) {
                     return of
                 }
                 // `.Type` is no member; the loop of `type_postfix` reads it.
@@ -339,9 +350,14 @@ fn (p: mut Parser)->type_arguments() u32 {
     if !p.begins('<') || p.tok.fresh {
         return 0
     }
+    let at: u32 = p.tok.at
     p->split(1)
     p->next()
     var types = List<u32>.new()
+    if p.begins('>') {
+        // `Row<>`: none, which isn't the same as saying nothing.
+        types->push(p->node(Nk.TypeRepeat, at, 0, 0, 0))
+    }
     for !p.begins('>') && !p.is(Tk.End) {
         types->push(p->type_or_number())
         if !p->take(Tk.Comma) {
@@ -397,7 +413,9 @@ fn (p: mut Parser)->generics() u32 {
         let name: u32 = p->name("the name of a type")
         var bound: u32 = 0
         if p->take(Tk.Colon) {
+            p.repeats += 1
             bound = p->type_whole()
+            p.repeats -= 1
         }
         out->push(p->node(Nk.GenericParameter, at, name, bound, kind))
         if !p->take(Tk.Comma) {
@@ -416,6 +434,8 @@ fn (p: mut Parser)->requirements() u32 {
     var out = List<u32>.new()
     for {
         let at: u32 = p.tok.at
+        // What is asked of each is asked of all of them.
+        p.repeats += 1
         let left: u32 = p->type_whole()
         var same: u32 = 0
         if p.operator(W_OP_EQUAL) {
@@ -425,6 +445,7 @@ fn (p: mut Parser)->requirements() u32 {
             p->want(Tk.Colon, "`:` or `==`")
         }
         let right: u32 = p->type_or_number()
+        p.repeats -= 1
         out->push(p->node(Nk.Requirement, at, left, right, same))
         if !p->take(Tk.Comma) {
             break
@@ -434,7 +455,5 @@ fn (p: mut Parser)->requirements() u32 {
 }
 
 fn (p: mut Parser)->skip_group() {
-    p.at = p.past_group(usize(p.tok.at))
-    p.tok.end = u32(p.at)
-    p->next()
+    p->close_at(p.past_group(usize(p.tok.at)))
 }

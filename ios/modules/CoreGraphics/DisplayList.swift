@@ -62,9 +62,12 @@ public protocol ListFont: AnyObject {
     var listSlant: CGFloat { get }
     var listAxes: [(tag: UInt32, value: CGFloat)] { get }
     var listFile: [UInt8] { get }
+    /// What a file calls it.
+    var listTitle: String { get }
     /// Where the picture of an emoji is, y up from where it is written; nothing for a letter.
     func listPicture(_ text: String) -> CGRect?
 }
+extension ListFont { public var listTitle: String { listName } }
 /// What stands for one place of the caret or more: a letter with its accents, an emoji.
 public struct ListLetter { public var text: String, x: CGFloat, y: CGFloat, advance: CGFloat; public init(_ text: String, x: CGFloat, y: CGFloat, advance: CGFloat) { (self.text, self.x, self.y, self.advance) = (text, x, y, advance) } }
 
@@ -94,6 +97,11 @@ public final class DisplayList: @unchecked Sendable {
     /// What comes now is drawn by itself first: it can't be mixed with what is below all of it.
     public var isApart: Bool { !groups.isEmpty }
     public init() {}
+    /// A part of another. `blend` is the word there that says how all of it is mixed with what is below, which is then left out, and so is the opacity after it unless `keeps`.
+    init(_ l: DisplayList, _ part: Range<Int>, _ blend: Int? = nil, keeps: Bool = false) {
+        (words, fonts, images) = (Array(l.words[part]), l.fonts, l.images)
+        if let blend { words[blend - part.lowerBound] = 0; if !keeps { words[blend - part.lowerBound + 1] = Float(1).bitPattern } }
+    }
     public var isEmpty: Bool { words.isEmpty }
     /// How long it is, in words of four bytes.
     public var count: Int { words.count }
@@ -303,6 +311,35 @@ public final class DisplayList: @unchecked Sendable {
         if !Painter.knows(id) { _ = list.image(width: 1, height: 1, scale: 1) }
         return id
     }
+    /// A picture that is a letter, in the middle of a square a fifth larger than `size`.
+    func pictures(_ font: any ListFont, _ text: String, _ size: CGFloat) { letters(font, size, [ListLetter(text, x: size / 10, y: size * 1.1, advance: size)], .color(.black), nil, true, .normal, 1) }
+    /// The shapes of letters as they are drawn, y up, each as wide as it says unless that is 0; nothing for one that is a picture.
+    static func clusters(_ font: any ListFont, size: CGFloat, _ all: [(text: String, wide: CGFloat)]) -> [CGPath?] {
+        var problem = ""
+        let ask = Painter.four(introduced(font)) + Painter.four(Float(size).bitPattern) + Painter.four(UInt32(all.count)) + all.flatMap { Painter.four(Float($0.wide).bitPattern) } + all.flatMap { Array($0.text.utf8) + [0xFF] }
+        guard let a = Painter.ask(.clusters, ask, problem: &problem) else { unready("the shapes of letters: \(problem)") }
+        var at = 0
+        return all.map { _ in
+            if Painter.number(a, at) == .max { at += 4; return nil }
+            return shape(a, &at)
+        }
+    }
+    /// How many words, and the steps in them.
+    private static func shape(_ a: [UInt8], _ at: inout Int) -> CGPath {
+        func word() -> UInt32 { at += 4; return Painter.number(a, at - 4) }
+        func point() -> CGPoint { let x = CGFloat(Float(bitPattern: word())); return CGPoint(x: x, y: CGFloat(Float(bitPattern: word()))) }
+        let p = CGMutablePath(), end = Int(word()) * 4 + at
+        while at < end {
+            switch word() {
+            case 0: p.move(to: point())
+            case 1: p.addLine(to: point())
+            case 2: let c = point(); p.addQuadCurve(to: point(), control: c)
+            case 3: let c = point(), d = point(); p.addCurve(to: point(), control1: c, control2: d)
+            default: p.closeSubpath()
+            }
+        }
+        return p
+    }
     /// The shapes of glyphs of a font, y up. In a font of the system a glyph is a letter, and `wide` says how wide each is.
     public static func outlines(_ font: any ListFont, size: CGFloat, _ glyphs: [CGGlyph], wide: [CGFloat]? = nil) -> [CGPath] {
         let id = introduced(font)
@@ -310,21 +347,7 @@ public final class DisplayList: @unchecked Sendable {
         let ask = Painter.four(id) + Painter.four(Float(size).bitPattern) + glyphs.enumerated().flatMap { i, g in Painter.four(UInt32(g)) + (wide.map { Painter.four(Float($0[i]).bitPattern) } ?? []) }
         guard let a = Painter.ask(.outlines, ask, problem: &problem) else { unready("the shapes of glyphs: \(problem)") }
         var at = 0
-        func word() -> UInt32 { at += 4; return Painter.number(a, at - 4) }
-        func point() -> CGPoint { let x = CGFloat(Float(bitPattern: word())); return CGPoint(x: x, y: CGFloat(Float(bitPattern: word()))) }
-        return glyphs.map { _ in
-            let p = CGMutablePath(), end = Int(word()) * 4 + at
-            while at < end {
-                switch word() {
-                case 0: p.move(to: point())
-                case 1: p.addLine(to: point())
-                case 2: let c = point(); p.addQuadCurve(to: point(), control: c)
-                case 3: let c = point(), d = point(); p.addCurve(to: point(), control1: c, control2: d)
-                default: p.closeSubpath()
-                }
-            }
-            return p
-        }
+        return glyphs.map { _ in shape(a, &at) }
     }
 
     // MARK: To pixels

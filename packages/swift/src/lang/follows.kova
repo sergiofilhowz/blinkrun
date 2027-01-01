@@ -178,16 +178,6 @@ fn (w: Program).is_of_lost(p: Problem) bool {
     return false
 }
 
-fn is_of_name(b: u8) bool {
-    return (
-        (b >= 'a' && b <= 'z')
-        || (b >= 'A' && b <= 'Z')
-        || (b >= '0' && b <= '9')
-        || b == '_'
-        || b >= 128
-    )
-}
-
 // Whether something else is wrong in an expression.
 fn (w: Program).has_problem_in(whole: u32) bool {
     if whole == 0 {

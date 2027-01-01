@@ -1,0 +1,11 @@
+parent Optional<Parent> true x Optional(Swift.Mirror.DisplayStyle.optional)
+owner Parent false x Optional(Swift.Mirror.DisplayStyle.class)
+other Parent false x Optional(Swift.Mirror.DisplayStyle.class)
+n Int false none nil
+p Optional<Parent> x true Optional(Swift.Mirror.DisplayStyle.optional) 1
+q Optional<Parent> none true Optional(Swift.Mirror.DisplayStyle.optional) 0
+▿ main.S
+  ▿ p: Optional(main.Parent)
+    ▹ some: main.Parent #0
+  - q: nil
+exit 0

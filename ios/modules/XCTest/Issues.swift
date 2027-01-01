@@ -32,7 +32,7 @@ public final class XCTSourceCodeContext: NSObject, @unchecked Sendable {
 
 open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
     /// `_automation` is what the tests of the interface say, which Apple's has no name for.
-    public enum IssueType: Int, Sendable {
+    @_foreign("XCTIssueType") public enum IssueType: Int, Sendable {
         case assertionFailure, thrownError, uncaughtException, performanceRegression, system, unmatchedExpectedFailure, _automation = 103
         var words: String {
             switch self {
@@ -167,7 +167,7 @@ extension XCTestObservation {
     private var all: [any XCTestObservation] = []
     public func addTestObserver(_ o: any XCTestObservation) { if !all.contains(where: { $0 === o }) { all.append(o) } }
     public func removeTestObserver(_ o: any XCTestObservation) { all.removeAll { $0 === o } }
-    func tell(_ f: @MainActor (any XCTestObservation) -> Void) { for o in all { MainActor.assumeIsolated { f(o) } } }
+    func tell(_ f: @MainActor (any XCTestObservation) -> Void) { for o in all { _here { f(o) } } }
 }
 public let XCTestErrorDomain = "com.apple.XCTestErrorDomain"
 public struct XCTestError: Error, CustomNSError, Hashable, Sendable {

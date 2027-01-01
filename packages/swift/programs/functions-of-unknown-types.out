@@ -1,0 +1,8 @@
+A(n: 2) A(n: 3)
+B() B()
+A2(n: 1) A2(n: 2) A2(n: 3) A2(n: 1)
+[main.A2(n: 1), main.A2(n: 2)] [main.A2(n: 3)]
+D f D D C D C [1] 1
+1 4 3
+D D C
+exit 0

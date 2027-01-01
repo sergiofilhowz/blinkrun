@@ -377,6 +377,7 @@ extension IndexPath {
 open class NSIndexPath: NSObject, NSCopying, @unchecked Sendable {
     let held: IndexPath
     public init(indexPath: IndexPath) { held = indexPath }
+    public override convenience init() { self.init(indexPath: IndexPath()) }
     public convenience init(index: Int) { self.init(indexPath: IndexPath(index: index)) }
     public convenience init(indexes: UnsafePointer<Int>?, length: Int) { self.init(indexPath: IndexPath(indexes: Array(UnsafeBufferPointer(start: indexes, count: indexes == nil ? 0 : length)))) }
     public func copy(with zone: NSZone? = nil) -> Any { self }
@@ -387,3 +388,4 @@ open class NSIndexPath: NSObject, NSCopying, @unchecked Sendable {
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSIndexPath)?.held == held || o as? IndexPath == held }
     open override var hash: Int { held.hashValue }
 }
+extension IndexPath: ObjectBridged { public func _bridgeToObjectiveC() -> NSIndexPath { NSIndexPath(indexPath: self) }; public static func from(_ o: NSIndexPath) -> IndexPath? { o.held } }

@@ -53,14 +53,17 @@ nonisolated struct SymbolRoom {
     let top: CGFloat, bottom: CGFloat
     /// Where the outline is
     let ink: CGRect
+    /// What is free at the sides, and above and below
+    let left: CGFloat, right: CGFloat, margin: CGFloat
     /// `margin` is for the scale that it has, `size` is the letters'.
     init(_ x: SymbolExtent, margin: CGFloat, size: CGFloat, sharp: CGFloat = 3) {
         let e = size * sharp
         func near(_ v: CGFloat) -> CGFloat { (v * e + 0.5).rounded(.down) }
         func over(_ v: CGFloat) -> CGFloat { (v * e - 0.001).rounded(.up) }
-        let l = near(x.left), m = near(margin), w = l + over(x.width) + near(x.right), h = over(x.up + x.down) + 2 * m, b = m + near(x.down - SymbolMix.middle)
+        let l = near(x.left), t = near(x.right), m = near(margin), w = l + over(x.width) + t, h = over(x.up + x.down) + 2 * m, b = m + near(x.down - SymbolMix.middle)
         self.size = CGSize(width: max(0, w) / sharp, height: max(0, h) / sharp)
         baseline = b / sharp
+        (left, right, self.margin) = (l / sharp, t / sharp, m / sharp)
         (top, bottom) = ((h - b - near(1950.0 / 2048)) / sharp, (b - near(494.0 / 2048)) / sharp)
         ink = CGRect(x: l / sharp, y: (h - m) / sharp - (x.up + x.down) * size, width: x.width * size, height: (x.up + x.down) * size)
     }

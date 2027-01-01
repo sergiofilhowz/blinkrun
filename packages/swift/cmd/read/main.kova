@@ -78,7 +78,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         if bad != null {
             failed += 1
             let place: [2]usize = position(p.src, usize(bad.at))
-            out->append("${path}:${place[0]}:${place[1]}: wanted ${bad.wanted}\n")
+            out->append("${path}:${place[0]}:${place[1]}: ${bad.said()}\n")
         }
         atoms = mem::replace(mut p.atoms, lang::Atoms.new())
         config = mem::replace(mut p.config, lang::Config{ .. })

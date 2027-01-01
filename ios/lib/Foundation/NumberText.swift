@@ -27,7 +27,6 @@ struct NumberDigits {
     init(_ v: Double) { self.init(text: v.description, v.sign == .minus, v.isNaN, v.isInfinite) }
     /// Rounded to so many places by all of its digits and not by the few that tell it apart.
     init(fixed v: Double, _ places: Int) { self.init(text: String(format: "%.\(places)f", v), v < 0, v.isNaN, v.isInfinite) }
-    init(_ v: Float) { self.init(text: v.description, v.sign == .minus, v.isNaN, v.isInfinite) }
     init(_ v: Decimal) {
         minus = v.minus
         if v.isNaN { kind = .nan; return }
@@ -36,7 +35,11 @@ struct NumberDigits {
         trim()
     }
     init(_ n: NSNumber) {
-        if n.isDecimal { self.init(n.decimalValue) } else if n.kind == 102 { self.init(n.floatValue) } else if n.isReal { self.init(n.doubleValue) } else if n.hasSign { self.init(n.int64Value) } else { self.init(n.uint64Value) }
+        if n.isDecimal { self.init(n.decimalValue) } else if n.isReal {
+            self.init(n.doubleValue)
+            // Of a whole `Float` that isn't too big, seven digits are kept, and all of any other one.
+            if n.kind == 102, n.doubleValue.rounded() == n.doubleValue, abs(n.doubleValue) < 0x1p55 { round(keep: 7, .halfEven) }
+        } else if n.hasSign { self.init(n.int64Value) } else { self.init(n.uint64Value) }
     }
     /// From how Swift writes a real number, which is with the fewest digits that say which it is.
     private init(text: String, _ minus: Bool, _ nan: Bool, _ infinite: Bool) {

@@ -197,7 +197,7 @@ public func SecPolicyCopyProperties(_ policyRef: SecPolicy) -> CFDictionary? {
 
 // MARK: Trust
 
-public enum SecTrustResultType: UInt32, Sendable { case invalid = 0, proceed = 1, deny = 3, unspecified = 4, recoverableTrustFailure = 5, fatalTrustFailure = 6, otherError = 7 }
+@_foreign public enum SecTrustResultType: UInt32, Sendable { case invalid = 0, proceed = 1, deny = 3, unspecified = 4, recoverableTrustFailure = 5, fatalTrustFailure = 6, otherError = 7 }
 public let kSecTrustEvaluationDate = "TrustEvaluationDate" as CFString, kSecTrustExtendedValidation = "TrustExtendedValidation" as CFString, kSecTrustOrganizationName = "Organization" as CFString, kSecTrustResultValue = "TrustResultValue" as CFString
 public let kSecTrustRevocationChecked = "TrustRevocationChecked" as CFString, kSecTrustRevocationValidUntilDate = "TrustExpirationDate" as CFString
 

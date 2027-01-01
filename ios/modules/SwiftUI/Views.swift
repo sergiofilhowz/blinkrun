@@ -37,11 +37,18 @@ public struct AnyView: Basic {
     public static func buildLimitedAvailability<C: View>(_ c: C) -> AnyView { AnyView(c) }
 }
 
-public struct Group<Content> { let content: Content }
+public struct Group<Content> { @_spi(Modules) public let content: Content; @_spi(Modules) public nonisolated init(own: Content) { content = own } }
 extension Group: View where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a group") }; public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() } }
 
 nonisolated public protocol DynamicViewContent: View { associatedtype Data: Collection; var data: Data { get } }
-public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> { public var data: Data; let id: (Data.Element) -> ID, content: (Data.Element) -> Content; var unnamed = false }
+public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
+    public var data: Data
+    @_spi(Modules) public let id: (Data.Element) -> ID
+    @_spi(Modules) public let content: (Data.Element) -> Content
+    let unnamed: Bool
+    /// Of whatever a module makes of each: views here, marks in a chart.
+    @_spi(Modules) public nonisolated init(data: Data, id: @escaping (Data.Element) -> ID, content: @escaping (Data.Element) -> Content, unnamed: Bool = false) { (self.data, self.id, self.content, self.unnamed) = (data, id, content, unnamed) }
+}
 extension ForEach: View, DynamicViewContent where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a ForEach") } }
 extension ForEach where Content: View {
     public nonisolated init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }

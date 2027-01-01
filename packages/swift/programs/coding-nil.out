@@ -1,0 +1,3 @@
+[["n=1"], ["n=2", "s=\'x\'", "i=3"]] 2
+[["n=1", "s=NULL", "i=NULL int", "sub=NULL any"], ["n=2", "s=\'x\'", "i=3", "sub=NULL any"]] 1
+exit 0

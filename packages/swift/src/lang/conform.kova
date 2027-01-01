@@ -4,7 +4,7 @@
 // extensions do.
 pub fn (w: mut Program)->trace(decl: u32) {
     let info: usize = usize(w.decl(decl).info)
-    if w.nominals[info].lineage != S_NEW {
+    if w.nominals[info].lineage != S_NEW || w->sinks(w.decl(decl).node) {
         return
     }
     let d: Decl = w.decl(decl)
@@ -33,6 +33,18 @@ pub fn (w: mut Program)->trace(decl: u32) {
     }
     if w.is_observable(decl) {
         let protocol: u32 = w->type_named(W_BIG_OBSERVABLE, 0, d.file)
+        if w.decl(protocol).kind == Dk.Protocol {
+            w->conform(decl, protocol, decl)
+        }
+    }
+    var kept: u32 = 0
+    if w.is_model(decl) {
+        kept = W_BIG_PERSISTENT_MODEL
+    } else if d.kind == Dk.Actor && w.has_attribute(d.mods, W_BIG_MODEL_ACTOR) {
+        kept = W_BIG_MODEL_ACTOR
+    }
+    if kept != 0 {
+        let protocol: u32 = w->type_named(kept, 0, d.file)
         if w.decl(protocol).kind == Dk.Protocol {
             w->conform(decl, protocol, decl)
         }
@@ -66,6 +78,8 @@ fn (w: mut Program)->trace_part(decl: u32, place: u32) {
         if above != 0 {
             if w.decl(decl).kind == Dk.Enum {
                 w.nominals[info].raw = above
+            } else if w.goes_up_to(above, decl) {
+                w->problem(d.node, "`${w.name_of(w.decl(decl).name)}` inherits from itself")
             } else {
                 w.nominals[info].superclass = above
             }
@@ -74,6 +88,18 @@ fn (w: mut Program)->trace_part(decl: u32, place: u32) {
             w->conform(decl, found[2 * k], place)
         }
     }
+}
+
+// Whether a class is the other or one under it, as far as is known by now.
+fn (w: Program).goes_up_to(type: u32, decl: u32) bool {
+    var at: u32 = type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        if w.types.at(at).a == decl {
+            return true
+        }
+        at = w.nominal(w.types.at(at).a).superclass
+    }
+    return false
 }
 
 // Notes that a type conforms to a protocol, and so to all that it refines.
@@ -92,9 +118,13 @@ fn (w: mut Program)->conform_one(decl: u32, protocol: u32, place: u32, by: u32) 
     let key: u64 = pair(decl, protocol)
     let known: ?u32 = w.conforming.get(key)
     if known != null {
-        // Said twice, once with a condition: the one without it counts.
-        if w.conformances[usize(known)].place != decl && place == decl {
-            w.conformances[usize(known)].place = decl
+        // Said twice, once with a condition: the one without it counts. What `Comparable` brings in
+        // one extension may be said in another with a condition of its own.
+        let now: Conformance = w.conformances[usize(known)]
+        let names: bool = by == protocol && now.by != protocol
+        if now.place != decl && (place == decl || names) {
+            w.conformances[usize(known)].place = place
+            w.conformances[usize(known)].by = by
         }
         if by == protocol && place == w.conformances[usize(known)].place {
             w.conformances[usize(known)].by = by

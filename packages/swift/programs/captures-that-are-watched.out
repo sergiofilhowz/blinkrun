@@ -1,0 +1,2 @@
+[#2][#2][#4]#2 k0#4 k1zero[#2] [(key: "k0", value: 3), (key: "k1", value: 7)] [(key: 1, value: 2), (key: 2, value: 2), (key: 3, value: 4), (key: 60, value: 2), (key: 61, value: 4)]
+exit 0

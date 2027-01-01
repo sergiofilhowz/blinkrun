@@ -1,0 +1,94 @@
+"\"a\nb\"" String corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unescaped control character '0xa' around line 2, column 0. 2
+"\"ab\u{01}\"" String corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unescaped control character '0x1' around line 1, column 4. 3
+"-9223372036854775808" Int -9223372036854775808
+"-9223372036854775808" Int -9223372036854775808
+"0xFFFFFFFFFFFFFFFF" UInt64 18446744073709551615
+"0x1F" Double 31.0
+"0x1F" Float 31.0
+"0x1F" Int8 31
+"0xFF" Int8 corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number 0xFF is not representable in Swift. -
+"0xFFFFFFFFFFFFFFFF" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number 0xFFFFFFFFFFFFFFFF is not representable in Swift. -
+"-0x1F" Int -31
+"+0x1F" Double 31.0
+"0x1F" NSDecimal 31
+"Infinity" Double inf
+"Infinity" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number Infinity is not representable in Swift. -
+"Infinity" Float inf
+"Infinity" NSDecimal NaN
+"-Infinity" Double -inf
+"-Infinity" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number -Infinity is not representable in Swift. -
+"-Infinity" Float -inf
+"-Infinity" NSDecimal NaN
+"NaN" Double nan
+"NaN" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number NaN is not representable in Swift. -
+"NaN" Float nan
+"NaN" NSDecimal NaN
+"1abc" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'a' in number around line 1, column 2. 1
+"1abc" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'a' in number around line 1, column 2. 1
+"1abc" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'a' in number around line 1, column 2. 1
+"1abc" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'a' in number around line 1, column 2. 1
+"+" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '+' at end of number around line 1, column 1. 0
+"+" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '+' at end of number around line 1, column 1. 0
+"+" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '+' at end of number around line 1, column 1. 0
+"+" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '+' at end of number around line 1, column 1. 0
+"-" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' at end of number around line 1, column 1. 0
+"-" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' at end of number around line 1, column 1. 0
+"-" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' at end of number around line 1, column 1. 0
+"-" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' at end of number around line 1, column 1. 0
+"." Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' around line 1, column 2. 1
+"." Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' around line 1, column 2. 1
+"." Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' around line 1, column 2. 1
+"." NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' around line 1, column 2. 1
+"1.2.3" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' in number around line 1, column 4. 3
+"1.2.3" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' in number around line 1, column 4. 3
+"1.2.3" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' in number around line 1, column 4. 3
+"1.2.3" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '.' in number around line 1, column 4. 3
+"01" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number with leading zero around line 1, column 2. 1
+"01" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number with leading zero around line 1, column 2. 1
+"01" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number with leading zero around line 1, column 2. 1
+"01" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number with leading zero around line 1, column 2. 1
+"1e" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'e' at end of number around line 1, column 2. 1
+"1e" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'e' at end of number around line 1, column 2. 1
+"1e" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'e' at end of number around line 1, column 2. 1
+"1e" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'e' at end of number around line 1, column 2. 1
+"1e400" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number 1e400 is not representable in Swift. -
+"1e400" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number 1e400 is not representable in Swift. -
+"1e400" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number 1e400 is not representable in Swift. -
+"1e400" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number 1e400 is not representable in Swift. -
+"Inf" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid Infinity value around line 1, column 1. 0
+"Inf" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid Infinity value around line 1, column 1. 0
+"Inf" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid Infinity value around line 1, column 1. 0
+"Inf" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Invalid Infinity value around line 1, column 1. 0
+"0x" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'x' in number around line 1, column 2. 1
+"0x" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'x' in number around line 1, column 2. 1
+"0x" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'x' in number around line 1, column 2. 1
+"0x" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'x' in number around line 1, column 2. 1
+"0xg" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'g' in number around line 1, column 3. 2
+"0xg" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'g' in number around line 1, column 3. 2
+"0xg" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'g' in number around line 1, column 3. 2
+"0xg" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character 'g' in number around line 1, column 3. 2
+"+-1" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' after '+' in number around line 1, column 2. 1
+"+-1" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' after '+' in number around line 1, column 2. 1
+"+-1" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' after '+' in number around line 1, column 2. 1
+"+-1" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '-' after '+' in number around line 1, column 2. 1
+"5." Double 5.0
+"5." Int 5
+"5." Float 5.0
+"5." NSDecimal 5
+".5" Double 0.5
+".5" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Number .5 is not representable in Swift. -
+".5" Float 0.5
+".5" NSDecimal 0.5
+"+1" Double 1.0
+"+1" Int 1
+"+1" Float 1.0
+"+1" NSDecimal 1
+"- 1" Double corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' after top-level value around line 1, column 3. 2
+"- 1" Int corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' after top-level value around line 1, column 3. 2
+"- 1" Float corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' after top-level value around line 1, column 3. 2
+"- 1" NSDecimal corrupted [] The given data was not valid JSON. / NSCocoaErrorDomain 3840 Unexpected character '1' after top-level value around line 1, column 3. 2
+(
+    "-9223372036854775808",
+    9223372036854775807
+)
+exit 0

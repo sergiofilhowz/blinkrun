@@ -1,0 +1,15 @@
+{
+  "identifier" : "9C0F4A11",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    { "displayPrice" : "1.99", "familyShareable" : false, "internalID" : "6001", "localizations" : [ { "description" : "Sixty coins", "displayName" : "Coins", "locale" : "en_US" } ], "productID" : "shop.coins", "referenceName" : "Coins", "type" : "Consumable" },
+    { "displayPrice" : "4.99", "familyShareable" : true, "internalID" : "6002", "localizations" : [ { "description" : "No more waiting", "displayName" : "All of It", "locale" : "en_US" } ], "productID" : "shop.all", "referenceName" : "All", "type" : "NonConsumable" }
+  ],
+  "settings" : {},
+  "subscriptionGroups" : [
+    { "id" : "21001", "localizations" : [], "name" : "Shop Plus", "subscriptions" : [
+      { "adHocOffers" : [], "codeOffers" : [], "displayPrice" : "2.99", "familyShareable" : false, "groupNumber" : 1, "internalID" : "6003", "introductoryOffer" : null, "localizations" : [ { "description" : "Every month", "displayName" : "Monthly", "locale" : "en_US" } ], "productID" : "shop.monthly", "recurringSubscriptionPeriod" : "P1M", "referenceName" : "Monthly", "subscriptionGroupID" : "21001", "type" : "RecurringSubscription" }
+    ] }
+  ],
+  "version" : { "major" : 3, "minor" : 0 }
+}

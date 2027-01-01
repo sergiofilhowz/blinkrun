@@ -21,7 +21,7 @@ public enum PathStep: Hashable, Sendable {
     }
 }
 
-public class CGPath: Hashable, @unchecked Sendable {
+public class CGPath: Hashable, CustomStringConvertible, @unchecked Sendable {
     public internal(set) var steps: [PathStep] = []
     var start = CGPoint.zero, now = CGPoint.zero
 
@@ -94,7 +94,29 @@ public class CGPath: Hashable, @unchecked Sendable {
         }
     }) }
     /// Without the control points, which may stand outside.
-    public var boundingBoxOfPath: CGRect { Self.box(flat().flatMap { $0 }) }
+    public var boundingBoxOfPath: CGRect {
+        var all: [CGPoint] = [], from = CGPoint.zero, begin = CGPoint.zero
+        for step in steps {
+            switch step {
+            case .move(let p): all.append(p); (from, begin) = (p, p)
+            case .line(let p): all.append(p); from = p
+            case .close: from = begin
+            case .quad(let p, let c):
+                for (a, b, d) in [(from.x, c.x, p.x), (from.y, c.y, p.y)] where (b - a) * (d - b) < 0 { let t = (a - b) / (a - 2 * b + d), u = 1 - t; all.append(CGPoint(x: u * u * from.x + 2 * u * t * c.x + t * t * p.x, y: u * u * from.y + 2 * u * t * c.y + t * t * p.y)) }
+                all.append(p); from = p
+            case .curve(let b, let c, let p):
+                for (w, x, y, z) in [(from.x, b.x, c.x, p.x), (from.y, b.y, c.y, p.y)] where min(x, y) < min(w, z) || max(x, y) > max(w, z) {
+                    // Where it turns back.
+                    let (i, j, k) = (z - 3 * y + 3 * x - w, 2 * (y - 2 * x + w), x - w)
+                    var times: [CGFloat] = []
+                    if abs(i) < 1e-12 * (abs(j) + abs(k)) { if j != 0 { times = [-k / j] } } else { let d = j * j - 4 * i * k; if d >= 0 { times = [(-j + d.squareRoot()) / (2 * i), (-j - d.squareRoot()) / (2 * i)] } }
+                    for t in times where t > 0 && t < 1 { let u = 1 - t, (l, m, n, o) = (u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t); all.append(CGPoint(x: l * from.x + m * b.x + n * c.x + o * p.x, y: l * from.y + m * b.y + n * c.y + o * p.y)) }
+                }
+                all.append(p); from = p
+            }
+        }
+        return Self.box(all)
+    }
     static func box(_ all: [CGPoint]) -> CGRect {
         guard let first = all.first else { return .null }
         var (x0, y0, x1, y1) = (first.x, first.y, first.x, first.y)
@@ -134,6 +156,12 @@ public class CGPath: Hashable, @unchecked Sendable {
             }
         }
         return rule == .winding ? turns != 0 : crossed % 2 == 1
+    }
+    public var description: String {
+        "Path \("0x" + String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16)):\n" + steps.map { s in
+            func p(_ q: CGPoint) -> String { func n(_ x: CGFloat) -> String { x == x.rounded() && abs(x) < 1e15 ? String(Int(x)) : String(format: "%g", Double(x)) }; return "(\(n(q.x)), \(n(q.y)))" }
+            return switch s { case .move(let q): "  moveto \(p(q))\n"; case .line(let q): "    lineto \(p(q))\n"; case .quad(let q, let c): "    quadto \(p(c)) \(p(q))\n"; case .curve(let a, let b, let q): "    curveto \(p(a)) \(p(b)) \(p(q))\n"; case .close: "    closepath\n" }
+        }.joined()
     }
     public func copy() -> CGPath? { CGPath(steps: steps) }
     public func copy(using t: UnsafePointer<CGAffineTransform>?) -> CGPath? { CGPath(steps: steps.map { $0.applying(t?.pointee ?? .identity) }) }

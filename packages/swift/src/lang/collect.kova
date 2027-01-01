@@ -66,7 +66,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
 fn (w: mut Program)->say_failure() {
     let bad: ?Failure = w.p.failure.clone()
     if bad != null {
-        w.problems->push(Problem{ node: 0, at: bad.at, text: "wanted ${bad.wanted}", .. })
+        w.problems->push(Problem{ node: 0, at: bad.at, text: bad.said(), .. })
         w.p.failure = null
     }
 }
@@ -178,6 +178,7 @@ pub fn (w: mut Program)->link() {
         }
     }
     w.extensions->clear()
+    w->surface()
     w.rules.wrong = w.problems.len() > 0
 }
 
@@ -245,6 +246,9 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
 
 // The type that an extension names: a path, an alias, or `[T]` and its like.
 pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
+    if w->sinks(node) {
+        return 0
+    }
     let n: Node = w.node(node)
     match n.kind {
         Nk.TypeArray => {
@@ -281,6 +285,10 @@ pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
     }
     let d: Decl = w.decl(found)
     if d.kind == Dk.Alias {
+        if d.state == S_BUSY {
+            // It stands for itself, which is said where it is written.
+            return 0
+        }
         let type: u32 = w.field(w.node(d.node).c, AL_TYPE)
         let t: Node = w.node(type)
         if t.kind == Nk.TypeName && t.c == 0 {
@@ -294,7 +302,10 @@ pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
                 around = w.decl(around).parent
             }
         }
-        return w->extended(type, d.file)
+        w.decls[usize(found)].state = S_BUSY
+        let out: u32 = w->extended(type, d.file)
+        w.decls[usize(found)].state = d.state
+        return out
     }
     if d.kind.is_type() {
         return found
@@ -509,12 +520,19 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
 
 // `<T, U>` of `owner`: they are found as the types inside of it are.
 fn (w: mut Program)->declare_generics(list: u32, owner: u32, file: u32) {
+    var packs: u32 = 0
     for i in 0..<w.p.tree.count(list) {
         let node: u32 = w.p.tree.item(list, i)
         let n: Node = w.node(node)
         var flags: u32 = 0
         if n.c == 1 {
             flags = D_PACK
+            packs += 1
+            if w.decl(owner).kind == Dk.Enum {
+                w->problem(w.decl(owner).node, "enums cannot declare a type pack")
+            } else if packs == 2 && w.decl(owner).kind.is_type() {
+                w->problem(node, "generic type cannot declare more than one type pack")
+            }
         } else if n.c == 2 {
             flags = D_LET
         }
@@ -622,6 +640,11 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         } else if w.is_managed(n.b) && (flags & D_COMPUTED) == 0 {
             w.entries->push(u32(w.decls.len()))
             flags = (flags & ~(D_LET | D_OBSERVED)) | D_COMPUTED | D_SETTABLE
+        } else if w.is_model(parent) && (flags & D_COMPUTED) == 0 {
+            if (flags & D_LET) == 0 && w.is_persisted(n.b) {
+                w.entries->push(u32(w.decls.len()))
+                flags |= D_COMPUTED | D_SETTABLE
+            }
         } else if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
             if parent == 0 {
@@ -643,7 +666,30 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         ) {
             flags |= D_TRACKED
         }
+        if parent == 0 && b.b != 0 && w.is_all_holes(b.a) {
+            // `let _ = f()` of a file: what is found out of it, and made where the program comes
+            // by.
+            w->declare(Dk.Var, bind, W_WILD, n.b, parent, file, flags)
+            continue
+        }
         w->declare_pattern(b.a, bind, n.b, parent, file, flags)
+    }
+}
+
+fn (w: Program).is_all_holes(pattern: u32) bool {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternHole => return true
+        Nk.PatternTyped => return w.is_all_holes(n.a)
+        Nk.PatternTuple => {
+            for item in w.p.tree.items(n.a) {
+                if !w.is_all_holes(w.node(item).b) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => return false
     }
 }
 

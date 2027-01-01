@@ -143,9 +143,9 @@ public enum ScrollPhase: Hashable, Sendable { case idle, tracking, interacting, 
 public struct ScrollGeometry: Equatable, Sendable {
     public var contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize
     public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize) { (self.contentOffset, self.contentSize, self.contentInsets, self.containerSize) = (contentOffset, contentSize, contentInsets, containerSize) }
-    /// With what lies under bars.
+    /// With what lies under bars, which `bounds` leaves out at its end though it begins as early.
     public var visibleRect: CGRect { CGRect(origin: contentOffset, size: CGSize(width: containerSize.width + contentInsets.leading + contentInsets.trailing, height: containerSize.height + contentInsets.top + contentInsets.bottom)) }
-    public var bounds: CGRect { visibleRect }
+    public var bounds: CGRect { CGRect(origin: contentOffset, size: containerSize) }
 }
 public struct ScrollPhaseChangeContext { public let geometry: ScrollGeometry; public var velocity: CGVector? }
 public struct ScrollTarget: Hashable, Sendable { public var rect: CGRect, anchor: UnitPoint?; public init(rect: CGRect, anchor: UnitPoint? = nil) { (self.rect, self.anchor) = (rect, anchor) }; public func hash(into h: inout Hasher) { h.combine(rect.minX); h.combine(rect.minY); h.combine(anchor) } }
