@@ -95,7 +95,7 @@ fn talk(e: mut tls::Engine, what: u64, at: u64, count: u64, io: std::Io) u64 {
             e->write(bytes)
         }
         6 => {
-            e->trust(at != 0, io)
+            e->trust(at != 0, count != 0, io)
             return phase_code(e.phase)
         }
         7 => {

@@ -31,6 +31,8 @@ public struct _Address: Hashable, Sendable {
             at = max(end, at + 1)
         }
         let zone = scope == 0 ? "" : "%\(scope)"
+        // Those with one of IPv4 within show it.
+        if best == 0, length == 6 { return "::" + all[12...].map { "\($0)" }.joined(separator: ".") + zone }
         if all[..<12] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255] { return "::ffff:" + all[12...].map { "\($0)" }.joined(separator: ".") + zone }
         func hex(_ r: Range<Int>) -> String { return parts[r].map { String($0, radix: 16) }.joined(separator: ":") }
         return (length < 2 ? hex(0..<8) : hex(0..<best) + "::" + hex((best + length)..<8)) + zone

@@ -65,3 +65,19 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    func go() async { await withCheckedContinuation { k in later { print("in"); k.resume() } } }
    await go()                                 // `not enough is said to know the type`, for `in`; with `k.resume()` alone it is understood
    ```
+
+9. A literal of tuples without names isn't taken for an optional list of tuples with them, when the initializer is called as `.init`:
+
+   ```swift
+   struct R { let h: [(name: String, value: String)]?; init(_ h: [(name: String, value: String)]?) { self.h = h } }
+   let r: R = .init([("a", "b")])             // "`Array<($1, $2)>` isn't `Optional<Array<(name: String, value: String)>>`"; `R([("a", "b")])` is understood
+   print(r.h?.count ?? -1)
+   ```
+
+10. What becomes an `any Error` isn't asked for the error within it (`_getEmbeddedNSError`, as Apple's has it), so that an error can't print both as its type does and as an `NSError`. Foundation's print as the second, which is what is caught:
+
+   ```swift
+   import Foundation
+   print(URLError(.timedOut))                 // `URLError(_nsError: Error Domain=NSURLErrorDomain Code=-1001 "(null)")` on a Mac; here without what is around it
+   do { throw URLError(.timedOut) } catch { print(error) }   // `Error Domain=NSURLErrorDomain Code=-1001 "(null)"`, as here
+   ```

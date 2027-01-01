@@ -103,8 +103,8 @@ fn Shake.new() Shake {
     }
 }
 
-// The suites in the order in which an iPhone offers them: of TLS 1.2, the longer keys first. A server
-// that leaves the choice to the client shows it.
+// The suites in the order in which an iPhone offers them: of TLS 1.2, the longer keys first. A
+// server that leaves the choice to the client shows it.
 fn phone_suites() List<Suite> {
     return List<Suite>.from([
         Suite.Aes128GcmSha256,
@@ -247,13 +247,20 @@ pub fn (e: mut Engine)->close() {
     }
 }
 
-// The word about `chain`: the handshake goes on, or ends.
-pub fn (e: mut Engine)->trust(good: bool, io: std::Io) {
+// The word about `chain`: the handshake goes on, or ends, because nobody knows who signed it or
+// because who was `asked` doesn't want it.
+pub fn (e: mut Engine)->trust(good: bool, asked: bool, io: std::Io) {
     if e.phase != Phase.Judging {
         return
     }
     if !good {
-        e->fail(Alert.UnknownCa)
+        let word: Alert
+        if asked {
+            word = Alert.CertificateUnknown
+        } else {
+            word = Alert.UnknownCa
+        }
+        e->fail(word)
         return
     }
     e.phase = Phase.Shaking
@@ -370,7 +377,10 @@ fn (e: mut Engine)->hear_alert(content: []u8) !Alert {
         return
     }
     let warns: bool = content[0] == WARNING && e.version != TLS13
-    if (content[1] == USER_CANCELED && content[0] == WARNING) || (warns && content[1] != Alert.CloseNotify.code()) {
+    if (
+        (content[1] == USER_CANCELED && content[0] == WARNING)
+        || (warns && content[1] != Alert.CloseNotify.code())
+    ) {
         try e->idle()
         return
     }

@@ -1,0 +1,70 @@
+-- a listener and who calls it
+setup Optional(0) [L1 invali 9223372036854775807
+listener ready true
+setup nil nil true
+client preparing
+client ready
+client put hello nil
+client put hello nil
+new setup true
+path satisfied false Optional(true) true ["lo0 loopback"] false false false false notAvailable
+server preparing
+server ready
+server got hello socket/true/0/0.0/1 whole false nil
+server got hel socket/true/0/0.0/1 whole false nil
+server got lo socket/true/0/0.0/1 whole false nil
+server put one nil
+viable true
+   nothing came
+   nothing came
+client got onetwo socket/true/0/0.0/1 whole false nil
+server put nil nil
+stream put two nil
+   nothing came
+Default Message/false/0/0.0/0 Final Message/true/0/0.0/0 Default Stream/true/0/0.0/0 x/true/5/0.7/0
+client put last nil
+client put more POSIXErrorCode(rawValue: 32): Broken pipe
+server got last socket/true/0/0.0/1 whole true nil
+server got nil nil whole false POSIXErrorCode(rawValue: 96): No message available on STREAM
+server got nil nil whole false POSIXErrorCode(rawValue: 96): No message available on STREAM
+   nothing came
+client failed(POSIXErrorCode(rawValue: 32): Broken pipe)
+client got nil Final Message/true/0/0.0/0 whole false POSIXErrorCode(rawValue: 57): Socket is not connected
+message -1 socket/true/0/0.0/1 true POSIXErrorCode(rawValue: 32): Broken pipe
+server put  POSIXErrorCode(rawValue: 57): Socket is not connected
+server put back POSIXErrorCode(rawValue: 57): Socket is not connected
+server cancelled
+failed(POSIXErrorCode(rawValue: 32): Broken pipe) cancelled
+client cancelled
+server put x POSIXErrorCode(rawValue: 89): Operation canceled
+server got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+cancelled
+client put x POSIXErrorCode(rawValue: 89): Operation canceled
+client got nil nil whole false POSIXErrorCode(rawValue: 89): Operation canceled
+-- one that waits when it is cancelled
+early send nil
+early receive nil Final Message/true/0/0.0/0 true nil
+listener cancelled true
+new setup true
+second preparing
+second ready
+second cancelled
+server preparing
+server ready
+server got early socket/true/0/0.0/1 whole false nil
+server got nil socket/true/0/0.0/1 whole true nil
+server cancelled
+cancelled true
+-- nobody there
+refused path satisfied
+refused preparing
+refused waiting(POSIXErrorCode(rawValue: 61): Connection refused)
+waiting(POSIXErrorCode(rawValue: 61): Connection refused)
+refused path satisfied
+refused preparing
+refused waiting(POSIXErrorCode(rawValue: 61): Connection refused)
+refused cancelled
+taken failed(POSIXErrorCode(rawValue: 48): Address already in use)
+taken cancelled
+setup
+exit 0
