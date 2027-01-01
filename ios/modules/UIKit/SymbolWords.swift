@@ -26,7 +26,7 @@ import Foundation
         if n.hasPrefix("/") { return Symbol(n).title }
         guard Symbol.isKnown(n) else { return n }
         if let w = lock.withLock({ known[n] }) { return w[keyPath: which] }
-        let low = sentence(n[...]), w = (low.capitalized.replacingOccurrences(of: "2X2", with: "2x2"), low)
+        let low = sentence(n[...]), w = (low.localizedCapitalized, low)
         lock.withLock { known[n] = w }
         return w[keyPath: which]
     }

@@ -98,8 +98,8 @@ extension PressBox {
     /// One with a round border is as large as the circle in its room.
     private var circle: CGRect? {
         guard let n = node, (n.env.told("buttonBorderShape") as ButtonBorderShape?)?.own == 3, n.env.told["buttonStyle"] != nil else { return nil }
-        let d = min(frame.width, frame.height)
-        return seen(CGRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d))
+        let r = whole(frame), d = min(r.width, r.height)
+        return seen(CGRect(x: r.midX - d / 2, y: r.midY - d / 2, width: d, height: d))
     }
     /// What is in a button: nothing, where that is one thing with a name that the button has as well.
     func pressing(_ inside: [NSObject]) -> AskedPart {
