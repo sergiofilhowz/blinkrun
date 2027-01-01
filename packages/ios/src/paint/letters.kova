@@ -28,6 +28,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
     let blend: gfx::Blend = try r->blend()
     let opacity: f32 = r->share()
     let paint: gfx::Paint = try e.paint_of(mut h, mut r, blend, opacity)
+    let start: usize = r.at
     let count: usize = r->count(4)
     var clusters = List<Cluster>.new()
     var length: usize = 0
@@ -47,6 +48,32 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         return ListError.Missing{ what: "font", id: id }
     }
     let look: ListFont = font
+    // A line that was painted before, elsewhere maybe
+    var words = List<u32>.new()
+    var hash: u64 = 0
+    var spot: ?Spot = null
+    if paint.smooth {
+        spot = spot_of(h.painter.matrix())
+    }
+    if spot != null {
+        let m: raster::Matrix = spot.matrix
+        words->reserve(8 + r.end - start)
+        words->append([
+            id,
+            f32.to_bits(size),
+            flags,
+            f32.to_bits(stroke.width),
+            f32.to_bits(m.a),
+            f32.to_bits(m.d),
+            f32.to_bits(m.e),
+            f32.to_bits(m.f),
+        ])
+        words->append(r.words[start..<r.end])
+        hash = hash_of(words)
+        if e.lines->press(mut h.painter, words, hash, spot, paint) {
+            return
+        }
+    }
     var set: gfx::FontSet = e.fonts->set_for(look, size, false)
     var grow: f32 = size / KEPT_SIZE
     let kind: FontKind = look.kind
@@ -57,6 +84,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
     // All letters of a run are one shape, so that where two of them meet nothing shines through.
     var whole = raster::Path.new()
     var at: usize = 0
+    var pictures: bool = false
     for c in clusters {
         let bytes: []u8 = text[at..<(at + c.bytes)]
         at += c.bytes
@@ -64,6 +92,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         let here: gfx::FontSet = try e.fonts->set_of(word, mut set, id, size, io)
         let letter: Letter = e.fonts->letter(here, word)
         if letter.pictures {
+            pictures = true
             e.fonts->lay_picture(mut h, here, word, size, c, paint)
             continue
         }
@@ -76,7 +105,19 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
     if whole.is_empty() {
         return
     }
-    if stroke.width > 0.0 {
+    if spot != null && !pictures {
+        var shape: raster::Path = own whole
+        if stroke.width > 0.0 {
+            shape = shape.stroked(stroke, gfx::mean_scale(spot.matrix))
+        }
+        let stamp: ?gfx::Stamp = gfx::Stamp.of(shape, spot.matrix, mut e.lines.filler)
+        if stamp != null {
+            h.painter->press(stamp, spot.x, spot.y, paint)
+            e.lines->keep(hash, Line{ words: own words, stamp: own stamp })
+            return
+        }
+        h.painter->fill_path(shape, raster::FillRule.NonZero, paint)
+    } else if stroke.width > 0.0 {
         h.painter->stroke_path(whole, stroke, paint)
     } else {
         h.painter->fill_path(whole, raster::FillRule.NonZero, paint)

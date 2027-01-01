@@ -169,7 +169,7 @@ test "a film shows each picture as it is" {
             }
         }
         var bytes = List<u8>.new()
-        if film->turn(now, mut bytes) {
+        if film->turn(now, 0, 1000, mut bytes) {
             shown = read_film(shown, bytes)
         } else {
             testing::expect(bytes.len() == 0)
@@ -186,12 +186,12 @@ test "what scrolls is told in a few bytes" {
     }
     var film: Film = Film.new()
     var bytes = List<u8>.new()
-    testing::expect(film->turn(now, mut bytes))
+    testing::expect(film->turn(now, 0, 1000, mut bytes))
     bytes->clear()
-    testing::expect(!film->turn(now, mut bytes))
+    testing::expect(!film->turn(now, 0, 1000, mut bytes))
     for i in 0..<(now.pixels.len() - 1000) {
         now.pixels[i] = now.pixels[i + 1000]
     }
-    testing::expect(film->turn(now, mut bytes))
+    testing::expect(film->turn(now, 0, 1000, mut bytes))
     testing::expect(bytes.len() < 20)
 }

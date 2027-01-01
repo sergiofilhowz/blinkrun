@@ -377,7 +377,8 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
             p.* = 0
         }
     }
-    // Beyond this an edge isn't seen.
+    // Beyond this an edge isn't seen, by far: how its px are found near a corner that the side of
+    // the screen cuts off depends on those around.
     let far: usize = usize(math::ceil(math::max(g.reach, GLOW * 6.0) * scale)) + 4
     for band in 0..<((height + BAND - 1) / BAND) {
         let first: usize = band * BAND
@@ -388,21 +389,37 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
         cut->transform(m)
         cut->fill_path(path, raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))
         let mask: gfx::Surface = cut->end()
-        let edge = Edge.of(mask)
-        for y in first..<last {
-            let row: usize = y * width
-            for x in 0..<width {
-                let cover: u32 = mask.pixels[(y - from) * width + x] >> 24
-                out.pixels[row + x] = g.seen(
-                    body,
-                    edge.side(x, y - from, cover > 0),
-                    x,
-                    y,
-                    cover,
-                    out.pixels[row + x],
-                    alone,
-                    scale,
-                )
+        // Most of the middle has no edge near.
+        let plain: [2]usize = plain_columns(mask)
+        for x in (plain[0] + far)..<(math::max(plain[1], plain[0] + 2 * far) - far) {
+            for y in first..<last {
+                out.pixels[y * width + x] = body.pixels[y * width + x]
+            }
+        }
+        var sides = List<[2]usize>.from([[0, width]])
+        if plain[1] > plain[0] + 2 * far {
+            sides = List<[2]usize>.from([[0, plain[0] + far], [plain[1] - far, width]])
+        }
+        for side in sides {
+            // With what is far enough in for no edge beyond to count
+            let left_end: usize = math::max(side[0], far) - far
+            let right_end: usize = math::min(side[1] + far, width)
+            let edge = Edge.of(columns_of(mask, left_end, right_end))
+            for y in first..<last {
+                let row: usize = y * width
+                for x in side[0]..<side[1] {
+                    let cover: u32 = mask.pixels[(y - from) * width + x] >> 24
+                    out.pixels[row + x] = g.seen(
+                        body,
+                        edge.side(x - left_end, y - from, cover > 0),
+                        x,
+                        y,
+                        cover,
+                        out.pixels[row + x],
+                        alone,
+                        scale,
+                    )
+                }
             }
         }
     }
@@ -425,6 +442,46 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
     h.painter->restore()
 }
 
+fn columns_of(s: gfx::Surface, from: usize, end: usize) gfx::Surface {
+    let width: usize = usize(s.width)
+    if from == 0 && end == width {
+        return s.clone()
+    }
+    var pixels = List<u32>.new()
+    pixels->reserve((end - from) * usize(s.height))
+    for y in 0..<usize(s.height) {
+        pixels->append(s.pixels[(y * width + from)..<(y * width + end)])
+    }
+    return gfx::Surface{ width: u32(end - from), height: s.height, pixels: own pixels }
+}
+
+// The columns around the middle that are covered in all rows
+fn plain_columns(mask: gfx::Surface) [2]usize {
+    let width: usize = usize(mask.width)
+    var low: usize = 0
+    var high: usize = width
+    for y in 0..<usize(mask.height) {
+        let row: []u32 = mask.pixels[(y * width)..<((y + 1) * width)]
+        if (row[width / 2] >> 24) != 255 {
+            return [width / 2, width / 2]
+        }
+        for x in low..<(width / 2) {
+            let k: usize = width / 2 - 1 - (x - low)
+            if (row[k] >> 24) != 255 {
+                low = k + 1
+                break
+            }
+        }
+        for x in (width / 2)..<high {
+            if (row[x] >> 24) != 255 {
+                high = x
+                break
+            }
+        }
+    }
+    return [low, high]
+}
+
 // The plain middle: both blurs together, in the glass's own tone.
 fn (h: Hand).body(
     ground: gfx::Surface,
@@ -434,13 +491,23 @@ fn (h: Hand).body(
     g: Glass,
 ) gfx::Surface {
     var wide = gfx::Surface.new(0, 0)
-    var narrow = gfx::Surface.new(0, 0)
     if g.open {
         wide = h.spread(area, g.wide * scale)
-        narrow = h.spread(area, g.narrow * scale)
     } else {
         wide = ground.clone()
         wide->blur_mirrored(inside, g.wide * scale)
+    }
+    if g.share == 0.0 {
+        var tones = Tones.new()
+        for i in 0..<wide.pixels.len() {
+            wide.pixels[i] = tones->of(wide.pixels[i], g)
+        }
+        return wide
+    }
+    var narrow = gfx::Surface.new(0, 0)
+    if g.open {
+        narrow = h.spread(area, g.narrow * scale)
+    } else {
         narrow = ground.clone()
         narrow->blur_mirrored(inside, g.narrow * scale)
     }
@@ -448,6 +515,48 @@ fn (h: Hand).body(
         narrow.pixels[i] = g.toned(narrow.pixels[i], wide.pixels[i])
     }
     return narrow
+}
+
+// The tones of px that were seen not long ago, as there are few colours next to each other.
+struct Tones {
+    from: List<u32>,
+    to: List<u32>,
+}
+
+const TONE_BITS: u32 = 10
+
+fn Tones.new() Tones {
+    let count: usize = 1 << usize(TONE_BITS)
+    // No px of a ground is clear white.
+    return Tones{ from: List<u32>.filled(count, 0xFFFFFF), to: List<u32>.filled(count, 0) }
+}
+
+fn (t: mut Tones)->of(p: u32, g: Glass) u32 {
+    let at: usize = usize((p *% 2654435769) >> (32 - TONE_BITS))
+    if t.from[at] != p {
+        t.from[at] = p
+        t.to[at] = g.toned(p, p)
+    }
+    return t.to[at]
+}
+
+// By how many rows its px may lie from those that say what colour they get
+fn (g: Glass).reach_of(scale: f32) f32 {
+    let edges: f32 = math::max(g.reach, GLOW * 6.0) * scale + 8.0
+    let soft: f32 = math::max(g.wide, g.narrow) * scale * 3.0
+    return math::max(edges, soft) + math::abs(g.bend) * scale + 4.0
+}
+
+// Further in than this the glass is as in its middle.
+fn (g: Glass).edge() f32 {
+    var far: f32 = LINE + 0.1
+    if g.bend != 0.0 {
+        far = math::max(far, g.reach)
+    }
+    if g.glow != 0.0 {
+        far = math::max(far, GLOW * 6.0)
+    }
+    return far
 }
 
 // A px of the glass or beside it, over what is `under` it.
@@ -472,7 +581,7 @@ fn (g: Glass).seen(
     if cover == 0 && d < -HAIR - 0.2 {
         return ground
     }
-    if d > g.reach && d > GLOW * 6.0 {
+    if d > g.edge() {
         return body.pixels[i]
     }
     let nx: f32 = side.x

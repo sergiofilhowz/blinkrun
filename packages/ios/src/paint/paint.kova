@@ -21,7 +21,10 @@ const HARD: u32 = 256
 // Paints lists. Fonts and pictures that one of them brought stay for those after it.
 pub struct Easel {
     fonts: Fonts,
+    lines: Lines,
     pictures: Map<u32, gfx::Surface>,
+    // What `paint_next` painted last
+    last: ?Plan,
 }
 
 struct Hand {
@@ -34,7 +37,12 @@ struct Hand {
 
 // `folders` have the fonts of the machine, for the letters that ours lack.
 pub fn Easel.open(folders: []String, io: std::Io) Easel!std::IoError {
-    return Easel{ fonts: try Fonts.open(folders, io), pictures: Map<u32, gfx::Surface>.new() }
+    return Easel{
+        fonts: try Fonts.open(folders, io),
+        lines: Lines.new(),
+        pictures: Map<u32, gfx::Surface>.new(),
+        last: null,
+    }
 }
 
 pub fn (e: mut Easel)->paint(list: []u8, io: std::Io) gfx::Surface!ListError {
@@ -293,7 +301,7 @@ fn (h: mut Hand)->backdrop(r: mut Reader) !ListError {
     h->clip(shape, rule)
     h.painter->begin_layer(
         bounds,
-        gfx::LayerOptions{ filters: own filters, see_below: true, mirror: bounds, .. },
+        gfx::LayerOptions{ filters: own filters, see_below: true, mirror: bounds, rough: true, .. },
     )
     h.painter->restore()
     h.painter->restore()

@@ -1,3 +1,4 @@
+import gfx
 import ios::live
 import ios::plist
 import ios::project
@@ -101,7 +102,7 @@ fn zone_here(io: std::Io) String {
 fn (built: own Built).open(
     home: String,
     around: []String,
-    shown: own ?std::Sender<live::Shown>,
+    shown: own ?Page,
     io: std::Io,
 ) u8!Failure {
     // A screen that somebody looks at has this machine's hour; a picture is the same anywhere.
@@ -136,7 +137,7 @@ fn (built: own Built).open(
     r.arguments->push(own executable)
     r.environment = own given
     var screen: Screen = Screen.new()
-    screen.shown = own shown
+    screen.page = own shown
     let code: u8!std::IoError = r->run_in(mut screen, io)
     if code.error != null {
         return Failure{ message: "${code.error}" }
@@ -232,7 +233,7 @@ fn greeting_of(plan: project::Plan, dark: bool) String {
 fn (built: own Built).open_beside(
     home: String,
     around: []String,
-    shown: own std::Sender<live::Shown>,
+    shown: own Page,
     done: std::Stop,
     io: std::Io,
 ) u8!Failure {
@@ -281,14 +282,16 @@ pub fn (o: Order).run_live(io: std::Io) u8!Failure {
     }
     try say("${plan.product} is open at http://${host}:${door.port()}\n", io)
     let shown = std::Channel<live::Shown>.new(4)
+    let spares = std::Channel<gfx::Surface>.new(4)
+    let page = Page{ shown: own shown.sender, spares: own spares.receiver, owed: false }
     let done = std::Stop.new()
     let cpu: std::Cpu = io.cpu()
     let code: u8!Failure
     // The app has a thread for itself: it never waits for the page's loop, nor that one for it.
     // This thread is no good for it, as some of the page's tasks would be here too.
     taskgroup (cpu) {
-        code = spawn (own built).open_beside(home, around, own shown.sender, done, io)
-        opened.live.serve(own door, own shown.receiver, done, io)
+        code = spawn (own built).open_beside(home, around, own page, done, io)
+        opened.live.serve(own door, own shown.receiver, own spares.sender, done, io)
     }
     if code.error != null {
         return code.error

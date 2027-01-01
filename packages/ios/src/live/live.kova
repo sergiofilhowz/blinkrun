@@ -1,10 +1,13 @@
 import c
 import gfx
+import ios::paint
 import net::headers
 import net::http1
 import net::serve
 import net::ws
 import std
+import std::math
+import std::mem
 import std::net
 import std::ptr
 
@@ -17,8 +20,11 @@ import std::ptr
 
 // What an app has for those who look
 pub enum Shown {
+    // What changed of the screen, which is as large as said
     Picture {
-        picture: gfx::Surface,
+        width: u32,
+        height: u32,
+        parts: List<paint::Part>,
     },
     // Something in words, as JSON
     Word {
@@ -40,8 +46,10 @@ struct Viewer {
     under_way: u32,
     // Whether it has use for the next one as soon as there is one
     waits: bool,
-    // The number of the last one it got
+    // The number of the last one it got, and the rows that changed after it
     seen: u64,
+    from: usize,
+    to: usize,
     bell: std::Sender<Bell>,
 }
 
@@ -103,6 +111,8 @@ fn page() List<u8> {
 pub fn (l: Live).serve(
     listener: own net::Listener,
     shown: own std::Receiver<Shown>,
+    // Where pictures go that were the whole screen, for the next one to be painted on
+    spares: own std::Sender<gfx::Surface>,
     done: std::Stop,
     io: std::Io,
 ) {
@@ -110,7 +120,7 @@ pub fn (l: Live).serve(
     let io_open: std::Io = io.until(done)
     let cpu: std::Cpu = io_open.cpu()
     taskgroup (io_open) {
-        spawn l.pass_on(own shown, cpu)
+        spawn l.pass_on(own shown, own spares, cpu)
         for !io_open.cancelled() {
             let conn: net::Connection!std::IoError = door->accept(io_open)
             if conn.error == null {
@@ -120,20 +130,46 @@ pub fn (l: Live).serve(
     }
 }
 
-fn (l: Live).pass_on(shown: own std::Receiver<Shown>, cpu: std::Cpu) {
+fn (l: Live).pass_on(
+    shown: own std::Receiver<Shown>,
+    spares: own std::Sender<gfx::Surface>,
+    cpu: std::Cpu,
+) {
     for let one = shown.receive(cpu) {
         match one {
             Shown.Picture => {
+                var spare: ?gfx::Surface = null
                 lock mut l.now {
-                    l.now.picture = own one.picture
+                    let fresh: bool = (
+                        l.now.picture.width != one.width || l.now.picture.height != one.height
+                    )
+                    var from: usize = usize(one.height)
+                    var to: usize = 0
+                    var parts: List<paint::Part> = own one.parts
+                    for let part = parts->pop() {
+                        from = math::min(from, usize(part.top))
+                        to = math::max(to, usize(part.top + part.height))
+                        if part.picture.height == one.height && part.height == one.height {
+                            spare = mem::replace(mut l.now.picture, own part.picture)
+                        } else if !fresh {
+                            let at: usize = usize(part.top) * usize(one.width)
+                            let px: []u32 = part.pixels()
+                            l.now.picture.pixels[at..<(at + px.len())] = px
+                        }
+                    }
                     l.now.number += 1
                     for v in mut l.now.viewers {
+                        if from < to {
+                            v.from = math::min(v.from, from)
+                            v.to = math::max(v.to, to)
+                        }
                         if v.waits {
                             v.waits = false
                             if v.bell.send(Bell.Picture, cpu).error != null {}
                         }
                     }
                 }
+                if spare != null && spares.send(own spare, cpu).error != null {}
             }
             Shown.Word => {
                 var bytes = List<u8>.new()
@@ -222,7 +258,15 @@ fn (l: Live).watch(head: http1::RequestHead, c: own serve::Conn, io: std::Io) !s
         id = l.now.ids
         l.now.ids += 1
         l.now.viewers->push(
-            Viewer{ id: id, under_way: 0, waits: false, seen: 0, bell: bells.sender.clone() },
+            Viewer{
+                id: id,
+                under_way: 0,
+                waits: false,
+                seen: 0,
+                from: 0,
+                to: usize(l.now.picture.height),
+                bell: bells.sender.clone(),
+            },
         )
     }
     let gone = std::Stop.new()
@@ -277,10 +321,12 @@ fn (l: Live).send(
                 bytes->clear()
                 var is_new: bool = false
                 lock mut l.now {
-                    is_new = film->turn(l.now.picture, mut bytes)
                     for v in mut l.now.viewers {
                         if v.id == id {
+                            is_new = film->turn(l.now.picture, v.from, v.to, mut bytes)
                             v.seen = l.now.number
+                            v.from = usize(l.now.picture.height)
+                            v.to = 0
                             if is_new {
                                 v.under_way += 1
                             }

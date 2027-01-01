@@ -258,9 +258,6 @@ fn blur_columns(data: []u8, width: usize, height: usize, sigma: f32) List<u8> {
     return columns_by_kernel(data, width, height, bessel_kernel(sigma))
 }
 
-// How many lines of px are blurred at once.
-const STRIP: usize = 64
-
 // Blurs px where they are, the rows first, as Skia does for pictures. A few lines at a time, for
 // which the sums of the boxes stay small, whatever the size. What lies outside of `box` is taken
 // for a mirror image of what is inside; without one it is clear.
@@ -282,10 +279,12 @@ fn (s: mut Surface)->blur(sigma_x: f32, sigma_y: f32, box: ?raster::Region) {
         rows = line_places(down, height, box.top, box.bottom)
     }
     if across > 0 {
-        s->blur_lines(columns, width, 1, height, width, sigma_x)
+        var boxes = Boxes.new(sigma_x)
+        boxes->blur_lines(mut s.pixels, columns, width, 1, height, width)
     }
     if down > 0 {
-        s->blur_lines(rows, height, width, width, 1, sigma_y)
+        var boxes = Boxes.new(sigma_y)
+        boxes->blur_lines(mut s.pixels, rows, height, width, width, 1)
     }
 }
 
@@ -298,43 +297,175 @@ fn line_places(more: usize, long: usize, low: i32, high: i32) List<usize> {
     return out
 }
 
+// How many lines of px are blurred at once.
+const STRIP: usize = 32
+
+// The low half of a pair of sums.
+const LOW: u64 = 0xFFFFFFFF
+
+// Three box blurs of px, for one strip of lines after another. A px is two numbers, one with red
+// and blue and one with green and alpha, 32 bits each: no sum gets larger.
+struct Boxes {
+    sigma: f32,
+    half: u64,
+    share: u64,
+    // The px that go through the boxes, the sums of the three, and what will leave them.
+    line: List<u64>,
+    sums: [3]List<u64>,
+    rings: [3]List<u64>,
+}
+
+fn Boxes.new(sigma: f32) Boxes {
+    let held: f32 = math::min(sigma, LARGEST_SIGMA)
+    let window: usize = box_window(held)
+    var cube: u64 = u64(window) * u64(window) * u64(window)
+    var last: usize = window - 1
+    if window % 2 == 0 {
+        cube += u64(window) * u64(window)
+        last = window
+    }
+    let width: usize = STRIP * 2
+    return Boxes{
+        sigma: held,
+        half: (cube + 1) / 2,
+        // Skia divides by multiplying with this and leaving out 32 bits.
+        share: u64(math::round(4294967296.0 / f64(cube))),
+        line: List<u64>.filled(width, 0),
+        sums: [List<u64>.filled(width, 0), List<u64>.filled(width, 0), List<u64>.filled(width, 0)],
+        rings: [
+            List<u64>.filled(width * (window - 1), 0),
+            List<u64>.filled(width * (window - 1), 0),
+            List<u64>.filled(width * last, 0),
+        ],
+    }
+}
+
+fn clear_all(xs: mut []u64) {
+    for x in mut xs {
+        x.* = 0
+    }
+}
+
 // Blurs along `count` lines of `long` px, whose px are `step` apart and which lie `beside` each
 // other. `from` says which px to read.
-fn (s: mut Surface)->blur_lines(
+fn (b: mut Boxes)->blur_lines(
+    px: mut []u32,
     from: []usize,
     long: usize,
     step: usize,
     count: usize,
     beside: usize,
-    sigma: f32,
 ) {
-    let first: usize = (from.len() - long) / 2 + box_reach(sigma)
+    let first: usize = (from.len() - long) / 2 + box_reach(b.sigma)
+    // Px that were written by the time they are read, which are put aside before.
+    var late: usize = from.len()
+    for y, place in from {
+        if place + first < y {
+            late = y
+            break
+        }
+    }
+    var aside = List<u32>.new()
     var line: usize = 0
     for line < count {
         let wide: usize = math::min(STRIP, count - line)
-        var data = List<u8>.new()
-        data->reserve(from.len() * wide * 4)
-        for place in from {
+        for i in 0..<3 {
+            clear_all(mut b.sums[i])
+            clear_all(mut b.rings[i])
+        }
+        aside->clear()
+        for place in from[late..] {
             for k in 0..<wide {
-                data->append(u32.to_little_endian(s.pixels[place * step + (line + k) * beside]))
+                aside->push(px[place * step + (line + k) * beside])
             }
         }
-        let soft: List<u8> = columns_by_boxes(
-            data,
-            wide * 4,
-            from.len(),
-            math::min(sigma, LARGEST_SIGMA),
-        )
-        for i in 0..<long {
-            var at: usize = (first + i) * wide * 4
-            for k in 0..<wide {
-                s.pixels[i * step + (line + k) * beside] = u32.from_little_endian(
-                    soft[at..<(at + 4)],
-                )
-                at += 4
+        var at: usize = 0
+        var at_last: usize = 0
+        let width: usize = STRIP * 2
+        // Clear rows come after the last, for what is still in the boxes.
+        for y in 0..<(first + long) {
+            if y >= from.len() {
+                clear_all(mut b.line)
+            } else if y >= late {
+                let row: usize = (y - late) * wide
+                unpack(mut b.line, aside, row, 1, wide)
+            } else {
+                unpack(mut b.line, px, from[y] * step + line * beside, beside, wide)
+            }
+            cascade_pairs(
+                mut b.line,
+                mut b.sums[0],
+                mut b.rings[0][(at * width)..<((at + 1) * width)],
+            )
+            cascade_pairs(
+                mut b.line,
+                mut b.sums[1],
+                mut b.rings[1][(at * width)..<((at + 1) * width)],
+            )
+            cascade_pairs(
+                mut b.line,
+                mut b.sums[2],
+                mut b.rings[2][(at_last * width)..<((at_last + 1) * width)],
+            )
+            at += 1
+            if at * width == b.rings[0].len() {
+                at = 0
+            }
+            at_last += 1
+            if at_last * width == b.rings[2].len() {
+                at_last = 0
+            }
+            if y >= first {
+                let to: usize = (y - first) * step + line * beside
+                pack_shares(mut px, to, beside, wide, b.line, b.half, b.share)
             }
         }
         line += wide
+    }
+}
+
+fn unpack(line: mut []u64, px: []u32, start: usize, beside: usize, wide: usize) {
+    var from: usize = start
+    for k in 0..<wide {
+        let p: u64 = u64(px[from])
+        line[2 * k] = (p | (p << 16)) & 0x000000FF000000FF
+        line[2 * k + 1] = ((p >> 8) | (p << 8)) & 0x000000FF000000FF
+        from += beside
+    }
+}
+
+// What the last box has, divided by what all three add up.
+fn pack_shares(
+    px: mut []u32,
+    start: usize,
+    beside: usize,
+    wide: usize,
+    line: []u64,
+    half: u64,
+    share: u64,
+) {
+    var to: usize = start
+    for k in 0..<wide {
+        let even: u64 = line[2 * k]
+        let odd: u64 = line[2 * k + 1]
+        let red: u64 = (((even & LOW) +% half) *% share) >> 32
+        let blue: u64 = (((even >> 32) +% half) *% share) >> 32
+        let green: u64 = (((odd & LOW) +% half) *% share) >> 32
+        let alpha: u64 = (((odd >> 32) +% half) *% share) >> 32
+        px[to] = u32(red | (green << 8) | (blue << 16) | (alpha << 24))
+        to += beside
+    }
+}
+
+// One box: `line` becomes the sums with it, and then replaces the oldest in the ring.
+fn cascade_pairs(line: mut []u64, sums: mut []u64, ring: mut []u64) {
+    for i in 0..<(STRIP / 2) {
+        let here: usize = 4 * i
+        let new: u64x4 = u64x4.load(line[here..<(here + 4)])
+        let sum: u64x4 = u64x4.load(sums[here..<(here + 4)]) +% new
+        sum.store(mut line[here..<(here + 4)])
+        (sum -% u64x4.load(ring[here..<(here + 4)])).store(mut sums[here..<(here + 4)])
+        new.store(mut ring[here..<(here + 4)])
     }
 }
 

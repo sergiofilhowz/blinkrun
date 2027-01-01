@@ -1,5 +1,6 @@
 import c
 import gfx
+import ios::paint
 import net::headers
 import net::http1
 import net::ws
@@ -93,7 +94,9 @@ fn play_app(
         for i in 0..<picture.pixels.len() {
             picture.pixels[i] = BLACK | (u32(i / 30) * u32(turn))
         }
-        try shown.send(Shown.Picture{ picture: own picture }, cpu)
+        let part = paint::Part{ top: 0, height: 20, above: 0, picture: own picture }
+        let parts = List<paint::Part>.from([own part])
+        try shown.send(Shown.Picture{ width: 30, height: 20, parts: own parts }, cpu)
     }
     try shown.send(Shown.Word{ text: "{\"open\":\"x\"}" }, cpu)
     // What a finger does is heard as it is said.
@@ -128,10 +131,11 @@ test "a screen and who looks at it" (io: std::Io) {
     let door: net::Listener = try net::Listener.open("127.0.0.1:0", io)
     let port: u16 = door.port()
     let shown = std::Channel<Shown>.new(4)
+    let spares = std::Channel<gfx::Surface>.new(4)
     let done = std::Stop.new()
     let cpu: std::Cpu = io.cpu()
     taskgroup (io) {
-        spawn opened.live.serve(own door, own shown.receiver, done, io)
+        spawn opened.live.serve(own door, own shown.receiver, own spares.sender, done, io)
         taskgroup (cpu) {
             try spawn play_app(opened.ears, own shown.sender, done, cpu)
             try check_eye(port, io)

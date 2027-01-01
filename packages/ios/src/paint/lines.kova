@@ -1,0 +1,97 @@
+import gfx
+import gfx::raster
+import std::math
+import std::mem
+
+// Lines of text as they were painted last: what scrolls by shows the same ones again and again,
+// some px higher or lower.
+struct Lines {
+    // Those that were asked for lately, and those of the time before, which go next
+    now: Map<u64, Line>,
+    before: Map<u64, Line>,
+    bytes: usize,
+    filler: raster::Filler,
+}
+
+struct Line {
+    // What it was made of
+    words: List<u32>,
+    stamp: gfx::Stamp,
+}
+
+// So many bytes, and then as many again until the first ones go
+const KEPT_LINES: usize = 1 << 20
+
+fn Lines.new() Lines {
+    return Lines{
+        now: Map<u64, Line>.new(),
+        before: Map<u64, Line>.new(),
+        bytes: 0,
+        filler: raster::Filler.new(),
+    }
+}
+
+fn hash_of(words: []u32) u64 {
+    var sum: u64 = 0xCBF29CE484222325
+    for w in words {
+        sum = (sum ^ u64(w)) *% 0x9E3779B97F4A7C15
+        sum = sum ^ (sum >> 29)
+    }
+    return sum
+}
+
+// Where a line lies for its stamp: the whole px, and what is left of them, in steps so small that
+// nobody sees one.
+struct Spot {
+    x: i32,
+    y: i32,
+    matrix: raster::Matrix,
+}
+
+const STEPS: f32 = 64.0
+
+// Null for what is turned, or too far away.
+fn spot_of(m: raster::Matrix) ?Spot {
+    if m.b != 0.0 || m.c != 0.0 || math::abs(m.e) > 1.0e6 || math::abs(m.f) > 1.0e6 {
+        return null
+    }
+    let e: f32 = math::round(m.e * STEPS) / STEPS
+    let f: f32 = math::round(m.f * STEPS) / STEPS
+    let x: f32 = math::floor(e)
+    let y: f32 = math::floor(f)
+    return Spot{
+        x: i32(x),
+        y: i32(y),
+        matrix: raster::Matrix{ a: m.a, b: 0.0, c: 0.0, d: m.d, e: e - x, f: f - y },
+    }
+}
+
+fn (l: mut Lines)->press(
+    painter: mut gfx::Painter,
+    words: []u32,
+    hash: u64,
+    spot: Spot,
+    paint: gfx::Paint,
+) bool {
+    let known: ?Line = l.now.get(hash)
+    if known != null && known.words == words {
+        painter->press(known.stamp, spot.x, spot.y, paint)
+        return true
+    }
+    let old: ?Line = l.before->remove(hash)
+    if old != null && old.words == words {
+        painter->press(old.stamp, spot.x, spot.y, paint)
+        l->keep(hash, own old)
+        return true
+    }
+    return false
+}
+
+fn (l: mut Lines)->keep(hash: u64, line: own Line) {
+    l.bytes += line.stamp.size() + line.words.len() * 4
+    l.now->put(hash, own line)
+    if l.bytes > KEPT_LINES {
+        l.before = mem::replace(mut l.now, Map<u64, Line>.new())
+        l.bytes = 0
+    }
+}

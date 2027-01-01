@@ -51,6 +51,9 @@ pub struct LayerOptions {
     // The filters see the px inside of this box mirrored at its edges instead of what lies outside,
     // as those of CSS's `backdrop-filter` do. In the units of the current matrix.
     pub mirror: ?raster::Rect = null,
+    // A wide blur may be made from fewer px, in less than half the time. Nobody sees it, but the px
+    // aren't Skia's any more.
+    pub rough: bool = false,
 }
 
 struct Layer {
@@ -511,13 +514,19 @@ fn (p: mut Painter)->end_layer() {
             },
         )
     }
-    var pending: Pending = top->filter_all(
-        layer.options.filters,
-        p.state.matrix,
-        area.left,
-        area.top,
-        p.tiles.parts(p.state.region, p.state.region, p.corner),
-    )
+    var pending = Pending.none()
+    let times: u32 = p.halvings(layer.options)
+    if times > 1 && top.pixels.len() > 0 {
+        top = top.filtered_small(layer.options.filters, mean_scale(p.state.matrix), times)
+    } else {
+        pending = top->filter_all(
+            layer.options.filters,
+            p.state.matrix,
+            area.left,
+            area.top,
+            p.tiles.parts(p.state.region, p.state.region, p.corner),
+        )
+    }
     let rounded: bool = pending.steps.len() == 0 && pending.soft.len() > 0
     if rounded || layer.options.blend != Blend.SourceOver {
         top->run(mut pending, area.left, area.top)
@@ -577,11 +586,15 @@ fn (p: mut Painter)->lay_part(
     let count: usize = usize(region.right - region.left)
     let from_width: usize = usize(area.right - area.left)
     let fade: u32 = unit_byte(opacity)
+    var made: ?Remade = null
+    if pending.steps.len() > 0 {
+        made = Remade.by(pending.steps)
+    }
     for y in region.top..<region.bottom {
         let from: usize = usize(y - area.top) * from_width + usize(region.left - area.left)
         let to: usize = p.place(region.left, y)
         let inks: []u32 = top.pixels[from..<(from + count)]
-        if pending.steps.len() > 0 {
+        if made != null {
             let shade: mut []u8 = mut p.shade[0..<count]
             if p.state.mask == 0 {
                 fill_bytes(mut shade, 255)
@@ -594,7 +607,14 @@ fn (p: mut Painter)->lay_part(
                     shade[x] = u8(fade_pixel(u32(shade[x]), e.byte()))
                 }
             }
-            lay_through(mut p.target.pixels[to..<(to + count)], inks, shade, pending.steps, opacity)
+            lay_through(
+                mut p.target.pixels[to..<(to + count)],
+                inks,
+                shade,
+                mut made,
+                pending.steps,
+                opacity,
+            )
             continue
         }
         if !whole {

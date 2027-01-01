@@ -406,16 +406,43 @@ fn (s: mut Surface)->recolored(all: []Recolor) {
     if all.len() == 0 {
         return
     }
-    var last_in: u32 = 0
-    var last_out: u32 = recolored_pixel(0, all).packed_up()
+    var made = Remade.by(all)
     for p in mut s.pixels {
-        // Neighbours are often equal.
-        if p != last_in {
-            last_in = p
-            last_out = recolored_pixel(last_in, all).packed_up()
-        }
-        p.* = last_out
+        let at: usize = made->place(p, all)
+        p.* = made.bytes[at]
     }
+}
+
+// Px that were recoloured not long ago: a picture has few colours next to its px, a blurred one
+// too.
+struct Remade {
+    from: List<u32>,
+    to: List<RealPixel>,
+    bytes: List<u32>,
+}
+
+const REMADE_BITS: u32 = 10
+
+fn Remade.by(all: []Recolor) Remade {
+    let count: usize = 1 << usize(REMADE_BITS)
+    let none: RealPixel = recolored_pixel(0, all)
+    return Remade{
+        from: List<u32>.filled(count, 0),
+        to: List<RealPixel>.filled(count, none),
+        bytes: List<u32>.filled(count, none.packed_up()),
+    }
+}
+
+// Where `p` is once it is recoloured.
+fn (m: mut Remade)->place(p: u32, all: []Recolor) usize {
+    let at: usize = usize((p *% 2654435769) >> (32 - REMADE_BITS))
+    if m.from[at] != p {
+        let to: RealPixel = recolored_pixel(p, all)
+        m.from[at] = p
+        m.to[at] = to
+        m.bytes[at] = to.packed_up()
+    }
+    return at
 }
 
 // A px in real numbers, premultiplied.
@@ -530,23 +557,32 @@ fn recolored_pixel(p: u32, all: []Recolor) RealPixel {
 
 // Joins layer px that still have to be recoloured with what lies below, all in one step without
 // rounding between as Skia does it.
-fn lay_through(target: mut []u32, inks: []u32, coverage: []u8, steps: []Recolor, opacity: f32) {
-    var last_in: u32 = 0
-    var last: RealPixel = recolored_pixel(0, steps)
+fn lay_through(
+    target: mut []u32,
+    inks: []u32,
+    coverage: []u8,
+    made: mut Remade,
+    steps: []Recolor,
+    opacity: f32,
+) {
     for i in 0..<target.len() {
-        if inks[i] != last_in {
-            last_in = inks[i]
-            last = recolored_pixel(last_in, steps)
-        }
-        let below: u32 = target[i]
-        let keep: f32 = (1.0 - last.a * opacity) / 255.0
-        let new: u32 = RealPixel{
-            r: last.r * opacity + f32(below & 0xFF) * keep,
-            g: last.g * opacity + f32((below >> 8) & 0xFF) * keep,
-            b: last.b * opacity + f32((below >> 16) & 0xFF) * keep,
-            a: last.a * opacity + f32(below >> 24) * keep,
-        }.packed_up()
+        let at: usize = made->place(inks[i], steps)
         let c: u32 = u32(coverage[i])
+        let below: u32 = target[i]
+        let top: RealPixel = made.to[at]
+        let rest: f32 = 1.0 - top.a * opacity
+        let new: u32
+        if rest == 0.0 && opacity == 1.0 {
+            new = made.bytes[at]
+        } else {
+            let keep: f32 = rest / 255.0
+            new = RealPixel{
+                r: top.r * opacity + f32(below & 0xFF) * keep,
+                g: top.g * opacity + f32((below >> 8) & 0xFF) * keep,
+                b: top.b * opacity + f32((below >> 16) & 0xFF) * keep,
+                a: top.a * opacity + f32(below >> 24) * keep,
+            }.packed_up()
+        }
         if c == 255 {
             target[i] = new
         } else {

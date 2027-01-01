@@ -1,0 +1,131 @@
+import gfx
+import std
+import std::math
+import std::testing
+
+// A screen with a list of boxes, a bar that blurs what is below it, a pane of glass and what lies
+// on that.
+struct Look {
+    // How far the boxes are moved
+    shift: f32,
+    // How wide some box is, 0 for none: in the list, under the pane and on it
+    box: f32,
+    below: f32,
+    upon: f32,
+    // Whether there is one more box before all the others
+    more: bool,
+    fade: f32,
+}
+
+fn Look.plain() Look {
+    return Look{ shift: 0.0, box: 20.0, below: 10.0, upon: 10.0, more: false, fade: 1.0 }
+}
+
+fn (m: mut Maker)->box(x: f32, y: f32, width: f32, height: f32, blue: f32) {
+    m->begin(8)
+    m->words([0, 0, n(1.0), 0, n(1.0), n(0.2), n(blue), n(1.0)])
+    m->words([1, n(x), n(y), n(width), n(height), n(4.0), n(4.0), n(4.0), n(4.0), 0])
+    m->end()
+}
+
+fn (l: Look).list() List<u8> {
+    var m = Maker.new(200, 800, 2.0)
+    m->begin(8)
+    m->words([0, 0, n(1.0), 0, n(1.0), n(1.0), n(1.0), n(1.0)])
+    m->words([0, n(0.0), n(0.0), n(100.0), n(400.0)])
+    m->end()
+    if l.more {
+        m->box(0.0, 210.0, 9.0, 9.0, 0.5)
+    }
+    m->op(1, [])
+    m->op(3, [n(1.0), 0, 0, n(1.0), 0, n(l.shift)])
+    for i in 0..<9 {
+        m->box(10.0, f32(i) * 20.0, 30.0, 12.0, f32(i) / 9.0)
+    }
+    m->box(50.0, 120.0, l.box, 10.0, 0.3)
+    m->op(2, [])
+    m->op(5, [0, n(l.fade), 0, 0])
+    m->box(60.0, 150.0, 20.0, 20.0, 0.9)
+    m->op(2, [])
+    m->box(70.0, 310.0, l.below, 8.0, 0.1)
+    // The bar: a blur of 4 points
+    m->op(7, [1, 0, n(4.0), 0, 0, n(0.0), n(-50.0), n(100.0), n(90.0)])
+    // The pane
+    m->begin(14)
+    m->words([n(3.0), n(2.0), n(0.5), n(0.3), 0, n(0.2), n(0.7), 0, 0, 0, 0, 0])
+    m->words([n(8.0), n(3.0), n(0.1), n(0.1), n(0.3), n(0.3), 0])
+    m->words([1, n(5.0), n(260.0), n(90.0), n(120.0), n(9.0), n(9.0), n(9.0), n(9.0), 0])
+    m->end()
+    m->box(30.0, 290.0, l.upon, 8.0, 0.6)
+    return m.bytes
+}
+
+// How many rows were painted again, all of them as they would have been from nothing.
+fn (first: Look).rows_after(second: Look, io: std::Io) u32 {
+    var easel: Easel!std::IoError = Easel.open([], io)
+    if easel.error != null {
+        panic("no easel")
+    }
+    var spare: ?gfx::Surface = null
+    let all: List<Part>!ListError = easel->paint_next(first.list(), mut spare, io)
+    if all.error != null || all.len() != 1 {
+        panic("not one picture")
+    }
+    var now: gfx::Surface = all[0].picture.clone()
+    let wanted: gfx::Surface!ListError = easel->paint(second.list(), io)
+    let parts: List<Part>!ListError = easel->paint_next(second.list(), mut spare, io)
+    if wanted.error != null || parts.error != null {
+        panic("not painted")
+    }
+    var rows: u32 = 0
+    for p in parts {
+        rows += p.height
+        let at: usize = usize(p.top) * usize(now.width)
+        let px: []u32 = p.pixels()
+        now.pixels[at..<(at + px.len())] = px
+    }
+    for i, p in wanted.pixels {
+        for shift in [_]u32([0, 8, 16]) {
+            let a: i32 = i32((p >> shift) & 255)
+            let b: i32 = i32((now.pixels[i] >> shift) & 255)
+            // An edge that is cut off somewhere else may be a hair lighter.
+            testing::expect(math::abs(a - b) <= 2)
+        }
+    }
+    return rows
+}
+
+test "only what changes is painted again" (io: std::Io) {
+    let plain: Look = Look.plain()
+    testing::expect(plain.rows_after(plain, io) == 0)
+    // 10 points of a box, and a little around it
+    var other: Look = plain
+    other.box = 30.0
+    var rows: u32 = plain.rows_after(other, io)
+    testing::expect(rows >= 20 && rows < 40)
+    // What lies on the glass leaves the glass alone,
+    other = plain
+    other.upon = 30.0
+    rows = plain.rows_after(other, io)
+    testing::expect(rows >= 16 && rows < 40)
+    // and what is under it is seen around where it is.
+    other = plain
+    other.below = 20.0
+    rows = plain.rows_after(other, io)
+    testing::expect(rows > 40 && rows < 200)
+    // A layer that fades
+    other = plain
+    other.fade = 0.5
+    rows = plain.rows_after(other, io)
+    testing::expect(rows >= 40 && rows < 60)
+    // One more, before all that stays as it was
+    other = plain
+    other.more = true
+    rows = plain.rows_after(other, io)
+    testing::expect(rows >= 18 && rows < 40)
+    // All that moves, with the bar over it
+    other = plain
+    other.shift = 3.0
+    rows = plain.rows_after(other, io)
+    testing::expect(rows > 300 && rows < 500)
+}
