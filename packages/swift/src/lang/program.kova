@@ -488,6 +488,32 @@ pub struct Program {
 
 const NO_CUT: usize = 0xFFFFFFFF
 
+// A number that is another one once anything was found out: two processes that had the same
+// program, and asked the same of it, have the same number.
+pub fn (w: Program).standing() u64 {
+    var n: u64 = w.c.standing()
+    for one in [_]usize([
+        w.p.tree.nodes.len(),
+        w.p.tree.lists.len(),
+        w.p.atoms.spans.len(),
+        w.types.items.len(),
+        w.types.lists.len(),
+        w.decls.len(),
+        w.params.len(),
+        w.nominals.len(),
+        w.conformances.len(),
+        w.generics.len(),
+        w.scopes.len(),
+        w.checked.len(),
+        w.facts.len(),
+        w.picks.len(),
+        w.problems.len(),
+    ]) {
+        n = (n ^ u64(one)) *% 0x9E3779B97F4A7C15
+    }
+    return n ^ (n >> 29)
+}
+
 pub struct Precedence {
     pub name: u32,
     pub level: u32,

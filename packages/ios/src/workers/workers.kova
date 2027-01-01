@@ -6,7 +6,7 @@ import std::ptr
 // millisecond, and shares the memory of what it doesn't change.
 
 pub struct Worker {
-    pid: i32,
+    pub pid: i32,
     events: i32,
     output: i32,
 }
@@ -70,10 +70,14 @@ pub fn (w: Worker).read_output(out: mut List<u8>) bool {
     return read_from(w.output, mut out)
 }
 
-// Waits until one of them has told something, has ended, or so long.
+// Waits until one of them has told something, has ended, or so long. `bell` is another file to wait
+// for, or below 0.
 #c(never_blocks)
-pub fn wait(all: []Worker, ms: i32) {
+pub fn wait(all: []Worker, bell: i32, ms: i32) {
     var files = List<i32>.new()
+    if bell >= 0 {
+        files->push(bell)
+    }
     for one in all {
         files->push(one.events)
         files->push(one.output)
