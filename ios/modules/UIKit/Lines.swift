@@ -635,7 +635,7 @@ extension NSParagraphStyle: ParagraphSaying {
         l.isLeftward = baseWritingDirection == .rightToLeft
         (l.first, l.head, l.tail, l.multiple) = (firstLineHeadIndent, headIndent, tailIndent, lineHeightMultiple)
         (l.least, l.most, l.spacing, l.after, l.before) = (minimumLineHeight, maximumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore)
-        l.tabs = tabStops.map { $0.alignment == .right || $0.alignment == .center ? nil : $0.location }
+        l.tabs = tabStops.map { ($0.location, $0.alignment == .right ? 1 : $0.alignment == .center ? 0.5 : 0) }
         l.every = defaultTabInterval
         return l
     }
