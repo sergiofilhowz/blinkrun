@@ -116,7 +116,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     open override func tintColorDidChange() { super.tintColorDidChange(); ones.forEach { $0.setNeedsDisplay() } }
 
     // MARK: Where
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tabs + (window == nil ? 0 : safeAreaInsets.bottom)) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tabs + (window?.safeAreaInsets.bottom ?? 0)) }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: BarSize.tabs + (window?.safeAreaInsets.bottom ?? Phone.current.safeArea.bottom)) }
     /// The piece of glass
     private var plate = CGRect.zero

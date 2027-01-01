@@ -142,6 +142,7 @@ import CoreGraphics
         func whole(_ s: CGSize) -> CGSize { CGSize(width: (s.width - 0.001).rounded(.up), height: (s.height - 0.001).rounded(.up)) }
         let all = whole(l.numberOfLines == 1 && l.text?.contains("\n") == true && room == nil ? l.textRect(forBounds: CGRect(x: 0, y: 0, width: CGFloat.infinity, height: .infinity), limitedToNumberOfLines: 0).size : l.intrinsicContentSize)
         guard let room, all.width > room else { return all }
+        if l.adjustsFontSizeToFitWidth, room > 0 { return l.shrunk(CGSize(width: room, height: max(1, bounds.height))) }
         let cut = l.numberOfLines == 1 ? CGSize(width: l.cut(to: room), height: all.height) : whole(l.sizeThatFits(CGSize(width: room, height: 0)))
         return CGSize(width: max(0, min(room, cut.width.rounded(.up))), height: cut.height)
     }

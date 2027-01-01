@@ -83,7 +83,7 @@ final class MenuStage: UIView {
         let r = CGRect(x: r.minX, y: r.minY, width: r.width, height: panels[0].over.height), clear = min(30, ((r.height - 4) / 2).rounded()), x = r.minX.rounded(.down)
         let full = panels.last.map { Int((($0.high - 0.5) / max(1, $0.over.height)).rounded(.up)) } ?? 1, pages = full > 1 ? "\(full) pages" : "1 page"
         func bar(_ n: String, _ at: CGRect, _ thumb: CGRect) -> NSObject { AskedPiece(self, .other, "\(n) scroll bar, \(n == "Vertical" ? pages : "1 page")", value: "0%", at, in: [AskedPiece(self, .other, nil, thumb)]) }
-        let up = CGRect(x: x + r.width - 33, y: r.minY + clear, width: 30, height: r.height - 2 * clear), long = max(36, up.height - 6), along = CGRect(x: x, y: r.maxY - clear - 33, width: min(r.width, bounds.width - 62 - x), height: 30)
+        let up = CGRect(x: x + r.width - 33, y: r.minY + clear, width: 30, height: r.height - 2 * clear), long = max(36, up.height - 6), side = max(x, 62), along = CGRect(x: side, y: r.maxY - clear - 33, width: min(x + r.width, bounds.width - 62) - side, height: 30)
         let both = { [bar("Vertical", up, CGRect(x: up.maxX - 3, y: up.maxY - 3 - long, width: 3, height: long)), bar("Horizontal", along, CGRect(x: along.minX + 3, y: along.maxY - 3, width: along.width - (full > 1 ? 9 : 6), height: 3))] }
         return both() + both()
     }

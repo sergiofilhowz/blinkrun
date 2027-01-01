@@ -54,6 +54,10 @@ import XCTest
         (item.accessibilityIdentifier, item.accessibilityLabel, item.accessibilityHint, says.accessibilityIdentifier) = ("item", "Said", "Does it", "ok")
         XCTAssertEqual([a.accessibilityIdentifier, item.accessibilityIdentifier, item.accessibilityLabel, item.accessibilityHint, says.accessibilityIdentifier], ["first", "item", "Said", "Does it", "ok"])
         XCTAssertNil(b.accessibilityIdentifier)
+        // An item says what it is called even if nobody told it, a tab too, and an action doesn't.
+        let star = UIBarButtonItem(image: UIImage(systemName: "star"), primaryAction: act("")), tab = UITabBarItem(title: "Home", image: nil, tag: 0)
+        XCTAssertEqual([star.accessibilityLabel, UIBarButtonItem(title: "Go").accessibilityLabel, tab.accessibilityLabel, a.accessibilityLabel], ["favorite", "Go", "Home", nil])
+        XCTAssertTrue(star.isAccessibilityElement && star.accessibilityTraits == .button && !tab.isAccessibilityElement)
         await open(UIMenu(children: [a, b, under]), at: CGRect(x: 100, y: 300, width: 120, height: 44))
         XCTAssertNotNil(find(.button, "Second"))
         XCTAssertNil(find(.button, "Two"))
