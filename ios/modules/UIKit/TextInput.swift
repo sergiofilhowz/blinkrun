@@ -719,6 +719,9 @@ extension UITextViewDelegate {
     override var wrapsWords: Bool { !isScrollEnabled }
 
     open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default
+    open var allowedWritingToolsResultOptions: UIWritingToolsResultOptions = [], supportsAdaptiveImageGlyph = false, passwordRules: UITextInputPasswordRules?
+    /// Where it was and what was chosen in it, to be put back
+    open var interactionState: Any { get { TextState(at: selectedTextRange.map { [offset(from: beginningOfDocument, to: $0.start), offset(from: beginningOfDocument, to: $0.end)] }, holds: isFirstResponder) } set { guard let s = newValue as? TextState else { return }; if let a = s.at, let b = position(from: beginningOfDocument, offset: a[0]), let c = position(from: beginningOfDocument, offset: a[1]) { selectedTextRange = textRange(from: b, to: c) }; if s.holds { becomeFirstResponder() } } }
     open var autocapitalizationType = UITextAutocapitalizationType.sentences, autocorrectionType = UITextAutocorrectionType.default, spellCheckingType = UITextSpellCheckingType.default, smartQuotesType = UITextSmartQuotesType.default, smartDashesType = UITextSmartDashesType.default, smartInsertDeleteType = UITextSmartInsertDeleteType.default, inlinePredictionType = UITextInlinePredictionType.default
     open var keyboardType = UIKeyboardType.default, keyboardAppearance = UIKeyboardAppearance.default, returnKeyType = UIReturnKeyType.default, enablesReturnKeyAutomatically = false, isSecureTextEntry = false, textContentType: UITextContentType!
     open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?
@@ -1111,6 +1114,9 @@ extension UITextFieldDelegate {
     }
 
     open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default
+    open var allowedWritingToolsResultOptions: UIWritingToolsResultOptions = [], supportsAdaptiveImageGlyph = false, passwordRules: UITextInputPasswordRules?
+    /// Where it was and what was chosen in it, to be put back
+    open var interactionState: Any { get { TextState(at: selectedTextRange.map { [offset(from: beginningOfDocument, to: $0.start), offset(from: beginningOfDocument, to: $0.end)] }, holds: isFirstResponder) } set { guard let s = newValue as? TextState else { return }; if let a = s.at, let b = position(from: beginningOfDocument, offset: a[0]), let c = position(from: beginningOfDocument, offset: a[1]) { selectedTextRange = textRange(from: b, to: c) }; if s.holds { becomeFirstResponder() } } }
     open var autocapitalizationType = UITextAutocapitalizationType.sentences, autocorrectionType = UITextAutocorrectionType.default, spellCheckingType = UITextSpellCheckingType.default, smartQuotesType = UITextSmartQuotesType.default, smartDashesType = UITextSmartDashesType.default, smartInsertDeleteType = UITextSmartInsertDeleteType.default, inlinePredictionType = UITextInlinePredictionType.default
     open var keyboardType = UIKeyboardType.default, keyboardAppearance = UIKeyboardAppearance.default, returnKeyType = UIReturnKeyType.default, enablesReturnKeyAutomatically = false, isSecureTextEntry = false, textContentType: UITextContentType!
     open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?

@@ -155,6 +155,11 @@ import CoreGraphics
     open var pasteConfiguration: UIPasteConfiguration?
     open func canPaste(_ all: [NSItemProvider]) -> Bool { let ids = pasteConfiguration?.acceptableTypeIdentifiers ?? []; return all.contains { p in ids.contains { p.hasItemConformingToTypeIdentifier($0) } } }
     open func paste(itemProviders all: [NSItemProvider]) {}
+    /// What it has to share: who has nothing says nothing.
+    open var activityItemsConfiguration: (any UIActivityItemsConfigurationReading)? { get { shares } set { shares = newValue } }
+    private lazy var shares: (any UIActivityItemsConfigurationReading)? = nil
+    /// Words that the camera sees: here it sees none.
+    open func captureTextFromCamera(_ sender: Any?) { unready("text from the camera") }
     open func select(_ sender: Any?) {}
     open func selectAll(_ sender: Any?) {}
     open func delete(_ sender: Any?) {}

@@ -428,7 +428,10 @@ final class BarButton: UIControl {
         let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? tall : 36 : 0)) / 16)), look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
         if look.isDressed || look.shadowImage != nil || look.shadowColor !== UIBarAppearance.line { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(head, stands + max(0, self.over))), traitCollection) }
-        if look.isDressed {} else if share > 0, look.ground != .solid { list.scrolled(under: r, share, dark: dark, scale: scale) }
+        if look.isDressed {} else if share > 0, look.ground != .solid {
+            let said = page?.said(.top)
+            if said?.isHidden == true {} else if said?.style === UIScrollEdgeEffect.Style.soft { list.softened(under: CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head), far: 2000, dark: dark) } else { list.scrolled(under: r, share, dark: dark, scale: scale) }
+        }
         let ink = Looks.ink(.label, traitCollection)
         if let (s, l, r) = asks { s.write(l, at: r.origin, font: .systemFont(ofSize: 13), color: ink, into: list) }
         if large, up < tall, let title = topItem?.largeTitle ?? title {

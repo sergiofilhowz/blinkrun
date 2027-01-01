@@ -383,6 +383,7 @@ import CoreGraphics
     /// The same where the system itself moves them
     private var passes: Coordinator?
     func presented(as t: UITraitCollection?) { imposed = t }
+    func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
     open var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
@@ -445,15 +446,17 @@ import CoreGraphics
     open func setNeedsUpdateOfScreenEdgesDeferringSystemGestures() {}
 
     open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { made?.traitsMayHaveChanged() } }
+    /// What the one that presents it says of it
+    private var around: TraitChanges?
     /// What its parent says of it
     private var imposed: UITraitCollection? { didSet { made?.traitsMayHaveChanged() } }
     open func setOverrideTraitCollection(_ t: UITraitCollection?, forChild c: UIViewController) { c.imposed = t }
     open func overrideTraitCollection(forChild c: UIViewController) -> UITraitCollection? { c.imposed }
     open var givenTraits: UITraitCollection? {
-        guard overrideUserInterfaceStyle != .unspecified || imposed != nil || !((traitOverrides as? TraitChanges)?.all.isEmpty ?? true) else { return nil }
+        guard overrideUserInterfaceStyle != .unspecified || imposed != nil || around?.all.isEmpty == false || !((traitOverrides as? TraitChanges)?.all.isEmpty ?? true) else { return nil }
         var from = made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection
         if let imposed { from = UITraitCollection(traitsFrom: [from, imposed]) }
-        return from.modifyingTraits { t in for one in (self.traitOverrides as! TraitChanges).all.values { one(&t) }; if self.overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = self.overrideUserInterfaceStyle } }
+        return from.modifyingTraits { t in if let a = self.around { for one in a.all.values { one(&t) } }; for one in (self.traitOverrides as! TraitChanges).all.values { one(&t) }; if self.overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = self.overrideUserInterfaceStyle } }
     }
     open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.made?.traitsMayHaveChanged() }
     open var traitCollection: UITraitCollection { givenTraits ?? made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection }

@@ -289,6 +289,7 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     open func dismissalTransitionWillBegin() {}
     open func dismissalTransitionDidEnd(_ completed: Bool) {}
     open var overrideTraitCollection: UITraitCollection? { didSet { if let shown { shown.presented(as: overrideTraitCollection) } } }
+    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in if let self { shown?.presented(by: self.traitOverrides as? TraitChanges) } }
     open var traitCollection: UITraitCollection { containerView?.traitCollection ?? over?.traitCollection ?? UIScreen.main.traitCollection }
     open var preferredContentSize: CGSize { shown?.preferredContentSize ?? .zero }
     open func preferredContentSizeDidChange(forChildContentContainer c: any UIContentContainer) {}
