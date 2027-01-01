@@ -67,6 +67,9 @@ open class CNContactStore: NSObject, @unchecked Sendable {
     open var currentHistoryToken: Data? { nil }
 }
 
+/// For the screen of the system on which somebody is chosen, which asks nobody.
+public func _everybody() -> [CNContact] { Kept.all.people.map { CNContact($0, nil) } }
+
 // MARK: How they are written
 
 @_foreign public enum CNContactFormatterStyle: Int, Sendable { case fullName, phoneticFullName }

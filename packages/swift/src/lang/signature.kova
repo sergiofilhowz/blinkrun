@@ -169,8 +169,9 @@ pub fn (w: mut Program)->builder_in(mods: u32, ctx: u32) u32 {
         ) {
             return w->type_at(a.c, ctx)
         }
-        if found != 0 && w.decl(found).kind == Dk.Alias {
-            // `typealias RowBuilder = ListBuilder<Row>`
+        if (found != 0 && w.decl(found).kind == Dk.Alias) || w.node(a.c).c != 0 {
+            // `typealias RowBuilder = ListBuilder<Row>`, or one in another type:
+            // `@Table.RowBuilder`
             let type: u32 = w->type_at(a.c, ctx)
             if (
                 w.types.kind(type) == Kd.Nominal

@@ -554,22 +554,22 @@ fn (m: mut Maker)->macro_use(node: u32, n: lang::Node, x: Names, type: u32) Val 
             }
             return m->text_literal(text, type)
         }
-        lang::W_EXPECT, lang::W_REQUIRE => {
-            if x.found {
+        _ => {
+            if x.found && m.w.decl(x.main.decl).kind == lang::Dk.Function {
                 return m->expectation(node, n, x)
             }
         }
-        _ => {}
     }
     m->unready("`#${m.w.name_of(n.a)}`")
     return Val.nothing(type)
 }
 
-// `#expect(a == b)`: a call of the function that stands for it. What both sides were is told if it doesn't hold.
+// `#expect(a == b)`, `#Rule(x) { … }`: a call of the function that stands for it, `_macro_Rule`. What both sides of an
+// expectation were is told if it doesn't hold.
 fn (m: mut Maker)->expectation(node: u32, n: lang::Node, x: Names) Val {
     let before: u32 = m.expecting
     m.expecting = 0
-    if m.w.p.tree.count(n.b) > 0 {
+    if (n.a == lang::W_EXPECT || n.a == lang::W_REQUIRE) && m.w.p.tree.count(n.b) > 0 {
         let first: lang::Node = m.w.node(m.w.p.tree.item(n.b, 0))
         if first.a == 0 && m.w.node(first.b).kind == lang::Nk.Infix {
             m.expecting = first.b

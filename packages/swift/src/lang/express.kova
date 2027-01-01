@@ -1330,20 +1330,17 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     let call: u32 = w->arguments_of(node, n.b, n.c)
     let first: u32 = w->begin_choices()
     let file: u32 = w.decl(w.s.ctx).file
-    var name: u32 = n.a
-    match name {
-        W_EXPECT => name = W_X_MACRO_EXPECT
-        W_REQUIRE => name = W_X_MACRO_REQUIRE
-        _ => {}
-    }
+    let marked: u32 = w.p.atoms->intern("_macro_${w.name_of(n.a)}")
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
-        var one: u32 = w.globals.get(pair(m, name)) ?? 0
-        for one != 0 {
-            if w.decl(one).kind == Dk.Macro || name != n.a {
-                w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
+        for name in [n.a, marked] {
+            var one: u32 = w.globals.get(pair(m, name)) ?? 0
+            for one != 0 {
+                if w.decl(one).kind == Dk.Macro || name == marked {
+                    w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
+                }
+                one = w.decl(one).next
             }
-            one = w.decl(one).next
         }
     }
     if w.s.choices.len() == usize(first) {
