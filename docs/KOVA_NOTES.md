@@ -74,6 +74,9 @@ What the guides (`kova doc`, `kova doc <topic>`) don't say, or what is easy to t
 - There are no conversions between vectors of whole and real numbers, nor between widths: a lane at a time costs about 1 ns. Three channels of a px
   fit into one `f32` (`r + 256 g + 65536 b` is below 2^24), so one conversion serves them all.
 - More that is only `cannot-check`: arms of a `match` that give array literals to one slice (`xs = [1, 2]`). Constants, `xs = ONE`, are fine.
+- The same for an item of an array literal that goes into a list: `for name in ["a", "b"] { out->push(Named{ name: name, at: 1 }) }` is `cannot-check`, two pushes aren't.
+- A package or module can't be called `c` either: `import swiftc::c` is C's own. Ours is `swiftc::cc`.
+- A line can begin with `&&` or `||` within parentheses, not with `|`: of the masks of a vector, give each a name and join them in one line.
 - Where `perf` isn't permitted: release programs keep frame pointers, so a library for `LD_PRELOAD` that takes a sample at each `SIGPROF` and follows
   `rbp` tells which functions a whole round spends its time in, by the symbols a program with C has.
 - `for one in p.items { p->touch(one) }` is refused (`loop-change`): the list is borrowed from `p` for the whole loop. Count: `for i in 0..<p.items.len()`.
