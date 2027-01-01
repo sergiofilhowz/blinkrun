@@ -1226,6 +1226,42 @@ static const uint8_t modules_Accessibility_Accessibility_swift[] = {
 static const uint8_t modules_AudioToolbox_AudioToolbox_swift[] = {
 #embed "../../ios/modules/AudioToolbox/AudioToolbox.swift"
 };
+static const uint8_t modules_Charts_Axis_swift[] = {
+#embed "../../ios/modules/Charts/Axis.swift"
+};
+static const uint8_t modules_Charts_Chart_swift[] = {
+#embed "../../ios/modules/Charts/Chart.swift"
+};
+static const uint8_t modules_Charts_Content_swift[] = {
+#embed "../../ios/modules/Charts/Content.swift"
+};
+static const uint8_t modules_Charts_Curves_swift[] = {
+#embed "../../ios/modules/Charts/Curves.swift"
+};
+static const uint8_t modules_Charts_Marks_swift[] = {
+#embed "../../ios/modules/Charts/Marks.swift"
+};
+static const uint8_t modules_Charts_Measures_swift[] = {
+#embed "../../ios/modules/Charts/Measures.swift"
+};
+static const uint8_t modules_Charts_Places_swift[] = {
+#embed "../../ios/modules/Charts/Places.swift"
+};
+static const uint8_t modules_Charts_Plottable_swift[] = {
+#embed "../../ios/modules/Charts/Plottable.swift"
+};
+static const uint8_t modules_Charts_Scales_swift[] = {
+#embed "../../ios/modules/Charts/Scales.swift"
+};
+static const uint8_t modules_Charts_Solved_swift[] = {
+#embed "../../ios/modules/Charts/Solved.swift"
+};
+static const uint8_t modules_Charts_Symbols_swift[] = {
+#embed "../../ios/modules/Charts/Symbols.swift"
+};
+static const uint8_t modules_Charts_Ticks_swift[] = {
+#embed "../../ios/modules/Charts/Ticks.swift"
+};
 static const uint8_t modules_CoreGraphics_Color_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Color.swift"
 };
@@ -1435,6 +1471,9 @@ static const uint8_t modules_SwiftUI_Layout_swift[] = {
 };
 static const uint8_t modules_SwiftUI_Lazy_swift[] = {
 #embed "../../ios/modules/SwiftUI/Lazy.swift"
+};
+static const uint8_t modules_SwiftUI_Lent_swift[] = {
+#embed "../../ios/modules/SwiftUI/Lent.swift"
 };
 static const uint8_t modules_SwiftUI_Letters_swift[] = {
 #embed "../../ios/modules/SwiftUI/Letters.swift"
@@ -2198,6 +2237,18 @@ static const struct {
     {"modules/AVFoundation/Player.swift", modules_AVFoundation_Player_swift, sizeof modules_AVFoundation_Player_swift},
     {"modules/Accessibility/Accessibility.swift", modules_Accessibility_Accessibility_swift, sizeof modules_Accessibility_Accessibility_swift},
     {"modules/AudioToolbox/AudioToolbox.swift", modules_AudioToolbox_AudioToolbox_swift, sizeof modules_AudioToolbox_AudioToolbox_swift},
+    {"modules/Charts/Axis.swift", modules_Charts_Axis_swift, sizeof modules_Charts_Axis_swift},
+    {"modules/Charts/Chart.swift", modules_Charts_Chart_swift, sizeof modules_Charts_Chart_swift},
+    {"modules/Charts/Content.swift", modules_Charts_Content_swift, sizeof modules_Charts_Content_swift},
+    {"modules/Charts/Curves.swift", modules_Charts_Curves_swift, sizeof modules_Charts_Curves_swift},
+    {"modules/Charts/Marks.swift", modules_Charts_Marks_swift, sizeof modules_Charts_Marks_swift},
+    {"modules/Charts/Measures.swift", modules_Charts_Measures_swift, sizeof modules_Charts_Measures_swift},
+    {"modules/Charts/Places.swift", modules_Charts_Places_swift, sizeof modules_Charts_Places_swift},
+    {"modules/Charts/Plottable.swift", modules_Charts_Plottable_swift, sizeof modules_Charts_Plottable_swift},
+    {"modules/Charts/Scales.swift", modules_Charts_Scales_swift, sizeof modules_Charts_Scales_swift},
+    {"modules/Charts/Solved.swift", modules_Charts_Solved_swift, sizeof modules_Charts_Solved_swift},
+    {"modules/Charts/Symbols.swift", modules_Charts_Symbols_swift, sizeof modules_Charts_Symbols_swift},
+    {"modules/Charts/Ticks.swift", modules_Charts_Ticks_swift, sizeof modules_Charts_Ticks_swift},
     {"modules/CoreGraphics/Color.swift", modules_CoreGraphics_Color_swift, sizeof modules_CoreGraphics_Color_swift},
     {"modules/CoreGraphics/Context.swift", modules_CoreGraphics_Context_swift, sizeof modules_CoreGraphics_Context_swift},
     {"modules/CoreGraphics/Corners.swift", modules_CoreGraphics_Corners_swift, sizeof modules_CoreGraphics_Corners_swift},
@@ -2268,6 +2319,7 @@ static const struct {
     {"modules/SwiftUI/Keys.swift", modules_SwiftUI_Keys_swift, sizeof modules_SwiftUI_Keys_swift},
     {"modules/SwiftUI/Layout.swift", modules_SwiftUI_Layout_swift, sizeof modules_SwiftUI_Layout_swift},
     {"modules/SwiftUI/Lazy.swift", modules_SwiftUI_Lazy_swift, sizeof modules_SwiftUI_Lazy_swift},
+    {"modules/SwiftUI/Lent.swift", modules_SwiftUI_Lent_swift, sizeof modules_SwiftUI_Lent_swift},
     {"modules/SwiftUI/Letters.swift", modules_SwiftUI_Letters_swift, sizeof modules_SwiftUI_Letters_swift},
     {"modules/SwiftUI/Looks.swift", modules_SwiftUI_Looks_swift, sizeof modules_SwiftUI_Looks_swift},
     {"modules/SwiftUI/Menus.swift", modules_SwiftUI_Menus_swift, sizeof modules_SwiftUI_Menus_swift},

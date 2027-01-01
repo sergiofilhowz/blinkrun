@@ -129,6 +129,7 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S) { own = .verbatim(String(s)) }
     public nonisolated init(_ k: LocalizedStringKey, tableName: String? = nil, bundle: Bundle? = nil, comment: StaticString? = nil) { own = .key(k) }
     /// Out of the way of a literal, which is a key.
+    @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource) { own = .verbatim(String(localized: r)) }
     @_disfavoredOverload public nonisolated init(_ a: AttributedString) { own = .attributed(a) }
     public nonisolated init(_ i: Image) { own = .image(i) }
     public nonisolated init(_ d: Date, style: DateStyle) { own = .date(d, style) }

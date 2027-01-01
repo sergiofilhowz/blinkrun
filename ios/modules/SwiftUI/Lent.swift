@@ -1,0 +1,37 @@
+@_spi(Modules) import UIKit
+
+// What other modules of ours ask of this one, beyond what an app may.
+
+/// How large a view is that is in no tree yet, as it would be where these are the values around it.
+@_spi(Modules) @MainActor public func _measured(_ v: some View, _ e: EnvironmentValues, _ p: ProposedViewSize = .unspecified) -> CGSize {
+    if let t = v as? Text { var c = GraphicsContext(); c.environment = e; return c.resolve(t).measure(in: CGSize(width: p.width ?? .infinity, height: p.height ?? .infinity)) }
+    let h = HostView(frame: .zero)
+    h.host.still = true
+    h.host.more = { $0 = e }
+    h.host.show(v)
+    defer { h.host.end() }
+    return h.host.size(p)
+}
+
+/// A part of a picture that is heard by itself: a bar of a chart, a pin of a map.
+@_spi(Modules) public struct SpokenPart {
+    /// Where it is in the view, and what a test is told of it beyond what somebody who listens hears.
+    public var at: CGRect, label: String?, value: String?, name: String?, traits: UIAccessibilityTraits, act: (() -> Void)?
+    public init(at: CGRect, label: String?, value: String? = nil, name: String? = nil, traits: UIAccessibilityTraits = [], act: (() -> Void)? = nil) { (self.at, self.label, self.value, self.name, self.traits, self.act) = (at, label, value, name, traits, act) }
+}
+extension View {
+    /// What is heard of a view that draws all of its parts by itself. Nobody is asked before somebody listens.
+    @_spi(Modules) public nonisolated func speaks(_ parts: @escaping @MainActor () -> [SpokenPart]) -> some View { kept("speaks", parts) }
+}
+extension Marked {
+    func parts() -> [NSObject] {
+        let all = (values[0] as! @MainActor () -> [SpokenPart])()
+        return all.map { one in
+            let v = Voiced(self)
+            (v.accessibilityLabel, v.accessibilityValue, v.accessibilityIdentifier, v.accessibilityTraits, v.act) = (one.label, one.value, one.name, one.traits, one.act)
+            v.more = AskedPart(frame: seen(one.at.offsetBy(dx: frame.minX, dy: frame.minY)))
+            v.place = one.at
+            return v
+        }
+    }
+}
