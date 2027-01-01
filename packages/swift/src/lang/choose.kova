@@ -4322,9 +4322,11 @@ fn (w: mut Program)->try_types(v: u32) bool {
             }
         } else {
             ways->push(b.upper)
-            let inner: u32 = w.unwrapped(b.upper)
-            if inner != 0 && w.types.kind(inner) != Kd.Var {
+            // And then what is in it, in that, and so on
+            var inner: u32 = w.unwrapped(b.upper)
+            for inner != 0 && w.types.kind(inner) != Kd.Var {
                 ways->push(inner)
+                inner = w.unwrapped(inner)
             }
         }
     } else if b.literals != 0 {
@@ -4511,9 +4513,11 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         let one: Choice = w.s.choices[usize(ways[0])]
         return w->take(c.a, one, c.node, c.b) && w->search()
     }
+    w.whole_first(mut ways, c.b)
     var found = false
     var won = List<u32>.new()
     var near = List<u32>.new()
+    var whole = List<u32>.new()
     let before: u64 = w.s.score
     // An operator of types that are said, literals being what it asks for: those for types of some
     // kind aren't tried then. `n <= .max / 10` is of what `n` is, not of an `Int`.
@@ -4547,6 +4551,10 @@ fn (w: mut Program)->try_choices(con: u32) bool {
                 beaten = true
             }
         }
+        for x in whole {
+            let other: Choice = w.s.choices[usize(x)]
+            beaten = beaten || w->is_shorter(other, choice, c.b)
+        }
         if beaten {
             continue
         }
@@ -4559,6 +4567,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         }
         if w->take(c.a, choice, c.node, c.b) && w->search() {
             found = true
+            if c.b != 0 {
+                whole->push(k)
+            }
             let best: ?Solution = w.s.best
             if best != null && best.score == before {
                 won->push(k)
@@ -4571,6 +4582,67 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         w->undo(m)
     }
     return found
+}
+
+// Those that are given all that they take come before those that something is left out of.
+fn (w: Program).whole_first(ways: mut List<u32>, call: u32) {
+    if call == 0 {
+        return
+    }
+    var at: usize = 0
+    for i in 0..<ways.len() {
+        let k: u32 = ways[i]
+        let one: Choice = w.s.choices[usize(k)]
+        if w.left_out(one, call) == 0 {
+            if at < i {
+                ways->remove_at(i)
+                ways->insert_at(at, k)
+            }
+            at += 1
+        }
+    }
+}
+
+// How many of the parameters of a function or an `init` a call gives nothing for
+fn (w: Program).left_out(c: Choice, call: u32) usize {
+    if c.decl == 0 {
+        return 0
+    }
+    let kind: Dk = w.decl(c.decl).kind
+    if kind != Dk.Function && kind != Dk.Init {
+        return 0
+    }
+    let takes: usize = usize(w.decl(c.decl).count)
+    let given: usize = usize(w.s.calls[usize(call - 1)].count)
+    if takes <= given {
+        return 0
+    }
+    return takes - given
+}
+
+// Whether `one` takes just what is given and `other` the same and something more, which is left
+// out: `Regex("a+")` is then what the `init` without `as:` makes, even if it goes to an `Any`,
+// which is what `as:` would be if it were asked.
+fn (w: mut Program)->is_shorter(one: Choice, other: Choice, call: u32) bool {
+    if one.decl == 0 || one.decl == other.decl || w.left_out(other, call) == 0 {
+        return false
+    }
+    if w.decl(one.decl).kind != w.decl(other.decl).kind || w.left_out(one, call) != 0 {
+        return false
+    }
+    let x: u32 = w->type_of(one.decl)
+    let y: u32 = w->type_of(other.decl)
+    let count: usize = usize(w.s.calls[usize(call - 1)].count)
+    if count == 0 || w.types.arity(x) != count || w.types.arity(y) < count {
+        return false
+    }
+    for i in 0..<count {
+        let type: u32 = w.types.param(x, i)
+        if type != w.types.param(y, i) || w.types.kind(type) != Kd.Nominal {
+            return false
+        }
+    }
+    return true
 }
 
 // An `init` of the standard library whose first label begins with `_`
@@ -4641,7 +4713,18 @@ fn (w: mut Program)->keep_solution() {
     }
     var notes: List<Note> = w.s.notes.clone()
     w->solve_notes(mut notes)
-    let made = Solution{ score: w.s.score, binds: own binds, notes: own notes }
+    var score: u64 = w.s.score
+    for n in notes {
+        if n.what == Nt.Pick && w.types.has(n.b, HAS_VAR) && w.has_own_var(n.b) {
+            // Nothing says what some `T` of it is, as with the `any(_:)` for a mask of whatever. It
+            // stays what is said to be wrong if there is no other.
+            score |= 1 << u64(SC_OPEN)
+        }
+    }
+    let made = Solution{ score: score, binds: own binds, notes: own notes }
+    if w.s.best != null && w.s.best.score < made.score {
+        return
+    }
     if w.s.best != null && w.s.best.score == made.score && !w->is_better(made) {
         let node: u32 = w->tied_at(made)
         if node != 0 && w.s.best != null {

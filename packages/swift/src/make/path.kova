@@ -119,7 +119,7 @@ fn (m: mut Maker)->make_path_object(node: u32, parts: []Part, class: u32, made: 
     let value: u32 = m.w.types.part(made, 1)
     var labels: [_]u32 = [lang::W_X_PARTS, lang::W_X_READ, 0]
     var args = List<Val>.new()
-    args->push(m->said_parts(parts))
+    args->push(m->said_parts(parts, value))
     let read: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, [value, 0, root, 0])
     args->push(m->path_function(Ik.PathRead, node, read))
     var count: usize = 2
@@ -153,7 +153,7 @@ fn (m: mut Maker)->make_path_object(node: u32, parts: []Part, class: u32, made: 
 }
 
 // What a path is made of, for who compares two.
-fn (m: mut Maker)->said_parts(parts: []Part) Val {
+fn (m: mut Maker)->said_parts(parts: []Part, value: u32) Val {
     let part_type: u32 = m->core(lang::W_X_PATH_PART)
     let hashable: u32 = m->core(lang::W_BIG_ANY_HASHABLE)
     let none: u32 = m.w->optional(hashable)
@@ -191,7 +191,20 @@ fn (m: mut Maker)->said_parts(parts: []Part) Val {
         let at: i64 = m->place_of_part(p)
         out->push(m->owed(m->take(m->join(part_type, [m->int(what), shown, argument, m->int(at)]))))
     }
+    var chained = false
+    for p in parts {
+        chained = chained || p.kind == lang::Nk.PathChain
+    }
+    if chained && !m->is_type(parts[parts.len() - 1], value) {
+        // What the `?` makes an optional of again
+        out->push(m->join(part_type, [m->int(-4), m->text_value(""), m->nil(none), m->int(-1)]))
+    }
     return m->array_with(out, part_type)
+}
+
+// Whether a part is of this very type.
+fn (m: mut Maker)->is_type(p: Part, type: u32) bool {
+    return p.kind != lang::Nk.PathChain && m->type_of_node(p.node) == type
 }
 
 // How far into the value a part is, where it is kept in it as it is; or -1.

@@ -1700,49 +1700,7 @@ fn (m: mut Maker)->built_part(node: u32) Val {
     m.node = node
     m.c->place(node)
     match n.kind {
-        lang::Nk.If => {
-            let mark: u32 = m.mark()
-            let other: u32 = m.c->label()
-            let done: u32 = m.c->label()
-            m->nest()
-            m->conditions(n.a, other, mark)
-            if n.c == 0 {
-                let first: Val = m->some(m->built(n.b))
-                if m.c.ended() {
-                    return first
-                }
-                let home: Val = m->home(first.type)
-                m->settle(first, home)
-                m->close(mark)
-                m->cut(mark)
-                m.c->jump(done)
-                m.c->put(other)
-                m->settle(m->nil(home.type), home)
-                m.c->jump(done)
-                m.c->put(done)
-                return m->build(m.built_pick(node, 3), node, [m->owed(home)])
-            }
-            let one: lang::Pick = m.built_pick(node, 1)
-            let two: lang::Pick = m.built_pick(node, 2)
-            let home: Val = m->home(m->built_type(one))
-            m->settle(m->build(one, node, [m->built(n.b)]), home)
-            m->close(mark)
-            m->cut(mark)
-            m.c->jump(done)
-            m.c->put(other)
-            var second: Val = Val.nothing(lang::T_VOID)
-            if m.w.node(n.c).kind == lang::Nk.If {
-                second = m->built_part(n.c)
-            } else {
-                second = m->built(n.c)
-            }
-            m->settle(m->build(two, node, [second]), home)
-            m->close(mark)
-            m->cut(mark)
-            m.c->jump(done)
-            m.c->put(done)
-            return m->owed(home)
-        }
+        lang::Nk.If => return m->built_if(node)
         lang::Nk.Switch => return m->built_switch(n)
         lang::Nk.For => return m->built_for(node, n)
         lang::Nk.Do => return m->built(n.a)
@@ -1757,6 +1715,99 @@ fn (m: mut Maker)->built_part(node: u32) Val {
     }
 }
 
+// What one of the ways through an `if` or a `switch` gives, as the builder puts them together
+fn (m: mut Maker)->way(made: Val, nodes: []u32, which: usize, from: usize, to: usize) Val {
+    if to - from == 1 {
+        return made
+    }
+    let middle: usize = from + lang::first_half(to - from)
+    let at: u32 = nodes[middle - 1]
+    if which < middle {
+        let one: Val = m->way(made, nodes, which, from, middle)
+        return m->build(m.built_pick(at, 1), at, [one])
+    }
+    let two: Val = m->way(made, nodes, which, middle, to)
+    return m->build(m.built_pick(at, 2), at, [two])
+}
+
+// `if … else if … else`
+fn (m: mut Maker)->built_if(node: u32) Val {
+    var nodes = List<u32>.from([node])
+    var last: u32 = m.w.node(node).c
+    for last != 0 && m.w.node(last).kind == lang::Nk.If {
+        nodes->push(last)
+        last = m.w.node(last).c
+    }
+    var count: usize = nodes.len()
+    var optional = true
+    if last != 0 {
+        count += 1
+        optional = false
+    }
+    let done: u32 = m.c->label()
+    var home: Val = Val.nothing(lang::T_VOID)
+    if optional {
+        let p: lang::Pick = m.built_pick(node, 3)
+        let pack: u32 = m->pack_here(p.pack)
+        let self: u32 = m->plain_type(m->self_of(p.decl, pack))
+        let of: u32 = m->type_of_decl(p.decl, pack, self)
+        home = m->home(m.w.types.param(of, 0))
+    } else {
+        home = m->home(m->built_type(m.built_pick(nodes[lang::first_half(count) - 1], 1)))
+    }
+    for i in 0..<count {
+        let mark: u32 = m.mark()
+        let other: u32 = m.c->label()
+        m->nest()
+        var block: u32 = last
+        var at: u32 = nodes[nodes.len() - 1]
+        var not: u32 = 1
+        if i < nodes.len() {
+            at = nodes[i]
+            not = 0
+            m->conditions(m.w.node(at).a, other, mark)
+            block = m.w.node(at).b
+        }
+        var made: Val = m->built(block)
+        let limited: lang::Pick = m.built_pick(at, 5)
+        if limited.decl != 0 && m.is_hidden(at, not) {
+            made = m->build(limited, at, [made])
+        }
+        made = m->way(made, nodes, i, 0, count)
+        if optional && !m.c.ended() {
+            made = m->convert(m->some(made), home.type)
+        }
+        m->settle(made, home)
+        m->close(mark)
+        m->cut(mark)
+        m.c->jump(done)
+        if i < nodes.len() {
+            m.c->put(other)
+        }
+    }
+    if !optional {
+        m.c->put(done)
+        return m->owed(home)
+    }
+    m->settle(m->nil(home.type), home)
+    m.c->jump(done)
+    m.c->put(done)
+    return m->build(m.built_pick(node, 3), node, [m->owed(home)])
+}
+
+// Whether the block after an `if #available` is the one that the builder hides, or that after its
+// `else`
+fn (m: Maker).is_hidden(node: u32, other: u32) bool {
+    let list: u32 = m.w.node(node).a
+    for i in 0..<m.w.p.tree.count(list) {
+        let one: lang::Node = m.w.node(m.w.p.tree.item(list, i))
+        if one.kind == lang::Nk.Available {
+            return one.b == other
+        }
+    }
+    return false
+}
+
 fn (m: mut Maker)->built_switch(n: lang::Node) Val {
     let count: usize = m.w.p.tree.count(n.b)
     let mark: u32 = m.mark()
@@ -1765,26 +1816,20 @@ fn (m: mut Maker)->built_switch(n: lang::Node) Val {
     let v: Val = m->steady(m->loaded(m->solid(m->expr(n.a))))
     let inside: u32 = m.mark()
     var home: Val = Val.nothing(lang::T_VOID)
+    var nodes = List<u32>.new()
+    for i in 0..<count {
+        nodes->push(m.w.p.tree.item(n.b, i))
+    }
     if count > 1 {
-        home = m->home(m->built_type(m.built_pick(m.w.p.tree.item(n.b, 0), 1)))
+        home = m->home(m->built_type(m.built_pick(nodes[lang::first_half(count) - 1], 1)))
     }
     for i in 0..<count {
-        let c: lang::Node = m.w.node(m.w.p.tree.item(n.b, i))
+        let c: lang::Node = m.w.node(nodes[i])
         let next: u32 = m.c->label()
         m->case_items(c.a, v, m.c->label(), inside, next)
-        var made: Val = m->built(c.b)
+        let made: Val = m->way(m->built(c.b), nodes, i, 0, count)
         if count == 1 {
             home = m->home(made.type)
-        }
-        if i + 1 < count {
-            let of: u32 = m.w.p.tree.item(n.b, i)
-            made = m->build(m.built_pick(of, 1), of, [made])
-        }
-        var k: usize = i
-        for k > 0 {
-            k -= 1
-            let of: u32 = m.w.p.tree.item(n.b, k)
-            made = m->build(m.built_pick(of, 2), of, [made])
         }
         m->settle(made, home)
         m->leave_to(mark)

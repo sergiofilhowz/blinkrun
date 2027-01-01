@@ -2308,7 +2308,8 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             }
         }
         if w.types.kind(head) == Kd.Var {
-            let goal: u32 = w->clear(w->whole_goal(head, 0))
+            let whole: u32 = w->clear(w->whole_goal(head, 0))
+            let goal: u32 = w->fitting(head, whole)
             let kind: Kd = w.types.kind(goal)
             let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
             if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {
