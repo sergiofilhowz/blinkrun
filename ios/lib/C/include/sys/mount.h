@@ -42,3 +42,20 @@ struct statfs {
 int statfs(const char *, struct statfs *);
 int fstatfs(int, struct statfs *);
 int getmntinfo(struct statfs **, int);
+#define MFSNAMELEN 15
+#define MNT_EXPORTED 0x00000100
+#define MNT_REMOVABLE 0x00000200
+#define MNT_QUARANTINE 0x00000400
+#define MNT_IGNORE_OWNERSHIP 0x00200000
+#define MNT_AUTOMOUNTED 0x00400000
+#define MNT_NOUSERXATTR 0x01000000
+#define MNT_DEFWRITE 0x02000000
+#define MNT_MULTILABEL 0x04000000
+#define MNT_NOFOLLOW 0x08000000
+#define MNT_SNAPSHOT 0x40000000
+#define MNT_STRICTATIME 0x80000000
+#define MNT_UPDATE 0x00010000
+#define MNT_NOBLOCK 0x00020000
+#define MNT_RELOAD 0x00040000
+#define MNT_FORCE 0x00080000
+#define MNT_DWAIT 4

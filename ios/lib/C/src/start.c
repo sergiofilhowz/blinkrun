@@ -13,16 +13,27 @@ int *__error(void) { return __native_errno(); }
 static int error;
 int *__error(void) { return &error; }
 #endif
+#ifndef __IN_SWIFT
 char **environ;
+#endif
+// What the program was called with, for `crt_externs.h`
+char **__arguments;
+int __argument_count;
+// Of `small.c`, which is read only for its functions
+char *suboptarg;
 
 int main(int argc, char **argv, char **envp);
 
 // The first function that is called: `argv` is followed by 0, the environment and another 0.
+#ifndef __IN_SWIFT
 void __start(int argc, char **argv) {
     if (argc > 0) setprogname(argv[0]);
     environ = argv + argc + 1;
+    __arguments = argv;
+    __argument_count = argc;
     exit(main(argc, argv, environ));
 }
+#endif
 
 long __call(long n, long a, long b, long c, long d, long e, long f) {
     long out = __native_system(n, a, b, c, d, e, f, 0);
@@ -33,11 +44,37 @@ long __call(long n, long a, long b, long c, long d, long e, long f) {
     return out;
 }
 
-static const char *name = "";
-const char *getprogname(void) { return name; }
+#ifdef __IN_SWIFT
+char *__given(long which, long i) {
+    struct { char *to; long room; } ask = {0, 0};
+    ask.room = __native_stack(NATIVE_GIVEN, which | i << 8, (unsigned long)&ask);
+    if (!ask.room || !(ask.to = malloc(ask.room))) return 0;
+    __native_stack(NATIVE_GIVEN, which | i << 8, (unsigned long)&ask);
+    return ask.to;
+}
+char **__all_given(long which, int *count) {
+    int n = 0, room = 16;
+    char **all = malloc(room * sizeof *all);
+    while (all && (all[n] = __given(which, n)))
+        if (++n == room) all = realloc(all, (room *= 2) * sizeof *all);
+    if (count) *count = n;
+    return all;
+}
+#endif
+
+const char *__progname = "";
+const char *getprogname(void) {
+#ifdef __IN_SWIFT
+    if (!*__progname) {
+        char *path = __given(0, 0);
+        if (path) setprogname(path);
+    }
+#endif
+    return __progname;
+}
 void setprogname(const char *to) {
     const char *end = strrchr(to, '/');
-    name = end ? end + 1 : to;
+    __progname = end ? end + 1 : to;
 }
 
 struct at_end {
@@ -77,6 +114,45 @@ void abort(void) {
 
 // ---- the environment ----
 
+#ifdef __IN_SWIFT
+
+// It is Swift's too, and whoever runs the program keeps it. What was given out stays as long as the variable does.
+struct variable {
+    struct variable *next;
+    size_t name;
+    char text[];
+};
+static struct variable *variables;
+
+char *getenv(const char *name) {
+    size_t n = strlen(name);
+    char some[256];
+    struct { char *to; long room; } ask = {some, sizeof some};
+    for (long i = 0;; i++) {
+        long size = __native_stack(NATIVE_GIVEN, 1 | i << 8, (unsigned long)&ask);
+        if (!size) return 0;
+        if (n + 1 < sizeof some ? strncmp(some, name, n) || some[n] != '=' : 1) continue;
+        char *text = size > (long)sizeof some ? __given(1, i) : some;
+        struct variable *v = variables;
+        while (v && (v->name != n || strcmp(v->text, text))) v = v->next;
+        if (!v && (v = malloc(sizeof *v + size))) {
+            v->next = variables;
+            v->name = n;
+            strcpy(v->text, text);
+            variables = v;
+        }
+        if (text != some) free(text);
+        return v ? v->text + n + 1 : 0;
+    }
+}
+static int set_variable(const char *text) {
+    __native_stack(NATIVE_SET, (long)text, 0);
+    return 0;
+}
+int putenv(char *text) { return set_variable(text); }
+
+#else
+
 // Whether the list is ours, so that it can grow
 static char **own_list;
 
@@ -113,19 +189,27 @@ int putenv(char *text) {
     return 0;
 }
 
+#endif
+
 int setenv(const char *name, const char *value, int over) {
     size_t n = name ? strlen(name) : 0;
     if (!n || strchr(name, '=')) {
         errno = EINVAL;
         return -1;
     }
-    if (!over && variable(name, n)) return 0;
+    if (!over && getenv(name)) return 0;
     char *text = malloc(n + strlen(value) + 2);
     if (!text) return -1;
     memcpy(text, name, n);
     text[n] = '=';
     strcpy(text + n + 1, value);
+#ifdef __IN_SWIFT
+    set_variable(text);
+    free(text);
+    return 0;
+#else
     return putenv(text);
+#endif
 }
 
 int unsetenv(const char *name) {
@@ -134,11 +218,15 @@ int unsetenv(const char *name) {
         errno = EINVAL;
         return -1;
     }
+#ifdef __IN_SWIFT
+    return set_variable(name);
+#else
     char **at;
     while ((at = variable(name, n))) {
         for (; *at; at++) at[0] = at[1];
     }
     return 0;
+#endif
 }
 
 void __assert_fail(const char *what, const char *file, unsigned line, const char *in) {

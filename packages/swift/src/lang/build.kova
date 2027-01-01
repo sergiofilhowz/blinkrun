@@ -136,6 +136,7 @@ fn (w: mut Program)->built_part(node: u32, scope: u32, f: mut Frame) u32 {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let type: u32 = w->visit(node)
     let call: u32 = w->made_call(node, [0], [type], [node])
     let meta: u32 = w.types->make(Kd.Meta, f.builder, [])
@@ -163,6 +164,7 @@ fn (w: mut Program)->either(node: u32, builder: u32, first: u32, second: u32) u3
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = saved.scope
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let meta: u32 = w.types->make(Kd.Meta, builder, [])
     let whole: u32 = w->new_var(node)
     let one: u32 = w->made_call(node, [W_FIRST], [first], [node])

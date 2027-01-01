@@ -123,7 +123,7 @@ fn (w: mut World)->specifiers() Spec {
                 if w.decls[usize(d)].kind != Dk.Typedef {
                     break
                 }
-                s.type = w.decls[usize(d)].type
+                s.type = w->whole(w.decls[usize(d)].type)
                 s.attr.align = math::max(s.attr.align, w.decls[usize(d)].align)
                 if w.keeps_names {
                     s.type = w.t->named(d, s.type) | (s.type & Q_ALL)
@@ -402,6 +402,39 @@ fn (w: mut World)->attribute(name: String, out: mut Attr) {
 
 // ---- structs, unions, enums ----
 
+// A chunk may be read again, for a unit with other macros around it. A type that says the same
+// where it was declared before is the same type: what wasn't read again has the first one.
+fn (w: World).read_before(at: u32, name: u32) u32 {
+    if w.depth > 0 || (name == 0 && w.r.file_of(at) != w.r.file) {
+        return 0
+    }
+    let known: ?Before = w.places.get((u64(at) << 32) | u64(name))
+    if known == null || known.chunk == w.r.chunk {
+        return 0
+    }
+    return known.type
+}
+
+fn (w: mut World)->note_place(at: u32, name: u32, type: u32) {
+    if w.depth == 0 {
+        w.places->put((u64(at) << 32) | u64(name), Before{ chunk: w.r.chunk, type: type })
+    }
+}
+
+// What a record is for who reads now: two files may each have their own `struct state` for a
+// pointer that they share.
+fn (w: mut World)->whole(type: u32) u32 {
+    let one: Ty = w.t.at(type)
+    if one.kind != Kd.Record || !w.t.records[usize(one.a)].split {
+        return type
+    }
+    let now: u32 = w->find_tag(w.t.records[usize(one.a)].name)
+    if now != 0 && w.t.kind(now) == Kd.Record && w.t.records[usize(w.t.at(now).a)].complete {
+        return now | (type & Q_ALL)
+    }
+    return type
+}
+
 fn (w: mut World)->record_type(union: bool) u32 {
     w.r->next()
     var attr: Attr = w->attributes()
@@ -417,20 +450,38 @@ fn (w: mut World)->record_type(union: bool) u32 {
     }
     if !w.is(Tk.LeftBrace) {
         if type == 0 {
-            type = w.t->record(name, union, at)
             if name != 0 {
+                type = w.read_before(at, name)
+            }
+            if type == 0 || w.t.kind(type) != Kd.Record {
+                type = w.t->record(name, union, at)
+            }
+            if name != 0 {
+                w->note_place(at, name, type)
                 w->declare_tag(name, type)
             }
         }
         return type
     }
+    let found: u32 = type
+    // Taken to be the one that was read here before, until its fields are known
+    var again = false
     if type == 0 || w.t.kind(type) != Kd.Record || w.t.records[usize(w.t.at(type).a)].complete {
-        type = w.t->record(name, union, at)
+        let before: u32 = w.read_before(at, name)
+        if before != 0 && w.t.kind(before) == Kd.Record {
+            let r: Record = w.t.records[usize(w.t.at(before).a)]
+            again = r.complete && r.union == union
+        }
+        if again {
+            type = before
+        } else {
+            type = w.t->record(name, union, at)
+        }
         if name != 0 {
             w->declare_tag(name, type)
         }
     }
-    let id: u32 = w.t.at(type).a
+    var id: u32 = w.t.at(type).a
     w.t.records[usize(id)].at = at
     w.r->next()
     var parts = List<Part>.new()
@@ -440,6 +491,25 @@ fn (w: mut World)->record_type(union: bool) u32 {
     let most: u32 = w.r.pack
     w->needs(Tk.RightBrace, "`}`")
     attr->join(w->attributes())
+    if again && w.t->lays_alike(id, parts, attr.tight, most, attr.align) {
+        w->note_place(at, name, type)
+        return type
+    }
+    if again {
+        let other: u32 = w.t->record(name, union, at)
+        for i in 0..<parts.len() {
+            parts[i].type = w.t->instead(parts[i].type, type, other)
+        }
+        if name != 0 {
+            w->declare_tag(name, other)
+        }
+        type = other
+        id = w.t.at(other).a
+    }
+    if found != 0 && found != type && w.t.kind(found) == Kd.Record {
+        w.t.records[usize(w.t.at(found).a)].split = true
+    }
+    w->note_place(at, name, type)
     w.t->lay(id, parts, attr.tight, most, attr.align)
     return type
 }
@@ -578,6 +648,16 @@ fn (w: mut World)->enum_type() u32 {
     let attr: Attr = w->attributes()
     w.t.enums[id].to = u32(w.decls.len())
     w.t.enums[id].complete = true
+    w.t.enums[id].tight = attr.tight
+    let before: u32 = w.read_before(at, name)
+    if before != 0 && w.is_same_enum(before, type) {
+        w->note_place(at, name, before)
+        if name != 0 {
+            w->declare_tag(name, before)
+        }
+        return before
+    }
+    w->note_place(at, name, type)
     if kept == 0 {
         if least < -0x80000000 || (least < 0 && most > 0x7FFFFFFF) {
             w.t.enums[id].type = T_LONG
@@ -590,6 +670,26 @@ fn (w: mut World)->enum_type() u32 {
         }
     }
     return type
+}
+
+// Whether two enums have the same constants.
+fn (w: World).is_same_enum(a: u32, b: u32) bool {
+    if !w.is_whole_enum(a) || !w.is_whole_enum(b) {
+        return false
+    }
+    let x: Enum = w.t.enums[usize(w.t.at(a).a)]
+    let y: Enum = w.t.enums[usize(w.t.at(b).a)]
+    if x.to - x.from != y.to - y.from || x.tight != y.tight {
+        return false
+    }
+    for i in 0..<(x.to - x.from) {
+        let p: Decl = w.decls[usize(x.from + i)]
+        let q: Decl = w.decls[usize(y.from + i)]
+        if p.name != q.name || p.value != q.value {
+            return false
+        }
+    }
+    return true
 }
 
 fn (w: World).is_whole_enum(type: u32) bool {

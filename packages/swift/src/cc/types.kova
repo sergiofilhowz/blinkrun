@@ -153,6 +153,8 @@ pub struct Record {
     pub tight: bool,
     // The last field is an array without a length.
     pub flexible: bool,
+    // Another unit has another one of this name where it says only that there is one.
+    pub split: bool,
     pub first: u32,
     pub count: u32,
     pub size: u64,
@@ -173,6 +175,7 @@ pub struct Enum {
     // The type that its values are kept as
     pub type: u32,
     pub complete: bool,
+    pub tight: bool,
     pub at: u32,
     // Its constants: declarations from .. to
     pub from: u32,
@@ -391,6 +394,7 @@ fn (t: mut Types)->record(name: u32, union: bool, at: u32) u32 {
             complete: false,
             tight: false,
             flexible: false,
+            split: false,
             first: 0,
             count: 0,
             size: 0,
@@ -413,7 +417,9 @@ fn (t: mut Types)->record(name: u32, union: bool, at: u32) u32 {
 
 fn (t: mut Types)->enumeration(name: u32, at: u32) u32 {
     let id: u32 = u32(t.enums.len())
-    t.enums->push(Enum{ name: name, type: T_UINT, complete: false, at: at, from: 0, to: 0 })
+    t.enums->push(
+        Enum{ name: name, type: T_UINT, complete: false, tight: false, at: at, from: 0, to: 0 },
+    )
     return t->make(
         Ty{ kind: Kd.Enum, open: false, bare: false, a: id, n: 0, parts: 0, plain: 0 },
         [],
@@ -639,6 +645,80 @@ fn (t: mut Types)->lay(id: u32, parts: []Part, tight: bool, most: u32, least: u3
     t.records[r].size = align_up(size, u64(align))
     t.records[r].complete = true
     t.records[r].leaf_count = UNASKED
+}
+
+// Whether a record would be laid out as it is now, from these fields: those of another reading of
+// the same lines.
+fn (t: mut Types)->lays_alike(id: u32, parts: []Part, tight: bool, most: u32, least: u32) bool {
+    let was: Record = t.records[usize(id)]
+    let other: u32 = u32(t.records.len())
+    let fields: usize = t.fields.len()
+    t.records->push(was)
+    t.records[usize(other)].complete = false
+    t.records[usize(other)].flexible = false
+    t->lay(other, parts, tight, most, least)
+    let now: Record = t.records[usize(other)]
+    var same: bool = (
+        was.complete
+        && now.complete
+        && was.size == now.size
+        && was.align == now.align
+        && was.count == now.count
+        && was.tight == now.tight
+        && was.flexible == now.flexible
+    )
+    if same {
+        for i in 0..<usize(was.count) {
+            let a: Field = t.fields[usize(was.first) + i]
+            let b: Field = t.fields[usize(now.first) + i]
+            if (
+                a.name != b.name
+                || a.at != b.at
+                || a.bit != b.bit
+                || a.bits != b.bits
+                || a.is_bits != b.is_bits
+                || a.tight != b.tight
+                || t.plain(a.type) != t.plain(b.type)
+                || (a.type & Q_ALL) != (b.type & Q_ALL)
+            ) {
+                same = false
+                break
+            }
+        }
+    }
+    t.records->keep_first(usize(other))
+    t.fields->keep_first(fields)
+    return same
+}
+
+// A type with one thing that it points to, gives or takes replaced by another
+fn (t: mut Types)->instead(type: u32, from: u32, to: u32) u32 {
+    let quals: u32 = type & Q_ALL
+    let bare: u32 = type & ~Q_ALL
+    if bare == from {
+        return to | quals
+    }
+    let one: Ty = t.at(bare)
+    match one.kind {
+        Kd.Pointer, Kd.Array, Kd.Function => {
+            let a: u32 = t->instead(one.a, from, to)
+            var parts = List<u32>.new()
+            if one.parts != 0 {
+                for p in t.parts_of(bare).clone() {
+                    parts->push(t->instead(p, from, to))
+                }
+            }
+            if a == one.a && (one.parts == 0 || t.parts_of(bare) == parts) {
+                return type
+            }
+            var made: Ty = one
+            made.a = a
+            made.parts = 0
+            made.plain = 0
+            return t->make(made, parts) | quals
+        }
+        _ => return type
+    }
 }
 
 // ---- values in registers ----

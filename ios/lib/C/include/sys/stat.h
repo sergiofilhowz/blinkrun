@@ -98,3 +98,12 @@ int mkfifo(const char *, mode_t);
 int mknod(const char *, mode_t, dev_t);
 int utimensat(int, const char *, const struct timespec[2], int);
 int futimens(int, const struct timespec[2]);
+#define SF_SUPPORTED 0x009f0000
+#define SF_SYNTHETIC 0xc0000000
+#define SF_FIRMLINK 0x00800000
+#define SF_DATALESS 0x40000000
+int mkfifoat(int, const char *, mode_t);
+int mknodat(int, const char *, mode_t, dev_t);
+mode_t getumask(void);
+int lchflags(const char *, uint32_t);
+int fchflagsat(int, const char *, uint32_t, int);

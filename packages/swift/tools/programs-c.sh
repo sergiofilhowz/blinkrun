@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs each of `programs/c/*.c` with our compiler and our C library and compares what it writes with
 # what it wrote when GCC 15 compiled it (-std=gnu17 -O1 -fwrapv) and the C library was glibc, which
-# is kept beside it (`.out`, with the exit code at the end).
+# is kept beside it (`.out`, with the exit code at the end). What is called `apple-…` is from a Mac, with Apple's clang and its
+# library: that is who our library follows, and where the two say different things the Mac is right.
 #
 #   tools/programs-c.sh [name...]    CC=<binary>, by default the development one; OUT=<folder>;
 #                                    JOBS=<how many at once>, by default 4
@@ -13,10 +14,14 @@ mkdir -p "$out"
 names=("$@")
 if [ $# -eq 0 ]; then
     for file in *.c; do names+=("${file%.c}"); done
+    for folder in */; do names+=("${folder%/}"); done
 fi
 
 run() {
-    (ulimit -f 100000; timeout -k 2 "${LIMIT:-20}" "$cc" --lib=../../../../ios/lib/C "$1.c" >"$out/$1.out" 2>"$out/$1.err" </dev/null
+    # A folder is a program of several files.
+    local files=("$1.c")
+    if [ -d "$1" ]; then files=("$1"/*.c); fi
+    (ulimit -f 100000; timeout -k 2 "${LIMIT:-20}" "$cc" --lib=../../../../ios/lib/C "${files[@]}" >"$out/$1.out" 2>"$out/$1.err" </dev/null
         echo "exit $?" >>"$out/$1.out")
 }
 

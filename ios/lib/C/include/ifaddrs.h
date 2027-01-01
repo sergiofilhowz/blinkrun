@@ -14,3 +14,11 @@ struct ifaddrs {
 #endif
 int getifaddrs(struct ifaddrs **);
 void freeifaddrs(struct ifaddrs *);
+struct ifmaddrs {
+    struct ifmaddrs *ifma_next;
+    struct sockaddr *ifma_name;
+    struct sockaddr *ifma_addr;
+    struct sockaddr *ifma_lladdr;
+};
+int getifmaddrs(struct ifmaddrs **);
+void freeifmaddrs(struct ifmaddrs *);

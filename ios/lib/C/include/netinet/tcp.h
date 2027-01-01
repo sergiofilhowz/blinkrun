@@ -1,6 +1,6 @@
 #pragma once
 #include <_types.h>
-#include <endian.h>
+#include <machine/endian.h>
 typedef uint32_t tcp_seq;
 struct tcphdr {
     unsigned short th_sport;
@@ -73,3 +73,28 @@ struct tcp_connection_info {
     uint64_t tcpi_rxoutoforderbytes;
     uint64_t tcpi_txretransmitpackets;
 };
+#define TH_AE 0x100
+#define TH_ACE (TH_AE|TH_CWR|TH_ECE)
+#define TCPOPT_EOL 0
+#define TCPOLEN_EOL 1
+#define TCPOPT_NOP 1
+#define TCPOLEN_NOP 1
+#define TCPOPT_MAXSEG 2
+#define TCPOLEN_MAXSEG 4
+#define TCPOPT_WINDOW 3
+#define TCPOLEN_WINDOW 3
+#define TCPOPT_SACK_PERMITTED 4
+#define TCPOLEN_SACK_PERMITTED 2
+#define TCPOPT_SACK 5
+#define TCPOLEN_SACK 8
+#define TCPOPT_TIMESTAMP 8
+#define TCPOLEN_TIMESTAMP 10
+#define TCPOLEN_TSTAMP_APPA (TCPOLEN_TIMESTAMP+2)
+#define MAX_TCPOPTLEN 40
+#define TCP_MSS 512
+#define TCP_MINMSS 216
+#define TCP6_MSS 1024
+#define TCP_MAXWIN 65535
+#define TCP_MAX_WINSHIFT 14
+#define TCP_MAXHLEN (0xf<<2)
+#define PERSIST_TIMEOUT 0x40

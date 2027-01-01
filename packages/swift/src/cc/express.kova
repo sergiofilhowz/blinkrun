@@ -283,6 +283,9 @@ fn (w: mut World)->convert(n: u32, to: u32) u32 {
     if kind == Kd.Void {
         return w->node(Nk.Cast, T_VOID, n, 0)
     }
+    if was == Kd.Record && w->whole(from) == w->whole(type) {
+        return n
+    }
     if was == Kd.Record || kind == Kd.Record || was == Kd.Void {
         w->fail_at(one.at, "`${w.show_type(one.type)}` isn't `${w.show_type(to)}`")
         return n
@@ -590,7 +593,7 @@ fn (w: mut World)->deref(n: u32) u32 {
     if one.op == Nk.Function {
         return of
     }
-    return w->node(Nk.Deref, type.a, of, 0)
+    return w->node(Nk.Deref, w->whole(type.a), of, 0)
 }
 
 // `a ? b : c`, after the `?`
@@ -902,7 +905,7 @@ fn (w: mut World)->member(base: u32) u32 {
         return base
     }
     let name: u32 = w.r.tok.name
-    let type: u32 = w.type_of(base)
+    let type: u32 = w->whole(w.type_of(base))
     let found: ?Found = w.find_field(type, name)
     if found == null {
         w->fail("`${w.show_type(type)}` has no field `${w.r.names.name(name)}`")

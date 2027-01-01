@@ -32,7 +32,10 @@ long __native_current(long which);
 // What is done with stacks: one parks itself until it is woken; a time is one of `__native_time`, and
 // 0 stands for none. A new one calls its first word with the second; its number that isn't used again
 // comes back.
-enum { NATIVE_PARK, NATIVE_WAKE, NATIVE_WAKE_AT, NATIVE_NEW, NATIVE_END };
+// What the program is given: `stack` is which list (0 its arguments, 1 its environment) and, 256 times, which text of it;
+// `value` is where a place and its room are, and how long it is and one more comes back, or 0. A variable of the
+// environment is set by `NAME=value`, and taken away by its name.
+enum { NATIVE_PARK, NATIVE_WAKE, NATIVE_WAKE_AT, NATIVE_NEW, NATIVE_END, NATIVE_GIVEN, NATIVE_SET };
 long __native_stack(long what, long stack, unsigned long value);
 // Hashes, codes that prove a message, keys made of passwords and ciphers: see `digest.kova` and `cryptor.kova`.
 long __native_digest(long kind, long what, void *state, const void *from, unsigned long count, void *out);
@@ -56,3 +59,10 @@ unsigned long __native_room(void *at);
 // How much a block was asked for, or so; it is of `size` from now on.
 unsigned long __native_size(void *at);
 void __native_resize(void *at, unsigned long size);
+// What the program is called, and was called with
+extern const char *__progname;
+extern char **__arguments;
+extern int __argument_count;
+// In Swift, a text of what the program is given, and all of a list with a 0 after it: new memory
+char *__given(long which, long i);
+char **__all_given(long which, int *count);

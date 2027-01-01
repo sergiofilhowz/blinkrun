@@ -20,9 +20,52 @@
 #define F_TLOCK 2
 #define F_TEST 3
 #define _POSIX_VERSION 200112L
-#define _POSIX_THREADS 200112L
-#define _POSIX_MAPPED_FILES 200112L
+#define _POSIX2_VERSION 200112L
+#define _XOPEN_VERSION 600
+#define _XOPEN_UNIX 1
+#define _POSIX_ADVISORY_INFO -1
+#define _POSIX_ASYNCHRONOUS_IO -1
+#define _POSIX_BARRIERS -1
+#define _POSIX_CHOWN_RESTRICTED 200112L
+#define _POSIX_CLOCK_SELECTION -1
+#define _POSIX_CPUTIME -1
 #define _POSIX_FSYNC 200112L
+#define _POSIX_IPV6 200112L
+#define _POSIX_JOB_CONTROL 200112L
+#define _POSIX_MAPPED_FILES 200112L
+#define _POSIX_MEMLOCK -1
+#define _POSIX_MEMLOCK_RANGE -1
+#define _POSIX_MEMORY_PROTECTION 200112L
+#define _POSIX_MESSAGE_PASSING -1
+#define _POSIX_MONOTONIC_CLOCK -1
+#define _POSIX_NO_TRUNC 200112L
+#define _POSIX_PRIORITIZED_IO -1
+#define _POSIX_PRIORITY_SCHEDULING -1
+#define _POSIX_RAW_SOCKETS -1
+#define _POSIX_READER_WRITER_LOCKS 200112L
+#define _POSIX_REALTIME_SIGNALS -1
+#define _POSIX_REGEXP 200112L
+#define _POSIX_SAVED_IDS 200112L
+#define _POSIX_SEMAPHORES -1
+#define _POSIX_SHARED_MEMORY_OBJECTS -1
+#define _POSIX_SHELL 200112L
+#define _POSIX_SPAWN 200112L
+#define _POSIX_SPIN_LOCKS -1
+#define _POSIX_SPORADIC_SERVER -1
+#define _POSIX_SYNCHRONIZED_IO -1
+#define _POSIX_THREAD_ATTR_STACKADDR 200112L
+#define _POSIX_THREAD_ATTR_STACKSIZE 200112L
+#define _POSIX_THREAD_CPUTIME -1
+#define _POSIX_THREAD_PRIO_INHERIT -1
+#define _POSIX_THREAD_PRIO_PROTECT -1
+#define _POSIX_THREAD_PRIORITY_SCHEDULING -1
+#define _POSIX_THREAD_PROCESS_SHARED 200112L
+#define _POSIX_THREAD_SAFE_FUNCTIONS 200112L
+#define _POSIX_THREAD_SPORADIC_SERVER -1
+#define _POSIX_THREADS 200112L
+#define _POSIX_TIMEOUTS -1
+#define _POSIX_TIMERS -1
+#define _POSIX_TYPED_MEMORY_OBJECTS -1
 #define _SC_ARG_MAX 1
 #define _SC_CHILD_MAX 2
 #define _SC_CLK_TCK 3
@@ -141,16 +184,34 @@ long sysconf(int);
 char *ttyname(int);
 int unlink(const char *);
 int unlinkat(int, const char *, int);
-int getentropy(void *, size_t);
 int getdtablesize(void);
 int issetugid(void);
 int mkstemp(char *);
 int mkstemps(char *, int);
 char *mkdtemp(char *);
 void swab(const void *, void *, ssize_t);
-// Linux's, which Apple's systems don't have: for the parts of this library, and for what is written for Linux alone
 int dup3(int, int, int);
 int pipe2(int[2], int);
-int fdatasync(int);
-pid_t gettid(void);
-long syscall(long, ...);
+int syscall(int, ...);
+#define _PC_NAME_CHARS_MAX 10
+#define _PC_EXTENDED_SECURITY_NP 13
+#define _PC_AUTH_OPAQUE_NP 14
+#define _PC_2_SYMLINKS 15
+#define _PC_ALLOC_SIZE_MIN 16
+#define _PC_ASYNC_IO 17
+#define _PC_FILESIZEBITS 18
+#define _PC_PRIO_IO 19
+#define _PC_REC_INCR_XFER_SIZE 20
+#define _PC_REC_MAX_XFER_SIZE 21
+#define _PC_REC_MIN_XFER_SIZE 22
+#define _PC_REC_XFER_ALIGN 23
+#define _PC_SYMLINK_MAX 24
+#define _PC_SYNC_IO 25
+#define _PC_XATTR_SIZE_BITS 26
+#define _PC_MIN_HOLE_SIZE 27
+#define L_SET SEEK_SET
+#define L_INCR SEEK_CUR
+#define L_XTND SEEK_END
+
+int fchownat(int, const char *, uid_t, gid_t, int);
+ssize_t freadlink(int, char *, size_t);

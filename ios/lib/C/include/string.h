@@ -36,15 +36,18 @@ char *strsignal(int);
 char *strsep(char **, const char *);
 size_t strlcat(char *, const char *, size_t);
 size_t strlcpy(char *, const char *, size_t);
-void explicit_bzero(void *, size_t);
 void *memmem(const void *, size_t, const void *, size_t);
-#ifdef __APPLE__
-int memset_s(void *, size_t, int, size_t);
-#else
-void *memrchr(const void *, int, size_t);
-void *mempcpy(void *, const void *, size_t);
-void *rawmemchr(const void *, int);
+typedef size_t rsize_t;
+typedef int errno_t;
+errno_t memset_s(void *, rsize_t, int, rsize_t);
 char *strchrnul(const char *, int);
-#endif
+void *memccpy(void *, const void *, int, size_t);
+void memset_pattern4(void *, const void *, size_t);
+void memset_pattern8(void *, const void *, size_t);
+void memset_pattern16(void *, const void *, size_t);
+char *strnstr(const char *, const char *, size_t);
+void strmode(int, char *);
+int timingsafe_bcmp(const void *, const void *, size_t);
+int strsignal_r(int, char *, size_t);
 char *strcasestr(const char *, const char *);
 #include <strings.h>

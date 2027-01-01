@@ -296,7 +296,7 @@ extension Array: CustomStringConvertible, CustomDebugStringConvertible {
         for one in self {
             if begun { out.append(", ") }
             begun = true
-            _debugPrint(one, &out)
+            _debugPrintAny(one, &out)
         }
         out.append("]")
         return out

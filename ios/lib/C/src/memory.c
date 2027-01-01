@@ -3,7 +3,6 @@
 // its own.
 #include "native.h"
 #include <errno.h>
-#include <malloc.h>
 #include <malloc/malloc.h>
 #include <stdint.h>
 #include <string.h>
@@ -137,7 +136,7 @@ static void *large(size_t size) {
 // What one of them asks for the other may give back.
 void *malloc(size_t size) { return __native_alloc(size ? size : 1); }
 void free(void *at) { if (at) __native_free(at); }
-size_t malloc_usable_size(void *at) { return at ? __native_size(at) : 0; }
+size_t malloc_size(const void *at) { return at ? __native_size((void *)at) : 0; }
 #define ROOM(at) __native_room(at)
 #define RESIZE(at, size) __native_resize(at, size)
 
@@ -169,20 +168,18 @@ void free(void *at) {
     free_blocks[kind] = b;
 }
 
-size_t malloc_usable_size(void *at) {
+size_t malloc_size(const void *at) {
     if (!at) return 0;
     struct chunk *c = chunk_of(at);
     if (c->size) return c->size;
     return c->bytes - ((char *)at - (char *)c - HEAD);
 }
-#define ROOM(at) malloc_usable_size(at)
+#define ROOM(at) malloc_size(at)
 #define RESIZE(at, size)
 
 #endif
 
-size_t malloc_size(const void *at) { return malloc_usable_size((void *)at); }
 size_t malloc_good_size(size_t size) { return size > MOST ? size : size_of(kind_of(size)); }
-int malloc_trim(size_t left) { return 0; }
 
 void *calloc(size_t count, size_t size) {
     size_t all;
@@ -238,7 +235,6 @@ void *aligned_alloc(size_t align, size_t size) {
     return (void *)(((uintptr_t)at + align - 1) & ~(align - 1));
 }
 
-void *memalign(size_t align, size_t size) { return aligned_alloc(align, size); }
 void *valloc(size_t size) { return aligned_alloc(4096, size); }
 
 int posix_memalign(void **to, size_t align, size_t size) {

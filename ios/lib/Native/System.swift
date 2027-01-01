@@ -7,6 +7,7 @@
 @_native("rt.system") func _ask(_ call: Int, _ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int, _ g: Int) -> Int
 @_native("rt.flush") public func _flush()
 @_native("rt.given") func _given(_ out: inout String, _ kind: Int, _ at: Int) -> Bool
+@_native("rt.set_variable") func _setVariable(_ text: Int)
 @_native("rt.exit") func _exit(_ code: Int)
 @_native("rt.class_above") func _classAbove(_ type: AnyClass) -> AnyClass?
 @_native("rt.fold") func _fold(_ text: String, _ what: Int) -> String
@@ -194,17 +195,10 @@ private func given(_ kind: Int) -> [String] {
     return all
 }
 public func _native_arguments() -> [String] { given(0) }
-/// `NAME=value` each: what the program was given, and what it changed since.
-public func _native_environment() -> [String] {
-    if changed.isEmpty { return given(1) }
-    var all = given(1).filter { one in !changed.contains { one.utf8.count > $0.0.utf8.count && one.utf8.starts(with: $0.0.utf8) && one.utf8.dropFirst($0.0.utf8.count).first == 61 } }
-    for (name, value) in changed { if let value { all.append("\(name)=\(value)") } }
-    return all
-}
-private var changed: [(String, String?)] = []
+/// `NAME=value` each: what the program was given, and what it changed since, also in C.
+public func _native_environment() -> [String] { given(1) }
 public func _native_set_environment(_ name: String, _ value: String?) {
-    changed.removeAll { $0.0 == name }
-    changed.append((name, value))
+    (value.map { "\(name)=\($0)" } ?? name).withCString { _setVariable(Int(bitPattern: $0)) }
 }
 public func _native_program() -> String { given(2)[0] }
 public func _native_user() -> Int32 { Int32(system(102)) }

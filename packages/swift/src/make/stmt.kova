@@ -676,7 +676,10 @@ fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
         m->need_case(next, CASE_SOME, inside, out)
         var one: Val = m->inside(next)
         let type: u32 = m->type_of_node(node)
-        if one.type != type {
+        if one.type == lang::T_ANY && m.kind_of(type) != lang::Kd.Any {
+            // Of an `any Sequence<Int>`, whose iterator is only known to have something
+            one = m->steady(m->unwrap(m->cast(one, type), code::TRAP_CAST))
+        } else if one.type != type {
             one = m->steady(m->convert(one, type))
         }
         if (flags & 1) != 0 {

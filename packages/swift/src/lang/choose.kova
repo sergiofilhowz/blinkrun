@@ -644,7 +644,7 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
 
 // What a type names of the inside of an `any` value isn't known outside of the call: the `any` type
 // takes its place.
-fn (w: mut Program)->erase(type: u32) u32 {
+pub fn (w: mut Program)->erase(type: u32) u32 {
     if !w.types.has(type, HAS_OPENED) {
         return type
     }
@@ -3678,6 +3678,7 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
     let holder_y: u32 = w.holder(y)
     let saved: Solver = mem::replace(mut w.s, Solver.new(u32(w.vars.len())))
     w.s.ctx = saved.ctx
+    w.s.place = saved.place
     let env: u32 = w.env
     w.env = w->generics_of(x)
     // `y` with variables for its parameters, `Self` too
