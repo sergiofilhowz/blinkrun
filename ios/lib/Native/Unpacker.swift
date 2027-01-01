@@ -10,6 +10,8 @@ public final class _Unpacker {
     deinit { _ = _unpack(4, one, 0, 0) }
     /// All that was packed has come; what follows is nobody's.
     public var isOver: Bool { return _unpack(3, one, 0, 0) != 0 }
+    /// Something did follow, of LZ4 and xz.
+    public var hasMore: Bool { return _unpack(3, one, 0, 0) == 2 }
     /// What these bytes add; nil when they can't be right.
     public func push(_ bytes: UnsafeRawBufferPointer) -> [UInt8]? { return taken(_unpack(1, one, Int(bitPattern: bytes.baseAddress), bytes.count)) }
     /// Nothing more comes: what was still waiting for it, of who makes bytes fewer.
