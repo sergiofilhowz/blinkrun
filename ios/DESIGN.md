@@ -158,7 +158,8 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
 - **Order.** What an app hears of a navigation comes in the order that Apple's answers show (`ios-web-order`): the action, the start, the response, the commit, the end, and between them the observers. A script's result comes before what the
   script led to. The title comes by itself, mostly after the end.
 - **Safari and signing in.** `SFSafariViewController` and `ASWebAuthenticationSession` are a `WKWebView` of the library with Safari's bars around it. A PDF is drawn by the library's own reader, page under page.
-- **What it costs.** With nothing else running, on a screen of 3x: the first page of an app takes about 0.15 s and 120 MB, half of it the realm and the fonts. Each page after it is there in about 10 ms and takes 10 to 30 MB.
+- **What it costs.** Measured five times on 2027-01-01 with a page of 60 paragraphs on a screen of 3x, while other work kept the machine busy (a load of 15): the first page of an app is there 40 to 51 ms after its view was asked for, and its picture 21 to
+  35 ms later. The process grows by 104 to 124 MB, of which 42 to 62 MB are its own and the rest is files that are only mapped. Each page after it is there in 3 to 6 ms and takes 10 to 30 MB.
 
 What differs from an iPhone's, and is known:
 
