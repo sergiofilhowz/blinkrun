@@ -1888,6 +1888,13 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         }
         return true
     }
+    if implicit && known == 1 && call.count == 2 && (c.c == W_OP_EQUAL || w.name_of(c.c) == "!=") {
+        w->name_of_class(
+            w.s.args[usize(call.first)].type,
+            w.s.args[usize(call.first) + 1].type,
+            c.node,
+        )
+    }
     if known > 0 && texts != 0 {
         w->look_in(texts, c.c, true, file)
     }
@@ -1960,6 +1967,26 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         return w->fail(c.node, "no `${w.name_of(c.c)}` for these types")
     }
     return w->pick_from(c.a, first, c.d + 1, c.node)
+}
+
+// `color == .red` of a class that has its `==` from the one above it: the name is one of its own.
+fn (w: mut Program)->name_of_class(a: u32, b: u32, node: u32) {
+    var name: u32 = w->head(a)
+    var type: u32 = w->head(b)
+    if w.types.kind(name) != Kd.Var {
+        name = type
+        type = w->head(a)
+    }
+    if w.types.kind(name) != Kd.Var || w.info(name).kind != V_IMPLICIT {
+        return
+    }
+    var inner: u32 = type
+    if w.unwrapped(type) != 0 {
+        inner = w->head(w.unwrapped(type))
+    }
+    if w.types.kind(inner) == Kd.Nominal && w->superclass(inner, NO_GENERICS) != 0 {
+        w->equal(name, type, node)
+    }
 }
 
 fn (w: Program).has_base(first: usize, type: u32) bool {

@@ -20,6 +20,18 @@ import CoreGraphics
     open func loadView() { made = UIView(frame: UIScreen.main.bounds) }
     open func loadViewIfNeeded() { _ = view }
     open func viewDidLoad() {}
+    /// Whether what it shows is edited
+    open var isEditing = false
+    open func setEditing(_ e: Bool, animated: Bool) { isEditing = e; if let b = edits { (b.title, b.style) = (e ? "Done" : "Edit", e ? .done : .plain) } }
+    private var edits: UIBarButtonItem?
+    /// The button that says "Edit", and "Done" while it is
+    open var editButtonItem: UIBarButtonItem {
+        if let edits { return edits }
+        let b = UIBarButtonItem(title: isEditing ? "Done" : "Edit", style: isEditing ? .done : .plain, target: nil, action: nil)
+        b.primaryAction = UIAction(title: b.title ?? "") { [weak self] _ in self.map { $0.setEditing(!$0.isEditing, animated: true) } }
+        edits = b
+        return b
+    }
     open func viewWillAppear(_ animated: Bool) {}
     open func viewIsAppearing(_ animated: Bool) {}
     open func viewDidAppear(_ animated: Bool) {}

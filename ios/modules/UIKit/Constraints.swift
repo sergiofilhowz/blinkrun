@@ -170,7 +170,7 @@ extension UIView {
     /// The view from which the places of those in this one are worked out: the nearest that has its own frame by itself and nothing in it tied to what is outside.
     var ground: UIView { var v = self; while let up = v.superview, !v.translatesAutoresizingMaskIntoConstraints || v.tied?.crossed ?? 0 > 0 { v = up }; return v }
     /// Something that the places of the views in this one come from is another.
-    func tiesChanged() { let g = ground; g.needTied().isOld = true; g.setNeedsLayout() }
+    func tiesChanged() { let g = ground; g.needTied().isOld = true; g.setNeedsLayout(); g.grew() }
 
     fileprivate func cross(_ c: NSLayoutConstraint, _ n: Int) {
         for (one, isGuide) in [(NSLayoutConstraint.view(c.firstItem), c.firstItem is UILayoutGuide), (NSLayoutConstraint.view(c.secondItem), c.secondItem is UILayoutGuide)] {

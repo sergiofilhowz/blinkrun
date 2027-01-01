@@ -50,7 +50,7 @@ import CoreGraphics
     /// Of a column the first or the last one has the line, of a row the highest.
     private func lines(_ a: NSLayoutAttribute) -> UIView {
         let all = arrangedSubviews.filter { !$0.isHidden }
-        let one = axis == .vertical ? (a == .firstBaseline ? all.first : all.last) : all.max { $0.intrinsicContentSize.height < $1.intrinsicContentSize.height }
+        let one = axis == .vertical ? (a == .firstBaseline ? all.first : all.last) : all.max { a == .firstBaseline ? $0.frame.height < $1.frame.height : $0.frame.height <= $1.frame.height }
         guard let one else { return self }
         return a == .firstBaseline ? one.forFirstBaselineLayout : one.forLastBaselineLayout
     }

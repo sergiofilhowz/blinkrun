@@ -27,7 +27,17 @@ import CoreGraphics
 
 /// The buttons at one end of a row that is moved aside.
 @_spi(Modules) @MainActor public final class RowSide {
-    public struct Button { let title: String, symbol: String?, ground: CGColor; public let press: () -> Void; public init(title: String, symbol: String?, ground: CGColor, press: @escaping () -> Void) { (self.title, self.symbol, self.ground, self.press) = (title, symbol, ground, press) } }
+    public struct Button {
+        public let title: String, symbol: String?
+        let picture: UIImage?, ground: CGColor
+        public let press: () -> Void
+        /// `picture`: one that is no symbol.
+        public init(title: String, symbol: String?, picture: UIImage? = nil, ground: CGColor, press: @escaping () -> Void) { (self.title, self.symbol, self.picture, self.ground, self.press) = (title, symbol, picture, ground, press) }
+        var hasPicture: Bool { symbol != nil || picture != nil }
+        func size(_ l: Symbol.Look) -> CGSize { symbol.map { Symbol($0).size(l) } ?? picture?.size ?? .zero }
+        func write(into list: DisplayList, in r: CGRect, look: Symbol.Look, _ c: CGColor) { if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .color(c)) } else { picture?.withRenderingMode(.alwaysTemplate).write(into: list, in: r, tint: c) } }
+    }
+    
     public static let font = UIFont.systemFont(ofSize: 13)
     /// Whose it is; which end is open; whether a long swipe presses the first.
     public let key: ObjectIdentifier, right: Bool, full: Bool, buttons: [Button]
@@ -49,7 +59,7 @@ import CoreGraphics
     public func end() { done() }
 
     /// All have a picture and a title.
-    private var isFull: Bool { buttons.allSatisfy { $0.symbol != nil && !$0.title.isEmpty } }
+    private var isFull: Bool { buttons.allSatisfy { $0.hasPicture && !$0.title.isEmpty } }
     /// In a row with some room, the title stands under the picture then.
     private func isTall(_ r: CGRect) -> Bool { r.height > 60 && isFull }
     /// How wide all are then, by the longest title.
@@ -59,7 +69,7 @@ import CoreGraphics
     private func width(_ b: Button, _ r: CGRect) -> CGFloat {
         if isTall(r) { return broad }
         if b.title.isEmpty { return 60 }
-        let w = words(b).1.size.width, p = b.symbol.map { Symbol($0).size(Self.look).width } ?? 0
+        let w = words(b).1.size.width, p = b.size(Self.look).width
         return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0))
     }
     /// How far aside the row is when it stays open.
@@ -114,14 +124,14 @@ import CoreGraphics
             // Both together are in the middle of the row.
             let plate = tall ? CGRect(x: place.minX, y: place.midY - (high + 4.333 + l.size.height) / 2, width: place.width, height: high) : place, round = isFull ? plate.height / 2 : min(16, plate.height / 2)
             list.fill(tall ? Looks.capsule(snap(plate)) : .rounded(snap(plate), [round, round, round, round], smooth: true), .color(b.ground))
-            let symbol = b.symbol.map { Symbol($0) }, size = symbol?.size(look) ?? .zero, white = CGColor(gray: 1, alpha: 1)
+            let size = b.size(look), white = CGColor(gray: 1, alpha: 1)
             if tall {
-                if let symbol { symbol.write(into: list, in: CGRect(origin: CGPoint(x: snap(plate.midX - size.width / 2), y: snap(plate.midY - size.height / 2 - 0.667)), size: size), look: look, .color(white)) }
+                b.write(into: list, in: CGRect(origin: CGPoint(x: snap(plate.midX - size.width / 2), y: snap(plate.midY - size.height / 2 - 0.667)), size: size), look: look, white)
                 s.write(l, at: CGPoint(x: plate.midX - l.size.width / 2, y: plate.maxY + 3.667), font: Self.font, color: Looks.ink(.secondaryLabel, t), into: list)
             } else {
-                let w = size.width + (b.title.isEmpty ? 0 : l.size.width + (symbol == nil ? 0 : 5)), mid = place.midX - w / 2, end = right ? place.minX + 16 : place.maxX - 16 - w
+                let w = size.width + (b.title.isEmpty ? 0 : l.size.width + (b.hasPicture ? 5 : 0)), mid = place.midX - w / 2, end = right ? place.minX + 16 : place.maxX - 16 - w
                 var x = i == 0 ? mid + (end - mid) * far : mid
-                if let symbol { symbol.write(into: list, in: CGRect(origin: CGPoint(x: snap(x), y: snap(place.midY - size.height / 2 - 0.667)), size: size), look: look, .color(white)); x += size.width + 5 }
+                if b.hasPicture { b.write(into: list, in: CGRect(origin: CGPoint(x: snap(x), y: snap(place.midY - size.height / 2 - 0.667)), size: size), look: look, white); x += size.width + 5 }
                 s.write(l, at: CGPoint(x: x, y: place.midY - l.size.height / 2 - 0.667), font: Self.font, color: white, into: list)
             }
             list.restore()

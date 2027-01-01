@@ -1,0 +1,241 @@
+@_spi(Modules) import QuartzCore
+import CoreGraphics
+
+// What fingers do with the rows of a table, or of a collection that looks like one: they move a row aside and press the buttons
+// under it, and carry a row to another place.
+
+@MainActor @preconcurrency open class UIContextualAction: NSObject {
+    @_foreign public nonisolated enum Style: Int, Sendable { case normal, destructive }
+    public typealias Handler = (UIContextualAction, UIView, @escaping (Bool) -> Void) -> Void
+    public let style: Style, handler: Handler
+    open var title: String?, image: UIImage?, backgroundColor: UIColor!
+    public init(style: Style, title: String?, handler: @escaping Handler) { (self.style, self.title, self.handler) = (style, title, handler); super.init(); backgroundColor = style == .destructive ? .systemRed : .systemGray3 }
+}
+@MainActor @preconcurrency open class UISwipeActionsConfiguration: NSObject {
+    public let actions: [UIContextualAction]
+    open var performsFirstActionWithFullSwipe = true
+    public init(actions: [UIContextualAction]) { self.actions = actions }
+}
+
+/// A row as fingers see it.
+@MainActor protocol Face: UIView { var isSwiped: Bool { get set }; var isCarried: Bool { get set }; var swipeGround: CGColor? { get } }
+extension UITableViewCell: Face {}
+/// Who has rows that fingers can do something with.
+@MainActor protocol Rowed: UIScrollView {
+    func rowPath(at p: CGPoint) -> IndexPath?
+    func rowFace(_ i: IndexPath) -> (any Face)?
+    func rowPath(of v: UIView) -> IndexPath?
+    /// What a finger uncovers at an end of it
+    func rowActions(_ i: IndexPath, leading: Bool) -> UISwipeActionsConfiguration?
+    func rowSwipes(_ i: IndexPath, began: Bool)
+    var rowsAreEdited: Bool { get }
+    func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool
+    /// Where it may go that is over this place; nil: back to where it was.
+    func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath
+    /// The others make room for it.
+    func rowsPart(_ from: IndexPath, to: IndexPath)
+    /// It is let go over the last place.
+    func rowDrops(_ from: IndexPath, to: IndexPath?)
+}
+
+/// Lies over a row that is moved aside, and shows it so, with its buttons.
+final class Aside: UIView {
+    let side: RowSide, cell: any Face
+    weak var all: Asides?
+    private var on: Int?
+    init(_ s: RowSide, _ c: any Face) {
+        (side, cell) = (s, c)
+        super.init(frame: c.frame)
+        (isOpaque, clipsToBounds) = (false, true)
+        (layer.cornerRadius, layer.maskedCorners, layer.cornerCurve) = (c.layer.cornerRadius, c.layer.maskedCorners, c.layer.cornerCurve)
+    }
+    required init?(coder: NSCoder) { nil }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        side.paint(bounds, ground: cell.swipeGround, into: list, scale: scale, traitCollection) { cell.layer.layoutIfNeeded(); cell.layer.writeOwn(into: list, scale: scale) }
+        if !side.held, side.aside.to == 0, side.aside.rests { DispatchQueue.main.async { MainActor.assumeIsolated { self.all?.settle() } } }
+    }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { on = t.first.flatMap { side.button(at: $0.location(in: self), bounds) }; if on == nil { all?.close() } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { if let on, let p = t.first?.location(in: self), side.button(at: p, bounds) == on { all?.press(self, on) }; on = nil }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { on = nil }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) {}
+    override var part: AskedPart? { AskedPart(.other, pieces) }
+    /// The buttons, for who asks what is on the screen
+    private var pieces: [NSObject] { side.aside.to > 0 ? zip(side.buttons, side.places(bounds)).map { AskedPiece(self, .button, $0.title, $1) } : [] }
+}
+final class RowPan: UIPanGestureRecognizer {
+    var told: ((RowPan) -> Void)?
+    override var state: State { didSet { if state != .possible, state != .failed { told?(self) } } }
+}
+/// The rows that are moved aside: one at a time is open.
+@MainActor final class Asides: NSObject, UIGestureRecognizerDelegate {
+    private unowned let table: any Rowed
+    private(set) var all: [Aside] = []
+    private let pan = RowPan(target: nil, action: nil)
+    init(_ t: any Rowed) {
+        table = t
+        super.init()
+        pan.delegate = self
+        pan.told = { [weak self] in self?.follow($0) }
+        t.addGestureRecognizer(pan)
+    }
+    var open: Aside? { all.first { $0.side.aside.to > 0 } }
+    func aside(of c: UIView) -> Aside? { all.first { $0.cell === c } }
+    private func make(_ i: IndexPath, _ cell: any Face, leading: Bool) -> Aside? {
+        guard let c = table.rowActions(i, leading: leading), !c.actions.isEmpty else { return nil }
+        let t = table.traitCollection, flip = table.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        var mine: Aside?
+        let buttons = c.actions.map { a in
+            RowSide.Button(title: a.title ?? "", symbol: a.image?.symbolName.map { Symbol.isKnown($0 + ".fill") && a.style == .destructive ? $0 : $0 }, picture: a.image?.symbolName == nil ? a.image : nil, ground: Looks.ink(a.backgroundColor ?? .systemGray3, t), press: { [weak self] in
+                a.handler(a, cell) { _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let one = mine { self?.shut(one) } } } }
+            })
+        }
+        let side = RowSide(ObjectIdentifier(cell), right: leading == flip, full: c.performsFirstActionWithFullSwipe, buttons) { mine = nil }
+        let one = Aside(side, cell)
+        one.all = self
+        mine = one
+        table.insertSubview(one, aboveSubview: cell)
+        cell.isSwiped = true
+        cell.layer.away = true
+        all.append(one)
+        table.rowSwipes(i, began: true)
+        return one
+    }
+    /// Opens the one at the end by itself, as the sign of an edited row does.
+    func reveal(_ i: IndexPath) {
+        guard let cell = table.rowFace(i) else { return }
+        close()
+        settle()
+        guard let one = make(i, cell, leading: false) else { return }
+        one.side.attached = true
+        one.side.aside.go(one.side.total(one.bounds))
+        one.side.aim(one.bounds)
+        one.setNeedsDisplay()
+    }
+    private func shut(_ one: Aside) { one.side.held = false; one.side.aside.go(0); one.side.aim(one.bounds); one.setNeedsDisplay() }
+    func close(but keep: Aside? = nil) { for one in all where one !== keep { shut(one) } }
+    /// Those that are closed are gone.
+    func settle() { for one in all where !one.side.held && one.side.aside.to == 0 && one.side.aside.rests { end(one) } }
+    private func end(_ one: Aside) {
+        all.removeAll { $0 === one }
+        one.removeFromSuperview()
+        one.cell.layer.away = false
+        one.cell.isSwiped = false
+        if let i = table.rowPath(of: one.cell) { table.rowSwipes(i, began: false) }
+        one.side.end()
+    }
+    /// The row is used for something else.
+    func drop(_ c: UIView) { if let one = aside(of: c) { end(one) } }
+    func press(_ one: Aside, _ i: Int) { one.side.buttons[i].press(); one.setNeedsDisplay() }
+
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        let d = pan.translation(in: table), at = pan.location(in: table), p = CGPoint(x: at.x - d.x, y: at.y - d.y)
+        guard abs(d.x) > abs(d.y), let i = table.rowPath(at: p), let cell = table.rowFace(i) else { return false }
+        for one in all { _ = one.side.aside.now() }
+        settle()
+        if let one = aside(of: cell) { one.side.from = one.side.aside.now(); one.side.held = true; return true }
+        let flip = table.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        guard !table.rowsAreEdited, let one = make(i, cell, leading: (d.x > 0) != flip) else { return false }
+        close(but: one)
+        one.side.held = true
+        return true
+    }
+    private func follow(_ g: RowPan) {
+        guard let one = all.first(where: { $0.side.held }) else { return }
+        // A closed row leaves out the first points of the finger's way.
+        let s = one.side, r = one.bounds, way: CGFloat = s.right ? -1 : 1, d = max(0, s.from + g.translation(in: table).x * way - (s.from > 0 ? 0 : 25))
+        switch g.state {
+        case .began, .changed:
+            s.attached = false
+            s.aside.put(d)
+        default:
+            let speed = g.velocity(in: table).x * way, all = s.total(r)
+            s.held = false
+            if g.state == .ended, s.full, d >= s.far(r) { s.aside.go(r.width + 10, speed: max(0, speed)); press(one, 0) }
+            else { s.aside.go(g.state == .ended && d + speed * 0.1 > all / 2 ? all : 0, speed: speed) }
+        }
+        s.aim(r)
+        one.setNeedsDisplay()
+    }
+}
+
+final class RowGrip: UILongPressGestureRecognizer {
+    var told: ((RowGrip) -> Void)?
+    override var state: State { didSet { if state != .possible, state != .failed { told?(self) } } }
+}
+/// A row on its way to another place, held by its handle.
+@MainActor final class Carrier: NSObject, UIGestureRecognizerDelegate {
+    private unowned let table: any Rowed
+    private let grip = RowGrip(target: nil, action: nil)
+    private(set) var from: IndexPath?, to = IndexPath(row: 0, section: 0)
+    private var cell: (any Face)?, hold: CGFloat = 0, finger: CGFloat = 0, beats: Timer?, beaten = 0.0
+    init(_ t: any Rowed) {
+        table = t
+        super.init()
+        grip.minimumPressDuration = 0
+        grip.delegate = self
+        grip.told = { [weak self] in self?.follow($0) }
+        t.addGestureRecognizer(grip)
+    }
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        let p = g.location(in: table)
+        return from == nil && table.rowPath(at: p).map { table.rowMoves($0, at: p) } == true
+    }
+    private func follow(_ g: RowGrip) {
+        let p = g.location(in: table)
+        finger = p.y - table.contentOffset.y
+        switch g.state {
+        case .began:
+            guard let i = table.rowPath(at: p), let c = table.rowFace(i) else { return }
+            take(i, c, at: p.y)
+        case .changed: move(); hurry()
+        default: drop(g.state == .ended)
+        }
+    }
+    private func take(_ i: IndexPath, _ c: any Face, at y: CGFloat) {
+        (from, to, cell, hold) = (i, i, c, y - c.frame.minY)
+        table.bringSubviewToFront(c)
+        c.isCarried = true
+        (c.layer.shadowOffset, c.layer.shadowRadius, c.layer.shadowColor) = (CGSize(width: 0, height: 2), 10, CGColor(gray: 0, alpha: 1))
+        UIView.animate(withDuration: 0.2) { c.layer.shadowOpacity = 0.15 }
+    }
+    /// It goes with the finger, and belongs to the place that its middle is over.
+    private func move() {
+        guard let from, let cell else { return }
+        cell.frame.origin.y = finger + table.contentOffset.y - hold
+        let goal = table.rowGoal(from, over: CGPoint(x: cell.frame.midX, y: cell.frame.midY), now: to)
+        guard goal != to else { return }
+        to = goal
+        table.rowsPart(from, to: goal)
+    }
+    private func drop(_ stays: Bool) {
+        beats?.invalidate(); beats = nil
+        guard let from, let cell else { return }
+        let goal = stays ? to : nil
+        (self.from, self.cell) = (nil, nil)
+        table.rowDrops(from, to: goal)
+        UIView.animate(withDuration: 0.2, animations: { cell.layer.shadowOpacity = 0 }) { _ in cell.isCarried = false }
+    }
+    /// Near an end of what is seen the rows go by, the faster the nearer.
+    private var rush: CGFloat {
+        let i = table.adjustedContentInset, top = i.top + 68 - finger, bottom = finger - (table.bounds.height - i.bottom - 68)
+        func speed(_ d: CGFloat) -> CGFloat { let k = min(1, 12 * d / table.bounds.height); return 1200 * k * k }
+        return bottom > 0 ? speed(bottom) : top > 0 ? -speed(top) : 0
+    }
+    private func hurry() {
+        guard rush != 0 else { beats?.invalidate(); beats = nil; return }
+        guard beats == nil else { return }
+        beaten = Frame.time
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in MainActor.assumeIsolated { if let self, self.beats === t { self.beat() } else { t.invalidate() } } }
+        beats = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+    private func beat() {
+        let now = Frame.time, by = rush * CGFloat(max(0, min(0.1, now - beaten))), e = table.ends.y
+        beaten = now
+        let y = max(e.lowerBound, min(e.upperBound, table.contentOffset.y + by))
+        guard by != 0, y != table.contentOffset.y else { return hurry() }
+        table.contentOffset.y = y
+        table.layoutIfNeeded()
+        move()
+    }
+}
