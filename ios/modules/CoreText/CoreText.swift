@@ -80,7 +80,8 @@ public typealias UniChar = UInt16
 public final class CTLine: @unchecked Sendable {
     public let text: NSAttributedString
     public private(set) var runs: [CTRun] = []
-    var width: CGFloat = 0
+    /// How wide it is, and where it begins in the text that it was taken from.
+    var width: CGFloat = 0, from = 0
     init(_ text: NSAttributedString) {
         self.text = text
         var units = Array(text.string.utf16)
@@ -221,9 +222,9 @@ public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMut
 public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { for (i, k) in r.part(range).enumerated() { out[i] = CGPoint(x: r.places[k], y: r.ups[k]) } }
 public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { for (i, k) in r.part(range).enumerated() { out[i] = CGSize(width: r.advances[k], height: 0) } }
 public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { r.draw(ctx, r.part(range)) }
-public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedString; init(_ t: NSAttributedString) { text = t } }
+public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedString; lazy var units = Array(text.string.utf16); init(_ t: NSAttributedString) { text = t } }
 public func CTTypesetterCreateWithAttributedString(_ s: NSAttributedString) -> CTTypesetter { CTTypesetter(s) }
-public func CTTypesetterCreateLine(_ t: CTTypesetter, _ r: CFRange) -> CTLine { CTLine(t.text.attributedSubstring(from: NSRange(location: r.location, length: r.length))) }
+public func CTTypesetterCreateLine(_ t: CTTypesetter, _ r: CFRange) -> CTLine { t.line(r.location, r.length == 0 ? t.text.length - r.location : r.length) }
 @_foreign public enum CTWritingDirection: Int8, Sendable { case natural = -1, leftToRight, rightToLeft }
 @_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection }
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }

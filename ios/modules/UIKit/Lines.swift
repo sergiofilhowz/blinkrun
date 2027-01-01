@@ -1,4 +1,6 @@
 import CoreGraphics
+@_spi(Modules) import CoreText
+@_spi(Modules) import QuartzCore
 
 // The lines of a text: where each one breaks, how long it is and where it sits.
 
@@ -98,7 +100,7 @@ import CoreGraphics
                     seen = pen
                 }
                 i += 1
-                if !way.byLetter, i < n, Self.breaks(units, i) { spot = i; spotWidth = seen }
+                if !way.byLetter, i < n, LineEnds.breaks(units, i) { spot = i; spotWidth = seen }
             }
             pens[i] = pen
             if way.lines > 0, lines.count == way.lines - 1, wrapped || (ended && i + 1 < n) {
@@ -179,19 +181,6 @@ import CoreGraphics
         if truncated, let last = l.lines.last { l.lines[l.lines.count - 1].range = last.range.lowerBound..<end }
         return l
     }
-    /// Whether a line may end before the unit at `i`.
-    static func breaks(_ u: [UInt16], _ i: Int) -> Bool {
-        let a = u[i - 1], b = u[i]
-        if b == 0x20 || b == 9 { return false }
-        if a == 0x20 || a == 0x200B { return true }
-        if a == 0x2D || a == 0x2010 || a == 0x2013 || a == 0x2014 { return i > 1 && u[i - 2] != 0x20 && !(0x30...0x39).contains(b) }
-        if a == 0x2F || a == 0x3F { return isLetter(b) }
-        func wide(_ c: UInt16) -> Bool { (0x2E80..<0xA4D0).contains(c) || (0xAC00..<0xD7B0).contains(c) || (0xF900..<0xFB00).contains(c) }
-        if [0x3001, 0x3002, 0x300D, 0x300F, 0x3011, 0xFF01, 0xFF0C, 0xFF1F, 0xFF09].contains(b) || [0x300C, 0x300E, 0x3010, 0xFF08].contains(a) { return false }
-        return wide(a) || wide(b) && !(0x21...0x2F).contains(a)
-    }
-    private static func isLetter(_ c: UInt16) -> Bool { (0x41...0x5A).contains(c) || (0x61...0x7A).contains(c) || c > 0xBF }
-
     static func advances(_ given: [UInt16], _ runs: [Run], _ ways: Ways? = nil) -> [CGFloat] {
         var units = given, out = [CGFloat](repeating: 0, count: units.count), at = 0, after = false, flag = false
         for run in runs {
@@ -256,3 +245,17 @@ extension NSAttributedString {
         return TextLines(units, runs, way, hidden: hidden)
     }
 }
+
+/// What the lines of Core Text and a layer of words make of UIKit's things.
+extension NSParagraphStyle: ParagraphSaying {
+    @_spi(Modules) public nonisolated var look: ParagraphLook {
+        var l = ParagraphLook()
+        l.alignment = switch alignment { case .left: .left; case .right: .right; case .center: .center; case .justified: .justified; default: .natural }
+        l.wrap = CTLineBreakMode(rawValue: UInt8(lineBreakMode.rawValue)) ?? .byWordWrapping
+        l.isLeftward = baseWritingDirection == .rightToLeft
+        (l.first, l.head, l.tail, l.multiple) = (firstLineHeadIndent, headIndent, tailIndent, lineHeightMultiple)
+        (l.least, l.most, l.spacing, l.after, l.before) = (minimumLineHeight, maximumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore)
+        return l
+    }
+}
+extension UIColor: CoreColored {}

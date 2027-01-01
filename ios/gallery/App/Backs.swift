@@ -100,7 +100,7 @@ struct BacksScreen: View {
     /// Says from where a finger is one that comes over an edge.
     private struct Edges: UIViewRepresentable {
         let log: DragLog
-        final class Ear: NSObject {
+        @MainActor final class Ear: NSObject {
             let log: DragLog
             init(_ l: DragLog) { log = l }
             @objc func pulls(_ g: UIScreenEdgePanGestureRecognizer) {
