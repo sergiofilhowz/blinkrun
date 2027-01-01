@@ -216,6 +216,9 @@ IN_A_ROW modules_UIKit_SystemAsks_swift[] = {
 IN_A_ROW modules_UIKit_Symbols_swift[] = {
 #embed "../../ios/modules/UIKit/Symbols.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_SymbolWriting_swift[] = {
+#embed "../../ios/modules/UIKit/SymbolWriting.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_SymbolWords_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolWords.swift" suffix(,)
 10};
@@ -1004,6 +1007,9 @@ IN_A_ROW modules_Network_WebSocket_swift[] = {
 10};
 IN_A_ROW modules_Network_TLS_swift[] = {
 #embed "../../ios/modules/Network/TLS.swift" suffix(,)
+10};
+IN_A_ROW modules_Network_Reports_swift[] = {
+#embed "../../ios/modules/Network/Reports.swift" suffix(,)
 10};
 IN_A_ROW modules_Network_Network_swift[] = {
 #embed "../../ios/modules/Network/Network.swift" suffix(,)
@@ -3651,6 +3657,7 @@ static const struct {
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift - 1},
     {"modules/Network/Framer.swift", modules_Network_Framer_swift, sizeof modules_Network_Framer_swift - 1},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift - 1},
+    {"modules/Network/Reports.swift", modules_Network_Reports_swift, sizeof modules_Network_Reports_swift - 1},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift - 1},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift - 1},
     {"modules/NotificationCenter/NotificationCenter.swift", modules_NotificationCenter_NotificationCenter_swift, sizeof modules_NotificationCenter_NotificationCenter_swift - 1},
@@ -3914,6 +3921,7 @@ static const struct {
     {"modules/UIKit/SymbolParts.swift", modules_UIKit_SymbolParts_swift, sizeof modules_UIKit_SymbolParts_swift - 1},
     {"modules/UIKit/SymbolTemplate.swift", modules_UIKit_SymbolTemplate_swift, sizeof modules_UIKit_SymbolTemplate_swift - 1},
     {"modules/UIKit/SymbolWords.swift", modules_UIKit_SymbolWords_swift, sizeof modules_UIKit_SymbolWords_swift - 1},
+    {"modules/UIKit/SymbolWriting.swift", modules_UIKit_SymbolWriting_swift, sizeof modules_UIKit_SymbolWriting_swift - 1},
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift - 1},
     {"modules/UIKit/SystemAsks.swift", modules_UIKit_SystemAsks_swift, sizeof modules_UIKit_SystemAsks_swift - 1},
     {"modules/UIKit/SystemMore.swift", modules_UIKit_SystemMore_swift, sizeof modules_UIKit_SystemMore_swift - 1},

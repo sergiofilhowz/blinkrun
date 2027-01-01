@@ -121,7 +121,7 @@ import UIKit
             let p = centerOfTile(atColumn: i % numberOfColumns, row: i / numberOfColumns), s = d.size == .zero ? tileSize : d.size, k = d.timePerFrame > 0 ? Int(age / Double(d.timePerFrame)) % d.textures.count : 0, one = d.textures[k]
             list.save()
             list.transform(CGAffineTransform(translationX: p.x, y: p.y).rotated(by: -CGFloat(d.rotation.rawValue) * .pi / 2).scaledBy(x: d.flipHorizontally ? -1 : 1, y: d.flipVertically ? -1 : 1))
-            list.picture(one.image, from: one.piece, in: CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height), quality: one.filteringMode == .nearest ? .none : .default, blend: blendMode, alpha, filter: .dye(color, colorBlendFactor))
+            list.picture(one.image, from: one.piece, in: CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height), by: one.filteringMode == .nearest ? .nearest : .linear, blend: blendMode, alpha, filter: .dye(color, colorBlendFactor))
             list.restore()
         }
     }

@@ -481,6 +481,7 @@ fn (w: mut Program)->env_with(around_it: []u32, env: u32, ask: u32) u32 {
             all: own all,
             count_around: count,
             ready: false,
+            heads: false,
             requirements: List<Requirement>.new(),
         },
     )

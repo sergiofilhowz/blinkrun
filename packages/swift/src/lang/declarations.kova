@@ -77,23 +77,11 @@ fn (p: mut Parser)->declares(member: bool) bool {
 }
 
 fn (p: mut Parser)->reaches_declaration(member: bool) bool {
-    var first = true
     for {
         if p.is(Tk.At) {
             return true
         }
-        if (
-            !p.is(Tk.Name)
-            || p.tok.quoted
-            || (
-                !first
-                && p.tok.fresh
-                && !member
-                && p.tok.atom > LAST_RESERVED
-                && modifier_bit(p.tok.atom) == 0
-                && access_level(p.tok.atom) == 0
-            )
-        ) {
+        if !p.is(Tk.Name) || p.tok.quoted {
             return false
         }
         let atom: u32 = p.tok.atom
@@ -118,7 +106,6 @@ fn (p: mut Parser)->reaches_declaration(member: bool) bool {
         if modifier_bit(atom) == 0 && access_level(atom) == 0 {
             return false
         }
-        first = false
         p->next()
         if p.is(Tk.LeftParen) && !p.tok.fresh {
             let inside: String = p.src[usize(p.tok.at)..<p.past_group(usize(p.tok.at))]
@@ -295,6 +282,7 @@ pub fn (p: mut Parser)->attribute() u32 {
                 raw = (
                     (
                         begins == '_'
+                        && !is_capital(text)
                         && text != "_silgen_name"
                         && text != "_cdecl"
                         && text != "_native"
@@ -303,6 +291,7 @@ pub fn (p: mut Parser)->attribute() u32 {
                         && text != "_alignment"
                         && text != "_foreign"
                     )
+                    || text == "abi"
                     || text == "inline"
                     || text == "backDeployed"
                     || text == "attached"

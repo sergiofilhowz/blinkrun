@@ -34,17 +34,19 @@ public class NWProtocolFramer: NWProtocol {
         public subscript(key: String) -> Any? { get { values[key] } set { values[key] = newValue } }
     }
     public final class Message: NWProtocolMetadata, @unchecked Sendable {
-        let definition: NWProtocolDefinition
+        let definition: Definition
         private var values: [String: Any] = [:]
-        public init(definition d: NWProtocolDefinition) { definition = d }
+        public init(definition d: NWProtocolFramer.Definition) { definition = d }
         public init(instance i: Instance) { definition = i.options.definition }
         public subscript(key: String) -> Any? { get { values[key] } set { values[key] = newValue } }
     }
 
     /// One framer of one connection. Above it is the app or another framer, below it the net or another one.
     public final class Instance: CustomDebugStringConvertible, @unchecked Sendable {
-        public let options: Options, parameters: NWParameters
-        public internal(set) var remote: NWEndpoint, local: NWEndpoint
+        /// When it is to be woken: so long from now, or not any more
+        public enum WakeupTime: Equatable, Sendable { case milliseconds(UInt64), forever }
+        public let options: Options, parameters: NWParameters?
+        public internal(set) var remote: NWEndpoint?, local: NWEndpoint?
         private(set) var ready = false, problem: NWError?
         private var it: (any NWProtocolFramerImplementation)!
         private unowned let connection: NWConnection
@@ -56,7 +58,7 @@ public class NWProtocolFramer: NWProtocol {
         private var through = (input: false, output: false), works: [() -> Void] = [], alarm = 0
         var up: ([UInt8], Message, Bool) -> Void = { _, _, _ in }, down: ([UInt8]) -> Void = { _ in }
 
-        init(_ o: Options, _ c: NWConnection, _ remote: NWEndpoint, _ local: NWEndpoint) {
+        init(_ o: Options, _ c: NWConnection, _ remote: NWEndpoint, _ local: NWEndpoint?) {
             (options, connection, parameters, self.remote, self.local) = (o, c, c.parameters, remote, local)
             it = o.definition.kind.init(framer: self)
         }
@@ -105,13 +107,15 @@ public class NWProtocolFramer: NWProtocol {
         public func markReady() { if !ready { ready = true; connection.wake() } }
         public func markFailed(error: NWError?) { if problem == nil { problem = error ?? .posix(.ECONNABORTED); connection.wake() } }
         public func prependApplicationProtocol(options: NWProtocolOptions) throws { unready("NWProtocolFramer.Instance.prependApplicationProtocol") }
+        public func prependApplicationProtocolIgnoringReady(options: NWProtocolOptions) throws { unready("NWProtocolFramer.Instance.prependApplicationProtocolIgnoringReady") }
         public func passThroughInput() { through.input = true }
         public func passThroughOutput() { through.output = true }
         public func async(execute f: @escaping () -> Void) { works.append(f); connection.wake() }
-        public func scheduleWakeup(wakeupTime t: DispatchTime) {
+        public func scheduleWakeup(wakeupTime t: WakeupTime) {
             alarm += 1
+            guard case .milliseconds(let ms) = t else { return }
             let n = alarm
-            DispatchQueue.global().asyncAfter(deadline: t) { [weak self] in guard let self, alarm == n else { return }; async { [weak self] in guard let self else { return }; if self.alarm == n { self.it?.wakeup(framer: self) } } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(clamping: ms))) { [weak self] in guard let self, alarm == n else { return }; async { [weak self] in guard let self else { return }; if self.alarm == n { self.it?.wakeup(framer: self) } } }
         }
         /// Gives what is there, `most` at most; what `parse` answers is left behind, be it there already or not. False if less than `least` is there.
         public func parseInput(minimumIncompleteLength least: Int, maximumLength most: Int, parse: (UnsafeMutableRawBufferPointer?, Bool) -> Int) -> Bool {
@@ -141,8 +145,7 @@ public class NWProtocolFramer: NWProtocol {
             return true
         }
         public func writeOutput(data: Data) { down([UInt8](data)) }
-        public func writeOutput(data: DispatchData) { down([UInt8](data)) }
-        public func writeOutput<Bytes: ContiguousBytes>(data: Bytes) { down(data.withUnsafeBytes { [UInt8]($0) }) }
+        public func writeOutput<Output: DataProtocol>(data: Output) { down([UInt8](data)) }
         public func writeOutputNoCopy(length: Int) throws {
             guard let g = goes, g.bytes.count - g.at >= length else { throw NWError.posix(.EINVAL) }
             goes!.at += length
@@ -159,7 +162,7 @@ final class Framers {
     private var gone = 0, marks: [(at: Int, done: (NWError?) -> Void)] = []
     var owed: Int { out.count - sent }
     var owes: Bool { sent < out.count }
-    init(_ o: [NWProtocolFramer.Options], _ c: NWConnection, _ remote: NWEndpoint, _ local: NWEndpoint, _ up: @escaping ([UInt8], NWProtocolFramer.Message, Bool) -> Void) {
+    init(_ o: [NWProtocolFramer.Options], _ c: NWConnection, _ remote: NWEndpoint, _ local: NWEndpoint?, _ up: @escaping ([UInt8], NWProtocolFramer.Message, Bool) -> Void) {
         all = o.map { NWProtocolFramer.Instance($0, c, remote, local) }
         for (i, f) in all.enumerated() {
             f.up = i == 0 ? up : { [unowned f = all[i - 1]] b, _, _ in f.take(b, end: false) }

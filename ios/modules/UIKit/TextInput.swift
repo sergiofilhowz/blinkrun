@@ -1005,9 +1005,9 @@ extension UITextFieldDelegate {
     open func textRect(forBounds r: CGRect) -> CGRect { inner(r) }
     open func editingRect(forBounds r: CGRect) -> CGRect { inner(r) }
     open func placeholderRect(forBounds r: CGRect) -> CGRect { textRect(forBounds: r) }
-    open func clearButtonRect(forBounds r: CGRect) -> CGRect { CGRect(x: r.maxX - 25, y: r.midY - 10, width: 19.667, height: 19.667) }
-    open func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero; return CGRect(x: r.minX, y: r.midY - s.height / 2, width: s.width, height: s.height) }
-    open func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return CGRect(x: r.maxX - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height) }
+    open func clearButtonRect(forBounds r: CGRect) -> CGRect { mirrored(CGRect(x: r.maxX - 25, y: r.midY - 10, width: 19.667, height: 19.667), in: r) }
+    open func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero; return mirrored(CGRect(x: r.minX, y: r.midY - s.height / 2, width: s.width, height: s.height), in: r) }
+    open func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return mirrored(CGRect(x: r.maxX - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height), in: r) }
     func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
     @_spi(Modules) public var vibrance: CGFloat?
     var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
@@ -1016,9 +1016,9 @@ extension UITextFieldDelegate {
     func inner(_ r: CGRect) -> CGRect {
         let side: CGFloat = switch borderStyle { case .none: 0; case .line: 2; case .bezel, .roundedRect: 7 }
         var (left, right) = (r.minX + side, r.maxX - side)
-        if leftView != nil, shows(leftViewMode) { left = leftViewRect(forBounds: r).maxX + (borderStyle == .none ? 0 : 7) }
-        if rightView != nil, shows(rightViewMode) { right = rightViewRect(forBounds: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = clearButtonRect(forBounds: r).minX - 3 }
-        return CGRect(x: left, y: r.minY, width: max(0, right - left), height: r.height)
+        if leftView != nil, shows(leftViewMode) { left = mirrored(leftViewRect(forBounds: r), in: r).maxX + (borderStyle == .none ? 0 : 7) }
+        if rightView != nil, shows(rightViewMode) { right = mirrored(rightViewRect(forBounds: r), in: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = mirrored(clearButtonRect(forBounds: r), in: r).minX - 3 }
+        return mirrored(CGRect(x: left, y: r.minY, width: max(0, right - left), height: r.height), in: r)
     }
     open override func layoutSubviews() {
         super.layoutSubviews()

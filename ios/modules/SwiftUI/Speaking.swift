@@ -108,7 +108,7 @@ extension Box {
         default:
             var all = read.filter { !hides($0) && !($0.node.map { n in n.host?.shows(n) == false && n.host?.view.window != nil } ?? false) }.map { (rank: $0.voiceRank, of: $0.spoken()) }
             if all.contains(where: { $0.rank != 0 }) { all = all.enumerated().sorted { ($1.element.rank, $0.offset) < ($0.element.rank, $1.offset) }.map(\.element) }
-            return all.flatMap(\.of)
+            return around(all.flatMap(\.of))
         }
     }
     /// The element that this box has, dressed again each time it is asked for.
@@ -137,6 +137,7 @@ extension Box {
     private static func flat(_ one: NSObject) -> [NSObject] {
         if one.isAccessibilityElement { return [one] }
         if one.accessibilityElementsHidden { return [] }
+        if let inside = (one as? Voiced)?.more?.inside { return inside.flatMap(flat) }
         if let v = one as? UIView, v.isHidden || v.alpha < 0.01 { return [] }
         return (one.accessibilityElements as? [NSObject] ?? (one as? UIView)?.subviews ?? []).flatMap(flat)
     }

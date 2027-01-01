@@ -1,0 +1,3 @@
+K(m: ArraySlice([3, 7]), e: ArraySlice([4, 7]))
+[3, 7]
+exit 0

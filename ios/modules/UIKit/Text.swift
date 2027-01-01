@@ -560,10 +560,10 @@ open class NSLayoutManager: NSObject {
         guard !l.rects.isEmpty else { return [] }
         return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - (wanted && NSMaxRange(r) == l.count ? 0 : 1)), l)).map { row($0, l) }
     }
-    /// A line there is as high as its letters. What its paragraph keeps free under it goes with that one, and what is between lines with the next.
+    /// A line there is as high as its letters. What its paragraph keeps free under it goes with that one, as what its font does where that counts, and what the paragraph has between lines with the next.
     private func row(_ n: Int, _ l: Laid) -> Row {
         let one = l.text.lines[n], high = l.rects[n].height > 0 ? one.height : 0
-        func end(_ n: Int) -> CGFloat { let one = l.text.lines[n]; return l.tops[n] + (l.rects[n].height > 0 ? one.height + (n + 1 < l.rects.count ? one.after : 0) : 0) }
+        func end(_ n: Int) -> CGFloat { let one = l.text.lines[n]; return l.tops[n] + (l.rects[n].height > 0 ? one.height + (n + 1 < l.rects.count ? one.after + (usesFontLeading ? one.lead : 0) : 0) : 0) }
         // The first line of a list's item begins where what stands before it has its room.
         let mark = one.range.isEmpty ? nil : l.text.marks[one.range.lowerBound], lead = mark == nil ? 0 : one.indent
         return Row(range: one.range, mark: mark, rect: CGRect(x: l.rects[n].minX, y: l.tops[n], width: l.rects[n].width, height: high), x: pad + one.x - one.hang - lead, width: max(0, l.used[n].width - 2 * pad) + lead, base: l.bases[n] - (l.tops[n] - l.rects[n].minY), top: n == 0 ? l.rects[0].minY : end(n - 1), bottom: end(n), font: one.range.isEmpty ? nil : textStorage?.attribute(.font, at: one.range.lowerBound, effectiveRange: nil) as? UIFont)
