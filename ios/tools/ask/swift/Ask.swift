@@ -30,7 +30,7 @@ nonisolated enum Ask {
 
     /// A window that no scene has: our build makes one as an app without scenes does.
     @MainActor static weak var own: UIWindow?
-    @MainActor static var window: UIWindow? {
+    @MainActor static var window: UIWindow! {
         let all = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
         return all.first { $0.isKeyWindow } ?? all.first ?? own
     }

@@ -3,7 +3,7 @@ ours. It runs on both machines, so it keeps to Python 3.9."""
 import json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized"}
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes"}
 SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
          "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
 NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
@@ -341,6 +341,11 @@ def generate(questions, root, alone=False):
         if os.path.exists(os.path.join(q.folder, "Info.plist")):
             copy(os.path.join(q.folder, "Info.plist"), m + "/Info.plist")
             sets["INFOPLIST_FILE"] = m + "/Info.plist"
+            own = open(os.path.join(q.folder, "Info.plist"), "rb").read()
+            if b"UIApplicationSceneManifest" in own or b"UIMainStoryboardFile" in own:
+                del sets["INFOPLIST_KEY_UIApplicationSceneManifest_Generation"]
+        if q.settings.get("scenes") == "none":
+            sets.pop("INFOPLIST_KEY_UIApplicationSceneManifest_Generation", None)
         if "Bridging.h" in q.sources:
             sets["SWIFT_OBJC_BRIDGING_HEADER"] = m + "/App/Bridging.h"
         products = []
