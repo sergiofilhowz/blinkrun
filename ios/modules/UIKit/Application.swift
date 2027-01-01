@@ -156,13 +156,13 @@ extension UIApplicationDelegate {
 
 @MainActor @preconcurrency open class UIApplication: UIResponder {
     @_foreign public nonisolated enum State: Int, Sendable { case active, inactive, background }
-    @_foreign public nonisolated struct LaunchOptionsKey: Hashable, Sendable {
+    @_foreign public nonisolated struct LaunchOptionsKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         private init(own: String) { rawValue = "UIApplicationLaunchOptions\(own)Key" }
         public static let url = Self(own: "URL"), sourceApplication = Self(own: "SourceApplication"), remoteNotification = Self(own: "RemoteNotification"), annotation = Self(own: "Annotation"), location = Self(own: "Location"), userActivityDictionary = Self(own: "UserActivityDictionary"), userActivityType = Self(own: "UserActivityType"), shortcutItem = Self(own: "ShortcutItem"), bluetoothCentrals = Self(own: "BluetoothCentrals"), bluetoothPeripherals = Self(own: "BluetoothPeripherals"), cloudKitShareMetadata = Self(own: "CloudKitShareMetadata")
     }
-    @_foreign public nonisolated struct OpenURLOptionsKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
+    @_foreign public nonisolated struct OpenURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
     @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
     open weak var delegate: (any UIApplicationDelegate)?
@@ -201,7 +201,7 @@ extension UIApplicationDelegate {
     open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
     open func beginBackgroundTask(expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
     open func endBackgroundTask(_ t: UIBackgroundTaskIdentifier) {}
-    open var backgroundTimeRemaining: TimeInterval { .greatestFiniteMagnitude }
+    nonisolated open var backgroundTimeRemaining: TimeInterval { .greatestFiniteMagnitude }
     /// Nobody sends any to this phone, so an app hears what one without leave to receive them does.
     open func registerForRemoteNotifications() {
         DispatchQueue.main.async { [self] in delegate?.application(self, didFailToRegisterForRemoteNotificationsWithError: NSError(domain: NSCocoaErrorDomain, code: 3000, userInfo: [NSLocalizedDescriptionKey: "no valid “aps-environment” entitlement string found for application"])) }
@@ -288,8 +288,8 @@ extension UIApplication {
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
     @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
-    public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem? }
-    public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
+    @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem? }
+    @MainActor @preconcurrency public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
     public let session: UISceneSession
     open var activationState = ActivationState.foregroundActive, title: String! = "", delegate: (any UISceneDelegate)?
     public required init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }
@@ -332,10 +332,13 @@ extension UIApplication {
     deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
     weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
-    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false) }; windowScene?.has(self, true) } }
+    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false); clearChanged() }; windowScene?.has(self, true) } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false
+    private lazy var undoing = UndoManager()
+    /// The last in the chain: who has none of their own share the window's.
+    open override var undoManager: UndoManager? { undoing }
     open var canBecomeKey: Bool { true }
     public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
     /// One of no size that was said is as large as the screen.

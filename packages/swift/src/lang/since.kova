@@ -40,6 +40,8 @@ struct Stated {
     deprecated: Since,
     is_deprecated: bool,
     unavailable: bool,
+    // It isn't for where something may wait.
+    noasync: bool,
     // It is of every system, `*`.
     general: bool,
     renamed: String,
@@ -107,6 +109,7 @@ fn read_stated(text: String, system: String) Stated {
         deprecated: ALWAYS_THERE,
         is_deprecated: false,
         unavailable: false,
+        noasync: false,
         general: false,
         renamed: "",
         message: "",
@@ -131,6 +134,7 @@ fn read_stated(text: String, system: String) Stated {
         if colon == null {
             out.is_deprecated = out.is_deprecated || one == "deprecated"
             out.unavailable = out.unavailable || one == "unavailable"
+            out.noasync = out.noasync || one == "noasync"
             continue
         }
         let value: String = one[(colon + 1)..].trim().clone()

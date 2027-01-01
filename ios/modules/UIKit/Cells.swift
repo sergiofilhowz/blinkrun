@@ -278,9 +278,11 @@ final class Hairline: UIView {
     var hasHandle: Bool { edits && moves && (showsReorderControl || table?.isMovable == true) }
     private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 44 : 0 }
     private var flips: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
+    /// What it leaves free where its content starts, and where it ends.
+    private var clear: (lead: CGFloat, end: CGFloat) { let e = table?.free ?? (0, 0); return flips ? (e.right, e.left) : (e.left, e.right) }
     /// Where the sign and the handle are.
-    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - 44.833 : 19.167, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
-    var handlePlace: CGRect? { hasHandle ? CGRect(x: flips ? 0 : bounds.width - 52, y: 0, width: 52, height: bounds.height) : nil }
+    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead - 44.833 : clear.lead + 19.167, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
+    var handlePlace: CGRect? { hasHandle ? CGRect(x: flips ? clear.end : bounds.width - clear.end - 52, y: 0, width: 52, height: bounds.height) : nil }
     private func signs(into list: DisplayList, _ scale: CGFloat) {
         let k = signPart.now(), t = traitCollection
         guard k > 0.01 else { return }
@@ -292,9 +294,9 @@ final class Hairline: UIView {
             if chooses { Looks.choice(into: list, at: at, on: isSelected, tint: Looks.ink(tintColor, t), t) } else if sign == .insert { Looks.plus(into: list, at: at, t) } else { Looks.minus(into: list, at: at, t) }
         }
         if hasHandle {
-            let x = (flips ? 33.573 : bounds.width - 33.573) + side * 44 * (1 - k)
+            let free = clear.end, x = (flips ? free + 33.573 : bounds.width - free - 33.573) + side * 44 * (1 - k)
             Looks.handle(into: list, at: CGPoint(x: x, y: mid + 0.519), wide: 21.49, thick: 1.404, apart: 4.776, t)
-            if !ends.isEmpty || (edits ? editingAccessoryView : accessoryView) != nil { list.fill(.rect(CGRect(x: flips ? 55 : bounds.width - 56, y: 0, width: 1, height: bounds.height)), .color(Looks.ink(.separator, t))) }
+            if !ends.isEmpty || (edits ? editingAccessoryView : accessoryView) != nil { list.fill(.rect(CGRect(x: flips ? free + 55 : bounds.width - free - 56, y: 0, width: 1, height: bounds.height)), .color(Looks.ink(.separator, t))) }
         }
         list.restore()
     }
@@ -309,10 +311,10 @@ final class Hairline: UIView {
     private var isGrouped: Bool { table.map { $0.style != .plain } ?? false }
     private var inset: UIEdgeInsets?
     open var separatorInset: UIEdgeInsets {
-        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : 16) }.map { var e = $0; if let p = pictureEnd, table?.isInsetGiven != true { e.left = p }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
+        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : 16) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
         set { inset = newValue; setNeedsLayout() }
     }
-    /// Where the words begin that come after a picture
+    /// Where the words begin that come after a picture.
     private var pictureEnd: CGFloat? {
         let off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
         if let p = picture, p.image != nil, let w = words { return off + (flips ? contentView.bounds.width - w.frame.maxX : w.frame.minX) }
@@ -353,9 +355,11 @@ final class Hairline: UIView {
         let flip = flips, w = size.width, h = size.height, px = max(1, traitCollection.displayScale)
         func snap(_ v: CGFloat) -> CGFloat { (v * px - 0.01).rounded() / px }
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        var end = w - (hasHandle ? 56 : 0), held = false
+        let free = clear
+        var end = w - free.end - (hasHandle ? 56 : 0), held = false
         // Each has a column that is at least as wide as a symbol.
-        var at = hasHandle ? w - 64 : w - 20
+        // Beside the corners of a phone on its side it is four points nearer to what is kept clear than to the edge of one that stands.
+        var at = w - free.end - (hasHandle ? 64 : free.end > 0 ? 16 : 20)
         if let v = edits ? editingAccessoryView : accessoryView, v.superview === self {
             let s = v.frame.size
             // Over the line under the row
@@ -369,7 +373,7 @@ final class Hairline: UIView {
             at -= room + 8
         }
         let lead = start, m = side
-        put(contentView, CGRect(x: lead, y: 0, width: max(0, end - lead), height: h))
+        put(contentView, CGRect(x: free.lead + lead, y: 0, width: max(0, end - free.lead - lead), height: h))
         let margins = UIEdgeInsets(top: 15, left: flip ? held ? 8 : m : lead > 0 ? 16 : m, bottom: 15, right: flip ? lead > 0 ? 16 : m : held ? 8 : m)
         if contentView.layoutMargins != margins { contentView.layoutMargins = margins }
         if let shown { shown.frame = contentView.bounds; if (content as? UIListContentConfiguration)?.image != nil { shown.layoutIfNeeded() } } else { place(contentView.bounds.size, held) }
@@ -460,7 +464,7 @@ final class Hairline: UIView {
         // Those without a line have one too, which nobody sees.
         if let under { inside.append(under) } else { inside.append(AskedPiece(self, .other, isLast ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line, in: [])) }
         if handlePlace != nil {
-            let r = CGRect(x: flips ? 20 : bounds.width - 47, y: 0, width: 27, height: bounds.height)
+            let r = CGRect(x: flips ? clear.end + 20 : bounds.width - clear.end - 47, y: 0, width: 27, height: bounds.height)
             inside.append(AskedPiece(self, .button, "Reorder " + name, r, in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: r.minX, y: ((r.midY - 7) * 3).rounded() / 3, width: 27, height: 15))]))
         }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
@@ -556,9 +560,15 @@ extension Looks {
         backgroundView?.frame = bounds
         arrange()
     }
+    /// What it leaves free beside its content
+    private var sides: (left: CGFloat, right: CGFloat) {
+        guard let t = table else { return (0, 0) }
+        return t.style == .insetGrouped ? (16 + t.safeAreaInsets.left, 16 + t.safeAreaInsets.right) : t.free
+    }
+    private func contentWidth(_ w: CGFloat) -> CGFloat { max(0, w - sides.left - sides.right) }
     private func arrange() {
-        let out: CGFloat = table?.style == .insetGrouped ? 16 : 0, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, h = bounds.height
-        contentView.frame = CGRect(x: out, y: 0, width: max(0, bounds.width - 2 * out), height: h)
+        let flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, h = bounds.height
+        contentView.frame = CGRect(x: sides.left, y: 0, width: contentWidth(bounds.width), height: h)
         let m = UIEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         if contentView.layoutMargins != m { contentView.layoutMargins = m }
         if let shown { shown.frame = contentView.bounds; return }
@@ -583,7 +593,7 @@ extension Looks {
         return CGSize(width: t.width, height: 0)
     }
     /// How high the words of one that the table makes are, in this width.
-    func words(_ w: CGFloat) -> CGFloat { textLabel?.sizeThatFits(CGSize(width: w - side - 20 - (table?.style == .insetGrouped ? 32 : 0), height: 0)).height ?? 0 }
+    func words(_ w: CGFloat) -> CGFloat { textLabel?.sizeThatFits(CGSize(width: contentWidth(w) - side - 20, height: 0)).height ?? 0 }
     /// Its words take all of it.
     override open var part: AskedPart? { AskedPart(.other, words.flatMap { l in (l.text ?? "").isEmpty ? nil : [AskedPiece(self, .staticText, l.text, name: l.accessibilityIdentifier, bounds)] } ?? contentView.subviews as [NSObject]) }
     /// It is there a second time, by itself.

@@ -180,6 +180,8 @@ extension UINavigationItem {
     public var centerItemGroups: [UIBarButtonItemGroup] { get { more?.center ?? [] } set { says(\.center, newValue) } }
     public var trailingItemGroups: [UIBarButtonItemGroup] { get { more?.trailing ?? Self.one(rightBarButtonItems) } set { says(\.trailing, newValue) } }
     public var pinnedTrailingGroup: UIBarButtonItemGroup? { get { more?.pinned } set { says(\.pinned, newValue) } }
+    /// What a menu of those without room came out of. There always is room.
+    public var overflowPresentationSource: (any UIPopoverPresentationControllerSourceItem)? { nil }
     public var additionalOverflowItems: UIDeferredMenuElement? { get { more?.over } set { says(\.over, newValue) } }
     private static func one(_ all: [UIBarButtonItem]?) -> [UIBarButtonItemGroup] { all.map { $0.isEmpty ? [] : [$0[0].buttonGroup ?? .fixedGroup(items: $0)] } ?? [] }
 

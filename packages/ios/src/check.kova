@@ -20,6 +20,11 @@ fn (o: Order).run_check(io: std::Io) u8!Failure {
     }
     var w: lang::Program = try read_tests(plan, io)
     w->link()
+    // For work on our modules: the names that an absent one leaves out too
+    if (env::get("BLINKRUN_IOS_NAMES", io) ?? "") != "" {
+        w->keep_names()
+    }
+    w->check_imports()
     var out: String = problems_of(w, w.problems.len())
     if out != "" {
         out->append("\n")

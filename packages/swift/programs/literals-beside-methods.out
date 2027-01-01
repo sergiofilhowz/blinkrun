@@ -1,0 +1,10 @@
+[-0.25, -0.25, -0.75] [0.25, 0.75, 0.25]
+Vec(x: -0.5, y: 0.0)
+Vec(x: 1.5, y: 0.0)
+Box(low: main.Vec(x: inf, y: inf), high: main.Vec(x: -inf, y: -inf)) -6.283185307179586 4.0
+Angle(degrees: 90.0) 180.0 degrees 1.0 3.141592653589793
+wood 5
+true true true false
+true false
+[("a", main.Plain(text: "b"))] 0
+exit 0

@@ -441,7 +441,8 @@ extension UITabBarControllerDelegate {
             if let i = imageView, wide > 0 { i.frame = CGRect(x: 15, y: ((contentView.bounds.height - i.frame.height) / 2 * 3).rounded() / 3, width: wide, height: i.frame.height) }
             let end = detailTextLabel.map { $0.text == nil ? t.frame.maxX : $0.frame.minX - 8 } ?? t.frame.maxX
             t.frame = CGRect(x: 30 + wide, y: 0, width: end - 30 - wide, height: contentView.bounds.height)
-            separatorInset.left = 30 + wide
+            // It says itself where its line begins, and doesn't think of a phone on its side: nor does the one on an iPhone.
+            separatorInset = UIEdgeInsets(top: 0, left: 30 + wide, bottom: 0, right: 16 + (table?.free.right ?? 0))
         }
     }
     func dress() {

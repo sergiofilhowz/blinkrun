@@ -1,0 +1,1101 @@
+import std
+import std::crypto
+import std::math
+
+// LZMA in the files of xz: a head, blocks with sums, a list of them and a foot. Inside is LZMA2,
+// which is LZMA in pieces that may each begin anew.
+
+// Places of the probabilities, all in one list
+const IS_MATCH: usize = 0
+const IS_REPEAT: usize = 192
+const IS_LATER: usize = 204
+const IS_THIRD: usize = 216
+const IS_FOURTH: usize = 228
+const IS_LONG: usize = 240
+const SLOTS: usize = 432
+const FAR_BITS: usize = 688
+const ALIGNED: usize = 816
+const LENGTHS: usize = 832
+const REPEAT_LENGTHS: usize = 1346
+const LITERALS: usize = 1860
+
+// In the table of lengths: two choices, then short ones, longer ones and the rest
+const SHORT: usize = 2
+const LONGER: usize = 130
+const LONGEST: usize = 258
+
+const EVEN: u16 = 1024
+const LARGEST: usize = 273
+
+// What both sides know and change alike
+struct Model {
+    chances: List<u16>,
+    context_bits: u32,
+    place_mask: usize,
+    match_mask: usize,
+    place_bits: u32,
+    state: usize,
+    repeats: [4]usize,
+}
+
+fn Model.new() Model {
+    return Model{
+        chances: List<u16>.filled(LITERALS, EVEN),
+        context_bits: 0,
+        place_mask: 0,
+        match_mask: 0,
+        place_bits: 0,
+        state: 0,
+        repeats: [0, 0, 0, 0],
+    }
+}
+
+// From a byte that has three numbers in it
+fn (m: mut Model)->choose(how: u8) !PackError {
+    let all: u32 = u32(how)
+    let context: u32 = all % 9
+    let places: u32 = (all / 9) % 5
+    let matches: u32 = all / 45
+    if matches > 4 || context + places > 4 {
+        return PackError.Corrupt
+    }
+    m.context_bits = context
+    m.place_bits = places
+    m.place_mask = (usize(1) << usize(places)) - 1
+    m.match_mask = (usize(1) << usize(matches)) - 1
+}
+
+fn (m: mut Model)->begin() {
+    m.state = 0
+    m.repeats = [0, 0, 0, 0]
+    m.chances = List<u16>.filled(LITERALS + (768 << usize(m.context_bits + m.place_bits)), EVEN)
+}
+
+fn (m: Model).literal_at(place: usize, before: u8) usize {
+    let context: usize = (
+        ((place & m.place_mask) << usize(m.context_bits))
+        + usize(u32(before) >> (8 - m.context_bits))
+    )
+    return LITERALS + 768 * context
+}
+
+// The state after a literal, a match, one of the last distances, one byte of the last distance
+fn after_literal(state: usize) usize {
+    if state < 4 {
+        return 0
+    }
+    if state < 10 {
+        return state - 3
+    }
+    return state - 6
+}
+
+fn after(state: usize, first: usize, then: usize) usize {
+    if state < 7 {
+        return first
+    }
+    return then
+}
+
+fn length_group(length: usize) usize {
+    return math::min(length - 2, 3)
+}
+
+struct RangeReader {
+    bytes: List<u8>,
+    at: usize,
+    range: u32,
+    code: u32,
+}
+
+fn (r: mut RangeReader)->shift() {
+    if r.range < (1 << 24) {
+        r.range = r.range << 8
+        var next: u32 = 0
+        if r.at < r.bytes.len() {
+            next = u32(r.bytes[r.at])
+        }
+        r.at += 1
+        r.code = (r.code << 8) | next
+    }
+}
+
+fn (r: mut RangeReader)->bit(chance: mut u16) usize {
+    r->shift()
+    let p: u32 = u32(chance)
+    let bound: u32 = (r.range >> 11) * p
+    if r.code < bound {
+        r.range = bound
+        chance.* = u16(p + ((2048 - p) >> 5))
+        return 0
+    }
+    r.range -= bound
+    r.code -= bound
+    chance.* = u16(p - (p >> 5))
+    return 1
+}
+
+// Bits whose chances depend on those before, the highest first
+fn (r: mut RangeReader)->tree(chances: mut []u16, bits: usize) usize {
+    var m: usize = 1
+    for _ in 0..<bits {
+        m = (m << 1) | r->bit(mut chances[m])
+    }
+    return m - (usize(1) << bits)
+}
+
+fn (r: mut RangeReader)->tree_back(chances: mut []u16, bits: usize) usize {
+    var m: usize = 1
+    var out: usize = 0
+    for i in 0..<bits {
+        let b: usize = r->bit(mut chances[m])
+        m = (m << 1) | b
+        out = out | (b << i)
+    }
+    return out
+}
+
+fn (r: mut RangeReader)->length(chances: mut []u16, place: usize) usize {
+    if r->bit(mut chances[0]) == 0 {
+        return 2 + r->tree(mut chances[(SHORT + place * 8)..], 3)
+    }
+    if r->bit(mut chances[1]) == 0 {
+        return 10 + r->tree(mut chances[(LONGER + place * 8)..], 3)
+    }
+    return 18 + r->tree(mut chances[LONGEST..], 8)
+}
+
+// Reads one piece of LZMA, which makes `count` bytes. `made` is how many there are since the last
+// beginning: a repeat doesn't go further back, and places are counted from there.
+fn (w: mut Window)->lzma(m: mut Model, data: []u8, count: usize, made: usize) !PackError {
+    if data.len() < 5 || data[0] != 0 {
+        return PackError.Corrupt
+    }
+    var r = RangeReader{
+        bytes: data.clone(),
+        at: 5,
+        range: 0xFFFF_FFFF,
+        code: u32.from_big_endian(data[1..<5]),
+    }
+    w->need(count)
+    let end: usize = w.end + count
+    for w.end < end {
+        let place: usize = made + count - (end - w.end)
+        let p: usize = place & m.match_mask
+        if r->bit(mut m.chances[IS_MATCH + (m.state << 4) + p]) == 0 {
+            var before: u8 = 0
+            if place > 0 {
+                before = w.room[w.end - 1]
+            }
+            let at: usize = m.literal_at(place, before)
+            var s: usize = 1
+            if m.state >= 7 {
+                if m.repeats[0] >= math::min(place, w.end) {
+                    return PackError.Corrupt
+                }
+                // The byte that the last distance has here is likely not this one.
+                var other: usize = usize(w.room[w.end - 1 - m.repeats[0]])
+                for s < 256 {
+                    let top: usize = (other >> 7) & 1
+                    other = other << 1
+                    let b: usize = r->bit(mut m.chances[at + ((1 + top) << 8) + s])
+                    s = (s << 1) | b
+                    if b != top {
+                        break
+                    }
+                }
+            }
+            for s < 256 {
+                s = (s << 1) | r->bit(mut m.chances[at + s])
+            }
+            w.room[w.end] = u8(s & 0xFF)
+            w.end += 1
+            m.state = after_literal(m.state)
+            continue
+        }
+        let length: usize
+        if r->bit(mut m.chances[IS_REPEAT + m.state]) == 0 {
+            length = r->length(mut m.chances[LENGTHS..<REPEAT_LENGTHS], p)
+            m.state = after(m.state, 7, 10)
+            let slot: usize = r->tree(mut m.chances[(SLOTS + (length_group(length) << 6))..], 6)
+            var distance: usize = slot
+            if slot >= 4 {
+                let bits: usize = (slot >> 1) - 1
+                distance = (2 | (slot & 1)) << bits
+                if slot < 14 {
+                    distance += r->tree_back(mut m.chances[(FAR_BITS + distance - slot)..], bits)
+                } else {
+                    for i in 0..<(bits - 4) {
+                        r->shift()
+                        r.range = r.range >> 1
+                        if r.code >= r.range {
+                            r.code -= r.range
+                            distance += usize(1) << (bits - 1 - i)
+                        }
+                    }
+                    distance += r->tree_back(mut m.chances[ALIGNED..], 4)
+                }
+            }
+            m.repeats = [distance, m.repeats[0], m.repeats[1], m.repeats[2]]
+        } else {
+            var one: bool = false
+            if r->bit(mut m.chances[IS_LATER + m.state]) == 0 {
+                one = r->bit(mut m.chances[IS_LONG + (m.state << 4) + p]) == 0
+            } else {
+                let found: usize
+                if r->bit(mut m.chances[IS_THIRD + m.state]) == 0 {
+                    found = m.repeats[1]
+                } else {
+                    if r->bit(mut m.chances[IS_FOURTH + m.state]) == 0 {
+                        found = m.repeats[2]
+                    } else {
+                        found = m.repeats[3]
+                        m.repeats[3] = m.repeats[2]
+                    }
+                    m.repeats[2] = m.repeats[1]
+                }
+                m.repeats[1] = m.repeats[0]
+                m.repeats[0] = found
+            }
+            if one {
+                length = 1
+                m.state = after(m.state, 9, 11)
+            } else {
+                length = r->length(mut m.chances[REPEAT_LENGTHS..<LITERALS], p)
+                m.state = after(m.state, 8, 11)
+            }
+        }
+        if m.repeats[0] >= place || length > end - w.end {
+            return PackError.Corrupt
+        }
+        try w->repeat(m.repeats[0] + 1, length)
+    }
+    r->shift()
+    if r.at != data.len() || r.code != 0 {
+        return PackError.Corrupt
+    }
+}
+
+// Sums of xz. The table is made when the first is asked for.
+struct Sums {
+    table: List<u64>,
+    sum: u64,
+    hash: crypto::Sha256,
+    // 0 for none, 1 for CRC-32, 4 for CRC-64, 10 for SHA-256; what else there may be isn't looked
+    // at
+    kind: u8,
+}
+
+fn table_of(one: u64) List<u64> {
+    var out = List<u64>.new()
+    for i in 0..<256 {
+        var c: u64 = u64(i)
+        for _ in 0..<8 {
+            if (c & 1) == 1 {
+                c = (c >> 1) ^ one
+            } else {
+                c = c >> 1
+            }
+        }
+        out->push(c)
+    }
+    return out
+}
+
+const CRC_32: u64 = 0xEDB8_8320
+const CRC_64: u64 = 0xC96C_5795_D787_0F42
+
+fn ones(kind: u8) u64 {
+    if kind == 1 {
+        return 0xFFFF_FFFF
+    }
+    return 0xFFFF_FFFF_FFFF_FFFF
+}
+
+fn Sums.new(kind: u8) Sums {
+    var table = List<u64>.new()
+    if kind == 1 {
+        table = table_of(CRC_32)
+    } else if kind == 4 {
+        table = table_of(CRC_64)
+    }
+    return Sums{ table: own table, sum: ones(kind), hash: crypto::Sha256.new(), kind: kind }
+}
+
+fn (s: mut Sums)->add(bytes: []u8) {
+    if s.kind == 10 {
+        s.hash->update(bytes)
+    } else if s.table.len() > 0 {
+        var sum: u64 = s.sum
+        for b in bytes {
+            sum = s.table[usize((sum ^ u64(b)) & 0xFF)] ^ (sum >> 8)
+        }
+        s.sum = sum
+    }
+}
+
+// The sum as it is written, and begins anew
+fn (s: mut Sums)->finish() List<u8> {
+    var out = List<u8>.new()
+    match s.kind {
+        1 => out->append(u32.to_little_endian(u32(s.sum ^ 0xFFFF_FFFF)))
+        4 => out->append(u64.to_little_endian(s.sum ^ 0xFFFF_FFFF_FFFF_FFFF))
+        10 => out->append(s.hash.digest())
+        _ => {}
+    }
+    s.sum = ones(s.kind)
+    s.hash = crypto::Sha256.new()
+    return out
+}
+
+fn sum_size(kind: u8) usize {
+    if kind == 0 {
+        return 0
+    }
+    return 4 << (usize(kind - 1) / 3)
+}
+
+fn crc32(bytes: []u8) u32 {
+    var s = Sums.new(1)
+    s->add(bytes)
+    return u32(s.sum ^ 0xFFFF_FFFF)
+}
+
+fn push_number(out: mut List<u8>, n: u64) {
+    var left: u64 = n
+    for left >= 0x80 {
+        out->push(u8(left & 0x7F) | 0x80)
+        left = left >> 7
+    }
+    out->push(u8(left))
+}
+
+// A number of seven bits a byte; null if it goes on behind what is there.
+fn take_number(data: []u8, at: mut usize) ?u64!PackError {
+    var out: u64 = 0
+    for i in 0..<9 {
+        if at >= data.len() {
+            return null
+        }
+        let b: u8 = data[at]
+        at.* += 1
+        out = out | (u64(b & 0x7F) << u64(7 * i))
+        if b < 0x80 {
+            if b == 0 && i > 0 {
+                return PackError.Corrupt
+            }
+            return out
+        }
+    }
+    return PackError.Corrupt
+}
+
+enum XzStage implements std::Equality {
+    Head,
+    Block,
+    Piece,
+    Sum,
+    List,
+    Foot,
+    Done,
+}
+
+pub struct XzReader {
+    input: List<u8>,
+    window: Window,
+    model: Model,
+    // Whether the model has been told how, and may go on from where it is
+    ready: bool,
+    // How much was made since it last began with nothing to repeat
+    since: usize,
+    far: usize,
+    stage: XzStage,
+    sums: Sums,
+    // How much of the block was read and made, and what its head says that it makes
+    read: u64,
+    made: u64,
+    told: ?u64,
+    // Of each block: what is read, without what fills it up, and made
+    blocks: List<[2]u64>,
+    list: u64,
+}
+
+pub fn XzReader.new() XzReader {
+    return XzReader{
+        input: List<u8>.new(),
+        window: Window.new(),
+        model: Model.new(),
+        ready: false,
+        since: 0,
+        far: 0,
+        stage: XzStage.Head,
+        sums: Sums.new(0),
+        read: 0,
+        made: 0,
+        told: null,
+        blocks: List<[2]u64>.new(),
+        list: 0,
+    }
+}
+
+pub fn (r: XzReader).is_done() bool {
+    return r.stage == XzStage.Done
+}
+
+pub fn (r: mut XzReader)->push(piece: []u8, out: mut List<u8>) !PackError {
+    r.input->append(piece)
+    var at: usize = 0
+    for r.stage != XzStage.Done {
+        let used: usize = try r->step(at, mut out)
+        if used == 0 {
+            break
+        }
+        at += used
+    }
+    r.input->drop_first(at)
+}
+
+// Does what comes next, and says how many bytes that took; 0 if there are too few.
+fn (r: mut XzReader)->step(at: usize, out: mut List<u8>) usize!PackError {
+    let left: []u8 = r.input[at..]
+    match r.stage {
+        XzStage.Head => {
+            if left.len() < 12 {
+                return 0
+            }
+            let same: bool = (
+                left[0] == 0xFD
+                && left[1] == 0x37
+                && left[2] == 0x7A
+                && left[3] == 0x58
+                && left[4] == 0x5A
+                && left[5] == 0
+            )
+            if !same || left[6] != 0 || left[7] > 15 || word(left, 8) != crc32(left[6..<8]) {
+                return PackError.Corrupt
+            }
+            r.sums = Sums.new(left[7])
+            r.stage = XzStage.Block
+            return 12
+        }
+        XzStage.Block => {
+            if left.len() == 0 {
+                return 0
+            }
+            if left[0] == 0 {
+                r.stage = XzStage.List
+                return try r->step(at, mut out)
+            }
+            let size: usize = (usize(left[0]) + 1) * 4
+            if left.len() < size {
+                return 0
+            }
+            if word(left, size - 4) != crc32(left[..<(size - 4)]) {
+                return PackError.Corrupt
+            }
+            let head: List<u8> = left[..<(size - 4)].clone()
+            try r->block_head(head)
+            r.read = u64(size)
+            r.made = 0
+            r.ready = false
+            r.since = 0
+            r.stage = XzStage.Piece
+            return size
+        }
+        XzStage.Piece => return try r->piece(at, mut out)
+        XzStage.Sum => {
+            let fills: usize = usize((4 - r.read % 4) % 4)
+            let size: usize = sum_size(r.sums.kind)
+            if left.len() < fills + size {
+                return 0
+            }
+            for b in left[..<fills] {
+                if b != 0 {
+                    return PackError.Corrupt
+                }
+            }
+            let sum: List<u8> = left[fills..<(fills + size)].clone()
+            let ours: List<u8> = r.sums->finish()
+            if ours.len() > 0 && ours != sum {
+                return PackError.Corrupt
+            }
+            r.blocks->push([r.read + u64(size), r.made])
+            r.stage = XzStage.Block
+            if fills + size == 0 {
+                return try r->step(at, mut out)
+            }
+            return fills + size
+        }
+        XzStage.List => {
+            var to: usize = 1
+            let count: ?u64 = try take_number(left, mut to)
+            if count == null {
+                return 0
+            }
+            if count != u64(r.blocks.len()) {
+                return PackError.Corrupt
+            }
+            for block in r.blocks {
+                for n in block {
+                    let one: ?u64 = try take_number(left, mut to)
+                    if one == null {
+                        return 0
+                    }
+                    if one != n {
+                        return PackError.Corrupt
+                    }
+                }
+            }
+            let fills: usize = (4 - to % 4) % 4
+            if left.len() < to + fills + 4 {
+                return 0
+            }
+            if word(left, to + fills) != crc32(left[..<(to + fills)]) {
+                return PackError.Corrupt
+            }
+            r.list = u64(to + fills + 4)
+            r.stage = XzStage.Foot
+            return to + fills + 4
+        }
+        _ => {
+            if left.len() < 12 {
+                return 0
+            }
+            if (
+                left[10] != 0x59
+                || left[11] != 0x5A
+                || left[8] != 0
+                || left[9] != r.sums.kind
+                || (u64(word(left, 4)) + 1) * 4 != r.list
+                || word(left, 0) != crc32(left[4..<10])
+            ) {
+                return PackError.Corrupt
+            }
+            r.stage = XzStage.Done
+            return 12
+        }
+    }
+}
+
+fn (r: mut XzReader)->block_head(head: []u8) !PackError {
+    // One filter, which is LZMA2. Others, for programs, are in no file that an app makes.
+    let flags: u8 = head[1]
+    if (flags & 0x3F) != 0 {
+        return PackError.Corrupt
+    }
+    var at: usize = 2
+    r.told = null
+    for i in 0..<2 {
+        if (flags & (0x40 << u8(i))) != 0 {
+            let n: ?u64 = try take_number(head, mut at)
+            if n == null {
+                return PackError.Corrupt
+            }
+            // The first is how much is read: the pieces say it too.
+            if i == 1 {
+                r.told = n
+            }
+        }
+    }
+    if head.len() < at + 3 || head[at] != 0x21 || head[at + 1] != 1 || head[at + 2] > 40 {
+        return PackError.Corrupt
+    }
+    let size: u32 = u32(head[at + 2])
+    if size == 40 {
+        r.far = 0xFFFF_FFFF
+    } else {
+        r.far = usize(2 | (size & 1)) << usize(size / 2 + 11)
+    }
+    for b in head[(at + 3)..] {
+        if b != 0 {
+            return PackError.Corrupt
+        }
+    }
+}
+
+// A piece of LZMA2: packed, or as it is
+fn (r: mut XzReader)->piece(at: usize, out: mut List<u8>) usize!PackError {
+    let left: []u8 = r.input[at..]
+    if left.len() == 0 {
+        return 0
+    }
+    let how: u8 = left[0]
+    let used: usize
+    let from: usize = r.window.end
+    if how == 0 {
+        if r.told != null && r.told != r.made {
+            return PackError.Corrupt
+        }
+        r.read += 1
+        r.stage = XzStage.Sum
+        return 1
+    }
+    if how < 0x80 {
+        if how > 2 || (how == 2 && r.made == 0) {
+            return PackError.Corrupt
+        }
+        if left.len() < 3 {
+            return 0
+        }
+        let size: usize = usize(left[1]) * 256 + usize(left[2]) + 1
+        used = 3 + size
+        if left.len() < used {
+            return 0
+        }
+        if how == 1 {
+            r.since = 0
+        }
+        r.window->put(left[3..<used])
+    } else {
+        var head: usize = 5
+        if how >= 0xC0 {
+            head = 6
+        }
+        if left.len() < head {
+            return 0
+        }
+        let makes: usize = (usize(how & 0x1F) << 16) + usize(left[1]) * 256 + usize(left[2]) + 1
+        used = head + usize(left[3]) * 256 + usize(left[4]) + 1
+        if left.len() < used {
+            return 0
+        }
+        if how >= 0xE0 {
+            r.since = 0
+        } else if r.made == 0 {
+            return PackError.Corrupt
+        }
+        if how >= 0xC0 {
+            try r.model->choose(left[5])
+            r.ready = true
+        }
+        if !r.ready {
+            return PackError.Corrupt
+        }
+        if how >= 0xA0 {
+            r.model->begin()
+        }
+        try r.window->lzma(mut r.model, left[head..<used], makes, r.since)
+    }
+    r.sums->add(r.window.room[from..<r.window.end])
+    r.made += u64(r.window.end - from)
+    r.read += u64(used)
+    r.since += r.window.end - from
+    r.window->give(from, r.far, mut out)
+    return used
+}
+
+// The other way: bits by their chances
+struct RangeWriter {
+    out: List<u8>,
+    low: u64,
+    range: u32,
+    // The last byte, which one more may still go to, and how many like 255 come after it
+    held: u8,
+    waiting: usize,
+}
+
+fn RangeWriter.new() RangeWriter {
+    return RangeWriter{ out: List<u8>.new(), low: 0, range: 0xFFFF_FFFF, held: 0, waiting: 0 }
+}
+
+fn (w: mut RangeWriter)->shift() {
+    if w.low < 0xFF00_0000 || w.low > 0xFFFF_FFFF {
+        let more: u8 = u8(w.low >> 32)
+        // The first byte is always 0.
+        w.out->push(w.held +% more)
+        for w.waiting > 0 {
+            w.out->push(255 +% more)
+            w.waiting -= 1
+        }
+        w.held = u8((w.low >> 24) & 0xFF)
+    } else {
+        w.waiting += 1
+    }
+    w.low = (w.low & 0x00FF_FFFF) << 8
+}
+
+fn (w: mut RangeWriter)->bit(chance: mut u16, b: usize) {
+    let p: u32 = u32(chance)
+    let bound: u32 = (w.range >> 11) * p
+    if b == 0 {
+        w.range = bound
+        chance.* = u16(p + ((2048 - p) >> 5))
+    } else {
+        w.low += u64(bound)
+        w.range -= bound
+        chance.* = u16(p - (p >> 5))
+    }
+    for w.range < (1 << 24) {
+        w.range = w.range << 8
+        w->shift()
+    }
+}
+
+fn (w: mut RangeWriter)->tree(chances: mut []u16, bits: usize, value: usize) {
+    var m: usize = 1
+    for i in 0..<bits {
+        let b: usize = (value >> (bits - 1 - i)) & 1
+        w->bit(mut chances[m], b)
+        m = (m << 1) | b
+    }
+}
+
+fn (w: mut RangeWriter)->tree_back(chances: mut []u16, bits: usize, value: usize) {
+    var m: usize = 1
+    for i in 0..<bits {
+        let b: usize = (value >> i) & 1
+        w->bit(mut chances[m], b)
+        m = (m << 1) | b
+    }
+}
+
+fn (w: mut RangeWriter)->length(chances: mut []u16, place: usize, length: usize) {
+    if length < 10 {
+        w->bit(mut chances[0], 0)
+        w->tree(mut chances[(SHORT + place * 8)..], 3, length - 2)
+    } else if length < 18 {
+        w->bit(mut chances[0], 1)
+        w->bit(mut chances[1], 0)
+        w->tree(mut chances[(LONGER + place * 8)..], 3, length - 10)
+    } else {
+        w->bit(mut chances[0], 1)
+        w->bit(mut chances[1], 1)
+        w->tree(mut chances[LONGEST..], 8, length - 18)
+    }
+}
+
+fn (w: mut RangeWriter)->literal(m: mut Model, data: []u8, at: usize, place: usize) {
+    w->bit(mut m.chances[IS_MATCH + (m.state << 4) + (place & m.match_mask)], 0)
+    var before: u8 = 0
+    if place > 0 {
+        before = data[at - 1]
+    }
+    let to: usize = m.literal_at(place, before)
+    let value: usize = usize(data[at]) | 256
+    var s: usize = 1
+    var i: usize = 8
+    if m.state >= 7 {
+        let other: usize = usize(data[at - 1 - m.repeats[0]])
+        for i > 0 {
+            i -= 1
+            let top: usize = (other >> i) & 1
+            let b: usize = (value >> i) & 1
+            w->bit(mut m.chances[to + ((1 + top) << 8) + s], b)
+            s = (s << 1) | b
+            if b != top {
+                break
+            }
+        }
+    }
+    for i > 0 {
+        i -= 1
+        let b: usize = (value >> i) & 1
+        w->bit(mut m.chances[to + s], b)
+        s = (s << 1) | b
+    }
+    m.state = after_literal(m.state)
+}
+
+fn (w: mut RangeWriter)->match_of(m: mut Model, place: usize, found: Match) {
+    let p: usize = place & m.match_mask
+    w->bit(mut m.chances[IS_MATCH + (m.state << 4) + p], 1)
+    w->bit(mut m.chances[IS_REPEAT + m.state], 0)
+    w->length(mut m.chances[LENGTHS..<REPEAT_LENGTHS], p, found.length)
+    m.state = after(m.state, 7, 10)
+    let distance: usize = found.distance - 1
+    var slot: usize = distance
+    if distance >= 4 {
+        let top: usize = 63 - math::leading_zeros(u64(distance))
+        slot = top * 2 + ((distance >> (top - 1)) & 1)
+    }
+    w->tree(mut m.chances[(SLOTS + (length_group(found.length) << 6))..], 6, slot)
+    if slot >= 4 {
+        let bits: usize = (slot >> 1) - 1
+        let from: usize = (2 | (slot & 1)) << bits
+        let rest: usize = distance - from
+        if slot < 14 {
+            w->tree_back(mut m.chances[(FAR_BITS + from - slot)..], bits, rest)
+        } else {
+            for i in 0..<(bits - 4) {
+                w.range = w.range >> 1
+                if ((rest >> (bits - 1 - i)) & 1) == 1 {
+                    w.low += u64(w.range)
+                }
+                for w.range < (1 << 24) {
+                    w.range = w.range << 8
+                    w->shift()
+                }
+            }
+            w->tree_back(mut m.chances[ALIGNED..], 4, rest & 15)
+        }
+    }
+    m.repeats = [distance, m.repeats[0], m.repeats[1], m.repeats[2]]
+}
+
+// One of the last four distances again
+fn (w: mut RangeWriter)->again(m: mut Model, place: usize, which: usize, length: usize) {
+    let p: usize = place & m.match_mask
+    w->bit(mut m.chances[IS_MATCH + (m.state << 4) + p], 1)
+    w->bit(mut m.chances[IS_REPEAT + m.state], 1)
+    if which == 0 {
+        w->bit(mut m.chances[IS_LATER + m.state], 0)
+        w->bit(mut m.chances[IS_LONG + (m.state << 4) + p], usize(length > 1))
+    } else {
+        w->bit(mut m.chances[IS_LATER + m.state], 1)
+        let distance: usize = m.repeats[which]
+        if which == 1 {
+            w->bit(mut m.chances[IS_THIRD + m.state], 0)
+        } else {
+            w->bit(mut m.chances[IS_THIRD + m.state], 1)
+            w->bit(mut m.chances[IS_FOURTH + m.state], which - 2)
+            if which == 3 {
+                m.repeats[3] = m.repeats[2]
+            }
+            m.repeats[2] = m.repeats[1]
+        }
+        m.repeats[1] = m.repeats[0]
+        m.repeats[0] = distance
+    }
+    if length == 1 {
+        m.state = after(m.state, 9, 11)
+    } else {
+        w->length(mut m.chances[REPEAT_LENGTHS..<LITERALS], p, length)
+        m.state = after(m.state, 8, 11)
+    }
+}
+
+// How far back our repeats go, and what the file says that its reader has to keep, which is what xz
+// says for its level 6 and Apple's library too
+const XZ_FAR: usize = 1 << 20
+const XZ_SAYS: u8 = 22
+const XZ_GATHERED: usize = 1 << 20
+
+// 3 bits of the byte before, no place, 4 places for what comes next
+const XZ_HOW: u8 = 93
+
+// A piece makes at most so much, and is at most so long.
+const MOST_MADE: usize = 1 << 21
+const MOST_PACKED: usize = 1 << 16
+
+pub struct XzWriter {
+    input: List<u8>,
+    at: usize,
+    // How many bytes came before the input that is kept
+    gone: usize,
+    seen: Seen,
+    model: Model,
+    sums: Sums,
+    begun: bool,
+    // The next piece has to say how the model is, or begin it anew.
+    fresh: bool,
+    told: bool,
+    read: u64,
+}
+
+pub fn XzWriter.new() XzWriter {
+    return XzWriter{
+        input: List<u8>.new(),
+        at: 0,
+        gone: 0,
+        seen: Seen.new(4),
+        model: Model.new(),
+        sums: Sums.new(XZ_SUM),
+        begun: false,
+        fresh: true,
+        told: false,
+        read: 0,
+    }
+}
+
+const XZ_SUM: u8 = 4
+
+pub fn (w: mut XzWriter)->push(piece: []u8, out: mut List<u8>) {
+    w.input->append(piece)
+    if w.input.len() - w.at >= XZ_GATHERED {
+        w->run(mut out)
+    }
+}
+
+pub fn (w: mut XzWriter)->finish(out: mut List<u8>) {
+    w->run(mut out)
+    var list = List<u8>.from([0])
+    if w.read > 0 {
+        out->push(0)
+        w.read += 1
+        for _ in 0..<((4 - w.read % 4) % 4) {
+            out->push(0)
+        }
+        out->append(w.sums->finish())
+        push_number(mut list, 1)
+        push_number(mut list, w.read + u64(sum_size(XZ_SUM)))
+        push_number(mut list, u64(w.gone + w.input.len()))
+    } else {
+        push_number(mut list, 0)
+    }
+    for list.len() % 4 != 0 {
+        list->push(0)
+    }
+    let sum: u32 = crc32(list)
+    push_word(mut list, sum)
+    var foot = List<u8>.new()
+    push_word(mut foot, u32(list.len() / 4 - 1))
+    foot->append([0, XZ_SUM])
+    out->append(own list)
+    push_word(mut out, crc32(foot))
+    out->append(own foot)
+    out->append([0x59, 0x5A])
+}
+
+// Writes all that is there.
+fn (w: mut XzWriter)->run(out: mut List<u8>) {
+    if !w.begun {
+        w.begun = true
+        out->append([0xFD, 0x37, 0x7A, 0x58, 0x5A, 0, 0, XZ_SUM])
+        push_word(mut out, crc32([0, XZ_SUM]))
+    }
+    if w.at == w.input.len() {
+        return
+    }
+    if w.read == 0 {
+        let head: [8]u8 = [2, 0, 0x21, 1, XZ_SAYS, 0, 0, 0]
+        out->append(head)
+        push_word(mut out, crc32(head))
+        w.read = 12
+        w.seen = Seen.new(XZ_FAR)
+    }
+    w.sums->add(w.input[w.at..])
+    for w.at < w.input.len() {
+        w->write_piece(mut out)
+    }
+    if w.input.len() > XZ_FAR * 3 {
+        // Places are counted from the beginning of what is kept, so they are all new then.
+        let over: usize = w.input.len() - XZ_FAR
+        w.input->drop_first(over)
+        w.gone += over
+        w.at = w.input.len()
+        w.seen->clear()
+        for i in 0..<w.input.len() {
+            w.seen->add(w.input, i)
+        }
+    }
+}
+
+fn (w: mut XzWriter)->write_piece(out: mut List<u8>) {
+    let data: []u8 = w.input
+    let start: usize = w.at
+    let before: usize = out.len()
+    let first: bool = w.gone + start == 0
+    if w.fresh {
+        if w.model.chances.len() == LITERALS {
+            w.model.context_bits = 3
+            w.model.match_mask = 3
+        }
+        w.model->begin()
+    }
+    var r = RangeWriter.new()
+    var at: usize = start
+    for (
+        at < data.len()
+        && at - start + LARGEST <= MOST_MADE
+        && r.out.len() + r.waiting + 64 < MOST_PACKED
+    ) {
+        let place: usize = w.gone + at
+        let most: usize = math::min(data.len() - at, LARGEST)
+        // One of the last distances, which costs little
+        var best: usize = 0
+        var which: usize = 0
+        for i, distance in w.model.repeats {
+            if distance < at {
+                let n: usize = same_length(data, at - 1 - distance, at, most)
+                if n > best {
+                    best = n
+                    which = i
+                }
+            }
+        }
+        var found: Match = w.seen.longest(data, at, XZ_FAR, LARGEST, 48)
+        w.seen->add(data, at)
+        var length: usize = 1
+        if (
+            best >= 2
+            && best + 1 + usize(found.distance > 512) + usize(found.distance > 32768)
+                >= found.length
+        ) {
+            length = best
+            r->again(mut w.model, place, which, best)
+        } else if found.length >= 4 {
+            if found.length < 32 && at + 1 < data.len() {
+                let later: Match = w.seen.longest(data, at + 1, XZ_FAR, LARGEST, 48)
+                if (
+                    later.length > found.length + 1
+                    || (later.length > found.length && later.distance < found.distance * 4)
+                ) {
+                    found = Match{ length: 0, distance: 0 }
+                }
+            }
+            if found.length > 0 {
+                length = found.length
+                r->match_of(mut w.model, place, found)
+            } else {
+                r->literal(mut w.model, data, at, place)
+            }
+        } else if (
+            place > 0
+            && w.model.repeats[0] < at
+            && data[at] == data[at - 1 - w.model.repeats[0]]
+            && w.model.state >= 7
+        ) {
+            r->again(mut w.model, place, 0, 1)
+        } else {
+            r->literal(mut w.model, data, at, place)
+        }
+        for i in 1..<math::min(length, 128) {
+            w.seen->add(data, at + i)
+        }
+        at += length
+    }
+    for _ in 0..<5 {
+        r->shift()
+    }
+    let makes: usize = at - start
+    // The first byte of it all is no one's.
+    let size: usize = r.out.len()
+    if size >= makes {
+        var from: usize = start
+        for from < at {
+            let n: usize = math::min(at - from, MOST_PACKED)
+            var how: u8 = 2
+            if first && from == start {
+                how = 1
+            }
+            out->append([how, u8((n - 1) >> 8), u8((n - 1) & 0xFF)])
+            out->append(data[from..<(from + n)])
+            from += n
+        }
+        w.fresh = true
+    } else {
+        var how: usize = 0x80
+        if first {
+            how = 0xE0
+        } else if !w.told {
+            how = 0xC0
+        } else if w.fresh {
+            how = 0xA0
+        }
+        out->append([
+            u8(how | ((makes - 1) >> 16)),
+            u8(((makes - 1) >> 8) & 0xFF),
+            u8((makes - 1) & 0xFF),
+            u8((size - 1) >> 8),
+            u8((size - 1) & 0xFF),
+        ])
+        if how >= 0xC0 {
+            out->push(XZ_HOW)
+            w.told = true
+        }
+        out->append(own r.out)
+        w.fresh = false
+    }
+    w.at = at
+    w.read += u64(out.len() - before)
+}

@@ -161,5 +161,5 @@ public enum Painter {
     }
     public static func png(_ i: CGImage, interlaced: Bool = false) -> Data { i.bring(); return Data(must(.encodePNG, four(i.listNumber) + four(interlaced ? 1 : 0))) }
     /// How coarse light and colour are, row by row, each from 1 to 255.
-    public static func jpeg(_ i: CGImage, light: [UInt8], color: [UInt8]) -> Data { i.bring(); return Data(must(.encodeJPEG, four(i.listNumber) + light + color)) }
+    public static func jpeg(_ i: CGImage, light: [UInt8], color: [UInt8], halved: Bool, gray: Bool = false) -> Data { i.bring(); return Data(must(.encodeJPEG, four(i.listNumber) + light + color + [gray ? 2 : halved ? 1 : 0])) }
 }

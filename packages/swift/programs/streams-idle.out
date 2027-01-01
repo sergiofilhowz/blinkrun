@@ -1,0 +1,15 @@
+queue in 1
+went on true true
+loop in 1
+loop out 1
+loop out 4
+rests true
+4
+loop in 2
+read [1, 2, 3]
+loop out 4
+loop in 2
+read [4]
+loop in 16
+through
+exit 0

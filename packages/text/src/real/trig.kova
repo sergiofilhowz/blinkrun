@@ -1,0 +1,372 @@
+import std::math
+
+// An angle as a count of 128ths of a turn and a rest no wider than half of one
+struct Turned {
+    count: i32,
+    rest: Two,
+}
+
+fn Turned.by(x: f64) Turned {
+    if math::abs(x) > 50000.0 {
+        return Turned.far(x)
+    }
+    let n: f64 = math::round_even(x * 20.371832715762604)
+    let p: Two = Two.of(x - n * TURN_A) + Two.of(-n * TURN_B)
+    return Turned{ count: i32(n), rest: p - TURN_C * n }
+}
+
+// How much is left of a big number after all whole turns takes as many bits of 1/2π as it has
+// places.
+fn Turned.far(x: f64) Turned {
+    let bits: u64 = f64.to_bits(x)
+    let digits: u64 = (bits & 0xF_FFFF_FFFF_FFFF) | 0x10_0000_0000_0000
+    // x is `digits` × 2^e. What 2^e/2π has before the point only makes whole turns.
+    let place = usize(i32((bits >> 52) & 0x7FF) - 1075 + 64)
+    let by = u64(place % 64)
+    var part: [4]u64 = [0, 0, 0, 0]
+    var carry: u64 = 0
+    for i in 0..<4 {
+        let at: usize = 3 - i
+        var word: u64 = TURNS[place / 64 + at] << by
+        if by > 0 {
+            word |= TURNS[place / 64 + at + 1] >> (64 - by)
+        }
+        let one: math::Product = math::widening_mul(word, digits)
+        part[at] = one.low +% carry
+        carry = one.high
+        if part[at] < one.low {
+            carry += 1
+        }
+    }
+    // To the nearest 128th
+    var count = i32(part[0] >> 57)
+    var negative: bool = false
+    for i in 0..<3 {
+        part[i] = (part[i] << 7) | (part[i + 1] >> 57)
+    }
+    part[3] = part[3] << 7
+    if (part[0] >> 63) == 1 {
+        count += 1
+        negative = true
+        var more: bool = true
+        for i in 0..<4 {
+            let at: usize = 3 - i
+            part[at] = ~part[at]
+            if more {
+                part[at] = part[at] +% 1
+                more = part[at] == 0
+            }
+        }
+    }
+    var first: usize = 0
+    for first < 2 && part[first] == 0 {
+        first += 1
+    }
+    let gap = u64(math::leading_zeros(part[first]))
+    var top: u64 = part[first]
+    var next: u64 = part[first + 1]
+    if gap > 0 && gap < 64 {
+        top = (top << gap) | (next >> (64 - gap))
+        next = next << gap
+        if first < 2 {
+            next |= part[first + 2] >> (64 - gap)
+        }
+    }
+    let size: f64 = power_of_two(-53 - 64 * i32(first) - i32(gap))
+    let hi: f64 = f64(top >> 11) * size
+    let lo: f64 = f64((top << 53) | (next >> 11)) * size * 5.421010862427522e-20
+    var rest: Two = joined(hi, lo) * STEP_TURN
+    if negative {
+        rest = -rest
+    }
+    if x < 0.0 {
+        return Turned{ count: -count, rest: -rest }
+    }
+    return Turned{ count: count, rest: rest }
+}
+
+// The sine of x and so many 128ths of a turn by numbers of 53 bits, where what comes out is certain
+fn quick_sine(x: f64, more: i32) ?f64 {
+    if math::abs(x) > 50000.0 {
+        return null
+    }
+    let n: f64 = math::round_even(x * 20.371832715762604)
+    let r: Two = sum(x - n * TURN_A, -n * TURN_B)
+    let y: f64 = r.hi
+    let y2: f64 = y * y
+    let odd: f64 = (
+        y * y2 * (-1.0 / 6.0 + y2 * (1.0 / 120.0 - y2 * (1.0 / 5040.0))) + (r.lo - n * TURN_C.hi)
+    )
+    let at: i32 = (i32(n) + more) & 127
+    let near: usize = usize(at & 63)
+    var out: ?f64 = null
+    if near == 0 {
+        out = certain(y, odd, math::abs(y) * 1e-18)
+    } else {
+        let even: f64 = y2 * (-0.5 + y2 * (1.0 / 24.0 - y2 * (1.0 / 720.0 - y2 * (1.0 / 40320.0))))
+        // Past a quarter turn the sine goes back and the cosine is below 0.
+        var from: usize = near
+        var turn: f64 = 1.0
+        if near > 32 {
+            from = 64 - near
+            turn = -1.0
+        }
+        let side: f64 = turn * SINES[2 * (32 - from)]
+        let high: f64 = SINES[2 * from]
+        let p: Two = product(side, y)
+        let s: Two = joined(high, p.hi)
+        let small: f64 = turn * SINES[2 * (32 - from) + 1] * y + SINES[2 * from + 1]
+        let rest: f64 = p.lo + high * even + side * odd + small
+        out = certain(s.hi, s.lo + rest, high * 5e-19)
+    }
+    if out != null && at >= 64 {
+        return -out
+    }
+    return out
+}
+
+// Its sine
+fn (t: Turned).sine() Two {
+    let at: i32 = t.count & 127
+    // The second half turn is the first one below, and its second quarter is the first one
+    // backwards.
+    var near: usize = usize(at & 63)
+    var far: usize = 0
+    var turn: f64 = 1.0
+    if near > 32 {
+        near = 64 - near
+        turn = -1.0
+    }
+    far = 32 - near
+    let x: f64 = t.rest.hi
+    let x2: f64 = x * x
+    let odd: f64 = x * x2 * (-1.0 / 6.0 + x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0 - x2 / 362880.0)))
+    let even: f64 = x2 * x2 * (1.0 / 24.0 - x2 * (1.0 / 720.0 - x2 * (1.0 / 40320.0)))
+    let s: Two = t.rest.plus(odd)
+    var out: Two = s
+    if near > 0 {
+        let drop: Two = (t.rest * t.rest).scaled(-0.5).plus(even)
+        let high: Two = Two{ hi: SINES[2 * near], lo: SINES[2 * near + 1] }
+        let side: Two = Two{ hi: turn * SINES[2 * far], lo: turn * SINES[2 * far + 1] }
+        out = high + (high * drop + side * s)
+    }
+    if at >= 64 {
+        return -out
+    }
+    return out
+}
+
+fn (t: Turned).cosine() Two {
+    return Turned{ count: t.count + 32, rest: t.rest }.sine()
+}
+
+pub fn sin(x: f64) f64 {
+    if math::abs(x) < 1e-8 {
+        return less(x, x * x * x / 6.0)
+    }
+    let quick: ?f64 = quick_sine(x, 0)
+    if quick != null {
+        return quick
+    }
+    if !math::is_finite(x) {
+        return f64.NAN
+    }
+    return Turned.by(x).sine().one()
+}
+
+pub fn cos(x: f64) f64 {
+    let quick: ?f64 = quick_sine(x, 32)
+    if quick != null {
+        return quick
+    }
+    if !math::is_finite(x) {
+        return f64.NAN
+    }
+    return Turned.by(x).cosine().one()
+}
+
+// As Apple's: what is left of x after whole quarter turns is rounded, and so are its sine and its
+// cosine.
+pub fn tan(x: f64) f64 {
+    if x == 0.0 {
+        return x
+    }
+    if !math::is_finite(x) {
+        return f64.NAN
+    }
+    let t: Turned = Turned.by(x)
+    var quarters: i32 = (t.count + 16) >> 5
+    let over: i32 = t.count - 32 * quarters
+    if over == -16 && t.rest.hi < 0.0 {
+        quarters -= 1
+    }
+    let rest: f64 = (STEP_TURN * f64(t.count - 32 * quarters) + t.rest).one()
+    if (quarters & 1) == 0 {
+        return sin(rest) / cos(rest)
+    }
+    return -cos(rest) / sin(rest)
+}
+
+// An angle of so many half turns
+fn Turned.half_turns(x: f64) Turned {
+    let some: f64 = x % 2.0
+    let n: f64 = math::round_even(some * 64.0)
+    return Turned{ count: i32(n), rest: PI * (some - n * 0.015625) }
+}
+
+pub fn sinpi(x: f64) f64 {
+    if !math::is_finite(x) {
+        return f64.NAN
+    }
+    let out: f64 = Turned.half_turns(x).sine().one()
+    if out == 0.0 {
+        return math::copysign(0.0, x)
+    }
+    if math::abs(x) < 1e-100 {
+        return (PI * (x * 2.0370359763344861e90)).one() / 2.0370359763344861e90
+    }
+    return out
+}
+
+pub fn cospi(x: f64) f64 {
+    if !math::is_finite(x) {
+        return f64.NAN
+    }
+    return math::abs(Turned.half_turns(x).cosine().one()) * turned_sign(x)
+}
+
+// What sign cos πx has
+fn turned_sign(x: f64) f64 {
+    let some: f64 = math::abs(x % 2.0)
+    if some > 0.5 && some < 1.5 {
+        return -1.0
+    }
+    return 1.0
+}
+
+pub fn tanpi(x: f64) f64 {
+    if !math::is_finite(x) {
+        return f64.NAN
+    }
+    let t: Turned = Turned.half_turns(x)
+    let s: Two = t.sine()
+    let c: Two = t.cosine()
+    if s.hi == 0.0 {
+        return math::copysign(0.0, x)
+    }
+    if c.hi == 0.0 {
+        return math::copysign(f64.INF, s.hi)
+    }
+    return (s / c).one()
+}
+
+// The angle of a point, both of whose numbers are above 0 and not far from one another
+fn (y: Two).angle(x: Two) Two {
+    if y.hi > x.hi {
+        return HALF_PI - x.angle(y)
+    }
+    let n: f64 = math::round_even(y.hi / x.hi * 64.0)
+    let c: f64 = n * 0.015625
+    let t: Two = (y - x * c) / (x + y * c)
+    let z: f64 = t.hi * t.hi
+    let high: f64 = 1.0 / 7.0 - z * (1.0 / 9.0 - z * (1.0 / 11.0))
+    let more: f64 = t.hi * z * (-1.0 / 3.0 + z * (0.2 - z * high))
+    let at: usize = usize(n) * 2
+    return Two{ hi: ARCS[at], lo: ARCS[at + 1] } + t.plus(more)
+}
+
+pub fn atan(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if !(size > 1e-8) {
+        return less(x, x * x * x / 3.0)
+    }
+    if size > 1e18 {
+        return math::copysign(HALF_PI.hi, x)
+    }
+    return math::copysign(Two.of(size).angle(Two.of(1.0)).one(), x)
+}
+
+pub fn atan2(y: f64, x: f64) f64 {
+    if math::is_nan(x) || math::is_nan(y) {
+        return f64.NAN
+    }
+    let left: bool = math::copysign(1.0, x) < 0.0
+    var a: f64 = math::abs(y)
+    var b: f64 = math::abs(x)
+    if math::is_inf(a) && math::is_inf(b) {
+        a = 1.0
+        b = 1.0
+    }
+    var out: Two = HALF_PI
+    if a == 0.0 || math::is_inf(b) {
+        out = Two.of(0.0)
+    } else if b == 0.0 || math::is_inf(a) {
+        out = HALF_PI
+    } else {
+        let apart: i32 = i32(f64.to_bits(a) >> 52) - i32(f64.to_bits(b) >> 52)
+        if apart > 70 {
+            out = HALF_PI
+        } else if apart < -70 {
+            if !left {
+                return math::copysign(a / b, y)
+            }
+            out = Two.of(0.0)
+        } else {
+            if a > 1e200 || b > 1e200 {
+                a *= 1.142987391282275e-100
+                b *= 1.142987391282275e-100
+            } else if a < 1e-200 || b < 1e-200 {
+                a *= 8.749002899132048e99
+                b *= 8.749002899132048e99
+            }
+            out = Two.of(a).angle(Two.of(b))
+        }
+    }
+    if left {
+        out = PI - out
+    }
+    return math::copysign(out.one(), y)
+}
+
+pub fn asin(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if !(size < 1.0) {
+        if size == 1.0 {
+            return math::copysign(HALF_PI.hi, x)
+        }
+        return f64.NAN
+    }
+    if size < 1e-8 {
+        return less(x, -x * x * x / 6.0)
+    }
+    let other: Two = (sum(1.0, -size) * sum(1.0, size)).root()
+    return math::copysign(Two.of(size).angle(other).one(), x)
+}
+
+pub fn acos(x: f64) f64 {
+    let size: f64 = math::abs(x)
+    if !(size < 1.0) {
+        if x == 1.0 {
+            return 0.0
+        }
+        if x == -1.0 {
+            return PI.hi
+        }
+        return f64.NAN
+    }
+    if size < 1e-20 {
+        return HALF_PI.hi
+    }
+    let other: Two = (sum(1.0, -size) * sum(1.0, size)).root()
+    if size <= 0.5 {
+        // As Apple's: a quarter turn less the sine's angle, which is a sum of rounded numbers
+        // itself
+        let more: f64 = (Two.of(size).angle(other).plus(-size) / Two.of(size)).one()
+        return HALF_PI.hi - (x + x * more)
+    }
+    let out: Two = other.angle(Two.of(size))
+    if x < 0.0 {
+        return (PI - out).one()
+    }
+    return out.one()
+}

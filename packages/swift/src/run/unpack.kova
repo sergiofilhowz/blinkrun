@@ -1,10 +1,13 @@
 import net::brotli
+import net::deflate
 import net::inflate
 import net::zstd
+import swiftc::pack
 import swiftc::raw
 
-// What the net packs is unpacked here, piece by piece. Whoever does it has a number of it, and
-// takes what came out before giving more. Nothing is kept of one that was let go but its place.
+// What the net and Apple's Compression pack is unpacked here, piece by piece, and packed too.
+// Whoever does it has a number of it, and takes what came out before giving more. Nothing is kept
+// of one that was let go but its place.
 
 enum Packing {
     None,
@@ -16,6 +19,32 @@ enum Packing {
     },
     Zstd {
         decoder: zstd::ZstdDecoder,
+    },
+    Lz4 {
+        decoder: pack::Lz4Reader,
+    },
+    // A block that comes at once, with nothing around it
+    Lz4Alone {
+        over: bool,
+    },
+    Lzfse {
+        decoder: pack::LzfseReader,
+    },
+    Xz {
+        decoder: pack::XzReader,
+    },
+    ToDeflate {
+        encoder: deflate::Deflater,
+    },
+    ToLz4 {
+        encoder: pack::Lz4Writer,
+    },
+    ToLz4Alone,
+    ToLzfse {
+        encoder: pack::LzfseWriter,
+    },
+    ToXz {
+        encoder: pack::XzWriter,
     },
 }
 
@@ -44,6 +73,16 @@ fn Unpacker.new(name: String) Unpacker {
         "raw", "deflate" => {
             packing = Packing.Inflate{ decoder: inflate::Inflater.new(inflate::Wrapper.Raw) }
         }
+        "lz4" => packing = Packing.Lz4{ decoder: pack::Lz4Reader.new() }
+        "lz4 alone" => packing = Packing.Lz4Alone{ over: false }
+        "lzfse" => packing = Packing.Lzfse{ decoder: pack::LzfseReader.new() }
+        "xz" => packing = Packing.Xz{ decoder: pack::XzReader.new() }
+        // What Apple's packs as zlib's level 5 does.
+        "to raw" => packing = Packing.ToDeflate{ encoder: deflate::Deflater.new(5) }
+        "to lz4" => packing = Packing.ToLz4{ encoder: pack::Lz4Writer.new() }
+        "to lz4 alone" => packing = Packing.ToLz4Alone
+        "to lzfse" => packing = Packing.ToLzfse{ encoder: pack::LzfseWriter.new() }
+        "to xz" => packing = Packing.ToXz{ encoder: pack::XzWriter.new() }
         "br" => packing = Packing.Brotli{ decoder: brotli::BrotliDecoder.new() }
         _ => packing = Packing.Zstd{ decoder: zstd::ZstdDecoder.new() }
     }
@@ -74,7 +113,35 @@ fn (u: mut Unpacker)->push(piece: []u8) bool {
         Packing.Inflate => return u.packing.decoder->push(bytes, mut u.out).error == null
         Packing.Brotli => return u.packing.decoder->push(bytes, mut u.out).error == null
         Packing.Zstd => return u.packing.decoder->push(bytes, mut u.out).error == null
+        Packing.Lz4 => return u.packing.decoder->push(bytes, mut u.out).error == null
+        Packing.Lz4Alone => {
+            let made: List<u8>!pack::PackError = pack::unpack_lz4(bytes)
+            if made.error != null {
+                return false
+            }
+            u.packing.over = true
+            u.out->append(own made)
+        }
+        Packing.Lzfse => return u.packing.decoder->push(bytes, mut u.out).error == null
+        Packing.Xz => return u.packing.decoder->push(bytes, mut u.out).error == null
+        Packing.ToDeflate => u.packing.encoder->push(bytes, mut u.out)
+        Packing.ToLz4 => u.packing.encoder->push(bytes, mut u.out)
+        Packing.ToLz4Alone => u.out->append(pack::pack_lz4(bytes))
+        Packing.ToLzfse => u.packing.encoder->push(bytes, mut u.out)
+        Packing.ToXz => u.packing.encoder->push(bytes, mut u.out)
         _ => return false
+    }
+    return true
+}
+
+// Nothing more comes to be packed.
+fn (u: mut Unpacker)->finish() {
+    match u.packing {
+        Packing.ToDeflate => u.packing.encoder->finish(mut u.out)
+        Packing.ToLz4 => u.packing.encoder->finish(mut u.out)
+        Packing.ToLzfse => u.packing.encoder->finish(mut u.out)
+        Packing.ToXz => u.packing.encoder->finish(mut u.out)
+        _ => {}
     }
 }
 
@@ -89,12 +156,17 @@ fn (u: Unpacker).is_over() bool {
     match u.packing {
         Packing.Inflate => return u.packing.decoder.is_done()
         Packing.Brotli => return u.packing.decoder.is_done()
+        Packing.Lz4 => return u.packing.decoder.is_done()
+        Packing.Lz4Alone => return u.packing.over
+        Packing.Lzfse => return u.packing.decoder.is_done()
+        Packing.Xz => return u.packing.decoder.is_done()
         _ => return false
     }
 }
 
 // `what`: 0 makes one and gives its number, 1 takes `count` bytes and says how many there are to be
-// taken, or -1, 2 puts them at `at`, 3 says whether it has come to its end, 4 lets it go.
+// taken, or -1, 2 puts them at `at`, 3 says whether it has come to its end, 4 lets it go, 5 says
+// that nothing more comes and is answered as 1.
 fn (r: mut Runner)->unpack(what: u64, one: u64, at: u64, count: u64) u64 {
     let i: usize = usize(one)
     match what {
@@ -128,6 +200,10 @@ fn (r: mut Runner)->unpack(what: u64, one: u64, at: u64, count: u64) u64 {
             if r.unpackers[i].is_over() {
                 return 1
             }
+        }
+        5 => {
+            r.unpackers[i]->finish()
+            return u64(r.unpackers[i].out.len())
         }
         _ => {
             r.unpackers[i].packing = Packing.None

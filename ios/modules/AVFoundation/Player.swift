@@ -1,3 +1,4 @@
+@_spi(Modules) import AVFAudio
 import CoreGraphics
 import Foundation
 

@@ -38,7 +38,7 @@ fn (s: Sampler).road() Road {
     }
     let repeats: bool = s.edge_x == Edge.Repeat || s.edge_y == Edge.Repeat
     let stops: bool = s.edge_x == Edge.Stop || s.edge_y == Edge.Stop
-    let double: bool = s.deeper != null && s.share > 0.0
+    let double: bool = (s.deeper != null && s.share > 0.0) || s.uneven
     if repeats || double || s.taps == Taps.Sixteen || (stops && s.taps == Taps.Four) {
         return Road.Reals
     }

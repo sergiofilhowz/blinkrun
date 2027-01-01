@@ -223,7 +223,7 @@ struct Stand {
     open var canGoForward: Bool { stand.forward }
     open var hasOnlySecureContent: Bool { stand.url.hasPrefix("https:") }
     /// What the page says by `<meta name=theme-color>`
-    open var themeColor: UIColor? { Self.color(stand.theme) }
+    open nonisolated var themeColor: UIColor? { MainActor.assumeIsolated { Self.color(stand.theme) } }
     private static func color(_ c: UInt32) -> UIColor? { c == 0 ? nil : UIColor(red: CGFloat(c >> 24) / 255, green: CGFloat(c >> 16 & 255) / 255, blue: CGFloat(c >> 8 & 255) / 255, alpha: CGFloat(c & 255) / 255) }
 
     /// What the app has begun, by its own number, until the page has one for it; what is under way, by the page's; and what is there and not done.
