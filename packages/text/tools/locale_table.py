@@ -13,8 +13,15 @@ KINDS = dict(core='locales', relative='locales', units='unit', languages='lang',
 CASES = 'zero one two few many other'.split()
 WIDTHS = dict(w='wide', a='abbreviated', n='narrow', s='short')
 CALENDARS = 'generic buddhist chinese coptic dangi ethiopic ethiopic-amete-alem hebrew indian islamic japanese persian roc'.split()
-# The units that Foundation has no name for are of no use to anybody here.
-SKIPPED = 'jp koku kosaji osaji sai shaku bu-jp cho cun chi zhang li jo-jp ken ri-jp rin sun fun to-jp se-jp light-speed night'.split()
+# The units that Foundation has a name for, and those that it writes them with
+UNITS = set('''g-force meter-per-square-second degree arc-minute arc-second radian revolution square-kilometer square-meter square-centimeter square-inch square-foot square-yard
+square-mile acre hectare milligram-ofglucose-per-deciliter millimole-per-liter part-per-1e6 permillion year quarter month week day hour minute second millisecond microsecond nanosecond
+ampere milliampere ohm volt calorie foodcalorie joule kilocalorie kilojoule kilowatt-hour gigahertz hertz kilohertz megahertz liter-per-100-kilometer liter-per-kilometer mile-per-gallon
+mile-per-gallon-imperial bit byte gigabit gigabyte kilobit kilobyte megabit megabyte petabyte terabit terabyte astronomical-unit centimeter decimeter fathom foot furlong inch kilometer
+light-year meter micrometer mile mile-scandinavian millimeter nanometer nautical-mile parsec picometer yard lux carat gram kilogram metric-ton tonne microgram milligram ounce ounce-troy pound
+stone ton gigawatt horsepower kilowatt megawatt milliwatt watt bar hectopascal inch-ofhg kilopascal megapascal millibar millimeter-ofhg pound-force-per-square-inch kilometer-per-hour knot
+meter-per-second mile-per-hour celsius fahrenheit kelvin generic acre-foot bushel centiliter cubic-centimeter cubic-foot cubic-inch cubic-kilometer cubic-meter cubic-mile cubic-yard cup
+cup-metric deciliter fluid-ounce fluid-ounce-imperial gallon gallon-imperial liter megaliter milliliter pint quart quart-imperial tablespoon teaspoon'''.split())
 
 data = icu.Data(sys.argv[1])
 chain = data.chain
@@ -44,7 +51,7 @@ def clean(t): return {k: v for k, v in (t or {}).items() if v != '∅∅∅'} if
 def plural(t, between='|'):
     """Each form with its case, or the text alone when all are the same."""
     if isinstance(t, str): return t
-    t = {k: v for k, v in (t or {}).items() if k in CASES}
+    t = {k: t[k] for k in CASES if k in (t or {})}
     if len(set(t.values())) == 1: return list(t.values())[0]
     return between.join(k + '~' + v for k, v in t.items())
 
@@ -84,7 +91,7 @@ def core(n, out):
         tail = '' if s == 'latn' else ':' + s
         out.put('n' + tail, v)
         out.put('nx' + tail, [sym.get('perMille'), sym.get('superscriptingExponent'), pat.get('scientificFormat'), pat.get('currencyFormat%alphaNextToNumber')])
-        for k, b, f in ('ks', 'patternsShort', 'decimalFormat'), ('kl', 'patternsLong', 'decimalFormat'), ('kc', 'patternsShort', 'currencyFormat'):
+        for k, b, f in ('ks', 'patternsShort', 'decimalFormat'), ('kc', 'patternsShort', 'currencyFormat'):
             t = e(b, f) or {}
             forms = [plural(t.get('1' + '0' * i), ';') for i in range(3, 20)]
             while forms and not forms[-1]: forms.pop()
@@ -121,14 +128,15 @@ def names(n, calendar, tail, out):
     for w in 'wan':
         eras = get(n, g + ['eras', WIDTHS[w]])
         if isinstance(eras, dict): eras = [eras.get(str(i)) for i in range(1 + max([int(k) for k in eras if k.isdigit()] or [-1]))]
-        out.put(tail + 'G' + w, eras)
+        # Those of Japan are counted from Meiji on, its first year of our calendar.
+        out.put(tail + 'G' + w, eras[-5:] if calendar == 'japanese' else eras)
     out.put(tail + 'D', [x if isinstance(x, str) else x[0] for x in get(n, g + ['DateTimePatterns']) or []]); out.put(tail + 'Dt', get(n, g + ['DateTimePatterns%atTime']))
     all = clean(get(n, g + ['availableFormats']))
     out.put(tail + 'S', [k + '~' + (f if isinstance(f, str) else f.get('other', '')) for k, f in sorted(all.items()) if f])
 
 
 def relative(n, out):
-    for u in 'year quarter month week day hour minute second sun mon tue wed thu fri sat'.split():
+    for u in 'year quarter month week day hour minute second'.split():
         for w, e in ('w', ''), ('s', '-short'), ('n', '-narrow'):
             # A width that lacks something takes it from the wider one before it comes to be in no language.
             f = {}
@@ -142,7 +150,7 @@ def relative(n, out):
 @functools.cache
 def all_units():
     t = found('root', ['unitsShort'], 'unit')
-    return [(g, u) for g in t if g not in ('compound', 'coordinate') for u in t[g] if not any(u == s or u.endswith('-' + s) for s in SKIPPED)]
+    return [(g, u) for g in t if g not in ('compound', 'coordinate') for u in t[g] if u in UNITS]
 
 
 def units(n, out):
@@ -154,27 +162,29 @@ def units(n, out):
                     for up in ways:
                         t = found(up, ['units' + x, group, u], 'unit') or {}
                         if 'other' not in f: fill(f, {k: v for k, v in t.items() if k in CASES})
-                        fill(more, {k: v for k, v in t.items() if k in ('dnam', 'per')})
-            out.put('u' + w + u, plural(f).split('|') + [k + '~' + more[k] for k in ('dnam', 'per') if more.get(k)])
-    for w, e in ('w', ''), ('s', 'Short'), ('n', 'Narrow'):
-        t = get(n, ['units' + e, 'compound'], 'unit') or get(n, ['unitsShort', 'compound'], 'unit') or {}
-        out.put('u' + w + '*', [t.get('per') if isinstance(t.get('per'), str) else None, t.get('times') if isinstance(t.get('times'), str) else None])
+                        fill(more, {k: v for k, v in t.items() if k == 'dnam'})
+            out.put('u' + w + u, plural(f).split('|') + [k + '~' + more[k] for k in more])
     t = get(n, ['durationUnits'], 'unit') or {}
     out.put('ud', [t.get(k) for k in ('hm', 'hms', 'ms')])
 
 
 def languages(n, out):
-    for key, name in ('Nl', 'Languages'), ('Nlm', 'Languages%menu'), ('Nlv', 'Languages%variant'), ('Ns', 'Scripts'), ('Nsa', 'Scripts%stand-alone'), ('Nv', 'Variants'), ('Nk', 'Keys'):
+    for key, name in ('Nl', 'Languages'), ('Ns', 'Scripts'), ('Nsa', 'Scripts%stand-alone'), ('Nv', 'Variants'), ('Nk', 'Keys'):
         t = clean(get(n, [name], 'lang'))
         if key == 'Nv': t = {k: v for k, v in t.items() if k == 'POSIX'}
+        if key == 'Nk': t = {k: v for k, v in t.items() if k in ('calendar', 'collation', 'currency')}
+        # No function calls English as it is in Australia `Australian English`.
+        if key == 'Nl': t = {k: v for k, v in t.items() if not re.search('_([A-Z]{2}|[0-9]{3})$', k)}
         out.put(key, [k + '~' + v for k, v in sorted(t.items()) if isinstance(v, str)])
     for k, v in clean(get(n, ['Types'], 'lang')).items():
-        if k in ('calendar', 'collation', 'numbers', 'hc', 'cf', 'ms', 'lb'): out.put('Nt' + k, [a + '~' + b for a, b in sorted(clean(v).items())])
+        if k in ('calendar', 'collation'): out.put('Nt' + k, [a + '~' + b for a, b in sorted(clean(v).items())])
     out.put('Np', [get(n, ['localeDisplayPattern', k], 'lang') for k in ('pattern', 'separator', 'keyTypePattern')])
 
 
 def regions(n, out):
-    for key, name in ('Nr', 'Countries'), ('Nrs', 'Countries%short'), ('Nrv', 'Countries%variant'): out.put(key, [k + '~' + v for k, v in sorted(clean(get(n, [name], 'region')).items())])
+    # Hong Kong goes without China as Apple has it.
+    short = clean(get(n, ['Countries%short'], 'region'))
+    out.put('Nr', [k + '~' + (short.get(k, v) if k in ('HK', 'MO') else v) for k, v in sorted(clean(get(n, ['Countries'], 'region')).items())])
 
 
 def money(n, out):
@@ -203,7 +213,7 @@ def calendars(n, out):
         if c == 'generic': mine.put('A', append(n, 'generic'))
         if c in ('chinese', 'dangi'):
             mine.put('leap', [(t('monthPatterns', a, b) or {}).get('leap') for a, b in (('format', 'wide'), ('format', 'abbreviated'), ('format', 'narrow'), ('numeric', 'all'))])
-            for k in 'years', 'zodiacs', 'solarTerms', 'dayParts': mine.put('cycle' + k, t('cyclicNameSets', k, 'format', 'abbreviated'))
+            for k in 'years',: mine.put('cycle' + k, t('cyclicNameSets', k, 'format', 'abbreviated'))
         # What all calendars have alike is said once, and what is as in the usual one isn't said.
         for k, v in mine.items():
             usual = out.get('ygeneric:' + k) if c != 'generic' else None
@@ -230,7 +240,7 @@ def apart(n): return n != 'root' and '_' in n and 'root' in chain(n)[1:2] and no
 def words(n, out):
     """How numbers are spelled: a rule each, as ICU writes them. Who has none spells them as in English, but a language in another script than its own writes figures."""
     if n == 'root': return
-    for k, name in ('ws', 'SpelloutRules'), ('wo', 'OrdinalRules'), ('wn', 'NumberingSystemRules'):
+    for k, name in ('ws', 'SpelloutRules'), ('wo', 'OrdinalRules'):
         t = get(n, ['RBNFRules', name], 'rbnf')
         if t: assert not any('\n' in x or '\x1f' in x for x in t); out[k] = '\x1f'.join(t)
 
@@ -341,6 +351,8 @@ def world():
     alias = misc('metadata')['alias']['language']
     out.put('threes', [v['replacement'] + '~' + k for k, v in alias.items() if v['reason'] == 'overlong' and len(k) == 3 and len(v['replacement']) == 2])
     out.put('eras', [k + '~' + ','.join(map(str, v['start'])) for k, v in sorted(sup['calendarData']['japanese']['eras'].items(), key=lambda x: int(x[0])) if 'start' in v])
+    # How numbers are written with letters, whatever the language
+    out['wn'] = '\x1f'.join(found('root', ['RBNFRules', 'NumberingSystemRules'], 'rbnf'))
     out.update(MEASURED['world', '*'])
     return out
 
@@ -359,8 +371,7 @@ MEASURED = measured()
 
 
 def patch(n, part, out):
-    """What Apple's says otherwise, as it was measured on a simulator of iOS 27."""
-    out.update(MEASURED.get((part, n), {}))
+    """What Apple's says otherwise, as it was measured on a simulator of iOS 27. What holds for a language holds for its places, but where they have their own."""
     l = n.split('_')[0]
     def swap(keys, *pairs):
         for k in keys.split():
@@ -384,20 +395,20 @@ def patch(n, part, out):
             out['Da'] = out['D'].replace('zzzz HH', 'zzzzHH').replace('z HH', 'zHH') # by a DateFormatter's styles alone
         if l == 'ko': item('D', 7, 'y. M. d.')
         if l == 'nl': swap('S', (' a|', '\u202fa|'))
-        if l == 'ru': item('Ma', 2, 'марта'); out['Ea'] = out['ca'] = '|'.join(x.capitalize() for x in out['Ea'].split('|'))
+        if l == 'ru': item('Ma', 2, 'марта'); [out.__setitem__(k, '|'.join(x.capitalize() for x in out['E' + k[1]].split('|'))) for k in ('Ea', 'ca', 'Es', 'cs')]
+        if 'S' in out: out['S'] = '|'.join(k + '~' + v for k, v in sorted(dict(x.split('~', 1) for x in out['S'].split('|')).items()))
     if part == 'relative' and l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))
     if part == 'money' and l == 'ja': item('cJPY', 0, '¥'); item('cJPY', 1, '￥')
     if part == 'languages':
         if l == 'en': named('Nl', zh_Hans='Chinese, Simplified', zh_Hant='Chinese, Traditional')
         if l == 'ja': swap('Np', ('{0} ({1})', '{0}（{1}）')); swap('Nsa', ('(', '（'), (')', '）'))
     if part == 'regions':
-        short = dict(x.split('~', 1) for x in out.get('Nrs', '').split('|') if x)
-        named('Nr', **{k: short[k] for k in ('HK', 'MO') if k in short})
         if l == 'en': named('Nr', CN='China mainland')
         if l == 'pt': named('Nr', CI='Côte d’Ivoire')
     if part == 'zones':
         if l == 'ru': item('zIndia', 1, 'Индия, стандартное время')
         if n in ('en', 'en_US'): out['z/Pacific/Honolulu'] = '||||HST|'
+    for up in reversed(chain(n)): out.update(MEASURED.get((part, up), {}))
 
 
 MODELS = 'en ru es hi ar de sv zh'.split()

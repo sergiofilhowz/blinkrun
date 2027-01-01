@@ -7,8 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); out=${O
 umask 022; ulimit -c 0
 swift=${SWIFT:-$root/packages/swift/kova-out/release/swift}
 [ -x "$swift" ] || { echo "there is no $swift: (cd $root/packages/swift && kova build --release cmd/swift)"; exit 2; }
-# What changes from run to run, or only by the name that Apple gives to a type, isn't a difference.
-plain() { sed -E 's/NSDecimal\b/Decimal/g; s/\{NSJSONSerializationErrorIndex=([0-9]+), NSDebugDescription=([^}]*)\}/{NSDebugDescription=\2, NSJSONSerializationErrorIndex=\1}/g' "$1"; }
+# What changes from run to run (an error says the year that it is), or only by the name that Apple gives to a type, isn't a difference.
+plain() { sed -E 's/such as 20[0-9]{2}\./such as this year./g; s/NSDecimal\b/Decimal/g; s/\{NSJSONSerializationErrorIndex=([0-9]+), NSDebugDescription=([^}]*)\}/{NSDebugDescription=\2, NSJSONSerializationErrorIndex=\1}/g' "$1"; }
 one() {
     local area=$1 d=$out/$1; mkdir -p "$d"; cat "$here/Tests/Cases/Say.swift" "$here/Tests/Cases/$area.swift" > "$d/main.swift"
     local from=$(date +%s%N) end

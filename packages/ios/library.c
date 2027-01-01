@@ -1190,6 +1190,9 @@ static const uint8_t lib_Swift_Range_swift[] = {
 static const uint8_t lib_Swift_RangeSets_swift[] = {
 #embed "../../ios/lib/Swift/RangeSets.swift"
 };
+static const uint8_t lib_Swift_ScalarNames_swift[] = {
+#embed "../../ios/lib/Swift/ScalarNames.swift"
+};
 static const uint8_t lib_Swift_Sequence_swift[] = {
 #embed "../../ios/lib/Swift/Sequence.swift"
 };
@@ -1225,6 +1228,21 @@ static const uint8_t lib___C_Streams_swift[] = {
 };
 static const uint8_t lib_os_os_swift[] = {
 #embed "../../ios/lib/os/os.swift"
+};
+static const uint8_t lib_simd_Functions_swift[] = {
+#embed "../../ios/lib/simd/Functions.swift"
+};
+static const uint8_t lib_simd_Lengths_swift[] = {
+#embed "../../ios/lib/simd/Lengths.swift"
+};
+static const uint8_t lib_simd_Matrices_swift[] = {
+#embed "../../ios/lib/simd/Matrices.swift"
+};
+static const uint8_t lib_simd_Names_swift[] = {
+#embed "../../ios/lib/simd/Names.swift"
+};
+static const uint8_t lib_simd_Quaternions_swift[] = {
+#embed "../../ios/lib/simd/Quaternions.swift"
 };
 static const uint8_t lib_zlib_Zlib_swift[] = {
 #embed "../../ios/lib/zlib/Zlib.swift"
@@ -2282,6 +2300,7 @@ static const struct {
     {"lib/Swift/Pointers.swift", lib_Swift_Pointers_swift, sizeof lib_Swift_Pointers_swift},
     {"lib/Swift/Range.swift", lib_Swift_Range_swift, sizeof lib_Swift_Range_swift},
     {"lib/Swift/RangeSets.swift", lib_Swift_RangeSets_swift, sizeof lib_Swift_RangeSets_swift},
+    {"lib/Swift/ScalarNames.swift", lib_Swift_ScalarNames_swift, sizeof lib_Swift_ScalarNames_swift},
     {"lib/Swift/Sequence.swift", lib_Swift_Sequence_swift, sizeof lib_Swift_Sequence_swift},
     {"lib/Swift/Span.swift", lib_Swift_Span_swift, sizeof lib_Swift_Span_swift},
     {"lib/Swift/String.swift", lib_Swift_String_swift, sizeof lib_Swift_String_swift},
@@ -2294,6 +2313,11 @@ static const struct {
     {"lib/Synchronization/Values.swift", lib_Synchronization_Values_swift, sizeof lib_Synchronization_Values_swift},
     {"lib/__C/Streams.swift", lib___C_Streams_swift, sizeof lib___C_Streams_swift},
     {"lib/os/os.swift", lib_os_os_swift, sizeof lib_os_os_swift},
+    {"lib/simd/Functions.swift", lib_simd_Functions_swift, sizeof lib_simd_Functions_swift},
+    {"lib/simd/Lengths.swift", lib_simd_Lengths_swift, sizeof lib_simd_Lengths_swift},
+    {"lib/simd/Matrices.swift", lib_simd_Matrices_swift, sizeof lib_simd_Matrices_swift},
+    {"lib/simd/Names.swift", lib_simd_Names_swift, sizeof lib_simd_Names_swift},
+    {"lib/simd/Quaternions.swift", lib_simd_Quaternions_swift, sizeof lib_simd_Quaternions_swift},
     {"lib/zlib/Zlib.swift", lib_zlib_Zlib_swift, sizeof lib_zlib_Zlib_swift},
     {"modules/AVFAudio/AVFAudio.swift", modules_AVFAudio_AVFAudio_swift, sizeof modules_AVFAudio_AVFAudio_swift},
     {"modules/AVFoundation/AVFoundation.swift", modules_AVFoundation_AVFoundation_swift, sizeof modules_AVFoundation_AVFoundation_swift},

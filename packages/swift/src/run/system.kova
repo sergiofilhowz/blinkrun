@@ -101,7 +101,7 @@ c fn breaks(low: u64, high: u64, kind: u64, into: u64, room: u64) u64 {
     let units: List<u16> = utf16::from_text(text_of(low, high))
     var count: u64 = 0
     if kind == 0 {
-        for w in segment::words(units) {
+        for w in segment::phone_words(units) {
             var end: i64 = i64(w.end)
             if w.word_like {
                 end = -end

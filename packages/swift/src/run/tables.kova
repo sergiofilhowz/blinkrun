@@ -62,3 +62,16 @@ c fn language_of(low: u64, high: u64, part: u64, to: u64, room: u64) u64 {
     }
     return cc::handed(all, to, room)
 }
+
+// What Unicode calls its characters, as the lines that `names_table.py` of `text` made.
+c fn scalar_names(to: u64, room: u64) u64 {
+    let frame: List<u8> = intl::stored_names()
+    if room == 0 {
+        return part_length(frame)
+    }
+    let all: ?List<u8> = zstd::unpack_with([], frame)
+    if all == null {
+        return 0
+    }
+    return cc::handed(all, to, room)
+}
