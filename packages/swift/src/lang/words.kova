@@ -1227,112 +1227,136 @@ pub const W_BIG_UINT128: u32 = 408
 // `_text`
 pub const W_X_TEXT: u32 = 409
 
-// `_asyncLet`
-pub const W_X_ASYNC_LET: u32 = 410
-
 // `base`
-pub const W_BASE: u32 = 411
+pub const W_BASE: u32 = 410
 
 // `_unshare`
-pub const W_X_UNSHARE: u32 = 412
+pub const W_X_UNSHARE: u32 = 411
 
 // `_base`
-pub const W_X_BASE: u32 = 413
+pub const W_X_BASE: u32 = 412
 
 // `_readAny`
-pub const W_X_READ_ANY: u32 = 414
+pub const W_X_READ_ANY: u32 = 413
 
 // `_readPart`
-pub const W_X_READ_PART: u32 = 415
+pub const W_X_READ_PART: u32 = 414
 
 // `append`
-pub const W_APPEND: u32 = 416
+pub const W_APPEND: u32 = 415
 
 // `Selector`
-pub const W_BIG_SELECTOR: u32 = 417
+pub const W_BIG_SELECTOR: u32 = 416
 
 // `_dynamicSet`
-pub const W_X_DYNAMIC_SET: u32 = 418
+pub const W_X_DYNAMIC_SET: u32 = 417
 
 // `_observed`
-pub const W_X_OBSERVED: u32 = 419
+pub const W_X_OBSERVED: u32 = 418
 
 // `_changing`
-pub const W_X_CHANGING: u32 = 420
+pub const W_X_CHANGING: u32 = 419
 
 // `_changes`
-pub const W_X_CHANGES: u32 = 421
+pub const W_X_CHANGES: u32 = 420
 
 // `_moves`
-pub const W_X_MOVES: u32 = 422
+pub const W_X_MOVES: u32 = 421
 
 // `_enclosingInstance`
-pub const W_X_ENCLOSING_INSTANCE: u32 = 423
+pub const W_X_ENCLOSING_INSTANCE: u32 = 422
 
 // `_later`
-pub const W_X_LATER: u32 = 424
+pub const W_X_LATER: u32 = 423
+
+// `nonsending`
+pub const W_NONSENDING: u32 = 424
+
+// `concurrent`
+pub const W_CONCURRENT: u32 = 425
+
+// `_serveMain`
+pub const W_X_SERVE_MAIN: u32 = 426
+
+// `_enterMain`
+pub const W_X_ENTER_MAIN: u32 = 427
+
+// `_leaveMain`
+pub const W_X_LEAVE_MAIN: u32 = 428
+
+// `asyncAfter`
+pub const W_ASYNC_AFTER: u32 = 429
+
+// `DispatchQueue`
+pub const W_BIG_DISPATCH_QUEUE: u32 = 430
+
+// `_AsyncLet`
+pub const W_X_ASYNC_LET: u32 = 431
+
+// `end`
+pub const W_END: u32 = 432
 
 // `=`
-pub const W_OP_ASSIGN: u32 = 425
+pub const W_OP_ASSIGN: u32 = 433
 
 // `->`
-pub const W_OP_ARROW: u32 = 426
+pub const W_OP_ARROW: u32 = 434
 
 // `<`
-pub const W_OP_LESS: u32 = 427
+pub const W_OP_LESS: u32 = 435
 
 // `>`
-pub const W_OP_GREATER: u32 = 428
+pub const W_OP_GREATER: u32 = 436
 
 // `&`
-pub const W_OP_AMP: u32 = 429
+pub const W_OP_AMP: u32 = 437
 
 // `?`
-pub const W_OP_QUESTION: u32 = 430
+pub const W_OP_QUESTION: u32 = 438
 
 // `!`
-pub const W_OP_BANG: u32 = 431
+pub const W_OP_BANG: u32 = 439
 
 // `.`
-pub const W_OP_DOT: u32 = 432
+pub const W_OP_DOT: u32 = 440
 
 // `*`
-pub const W_OP_STAR: u32 = 433
+pub const W_OP_STAR: u32 = 441
 
 // `-`
-pub const W_OP_MINUS: u32 = 434
+pub const W_OP_MINUS: u32 = 442
 
 // `+`
-pub const W_OP_PLUS: u32 = 435
+pub const W_OP_PLUS: u32 = 443
 
 // `~`
-pub const W_OP_TILDE: u32 = 436
+pub const W_OP_TILDE: u32 = 444
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 437
+pub const W_OP_ELLIPSIS: u32 = 445
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 438
+pub const W_OP_HALF_OPEN: u32 = 446
 
 // `&&`
-pub const W_OP_AND: u32 = 439
+pub const W_OP_AND: u32 = 447
 
 // `||`
-pub const W_OP_OR: u32 = 440
+pub const W_OP_OR: u32 = 448
 
 // `??`
-pub const W_OP_COALESCE: u32 = 441
+pub const W_OP_COALESCE: u32 = 449
 
 // `==`
-pub const W_OP_EQUAL: u32 = 442
+pub const W_OP_EQUAL: u32 = 450
 
 // `~=`
-pub const W_OP_MATCH: u32 = 443
+pub const W_OP_MATCH: u32 = 451
 
 // `/`
-pub const W_OP_SLASH: u32 = 444
+pub const W_OP_SLASH: u32 = 452
 
-pub const WORD_COUNT: usize = 444
+pub const WORD_COUNT: usize = 452
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1747,7 +1771,6 @@ const WORDS: [WORD_COUNT]String = [
     "Int128",
     "UInt128",
     "_text",
-    "_asyncLet",
     "base",
     "_unshare",
     "_base",
@@ -1762,6 +1785,15 @@ const WORDS: [WORD_COUNT]String = [
     "_moves",
     "_enclosingInstance",
     "_later",
+    "nonsending",
+    "concurrent",
+    "_serveMain",
+    "_enterMain",
+    "_leaveMain",
+    "asyncAfter",
+    "DispatchQueue",
+    "_AsyncLet",
+    "end",
     "=",
     "->",
     "<",

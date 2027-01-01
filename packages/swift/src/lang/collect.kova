@@ -341,6 +341,9 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
 fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
     let n: Node = w.node(node)
     let id: u32 = w->declare(n.kind.type_kind(), node, n.a, n.b, parent, file, 0)
+    if w.has_attribute(n.b, W_GLOBAL_ACTOR) && n.a != W_BIG_MAIN_ACTOR {
+        w.actors->add(n.a)
+    }
     w.decls[usize(id)].info = u32(w.nominals.len())
     w.nominals->push(empty_nominal(id))
     if n.kind != Nk.Protocol {

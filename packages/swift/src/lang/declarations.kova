@@ -177,7 +177,9 @@ fn (p: mut Parser)->modifiers() u32 {
         bits |= bit
         if p.is(Tk.LeftParen) && !p.tok.fresh {
             let text: String = p.src[usize(p.tok.at)..<p.past_group(usize(p.tok.at))]
-            if text == "(unsafe)" {
+            if text == "(nonsending)" {
+                bits |= MOD_STAYS
+            } else if text == "(unsafe)" {
                 if atom == W_UNOWNED {
                     bits |= MOD_UNOWNED_UNSAFE
                 } else {

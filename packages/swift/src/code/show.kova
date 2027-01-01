@@ -52,6 +52,7 @@ fn (op: Op).name() String {
         Op.Call => return "Call"
         Op.CallTo => return "CallTo"
         Op.CallCell => return "CallCell"
+        Op.Hop => return "Hop"
         Op.CallC => return "CallC"
         Op.Retain => return "Retain"
         Op.Release => return "Release"

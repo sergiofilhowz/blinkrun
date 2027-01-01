@@ -76,7 +76,8 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     public override func suspend() { held += 1 }
     public override func resume() {
         held -= 1
-        if held == 0 { if isMain { DispatchQueue.wakeMain() } else { pump() } }
+        if held > 0 { return }
+        if isMain { while first < entries.count { hand(takeFirst()) } } else { pump() }
     }
 
     // MARK: Whose turn it is
@@ -86,9 +87,12 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
         return running == 0 || (isConcurrent && !entries[first].isBarrier)
     }
     private func enqueue(_ entry: Entry) {
+        if isMain && held == 0 { return hand(entry) }
         entries.append(entry)
-        if isMain { DispatchQueue.wakeMain() } else { pump() }
+        if !isMain { pump() }
     }
+    /// The main queue's blocks stand in one line with what else the main thread is to do.
+    private func hand(_ entry: Entry) { _Main.add { self.within(entry.begin) } }
     private func takeFirst() -> Entry {
         let entry = entries[first]
         first += 1
@@ -129,25 +133,6 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
         pump()
     }
 
-    // MARK: The main queue
-
-    /// The run loop of the main stack is waiting for something to do.
-    public static var _mainRests = false
-    static func wakeMain() { if _mainRests { _wake(1) } }
-    public static var _mainHasWork: Bool { return main.held == 0 && main.first < main.entries.count }
-    /// Runs what the main queue has now, and not what that brings.
-    public static func _runMain() -> Bool {
-        let count = main.entries.count - main.first
-        guard count > 0, main.running == 0 else { return false }
-        for _ in 0..<count where main.held == 0 && main.first < main.entries.count {
-            let entry = main.takeFirst()
-            main.running += 1
-            main.within(entry.begin)
-            main.running -= 1
-        }
-        return true
-    }
-
     // MARK: Which queue it is
 
     /// For each stack, the queues whose blocks it is in
@@ -160,9 +145,9 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
         }
         return try body()
     }
-    public static var _current: DispatchQueue? { return current[_stackSerial()]?.last ?? (_currentStack() == 1 ? main : nil) }
+    public static var _current: DispatchQueue? { return current[_stackSerial()]?.last ?? (_onMain() ? main : nil) }
     private static func isWithin(_ queue: DispatchQueue) -> Bool {
-        if queue.isMain && (_currentStack() == 1 || (_currentJob()?.main ?? false)) { return true }
+        if queue.isMain && _onMain() { return true }
         for one in current[_stackSerial()] ?? [] {
             var at: DispatchQueue? = one
             while let queue2 = at { if queue2 === queue { return true }; at = queue2.target }
@@ -213,7 +198,7 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     /// Runs here, as soon as it is this queue's turn.
     private func turn<T>(_ isBarrier: Bool, _ work: () throws -> T) rethrows -> T {
         if isMain {
-            if _currentStack() == 1 { fatalError("dispatch_sync called on queue already owned by current thread") }
+            if _onMain() { fatalError("dispatch_sync called on queue already owned by current thread") }
             return try onMain(work)
         }
         if DispatchQueue.isWithin(self) && !isConcurrent { fatalError("dispatch_sync called on queue already owned by current thread") }
@@ -266,10 +251,7 @@ public func _dispatchPreconditionTest(_ condition: DispatchPredicate) -> Bool { 
 /// The main queue goes on for ever.
 public func dispatchMain() -> Never {
     while true {
-        if DispatchQueue._runMain() { _yieldStack(); continue }
-        DispatchQueue._mainRests = true
-        _park()
-        DispatchQueue._mainRests = false
+        if _Main.serve() { _yieldStack() } else { _Main.rest() }
     }
 }
 

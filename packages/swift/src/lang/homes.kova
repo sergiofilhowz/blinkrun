@@ -1,0 +1,254 @@
+import std
+
+// Where what a declaration does is done: on the main thread, off it, or wherever it is called from.
+
+pub enum Home implements std::Equality {
+    // `async`, it leaves the main thread; otherwise it runs where it is called.
+    Anywhere,
+    Main,
+    // An actor other than the main one: never on the main thread
+    Actor,
+    // `async`, it stays where it is called from.
+    Caller,
+}
+
+pub fn (w: mut Program)->home_of(decl: u32) Home {
+    if decl == 0 {
+        return Home.Anywhere
+    }
+    let known: ?Home = w.homes.get(decl)
+    if known != null {
+        return known
+    }
+    // Who asks for it on the way doesn't learn anything here.
+    w.homes->put(decl, Home.Anywhere)
+    let out: Home = w->find_home(decl)
+    w.homes->put(decl, out)
+    return out
+}
+
+// What a declaration says of itself, or null.
+fn (w: Program).said_home(d: Decl) ?Home {
+    if (d.flags & D_MAIN) != 0 {
+        return Home.Main
+    }
+    if d.mods == 0 {
+        if (d.flags & D_NONISOLATED) != 0 {
+            return Home.Anywhere
+        }
+        return null
+    }
+    let mods: Node = w.node(d.mods)
+    if (mods.a & MOD_STAYS) != 0 {
+        return Home.Caller
+    }
+    if (d.flags & D_NONISOLATED) != 0 || w.has_attribute(d.mods, W_CONCURRENT) {
+        return Home.Anywhere
+    }
+    if w.actors.len() > 0 {
+        for x in w.p.tree.items(mods.b) {
+            if w.actors.contains(w.node(x).a) {
+                return Home.Actor
+            }
+        }
+    }
+    return null
+}
+
+fn (w: mut Program)->find_home(decl: u32) Home {
+    let d: Decl = w.decl(decl)
+    let said: ?Home = w.said_home(d)
+    if said != null {
+        return said
+    }
+    if d.kind.is_type() {
+        return w->home_of_type(decl, d)
+    }
+    if d.kind == Dk.Deinit {
+        return Home.Anywhere
+    }
+    if d.kind == Dk.Function || d.kind == Dk.Init || d.kind == Dk.Subscript {
+        w->type_of(decl)
+        for i in 0..<usize(d.count) {
+            let p: ParamInfo = w.params[usize(w.decl(decl).info) + i]
+            if (p.flags & ARG_ISOLATED) != 0 {
+                if w.unwrapped(p.type) != 0 {
+                    return Home.Caller
+                }
+                return Home.Actor
+            }
+        }
+    }
+    let holder: u32 = w.holder(decl)
+    if holder == 0 {
+        return w->home_outside(d)
+    }
+    var around: Home = Home.Anywhere
+    let x: Decl = w.decl(holder)
+    if x.kind == Dk.Extension {
+        around = w.said_home(x) ?? w->home_of(x.info)
+    } else {
+        around = w->home_of(holder)
+    }
+    if around == Home.Actor && w.decl(w.subject(holder)).kind == Dk.Actor {
+        let begins: bool = d.kind == Dk.Init && (d.flags & D_ASYNC) == 0
+        if (d.flags & D_STATIC) != 0 || begins {
+            return Home.Anywhere
+        }
+        return Home.Actor
+    }
+    if around != Home.Anywhere {
+        return around
+    }
+    if (d.flags & D_OVERRIDE) != 0 {
+        return w->home_above(w.subject(holder), d)
+    }
+    return w->home_asked(holder, d)
+}
+
+// Of a function or a variable that is no member
+fn (w: mut Program)->home_outside(d: Decl) Home {
+    if (d.flags & D_LOCAL) == 0 {
+        if w.modules[usize(w.files[usize(d.file)].module)].main {
+            return Home.Main
+        }
+        if d.kind == Dk.Var && w.files[usize(d.file)].main {
+            return Home.Main
+        }
+        return Home.Anywhere
+    }
+    if w.has_attribute(d.mods, W_BIG_SENDABLE) {
+        return Home.Anywhere
+    }
+    // Inside of a closure, a function belongs nowhere.
+    let n: Node = w.node(d.node)
+    let whole: Node = w.node(w.decl(d.parent).node)
+    for one in w.closures {
+        if one[0] < n.at && one[1] >= n.end && one[0] >= whole.at && one[1] <= whole.end {
+            return Home.Anywhere
+        }
+    }
+    return w->home_of(d.parent)
+}
+
+fn (w: mut Program)->home_of_type(decl: u32, d: Decl) Home {
+    if d.kind == Dk.Actor {
+        return Home.Actor
+    }
+    if d.kind == Dk.Protocol {
+        w->refine(decl)
+        for i in 0..<w.nominal(decl).refines.len() {
+            if w->home_of(w.nominal(decl).refines[i]) == Home.Main {
+                return Home.Main
+            }
+        }
+    } else if d.info != 0 {
+        w->trace(decl)
+        let above: u32 = w.nominal(decl).superclass
+        if above != 0 && w.types.kind(above) == Kd.Nominal {
+            let there: Home = w->home_of(w.types.at(above).a)
+            if there != Home.Anywhere {
+                return there
+            }
+        }
+        for i in 0..<w.nominal(decl).conforms.len() {
+            let c: Conformance = w.conformances[usize(w.nominal(decl).conforms[i])]
+            if c.place == decl && w->home_of(c.protocol) == Home.Main {
+                return Home.Main
+            }
+        }
+    }
+    if w.modules[usize(w.files[usize(d.file)].module)].main {
+        return Home.Main
+    }
+    return Home.Anywhere
+}
+
+fn (w: mut Program)->home_above(type: u32, d: Decl) Home {
+    var at: u32 = type
+    for at != 0 {
+        w->trace(at)
+        let above: u32 = w.nominal(at).superclass
+        if above == 0 || w.types.kind(above) != Kd.Nominal {
+            return Home.Anywhere
+        }
+        at = w.types.at(above).a
+        w->open(at)
+        var one: u32 = w.members.get(pair(at, d.name)) ?? 0
+        for one != 0 {
+            let other: Decl = w.decl(one)
+            if other.kind == d.kind {
+                return w->home_of(one)
+            }
+            one = other.next
+        }
+    }
+    return Home.Anywhere
+}
+
+// A protocol that a type says it conforms to in the same place may ask for it on the main thread.
+fn (w: mut Program)->home_asked(holder: u32, d: Decl) Home {
+    let type: u32 = w.subject(holder)
+    if w.decl(type).kind == Dk.Protocol || w.decl(type).info == 0 {
+        return Home.Anywhere
+    }
+    w->trace(type)
+    for i in 0..<w.nominal(type).conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominal(type).conforms[i])]
+        if c.place != holder {
+            continue
+        }
+        w->open(c.protocol)
+        var one: u32 = w.members.get(pair(c.protocol, d.name)) ?? 0
+        for one != 0 {
+            let asked: Decl = w.decl(one)
+            if (asked.flags & D_REQUIREMENT) != 0 && w->home_of(one) == Home.Main {
+                return Home.Main
+            }
+            one = asked.next
+        }
+    }
+    return Home.Anywhere
+}
+
+// Whether a function's type says that it is for the main thread.
+pub fn (w: Program).is_for_main(type: u32) bool {
+    return (w.types.at(type).a & FUN_MAIN) != 0
+}
+
+// Whether statements wait for something that is `async`.
+pub fn (w: Program).waits(list: u32) bool {
+    var shape = Shape{
+        count: 0,
+        named: false,
+        single: false,
+        throws: false,
+        awaits: false,
+        returns: false,
+    }
+    w.scan_list(mut shape, list, true)
+    return shape.awaits
+}
+
+// Whether `DispatchQueue.main.async` or `.asyncAfter` is called.
+fn (w: Program).is_main_queue(called: Node) bool {
+    if called.kind != Nk.Member || (called.b != W_ASYNC && called.b != W_ASYNC_AFTER) {
+        return false
+    }
+    let queue: Node = w.node(called.a)
+    if queue.kind != Nk.Member || queue.b != W_MAIN {
+        return false
+    }
+    let type: Node = w.node(queue.a)
+    return type.kind == Nk.Name && type.a == W_BIG_DISPATCH_QUEUE
+}
+
+// The closures among those arguments belong to the main thread.
+fn (w: mut Program)->give_to_main(list: u32) {
+    for item in w.p.tree.items(list) {
+        let given: u32 = w.node(item).b
+        if w.node(given).kind == Nk.Closure {
+            w.on_main->add(given)
+        }
+    }
+}

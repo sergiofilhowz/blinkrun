@@ -823,6 +823,9 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
         return w.types->make(Kd.Meta, type, [])
     }
     let call: u32 = w->arguments_of(node, n.b, n.c)
+    if w.is_main_queue(called) {
+        w->give_to_main(n.b)
+    }
     var f: u32 = 0
     match called.kind {
         Nk.ArrayLiteral, Nk.DictionaryLiteral, Nk.Paren, Nk.Tuple, Nk.Chain => {
@@ -1624,6 +1627,7 @@ fn (w: mut Program)->free_closure(c: Con) bool {
 fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool {
     let record: u32 = w.node(node).a
     let shape: Shape = w->shape_of(node)
+    w.closures->push([w.node(node).at, w.node(node).end])
     let params: u32 = w.field(record, CL_PARAMETERS)
     var list: List<u32> = w.types.list_of(into).clone()
     let splat: bool = w.types.arity(into) == 1 && shape.count > 1

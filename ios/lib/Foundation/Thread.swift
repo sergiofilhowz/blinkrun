@@ -42,7 +42,7 @@ open class Thread: NSObject, @unchecked Sendable {
     open var isFinished: Bool { ended }
     open var isMainThread: Bool { isMain }
 
-    open class var isMainThread: Bool { _currentStack() == 1 || _currentJob()?.main ?? false }
+    open class var isMainThread: Bool { _onMain() }
     open class var main: Thread { first }
     open class var current: Thread {
         if isMainThread { return first }

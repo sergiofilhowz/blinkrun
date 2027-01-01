@@ -211,7 +211,7 @@ fn (m: mut Maker)->lay(type: u32) Layout {
         lang::Kd.Inout => return Layout.number(type, code::AS_64)
         lang::Kd.Stored => {
             let how: u32 = m.w.types.part(type, 0)
-            if how == lang::STORED_BOXED {
+            if how == lang::STORED_BOXED || how == lang::STORED_LATER {
                 return Layout.object(type)
             }
             var of: u32 = m.w.unwrapped(t.a)

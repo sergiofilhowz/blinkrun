@@ -1,0 +1,22 @@
+1 main main off
+2 off/main/off off/off/off off/main/off main/main/main off/main/off
+3 off/off/off off/main/off main/off/main main main
+4 main off/main/off
+5 main
+6 off off main mainoff main
+7 ["main", "main"] main
+8 main
+9 off main off
+10 offmain
+11 main
+12 off
+13 main
+14 main
+15 main
+16 off
+17 main
+18 main
+19 off main
+19 off main
+20 main off
+exit 0
