@@ -182,7 +182,7 @@ extension EnvironmentValues {
 }
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
     "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "searchScopes", "scopes", "wipes", "privacySensitive",
 ]
@@ -227,6 +227,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     case "redacted": e.redactionReasons.formUnion(v[0] as! RedactionReasons)
     case "unredacted": e.redactionReasons = []
     case "controlSize": e.controlSize = v[0] as! ControlSize
+    case "labelsVisibility": e.labelsVisibility = v[0] as! Visibility
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
     case "disabled": if v[0] as! Bool { e.isEnabled = false }
     case "toolbarItem": e[told: "inBar"] = [(v[0] as! ToolbarItemPlacement).own]
@@ -268,7 +269,7 @@ private let marks: Set<String> = [
 /// Those that a row asleep goes by too, for how long it is.
 private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "presentationSizing", "inspectorColumnWidth"]
+private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }

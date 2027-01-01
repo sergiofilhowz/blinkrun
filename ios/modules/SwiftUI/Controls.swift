@@ -56,10 +56,10 @@ extension Label where Title == Text, Icon == Image {
 }
 public struct LabelStyleConfiguration { public typealias Title = Given; public typealias Icon = Given; public let title: Title, icon: Icon }
 @MainActor @preconcurrency public protocol LabelStyle { associatedtype Body: View; typealias Configuration = LabelStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
-public struct DefaultLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self)) { c.icon; c.title } } }
+public struct DefaultLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Pair(icon: c.icon, title: c.title) } }
 public struct IconOnlyLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.icon } }
 public struct TitleOnlyLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.title } }
-public struct TitleAndIconLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self)) { c.icon; c.title } } }
+public struct TitleAndIconLabelStyle: LabelStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Pair(icon: c.icon, title: c.title) } }
 extension LabelStyle where Self == DefaultLabelStyle { public nonisolated static var automatic: Self { Self() } }
 extension LabelStyle where Self == IconOnlyLabelStyle { public nonisolated static var iconOnly: Self { Self() } }
 extension LabelStyle where Self == TitleOnlyLabelStyle { public nonisolated static var titleOnly: Self { Self() } }

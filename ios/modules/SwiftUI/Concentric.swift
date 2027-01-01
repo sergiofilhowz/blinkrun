@@ -144,3 +144,4 @@ extension Shape where Self == ConcentricRectangle {
     public nonisolated static func rect(uniformTopCorners t: Edge.Corner.Style, uniformBottomCorners b: Edge.Corner.Style) -> ConcentricRectangle { ConcentricRectangle(uniformTopCorners: t, uniformBottomCorners: b) }
     public nonisolated static func rect(uniformLeadingCorners l: Edge.Corner.Style, uniformTrailingCorners r: Edge.Corner.Style) -> ConcentricRectangle { ConcentricRectangle(uniformLeadingCorners: l, uniformTrailingCorners: r) }
 }
+extension Shape where Self == ContainerRelativeShape { public nonisolated static var containerRelative: ContainerRelativeShape { ContainerRelativeShape() } }
