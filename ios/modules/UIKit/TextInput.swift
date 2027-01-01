@@ -660,11 +660,23 @@ extension UITextViewDelegate {
         setNeedsDisplay()
     }
     /// Whole letters: one that the range ends in isn't there, and one that it begins in is.
+    /// The letter at a place with its marks, and the consonants that a sign between them makes one in the scripts of India.
+    private static func joined(_ s: NSString, _ i: Int) -> NSRange {
+        func joins(_ i: Int) -> Bool { i > 0 && i < s.length && [0x94D, 0x9CD, 0xACD, 0xB4D, 0xC4D, 0xD4D].contains(s.character(at: i - 1)) && s.character(at: i) >> 7 == s.character(at: i - 1) >> 7 }
+        var r = s.rangeOfComposedCharacterSequence(at: i)
+        while joins(r.location) { r = NSUnionRange(s.rangeOfComposedCharacterSequence(at: r.location - 1), r) }
+        while joins(NSMaxRange(r)) { r = NSUnionRange(r, s.rangeOfComposedCharacterSequence(at: NSMaxRange(r))) }
+        return r
+    }
     private func pieces(_ r: UITextRange) -> [CGRect] {
         fit()
         let s = text as NSString, whole = range(r)
         func begin(_ i: Int) -> Int { i < s.length ? s.rangeOfComposedCharacterSequence(at: i).location : i }
-        let a = begin(whole.location), all = NSRange(location: a, length: begin(NSMaxRange(whole)) - a)
+        var all = NSRange(location: begin(whole.location), length: 0)
+        all.length = begin(NSMaxRange(whole)) - all.location
+        // The older layout takes all of the letters that are joined where it begins and where it ends.
+        if !laying.startsParagraphsApart, whole.length > 0 { all = NSUnionRange(Self.joined(s, whole.location), Self.joined(s, NSMaxRange(whole) - 1)) }
+        let a = all.location
         guard all.length > 0 else { return [] }
         var out: [CGRect] = []
         laying.enumerateEnclosingRects(forGlyphRange: all, withinSelectedGlyphRange: all, in: textContainer) { one, _ in out.append(one.offsetBy(dx: self.corner.x, dy: self.corner.y)) }
