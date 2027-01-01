@@ -685,6 +685,9 @@ fn (w: mut World)->size_node(type: u32) u32 {
     if one.kind == Kd.Vla {
         return w->node(Nk.Local, T_ULONG, u32(one.n), 0)
     }
+    if !w.t.is_complete(type) && one.kind != Kd.Void && one.kind != Kd.Function {
+        w->fail("nobody has said how large `${w.show_type(type)}` is")
+    }
     return w->number(i64.wrap(w.t.size(type)), T_ULONG)
 }
 

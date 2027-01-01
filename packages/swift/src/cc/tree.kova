@@ -1,5 +1,4 @@
 import std
-import swiftc::code
 
 // What is known of a program in C: its declarations, which stay, and the tree of the one body or
 // initial value that is being made, which goes when it is done.

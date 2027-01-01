@@ -742,7 +742,7 @@ fn (r: mut Reader)->skip_line() {
     for r.contexts.len() > 0 {
         r->leave()
     }
-    r.at = r.line_end(r.at)
+    r.at = r.directive_end(r.at)
     r.in_line = false
     r.fresh = 0
 }
@@ -1946,7 +1946,18 @@ struct Held {
     pool: List<Token>,
 }
 
+// Whether the macros that are being read may be read again: what is set aside doesn't hold them.
+fn (r: mut Reader)->hold_macros(yes: bool) {
+    for i in 0..<r.contexts.len() {
+        let m: usize = usize(r.contexts[i].macro)
+        if m != 0 {
+            r.macros[m].busy = yes
+        }
+    }
+}
+
 fn (r: mut Reader)->set_aside() Held {
+    r->hold_macros(false)
     let h = Held{
         tok: r.tok,
         ahead: r.ahead,
@@ -1979,6 +1990,7 @@ fn (r: mut Reader)->set_aside() Held {
 }
 
 fn (r: mut Reader)->let_go(h: own Held) {
+    r->hold_macros(false)
     r.tok = h.tok
     r.ahead = h.ahead
     r.has_ahead = h.has_ahead
@@ -2000,6 +2012,7 @@ fn (r: mut Reader)->let_go(h: own Held) {
     r.conds = own h.conds
     r.contexts = own h.contexts
     r.pool = own h.pool
+    r->hold_macros(true)
 }
 
 // Reads what was left for later, in the unit that said it: `tok` is its first token.

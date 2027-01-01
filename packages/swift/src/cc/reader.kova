@@ -262,6 +262,28 @@ fn (r: Reader).line_end(i: usize) usize {
     return at
 }
 
+// To the end of a directive, which goes on for as long as a comment does that begins in it.
+fn (r: Reader).directive_end(i: usize) usize {
+    var at: usize = i
+    for at < r.src.len() && r.src[at] != '\n' {
+        match r.src[at] {
+            '\\' => at = r.past_splice(at + 1, at + 1)
+            '"' => at = r.past_quote(at)
+            '/' => {
+                if r.byte(at + 1) == '*' {
+                    at = r.past_comment(at)
+                } else if r.byte(at + 1) == '/' {
+                    return r.line_end(at)
+                } else {
+                    at += 1
+                }
+            }
+            _ => at += 1
+        }
+    }
+    return at
+}
+
 // Past the end of the line that begins at `i`, if nothing else stands there; `other` if it does.
 fn (r: Reader).past_splice(i: usize, other: usize) usize {
     var at: usize = i

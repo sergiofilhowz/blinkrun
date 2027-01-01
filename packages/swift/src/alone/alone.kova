@@ -354,6 +354,23 @@ fn (r: mut Runner)->fail(text: String, place: u32, io: std::Io) !std::IoError {
     r.code = 132
 }
 
+// Makes every function without running any, and says which can't be.
+pub fn (r: mut Runner)->make_all() {
+    r.w->number_all()
+    let count: u32 = r.w.function_count()
+    for i in 0..<count {
+        let wrong: ?String = r.w->make(i, r.next)
+        if wrong != null {
+            r.looked->append("${wrong}\n")
+            continue
+        }
+        let at: u64 = r.next
+        let size: u64 = u64(r.w.code_made().len())
+        r.made->push(Made{ at: at, end: at + size, number: i, marks: 0 })
+        r.next += size
+    }
+}
+
 pub fn (r: Runner).show_use() String {
     var bytes: u64 = 0
     for one in r.made {

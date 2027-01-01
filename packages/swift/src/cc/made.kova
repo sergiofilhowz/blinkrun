@@ -128,6 +128,17 @@ fn (w: mut World)->door_of(id: u32) u64 {
     return w.m.room.doors + 16 * u64(w->number_of(id))
 }
 
+// Gives every function that has a body a number.
+pub fn (w: mut World)->number_all() {
+    w->open_library()
+    for i in 1..<w.decls.len() {
+        let one: Decl = w.decls[i]
+        if one.kind == Dk.Function && (one.flags & D_DEFINED) != 0 {
+            w->number_of(u32(i))
+        }
+    }
+}
+
 // How many functions have a number
 pub fn (w: World).function_count() u32 {
     return u32(w.m.functions.len())

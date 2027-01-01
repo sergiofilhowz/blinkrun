@@ -9,7 +9,8 @@ import swiftc::cc
 //     kova run --release cmd/cc -- -I include -D NAME=1 main.c more.c -- arguments
 //
 //   The C library is the one in the folder after `--lib=`, or the one of this repository if it
-//   runs in the folder of this package. `-E` writes what the preprocessor makes of the files instead, and `--time` how long it took.
+//   runs in the folder of this package. `-E` writes what the preprocessor makes of the files
+//   instead, `--all` makes every function without running any, and `--time` says how long it took.
 
 fn main(args: []String, io: std::Io) u8!std::IoError {
     var paths = List<String>.new()
@@ -18,6 +19,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var own_args = List<String>.new()
     var only_text = false
     var timed = false
+    var all = false
     var look = ""
     var library = "../../ios/lib/C"
     var i: usize = 1
@@ -35,6 +37,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             look = one[7..].clone()
         } else if one.starts_with("--lib=") {
             library = one[6..].clone()
+        } else if one == "--all" {
+            all = true
         } else if one == "--time" {
             timed = true
         } else if (one == "-I" || one == "-D") && i < args.len() {
@@ -84,6 +88,13 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     var r: alone::Runner = alone::Runner.new(own w)
     r.look_at = own look
+    if all {
+        r->make_all()
+        let made: String = "${r.show_use()} in ${time::monotonic(io) - read}\n"
+        try err->write(r.looked.bytes(), io)
+        try err->write(made.bytes(), io)
+        return 0
+    }
     own_args->insert_at(0, args[0].clone())
     var around = List<String>.new()
     for one in (try read_all("/proc/self/environ", io)).split("\0") {
