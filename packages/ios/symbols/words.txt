@@ -1,6 +1,8 @@
 // What system symbols are called by who reads the screen, where SymbolWords.swift can't put it together from the parts of the name. First
 // those that say what a button with it usually does, which hold for it filled and in a circle too; then what others look like; then parts.
 
+a.circle|A Circle
+a.square|A Square
 airplane|airplane mode
 ant|report issue
 antenna.radiowaves.left.and.right|cellular data
@@ -10,6 +12,8 @@ archivebox|archive
 arrow.clockwise|refresh
 arrow.down.right.and.arrow.up.left|exit full screen
 arrow.down.to.line|end
+arrow.left.circle|Arrow Left Circle
+arrow.right.circle|Arrow Right Circle
 arrow.right.to.line.compact|tab
 arrow.up.arrow.down|sort
 arrow.up.left.and.arrow.down.right|enter full screen
@@ -33,6 +37,7 @@ bubble.left|comment left
 bubble.left.and.bubble.right|conversation
 bubble.right|comment right
 building.2|business
+c.circle|C Circle
 calendar|calendar
 calendar.badge.clock|date and time
 calendar.badge.plus|add to calendar
@@ -59,7 +64,11 @@ cloud|mostly cloudy
 cloud.sun|partly cloudy
 command|command
 creditcard|card
+crown|Crown
 delete.left|backspace
+doc.fill|Document
+doc.on.doc.fill|Copy
+doc.text.fill|Plain text document
 dot.radiowaves.left.and.right|radio
 ellipsis|More
 envelope|get mail
@@ -81,6 +90,7 @@ forward|go forward
 forward.end|go to end
 forward.end.fill|go to start
 forward.fill|Forward
+gamecontroller.fill|Game controller
 gear|settings
 gearshape.2|advanced
 hammer|build
@@ -108,6 +118,8 @@ iphone.gen1|iPhone, first generation
 iphone.gen3|iPhone, third generation
 key|passwords
 keyboard.chevron.compact.down|hide keyboard
+ladybug|Ladybug
+leaf.fill|Leaf
 line.3.horizontal|drag
 line.3.horizontal.decrease|filter
 link|link
@@ -126,6 +138,8 @@ magnifyingglass.circle|search
 map|show map
 mappin|map pin
 mappin.and.ellipse|remove map pin
+megaphone|Megaphone
+mic.fill|Microphone
 minus|remove
 moon|do not disturb
 moon.stars|clear night
@@ -140,6 +154,7 @@ pause|pause
 pencil|edit
 pencil.and.outline|annotate
 person.crop.circle|account
+phone.fill|Call
 photo|photo
 pin.slash|remove pin
 pip.enter|minimize video
@@ -160,6 +175,8 @@ rectangle.compress.vertical|skip slide
 rectangle.on.rectangle|screen sharing
 repeat|repeat 1
 repeat.1|go forward
+shield.fill|Shield
+shippingbox.fill|Box
 sidebar.left|split view horizontally left
 slider.horizontal.3|edit
 snowflake|snow flurry
@@ -175,7 +192,7 @@ square.and.arrow.up|Share
 square.and.arrow.up.fill|share
 square.and.pencil|compose
 square.dashed|rectangular selection
-square.grid.2x2.fill|grid 2x2
+square.grid.2x2.fill|Grid 2x2
 square.stack.3d.up|hdr
 star|favorite
 star.slash|remove favorite

@@ -5,6 +5,7 @@ version = "0.1.2"
 android = { path = "packages/android" }
 ios     = { path = "packages/ios" }
 play    = { path = "packages/play" }
+webview = { path = "packages/webview" }
 
 [release]
 checks = true

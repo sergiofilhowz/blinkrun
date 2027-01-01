@@ -55,7 +55,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
             block: block,
             sees: List<u32>.new(),
             opened: List<u32>.from([module]),
-            spied: false,
+            inner: List<u32>.new(),
             late: List<u32>.new(),
             main: path.ends_with("/main.swift") || path == "main.swift",
         },
@@ -120,7 +120,7 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
         w.files[usize(file)].opened->push(module)
     }
     if w.has_attribute(n.b, W_X_SPI) {
-        w.files[usize(file)].spied = true
+        w.files[usize(file)].inner->push(module)
     }
     if w.has_attribute(n.b, W_PRECONCURRENCY) {
         w.files[usize(file)].late->push(module)
@@ -426,6 +426,7 @@ fn (w: mut Program)->declare(
     flags: u32,
 ) u32 {
     let id: u32 = u32(w.decls.len())
+    w.own_coalesce = w.own_coalesce || (name == W_OP_COALESCE && parent != 0)
     w.decls->push(
         Decl{
             kind: kind,
@@ -501,11 +502,38 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
                     w->check_gets(node, w.field(n.c, FN_BODY), asked, false)
                 }
             }
-            Nk.Function, Nk.Init, Nk.Deinit => w->check_body_there(node, asked)
+            Nk.Function, Nk.Init, Nk.Deinit => {
+                w->check_body_there(node, asked)
+                w->check_objc_name(node, n.b, flags)
+            }
             _ => {}
         }
     }
+    if n.kind == Nk.Function && w.is_operator(n.a) {
+        w->see_operator(n)
+    }
     return w->declare(n.kind.type_kind(), node, n.a, n.b, parent, file, flags)
+}
+
+// Notes which operands a function of an operator changes, and which not: the first is 1 and 4, the
+// second 2 and 8.
+fn (w: mut Program)->see_operator(n: Node) {
+    let list: u32 = w.field(n.c, FN_PARAMETERS)
+    let count: usize = w.p.tree.count(list)
+    if count == 0 || count > 2 {
+        return
+    }
+    let key: u64 = pair(n.a, u32(count))
+    var bits: u32 = w.changers.get(key) ?? 0
+    for i in 0..<count {
+        let type: u32 = w.field(w.node(w.p.tree.item(list, i)).c, PA_TYPE)
+        var bit: u32 = u32(4) << u32(i)
+        if type != 0 && (w.marks_of(type) & ARG_INOUT) != 0 {
+            bit = u32(1) << u32(i)
+        }
+        bits |= bit
+    }
+    w.changers->put(key, bits)
 }
 
 fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
@@ -667,7 +695,7 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
             }
         } else if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
-            if parent == 0 {
+            if parent == 0 && !w.is_task_local(n.b) {
                 let why = "a property wrapper is for a variable of a type or of a function"
                 w->problem(w.wrapper_of(n.b), "${why}, not for one of a file")
             }
@@ -693,7 +721,15 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
             continue
         }
         w->declare_pattern(b.a, bind, n.b, parent, file, flags)
+        if parent == 0 && (flags & D_WRAPPED) != 0 && w.is_task_local(n.b) {
+            w->declare_beside(u32(w.decls.len()) - 1)
+        }
     }
+}
+
+// `@TaskLocal` is a macro of Apple's, and may be for a variable of a file.
+fn (w: Program).is_task_local(mods: u32) bool {
+    return w.name_of(w.node(w.wrapper_of(mods)).a) == "TaskLocal"
 }
 
 fn (w: Program).is_all_holes(pattern: u32) bool {
@@ -775,6 +811,38 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
         w->problem(bind, "what has a getter isn't kept, and has no value to begin with")
     } else if gets != 0 && w.node(n.a).kind != Nk.PatternTyped {
         w->problem(bind, "what has a getter says its type")
+    }
+}
+
+// `@objc(save:to:error:)` has a name for each value that Objective-C gives: what throws and what is
+// waited for are given one more.
+fn (w: mut Program)->check_objc_name(node: u32, mods: u32, flags: u32) {
+    let mark: u32 = w.attribute_of(mods, W_OBJC)
+    if mark == 0 {
+        return
+    }
+    var names: usize = 0
+    var some = false
+    for c in w.text_of(mark).bytes() {
+        some = some || c == '('
+        if c == ':' {
+            names += 1
+        }
+    }
+    let list: u32 = w.field(w.node(node).c, FN_PARAMETERS)
+    var count: usize = w.p.tree.count(list)
+    if w.node(node).kind == Nk.Init && count == 1 && names == 0 {
+        // `init(empty: ())`
+        return
+    }
+    if (flags & (D_ASYNC | D_THROWS)) != 0 {
+        count += 1
+    }
+    if some && names != count {
+        w->problem(
+            mark,
+            "the name has colons for ${names}, and Objective-C gives ${count}: an error and a completion handler count",
+        )
     }
 }
 
@@ -962,9 +1030,11 @@ fn (w: Program).wraps(attribute: u32) bool {
         return false
     }
     match name {
-        W_BIG_MAIN_ACTOR, W_BIG_SENDABLE, W_BIG_OBSERVATION_IGNORED, W_BIG_OBSERVATION_TRACKED => {
-            return false
-        }
+        W_BIG_MAIN_ACTOR,
+        W_BIG_SENDABLE,
+        W_BIG_OBSERVATION_IGNORED,
+        W_BIG_OBSERVATION_TRACKED,
+        W_BIG_ANIMATABLE_IGNORED => return false
         // For Interface Builder
         W_BIG_IBOUTLET,
         W_BIG_IBINSPECTABLE,

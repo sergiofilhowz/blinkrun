@@ -16,25 +16,32 @@ public struct RegexOptions: OptionSet, Hashable, Sendable {
 
 /// Which characters go: the first 128 by a map, the others by how the set was written.
 public struct RegexSet {
-    indirect enum Rule {
-        case ranges([UInt32]), category(UInt32), property(Property), script([UInt32])
+    /// The numbers of `ranges` are first and last ones, those of `runs` where a stretch starts and where it is over, in order.
+    public indirect enum Rule {
+        case ranges([UInt32]), category(UInt32), property(Property), runs([UInt32])
         case any([Rule]), both(Rule, Rule), without(Rule, Rule), not(Rule), folded(Rule)
     }
     public enum Property { case alphabetic, white, upper, lower, word, emoji, emojiPresentation, emojiModifier, emojiBase, ideographic, math, hex, idStart, idContinue, ignorable, assigned, ascii, vertical, horizontal, punctuationOrSymbol, graph, print }
     var low: UInt64 = 0, high: UInt64 = 0
-    let rule: Rule
+    public let rule: Rule
 
-    init(_ r: Rule) {
+    public init(_ r: Rule) {
         rule = r
         for c: UInt32 in 0..<128 where RegexSet.has(c, r) { if c < 64 { low |= 1 << UInt64(c) } else { high |= 1 << UInt64(c - 64) } }
     }
+    /// `contains`, for who stands outside
+    public func has(_ c: UInt32) -> Bool { contains(c) }
     func contains(_ c: UInt32) -> Bool { c < 64 ? low >> UInt64(c) & 1 == 1 : c < 128 ? high >> UInt64(c - 64) & 1 == 1 : RegexSet.has(c, rule) }
 
     /// `many` when `c` only starts a character of several: what is written one by one doesn't have it, a kind does.
     static func has(_ c: UInt32, _ r: Rule, many: Bool = false) -> Bool {
         switch r {
         case .ranges where many: return false
-        case let .ranges(all), let .script(all): var i = 0; while i < all.count { if c >= all[i], c <= all[i + 1] { return true }; i += 2 }; return false
+        case let .runs(at):
+            var low = 0, high = at.count
+            while low < high { let m = (low + high) / 2; if at[m] <= c { low = m + 1 } else { high = m } }
+            return low % 2 == 1
+        case let .ranges(all): var i = 0; while i < all.count { if c >= all[i], c <= all[i + 1] { return true }; i += 2 }; return false
         case let .category(mask): return mask >> category(c) & 1 == 1
         case let .property(p): return has(c, p)
         case let .any(all): for r in all where has(c, r, many: many) { return true }; return false
@@ -42,6 +49,16 @@ public struct RegexSet {
         case let .without(a, b): return has(c, a, many: many) && !has(c, b, many: many)
         case let .not(a): return !has(c, a, many: many)
         case let .folded(a): return has(c, a, many: many) || !many && { let l = lower(c), u = upper(c); return l != c && has(l, a) || u != c && has(u, a) || u != c && { let k = lower(u); return k != c && has(k, a) }() }()
+        }
+    }
+    /// Whatever the case: `[^a]` has neither `a` nor `A` then, so each part is made wider before it is turned round or taken away.
+    static func folded(_ r: Rule) -> Rule {
+        switch r {
+        case let .any(all): return .any(all.map(folded))
+        case let .both(a, b): return .both(folded(a), folded(b))
+        case let .without(a, b): return .without(folded(a), folded(b))
+        case let .not(a): return .not(folded(a))
+        default: return .folded(r)
         }
     }
     /// The one scalar that is the same as a letter and its accent, when there is one.
@@ -148,23 +165,20 @@ public struct RegexSet {
     /// One form for letters that differ only in their case.
     static func fold(_ c: UInt32) -> UInt32 { c < 128 ? lower(c) : lower(upper(c)) }
 
-    static let scripts: [String: [UInt32]] = [
-        "latin": [0x41, 0x5a, 0x61, 0x7a, 0xaa, 0xaa, 0xba, 0xba, 0xc0, 0xd6, 0xd8, 0xf6, 0xf8, 0x2b8, 0x2e0, 0x2e4, 0x1d00, 0x1d25, 0x1d2c, 0x1d5c, 0x1d62, 0x1d65, 0x1d6b, 0x1d77, 0x1d79, 0x1dbe, 0x1e00, 0x1eff, 0x2071, 0x2071, 0x207f, 0x207f, 0x2090, 0x209c, 0x212a, 0x212b, 0x2132, 0x2132, 0x214e, 0x214e, 0x2160, 0x2188, 0x2c60, 0x2c7f, 0xa722, 0xa787, 0xa78b, 0xa7ff, 0xab30, 0xab5a, 0xab5c, 0xab64, 0xfb00, 0xfb06, 0xff21, 0xff3a, 0xff41, 0xff5a],
-        "greek": [0x370, 0x373, 0x375, 0x377, 0x37a, 0x37d, 0x37f, 0x37f, 0x384, 0x384, 0x386, 0x386, 0x388, 0x3e1, 0x3f0, 0x3ff, 0x1d26, 0x1d2a, 0x1f00, 0x1ffe, 0x2126, 0x2126],
-        "cyrillic": [0x400, 0x484, 0x487, 0x52f, 0x1c80, 0x1c8a, 0x1d2b, 0x1d2b, 0x1d78, 0x1d78, 0x2de0, 0x2dff, 0xa640, 0xa69f],
-        "han": [0x2e80, 0x2e99, 0x2e9b, 0x2ef3, 0x2f00, 0x2fd5, 0x3005, 0x3005, 0x3007, 0x3007, 0x3021, 0x3029, 0x3038, 0x303b, 0x3400, 0x4dbf, 0x4e00, 0x9fff, 0xf900, 0xfa6d, 0xfa70, 0xfad9, 0x20000, 0x2a6df, 0x2a700, 0x2ee5d, 0x2f800, 0x2fa1d, 0x30000, 0x323af],
-        "hiragana": [0x3041, 0x3096, 0x309d, 0x309f, 0x1b001, 0x1b11f, 0x1f200, 0x1f200],
-        "katakana": [0x30a1, 0x30fa, 0x30fd, 0x30ff, 0x31f0, 0x31ff, 0x32d0, 0x32fe, 0x3300, 0x3357, 0xff66, 0xff6f, 0xff71, 0xff9d],
-        "hangul": [0x1100, 0x11ff, 0x302e, 0x302f, 0x3131, 0x318e, 0x3200, 0x321e, 0x3260, 0x327e, 0xa960, 0xa97c, 0xac00, 0xd7a3, 0xd7b0, 0xd7fb, 0xffa0, 0xffdc],
-        "arabic": [0x600, 0x604, 0x606, 0x60b, 0x60d, 0x61a, 0x61c, 0x61e, 0x620, 0x63f, 0x641, 0x64a, 0x656, 0x66f, 0x671, 0x6dc, 0x6de, 0x6ff, 0x750, 0x77f, 0x870, 0x8ff, 0xfb50, 0xfdff, 0xfe70, 0xfefc],
-        "hebrew": [0x591, 0x5f4, 0xfb1d, 0xfb4f], "thai": [0xe01, 0xe3a, 0xe40, 0xe5b], "devanagari": [0x900, 0x950, 0x955, 0x963, 0x966, 0x97f, 0xa8e0, 0xa8ff], "armenian": [0x531, 0x58f, 0xfb13, 0xfb17], "georgian": [0x10a0, 0x10ff, 0x1c90, 0x1cbf, 0x2d00, 0x2d2d],
-    ]
+    /// Letters and the marks on them
+    public static let letters = RegexSet(.category(0xff))
+    /// First and last numbers in any order as the stretches they make
+    public static func joined(_ r: [UInt32]) -> [UInt32] {
+        var out: [UInt32] = []
+        for i in stride(from: 0, to: r.count, by: 2).sorted(by: { r[$0] < r[$1] }) { if let end = out.last, r[i] <= end { out[out.count - 1] = max(end, r[i + 1] + 1) } else { out += [r[i], r[i + 1] + 1] } }
+        return out
+    }
     /// `L`, `Letter`, `Alphabetic`, `Script=Greek`, `IsGreek`, `:alpha:`…
-    static func named(_ said: String) -> Rule? {
+    public static func named(_ said: String) -> Rule? {
         var n = String(String.UnicodeScalarView(said.lowercased().unicodeScalars.filter { $0 != "_" && $0 != " " && $0 != "-" }))
         if let eq = n.firstIndex(of: "=") {
             let k = n[..<eq], v = String(n[n.index(after: eq)...])
-            if ["gc", "generalcategory", "script", "sc", "scx", "scriptextensions"].contains(k) { n = v } else if ["yes", "true", "t", "y"].contains(v) { n = String(k) } else if ["no", "false", "f", "n"].contains(v) { return named(String(k)).map { .not($0) } } else { return nil }
+            if ["gc", "generalcategory"].contains(k) { n = v } else if ["yes", "true", "t", "y"].contains(v) { n = String(k) } else if ["no", "false", "f", "n"].contains(v) { return named(String(k)).map { .not($0) } } else { return UnicodeKinds.all.find(String(k), v).map { .runs($0) } }
         }
         let long = ["letter": "l", "uppercaseletter": "lu", "lowercaseletter": "ll", "titlecaseletter": "lt", "modifierletter": "lm", "otherletter": "lo", "mark": "m", "nonspacingmark": "mn", "spacingmark": "mc", "enclosingmark": "me", "number": "n", "decimalnumber": "nd", "letternumber": "nl", "othernumber": "no", "punctuation": "p", "connectorpunctuation": "pc", "dashpunctuation": "pd", "openpunctuation": "ps", "closepunctuation": "pe", "initialpunctuation": "pi", "finalpunctuation": "pf", "otherpunctuation": "po", "symbol": "s", "mathsymbol": "sm", "currencysymbol": "sc", "modifiersymbol": "sk", "othersymbol": "so", "separator": "z", "spaceseparator": "zs", "lineseparator": "zl", "paragraphseparator": "zp", "other": "c", "control": "cc", "format": "cf", "surrogate": "cs", "privateuse": "co", "unassigned": "cn"]
         let short = long[n] ?? n
@@ -200,8 +214,9 @@ public struct RegexSet {
         case "idcontinue", "idc": return .property(.idContinue)
         case "defaultignorablecodepoint", "di": return .property(.ignorable)
         default:
-            if let s = scripts[n] ?? (n.hasPrefix("is") ? scripts[String(n.dropFirst(2))] : nil) { return .script(s) }
-            return n.hasPrefix("is") ? named(String(n.dropFirst(2))) : nil
+            let all = UnicodeKinds.all
+            if n.hasPrefix("in"), let r = all.find("blk", String(n.dropFirst(2))) { return .runs(r) }
+            return (all.find("sc", n) ?? all.find(n)).map { .runs($0) } ?? (n.hasPrefix("is") ? named(String(n.dropFirst(2))) : nil)
         }
     }
 }
@@ -328,7 +343,7 @@ struct RegexParser {
         let f = RegexSet.fold(c)
         return .char(f, folded: RegexSet.upper(f) != f || c != f)
     }
-    private func set(_ r: RegexSet.Rule) -> RegexNode { .set(RegexSet(o.contains(.ignoreCase) ? .folded(r) : r)) }
+    private func set(_ r: RegexSet.Rule) -> RegexNode { .set(RegexSet(o.contains(.ignoreCase) ? RegexSet.folded(r) : r)) }
 
     private mutating func atom() throws -> RegexNode? {
         let c = b[i]
@@ -563,6 +578,8 @@ struct RegexParser {
     /// Swift has no symbols among its punctuation, and has dashes in its words.
     private func kind(_ n: String) -> RegexSet.Rule? {
         if o.contains(.swift) { switch n.lowercased() { case "punct": return .category(0b1111111 << 11); case "word": return .without(.any([.property(.word), .category(1 << 12)]), .category(1 << 11)); default: break } }
+        // Swift's own has no blocks.
+        if o.contains(.swift), ["in", "blk", "block"].contains(where: n.lowercased().hasPrefix), !["inpc", "insc", "incb", "indic"].contains(where: n.lowercased().hasPrefix) { return nil }
         return RegexSet.named(n)
     }
     /// `[:alpha:]`, or nil when what is here only starts like one.

@@ -94,6 +94,8 @@ final class TupleNode<T>: SomeNode {
     }
 }
 extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { (Data.self as? any FromViews.Type)?.node(up, host, env) ?? EachNode<Data, ID, Content>(Self.self, up, host, env) } }
+protocol Modified { associatedtype Content: View; var content: Content { get }; var name: String { get }; var values: [Any] { get } }
+extension Kept: Modified {}
 /// A collection that stays as it is, whatever becomes of where it came from.
 private protocol Steady {}
 extension Array: Steady {}
@@ -132,6 +134,17 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         guard let view, let held else { return nil }
         if let id = id.base as? ID { return (0..<held.count).first { view.id(held[$0]) == id } }
         return (0..<held.count).first { AnyHashable(view.id(held[$0])) == id }
+    }
+    /// One that has no view yet may have been given a name by `id(_:)`.
+    func sleeper(called id: AnyHashable) -> Int? {
+        guard let view, let held, Content.self is any Modified.Type, awake.count < held.count else { return nil }
+        let up = Set(awake)
+        return (0..<held.count).first { i in
+            guard !up.contains(i) else { return false }
+            var v: any View = view.content(held[i])
+            while let one = v as? any Modified { if one.name == "id", one.values.first as? AnyHashable == id { return true }; v = one.content }
+            return false
+        }
     }
     /// The numbers of a range that never changes are no names.
     var isNamed: Bool { view?.unnamed != true }
@@ -251,11 +264,16 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     }
     override func ended() { for r in rested { r.node.end() }; (view, held) = (nil, nil); (sleeping, awake, rested, views) = ([], [], [], [:]) }
 }
+extension Named {
+    /// What a picker or a list takes a view for that has no tag: its name, or else its place. In `ForEach(3..<9)` a 4 is the fifth, 7.
+    func picked(at i: Int) -> AnyHashable { isNamed ? id(at: i) : AnyHashable(i) }
+}
 /// Elements with names: `node(at:)` is nil for one that isn't near what shows.
 @MainActor protocol Named: Node {
     var ids: [AnyHashable] { get }
     func id(at i: Int) -> AnyHashable
     func place(of id: AnyHashable) -> Int?
+    func sleeper(called id: AnyHashable) -> Int?
     var isNamed: Bool { get }
     /// Those that have one, and which they are.
     var all: [Node] { get }
@@ -502,9 +520,12 @@ extension Leaf { func takes(_ box: Box) -> Bool { false }; func begins(_ n: Node
 extension Leaf { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LeafNode<Self>(Self.self, up, host, env) } }
 final class LeafNode<V: Leaf>: Node {
     private(set) var view: V!
+    /// The moves of a symbol: Symbols.swift
+    var moving: SymbolMoving?
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! V, same = view.map { alike($0, v) } ?? false, old = self.env.looks
         if let view, isStirred, !same || old != env.looks { view.begins(self, self.env, to: v, env) }
+        if old != env.looks || view == nil, let me = self as? LeafNode<Image> { me.move(view.map { _ in self.env }, env) }
         (view, self.env) = (v, env)
         if !same { if old != env.looks || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.looks { resize() }
     }
@@ -520,6 +541,7 @@ extension Leaf where Self: ShapeStyle { func begins(_ n: Node, _ was: Environmen
 extension Color: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension LinearGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension RadialGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension EllipticalGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension AngularGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension Canvas: Leaf {
     private var named: (any View)? { Symbols.self == EmptyView.self ? nil : symbols }
@@ -534,7 +556,7 @@ extension _ShapeView: Leaf {
     }
     func box(_ n: Node) -> Box {
         let s = shape, fill = fill, line = line
-        return Filling(n, outline: { [weak n] room, p in let path = s.lies(in: room, n?.env.layoutDirection ?? .leftToRight); return line.map { path.strokedPath($0).contains(p) } ?? path.contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
+        return Filling(n, outline: { [weak n] room, p in let path = s.lies(in: room, n?.env.layoutDirection ?? .leftToRight, by: n?.boxes.first); return line.map { path.strokedPath($0).contains(p) } ?? path.contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
     }
 }
 extension Text: Leaf {
@@ -557,6 +579,8 @@ extension Image: Leaf {
     func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
         n.set(0, from: ForegroundStyle(), was, to: ForegroundStyle(), e)
         guard !alike(own, new.own), let b = n.old?.first as? PictureBox, b.canvas != nil else { return }
-        if let a = n.host?.motion(for: n), e.told("contentTransition") != ContentTransition.identity { n.ways = n.ways ?? [:]; n.ways![3] = MovesPicture(b, was, a) } else { n.ways?[3] = nil }
+        let how: ContentTransition? = e.told("contentTransition")
+        if let c = how?.symbol, n.host?.motion(for: n) != nil, b.image.symbolName != nil, new.symbolName != nil { n.ways = n.ways ?? [:]; n.ways![3] = SwapsSymbol(b, was, c) }
+        else if let a = n.host?.motion(for: n), how != .identity { n.ways = n.ways ?? [:]; n.ways![3] = MovesPicture(b, was, a) } else { n.ways?[3] = nil }
     }
 }

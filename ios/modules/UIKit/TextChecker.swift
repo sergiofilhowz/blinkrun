@@ -77,7 +77,7 @@ private struct Words {
     private func small(_ c: UInt8) -> UInt8 { c >= 65 && c <= 90 ? c + 32 : c }
 }
 
-/// Whether words are written as they should be. Ours knows those of SCOWL's list of English; what Apple's offers in place of a wrong one, and in which
+/// Whether words are written as they should be. Ours knows those of SCOWL's list of English, and with what stands beside it they are right and wrong as Apple's (measured with 64); what Apple's offers in place of a wrong one, and in which
 /// order, comes of lists that nobody else has.
 @MainActor open class UITextChecker: NSObject {
     private static let languages = ["en", "en_US"]
@@ -99,14 +99,16 @@ private struct Words {
         if plain.hasPrefix("en_") || ["ar", "bg", "cs", "da", "de", "el", "es", "fi", "fr", "he", "hi", "hr", "hu", "it", "ko", "nb", "nl", "pl", "pt", "ro", "ru", "sk", "sv", "tr", "uk", "vi"].contains(String(plain.prefix(2))) { unready("the words of \(language)") }
         return false
     }
+    /// Those of everyday that are right at Apple's (measured) and that the list hasn't
+    private static let besides: Set<String> = ["ok", "tv", "lol", "wifi", "zzz", "theatre", "theatres", "café", "cafés", "naïve"]
     private func isRight(_ word: String) -> Bool {
         if ignored.contains(word) || Self.learned.contains(word) { return true }
         let plain = word.replacingOccurrences(of: "\u{2019}", with: "'"), all = Words.all
-        if all.has(plain) || plain.count == 1 { return true }
+        if plain != "qi" && all.has(plain) || plain.count == 1 { return true }
         let low = plain.lowercased()
-        // `Word` and `WORD` are `word`, and `PARIS` is `Paris`; `wORD` is nothing.
-        if plain == low.capitalized || plain == low.prefix(1).uppercased() + low.dropFirst() { if all.has(low) { return true } }
-        if plain == plain.uppercased(), all.has(low) || all.has(low.prefix(1).uppercased() + low.dropFirst()) { return true }
+        // `Word`, `WORD` and `wORD` are `word`, and `PARIS` is `Paris`; `paris` is nothing.
+        if Self.besides.contains(low) || low != "qi" && all.has(low) { return true }
+        if plain == plain.uppercased(), all.has(low.prefix(1).uppercased() + low.dropFirst()) { return true }
         if plain.hasSuffix("'s") || plain.hasSuffix("s'") { return isRight(String(plain.dropLast(plain.hasSuffix("'s") ? 2 : 1))) }
         return false
     }
@@ -133,7 +135,12 @@ private struct Words {
         let none = NSRange(location: NSNotFound, length: 0)
         guard knows(language) else { return none }
         let text = stringToCheck as NSString, wrong = words(of: text, in: range).lazy.filter { !self.isRight(text.substring(with: $0)) }
-        return wrong.first { $0.location >= startingOffset } ?? (wrapFlag ? wrong.first ?? none : none)
+        guard var one = wrong.first(where: { $0.location >= startingOffset }) ?? (wrapFlag ? wrong.first : nil) else { return none }
+        // What hyphens hold together is wrong as one: `wel-known`.
+        func letter(_ i: Int) -> Bool { i >= range.location && i < min(NSMaxRange(range), text.length) && Unicode.Scalar(text.character(at: i)).map { $0.properties.isAlphabetic } ?? false }
+        while letter(one.location - 2), text.character(at: one.location - 1) == 45 { one.length += 1; one.location -= 1; while letter(one.location - 1) { one.length += 1; one.location -= 1 } }
+        while letter(NSMaxRange(one) + 1), text.character(at: NSMaxRange(one)) == 45 { one.length += 1; while letter(NSMaxRange(one)) { one.length += 1 } }
+        return one
     }
     open func guesses(forWordRange range: NSRange, in string: String, language: String) -> [String]? {
         guard knows(language) else { return nil }

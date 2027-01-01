@@ -21,6 +21,9 @@ const NUMBERS: usize = 15
 
 const MORE: usize = 18
 
+// Of what stays free within an outline: four sides in three weights
+const SIDES: usize = 12
+
 // What the words of a drawing are that have a byte of their own, from 210 on
 const WORDS: String = "MLHVQCZOERAstwfgxyzijkh#%~$"
 
@@ -88,6 +91,7 @@ struct Known {
     now: usize,
     about: u8,
     colours: u8,
+    free: u8,
     drawing: ?usize,
 }
 
@@ -142,6 +146,7 @@ fn (n: Names).known(i: usize) Known {
         now: 0,
         about: n.bytes[n.numbers + 2 * n.count + i],
         colours: n.bytes[n.numbers + 3 * n.count + i],
+        free: n.bytes[n.numbers + 4 * n.count + i],
         drawing: null,
     }
     let number: usize = n.number(i)
@@ -159,7 +164,7 @@ fn (n: Names).known(i: usize) Known {
         k.kind = 2
         k.now = number - 2 - measures
     }
-    let bits: usize = n.numbers + 4 * n.count
+    let bits: usize = n.numbers + 5 * n.count
     if ((n.bytes[bits + i / 8] >> u8(i % 8)) & 1) == 1 {
         var before: usize = n.drawings
         for j in 0..<i {
@@ -201,17 +206,28 @@ fn halves(bytes: []u8, at: usize, gap: usize) i32 {
 }
 
 // The fifteen numbers of a measure: five for the thinnest, the usual and the boldest weight each,
-// and the eighteen that some have besides; before them the four letters of its colours
-fn measure(which: usize, colours: u8) List<u8> {
+// and the eighteen that some have besides; before them the four letters of its colours and one for
+// its variable value, and what stays free within the outline, twelve bytes
+fn measure(which: usize, colours: u8, free: u8) List<u8> {
     let rest: List<u8> = after_drawings(0)
     let bytes: List<u8> = block(table(4 * 4, 4), which / MEASURES)
     let count: usize = math::min(MEASURES, table(4, 4) - which / MEASURES * MEASURES)
     let i: usize = which % MEASURES
     var out = List<u8>.new()
     if colours == 0 {
-        out->append("....".bytes())
+        out->append(".....".bytes())
     } else {
-        out->append(rest[(4 * usize(colours) - 3)..<(4 * usize(colours) + 1)])
+        out->append(rest[(5 * usize(colours) - 4)..<(5 * usize(colours) + 1)])
+    }
+    let more: usize = 1 + 5 * usize(rest[0])
+    let some: usize = usize(halves(rest, more, 1))
+    let frees: usize = more + 2 + 2 * some * (MORE + 1)
+    for c in 0..<SIDES {
+        if free == 0 {
+            out->push(0)
+        } else {
+            out->push(rest[frees + usize(rest[frees]) * c + usize(free)])
+        }
     }
     for weight in [_]usize([1, 0, 2]) {
         for c in 0..<(NUMBERS / 3) {
@@ -232,8 +248,6 @@ fn measure(which: usize, colours: u8) List<u8> {
             out->append(i32.to_little_endian(x))
         }
     }
-    let more: usize = 1 + 4 * usize(rest[0])
-    let some: usize = usize(halves(rest, more, 1))
     var at: usize = 0
     for j in 0..<some {
         at += usize(halves(rest, more + 2 + j, some))
@@ -311,8 +325,8 @@ fn drawing(which: usize) List<u8> {
 
 // What is asked, and a name:
 //   0 whether it is a symbol, and how large: nothing if it is none; 1, since which year as a number,
-//     how it turns from right to left, the letters of its colours, and the numbers of `measure`
-//     with four bytes each. For an old name 2 and the one it has now
+//     how it turns from right to left, the letters of its colours and of its variable value, what stays free within its outline,
+//     and the numbers of `measure` with four bytes each. For an old name 2 and the one it has now
 //   1 how it is drawn, in words; nothing if it has no drawing of its own
 //   2 without a name: what symbols are called, as tools/symbols.py got it
 pub fn symbol(asked: []u8) List<u8> {
@@ -335,7 +349,7 @@ pub fn symbol(asked: []u8) List<u8> {
     }
     if k.kind == 1 {
         out->append([1, k.about % 32, k.about / 32])
-        out->append(measure(k.measure, k.colours))
+        out->append(measure(k.measure, k.colours, k.free))
     } else if k.kind == 2 {
         out->push(2)
         var names: Names = Names.at(k.now / NAMES)

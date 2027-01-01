@@ -83,6 +83,22 @@ c fn words_of(to: u64, room: u64) u64 {
     return cc::handed(all, to, room)
 }
 
+// A part of the kinds of characters or of the rules of transforms, in the same way
+c fn packed_part(which: u64, part: u64, to: u64, room: u64) u64 {
+    let frame: List<u8> = intl::stored_part(u32(which), usize(part))
+    if frame.len() == 0 {
+        return 0
+    }
+    if room == 0 {
+        return part_length(frame)
+    }
+    let all: ?List<u8> = zstd::unpack_with([], frame)
+    if all == null {
+        return 0
+    }
+    return cc::handed(all, to, room)
+}
+
 // What Unicode calls its characters, as the lines that `names_table.py` of `text` made.
 c fn scalar_names(to: u64, room: u64) u64 {
     let frame: List<u8> = intl::stored_names()

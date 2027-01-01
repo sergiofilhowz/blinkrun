@@ -1,0 +1,2 @@
+["zero", "1", "k", "r2", "two"] ["zero", "1", "3", "end"] ["k", "r5", "r5", "two"] ["r2", "r2", "r2", "two"] ["other"]
+exit 0

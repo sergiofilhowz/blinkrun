@@ -123,8 +123,11 @@ public struct ScrollPosition: Equatable, Sendable {
     struct UncheckedHashable: Equatable, @unchecked Sendable { let v: AnyHashable }
     public init(idType: (some Hashable & Sendable).Type = Never.self) {}
     public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { self.id = UncheckedHashable(v: AnyHashable(id)) }
-    public init(edge: Edge) { side = edge }
-    public init(point: CGPoint) { spot = point }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { side = edge }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { spot = point }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { spot = CGPoint(x: x, y: y) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { spot = CGPoint(x: x, y: 0) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { spot = CGPoint(x: 0, y: y) }
     public var viewID: (any Hashable & Sendable)? { nil }
     public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { id?.v.base as? T }
     public var edge: Edge? { side }

@@ -15,6 +15,7 @@
     func look(_ host: Host) {}
     /// Whether it is an action of the app's: of several, what was said first of a view is done first, and what is inside before what is around it.
     var acts: Bool { false }
+    var isShown: Bool { false }
     /// The screen that it is on goes.
     func leaves() {}
     /// What it says as it goes: after all who came.
@@ -135,6 +136,7 @@ final class KeptNode<Content: View>: Node {
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     var acts: Bool { doing?.acts == true }
+    var isShown: Bool { doing?.isShown == true }
     var tells: Bool { name == "onChange" }
     override func ended() { doing?.ended() }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
@@ -145,8 +147,8 @@ final class KeptNode<Content: View>: Node {
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
-@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var tells: Bool { get } }
-extension Settling { var acts: Bool { false }; var tells: Bool { false } }
+@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
+extension Settling { var acts: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -180,9 +182,9 @@ extension EnvironmentValues {
 }
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
-    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "searchScopes", "scopes", "wipes", "privacySensitive",
+    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchField", "searchScopes", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "privacySensitive",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
 private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
@@ -190,7 +192,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it, in an `AnyShapeStyle` too.
         let v = v.map { one -> Any in var one = one; while let a = one as? AnyShapeStyle { one = a.own }; return one }
-        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.map { one in (one as? HierarchicalShapeStyle).map { Deeper(level: $0.level, of: e.foregrounds) } ?? one }
+        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.map { one in (one as? HierarchicalShapeStyle).map { Deeper(level: $0.level, of: Array(e.foregrounds.prefix(1))) } ?? one }
         return
     }
     // No weight leaves the one that was said, and not bold only takes bold away.
@@ -201,7 +203,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     if name.hasPrefix("symbol"), e.tell(symbol: name, v) { return }
     if inherited.contains(name) || forNext.contains(name) {
         // Said twice, both stay: a button's own style over the list's, an anchor for each role.
-        if name == "contentMargins" || name == "listSectionMargins" || name == "defaultScrollAnchor" || name == "onScrollPhaseChange" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = v }
+        if name == "contentMargins" || name == "listSectionMargins" || name == "defaultScrollAnchor" || name == "onScrollPhaseChange" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = EnvironmentValues.nested.contains(name) ? v + (e[told: name] ?? []) : v }
         return
     }
     switch name {
@@ -253,9 +255,9 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "labelled", "toggled", "badged", "glassed", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
+    "tabRole", "labelled", "toggled", "badged", "glassed", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
-    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace",
+    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace", "containerShape",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
@@ -326,6 +328,7 @@ final class Appears: Doing {
     override var acts: Bool { true }
     let come: (() -> Void)?, go: (() -> Void)?
     private var shown = false
+    override var isShown: Bool { shown }
     nonisolated init(_ come: (() -> Void)?, _ go: (() -> Void)?) { (self.come, self.go) = (come, go) }
     override func began(after old: Doing?) { if let old = old as? Appears { shown = old.shown } }
     override func settle(_ h: Host) { if let node, h.appears(node) != shown { shown.toggle(); if shown { come?() } else if let go { if h.goesLast(node) { h.parts(go) } else { go() } } } }
@@ -335,6 +338,7 @@ final class Working: Doing {
     override var acts: Bool { true }
     let same: (Working) -> Bool, start: () -> Task<Void, Never>, id: Any?
     private var task: Task<Void, Never>?, shown = false
+    override var isShown: Bool { shown }
     nonisolated init(id: Any?, same: @escaping (Working) -> Bool, _ start: @escaping () -> Task<Void, Never>) { (self.id, self.same, self.start) = (id, same, start) }
     private var restart = false
     override func began(after old: Doing?) { guard let old = old as? Working else { return }; (task, shown) = (old.task, old.shown); restart = old.restart || shown && !same(old) }
@@ -455,7 +459,7 @@ final class ModifierNode<Content: View, M: ViewModifier>: Node, Modifying {
         guard var view else { return }
         if ways != nil { view.modifier = now(0, view.modifier); if ways != nil { host?.beat(self) } }
         if M.self is any GeometryEffect.Type { kid = grow(kid, view.content, env, self); return reshaped() }
-        if M.Body.self == Never.self { if let two = view.modifier as? any TwoModifiers { kid = growAny(kid, two.apply(view.content), env) } else { kid = grow(kid, view.content, env, self) }; return }
+        if M.Body.self == Never.self { if let by = view.modifier as? any EnvironmentalModifier { kid = growAny(kid, by.apply(view.content, env), env) } else if let two = view.modifier as? any TwoModifiers { kid = growAny(kid, two.apply(view.content), env) } else { kid = grow(kid, view.content, env, self) }; return }
         var i = 0
         withUnsafeMutableBytes(of: &view.modifier) { if let base = $0.baseAddress { Kept_.install(kept, base, self, &slots, &i) } }
         let given = _ViewModifier_Content<M>(own: AnyView(view.content)), m = view.modifier

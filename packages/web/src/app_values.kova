@@ -1,0 +1,146 @@
+import jslib::builtins
+import jsvm
+
+// Values that an app gets of a page, whole: a list, a record, a text, a number, a date. What can't
+// be copied so, a function or a node, is an error to both sides.
+
+pub const T_NOTHING: u8 = 0
+pub const T_NULL: u8 = 1
+// `true` is the one after it.
+pub const T_FALSE: u8 = 2
+pub const T_NUMBER: u8 = 4
+pub const T_TEXT: u8 = 5
+pub const T_DATE: u8 = 6
+pub const T_LIST: u8 = 7
+pub const T_RECORD: u8 = 8
+// A list or a record that was there before: which one, in the order in which they began
+pub const T_AGAIN: u8 = 9
+
+struct Tree {
+    out: List<u8>,
+    seen: List<jsvm::Value>,
+    // Something in it has no copy.
+    is_odd: bool,
+}
+
+// What the app gets of a value, null when it can't have it.
+pub fn (p: mut Page)->tree_of(vm: mut jsvm::Vm, value: jsvm::Value) ?List<u8> {
+    var t = Tree{ out: List<u8>.new(), seen: List<jsvm::Value>.new(), is_odd: false }
+    p->put_tree(mut vm, mut t, value)
+    if t.is_odd {
+        return null
+    }
+    return t.out
+}
+
+fn put_tree_number(out: mut List<u8>, x: f64) {
+    out->append(u64.to_little_endian(f64.to_bits(x)))
+}
+
+fn put_tree_text(out: mut List<u8>, text: String) {
+    out->append(u32.to_little_endian(u32(text.len())))
+    out->append(text.bytes())
+}
+
+fn (p: mut Page)->put_tree(vm: mut jsvm::Vm, t: mut Tree, v: jsvm::Value) {
+    if v.is_undefined() {
+        t.out->push(T_NOTHING)
+    } else if v.is_null() {
+        t.out->push(T_NULL)
+    } else if v.is_boolean() {
+        t.out->push(T_FALSE + u8(v.as_boolean()))
+    } else if v.is_number() {
+        t.out->push(T_NUMBER)
+        put_tree_number(mut t.out, v.as_number())
+    } else if v.is_string() {
+        t.out->push(T_TEXT)
+        put_tree_text(mut t.out, vm.text(v))
+    } else if !v.is_object() || vm.is_callable(v) || vm.is_promise(v) {
+        t.is_odd = true
+    } else if builtins::is_date(vm, v) {
+        t.out->push(T_DATE)
+        put_tree_number(mut t.out, builtins::date_value(vm, v))
+    } else if t->again(v) {
+        return
+    } else if vm.is_array(v) {
+        p->put_list(mut vm, mut t, v)
+    } else if vm.host_class(v) != 0 {
+        t.is_odd = true
+    } else {
+        p->put_record(mut vm, mut t, v)
+    }
+}
+
+fn (t: mut Tree)->again(v: jsvm::Value) bool {
+    for i, one in t.seen {
+        if one.bits == v.bits {
+            t.out->push(T_AGAIN)
+            t.out->append(u32.to_little_endian(u32(i)))
+            return true
+        }
+    }
+    t.seen->push(v)
+    return false
+}
+
+fn (p: mut Page)->put_list(vm: mut jsvm::Vm, t: mut Tree, v: jsvm::Value) {
+    let length: f64!jsvm::Thrown = builtins::length_of(mut vm, mut p, v)
+    if length.error != null || vm.is_stack_low() {
+        t.is_odd = true
+        return
+    }
+    let count = u32(length)
+    t.out->push(T_LIST)
+    t.out->append(u32.to_little_endian(count))
+    for i in 0..<count {
+        let one: jsvm::Value!jsvm::Thrown = vm->get(mut p, v, jsvm::Key.index(i))
+        if one.error != null {
+            vm->take_exception()
+            t.is_odd = true
+            return
+        }
+        if one.is_undefined() {
+            t.out->push(T_NULL)
+        } else {
+            p->put_tree(mut vm, mut t, one)
+        }
+    }
+}
+
+// Its own properties, as a structured clone has them.
+fn (p: mut Page)->put_record(vm: mut jsvm::Vm, t: mut Tree, v: jsvm::Value) {
+    let keys: List<jsvm::Key>!jsvm::Thrown = vm->own_keys(mut p, v)
+    if keys.error != null || vm.is_stack_low() {
+        t.is_odd = true
+        return
+    }
+    t.out->push(T_RECORD)
+    let at: usize = t.out.len()
+    t.out->append(u32.to_little_endian(0))
+    var count: u32 = 0
+    for key in keys {
+        if builtins::is_symbol_key(mut vm, key) {
+            continue
+        }
+        let there: ?jsvm::Property!jsvm::Thrown = vm->own_property(mut p, v, key)
+        if there.error != null || there == null || (there.attributes & jsvm::ENUMERABLE) == 0 {
+            continue
+        }
+        let one: jsvm::Value!jsvm::Thrown = vm->get(mut p, v, key)
+        if one.error != null {
+            vm->take_exception()
+            t.is_odd = true
+            return
+        }
+        if one.is_undefined() {
+            continue
+        }
+        let name: jsvm::Value = vm->key_value(key)
+        put_tree_text(mut t.out, vm.text(name))
+        p->put_tree(mut vm, mut t, one)
+        count += 1
+    }
+    for i, b in u32.to_little_endian(count) {
+        t.out[at + i] = b
+    }
+}

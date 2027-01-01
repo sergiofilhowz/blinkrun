@@ -82,12 +82,39 @@ import XCTest
         XCTAssertEqual(try sides("folder.badge.plus"), [0, 44])
         XCTAssertEqual(try sides("person.crop.circle.badge.plus"), [49, 0])
         XCTAssertEqual(try sides("star"), [0, 0])
+        // SwiftUI leaves it out of the room.
+        func room(_ n: String) -> [Int] { let s = UIHostingController(rootView: Image(systemName: n).font(.system(size: 50))).sizeThatFits(in: CGSize(width: 500, height: 500)); return [s.width, s.height].map { Int(($0 * 3).rounded()) } }
+        XCTAssertEqual(room("folder.badge.plus"), [204, 173])
+        XCTAssertEqual(room("bell.badge"), [170, 188])
+    }
+
+    /// One with `.fill` is full, and what is drawn in it is cut out, in every size.
+    func testAFullOneIsFull() throws {
+        func ink(_ n: String, _ size: CGFloat) throws -> Double { let p = try Pixels(symbol(n, size).withTintColor(.black, renderingMode: .alwaysOriginal)); return Double(stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) }) / size / size }
+        for n in ["tray", "flask", "crown", "ruler", "person.badge.key", "paperplane"] { XCTAssertGreaterThan(try ink(n + ".fill", 40), try 1.2 * ink(n, 40), n) }
+        let all = try stride(from: 20.0, to: 60, by: 4).map { try ink("internaldrive.fill", $0) }
+        XCTAssertLessThan(all.max()!, 1.04 * all.min()!)
+    }
+
+    /// What is cut out around a badge and a stroke belongs to the room, and nothing is painted there: in 300ths of the letters' size from the left, the top, the right and the bottom, as on a phone.
+    func testWhatIsPaintedLeavesRoomForTheCut() throws {
+        for (n, all) in [("square.and.pencil", [52, 50, 24, 26]), ("folder.badge.plus", [37, 46, 21, 27]), ("person.crop.circle.badge.plus", [20, 27, 26, 46]), ("pin.slash", [23, 27, 34, 27]), ("square.stack.3d.up.fill", [37, 58, 37, 26]), ("trash", [22, 27, 23, 26])] {
+            let p = try Pixels(symbol(n, 100).withTintColor(.black, renderingMode: .alwaysOriginal))
+            var x = [Int](), y = [Int]()
+            for j in 0..<p.height { for i in 0..<p.width where p.bytes[(j * p.width + i) * 4 + 3] > 100 { x.append(i); y.append(j) } }
+            for (a, b) in zip([x.min()!, y.min()!, p.width - 1 - x.max()!, p.height - 1 - y.max()!], all) { XCTAssertEqual(Double(a), Double(b), accuracy: 3, n) }
+        }
     }
 
     func testAValueLightsAsManySteps() throws {
         func strong(_ v: Double) throws -> Int { let p = try picture(Image(systemName: "wifi", variableValue: v)); return stride(from: 3, to: p.bytes.count, by: 4).filter { p.bytes[$0] == 255 }.count }
         let all = try [0, 0.3, 0.6, 1].map(strong)
         XCTAssertEqual(all, all.sorted()); XCTAssertEqual(Set(all).count, 4); XCTAssertEqual(all[0], 0)
+        XCTAssertEqual(try strong(0.67), try strong(0.5))
+        // A ring has no steps: so much of it is drawn. A star has neither.
+        func ink(_ n: String, _ v: Double) throws -> Int { let p = try Pixels(XCTUnwrap(UIImage(systemName: n, variableValue: v, configuration: UIImage.SymbolConfiguration(pointSize: 60))).withTintColor(.black, renderingMode: .alwaysOriginal)); return stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) } }
+        let ring = try [0, 0.25, 0.5, 0.75, 1].map { try ink("star.circle", $0) }
+        XCTAssertEqual(ring, ring.sorted()); XCTAssertEqual(Set(ring).count, 5); XCTAssertEqual(try ink("star", 0), try ink("star", 1))
     }
 
     func testWhatHasGoneIsNotSeen() throws {
@@ -102,6 +129,28 @@ import XCTest
         v.addSymbolEffect(.appear, animated: false); XCTAssertEqual(ink(), whole)
     }
 
+    func testAPictureIsLinedUpByItsLineOfLetters() throws {
+        let i = try XCTUnwrap(UIImage(systemName: "person.crop.circle.badge.plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30))), v = UIImageView(image: i), e = i.alignmentRectInsets
+        XCTAssertEqual(v.frame.size, i.size); XCTAssertEqual(v.alignmentRectInsets, e); XCTAssertEqual(e.left, 5, accuracy: 0.4)
+        XCTAssertEqual(v.intrinsicContentSize.width, i.size.width - e.left - e.right, accuracy: 0.01)
+        let s = UIStackView(arrangedSubviews: [v, UIImageView(image: UIImage(systemName: "star"))]); (s.axis, s.alignment) = (.vertical, .leading)
+        let box = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 200)); s.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(s)
+        NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 20), s.topAnchor.constraint(equalTo: box.topAnchor, constant: 20)])
+        box.layoutIfNeeded(); s.layoutIfNeeded()
+        XCTAssertEqual(v.convert(v.bounds, to: box).minX, 20 - e.left, accuracy: 0.01)
+    }
+    func testPicturesOfTheSameSymbolAreEqual() throws {
+        typealias C = UIImage.SymbolConfiguration
+        func star(_ c: C? = nil) -> UIImage { UIImage(systemName: "star", withConfiguration: c)! }
+        XCTAssertEqual(star(), star(.unspecified)); XCTAssertEqual(star(C(pointSize: 20)), star(C(pointSize: 20)))
+        XCTAssertNotEqual(star(), star(C(pointSize: 17))); XCTAssertNotEqual(star(), star(C(weight: .regular))); XCTAssertNotEqual(star(), star().withRenderingMode(.alwaysTemplate))
+        // A font says how bold it is, also when that is the usual.
+        XCTAssertEqual(star(C(pointSize: 17, weight: .bold).applying(C(font: .systemFont(ofSize: 17)))).size, star().size)
+        XCTAssertEqual(star().accessibilityLabel, "favorite"); XCTAssertEqual(star().accessibilityIdentifier, "star")
+        let c = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }.cgImage)
+        XCTAssertEqual(UIImage(cgImage: c), UIImage(cgImage: c)); XCTAssertNotEqual(UIImage(cgImage: c), UIImage(cgImage: c, scale: 2, orientation: .up))
+    }
+
     // MARK: An app's own
 
     private func own(_ w: UIImage.SymbolWeight = .regular, _ s: UIImage.SymbolScale = .medium, _ size: CGFloat = 17) throws -> UIImage { try XCTUnwrap(UIImage(named: "frame", in: Bundle(for: Self.self), with: UIImage.SymbolConfiguration(pointSize: size, weight: w, scale: s))) }
@@ -112,6 +161,13 @@ import XCTest
         XCTAssertEqual(px(try own(.ultraLight, .small)), [46, 53, 8, -4, -4])
         XCTAssertEqual(px(try own(.semibold, .large)), [80, 92, 28, 15, 16])
         XCTAssertEqual(px(try own(.medium, .medium, 100)), [361, 416, 103, 27, 31])
+    }
+    /// A file of the template's second version has the margins of one drawing, which all others take over.
+    func testAnOlderFileHasItsMarginsOnce() throws {
+        func width(_ w: UIImage.SymbolWeight) throws -> CGFloat { try XCTUnwrap(UIImage(named: "plate", in: Bundle(for: Self.self), with: UIImage.SymbolConfiguration(pointSize: 100, weight: w, scale: .medium))).size.width }
+        XCTAssertEqual(try width(.regular), 89, accuracy: 0.5)
+        XCTAssertEqual(try width(.ultraLight), 80, accuracy: 0.5)
+        XCTAssertEqual(try width(.black), 104, accuracy: 0.5)
     }
     func testAnOwnSymbolHasItsOwnColours() throws {
         let i = Image("frame", bundle: Bundle(for: Self.self)), one = try picture(i.foregroundStyle(.green)), its = try picture(i.symbolRenderingMode(.multicolor))

@@ -41,7 +41,7 @@ final class Chooser: Node, Pressed {
     var isOff: Bool { false }
     var isApart: Bool { false }
     var role: ButtonRole? { nil }
-    var isDown: Bool { down != nil }
+    var isMarked: Bool { down != nil }
     let lift = Looks.Lift()
     func press(_ d: Bool) { list?.press(d ? key : nil) }
     func fire() { list?.choose(key) }
@@ -55,6 +55,6 @@ extension RowBox {
             // In a column a link chooses what it stands for. Elsewhere it leads there itself, as does one to a view of its own.
             if m.name == "leads" { return node?.split == nil ? nil : c.fits(m.values[0]) }
         }
-        return place.flatMap { ($0.of as? any Named)?.id(at: $0.at) }.flatMap { c.fits($0) }
+        return place.flatMap { ($0.of as? any Named)?.picked(at: $0.at) }.flatMap { c.fits($0) }
     }
 }

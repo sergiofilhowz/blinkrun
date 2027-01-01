@@ -342,3 +342,26 @@ private enum Regions {
         return out
     }
 }
+
+// As what these are written into a property list
+private func numbers(_ d: CFDictionary, _ names: String...) -> [CGFloat]? {
+    let all = names.compactMap { ((d as NSDictionary)[$0] as? NSNumber)?.doubleValue }
+    return all.count == names.count ? all.map { CGFloat($0) } : nil
+}
+private func plain(_ all: KeyValuePairs<String, CGFloat>) -> CFDictionary {
+    let d = NSMutableDictionary()
+    for (k, v) in all { d[k] = NSNumber(value: Double(v)) }
+    return d as CFDictionary
+}
+extension CGPoint {
+    public var dictionaryRepresentation: CFDictionary { plain(["X": x, "Y": y]) }
+    public init?(dictionaryRepresentation d: CFDictionary) { guard let n = numbers(d, "X", "Y") else { return nil }; self.init(x: n[0], y: n[1]) }
+}
+extension CGSize {
+    public var dictionaryRepresentation: CFDictionary { plain(["Width": width, "Height": height]) }
+    public init?(dictionaryRepresentation d: CFDictionary) { guard let n = numbers(d, "Width", "Height") else { return nil }; self.init(width: n[0], height: n[1]) }
+}
+extension CGRect {
+    public var dictionaryRepresentation: CFDictionary { plain(["X": minX, "Y": minY, "Width": width, "Height": height]) }
+    public init?(dictionaryRepresentation d: CFDictionary) { guard let n = numbers(d, "X", "Y", "Width", "Height") else { return nil }; self.init(x: n[0], y: n[1], width: n[2], height: n[3]) }
+}

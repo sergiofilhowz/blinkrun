@@ -232,6 +232,12 @@ import CoreGraphics
         let over: CGFloat = loose ? 28 : 20, free = room - over
         return (own.map { over + (all < free ? $0 * free / all : $0 - (all - free) / n) }, over)
     }
+    /// Under what an app has over them, few tabs are as wide as that.
+    public static func fullTabs(_ n: Int, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
+        guard n > 1 else { return ([CGFloat](repeating: room, count: n), 0) }
+        let w = (room + 8 * CGFloat(n - 1)) / CGFloat(n) + 1.333
+        return ([CGFloat](repeating: w, count: n), (CGFloat(n) * w - room) / CGFloat(n - 1))
+    }
     /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
     public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)
     public static func tab(lying name: String, _ picture: CGFloat?) -> CGFloat {
@@ -242,10 +248,16 @@ import CoreGraphics
     public static func tabOn(into list: DisplayList, _ r: CGRect, dark: Bool) {
         list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [1.137, 0, 0, 0, -0.204, 0, 1.137, 0, 0, -0.204, 0, 0, 1.137, 0, -0.204, 0, 0, 0, 1, 0])], in: capsule(r))
     }
+    /// Where a picture is that has the middle of what it is lined up by at a point: a symbol's line of letters, and not all of its room.
+    static func place(_ i: UIImage, middle c: CGPoint, scale: CGFloat) -> CGRect {
+        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let s = i.size, e = i.alignmentRectInsets
+        return CGRect(x: px(c.x - (s.width + e.left - e.right) / 2), y: px(c.y - (s.height + e.top - e.bottom) / 2), width: s.width, height: s.height)
+    }
     static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || name.isEmpty ? r.midY : tabMiddle
-        if let picture { let s = picture.size; picture.write(into: list, in: CGRect(x: px(across - s.width / 2), y: px(down - s.height / 2), width: s.width, height: s.height), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
+        if let picture { picture.write(into: list, in: place(picture, middle: CGPoint(x: across, y: down), scale: scale), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
         func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint, _ room: CGFloat = r.width) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
         let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
         line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))
@@ -278,8 +290,8 @@ import CoreGraphics
     public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {
         let k = min(r.width, r.height), large = k > 28, out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
         // Round once a second, from one of the eight to the next.
-        let step = Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
-        Frame.moves = true
+        let step = Frame.spinsNot ? 0 : Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
+        if !Frame.spinsNot { Frame.moves = true }
         for i in 0..<8 {
             let a = CGFloat(i + step) * .pi / 4 - .pi / 2, p = CGMutablePath()
             p.move(to: CGPoint(x: r.midX + cos(a) * (out - long + wide / 2), y: r.midY + sin(a) * (out - long + wide / 2)))
@@ -287,6 +299,8 @@ import CoreGraphics
             list.stroke(.path(p), .color(color.copy(alpha: color.alpha * [0.27, 0.27, 0.27, 0.417, 0.56, 0.705, 0.85, 0.27][i])!), ListLine(wide, cap: .round))
         }
     }
+    /// What takes so much of every colour
+    static func darker(_ k: CGFloat) -> [CGFloat] { [k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, 1, 0] }
     /// The round well of a colour picker, 28 points wide.
     public static func well(into list: DisplayList, in r: CGRect, _ color: CGColor, _ t: UITraitCollection) {
         let c = CGPoint(x: r.midX, y: r.midY)

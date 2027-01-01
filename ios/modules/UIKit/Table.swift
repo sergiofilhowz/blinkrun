@@ -88,7 +88,13 @@ import CoreGraphics
     open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }
     private func swap(_ old: UIView?, _ new: UIView?) { if old !== new { old?.removeFromSuperview() }; if let new { addSubview(new) }; sure = 0; setNeedsLayout() }
-    open var sectionIndexMinimumDisplayRowCount = 0, sectionIndexColor: UIColor?, sectionIndexBackgroundColor: UIColor?, sectionIndexTrackingBackgroundColor: UIColor?
+    open var sectionIndexMinimumDisplayRowCount = 0 { didSet { setNeedsLayout() } }
+    open var sectionIndexColor: UIColor? { didSet { index?.colours = indexColours } }
+    open var sectionIndexBackgroundColor: UIColor? { didSet { index?.colours = indexColours } }
+    open var sectionIndexTrackingBackgroundColor: UIColor? { didSet { index?.colours = indexColours } }
+    private var indexColours: (UIColor?, UIColor?, UIColor?) { (sectionIndexColor, sectionIndexBackgroundColor, sectionIndexTrackingBackgroundColor) }
+    /// The letters at its side; whether its source was asked for them
+    private var index: SideIndex?, askedIndex = false
     private func redress() { for c in cells.values { c.setNeedsLayout() } }
 
     // MARK: Heights
@@ -329,6 +335,7 @@ import CoreGraphics
         known()
         if bounds.width != laidWidth { laidWidth = bounds.width; for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
         tile()
+        indexed()
     }
     /// Brings the rows that are seen, and lets go of the others.
     func tile() {
@@ -490,13 +497,27 @@ import CoreGraphics
         fetched = []
         parts = nil
         sure = 0
+        askedIndex = false
         if source != nil, window != nil { known() }
         setNeedsLayout()
     }
-    open func reloadSectionIndexTitles() {}
+    open func reloadSectionIndexTitles() { askedIndex = false; setNeedsLayout() }
+    private func indexed() {
+        if !askedIndex {
+            askedIndex = true
+            index?.removeFromSuperview()
+            let all = sourceSays.has("sectionIndexTitlesFor:") ? source?.sectionIndexTitles(for: self) ?? [] : []
+            index = all.isEmpty ? nil : SideIndex(all) { [weak self] t, i in
+                guard let self, let n = source?.tableView(self, sectionForSectionIndexTitle: t, at: i), n >= 0, n < numberOfSections else { return }
+                scrollToRow(at: IndexPath(row: 0, section: n), at: .top, animated: false)
+            }
+            index?.colours = indexColours
+        }
+        guard let index else { return }
+        if parts!.reduce(0, { $0 + $1.rows.count }) < sectionIndexMinimumDisplayRowCount { index.removeFromSuperview() } else { index.stands(in: self) }
+    }
     open override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, sourceSays.has("sectionIndexTitlesForTableView:") || sourceSays.has("sectionIndexTitles:"), source?.sectionIndexTitles(for: self) != nil { unready("the index at the side of a table") as Void }
         setNeedsLayout()
     }
 
@@ -590,13 +611,14 @@ import CoreGraphics
         guard let i = indexPathForRow(at: p), let c = cells[i], c.frame.contains(p) else { return super.touchesBegan(t, with: e) }
         if edits, let s = c.signPlace, !allowsMultipleSelectionDuringEditing, c.sign != .none, s.insetBy(dx: -14, dy: -16).contains(convert(p, to: c)) { sign = i; return }
         guard picks, c.sign == .none || edits else { return }
-        down = i
+        (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
         let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { menus.touched(i, at: p) }; light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
+    private var downAt = CGPoint.zero
     /// The sign that a finger is on, and the open row that one elsewhere puts back
     private var sign: IndexPath?
     private weak var shuts: Aside?
@@ -626,7 +648,8 @@ import CoreGraphics
         light()
         guard let i = down else { return }
         dim(animated: false)
-        choose(i)
+        // Rows that went from under the finger, as a bar went that it tapped away, aren't chosen.
+        if contentOffset == downAt { choose(i) }
     }
     open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { _ = putBack(); sign = nil; dim(animated: true) }
     /// The sign at the start of an edited row
@@ -689,7 +712,7 @@ import CoreGraphics
         return out
     }
     override open var part: AskedPart? {
-        var inside: [NSObject] = []
+        var inside: [NSObject] = index?.superview == nil ? [] : [index!]
         if let h = tableHeaderView { inside.append(h) }
         if Asked.isOn, window != nil {
             for (s, rows) in askedRows().enumerated() {

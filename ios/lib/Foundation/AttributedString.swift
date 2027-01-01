@@ -31,6 +31,7 @@ extension AttributeScopes {
         public enum PersonNameComponentAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSPersonNameComponentKey" }
         public enum AnnouncementPriorityAttribute: AttributedStringKey { public typealias Value = AnnouncementPriority; public static let name = "UIAccessibilitySpeechAttributeAnnouncementPriority" }
         public let listItemDelimiter: ListItemDelimiterAttribute
+        public let inflect: InflectionRuleAttribute, morphology: MorphologyAttribute, inflectionAlternative: InflectionAlternativeAttribute, agreeWithArgument: AgreementArgumentAttribute, agreeWithConcept: AgreementConceptAttribute, referentConcept: ReferentConceptAttribute
         public let link: LinkAttribute, inlinePresentationIntent: InlinePresentationIntentAttribute, presentationIntent: PresentationIntentAttribute, languageIdentifier: LanguageIdentifierAttribute, alternateDescription: AlternateDescriptionAttribute, imageURL: ImageURLAttribute, replacementIndex: ReplacementIndexAttribute, accessibilitySpeechAnnouncementPriority: AnnouncementPriorityAttribute
     }
 }
@@ -476,6 +477,8 @@ extension AttributeScopes {
         func add<K: CodableAttributedStringKey>(_: K.Type) { all[K.name] = look(K.self) }
         add(FoundationAttributes.LinkAttribute.self); add(FoundationAttributes.InlinePresentationIntentAttribute.self); add(FoundationAttributes.PresentationIntentAttribute.self); add(FoundationAttributes.LanguageIdentifierAttribute.self)
         add(FoundationAttributes.AlternateDescriptionAttribute.self); add(FoundationAttributes.ImageURLAttribute.self); add(FoundationAttributes.ReplacementIndexAttribute.self); add(FoundationAttributes.PersonNameComponentAttribute.self); add(FoundationAttributes.ListItemDelimiterAttribute.self)
+        add(FoundationAttributes.InflectionRuleAttribute.self); add(FoundationAttributes.MorphologyAttribute.self); add(FoundationAttributes.InflectionAlternativeAttribute.self)
+        add(FoundationAttributes.AgreementArgumentAttribute.self); add(FoundationAttributes.AgreementConceptAttribute.self); add(FoundationAttributes.ReferentConceptAttribute.self)
         return all
     }()
     private static func look<K: CodableAttributedStringKey>(_: K.Type) -> CodedLook {

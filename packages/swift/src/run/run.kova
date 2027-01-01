@@ -138,6 +138,8 @@ pub struct Runner {
     names: Map<u32, String>,
     // The methods that were asked for by name
     messages: Map<String, u64>,
+    // The variables of classes that Objective-C may write, by class
+    written: Map<u64, List<String>>,
     exports: Map<u64, List<Export>>,
     // Where functions in C are called, and how many of these doors there are Where the code of
     // functions begins
@@ -255,6 +257,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         over: false,
         names: Map<u32, String>.new(),
         messages: Map<String, u64>.new(),
+        written: Map<u64, List<String>>.new(),
         exports: Map<u64, List<Export>>.new(),
         code_from: 0,
         own_c: false,
@@ -437,7 +440,7 @@ fn begin_streams(at: u64) {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [58]String = [
+const ASKS: [59]String = [
     "trap",
     "unready",
     "try_failed",
@@ -470,6 +473,7 @@ const ASKS: [58]String = [
     "rt.calls",
     "rt.inside_any",
     "rt.class_named",
+    "rt.written_name",
     "rt.opener",
     "rt.export_name",
     "rt.exported",
@@ -548,6 +552,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.language", raw::at5(language_of))
     r->name("rt.words", raw::at2(words_of))
     r->name("rt.scalar_names", raw::at2(scalar_names))
+    r->name("rt.packed_part", raw::at4(packed_part))
     r->name("rt.static_bytes", raw::at2(static_bytes))
     r->name("rt.hash_bytes", raw::at2(hash_bytes))
     r->name("rt.text_of_int", raw::at2(text_of_int))
@@ -947,6 +952,10 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             return r->message_holder(raw::get64(asked(0)), text_of(asked(1), asked(2)))
         }
         "rt.class_named" => return r->class_named(text_of(asked(0), asked(1)))
+        "rt.written_name" => {
+            let written: String = r->written_name(raw::get64(asked(1)), asked(2))
+            put_kova_text(asked(0), written)
+        }
         "rt.inside_any" => return r->inside_any(asked(0))
         "rt.calls" => {
             let calls: String = r->calls()

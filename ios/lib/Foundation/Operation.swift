@@ -82,7 +82,7 @@ open class OperationQueue: NSObject, @unchecked Sendable {
     private static let one = OperationQueue(DispatchQueue.main)
     open class var main: OperationQueue { one }
     private static var within: [Int: OperationQueue] = [:]
-    open class var current: OperationQueue? { within[_stackSerial()] ?? (Thread.isMainThread ? one : nil) }
+    open class var current: OperationQueue? { within[_hostSerial()] ?? (Thread.isMainThread ? one : nil) }
 
     private var waits: [Operation] = [], runs: [Operation] = []
     private let line = _Line(), target: DispatchQueue?

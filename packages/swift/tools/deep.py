@@ -126,10 +126,10 @@ def run(job):
     try:
         p = subprocess.run([f'{IN}/{tool}', '--lib=../../ios/lib', file], capture_output=True, text=True, errors='replace', timeout=60)
     except subprocess.TimeoutExpired:
-        return f'{tool} {name}: no end after a minute'
+        return f'=== {tool} {name}: no end after a minute'
     said = p.stdout + p.stderr
     if p.returncode < 0 or 'panic' in said:
-        return f'{tool} {name}: {p.returncode} {said[:300]}'
+        return f'=== {tool} {name}: {p.returncode} {said[:300]}'
     return ''
 
 

@@ -3,7 +3,7 @@ ours. It runs on both machines, so it keeps to Python 3.9."""
 import json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together"}
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone"}
 SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
          "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
 NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
@@ -47,6 +47,11 @@ def finish(q, out, more=False):
     return [c for c, _ in q.cases if ": answered" not in went.get(c, "")]
 
 
+def owner(f, cases):
+    """Whose file this is: a-b.png may be that of a or of a-b."""
+    return max((c for c in cases if re.match(re.escape(c) + r"[.-]", f)), key=len, default=None)
+
+
 def join(old, new, again):
     """The answers to the cases that were asked again, in `new`, get the rest from the `old` answer."""
     notes = lambda d: dict((l.split(":")[0], l) for l in read(os.path.join(d, "cases.txt")).splitlines()) if os.path.exists(os.path.join(d, "cases.txt")) else {}
@@ -54,7 +59,7 @@ def join(old, new, again):
     all = list(had) + [c for c in got if c not in had]
     for f in sorted(os.listdir(old)):
         to, at = os.path.join(new, f), os.path.join(old, f)
-        whose = max((c for c in all + again if re.match(re.escape(c) + r"[.-]", f)), key=len, default=None)
+        whose = owner(f, all + again)
         if f in ("tests.txt", "log.txt", "crash.txt") and os.path.exists(to):
             write(to, read(at) + "\n--- asked again: %s\n\n" % ", ".join(again) + read(to))
         elif whose not in again and f not in ("cases.txt", "failed.txt") and not os.path.exists(to):
@@ -86,6 +91,7 @@ def split(s):
     return [p.strip() for p in parts if p.strip()]
 
 
+TIMED = re.compile(r"CADisplayLink|CACurrentMediaTime|ContinuousClock|SuspendingClock|CABasicAnimation|CASpringAnimation|CAKeyframe|UIViewPropertyAnimator|UIView\.animate|withAnimation")
 STATE = re.compile(r"""\b(?:static|class)\s+(?:private\(set\)\s+)?var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*=          # what a type keeps
     | ^(?:(?:@\w+(?:\([^)]*\))?|private|fileprivate|nonisolated(?:\(unsafe\))?|public|weak)\s+)*var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*(?:=|$)   # what the file keeps
     | \bstatic\s+let\s+\w+(?:\s*:\s*\w+)?\s*=\s*[A-Z]\w*\(\)                                   # an object that all share
@@ -165,6 +171,8 @@ class Question:
         # Cases share a launch if nothing of one can be left over for the next, or if their author says that nothing is.
         self.together = len(self.cases) > 1 and self.kind != "app" and "apart" not in self.settings and (
             "together" in self.settings or not self.has["Ask"] and not STATE.search(code))
+        # What measures time or looks at something that moves has the machine to itself.
+        self.quiet = self.settings["quiet"] != "no" if "quiet" in self.settings else bool(TIMED.search(code))
         self.packages = []
         at = os.path.join(folder, "Packages")
         for p in sorted(os.listdir(at)) if os.path.isdir(at) else []:
@@ -213,7 +221,7 @@ class Question:
     def seconds(self):
         """How long it will take at Apple's, more or less."""
         if self.project:
-            return float(self.settings.get("limit", 240))
+            return min(float(self.settings.get("limit", 300)), 300 if "UITests" in self.settings.get("only", "UITests" if self.settings.get("limit") is None else "") else 120)
         return 2 + sum(t for _, _, t in self.launches()) + 15 * self.has["Tests"] + 25 * self.has["UITests"]
 
 

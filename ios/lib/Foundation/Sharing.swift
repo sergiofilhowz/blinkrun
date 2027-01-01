@@ -1,3 +1,5 @@
+import Native
+
 // What an app gives to others and takes from them: files that are shared, what is copied or dragged, what it was doing.
 
 public final class NSFileCoordinator: NSObject {
@@ -13,9 +15,20 @@ public final class NSFileCoordinator: NSObject {
     }
     public let filePresenter: (any NSFilePresenter)?
     public init(filePresenter: (any NSFilePresenter)? = nil) { self.filePresenter = filePresenter }
-    /// No other process shares the files of an app here: the reading goes ahead at once.
-    public func coordinate(readingItemAt url: URL, options: ReadingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor read: (URL) -> Void) { read(url) }
-    public func coordinate(writingItemAt url: URL, options: WritingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor write: (URL) -> Void) { write(url) }
+    /// Who has a file now: no other process shares an app's files here, but what it does at the same time does.
+    private static var held: [(path: String, stack: Int, writes: Bool)] = []
+    private static let line = _Line()
+    /// One who writes is alone with the file, those who read have it together. Who has it already, goes on.
+    private func hold(_ url: URL, _ writes: Bool, _ body: (URL) -> Void) {
+        let path = url.standardizedFileURL.path, me = _stackSerial()
+        while Self.held.contains(where: { $0.path == path && $0.stack != me && (writes || $0.writes) }) { Self.line.wait() }
+        Self.held.append((path, me, writes))
+        body(url)
+        Self.held.remove(at: Self.held.lastIndex { $0.path == path && $0.stack == me }!)
+        Self.line.callAll()
+    }
+    public func coordinate(readingItemAt url: URL, options: ReadingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor read: (URL) -> Void) { hold(url, false, read) }
+    public func coordinate(writingItemAt url: URL, options: WritingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor write: (URL) -> Void) { hold(url, true, write) }
 }
 
 /// Who hears of what others do to a file: here nobody does.

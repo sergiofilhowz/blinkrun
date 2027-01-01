@@ -65,13 +65,13 @@ import XCTest
     func testTheAppMovesItAndSaysWhereItStands() {
         under.present(page, animated: true)
         wait(0.3)
-        XCTAssertEqual(said, ["card begins", "page will", "moves", "page is", "page did", "card ends true", "ended true"])
+        XCTAssertEqual(said, ["card begins", "page will", "moves", "page is", "card ends true", "page did", "ended true"])
         XCTAssertEqual(page.view.frame, CGRect(x: 0, y: 574, width: 402, height: 300))
         XCTAssertTrue(under.view.window != nil)
         said = []
         page.dismiss(animated: true)
         wait(0.3)
-        XCTAssertEqual(said, ["card leaves", "page goes", "moves", "page gone", "card left true", "ended true"])
+        XCTAssertEqual(said, ["card leaves", "page goes", "moves", "card left true", "page gone", "ended true"])
         XCTAssertNil(under.presentedViewController)
         XCTAssertNil(page.view.superview)
     }
@@ -101,12 +101,72 @@ import XCTest
         wait(0.2)
         XCTAssertEqual(page.view.frame, CGRect(x: 0, y: 574, width: 402, height: 300))
         XCTAssertTrue(under.presentedViewController === page)
-        XCTAssertEqual(said, ["card leaves", "page goes", "moves", "page will", "page is", "page did", "page gone", "card left false", "ended false"])
+        XCTAssertEqual(said, ["card leaves", "page goes", "moves", "card left false", "page will", "page is", "page did", "ended false"])
         page.dismiss(animated: true)
         wait(0.05)
         hand.update(0.5)
         hand.finish()
         wait(0.2)
         XCTAssertNil(under.presentedViewController)
+    }
+
+    private func rest(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+    /// One screen after another in a stack, as its delegate moves them
+    private final class Guide: NSObject, UINavigationControllerDelegate {
+        let mover: Mover, tell: (String) -> Void
+        init(_ m: Mover, _ f: @escaping (String) -> Void) { (mover, tell) = (m, f) }
+        func navigationController(_ n: UINavigationController, animationControllerFor o: UINavigationController.Operation, from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { tell("who moves \(o.rawValue)"); return mover }
+        func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? { mover.hand }
+        func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool) { tell("will show \(n.viewControllers.count)") }
+        func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) { tell("did show \(n.viewControllers.count)") }
+    }
+    func testAStackMovesAsItsDelegateSays() async {
+        let n = UINavigationController(rootViewController: under), g = Guide(mover) { [unowned self] in said.append($0) }
+        window.rootViewController = n
+        await arrives()
+        n.delegate = g
+        said = []
+        n.pushViewController(page, animated: true)
+        XCTAssertEqual(said, ["who moves 1"], "it is asked at once")
+        await rest(0.3)
+        XCTAssertEqual(said, ["who moves 1", "under goes", "page will", "will show 2", "moves", "page is", "under gone", "page did", "did show 2", "ended true"])
+        XCTAssertNil(under.view.superview)
+        // A hand lets the upper one come back.
+        let hand = UIPercentDrivenInteractiveTransition()
+        mover.hand = hand
+        n.popViewController(animated: true)
+        await arrives()
+        hand.update(0.5)
+        XCTAssertEqual(n.transitionCoordinator?.percentComplete, 0.5)
+        said = []
+        hand.cancel()
+        await rest(0.4)
+        XCTAssertEqual(said, ["under goes", "under gone", "page will", "page is", "page did", "will show 2", "did show 2", "ended false"])
+        XCTAssertTrue(n.topViewController === page && page.view.window != nil && page.parent === n)
+        mover.hand = nil
+        n.popViewController(animated: true)
+        await rest(0.3)
+        XCTAssertTrue(page.parent == nil && page.view.window == nil && under.view.window != nil)
+    }
+    /// What goes along with a system's own motion can be said as soon as that is asked for.
+    func testSomethingGoesAlong() async {
+        let n = UINavigationController(rootViewController: under)
+        window.rootViewController = n
+        await arrives()
+        n.pushViewController(page, animated: true)
+        var all: [String] = []
+        XCTAssertNotNil(n.transitionCoordinator)
+        _ = n.transitionCoordinator?.animate(alongsideTransition: { _ in all.append("along") }, completion: { _ in all.append("over") })
+        await rest(0.6)
+        XCTAssertEqual(all, ["along", "over"])
+        XCTAssertNil(n.transitionCoordinator)
+        let sheet = UIViewController()
+        page.present(sheet, animated: true)
+        _ = sheet.transitionCoordinator?.animate(alongsideTransition: { [self] c in page.view.alpha = 0.5; all.append("along \(c.presentationStyle.rawValue)") }, completion: { _ in all.append("over") })
+        await rest(0.1)
+        XCTAssertLessThan(page.view.layer.presentation()!.opacity, 1)
+        XCTAssertGreaterThan(page.view.layer.presentation()!.opacity, 0.5)
+        await rest(0.6)
+        XCTAssertEqual(all, ["along", "over", "along 2", "over"])
     }
 }

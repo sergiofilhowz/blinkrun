@@ -19,36 +19,39 @@ extension Font {
         func leaning(_ f: UIFont, _ as_: UIFont?) -> UIFont {
             guard as_ == nil || as_!.slant != 0 else { return f }
             let was = f.fontDescriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:]
-            return UIFont(descriptor: f.fontDescriptor.adding([kCTFontTraitsAttribute: was.merging([kCTFontSymbolicTrait: UInt32(1)]) { $1 }]), size: f.pointSize)
+            return UIFont(descriptor: f.fontDescriptor.adding([kCTFontTraitsAttribute: was.merging([kCTFontSymbolicTrait: UInt32(f.weight >= 0.3 ? 3 : 1)]) { $1 }]), size: f.pointSize)
         }
-        var f: UIFont
+        var f: UIFont, wide: CGFloat = 0
         switch own {
         case .style(let s, let d, let w):
             f = .preferredFont(forTextStyle: s.uiKit, compatibleWith: traits)
             if w != nil || d != nil && d != .default { f = system(f.pointSize, w ?? (s == .headline ? .semibold : nil), d) }
         case .system(let size, let w, let d): f = system(size, w, d)
-        case .named(let n, let size, let s): let at = UIFontMetrics(forTextStyle: (s ?? .body).uiKit).scaledValue(for: size, compatibleWith: traits); f = UIFont(name: n, size: at) ?? system(at, nil, nil)
-        case .fixed(let n, let size): f = UIFont(name: n, size: size) ?? system(size, nil, nil)
+        case .named(let n, let size, let s): let at = UIFontMetrics(forTextStyle: (s ?? .body).uiKit).scaledValue(for: size, compatibleWith: traits); f = CTFontCreateWithName(n as CFString, at, nil)
+        case .fixed(let n, let size): f = CTFontCreateWithName(n as CFString, size, nil)
         case .core(let c): f = c
         }
         for c in changes {
             switch c {
             case .bold:
                 // A style of text has its own bold letters; others have them when they are neither lighter nor heavier than usual.
-                if f.file != nil { f = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitBold)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f.atWeight(0.4) }
+                if !f.isSystem { f = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitBold)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f.atWeight(0.4) }
                 else if case .style(let s, _, _) = own { f = leaning(system(f.pointSize, s.isLarge ? .bold : .semibold, design(f)), f) }
                 else if f.weight == 0 { f = leaning(system(f.pointSize, .semibold, design(f)), f) }
-            case .weight(let w): f = f.file == nil ? leaning(system(f.pointSize, w, design(f)), f) : f.atWeight(w.value)
-            case .design(let d): f = f.file == nil ? leaning(system(f.pointSize, Weight(value: f.weight), d), f) : f
-            case .italic: if let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) { f = f.file == nil ? leaning(f, nil) : UIFont(descriptor: d, size: f.pointSize) }
-            case .mono: f = .monospacedSystemFont(ofSize: f.pointSize, weight: UIFont.Weight(rawValue: (f.file == nil) ? f.weight : 0))
+            case .weight(let w): f = f.isSystem ? leaning(system(f.pointSize, w, design(f)), f) : f.atWeight(w.value)
+            case .design(let d): f = f.isSystem ? leaning(system(f.pointSize, Weight(value: f.weight), d), f) : f
+            case .italic: if let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) { f = f.isSystem ? leaning(f, nil) : UIFont(descriptor: d, size: f.pointSize) }
+            // Beside an app's own font the letters that are all as wide are Menlo's.
+            case .mono: f = f.isSystem ? .monospacedSystemFont(ofSize: f.pointSize, weight: UIFont.Weight(rawValue: f.weight)) : UIFont(name: "Menlo-Regular", size: f.pointSize)!.atWeight(f.weight >= 0.3 ? 0.4 : 0)
             case .digits: f = f.withEvenDigits
-            case .width(let w): if w != .standard { unready("letters wider or narrower than usual, Font.width") as Void }
+            case .width(let w): wide = w.value
             default: break
             }
         }
-        if case .style(let s, _, _) = own, f.file == nil { f = f.leaded(s.uiKit) }
-        for c in changes { if case .leading(let l) = c, l != .standard { f = f.spread(l == .loose ? 2 : -2) } }
+        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit) }
+        if wide != 0, f.isSystem { f = f.as(wide: wide) }
+        // Two small styles have no loose lines.
+        for c in changes { if case .leading(let l) = c, l != .standard { var by: CGFloat = l == .loose ? 2 : -2; if l == .loose, case .style(let s, _, _) = own, s == .subheadline || s == .footnote { by = 0 }; f = f.spread(by) } }
         return f
     }
 }
@@ -57,11 +60,12 @@ extension Font {
     @MainActor func capitals(_ s: String, _ a: [NSAttributedString.Key: Any]) -> NSAttributedString? {
         var low = false, up = false
         for c in changes { if case .caps = c { (low, up) = (true, true) } else if case .lowerCaps = c { low = true } else if case .upperCaps = c { up = true } }
-        guard low || up, let f = a[.font] as? UIFont else { return nil }
+        // A font that has none is written as it is.
+        guard low || up, let f = a[.font] as? UIFont, f.isSystem || f.has(feature: "smcp") else { return nil }
         let m = NSMutableAttributedString()
         var small = a
         small[.tall] = f
-        small[.font] = f.withSize(f.pointSize * 0.837)
+        small[.font] = f.withSize(f.pointSize * 0.8385)
         for c in s { let one = low && c.isLowercase || up && c.isUppercase; m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
         return m
     }
@@ -225,7 +229,7 @@ final class TextBox: Box {
     /// The words with letters as large as they should be, and smaller by some part.
     private var words: [(k: CGFloat, of: NSAttributedString)] = [], laid: [(width: CGFloat, lines: Int, k: CGFloat, of: TextLines)] = [], fits: [(p: ProposedViewSize, k: CGFloat, width: CGFloat, lines: Int, tight: NSAttributedString?)] = []
     init(_ t: Text, _ n: Node) { text = t; super.init(n) }
-    override func forget() { super.forget(); (words, laid, fits) = ([], [], []) }
+    override func forget() { super.forget(); (words, laid, fits, plain) = ([], [], [], nil) }
     var string: NSAttributedString { string(1) }
     private func string(_ k: CGFloat) -> NSAttributedString {
         if let w = words.first(where: { $0.k == k }) { return w.of }
@@ -244,10 +248,22 @@ final class TextBox: Box {
         words.append((k, t))
         return t
     }
+    /// No paragraph of it says how it lies in its room, and nothing in it is as large as that lets it be.
+    private var isPlain: Bool {
+        if let plain { return plain }
+        let t = string(1)
+        var is_ = true
+        t.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, _, stop in if a[.paragraphStyle] != nil || a[.attachment] != nil { is_ = false; stop.pointee = true } }
+        plain = is_
+        return is_
+    }
+    private var plain: Bool?
     /// `tight`: the words with letters nearer to each other, which are kept as letters of a size less than none.
     private func lines(_ width: CGFloat, _ most: Int, _ k: CGFloat = 1, tight: NSAttributedString? = nil) -> TextLines {
         let k = tight == nil ? k : -1
         if let l = laid.first(where: { $0.width == width && $0.lines == most && $0.k == k }) { return l.of }
+        // Where there is more room than it needs its lines are those that it has in any room.
+        if tight == nil, let l = laid.first(where: { $0.width == .infinity && $0.lines == 0 && $0.k == k })?.of, l.whole.width <= width, most == 0 || l.lines.count <= most, isPlain { return l }
         let l = (tight ?? string(k)).measured(width: width, atMost: most, font: env.words)
         if laid.count > 5 { laid.removeFirst() }
         laid.append((width, most, k, l))
@@ -345,7 +361,7 @@ final class TextBox: Box {
     func plain(_ p: ProposedViewSize) -> CGSize {
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
-        // Lines that don't begin at the edge are as wide as from the first letter to the last, blanks that there is room for included.
+        // Lines that don't begin at the edge are as wide as from the first letter to the last, blanks that there is room for included. Letters that are wider than the room don't count beyond it.
         if env.multilineTextAlignment != .leading, l.lines.count > 1, let w = p.width, w.isFinite {
             let part: CGFloat = env.multilineTextAlignment == .center ? 0.5 : 1, all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * part); return (x, min(w, x + (isFull(i, l) ? one.full : one.width))) }
             s.width = max(s.width, all.map(\.1).max()! - all.map(\.0).min()!)
@@ -378,6 +394,12 @@ extension Image {
         case .named: return kept?.size ?? .zero
         }
     }
+    /// What of a symbol sticks out at the left and at the right, as a badge does: nothing keeps clear of that.
+    func sides(_ e: EnvironmentValues) -> (CGFloat, CGFloat) {
+        guard !stretches, !e.isBlank, let s = sign(e) else { return (0, 0) }
+        let i = s.insets(e.symbolLook)
+        return e.isTurned && s.turns ? (i.right, i.left) : (i.left, i.right)
+    }
     private var picture: UIImage? { if case .ui(let i) = own { i } else { kept } }
     var stretches: Bool { looks.contains { $0.0 == "resizable" } || picture?.isStretched == true }
     /// The edges that stay as they are when the rest is stretched: it gets no smaller than those.
@@ -390,7 +412,7 @@ extension Image {
 final class PictureBox: Box {
     let image: Image
     init(_ i: Image, _ n: Node) { image = i; super.init(n) }
-    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env); guard image.stretches else { return s }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env), (l, t) = image.sides(env); guard image.stretches else { return CGSize(width: s.width - l - t, height: s.height) }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {

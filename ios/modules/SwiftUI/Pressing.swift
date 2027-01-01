@@ -3,7 +3,7 @@
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
 
 /// What a finger does something to. The box says where, the node says what.
-@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var role: ButtonRole? { get }; var isDown: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
+@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var role: ButtonRole? { get }; var isMarked: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
 final class PressBox: Around, Drawn {
     var pressed: (any Pressed)? { node as? any Pressed }
     /// It is the row of the list that it is in: that hears the finger, and shows it.
@@ -23,7 +23,7 @@ extension Button: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env:
 final class ButtonNode<L: View>: OneNode, Pressed {
     private(set) var view: Button<L>?
     private var slots: [AnyObject?] = [], down = false, byStyle = false
-    var isDown: Bool { down }
+    var isMarked: Bool { down || view?.open?() == true }
     let lift = Looks.Lift()
     var isOff: Bool { !env.isEnabled || byStyle }
     var isApart: Bool { view?.isApart == true }
@@ -57,6 +57,8 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         case is RowButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? 1 : 0.5), inner)
         case let s as any PrimitiveButtonStyle where !(s is DefaultButtonStyle || s is BorderlessButtonStyle):
             byStyle = true
+            inner[told: "buttonStyle"] = env.told["buttonStyle"]
+            inner.step(out: "buttonStyle")
             kid = growAny(kid, styled(s, PrimitiveButtonStyleConfiguration(role: view.role, label: label, run: view.action)), inner)
         default: plate(env.told["inBar"] != nil ? .inBar(env, view.role, words: view.label is Text, down: down) : .bare(env, view.role, down: down && (env.told["inList"] == nil || view.isApart || env.told["buttonStyle"]?.first is BorderlessButtonStyle)))
         }
@@ -82,30 +84,32 @@ extension Label: Made {
         let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon, list: true).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
         return AnyView(AnyView(own).kept("labelled", title))
     }
-    private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { s.makeBody(configuration: c) }
+    private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { Styled(kind: "labelStyle", style: s) { $0.makeBody(configuration: c) } }
 }
 extension Toggle: Made {
     func made(_ n: Node) -> some View {
         if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.toggle(isOn))) }
-        let c = ToggleStyleConfiguration(label: Given(label), own: isOn), hidden = n.env[told: "labelsHidden"] != nil
+        let c = ToggleStyleConfiguration(label: Given(label), isOn: isOn, isMixed: isMixed), hidden = n.env[told: "labelsHidden"] != nil
         let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
         let own: any View = switch s {
+        // A switch has no words: it hangs from the line that they stand on.
+        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).alignmentGuide(.firstTextBaseline) { _ in 0 })
         case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
         }
         return AnyView(AnyView(own).kept("toggled", isOn, label))
     }
-    private func erased<S: ToggleStyle>(_ s: S, _ c: ToggleStyleConfiguration) -> any View { s.makeBody(configuration: c) }
+    private func erased<S: ToggleStyle>(_ s: S, _ c: ToggleStyleConfiguration) -> any View { Styled(kind: "toggleStyle", style: s) { $0.makeBody(configuration: c) } }
 }
 /// In the tint, unless somebody chose an ink.
 struct Tinted<V: View>: Made {
     let own: V
-    /// A picture in a list, which has an ink of its own if somebody says it: that of the words, for one in a single colour.
+    /// A picture in a list, which has an ink of its own if somebody says it: grey, for one in a single colour. The tint of the row is not for it.
     var list = false
     func made(_ n: Node) -> some View {
         let said = list ? n.env[told: "listItemTint"]?.first as? ListItemTint : nil
-        let bare = n.env.foregrounds.isEmpty || said != nil, tint = said.map { $0.color.map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.label) } ?? n.env.tinted
+        let bare = n.env.foregrounds.isEmpty || said != nil, tint = said.map { $0.color.map { AnyShapeStyle($0) } ?? EnvironmentValues.system(.secondaryLabel) } ?? (list ? (n.env.told("listTint") as (any ShapeStyle)?).map { AnyShapeStyle($0) } ?? AnyShapeStyle(Color.accentColor) : n.env.tinted)
         if bare { own.foregroundStyle(tint) } else { own }
     }
 }
@@ -128,14 +132,16 @@ private struct Led<D: View>: ViewModifier {
 extension NavigationLink: Made {
     /// Outside of a stack there is nowhere to go.
     func made(_ n: Node) -> some View {
-        let to = to, value = value, open = open, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let to = to, value = value, kept = self.open, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let stack: @MainActor () -> (any Navigates)? = { [weak n] in n?.ups().lazy.compactMap { $0 as? any Navigates }.first { _ in true } }
         let go: @MainActor () -> Void = { [weak n] in
-            if let open { open.wrappedValue = true; return }
-            guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first(where: { _ in true }) else { return }
-            if let to { stack.go(nil) { to } } else { stack.go(value, nil) }
+            if let kept { kept.wrappedValue = true; return }
+            guard let n, let stack = stack() else { return }
+            if let to { stack.go(from: n, nil) { to } } else { stack.go(from: n, value, nil) }
         }
-        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
-            .modifier(Led(open: open, to: to))
+        let open: @MainActor () -> Bool = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } == true }
+        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
+            .modifier(Led(open: kept, to: to))
     }
 }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
@@ -157,7 +163,11 @@ extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
     }
 }
 extension DisclosureGroup: Made {
-    func made(_ n: Node) -> some View { let c = content, l = label, o = open; return Disclosing(given: o, rows: n.inList, chooses: n.env.told["chooses"] != nil, label: AnyView(l)) { AnyView(c()) } }
+    func made(_ n: Node) -> some View {
+        let c = content, l = label, o = open
+        if let s = n.env.told["disclosureGroupStyle"]?.first as? any DisclosureGroupStyle, !(s is AutomaticDisclosureGroupStyle) { Folding(given: o, style: s, label: Given(l)) { AnyView(c()) } }
+        else { Disclosing(given: o, rows: n.inList, chooses: n.env.told["chooses"] != nil, label: AnyView(l)) { AnyView(c()) } }
+    }
 }
 private struct Disclosing: View {
     let given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: () -> AnyView
@@ -191,7 +201,10 @@ extension ProgressView: Made {
     func made(_ n: Node) -> some View {
         let size = n.env.controlSize, style = n.env.told["progressViewStyle"]?.first, circle = value == nil || style is CircularProgressViewStyle
         let tint = ((style as? CircularProgressViewStyle)?.tint ?? (style as? LinearProgressViewStyle)?.tint).map { AnyShapeStyle($0) }
-        if circle {
+        if let s = style as? any ProgressViewStyle, !(s is DefaultProgressViewStyle || s is LinearProgressViewStyle || s is CircularProgressViewStyle) {
+            let part = value.map { max(0, min(1, $0 / max(total, .leastNonzeroMagnitude))) }
+            AnyView(erased(s, ProgressViewStyleConfiguration(fractionCompleted: part, label: label.map { Given($0) }, currentValueLabel: now.map { Given($0) })))
+        } else if circle {
             let d: CGFloat = size == .mini || size == .small ? 14 : size == .large || size == .extraLarge ? 37 : 20
             VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), (tint ?? e.ownTint).flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }.kept("sign", "bar"); if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }.kept("one", Kind.activityIndicator, label as Any, "1", value != nil)
         } else {
@@ -204,6 +217,7 @@ extension ProgressView: Made {
             .kept("one", Kind.progressIndicator, label as Any, "\(Int(part * 100))%")
         }
     }
+    private func erased<S: ProgressViewStyle>(_ s: S, _ c: ProgressViewStyleConfiguration) -> any View { Styled(kind: "progressViewStyle", style: s) { $0.makeBody(configuration: c) } }
 }
 extension Slider: Made {
     func made(_ n: Node) -> some View {
@@ -302,8 +316,8 @@ extension Picker: Made {
                 Button { selection.wrappedValue = t } label: { HStack { Only(tag: t, content: content); Spacer(minLength: 0); if t == selection.wrappedValue { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) } }.contentShape(Rectangle()) }.buttonStyle(.plain)
             }
         } else {
-            HStack {
-                if shown { label; Spacer() }
+            HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
+                if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
                     HStack(spacing: 4) { Only(tag: selection.wrappedValue, content: content); UpDown() }
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
@@ -312,6 +326,7 @@ extension Picker: Made {
                 .buttonStyle(PickButtonStyle())
                 .kept("choice", label)
                 .padding(.vertical, row ? -7 : 0)
+                .alignmentGuide(.formEdge) { $0[.leading] }
             }
             .kept("pick")
         }
@@ -330,12 +345,16 @@ extension ColorPicker: Made {
 extension DatePicker: Made {
     func made(_ n: Node) -> some View {
         let hidden = n.hidesLabels, style = n.env.told["datePickerStyle"]?.first, both = shown == [.hourAndMinute, .date], month = style is GraphicalDatePickerStyle && shown != .hourAndMinute
-        return HStack {
+        if let s = style as? any DatePickerStyle, !(s is DefaultDatePickerStyle || s is WheelDatePickerStyle || s is CompactDatePickerStyle || s is GraphicalDatePickerStyle) {
+            return AnyView(erased(s, DatePickerStyleConfiguration(label: Given(label), selection: selection, minimumDate: from, maximumDate: to, displayedComponents: shown)))
+        }
+        return AnyView(HStack {
             // A month says nothing of what it is for.
             if !hidden, !month { label; Spacer() }
             if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown).kept("kind", Kind.datePicker, label) }
             else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).kept("kind", Kind.datePicker, label).padding(.leading, hidden ? 0 : 8) }
             else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? 36 : 34.333).padding(.vertical, n.inList ? -7 : 0) }
-        }
+        })
     }
+    private func erased<S: DatePickerStyle>(_ s: S, _ c: DatePickerStyleConfiguration) -> any View { Styled(kind: "datePickerStyle", style: s) { $0.makeBody(configuration: c) } }
 }

@@ -54,6 +54,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             break
         }
     }
+    w->check_endless(modules)
     w->check_crossings()
     w->check_vows(modules)
     w->check_since(modules)
@@ -119,6 +120,7 @@ pub fn (w: mut Program)->check_repeats(modules: []u32) {
         }
     }
     w->check_owed(modules)
+    w->check_endless(modules)
 }
 
 // Says of a declaration that there is one like it before.
@@ -268,6 +270,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
         if here.contains(word) != there.contains(word) {
             return false
         }
+    }
+    if here != there && here.contains("some ") {
+        // What a `some P<X>` is of isn't shown.
+        return false
     }
     let one: u32 = w->type_of(a)
     let other: u32 = w->type_of(b)

@@ -66,18 +66,22 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if here != there && !w.reach[usize(here) * w.modules.len() + usize(there)] {
         return false
     }
-    if here == there || w.files[usize(file)].opened.contains(there) {
-        return true
+    if here != there && w.only_for_ours(decl, file, here, there) {
+        return false
     }
-    return w.is_public(decl) && (w.modules[usize(here)].library || !w.is_kept_back(decl, file))
+    return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
 }
 
-// Whether a declaration, or what it is in, is for those only that import it with `@_spi(…)`.
-fn (w: Program).is_kept_back(decl: u32, file: u32) bool {
+// What a module keeps for those that ask for it (`@_spi`), by itself or by what it is in, isn't
+// there for a program that doesn't.
+fn (w: Program).only_for_ours(decl: u32, file: u32, here: u32, there: u32) bool {
+    if w.modules[usize(here)].library || w.files[usize(file)].inner.contains(there) {
+        return false
+    }
     var at: u32 = decl
     for at != 0 {
-        if w.has_attribute(w.decl(at).mods, W_X_SPI) {
-            return !w.files[usize(file)].spied
+        if w.decl(at).mods != 0 && w.has_attribute(w.decl(at).mods, W_X_SPI) {
+            return true
         }
         at = w.decl(at).parent
     }
@@ -192,10 +196,14 @@ fn (w: Program).type_seen_in(outer: u32, name: u32, file: u32) u32 {
 
 // Whether a place is an extension that asks for something.
 fn (w: Program).is_conditional(place: u32) bool {
-    return (
-        w.decl(place).kind == Dk.Extension
-        && w.p.tree.count(w.field(w.node(w.decl(place).node).c, TY_WHERE)) > 0
-    )
+    if w.decl(place).kind != Dk.Extension {
+        return false
+    }
+    let record: u32 = w.node(w.decl(place).node).c
+    let of: Node = w.node(w.field(record, TY_SUBJECT))
+    // `extension Query<Row>` is for a `Query` of these only.
+    let some: bool = of.kind == Nk.TypeName && of.b != 0
+    return some || w.p.tree.count(w.field(record, TY_WHERE)) > 0
 }
 
 fn (w: Program).module_seen(name: u32, file: u32) u32 {

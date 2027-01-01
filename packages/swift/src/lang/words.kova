@@ -1488,169 +1488,178 @@ pub const W_BIG_INDEX: u32 = 495
 // `_$object`
 pub const W_X_S_OBJECT: u32 = 496
 
+// `Animatable`
+pub const W_BIG_ANIMATABLE: u32 = 497
+
+// `AnimatableIgnored`
+pub const W_BIG_ANIMATABLE_IGNORED: u32 = 498
+
 // `SwiftUI`
-pub const W_BIG_SWIFT_UI: u32 = 497
+pub const W_BIG_SWIFT_UI: u32 = 499
 
 // `EnvironmentValues`
-pub const W_BIG_ENVIRONMENT_VALUES: u32 = 498
+pub const W_BIG_ENVIRONMENT_VALUES: u32 = 500
 
 // `ContainerValues`
-pub const W_BIG_CONTAINER_VALUES: u32 = 499
+pub const W_BIG_CONTAINER_VALUES: u32 = 501
 
 // `Transaction`
-pub const W_BIG_TRANSACTION: u32 = 500
+pub const W_BIG_TRANSACTION: u32 = 502
 
 // `FocusedValues`
-pub const W_BIG_FOCUSED_VALUES: u32 = 501
+pub const W_BIG_FOCUSED_VALUES: u32 = 503
 
 // `defaultValue`
-pub const W_DEFAULT_VALUE: u32 = 502
+pub const W_DEFAULT_VALUE: u32 = 504
 
 // `IBAction`
-pub const W_BIG_IBACTION: u32 = 503
+pub const W_BIG_IBACTION: u32 = 505
 
 // `IBSegueAction`
-pub const W_BIG_IBSEGUE_ACTION: u32 = 504
+pub const W_BIG_IBSEGUE_ACTION: u32 = 506
 
 // `IBDesignable`
-pub const W_BIG_IBDESIGNABLE: u32 = 505
+pub const W_BIG_IBDESIGNABLE: u32 = 507
 
 // `StrictConcurrency`
-pub const W_BIG_STRICT_CONCURRENCY: u32 = 506
+pub const W_BIG_STRICT_CONCURRENCY: u32 = 508
 
 // `DisableOutwardActorInference`
-pub const W_BIG_DISABLE_OUTWARD_ACTOR_INFERENCE: u32 = 507
+pub const W_BIG_DISABLE_OUTWARD_ACTOR_INFERENCE: u32 = 509
 
 // `IsolatedDefaultValues`
-pub const W_BIG_ISOLATED_DEFAULT_VALUES: u32 = 508
+pub const W_BIG_ISOLATED_DEFAULT_VALUES: u32 = 510
 
 // `GlobalConcurrency`
-pub const W_BIG_GLOBAL_CONCURRENCY: u32 = 509
+pub const W_BIG_GLOBAL_CONCURRENCY: u32 = 511
 
 // `InferSendableFromCaptures`
-pub const W_BIG_INFER_SENDABLE_FROM_CAPTURES: u32 = 510
+pub const W_BIG_INFER_SENDABLE_FROM_CAPTURES: u32 = 512
 
 // `RegionBasedIsolation`
-pub const W_BIG_REGION_BASED_ISOLATION: u32 = 511
+pub const W_BIG_REGION_BASED_ISOLATION: u32 = 513
 
 // `DynamicActorIsolation`
-pub const W_BIG_DYNAMIC_ACTOR_ISOLATION: u32 = 512
+pub const W_BIG_DYNAMIC_ACTOR_ISOLATION: u32 = 514
 
 // `GlobalActorIsolatedTypesUsability`
-pub const W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY: u32 = 513
+pub const W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY: u32 = 515
 
 // `InferIsolatedConformances`
-pub const W_BIG_INFER_ISOLATED_CONFORMANCES: u32 = 514
+pub const W_BIG_INFER_ISOLATED_CONFORMANCES: u32 = 516
 
 // `NonisolatedNonsendingByDefault`
-pub const W_BIG_NONISOLATED_NONSENDING_BY_DEFAULT: u32 = 515
+pub const W_BIG_NONISOLATED_NONSENDING_BY_DEFAULT: u32 = 517
 
 // `ImmutableWeakCaptures`
-pub const W_BIG_IMMUTABLE_WEAK_CAPTURES: u32 = 516
+pub const W_BIG_IMMUTABLE_WEAK_CAPTURES: u32 = 518
 
 // `ExistentialAny`
-pub const W_BIG_EXISTENTIAL_ANY: u32 = 517
+pub const W_BIG_EXISTENTIAL_ANY: u32 = 519
 
 // `MemberImportVisibility`
-pub const W_BIG_MEMBER_IMPORT_VISIBILITY: u32 = 518
+pub const W_BIG_MEMBER_IMPORT_VISIBILITY: u32 = 520
 
 // `StrictMemorySafety`
-pub const W_BIG_STRICT_MEMORY_SAFETY: u32 = 519
+pub const W_BIG_STRICT_MEMORY_SAFETY: u32 = 521
 
 // `unchecked`
-pub const W_UNCHECKED: u32 = 520
+pub const W_UNCHECKED: u32 = 522
 
 // `GlobalActor`
-pub const W_BIG_GLOBAL_ACTOR: u32 = 521
+pub const W_BIG_GLOBAL_ACTOR: u32 = 523
 
 // `AnyIsolated`
-pub const W_BIG_ANY_ISOLATED: u32 = 522
+pub const W_BIG_ANY_ISOLATED: u32 = 524
 
 // `_unsafeInheritExecutor`
-pub const W_X_UNSAFE_INHERIT_EXECUTOR: u32 = 523
+pub const W_X_UNSAFE_INHERIT_EXECUTOR: u32 = 525
 
 // `_allowFeatureSuppression`
-pub const W_X_ALLOW_FEATURE_SUPPRESSION: u32 = 524
+pub const W_X_ALLOW_FEATURE_SUPPRESSION: u32 = 526
 
 // `sharedUnownedExecutor`
-pub const W_SHARED_UNOWNED_EXECUTOR: u32 = 525
+pub const W_SHARED_UNOWNED_EXECUTOR: u32 = 527
 
 // `unownedExecutor`
-pub const W_UNOWNED_EXECUTOR: u32 = 526
+pub const W_UNOWNED_EXECUTOR: u32 = 528
+
+// `_always`
+pub const W_X_ALWAYS: u32 = 529
 
 // `=`
-pub const W_OP_ASSIGN: u32 = 527
+pub const W_OP_ASSIGN: u32 = 530
 
 // `->`
-pub const W_OP_ARROW: u32 = 528
+pub const W_OP_ARROW: u32 = 531
 
 // `<`
-pub const W_OP_LESS: u32 = 529
+pub const W_OP_LESS: u32 = 532
 
 // `>`
-pub const W_OP_GREATER: u32 = 530
+pub const W_OP_GREATER: u32 = 533
 
 // `&`
-pub const W_OP_AMP: u32 = 531
+pub const W_OP_AMP: u32 = 534
 
 // `?`
-pub const W_OP_QUESTION: u32 = 532
+pub const W_OP_QUESTION: u32 = 535
 
 // `!`
-pub const W_OP_BANG: u32 = 533
+pub const W_OP_BANG: u32 = 536
 
 // `.`
-pub const W_OP_DOT: u32 = 534
+pub const W_OP_DOT: u32 = 537
 
 // `*`
-pub const W_OP_STAR: u32 = 535
+pub const W_OP_STAR: u32 = 538
 
 // `-`
-pub const W_OP_MINUS: u32 = 536
+pub const W_OP_MINUS: u32 = 539
 
 // `+`
-pub const W_OP_PLUS: u32 = 537
+pub const W_OP_PLUS: u32 = 540
 
 // `~`
-pub const W_OP_TILDE: u32 = 538
+pub const W_OP_TILDE: u32 = 541
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 539
+pub const W_OP_ELLIPSIS: u32 = 542
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 540
+pub const W_OP_HALF_OPEN: u32 = 543
 
 // `&&`
-pub const W_OP_AND: u32 = 541
+pub const W_OP_AND: u32 = 544
 
 // `||`
-pub const W_OP_OR: u32 = 542
+pub const W_OP_OR: u32 = 545
 
 // `??`
-pub const W_OP_COALESCE: u32 = 543
+pub const W_OP_COALESCE: u32 = 546
 
 // `==`
-pub const W_OP_EQUAL: u32 = 544
+pub const W_OP_EQUAL: u32 = 547
 
 // `~=`
-pub const W_OP_MATCH: u32 = 545
+pub const W_OP_MATCH: u32 = 548
 
 // `/`
-pub const W_OP_SLASH: u32 = 546
+pub const W_OP_SLASH: u32 = 549
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 547
+pub const W_OP_SHIFT_LEFT: u32 = 550
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 548
+pub const W_OP_SHIFT_RIGHT: u32 = 551
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 549
+pub const W_OP_MASK_LEFT: u32 = 552
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 550
+pub const W_OP_MASK_RIGHT: u32 = 553
 
-pub const WORD_COUNT: usize = 550
+pub const WORD_COUNT: usize = 553
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -2152,6 +2161,8 @@ const WORDS: [WORD_COUNT]String = [
     "Unique",
     "Index",
     "_$object",
+    "Animatable",
+    "AnimatableIgnored",
     "SwiftUI",
     "EnvironmentValues",
     "ContainerValues",
@@ -2182,6 +2193,7 @@ const WORDS: [WORD_COUNT]String = [
     "_allowFeatureSuppression",
     "sharedUnownedExecutor",
     "unownedExecutor",
+    "_always",
     "=",
     "->",
     "<",

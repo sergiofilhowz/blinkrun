@@ -46,6 +46,18 @@ final class Voiced: UIAccessibilityElement {
     override func accessibilityDecrement() { step?(.decrement) }
     override func accessibilityPerformEscape() -> Bool { guard let escape else { return false }; escape(); return true }
 }
+extension Voiced: Lettered {
+    var lettering: [Lettering] { box?.lettering ?? [] }
+}
+extension Box {
+    /// Of all the words in it
+    fileprivate var lettering: [Lettering] {
+        guard let t = self as? TextBox else { return inside.flatMap(\.lettering) }
+        guard !t.env.isBlank, t.string.length > 0 else { return [] }
+        let f = t.string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? t.env.words, room = CGSize(width: t.frame.width + 0.5, height: t.frame.height + 0.5)
+        return [Lettering(size: f.pointSize, isCut: t.laid(ProposedViewSize(room)).truncated)]
+    }
+}
 extension UIAccessibilityTraits {
     init(_ t: AccessibilityTraits) {
         self = []
@@ -58,7 +70,7 @@ extension PictureBox {
     /// A test is told where a symbol is without what is free around it, but for one that is stretched, and of another picture the px that it is on.
     fileprivate var drawn: CGRect? {
         guard Asked.isOn else { return nil }
-        let all = frame(in: .global), e = image.stretches ? nil : image.sign(env)?.free(env.symbolLook), r = e.map { all.inset(by: UIEdgeInsets(top: $0.top, left: $0.left, bottom: $0.bottom, right: $0.right)) } ?? all
+        let sides = image.sides(env), flips = env.isTurned && image.sign(env)?.turns == true, all = frame(in: .global).inset(by: UIEdgeInsets(top: 0, left: -sides.0, bottom: 0, right: -sides.1)), e = image.stretches || env.isBlank ? nil : image.sign(env)?.free(env.symbolLook), less = env.isBlank && image.symbolName != nil ? (env.blankSymbol.room - env.blankSymbol.side) / 2 : 0, r = e.map { all.inset(by: UIEdgeInsets(top: $0.top, left: flips ? $0.right : $0.left, bottom: $0.bottom, right: flips ? $0.left : $0.right)) } ?? all.insetBy(dx: less, dy: less)
         func px(_ v: CGFloat) -> CGFloat { (v * 3 + 1e-4).rounded() / 3 }
         return CGRect(x: px(r.minX), y: px(r.minY), width: px(r.width), height: px(r.height))
     }
@@ -169,7 +181,12 @@ extension Marked {
             let all = own.spoken()
             if all.count == 2, let v = all.first as? Voiced { v.accessibilityValue = values[0] as? String; v.more = v.more ?? AskedPart(); v.more!.fillsRow = true }
             return all
-        case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn: return turnedToo(own.spoken())
+        case "badge" where Asked.isOn && node?.inList != true:
+            // Anywhere else it is the value of all there is in it.
+            let all = own.spoken(), told = (values[0] as? Int).map { $0 == 0 ? "" : "\($0)" } ?? words(values[0]) ?? ""
+            if !told.isEmpty { for case let v as Voiced in all where v.accessibilityValue?.isEmpty != false { v.accessibilityValue = told } }
+            return all
+        case "scaleEffect" where Asked.isOn, "rotationEffect" where Asked.isOn, "transformEffect" where Asked.isOn, "rotation3DEffect" where Asked.isOn, "projectionEffect" where Asked.isOn, "visualEffect" where Asked.isOn, "scrollTransition" where Asked.isOn: return turnedToo(own.spoken())
         case "labelled":
             if Asked.isOn { return labelled(words(values[0])) }
             let inside = own.spoken().filter { !$0.accessibilityTraits.contains(.image) }

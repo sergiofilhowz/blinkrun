@@ -7,18 +7,22 @@ import Foundation
 @MainActor enum Board {
     /// Over everything, the keys too.
     final class Pane: UIWindow { override var canBecomeKey: Bool { false } }
-    private struct Question { let title: String, message: String?, answers: [String], then: (Int) -> Void }
+    private struct Question { let what: String, title: String, message: String?, answers: [String], then: (Int) -> Void }
     private(set) static var pane: Pane?
     private static var waiting: [Question] = []
     static var isAsking: Bool { pane != nil }
+    private static var asked = ""
+    /// Who asks that, where it is the one that keeps the camera and the like
+    static var service: String? { pane == nil ? nil : services[asked].map { "kTCCService" + $0 } }
+    private static let services = ["camera": "Camera", "microphone": "Microphone", "contacts": "AddressBook", "calendar": "Calendar", "calendar-write": "Calendar", "reminders": "Reminders", "photos": "Photos", "speech": "SpeechRecognition", "tracking": "UserTracking", "media library": "MediaLibrary", "home": "Willow", "bluetooth": "BluetoothAlways", "motion": "Motion"]
     static var question: UIAlertController? { pane?.rootViewController?.presentedViewController as? UIAlertController }
 
     /// Only where somebody is there to answer: whoever looks at the app, or a test that has it open.
     static func start() {
         let around = ProcessInfo.processInfo.environment
         guard around["XCTestConfigurationFilePath"] == nil, ["asked", "live", "shot"].contains(around["BLINKRUN_STAGE"]) else { return }
-        _Permissions.show = { title, message, answers, then in
-            DispatchQueue.main.async { MainActor.assumeIsolated { waiting.append(Question(title: title, message: message, answers: answers, then: then)); next() } }
+        _Permissions.show = { what, title, message, answers, then in
+            DispatchQueue.main.async { MainActor.assumeIsolated { waiting.append(Question(what: what, title: title, message: message, answers: answers, then: then)); next() } }
         }
     }
     /// One after the other.
@@ -28,7 +32,7 @@ import Foundation
         w.windowLevel = UIWindow.Level(20_000_000)
         w.rootViewController = root
         w.isHidden = false
-        pane = w
+        (pane, asked) = (w, q.what)
         UIApplication.shared.covered(true)
         for (i, words) in q.answers.enumerated() {
             a.addAction(UIAlertAction(title: words, style: .default) { _ in
@@ -43,8 +47,8 @@ import Foundation
     }
 }
 extension UIAlertController {
-    /// The answer of who only wants it gone: what takes all back, the phone's own no, or else the first one.
-    var leaves: UIAlertAction? { actions.first { $0.style == .cancel } ?? actions.first { $0.title == "Don’t Allow" } ?? actions.first }
+    /// The answer of who only wants it gone: what takes all back, or else what is suggested, which is the last one.
+    var leaves: UIAlertAction? { actions.first { $0.style == .cancel } ?? preferredAction ?? actions.last }
 }
 extension UIApplication {
     /// Something of the phone's own lies over the app, or is gone again: it is still seen, but nobody can use it.

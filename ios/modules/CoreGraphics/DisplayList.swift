@@ -190,11 +190,11 @@ public final class DisplayList: @unchecked Sendable {
     public func transform(_ t: CGAffineTransform) { if !t.isIdentity { op(3) { put(t) } } }
     /// What comes now is turned over from side to side in this room.
     public func mirror(in r: CGRect) { transform(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.minX + r.maxX, ty: 0)) }
-    public func clip(_ s: Outline, _ rule: CGPathFillRule = .winding) { op(4) { put(rule); put(s) } }
+    public func clip(_ s: Outline, _ rule: CGPathFillRule = .winding, smooth: Bool = true) { op(4) { put(rule); if !smooth { words[words.count - 1] |= 0x100 }; put(s) } }
     /// What follows until `restore` is drawn by itself, and laid down as a whole.
     public func layer(opacity: CGFloat = 1, blend: CGBlendMode = .normal, bounds: CGRect? = nil, filters: [ListFilter] = []) { groups.append(open); open += 1; op(5) { put(blend); put(opacity); words.append(bounds == nil ? 0 : 1); if let bounds { put(bounds) }; put(filters) } }
     /// What follows until `restore` is drawn on a picture with these bounds, and that is laid down through a matrix of three rows.
-    public func turned(_ bounds: CGRect, _ m: [CGFloat]) { groups.append(open); open += 1; op(6) { put(bounds); for x in m { put(x) } } }
+    public func turned(_ bounds: CGRect, _ m: [CGFloat], smooth: Bool = true) { groups.append(open); open += 1; op(6) { put(bounds); for x in m { put(x) }; words.append(smooth ? 1 : 0) } }
     public func backdrop(_ filters: [ListFilter], in s: Outline, _ rule: CGPathFillRule = .winding) { op(7) { put(filters); put(rule); put(s) } }
     public func glass(_ g: ListGlass, in s: Outline) { op(14) { put(g.wide, g.narrow, g.share, g.tone.chroma, g.soft); for x in g.tone.curve + g.tone.add { put(x) }; put(g.reach, g.bend, g.line, g.glow, g.side, g.cap); words.append(g.open ? 1 : 0); put(s) } }
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }
@@ -217,12 +217,12 @@ public final class DisplayList: @unchecked Sendable {
         func cut(_ part: CGFloat, _ all: CGFloat, _ to: CGFloat) -> CGFloat { part > 1 && part < all && abs(to - part) > 0.01 ? 0.5 : 0 }
         return from.insetBy(dx: cut(from.width, whole.width, s.width), dy: cut(from.height, whole.height, s.height))
     }
-    public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, quality: CGInterpolationQuality = .default, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil) {
+    public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, quality: CGInterpolationQuality = .default, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil, smooth: Bool = true) {
         let from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard !from.isEmpty, !to.isEmpty else { return }
         op(11) {
             words.append(name(image)); put(from); put(to)
-            words.append(quality == .none ? 0 : quality == .low ? 1 : 2)
+            words.append((quality == .none ? 0 : quality == .low ? 1 : 2) | (smooth ? 0 : 0x100))
             put(blend); put(opacity)
             words.append(tint == nil ? 0 : 1)
             if let tint { put(tint) }
@@ -381,5 +381,11 @@ public final class DisplayList: @unchecked Sendable {
     public func show(width: Int, height: Int) { Painter.show(self, width, height) }
     public func image(width: Int, height: Int, scale: CGFloat, opaque: Bool = false) -> CGImage {
         CGImage(painted: Painter.paint(self, width, height, scale, opaque), width: width, height: height)
+    }
+    /// One that says it has room for colours beyond those of the screen, as it has at Apple's.
+    @_spi(Modules) public func image(width: Int, height: Int, opaque: Bool, wide space: CFString) -> CGImage {
+        var k = PixelKind.drawn(opaque: opaque, wide: true)
+        k.space = CGColorSpace(name: space)
+        return CGImage(painted: Painter.paint(self, width, height, 1, opaque), width: width, height: height, k)
     }
 }

@@ -118,11 +118,72 @@ public struct IdentityTransition: Transition { public init() {}; public func bod
 extension Transition where Self == BlurReplaceTransition { public static var blurReplace: Self { Self(configuration: .downUp) }; public static func blurReplace(_ c: BlurReplaceTransition.Configuration = .downUp) -> Self { Self(configuration: c) } }
 extension Transition where Self == OpacityTransition { public static var opacity: Self { Self() } }
 extension Transition where Self == IdentityTransition { public static var identity: Self { Self() } }
+public struct ScaleTransition: Transition {
+    public var scale: Double, anchor: UnitPoint
+    public init(_ scale: Double, anchor: UnitPoint = .center) { (self.scale, self.anchor) = (scale, anchor) }
+    public func body(content: Content, phase: TransitionPhase) -> some View { content.scaleEffect(phase.isIdentity ? 1 : scale, anchor: anchor) }
+}
+public struct OffsetTransition: Transition {
+    public var offset: CGSize
+    public init(_ offset: CGSize) { self.offset = offset }
+    public func body(content: Content, phase: TransitionPhase) -> some View { content.offset(phase.isIdentity ? .zero : offset) }
+}
+public struct MoveTransition: Transition {
+    public var edge: Edge
+    public init(edge: Edge) { self.edge = edge }
+    public func body(content: Content, phase: TransitionPhase) -> some View { let there = phase.isIdentity, edge = edge; return content.visualEffect { v, g in v.offset(there ? .zero : edge.away(g.size)) } }
+}
+public struct SlideTransition: Transition {
+    public init() {}
+    public func body(content: Content, phase: TransitionPhase) -> some View { let side = phase.value; return content.visualEffect { v, g in v.offset(x: g.size.width * side) } }
+}
+public struct PushTransition: Transition {
+    public var edge: Edge
+    public init(edge: Edge) { self.edge = edge }
+    public func body(content: Content, phase: TransitionPhase) -> some View {
+        let side = -phase.value, there = phase.isIdentity, edge = edge
+        return content.visualEffect { v, g in let way = edge.away(g.size); return v.offset(x: way.width * side, y: way.height * side) }.opacity(there ? 1 : 0)
+    }
+}
+public struct AsymmetricTransition<Insertion: Transition, Removal: Transition>: Transition {
+    public var insertion: Insertion, removal: Removal
+    public init(insertion: Insertion, removal: Removal) { (self.insertion, self.removal) = (insertion, removal) }
+    public func body(content: Content, phase: TransitionPhase) -> some View { removal.apply(content: insertion.apply(content: content, phase: phase == .willAppear ? phase : .identity), phase: phase == .didDisappear ? phase : .identity) }
+}
+struct BothTransition<A: Transition, B: Transition>: Transition { let a: A, b: B; func body(content: Content, phase: TransitionPhase) -> some View { b.apply(content: a.apply(content: content, phase: phase), phase: phase) } }
+struct TimedTransition<A: Transition>: Transition { let own: A, by: Animation?; func body(content: Content, phase: TransitionPhase) -> some View { own.apply(content: content, phase: phase).animation(by) } }
+private extension Edge {
+    /// How far something of this size goes to be past the edge that it had
+    nonisolated func away(_ s: CGSize) -> CGSize {
+        switch self { case .top: CGSize(width: 0, height: -s.height); case .bottom: CGSize(width: 0, height: s.height); case .leading: CGSize(width: -s.width, height: 0); case .trailing: CGSize(width: s.width, height: 0) }
+    }
+}
+/// Those that a view does as `AnyTransition`'s own are done: by the edges that it has on the screen, and not as modifiers.
+protocol SystemTransition { @MainActor var any: AnyTransition { get } }
+extension ScaleTransition: SystemTransition { var any: AnyTransition { .scale(scale: CGFloat(scale), anchor: anchor) } }
+extension OffsetTransition: SystemTransition { var any: AnyTransition { .offset(offset) } }
+extension MoveTransition: SystemTransition { var any: AnyTransition { .move(edge: edge) } }
+extension SlideTransition: SystemTransition { var any: AnyTransition { .slide } }
+extension PushTransition: SystemTransition { var any: AnyTransition { .push(from: edge) } }
+extension AsymmetricTransition: SystemTransition { var any: AnyTransition { .asymmetric(insertion: AnyTransition(insertion), removal: AnyTransition(removal)) } }
+extension BothTransition: SystemTransition { var any: AnyTransition { AnyTransition(a).combined(with: AnyTransition(b)) } }
+extension TimedTransition: SystemTransition { var any: AnyTransition { AnyTransition(own).animation(by) } }
+extension Transition where Self == ScaleTransition { public static var scale: Self { Self(0) }; public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self { Self(scale, anchor: anchor) } }
+extension Transition where Self == OffsetTransition { public static func offset(_ s: CGSize) -> Self { Self(s) }; public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(CGSize(width: x, height: y)) } }
+extension Transition where Self == MoveTransition { public static func move(edge: Edge) -> Self { Self(edge: edge) } }
+extension Transition where Self == SlideTransition { public static var slide: Self { Self() } }
+extension Transition where Self == PushTransition { public static func push(from edge: Edge) -> Self { Self(edge: edge) } }
+extension Transition {
+    public static func asymmetric<A: Transition, B: Transition>(insertion: A, removal: B) -> Self where Self == AsymmetricTransition<A, B> { Self(insertion: insertion, removal: removal) }
+    public func combined<T: Transition>(with other: T) -> some Transition { BothTransition(a: self, b: other) }
+    public func animation(_ a: Animation?) -> some Transition { TimedTransition(own: self, by: a) }
+    @ViewBuilder public func apply<V: View>(content: V, phase: TransitionPhase) -> some View { body(content: PlaceholderContentView<Self>(), phase: phase).environment(\.[told: "placeholder"], [content]) }
+}
 public struct AnyTransition: @unchecked Sendable {
     indirect enum Own { case opacity, scale(CGFloat, UnitPoint), slide, identity, move(Edge), push(Edge), offset(CGSize), both(AnyTransition, AnyTransition), sides(AnyTransition, AnyTransition), timed(AnyTransition, Animation?), modifiers(Any, Any), custom(any Transition), blurReplace }
     let own: Own
     init(own o: Own) { own = o }
-    public init<T: Transition>(_ t: T) { own = .custom(t) }
+    public init<T: Transition>(_ t: T) { own = MainActor.assumeIsolated { (t as? any SystemTransition)?.any.own } ?? .custom(t) }
     public static let opacity = Self(own: .opacity), scale = Self(own: .scale(0, .center)), slide = Self(own: .slide), identity = Self(own: .identity)
     public static func scale(scale: CGFloat, anchor: UnitPoint = .center) -> Self { Self(own: .scale(scale, anchor)) }
     public static func move(edge: Edge) -> Self { Self(own: .move(edge)) }
@@ -134,7 +195,7 @@ public struct AnyTransition: @unchecked Sendable {
     public func combined(with o: Self) -> Self { Self(own: .both(self, o)) }
     public func animation(_ a: Animation?) -> Self { Self(own: .timed(self, a)) }
 }
-public struct ContentTransition: Equatable, Sendable { let own: Int; var down = false, value: Double?; public static let identity = Self(own: 0), interpolate = Self(own: 1), opacity = Self(own: 2), numericText = Self(own: 3); public static func numericText(countsDown: Bool = false) -> Self { var t = numericText; t.down = countsDown; return t }; public static func numericText(value: Double) -> Self { var t = numericText; t.value = value; return t } }
+public struct ContentTransition: Equatable, Sendable { let own: Int; var down = false, value: Double?, symbol: SymbolCall?; public static let identity = Self(own: 0), interpolate = Self(own: 1), opacity = Self(own: 2), numericText = Self(own: 3); public static func numericText(countsDown: Bool = false) -> Self { var t = numericText; t.down = countsDown; return t }; public static func numericText(value: Double) -> Self { var t = numericText; t.value = value; return t } }
 
 // MARK: Views of the time
 

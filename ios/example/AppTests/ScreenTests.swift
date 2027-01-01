@@ -141,6 +141,14 @@ import XCTest
         XCTAssertEqual(scroll.contentOffset.y, 2500 - 54)
         XCTAssertEqual(place("50")?.minY, 54)
     }
+    /// What a stack's first screen asks for as it comes: a list goes there, a lazy stack has no size yet.
+    func testAListGoesToARowAsItComes() throws {
+        struct Screen<C: View>: View { @ViewBuilder let what: C; var body: some View { NavigationStack { ScrollViewReader { p in what.onAppear { p.scrollTo(12, anchor: .top) } } } } }
+        show(Screen { List(0..<40) { Text("Row \($0)").id($0) } })
+        XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y > 300, true)
+        show(Screen { ScrollView { LazyVStack { ForEach(0..<40) { Text("Row \($0)").id($0).frame(height: 50) } } } })
+        XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y < 0, true)
+    }
     func testAFieldTellsItsBinding() throws {
         final class Box { var text = "one" }
         struct Screen: View { let box: Box; @State private var text = ""; var body: some View { TextField("Name", text: Binding(get: { text }, set: { text = $0; box.text = $0 })) } }
@@ -428,11 +436,11 @@ import XCTest
     }
     /// A step costs what those in sight cost, and not what all cost or all that were in sight: how often a name is asked for, a row made and put in its place says so on any machine.
     func testAStepCostsNoMoreWhereThereAreMore() throws {
-        final class Log { var names = 0, made = 0, put = 0, one: (() -> Void)?; var all: Int { names + made + put }; func now() { (names, made, put) = (0, 0, 0) } }
+        final class Log { var names = 0, made = 0, put = 0, sized = 0, one: (() -> Void)?; var all: Int { names + made + put }; func now() { (names, made, put, sized) = (0, 0, 0, 0) } }
         struct Item: Identifiable { let n: Int, log: Log; var more = 0; var id: Int { log.names += 1; return n } }
         struct Counts: Layout {
             let log: Log
-            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { subviews[0].sizeThatFits(proposal) }
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { log.sized += 1; return subviews[0].sizeThatFits(proposal) }
             func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { log.put += 1; subviews[0].place(at: r.origin, proposal: proposal) }
         }
         struct Row: View { let item: Item; var body: some View { item.log.made += 1; return Counts(log: item.log) { Color.red.frame(width: 50, height: 50 + CGFloat(item.more)) } } }
@@ -453,12 +461,14 @@ import XCTest
             _ = steps(60, 700)
             let later = steps(20, 50)
             log.now(); log.one?(); settle()
-            return [first, later, log.all]
+            return [first, later, log.all, log.sized]
         }
         func check<V: View>(_ what: String, @ViewBuilder _ around: @escaping (ForEach<[Item], Int, Row>) -> V) throws {
             let few = try cost(6_000, around), many = try cost(60_000, around)
             for (a, b) in zip(few, many) { XCTAssertLessThanOrEqual(b, a + a / 10 + 10, "\(what): \(few) with 6000, \(many) with 60000") }
             XCTAssertLessThanOrEqual(many[1], many[0] + many[0] / 4 + 10, "\(what): \(many), more where more were in sight")
+            // That row is far away by now: those that show are as large as they were, and nobody asks them.
+            XCTAssertLessThanOrEqual(many[3], 2, what)
         }
         try check("a list") { rows in List { rows } }
         try check("a plain list with something around each") { rows in List { rows.onDelete { _ in }.listRowBackground(Color.yellow) }.listStyle(.plain) }

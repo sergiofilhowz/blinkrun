@@ -53,12 +53,18 @@ const NO_SPLIT: Split = Split{ node: 0, known: [0, 0], vars: [0, 0], types: [0, 
 
 const LONG: usize = 8
 
-// The list or dictionary that an expression is, if it is long; or 0.
-fn (w: Program).long_literal(node: u32) u32 {
+// What is in the parentheses around it, if there are any.
+fn (w: Program).within(node: u32) u32 {
     var at: u32 = node
     for w.node(at).kind == Nk.Paren {
         at = w.node(at).a
     }
+    return at
+}
+
+// The list or dictionary that an expression is, if it is long; or 0.
+fn (w: Program).long_literal(node: u32) u32 {
+    let at: u32 = w.within(node)
     let n: Node = w.node(at)
     if n.kind != Nk.ArrayLiteral && n.kind != Nk.DictionaryLiteral {
         return 0
@@ -432,6 +438,21 @@ fn (w: mut Program)->solve_over(node: u32, wanted: u32, all: u32, scope: u32) u3
     return out
 }
 
+// Solves what a loop goes through where it is an optional that unwraps itself: `for name in names`
+// of `var names: [String]!`.
+fn (w: mut Program)->solve_forced(node: u32, all: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    w.s.place = saved.place
+    let type: u32 = w->visit(node)
+    w->add(Program.plain(Ck.Conforms, type, w.core_type(all), 0, 0, node))
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
 // Whether a type is written without the arguments that it needs, or with a `_` among them.
 pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
     if node == 0 {
@@ -633,6 +654,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     if ready && !found && w.s.chain == 1 && !w.s.wrong_sure {
         w->undo(all)
         w.s.wrong = ""
+        w.s.solved->clear()
         w.s.chain = 2
         w.s.steps = 0
         found = w->search()
@@ -643,6 +665,7 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         let node_then: u32 = w.s.wrong_node
         w->undo(all)
         w.s.wrong = ""
+        w.s.solved->clear()
         w.s.loose = true
         w.s.steps = LOOSE_FROM
         found = w->search()
@@ -1531,7 +1554,22 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         let wanted: u32 = w->type_at(w.node(pattern).b, w.s.ctx)
         type = w->solve_over(over, wanted, 0, scope)
     } else {
+        let logged: usize = w.log.len()
+        let told: usize = w.problems.len()
         type = w->solve(over, goal, scope)
+        if w.unwrapped(type) != 0 {
+            let optional: u32 = type
+            w.log->keep_first(logged)
+            var all: u32 = W_BIG_SEQUENCE
+            if (flags & 2) != 0 {
+                all = W_BIG_ASYNC_SEQUENCE
+            }
+            type = w->solve_forced(over, all, scope)
+            if type == T_ERROR {
+                w.problems->keep_first(told)
+                type = optional
+            }
+        }
     }
     if w.unwrapped(type) != 0 && w.is_forced_name(over, notes) {
         // `for x in all` of an `all: [Int]!`: as if `all!` were written
@@ -2442,6 +2480,10 @@ fn (w: mut Program)->begin_body(decl: u32) {
 
 // Writes what was found where the nodes are.
 fn (w: mut Program)->end_body() {
+    if w.facts.len() < w.p.tree.nodes.len() {
+        let count: usize = w.p.tree.nodes.len() - w.facts.len()
+        w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
+    }
     if w.sunk != 0 {
         // What goes through it now would go as deep.
         w.log->clear()
@@ -2449,10 +2491,6 @@ fn (w: mut Program)->end_body() {
         w.ways->clear()
         w.switches->clear()
         return
-    }
-    if w.facts.len() < w.p.tree.nodes.len() {
-        let count: usize = w.p.tree.nodes.len() - w.facts.len()
-        w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
@@ -2482,6 +2520,9 @@ fn (w: mut Program)->write(notes: []Note) {
                 }
                 let id: u32 = u32(w.picks.len())
                 w.picks->push(Pick{ decl: n.a, pack: n.b, base: n.c, next: 0, how: n.how })
+                if n.a != 0 && n.how != HOW_ITEM && !w.can_set(n.a) {
+                    w.facts[at].flags |= FACT_SEALED
+                }
                 if w.facts[at].pick == 0 {
                     w.facts[at].pick = id
                 } else {
@@ -2553,7 +2594,8 @@ fn (w: mut Program)->check_defaults(decl: u32) {
     }
 }
 
-// The result builder that a protocol asks for: `body` of a view
+// The result builder that a protocol asks for: `body` of a view. What is declared beside the
+// conformance goes first, and a protocol that is named there before one that it refines.
 fn (w: mut Program)->asked_builder(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     if (d.flags & D_REQUIREMENT) != 0 {
@@ -2569,8 +2611,15 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
     }
     w->trace(subject)
     let info: usize = usize(w.decl(subject).info)
-    for i in 0..<w.nominals[info].conforms.len() {
-        let protocol: u32 = w.conformances[usize(w.nominals[info].conforms[i])].protocol
+    let count: usize = w.nominals[info].conforms.len()
+    for i in 0..<(3 * count) {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i % count])]
+        let beside: bool = c.place == holder
+        let named: bool = beside && c.by == c.protocol
+        if (i / count == 0 && !named) || (i / count == 1 && !beside) {
+            continue
+        }
+        let protocol: u32 = c.protocol
         w->open(protocol)
         var at: u32 = w.members.get(pair(protocol, d.name)) ?? 0
         for at != 0 {
@@ -2845,7 +2894,8 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                     }
                 }
                 let item: u32 = w.p.tree.item(list, i)
-                let made: u32 = w->local(item, name, value, D_LET | D_ARGUMENT, 0)
+                let forced: u32 = d.flags & D_FORCED
+                let made: u32 = w->local(item, name, value, D_LET | D_ARGUMENT | forced, 0)
                 w->pick_note(item, made, 0, 0, HOW_LOCAL)
                 inside = w->enter(scope, made)
             }
@@ -3037,7 +3087,7 @@ fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
         goal = w.types.result(to)
     }
     if p.builder != 0 {
-        w->note(Nt.Builder, p.value, w->substitute(p.builder, g, pack, w.env), 0, 0, 0)
+        w->note(Nt.Builder, w.within(p.value), w->substitute(p.builder, g, pack, w.env), 0, 0, 0)
     }
     w->convert(type, w->head(goal), p.value)
     let out: u32 = w->finish(p.value, to)

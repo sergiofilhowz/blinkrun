@@ -45,7 +45,7 @@ public struct TimeZone: Hashable, Codable, CustomStringConvertible, CustomDebugS
 
     public static func == (a: TimeZone, b: TimeZone) -> Bool { a.auto == b.auto && (a.zone === b.zone || a.identifier == b.identifier) }
     public func hash(into h: inout Hasher) { h.combine(auto); if !auto { h.combine(identifier) } }
-    public var description: String { auto ? "autoupdating \(identifier)" : identifier.hasPrefix("GMT") ? "GMT (\(secondsFromGMT()))" : identifier }
+    public var description: String { auto ? "autoupdating \(identifier)" : identifier.hasPrefix("GMT") && identifier != "GMT0" ? "GMT (\(secondsFromGMT()))" : identifier }
     public var debugDescription: String { description }
     private enum Keys: String, CodingKey { case identifier, autoupdating }
     public init(from decoder: any Decoder) throws {
@@ -124,11 +124,10 @@ final class Zone: @unchecked Sendable {
             if let c = s.first, c != "," { offset = -time() }
             summer = Kind(offset: offset, summer: true, short: second)
             start = day(); end = day()
-            // Ireland's summer is its standard time, and its winter the one that is moved.
-            if offset < winter.offset { let w = winter; winter = Kind(offset: offset, summer: false, short: second); summer = Kind(offset: w.offset, summer: true, short: first); swap(&start, &end) }
         }
     }
 
+    private static let summery: Set = ["America/Coyhaique", "America/Edmonton", "America/Inuvik", "America/Punta_Arenas", "America/Rainy_River", "America/Vancouver", "America/Winnipeg", "America/Yellowknife", "Canada/Central", "Canada/Mountain", "Canada/Pacific"]
     private init(id: String, kind: Kind) { self.id = id; kinds = [kind] }
     private init?(id: String, file: [UInt8]) {
         self.id = id
@@ -153,27 +152,13 @@ final class Zone: @unchecked Sendable {
             let p = types + i * 6, name = names + Int(file[p + 5])
             kinds.append(Kind(offset: Int(int(p, 4)), summer: file[p + 4] != 0, short: String(decoding: file[name...].prefix { $0 != 0 }, as: UTF8.self)))
         }
+        defer {
+            // For an iPhone these go on in summer, where the law has made it the time of the whole year.
+            if Zone.summery.contains(id), after.count > 1 { times.removeLast(); after.removeLast(); rule = nil }
+        }
         if wide == 8 { rule = Rule(Substring(decoding: file[(names + char + leap * 12 + isstd + isut + 1)...].prefix { $0 != 10 }, as: UTF8.self)) }
-        turn()
-        // Of what a place did before 1900 a phone knows nothing but the last of it, which is as Apple has it.
     }
 
-    /// Ireland's winter, and the Ramadan of Morocco, may be told as the time that is moved, with less than the standard one. Here, as on a phone, it is always the later clock that is the moved one.
-    private func turn() {
-        func kind(_ k: Kind, _ summer: Bool) -> UInt8 {
-            if let i = kinds.firstIndex(where: { $0.offset == k.offset && $0.summer == summer && $0.short == k.short }) { return UInt8(i) }
-            guard kinds.count < 256 else { return 0 }
-            kinds.append(Kind(offset: k.offset, summer: summer, short: k.short))
-            return UInt8(kinds.count - 1)
-        }
-        for i in times.indices.dropFirst() {
-            let low = kinds[Int(after[i])], high = kinds[Int(after[i - 1])]
-            guard low.summer, low.offset < high.offset else { continue }
-            after[i] = kind(low, false)
-            // One that lasted for years was no summer.
-            if !high.summer, times[i] - times[i - 1] < 366 * 86400 { after[i - 1] = kind(high, true) }
-        }
-    }
     private func place(_ t: Int) -> Int { var low = 0, high = times.count; while low < high { let m = (low + high) / 2; if Int(times[m]) <= t { low = m + 1 } else { high = m } }; return low }
     func at(_ t: Int) -> Kind {
         guard let last = times.last else { return rule?.at(t) ?? kinds[0] }
@@ -186,6 +171,12 @@ final class Zone: @unchecked Sendable {
         var i = place(t)
         while i < times.count { let was = i > 0 ? kinds[Int(after[i - 1])] : kinds[0], new = kinds[Int(after[i])]; if was.offset != new.offset || was.summer != new.summer { return Int(times[i]) }; i += 1 }
         return rule?.next(max(t, times.last.map { Int($0) } ?? t))
+    }
+    /// When it last changed, by a time.
+    private func last(_ t: Int) -> Int? {
+        if let rule, rule.summer != nil, t >= Int(times.last ?? .min) { return [rule.next(t - 300 * 86400), rule.next(t - 200 * 86400), rule.next(t - 100 * 86400)].compactMap { $0 }.filter { $0 <= t }.max() }
+        let i = place(t)
+        return i > 0 ? Int(times[i - 1]) : nil
     }
     func saving(_ t: Int) -> Int {
         let now = at(t)
@@ -211,11 +202,11 @@ final class Zone: @unchecked Sendable {
     static func of(_ id: String) -> Zone? {
         if let z = known[id] { return z }
         var made: Zone?
-        if id == "GMT" || id == "UTC" { made = fixed(0) } else if !id.isEmpty, id.utf8.allSatisfy({ URLParts.allowed($0, 16) || $0 == 95 || $0 == 47 }), !id.contains("..") {
+        if ["GMT", "UTC", "GMT+0", "GMT-0"].contains(id) { made = fixed(0) } else if !id.isEmpty, id.utf8.allSatisfy({ URLParts.allowed($0, 16) || $0 == 95 || $0 == 47 }), !id.contains("..") {
             let file = _zoneBytes(0, id)
             if !file.isEmpty { made = Zone(id: id, file: file) }
         }
-        guard let z = made ?? (id.hasPrefix("GMT") ? offset(id) : nil) else { return nil }
+        guard let z = made ?? (id.hasPrefix("GMT") || id.hasPrefix("UTC") ? offset(id) : nil) else { return nil }
         known[id] = z
         return z
     }
@@ -257,19 +248,13 @@ final class Zone: @unchecked Sendable {
         return found!
     }
     static var version: String { String(decoding: _zoneBytes(2), as: UTF8.self) }
-    static let all: [String] = {
-        let names = String(decoding: _zoneBytes(1), as: UTF8.self).split(separator: "\n").filter { n in
-            guard let slash = n.firstIndex(of: "/") else { return n == "GMT" }
-            return !["Etc", "SystemV", "US", "Canada", "Brazil", "Chile", "Mexico"].contains(n[..<slash])
-        }
-        return names.map(String.init)
-    }()
+    static let all: [String] = String(decoding: _zoneBytes(1), as: UTF8.self).split(separator: "\n").map(String.init)
 
     // MARK: What they are called
 
     /// What CLDR calls it, which is often the name that it had first.
-    private lazy var known: String = LocaleText.world("zones", id) ?? id
-    private lazy var meta: String? = id == "GMT" ? "GMT" : LocaleText.world("metas").first { $0.drop { $0 != "~" }.dropFirst().split(separator: ",").contains { $0 == known } }.map { String($0.prefix { $0 != "~" }) }
+    lazy var known: String = LocaleText.world("zones", id) ?? id
+    private lazy var meta: String? = id == "GMT" || id == "GMT0" ? "GMT" : LocaleText.world("metas").first { $0.drop { $0 != "~" }.dropFirst().split(separator: ",").contains { $0 == known } }.map { String($0.prefix { $0 != "~" }) }
     /// What it went by then, when that was another.
     private func meta(_ t: Int) -> String? {
         for (name, end) in formers where (t + 978_307_200) / 60 < end { return name.isEmpty ? nil : name }
@@ -278,23 +263,34 @@ final class Zone: @unchecked Sendable {
     private lazy var formers: [(String, Int)] = (LocaleText.world("formers", known) ?? "").split(separator: ",").map { let p = $0.split(separator: "<", omittingEmptySubsequences: false); return (String(p[0]), Int(p[1])!) }
 
     func name(_ t: Int, short: Bool, generic: Bool, _ locale: Locale, summer wanted: Bool? = nil, place: Bool = false) -> String {
-        let now = at(t), summer = wanted ?? now.summer
+        let now = at(t), summer = wanted ?? now.summer, somewhere = known.contains("/") && !known.hasPrefix("Etc/")
         let from = short ? 3 : 0, slot = from + (generic ? 0 : summer ? 2 : 1)
         if known == "Etc/UTC", short, !generic, !summer { return "UTC" }
         // A few have a name that no other has, as British Summer Time, and then none by what they share with others.
         if !place, let own = locale.held.find("z/" + known), !own[generic && known == "Pacific/Honolulu" ? from + 1 : slot].isEmpty { return own[generic && known == "Pacific/Honolulu" ? from + 1 : slot] }
-        // Where the clock doesn't change within half a year, what it always shows is its name.
-        let still = (next(t - 15_897_600) ?? .max) > t + 15_897_600
-        let alone = known == "Europe/London" || known == "Europe/Dublin" || known == "Pacific/Honolulu" && (short || summer)
+        let alone = ["Europe/London", "Europe/Dublin", "Europe/Guernsey", "Europe/Isle_of_Man", "Europe/Jersey"].contains(known) || known == "Pacific/Honolulu" && (short || summer)
         if !place, !alone, let meta = meta(t), let all = locale.held.find("z" + meta) {
-            if generic, still, !all[from + 1].isEmpty { return all[from + 1] }
+            if generic, somewhere || !all[from].isEmpty || !all[from + 1].isEmpty {
+                // Where the clock hasn't moved within half a year and won't, what it always shows is its name.
+                let reach = 15_897_600, moved = now.summer || last(t).map { t - $0 < reach && at($0 - 1).summer } ?? false || next(t).map { $0 - t < reach && at($0).summer } ?? false
+                if !moved, !all[from + 1].isEmpty, all[from + 1] != all[from] { return all[from + 1] }
+                guard !all[from].isEmpty else { return Zone.place(known, locale) }
+                // One whose clock shows something else than most of them do says where it is.
+                let whose = Zone.whose[meta + "~" + (locale.held.region ?? LocaleData.likely(locale.held.language ?? "en", nil, nil)[2])] ?? Zone.whose[meta + "~001"]
+                guard let whose, whose != known, let golden = Zone.of(whose), golden.at(golden.gmt(t + now.offset)).offset != now.offset || golden.at(golden.gmt(t + now.offset)).summer != now.summer else { return all[from] }
+                let country = Zone.whose.first { $0.value == known && $0.key.hasPrefix(meta + "~") && !$0.key.hasSuffix("~001") }.map { String($0.key.dropFirst(meta.count + 1)) }
+                let name = country.flatMap { locale.held.name("Nr", $0) } ?? Zone.city(known, locale)
+                return locale.held.list("z")[6].replacingOccurrences(of: "{0}", with: name).replacingOccurrences(of: "{1}", with: all[from])
+            }
             if !all[slot].isEmpty { return all[slot] }
         }
-        if generic, known.contains("/"), !known.hasPrefix("Etc/") { return Zone.place(known, locale) }
-        var offset = now.offset
-        if summer != now.summer, let n = next(t) { offset = at(n).offset }
-        return Zone.gmtName(offset, short: short, locale)
+        if generic, somewhere { return Zone.place(known, locale) }
+        // What it goes by in summer, when it has any nowadays.
+        let plain = now.offset - (now.summer ? saving(t) : 0)
+        return Zone.gmtName(wanted == nil ? now.offset : summer ? next(t).map { max(now.offset, at($0).offset) } ?? plain : plain, short: short, locale)
     }
+    /// Whose clock tells the time of a name that many share: by that name, `~` and the country, 001 for the world.
+    private static let whose = Dictionary(uniqueKeysWithValues: LocaleText.world("meant").map { let p = $0.split(separator: "~").map(String.init); return (p[0] + "~" + p[1], p[2]) })
     /// By its country when that has no other, or else by its city.
     private static func place(_ id: String, _ locale: Locale) -> String {
         let name = soles[id].flatMap { locale.held.name("Nr", $0) } ?? city(id, locale)
@@ -302,13 +298,14 @@ final class Zone: @unchecked Sendable {
     }
     /// The country of each zone that is its only one, by what CLDR calls the zone.
     private static let soles = Dictionary(uniqueKeysWithValues: LocaleText.world("sole").map { let p = $0.split(separator: "~").map(String.init); return (LocaleText.world("zones", p[0]) ?? p[0], p[1]) })
-    static func city(_ id: String, _ locale: Locale) -> String { locale.held.name("zc", id) ?? id.split(separator: "/").last!.replacingOccurrences(of: "_", with: " ") }
+    static func city(_ id: String, _ locale: Locale) -> String { locale.held.name("zc", id.contains("/") && !id.hasPrefix("Etc/") && !id.hasPrefix("SystemV/") ? id : "Etc/Unknown") ?? id.split(separator: "/").last!.replacingOccurrences(of: "_", with: " ") }
     static func gmtName(_ s: Int, short: Bool, _ locale: Locale) -> String {
         let z = locale.held.list("z"), m = (abs(s) + 30) / 60
         let forms = z[2].split(separator: ";").map(String.init), form = s < 0 ? forms[1] : forms[0]
         func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
         var text = form.replacingOccurrences(of: "HH", with: short ? "\(m / 60)" : two(m / 60)).replacingOccurrences(of: "H", with: "\(m / 60)").replacingOccurrences(of: "mm", with: two(m % 60))
         if short, m % 60 == 0 { text = String(form.prefix { $0 != "H" }) + "\(m / 60)" }
+        if let digits = locale.held.digits { text = String(decoding: text.utf8.flatMap { $0 >= 48 && $0 <= 57 ? digits[Int($0) - 48] : [$0] }, as: UTF8.self) }
         return z[0].replacingOccurrences(of: "{0}", with: text)
     }
 }

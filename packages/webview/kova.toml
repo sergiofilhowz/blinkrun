@@ -1,0 +1,17 @@
+name    = "webview"
+version = "0.1.0"
+
+[c]
+sources = ["thread.c"]
+
+[deps]
+dom    = { path = "../dom" }
+gfx    = { path = "../gfx" }
+jsvm   = { path = "../js" }
+jslib  = { path = "../jslib" }
+layout = { path = "../layout" }
+net    = { path = "../net" }
+web    = { path = "../web" }
+
+[release]
+checks = true

@@ -75,6 +75,14 @@ import XCTest
         XCTAssertEqual(gap(list(b.listSectionSpacing(90))), usual + 55, accuracy: 0.5)
         XCTAssertEqual(gap(List { Section { Text("A") }.listSectionSpacing(.compact); b.listSectionSpacing(60) }), usual + 1, accuracy: 0.5)
     }
+    /// What needs more room than a row has goes out at both of its sides, and the list stays as wide as it is.
+    func testARowThatIsTooNarrowForWhatIsInIt() {
+        show(List { HStack(spacing: 0) { box("left", 200); box("right", 250) }; Text("A") })
+        let all = read()
+        XCTAssertEqual(all["left"]!.minX, window.bounds.midX - 225, accuracy: 0.5)
+        XCTAssertEqual(all["right"]!.maxX, window.bounds.midX + 225, accuracy: 0.5)
+        XCTAssertEqual(all["A"]!.minX, 36, accuracy: 0.5)
+    }
     func testWhatIsSaidOfASectionIsSaidOfItsRows() {
         show(List { Section { Text("A"); Text("B").listRowInsets(.leading, 50) }.listRowInsets(EdgeInsets(top: 0, leading: 30, bottom: 0, trailing: 0)); Text("C") })
         let all = read()
@@ -123,6 +131,29 @@ import XCTest
         XCTAssertEqual(words().filter { $0 != "No." }, ["6 cards", "A", "P1", "P2", "E0", "E1", "E2"])
         show(VStack { ForEach(subviews: Pair()) { one in one; Text("after " + (one.containerValues.tag(for: Int.self).map { "\($0)" } ?? "none")) } })
         XCTAssertEqual(read().keys.sorted(), ["P1", "P2", "after none"])
+    }
+    /// One of them has the font of the place where the app puts it, unless it says another itself; and keeps what it keeps as that changes.
+    func testTheyHearWhatIsSaidWhereTheyAre() async throws {
+        struct Asks: View { let n: String; @Environment(\.font) private var font; @Environment(\.isEnabled) private var on; var body: some View { Text(n + (font == .caption ? " small" : font == .title ? " large" : " usual") + (on ? "" : " off")) } }
+        @Observable final class Now { var off = false }
+        struct Own: View {
+            let now: Now
+            var body: some View { ForEach(sections: Group { Section { Asks(n: "A"); Asks(n: "B").font(.title) } header: { Asks(n: "H") } }) { s in s.header; s.content.font(.caption).disabled(now.off) } }
+        }
+        let now = Now()
+        show(VStack { Own(now: now) })
+        XCTAssertEqual(words(), ["H usual", "A small", "B large"])
+        now.off = true
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(words(), ["H usual", "A small off", "B large off"])
+        now.off = false
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(words(), ["H usual", "A small", "B large"])
+    }
+    func testACellOverSeveralColumnsIsWhereTheGridSays() throws {
+        show(Grid { GridRow { Text("a"); Text("bbbbbbbb") }; GridRow { Text("wide").gridCellColumns(2) }; GridRow { Text("e").gridColumnAlignment(.leading); Text("f") } })
+        let all = read(), wide = try XCTUnwrap(all["wide"]), b = try XCTUnwrap(all["bbbbbbbb"]), a = try XCTUnwrap(all["a"])
+        XCTAssertEqual(wide.midX, (a.minX + b.maxX) / 2, accuracy: 0.5)
     }
     func testWhatAViewKeepsGoesWithIt() async throws {
         struct Counter: View { @State private var n = 0; var body: some View { Button("Count \(n)") { n += 1 } } }

@@ -13,6 +13,11 @@ final class HostedBox: Box {
     var fits: ((CGSize) -> Void)?
     override func place(_ g: Ground) {
         surround(view, g)
+        if let bare = g.bare {
+            let clear = bare.intersection(g.safe)
+            let e = UIEdgeInsets(top: max(0, clear.minY - frame.minY), left: max(0, clear.minX - frame.minX), bottom: max(0, frame.maxY - clear.maxY), right: max(0, frame.maxX - clear.maxX))
+            view.keepsClear(of: e == .zero ? nil : e)
+        } else { view.keepsClear(of: nil) }
         if let edge { surround(edge.view, g); g.canvas.add(edge.view, frame, g) }
         let f = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame
         fits?(f.size)
@@ -107,7 +112,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     if let d: Bool = e.told("autocorrectionDisabled") { v.autocorrectionType = d ? .no : .default }
     if let l: SubmitLabel = e.told("submitLabel") { v.returnKeyType = l.own }
     if e[told: "searchField"] != nil {
-        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
+        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (e.told("searchField") != true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
         // No words are guessed for it.
         if e.told["autocorrectionDisabled"] == nil { v.autocorrectionType = .no }
     }
