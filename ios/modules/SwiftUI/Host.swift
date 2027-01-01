@@ -33,8 +33,11 @@
     init(_ view: UIView) { own = view; canvas = Board(view); root = RootNode(RootNode.self, nil, self, EnvironmentValues()) }
 
     func show(_ v: any View) { root.show(v, environment()); unplaced() }
+    /// Whether its lists are being edited, where nobody else says so.
+    private let editing: Binding<EditMode> = { let own = Cell(EditMode.inactive); return Binding(get: { own.value }, set: { own.value = $0 }) }()
     func environment() -> EnvironmentValues {
         var e = EnvironmentValues(traits: view.traitCollection)
+        e.editMode = editing
         more(&e)
         if onGlass { e[told: "onGlass"] = [true] }
         return e

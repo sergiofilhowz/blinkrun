@@ -256,7 +256,8 @@ extension EnvironmentValues {
 extension Plate {
     /// Black on the bar's glass, and white on the tint of the one that confirms.
     static func inBar(_ e: EnvironmentValues, _ role: ButtonRole?, words: Bool, down: Bool) -> Plate {
-        Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : !words && e.told("inBar") == ToolbarItemPlacement.Own.confirm ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down && e.told("inBar") != ToolbarItemPlacement.Own.confirm ? e.colorScheme == .dark ? 0.4 : 0.2 : 1)
+        let loud = e.told("inBar") == ToolbarItemPlacement.Own.confirm || role == .confirm
+        return Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : !words && loud ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down && !loud ? e.colorScheme == .dark ? 0.4 : 0.2 : 1)
     }
 }
 
@@ -300,7 +301,7 @@ final class ScreenBox: Box, Drawn {
                 for b in one.boxes {
                     if b.isSpacer { open = false; continue }
                     // The one that confirms, when it is a picture, has the tint for its ground.
-                    let loud = one.at == .confirm && !Self.says(b)
+                    let loud = (one.at == .confirm || (Self.button(b) as? PressBox)?.pressed?.role == .confirm) && !Self.says(b)
                     if open, !loud, let last = out.last { last.cells.append(b) } else { let p = Piece([b]); p.prominent = loud; out.append(p) }
                     open = !loud
                 }

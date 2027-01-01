@@ -128,7 +128,7 @@ extension UIScrollView {
             else if to == max(e.lowerBound, min(natural, e.upperBound)) { m = abs(v) > 10 ? .slows(speed: v, rate: rate) : .stands }
             // Asked to rest elsewhere: nearer, it slows down more; further, it gets the speed that takes it there.
             else {
-                let way: CGFloat = to < from ? -1 : 1, on = v * way > 10, near = on && (to - from) * way < (natural - from) * way, slows = near ? (abs(v) - 10) / abs(to - from) : on ? rate : 14.5
+                let way: CGFloat = to < from ? -1 : 1, on = v * way > 10, near = on && (to - from) * way < (natural - from) * way, slows = near ? (abs(v) - 10) / abs(to - from) : on || rate > 5 ? rate : 14.5
                 m = .slows(speed: near ? v : (to - from) * slows + way * 10, rate: slows)
             }
             return Coast(from == to && e.contains(from) && abs(v) <= 10 ? .stands : m, from: from, began: now)

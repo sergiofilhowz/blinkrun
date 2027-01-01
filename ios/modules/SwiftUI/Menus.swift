@@ -81,7 +81,7 @@ extension Node {
         n.kids.forEach { look($0, &all) }
     }
     /// The first words are the title, others the second line, and a picture stands before them.
-    private static func says(_ n: Node) -> (title: String, under: String?, image: UIImage?) {
+    static func says(_ n: Node) -> (title: String, under: String?, image: UIImage?) {
         var words: [String] = [], image: UIImage?
         func look(_ b: Box) {
             if let t = b as? TextBox { let s = t.string.string.replacingOccurrences(of: "\u{FFFC}", with: ""); if !s.isEmpty { words.append(s) } }

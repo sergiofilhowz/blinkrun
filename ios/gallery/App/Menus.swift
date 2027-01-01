@@ -38,10 +38,13 @@ struct SwipeScreen: View {
     var body: some View {
         List {
             ForEach(0..<4) { i in
-                Text("Row \(i)")
+                // As high as a row is, as two lines, and a little higher than one.
+                VStack(alignment: .leading) { Text("Row \(i)"); if i == 2 { Text("Two lines high").font(.footnote) } }.frame(height: i == 3 ? 30 : nil)
                     .swipeActions(edge: .trailing) { Button("Delete", systemImage: "trash", role: .destructive) {}; Button("Flag") {}.tint(.orange) }
                     .swipeActions(edge: .leading) { Button { } label: { Label("Pin", systemImage: "pin") }.tint(.blue) }
             }
+            Text("High").frame(height: 100).swipeActions { Button("Delete", systemImage: "trash", role: .destructive) {}; Button("Flag for later", systemImage: "flag") {}.tint(.orange) }
+            Text("Others").swipeActions(allowsFullSwipe: false) { Button("Later") {}; Button { } label: { Image(systemName: "star") }.tint(.yellow) }
         }
     }
 }

@@ -52,7 +52,7 @@ struct ScrollsScreen: UIViewControllerRepresentable {
     func updateUIViewController(_ c: Own, context: Context) {}
 }
 
-#if !BLINKRUN_IOS
+#if true
 /// Rows that a swipe takes away, in cards, from edge to edge, and while they are edited.
 struct SwipeAwayScreen: View {
     let kind: Int

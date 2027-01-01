@@ -103,7 +103,7 @@ import CoreGraphics
             guard left > 0 else { self.began = nil; return }
             let trail: [CGFloat] = [1, 0.14, 0.27, 0.41, 0.53, 0.65, 0.77, 0.88]
             for i in 0..<8 { shares[(i + step) % 8] = (1 + (trail[i] - 1) * late) * left }
-            (turn, size) = (CGFloat(t) * .pi / 4 / 0.33, 0.35 + 0.65 * left)
+            (turn, size) = (CGFloat(t) * .pi / 4 / 0.33, (0.35 + 0.65 * left) * (1 + 0.24 * CGFloat(max(0, 1 - t / 0.05))))
             Frame.moves = true
         } else {
             let pulled = bounds.height > 0 ? -scroll.adjustedContentInset.top - scroll.contentOffset.y : 0, x = max(0, min(1, (pulled - 11) / (Self.far - 11))), all = x * x * (3 - 2 * x)
