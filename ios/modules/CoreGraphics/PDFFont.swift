@@ -12,7 +12,12 @@ final class PDFFace: SizedFont {
     convenience init(file: [UInt8]) { Self.made += 1; self.init("pdf \(Self.made)", file, 1, 0, 400, 0) }
     /// The letters of this machine that stand in for a font that isn't in the file.
     convenience init(like name: String, fixed: Bool, serif: Bool, bold: Bool, italic: Bool) { let k: UInt32 = fixed ? 2 : serif ? 4 : 1; self.init("pdf \(k) \(bold) \(italic)", [], 1, k, bold ? 700 : 400, italic ? 0.2 : 0) }
-    func sized(_ s: CGFloat) -> PDFFace { s == listSize ? self : PDFFace(listName, listFile, s, listKind, listWeight, listSlant) }
+    func sized(_ s: CGFloat) -> PDFFace { if s == listSize { return self }; let f = PDFFace(listName, listFile, s, listKind, listWeight, listSlant); (f.spoken, f.listTitle) = (spoken, listTitle); return f }
+    /// What its glyphs say, for who writes another file with them.
+    private final class Says { var all: [CGGlyph: String] = [:] }
+    private var spoken = Says()
+    var says: [CGGlyph: String] { get { spoken.all } set { spoken.all = newValue } }
+    var listTitle = "Font"
     func listPicture(_ text: String) -> CGRect? { nil }
     func listAdvance(_ glyph: CGGlyph) -> CGFloat { 0 }
 }

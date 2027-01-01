@@ -85,6 +85,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
             return given
         }
     }
+    /// The file that it is as it is.
+    var file: Data? { times == 1 ? encoded : nil }
     /// The number it has in lists.
     var listNumber: UInt32 { lock.withLock { if let number { return number }; let n = Painter.nextImage(); number = n; return n } }
     private func leave() { if isThere, let number { Painter.forget(number) }; isThere = false }

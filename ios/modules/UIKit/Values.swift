@@ -469,43 +469,6 @@ public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? 
 public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != nil { UIGraphicsPopContext() } }
 public nonisolated func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
 
-public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @unchecked Sendable {
-    @_foreign public enum Range: Int, Sendable { case unspecified = -1, automatic, extended, standard }
-    public var scale: CGFloat = 3, opaque = false, preferredRange = Range.automatic
-    public class func `default`() -> UIGraphicsImageRendererFormat { UIGraphicsImageRendererFormat() }
-    public class func preferred() -> UIGraphicsImageRendererFormat { UIGraphicsImageRendererFormat() }
-    public override init() { super.init() }
-    public convenience init(for traits: UITraitCollection) { self.init(); scale = traits.displayScale }
-}
-@MainActor @preconcurrency public final class UIGraphicsImageRendererContext: NSObject {
-    public let cgContext: CGContext, format: UIGraphicsImageRendererFormat
-    init(_ c: CGContext, _ f: UIGraphicsImageRendererFormat) { (cgContext, format) = (c, f) }
-    public func fill(_ r: CGRect) { cgContext.fill(r) }
-    public func stroke(_ r: CGRect) { cgContext.stroke(r) }
-    public func clip(to r: CGRect) { cgContext.clip(to: r) }
-    public var currentImage: UIImage { cgContext.makeImage().map { UIImage(cgImage: $0, scale: format.scale, orientation: .up) } ?? UIImage() }
-}
-@MainActor @preconcurrency public final class UIGraphicsImageRenderer: NSObject {
-    public let format: UIGraphicsImageRendererFormat
-    private let bounds: CGRect
-    public init(bounds: CGRect, format: UIGraphicsImageRendererFormat = .default()) { (self.bounds, self.format) = (bounds, format) }
-    public convenience init(size: CGSize, format: UIGraphicsImageRendererFormat = .default()) { self.init(bounds: CGRect(origin: .zero, size: size), format: format) }
-    private func marks(_ body: (UIGraphicsImageRendererContext) -> Void) -> CGContext {
-        let ctx = CGContext(marksIn: CGSize(width: bounds.width * format.scale, height: bounds.height * format.scale), opaque: format.opaque)
-        ctx.scaleBy(x: format.scale, y: format.scale)
-        ctx.base = ctx.ctm
-        ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
-        UIGraphicsPushContext(ctx)
-        defer { UIGraphicsPopContext() }
-        body(UIGraphicsImageRendererContext(ctx, format))
-        return ctx
-    }
-    /// The picture keeps the marks, until somebody looks at it.
-    public func image(actions: (UIGraphicsImageRendererContext) -> Void) -> UIImage { UIImage(marks: marks(actions), size: bounds.size, scale: format.scale) }
-    public func pngData(actions: (UIGraphicsImageRendererContext) -> Void) -> Data { image(actions: actions).pngData() ?? Data() }
-    public func jpegData(withCompressionQuality q: CGFloat, actions: (UIGraphicsImageRendererContext) -> Void) -> Data { image(actions: actions).jpegData(compressionQuality: q) ?? Data() }
-}
-
 public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     @_foreign public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
     @_foreign public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }

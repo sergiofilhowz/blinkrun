@@ -37,25 +37,35 @@ public final class CGContext: @unchecked Sendable {
     /// Whether y goes up from the bottom, as in a bitmap of an app's own; and what a point is where shadows are counted.
     let flipped: Bool
     public var base = CGAffineTransform.identity
-    deinit { own?.deallocate() }
+    /// How many px a unit has, where that isn't 1.
+    @_spi(Modules) public var fine: CGFloat = 1
+    /// The file whose pages are drawn here, if they are.
+    let pages: PDFPages?
+    deinit { own?.deallocate(); pages?.finish() }
 
     public init?(data: UnsafeMutableRawPointer?, width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: UInt32) {
         let info = CGBitmapInfo(rawValue: bitmapInfo), alpha = CGImageAlphaInfo(rawValue: bitmapInfo & 0x1F), each = space.numberOfComponents == 1 ? alpha == CGImageAlphaInfo.none ? 1 : 2 : 4
         guard width > 0, height > 0, bitsPerComponent == 8, bytesPerRow == 0 || bytesPerRow >= width * each, each != 4 || (alpha != CGImageAlphaInfo.none && alpha != .last && alpha != .first) else { return nil }
         (self.width, self.height, self.bitsPerComponent, self.bytesPerRow, colorSpace, self.bitmapInfo, given) = (width, height, bitsPerComponent, bytesPerRow == 0 ? width * each : bytesPerRow, space, info, data)
-        flipped = true
+        (flipped, pages) = (true, nil)
     }
+    /// For pages of a file; its memory is that of no picture.
+    init(pages: PDFPages, high: Int) { (width, height, bitsPerComponent, bytesPerRow, colorSpace, bitmapInfo, flipped, self.pages) = (max(1, Int(pages.box.maxX.rounded(.up))), max(1, high), 0, 0, nil, [], true, pages) }
+    /// As at the beginning of a page.
+    func startAnew() { (marks, pen, pens, outline, layers) = ([], Pen(), [], CGMutablePath(), 0) }
     /// For a list of marks alone, with a place of its own for a picture or a layer.
-    public init(marksIn size: CGSize, opaque: Bool = false) { (width, height, bitsPerComponent, bytesPerRow, colorSpace, bitmapInfo) = (Int(size.width.rounded(.up)), Int(size.height.rounded(.up)), 8, Int(size.width.rounded(.up)) * 4, .rgb, CGBitmapInfo(rawValue: (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)); flipped = false }
+    public init(marksIn size: CGSize, opaque: Bool = false) { (width, height, bitsPerComponent, bytesPerRow, colorSpace, bitmapInfo) = (Int(size.width.rounded(.up)), Int(size.height.rounded(.up)), 8, Int(size.width.rounded(.up)) * 4, .rgb, CGBitmapInfo(rawValue: (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)); (flipped, pages) = (false, nil) }
 
     public func add(_ mark: Mark) {
+        if let pages, !pages.isOpen { return }
         marks.append((mark, pen))
         if case .beginLayer = mark { layers += 1 } else if case .endLayer = mark { layers -= 1 }
         if given != nil, layers == 0 { settle() }
     }
-    public func makeImage() -> CGImage? { given == nil ? pixels : { settle(); return stored }() }
+    public func makeImage() -> CGImage? { pages != nil ? nil : given == nil ? pixels : { settle(); return stored }() }
     /// The memory, which is only there once somebody asks for it; from then on every mark is painted at once.
     public var data: UnsafeMutableRawPointer? {
+        if pages != nil { return nil }
         if given == nil {
             let now = pixels
             own = .allocate(byteCount: bytesPerRow * height, alignment: 16)
@@ -208,7 +218,7 @@ public final class CGContext: @unchecked Sendable {
     /// The outline cuts as it is, whatever leads to the device.
     func clipInDevice() { pen.clips.append((taken(), .winding)) }
     public func resetClip() { (pen.clips, pen.masks, pen.done) = ([], [], (0, 0)) }
-    public var boundingBoxOfClipPath: CGRect { pen.clips.reduce(CGRect(x: 0, y: 0, width: width, height: height)) { $0.intersection($1.path.boundingBoxOfPath) }.applying(pen.transform.inverted()) }
+    public var boundingBoxOfClipPath: CGRect { pen.clips.reduce(pages?.box ?? CGRect(x: 0, y: 0, width: width, height: height)) { $0.intersection($1.path.boundingBoxOfPath) }.applying(pen.transform.inverted()) }
     public func draw(_ image: CGImage, in r: CGRect, byTiling: Bool = false) { add(byTiling ? .tiles(image, r) : .image(image, r)) }
     public func drawShading(_ s: CGShading) { add(.shading(s)) }
     public func drawLinearGradient(_ g: CGGradient, start: CGPoint, end: CGPoint, options: CGGradientDrawingOptions) { add(.linear(g, start, end, options)) }
@@ -338,24 +348,28 @@ extension CGContext {
     private func cover(_ dye: Dye, _ list: DisplayList, _ alpha: CGFloat, _ blend: CGBlendMode, _ cut: () -> Void) {
         if alpha < 1 || blend != .normal { list.layer(opacity: alpha, blend: blend) } else { list.save() }
         cut()
-        dye.cover(list, CGSize(width: width, height: height))
+        dye.cover(list, room, detail)
         list.restore()
     }
+    private var room: CGRect { pages.map { $0.box } ?? CGRect(x: 0, y: 0, width: width, height: height) }
+    /// How many px a unit of the device has: paper has none, so what must be painted for it is made fine.
+    private var detail: CGFloat { pages == nil ? fine : 3 }
     /// `way` leads from where the mark is to the device.
     private func paint(_ mark: Mark, _ pen: Pen, _ list: DisplayList, _ alpha: CGFloat, _ blend: CGBlendMode, _ way: CGAffineTransform) {
         let line = ListLine(pen.lineWidth, cap: pen.cap, join: pen.join, miter: pen.miterLimit, dash: pen.dash, phase: pen.dashPhase)
         switch mark {
         case .fill(let p, let rule):
-            guard let dye = Dye(pen.fill, pen, base, way, flipped ? CGFloat(height) : nil) else { return list.fill(Self.outline(p), .color(pen.fill), rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias) }
+            guard let dye = Dye(pen.fill, pen, base, way, flipped ? CGFloat(height) : nil, detail) else { return list.fill(Self.outline(p), .color(pen.fill), rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias) }
             if let ink = dye.ink { list.fill(Self.outline(p), ink, rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias) } else { cover(dye, list, alpha, blend) { list.clip(Self.outline(p), rule) } }
         case .stroke(let p):
-            guard let dye = Dye(pen.stroke, pen, base, way, flipped ? CGFloat(height) : nil) else { return list.stroke(Self.outline(p), .color(pen.stroke), line, blend: blend, opacity: alpha, smooth: pen.antialias) }
+            guard let dye = Dye(pen.stroke, pen, base, way, flipped ? CGFloat(height) : nil, detail) else { return list.stroke(Self.outline(p), .color(pen.stroke), line, blend: blend, opacity: alpha, smooth: pen.antialias) }
             if let ink = dye.ink { list.stroke(Self.outline(p), ink, line, blend: blend, opacity: alpha, smooth: pen.antialias) } else { cover(dye, list, alpha, blend) { list.clip(Self.outline(p.drawn(pen))) } }
-        case .shading(let s): s.write(into: list, seen: CGRect(x: -1, y: -1, width: width + 2, height: height + 2).applying(way.inverted()), scale: hypot(way.a, way.b), blend: blend, opacity: alpha)
-        case .clear(let r): list.fill(.rect(r), .color(.black), blend: .clear)
+        case .shading(let s): s.write(into: list, seen: room.insetBy(dx: -1, dy: -1).applying(way.inverted()), scale: hypot(way.a, way.b) * detail, blend: blend, opacity: alpha)
+        // Paper has nothing to clear it to but white.
+        case .clear(let r): list.fill(.rect(r), .color(pages == nil ? .black : .white), blend: pages == nil ? .clear : .normal)
         case .image(let i, let r):
             Self.upright(r, list)
-            guard i.isMask, let dye = Dye(pen.fill, pen, base, CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY).concatenating(way), flipped ? CGFloat(height) : nil) else { return list.image(i, to: r, quality: pen.interpolation, blend: blend, opacity: alpha, tint: i.isMask ? pen.fill : nil) }
+            guard i.isMask, let dye = Dye(pen.fill, pen, base, CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY).concatenating(way), flipped ? CGFloat(height) : nil, detail) else { return list.image(i, to: r, quality: pen.interpolation, blend: blend, opacity: alpha, tint: i.isMask ? pen.fill : nil) }
             list.layer(opacity: alpha, blend: blend)
             if let ink = dye.ink { list.fill(.rect(r), ink) } else { cover(dye, list, 1, .normal) { list.clip(.rect(r)) } }
             list.image(i, to: r, quality: pen.interpolation, blend: .destinationIn)
@@ -370,7 +384,7 @@ extension CGContext {
             // Glyphs stand up where y goes up.
             let text = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0).concatenating(pen.textMatrix)
             list.transform(text)
-            let down = at.map { CGPoint(x: $0.x, y: -$0.y) }, dye = Dye(pen.fill, pen, base, text.concatenating(way), flipped ? CGFloat(height) : nil), ink = dye == nil ? .color(pen.fill) : dye!.ink
+            let down = at.map { CGPoint(x: $0.x, y: -$0.y) }, dye = Dye(pen.fill, pen, base, text.concatenating(way), flipped ? CGFloat(height) : nil, detail), ink = dye == nil ? .color(pen.fill) : dye!.ink
             guard let ink else {
                 let whole = CGMutablePath()
                 for (p, at) in zip(DisplayList.outlines(font, size: size, all, wide: font.listKind == 0 ? nil : all.map { (font as! any SizedFont).listAdvance($0) }), down) { whole.addPath(p, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: at.x, ty: at.y)) }
@@ -382,11 +396,11 @@ extension CGContext {
         case .letters(let font, let size, let all, let line, let up):
             let over = up ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0) : .identity, color = line == nil ? pen.fill : pen.stroke
             list.transform(over)
-            guard let dye = Dye(color, pen, base, over.concatenating(way), flipped ? CGFloat(height) : nil) else { return list.letters(font, size: size, all, .color(color), line: line, blend: blend, opacity: alpha) }
+            guard let dye = Dye(color, pen, base, over.concatenating(way), flipped ? CGFloat(height) : nil, detail) else { return list.letters(font, size: size, all, .color(color), line: line, blend: blend, opacity: alpha) }
             if let ink = dye.ink { return list.letters(font, size: size, all, ink, line: line, blend: blend, opacity: alpha) }
             // The letters are cut out of what covers everything.
             list.layer(opacity: alpha, blend: blend)
-            dye.cover(list, CGSize(width: width, height: height))
+            dye.cover(list, room, detail)
             list.letters(font, size: size, all, .color(.black), line: line, blend: .destinationIn)
             list.restore()
         case .list(let other):

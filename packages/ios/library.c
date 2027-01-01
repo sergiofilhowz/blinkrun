@@ -1283,11 +1283,20 @@ static const uint8_t modules_CoreGraphics_PDFFont_swift[] = {
 static const uint8_t modules_CoreGraphics_PDFKey_swift[] = {
 #embed "../../ios/modules/CoreGraphics/PDFKey.swift"
 };
+static const uint8_t modules_CoreGraphics_PDFKeys_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFKeys.swift"
+};
 static const uint8_t modules_CoreGraphics_PDFNames_swift[] = {
 #embed "../../ios/modules/CoreGraphics/PDFNames.swift"
 };
+static const uint8_t modules_CoreGraphics_PDFPages_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFPages.swift"
+};
 static const uint8_t modules_CoreGraphics_PDFPicture_swift[] = {
 #embed "../../ios/modules/CoreGraphics/PDFPicture.swift"
+};
+static const uint8_t modules_CoreGraphics_PDFWriting_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PDFWriting.swift"
 };
 static const uint8_t modules_CoreGraphics_Painter_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Painter.swift"
@@ -1729,6 +1738,9 @@ static const uint8_t modules_UIKit_OpenApp_swift[] = {
 };
 static const uint8_t modules_UIKit_Pages_swift[] = {
 #embed "../../ios/modules/UIKit/Pages.swift"
+};
+static const uint8_t modules_UIKit_Paper_swift[] = {
+#embed "../../ios/modules/UIKit/Paper.swift"
 };
 static const uint8_t modules_UIKit_Pictures_swift[] = {
 #embed "../../ios/modules/UIKit/Pictures.swift"
@@ -2343,8 +2355,11 @@ static const struct {
     {"modules/CoreGraphics/PDFFile.swift", modules_CoreGraphics_PDFFile_swift, sizeof modules_CoreGraphics_PDFFile_swift},
     {"modules/CoreGraphics/PDFFont.swift", modules_CoreGraphics_PDFFont_swift, sizeof modules_CoreGraphics_PDFFont_swift},
     {"modules/CoreGraphics/PDFKey.swift", modules_CoreGraphics_PDFKey_swift, sizeof modules_CoreGraphics_PDFKey_swift},
+    {"modules/CoreGraphics/PDFKeys.swift", modules_CoreGraphics_PDFKeys_swift, sizeof modules_CoreGraphics_PDFKeys_swift},
     {"modules/CoreGraphics/PDFNames.swift", modules_CoreGraphics_PDFNames_swift, sizeof modules_CoreGraphics_PDFNames_swift},
+    {"modules/CoreGraphics/PDFPages.swift", modules_CoreGraphics_PDFPages_swift, sizeof modules_CoreGraphics_PDFPages_swift},
     {"modules/CoreGraphics/PDFPicture.swift", modules_CoreGraphics_PDFPicture_swift, sizeof modules_CoreGraphics_PDFPicture_swift},
+    {"modules/CoreGraphics/PDFWriting.swift", modules_CoreGraphics_PDFWriting_swift, sizeof modules_CoreGraphics_PDFWriting_swift},
     {"modules/CoreGraphics/Painter.swift", modules_CoreGraphics_Painter_swift, sizeof modules_CoreGraphics_Painter_swift},
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
@@ -2492,6 +2507,7 @@ static const struct {
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift},
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift},
+    {"modules/UIKit/Paper.swift", modules_UIKit_Paper_swift, sizeof modules_UIKit_Paper_swift},
     {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift},
     {"modules/UIKit/RowFingers.swift", modules_UIKit_RowFingers_swift, sizeof modules_UIKit_RowFingers_swift},
