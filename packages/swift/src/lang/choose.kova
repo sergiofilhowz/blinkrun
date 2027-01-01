@@ -3276,7 +3276,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
     }
     var at: u32 = info.wait
     var said: u32 = 0xFFFFFFFF
-    // `counts[key] ?? (0, 0)`: the first argument says the names.
+    // `counts[key] ?? (0, 0)`: the first argument says the names, also where it is known last.
     var named: u32 = 0
     var first: u32 = 0xFFFFFFFF
     var wished: u32 = 0
@@ -3326,10 +3326,10 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                         let low: u32 = w->clear(a)
                         if (
                             c.kind == Ck.Argument
-                            && one.con < first
+                            && w.node(c.node).at < first
                             && w.types.kind(low) == Kd.Tuple
                         ) {
-                            first = one.con
+                            first = w.node(c.node).at
                             named = low
                         }
                         if w.types.has(low, HAS_VAR) {
@@ -4829,7 +4829,7 @@ fn (w: mut Program)->search() bool {
             return true
         }
         Sk.Bind => {
-            let each: ?bool = w->search_parts()
+            let each: ?bool = w->search_parts(step)
             if each != null {
                 return each
             }
@@ -4837,7 +4837,7 @@ fn (w: mut Program)->search() bool {
         }
         Sk.Pick => {
             if step.rank != 0 {
-                let each: ?bool = w->search_apart()
+                let each: ?bool = w->search_apart(step)
                 if each != null {
                     return each
                 }
