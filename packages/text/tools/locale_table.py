@@ -22,7 +22,7 @@ square-mile acre hectare milligram-ofglucose-per-deciliter millimole-per-liter p
 ampere milliampere ohm volt calorie foodcalorie joule kilocalorie kilojoule kilowatt-hour gigahertz hertz kilohertz megahertz liter-per-100-kilometer liter-per-kilometer mile-per-gallon
 mile-per-gallon-imperial bit byte gigabit gigabyte kilobit kilobyte megabit megabyte petabyte terabit terabyte astronomical-unit centimeter decimeter fathom foot furlong inch kilometer
 light-year meter micrometer mile mile-scandinavian millimeter nanometer nautical-mile parsec picometer yard lux carat gram kilogram metric-ton tonne microgram milligram ounce ounce-troy pound
-stone ton gigawatt horsepower kilowatt megawatt milliwatt watt bar hectopascal inch-ofhg kilopascal megapascal millibar millimeter-ofhg pound-force-per-square-inch kilometer-per-hour knot
+stone ton gigawatt horsepower kilowatt megawatt milliwatt watt bar hectopascal inch-ofhg kilopascal megapascal millibar millimeter-ofhg pascal pound-force-per-square-inch kilometer-per-hour knot
 meter-per-second mile-per-hour celsius fahrenheit kelvin generic acre-foot bushel centiliter cubic-centimeter cubic-foot cubic-inch cubic-kilometer cubic-meter cubic-mile cubic-yard cup
 cup-metric deciliter fluid-ounce fluid-ounce-imperial gallon gallon-imperial liter megaliter milliliter pint quart quart-imperial tablespoon teaspoon'''.split())
 
@@ -393,6 +393,8 @@ def world():
     out.put('measures', [r + '~' + str(v.get('MeasurementSystem', 0)) + ',' + str(v.get('MeasurementSystemCategory', {}).get('temperature', v.get('MeasurementSystem', 0) % 2)) for r, v in sup['measurementData'].items() if 'MeasurementSystem' in v or 'MeasurementSystemCategory' in v])
     for q, uses in misc('units')['unitPreferenceData'].items():
         for u, places in uses.items():
+            # What is eaten is counted in `calories` or in kilojoules in more places than CLDR has; those asked were the main ones of 63 languages.
+            if (q, u) == ('energy', 'food'): places = dict(places, **{r: [dict(unit='foodcalorie')] for r in 'AE BR CA IL SA TW US'.split()}, **{r: [dict(unit='kilojoule')] for r in ('AU', 'NZ')})
             out.put(f'use:{q}:{u}', [r + '~' + ';'.join(x['unit'] + ('>' + str(x['geq']) if 'geq' in x else '') + ('^' + x['skeleton'] if 'skeleton' in x else '') for x in v) for r, v in places.items()])
     out.put('surnames', sup['personNamesDefaults']['nameOrderLocalesDefault']['surnameFirst'])
     out.put('countries', [','.join(x) for x in sup['codeMappings']])
@@ -446,7 +448,13 @@ def patch(n, part, out):
         if l == 'nl': swap('S', (' a|', '\u202fa|'))
         if l == 'ru': item('Ma', 2, 'марта'); [out.__setitem__(k, '|'.join(x.capitalize() for x in out['E' + k[1]].split('|'))) for k in ('Ea', 'ca', 'Es', 'cs')]
         if 'S' in out: out['S'] = '|'.join(k + '~' + v for k, v in sorted(dict(x.split('~', 1) for x in out['S'].split('|')).items()))
-    if part == 'relative' and l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))
+    if part == 'relative':
+        if l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))
+        if l == 'nb': swap('rwday rsday rnday', ('one~om {0} døgn', 'one~om {0} dag'), ('one~for {0} døgn', 'one~for {0} dag'), ('døgn', 'dager'))
+        if n.startswith('zh_Hant'): out.update({k: re.sub(r' ?\{0\} ?', '{0}', v) for k, v in out.items() if k[0] == 'r' and '{0}' in v})
+        if l == 'ru': swap('rnday', ('дн.', 'дн'))
+    if part == 'units' and l == 'en': swap('uwgeneric', (' temperature', ''))
+    if part == 'units' and l == 'ar': swap('uwgeneric usgeneric ungeneric', ('°', '°\u200f'))
     if part == 'coins' and l == 'ja': item('cJPY', 0, '¥'); item('cJPY', 1, '￥')
     if part == 'languages':
         if l == 'en': named('Nl', zh_Hans='Chinese, Simplified', zh_Hant='Chinese, Traditional')

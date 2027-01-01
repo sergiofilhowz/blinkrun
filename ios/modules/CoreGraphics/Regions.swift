@@ -3,12 +3,24 @@ import Foundation
 // Outlines as regions: the outline of a pen that goes along a path, two regions as one, and a part of a path. Curves go in
 // and come out as short straight lines, a two-thousandth of the size away from the curve at most.
 
+extension PathStep {
+    fileprivate var isSomewhere: Bool {
+        func all(_ p: CGPoint...) -> Bool { p.allSatisfy { $0.x.isFinite && $0.y.isFinite } }
+        return switch self {
+        case .move(let p), .line(let p): all(p)
+        case .quad(let p, let c): all(p, c)
+        case .curve(let c, let d, let p): all(c, d, p)
+        case .close: true
+        }
+    }
+}
+
 extension CGPath {
     fileprivate struct Part { var points: [CGPoint], smooth: [Bool], closed = false }
     fileprivate func parts() -> [Part] {
         let size = boundingBox, near = max(1e-6, max(size.width, size.height) / 2000)
-        // What was moved in by more than it is large is nowhere.
-        guard size.minX.isFinite, size.minY.isFinite, size.width.isFinite, size.height.isFinite else { return [] }
+        // Something that goes on without an end, or to no place at all, has no outline.
+        guard steps.allSatisfy({ $0.isSomewhere }) else { return [] }
         var out: [Part] = [], from = CGPoint.zero, begin = CGPoint.zero
         func to(_ p: CGPoint, _ inside: Bool = false) {
             if out.isEmpty || out[out.count - 1].closed { out.append(Part(points: [from], smooth: [false])) }

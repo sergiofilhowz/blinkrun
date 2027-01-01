@@ -995,6 +995,13 @@ fn (m: mut Maker)->case_items(list: u32, v: Val, body: u32, mark: u32, next: u32
     if count == 1 {
         let item: lang::Node = m.w.node(m.w.p.tree.item(list, 0))
         m->one_item(item, v, mark, next)
+        var names = List<u32>.new()
+        m->names_in(mut names, item.a)
+        if names.len() == 0 {
+            // What it was compared with ends here: a `fallthrough` comes to the body without it.
+            m->close(mark)
+            m->cut(mark)
+        }
         m.c->jump(body)
         m.c->put(body)
         return

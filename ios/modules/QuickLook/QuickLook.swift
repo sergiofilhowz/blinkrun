@@ -1,17 +1,64 @@
+import AVFoundation
+import AVKit
 @_spi(Modules) @_exported import SwiftUI
+@_spi(Modules) import UIKit
 import UniformTypeIdentifiers
 @MainActor @preconcurrency public protocol QLPreviewItem: NSObjectProtocol { var previewItemURL: URL? { get }; var previewItemTitle: String? { get } }
 extension QLPreviewItem { public var previewItemTitle: String? { nil } }
 extension NSURL: @preconcurrency QLPreviewItem { public var previewItemURL: URL? { self as URL } }
 @MainActor @preconcurrency public protocol QLPreviewControllerDataSource: AnyObject { func numberOfPreviewItems(in: QLPreviewController) -> Int; func previewController(_ c: QLPreviewController, previewItemAt: Int) -> any QLPreviewItem }
-@MainActor @preconcurrency public protocol QLPreviewControllerDelegate: NSObjectProtocol { func previewControllerWillDismiss(_ c: QLPreviewController); func previewControllerDidDismiss(_ c: QLPreviewController) }
-extension QLPreviewControllerDelegate { public func previewControllerWillDismiss(_ c: QLPreviewController) {}; public func previewControllerDidDismiss(_ c: QLPreviewController) {} }
+@_foreign public enum QLPreviewItemEditingMode: Int, Sendable { case disabled, updateContents, createCopy }
+@MainActor @preconcurrency public protocol QLPreviewControllerDelegate: NSObjectProtocol {
+    func previewControllerWillDismiss(_ c: QLPreviewController)
+    func previewControllerDidDismiss(_ c: QLPreviewController)
+    func previewController(_ c: QLPreviewController, shouldOpen: URL, for: any QLPreviewItem) -> Bool
+    func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: UnsafeMutablePointer<UIView?>) -> CGRect
+    func previewController(_ c: QLPreviewController, transitionImageFor: any QLPreviewItem, contentRect: UnsafeMutablePointer<CGRect>) -> UIImage?
+    func previewController(_ c: QLPreviewController, transitionViewFor: any QLPreviewItem) -> UIView?
+    func previewController(_ c: QLPreviewController, editingModeFor: any QLPreviewItem) -> QLPreviewItemEditingMode
+    func previewController(_ c: QLPreviewController, didUpdateContentsOf: any QLPreviewItem)
+    func previewController(_ c: QLPreviewController, didSaveEditedCopyOf: any QLPreviewItem, at: URL)
+}
+extension QLPreviewControllerDelegate {
+    public func previewControllerWillDismiss(_ c: QLPreviewController) {}
+    public func previewControllerDidDismiss(_ c: QLPreviewController) {}
+    public func previewController(_ c: QLPreviewController, shouldOpen: URL, for: any QLPreviewItem) -> Bool { true }
+    public func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: UnsafeMutablePointer<UIView?>) -> CGRect { .zero }
+    public func previewController(_ c: QLPreviewController, transitionImageFor: any QLPreviewItem, contentRect: UnsafeMutablePointer<CGRect>) -> UIImage? { nil }
+    public func previewController(_ c: QLPreviewController, transitionViewFor: any QLPreviewItem) -> UIView? { nil }
+    public func previewController(_ c: QLPreviewController, editingModeFor: any QLPreviewItem) -> QLPreviewItemEditingMode { .disabled }
+    public func previewController(_ c: QLPreviewController, didUpdateContentsOf: any QLPreviewItem) {}
+    public func previewController(_ c: QLPreviewController, didSaveEditedCopyOf: any QLPreviewItem, at: URL) {}
+}
+/// Files beside each other, as UIKit shows them. Nobody can write on them here: an app that wants that is told of no change. Films and sounds play.
 @MainActor @preconcurrency open class QLPreviewController: UIViewController {
-    open weak var dataSource: (any QLPreviewControllerDataSource)?
+    open weak var dataSource: (any QLPreviewControllerDataSource)? { didSet { reloadData() } }
     open weak var delegate: (any QLPreviewControllerDelegate)?
-    open var currentPreviewItemIndex = 0
-    open func reloadData() {}
-    open func refreshCurrentPreviewItem() {}
+    fileprivate let screen = FileScreen()
+    private var all: [any QLPreviewItem] = [], wanted = 0
+    open var currentPreviewItemIndex: Int { get { isViewLoaded && !all.isEmpty ? screen.index : wanted } set { wanted = newValue; if isViewLoaded, !all.isEmpty { screen.index = newValue; screen.show() } } }
+    open var currentPreviewItem: (any QLPreviewItem)? { all.indices.contains(currentPreviewItemIndex) ? all[currentPreviewItemIndex] : nil }
+    open override func viewDidLoad() {
+        super.viewDidLoad()
+        screen.other = { u in
+            guard let t = UTType(filenameExtension: u.pathExtension), t.conforms(to: .audiovisualContent) else { return nil }
+            let c = AVPlayerViewController()
+            c.player = AVPlayer(url: u)
+            return c
+        }
+        screen.closes = { [unowned self] in
+            delegate?.previewControllerWillDismiss(self)
+            dismiss(animated: true) { [self] in delegate?.previewControllerDidDismiss(self) }
+        }
+        reads()
+        screen.goes(into: self)
+    }
+    private func reads() {
+        all = dataSource.map { d in (0..<max(0, d.numberOfPreviewItems(in: self))).map { d.previewController(self, previewItemAt: $0) } } ?? []
+        (screen.items, screen.index) = (all.map { FileScreen.Item($0.previewItemURL, $0.previewItemTitle) }, wanted)
+    }
+    open func reloadData() { guard isViewLoaded else { return }; wanted = currentPreviewItemIndex; reads(); screen.show() }
+    open func refreshCurrentPreviewItem() { reloadData() }
     /// The kinds that a phone shows.
     public class func canPreview(_ i: any QLPreviewItem) -> Bool { guard let u = i.previewItemURL, let t = UTType(filenameExtension: u.pathExtension) else { return false }; return [UTType.image, .pdf, .text, .audiovisualContent, .rtf].contains { t.conforms(to: $0) } || ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "usdz", "zip"].contains(u.pathExtension.lowercased()) }
 }
@@ -31,17 +78,23 @@ private struct Previewed: ViewModifier {
 private struct Preview: UIViewControllerRepresentable {
     @Binding var item: URL?
     let all: [URL]
-    final class Coordinator: NSObject, QLPreviewControllerDataSource {
-        var urls: [URL] = []
+    final class Coordinator: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+        var urls: [URL] = [], closes: () -> Void = {}
+        func previewControllerDidDismiss(_ c: QLPreviewController) { closes() }
         func numberOfPreviewItems(in: QLPreviewController) -> Int { urls.count }
         func previewController(_ c: QLPreviewController, previewItemAt i: Int) -> any QLPreviewItem { urls[i] as NSURL }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeUIViewController(context: Context) -> QLPreviewController { let c = QLPreviewController(); c.dataSource = context.coordinator; updateUIViewController(c, context: context); return c }
+    func makeUIViewController(context: Context) -> QLPreviewController { let c = QLPreviewController(); (c.dataSource, c.delegate) = (context.coordinator, context.coordinator); updateUIViewController(c, context: context); return c }
     func updateUIViewController(_ c: QLPreviewController, context: Context) {
+        context.coordinator.closes = { self.item = nil }
         guard let item else { return }
-        context.coordinator.urls = all.contains(item) ? all : [item]
-        c.currentPreviewItemIndex = all.firstIndex(of: item) ?? 0
+        let urls = all.contains(item) ? all : [item]
+        // Who turns the page chooses another.
+        c.screen.turned = { self.item = urls[$0] }
+        guard urls != context.coordinator.urls || c.screen.items.isEmpty || urls[c.currentPreviewItemIndex] != item else { return }
+        context.coordinator.urls = urls
+        c.currentPreviewItemIndex = urls.firstIndex(of: item) ?? 0
         c.reloadData()
     }
 }

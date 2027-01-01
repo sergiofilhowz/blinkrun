@@ -422,7 +422,26 @@ pub fn (w: mut Program)->nested_type(decl: u32, name: u32, file: u32) u32 {
         if more != 0 && w.decl(more).kind != Dk.Generic {
             return more
         }
+        if more != 0 {
+            // But what the `P` of `class A<T>: P` asks for by that name is there.
+            var at: u32 = above
+            for at != 0 {
+                let class: u32 = w.types.at(at).a
+                let asked: u32 = w->nested_by_protocols(class, name, file)
+                if asked != 0 {
+                    return asked
+                }
+                at = w.nominals[usize(w.decl(class).info)].superclass
+            }
+        }
     }
+    return w->nested_by_protocols(decl, name, file)
+}
+
+// What the protocols that a type says it conforms to have under a name.
+fn (w: mut Program)->nested_by_protocols(decl: u32, name: u32, file: u32) u32 {
+    w->trace(decl)
+    let info: usize = usize(w.decl(decl).info)
     for i in 0..<w.nominals[info].conforms.len() {
         let c: u32 = w.nominals[info].conforms[i]
         let more: u32 = w.visible_type(
@@ -1408,6 +1427,10 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
         }
     }
     if found == 0 || found == decl || !w.decl(found).kind.is_type() {
+        return 0
+    }
+    if n.c == 0 && w.is_inside(decl, found) {
+        // By itself it is made with what the one around it is made with.
         return 0
     }
     let g: usize = usize(w->generics_of(found))

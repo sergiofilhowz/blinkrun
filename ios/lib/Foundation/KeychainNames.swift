@@ -38,3 +38,15 @@ public let errSecUnimplemented: OSStatus = -4, errSecDiskFull: OSStatus = -34, e
 public let errSecMissingEntitlement: OSStatus = -34018, errSecRestrictedAPI: OSStatus = -34020, errSecNotAvailable: OSStatus = -25291, errSecReadOnly: OSStatus = -25292, errSecAuthFailed: OSStatus = -25293, errSecDuplicateItem: OSStatus = -25299, errSecItemNotFound: OSStatus = -25300, errSecBufferTooSmall: OSStatus = -25301, errSecDataTooLarge: OSStatus = -25302
 public let errSecNoSuchAttr: OSStatus = -25303, errSecInvalidItemRef: OSStatus = -25304, errSecInvalidSearchRef: OSStatus = -25305, errSecNoSuchClass: OSStatus = -25306, errSecInteractionNotAllowed: OSStatus = -25308, errSecReadOnlyAttr: OSStatus = -25309, errSecWrongSecVersion: OSStatus = -25310, errSecKeySizeNotAllowed: OSStatus = -25311
 public let errSecInteractionRequired: OSStatus = -25315, errSecDataNotAvailable: OSStatus = -25316, errSecDataNotModifiable: OSStatus = -25317, errSecNoAccessForItem: OSStatus = -25243, errSecUnsupportedFormat: OSStatus = -25256, errSecUnknownFormat: OSStatus = -25257, errSecKeyIsSensitive: OSStatus = -25258, errSecPassphraseRequired: OSStatus = -25260, errSecPkcs12VerifyFailure: OSStatus = -25264
+
+// MARK: Passwords of a website
+
+public let kSecSharedPassword = "spwd" as CFString
+/// Who may have them is said by the site, which Apple's servers ask.
+public func SecAddSharedWebCredential(_ fqdn: CFString, _ account: CFString, _ password: CFString?, _ done: @escaping (CFError?) -> Void) { unready("SecAddSharedWebCredential") }
+public func SecRequestSharedWebCredential(_ fqdn: CFString?, _ account: CFString?, _ done: @escaping (CFArray?, CFError?) -> Void) { unready("SecRequestSharedWebCredential") }
+/// Four groups of three letters or digits
+public func SecCreateSharedWebCredentialPassword() -> CFString? {
+    let all = Array("abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    return (0..<4).map { _ in String((0..<3).map { _ in all.randomElement()! }) }.joined(separator: "-") as CFString
+}

@@ -377,8 +377,10 @@ extension FormatStyle { public static func currency<V: BinaryInteger>(code: Stri
 
 extension LocaleData {
     /// Puts a language's words between things: `{0} and {1}`, start, middle and end.
-    func joined(_ all: [String], _ key: String) -> String {
-        guard all.count > 1 else { return all.first ?? "" }
+    func joined(_ said: [String], _ key: String) -> String {
+        guard said.count > 1 else { return said.first ?? "" }
+        // Where one writes from the right, an A beside others would take them along to its side: it is set apart.
+        let all = key.hasPrefix("l") && !key.hasPrefix("lu") && writesFromRight ? said.map { $0.unicodeScalars.contains { $0.properties.isAlphabetic } && LocaleData.startsFromLeft($0) ? "\u{2068}\($0)\u{2069}" : $0 } : said
         let p = list(key), last = all[all.count - 1]
         /// What a form has before the first, between the two and after the second.
         func parts(_ form: String) -> (Substring, Substring, Substring) {
@@ -392,6 +394,8 @@ extension LocaleData {
             if end.1 == " y ", s.hasPrefix("i") || s.hasPrefix("hi") && !s.hasPrefix("hia") && !s.hasPrefix("hie") { end.1 = " e " }
             if end.1 == " o ", s.hasPrefix("o") || s.hasPrefix("ho") || s.hasPrefix("8") || s == "11" || s.hasPrefix("11 ") { end.1 = " u " }
         }
+        // The Hebrew `and` has a dash before what isn't Hebrew.
+        if language == "he", end.1 == " ו", key.hasPrefix("la"), last.unicodeScalars.first.map({ !(0x591...0x5F4).contains($0.value) && !(0xFB1D...0xFB4F).contains($0.value) }) ?? false { end.1 = " ו-" }
         if all.count == 2 { return end.0 + all[0] + end.1 + last + end.2 }
         let start = parts(p[1]), middle = parts(p[2])
         var out = start.0 + all[0] + start.1
@@ -399,6 +403,14 @@ extension LocaleData {
         out += end.0; out += all[all.count - 2]; out += end.1; out += last; out += end.2
         for _ in 1..<all.count - 2 { out += middle.2 }
         return String(out + start.2)
+    }
+    private var writesFromRight: Bool { Locale.Language(identifier: [language, script].compactMap { $0 }.joined(separator: "-")).characterDirection == .rightToLeft }
+    /// Whether the first letter of a text isn't one of those that are written from the right.
+    static func startsFromLeft(_ s: String) -> Bool {
+        for c in s.unicodeScalars where c.properties.isAlphabetic {
+            return !((0x590...0x8FF).contains(c.value) || (0xFB1D...0xFDFF).contains(c.value) || (0xFE70...0xFEFF).contains(c.value) || (0x10800...0x10FFF).contains(c.value) || (0x1E800...0x1EFFF).contains(c.value))
+        }
+        return true
     }
 }
 public struct ListFormatStyle<Style: FormatStyle, Base: Sequence>: FormatStyle where Style.FormatInput == Base.Element, Style.FormatOutput == String {
@@ -445,11 +457,16 @@ private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: 
         let none: String
         switch l.language ?? "en" {
         case "en", "pt", "it", "ro": none = l.identifier.isEmpty || l.identifier == "root" ? "0" : "Zero"
+        case "hi": none = l.script == "Latn" ? "Zero" : "शून्य"
         case "fr": none = "Zéro"
         case "da": none = "Nul"
         case "el": none = "Μηδέν"
         case "id": none = "Nol"
-        default: none = "0"
+        case "ar": none = "صفر"
+        case "hr": none = "Nula"
+        case "ms": none = "Kosong"
+        case "th": none = "ศูนย์"
+        default: none = l.digits.map { String(decoding: $0[0], as: UTF8.self) } ?? "0"
         }
         return named(none, old ? ks == [0] ? 0 : 1 : one && ks != [1] ? 0 : 1, l.language == "pt" ? 2 : 0, 0)
     }
@@ -470,7 +487,8 @@ private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: 
     d.minus = false
     let s = l.symbols
     var layout = NumberLayout(), out: [UInt8] = []
-    (layout.point, layout.group, layout.first, layout.second, layout.leastGrouped) = (s[0], s[1], 3, 3, Int(s[8]) ?? 1)
+    let groups = LocaleData.groups(l, 9)
+    (layout.point, layout.group, layout.first, layout.second, layout.leastGrouped) = (s[0], s[1], groups.0, groups.1, Int(s[8]) ?? 1)
     layout.digits = l.digits
     if pad { layout.fraction = least }
     if n < 0 { out += s[4].utf8 }
@@ -481,7 +499,7 @@ private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: 
     layout.fraction = 0
     layout.put(NumberDigits(n.magnitude), &all)
     let whole = named((n < 0 ? s[4] : "") + String(decoding: all, as: UTF8.self), 0, Double(n), 0)
-    return l.language == "ja" || l.language == "zh" ? text + "（" + whole + "）" : text + " (" + whole + ")"
+    return ["ja", "ko", "yue", "zh"].contains(l.language ?? "") ? text + "（" + whole + "）" : text + " (" + whole + ")"
 }
 public struct ByteCountFormatStyle: FormatStyle, Sendable {
     public enum Style: Int, Codable, Sendable { case file, memory, decimal, binary }
@@ -649,7 +667,7 @@ extension Duration {
                 let value = Double(n) / (i == end ? Double(parts) : 1), form = l.form(l.list(key + Unit.names[u.at]), value, digits: fraction) ?? "{0}"
                 out.append(form.replacingOccurrences(of: "{0}", with: (minus && out.isEmpty && values.contains { $0 != 0 } ? l.symbols[4] : "") + text))
             }
-            return unitWidth.how == 2 ? out.joined(separator: " ") : l.joined(out, ["luw", "lus", "lus", "lun"][unitWidth.how])
+            return l.joined(out, ["luw", "lus", "lun", "lun"][unitWidth.how])
         }
     }
     public func formatted() -> String { TimeFormatStyle(pattern: .hourMinuteSecond).format(self) }

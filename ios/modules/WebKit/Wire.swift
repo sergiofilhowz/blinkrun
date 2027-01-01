@@ -68,6 +68,7 @@ import Native
         case .taskEnds: Tasks.end(&r)
         case .answer: later.removeValue(forKey: r.word())?(&r)
         case .cookiesMoved: stores[r.word()]?.httpCookieStore.moved()
+        case .saved: WKDownload.hears(&r)
         case .kept: stores[r.word()]?.keeps(&r)
         case let kind?: if let view { view.hears(kind, &r) } else if kind == .dialog || kind == .popup { answer([]) }
         case nil: fatalError("what a web page says isn't understood: \(kind)")
@@ -93,11 +94,13 @@ import Native
     }
 }
 
-enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, touches = 40, types, presses, focuses, pans, chooses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
+enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses, saved }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, snaps = 50, finds, reads, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
 
 struct Note {
     private(set) var bytes: [UInt8]
+    /// `pageZoom` of the view that it is from: what is so many points long there is as much shorter for the page.
+    var zoom: CGFloat = 1
     init(_ kind: Asks, _ view: UInt32) { bytes = [kind.rawValue]; word(view) }
     init() { bytes = [] }
     mutating func byte(_ x: UInt8) { bytes.append(x) }
@@ -105,8 +108,10 @@ struct Note {
     mutating func word16(_ x: UInt16) { bytes.append(UInt8(truncatingIfNeeded: x)); bytes.append(UInt8(x >> 8)) }
     mutating func word(_ x: UInt32) { withUnsafeBytes(of: x.littleEndian) { bytes.append(contentsOf: $0) } }
     mutating func real(_ x: Double) { withUnsafeBytes(of: x.bitPattern.littleEndian) { bytes.append(contentsOf: $0) } }
+    mutating func long(_ x: CGFloat) { real(x / zoom) }
     mutating func data(_ x: [UInt8]) { word(UInt32(x.count)); bytes.append(contentsOf: x) }
     mutating func adds(_ n: Note) { bytes.append(contentsOf: n.bytes) }
+    mutating func adds(bytes b: [UInt8]) { bytes.append(contentsOf: b) }
     mutating func text(_ x: String) { data(Array(x.utf8)) }
     mutating func fields(_ all: [(String, String)]) { word(UInt32(all.count)); for (k, v) in all { text(k); text(v) } }
 
@@ -133,15 +138,30 @@ struct Note {
 struct Reader {
     private let bytes: [UInt8]
     private var at = 0
+    /// As a note's
+    var zoom: CGFloat = 1
     init(_ bytes: [UInt8]) { self.bytes = bytes }
     var isOver: Bool { at >= bytes.count }
+    mutating func rest() -> [UInt8] { defer { at = bytes.count }; return Array(bytes[at...]) }
     mutating func byte() -> UInt8 { at += 1; return bytes[at - 1] }
     mutating func flag() -> Bool { byte() != 0 }
     mutating func word() -> UInt32 { at += 4; return UInt32(bytes[at - 4]) | UInt32(bytes[at - 3]) << 8 | UInt32(bytes[at - 2]) << 16 | UInt32(bytes[at - 1]) << 24 }
     mutating func real() -> Double { let low = word(); return Double(bitPattern: UInt64(low) | UInt64(word()) << 32) }
+    mutating func long() -> CGFloat { real() * zoom }
+    mutating func point() -> CGPoint { CGPoint(x: long(), y: long()) }
+    mutating func rect() -> CGRect { CGRect(origin: point(), size: CGSize(width: long(), height: long())) }
     mutating func data() -> [UInt8] { let n = Int(word()); at += n; return Array(bytes[at - n ..< at]) }
     mutating func text() -> String { String(decoding: data(), as: UTF8.self) }
     mutating func fields() -> [(String, String)] { (0 ..< word()).map { _ in let k = text(); return (k, text()) } }
+
+    /// The head of an answer, and its fields
+    mutating func answer() -> (URLResponse, [String: String]) {
+        let url = URL(string: text()) ?? URL(string: "about:blank")!, status = Int(word()), isHTTP = flag(), promised = Int(real()), all = Dictionary(fields()) { $0 + ", " + $1 }
+        let kind = all.first { $0.key.lowercased() == "content-type" }?.value.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
+        let long = all.first { $0.key.lowercased() == "content-length" }.flatMap { Int($0.value) } ?? promised
+        let plain = URLResponse(url: url, mimeType: kind.first, expectedContentLength: long, textEncodingName: kind.dropFirst().first { $0.lowercased().hasPrefix("charset=") }.map { String($0.dropFirst(8)) })
+        return (isHTTP ? HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: all) ?? plain : plain, all)
+    }
 
     /// A value of a page, as Apple gives it: `undefined` is nothing, `null` an object of its own.
     mutating func value() -> Any? { var seen: [NSObject] = []; return value(&seen) }

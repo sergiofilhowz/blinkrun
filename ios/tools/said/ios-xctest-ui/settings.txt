@@ -1,0 +1,4 @@
+# XCUITest itself: an app's life, queries and their errors, retries, interruptions, system alerts, audits, metrics, activities
+project: Probe.xcodeproj
+scheme: App
+only: AppUITests

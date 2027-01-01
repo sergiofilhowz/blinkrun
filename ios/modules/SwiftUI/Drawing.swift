@@ -49,7 +49,18 @@ struct Dye {
     var color: CGColor? { if case .color(let c) = own { c.copy(alpha: c.alpha * opacity) } else { nil } }
 }
 /// A style some levels below another one: secondary, tertiary.
-struct Deeper: ShapeStyle { let level: Int, of: [any ShapeStyle] }
+struct Deeper: ShapeStyle {
+    let level: Int, of: [any ShapeStyle]
+    /// `.red.secondary`. A level is said once: `.red.secondary.tertiary` is `.red.tertiary`.
+    static func said(_ level: Int, of one: any ShapeStyle) -> Self {
+        switch one {
+        case let a as AnyShapeStyle: said(level, of: a.own)
+        case let d as Deeper: Self(level: level, of: d.of)
+        case is HierarchicalShapeStyle: Self(level: level, of: [HierarchicalShapeStyle.primary])
+        default: Self(level: level, of: [one])
+        }
+    }
+}
 protocol Changed { var base: any ShapeStyle { get }; var change: (name: String, values: [any Sendable]) { get } }
 extension ChangedStyle: Changed { var base: any ShapeStyle { own }; var change: (name: String, values: [any Sendable]) { (name, values) } }
 
@@ -60,25 +71,31 @@ extension EnvironmentValues {
     /// How things are where this holds, for what UIKit is asked.
     var traits: UITraitCollection { UITraitCollection.current.modifyingTraits { $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light; $0.displayScale = displayScale; $0[UITraitAccessibilityContrast.self] = colorSchemeContrast == .increased ? .high : .normal } }
 
+    private func changed(_ c: any Changed, _ base: Dye) -> Dye {
+        var d = base
+        switch c.change.name {
+        case "opacity": d.opacity *= CGFloat(c.change.values[0] as! Double)
+        case "blendMode": d.blend = c.change.values[0] as! BlendMode
+        default: d.shadows.append(c.change.values[0] as! ShadowStyle)
+        }
+        return d
+    }
     func dye(_ s: any ShapeStyle) -> Dye {
         func plain(_ c: UIColor) -> Dye { Dye(own: .color(c.resolvedColor(with: traits).cgColor)) }
         switch s {
         case let c as Color: return Dye(own: .color(c.resolve(in: self).cgColor))
         case let c as Color.Resolved: return Dye(own: .color(c.cgColor))
         case let a as AnyShapeStyle: return dye(a.own)
-        case let c as any Changed:
-            var d = dye(c.base)
-            switch c.change.name {
-            case "opacity": d.opacity *= CGFloat(c.change.values[0] as! Double)
-            case "blendMode": d.blend = c.change.values[0] as! BlendMode
-            default: d.shadows.append(c.change.values[0] as! ShadowStyle)
-            }
-            return d
+        case let c as any Changed: return changed(c, dye(c.base))
         // `.secondary` by itself is a paler first, whatever was said for the second level: that is for symbols and for `.foreground.secondary`.
         case is ForegroundStyle: return dye(Deeper(level: 0, of: foregrounds))
         case let h as HierarchicalShapeStyle: return dye(Deeper(level: h.level, of: Array(foregrounds.prefix(1))))
         case let d as Deeper:
-            guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
+            guard let first = d.of.first else {
+                var label = plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel][min(3, d.level)])
+                if d.level > 3 { label.opacity = 0.5 }
+                return label
+            }
             if d.level < d.of.count { return dye(d.of[d.level]) }
             switch first {
             // `.foreground.secondary`: of several that were said it is the second, and the last one for all levels below.
@@ -86,8 +103,10 @@ extension EnvironmentValues {
             case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: Array(foregrounds.prefix(1))))
             case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
             case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
+            case let c as any Changed: return changed(c, dye(Deeper.said(d.level, of: c.base)))
+            case is PlaceholderTextShapeStyle: return dye(Deeper(level: max(1, d.level), of: []))
             // The system's own, each with its name
-            case is BackgroundStyle where told["backgroundStyle"] == nil, is WindowBackgroundShapeStyle: return plain([UIColor.systemBackground, .secondarySystemBackground, .tertiarySystemBackground][min(2, d.level)])
+            case is BackgroundStyle where told["backgroundStyle"] == nil: return plain([UIColor.systemBackground, .secondarySystemBackground, .tertiarySystemBackground, UIColor { $0.userInterfaceStyle == .dark ? .systemGray4 : .systemGray6 }, UIColor { $0.userInterfaceStyle == .dark ? .systemGray4 : .white }][min(4, d.level)])
             case is FillShapeStyle: return plain([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill][min(3, d.level)])
             default: break
             }
@@ -97,10 +116,11 @@ extension EnvironmentValues {
         case is BackgroundStyle: return (told["backgroundStyle"]?.first as? any ShapeStyle).map { dye($0) } ?? plain(.systemBackground)
         case is FillShapeStyle: return plain(.systemFill)
         case is TintShapeStyle, is SelectionShapeStyle: return dye(tint_)
-        case is PlaceholderTextShapeStyle: return plain(.placeholderText)
+        case is PlaceholderTextShapeStyle: return plain(.secondaryLabel)
         case is LinkShapeStyle: return plain(.link)
         case is WindowBackgroundShapeStyle: return plain(.systemBackground)
-        case is SeparatorShapeStyle: return plain(.separator)
+        // Stronger than UIKit's
+        case is SeparatorShapeStyle: return plain(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 84 / 255, green: 84 / 255, blue: 88 / 255, alpha: 0.6) : UIColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255, alpha: 0.29) })
         case let m as Material: return Dye(own: .material(Looks.material(m.level, dark: colorScheme == .dark)))
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(any: g, startPoint: .top, endPoint: .bottom))

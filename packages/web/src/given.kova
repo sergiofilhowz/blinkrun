@@ -84,8 +84,10 @@ fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, he
         chromium::Destination.Document,
         chromium::Mode.Navigate,
     )
+    var saves: ?String = null
     if request != null {
         ask = request.ask.clone()
+        saves = request.saves.clone()
     } else {
         ask.referrer = null
     }
@@ -99,6 +101,7 @@ fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, he
                 resource_type: "document",
                 navigation: true,
                 cause: cause,
+                saves: own saves,
                 ..
             },
         },
@@ -143,6 +146,7 @@ fn (p: mut Page)->ask_for_window(
                 navigation: true,
                 cause: how.cause,
                 new_window: true,
+                saves: how.saves.clone(),
                 ..
             },
         },
@@ -169,21 +173,40 @@ fn (p: mut Page)->take_wish(id: u32) ?WishedWindow {
     return p.navigation.wished->remove_at(at)
 }
 
+// A request for a file that the app wants, and no page.
+pub fn (t: Tab).ask_for_file(id: u32, address: url::Url) FetchRequest {
+    var ask: chromium::Ask = t.page.ask_for(
+        address,
+        chromium::Destination.Document,
+        chromium::Mode.Navigate,
+    )
+    ask.referrer = null
+    return FetchRequest{
+        id: id,
+        frame: MAIN_FRAME,
+        ask: own ask,
+        resource_type: "document",
+        navigation: true,
+        ..
+    }
+}
+
 // What the app's own scripts do is as if the user had done it.
 pub fn (t: mut Tab)->act_for_user() {
     t.page->mark_used(t.page.clock.time())
 }
 
 // The app lets a navigation of a frame go on: a document that was there all the time is shown, for
-// others the request may go out. False when the page itself doesn't want to be left.
-pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
+// others the request may go out. False when the page itself doesn't want to be left. Without
+// `scripts` the document that comes runs none of its own.
+pub fn (t: mut Tab)->go_on(frame: u32, id: u32, scripts: bool) bool {
     if !t->enter(frame) {
         return false
     }
     let goes: bool
     let tab: ?mut Tab = mut t->frame_tab_mut(frame)
     if tab != null {
-        goes = tab->goes_on(id)
+        goes = tab->goes_on(id, scripts)
     } else {
         goes = false
     }
@@ -191,7 +214,7 @@ pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
     return goes
 }
 
-fn (t: mut Tab)->goes_on(id: u32) bool {
+fn (t: mut Tab)->goes_on(id: u32, scripts: bool) bool {
     let wish: ?WishedWindow = t.page->take_wish(id)
     if wish != null {
         t.page->open_tab(wish.address, wish.target, wish.features, wish.how.clone(), wish.is_known)
@@ -207,6 +230,9 @@ fn (t: mut Tab)->goes_on(id: u32) bool {
     // `beforeunload` may have gone elsewhere.
     if !t.page.is_going(id) {
         return false
+    }
+    if t.page.navigation.pending != null {
+        t.page.navigation.pending.is_silenced = !scripts
     }
     let local: ?LocalNavigation = t.page.navigation.unasked
     if local == null {

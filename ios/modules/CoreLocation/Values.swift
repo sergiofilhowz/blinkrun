@@ -144,6 +144,10 @@ open class CLBeaconRegion: CLRegion, @unchecked Sendable {
     public convenience init(uuid: UUID, identifier: String) { self.init(beaconIdentityConstraint: CLBeaconIdentityConstraint(uuid: uuid), identifier: identifier) }
     public convenience init(uuid: UUID, major: CLBeaconMajorValue, identifier: String) { self.init(beaconIdentityConstraint: CLBeaconIdentityConstraint(uuid: uuid, major: major), identifier: identifier) }
     public convenience init(uuid: UUID, major: CLBeaconMajorValue, minor: CLBeaconMinorValue, identifier: String) { self.init(beaconIdentityConstraint: CLBeaconIdentityConstraint(uuid: uuid, major: major, minor: minor), identifier: identifier) }
+    public var proximityUUID: UUID { uuid }
+    public convenience init(proximityUUID u: UUID, identifier: String) { self.init(uuid: u, identifier: identifier) }
+    public convenience init(proximityUUID u: UUID, major: CLBeaconMajorValue, identifier: String) { self.init(uuid: u, major: major, identifier: identifier) }
+    public convenience init(proximityUUID u: UUID, major: CLBeaconMajorValue, minor: CLBeaconMinorValue, identifier: String) { self.init(uuid: u, major: major, minor: minor, identifier: identifier) }
 }
 public final class CLBeacon: NSObject, @unchecked Sendable { public let uuid = UUID(), major: NSNumber = 0, minor: NSNumber = 0, proximity = CLProximity.unknown, accuracy: CLLocationAccuracy = -1, rssi = 0, timestamp = Date(); private override init() {} }
 

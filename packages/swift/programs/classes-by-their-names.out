@@ -1,0 +1,22 @@
+4main5PlainV Optional(main.Plain)
+4main5PlainV5InnerV Optional(main.Plain.Inner)
+4main5PlainV5InnerV4DeepO Optional(main.Plain.Inner.Deep)
+4main5PlainV1CC Optional(main.Plain.C)
+4main4KindO Optional(main.Kind)
+4main3BoxC Optional(main.Box)
+4main4KindV nil
+4main4NoneV nil
+4main nil
+ nil
+oops nil
+main.Top _TtCC4main3Box2In _TtCVC4main3Box1S1T true
+main.Top Optional(main.Top)
+main.Box.In nil
+_TtC4main3Top Optional(main.Top)
+_TtCC4main3Box2In Optional(main.Box.In)
+_TtCVC4main3Box1S1T Optional(main.Box.S.T)
+_TtC4main3Topx nil
+main.Act Optional(main.Act)
+Top nil
+true false false true true false true true
+exit 0
