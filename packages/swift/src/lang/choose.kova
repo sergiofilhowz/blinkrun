@@ -5232,7 +5232,11 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
             let from: u32 = w.types.param(p, i)
             let to: u32 = w.types.param(open_type, i)
             let inner: u32 = w->head(w.unwrapped(to))
-            if w.types.kind(from) == Kd.Param && w.types.kind(inner) == Kd.Var {
+            let many: u32 = w.types.param_flags(q, i) & ARG_VARIADIC
+            if (w.types.param_flags(p, i) & ARG_VARIADIC) != many {
+                // `f(_ x: T)` goes before `f(_ x: T...)`, whatever `T` is.
+                fits = many != 0
+            } else if w.types.kind(from) == Kd.Param && w.types.kind(inner) == Kd.Var {
                 // Of `f(_ x: T)` and `f(_ x: T?)` the second is the more particular.
                 fits = false
             } else {
