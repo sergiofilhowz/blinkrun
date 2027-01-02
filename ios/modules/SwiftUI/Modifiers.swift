@@ -314,7 +314,7 @@ extension View {
     public nonisolated func navigationBarTitleDisplayMode(_ m: NavigationBarItem.TitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m) }
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }
-    public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", { (v: AnyHashable) -> (any View)? in (v.base as? D).map { destination($0) } }) }
+    public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Knows { v in (v.base as? D).map { destination($0) } }) }
     public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> C) -> some View { let there = destination(); return kept("navigationDestination", Leads({ isPresented.wrappedValue ? there : nil }, off: { isPresented.wrappedValue = false })) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Leads({ item.wrappedValue.map { destination($0) } }, off: { item.wrappedValue = nil })) }
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
