@@ -178,9 +178,6 @@ open class RunLoop: NSObject, @unchecked Sendable {
 }
 struct Weak<T: AnyObject> { weak var object: T?; init(_ o: T) { object = o } }
 
-open class Port: NSObject, @unchecked Sendable { public override init() {}; open var isValid: Bool { true }; open func invalidate() {} }
-open class NSMachPort: Port, @unchecked Sendable {}
-
 open class Timer: NSObject, @unchecked Sendable {
     private var told: ((Timer) -> Void)?
     /// By the runtime's clock

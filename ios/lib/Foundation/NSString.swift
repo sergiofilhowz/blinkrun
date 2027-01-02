@@ -76,7 +76,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public struct EnumerationOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let byLines: Self = [], byParagraphs = Self(rawValue: 1), byComposedCharacterSequences = Self(rawValue: 2), byWords = Self(rawValue: 3), bySentences = Self(rawValue: 4), byCaretPositions = Self(rawValue: 5)
+        public static let byLines: Self = [], byParagraphs = Self(rawValue: 1), byComposedCharacterSequences = Self(rawValue: 2), byWords = Self(rawValue: 3), bySentences = Self(rawValue: 4), byCaretPositions = Self(rawValue: 5), byDeletionClusters = Self(rawValue: 6)
         public static let reverse = Self(rawValue: 256), substringNotRequired = Self(rawValue: 512), localized = Self(rawValue: 1024)
     }
     @_foreign("NSStringEncodingConversionOptions") public struct EncodingConversionOptions: OptionSet, Sendable {
@@ -174,6 +174,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         withoutActuallyEscaping(f) { f in held.enumerateLines { line, stop in var s = ObjCBool(stop); f(line, &s); stop = s.boolValue } }
     }
     open func enumerateSubstrings(in r: NSRange, options: EnumerationOptions = [], using f: @escaping (String?, NSRange, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        if options.rawValue & 255 == 6 { unready("what one stroke of the delete key takes: enumerateSubstrings(options: .byDeletionClusters)") }
         withoutActuallyEscaping(f) { f in held.enumerateSubstrings(in: range(r), options: options) { s, a, b, stop in var stopped = ObjCBool(stop); f(s, self.said(a), self.said(b), &stopped); stop = stopped.boolValue } }
     }
 

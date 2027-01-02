@@ -109,17 +109,18 @@ final class Moving {
     var touched = false
     /// Nothing under it is to move either, whatever it says.
     let isStill: Bool
-    /// What it says of scrolling
-    let keepsPace: Bool, staysPut: Bool
-    /// Where what is scrolled to is to stand, whatever whoever names it says
-    let anchor: UnitPoint?
-    init(_ a: Animation?, still: Bool = false, keepsPace: Bool = false, staysPut: Bool = false, anchor: UnitPoint? = nil) { (animation, isStill, self.keepsPace, self.staysPut, self.anchor) = (a, still, keepsPace, staysPut, anchor) }
+    let scrolls: ScrollSaid
+    init(_ a: Animation?, still: Bool = false, scrolls: ScrollSaid = ScrollSaid()) { (animation, isStill, self.scrolls) = (a, still, scrolls) }
     /// Whether changes of both can go together.
-    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) && (a?.keepsPace ?? false) == (b?.keepsPace ?? false) && (a?.staysPut ?? false) == (b?.staysPut ?? false) && a?.anchor == b?.anchor }
+    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) && (a?.scrolls ?? ScrollSaid()) == (b?.scrolls ?? ScrollSaid()) }
 }
+/// What a transaction says of scrolling: where what is scrolled to is to stand, whatever whoever names it says; whether who scrolls on goes on from
+/// there; and whether an end that is held on to is left as the whole gets longer.
+struct ScrollSaid: Equatable { var anchor: UnitPoint?, keepsPace = false, staysPut = false }
 public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R {
     guard Thread.isMainThread else { let r = try body(); for (_, end) in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
-    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, keepsPace: t.scrollPositionUpdatePreservesVelocity, staysPut: t.scrollContentOffsetAdjustmentBehavior == .disabled, anchor: t.scrollTargetAnchor)
+    let said = ScrollSaid(anchor: t.scrollTargetAnchor, keepsPace: t.scrollPositionUpdatePreservesVelocity, staysPut: t.scrollContentOffsetAdjustmentBehavior == .disabled)
+    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, scrolls: said)
     Moving.now = m
     defer { Moving.now = was }
     let r = try body()

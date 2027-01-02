@@ -40,12 +40,12 @@ extension UIBarButtonItem {
     }
     /// What few of them say
     final class More {
-        var badge: Badge?, possible: Set<String>?, selected = false, turns = false, order = UIContextMenuConfiguration.ElementOrder.automatic, name: String?, bare = false, shares = true, moves = true
+        var badge: Badge?, possible: Set<String>?, selected = false, turns = false, order = UIContextMenuConfiguration.ElementOrder.automatic, name: String?, bare = false, shares = true, moves = true, priority = UIBarButtonItemVisibilityPriority.standard, axis = AxisBehavior.automatic
         var grounds: [[Int]: UIImage] = [:], shifts: [Int: UIOffset] = [:], lifts: [Int: CGFloat] = [:], backGrounds: [[Int]: UIImage] = [:], backShifts: [Int: UIOffset] = [:], backLifts: [Int: CGFloat] = [:]
         weak var group: UIBarButtonItemGroup?
     }
     private var own: More { if more == nil { more = More() }; return more! }
-    private func says<T: Equatable>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { if own[keyPath: k] != v { own[keyPath: k] = v; changed() } }
+    func says<T: Equatable>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { if own[keyPath: k] != v { own[keyPath: k] = v; changed() } }
     public var badge: Badge? { get { more?.badge } set { says(\.badge, newValue) } }
     /// Any of these fit in it, so that it doesn't change its width as its words change.
     public var possibleTitles: Set<String>? { get { more?.possible } set { says(\.possible, newValue) } }
@@ -164,10 +164,10 @@ extension UINavigationItem {
         var name: String?, leading: [UIBarButtonItemGroup]?, center: [UIBarButtonItemGroup] = [], trailing: [UIBarButtonItemGroup]?, pinned: UIBarButtonItemGroup?, over: UIDeferredMenuElement?
         var titles: (([UIMenuElement]) -> UIMenu?)?, document: UIDocumentProperties?, goesBack: UIAction?
         weak var renames: (any UINavigationItemRenameDelegate)?
-        var subtitle: String?, largeSubtitle: String?, largeTitle: String?, rich: AttributedString?, richUnder: AttributedString?, richLargeUnder: AttributedString?, under: UIView?, largeUnder: UIView?
+        var subtitle: String?, largeSubtitle: String?, largeTitle: String?, rich: AttributedString?, richUnder: AttributedString?, richLargeUnder: AttributedString?, under: UIView?, largeUnder: UIView?, shrinks: UIBarMinimization?, squeezes: UIVerticalBarCompressionBehavior?
     }
     private var own: More { if more == nil { more = More() }; return more! }
-    private func says<T>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { own[keyPath: k] = v; changed() }
+    func says<T>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { own[keyPath: k] = v; changed() }
     public var style: ItemStyle { get { more?.style ?? .navigator } set { says(\.style, newValue) } }
     public var backButtonDisplayMode: BackButtonDisplayMode { get { more?.back ?? .default } set { says(\.back, newValue) } }
     public func setHidesBackButton(_ h: Bool, animated: Bool) { hidesBackButton = h }

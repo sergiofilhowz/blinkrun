@@ -73,8 +73,7 @@
     @discardableResult func renew() -> Bool {
         guard !late.isEmpty else { return false }
         changes += 1
-        (motion, isStill, overrides, calm, aim) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [], late[0].how?.anchor)
-        (keepsPace, staysPut) = (late[0].how?.keepsPace == true, late[0].how?.staysPut == true)
+        (motion, isStill, overrides, calm, scrolls) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [], late[0].how?.scrolls ?? ScrollSaid())
         turn += 1
         var turns = 0, all: [Node] = []
         while !late[0].nodes.isEmpty, turns < 10_000 {
@@ -93,14 +92,12 @@
     private(set) var turn = 0
     /// How what has changed since the last frame changes.
     private(set) var motion: Animation?
-    /// Where what is scrolled to now is to stand, if what changed says it.
-    private(set) var aim: UnitPoint?
     /// The keyboard comes or goes, and what it moves goes with it.
     var sways = false { didSet { if sways, busy { sway() } } }
     private func sway() { if sways, motion == nil { motion = .keys }; sways = false }
     private(set) var isStill = false
     /// What was said of scrolling with it
-    private(set) var keepsPace = false, staysPut = false
+    private(set) var scrolls = ScrollSaid()
     /// What `animation` and `transaction` say for those under them, in this turn.
     private var overrides: [ObjectIdentifier: Animation?] = [:]
     /// Those under whom nothing is to move in this turn, and who said it
@@ -251,7 +248,7 @@
     private func go() {
         guard !busy else { return }
         busy = true
-        defer { busy = false; (motion, overrides, calm, isStill, aim) = (nil, [:], [], false, nil); (keepsPace, staysPut) = (false, false) }
+        defer { busy = false; (motion, overrides, calm, isStill, scrolls) = (nil, [:], [], false, ScrollSaid()) }
         turn += 1
         sway()
         // A menu that is open says what has changed too.
@@ -398,6 +395,7 @@
         canvas.settle()
     }
     func size(_ p: ProposedViewSize) -> CGSize { while renew() {}; return root.box.size(p) }
+    var rims: ViewSpacing { while renew() {}; return root.box.rims }
     /// What the bar at the top wants the hour and the battery to be written in, once something is under it.
     var hour: UIStatusBarStyle?
     func paint(into list: DisplayList, scale: CGFloat) {
