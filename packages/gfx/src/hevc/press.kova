@@ -1,0 +1,1183 @@
+import std::math
+import std::mem
+import std::simd
+
+// A picture by itself as H.265. Each square of 32 px is tried whole and in ever smaller blocks,
+// each block with the way of foretelling that misses least, and what takes the least room for how
+// far it is from the picture is written.
+
+const NEVER: f64 = 1e30
+// For blocks of 8, 16 and 32 px: so many bits, or what they are worth, for which none is tried in
+// parts.
+const ENOUGH: [3]f64 = [150.0, 250.0, 350.0]
+const COARSENESS: [6]u32 = [26214, 23302, 20560, 18396, 16384, 14564]
+
+struct Press {
+    // The picture as it will be read.
+    h: Hevc,
+    // And as it was given, as large.
+    given: List<Layer>,
+    pen: Pen,
+    // What is added to foretold blocks, each where its block is.
+    levels: List<List<i16>>,
+    // By units of 4x4 px: how large the block is, 2 for one that is foretold in four parts, and
+    // which of the five ways of its colours it has.
+    sizes: List<u8>,
+    tints: List<u8>,
+    step: i32,
+    // What 1/256 bit is worth, where px are compared one by one and where waves are.
+    price: f64,
+    price_of_waves: f64,
+    // By planes: a block that misses less than this, px by px squared, has no wave to add.
+    least_waves: [3]f64,
+    // What a block misses, px by px, and then as waves.
+    missed: List<f32>,
+    turned: List<f32>,
+    slopes: List<f32>,
+    // The px around the block that is tried, of each plane, and the same softened.
+    around: [3][160]u16,
+    soft: [160]u16,
+    // A block as it was given, in rows of 32 px, and the same on its side.
+    wanted: List<u16>,
+    aside: List<u16>,
+    // For blocks of 8, 16 and 32 px: one that may yet be taken back.
+    kept: List<Kept>,
+}
+
+struct Kept {
+    px: List<u16>,
+    levels: List<i16>,
+    units: List<u8>,
+}
+
+// What was packed: what holds for it, as HEIC has it apart, and the picture.
+pub struct Packed {
+    pub config: List<u8>,
+    pub picture: List<u8>,
+}
+
+// Packs one sheet of light, or light and two colours half as wide and high. `step` goes from 0, as
+// good as it gets, to 51. What sheets lack of the size goes on as their last px.
+pub fn press_sheets(sheets: []Sheet, wide: u32, high: u32, bits: u32, step: i32) Packed {
+    var colors: u32 = 0
+    if sheets.len() > 1 {
+        colors = 1
+    }
+    let width: u32 = (wide + 1) / 2 * 2
+    let height: u32 = (high + 1) / 2 * 2
+    let heads: [3]List<u8> = [
+        film_head(colors, bits, width, height),
+        shape_head(colors, bits, width, height),
+        look_head(step),
+    ]
+    var number: u32 = 0
+    var shape: Bits = Bits.new(heads[1][2..<heads[1].len()])
+    var looks: Bits = Bits.new(heads[2][2..<heads[2].len()])
+    let film: ?Film = shape->read_film(mut number)
+    let look: ?Look = looks->read_look(mut number)
+    if film == null || look == null {
+        panic("a head of its own that can't be read")
+    }
+    var p: Press = Press.new(film, look, sheets, step)
+    let picture: List<u8> = p->press()
+    var out = List<u8>.new()
+    out->push(1)
+    out->append(heads[1][3..<15])
+    out->append([_]u8([0xf0, 0, 0xfc, 0xfc | u8(colors), 0xf8 | u8(bits - 8), 0xf8 | u8(bits - 8)]))
+    out->append([_]u8([0, 0, 0x0f, 3]))
+    for i in 0..<3 {
+        let long: usize = heads[i].len()
+        out->append([_]u8([0xa0 + u8(i), 0, 1, u8(long >> 8), u8(long & 255)]))
+        out->append(heads[i][0..<long])
+    }
+    return Packed{ config: own out, picture: own picture }
+}
+
+fn Press.new(film: Film, look: Look, sheets: []Sheet, step: i32) Press {
+    var given: List<Layer> = film.blank()
+    for plane in 0..<given.len() {
+        let wide: usize = sheets[plane].width
+        let high: usize = sheets[plane].height
+        // What is added at the right and at the lower side is as the last px.
+        for y in 0..<given[plane].height {
+            let to: usize = y * given[plane].stride
+            let from: usize = math::min(y, high - 1) * wide
+            for x in 0..<given[plane].width {
+                given[plane].data[to + x] = sheets[plane].data[from + math::min(x, wide - 1)]
+            }
+        }
+    }
+    var levels = List<List<i16>>.new()
+    for l in given {
+        levels->push(List<i16>.filled(l.stride * l.height, 0))
+    }
+    var h: Hevc = Hevc.new(film, look, 0, List<Drawn>.new())
+    h.tag = 1
+    h.step = step
+    let low: i32 = i32(film.bits[0] - 8) * 6
+    let color: i32 = h.color_step(step) + low
+    h.plane_steps = [step + low, color, color]
+    let units: usize = h.there.len()
+    var slopes = List<f32>.new()
+    for w in h.waves {
+        slopes->push(f32(w))
+    }
+    var kept = List<Kept>.new()
+    for size in 3..<6 {
+        let px: usize = (1 << (2 * size)) * 3 / 2
+        kept->push(
+            Kept{
+                px: List<u16>.filled(px, 0),
+                levels: List<i16>.filled(px, 0),
+                units: List<u8>.filled(3 << (2 * size - 4), 0),
+            },
+        )
+    }
+    let price: f64 = 0.57 * math::pow(2.0, f64(step - 12) / 3.0) * f64(1 << i32(low / 3))
+    return Press{
+        h: own h,
+        given: own given,
+        pen: Pen.new(),
+        levels: own levels,
+        sizes: List<u8>.filled(units, 3),
+        tints: List<u8>.filled(units, 4),
+        step: step,
+        price: price / 256.0,
+        price_of_waves: math::sqrt(price) / 256.0,
+        least_waves: [least_wave(step + low), least_wave(color), least_wave(color)],
+        missed: List<f32>.filled(1032, 0.0),
+        turned: List<f32>.filled(1032, 0.0),
+        slopes: own slopes,
+        around: [3][160]u16.filled([160]u16.filled(0)),
+        soft: [160]u16.filled(0),
+        wanted: List<u16>.filled(1040, 0),
+        aside: List<u16>.filled(1040, 0),
+        kept: own kept,
+    }
+}
+
+fn least_wave(step: i32) f64 {
+    let coarse: f64 = 0.66 * math::pow(2.0, f64(step - 4) / 6.0)
+    return coarse * coarse
+}
+
+fn (p: mut Press)->press() List<u8> {
+    // One that may be read by itself, all of it in one slice.
+    p.pen->put(0x2801, 16)
+    p.pen->put(2, 2)
+    p.pen->put_any(0)
+    p.pen->put_any(2)
+    p.pen->put_signed(0)
+    p.pen->close()
+    p.h.guesses->forget(p.h.tables, 0, p.step)
+    p.pen.states = p.h.guesses.states
+    p.pen->begin_guessing()
+    let count: usize = p.h.across * p.h.down
+    for i in 0..<count {
+        let x: usize = i % p.h.across * 32
+        let y: usize = i / p.h.across * 32
+        let states: [ALL_STATES]u8 = p.pen.states
+        p.pen.tries = true
+        p.pen.room = 0
+        p->try_tree(x, y, 5, 0)
+        p.pen.tries = false
+        p.pen.states = states
+        p->write_tree(x, y, 5, 0)
+        p.pen->ends(i + 1 == count)
+    }
+    p.pen->end_guessing()
+    p.pen->close()
+    let part: List<u8> = p.pen->take_part()
+    var out = List<u8>.new()
+    let long: usize = part.len()
+    out->append(
+        [_]u8([u8(long >> 24), u8((long >> 16) & 255), u8((long >> 8) & 255), u8(long & 255)]),
+    )
+    out->append(part[0..<long])
+    return out
+}
+
+// Which guess it is whether a block is cut: by how much those beside it are.
+fn (p: Press).split_kind(x: usize, y: usize, depth: u32) usize {
+    var deeper: usize = SPLITS
+    if x > 0 && p.h.is_there(x - 1, y) && u32(p.h.depths[p.h.unit(x - 1, y)]) > depth {
+        deeper += 1
+    }
+    if y > 0 && p.h.is_there(x, y - 1) && u32(p.h.depths[p.h.unit(x, y - 1)]) > depth {
+        deeper += 1
+    }
+    return deeper
+}
+
+fn (p: Press).fits(x: usize, y: usize, size: u32) bool {
+    let side: usize = 1 << usize(size)
+    return x + side <= p.h.film.width && y + side <= p.h.film.height
+}
+
+// Finds how a square is best written and leaves it so; gives what that costs.
+fn (p: mut Press)->try_tree(x: usize, y: usize, size: u32, depth: u32) f64 {
+    let side: usize = 1 << usize(size)
+    let before: [ALL_STATES]u8 = p.pen.states
+    let fits: bool = p.fits(x, y, size)
+    let kind: usize = p.split_kind(x, y, depth)
+    var whole: f64 = NEVER
+    var after: [ALL_STATES]u8 = before
+    if fits {
+        p.pen.room = 0
+        if size > 3 {
+            p.pen->bit(kind, false)
+        }
+        whole = p->try_block(x, y, size, depth, false)
+        // What is this cheap wouldn't get much cheaper in parts.
+        if whole < p.price * 256.0 * ENOUGH[usize(size) - 3] {
+            return whole
+        }
+        after = p.pen.states
+        p->keep(x, y, size)
+        p.pen.states = before
+    }
+    for row in 0..<(math::min(side, p.h.film.height - y) / 4) {
+        let first: usize = p.h.unit(x, y + row * 4)
+        for i in first..<(first + math::min(side, p.h.film.width - x) / 4) {
+            p.h.there[i] = 0
+        }
+    }
+    var parts: f64 = 0.0
+    p.pen.room = 0
+    if size == 3 {
+        parts = p->try_block(x, y, size, depth, true)
+    } else {
+        if fits {
+            p.pen->bit(kind, true)
+        }
+        parts = f64(p.pen.room) * p.price
+        let half: usize = side / 2
+        for i in 0..<4 {
+            let left: usize = x + (i & 1) * half
+            let top: usize = y + (i >> 1) * half
+            if left < p.h.film.width && top < p.h.film.height {
+                parts += p->try_tree(left, top, size - 1, depth + 1)
+            }
+            if parts >= whole {
+                break
+            }
+        }
+    }
+    if parts < whole {
+        return parts
+    }
+    p->take_back(x, y, size, depth)
+    p.pen.states = after
+    return whole
+}
+
+fn (p: Press).has_rest(plane: usize, x: usize, y: usize, size: u32) bool {
+    let side: usize = 1 << usize(size)
+    for row in 0..<side {
+        let from: usize = (y + row) * p.h.layers[plane].stride + x
+        for v in p.levels[plane][from..<(from + side)] {
+            if v != 0 {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+fn (p: mut Press)->keep(x: usize, y: usize, size: u32) {
+    let k: usize = usize(size) - 3
+    var to: usize = 0
+    for plane in 0..<p.levels.len() {
+        let side: usize = (1 << usize(size)) >> p.h.layers[plane].right
+        let stride: usize = p.h.layers[plane].stride
+        let first: usize = (y >> p.h.layers[plane].down) * stride + (x >> p.h.layers[plane].right)
+        for row in 0..<side {
+            for i in 0..<side {
+                p.kept[k].px[to + i] = p.h.layers[plane].data[first + row * stride + i]
+                p.kept[k].levels[to + i] = p.levels[plane][first + row * stride + i]
+            }
+            to += side
+        }
+    }
+    let wide: usize = (1 << usize(size)) / 4
+    for row in 0..<wide {
+        let first: usize = p.h.unit(x, y + row * 4)
+        for i in 0..<wide {
+            p.kept[k].units[(row * wide + i) * 3] = p.h.ways[first + i]
+            p.kept[k].units[(row * wide + i) * 3 + 1] = p.sizes[first + i]
+            p.kept[k].units[(row * wide + i) * 3 + 2] = p.tints[first + i]
+        }
+    }
+}
+
+fn (p: mut Press)->take_back(x: usize, y: usize, size: u32, depth: u32) {
+    let k: usize = usize(size) - 3
+    var from: usize = 0
+    for plane in 0..<p.levels.len() {
+        let side: usize = (1 << usize(size)) >> p.h.layers[plane].right
+        let stride: usize = p.h.layers[plane].stride
+        let first: usize = (y >> p.h.layers[plane].down) * stride + (x >> p.h.layers[plane].right)
+        for row in 0..<side {
+            for i in 0..<side {
+                p.h.layers[plane].data[first + row * stride + i] = p.kept[k].px[from + i]
+                p.levels[plane][first + row * stride + i] = p.kept[k].levels[from + i]
+            }
+            from += side
+        }
+    }
+    let wide: usize = (1 << usize(size)) / 4
+    for row in 0..<wide {
+        let first: usize = p.h.unit(x, y + row * 4)
+        for i in 0..<wide {
+            p.h.ways[first + i] = p.kept[k].units[(row * wide + i) * 3]
+            p.sizes[first + i] = p.kept[k].units[(row * wide + i) * 3 + 1]
+            p.tints[first + i] = p.kept[k].units[(row * wide + i) * 3 + 2]
+            p.h.depths[first + i] = u8(depth)
+        }
+    }
+    p.h->mark(x, y, wide * 4, wide * 4, IS_ALONE)
+}
+
+// Foretells a block and finds what is added to it; gives what it costs with all that was said of it
+// since `room` was 0.
+fn (p: mut Press)->try_block(x: usize, y: usize, size: u32, depth: u32, four: bool) f64 {
+    let side: usize = 1 << usize(size)
+    var count: usize = 1
+    var part: u32 = size
+    var told: u8 = u8(size)
+    if four {
+        count = 4
+        part = size - 1
+        told = 2
+    }
+    if size == 3 {
+        p.pen->bit(PARTS, !four)
+    }
+    for row in 0..<(side / 4) {
+        let first: usize = p.h.unit(x, y + row * 4)
+        for i in first..<(first + side / 4) {
+            p.sizes[i] = told
+            p.h.depths[i] = u8(depth)
+        }
+    }
+    var far: f64 = 0.0
+    let wide: usize = 1 << usize(part)
+    for i in 0..<count {
+        let left: usize = x + (i & 1) * wide
+        let top: usize = y + (i >> 1) * wide
+        let way: u32 = p->find_way(left, top, part)
+        p->write_way(left, top, way, true)
+        p->write_way(left, top, way, false)
+        for row in 0..<(wide / 4) {
+            let first: usize = p.h.unit(left, top + row * 4)
+            for k in first..<(first + wide / 4) {
+                p.h.ways[k] = u8(way)
+            }
+        }
+        far += p->try_rest(0, left, top, part, way, LIGHT_RESTS + usize(one_if(!four)))
+        p.h->mark(left, top, wide, wide, IS_ALONE)
+    }
+    if p.h.film.colors != 0 {
+        let light: u32 = u32(p.h.ways[p.h.unit(x, y)])
+        let tint: u32 = p->find_tint(x / 2, y / 2, size - 1, light)
+        p->write_tint(tint)
+        for row in 0..<(side / 4) {
+            let first: usize = p.h.unit(x, y + row * 4)
+            for i in first..<(first + side / 4) {
+                p.tints[i] = u8(tint)
+            }
+        }
+        for plane in 1..<3 {
+            far += p->try_rest(plane, x / 2, y / 2, size - 1, tint_way(tint, light), COLOR_RESTS)
+        }
+    }
+    return far + f64(p.pen.room) * p.price
+}
+
+// The way of colours by what is said of it: one of four, or that of the light.
+fn tint_way(tint: u32, light: u32) u32 {
+    if tint == 4 {
+        return light
+    }
+    let way: u32 = [_]u32([0, 26, 10, 1])[usize(tint)]
+    if way == light {
+        return 34
+    }
+    return way
+}
+
+fn (p: mut Press)->write_tint(tint: u32) {
+    p.pen->bit(COLOR_WAYS, tint != 4)
+    if tint != 4 {
+        p.pen->evens(tint, 2)
+    }
+}
+
+// Whether a way is one of the likely ones, or else which it is.
+fn (p: mut Press)->write_way(x: usize, y: usize, way: u32, first: bool) {
+    let likely: [3]u32 = p.h.likely_ways(x, y, false, false)
+    var at: u32 = 3
+    var less: u32 = 0
+    for i in 0..<3 {
+        if likely[i] == way {
+            at = u32(i)
+        } else if likely[i] < way {
+            less += 1
+        }
+    }
+    if first {
+        p.pen->bit(USUAL_WAYS, at < 3)
+    } else if at == 3 {
+        p.pen->evens(way - less, 5)
+    } else if at == 0 {
+        p.pen->even(false)
+    } else {
+        p.pen->evens(1 + at, 2)
+    }
+}
+
+// The way that misses least. Of every fourth side, and the likely ones, a few are looked at closer,
+// and then those beside the best.
+fn (p: mut Press)->find_way(x: usize, y: usize, size: u32) u32 {
+    let likely: [3]u32 = p.h.likely_ways(x, y, false, false)
+    p.around[0] = p.h.px_around(0, x, y, size)
+    p.soft = softened(p.around[0], size, p.h.film.strong, p.h.film.bits[0])
+    p->want(0, x, y, size)
+    let some: [13]u32 = [0, 1, 2, 6, 10, 14, 18, 22, 26, 30, 34, likely[0], likely[1]]
+    var costs: [13]f64 = [13]f64.filled(NEVER)
+    for i, way in some {
+        if i < 11 || (way > 1 && way % 4 != 2 && (i == 11 || way != some[11])) {
+            p->guess(size, way)
+            costs[i] = f64(p.distance(size, is_aside(way))) + p.telling(way, likely) * 0.5
+        }
+    }
+    var best: u32 = 0
+    var least: f64 = NEVER
+    for _ in 0..<4 {
+        var k: usize = 0
+        for i in 1..<13 {
+            if costs[i] < costs[k] {
+                k = i
+            }
+        }
+        costs[k] = NEVER
+        p->guess(size, some[k])
+        let cost: f64 = f64(p.miss(size, is_aside(some[k]))) + p.telling(some[k], likely)
+        if cost < least {
+            least = cost
+            best = some[k]
+        }
+    }
+    for by in [_]u32([2, 1]) {
+        if best < 2 {
+            break
+        }
+        for way in [_]u32([math::max(best, by + 2) - by, math::min(best + by, 34)]) {
+            if way == best {
+                continue
+            }
+            p->guess(size, way)
+            let cost: f64 = f64(p.miss(size, is_aside(way))) + p.telling(way, likely)
+            if cost < least {
+                least = cost
+                best = way
+            }
+        }
+    }
+    return best
+}
+
+// What it costs to say a way, where waves are compared.
+fn (p: Press).telling(way: u32, likely: [3]u32) f64 {
+    var bits: f64 = 6.0
+    if way == likely[0] {
+        bits = 2.0
+    } else if way == likely[1] || way == likely[2] {
+        bits = 3.0
+    }
+    return bits * 256.0 * p.price_of_waves
+}
+
+fn (p: mut Press)->guess(size: u32, way: u32) {
+    let depth: u32 = p.h.film.bits[0]
+    if p.h.is_soft(0, size, way) {
+        lay(mut p.h.told, size, p.soft, way, size < 5, depth)
+    } else {
+        lay(mut p.h.told, size, p.around[0], way, size < 5, depth)
+    }
+}
+
+// Takes a block as it was given.
+fn (p: mut Press)->want(plane: usize, x: usize, y: usize, size: u32) {
+    let n: usize = 1 << usize(size)
+    for row in 0..<n {
+        let from: usize = (y + row) * p.given[plane].stride + x
+        for i in 0..<n {
+            let v: u16 = p.given[plane].data[from + i]
+            p.wanted[row * 32 + i] = v
+            p.aside[i * 32 + row] = v
+        }
+    }
+}
+
+fn (p: mut Press)->find_tint(x: usize, y: usize, size: u32, light: u32) u32 {
+    var costs: [5]f64 = [5]f64.filled(3.0 * 256.0 * p.price_of_waves)
+    costs[4] = 256.0 * p.price_of_waves
+    let depth: u32 = p.h.film.bits[1]
+    for plane in 1..<3 {
+        p.around[plane] = p.h.px_around(plane, x, y, size)
+        p->want(plane, x, y, size)
+        for tint in 0..<5 {
+            let way: u32 = tint_way(u32(tint), light)
+            lay(mut p.h.told, size, p.around[plane], way, false, depth)
+            costs[tint] += f64(p.miss(size, is_aside(way)))
+        }
+    }
+    var best: usize = 4
+    for tint in 0..<4 {
+        if costs[tint] < costs[best] {
+            best = tint
+        }
+    }
+    return u32(best)
+}
+
+// How far a foretold block is from the given one, px by px.
+fn (p: Press).distance(size: u32, aside: bool) u64 {
+    if aside {
+        return distance_of(p.aside, p.h.told, size)
+    }
+    return distance_of(p.wanted, p.h.told, size)
+}
+
+fn distance_of(a: []u16, b: []u16, size: u32) u64 {
+    let n: usize = 1 << usize(size)
+    if n == 4 {
+        var sum: u64 = 0
+        for row in 0..<4 {
+            for i in (row * 32)..<(row * 32 + 4) {
+                sum += u64(math::abs(i32(a[i]) - i32(b[i])))
+            }
+        }
+        return sum
+    }
+    var all: u16x8 = u16x8.filled(0)
+    for row in 0..<n {
+        var i: usize = row * 32
+        for i < row * 32 + n {
+            let one: u16x8 = u16x8.load(a[i..<(i + 8)])
+            let other: u16x8 = u16x8.load(b[i..<(i + 8)])
+            all = simd::saturating_add(all, simd::max(one, other) -% simd::min(one, other))
+            i += 8
+        }
+    }
+    return all.sum()
+}
+
+// How much there is to add to a foretold block, as the sum of its waves: simple ones, that only go
+// up and down.
+fn (p: Press).miss(size: u32, aside: bool) u64 {
+    if aside {
+        return waves_between(p.aside, p.h.told, size)
+    }
+    return waves_between(p.wanted, p.h.told, size)
+}
+
+fn waves_between(a: []u16, b: []u16, size: u32) u64 {
+    let n: usize = 1 << usize(size)
+    var sum: u64 = 0
+    if n == 4 {
+        var m: [16]i32 = [16]i32.filled(0)
+        for i in 0..<16 {
+            let at: usize = i / 4 * 32 + i % 4
+            m[i] = i32(a[at]) - i32(b[at])
+        }
+        for i in 0..<4 {
+            let c: i32 = m[i * 4] + m[i * 4 + 3]
+            let d: i32 = m[i * 4 + 1] + m[i * 4 + 2]
+            let e: i32 = m[i * 4] - m[i * 4 + 3]
+            let f: i32 = m[i * 4 + 1] - m[i * 4 + 2]
+            m[i * 4] = c + d
+            m[i * 4 + 1] = c - d
+            m[i * 4 + 2] = e + f
+            m[i * 4 + 3] = e - f
+        }
+        for i in 0..<4 {
+            let c: i32 = m[i] + m[12 + i]
+            let d: i32 = m[4 + i] + m[8 + i]
+            let e: i32 = m[i] - m[12 + i]
+            let f: i32 = m[4 + i] - m[8 + i]
+            sum += u64(math::abs(c + d) + math::abs(c - d) + math::abs(e + f) + math::abs(e - f))
+        }
+        return (sum + 1) / 2
+    }
+    for top in 0..<(n / 8) {
+        for left in 0..<(n / 8) {
+            let first: usize = top * 256 + left * 8
+            sum += waves_of_eight(a[first..<(first + 232)], b[first..<(first + 232)])
+        }
+    }
+    return sum
+}
+
+// Numbers that go below 0 are kept in ones that don't: what is less than nothing is a large one,
+// and comes out right wherever it is added.
+fn waves_of_eight(a: []u16, b: []u16) u64 {
+    var v: [8]u16x8 = [8]u16x8.filled(u16x8.filled(0))
+    for i in 0..<8 {
+        v[i] = u16x8.load(a[(i * 32)..<(i * 32 + 8)]) -% u16x8.load(b[(i * 32)..<(i * 32 + 8)])
+    }
+    up_and_down(mut v)
+    var m: [64]u16 = [64]u16.filled(0)
+    for i in 0..<8 {
+        v[i].store(mut m[(i * 8)..<(i * 8 + 8)])
+    }
+    for i in 0..<8 {
+        v[i] = u16x8.load([
+            m[i],
+            m[8 + i],
+            m[16 + i],
+            m[24 + i],
+            m[32 + i],
+            m[40 + i],
+            m[48 + i],
+            m[56 + i],
+        ])
+    }
+    up_and_down(mut v)
+    let none: u16x8 = u16x8.filled(0)
+    var all: u16x8 = none
+    for i in 0..<8 {
+        all = simd::saturating_add(all, simd::min(v[i], none -% v[i]))
+    }
+    return (all.sum() + 2) / 4
+}
+
+fn up_and_down(v: mut [8]u16x8) {
+    for by in [_]usize([4, 2, 1]) {
+        var i: usize = 0
+        for i < 8 {
+            for k in i..<(i + by) {
+                let a: u16x8 = v[k]
+                v[k] = a +% v[k + by]
+                v[k + by] = a -% v[k + by]
+            }
+            i += 2 * by
+        }
+    }
+}
+
+// How far the picture is from what is there, px by px squared. Each square is added up in two
+// halves, which have room for a whole block; with more than 8 bits the lowest don't count.
+fn (p: Press).far(plane: usize, x: usize, y: usize, size: u32) f64 {
+    let n: usize = 1 << usize(size)
+    let stride: usize = p.h.layers[plane].stride
+    let more: u16 = u16(p.h.film.bits[0]) - 8
+    let less: u16x8 = u16x8.filled(more)
+    let low: u16x8 = u16x8.filled(255)
+    let eight: u16x8 = u16x8.filled(8)
+    var fine: u16x8 = u16x8.filled(0)
+    var coarse: u16x8 = fine
+    for row in 0..<n {
+        let from: usize = (y + row) * stride + x
+        var i: usize = from
+        for i < from + n {
+            let end: usize = math::min(i + 8, from + n)
+            let a: u16x8 = u16x8.load_padded(p.given[plane].data[i..<end], 0)
+            let b: u16x8 = u16x8.load_padded(p.h.layers[plane].data[i..<end], 0)
+            let d: u16x8 = (simd::max(a, b) -% simd::min(a, b)) >> less
+            let square: u16x8 = d *% d
+            fine = fine +% (square & low)
+            coarse = coarse +% (square >> eight)
+            i += 8
+        }
+    }
+    return f64((fine.sum() + coarse.sum() * 256) << u64(2 * more))
+}
+
+// Foretells a block, adds what it misses as far as that is worth its room, and gives how far it is
+// from the picture then. `kind` is the guess whether anything is added.
+fn (p: mut Press)->try_rest(
+    plane: usize,
+    x: usize,
+    y: usize,
+    size: u32,
+    way: u32,
+    kind: usize,
+) f64 {
+    p->foretell(plane, x, y, size, way)
+    let bare: f64 = p.far(plane, x, y, size)
+    let states: [ALL_STATES]u8 = p.pen.states
+    let room: u64 = p.pen.room
+    p.pen->bit(kind, false)
+    let plain: f64 = bare + f64(p.pen.room - room) * p.price
+    let plain_states: [ALL_STATES]u8 = p.pen.states
+    let plain_room: u64 = p.pen.room
+    // No wave is higher than all that is missed together.
+    if bare >= p.least_waves[plane] && p->add(plane, x, y, size) {
+        p.pen.states = states
+        p.pen.room = room
+        p.pen->bit(kind, true)
+        p->write_rest(plane, x, y, size, way)
+        let far: f64 = p.far(plane, x, y, size)
+        if far + f64(p.pen.room - room) * p.price < plain {
+            return far
+        }
+        p->foretell(plane, x, y, size, way)
+        p.pen.states = plain_states
+        p.pen.room = plain_room
+    }
+    let side: usize = 1 << usize(size)
+    for row in 0..<side {
+        let from: usize = (y + row) * p.h.layers[plane].stride + x
+        for i in from..<(from + side) {
+            p.levels[plane][i] = 0
+        }
+    }
+    return bare
+}
+
+fn (p: mut Press)->foretell(plane: usize, x: usize, y: usize, size: u32, way: u32) {
+    if p.h.is_soft(plane, size, way) {
+        p.h->foretell_from(p.soft, plane, x, y, size, way)
+    } else {
+        p.h->foretell_from(p.around[plane], plane, x, y, size, way)
+    }
+}
+
+// Turns what a block misses into waves, and adds as much of them as their coarseness leaves. False
+// when that is nothing.
+fn (p: mut Press)->add(plane: usize, x: usize, y: usize, size: u32) bool {
+    let n: usize = 1 << usize(size)
+    let bits: i32 = i32(p.h.film.bits[0])
+    let small: bool = size == 2 && plane == 0
+    let stride: usize = p.h.layers[plane].stride
+    for row in 0..<n {
+        let from: usize = (y + row) * stride + x
+        for i in 0..<n {
+            p.missed[row * n + i] = f32(
+                i32(p.given[plane].data[from + i]) - i32(p.h.layers[plane].data[from + i])
+            )
+        }
+    }
+    p->slope(size, small)
+    p->slope(size, small)
+    let step: i32 = p.h.plane_steps[plane]
+    // What a wave is to be taken times, to be in steps: numbers of 64 went in twice.
+    let times: f32 = (
+        f32(COARSENESS[usize(step % 6)]) / f32(u32(1) << u32(26 + i32(size) + step / 6 - 8)) / 256.0
+    )
+    let back: i32 = FINENESS[usize(step % 6)] << (step / 6)
+    let shift: i32 = bits + i32(size) - 5
+    let all: f32x8 = f32x8.filled(times)
+    let none: i16x8 = i16x8.filled(0)
+    let zeros: i32x8 = i32x8.filled(0)
+    // Most are rounded down: only what is nearer than a third to the next one goes up.
+    let most_lost: f32 = 0.6666
+    var reach: [2]usize = [0, 0]
+    var any: bool = false
+    for row in 0..<n {
+        let to: usize = (y + row) * stride + x
+        var i: usize = 0
+        for i < n {
+            let at: usize = row * n + i
+            var width: usize = 8
+            if n == 4 {
+                width = 4
+            } else {
+                let high: f32x8 = simd::abs(f32x8.load(p.missed[at..<(at + 8)])) * all
+                if high.max() < most_lost {
+                    none.store(mut p.levels[plane][(to + i)..<(to + i + 8)])
+                    zeros.store(mut p.h.rest[at..<(at + 8)])
+                    i += 8
+                    continue
+                }
+            }
+            for k in 0..<width {
+                let c: f32 = p.missed[at + k] * times
+                var v: i32 = i32(math::min(math::abs(c) + (1.0 - most_lost), 32767.0))
+                if v != 0 {
+                    any = true
+                    reach = [math::max(reach[0], i + k), math::max(reach[1], row)]
+                    if c < 0.0 {
+                        v = -v
+                    }
+                }
+                p.levels[plane][to + i + k] = i16(v)
+                let r: i64 = (i64(v) * 16 * i64(back) + (1 << i64(shift - 1))) >> i64(shift)
+                p.h.rest[at + k] = i32(math::clamp(r, -32768, 32767))
+            }
+            i += width
+        }
+    }
+    if any {
+        p.h->add_rest(plane, x, y, size, false, reach)
+    }
+    return any
+}
+
+// One half of turning px into waves: down the columns, and then the block is turned on its side.
+// Whoever reads it turns them back to the last bit; here it may be a little off.
+fn (p: mut Press)->slope(size: u32, small: bool) {
+    let n: usize = 1 << usize(size)
+    if small {
+        for i in 0..<4 {
+            let a: f32 = p.missed[i]
+            let b: f32 = p.missed[4 + i]
+            let c: f32 = p.missed[8 + i]
+            let d: f32 = p.missed[12 + i]
+            p.turned[i * 4] = 29.0 * a + 55.0 * b + 74.0 * c + 84.0 * d
+            p.turned[i * 4 + 1] = 74.0 * (a + b - d)
+            p.turned[i * 4 + 2] = 84.0 * a - 29.0 * b - 74.0 * c + 55.0 * d
+            p.turned[i * 4 + 3] = 55.0 * a - 84.0 * b + 74.0 * c - 29.0 * d
+        }
+        mem::swap(mut p.missed, mut p.turned)
+        return
+    }
+    let skip: usize = 32 / n
+    let half: usize = n / 2
+    var column: usize = 0
+    for column < n {
+        var even: [16]f32x8 = [16]f32x8.filled(f32x8.filled(0.0))
+        var odd: [16]f32x8 = even
+        for i in 0..<half {
+            let a: usize = i * n + column
+            let b: usize = (n - 1 - i) * n + column
+            let one: f32x8 = f32x8.load(p.missed[a..<(a + 8)])
+            let two: f32x8 = f32x8.load(p.missed[b..<(b + 8)])
+            even[i] = one + two
+            odd[i] = one - two
+        }
+        for wave in 0..<n {
+            var sum: f32x8 = f32x8.filled(0.0)
+            let first: usize = wave * skip * 16
+            if wave % 2 == 0 {
+                for i in 0..<half {
+                    sum = sum + even[i] * f32x8.filled(p.slopes[first + i])
+                }
+            } else {
+                for i in 0..<half {
+                    sum = sum + odd[i] * f32x8.filled(p.slopes[first + i])
+                }
+            }
+            var out: [8]f32 = [8]f32.filled(0.0)
+            sum.store(mut out[0..<8])
+            for i in 0..<math::min(n, 8) {
+                p.turned[(column + i) * n + wave] = out[i]
+            }
+        }
+        column += 8
+    }
+    mem::swap(mut p.missed, mut p.turned)
+}
+
+// What was found, as it is read.
+fn (p: mut Press)->write_tree(x: usize, y: usize, size: u32, depth: u32) {
+    let told: u32 = u32(p.sizes[p.h.unit(x, y)])
+    let fits: bool = p.fits(x, y, size)
+    let split: bool = !fits || size > math::max(told, 3)
+    if fits && size > 3 {
+        p.pen->bit(p.split_kind(x, y, depth), split)
+    }
+    if split {
+        let half: usize = (1 << usize(size)) / 2
+        for i in 0..<4 {
+            let left: usize = x + (i & 1) * half
+            let top: usize = y + (i >> 1) * half
+            if left < p.h.film.width && top < p.h.film.height {
+                p->write_tree(left, top, size - 1, depth + 1)
+            }
+        }
+        return
+    }
+    var count: usize = 1
+    var part: u32 = size
+    if told == 2 {
+        count = 4
+        part = 2
+    }
+    if size == 3 {
+        p.pen->bit(PARTS, count == 1)
+    }
+    let wide: usize = 1 << usize(part)
+    for first in [true, false] {
+        for i in 0..<count {
+            let left: usize = x + (i & 1) * wide
+            let top: usize = y + (i >> 1) * wide
+            p->write_way(left, top, u32(p.h.ways[p.h.unit(left, top)]), first)
+        }
+    }
+    let light: u32 = u32(p.h.ways[p.h.unit(x, y)])
+    let tint: u32 = u32(p.tints[p.h.unit(x, y)])
+    var colored: [2]bool = [false, false]
+    if p.h.film.colors != 0 {
+        p->write_tint(tint)
+        for i in 0..<2 {
+            colored[i] = p.has_rest(1 + i, x / 2, y / 2, size - 1)
+            p.pen->bit(COLOR_RESTS, colored[i])
+        }
+    }
+    for i in 0..<count {
+        let left: usize = x + (i & 1) * wide
+        let top: usize = y + (i >> 1) * wide
+        let any: bool = p.has_rest(0, left, top, part)
+        p.pen->bit(LIGHT_RESTS + usize(one_if(count == 1)), any)
+        if any {
+            p->write_rest(0, left, top, part, u32(p.h.ways[p.h.unit(left, top)]))
+        }
+    }
+    for i in 0..<2 {
+        if colored[i] {
+            p->write_rest(1 + i, x / 2, y / 2, size - 1, tint_way(tint, light))
+        }
+    }
+}
+
+// The coefficients of a block, from the last that isn't 0 to the first.
+fn (p: mut Press)->write_rest(plane: usize, x: usize, y: usize, size: u32, way: u32) {
+    let colored: bool = plane > 0
+    let stride: usize = p.h.layers[plane].stride
+    let corner: usize = y * stride + x
+    var order: usize = 0
+    if size == 2 || (size == 3 && !colored) {
+        if way >= 6 && way <= 14 {
+            order = 2
+        } else if way >= 22 && way <= 30 {
+            order = 1
+        }
+    }
+    let groups: usize = (usize(size) - 2) * 3 + order
+    let inner: usize = 2 * 3 + order
+    var group: usize = p.h.orders[groups].len()
+    var from: usize = 16
+    for from == 16 {
+        group -= 1
+        let gx: usize = usize(p.h.orders[groups][group]) & 15
+        let gy: usize = usize(p.h.orders[groups][group]) >> 4
+        var n: usize = 16
+        for n > 0 {
+            n -= 1
+            let at: usize = usize(p.h.orders[inner][n])
+            let to: usize = corner + (gy * 4 + (at >> 4)) * stride + gx * 4 + (at & 15)
+            if p.levels[plane][to] != 0 {
+                from = n
+                break
+            }
+        }
+    }
+    let last_group: usize = group
+    var last: [2]usize = [
+        (usize(p.h.orders[groups][group]) & 15) * 4 + (usize(p.h.orders[inner][from]) & 15),
+        (usize(p.h.orders[groups][group]) >> 4) * 4 + (usize(p.h.orders[inner][from]) >> 4),
+    ]
+    if order == 2 {
+        last = [last[1], last[0]]
+    }
+    var first: usize = 15
+    var shift: usize = usize(size) - 2
+    if !colored {
+        first = 3 * (usize(size) - 2) + ((usize(size) - 1) >> 2)
+        shift = (usize(size) + 1) >> 2
+    }
+    let most: usize = usize(size) * 2 - 1
+    var rests: [2]u32 = [0, 0]
+    var rest_bits: [2]u32 = [0, 0]
+    for i in 0..<2 {
+        var told: usize = last[i]
+        if told > 3 {
+            var bits: usize = 1
+            for (told >> (bits + 1)) > 3 {
+                bits += 1
+            }
+            if (told >> bits) > 3 {
+                bits += 1
+            }
+            rest_bits[i] = u32(bits)
+            rests[i] = u32(told & ((1 << bits) - 1))
+            told = 2 * bits + (told >> bits)
+        }
+        let base: usize = LAST_ACROSS + i * (LAST_DOWN - LAST_ACROSS)
+        for k in 0..<told {
+            p.pen->bit(base + first + (k >> shift), true)
+        }
+        if told < most {
+            p.pen->bit(base + first + (told >> shift), false)
+        }
+    }
+    for i in 0..<2 {
+        p.pen->evens(rests[i], rest_bits[i])
+    }
+    var near: [64]bool = [64]bool.filled(false)
+    var after_large: bool = false
+    for {
+        let gx: usize = usize(p.h.orders[groups][group]) & 15
+        let gy: usize = usize(p.h.orders[groups][group]) >> 4
+        let right: bool = gx < 7 && near[gy * 8 + gx + 1]
+        let below: bool = gy < 7 && near[gy * 8 + 8 + gx]
+        var v: [16]i32 = [16]i32.filled(0)
+        var any: bool = false
+        for n in 0..<16 {
+            let at: usize = usize(p.h.orders[inner][n])
+            let to: usize = corner + (gy * 4 + (at >> 4)) * stride + gx * 4 + (at & 15)
+            v[n] = i32(p.levels[plane][to])
+            any = any || v[n] != 0
+        }
+        var guess_first: bool = false
+        if group < last_group && group > 0 {
+            p.pen->bit(GROUPS + usize(one_if(right || below)) + 2 * usize(one_if(colored)), any)
+            guess_first = true
+        } else {
+            any = true
+        }
+        if any {
+            near[gy * 8 + gx] = true
+            var base: usize = NOT_ZERO
+            if colored {
+                base += 27
+            }
+            if size == 3 {
+                if colored {
+                    base += 9
+                } else if order == 0 {
+                    base += 9
+                } else {
+                    base += 15
+                }
+            } else if size > 3 {
+                if colored {
+                    base += 12
+                } else {
+                    base += 21
+                }
+            }
+            if size > 2 && !colored && group > 0 {
+                base += 3
+            }
+            var found: [16]i32 = [16]i32.filled(0)
+            var count: usize = 0
+            var n: usize = 16
+            if group == last_group {
+                n = from
+                found[0] = v[from]
+                count = 1
+            }
+            for n > 0 {
+                n -= 1
+                if n > 0 || !guess_first {
+                    let px: usize = usize(p.h.orders[inner][n]) & 15
+                    let py: usize = usize(p.h.orders[inner][n]) >> 4
+                    let kind: usize
+                    if size == 2 {
+                        kind = base + usize(NOT_ZERO_IN_FOUR[py * 4 + px])
+                    } else if n == 0 && group == 0 {
+                        kind = NOT_ZERO + 27 * usize(one_if(colored))
+                    } else {
+                        kind = base + by_neighbors(px, py, right, below)
+                    }
+                    p.pen->bit(kind, v[n] != 0)
+                }
+                if v[n] != 0 {
+                    found[count] = v[n]
+                    count += 1
+                    guess_first = false
+                }
+            }
+            if count > 0 {
+                let far: bool = group > 0 && !colored
+                after_large = p->write_levels(
+                    found[0..<count],
+                    colored,
+                    far,
+                    group < last_group && after_large,
+                )
+            }
+        }
+        if group == 0 {
+            break
+        }
+        group -= 1
+    }
+}
+
+// How likely a coefficient isn't 0, by its place in a group and whether those beside that have any.
+fn by_neighbors(x: usize, y: usize, right: bool, below: bool) usize {
+    if right && below {
+        return 2
+    }
+    if right {
+        return 2 - math::min(y, 2)
+    }
+    if below {
+        return 2 - math::min(x, 2)
+    }
+    return [_]usize([2, 1, 1, 0, 0, 0, 0])[x + y]
+}
+
+// The coefficients of a group of 16 that aren't 0. Gives whether the next one may have large ones.
+fn (p: mut Press)->write_levels(v: []i32, colored: bool, far: bool, after_large: bool) bool {
+    let set: usize = 2 * usize(one_if(far)) + usize(one_if(after_large))
+    var base: usize = ABOVE_ONE + set * 4
+    var two: usize = ABOVE_TWO + set
+    if colored {
+        base += 16
+        two += 4
+    }
+    var k: usize = 1
+    var large: usize = 16
+    for i in 0..<math::min(v.len(), 8) {
+        let more: bool = math::abs(v[i]) > 1
+        p.pen->bit(base + k, more)
+        if more {
+            k = 0
+            if large == 16 {
+                large = i
+            }
+        } else if k > 0 && k < 3 {
+            k += 1
+        }
+    }
+    if large < 16 {
+        p.pen->bit(two, math::abs(v[large]) > 2)
+    }
+    for one in v {
+        p.pen->even(one < 0)
+    }
+    var longer: u32 = 0
+    for i in 0..<v.len() {
+        var most: i32 = 1
+        if i == large {
+            most = 3
+        } else if i < 8 {
+            most = 2
+        }
+        let size: i32 = math::abs(v[i])
+        if size >= most {
+            p->write_more(u32(size - most), longer)
+            if size > (3 << i32(longer)) && longer < 4 {
+                longer += 1
+            }
+        }
+    }
+    return k == 0
+}
+
+// How much larger one is than what was told of it.
+fn (p: mut Press)->write_more(v: u32, longer: u32) {
+    if (v >> longer) <= 3 {
+        for _ in 0..<(v >> longer) {
+            p.pen->even(true)
+        }
+        p.pen->even(false)
+        p.pen->evens(v & ((1 << longer) - 1), longer)
+        return
+    }
+    var ones: u32 = 4
+    for v >= (((1 << (ones - 2)) + 2) << longer) {
+        ones += 1
+    }
+    for _ in 0..<ones {
+        p.pen->even(true)
+    }
+    p.pen->even(false)
+    p.pen->evens(v - (((1 << (ones - 3)) + 2) << longer), ones - 3 + longer)
+}

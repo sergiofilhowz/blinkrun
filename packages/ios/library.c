@@ -1137,6 +1137,9 @@ IN_A_ROW modules_ImageIO_Keys_swift[] = {
 IN_A_ROW modules_ImageIO_ImageIO_swift[] = {
 #embed "../../ios/modules/ImageIO/ImageIO.swift" suffix(,)
 10};
+IN_A_ROW modules_ImageIO_HeicWriting_swift[] = {
+#embed "../../ios/modules/ImageIO/HeicWriting.swift" suffix(,)
+10};
 IN_A_ROW modules_ImageIO_Files_swift[] = {
 #embed "../../ios/modules/ImageIO/Files.swift" suffix(,)
 10};
@@ -3627,6 +3630,7 @@ static const struct {
     {"modules/HealthKit/Units.swift", modules_HealthKit_Units_swift, sizeof modules_HealthKit_Units_swift - 1},
     {"modules/HealthKit/Workouts.swift", modules_HealthKit_Workouts_swift, sizeof modules_HealthKit_Workouts_swift - 1},
     {"modules/ImageIO/Files.swift", modules_ImageIO_Files_swift, sizeof modules_ImageIO_Files_swift - 1},
+    {"modules/ImageIO/HeicWriting.swift", modules_ImageIO_HeicWriting_swift, sizeof modules_ImageIO_HeicWriting_swift - 1},
     {"modules/ImageIO/ImageIO.swift", modules_ImageIO_ImageIO_swift, sizeof modules_ImageIO_ImageIO_swift - 1},
     {"modules/ImageIO/Keys.swift", modules_ImageIO_Keys_swift, sizeof modules_ImageIO_Keys_swift - 1},
     {"modules/ImageIO/Notes.swift", modules_ImageIO_Notes_swift, sizeof modules_ImageIO_Notes_swift - 1},

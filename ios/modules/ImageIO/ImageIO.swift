@@ -180,6 +180,8 @@ public func CGImageDestinationSetProperties(_ d: CGImageDestination, _ propertie
     case "public.tiff": return d.put(Files.tiff(d.all))
     case "com.microsoft.bmp": return d.put(Files.bmp(one()))
     case "com.adobe.pdf": return d.put(Files.pdf(d.all))
+    case "public.heic": return d.put(Files.heic(d.all, moves: nil))
+    case "public.heics": return d.put(Files.heic(d.all, moves: Notes.said(d.whole["{HEICS}"])))
     case "com.microsoft.dds", "public.pvr": return false
     case "com.microsoft.ico": return d.all.allSatisfy { $0.image.width == $0.image.height && $0.image.width <= 256 } && d.put(Files.ico(d.all))
     case "com.apple.icns": return Files.icns(d.all).map(d.put) ?? false

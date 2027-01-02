@@ -234,6 +234,47 @@ import UniformTypeIdentifiers
         let i = try #require(UIImage(data: try #require(Data(base64Encoded: clear)))?.cgImage)
         #expect(px(i, 10, 30) == [0, 0, 0, 0]); #expect(near(px(i, 50, 30), [220, 30, 40, 255]))
     }
+    /// What is written is packed anew: much smaller, nearly the same, as clear as it was, and turned as it was.
+    @Test func photosAreWritten() throws {
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        f.opaque = true
+        f.preferredRange = .standard
+        // Larger than a tile, which is 512 px a side.
+        let large = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 560), format: f).image { c in
+            UIColor(red: 0.1, green: 0.4, blue: 0.8, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 900, height: 560))
+            UIColor(red: 0.9, green: 0.7, blue: 0.1, alpha: 1).setFill(); c.cgContext.fillEllipse(in: CGRect(x: 400, y: 380, width: 300, height: 170))
+        }
+        let file = try #require(UIImage(cgImage: try #require(large.cgImage), scale: 2, orientation: .right).heicData()), back = try #require(UIImage(data: file)), i = try #require(back.cgImage)
+        #expect(file.count < 30_000)
+        #expect(back.size == CGSize(width: 560, height: 900)); #expect(back.imageOrientation == .right)
+        #expect(i.width == 900 && i.height == 560 && i.utType as String? == UTType.heic.identifier)
+        for (x, y) in [(20, 20), (880, 540), (511, 300), (512, 513), (550, 470)] { #expect(near(px(i, x, y), px(large.cgImage!, x, y))) }
+
+        let c = try #require(CGContext(data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        c.setFillColor(CGColor(srgbRed: 0.2, green: 0.6, blue: 0.3, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 30, height: 40))
+        let clear = try #require(c.makeImage()), d = try #require(self.file(.heic, [(clear, [:])])), two = try #require(CGImageSourceCreateWithData(d as CFData, nil)), g = try #require(CGImageSourceCreateImageAtIndex(two, 0, nil))
+        #expect(said(two)[kCGImagePropertyHasAlpha] as? Bool == true)
+        #expect(near(px(g, 10, 20), [51, 153, 77, 255])); #expect(px(g, 50, 20)[3] < 3)
+    }
+    /// How good it is to be, and what is said of it.
+    @Test func aPhotoIsAsGoodAsAskedFor() throws {
+        // Something in every place, for what is flat takes as little as it can.
+        let c = try #require(CGContext(data: nil, width: 200, height: 150, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for x in 0..<20 { for y in 0..<15 { c.setFillColor(CGColor(srgbRed: CGFloat(x * 37 % 20) / 20, green: CGFloat(y * 23 % 15) / 15, blue: 0.5, alpha: 1)); c.fillEllipse(in: CGRect(x: x * 10, y: y * 10, width: 9, height: 9)) } }
+        let i = try #require(c.makeImage()), all = try [0.1, 0.5, 0.9].map { try #require(file(.heic, [(i, [kCGImageDestinationLossyCompressionQuality: $0])])).count }
+        #expect(all[0] < all[1] && all[1] < all[2])
+        let s = try #require(CGImageSourceCreateWithData(try #require(file(.heic, [(i, [kCGImagePropertyOrientation: 5, kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: "by hand"]])])) as CFData, nil)), p = said(s)
+        #expect(p[kCGImagePropertyOrientation] as? Int == 5); #expect((p[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifUserComment] as? String == "by hand")
+        #expect(p[kCGImagePropertyPixelWidth] as? Int == 200 && p[kCGImagePropertyPixelHeight] as? Int == 150)
+    }
+    /// Several that follow each other keep their times.
+    @Test func photosThatMove() throws {
+        let times = [0.1, 0.25, 0.5], d = try #require(file(.heics, times.map { (picture(64, 48), [kCGImagePropertyHEICSDictionary: [kCGImagePropertyHEICSDelayTime: $0]]) })), s = try #require(CGImageSourceCreateWithData(d as CFData, nil))
+        #expect(CGImageSourceGetCount(s) == 3); #expect(CGImageSourceGetType(s) as String? == "public.heics")
+        #expect((0..<3).map { (said(s, $0)[kCGImagePropertyHEICSDictionary] as? [CFString: Any])?[kCGImagePropertyHEICSDelayTime] as? Double } == times)
+        for k in 0..<3 { #expect(CGImageSourceCreateImageAtIndex(s, k, nil)?.width == 64) }
+    }
     private func near(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) < 5 } }
     // Made by hand, out of pictures of one colour that x265 wrote.
     private let turned = "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAAB7m1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAADnBpdG0AAAAAAAEAAABAaWxvYwEAAABEAAADAAEAAQAAAAEAAAAAAAAACAACAAAAAAABAAACDgAAAGAAAwAAAAAAAQAAAm4AAABrAAAATWlpbmYAAAAAAAMAAAAVaW5mZQIAAAAAAQAAZ3JpZAAAAAAVaW5mZQIAAAEAAgAAaHZjMQAAAAAVaW5mZQIAAAEAAwAAaHZjMQAAAAD6aXBycAAAAM1pcGNvAAAAFGlzcGUAAAAAAAAAeAAAADwAAAATY29scm5jbHgAAQANAAaAAAAAEHBpeGkAAAAAAwgICAAAAAlpcm90AwAAABRpc3BlAAAAAAAAAEAAAABAAAAAcWh2Y0MBBAgAAACfqAAAAAD/8AD8/fj4AAAPA6AAAQAXQAEMAf//BAgAAAMAn6gAAAMAAP+6AkChAAEAJkIBAQQIAAADAJ+oAAADAAD/oCCBBZbqSTK5sCAAAAMAIAAAAwMhogABAAZEAcFxiRIAAAAlaXBtYQAAAAAAAAADAAEEAQIDhAACBAUCA4YAAwQFAgOGAAAAEGlkYXQAAAABAHgAPAAAABxpcmVmAAAAAAAAABBkaW1nAAEAAgACAAMAAADTbWRhdAAAAFwoAa8FuBAMADO//+jpRC7hThw4cO4sWLFixYw94r//5E7X//3FtbJmNVT2W10W10Wzon/7HugB/zP+Y/lPxnue57nue77vu+77vu+77rtyNqKqpeUVX2iltmAJgAAAAGcoAa8FuBAMADO///D+BNeHv2RkZGRqkpKSkpKSkwXiv//kTVwBe0rmktIbp4OR5H8Pw/D8RQE/8RQFACJ/+yDn//zfl+HjTTTTVVVVVVVU7cjaiqqXlFV9opTwtNR2WLJX0gz5lHOg"

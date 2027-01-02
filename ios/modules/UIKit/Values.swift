@@ -705,7 +705,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func preparingForDisplay() -> UIImage? { UIImage(as: self) }
     public func resizableImage(withCapInsets c: UIEdgeInsets, resizingMode m: ResizingMode = .tile) -> UIImage { let i = with(); i.edges = Edges(caps: c, tiles: m == .tile); return i }
     /// The px go into the file as they lie, and the turn and how many there are for a point are written down beside them.
-    private func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
+    func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
         let d = NSMutableData()
         var (c, way): (CGImage?, Int) = (nil, 1)
         if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else if case .marks(let m) = own, tint == nil, edges == nil, let i = m.makeImage(), i.bitsPerComponent == 16 { (c, way) = (i, exif) } else { c = anywhere { pixels() } }

@@ -277,6 +277,15 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
                 return out
             }
         }
+        25 => {
+            let cpu: std::Cpu = io.cpu()
+            let picture: ?gfx::Surface = e.kept(word_at(bytes, 0))
+            if picture == null {
+                problem.* = "no such picture: ${word_at(bytes, 0)}"
+            } else {
+                return packed_photo(picture, bytes, cpu)
+            }
+        }
         _ => problem.* = "no such request: ${kind}"
     }
     return List<u8>.new()

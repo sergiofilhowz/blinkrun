@@ -59,7 +59,7 @@ extension UIImage {
     public func prepareThumbnail(of s: CGSize, completionHandler done: @escaping @Sendable (UIImage?) -> Void) { DispatchQueue.main.async { let i = self.preparingThumbnail(of: s); DispatchQueue.global().async { done(i) } } }
     public var isHighDynamicRange: Bool { false }
     public func imageRestrictedToStandardDynamicRange() -> UIImage { self }
-    public func heicData() -> Data? { unready("pictures written as HEIC") }
+    public func heicData() -> Data? { file("public.heic") }
 
     // MARK: As it once was
     public func stretchableImage(withLeftCapWidth l: Int, topCapHeight t: Int) -> UIImage { resizableImage(withCapInsets: UIEdgeInsets(top: CGFloat(t), left: CGFloat(l), bottom: t > 0 ? size.height - CGFloat(t) - 1 : 0, right: l > 0 ? size.width - CGFloat(l) - 1 : 0), resizingMode: .stretch) }
