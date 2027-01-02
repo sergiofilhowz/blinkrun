@@ -55,7 +55,8 @@ extension UITextInputTraits {
 @MainActor @preconcurrency open class UITextPosition: NSObject { @MainActor public override init() { super.init() } }
 @MainActor @preconcurrency open class UITextRange: NSObject { @MainActor public override init() { super.init() }; open var start: UITextPosition { UITextPosition() }; open var end: UITextPosition { UITextPosition() }; open var isEmpty: Bool { true } }
 @MainActor @preconcurrency open class UITextSelectionRect: NSObject { @MainActor public override init() { super.init() }; open var rect: CGRect { .zero }; open var writingDirection: NSWritingDirection { .natural }; open var containsStart: Bool { false }; open var containsEnd: Bool { false }; open var isVertical: Bool { false } }
-@MainActor @preconcurrency public protocol UITextInputDelegate: AnyObject { func selectionWillChange(_ i: (any UITextInput)?); func selectionDidChange(_ i: (any UITextInput)?); func textWillChange(_ i: (any UITextInput)?); func textDidChange(_ i: (any UITextInput)?) }
+@MainActor @preconcurrency public protocol UITextInputDelegate: AnyObject { func selectionWillChange(_ i: (any UITextInput)?); func selectionDidChange(_ i: (any UITextInput)?); func textWillChange(_ i: (any UITextInput)?); func textDidChange(_ i: (any UITextInput)?); func conversationContext(_ context: UIConversationContext?, didChange i: (any UITextInput)?) }
+extension UITextInputDelegate { public func conversationContext(_ context: UIConversationContext?, didChange i: (any UITextInput)?) {} }
 @MainActor @preconcurrency public protocol UITextInputTokenizer: NSObjectProtocol {
     func rangeEnclosingPosition(_ p: UITextPosition, with: UITextGranularity, inDirection: UITextDirection) -> UITextRange?
     func isPosition(_ p: UITextPosition, atBoundary: UITextGranularity, inDirection: UITextDirection) -> Bool
@@ -224,8 +225,10 @@ final class _UITextInputControllerTokenizer: UITextInputStringTokenizer {
     func characterRange(at: CGPoint) -> UITextRange?
     func shouldChangeText(in: UITextRange, replacementText: String) -> Bool
     var textInputView: UIView { get }
+    func editMenu(for range: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu?
 }
 extension UITextInput {
+    public func editMenu(for range: UITextRange, suggestedActions all: [UIMenuElement]) -> UIMenu? { UIMenu(children: all) }
     public func shouldChangeText(in: UITextRange, replacementText: String) -> Bool { true }
     public var textInputView: UIView { self as! UIView }
 }
@@ -243,15 +246,29 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
 /// The old menu of a selection: what the app adds to it, for who can do it.
 @MainActor @preconcurrency public final class UIMenuItem: NSObject { public var title: String, action: Selector; public init(title: String, action: Selector) { (self.title, self.action) = (title, action) } }
 @MainActor @preconcurrency public final class UIMenuController: NSObject {
+    @_foreign public nonisolated enum ArrowDirection: Int, Sendable { case `default`, up, down, left, right }
+    public nonisolated static let willShowMenuNotification = Notification.Name("UIMenuControllerWillShowMenuNotification"), didShowMenuNotification = Notification.Name("UIMenuControllerDidShowMenuNotification")
+    public nonisolated static let willHideMenuNotification = Notification.Name("UIMenuControllerWillHideMenuNotification"), didHideMenuNotification = Notification.Name("UIMenuControllerDidHideMenuNotification"), menuFrameDidChangeNotification = Notification.Name("UIMenuControllerMenuFrameDidChangeNotification")
     private static let one = UIMenuController()
     public class var shared: UIMenuController { one }
-    public var menuItems: [UIMenuItem]?, arrowDirection = 0
+    public var menuItems: [UIMenuItem]?, arrowDirection = ArrowDirection.default
     public private(set) var isMenuVisible = false
+    /// Where it is on the screen.
+    public var menuFrame: CGRect { isMenuVisible ? Menus.row : .zero }
+    private func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: self) }
     public func showMenu(from v: UIView, rect: CGRect) {
         let all = (menuItems ?? []).filter { v.target(forAction: $0.action, withSender: self) != nil }
         guard !all.isEmpty else { return }
+        tell(Self.willShowMenuNotification)
+        Menus.words(UIMenu(children: all.map { UICommand(title: $0.title, action: $0.action) }), at: rect, of: v, by: v) { [weak self] in
+            guard let self, isMenuVisible else { return }
+            tell(Self.willHideMenuNotification)
+            isMenuVisible = false
+            tell(Self.didHideMenuNotification)
+        }
         isMenuVisible = true
-        Menus.words(UIMenu(children: all.map { UICommand(title: $0.title, action: $0.action) }), at: rect, of: v, by: v) { [weak self] in self?.isMenuVisible = false }
+        tell(Self.menuFrameDidChangeNotification)
+        tell(Self.didShowMenuNotification)
     }
     public func hideMenu(from: UIView) { hideMenu() }
     public func hideMenu() { if isMenuVisible { Menus.close() } }
@@ -1209,6 +1226,8 @@ extension UITextField: Choosable {
     public static var isOn = false
     private static var last: (view: ObjectIdentifier, at: CGRect)?, since = 0.0, asked = 0.0
     private static let steps: [(until: Double, seen: CGFloat)] = [(0.5375, 1), (0.575, 0.75), (0.6125, 0.5), (0.65, 0.25), (0.8875, 0), (0.925, 0.25), (0.9625, 0.5), (1, 0.75)]
+    /// It is whole again for half a second.
+    static func again(_ v: UIView) { if last?.view == ObjectIdentifier(v) { last = nil } }
     static func seen(_ v: UIView, _ r: CGRect) -> CGFloat {
         guard isOn else { return 1 }
         let now = Frame.time, id = ObjectIdentifier(v)

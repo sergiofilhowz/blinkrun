@@ -5,41 +5,69 @@ import Foundation
 // What a finger does to text: a tap puts the caret at the end of a word that is nearest, two choose the word and three the
 // paragraph; one that stays down takes the caret along; and what is chosen has a handle at both ends.
 
-/// A view or a field of the system whose text can be chosen.
-@MainActor protocol Choosable: UIView, UITextInput {
+/// A text that fingers choose words in: the system's own views, and through `UITextInteraction` whatever view of an app knows its text.
+@MainActor protocol Choice: AnyObject {
+    /// The view whose places all places are in, and who has the keyboard.
+    var field: UIView { get }
+    var keeper: UIResponder { get }
     var whole: NSString { get }
     var chosen: NSRange { get set }
     /// Whether there is a caret; and whether words can be chosen at all.
     var takesCaret: Bool { get }
     var takesChoice: Bool { get }
+    var isSecret: Bool { get }
+    func index(_ p: CGPoint) -> Int
+    /// The word or the paragraph that a place is in, where the text knows that itself.
+    func unit(_ i: Int, _ g: UITextGranularity) -> NSRange?
     func edge(_ i: Int) -> CGRect
     func parts(_ r: NSRange) -> [CGRect]
-    func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat)
     /// Chooses without a word to the app, which is told later, by `tells`.
     func moves(to r: NSRange)
-    /// Puts some of its words at another place, also without a word to the app.
-    func carry(_ r: NSRange, to i: Int)
     func tells(change: Bool)
     /// The app's say in the menu.
     func menu(_ usual: [UIMenuElement]) -> UIMenu?
+    /// Whether a finger there may begin, and that one did or is done.
+    func begins(at p: CGPoint) -> Bool
+    func ends()
+    /// Whether the handles are drawn by somebody else.
+    var drawsEnds: Bool { get }
+}
+extension Choice {
+    func unit(_ i: Int, _ g: UITextGranularity) -> NSRange? { nil }
+    func begins(at p: CGPoint) -> Bool { true }
+    func ends() {}
+    var drawsEnds: Bool { false }
+}
+/// A view or a field of the system whose text can be chosen.
+@MainActor protocol Choosable: UIView, UITextInput, Choice {
+    func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat)
+    /// Puts some of its words at another place, also without a word to the app.
+    func carry(_ r: NSRange, to i: Int)
+}
+extension Choosable {
+    var field: UIView { self }
+    var keeper: UIResponder { self }
+    var isSecret: Bool { isSecureTextEntry }
+    func index(_ p: CGPoint) -> Int { (closestPosition(to: p) as? Place)?.at ?? 0 }
 }
 
 @MainActor final class Choosing {
-    private unowned let own: any Choosable
+    private unowned let own: any Choice
     private let tap = UITapGestureRecognizer(target: nil, action: nil), hold = UILongPressGestureRecognizer(target: nil, action: nil)
     /// The handles, over all that is in the window.
     private var ends: ChoiceEnds?, loupe: Loupe?
     /// The finger that is down is for a link, and not for the words.
     private var isItems = false
     private var isOpen = false, came: CFTimeInterval = 0, shut: CFTimeInterval = 0, drag: Dragging?
-    init(_ v: any Choosable) {
+    var gestures: [UIGestureRecognizer] { [tap, hold] }
+    init(_ v: any Choice, on view: UIView? = nil) {
         own = v
-        for g in [tap, hold] { g.cancelsTouchesInView = false; v.addGestureRecognizer(g) }
+        for g in gestures { g.cancelsTouchesInView = false; (view ?? v.field).addGestureRecognizer(g) }
         tap.ear = { [weak self] in self?.tapped() }
         hold.ear = { [weak self] in self?.holds() }
     }
 
-    private func index(_ p: CGPoint) -> Int { (own.closestPosition(to: p) as? Place)?.at ?? 0 }
+    private func index(_ p: CGPoint) -> Int { own.index(p) }
     private func isWord(_ i: Int) -> Bool {
         guard i >= 0, i < own.whole.length else { return false }
         let c = own.whole.character(at: i)
@@ -49,7 +77,8 @@ import Foundation
     }
     /// The word that a place is in or next to.
     func word(_ i: Int) -> NSRange {
-        if own.isSecureTextEntry { return NSRange(location: 0, length: own.whole.length) }
+        if own.isSecret { return NSRange(location: 0, length: own.whole.length) }
+        if let r = own.unit(i, .word) { return r }
         var a = i, b = i
         while isWord(a - 1) { a -= 1 }
         while isWord(b) { b += 1 }
@@ -70,38 +99,42 @@ import Foundation
     private func tapped() {
         guard own.takesChoice, let f = tap.fingers.first else { return }
         // The button that clears it, or one of the app's beside the words, has the finger for itself.
-        if let v = own.hitTest(f.location(in: own), with: nil), v !== own, v is UIControl { return }
-        let p = f.location(in: own), had = own.isFirstResponder && CACurrentMediaTime() - came > 0.05
+        if let v = own.field.hitTest(f.location(in: own.field), with: nil), v !== own.field, v is UIControl { return }
+        guard own.begins(at: f.location(in: own.field)) else { return }
+        defer { own.ends() }
+        let p = f.location(in: own.field), had = own.keeper.isFirstResponder && CACurrentMediaTime() - came > 0.05
         switch f.tapCount {
         case 1:
             if let t = own as? UITextView, let i = t.item(at: p) { return t.takes(i) }
             guard own.takesCaret else { return own.chosen.length > 0 && inside(p) ? turn() : clear() }
-            if !own.isFirstResponder, !own.becomeFirstResponder() { return }
+            if !own.keeper.isFirstResponder, !own.keeper.becomeFirstResponder() { return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
             let to = stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }
             close()
             own.chosen = NSRange(location: to, length: 0)
         case 2: choose(word(index(p)))
-        default: choose(own.whole.paragraphRange(for: NSRange(location: min(index(p), own.whole.length), length: 0)))
+        default: choose(own.unit(index(p), .paragraph) ?? own.whole.paragraphRange(for: NSRange(location: min(index(p), own.whole.length), length: 0)))
         }
     }
     private func inside(_ p: CGPoint) -> Bool { own.parts(own.chosen).contains { $0.contains(p) } }
     private func clear() { close(); own.chosen = NSRange(location: own.chosen.location, length: 0) }
     private func choose(_ r: NSRange) {
-        guard own.isFirstResponder || own.becomeFirstResponder() else { return }
+        guard own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
         if r.length > 0 { own.chosen = r }
         open()
     }
     private func holds() {
         guard own.takesChoice, let f = hold.fingers.first else { return }
-        let p = f.location(in: own)
+        let p = f.location(in: own.field)
         if isItems { if hold.state != .changed { isItems = false }; return }
         if hold.state == .began, let t = own as? UITextView, let i = t.item(at: p) { isItems = true; return t.opens(i) }
-        if hold.state == .began, own.isFirstResponder, own.chosen.length > 0, inside(p), let ends {
+        if hold.state == .began, !own.begins(at: p) { isItems = true; return }
+        defer { if hold.state != .began, hold.state != .changed { own.ends() } }
+        if hold.state == .began, own.keeper.isFirstResponder, own.chosen.length > 0, inside(p), let ends {
             // Near an end the finger has that, and elsewhere the words themselves, if the app gives them.
-            if ends.takes(ends.convert(p, from: own)) { return }
-            if let d = TextDrag.take(own) {
+            if ends.takes(ends.convert(p, from: own.field)) { return }
+            if let words = own as? any Choosable, let d = TextDrag.take(words) {
                 close()
                 // The finger is over for the text, which would have the keyboard again as it lifts.
                 (drag, hold.cancelsTouchesInView) = (d, true)
@@ -119,10 +152,10 @@ import Foundation
             (drag, hold.cancelsTouchesInView) = (nil, false)
             return
         }
-        if let ends, ends.isHeld { return hold.state == .changed ? ends.goes(ends.convert(p, from: own)) : ends.lets() }
+        if let ends, ends.isHeld { return hold.state == .changed ? ends.goes(ends.convert(p, from: own.field)) : ends.lets() }
         switch hold.state {
         case .began, .changed:
-            guard own.isFirstResponder || own.becomeFirstResponder() else { return }
+            guard own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
             close()
             if own.takesCaret { own.chosen = NSRange(location: index(p), length: 0) }
             else {
@@ -137,10 +170,10 @@ import Foundation
     }
     /// The glass over the finger, at a line of the text; or none, as when the finger is far from that line.
     func look(at r: CGRect?, _ finger: CGPoint = .zero) {
-        guard let r, let w = own.window, abs(finger.y - r.midY) < 31 else { loupe?.goes(); loupe = nil; return }
+        guard let r, let w = own.field.window, abs(finger.y - r.midY) < 31 else { loupe?.goes(); loupe = nil; return }
         let l = loupe ?? Loupe()
         if loupe == nil { loupe = l; w.addSubview(l); l.comes() }
-        l.at = own.convert(CGPoint(x: finger.x, y: r.midY), to: w)
+        l.at = own.field.convert(CGPoint(x: finger.x, y: r.midY), to: w)
     }
 
     // MARK: The menu
@@ -148,9 +181,9 @@ import Foundation
     private func turn() { if isOpen { close() } else if CACurrentMediaTime() - shut > 0.6 { open() } }
     func close() { if isOpen { isOpen = false; Menus.close() } }
     func open() {
-        guard own.window != nil else { return }
+        guard own.field.window != nil else { return }
         close()
-        func can(_ title: String, _ symbol: String, _ s: Selector) -> UIMenuElement? { own.canPerformAction(s, withSender: nil) ? UICommand(title: title, image: UIImage(systemName: symbol), action: s) : nil }
+        func can(_ title: String, _ symbol: String, _ s: Selector) -> UIMenuElement? { own.keeper.canPerformAction(s, withSender: nil) ? UICommand(title: title, image: UIImage(systemName: symbol), action: s) : nil }
         func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIAction(title: title, image: UIImage(systemName: symbol)) { _ in unready(what) as Void } }
         func inner(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIMenu(title: title, image: UIImage(systemName: symbol), children: [later(title, symbol, what)]) }
         let some = own.chosen.length > 0, word = some && own is UITextView && word(own.chosen.location) == own.chosen
@@ -166,16 +199,16 @@ import Foundation
         let all: [UIMenuElement] = groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) }
         guard let m = own.menu(all), !m.children.isEmpty else { return }
         var r = some ? own.parts(own.chosen).reduce(CGRect.null) { $0.union($1) } : own.edge(own.chosen.location)
-        r = r.intersection(own.bounds)
+        r = r.intersection(own.field.bounds)
         if r.isNull { return }
         isOpen = true
-        Menus.words(m, at: r, of: own, by: own) { [weak self] in self?.isOpen = false; self?.shut = CACurrentMediaTime() }
+        Menus.words(m, at: r, of: own.field, by: own.keeper) { [weak self] in self?.isOpen = false; self?.shut = CACurrentMediaTime() }
     }
 
     // MARK: The handles
     /// Puts them there, or takes them away, by what is chosen now.
     func shows() {
-        guard own.isFirstResponder, own.takesChoice, own.chosen.length > 0 || ends?.isHeld == true, let w = own.window else { ends?.removeFromSuperview(); ends = nil; return }
+        guard own.keeper.isFirstResponder, own.takesChoice, own.chosen.length > 0 || ends?.isHeld == true, let w = own.field.window else { ends?.removeFromSuperview(); ends = nil; return }
         if let ends { return ends.setNeedsDisplay() }
         let e = ChoiceEnds(own, self)
         ends = e
@@ -186,28 +219,30 @@ import Foundation
 
 /// A line and a dot at both ends of what is chosen, which a finger can take.
 final class ChoiceEnds: UIView {
-    private unowned let own: any Choosable, by: Choosing
+    private unowned let own: any Choice, by: Choosing
     /// The size of a dot, and how far its middle is from the line.
-    private static let round: CGFloat = 16.5, off: CGFloat = 5.08
-    init(_ v: any Choosable, _ c: Choosing) { (own, by) = (v, c); super.init(frame: .zero); isOpaque = false; autoresizingMask = [.flexibleWidth, .flexibleHeight] }
+    static let round: CGFloat = 16.5, off: CGFloat = 5.08
+    init(_ v: any Choice, _ c: Choosing) { (own, by) = (v, c); super.init(frame: .zero); isOpaque = false; autoresizingMask = [.flexibleWidth, .flexibleHeight] }
     required init?(coder: NSCoder) { unready() }
     /// The lines in this view's space: none for an end that has scrolled out of sight.
     private var lines: (CGRect?, CGRect?) {
-        let all = own.parts(own.chosen), room = own.bounds.insetBy(dx: -2, dy: -2)
-        func line(_ r: CGRect?, _ x: (CGRect) -> CGFloat) -> CGRect? { guard let r else { return nil }; let l = CGRect(x: x(r), y: r.minY, width: 2, height: r.height); return room.contains(CGPoint(x: l.midX, y: l.midY)) ? own.convert(l, to: self) : nil }
+        let all = own.parts(own.chosen), room = own.field.bounds.insetBy(dx: -2, dy: -2)
+        func line(_ r: CGRect?, _ x: (CGRect) -> CGFloat) -> CGRect? { guard let r else { return nil }; let l = CGRect(x: x(r), y: r.minY, width: 2, height: r.height); return room.contains(CGPoint(x: l.midX, y: l.midY)) ? own.field.convert(l, to: self) : nil }
         return (line(all.first) { $0.minX }, line(all.last) { $0.maxX - 1 })
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let ink = Looks.handleInk(own), (a, b) = lines
-        func end(_ at: CGRect, _ y: CGFloat) {
-            let r = CGRect(x: (at.minX * scale).rounded() / scale, y: at.minY, width: at.width, height: at.height)
-            let dot = Outline.ellipse(CGRect(x: r.midX - Self.round / 2, y: y - Self.round / 2, width: Self.round, height: Self.round))
-            list.shadow(dot, CGSize(width: 0, height: 2), sigma: 8, CGColor(gray: 0, alpha: 0.28), hollow: false)
-            list.fill(Looks.capsule(r), .color(ink))
-            list.fill(dot, .color(ink))
-        }
-        if let a { end(a, a.minY - Self.off) }
-        if let b { end(b, b.maxY + Self.off) }
+        if own.drawsEnds { return }
+        let ink = Looks.handleInk(own.field), (a, b) = lines
+        if let a { Self.write(a, a.minY - Self.off, ink, into: list, scale: scale) }
+        if let b { Self.write(b, b.maxY + Self.off, ink, into: list, scale: scale) }
+    }
+    /// A line, and its dot at a height.
+    static func write(_ at: CGRect, _ y: CGFloat, _ ink: CGColor, into list: DisplayList, scale: CGFloat) {
+        let r = CGRect(x: (at.minX * scale).rounded() / scale, y: at.minY, width: at.width, height: at.height)
+        let dot = Outline.ellipse(CGRect(x: r.midX - round / 2, y: y - round / 2, width: round, height: round))
+        list.shadow(dot, CGSize(width: 0, height: 2), sigma: 8, CGColor(gray: 0, alpha: 0.28), hollow: false)
+        list.fill(Looks.capsule(r), .color(ink))
+        list.fill(dot, .color(ink))
     }
     private var grip: Grip?
     /// The end that stays, and how far the finger is from the one that it took.
@@ -225,10 +260,10 @@ final class ChoiceEnds: UIView {
         guard let grip else { return }
         // The menu goes once the finger does.
         if !grip.moves { self.grip!.moves = true; by.close() }
-        let to = own.convert(CGPoint(x: p.x + grip.by.x, y: p.y + grip.by.y), from: self), i = (own.closestPosition(to: to) as? Place)?.at ?? 0
+        let to = own.field.convert(CGPoint(x: p.x + grip.by.x, y: p.y + grip.by.y), from: self), i = own.index(to)
         // It may pass the other end, which is the first one then, and for a moment nothing is chosen.
         own.moves(to: NSRange(location: min(i, grip.stays), length: abs(i - grip.stays)))
-        by.look(at: own.edge(i), own.convert(p, from: self))
+        by.look(at: own.edge(i), own.field.convert(p, from: self))
         setNeedsDisplay()
     }
     /// The app hears of what is chosen once the finger has let go.

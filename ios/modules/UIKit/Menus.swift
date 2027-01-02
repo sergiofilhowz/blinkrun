@@ -59,6 +59,8 @@ import CoreGraphics
         w.addSubview(s)
         s.layoutIfNeeded()
     }
+    /// Where that row is, in its window.
+    static var row: CGRect { now?.row ?? .zero }
     public static func close() { guard let s = now else { return }; (now, list) = (nil, nil); s.leaves(); let f = s.gone; s.gone = nil; f?() }
 }
 
@@ -69,6 +71,7 @@ final class MenuStage: UIView {
     /// Where it is to be, if that doesn't follow from what it comes from.
     private var corner: CGPoint?
     private var panels: [MenuPanel] = [], cells: MenuCells?
+    var row: CGRect { cells?.frame ?? .zero }
     var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }
     var looks: (own: Menus.Lifted, zero: CGPoint)?
     /// What the app shows instead, on a plate that has the lifted thing's corners
