@@ -2012,7 +2012,12 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
                 plain
                 && w.types.kind(type) == Kd.Nominal
                 && w->takes_literal(type, lit, w.info(given).node)
+                && (
+                    w->conformance(type, w.literal_protocol(lit), w.env) == 0
+                    || w->satisfies(type, w.literal_protocol(lit), w.env)
+                )
             ) {
+                // (A `NonEmpty<[String]>` is no text, though a `NonEmpty<String>` is.)
                 w->note(Nt.Pick, c.node, 0, 0, type, HOW_SELF)
                 return (
                     w->relate(given, type, Ck.Equal, c.node)
