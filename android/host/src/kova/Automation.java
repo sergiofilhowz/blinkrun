@@ -36,14 +36,21 @@ final class Automation {
         try { ENQUEUE = ViewRootImpl.class.getDeclaredMethod("enqueueInputEvent", InputEvent.class, InputEventReceiver.class, int.class, boolean.class); ENQUEUE.setAccessible(true); }
         catch (NoSuchMethodException e) { throw new Error(e); }
     }
-    private static ViewRootImpl touched; private static boolean typed;
+    private static ViewRootImpl touched; private static boolean typed, down;
+    /** A drag begins: the finger that is down is no longer the window's. */
+    static boolean taken() {
+        ViewRootImpl r = touched; if (!down || r == null) return false;
+        long t = SystemClock.uptimeMillis(); MotionEvent m = MotionEvent.obtain(t, t, MotionEvent.ACTION_CANCEL, 0, 0, 0); m.setSource(InputDevice.SOURCE_TOUCHSCREEN); later(() -> ENQUEUE.invoke(r, m, null, 0, true)); return true;
+    }
 
     static boolean inject(InputEvent e) {
         boolean[] got = {false};
         onMain(() -> {
             if (e instanceof KeyEvent && Edges.typing && ((KeyEvent) e).getKeyCode() == KeyEvent.KEYCODE_BACK) { if (((KeyEvent) e).getAction() == KeyEvent.ACTION_UP && Edges.target != null) Edges.hide(Edges.target.client.asBinder()); got[0] = true; return; }     // the keyboard takes it
             if (e instanceof KeyEvent) { ViewRootImpl r = Screen.focused; if (r == null) return; ENQUEUE.invoke(r, PHYSICAL ? virtual((KeyEvent) e) : new KeyEvent((KeyEvent) e), null, 0, true); got[0] = true; return; }
-            MotionEvent m = MotionEvent.obtain((MotionEvent) e);
+            MotionEvent m = MotionEvent.obtain((MotionEvent) e); int action = m.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) down = true; else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) down = false;
+            if (Clips.dragging() && m.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) { Clips.moved(m); got[0] = true; return; }
             if (m.getActionMasked() == MotionEvent.ACTION_DOWN || m.getActionMasked() == MotionEvent.ACTION_SCROLL || touched == null) { typed = Edges.typing && Edges.keys().contains((int) m.getX(), (int) m.getY()); touched = typed ? null : Screen.under(m.getX(), m.getY()); }
             if (typed) { got[0] = true; return; }      // a finger on the keyboard
             if (touched == null) return;

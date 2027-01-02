@@ -71,6 +71,13 @@ final class Sound {
         static int native_getPortId(Object self) { Mic m = mics.get(self); return m == null ? 0 : m.port; }
         static boolean native_setInputDevice(Object self, int device) { return true; }
     }
+    /** Effects: none, and who asks hears so. The emulator has an equalizer and its like, but no echo canceller either. */
+    static final class Effect {
+        static Object[] native_query_effects(Object self) { return new android.media.audiofx.AudioEffect.Descriptor[0]; }
+        static Object[] native_query_pre_processing(Object self, int session) { return new android.media.audiofx.AudioEffect.Descriptor[0]; }
+        static int native_setup(Object self, Object owner, String type, String uuid, int priority, int session, int deviceType, String address, int[] id, Object[] descriptor, android.os.Parcel from, boolean probe) { return android.media.audiofx.AudioEffect.ERROR_BAD_VALUE; }
+    }
+    static final class Look { static int native_setup(Object self, Object owner, int session, int[] id, android.os.Parcel from) { return android.media.audiofx.Visualizer.ERROR_INVALID_OPERATION; } }
     private static int least(int rate) { return Math.max(rate * 64 / 1000 / 2, 1); }      // 32 ms, as an emulator's
 
     // The loudspeaker

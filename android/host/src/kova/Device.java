@@ -82,7 +82,7 @@ public final class Device {
 
     static void install() throws Exception {
         for (String s : ("accessibility android.view.accessibility.IAccessibilityManager;account android.accounts.IAccountManager;alarm android.app.IAlarmManager;appops com.android.internal.app.IAppOpsService;"
-            + "autofill android.view.autofill.IAutoFillManager;batterystats com.android.internal.app.IBatteryStats;clipboard android.content.IClipboard;"
+            + "autofill android.view.autofill.IAutoFillManager;batterystats com.android.internal.app.IBatteryStats;"
             + "connectivity android.net.IConnectivityManager;content android.content.IContentService;content_capture android.view.contentcapture.IContentCaptureManager;device_policy android.app.admin.IDevicePolicyManager;"
             + "dropbox com.android.internal.os.IDropBoxManagerService;graphicsstats android.view.IGraphicsStats;input android.hardware.input.IInputManager;jobscheduler android.app.job.IJobScheduler;"
             + "launcherapps android.content.pm.ILauncherApps;locale android.app.ILocaleManager;media_router android.media.IMediaRouterService;media_session android.media.session.ISessionManager;"
@@ -102,7 +102,7 @@ public final class Device {
             try { Class.forName(type); } catch (ClassNotFoundException e) { continue; }
             put(s.substring(0, at), type);
         }
-        put("package", Packages.service()); put("accessibility", Automation.accessibility()); put("connectivity", Net.service()); put("audio", Sound.service()); put("notification", Notices.service()); put("content", Messages.content()); put("input", new Fake(android.hardware.input.IInputManager.class).on("injectInputEvent", a -> Automation.inject((InputEvent) a[0])).on("injectInputEventToTarget", a -> Automation.inject((InputEvent) a[0])).on("getInputDeviceIds", a -> Automation.keyboards()).on("getInputDevice", a -> Automation.keyboard((Integer) a[0]))); put("activity", manager()); put("activity_task", Activities.service()); put("window", Screen.manager());
+        put("package", Packages.service()); put("accessibility", Automation.accessibility()); put("connectivity", Net.service()); put("audio", Sound.service()); put("notification", Notices.service()); put("content", Messages.content()); put("clipboard", Clips.clipboard()); put("input", new Fake(android.hardware.input.IInputManager.class).on("injectInputEvent", a -> Automation.inject((InputEvent) a[0])).on("injectInputEventToTarget", a -> Automation.inject((InputEvent) a[0])).on("getInputDeviceIds", a -> Automation.keyboards()).on("getInputDevice", a -> Automation.keyboard((Integer) a[0]))); put("activity", manager()); put("activity_task", Activities.service()); put("window", Screen.manager());
         put("display", new Fake(android.hardware.display.IDisplayManager.class).on("getDisplayInfo", a -> (Integer) a[0] == 0 ? Screen.info() : null).on("getDisplayIds", a -> new int[] {0})
             .on("getPreferredWideGamutColorSpaceId", a -> 0).on("getOverlaySupport", a -> android.hardware.OverlayProperties.getDefault()).on("getStableDisplaySize", a -> new android.graphics.Point(Screen.width, Screen.height)));
         put("input_method", Edges.manager());

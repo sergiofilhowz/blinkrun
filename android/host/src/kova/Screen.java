@@ -132,7 +132,8 @@ final class Screen {
             .on("relayout", relayout)
             .on("remove", a -> { synchronized (windows) { windows.remove(a[0]); } android.os.Handler.createAsync(android.os.Looper.getMainLooper()).post(Screen::focus); return null; })
             .on("updateRequestedVisibleTypes", a -> { Window w; synchronized (windows) { w = windows.get(((IWindow) a[0]).asBinder()); } if (w != null) Edges.wants(w, (Integer) a[1]); return null; })
-            .on("cancelDraw", a -> false);
+            .on("cancelDraw", a -> false)
+            .on("performDrag", Clips::start).on("reportDropResult", a -> { Clips.answered((Boolean) a[1]); return null; }).on("cancelDragAndDrop", a -> { Clips.cancel(a[0]); return null; });
     }
 
     static SurfaceControl surface() { return new SurfaceControl.Builder().setName("kova").setCallsite("kova").build(); }

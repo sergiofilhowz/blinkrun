@@ -26,10 +26,12 @@ final class Natives {
 
     static void install() throws Exception {
         System.load("/data/kova/libkovanatives.so");
+        // These load a library of their own as they start, which would put its methods in the place of ours: first that, then ours
+        Class.forName("android.media.audiofx.AudioEffect"); Class.forName("android.media.audiofx.Visualizer");
         for (String c : new String[] {"android.view.SurfaceControl", "android.view.SurfaceSession", "android.graphics.BLASTBufferQueue",
                 "android.view.Surface", "android.graphics.HardwareRenderer", "android.view.DisplayEventReceiver",
-                "android.window.ScreenCapture", "android.hardware.HardwareBuffer", "android.media.AudioSystem", "android.media.AudioPortEventHandler", "android.media.AudioRecord", "android.media.AudioTrack", "android.hardware.SystemSensorManager", "android.hardware.SystemSensorManager$BaseEventQueue"}) all(Class.forName(c, false, Natives.class.getClassLoader()));
-        ours(android.media.AudioRecord.class, Sound.Record.class); ours(android.media.AudioTrack.class, Sound.Track.class); ours(android.media.AudioSystem.class, Sound.System_.class);
+                "android.window.ScreenCapture", "android.hardware.HardwareBuffer", "android.media.AudioSystem", "android.media.AudioPortEventHandler", "android.media.AudioRecord", "android.media.AudioTrack", "android.media.audiofx.AudioEffect", "android.media.audiofx.Visualizer", "android.hardware.SystemSensorManager", "android.hardware.SystemSensorManager$BaseEventQueue"}) all(Class.forName(c, false, Natives.class.getClassLoader()));
+        ours(android.media.AudioRecord.class, Sound.Record.class); ours(android.media.AudioTrack.class, Sound.Track.class); ours(android.media.AudioSystem.class, Sound.System_.class); ours(android.media.audiofx.AudioEffect.class, Sound.Effect.class); ours(android.media.audiofx.Visualizer.class, Sound.Look.class);
         bind(android.graphics.Bitmap.class, "nativeWrapHardwareBufferBitmap", "(Landroid/hardware/HardwareBuffer;J)Landroid/graphics/Bitmap;", PICTURE);
         for (Method m : android.graphics.ImageDecoder.class.getDeclaredMethods()) if (m.getName().equals("nDecodeBitmap")) decoder(android.graphics.ImageDecoder.class, signature(m));
         // A bitmap "in the GPU" is an ordinary one here
