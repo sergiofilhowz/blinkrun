@@ -492,6 +492,7 @@ extension UITextViewDelegate {
         changes.removeAllActions()
         held = was
         if was != now { inputDelegate?.selectionWillChange(self); held = now; learn(); inputDelegate?.selectionDidChange(self); choosing.shows(); tells(change: false) }
+        if _isWatched(self), bounds.width > 0 { measured() }
     }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typing[k] = v }
     /// The view's own looks are those that one writes with.
