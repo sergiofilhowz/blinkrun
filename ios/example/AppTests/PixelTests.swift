@@ -268,6 +268,38 @@ import XCTest
         XCTAssertLessThan(soft.at(8, 20)[1], 240)
         XCTAssertGreaterThan(soft.at(10.5, 20)[1], 60)
     }
+    /// A style's own shadows are seen on all that is drawn with it, not on shapes alone.
+    func testAStyleBringsItsShadows() throws {
+        let red = Color(red: 1, green: 0, blue: 0), heavy = Font.system(size: 60, weight: .black)
+        func seen(_ v: some View) throws -> Pixels { try picture(v.font(heavy).frame(width: 60, height: 80)) }
+        /// Whether there is red that is darker than it was said, and something that is black and thin.
+        func has(_ p: Pixels) -> (inner: Bool, drop: Bool) {
+            var (inner, drop) = (false, false)
+            for x in 0..<60 { for y in 0..<80 {
+                let c = p.at(Double(x), Double(y))
+                if c[3] == 255, c[0] < 200, c[1] < 8 { inner = true }
+                if c[0] < 8, c[3] > 30, c[3] < 250 { drop = true }
+            } }
+            return (inner, drop)
+        }
+        let inner = red.shadow(.inner(color: .black, radius: 2, x: 3, y: 3)), drop = red.shadow(.drop(color: .black.opacity(0.5), radius: 2, x: 5, y: 5))
+        func both(_ name: String, _ make: (AnyShapeStyle) -> AnyView) throws {
+            let (a, b, plain) = (has(try seen(make(AnyShapeStyle(inner)))), has(try seen(make(AnyShapeStyle(drop)))), has(try seen(make(AnyShapeStyle(red)))))
+            XCTAssertTrue(a.inner, name); XCTAssertTrue(b.drop, name)
+            XCTAssertFalse(plain.inner || plain.drop, name)
+        }
+        try both("words around") { AnyView(Text("I").foregroundStyle($0)) }
+        try both("words themselves") { AnyView(Text("I").foregroundStyle($0) + Text(verbatim: "")) }
+        try both("a sign") { AnyView(Image(systemName: "heart.fill").foregroundStyle($0)) }
+        try both("a line") { AnyView(Circle().stroke($0, lineWidth: 12).padding(14)) }
+        try both("a canvas") { s in AnyView(Canvas { c, _ in c.fill(Path(CGRect(x: 10, y: 10, width: 30, height: 30)), with: .style(s)) }) }
+    }
+    /// A sign among words is painted with what they are painted with, also where that is no single colour.
+    func testASignAmongWordsHasTheirInk() throws {
+        let p = try picture(Text(Image(systemName: "square.fill")).font(.system(size: 60)).foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0, blue: 0), Color(red: 0, green: 0, blue: 1)], startPoint: .top, endPoint: .bottom)).frame(width: 80, height: 80))
+        XCTAssertGreaterThan(p.at(40, 20)[0], p.at(40, 60)[0])
+        XCTAssertLessThan(p.at(40, 20)[2], p.at(40, 60)[2])
+    }
     func testAGroupFadesEachPartByItselfUnlessItIsMadeOne() throws {
         let two = ZStack { Color.black; Color.black }.frame(width: 10, height: 10)
         XCTAssertEqual(Int(try picture(two.opacity(0.5)).at(5, 5)[3]), 191, accuracy: 2)

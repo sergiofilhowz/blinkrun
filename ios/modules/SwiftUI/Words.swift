@@ -149,7 +149,9 @@ extension Text {
     private static func ink(_ s: any ShapeStyle, _ e: EnvironmentValues, _ a: inout [NSAttributedString.Key: Any]) {
         // A level that is said to the words themselves is a paler first, also where several styles were said.
         let d = Deeper.named(s).map { e.dye(e.named($0)) } ?? e.dye(s)
-        if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) } else { a[.heldInk] = HeldInk { d.ink($0) } }
+        a[.heldInk] = nil
+        if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) }
+        if d.color == nil || !d.shadows.isEmpty || d.blend != .normal { a[.heldInk] = HeldInk(filters: d.shadows.filters(e), share: d.share, blend: d.blend.core) { d.ink($0) } }
     }
     private func attributed(_ e: EnvironmentValues, _ over: Voice, _ given: [NSAttributedString.Key: Any]) -> NSAttributedString {
         var a = given, voice = Voice(), wordCase: Case? = e.told("textCase")
