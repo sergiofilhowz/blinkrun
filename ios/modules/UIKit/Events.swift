@@ -146,6 +146,8 @@ import CoreGraphics
         guard let has = action._holder(in: self) else { return false }
         return has != UIResponder.self || !UIResponder.edits.contains(action.name)
     }
+    /// Apple declares those here and writes none of them.
+    open override func responds(to s: Selector!) -> Bool { s != nil && UIResponder.edits.contains(s.name) && s._holder(in: self) == UIResponder.self ? false : super.responds(to: s) }
     open func target(forAction action: Selector, withSender sender: Any?) -> Any? { canPerformAction(action, withSender: sender) ? self : next?.target(forAction: action, withSender: sender) }
     open func cut(_ sender: Any?) {}
     open func copy(_ sender: Any?) {}

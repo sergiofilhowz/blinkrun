@@ -205,10 +205,11 @@ open class NSTextAttachment: NSObject, NSSecureCoding {
     /// Who makes its view, which one attachment has one of.
     private var maker: NSTextAttachmentViewProvider?
     func maker(_ parent: UIView?, _ l: any NSTextLocation, _ c: NSTextContainer?) -> NSTextAttachmentViewProvider? { if maker == nil { maker = viewProvider(for: parent, location: l, textContainer: c) }; return maker }
-    /// How much room it has in a line.
-    func room(_ a: [NSAttributedString.Key: Any], _ i: Int, _ width: CGFloat) -> CGRect {
-        let r = CGRect(x: 0, y: 0, width: width, height: 0), l = Mark(i)
-        return maker(nil, l, nil)?.attachmentBounds(for: a, location: l, textContainer: nil, proposedLineFragment: r, position: .zero) ?? attachmentBounds(for: a, location: l, textContainer: nil, proposedLineFragment: r, position: .zero)
+    /// How much room it has in a line of a container, which a text that has none is given one for.
+    func room(_ a: [NSAttributedString.Key: Any], _ i: Int, _ width: CGFloat, in own: NSTextContainer? = nil) -> CGRect {
+        let r = CGRect(x: 0, y: 0, width: width, height: 0), l = Mark(i), c = own ?? NSTextContainer(size: CGSize(width: width, height: 1e7))
+        if own == nil { c.lineFragmentPadding = 0 }
+        return maker(nil, l, own)?.attachmentBounds(for: a, location: l, textContainer: c, proposedLineFragment: r, position: .zero) ?? attachmentBounds(for: a, location: l, textContainer: c, proposedLineFragment: r, position: .zero)
     }
     open func viewProvider(for parent: UIView?, location: any NSTextLocation, textContainer: NSTextContainer?) -> NSTextAttachmentViewProvider? {
         guard usesTextAttachmentView, let c = fileType.flatMap({ Self.textAttachmentViewProviderClass(forFileType: $0) }) as? NSTextAttachmentViewProvider.Type else { return nil }
@@ -537,7 +538,7 @@ open class NSLayoutManager: NSObject {
         let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .bare, hidden: hidden(storage)) { way in
             (way.sides, way.isNewer, way.usualHyphens) = (startsParagraphsApart, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
             (way.isOlder, way.asLettersAre, way.leading) = (!startsParagraphsApart, !writes, usesFontLeading ? .all : .none)
-            (way.cutting, way.pad) = (cutting(c), pad)
+            (way.cutting, way.pad, way.container) = (cutting(c), pad, c)
             if let delegate {
                 way.mayEnd = { $1 ? delegate.layoutManager(self, shouldBreakLineByHyphenatingBeforeCharacterAt: $0) : delegate.layoutManager(self, shouldBreakLineByWordBeforeCharacterAt: $0) }
                 let units = Array(storage.string.utf16)
@@ -1020,7 +1021,7 @@ open class NSLayoutManager: NSObject {
     open func drawsOutsideLineFragment(forGlyphAt i: Int) -> Bool { outside.contains(i) }
     open func setDrawsOutsideLineFragment(_ b: Bool, forGlyphAt i: Int) { if b { outside.insert(i) } else { outside.remove(i) } }
     /// Less than nothing for what is no attachment.
-    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return (a[.attachment] as? NSTextAttachment)?.room(a, i, max(0, (textContainers.first?.size.width ?? 0) - 2 * pad)).size ?? CGSize(width: -1, height: -1) }
+    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return (a[.attachment] as? NSTextAttachment)?.room(a, i, max(0, (textContainers.first?.size.width ?? 0) - 2 * pad), in: textContainers.first).size ?? CGSize(width: -1, height: -1) }
     open func fractionOfDistanceThroughGlyph(for p: CGPoint, in c: NSTextContainer) -> CGFloat { var part: CGFloat = 0; _ = glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: &part); return part }
     open func firstUnlaidGlyphIndex() -> Int { lines.count }
     /// Each place in a letter's line that a caret may be at, and where that is from the line's left end.

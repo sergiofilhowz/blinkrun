@@ -381,6 +381,7 @@ extension UITextViewDelegate {
         begins()
     }
     private func begins() {
+        backgroundColor = .systemBackground
         textContainer.widthTracksTextView = true
         if let own = textContainer.textLayoutManager, let text = own.textContentManager { newer = (own, text); own.textViewportLayoutController.surface = self }
         else if textContainer.layoutManager == nil { laying.startsParagraphsApart = true; laying.addTextContainer(textContainer) }
@@ -450,7 +451,8 @@ extension UITextViewDelegate {
         coder.nib?.read(self)
     }
 
-    private var told: (any UITextViewDelegate)? { delegate as? any UITextViewDelegate }
+    private(set) weak var told: (any UITextViewDelegate)?
+    open override var delegate: (any UITextViewDelegate)? { get { told } set { told = newValue; super.delegate = newValue } }
     private var marked: NSRange?, held = NSRange(location: 0, length: 0)
     /// What is chosen: the same letters by number when the app changes the text in its storage, and no more than there are.
     private var picked: NSRange {

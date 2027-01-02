@@ -47,7 +47,7 @@ extension UITextView {
             let s = pasteDelegate?.textPasteConfigurationSupporting(self, combineItemAttributedStrings: got, for: r) ?? got.reduce(into: NSMutableAttributedString()) { $0.append($1) }
             guard s.string.contains("\u{FFFC}") else { return insertText(s.string) }
             let at = selectedRange
-            let d = delegate as? any UITextViewDelegate
+            let d = told
             guard d?.textView(self, shouldChangeTextInRanges: [NSValue(range: at)], replacementText: s.string) ?? true else { return }
             textStorage.replaceCharacters(in: at, with: s)
             selectedRange = NSRange(location: at.location + s.length, length: 0)

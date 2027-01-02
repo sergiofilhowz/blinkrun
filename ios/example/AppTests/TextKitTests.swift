@@ -684,6 +684,50 @@ import XCTest
         XCTAssertEqual(UIColor(Color.primary), UIColor(Color.primary))
         XCTAssertNotEqual(UIColor(Color.yellow), UIColor(Color.red))
     }
+
+    /// A view in the text asks how wide its column is: a container is told in every way to lay out text, and the view's own in a view.
+    func testAnAttachmentIsToldItsContainer() {
+        final class Wide: NSTextAttachment {
+            var told: [(container: NSTextContainer?, at: Int)] = []
+            override func attachmentBounds(for c: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex i: Int) -> CGRect {
+                told.append((c, i))
+                return CGRect(x: 0, y: 0, width: (c?.size.width ?? 0) - 2 * (c?.lineFragmentPadding ?? 0), height: 12)
+            }
+        }
+        for older in [false, true] {
+            let v = UITextView(usingTextLayoutManager: !older), a = Wide(), s = NSMutableAttributedString(string: "over\n")
+            s.append(NSAttributedString(attachment: a))
+            s.append(NSAttributedString(string: "\nunder"))
+            v.frame = CGRect(x: 0, y: 0, width: 210, height: 200)
+            v.attributedText = s
+            v.layoutIfNeeded()
+            _ = v.caretRect(for: v.endOfDocument)
+            XCTAssertTrue(a.told.contains { $0.container === v.textContainer && $0.at == 5 }, older ? "older" : "newer")
+            XCTAssertFalse(a.told.contains { $0.container == nil })
+            let from = v.position(from: v.beginningOfDocument, offset: 5)!
+            XCTAssertEqual(v.firstRect(for: v.textRange(from: from, to: v.position(from: from, offset: 1)!)!).width, 200, accuracy: 0.5)
+            a.told = []
+            XCTAssertEqual(s.boundingRect(with: CGSize(width: 90, height: 1000), options: .usesLineFragmentOrigin, context: nil).width, 90, accuracy: 0.5)
+            XCTAssertFalse(a.told.contains { $0.container == nil })
+        }
+    }
+
+    func testATextViewSaysWhatItIs() {
+        let v = UITextView()
+        XCTAssertEqual(v.backgroundColor, .systemBackground)
+        final class Ear: NSObject, UITextViewDelegate { var changes = 0; func textViewDidChange(_ v: UITextView) { changes += 1 } }
+        let ear = Ear()
+        v.delegate = ear
+        v.delegate?.textViewDidChange?(v)
+        XCTAssertEqual(ear.changes, 1)
+        // Of what one can do with chosen words, a view that doesn't write any of it does none.
+        let plain = UIView()
+        XCTAssertFalse(plain.responds(to: #selector(UIResponder.selectAll(_:))))
+        XCTAssertTrue(v.responds(to: #selector(UIResponder.selectAll(_:))))
+        final class Own: UIView { override func copy(_ sender: Any?) {} }
+        XCTAssertTrue(Own().responds(to: #selector(UIResponder.copy(_:))))
+        XCTAssertFalse(Own().responds(to: #selector(UIResponder.cut(_:))))
+    }
 }
 private struct Coming: TextAttribute {}
 private struct Comes: TextRenderer, Animatable {
@@ -716,4 +760,4 @@ private struct Seen: TextRenderer {
         return told.runs
     }
 }
-private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", line: line) } }
+private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", line: line) }}

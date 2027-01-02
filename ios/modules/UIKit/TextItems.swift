@@ -79,11 +79,11 @@ extension UITextView {
         case .tag: true
         }
     }
-    private func lets(_ f: (any UITextViewDelegate) -> Bool) -> Bool { (delegate as? any UITextViewDelegate).map(f) ?? true }
+    private func lets(_ f: (any UITextViewDelegate) -> Bool) -> Bool { told.map(f) ?? true }
     /// A tap does what the app says, and else opens a link.
     func takes(_ i: UITextItem) {
         let usual = UIAction { _ in if case .link(let u) = i.content { Self.open(u) } }
-        let to = delegate as? any UITextViewDelegate, own = to.map { $0.textView(self, primaryActionFor: i, defaultAction: usual) } ?? usual
+        let to = told, own = to.map { $0.textView(self, primaryActionFor: i, defaultAction: usual) } ?? usual
         guard let own, own !== usual || older(i, .invokeDefaultAction) else { return }
         own.performWithSender(self, target: nil)
     }
@@ -102,7 +102,7 @@ extension UITextView {
                 UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { _ in unready("sharing a link of a text") as Void },
             ]
         }
-        let to = delegate as? any UITextViewDelegate, usual = UIMenu(children: all)
+        let to = told, usual = UIMenu(children: all)
         guard let c = to.map({ $0.textView(self, menuConfigurationFor: i, defaultMenu: usual) }) ?? .init(menu: usual), !c.menu.children.isEmpty else { return }
         let r = parts(i.range).reduce(CGRect.null) { $0.union($1) }.intersection(bounds), moves = MenuMoves(nil)
         to?.textView(self, textItemMenuWillDisplayFor: i, animator: moves)
@@ -110,7 +110,7 @@ extension UITextView {
         Menus.open(c.menu, at: r, of: self, by: self) { [weak self] in
             guard let self else { return }
             let moves = MenuMoves(nil)
-            (self.delegate as? any UITextViewDelegate)?.textView(self, textItemMenuWillEndFor: i, animator: moves)
+            self.told?.textView(self, textItemMenuWillEndFor: i, animator: moves)
             moves.go()
         }
     }
