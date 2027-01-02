@@ -38,7 +38,8 @@ import XCTest
     func testWheelsOfADayWithItsTime() {
         XCTAssertEqual(wheels(.dateAndTime, "en_US"), ["Tue, Nov 14 135", "10 o’clock 45", "13 minutes 50", "PM 51"])
         XCTAssertEqual(wheels(.dateAndTime, "de_DE"), ["Di., 14. Nov. 140", "22 o’clock 49", "13 minutes 50"])
-        XCTAssertEqual(["fr_FR", "it_IT", "es_ES", "pt_BR", "ru_RU", "he_IL"].map { Int(wheels(.dateAndTime, $0)[0].split(separator: " ").last!) }, [147, 138, 138, 173, 140, 160])
+        let wide = ["es_ES": 138, "fi_FI": 105, "fr_FR": 147, "hi_IN": 140, "pt_BR": 173, "ru_RU": 140, "th_TH": 162, "tr_TR": 137, "vi_VN": 169, "he_IL": 160, "it_IT": 138, "el_GR": 135, "sv_SE": 140, "da_DK": 142, "id_ID": 131, "nb_NO": 149, "pl_PL": 149]
+        for (l, w) in wide { XCTAssertEqual(wheels(.dateAndTime, l).compactMap { Int($0.split(separator: " ").last!) }.max(), w, l) }
         // The half of the day is before the hour, or a time before its day.
         XCTAssertEqual(wheels(.dateAndTime, "ko_KR"), ["11월 14일, 화 131", "오후 57", "10 o’clock 45", "13 minutes 50"])
         XCTAssertEqual(wheels(.dateAndTime, "vi_VN").map { $0.split(separator: " ")[0] }, ["22", "13", "Thứ"])
