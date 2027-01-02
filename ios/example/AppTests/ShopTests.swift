@@ -49,6 +49,48 @@ import XCTest
         let after = await held()
         XCTAssertEqual(after, [])
     }
+    /// Somebody else has to say yes: until then nothing is held, and the app hears of it once they have.
+    func testWhoHasToAsk() async throws {
+        final class Ear: NSObject, SKPaymentTransactionObserver {
+            var heard: [(String, SKPaymentTransactionState)] = []
+            func paymentQueue(_ q: SKPaymentQueue, updatedTransactions all: [SKPaymentTransaction]) { heard += all.map { ($0.payment.productIdentifier, $0.transactionState) }; all.filter { $0.transactionState != .purchasing && $0.transactionState != .deferred }.forEach(q.finishTransaction) }
+        }
+        let ear = Ear(), good = try await Product.products(for: ["shop.all"]).first
+        let all = try XCTUnwrap(good)
+        SKPaymentQueue.default().add(ear)
+        defer { SKPaymentQueue.default().remove(ear); session.resetToDefaultState() }
+        session.askToBuyEnabled = true
+        guard case .pending = try await all.purchase() else { return XCTFail("nobody was asked") }
+        let wish = try XCTUnwrap(session.allTransactions().first)
+        XCTAssertEqual([wish.pendingAskToBuyConfirmation, wish.state == .deferred], [true, true])
+        try session.declineAskToBuyTransaction(identifier: wish.identifier)
+        XCTAssertEqual(session.allTransactions().count, 0)
+        _ = try await all.purchase()
+        let none = await held()
+        try session.approveAskToBuyTransaction(identifier: try XCTUnwrap(session.allTransactions().first).identifier)
+        try await Task.sleep(for: .milliseconds(200))
+        let now = await held()
+        XCTAssertEqual([none, now], [[], ["shop.all"]])
+        XCTAssertEqual(ear.heard.map(\.1), [.purchased])
+    }
+    func testWhatFails() async throws {
+        final class Ear: NSObject, SKPaymentTransactionObserver {
+            var errors: [SKError.Code?] = []
+            func paymentQueue(_ q: SKPaymentQueue, updatedTransactions all: [SKPaymentTransaction]) { for t in all where t.transactionState == .failed { errors.append((t.error as? SKError)?.code); q.finishTransaction(t) } }
+        }
+        let ear = Ear(), good = try await Product.products(for: ["shop.coins"]).first
+        let coins = try XCTUnwrap(good), pay = SKMutablePayment()
+        pay.productIdentifier = "shop.coins"
+        SKPaymentQueue.default().add(ear)
+        defer { SKPaymentQueue.default().remove(ear); session.resetToDefaultState() }
+        session.failTransactionsEnabled = true
+        do { _ = try await coins.purchase(); XCTFail("it was bought") } catch { XCTAssertTrue(error is StoreKitError) }
+        session.failureError = .paymentNotAllowed
+        SKPaymentQueue.default().add(pay)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(ear.errors, [.paymentNotAllowed])
+        XCTAssertEqual(session.allTransactions().count, 0)
+    }
     /// A plan is a button of its own where the app wants buttons, and is bought with what the app adds to it.
     @MainActor func testPlansAsButtons() async throws {
         final class Heard { var asked: [String] = [], ended: [String] = [], signedIn = 0 }

@@ -78,7 +78,13 @@ public final class MKRoute: NSObject, @unchecked Sendable {
     public let name = "", advisoryNotices: [String] = [], distance: CLLocationDistance = 0, expectedTravelTime: TimeInterval = 0, transportType = MKDirectionsTransportType.any, polyline = MKPolyline(), steps: [Step] = [], hasHighways = false, hasTolls = false
 }
 public final class MKLookAroundScene: NSObject, NSCopying, @unchecked Sendable { public func copy(with: NSZone? = nil) -> Any { self } }
-open class MKLookAroundSceneRequest: NSObject, @unchecked Sendable { public init(coordinate: CLLocationCoordinate2D) {}; public init(mapItem: MKMapItem) {}; open var scene: MKLookAroundScene? { get async throws { unready("pictures of a street: Look Around") } }; open func getSceneWithCompletionHandler(_ f: @escaping (MKLookAroundScene?, (any Error)?) -> Void) { unready("pictures of a street: Look Around") }; open func cancel() {} }
+open class MKLookAroundSceneRequest: NSObject, @unchecked Sendable {
+    public init(coordinate: CLLocationCoordinate2D) {}
+    public init(mapItem: MKMapItem) {}
+    open var scene: MKLookAroundScene? { get async throws { unready("pictures of a street: Look Around") } }
+    open func getSceneWithCompletionHandler(_ f: @escaping (MKLookAroundScene?, (any Error)?) -> Void) { unready("pictures of a street: Look Around") }
+    open func cancel() {}
+}
 open class MKGeocodingRequest: NSObject, @unchecked Sendable { public init?(addressString s: String) { guard !s.isEmpty else { return nil } }; open var region = MKCoordinateRegion(.world), preferredLocale: Locale?; open var mapItems: [MKMapItem] { get async throws { unready("places by an address: MKGeocodingRequest") } }; open func cancel() {} }
 open class MKReverseGeocodingRequest: NSObject, @unchecked Sendable { public init?(location: CLLocation) {}; open var preferredLocale: Locale?; open var mapItems: [MKMapItem] { get async throws { unready("the address of a place: MKReverseGeocodingRequest") } }; open func cancel() {} }
 

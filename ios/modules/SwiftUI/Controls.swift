@@ -385,7 +385,7 @@ extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Desc
 }
 
 public enum SearchUnavailableContent {
-    nonisolated public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label(text.map { String(system: "No Results for “{0}”", $0) } ?? String(system: "No Results"), systemImage: "magnifyingglass") } }
+    nonisolated public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label(text.map { String(system: "No Results for “{0}”", $0) } ?? String(system: "No Results", as: "view"), systemImage: "magnifyingglass") } }
     nonisolated public struct Description: View { public var body: some View { Text(verbatim: String(system: "Check the spelling or try a new search.")) } }
     nonisolated public struct Actions: View { public var body: some View { EmptyView() } }
 }

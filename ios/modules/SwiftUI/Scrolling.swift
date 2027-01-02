@@ -73,6 +73,7 @@ final class HostingScrollView: UIScrollView {
     private let kept = Written()
     override func setNeedsDisplay() { super.setNeedsDisplay(); kept.drop() }
     override var isRows: Bool { node is ListNode }
+    override var isOfSwiftUI: Bool { true }
     override func isOthers(_ d: CGPoint) -> Bool { node?.host?.drags(hypot(d.x, d.y)) == true }
     override func went(from: Going, to: Going) {
         (node as? ScrollNode)?.went(from, to)

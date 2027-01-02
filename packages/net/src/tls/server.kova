@@ -494,6 +494,7 @@ fn (e: mut Engine)->end_flight() {
     let later: Traffic = e.shake.schedule.traffic(e.shake.transcript)
     e.keys.write = RecordKey.new(e.suite, later.of(Side.Server))
     e.shake.later = own later
+    e->keep_exporter()
     if e.shake.asks {
         e.shake.turn = Turn.Certificate
     } else {

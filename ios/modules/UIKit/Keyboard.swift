@@ -8,6 +8,8 @@ import CoreGraphics
 @_spi(Modules) @MainActor public enum Keyboard {
     /// Whether keys show on the glass. Whoever has a keyboard of plastic switches them off; what an app puts over them stays.
     static var isPassedBy = false
+    /// The keys are those of the other keyboard.
+    static var isAway: Bool { stand.keys.isAway }
     public static var isOn = ProcessInfo.processInfo.environment["BLINKRUN_IOS_KEYS"] != "off" { didSet { if oldValue != isOn { update() } } }
     /// Over all other windows, while there is something in it.
     public private(set) static var window: UIWindow?
@@ -46,7 +48,7 @@ import CoreGraphics
         (takes as? any UITextInput)?.inputDelegate = stand.ears
         let whole = UIScreen.main.bounds
         guard let first, takes != nil || own != nil || over != nil else { if room != nil { go(to: nil, from: whole) }; return }
-        stand.keys.ask(isOn && own == nil ? takes : nil)
+        stand.keys.ask(isOn && own == nil ? takes : nil, in: first.textInputMode?.primaryLanguage)
         stand.fill(own: own, over: over, of: giver)
         let w = ready()
         let dark: UIUserInterfaceStyle = switch takes?.keyboardAppearance { case .dark: .dark; case .light: .light; default: (first as? UIView)?.traitCollection.userInterfaceStyle ?? .unspecified }
@@ -174,7 +176,7 @@ private final class Ears: UITextInputDelegate {
 final class KeysView: UIView {
     enum Plane { case letters, signs, more }
     enum Shift { case off, once, locked }
-    enum Does: Equatable { case write(String), shift, delete, plane(Plane), enter, space, emoji, talk, word(Int) }
+    enum Does: Equatable { case write(String), marks, shift, delete, plane(Plane), enter, space, emoji, globe, talk, word(Int) }
     struct Key { var r: CGRect, does: Does, label = "", under = "", font: CGFloat = 22, plain = false }
     private(set) weak var input: (any UIKeyInput)?
     private var plane = Plane.letters, shift = Shift.off, all: [Key] = [], down: Does?, shifted = 0.0, spaced = 0.0, again: Timer?, wait: Timer?, finger = CGPoint.zero
@@ -193,11 +195,13 @@ final class KeysView: UIView {
     }
     /// Words are guessed over the keys, or nothing: a field that wants no correction keeps the row, and one for plain letters has none.
     private var hasRow: Bool { !isPad && Menus.list == nil && !(kind == .asciiCapable && input?.autocorrectionType == .no) }
-    var high: CGFloat { lies ? isPad ? 171 : hasRow ? 224 : 182 : isPad ? 302 : hasRow ? 328 : 301 }
+    var high: CGFloat { lies ? isPad ? 171 : hasRow ? 224 : 182 : isPad ? 302 : (hasRow ? 328 : 301) + (tongue.rows.count > 3 ? 5 : 0) }
     /// The phone lies on its side: the keys are wide and low.
     private var lies: Bool { Phone.current.isLying }
 
-    func ask(_ i: (any UIKeyInput)?) {
+    func ask(_ i: (any UIKeyInput)?, in language: String? = nil) {
+        // Who has the focus may want the keys of a language.
+        if let language, KeyTongue.own.isPair, language != "emoji" { isAway = language == KeyTongue.modes[1] }
         if i !== input || i == nil { input = i; plane = kind == .numbersAndPunctuation ? .signs : .letters; if shift == .locked { shift = .off } }
         letGo()
         look()
@@ -220,13 +224,23 @@ final class KeysView: UIView {
         case .sentences: shift = s.isEmpty || s.last!.isNewline || s.last == " " && end.map { ".!?\n".contains($0) } ?? true ? .once : .off
         }
     }
+    /// The globe went to the other keyboard.
+    private(set) var isAway = false
+    /// What is only for plain letters has the English keys.
+    private var isPlain: Bool { isSecret || kind == .asciiCapable || kind == .asciiCapableNumberPad }
+    private var tongue: KeyTongue { isAway || isPlain ? .second : .own }
+    /// What a key is called: those of the English keyboard are so in English.
+    private func word(_ s: String) -> String { tongue.isEnglish ? s : String(system: s) }
+    /// A word that is being written stands between these over the keys, and where it begins from the right in the last third.
+    private var quotes: (String, String) { tongue.turns ? ("\"", "\"") : ("\u{201C}", "\u{201D}") }
     /// The words over the keys. An iPhone guesses the next one out of what was written before; here there are only those of an empty field, and the one that is being written.
     private var words: [String] {
         guard hasRow, !isLogin, input?.autocorrectionType != .no else { return ["", "", ""] }
         let s = before
-        if s.isEmpty { return ["I", "The", "I\u{2019}m"] }
+        if s.isEmpty { return tongue.isEnglish ? ["I", "The", "I\u{2019}m"] : ["", "", ""] }
         guard let last = s.split(whereSeparator: \.isWhitespace).last, s.last?.isWhitespace == false else { return ["", "", ""] }
-        return ["\u{201C}\(last)\u{201D}", "", ""]
+        let one = quotes.0 + last + quotes.1
+        return tongue.turns ? ["", "", one] : [one, "", ""]
     }
 
     // A key that is held down: its letter larger over it, and after a while the letters like it to choose from, as an iPhone's English keyboard has them.
@@ -251,7 +265,7 @@ final class KeysView: UIView {
     private func hold(_ k: Key?) {
         wait?.invalidate()
         guard !isPad, let k, !k.plain, case .write(let s) = k.does, s.count == 1 else { stays = nil; if k?.does == .space, let i = input as? any UITextInput { wait = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.glide(i) } } }; return }
-        var rows = Self.kin[s] ?? []
+        var rows = tongue.kin[s] ?? Self.kin[s] ?? []
         if rows.isEmpty, let like = Self.kin[s.lowercased()] { rows = like.map { $0.map { $0.uppercased() } } }
         stays = Held(key: k, rows: rows)
         if !rows.isEmpty { wait = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.open() } } }
@@ -265,7 +279,7 @@ final class KeysView: UIView {
     }
     /// The strip of a held key, and how far its letters are from one another. The key's own letter is over it, as far as the screen lets it.
     private func strip(_ h: Held) -> (r: CGRect, step: CGFloat) {
-        let row = h.rows[h.rows.count - 1], n = CGFloat(row.count), step = min(h.key.r.width > 40 ? 53 : 37.5, (bounds.width - 20) / n), high = CGFloat(h.rows.count - 1) * 68 + 67
+        let row = h.rows[h.rows.count - 1], n = CGFloat(row.count), step = min(h.key.r.width > 40 ? 53 : h.key.r.width + 4.17, (bounds.width - 20) / n), high = CGFloat(h.rows.count - 1) * 68 + 67
         var own = 0
         if case .write(let s) = h.key.does { own = row.firstIndex(of: s) ?? 0 }
         let wide = n * step + 20, room = bounds.width - wide, ideal = h.key.r.midX - 10 - (CGFloat(own) + 0.5) * step
@@ -321,7 +335,12 @@ final class KeysView: UIView {
     }
 
     // Where they are, in a phone 402 points wide.
-    private static let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"], signs = ["1234567890", "-/:;()$&@\"", ".,?!'"], more = ["[]{}#%^*+=", "_\\|~<>\u{20AC}\u{A3}\u{A5}\u{2022}", ".,?!'"]
+    /// What the keys write now, row by row
+    private func rows(_ t: KeyTongue) -> [[String]] {
+        let all = plane == .signs ? t.numbers : plane == .more ? t.more : shift == .off ? t.rows : t.second ?? t.rows.map { $0.uppercased(with: Locale(identifier: Locale.preferredLanguages.first ?? "en")) }
+        // A sign that stands over a letter has a key of its own.
+        return all.map { $0.unicodeScalars.map { String($0) } }
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
         over.frame = bounds
@@ -329,81 +348,103 @@ final class KeysView: UIView {
         func key(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ d: Does, _ l: String = "", under: String = "", font: CGFloat = 22, plain: Bool = false) {
             // Each edge at a px, so that some are one wider.
             let from = (x * k * 3 + 0.01).rounded(lies ? .toNearestOrAwayFromZero : .down) / 3, to = ((x + w) * k * 3 + 0.01).rounded() / 3
-            all.append(Key(r: CGRect(x: from, y: y, width: to - from, height: h), does: d, label: l, under: under, font: font, plain: plain))
+            let top = (y * 3).rounded() / 3
+            all.append(Key(r: CGRect(x: from, y: top, width: to - from, height: ((y + h) * 3).rounded() / 3 - top), does: d, label: l, under: under, font: font, plain: plain))
         }
         all = []
         if lies { return lay(wide: key) }
         if isPad {
-            let letters = kind == .asciiCapableNumberPad || isSecret ? [] : ["", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"], x: [CGFloat] = [5, 137.334, 270], wide: [CGFloat] = [125.667, 126, 125.667], y = bounds.height - 278
-            for i in 0..<9 { key(x[i % 3], y + CGFloat(i / 3) * 54, wide[i % 3], 48, .write("\(i + 1)"), "\(i + 1)", under: letters.isEmpty ? "" : letters[i]) }
-            if kind == .decimalPad { let point = Locale.current.decimalSeparator ?? "."; key(x[0], y + 162, wide[0], 48, .write(point), point, plain: true) }
+            let letters = isPlain ? [] : tongue.under, x: [CGFloat] = [5, 137.334, 270], wide: [CGFloat] = [125.667, 126, 125.667], y = bounds.height - 278
+            for i in 0..<9 { key(x[i % 3], y + CGFloat(i / 3) * 54, wide[i % 3], 48, .write(digit(i + 1)), digit(i + 1), under: letters.isEmpty ? "" : letters[i]) }
+            if kind == .decimalPad { let point = digit(0) == "٠" ? "٫" : Locale.current.decimalSeparator ?? "."; key(x[0], y + 162, wide[0], 48, .write(point), point, plain: true) }
             if kind == .phonePad { key(x[0], y + 162, wide[0], 48, .plane(plane == .letters ? .signs : .letters), "+*#", font: 19, plain: true) }
-            key(x[1], y + 162, wide[1], 48, .write("0"), "0")
+            key(x[1], y + 162, wide[1], 48, .write(digit(0)), digit(0))
             key(x[2], y + 162, wide[2], 48, .delete, plain: true)
+            // Digits of another language have the usual ones beside them.
+            if !isPlain, KeyTongue.own.numbers[0].first != "1" { key(20, y + 214, 45, 45, .globe, plain: true) }
             return
         }
-        let y = bounds.height - 276, wide: CGFloat = 33.334, first: CGFloat = 6.667
-        func line(_ s: String, _ x: CGFloat, _ y: CGFloat, step: CGFloat = 39.5, wide: CGFloat = 33.334, font: CGFloat = 22) { for (i, c) in s.enumerated() { key(x + CGFloat(i) * step, y, wide, 43, .write(String(c)), c == "'" ? "\u{2019}" : String(c), font: font) } }
-        if plane == .letters {
-            let large = shift != .off
-            for (i, s) in Self.rows.enumerated() { line(large ? s.uppercased() : s, first + [0, 19.75, 59.25][i], y + CGFloat(i) * 54, font: large ? 22 : 25) }
-            key(first, y + 108, 45.334, 43, .shift)
+        let t = tongue, first: CGFloat = 6.667, letters = plane == .letters, count = letters ? t.rows.count : 3
+        // Four rows of letters are lower each, and the keyboard is a little higher.
+        let down: CGFloat = count > 3 ? 43.1667 : 54, high: CGFloat = count > 3 ? down - 6 : 43, y = bounds.height - (count > 3 ? 281 : 276)
+        func line(_ all: [String], _ x: CGFloat, _ row: Int, step: CGFloat = 39.5, font: CGFloat = 22) { for (i, c) in all.enumerated() { key(x + CGFloat(i) * step, y + CGFloat(row) * down, step - (step > 50 ? 6 : 6.166), high, .write(c), Self.shows(c), font: font) } }
+        let lines = rows(t), last = y + CGFloat(count - 1) * down
+        if letters {
+            let step = 395 / CGFloat(t.wide), beside = t.side ?? step - 6.166
+            for (i, s) in lines.enumerated() { line(s, first + (t.starts?[i] ?? CGFloat(t.wide - s.count) / 2) * step, i, step: step, font: shift != .off && t.second == nil ? 22 : t.size) }
+            if t.shifts { key(first, last, beside, high, .shift) }
+            key(350 + 45.334 - beside, y + CGFloat(t.erases ?? count - 1) * down, beside + 0.333, high, .delete)
         } else {
-            for (i, s) in (plane == .signs ? Self.signs : Self.more).enumerated() { if i < 2 { line(s, first, y + CGFloat(i) * 54) } else { line(s, 65.667, y + 108, step: 55.334, wide: 49.334) } }
-            key(first, y + 108, 45.334, 43, .plane(plane == .signs ? .more : .signs), plane == .signs ? "#+=" : "123", font: plane == .signs ? 12 : 16)
+            for (i, s) in lines.enumerated() { if i < 2 { line(s, first, i) } else { line(s, 65.667, i, step: 55.334) } }
+            key(first, last, 45.334, 43, .plane(plane == .signs ? .more : .signs), plane == .signs ? "#+=" : t.digits, font: plane == .signs ? 12 : 16)
+            key(350, last, 45.667, 43, .delete)
         }
-        key(350, y + 108, 45.667, 43, .delete)
-        let low = y + 162
-        key(first, low, 92.667, 43, .plane(plane == .letters ? .signs : .letters), plane == .letters ? "123" : "ABC", font: 18)
-        let own = plane == .letters ? kind : .default
+        let low = y + CGFloat(count) * down, back = letters ? t.digits : t.letters
+        // Beside another keyboard there is a key for emoji, as the globe is where that is else.
+        let isShort = t.isPair && !isPlain && kind != .numbersAndPunctuation
+        key(first, low, isShort ? 43.333 : 92.667, high, .plane(letters ? .signs : .letters), back, font: 18)
+        if isShort { key(56, low, 43.333, high, .emoji) }
+        let own = letters ? kind : .default, signs = letters ? t.marks : nil
+        func marks(_ x: CGFloat) { if let signs { key(x, low, 43.333, high, .marks, signs) } }
         switch own {
-        case .emailAddress: key(105.334, low, 92.667, 43, .space); key(204, low, 43.334, 43, .write("@"), "@"); key(253.334, low, 43.334, 43, .write("."), ".")
-        case .URL: key(105.334, low, 59.667, 43, .write("."), "."); key(171, low, 60, 43, .write("/"), "/"); key(237, low, 59.667, 43, .write(".com"), ".com", font: 19)
-        case .webSearch: key(105.334, low, 181.667, 43, .space); key(293, low, 33.334, 43, .write("."), ".")
-        default: key(105.334, low, 191.334, 43, .space)
+        case .emailAddress: key(105.334, low, signs == nil ? 92.667 : 43.333, high, .space); marks(154.667); key(204, low, 43.334, high, .write("@"), "@"); key(253.334, low, 43.334, high, .write("."), ".")
+        case .URL: key(105.334, low, 59.667, high, .write("."), "."); key(171, low, 60, high, .write("/"), "/"); key(237, low, 59.667, high, .write(".com"), ".com", font: 19)
+        case .webSearch: key(105.334, low, signs == nil ? 181.667 : 132.333, high, .space); marks(243.667); key(293, low, 33.334, high, .write("."), ".")
+        default: key(105.334, low, signs == nil ? 191.334 : 142, high, .space); marks(253.334)
         }
-        if own == .twitter { key(302.667, low, 43.334, 43, .write("@"), "@"); key(352, low, 43.667, 43, .write("#"), "#", font: 15) }
-        else if own == .webSearch { key(332.334, low, 63.334, 43, .enter) }
-        else { key(302.667, low, 93, 43, .enter) }
-        if kind != .numbersAndPunctuation, kind != .asciiCapable, !isSecret { key(20, low + 52, 45, 45, .emoji, plain: true) }
-        if own != .URL || plane != .letters, !isSecret { key(337, low + 52, 45, 45, .talk, plain: true) }
+        if own == .twitter { key(302.667, low, 43.334, high, .write("@"), "@"); key(352, low, 43.667, high, .write("#"), "#", font: 15) }
+        else if own == .webSearch { key(332.334, low, 63.334, high, .enter) }
+        else { key(302.667, low, 93, high, .enter) }
+        if t.isPair, !isPlain { key(20, bounds.height - 62, 45, 45, .globe, plain: true) }
+        else if kind != .numbersAndPunctuation, !isPlain { key(20, bounds.height - 62, 45, 45, .emoji, plain: true) }
+        if own != .URL || plane != .letters, !isSecret { key(337, bounds.height - 62, 45, 45, .talk, plain: true) }
         for (i, s) in words.enumerated() where !s.isEmpty { key(CGFloat(i) * 134, 0, 134, 48, .word(i), s, font: 17, plain: true) }
     }
+    private func digit(_ n: Int) -> String { isPlain || isAway ? "\(n)" : String(Array(KeyTongue.own.numbers[0])[(n + 9) % 10]) }
+    /// What a key shows of what it writes
+    private static func shows(_ c: String) -> String { c == "'" ? "\u{2019}" : c }
 
     /// The same keys on a phone that lies on its side. They keep clear of its ends: ten of them in a row between 79 and 79 points.
     private func lay(wide key: (_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ d: Does, _ l: String, _ under: String, _ font: CGFloat, _ plain: Bool) -> Void) {
         let mid = bounds.midX
         if isPad {
-            let letters = kind == .asciiCapableNumberPad || isSecret ? [] : ["", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"], x = [mid - 212, mid - 68.667, mid + 74.667], wide: CGFloat = 137.333, y = bounds.height - 163
-            for i in 0..<9 { key(x[i % 3], y + CGFloat(i / 3) * 40, wide, 34, .write("\(i + 1)"), "\(i + 1)", letters.isEmpty ? "" : letters[i], 22, false) }
-            if kind == .decimalPad { let point = Locale.current.decimalSeparator ?? "."; key(x[0], y + 120, wide, 34, .write(point), point, "", 22, true) }
+            let letters = isPlain ? [] : tongue.under, x = [mid - 212, mid - 68.667, mid + 74.667], wide: CGFloat = 137.333, y = bounds.height - 163
+            for i in 0..<9 { key(x[i % 3], y + CGFloat(i / 3) * 40, wide, 34, .write(digit(i + 1)), digit(i + 1), letters.isEmpty ? "" : letters[i], 22, false) }
+            if kind == .decimalPad { let point = digit(0) == "٠" ? "٫" : Locale.current.decimalSeparator ?? "."; key(x[0], y + 120, wide, 34, .write(point), point, "", 22, true) }
             if kind == .phonePad { key(x[0], y + 120, wide, 34, .plane(plane == .letters ? .signs : .letters), "+*#", "", 19, true) }
-            key(x[1], y + 120, wide, 34, .write("0"), "0", "", 22, false)
+            key(x[1], y + 120, wide, 34, .write(digit(0)), digit(0), "", 22, false)
             return key(x[2], y + 120, wide, 34, .delete, "", "", 22, true)
         }
-        let step: CGFloat = 72.2, first = mid - 358, y = bounds.height - 174, end = first + 10 * step - 6
-        func line(_ s: String, _ x: CGFloat, _ y: CGFloat, step: CGFloat = 72.2, font: CGFloat = 20) { for (i, c) in s.enumerated() { key(x + CGFloat(i) * step, y, step - 6, 32, .write(String(c)), c == "'" ? "\u{2019}" : String(c), "", font, false) } }
-        if plane == .letters {
-            let large = shift != .off
-            for (i, s) in Self.rows.enumerated() { line(large ? s.uppercased() : s, first + [0, 0.5, 1.5][i] * step, y + CGFloat(i) * 40, font: large ? 20 : 22) }
-            key(first, y + 80, 88, 32, .shift, "", "", 22, false)
+        // (Of other languages than English this is as on a phone that stands; not measured.)
+        let t = tongue, letters = plane == .letters, count = letters ? t.rows.count : 3, step: CGFloat = 72.2, first = mid - 358, end = first + 10 * step - 6
+        let down: CGFloat = count > 3 ? 32 : 40, high = down - 8, y = bounds.height - 174
+        func line(_ all: [String], _ x: CGFloat, _ row: Int, step: CGFloat = 72.2, font: CGFloat = 20) { for (i, c) in all.enumerated() { key(x + CGFloat(i) * step, y + CGFloat(row) * down, step - 6, high, .write(c), Self.shows(c), "", font, false) } }
+        let lines = rows(t), last = y + CGFloat(count - 1) * down
+        if letters {
+            let step = 722 / CGFloat(t.wide), beside = t.side.map { $0 == 45.334 ? 88 : $0 * 88 / 45.334 } ?? step - 6
+            for (i, s) in lines.enumerated() { line(s, first + (t.starts?[i] ?? CGFloat(t.wide - s.count) / 2) * step, i, step: step, font: shift != .off && t.second == nil ? 20 : t.size - 3) }
+            if t.shifts { key(first, last, beside, high, .shift, "", "", 22, false) }
+            key(end - beside, y + CGFloat(t.erases ?? count - 1) * down, beside, high, .delete, "", "", 22, false)
         } else {
-            for (i, s) in (plane == .signs ? Self.signs : Self.more).enumerated() { if i < 2 { line(s, first, y + CGFloat(i) * 40) } else { line(s, first + 1.5 * step, y + 80, step: step * 1.4) } }
-            key(first, y + 80, 88, 32, .plane(plane == .signs ? .more : .signs), plane == .signs ? "#+=" : "123", "", plane == .signs ? 12 : 16, false)
+            for (i, s) in lines.enumerated() { if i < 2 { line(s, first, i) } else { line(s, first + 1.5 * step, i, step: step * 1.4) } }
+            key(first, last, 88, high, .plane(plane == .signs ? .more : .signs), plane == .signs ? "#+=" : t.digits, "", plane == .signs ? 12 : 16, false)
+            key(end - 88, last, 88, high, .delete, "", "", 22, false)
         }
-        key(end - 88, y + 80, 88, 32, .delete, "", "", 22, false)
-        let low = y + 120
-        func put(_ at: CGFloat, _ n: CGFloat, _ d: Does, _ l: String = "", font: CGFloat = 20) { key(first + at * step, low, n * step - 6, 32, d, l, "", font, false) }
-        put(0, 2, .plane(plane == .letters ? .signs : .letters), plane == .letters ? "123" : "ABC", font: 16)
-        let own = plane == .letters ? kind : .default
+        let low = y + CGFloat(count) * down
+        func put(_ at: CGFloat, _ n: CGFloat, _ d: Does, _ l: String = "", font: CGFloat = 20) { key(first + at * step, low, n * step - 6, high, d, l, "", font, false) }
+        let isShort = t.isPair && !isPlain && kind != .numbersAndPunctuation
+        put(0, isShort ? 1 : 2, .plane(letters ? .signs : .letters), letters ? t.digits : t.letters, font: 16)
+        if isShort { put(1, 1, .emoji) }
+        let own = letters ? kind : .default, signs = letters ? t.marks : nil
         switch own {
         case .emailAddress: put(2, 4, .space); put(6, 1, .write("@"), "@"); put(7, 1, .write("."), ".")
         case .URL: put(2, 2, .write("."), "."); put(4, 2, .write("/"), "/"); put(6, 2, .write(".com"), ".com", font: 17)
         case .webSearch: put(2, 5, .space); put(7, 1, .write("."), ".")
-        default: put(2, 6, .space)
+        default: put(2, signs == nil ? 6 : 5, .space); if let signs { put(7, 1, .marks, signs) }
         }
         if own == .twitter { put(8, 1, .write("@"), "@"); put(9, 1, .write("#"), "#") } else { put(8, 2, .enter) }
-        if kind != .numbersAndPunctuation, kind != .asciiCapable, !isSecret { key(mid - 417, bounds.height - 59, 45, 45, .emoji, "", "", 22, true) }
+        if t.isPair, !isPlain { key(mid - 417, bounds.height - 59, 45, 45, .globe, "", "", 22, true) }
+        else if kind != .numbersAndPunctuation, !isPlain { key(mid - 417, bounds.height - 59, 45, 45, .emoji, "", "", 22, true) }
         if own != .URL || plane != .letters, !isSecret { key(mid + 372, bounds.height - 59, 45, 45, .talk, "", "", 22, true) }
         for (i, s) in words.enumerated() where !s.isEmpty { key(mid - 362 + CGFloat(i) * 241.333, 0, 241.333, 48, .word(i), s, "", 17, true) }
     }
@@ -458,7 +499,7 @@ final class KeysView: UIView {
         switch d {
         case .write(let s):
             input.insertText(s)
-            if s == "'", plane != .letters { plane = .letters }
+            if ["'", "’", "׳"].contains(s), plane != .letters { plane = .letters }
         case .delete: break
         case .space:
             // Twice in a row ends the sentence.
@@ -474,10 +515,14 @@ final class KeysView: UIView {
         case .plane(let p): plane = p
         case .enter: if !input.enablesReturnKeyAutomatically || input.hasText { input.insertText("\n") }
         case .emoji: unready("the keyboard of emoji")
+        case .marks: unready("the signs over Arabic letters")
+        case .globe:
+            (isAway, plane) = (!isAway, .letters)
+            NotificationCenter.default.post(name: UITextInputMode.currentInputModeDidChangeNotification, object: UITextInputMode.now)
         case .talk: unready("writing by voice")
         case .word(let i):
             let s = words[i]
-            if s.hasPrefix("\u{201C}") { input.insertText(" ") } else { input.insertText(s + " ") }
+            if s.hasPrefix(quotes.0) { input.insertText(" ") } else { input.insertText(s + " ") }
         }
         look()
     }
@@ -485,6 +530,7 @@ final class KeysView: UIView {
     override var part: AskedPart? {
         guard Asked.isOn else { return nil }
         layoutIfNeeded()
+        let rows = plane == .letters ? tongue.rows.count : 3
         func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false, enabled: Bool = true) -> AskedPiece { AskedPiece(self, kind, label, name: name, cell(k.r), enabled: enabled, selected: selected) }
         // Between keys there is nothing for a finger: each goes on until the next begins.
         let left: CGFloat = isPad ? lies ? 0 : 0.333 : 2, right: CGFloat = isPad ? lies ? 6 : 6.333 : 4, up: CGFloat = isPad ? 0 : 1
@@ -494,25 +540,32 @@ final class KeysView: UIView {
         func cell(_ r: CGRect) -> CGRect {
             let next = all.lazy.map(\.r).filter { $0.minY == r.minY && $0.minX > r.minX }.map(\.minX).min()
             let end = next.flatMap { $0 - r.maxX < 8 ? $0 - left : nil } ?? r.maxX + right
-            return CGRect(x: r.minX - left, y: r.minY - up, width: end - r.minX + left, height: r.height + (isPad ? 6 : lies ? 8 : 11))
+            return CGRect(x: r.minX - left, y: r.minY - up, width: end - r.minX + left, height: r.height + (isPad ? 6 : lies ? 8 : r.height < 40 ? 6 : 11))
         }
         var keys: [NSObject] = [], beside: [NSObject] = [], whole = CGRect.null
         for k in all {
             let one: AskedPiece
             switch k.does {
-            case .write("&"): one = piece(k, .key, "ampersand")
-            case .write(let s): one = piece(k, .key, s)
-            case .shift: one = piece(k, .button, "shift", "shift", selected: shift != .off)
-            case .delete: one = piece(k, .key, isPad ? "Delete" : "delete", isPad ? nil : "delete")
-            case .plane where kind == .phonePad: one = piece(k, .key, "Shift")
-            case .plane(let p): one = p == .letters || plane == .letters ? piece(k, .key, p == .letters ? "letters" : "numbers", "more") : piece(k, .button, p == .more ? "symbols" : "numbers", "shift")
+            case .write("&"): one = piece(k, .key, word("ampersand"))
+            // From right to left it is said that these stand as they are.
+            case .write(let s): one = piece(k, .key, tongue.turns && (s == "(" || s == ")") ? "\u{200E}" + s : s)
+            case .marks: one = piece(k, .button, k.label)
+            case .shift: one = piece(k, .button, word("shift"), "shift", selected: shift != .off)
+            case .delete: one = piece(k, .key, word(isPad ? "Delete" : "delete"), isPad ? nil : "delete")
+            case .plane where kind == .phonePad: one = piece(k, .key, tongue.turns ? k.label : "Shift")
+            case .plane(let p): one = p == .letters || plane == .letters ? piece(k, .key, word(p == .letters ? "letters" : "numbers"), "more") : piece(k, .button, word(p == .more ? "symbols" : "numbers"), "shift")
             case .enter:
                 let name = Self.names[input?.returnKeyType ?? .default] ?? "Return"
-                one = piece(k, .button, String(system: name).lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
-            case .space: one = piece(k, .key, "space", "space")
+                one = piece(k, .button, name == "Return" ? word("return") : (tongue.isEnglish ? name : String(system: name, as: "key")).lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
+            case .space: one = piece(k, .key, String(system: "space"), "space")
+            case .emoji where !k.plain: one = piece(k, .button, word("Emoji"), "emoji")
+            case .globe:
+                let r = CGRect(x: 8.477, y: bounds.height - (lies ? 65.301 : 68.301), width: 68.085, height: 68.735)
+                beside.insert(AskedPiece(self, .button, String(system: "Next keyboard"), value: isAway ? KeyTongue.name : KeyTongue.isBritish ? "English (UK)" : "English (US)", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)]), at: 0)
+                continue
             case .emoji:
                 let r = CGRect(x: 8.477, y: bounds.height - (lies ? 65.301 : 68.301), width: 68.085, height: 68.735)
-                beside.insert(AskedPiece(self, .button, "Emoji", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)]), at: 0)
+                beside.insert(AskedPiece(self, .button, String(system: "Emoji", as: "corner"), r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)]), at: 0)
                 continue
             case .talk: beside += [voice(low, true), voice(low, true)]; continue
             case .word: continue
@@ -525,20 +578,22 @@ final class KeysView: UIView {
         let top = lies ? CGRect(x: bounds.midX - 362, y: bounds.height - 180, width: 0, height: 0) : CGRect(x: 0, y: whole.minY - 7, width: 0, height: 0)
         func at(_ k: NSObject) -> CGRect { (k as! AskedPiece).part!.frame! }
         keys.sort { let a = at($0), b = at($1); return abs(a.minY - b.minY) < 8 ? a.minX < b.minX : a.minY < b.minY }
-        if isPad, kind != .phonePad, kind != .decimalPad, let zero = keys.firstIndex(where: { ($0 as! AskedPiece).accessibilityLabel == "0" }) {
+        if isPad, kind != .phonePad, kind != .decimalPad, let zero = keys.firstIndex(where: { ($0 as! AskedPiece).accessibilityLabel == digit(0) }) {
             // Nothing is beside the zero, and is a key all the same.
             let r = convert(at(keys[zero]), from: nil), x = lies ? bounds.midX - 212 : 4.667
             keys.insert(AskedPiece(self, .key, "", CGRect(x: x, y: r.minY, width: r.minX - x, height: r.height)), at: zero)
         } else if !isPad {
             // The letters of each of the three rows have something without a size at both their ends.
             var out: [NSObject] = []
+            let sides = ["delete", "shift", "symbols", "numbers"].map(word)
             for (i, one) in keys.enumerated() {
-                let row = at(one).minY, writes = { (k: NSObject) in (k as! AskedPiece).part!.kind == .key && k.accessibilityLabel?.count == 1 || k.accessibilityLabel == "ampersand" }
-                func edge(_ n: Int) -> Bool { !keys.indices.contains(n) || abs(at(keys[n]).minY - row) > 8 || !writes(keys[n]) }
-                let third = row < at(keys[0]).minY + 120 && writes(one)
-                if third, edge(i - 1) { out.append(AskedPiece(self, .key, "Padding-Left", top)) }
+                let r = at(one), ends = { (k: NSObject) in k.accessibilityLabel.map { sides.contains($0) } == true }
+                // A key that touches is no end.
+                func edge(_ n: Int, _ side: (CGRect) -> CGFloat) -> Bool { !keys.indices.contains(n) || abs(at(keys[n]).minY - r.minY) > 8 || side(at(keys[n])) > 1 }
+                let third = r.minY < at(keys[0]).minY + CGFloat(rows) * r.height - 1 && !ends(one)
+                if third, edge(i - 1, { r.minX - $0.maxX }) { out.append(AskedPiece(self, .key, tongue.turns ? "" : "Padding-Left", top)) }
                 out.append(one)
-                if third, edge(i + 1) { out.append(AskedPiece(self, .key, "Padding-Right", top)) }
+                if third, edge(i + 1, { $0.minX - r.maxX }) { out.append(AskedPiece(self, .key, tongue.turns ? "" : "Padding-Right", top)) }
             }
             keys = out
         }
@@ -574,12 +629,14 @@ final class KeysView: UIView {
                 e.accessibilityTraits = .keyboardKey
                 e.accessibilityLabel = switch k.does {
                 case .write(let s): s
-                case .shift: "shift"
-                case .delete: "delete"
-                case .plane(let p): p == .letters ? "letters" : p == .more ? "symbols" : "numbers"
+                case .marks: k.label
+                case .shift: word("shift")
+                case .delete: word("delete")
+                case .plane(let p): word(p == .letters ? "letters" : p == .more ? "symbols" : "numbers")
                 case .enter: Self.names[input?.returnKeyType ?? .default].map { String(system: $0) } ?? String(system: "Return").lowercased()
-                case .space: "space"
-                case .emoji: "Emoji"
+                case .space: String(system: "space")
+                case .emoji: word("Emoji")
+                case .globe: String(system: "Next keyboard")
                 case .talk: String(system: "Dictate")
                 case .word: k.label
                 }
@@ -619,13 +676,30 @@ final class KeysView: UIView {
             if !k.plain, !isGround(k) { list.fill(Self.cap(k.r), .color(!on ? CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.398 : 0.152) : blue ? CGColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1) : pressed(k, dark))) }
             let ink = blue && on ? CGColor(gray: 1, alpha: 1) : on ? ink : ink.copy(alpha: 0.1)!
             switch k.does {
-            case .shift: KeySign.shift(on: shift != .off, line: shift == .locked).draw(into: list, in: lies ? CGRect(x: k.r.midX - 9.5, y: k.r.midY - 8.17, width: 19, height: 16.33) : CGRect(x: k.r.midX - 10.33, y: k.r.midY - 8.17, width: 20, height: 17.33), ink)
-            case .delete: KeySign.delete.draw(into: list, in: isPad ? CGRect(x: k.r.midX - 12, y: k.r.midY - 10.33, width: 24.67, height: 20.67) : lies ? CGRect(x: k.r.midX - 9.5, y: k.r.midY - 8.17, width: 19.33, height: 16.33) : CGRect(x: k.r.midX - 10.17, y: k.r.midY - 8.17, width: 20.67, height: 17.33), ink)
-            case .emoji: KeySign.face(full: dark).draw(into: list, in: CGRect(x: k.r.minX + 9, y: k.r.minY + 8.33, width: 27, height: 27), ink)
-            case .talk: KeySign.mic(full: dark).draw(into: list, in: CGRect(x: k.r.minX + 13, y: k.r.minY + 6.67, width: 18.67, height: 28.33), ink)
-            case .enter: sign(input?.returnKeyType ?? .default).map { s, size in let z = lies ? 0.95 : 1; s.draw(into: list, in: CGRect(x: k.r.midX - size.width * z / 2, y: k.r.midY - size.height * z / 2 - (lies ? 1 : 0.33), width: size.width * z, height: size.height * z), ink) }
-            default: if !k.label.isEmpty { write(k, into: list, ink, dark) }
+            case .delete where tongue.turns && !isPad, .enter where tongue.turns && input?.returnKeyType != .search:
+                // What points somewhere points there where that language goes on.
+                list.save()
+                list.transform(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * k.r.midX, ty: 0))
+                signs(k, into: list, ink, dark)
+                list.restore()
+            default: signs(k, into: list, ink, dark)
             }
+        }
+    }
+    private func signs(_ k: Key, into list: DisplayList, _ ink: CGColor, _ dark: Bool) {
+        switch k.does {
+        case .shift: KeySign.shift(on: shift != .off, line: shift == .locked).draw(into: list, in: lies ? CGRect(x: k.r.midX - 9.5, y: k.r.midY - 8.17, width: 19, height: 16.33) : CGRect(x: k.r.midX - 10.33, y: k.r.midY - 8.17, width: 20, height: 17.33), ink)
+        case .delete: KeySign.delete.draw(into: list, in: isPad ? CGRect(x: k.r.midX - 12, y: k.r.midY - 10.33, width: 24.67, height: 20.67) : lies ? CGRect(x: k.r.midX - 9.5, y: k.r.midY - 8.17, width: 19.33, height: 16.33) : CGRect(x: k.r.midX - 10.17, y: k.r.midY - 8.17, width: 20.67, height: 17.33), ink)
+        case .emoji: KeySign.face(full: dark).draw(into: list, in: k.plain ? CGRect(x: k.r.minX + 9, y: k.r.minY + 8.33, width: 27, height: 27) : CGRect(x: k.r.midX - 9.5, y: k.r.midY - 9.67, width: 19, height: 19), ink)
+        case .globe: KeySign.globe.draw(into: list, in: CGRect(x: k.r.minX + 9, y: k.r.minY + 8.33, width: 27, height: 27), ink)
+        case .space:
+            // Whose keys they are, faintly in its corner
+            guard !tongue.sign.isEmpty else { break }
+            let f = UIFont.systemFont(ofSize: 13, weight: .regular, width: .condensed), a = NSAttributedString(string: tongue.sign, attributes: [.font: f]), l = a.lines(font: f)
+            a.write(l, at: CGPoint(x: k.r.maxX - 6 - l.size.width, y: k.r.maxY - 7 - (l.lines.first?.baseline ?? 0)), font: f, color: CGColor(gray: dark ? 1 : 0, alpha: 0.2), into: list)
+        case .talk: KeySign.mic(full: dark).draw(into: list, in: CGRect(x: k.r.minX + 13, y: k.r.minY + 6.67, width: 18.67, height: 28.33), ink)
+        case .enter: sign(input?.returnKeyType ?? .default).map { s, size in let z = lies ? 0.95 : 1; s.draw(into: list, in: CGRect(x: k.r.midX - size.width * z / 2, y: k.r.midY - size.height * z / 2 - (lies ? 1 : 0.33), width: size.width * z, height: size.height * z), ink) }
+        default: if !k.label.isEmpty { write(k, into: list, ink, dark) }
         }
     }
     private var isBlue: Bool { Self.blue.contains(input?.returnKeyType ?? .default) }
@@ -656,6 +730,14 @@ final class KeysView: UIView {
             let a = NSAttributedString(string: s, attributes: how), l = a.lines(font: f)
             a.write(l, at: CGPoint(x: k.r.midX - (l.size.width - kern) / 2, y: base - (l.lines.first?.baseline ?? 0)), font: f, color: c, into: list)
         }
+        if k.does == .marks {
+            // Two strokes over a letter that isn't there
+            let x = k.r.midX, y = k.r.minY, p = CGMutablePath()
+            for i in 0..<16 { let a = CGFloat(i) * .pi / 8; p.addEllipse(in: CGRect(x: x - 0.5 + 5.25 * cos(a), y: y + 23.9 + 5.25 * sin(a), width: 1, height: 1)) }
+            list.fill(.path(p), .color(ink))
+            for d in [0, 2.8] as [CGFloat] { let l = CGMutablePath(); l.move(to: CGPoint(x: x - 2.2, y: y + 11.9 + d)); l.addLine(to: CGPoint(x: x + 2.2, y: y + 10.5 + d)); list.stroke(.path(l), .color(ink), ListLine(1, cap: .round, join: .round)) }
+            return
+        }
         if case .word = k.does { return put(k.label, .systemFont(ofSize: 17), k.r.minY + 31, CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.585 : 0.675)) }
         if isPad, lies {
             put(k.label, .systemFont(ofSize: k.font), k.r.minY + 25.33, ink, kern: k.font == 19 ? 8 : 0)
@@ -665,8 +747,10 @@ final class KeysView: UIView {
             return a.write(l, at: CGPoint(x: k.r.midX + 15.8, y: k.r.minY + 21.33 - (l.lines.first?.baseline ?? 0)), font: f, color: ink, into: list)
         }
         if isPad {
-            put(k.label, .systemFont(ofSize: k.font), k.r.minY + (k.plain ? 29 : 26), ink, kern: k.font == 19 ? 8 : 0)
-            if !k.under.isEmpty { put(k.under, .systemFont(ofSize: 10, weight: .semibold), k.r.minY + 42.33, ink, kern: 1.2) }
+            let isOwn = !isPlain && tongue.numbers[0].first != "1" && !k.plain
+            put(k.label, .systemFont(ofSize: isOwn ? 28 : k.font), k.r.minY + (k.plain ? 29 : 26), ink, kern: k.font == 19 ? 8 : 0)
+            // Arabic letters hold on to each other, and Hebrew ones stand far apart.
+            if !k.under.isEmpty { put(k.under, .systemFont(ofSize: isOwn ? 13 : tongue.turns ? 11 : 10, weight: tongue.turns ? .medium : .semibold), k.r.minY + (tongue.turns ? 41.67 : 42.33), ink, kern: isOwn ? 0 : tongue.turns ? 4 : 1.2) }
             return
         }
         let down: [CGFloat: CGFloat] = [12: 24.67, 15: 25.67, 18: 27, 19: 25.33]
@@ -682,10 +766,17 @@ private final class HeldView: UIView {
 
 /// What the keys without letters show.
 @MainActor private enum KeySign {
-    case shift(on: Bool, line: Bool), delete, enter, face(full: Bool), mic(full: Bool), search, go, done, on, send, key
+    case shift(on: Bool, line: Bool), delete, enter, face(full: Bool), globe, mic(full: Bool), search, go, done, on, send, key
 
     func draw(into list: DisplayList, in r: CGRect, _ ink: CGColor) {
         let x = (r.minX * 3).rounded() / 3, y = (r.minY * 3).rounded() / 3
+        if case .face = self, r.width < 27 {
+            // The one in the row of the space bar is smaller.
+            list.save()
+            list.transform(CGAffineTransform(translationX: x, y: y).scaledBy(x: r.width / 27, y: r.width / 27))
+            draw(into: list, in: CGRect(x: 0, y: 0, width: 27, height: 27), ink)
+            return list.restore()
+        }
         if case .delete = self, r.width > 24 {
             // The one of the pads is larger.
             list.save()
@@ -753,6 +844,13 @@ private final class HeldView: UIView {
                 list.fill(.path(lip), .color(ink))
                 line(mouth, 1.2)
             }
+        case .globe:
+            let p = CGMutablePath(), c: CGFloat = 13.5
+            p.addEllipse(in: CGRect(x: x + 0.95, y: y + 0.95, width: 25.1, height: 25.1))
+            p.addEllipse(in: CGRect(x: x + c - 6.4, y: y + 0.95, width: 12.8, height: 25.1))
+            for (a, b) in [((c, 0.95), (c, 26.05)), ((0.95, c), (26.05, c))] as [((CGFloat, CGFloat), (CGFloat, CGFloat))] { p.move(to: at(a.0, a.1)); p.addLine(to: at(b.0, b.1)) }
+            p.move(to: at(4.2, 5.2)); p.addQuadCurve(to: at(22.8, 5.2), control: at(c, 11)); p.move(to: at(4.2, 21.8)); p.addQuadCurve(to: at(22.8, 21.8), control: at(c, 16))
+            line(p, 1.7)
         case .mic(let full):
             let r = CGRect(x: x + 5.55, y: y + 0.85, width: 7.6, height: 16.7), u = CGMutablePath()
             if full { list.fill(Looks.capsule(r), .color(ink)) }

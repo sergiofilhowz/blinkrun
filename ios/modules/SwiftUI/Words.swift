@@ -405,7 +405,7 @@ final class TextBox: Box {
     }
     /// A line that goes on in the next one.
     func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
-    override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : usual; return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading)]) }
+    override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : usual; let more = f.roomOfApp(); return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading, more: more.up + more.down)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         // The first line stands on a whole px, and the others as far from it as they are.
         if id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id {

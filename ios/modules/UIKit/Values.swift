@@ -144,7 +144,7 @@ extension UIViewController: UITraitChangeObservable {
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
     /// What it was made of, which is what it says of itself.
-    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat), kept(String, String) }
+    private enum Kind { case core, rgb, gray, p3, asked, tint, of(AnyHashable), named(String), paler(UIColor, CGFloat), kept(String, String) }
     private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
     private init(_ k: Kind, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, k) }
     public init(cgColor: CGColor) { (own, asked, kind) = (cgColor, nil, .core) }
@@ -157,6 +157,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public convenience init?(named n: String) { self.init(named: n, in: nil, compatibleWith: nil) }
     public convenience init?(named n: String, in b: Bundle?, compatibleWith: UITraitCollection?) { guard let c = Catalogue.of(b).colour(n) else { return nil }; self.init(c) }
     public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked) }
+    /// Another module's colour, made anew each time: two of the same one are equal.
+    @_spi(Modules) public init(of: AnyHashable, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, .of(of)) }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha), .rgb) }
     public convenience init(white: CGFloat, alpha: CGFloat) { self.init(CGColor(gray: white, alpha: alpha), .gray) }
     public convenience init(displayP3Red red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!, components: [red, green, blue, alpha])!, .p3) }
@@ -194,8 +196,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     @MainActor public func setFill() { UIGraphicsGetCurrentContext()?.setFillColor(cgColor) }
     @MainActor public func setStroke() { UIGraphicsGetCurrentContext()?.setStrokeColor(cgColor) }
     @MainActor public func set() { setFill(); setStroke() }
-    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; if case .kept(let a, let b) = kind, case .kept(let c, let d) = other.kind { return a == c && b == d }; return self === other || own != nil && own == other.own }
-    public override var hash: Int { if case .kept(let n, _) = kind { n.hashValue } else { own.hashValue } }
+    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; if case .kept(let a, let b) = kind, case .kept(let c, let d) = other.kind { return a == c && b == d }; if case .of(let a) = kind, case .of(let b) = other.kind { return a == b }; return self === other || own != nil && own == other.own }
+    public override var hash: Int { switch kind { case .kept(let n, _): n.hashValue; case .of(let c): c.hashValue; default: own.hashValue } }
     public override var description: String {
         func all(_ space: String, _ v: [CGFloat]) -> String { ([space] + v.map { String(format: "%g", Double($0)) }).joined(separator: " ") }
         func thing(_ name: String, _ more: String = "") -> String { "<\(name): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))\(more)>" }
@@ -206,7 +208,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
         case .p3: return all("UIDisplayP3ColorSpace", c)
         case .core where own?.pattern != nil: return "kCGColorSpaceModelPattern 0x\(String(UInt(bitPattern: ObjectIdentifier(own!.pattern!)), radix: 16))"
         case .core: return all(c.count == 2 ? "kCGColorSpaceModelMonochrome" : "kCGColorSpaceModelRGB", c)
-        case .asked: return thing("UIDynamicProviderColor")
+        case .asked, .of: return thing("UIDynamicProviderColor")
         case .tint: return thing("UITintColor")
         case .named(let n): return thing(Self.plain.contains(n) ? "UIDynamicSystemColor" : "UIDynamicCatalogSystemColor", "; name = \(n)Color")
         case .kept(let n, _): return thing("UIDynamicCatalogColor", "; name = \(n)")
@@ -355,6 +357,8 @@ extension CTFont {
         asking.withLock { preferred[style] = (c, f) }
         return f
     }
+    /// A test lets the app speak a language whose letters need higher lines (none: as its own).
+    @_spi(Modules) public nonisolated static func speaks(_ l: String?) { CTFont.spoken = l; asking.withLock { preferred = [:] } }
     private nonisolated static let asking = NSLock()
     private nonisolated(unsafe) static var preferred: [TextStyle: (category: UIContentSizeCategory, font: CTFont)] = [:]
     private nonisolated func grown(_ style: String, _ from: CGFloat, _ most: CGFloat = .infinity) -> CTFont { grows = (style, from, most); return self }
@@ -379,6 +383,12 @@ extension CTFont {
         let d = w.map { CTFontDescriptor.system($0.rawValue) } ?? f.descriptor
         return CTFont(near ? d.withSymbolicTraits(.traitTightLeading) ?? d : d, size: f.size).leaded(s, c).grown(s.rawValue, s.points())
     }
+    /// What UIKit's own pieces are written with: a style in a size that the piece says, with the lines that the language of the app needs.
+    @_spi(Modules) public nonisolated class func own(_ s: TextStyle, _ w: Weight = .regular, size: CGFloat? = nil) -> CTFont { systemFont(ofSize: size ?? s.points(), weight: w).leaded(s) }
+    /// How much higher the language of the app has the lines of a style: whole points.
+    @_spi(Modules) public nonisolated class func room(_ s: TextStyle, size: CGFloat? = nil) -> CGFloat { let f = own(s, size: size); return (f.lineHeight - systemFont(ofSize: f.size).lineHeight).rounded() }
+    /// The same letters in lines that no language has higher.
+    nonisolated var evenLines: CTFont { CTFont(descriptor.adding([CTFont.leadingKey: leadingOfFile / size, CTFont.styleKey: ""]), size: size) }
     /// With lines so much further from each other.
     @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile - nearer + by) / size, CTFont.spreadKey: by / size]), size: size) }
     public nonisolated convenience init?(name: String, size: CGFloat) { guard name.hasPrefix(".") || FontShelf.named(name) != nil || Faces.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
@@ -631,9 +641,13 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         public override init() { super.init() }
         public convenience init(traitCollection t: UITraitCollection) { self.init(); traitCollection = t }
         public convenience init(locale l: Locale?) { self.init(); locale = l }
-        public func applying(_ other: Configuration?) -> Self { self }
-        public func withTraitCollection(_ t: UITraitCollection?) -> Self { traitCollection = t; return self }
-        public func withLocale(_ l: Locale?) -> Self { locale = l; return self }
+        /// What the other one says, and for the rest what this one does
+        public func applying(_ other: Configuration?) -> Self { with(other?.traitCollection ?? traitCollection, other?.locale ?? locale) }
+        public func withTraitCollection(_ t: UITraitCollection?) -> Self { with(t, locale) }
+        public func withLocale(_ l: Locale?) -> Self { with(traitCollection, l) }
+        /// Another one: who has this one keeps it as it is.
+        fileprivate func with(_ t: UITraitCollection?, _ l: Locale?) -> Self { let c = twin() as! Self; (c.traitCollection, c.locale) = (t, l); return c }
+        fileprivate func twin() -> Configuration { Configuration() }
         public func copy(with zone: NSZone?) -> Any { self }
     }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
@@ -664,14 +678,15 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         private(set) var isSoft: Bool?
         /// What of its size, weight and scale it says: 17 points aren't the same as nothing.
         var given: Int { (pointSize > 0 ? 1 : 0) | (weight == .unspecified ? 0 : 2) | (scale.rawValue < 1 ? 0 : 4) }
-        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany, draws, isSoft) }
-        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany, draws, isSoft) }
-        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws, isSoft) }
+        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany, draws, isSoft).with(traitCollection, locale) }
+        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany, draws, isSoft).with(traitCollection, locale) }
+        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws, isSoft).with(traitCollection, locale) }
+        fileprivate override func twin() -> Configuration { Self.init(pointSize, weight, scale, way, isMany, draws, isSoft) }
         required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool, _ d: Bool?, _ g: Bool?) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany, draws, isSoft) = (i, m, d, g) }
         /// What the other one says, and for the rest what this one does
         public override func applying(_ other: Configuration?) -> Self {
-            guard let o = other as? SymbolConfiguration else { return self }
-            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws, o.isSoft ?? isSoft)
+            guard let o = other as? SymbolConfiguration else { return super.applying(other) }
+            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws, o.isSoft ?? isSoft).with(o.traitCollection ?? traitCollection, o.locale ?? locale)
         }
         public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany && $0.draws == draws && $0.isSoft == isSoft } ?? false }
         public override func isEqual(_ o: Any?) -> Bool { isEqual(to: o as? SymbolConfiguration) }

@@ -20,9 +20,10 @@ open class PKObject: NSObject, @unchecked Sendable {}
 open class PKPass: PKObject, @unchecked Sendable {
     private let files: [String: Data], says: [String: Any], words: [String: String]
     public override init() { (files, says, words) = ([:], [:], [:]); super.init() }
-    /// Its signature is there, but isn't looked at.
+    /// Its signature is one, but whose isn't looked at.
     public init(data: Data) throws {
-        guard let all = Self.unpack(data), let text = all["pass.json"], let said = try? JSONSerialization.jsonObject(with: text) as? [String: Any], all["manifest.json"] != nil, all["signature"] != nil, said["passTypeIdentifier"] is String, said["serialNumber"] is String else {
+        guard !data.isEmpty else { throw PKPassKitError(.invalidDataError, userInfo: [NSLocalizedDescriptionKey: "No data supplied"]) }
+        guard let all = Self.unpack(data), let text = all["pass.json"], let said = try? JSONSerialization.jsonObject(with: text) as? [String: Any], all["manifest.json"] != nil, let signed = all["signature"], signed.first == 0x30, signed.range(of: Data([6, 9, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 1, 7, 2])) != nil, said["passTypeIdentifier"] is String, said["serialNumber"] is String else {
             throw PKPassKitError(.invalidDataError, userInfo: [NSLocalizedDescriptionKey: "The pass cannot be read because it isn’t valid."])
         }
         guard (said["formatVersion"] as? Int ?? 1) == 1 else { throw PKPassKitError(.unsupportedVersionError) }
@@ -62,15 +63,15 @@ open class PKPass: PKObject, @unchecked Sendable {
     open var passTypeIdentifier: String { text("passTypeIdentifier") }
     open var organizationName: String { put(text("organizationName")) }
     open var localizedDescription: String { put(text("description")) }
-    open var localizedName: String { switch Self.kinds.first(where: { says[$0] != nil }) { case "boardingPass": "Boarding Pass"; case "coupon": "Coupon"; case "eventTicket": "Ticket"; case "storeCard": "Card"; default: "Pass" } }
+    open var localizedName: String { switch Self.kinds.first(where: { says[$0] != nil }) { case "boardingPass": "Boarding Pass"; case "coupon": "Coupon"; case "eventTicket": "Ticket"; case "storeCard": "Card"; case nil: "Coupon"; default: "Pass" } }
     open var relevantDate: Date? { ISO8601DateFormatter().date(from: text("relevantDate")) }
     open var userInfo: [AnyHashable: Any]? { says["userInfo"] as? [String: Any] }
     open var webServiceURL: URL? { URL(string: text("webServiceURL")) }
     open var authenticationToken: String? { says["authenticationToken"] as? String }
     open var passURL: URL? { says.isEmpty ? nil : URL(string: "shoebox://card/\(passTypeIdentifier)/\(serialNumber)") }
-    open var icon: UIImage { for (name, scale) in [("icon@3x.png", 3.0), ("icon@2x.png", 2), ("icon.png", 1)] { if let d = files[name], let i = UIImage(data: d, scale: scale) { return i } }; return UIImage() }
+    open var icon: UIImage { for (name, scale) in [("icon@3x.png", 3.0), ("icon@2x.png", 2), ("icon.png", 1)] { if let d = files[name], let i = UIImage(data: d, scale: scale) { return i } }; return UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in } }
     open var isRemotePass: Bool { false }
-    open var deviceName: String { UIDevice.current.name }
+    open var deviceName: String { isRemotePass ? UIDevice.current.name : "" }
     open func localizedValue(forFieldKey k: String) -> Any? {
         for kind in Self.kinds { for (_, list) in says[kind] as? [String: Any] ?? [:] { for field in list as? [[String: Any]] ?? [] where field["key"] as? String == k { return (field["value"] as? String).map(put) ?? field["value"] } } }
         return nil
@@ -160,27 +161,29 @@ open class PKAddPaymentPassRequest: NSObject, @unchecked Sendable { open var enc
 @_foreign public enum PKPaymentButtonStyle: Int, Sendable { case white, whiteOutline, black, automatic }
 @_foreign public enum PKPaymentButtonType: Int, Sendable { case plain, buy, setUp, inStore, donate, checkout, book, subscribe, reload, addMoney, topUp, order, rent, support, contribute, tip, `continue` }
 @_foreign public enum PKAddPassButtonStyle: Int, Sendable { case black, blackOutline }
-/// Words and a sign on black or white. Apple wrote down the least sizes; the rest is ours.
-@MainActor private func write(_ l: UILabel, before: String, after: String, sign: String, ink: UIColor, in b: CGRect) {
-    let font = UIFont.systemFont(ofSize: min(22, max(11, b.height * 0.43)), weight: .medium), all = NSMutableAttributedString(string: before.isEmpty ? "" : before + " ", attributes: [.font: font, .foregroundColor: ink])
-    if let i = UIImage(systemName: sign, withConfiguration: UIImage.SymbolConfiguration(font: font))?.withTintColor(ink) { all.append(NSAttributedString(attachment: NSTextAttachment(image: i))) }
-    all.append(NSAttributedString(string: after, attributes: [.font: font, .foregroundColor: ink]))
+/// A mark as high as half of what it is on, with the words before it a little smaller, all of it in the middle and a dozen points from the sides.
+@MainActor private func write(_ l: UILabel, before: String, ink: UIColor, in b: CGRect) {
+    let high = min(56, max(20, b.height)), small = UIFont.systemFont(ofSize: high * 0.45, weight: .medium), large = UIFont.systemFont(ofSize: high * 0.5, weight: .medium), all = NSMutableAttributedString()
+    if !before.isEmpty { all.append(NSAttributedString(string: before, attributes: [.font: small, .foregroundColor: ink])); all.append(NSAttributedString(string: " ", attributes: [.font: small, .kern: high * 0.06])) }
+    if let i = UIImage(systemName: "apple.logo", withConfiguration: UIImage.SymbolConfiguration(font: large))?.withTintColor(ink) { all.append(NSAttributedString(attachment: NSTextAttachment(image: i))) }
+    all.append(NSAttributedString(string: "Pay", attributes: [.font: large, .foregroundColor: ink]))
     l.attributedText = all
-    let s = l.sizeThatFits(CGSize(width: 1000, height: b.height)), k = min(1, (b.width - 12) / max(1, s.width))
+    let s = l.sizeThatFits(CGSize(width: 1000, height: b.height)), k = min(1, (b.width - 24) / max(1, s.width))
     l.transform = .identity
     // The capitals are in the middle: the sign makes the line higher above them.
-    l.frame = CGRect(x: (b.width - s.width) / 2, y: (b.height + font.capHeight) / 2 - s.height - font.descender, width: s.width, height: s.height)
+    l.frame = CGRect(x: (b.width - s.width) / 2, y: (b.height + large.capHeight) / 2 - s.height - large.descender, width: s.width, height: s.height)
     l.transform = CGAffineTransform(scaleX: k, y: k)
 }
 @MainActor @preconcurrency open class PKPaymentButton: UIButton {
     private let kind: PKPaymentButtonType, look: PKPaymentButtonStyle, words = UILabel()
     public init(paymentButtonType t: PKPaymentButtonType, paymentButtonStyle s: PKPaymentButtonStyle) {
         (kind, look) = (t, s)
-        super.init(frame: CGRect(x: 0, y: 0, width: t == .plain ? 100 : 140, height: 30))
+        super.init(frame: CGRect(x: 0, y: 0, width: 140, height: 30))
         layer.cornerRadius = cornerRadius; clipsToBounds = true
         isAccessibilityElement = true; accessibilityTraits = .button
-        accessibilityLabel = says.isEmpty ? "Apple Pay" : says + " Apple Pay"
-        words.isUserInteractionEnabled = false
+        // Measured: one without words says that it buys.
+        accessibilityLabel = (says.isEmpty ? "Buy with" : says) + " Apple Pay"
+        (words.isUserInteractionEnabled, words.accessibilityElementsHidden) = (false, true)
         addSubview(words)
     }
     public convenience init(type: PKPaymentButtonType, style: PKPaymentButtonStyle) { self.init(paymentButtonType: type, paymentButtonStyle: style) }
@@ -193,26 +196,51 @@ open class PKAddPaymentPassRequest: NSObject, @unchecked Sendable { open var enc
         super.layoutSubviews()
         let dark = look == .black || look == .automatic && traitCollection.userInterfaceStyle != .dark
         backgroundColor = dark ? .black : .white
-        layer.borderWidth = look == .whiteOutline ? 1 : 0; layer.borderColor = UIColor.black.cgColor
-        write(words, before: says, after: "Pay", sign: "apple.logo", ink: dark ? .white : .black, in: bounds)
+        layer.borderWidth = look == .whiteOutline ? 1 / 3 : 0; layer.borderColor = UIColor.black.cgColor
+        write(words, before: says, ink: dark ? .white : .black, in: bounds)
     }
 }
+/// Wallet with its words in two small lines beside it, and in one where there is room for that. A test finds both.
 @MainActor @preconcurrency open class PKAddPassButton: UIButton {
-    private let words = UILabel()
+    private let two = UILabel(), one = UILabel()
+    private final class Purse: UIView {
+        override class var layerClass: AnyClass { CALayer.self }
+        override func draw(_ r: CGRect) {
+            func round(_ r: CGRect, _ k: CGFloat, _ c: UIColor) { c.setFill(); UIBezierPath(roundedRect: r, cornerRadius: k).fill() }
+            round(r, 2.67, UIColor(red: 0.87, green: 0.85, blue: 0.81, alpha: 1))
+            for (i, c) in [UIColor(red: 0.24, green: 0.66, blue: 0.9, alpha: 1), UIColor(red: 1, green: 0.79, blue: 0.16, alpha: 1), UIColor(red: 0.95, green: 0.42, blue: 0.3, alpha: 1)].enumerated() { round(CGRect(x: 1.67, y: 2 + CGFloat(i) * 2.67, width: r.width - 3.33, height: 12), 1.67, c) }
+            let p = UIBezierPath(), y: CGFloat = 10
+            p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: 8, y: y))
+            p.addCurve(to: CGPoint(x: r.width - 8, y: y), controlPoint1: CGPoint(x: 10.5, y: y + 4.5), controlPoint2: CGPoint(x: r.width - 10.5, y: y + 4.5))
+            p.addLine(to: CGPoint(x: r.width, y: y)); p.addLine(to: CGPoint(x: r.width, y: r.height - 2.67)); p.addArc(withCenter: CGPoint(x: r.width - 2.67, y: r.height - 2.67), radius: 2.67, startAngle: 0, endAngle: .pi / 2, clockwise: true)
+            p.addLine(to: CGPoint(x: 2.67, y: r.height)); p.addArc(withCenter: CGPoint(x: 2.67, y: r.height - 2.67), radius: 2.67, startAngle: .pi / 2, endAngle: .pi, clockwise: true); p.close()
+            UIColor(red: 0.85, green: 0.75, blue: 0.7, alpha: 1).setFill(); p.fill()
+        }
+    }
+    private let purse = Purse()
     open var addPassButtonStyle: PKAddPassButtonStyle { didSet { setNeedsLayout() } }
     public init(addPassButtonStyle s: PKAddPassButtonStyle) {
         addPassButtonStyle = s
-        super.init(frame: CGRect(x: 0, y: 0, width: 180, height: 48))
-        layer.cornerRadius = 8; clipsToBounds = true; backgroundColor = .black
+        super.init(frame: CGRect(x: 0, y: 0, width: 122, height: 40))
+        layer.cornerRadius = 4; clipsToBounds = true; backgroundColor = UIColor(red: 29 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1)
         isAccessibilityElement = true; accessibilityTraits = .button; accessibilityLabel = "Add to Apple Wallet"
-        addSubview(words)
+        purse.isOpaque = false; purse.accessibilityElementsHidden = true
+        (two.numberOfLines, one.text, one.font) = (2, "Add to Apple Wallet", .systemFont(ofSize: 20, weight: .semibold))
+        for v in [purse, two, one] { v.isUserInteractionEnabled = false; addSubview(v) }
     }
     public required init?(coder: NSCoder) { unready("a button of Wallet out of a nib") }
-    open override var intrinsicContentSize: CGSize { CGSize(width: 180, height: 48) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: 122, height: 40) }
     open override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.6 : 1 } }
     open override func layoutSubviews() {
         super.layoutSubviews()
-        layer.borderWidth = addPassButtonStyle == .blackOutline ? 1 : 0; layer.borderColor = UIColor.white.withAlphaComponent(0.6).cgColor
-        write(words, before: "", after: "  Add to Apple Wallet", sign: "wallet.pass.fill", ink: .white, in: bounds)
+        layer.borderWidth = addPassButtonStyle == .blackOutline ? 1 / 3 : 0; layer.borderColor = UIColor(red: 63 / 255, green: 64 / 255, blue: 64 / 255, alpha: 1).cgColor
+        let isWide = bounds.width >= 236, x = isWide ? bounds.midX - 107.33 : 10.67, y = (bounds.height - 24) / 2
+        purse.frame = CGRect(x: x, y: (bounds.height - 20) / 2, width: 26.67, height: 20)
+        two.frame = CGRect(x: x + 35.33, y: y, width: 66, height: 24)
+        one.frame = CGRect(x: x + 35.33, y: y, width: 180, height: 24)
+        let small = NSMutableAttributedString(string: isWide ? "Add to " : "Add to\n", attributes: [.font: UIFont.systemFont(ofSize: 9)])
+        small.append(NSAttributedString(string: "Apple Wallet", attributes: [.font: UIFont.systemFont(ofSize: 11)]))
+        two.attributedText = small
+        (two.textColor, one.textColor) = isWide ? (.clear, .white) : (.white, .clear)
     }
 }

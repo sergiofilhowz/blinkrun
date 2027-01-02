@@ -4,7 +4,7 @@ import UIKit
 
 // The person's music, of which a simulator has none: every question finds nothing.
 
-public let MPMediaItemPropertyPersistentID = "persistentID", MPMediaItemPropertyMediaType = "mediaType", MPMediaItemPropertyTitle = "title", MPMediaItemPropertyAlbumTitle = "albumTitle", MPMediaItemPropertyAlbumPersistentID = "albumPID", MPMediaItemPropertyArtist = "artist", MPMediaItemPropertyArtistPersistentID = "artistPID", MPMediaItemPropertyAlbumArtist = "albumArtist", MPMediaItemPropertyAlbumArtistPersistentID = "albumArtistPID", MPMediaItemPropertyGenre = "genre", MPMediaItemPropertyGenrePersistentID = "genrePID", MPMediaItemPropertyComposer = "composer", MPMediaItemPropertyComposerPersistentID = "composerPID", MPMediaItemPropertyPlaybackDuration = "playbackDuration", MPMediaItemPropertyAlbumTrackNumber = "albumTrackNumber", MPMediaItemPropertyAlbumTrackCount = "albumTrackCount", MPMediaItemPropertyDiscNumber = "discNumber", MPMediaItemPropertyDiscCount = "discCount", MPMediaItemPropertyArtwork = "artwork", MPMediaItemPropertyIsExplicit = "isExplicit", MPMediaItemPropertyLyrics = "lyrics", MPMediaItemPropertyIsCompilation = "isCompilation", MPMediaItemPropertyReleaseDate = "releaseDate", MPMediaItemPropertyBeatsPerMinute = "beatsPerMinute", MPMediaItemPropertyComments = "comments", MPMediaItemPropertyAssetURL = "assetURL", MPMediaItemPropertyIsCloudItem = "isCloudItem", MPMediaItemPropertyHasProtectedAsset = "protected", MPMediaItemPropertyPodcastTitle = "podcastTitle", MPMediaItemPropertyPodcastPersistentID = "podcastPID", MPMediaItemPropertyPlayCount = "playCount", MPMediaItemPropertySkipCount = "skipCount", MPMediaItemPropertyRating = "rating", MPMediaItemPropertyLastPlayedDate = "lastPlayedDate", MPMediaItemPropertyUserGrouping = "userGrouping", MPMediaItemPropertyBookmarkTime = "bookmarkTime", MPMediaItemPropertyDateAdded = "dateAdded", MPMediaItemPropertyPlaybackStoreID = "playbackStoreID", MPMediaItemPropertyIsPreorder = "isPreorder"
+public let MPMediaItemPropertyPersistentID = "persistentID", MPMediaItemPropertyMediaType = "mediaType", MPMediaItemPropertyTitle = "title", MPMediaItemPropertyAlbumTitle = "albumTitle", MPMediaItemPropertyAlbumPersistentID = "albumPID", MPMediaItemPropertyArtist = "artist", MPMediaItemPropertyArtistPersistentID = "artistPID", MPMediaItemPropertyAlbumArtist = "albumArtist", MPMediaItemPropertyAlbumArtistPersistentID = "albumArtistPID", MPMediaItemPropertyGenre = "genre", MPMediaItemPropertyGenrePersistentID = "genrePID", MPMediaItemPropertyComposer = "composer", MPMediaItemPropertyComposerPersistentID = "composerPID", MPMediaItemPropertyPlaybackDuration = "playbackDuration", MPMediaItemPropertyAlbumTrackNumber = "albumTrackNumber", MPMediaItemPropertyAlbumTrackCount = "albumTrackCount", MPMediaItemPropertyDiscNumber = "discNumber", MPMediaItemPropertyDiscCount = "discCount", MPMediaItemPropertyArtwork = "artwork", MPMediaItemPropertyIsExplicit = "isExplicit", MPMediaItemPropertyLyrics = "lyrics", MPMediaItemPropertyIsCompilation = "isCompilation", MPMediaItemPropertyReleaseDate = "releaseDate", MPMediaItemPropertyBeatsPerMinute = "beatsPerMinute", MPMediaItemPropertyComments = "comments", MPMediaItemPropertyAssetURL = "assetURL", MPMediaItemPropertyIsCloudItem = "isCloudItem", MPMediaItemPropertyHasProtectedAsset = "hasProtectedAsset", MPMediaItemPropertyPodcastTitle = "podcastTitle", MPMediaItemPropertyPodcastPersistentID = "podcastPID", MPMediaItemPropertyPlayCount = "playCount", MPMediaItemPropertySkipCount = "skipCount", MPMediaItemPropertyRating = "rating", MPMediaItemPropertyLastPlayedDate = "lastPlayedDate", MPMediaItemPropertyUserGrouping = "userGrouping", MPMediaItemPropertyBookmarkTime = "bookmarkTime", MPMediaItemPropertyDateAdded = "dateAdded", MPMediaItemPropertyPlaybackStoreID = "playbackStoreID", MPMediaItemPropertyIsPreorder = "isPreorder"
 public let MPMediaPlaylistPropertyPersistentID = "playlistPersistentID", MPMediaPlaylistPropertyCloudGlobalID = "cloudGlobalID", MPMediaPlaylistPropertyName = "name", MPMediaPlaylistPropertyPlaylistAttributes = "playlistAttributes", MPMediaPlaylistPropertySeedItems = "seedItems", MPMediaPlaylistPropertyDescriptionText = "descriptionInfo", MPMediaPlaylistPropertyAuthorDisplayName = "externalVendorDisplayName", MPMediaEntityPropertyPersistentID = "persistentID"
 public let MPErrorDomain = "MPErrorDomain"
 public struct MPError: _BridgedStoredNSError, @unchecked Sendable {
@@ -31,7 +31,7 @@ open class MPMediaEntity: NSObject, NSSecureCoding, @unchecked Sendable {
     override init() { super.init() }
     public required init?(coder c: NSCoder) { nil }
     open func encode(with c: NSCoder) {}
-    open class func canFilter(byProperty p: String) -> Bool { ![MPMediaItemPropertyPlaybackDuration, MPMediaItemPropertyArtwork, MPMediaItemPropertyLyrics, MPMediaItemPropertyReleaseDate, MPMediaItemPropertyAssetURL, MPMediaItemPropertyBeatsPerMinute, MPMediaItemPropertyComments].contains(p) }
+    open class func canFilter(byProperty p: String) -> Bool { ![MPMediaItemPropertyPlaybackDuration, MPMediaItemPropertyArtwork, MPMediaItemPropertyLyrics, MPMediaItemPropertyReleaseDate, MPMediaItemPropertyBeatsPerMinute, MPMediaItemPropertyComments].contains(p) }
     open func enumerateValues(forProperties p: Set<String>, using f: (String, Any, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); for one in p { if let v = value(forProperty: one) { f(one, v, &stop); if stop.boolValue { return } } } }
     open func value(forProperty p: String) -> Any? { nil }
     open var persistentID: MPMediaEntityPersistentID { value(forProperty: MPMediaEntityPropertyPersistentID) as? UInt64 ?? 0 }
@@ -122,15 +122,15 @@ open class MPMediaQuery: NSObject, @unchecked Sendable {
     open var collections: [MPMediaItemCollection]? { found([]) }
     open var itemSections: [MPMediaQuerySection]? { nil }
     open var collectionSections: [MPMediaQuerySection]? { nil }
-    open class func songs() -> MPMediaQuery { MPMediaQuery(.music, .title) }
-    open class func albums() -> MPMediaQuery { MPMediaQuery(.music, .album) }
-    open class func artists() -> MPMediaQuery { MPMediaQuery(.music, .artist) }
+    open class func songs() -> MPMediaQuery { MPMediaQuery([.music, .musicVideo], .title) }
+    open class func albums() -> MPMediaQuery { MPMediaQuery([.music, .musicVideo], .album) }
+    open class func artists() -> MPMediaQuery { MPMediaQuery([.music, .musicVideo], .artist) }
     open class func playlists() -> MPMediaQuery { MPMediaQuery(nil, .playlist) }
-    open class func podcasts() -> MPMediaQuery { MPMediaQuery(.podcast, .podcastTitle) }
-    open class func audiobooks() -> MPMediaQuery { MPMediaQuery(.audioBook, .title) }
-    open class func compilations() -> MPMediaQuery { let q = MPMediaQuery(.music, .album); q.addFilterPredicate(MPMediaPropertyPredicate(value: true, forProperty: MPMediaItemPropertyIsCompilation)); return q }
-    open class func composers() -> MPMediaQuery { MPMediaQuery(.music, .composer) }
-    open class func genres() -> MPMediaQuery { MPMediaQuery(.music, .genre) }
+    open class func podcasts() -> MPMediaQuery { MPMediaQuery([.podcast, .videoPodcast], .podcastTitle) }
+    open class func audiobooks() -> MPMediaQuery { MPMediaQuery(.audioBook, .album) }
+    open class func compilations() -> MPMediaQuery { let q = MPMediaQuery([.music, .musicVideo], .album); q.addFilterPredicate(MPMediaPropertyPredicate(value: true, forProperty: MPMediaItemPropertyIsCompilation)); return q }
+    open class func composers() -> MPMediaQuery { MPMediaQuery([.music, .musicVideo], .composer) }
+    open class func genres() -> MPMediaQuery { MPMediaQuery([.music, .musicVideo], .genre) }
 }
 extension Notification.Name { public static let MPMediaLibraryDidChange = Self("MPMediaLibraryDidChangeNotification") }
 open class MPMediaLibrary: NSObject, @unchecked Sendable {
