@@ -2,6 +2,17 @@ import Foundation
 
 // The ways to ask something, by what the title is given as and by what the question is about; the plainest are in Modifiers.swift.
 
+/// A phone asks nothing before a sheet goes, whatever its documentation says: Apple's simulator lets a finger take it away at once.
+extension View {
+    public nonisolated func dismissalConfirmationDialog<A: View>(_ titleKey: LocalizedStringKey, shouldPresent: Bool, @ViewBuilder actions: () -> A) -> some View { self }
+    public nonisolated func dismissalConfirmationDialog<A: View, M: View>(_ titleKey: LocalizedStringKey, shouldPresent: Bool, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { self }
+    public nonisolated func dismissalConfirmationDialog<A: View>(_ title: Text, shouldPresent: Bool, @ViewBuilder actions: () -> A) -> some View { self }
+    public nonisolated func dismissalConfirmationDialog<A: View, M: View>(_ title: Text, shouldPresent: Bool, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { self }
+    @_disfavoredOverload public nonisolated func dismissalConfirmationDialog<S: StringProtocol, A: View>(_ title: S, shouldPresent: Bool, @ViewBuilder actions: () -> A) -> some View { self }
+    @_disfavoredOverload public nonisolated func dismissalConfirmationDialog<S: StringProtocol, A: View, M: View>(_ title: S, shouldPresent: Bool, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { self }
+    @_disfavoredOverload public nonisolated func dismissalConfirmationDialog<A: View>(_ titleResource: LocalizedStringResource, shouldPresent: Bool, @ViewBuilder actions: () -> A) -> some View { self }
+    @_disfavoredOverload public nonisolated func dismissalConfirmationDialog<A: View, M: View>(_ titleResource: LocalizedStringResource, shouldPresent: Bool, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { self }
+}
 extension Binding where Value == Bool {
     /// What is asked about must be there, or nothing is asked.
     nonisolated func only(_ there: Bool) -> Binding<Bool> { there ? self : Binding(get: { false }, set: { wrappedValue = $0 }) }

@@ -149,7 +149,8 @@ import CoreGraphics
         }
     }
 
-    open override var next: UIResponder? { made?.superview ?? parent }
+    /// Who was presented is followed by who presented it, and not by what it stands on.
+    open override var next: UIResponder? { (parent == nil ? from : nil) ?? made?.superview ?? parent }
     public private(set) weak var parent: UIViewController?
     open private(set) var children: [UIViewController] = []
     /// Who takes one in while it is seen itself makes it come: that is said once more when it is there.
@@ -365,6 +366,7 @@ import CoreGraphics
     @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}
     /// What a sheet has under this controller's view, in the place of the system's ground.
     @_spi(Modules) public var sheetGround: UIView? { get { stage?.lining } set { stage?.lining = newValue } }
+    @_spi(Modules) public var isSheetGroundOver: Bool { get { stage?.isLiningOver == true } set { stage?.isLiningOver = newValue } }
     /// Who presents it hears of another size, or else who it is in.
     open var preferredContentSize = CGSize.zero { didSet {
         guard preferredContentSize != oldValue else { return }
@@ -397,6 +399,7 @@ import CoreGraphics
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
         // A sheet's own is the one that `sheetPresentationController` gives: whoever hears of the one hears of the other.
+        if let q = self as? UIAlertController, q.preferredStyle == .actionSheet { return balloon }
         switch toldStyle {
         case .popover: return popoverPresentationController
         case .automatic, .pageSheet, .formSheet: return sheet
@@ -412,7 +415,9 @@ import CoreGraphics
     private var passes: Coordinator?
     func presented(as t: UITraitCollection?) { imposed = t }
     func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
-    open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
+    private lazy var balloon = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
+    /// A question in the middle of the screen hangs on nothing.
+    open var popoverPresentationController: UIPopoverPresentationController? { (self as? UIAlertController)?.preferredStyle == .alert ? nil : balloon }
     /// A popover has none to show: what it is where there is little room, its own controller tells.
     open var sheetPresentationController: UISheetPresentationController? { toldStyle == .popover ? nil : sheet }
     final lazy var sheet: UISheetPresentationController = UISheetPresentationController(presentedViewController: self, presenting: nil)
@@ -452,7 +457,7 @@ import CoreGraphics
     open var interfaceOrientation: UIInterfaceOrientation { viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
     open var prefersInterfaceOrientationLocked: Bool { false }
     open var childViewControllerForInterfaceOrientationLock: UIViewController? { nil }
-    open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() {}
+    open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() { Turning.settle() }
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
     open var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
     open var shouldAutorotate: Bool { true }
@@ -460,7 +465,8 @@ import CoreGraphics
     public class func attemptRotationToDeviceOrientation() { Turning.settle() }
     open var prefersStatusBarHidden: Bool { false }
     open var preferredStatusBarStyle: UIStatusBarStyle { .default }
-    open func setNeedsStatusBarAppearanceUpdate() {}
+    /// It is asked for with each frame, and this asks for one.
+    open func setNeedsStatusBarAppearanceUpdate() { Frame.ask() }
     open var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
     // A phone has no pointer.
     open var prefersPointerLocked: Bool { false }
@@ -473,7 +479,7 @@ import CoreGraphics
     private var captures = false
     open var prefersHomeIndicatorAutoHidden: Bool { false }
     open var childForHomeIndicatorAutoHidden: UIViewController? { nil }
-    open func setNeedsUpdateOfHomeIndicatorAutoHidden() {}
+    open func setNeedsUpdateOfHomeIndicatorAutoHidden() { Frame.ask() }
     open var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [] }
     open func setNeedsUpdateOfScreenEdgesDeferringSystemGestures() {}
 
@@ -495,7 +501,7 @@ import CoreGraphics
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
 }
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
-    @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
+    @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never, inline }
     weak var owner: UIViewController?
     func changed() { owner?.navigationController?.outermost.navigationBar.changed() }
     /// Where the field of a search is: at the bottom of the screen with the buttons there, or under the title.
@@ -534,7 +540,7 @@ import CoreGraphics
     open var leftBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var hidesBackButton = false { didSet { changed() } }
-    open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
+    open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { if largeTitleDisplayMode == .inline { unready("a large title beside the buttons of its bar: LargeTitleDisplayMode.inline") as Void }; changed() } }
     var more: More?
     open var prompt: String? { didSet { if prompt != oldValue { changed() } } }
     open var backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
@@ -549,7 +555,7 @@ import CoreGraphics
     open func setRightBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { rightBarButtonItems = i }
 }
 @MainActor @preconcurrency open class UIBarButtonItem: UIBarItem {
-    @_foreign("UIBarButtonSystemItem") public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, compose, reply, action, organize, bookmarks, search, refresh, stop, camera, trash, play, pause, rewind, fastForward, undo, redo, pageCurl, close }
+    @_foreign("UIBarButtonSystemItem") public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, compose, reply, action, organize, bookmarks, search, refresh, stop, camera, trash, play, pause, rewind, fastForward, undo, redo, pageCurl, close, writingTools }
     @_foreign public nonisolated enum Style: Int, Sendable { case plain, done = 2, prominent = 3 }
     open var isHidden = false { didSet { changed() } }
     open var tintColor: UIColor? { didSet { changed() } }
@@ -571,7 +577,7 @@ import CoreGraphics
     public init(title: String? = nil, image: UIImage? = nil, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = nil; super.init(); (self.title, self.image, self.primaryAction, self.menu) = (title ?? primaryAction?.title, image ?? primaryAction?.image, primaryAction, menu) }
     public init(image: UIImage?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.image, self.style, self.target, self.action) = (image, style, target as AnyObject?, action) }
     public init(customView v: UIView) { kind = nil; super.init(); customView = v }
-    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); if k == .done { style = .done }; (self.target, self.action) = (target as AnyObject?, action) }
+    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); if k == .writingTools { unready("the button of Writing Tools") }; if k == .done { style = .done }; (self.target, self.action) = (target as AnyObject?, action) }
     public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); if k == .done { style = .done }; (self.primaryAction, self.menu) = (primaryAction, menu) }
     public class func flexibleSpace() -> UIBarButtonItem { UIBarButtonItem(barButtonSystemItem: .flexibleSpace) }
     public class func fixedSpace(_ w: CGFloat) -> UIBarButtonItem { let i = UIBarButtonItem(barButtonSystemItem: .fixedSpace); i.width = w; return i }
@@ -629,35 +635,44 @@ extension UIPopoverPresentationControllerDelegate {
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerSourceItem: NSObjectProtocol { func frame(in v: UIView) -> CGRect? }
 extension UIView: UIPopoverPresentationControllerSourceItem { public func frame(in v: UIView) -> CGRect? { window == nil ? nil : convert(bounds, to: v) } }
-extension UIBarButtonItem: UIPopoverPresentationControllerSourceItem { public func frame(in v: UIView) -> CGRect? { nil } }
+extension UIBarButtonItem: UIPopoverPresentationControllerSourceItem { public func frame(in v: UIView) -> CGRect? { stand?.frame(in: v) } }
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {
     func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController)
 }
 extension UISheetPresentationControllerDelegate { public func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController) {} }
+/// What a height of a sheet may go by: the most that there is, and what the place that it comes up in is like
+@MainActor @preconcurrency public protocol UISheetPresentationControllerDetentResolutionContext: NSObjectProtocol { var containerTraitCollection: UITraitCollection { get }; var maximumDetentValue: CGFloat { get } }
 @MainActor @preconcurrency open class UISheetPresentationController: UIPresentationController {
     /// Told of the height that a finger left it at.
     @_spi(Modules) public var chose: ((Detent.Identifier) -> Void)?
-    @MainActor public protocol DetentResolutionContext { var maximumDetentValue: CGFloat { get } }
-    private struct Most: DetentResolutionContext { let maximumDetentValue: CGFloat }
+    private final class Most: NSObject, UISheetPresentationControllerDetentResolutionContext { let maximumDetentValue: CGFloat, containerTraitCollection: UITraitCollection; init(_ m: CGFloat, _ t: UITraitCollection) { (maximumDetentValue, containerTraitCollection) = (m, t) } }
     /// How high it stands: a part of the screen, or what the app says.
     @MainActor public final class Detent: NSObject {
         @_foreign public nonisolated struct Identifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
         public let identifier: Identifier
-        private let own: (any DetentResolutionContext) -> CGFloat?
-        private init(_ i: Identifier, _ f: @escaping (any DetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }
+        /// What is behind it at this height
+        public var backgroundEffect: UIVisualEffect? { didSet { if backgroundEffect != nil { unready("the ground of a sheet by its height: Detent.backgroundEffect") as Void } } }
+        private let own: (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?
+        private init(_ i: Identifier, _ f: @escaping (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }
         public class func medium() -> Detent { Detent(.medium) { ($0.maximumDetentValue * 0.56 * 3).rounded() / 3 } }
         public class func large() -> Detent { Detent(.large) { $0.maximumDetentValue } }
-        public class func custom(identifier: Identifier? = nil, resolver: @escaping (any DetentResolutionContext) -> CGFloat?) -> Detent { Detent(identifier ?? Identifier(UUID().uuidString), resolver) }
-        public func resolvedValue(in c: any DetentResolutionContext) -> CGFloat? { own(c) }
-        @_spi(Modules) public func height(_ most: CGFloat) -> CGFloat { own(Most(maximumDetentValue: most)) ?? 0 }
+        public class func custom(identifier: Identifier? = nil, resolver: @escaping (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?) -> Detent { Detent(identifier ?? Identifier(UUID().uuidString), resolver) }
+        public func resolvedValue(in c: any UISheetPresentationControllerDetentResolutionContext) -> CGFloat? { own(c) }
+        @_spi(Modules) public func height(_ most: CGFloat, in t: UITraitCollection? = nil) -> CGFloat { own(Most(most, t ?? UIScreen.main.traitCollection)) ?? 0 }
     }
     open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?, prefersEdgeAttachedInCompactHeight = false, widthFollowsPreferredContentSizeWhenEdgeAttached = false
+    @_foreign("UISheetPresentationControllerPlacement") public nonisolated enum Placement: Int, Sendable { case automatic, center, leading, trailing }
+    // Where it floats on a large screen. On a phone it is at the lower edge, as wide as that.
+    open weak var sourceView: UIView? { didSet { if sourceView != nil, Phone.current.idiom == .pad { unready("a sheet over a view: sourceView") as Void } } }
+    open var preferredPlacement = Placement.automatic { didSet { if preferredPlacement != .automatic, Phone.current.idiom == .pad { unready("a sheet at a side: preferredPlacement") as Void } } }
+    open var prefersPageSizing = true { didSet { if !prefersPageSizing, Phone.current.idiom == .pad { unready("a sheet as large as its screen wants to be: prefersPageSizing") as Void } } }
     open func animateChanges(_ f: () -> Void) { f(); invalidateDetents() }
     open func invalidateDetents() { presentedViewController.stage?.resized() }
 }
 
 // MARK: The system's own screens: the app gets one, and nothing is drawn or chosen in it
 
+@_foreign public nonisolated enum UIAlertControllerSeverity: Int, Sendable { case `default`, critical }
 @_foreign public nonisolated enum UIAlertControllerStyle: Int, Sendable { case actionSheet, alert }
 @MainActor @preconcurrency open class UIAlertAction: NSObject {
     @_foreign public nonisolated enum Style: Int, Sendable { case `default`, cancel, destructive }
@@ -667,6 +682,8 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
 }
 @MainActor @preconcurrency open class UIAlertController: UIViewController {
     public typealias Style = UIAlertControllerStyle
+    /// Only a Mac shows it.
+    open var severity = UIAlertControllerSeverity.default
     open var message: String?, preferredStyle = Style.alert, preferredAction: UIAlertAction?
     open private(set) var actions: [UIAlertAction] = [], textFields: [UITextField]?
     public convenience init(title: String?, message: String?, preferredStyle: Style) { self.init(nibName: nil, bundle: nil); (self.title, self.message, self.preferredStyle) = (title, message, preferredStyle) }

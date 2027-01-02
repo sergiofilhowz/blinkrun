@@ -20,8 +20,10 @@ open class NSPersistentStoreRequest: NSObject, NSCopying, @unchecked Sendable {
     open var requestType: NSPersistentStoreRequestType { .fetchRequestType }
     public func copy(with zone: NSZone? = nil) -> Any { self }
 }
-open class NSFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRequest, @unchecked Sendable {
+@objc open class NSFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRequest, NSCoding, @unchecked Sendable {
     final var _name: String?, _entity: NSEntityDescription?
+    /// What SwiftData was asked for with it
+    public final var _origin: Any?
     open var entityName: String? { _entity?.name ?? _name }
     open var entity: NSEntityDescription? { get { _entity } set { _entity = newValue } }
     open var predicate: NSPredicate?, sortDescriptors: [NSSortDescriptor]?
@@ -38,10 +40,13 @@ open class NSFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRe
     }
     public override init() { super.init() }
     public convenience init(entityName: String) { self.init(); _name = entityName }
+    public required init?(coder: NSCoder) { unready("an archive of a fetch request") }
+    open func encode(with c: NSCoder) { unready("an archive of a fetch request") }
     public override func copy(with zone: NSZone? = nil) -> Any {
         let c = NSFetchRequest<ResultType>()
         (c._name, c._entity, c.predicate, c.sortDescriptors, c.fetchLimit, c.fetchOffset, c.fetchBatchSize, c.resultType) = (_name, _entity, predicate, sortDescriptors, fetchLimit, fetchOffset, fetchBatchSize, resultType)
         (c.includesSubentities, c.includesPropertyValues, c.returnsObjectsAsFaults, c.includesPendingChanges, c.returnsDistinctResults, c.shouldRefreshRefetchedObjects) = (includesSubentities, includesPropertyValues, returnsObjectsAsFaults, includesPendingChanges, returnsDistinctResults, shouldRefreshRefetchedObjects)
+        c._origin = _origin
         (c.relationshipKeyPathsForPrefetching, c.propertiesToFetch, c.propertiesToGroupBy, c.havingPredicate, c.affectedStores) = (relationshipKeyPathsForPrefetching, propertiesToFetch, propertiesToGroupBy, havingPredicate, affectedStores)
         return c
     }
@@ -51,18 +56,19 @@ open class NSFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRe
     }
     open override var description: String { "<NSFetchRequest: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entityName ?? "(null)"); predicate: (\(predicate.map { "\($0)" } ?? "(null)")); sortDescriptors: (\(sortDescriptors.map { "(\n" + $0.map { "    \"\($0)\"" }.joined(separator: ",\n") + "\n)" } ?? "(null)")); type: \(["NSManagedObjectResultType", "NSManagedObjectIDResultType", "NSDictionaryResultType", "", "NSCountResultType"][Int(resultType.rawValue) & 7]); )" }
 }
-open class NSAsynchronousFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRequest, @unchecked Sendable {
+@objc open class NSAsynchronousFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRequest, @unchecked Sendable {
     public let fetchRequest: NSFetchRequest<ResultType>
     open var estimatedResultCount = 0
     let completionBlock: ((NSAsynchronousFetchResult<ResultType>) -> Void)?
     public init(fetchRequest r: NSFetchRequest<ResultType>, completionBlock f: ((NSAsynchronousFetchResult<ResultType>) -> Void)? = nil) { (fetchRequest, completionBlock) = (r, f) }
 }
+public typealias NSPersistentStoreAsynchronousFetchResultCompletionBlock = (NSAsynchronousFetchResult<any NSFetchRequestResult>) -> Void
 open class NSPersistentStoreResult: NSObject, @unchecked Sendable {}
 open class NSPersistentStoreAsynchronousResult: NSPersistentStoreResult, @unchecked Sendable {
     public internal(set) var managedObjectContext: NSManagedObjectContext!, operationError: (any Error)?, progress: Progress?
     open func cancel() {}
 }
-open class NSAsynchronousFetchResult<ResultType: NSFetchRequestResult>: NSPersistentStoreAsynchronousResult, @unchecked Sendable {
+@objc open class NSAsynchronousFetchResult<ResultType: NSFetchRequestResult>: NSPersistentStoreAsynchronousResult, @unchecked Sendable {
     public let fetchRequest: NSAsynchronousFetchRequest<ResultType>
     public internal(set) var finalResult: [ResultType]?
     init(_ r: NSAsynchronousFetchRequest<ResultType>, _ c: NSManagedObjectContext) { fetchRequest = r; super.init(); managedObjectContext = c }
@@ -72,6 +78,11 @@ extension NSManagedObjectContext {
     public func fetch<T: NSFetchRequestResult>(_ r: NSFetchRequest<T>) throws -> [T] { try _fetch(r).map { $0 as! T } }
     public func count<T: NSFetchRequestResult>(for r: NSFetchRequest<T>) throws -> Int {
         let e = _entity(r.entity, r.entityName)
+        if NSPersistentStore._hasOwn, _inserted.count + _updated.count + _deleted.count == 0 || !r.includesPendingChanges {
+            let c = r.copy() as! NSFetchRequest<any NSFetchRequestResult>
+            c.resultType = .countResultType
+            if let n = try _askedOf(c, e)?.first as? NSNumber { return n.intValue }
+        }
         let all = try _found(e, r.includesSubentities, r.predicate, pending: r.includesPendingChanges, r.affectedStores).count, n = max(0, all - r.fetchOffset)
         return r.fetchLimit > 0 ? min(n, r.fetchLimit) : n
     }
@@ -81,6 +92,7 @@ extension NSManagedObjectContext {
         if let b = r as? NSBatchUpdateRequest { return try b._run(self) }
         if let b = r as? NSBatchDeleteRequest { return try b._run(self) }
         if let h = r as? NSPersistentHistoryChangeRequest { return try h._run(self) }
+        if let e = r as? NSPersistentCloudKitContainerEventRequest { return NSPersistentCloudKitContainerEventResult(e.resultType) }
         if let f = r as? NSFetchRequest<any NSFetchRequestResult> { let all = try fetch(f); let a = NSAsynchronousFetchResult<any NSFetchRequestResult>(NSAsynchronousFetchRequest<any NSFetchRequestResult>(fetchRequest: f, completionBlock: nil), self); a.finalResult = all; return a }
         throw _wrong(134091, [:])
     }
@@ -103,6 +115,12 @@ extension NSManagedObjectContext {
         } else {
             for s in persistentStoreCoordinator?.persistentStores ?? [] where only?.contains { $0 === s } ?? true {
                 guard let shelf = shelf(s), let n = shelf.entity(e.name ?? "") else { continue }
+                if s._asks {
+                    let r = NSFetchRequest<any NSFetchRequestResult>()
+                    (r.entity, r.includesSubentities, r.predicate) = (e, below, p)
+                    for o in try s._find(r, self) { if let o = o as? NSManagedObject ?? (o as? NSManagedObjectID).map(_object), !isMine(o._id._key) { all.append(.object(o)) } }
+                    continue
+                }
                 if _pins.isEmpty { shelf.catchUp() }
                 let q = _Question(self, s, shelf), test = p.map { q.test($0, e) }
                 let family = below ? Set(e._family.compactMap { shelf.entity($0.name ?? "") }) : [n], isAll = family.count == 1 && e.superentity == nil && e.subentities.isEmpty
@@ -167,6 +185,7 @@ extension NSManagedObjectContext {
         guard persistentStoreCoordinator != nil else { fatalError("executeFetchRequest:error: the context has no persistent store coordinator") }
         let e = _entity(r.entity, r.entityName), isTable = r.resultType.contains(.dictionaryResultType)
         _stays()
+        if NSPersistentStore._hasOwn, let all = try _askedOf(r as! NSFetchRequest<any NSFetchRequestResult>, e) { return all }
         var all = try _found(e, r.includesSubentities, r.predicate, pending: r.includesPendingChanges && !isTable, r.affectedStores)
         if isTable, r.propertiesToGroupBy != nil || r.returnsDistinctResults || _Table2.isWhole(r.propertiesToFetch) { return _cut(_Table2(self, e, r.propertiesToFetch, r.propertiesToGroupBy, r.havingPredicate, r.returnsDistinctResults).rows(all, r.sortDescriptors ?? []), r.fetchOffset, r.fetchLimit) }
         if let by = r.sortDescriptors, !by.isEmpty { all = _sorted(all, e, by) }

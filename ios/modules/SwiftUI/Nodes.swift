@@ -20,7 +20,10 @@ extension Node {
 }
 
 /// A view whose place another one takes, whatever kind it is.
-final class PassNode<V: View>: OneNode {
+/// Still has the view that it was made of.
+@MainActor protocol MadeOf: Node { var held: (any View)? { get } }
+final class PassNode<V: View>: OneNode, MadeOf {
+    var held: (any View)? { view }
     let of: (V, Node) -> (any View)?
     init(_ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (V, Node) -> (any View)?) { self.of = of; super.init(V.self, up, host, env) }
     private var view: V?
@@ -471,8 +474,9 @@ final class LazyStack: Box {
             a.mean.one = a.mean.now
         }
         var s = own.size(inner(p))
-        s[axis] = s[axis].rounded(.up)
-        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told.rounded(.up) }
+        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told }
+        // A stack says a whole number of points, a list what its rows need.
+        if !(node is any Listing) { s[axis] = s[axis].rounded(.up) }
         s[axis.other] = max(s[axis.other], (across ?? 0).plain)
         return s
     }

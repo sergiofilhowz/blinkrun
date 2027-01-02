@@ -43,7 +43,9 @@ import XCTest
 #if BLINKRUN_IOS
 private func attempt(_ work: () -> Void) -> Bool { work(); return true }
 private func goOn(_ test: XCTestCase) {}
+private func bePatient() {}
 #else
+@_silgen_name("asked_patience") private func bePatient()
 @_silgen_name("asked_try") private func attempt(_ work: @convention(block) () -> Void) -> Bool
 @_silgen_name("asked_go_on") private func goOn(_ test: XCTestCase)
 #endif
@@ -61,6 +63,7 @@ private func goOn(_ test: XCTestCase) {}
 
     func run(_ test: XCTestCase, _ ask: ((XCUIApplication, Answer) throws -> Void)?) throws {
         test.continueAfterFailure = true
+        bePatient()
         let device = XCUIDevice.shared
         #if BLINKRUN_IOS
         if dark { device.appearance = .dark }  // at Apple's it comes too late: round.py does it from outside

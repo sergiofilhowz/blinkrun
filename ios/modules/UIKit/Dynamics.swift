@@ -76,6 +76,11 @@ extension UIDynamicAnimatorDelegate { public func dynamicAnimatorWillResume(_ a:
     open func removeBehavior(_ b: UIDynamicBehavior) { guard behaviors.contains(where: { $0 === b }) else { return }; behaviors.removeAll { $0 === b }; b.goes(to: nil); wakes() }
     open func removeAllBehaviors() { let all = behaviors; behaviors = []; for b in all { b.goes(to: nil) }; if !all.isEmpty { wakes() } }
     open func items(in r: CGRect) -> [any UIDynamicItem] { bodies.map(\.item).filter { CGRect(x: $0.center.x - $0.bounds.width / 2, y: $0.center.y - $0.bounds.height / 2, width: $0.bounds.width, height: $0.bounds.height).intersects(r) } }
+    // Of a layout whose places it moves: what of them it has
+    private func own(_ k: UICollectionView.ElementCategory, _ kind: String?, _ i: IndexPath) -> UICollectionViewLayoutAttributes? { bodies.lazy.compactMap { $0.item as? UICollectionViewLayoutAttributes }.first { $0.indexPath == i && $0.representedElementCategory == k && $0.representedElementKind == kind } }
+    open func layoutAttributesForCell(at i: IndexPath) -> UICollectionViewLayoutAttributes? { own(.cell, nil, i) }
+    open func layoutAttributesForSupplementaryView(ofKind k: String, at i: IndexPath) -> UICollectionViewLayoutAttributes? { own(.supplementaryView, k, i) }
+    open func layoutAttributesForDecorationView(ofKind k: String, at i: IndexPath) -> UICollectionViewLayoutAttributes? { own(.decorationView, k, i) }
     /// Where somebody else put it, it stays only if that is said.
     open func updateItem(usingCurrentState i: any UIDynamicItem) { if let b = bodies.first(where: { $0.item === i })?.body { Self.place(b, i); wakes() } }
     private static func place(_ b: Body, _ i: any UIDynamicItem) {
@@ -376,15 +381,16 @@ extension UICollisionBehaviorDelegate {
 
 /// A part of the plane
 @MainActor @preconcurrency open class UIRegion: NSObject, NSCopying {
+    public init?(coder: NSCoder) { unready("a region out of an archive") }
     private let has: @Sendable (CGPoint) -> Bool
     private init(_ f: @escaping @Sendable (CGPoint) -> Bool) { has = f; super.init() }
     public convenience init(radius r: CGFloat) { self.init { hypot($0.x, $0.y) <= r } }
     public convenience init(size s: CGSize) { self.init { abs($0.x) <= s.width / 2 && abs($0.y) <= s.height / 2 } }
     public class var infinite: UIRegion { UIRegion { _ in true } }
     open func inverse() -> UIRegion { let h = has; return UIRegion { !h($0) } }
-    open func union(_ o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) || b($0) } }
-    open func difference(_ o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) && !b($0) } }
-    open func intersection(_ o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) && b($0) } }
+    open func byUnion(with o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) || b($0) } }
+    open func byDifference(from o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) && !b($0) } }
+    open func byIntersection(with o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) && b($0) } }
     open func contains(_ p: CGPoint) -> Bool { has(p) }
     public nonisolated func copy(with zone: NSZone?) -> Any { self }
 }

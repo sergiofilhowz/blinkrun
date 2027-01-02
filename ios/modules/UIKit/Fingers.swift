@@ -331,6 +331,7 @@ extension UIWindow {
 @_spi(Fingers) extension UIWindow {
     public func type(_ code: UIKeyboardHIDUsage, _ letters: String = "", holding: UIKeyModifierFlags = []) {
         let p = UIPress()
+        p.at = first ?? self
         p.own = UIKey(keyCode: code, characters: letters, charactersIgnoringModifiers: letters.lowercased(), modifierFlags: holding)
         for step in [UIPress.Phase.began, .ended] { p.step = step; let e = UIPressesEvent(); e.presses = [p]; sendEvent(e) }
     }

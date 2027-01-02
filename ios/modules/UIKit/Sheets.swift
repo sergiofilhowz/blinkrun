@@ -69,7 +69,7 @@ final class Stage: UIView {
                 // Under one that leaves the rest to be used it is there only with all else that is under it.
                 if all.isEmpty, hidesBelow || Asked.seesBelow { all = [box(wide, [])] }
                 let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
-                return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [lining == nil ? Shells.glass(r, box) : box(r, [])] : []))])
+                return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [!isBare ? Shells.glass(r, box) : box(r, [])] : []))])
             }
             if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
             return AskedPart(.other, all + [view])
@@ -95,7 +95,9 @@ final class Stage: UIView {
     var points: Bool { !goes && (way == .popover || isBalloon) }
     /// Where a popover's arrow ends.
     private var tip: CGPoint?
-    /// What the app wants under the view in the place of the glass.
+    /// What the app wants under the view: in the place of the glass, or over it, and where there is none over the system's ground.
+    var isLiningOver = false { didSet { if oldValue != isLiningOver { setNeedsLayout() } } }
+    private var isBare: Bool { lining != nil && !isLiningOver }
     var lining: UIView? { didSet { if oldValue !== lining { oldValue?.removeFromSuperview(); if let lining { plate.insertSubview(lining, at: 0) }; setNeedsLayout() } } }
     func place() {
         guard let c = shown, let view = c.viewIfLoaded else { return }
@@ -145,7 +147,8 @@ final class Stage: UIView {
         view.transform = .identity
         view.frame = plate.bounds
         lining?.frame = plate.bounds
-        c.stands(onGlass: isGlass, over: lining != nil)
+        lining?.backgroundColor = isLiningOver && !isGlass ? .systemBackground : nil
+        c.stands(onGlass: isGlass, over: lining != nil && !(isLiningOver && isGlass))
         view.isDye = isGlass && lining == nil && view.backgroundColor.map { $0.cgColor.alpha > 0 } == true
         setNeedsDisplay()
     }
@@ -167,7 +170,7 @@ final class Stage: UIView {
         let safe = edges, most = bounds.height - safe.top - safe.bottom, full = full
         if let panel { return (fills ? [] : [(panel.low(bounds.width - 18), s.detents[0])]) + (panel.hasMore || fills ? [(full, s.detents.last!)] : []) }
         if fills { return [(full, s.now ?? .large())] }
-        return s.detents.map { d in let own = d.height(most); return (own < most ? own + safe.bottom : full, d) }.sorted { $0.0 < $1.0 }
+        return s.detents.map { d in let own = d.height(most, in: hall?.traitCollection); return (own < most ? own + safe.bottom : full, d) }.sorted { $0.0 < $1.0 }
     }
     /// What it is taken by, in its own places, if it can be.
     private var grab: CGRect? { guard way == .sheet, !fills, panel == nil, let s = shown?.sheet, s.detents.count > 1 || s.prefersGrabberVisible else { return nil }; return CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24) }
@@ -342,7 +345,7 @@ final class Stage: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share * rest
         if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
-        guard isGlass, lining == nil, share > 0 else { return }
+        guard isGlass, !isBare, share > 0 else { return }
         list.save()
         defer { list.restore() }
         if share != 1, let tip {
@@ -519,7 +522,7 @@ extension UIViewController {
 extension UISheetPresentationController {
     /// The detent that it stands at.
     var now: Detent? { detents.first { $0.identifier == selectedDetentIdentifier } ?? detents.min { $0.height(1000) < $1.height(1000) } }
-    func height(_ most: CGFloat) -> CGFloat { min(most, now?.height(most) ?? most) }
+    func height(_ most: CGFloat) -> CGFloat { min(most, now?.height(most, in: containerView?.traitCollection) ?? most) }
 }
 
 extension UIPopoverPresentationController {
@@ -532,8 +535,8 @@ extension UIPopoverPresentationController {
         let m = popoverLayoutMargins, high = safe.top + max(0, m.top - 10), all = CGRect(x: 0, y: high, width: s.bounds.width, height: end - high - max(0, m.bottom - 10)), (left, right, arrow) = (safe.left + m.left, all.maxX - safe.right - m.right, Self.arrow)
         let from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), (x, y) = (from.midX, from.midY)
         var best: (r: CGRect, tip: CGPoint, to: UIPopoverArrowDirection, far: CGFloat, half: CGFloat)?
-        /// Where a side begins that is that long, and how far that is from where it would be: 1 is as far as its arrow can go.
-        func along(_ mid: CGFloat, _ long: CGFloat, _ from: CGFloat, _ to: CGFloat) -> (at: CGFloat, far: CGFloat) { let at = min(max(mid - long / 2, from), to - long); return (at, abs(at + long / 2 - mid) / max(1, long / 2 - arrow)) }
+        /// Where a side begins that is that long, which is whole points from where what it comes from does, and how far that is from where it would be: 1 is as far as its arrow can go.
+        func along(_ start: CGFloat, _ high: CGFloat, _ long: CGFloat, _ from: CGFloat, _ to: CGFloat) -> (at: CGFloat, far: CGFloat) { let mid = start + high / 2, at = min(max(start + ((high - long) / 2 + 1e-4).rounded(.down), from), to - long); return (at, abs(min(max(mid - long / 2, from), to - long) + long / 2 - mid) / max(1, long / 2 - arrow)) }
         /// Its tip, which doesn't come into the corners
         func tip(_ mid: CGFloat, _ at: CGFloat, _ long: CGFloat) -> CGFloat { let free = min(49, long / 2); return min(max(mid, at + free), at + long - free) }
         func look(_ to: UIPopoverArrowDirection, _ r: CGRect, _ tip: CGPoint, _ far: CGFloat, _ half: CGFloat) {
@@ -544,7 +547,7 @@ extension UIPopoverPresentationController {
             }
             best = (r, tip, to, far, half)
         }
-        let wide = min(size.width, right - left), tall = min(size.height, all.height), over = along(x, wide, left, right), beside = along(y, tall, all.minY, all.maxY)
+        let wide = min(size.width, right - left), tall = min(size.height, all.height), over = along(from.minX, from.width, wide, left, right), beside = along(from.minY, from.height, tall, all.minY, all.maxY)
         // To a side it may begin over what it comes from, but not past the middle of that, nor by much.
         let past = min(from.width / 2, 22)
         let after = max(from.maxX + arrow - past, min(from.maxX + arrow, right - size.width)), before = min(from.minX - arrow + past, max(from.minX - arrow, left + size.width))
@@ -561,6 +564,8 @@ extension UIPopoverPresentationController {
     /// With its arrow
     open override var frameOfPresentedViewInContainerView: CGRect {
         guard let r = presentedViewController.stage?.plate.frame else { return super.frameOfPresentedViewInContainerView }
+        // A question that comes from nowhere is in none.
+        if presentedViewController is UIAlertController, sourceView == nil { return .zero }
         let a = Self.arrow
         return switch arrowDirection { case .up: CGRect(x: r.minX, y: r.minY - a, width: r.width, height: r.height + a); case .down: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + a); case .left: CGRect(x: r.minX - a, y: r.minY, width: r.width + a, height: r.height); case .right: CGRect(x: r.minX, y: r.minY, width: r.width + a, height: r.height); default: r }
     }
@@ -659,13 +664,14 @@ final class QuestionView: UIView {
         let dark = traitCollection.userInterfaceStyle == .dark
         words.vibrance = dark ? 0.302 : 0.4
         let start = effectiveUserInterfaceLayoutDirection == .rightToLeft ? NSTextAlignment.right : .left
-        let said = !(c.message ?? "").isEmpty, room = CGSize(width: wide - 60, height: .greatestFiniteMagnitude), px: CGFloat = 3
+        // What has no title says its message in its place.
+        let alone = (c.title ?? "").isEmpty, said = !alone && !(c.message ?? "").isEmpty, room = CGSize(width: wide - 60, height: .greatestFiniteMagnitude), px: CGFloat = 3
         func up(_ x: CGFloat) -> CGFloat { (x * px).rounded(.up) / px }
-        set(title, c.title, .own(.headline, said ? .semibold : .regular), .label, said ? start : .center)
-        set(words, c.message, .own(.subheadline), .secondaryLabel, title.isHidden ? .center : start)
+        set(title, alone ? c.message : c.title, .own(.headline, said ? .semibold : .regular), .label, said ? start : .center)
+        set(words, said ? c.message : nil, .own(.subheadline), .secondaryLabel, start)
         var y: CGFloat = 65 / px - less * 0.4
         if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said || isBalloon ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY - (isBalloon && !said ? 2 : 0) }
-        if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
+        if !words.isHidden { y += isBalloon ? 23 / px : 22 / px; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
         // Where the letters of the language need higher lines, the words stand lower in the same room.
         let more = UIFont.room(.headline, size: title.font.pointSize), low = more > 0 && !isBalloon ? (more + 2) / 3 : 0
         if low > 0 { title.frame.origin.y += low + (said ? 1 / px : 0); words.frame.origin.y += low }

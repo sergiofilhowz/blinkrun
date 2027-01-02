@@ -173,29 +173,42 @@ fn (m: mut Maker)->later_vars(n: lang::Node) {
         let b: lang::Node = m.w.node(bind)
         m.node = bind
         let whole: u32 = m->type_of_node(bind)
-        let flags: u32 = lang::FUN_ASYNC | lang::FUN_THROWS | lang::FUN_ESCAPING
-        let of: u32 = m.w.types->make(lang::Kd.Function, flags, [whole, 0])
-        let value: u32 = m->apart(b.b)
-        let mark: u32 = m.mark()
-        let body: Val = m->solid(m.closure_value(value, of, true))
-        m.homes->put(value, lang::Home.Anywhere)
-        let class: u32 = m.w->core_of(lang::W_X_ASYNC_LET, [whole])
-        let begin: u32 = m.w->member_named(m.decl_of(class), lang::W_INIT)
-        var args = List<Val>.new()
-        args->push(body)
-        let r: Request = Request.of(begin, m->pack_of(class), class, mark)
-        let made: Val = m->take(m->call(r, own args, Val.nothing(lang::T_VOID)))
-        m->close(mark)
+        let object: Val = m->later_task(b.b, whole)
         if m.c.ended() {
             return
         }
-        let object: Val = m->owed(made)
-        let before: u32 = m.node
-        m.node = whole
-        m->push_end(Ew.Later, object)
-        m.node = before
+        m->end_later(object, whole)
         m->bind_later(b.a, object, bind, 0)
     }
+}
+
+// The task that makes `value`, of the type `whole`.
+pub fn (m: mut Maker)->later_task(value: u32, whole: u32) Val {
+    let flags: u32 = lang::FUN_ASYNC | lang::FUN_THROWS | lang::FUN_ESCAPING
+    let of: u32 = m.w.types->make(lang::Kd.Function, flags, [whole, 0])
+    let node: u32 = m->apart(value)
+    let mark: u32 = m.mark()
+    let body: Val = m->solid(m.closure_value(node, of, true))
+    m.homes->put(node, lang::Home.Anywhere)
+    let class: u32 = m.w->core_of(lang::W_X_ASYNC_LET, [whole])
+    let begin: u32 = m.w->member_named(m.decl_of(class), lang::W_INIT)
+    var args = List<Val>.new()
+    args->push(body)
+    let r: Request = Request.of(begin, m->pack_of(class), class, mark)
+    let made: Val = m->take(m->call(r, own args, Val.nothing(lang::T_VOID)))
+    m->close(mark)
+    if m.c.ended() {
+        return made
+    }
+    return m->owed(made)
+}
+
+// The task ends with what stands around it.
+pub fn (m: mut Maker)->end_later(object: Val, whole: u32) {
+    let before: u32 = m.node
+    m.node = whole
+    m->push_end(Ew.Later, object)
+    m.node = before
 }
 
 fn (m: mut Maker)->bind_later(pattern: u32, object: Val, bind: u32, part: u32) {

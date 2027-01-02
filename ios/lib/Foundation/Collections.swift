@@ -24,7 +24,9 @@ private extension AnyHashable {
 }
 
 /// What Objective-C's `for … in` goes through
-public protocol NSFastEnumeration {}
+/// What a loop of Objective-C goes over
+public protocol NSFastEnumeration { func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int }
+extension NSFastEnumeration { public func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int { unready("a loop of Objective-C's over a collection (countByEnumerating)") } }
 extension NSArray: NSFastEnumeration {}
 extension NSSet: NSFastEnumeration {}
 extension NSDictionary: NSFastEnumeration {}
@@ -624,7 +626,18 @@ enum OldStyle {
 
 // MARK: Tables that hold weakly, and the cache
 
-public struct NSPointerFunctions: Sendable {
+/// How a collection of pointers holds, compares and describes them. Here only what the options say comes of it.
+open class NSPointerFunctions: NSObject, NSCopying, @unchecked Sendable {
+    let options: Options
+    public init(options: Options = []) { self.options = options }
+    public func copy(with zone: NSZone? = nil) -> Any { NSPointerFunctions(options: options) }
+    private func own<T>(_ v: T?) { if v != nil { unready("functions of one's own for a collection of pointers (NSPointerFunctions)") as Void } }
+    open var hashFunction: ((UnsafeRawPointer, ((UnsafeRawPointer) -> Int)?) -> Int)? { didSet { own(hashFunction) } }
+    open var isEqualFunction: ((UnsafeRawPointer, UnsafeRawPointer, ((UnsafeRawPointer) -> Int)?) -> ObjCBool)? { didSet { own(isEqualFunction) } }
+    open var sizeFunction: ((UnsafeRawPointer) -> Int)? { didSet { own(sizeFunction) } }
+    open var descriptionFunction: ((UnsafeRawPointer) -> String?)? { didSet { own(descriptionFunction) } }
+    open var acquireFunction: ((UnsafeRawPointer, ((UnsafeRawPointer) -> Int)?, ObjCBool) -> UnsafeMutableRawPointer)? { didSet { own(acquireFunction) } }
+    open var relinquishFunction: ((UnsafeRawPointer, ((UnsafeRawPointer) -> Int)?) -> Void)? { didSet { own(relinquishFunction) } }
     public struct Options: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -649,7 +662,7 @@ struct ObjectKey: Hashable {
     }
     func hash(into h: inout Hasher) { h.combine(hash) }
 }
-public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unchecked Sendable {
+@objc public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unchecked Sendable {
     public typealias Options = NSPointerFunctions.Options
     private struct Slot { weak var weakly: Value?; var held: Value? }
     private var slots: [ObjectKey: Slot] = [:]
@@ -680,11 +693,14 @@ public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unch
     public func removeAllObjects() { slots = [:] }
     public func keyEnumerator() -> NSEnumerator { Listing(alive.map { $0.0 }) }
     public func objectEnumerator() -> NSEnumerator? { Listing(alive.map { $0.1 }) }
+    public var keyPointerFunctions: NSPointerFunctions { NSPointerFunctions(options: keys) }
+    public var valuePointerFunctions: NSPointerFunctions { NSPointerFunctions(options: values) }
     public func dictionaryRepresentation() -> [AnyHashable: Any] { Dictionary(alive.map { (plainKey($0.0), $0.1 as Any) }) { $1 } }
 }
-public final class NSHashTable<Object: AnyObject>: NSObject, @unchecked Sendable {
+@objc public final class NSHashTable<Object: AnyObject>: NSObject, @unchecked Sendable {
     private var slots: Set<ObjectKey> = [], sweepAt = 16
     private let options: NSPointerFunctions.Options
+    public var pointerFunctions: NSPointerFunctions { NSPointerFunctions(options: options) }
     public init(options: NSPointerFunctions.Options = [], capacity: Int = 0) { self.options = options }
     public static func weakObjects() -> NSHashTable { NSHashTable(options: .weakMemory) }
     private func key(_ o: Object, weakly: Bool) -> ObjectKey { ObjectKey(o, weakly: weakly, byPlace: options.contains(.objectPointerPersonality)) }
@@ -713,7 +729,7 @@ public protocol NSDiscardableContent: AnyObject {
     func isContentDiscarded() -> Bool
 }
 /// What was used longest ago goes first when there is too much.
-open class NSCache<KeyType: AnyObject, ObjectType: AnyObject>: NSObject, @unchecked Sendable {
+@objc open class NSCache<KeyType: AnyObject, ObjectType: AnyObject>: NSObject, @unchecked Sendable {
     private struct Entry { var object: ObjectType, cost: Int, used: Int }
     private var entries: [ObjectKey: Entry] = [:], turn = 0, cost = 0
     open var name = ""

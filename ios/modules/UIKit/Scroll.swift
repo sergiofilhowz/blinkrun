@@ -66,7 +66,16 @@ extension UIScrollViewDelegate {
         super.didMoveToWindow()
         if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
-    open var contentSize = CGSize.zero { didSet { if contentSize != oldValue { stays(contentOffset) }; bars?.place() } }
+    /// Where what is smaller than it stands in it: from 0, its start, to 1, its end, in both directions
+    open var contentAlignmentPoint = CGPoint.zero { didSet { if contentAlignmentPoint != oldValue { setNeedsLayout() } } }
+    /// Puts it there, as long as nobody moves it.
+    private func aligns() {
+        guard contentAlignmentPoint != .zero, going == .stands else { return }
+        let e = ends
+        let to = CGPoint(x: min(max(contentOffset.x, e.x.lowerBound), e.x.upperBound), y: min(max(contentOffset.y, e.y.lowerBound), e.y.upperBound))
+        if contentOffset != to { contentOffset = to }
+    }
+    open var contentSize = CGSize.zero { didSet { if contentSize != oldValue { stays(contentOffset) }; bars?.place(); if contentAlignmentPoint != .zero { setNeedsLayout() } } }
     open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { let at = contentOffset; if Keyboard.place != nil { wasTouched = true }; insetsChanged(); stays(at) } } }
     /// Apple's sets where it is anew then, and who watches that hears of it.
     private func stays(_ at: CGPoint) { if contentOffset == at, _isWatched(self) { changed(\UIScrollView.contentOffset, from: at, to: at) } }
@@ -143,6 +152,7 @@ extension UIScrollViewDelegate {
     open override func layoutSubviews() {
         super.layoutSubviews()
         handsOn()
+        defer { aligns() }
         if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
@@ -499,10 +509,18 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency public protocol UIPickerViewAccessibilityDelegate: UIPickerViewDelegate {
     func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String?
     func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String?
+    func pickerView(_ v: UIPickerView, accessibilityAttributedLabelForComponent: Int) -> NSAttributedString?
+    func pickerView(_ v: UIPickerView, accessibilityAttributedHintForComponent: Int) -> NSAttributedString?
+    func pickerView(_ v: UIPickerView, accessibilityUserInputLabelsForComponent: Int) -> [String]
+    func pickerView(_ v: UIPickerView, accessibilityAttributedUserInputLabelsForComponent: Int) -> [NSAttributedString]
 }
 extension UIPickerViewAccessibilityDelegate {
     public func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String? { nil }
     public func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String? { nil }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedLabelForComponent c: Int) -> NSAttributedString? { pickerView(v, accessibilityLabelForComponent: c)?.spoken }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedHintForComponent c: Int) -> NSAttributedString? { pickerView(v, accessibilityHintForComponent: c)?.spoken }
+    public func pickerView(_ v: UIPickerView, accessibilityUserInputLabelsForComponent: Int) -> [String] { [] }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedUserInputLabelsForComponent c: Int) -> [NSAttributedString] { pickerView(v, accessibilityUserInputLabelsForComponent: c).map(\.spoken) }
 }
 extension UIPickerViewDelegate {
     public func pickerView(_ v: UIPickerView, attributedTitleForRow: Int, forComponent: Int) -> NSAttributedString? { nil }

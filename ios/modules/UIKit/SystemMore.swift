@@ -90,12 +90,15 @@ extension UIDevice {
     public private(set) weak var windowScene: UIWindowScene?
     init(_ s: UIWindowScene) { windowScene = s }
 }
-@MainActor @preconcurrency public final class UIPointerLockState: NSObject { public var isLocked: Bool { false }; public nonisolated static let didChangeNotification = Notification.Name("UIPointerLockStateDidChangeNotification") }
+@MainActor @preconcurrency public final class UIPointerLockState: NSObject { public var isLocked: Bool { false }; public nonisolated static let didChangeNotification = Notification.Name("UIPointerLockStateDidChangeNotification"), sceneUserInfoKey = "UIPointerLockStateSceneUserInfoKey" }
 @MainActor @preconcurrency public final class UISceneWindowingBehaviors: NSObject { public var isClosable = true, isMiniaturizable = true }
-private final class SceneMore {
+/// What few apps ask of a scene
+@MainActor final class SceneMore {
     var service: UIScreenshotService?, pointer = UIPointerLockState(), behaviors = UISceneWindowingBehaviors(), subtitle = ""
+    var conditions = UISceneActivationConditions(), ends: Set<UIScene.DestructionCondition> = [.systemDisconnection, .userInitiatedDismissal], guards = UIScene.SystemProtectionManager(), asks: UISceneClosureConfirmation?
+    weak var shares: (any UIActivityItemsConfigurationProviding)?
     @MainActor static var all: [ObjectIdentifier: SceneMore] = [:]
-    @MainActor static func of(_ s: UIWindowScene) -> SceneMore { if let m = all[ObjectIdentifier(s)] { return m }; let m = SceneMore(); m.service = UIScreenshotService(s); all[ObjectIdentifier(s)] = m; return m }
+    @MainActor static func of(_ s: UIScene) -> SceneMore { if let m = all[ObjectIdentifier(s)] { return m }; let m = SceneMore(); m.service = (s as? UIWindowScene).map(UIScreenshotService.init); all[ObjectIdentifier(s)] = m; return m }
 }
 extension UIWindowScene {
     public var screenshotService: UIScreenshotService? { SceneMore.of(self).service }
@@ -105,7 +108,6 @@ extension UIWindowScene {
     public var isFullScreen: Bool { true }
     public var focusSystem: UIFocusSystem? { nil }
 }
-extension UIWindow { public var safeAreaAspectFitLayoutGuide: UILayoutGuide { guide("UIWindowSafeAreaAspectFitLayoutGuide") { $0.safeAreaInsets } } }
 
 // MARK: Controllers
 
@@ -133,13 +135,6 @@ extension UIViewController {
         if o.rawValue >> 20 & 7 != 0 { UIView.transition(with: room, duration: d, options: o, animations: { swap(); animations?() }, completion: over) } else { swap(); UIView.animate(withDuration: d, delay: 0, options: o, animations: animations ?? {}, completion: over) }
     }
     public var preferredUserInterfaceStyle: UIUserInterfaceStyle { .unspecified }
-    public var extensionContext: NSExtensionContext? { nil }
+    @objc open var extensionContext: NSExtensionContext? { nil }
 }
 extension UIViewController: UIStateRestoring {}
-/// What an extension of another app speaks to. An app that is opened by itself has none.
-open class NSExtensionContext: NSObject {
-    open var inputItems: [Any] { [] }
-    open func completeRequest(returningItems: [Any]?, completionHandler: ((Bool) -> Void)? = nil) { completionHandler?(false) }
-    open func cancelRequest(withError e: any Error) {}
-    open func open(_ u: URL, completionHandler: ((Bool) -> Void)? = nil) { completionHandler?(false) }
-}

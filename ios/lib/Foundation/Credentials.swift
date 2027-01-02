@@ -13,6 +13,7 @@ open class URLCredential: NSObject, NSCopying, NSSecureCoding, @unchecked Sendab
     open private(set) var identity: SecIdentity?, certificates: [Any] = []
     public init(user: String, password: String, persistence: Persistence) { (self.user, self.password, self.persistence, trust) = (user, password, persistence, nil) }
     public init(identity i: SecIdentity, certificates c: [Any]?, persistence p: Persistence) { (user, password, persistence, trust, identity, certificates) = (nil, nil, p, nil, i, c ?? []) }
+    public convenience init(forTrust t: SecTrust) { self.init(trust: t) }
     public init(trust: SecTrust) { (user, password, persistence, self.trust) = (nil, nil, .forSession, trust) }
     public required init?(coder c: NSCoder) { (user, password, persistence, trust) = (c.decodeObject(forKey: "user") as? String, c.decodeObject(forKey: "password") as? String, Persistence(rawValue: UInt(c.decodeInteger(forKey: "persistence"))) ?? .none, nil) }
     open func encode(with c: NSCoder) { c.encode(user, forKey: "user"); c.encode(password, forKey: "password"); c.encode(Int(persistence.rawValue), forKey: "persistence") }
@@ -69,11 +70,14 @@ extension URLAuthenticationChallengeSender {
     public func performDefaultHandling(for challenge: URLAuthenticationChallenge) { continueWithoutCredential(for: challenge) }
     public func rejectProtectionSpaceAndContinue(with challenge: URLAuthenticationChallenge) { continueWithoutCredential(for: challenge) }
 }
-open class URLAuthenticationChallenge: NSObject, @unchecked Sendable {
+open class URLAuthenticationChallenge: NSObject, NSSecureCoding, @unchecked Sendable {
     public let protectionSpace: URLProtectionSpace, proposedCredential: URLCredential?, previousFailureCount: Int, failureResponse: URLResponse?, error: (any Error)?
     open private(set) var sender: (any URLAuthenticationChallengeSender)?
     public init(protectionSpace s: URLProtectionSpace, proposedCredential c: URLCredential?, previousFailureCount n: Int, failureResponse r: URLResponse?, error e: (any Error)?, sender: any URLAuthenticationChallengeSender) { (protectionSpace, proposedCredential, previousFailureCount, failureResponse, error, self.sender) = (s, c, n, r, e, sender) }
     public init(authenticationChallenge c: URLAuthenticationChallenge, sender: any URLAuthenticationChallengeSender) { (protectionSpace, proposedCredential, previousFailureCount, failureResponse, error, self.sender) = (c.protectionSpace, c.proposedCredential, c.previousFailureCount, c.failureResponse, c.error, sender) }
+    open class var supportsSecureCoding: Bool { true }
+    public required init?(coder: NSCoder) { unready("a challenge in an archive") }
+    public func encode(with coder: NSCoder) { unready("a challenge in an archive") }
     init(_ s: URLProtectionSpace, _ c: URLCredential?, _ n: Int, _ r: URLResponse?) { (protectionSpace, proposedCredential, previousFailureCount, failureResponse, error) = (s, c, n, r, nil); sender = SessionSender() }
 }
 /// A session hears what is to be done by what its delegate gives back, and not by this.

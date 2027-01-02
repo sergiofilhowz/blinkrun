@@ -380,7 +380,7 @@ final class BarButton: UIControl {
         if let naming, naming.superview !== self { addSubview(naming) }
         if let v = i.titleView { if v is UISearchBar { insertSubview(v, at: 0) } else { addSubview(v) } }
     }
-    /// What has no room is in a menu at the edge, and what was nearest to that goes first. What an app has for the middle has room there only on a larger screen.
+    /// What has no room is in a menu at the edge, and what was nearest to that goes first, unless something else is said to be needed less. What an app has for the middle has room there only on a larger screen.
     private func spills(_ i: UINavigationItem) {
         fitted = bounds.width
         let middle = (i.more?.center ?? []).filter { !$0.isHidden }
@@ -396,8 +396,9 @@ final class BarButton: UIControl {
         guard bounds.width > 0, !shares else { return }
         var left = trail
         while !left.isEmpty, 2 * BarSize.side - 12 + wide(lead) + wide(gone.isEmpty ? left : left + [BarPiece(cells: [dots()])]) > bounds.width {
-            let c = left[left.count - 1].cells.removeLast()
-            if left[left.count - 1].cells.isEmpty { left.removeLast() }
+            let least = left.flatMap(\.cells).map(\.item.visibilityPriority.rawValue).min(), p = left.lastIndex { $0.cells.contains { $0.item.visibilityPriority.rawValue == least } }!
+            let c = left[p].cells.remove(at: left[p].cells.lastIndex { $0.item.visibilityPriority.rawValue == least }!)
+            if left[p].cells.isEmpty { left.remove(at: p) }
             gone.append(c.item.menuRepresentation ?? UIAction(title: c.item.title ?? "") { _ in })
         }
         if !gone.isEmpty { trail = left + [BarPiece(cells: [dots()])] }
@@ -686,6 +687,7 @@ extension UINavigationControllerDelegate {
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
             if let outer { outer.names() }
+            tabBarController?.clears()
         }
     }
     /// One stack within another, as the columns of a UISplitViewController are on a phone: there is only the bar of the outer one, which has

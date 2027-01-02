@@ -66,9 +66,12 @@ fn (p: mut Parser)->later_body(text: String) u32 {
         p->expected_last(text)
         return 0
     }
-    var overrides = List<u32>.new()
-    let past: usize = p.past_group_noting(usize(at), mut overrides)
-    p.overrides->append(own overrides)
+    var past: usize = p.known_end(at)
+    if past == 0 {
+        var seen = Seen.new()
+        past = p.past_group_noting(usize(at), mut seen)
+        p.overrides->append(own seen.overrides)
+    }
     if p.byte(past - 1) != '}' {
         p->fail_saying(at, "expected '}' at end of brace statement")
         return 0

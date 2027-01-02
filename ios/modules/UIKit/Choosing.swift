@@ -198,10 +198,8 @@ extension Choosable {
         if !some { edits += [can(String(system: "Select"), "character.cursor.ibeam", Selector("select:")), can(String(system: "Select All"), "character.textbox", Selector("selectAll:"))] }
         var groups = [edits.compactMap { $0 }]
         if own.takesCaret { groups.append((word ? [inner(String(system: "Replace…"), "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner(String(system: "AutoFill"), "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
-        if some {
-            groups += Menus.aboutWords
-        }
-        let all = Menus.inline(groups)
+        if some { groups += Menus.aboutWords }
+        let all = MenuMaker.asked(own.keeper, Menus.inline(groups))
         guard let m = own.menu(all), !m.children.isEmpty else { return }
         var r = some ? own.parts(own.chosen).reduce(CGRect.null) { $0.union($1) } : own.edge(own.chosen.location)
         r = r.intersection(own.field.bounds)

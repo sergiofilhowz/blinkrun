@@ -278,6 +278,8 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     public var presentingViewController: UIViewController { over ?? shown?.presentingViewController ?? UIViewController() }
     open weak var delegate: (any UIAdaptivePresentationControllerDelegate)?
     fileprivate(set) var room: UIView?
+    /// What is behind it in place of the system's own ground
+    open var backgroundEffect: UIVisualEffect? { didSet { if backgroundEffect != nil { unready("the ground of what is presented: backgroundEffect") as Void } } }
     open var containerView: UIView? { room ?? shown?.stage ?? shown?.viewIfLoaded?.superview }
     open var presentedView: UIView? { shown?.viewIfLoaded }
     open var presentationStyle: UIModalPresentationStyle { shown?.modalPresentationStyle ?? .none }

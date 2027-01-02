@@ -4,7 +4,9 @@
 open class NSManagedObjectModelReference: NSObject, @unchecked Sendable {
     public let resolvedModel: NSManagedObjectModel, versionChecksum: String
     public init(model: NSManagedObjectModel, versionChecksum: String) { (resolvedModel, self.versionChecksum) = (model, versionChecksum) }
-    public convenience init(name: String, in b: Bundle, versionChecksum s: String) { self.init(model: NSManagedObjectModel._models(in: [b], versions: true).first { $0.versionIdentifiers.contains(name) } ?? NSManagedObjectModel(), versionChecksum: s) }
+    public convenience init(name: String, in b: Bundle?, versionChecksum s: String) { self.init(model: NSManagedObjectModel._models(in: [b ?? .main], versions: true).first { $0.versionIdentifiers.contains(name) } ?? NSManagedObjectModel(), versionChecksum: s) }
+    /// The one of a bundle that has just these entities
+    public convenience init(entityVersionHashes h: [AnyHashable: Any], in b: Bundle?, versionChecksum s: String) { self.init(model: NSManagedObjectModel._models(in: [b ?? .main], versions: true).first { m in let own = m.entityVersionHashesByName; return own.count == h.count && own.allSatisfy { h[$0.key] as? Data == $0.value } } ?? NSManagedObjectModel(), versionChecksum: s) }
     public convenience init(fileURL u: URL, versionChecksum s: String) { self.init(model: NSManagedObjectModel(contentsOf: u) ?? NSManagedObjectModel(), versionChecksum: s) }
 }
 open class NSMigrationStage: NSObject, @unchecked Sendable { open var label: String? }

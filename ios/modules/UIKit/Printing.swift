@@ -8,6 +8,9 @@ import CoreGraphics
     @_foreign public nonisolated enum OutputType: Int, Sendable { case general, photo, grayscale, photoGrayscale }
     @_foreign public nonisolated enum Orientation: Int, Sendable { case portrait, landscape }
     @_foreign public nonisolated enum Duplex: Int, Sendable { case none, longEdge, shortEdge }
+    public override convenience init() { self.init(dictionary: nil) }
+    public required convenience init?(coder: NSCoder) { self.init(dictionary: coder.decodeObject(forKey: "UIPrintInfo") as? [AnyHashable: Any]) }
+    open func encode(with c: NSCoder) { c.encode(dictionaryRepresentation, forKey: "UIPrintInfo") }
     open var printerID: String?, jobName = "", outputType = OutputType.general, orientation = Orientation.portrait, duplex = Duplex.none
     public class func printInfo() -> UIPrintInfo { UIPrintInfo(dictionary: nil) }
     public init(dictionary d: [AnyHashable: Any]?) {
@@ -46,6 +49,8 @@ import CoreGraphics
     public override init() { super.init() }
     open func removeFromPrintPageRenderer() { printPageRenderer?.leaves(self) }
     open var pageCount: Int { 0 }
+    /// All of it is drawn there here.
+    open var requiresMainThread: Bool { true }
     /// Where its content is on a page of the whole work. The space above the first and below the last is there once, the other on each page.
     open func rectForPage(at i: Int) -> CGRect {
         guard let r = printPageRenderer?.middle else { return .zero }
@@ -133,7 +138,7 @@ import CoreGraphics
         c.scaleBy(x: k, y: k)
         let was = (view as? UIScrollView)?.contentOffset
         c.translateBy(x: -(was?.x ?? 0), y: -(was?.y ?? 0))
-        view.layer.render(in: c)
+        view.draw(CGRect(origin: was ?? .zero, size: size), for: self)
         c.restoreGState()
     }
     fileprivate override func blank() -> UIPrintFormatter { view.viewPrintFormatter() }
@@ -186,6 +191,15 @@ import CoreGraphics
     open var makeAndModel: String? { nil }
     open var supportsColor: Bool { false }
     open var supportsDuplex: Bool { false }
+    @_foreign("UIPrinterJobTypes") public nonisolated struct JobTypes: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let unknown = JobTypes([]), document = Self(rawValue: 1), envelope = Self(rawValue: 2), label = Self(rawValue: 4), photo = Self(rawValue: 8), receipt = Self(rawValue: 16), roll = Self(rawValue: 32), largeFormat = Self(rawValue: 64), postcard = Self(rawValue: 128)
+    }
+    /// When a printer of rolls cuts
+    @_foreign("UIPrinterCutterBehavior") public nonisolated enum CutterBehavior: Int, Sendable { case noCut, printerDefault, cutAfterEachPage, cutAfterEachCopy, cutAfterEachJob }
+    open var supportedJobTypes: JobTypes { .unknown }
+    public convenience init(URL u: URL) { self.init(url: u) }
     open func contactPrinter(_ done: ((Bool) -> Void)? = nil) { DispatchQueue.main.async { done?(false) } }
 }
 @MainActor @preconcurrency public protocol UIPrintInteractionControllerDelegate: NSObjectProtocol {
@@ -198,6 +212,7 @@ import CoreGraphics
     func printInteractionControllerWillStartJob(_ c: UIPrintInteractionController)
     func printInteractionControllerDidFinishJob(_ c: UIPrintInteractionController)
     func printInteractionController(_ c: UIPrintInteractionController, cutLengthFor: UIPrintPaper) -> CGFloat
+    func printInteractionController(_ c: UIPrintInteractionController, chooseCutterBehavior all: [Any]) -> UIPrinter.CutterBehavior
 }
 extension UIPrintInteractionControllerDelegate {
     public func printInteractionControllerParentViewController(_ c: UIPrintInteractionController) -> UIViewController? { nil }
@@ -209,6 +224,7 @@ extension UIPrintInteractionControllerDelegate {
     public func printInteractionControllerWillStartJob(_ c: UIPrintInteractionController) {}
     public func printInteractionControllerDidFinishJob(_ c: UIPrintInteractionController) {}
     public func printInteractionController(_ c: UIPrintInteractionController, cutLengthFor p: UIPrintPaper) -> CGFloat { p.paperSize.height }
+    public func printInteractionController(_ c: UIPrintInteractionController, chooseCutterBehavior all: [Any]) -> UIPrinter.CutterBehavior { .printerDefault }
 }
 @MainActor @preconcurrency open class UIPrintInteractionController: NSObject {
     public typealias CompletionHandler = (UIPrintInteractionController, Bool, (any Error)?) -> Void

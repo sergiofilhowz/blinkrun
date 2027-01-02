@@ -38,7 +38,7 @@ final class Presents: Doing {
             if let given = all["presentationBackground"] {
                 let v = under ?? HostView(frame: view.bounds)
                 if let s = given[0] as? any ShapeStyle { v.host.show(Rectangle().fill(AnyShapeStyle(s)).ignoresSafeArea()) }
-                else if let own = given[0] as? AnyView { v.host.show(own.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: given[1] as? Alignment ?? .center).ignoresSafeArea()) }
+                else if let own = given[0] as? AnyView { let at = given[1] as? Alignment ?? .center; v.host.show(ZStack(alignment: at) { own }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: at).ignoresSafeArea()); isSheetGroundOver = true; (view as? HostView)?.under = v }
                 under = v
                 if sheetGround !== v { sheetGround = v }
             }
@@ -134,8 +134,16 @@ extension Node {
         for b in boxes { if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) } }
         return r
     }
+    /// The same with each edge at a pixel, which is what a balloon is told to come from.
+    func edged(in v: UIView) -> CGRect {
+        let r = reach(in: v), px = v.traitCollection.displayScale
+        guard !r.isNull, px > 0 else { return r }
+        func at(_ x: CGFloat) -> CGFloat { (x * px + 1e-4).rounded() / px }
+        let (x, y) = (at(r.minX), at(r.minY))
+        return CGRect(x: x, y: y, width: at(r.maxX) - x, height: at(r.maxY) - y)
+    }
     /// The same, wherever that is by then.
-    func followed(in v: UIView) -> () -> CGRect { { [weak self, weak v] in guard let self, let v else { return .null }; return self.reach(in: v) } }
+    func followed(in v: UIView) -> () -> CGRect { { [weak self, weak v] in guard let self, let v else { return .null }; return self.edged(in: v) } }
 }
 extension Host {
     /// What modifiers of these names say, the outermost of each; those in the rows of a list aren't asked.
@@ -182,7 +190,7 @@ final class Alerts: Doing {
         func look(_ n: Node) { if let p = n as? any Pressed { all.append(p) } else { n.kids.forEach(look) } }
         look(buttons!)
         fields(buttons!).forEach { c.add($0.field) }
-        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
+        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.edged(in: h.view)); p.follows = node.followed(in: h.view) }
         for p in all {
             let name = p.boxes.flatMap { $0.spoken() }.compactMap(\.accessibilityLabel).joined(separator: " ")
             let a = UIAlertAction(title: name, style: p.role == .cancel ? .cancel : p.role == .destructive ? .destructive : .default) { [weak self] _ in self?.alert = nil; p.fire(); on.wrappedValue = false }

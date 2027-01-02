@@ -608,7 +608,7 @@ func _scalarAt(_ s: String, _ at: Int) -> UInt32 {
         default: return false
         }
     }
-    var isMathSymbol: Bool { return _first.properties.generalCategory == .mathSymbol }
+    var isMathSymbol: Bool { return _first.properties.isMath }
     var isCurrencySymbol: Bool { return _first.properties.generalCategory == .currencySymbol }
     var isPunctuation: Bool {
         switch _first.properties.generalCategory {
@@ -858,7 +858,9 @@ protocol UnicodeCodec: _UnicodeEncoding {
             var isXIDContinue: Bool { return _is(51) }
             var isIdeographic: Bool { return _scalarInfo(_value, 12) != 0 }
             var isVariationSelector: Bool { return (_value >= 0x180B && _value <= 0x180F && _value != 0x180E) || (_value >= 0xFE00 && _value <= 0xFE0F) || (_value >= 0xE0100 && _value <= 0xE01EF) }
-            var isGraphemeExtend: Bool { return _scalarInfo(_value, 19) != 0 && !isEmojiModifier }
+            var isGraphemeExtend: Bool { return _scalarInfo(_value, 19) != 0 && !isEmojiModifier || _isHint }
+            /// Apple's own, in the private part of Unicode: they say how the character before them was written in an older encoding.
+            private var _isHint: Bool { return _value >= 0xF870 && (_value < 0xF880 || _value >= 0xF884 && _value < 0xF89A || _value == 0xF89F) }
             var isJoinControl: Bool { return _value == 0x200C || _value == 0x200D }
             var canonicalCombiningClass: Unicode.CanonicalCombiningClass { return Unicode.CanonicalCombiningClass(rawValue: UInt8(_scalarInfo(_value, 13))) }
             var numericType: Unicode.NumericType? {
@@ -875,7 +877,7 @@ protocol UnicodeCodec: _UnicodeEncoding {
             }
             var isHexDigit: Bool { return isASCIIHexDigit || (_value >= 0xFF10 && _value <= 0xFF19) || (_value >= 0xFF21 && _value <= 0xFF26) || (_value >= 0xFF41 && _value <= 0xFF46) }
             var isASCIIHexDigit: Bool { return (_value >= 48 && _value <= 57) || (_value >= 65 && _value <= 70) || (_value >= 97 && _value <= 102) }
-            var isMath: Bool { return generalCategory == .mathSymbol || _scalarInfo(_value, 17) != 0 }
+            var isMath: Bool { return generalCategory == .mathSymbol || _scalarInfo(_value, 17) != 0 || _value == 0xF8BC || _value == 0xF8BD || _value == 0xF8C0 }
             // A name that corrects the first one, which had a mistake
             var nameAlias: String? { return _ScalarNames.all.name(_value | 1 << 24) }
             var name: String? { return _ScalarNames.all.name(_value) }

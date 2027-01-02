@@ -55,7 +55,8 @@ public nonisolated struct _SizedShape<S: Shape>: Shape {
     public var shape: S, size: CGSize, anchor: UnitPoint
     public init(shape: S, size: CGSize, anchor: UnitPoint = .topLeading) { (self.shape, self.size, self.anchor) = (shape, size, anchor) }
     public static var role: ShapeRole { S.role }
-    public func path(in r: CGRect) -> Path { shape.path(in: CGRect(origin: CGPoint(x: r.minX + (r.width - size.width) * anchor.x, y: r.minY + (r.height - size.height) * anchor.y), size: size)) }
+    /// At another place than the beginning it forgets where its room is, as Apple's does.
+    public func path(in r: CGRect) -> Path { shape.path(in: CGRect(origin: anchor == .topLeading ? r.origin : CGPoint(x: (r.width - size.width) * anchor.x, y: (r.height - size.height) * anchor.y), size: size)) }
     public var animatableData: AnimatablePair<S.AnimatableData, CGSize.AnimatableData> { get { AnimatablePair(shape.animatableData, size.animatableData) } set { (shape.animatableData, size.animatableData) = (newValue.first, newValue.second) } }
     public var layoutDirectionBehavior: LayoutDirectionBehavior { shape.layoutDirectionBehavior }
     public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }

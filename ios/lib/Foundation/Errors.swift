@@ -333,6 +333,10 @@ public struct CocoaError: _BridgedStoredNSError, @unchecked Sendable {
     public var underlyingErrors: [any Error] { _nsError.underlyingErrors }
     public var stringEncoding: String.Encoding? { (userInfo[NSStringEncodingErrorKey] as? NSNumber).map { String.Encoding(rawValue: $0.uintValue) } }
     public var isFileError: Bool { code.rawValue <= 1023 }
+    public var isExecutableError: Bool { (3584...3839).contains(code.rawValue) }
+    public var isXPCConnectionError: Bool { (4096...4224).contains(code.rawValue) }
+    public var isUbiquitousFileError: Bool { (4352...4607).contains(code.rawValue) }
+    public var isUserActivityError: Bool { (4608...4863).contains(code.rawValue) }
     public var isFormattingError: Bool { (2048...2559).contains(code.rawValue) }
     public var isValidationError: Bool { (1024...2047).contains(code.rawValue) }
     public var isPropertyListError: Bool { (3840...4095).contains(code.rawValue) }
@@ -375,7 +379,7 @@ public struct URLError: _BridgedStoredNSError, @unchecked Sendable {
     public var downloadTaskResumeData: Data? { userInfo[NSURLSessionDownloadTaskResumeData] as? Data }
     public var uploadTaskResumeData: Data? { userInfo[NSURLSessionUploadTaskResumeData] as? Data }
     public enum BackgroundTaskCancelledReason: Int, Sendable { case userForceQuitApplication, backgroundUpdatesDisabled, insufficientSystemResources }
-    public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained }
+    public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained, ultraConstrained }
     public var backgroundTaskCancelledReason: BackgroundTaskCancelledReason? { (userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] as? Int).flatMap(BackgroundTaskCancelledReason.init) }
     public var networkUnavailableReason: NetworkUnavailableReason? { (userInfo[NSURLErrorNetworkUnavailableReasonKey] as? Int).flatMap(NetworkUnavailableReason.init) }
 }
