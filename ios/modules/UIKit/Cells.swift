@@ -337,7 +337,7 @@ final class Hairline: UIView {
         put(&over, top, table?.style == .plain ? CGRect(origin: CGPoint(x: line.minX, y: 0), size: line.size) : CGRect(x: 0, y: 0, width: bounds.width, height: 1))
         put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
     }
-    private var line: CGRect { let i = separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
+    private var line: CGRect { let i = table == nil && inset == nil ? UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8) : separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
     /// Of its section
     var isLast = false
     /// The margins that the table has for its rows.
@@ -391,7 +391,8 @@ final class Hairline: UIView {
         guard words != nil || more != nil || picture != nil else { return one }
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        let lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
+        // Of one that is in no table, as measured, the words begin four points earlier.
+        let lead = (start > 0 || table == nil ? 16 : 20) + indent, right = held ? 8 : side
         var x = lead
         let tall = one
         if let p = picture {
@@ -473,7 +474,7 @@ final class Hairline: UIView {
     override open var part: AskedPart? {
         let by = table?.sides.aside(of: self).map { $0.side.right ? -$0.side.aside.to : $0.side.aside.to } ?? 0
         func ground(_ inside: [NSObject] = [], _ by: CGFloat = 0) -> NSObject { AskedPiece(self, .other, bounds.offsetBy(dx: by, dy: 0), in: inside) }
-        var inside: [NSObject] = by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
+        var inside: [NSObject] = table == nil ? [] : by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
         if let s = signPlace {
             let picture = AskedPiece(self, .image, chooses ? String(system: "Circle") : sign == .insert ? "add" : "remove", name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
             inside.append(AskedPiece(self, .button, chooses ? nil : String(system: sign == .insert ? "Insert {0}" : "Remove {0}", name), s.offsetBy(dx: 0, dy: -1), in: [picture], selected: chooses && isSelected))
@@ -491,7 +492,7 @@ final class Hairline: UIView {
         }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
         inside += ends.reversed() as [NSObject]
-        var p = AskedPart(.cell, inside, byPlace: true)
+        var p = AskedPart(.cell, inside, byPlace: table != nil)
         p.aside = by
         // A finger that is sent to a row goes to its sign.
         if edits, !chooses, sign != .none, let s = signPlace { p.point = convert(CGPoint(x: s.midX, y: s.midY), to: nil) }
