@@ -220,8 +220,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
             let name = id(old![i])
             return names[name] == i ? places[name] : nil
         }
-        // Rows of a stack or a grid that are in no section: of others nobody has asked yet.
-        if late, old != nil, let host, !host.isWaking, m != n || head < n, !varies(Content.self), let l = lazyAbove, !ups().prefix(while: { $0 !== l }).contains(where: { $0 is any Sectioned }) { l.keeps(host) }
+        if late, old != nil, let host, !host.isWaking, m != n || head < n, let l = lazyAbove { l.keeps(host) }
         held = new
         var had: [Int: Node] = [:], lost: [(at: Int, node: Node)] = [], left: [Resting] = []
         for (i, node) in zip(awake, all) { if let k = now(i) { had[k] = node } else { lost.append((i, node)) } }
@@ -464,10 +463,11 @@ final class LazyStack: Box {
     /// The first two things in it, but for headers
     private let firsts: [Box]
     let pins: [PinBox]
-    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, _ n: Node) {
+    /// `heads`: those in `all` that stay in sight in a list, which knows them
+    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, heads: [PinBox] = [], _ n: Node) {
         // A section in a lazy stack is its header, its rows and its footer, one after the other.
         let (all, pins) = PinBox.pinned(all.flatMap { b in b.section.map { $0.header + $0.rows + $0.footer } ?? [b] }, which, axis, n)
-        self.pins = pins
+        self.pins = pins + heads
         own = Stack(axis, guide, gap, all.map { b in (b.core as? LateBox).map { RunBox(b, $0, axis, gap ?? b.rims.distance(to: b.rims, along: axis), n) } ?? b }, n)
         firsts = own.all.prefix(2).filter { !($0 is RunBox) && $0.core.node?.isHeader(under: n) != true }
         super.init(n)
@@ -480,12 +480,16 @@ final class LazyStack: Box {
     func again() { super.forget(); own.forget() }
     override func measure(_ p: ProposedViewSize) -> CGSize {
         let axis = own.axis, across = p[axis.other]
+        var begins = false
         if let a = averaging, let across, across.isFinite, !alike(a.mean.across, across) || a.mean.count == 0 {
             a.mean = Mean(across: across, begun: true)
             a.mean.add(firsts.map { $0.size(inner(p))[axis] })
             a.mean.one = a.mean.now
+            begins = own.all.contains { $0 is RunBox }
         }
         var s = own.size(inner(p))
+        // First of all it goes by the first two alone.
+        if begins, let one = averaging?.mean.one { averaging!.mean.told = own.all.dropFirst(2).reduce(s[axis]) { $1 is RunBox ? $0 : $0 + one - $1.size(inner(p))[axis] } }
         if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told }
         // A stack says a whole number of points, a list what its rows need.
         if !(node is any Listing) { s[axis] = s[axis].rounded(.up) }

@@ -27,9 +27,11 @@ extension Inset {
         guard edge == .top || edge == .bottom, let s = own.node?.firstScroll, let v = s.scroll, let whole = canvas?.view.bounds else { return }
         let gone = edge == .top ? v.contentOffset.y + v.contentInset.top : v.contentSize.height + v.contentInset.bottom - v.contentOffset.y - v.bounds.height, share = max(0, min(1, gone / 16)), low = edge == .bottom
         guard share > 0 else { return }
+        let stuck = low ? nil : PinBox.stuck(in: s, by: self)
+        defer { stuck?.write(pen) }
         // One in which nothing is ever seen is none.
         guard bar.contains(where: { !$0.inked.isNull }) else { if !low { (s.boxes.first as? ScrollNode.ScrollBox)?.fades(pen, isAlone: true) }; return }
-        let at = pen.snap(ends), r = low ? CGRect(x: frame.minX, y: at, width: frame.width, height: max(0, whole.maxY - at)) : CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: max(0, at - whole.minY)), dark = env.colorScheme == .dark, safe = canvas?.view.window.map { low ? $0.safeAreaInsets.bottom : $0.safeAreaInsets.top } ?? 0
+        let at = pen.snap(max(ends, stuck?.ends ?? ends)), r = low ? CGRect(x: frame.minX, y: at, width: frame.width, height: max(0, whole.maxY - at)) : CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: max(0, at - whole.minY)), dark = env.colorScheme == .dark, safe = canvas?.view.window.map { low ? $0.safeAreaInsets.bottom : $0.safeAreaInsets.top } ?? 0
         switch s.env.edges[low ? .bottom : .top] {
         case .hidden: break
         case .soft:

@@ -203,6 +203,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         // It says what it found, whatever was asked for.
         if let name = file?.postScript ?? face?.postScript { self.descriptor = self.descriptor.named(name) } else if descriptor.name != nil || descriptor.family != nil { self.descriptor = self.descriptor.nameless }
     }
+    /// `UIFont(name: "Mine", size: 17) ?? UIFont()`: a font whose letters have no size
+    public override init() { (descriptor, size, matrix, file, face) = (CTFontDescriptor([:]), 0, .identity, nil, nil) }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with coder: NSCoder) {
         coder.encode(names.postScript, forKey: "UIFontName")

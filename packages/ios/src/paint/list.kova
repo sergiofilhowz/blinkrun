@@ -400,9 +400,21 @@ fn (r: mut Reader)->glass() Glass {
         g.light = r->share()
     }
     if (more & 2) != 0 {
-        g.tint = Light3{ r: r->share(), g: r->share(), b: r->share() }
+        g.tint = Tint{
+            share: r->share(),
+            hair: r->word() != 0,
+            low: r->light(),
+            high: r->light(),
+            from: r->number(),
+            way: r->number(),
+            chroma: r->number(),
+        }
     }
     return g
+}
+
+fn (r: mut Reader)->light() Light3 {
+    return Light3{ r: r->number(), g: r->number(), b: r->number() }
 }
 
 fn (r: mut Reader)->veil() Veil {

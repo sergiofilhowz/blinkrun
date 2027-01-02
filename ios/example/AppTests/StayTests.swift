@@ -48,7 +48,9 @@ import XCTest
     func testRowsAboveComeAndGo() {
         XCTAssertEqual(goes(34) { $0.items.insert(Item(id: 1000, high: 60), at: 0) }, [48, 0])
         XCTAssertEqual(goes(34) { $0.items.insert(contentsOf: (0..<5).map { Item(id: 1000 + $0, high: 60) }, at: 2) }, [240, 0])
-        XCTAssertEqual(goes(34) { $0.items.removeFirst(10) }, [-480, 0])
+        XCTAssertEqual(goes(34) { $0.items.removeFirst(5) }, [-240, 0])
+        // Of more than are in sight none of these stands any more where one of them did, and nobody stays.
+        XCTAssertEqual(goes(34) { $0.items.removeFirst(10) }[0], 0)
         XCTAssertEqual(goes(34) { m in m.items.removeAll { [1, 3, 5].contains($0.id) } }, [-144, 0])
         XCTAssertEqual(goes(34) { $0.items.append($0.items.remove(at: 2)) }, [-48, 0])
         XCTAssertEqual(goes(22, uneven: true) { $0.items.insert(Item(id: 1000, high: 60), at: 2) }[1], 0, accuracy: 0.34)
@@ -61,6 +63,134 @@ import XCTest
         XCTAssertEqual(goes(34) { $0.items.removeAll { $0.id % 2 == 1 } }[0], 0)
         // In a grid it is the row that stays: three more are one of those.
         XCTAssertEqual(goes(96, .grid) { $0.items.insert(contentsOf: (0..<3).map { Item(id: 1000 + $0) }, at: 0) }, [48, 0])
+    }
+    /// As far down as on the screen of an iPhone, with room for a bar over it: how far the scroll view and a row in sight go by what is done, as iOS 27.2 said.
+    private func says(from at: CGFloat, _ row: Int, rows: Int = 400, _ change: (Model) -> Void) -> [CGFloat] {
+        window.frame.size = CGSize(width: 402, height: 874)
+        let model = Model()
+        model.items.removeLast(400 - rows)
+        window.rootViewController = UIHostingController(rootView: Rows(model: model, kind: .stack).contentMargins(.top, 62, for: .scrollContent))
+        wait()
+        let v = scroll(in: window)!
+        for k in 1...10 { v.contentOffset.y = at * CGFloat(k) / 10 - 62; wait() }
+        let was = model.spots[row] ?? .nan
+        change(model)
+        wait()
+        return [v.contentOffset.y + 62 - at, (model.spots[row] ?? .nan) - was].map { $0.rounded() }
+    }
+    func testWhoStays() {
+        let new = Item(id: 1000, high: 60)
+        // Where all begins is in sight nobody stays.
+        for at in [1, 20, 60] as [CGFloat] {
+            XCTAssertEqual(says(from: at, 3) { $0.items.insert(new, at: 0) }, [0, 68])
+            XCTAssertEqual(says(from: at, 3) { $0.items.removeFirst() }, [0, -48])
+        }
+        XCTAssertEqual(says(from: 110, 3) { $0.items.insert(new, at: 0) }[1], 0)
+        XCTAssertEqual(says(from: 110, 3) { $0.items.removeFirst() }, [-48, 0])
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.insert(new, at: 24) }, [48, 0])
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.remove(at: 29) }, [-48, 0])
+        // Behind the first in sight what comes and goes moves the others.
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.insert(new, at: 31) }, [0, 68])
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.remove(at: 31) }, [0, -48])
+        // The one that stays is the first that now stands where one of those in sight did.
+        XCTAssertEqual(says(from: 1500, 48) { $0.items.removeFirst(18) }, [-864, 0])
+        XCTAssertEqual(says(from: 1500, 48) { $0.items.removeFirst(20) }[0], 0)
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.insert(contentsOf: (0..<18).map { Item(id: 1000 + $0, high: 60) }, at: 0) }, [864, 0])
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.insert(contentsOf: (0..<25).map { Item(id: 1000 + $0, high: 60) }, at: 0) }[0], 0)
+        // At the end, which comes nearer with it, no row moves either.
+        XCTAssertEqual(says(from: 60 * 48 - 8 - 812, 50, rows: 60) { $0.items.removeFirst() }, [-48, 0])
+    }
+    private struct Part: Identifiable { let id: Int; var items: [Item] }
+    @Observable @MainActor private final class Parts {
+        var all = (0..<40).map { p in Part(id: p, items: (0..<10).map { Item(id: p * 10 + $0) }) }
+        @ObservationIgnored var spots: [Int: CGFloat] = [:]
+    }
+    private struct Sections: View {
+        let model: Parts, heads: Bool
+        private func rows(_ p: Part) -> some View {
+            ForEach(p.items) { i in
+                Color.gray.frame(height: i.high).onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { model.spots[i.id] = $0 }.onDisappear { model.spots[i.id] = nil }
+            }
+        }
+        var body: some View {
+            ScrollView { LazyVStack { ForEach(model.all) { p in if heads { Section { rows(p) } header: { Color.yellow.frame(height: 20) } } else { Section { rows(p) } } } } }.ignoresSafeArea()
+        }
+    }
+    /// Rows of a section, and whole sections, come and go above as those of a single ForEach do.
+    func testSectionsAboveComeAndGo() {
+        func goes(_ heads: Bool, _ change: (Parts) -> Void) -> [CGFloat] {
+            window.frame.size = CGSize(width: 402, height: 874)
+            let model = Parts()
+            window.rootViewController = UIHostingController(rootView: Sections(model: model, heads: heads))
+            wait()
+            let v = scroll(in: window)!
+            for k in 1...8 { v.contentOffset.y = CGFloat(k) * 100; wait() }
+            let row = 22, was = model.spots[row] ?? .nan
+            change(model)
+            wait()
+            return [v.contentOffset.y - 800, (model.spots[row] ?? .nan) - was].map { $0.rounded() }
+        }
+        for heads in [true, false] {
+            let long: CGFloat = heads ? 508 : 480
+            XCTAssertEqual(goes(heads) { $0.all[0].items.remove(at: 2) }, [-48, 0])
+            XCTAssertEqual(goes(heads) { $0.all[1].items.removeFirst() }, [-48, 0])
+            XCTAssertEqual(goes(heads) { $0.all.removeFirst() }, [-long, 0])
+            XCTAssertEqual(goes(heads) { $0.all.insert(Part(id: 100, items: (0..<10).map { Item(id: 1000 + $0) }), at: 0) }[1], 0)
+        }
+        XCTAssertEqual(goes(false) { $0.all.insert(Part(id: 100, items: (0..<10).map { Item(id: 1000 + $0) }), at: 0) }, [480, 0])
+        XCTAssertEqual(goes(false) { $0.all[0].items.insert(Item(id: 1000, high: 60), at: 2) }, [48, 0])
+    }
+    @MainActor private final class Hand { var to: ((Int) -> Void)? }
+    private struct Jumps: View {
+        let hand: Hand
+        var body: some View { ScrollViewReader { p in ScrollView { LazyVStack { ForEach(0..<1000, id: \.self) { _ in Color.red.frame(height: 40) } } }.ignoresSafeArea().onAppear { hand.to = { p.scrollTo($0, anchor: .top) } } } }
+    }
+    /// From where all begins a jump beyond what has no view counts one gap more, whether the row itself was seen before or not; from elsewhere it doesn't.
+    func testAGapMoreFromTheBeginning() {
+        let hand = Hand()
+        window.rootViewController = UIHostingController(rootView: Jumps(hand: hand))
+        wait()
+        let v = scroll(in: window)!
+        func goes(_ n: Int) -> CGFloat { hand.to?(n); wait(); wait(); return v.contentOffset.y }
+        XCTAssertEqual(goes(500), 24_008)
+        v.contentOffset.y = 0
+        wait()
+        XCTAssertEqual(goes(500), 24_008)
+        XCTAssertEqual(goes(200), 9600)
+        XCTAssertEqual(goes(700), 33_600)
+        XCTAssertEqual(goes(0), 0)
+    }
+    /// How long the whole is goes by the first two things first, and by all that were there only once that makes another tenth. What is over the first
+    /// row counts as long as it is, and headers that nobody has seen yet as rows.
+    func testHowLongSectionsAre() {
+        func long(head: CGFloat, first: CGFloat = 40) -> [CGFloat] {
+            struct Shown: View {
+                let head: CGFloat, first: CGFloat
+                var body: some View {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(0..<50, id: \.self) { k in
+                                Section { ForEach(0..<20, id: \.self) { Color.gray.frame(height: k == 0 && $0 == 0 ? first : 40) } } header: { Color.yellow.frame(height: head) } footer: { Color.blue.frame(height: 40) }
+                            }
+                        }
+                    }.id(head + first)
+                }
+            }
+            window.frame.size = CGSize(width: 402, height: 812)
+            let c = UIHostingController(rootView: Shown(head: 40, first: 40))
+            window.rootViewController = c
+            wait()
+            c.rootView = Shown(head: head, first: first)
+            wait()
+            let v = scroll(in: window)!, was = v.contentSize.height
+            for k in 1...6 { v.contentOffset.y = CGFloat(k) * 400; wait() }
+            return [was, v.contentSize.height]
+        }
+        XCTAssertEqual(long(head: 50), [44_010, 44_010])
+        XCTAssertEqual(long(head: 20), [43_980, 43_980])
+        XCTAssertEqual(long(head: 100), [44_060, 44_060])
+        // By the first row alone it would be 54,990.
+        XCTAssertEqual(long(head: 40, first: 50)[0], 44_763, accuracy: 100)
     }
     /// With an animation too nothing in sight moves, not even on the way.
     func testNothingMovesOnTheWay() {

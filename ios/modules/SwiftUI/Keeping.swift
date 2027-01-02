@@ -60,5 +60,9 @@
 }
 extension Pen {
     /// Something that can be another without a change in the tree: it is written each time, where it comes among the rest.
-    func live(_ body: @escaping (Pen) -> Void) { Written.hole(self, body) }
+    func live(_ body: @escaping (Pen) -> Void) {
+        // What a screen grows out of isn't there in what is written later either.
+        let away = ZoomSource.away
+        Written.hole(self, away == nil ? body : { pen in ZoomSource.without(away) { body(pen) } })
+    }
 }

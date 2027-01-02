@@ -729,7 +729,7 @@ final class QuestionView: UIView {
         let parts = (end > 0 ? [part(CGRect(x: 0, y: 0, width: all.width, height: end), high, isFirst: true)] : []) + [part(answers, [box(answers.insetBy(dx: 16, dy: 16), buttons)], isFirst: false)]
         let screen = CGRect(origin: .zero, size: window?.bounds.size ?? all.size)
         let glass = isBalloon ? [] : [boxes(3, all, [boxes(2, all, [box(screen)]), box(all, [box(screen)])])]
-        return AskedPiece(self, isSheet ? .sheet : .alert, c.title ?? c.message, in: [boxes(2, all, [box(all), box(all, parts)])] + glass)
+        return AskedPiece(self, isSheet ? .sheet : .alert, c.title, in: [boxes(2, all, [box(all), box(all, parts)])] + glass)
     }
     init(_ c: UIAlertController) {
         self.c = c
@@ -760,6 +760,8 @@ final class QuestionView: UIView {
         set(title, alone ? c.message : c.title, .own(.headline, said ? .semibold : .regular), .label, said ? start : .center)
         set(words, said ? c.message : nil, .own(.subheadline), .secondaryLabel, start)
         var y: CGFloat = 65 / px - less * 0.4
+        // Alone, and of more than one line, it begins where one reads from too.
+        if !said, !title.isHidden, title.sizeThatFits(room).height > title.font.lineHeight * 1.5 { set(title, title.text, .own(.headline, .regular), .label, start) }
         if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said || isBalloon ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY - (isBalloon && !said ? 2 : 0) }
         if !words.isHidden { y += isBalloon ? 23 / px : 22 / px; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
         // Where the letters of the language need higher lines, the words stand lower in the same room.

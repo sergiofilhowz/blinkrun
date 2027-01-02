@@ -275,7 +275,7 @@ final class AskedPiece: UIAccessibilityElement {
                 if k.frame.width > 0 { t.kids = [k] }
             } else {
                 // What is smaller than its room is past its end where it begins: nowhere to scroll to is at the other end of the room.
-                let track = max(place.width, place.height) - 6 - short, size = max(7, s is UITextView ? (max(36, track) + left).rounded(.up) : track - max(0, at - left)), k = Thing(s)
+                let track = max(place.width, place.height) - 6 - short, past = max(0, at - left), size = s is UITextView ? max(7, (max(36, track) - past).rounded(.up)) : max(7, track - past), k = Thing(s)
                 k.frame = thumb(track - size + 3, size)
                 if k.frame.width > 0 { t.kids = [k] }
             }

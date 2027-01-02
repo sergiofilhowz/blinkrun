@@ -331,7 +331,8 @@ final class Hairline: UIView {
     /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
         get { edges ?? table.map { t in UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end; return e } ?? fresh }
-        set { inset = newValue; setNeedsLayout() }
+        // A cell may say it in each of its layouts.
+        set { if inset != newValue { inset = newValue; setNeedsLayout() } }
     }
     /// What the app gave it or its table, and that from its edges: its words begin there too, or after its picture.
     private var told: UIEdgeInsets? { inset ?? (table?.isInsetGiven == true ? table!.separatorInset : nil) }
@@ -563,11 +564,11 @@ extension Looks {
         for s in [CGSize(width: 11 * k, height: 1.667 * k), CGSize(width: 1.667 * k, height: 11 * k)] { list.fill(capsule(CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height)), .color(CGColor(gray: 1, alpha: 1))) }
     }
     /// A ring, and a filled one with a check where the row is chosen.
-    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, look: Symbol.Look = Symbol.Look(size: 17, scale: .large), _ t: UITraitCollection) {
+    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, isOnTint: Bool = false, look: Symbol.Look = Symbol.Look(size: 17, scale: .large), _ t: UITraitCollection) {
         let name = on ? "checkmark.circle.fill" : "circle", s = Symbol(name), size = s.size(look), k = size.width * 9 / 25.667
-        // The check is white, and no hole in the disc.
-        if on { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - k, y: p.y - k, width: 2 * k, height: 2 * k), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
-        s.write(into: list, in: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), look: look, .color(on ? tint : ink(.tertiaryLabel, t)))
+        // The check is white, and no hole in the disc. On a ground of the tint the disc is white, and the check a hole.
+        if on, !isOnTint { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - k, y: p.y - k, width: 2 * k, height: 2 * k), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
+        s.write(into: list, in: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), look: look, .color(on ? isOnTint ? CGColor(gray: 1, alpha: 1) : tint : ink(.tertiaryLabel, t)))
     }
 }
 

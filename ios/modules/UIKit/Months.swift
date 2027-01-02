@@ -307,7 +307,7 @@ final class MonthView: UIView, UIScrollViewDelegate {
     fileprivate final class Cell: UIControl {
         weak var owner: MonthView?
         /// What stands under its number
-        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { frameOfMark.isUserInteractionEnabled = false; frameOfMark.clipsToBounds = true; addSubview(frameOfMark); frameOfMark.addSubview(own) } } } }
+        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { frameOfMark.isUserInteractionEnabled = false; frameOfMark.clipsToBounds = true; addSubview(frameOfMark); frameOfMark.addSubview(own); setNeedsLayout() } } } }
         private var own: UIView?
         /// An app's view under a day is cut off where the next day's begins.
         private lazy var frameOfMark = UIView()
