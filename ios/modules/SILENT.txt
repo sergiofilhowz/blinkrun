@@ -97,6 +97,8 @@ UIKit UITabGroup.isCollapsedByDefault: in a sidebar
 UIKit UITabGroup.isSidebarDestination: in a sidebar
 UIKit UITabBarController.reconfigureItem(): of a sidebar
 UIKit UIMainMenuSystem.*: the menu bar over an iPad's or a Mac's windows
+UIKit UIMenuSystem.setNeedsRebuild(): measured: a phone without a keyboard asks nobody again and shows nothing of it
+UIKit UIMenuSystem.setNeedsRevalidate(): measured: a phone without a keyboard asks nobody again and shows nothing of it
 UIKit UISceneSizeRestrictions.allowsFullScreen: for a window on a Mac
 UIKit UISceneActivationConditions.*: which of several windows is asked; a phone has one
 UIKit UIWindowSceneDestructionRequestOptions.windowDismissalAnimation: how one of several windows goes; a phone has one
@@ -202,8 +204,6 @@ QuartzCore CALayer.wantsExtendedDynamicRangeContent: brighter than white, which 
 QuartzCore CAMetalLayer.allowsNextDrawableTimeout: how long a frame is waited for
 QuartzCore CAMetalLayer.maximumDrawableCount: how many frames are on their way at once
 QuartzCore CALayer.contentsFormat: measured: what is drawn is the same
-QuartzCore CATextLayer.allowsFontSubpixelQuantization: measured: its letters move by a pixel at the most
-UIKit NSLayoutManager.allowsNonContiguousLayout: when a text is laid out, not where
 UIKit UIApplication.isIdleTimerDisabled: a simulator doesn't fall asleep
 UIKit UIDocumentProperties.*: what has one says `unready` itself
 UIKit UIBarMinimization.*: a bar that is to get small says `unready` itself
@@ -214,7 +214,6 @@ UIKit UIDocumentBrowserAction.*: of a screen that says `unready` itself
 UIKit UITextFormattingViewController.*: the screen says `unready` itself
 UIKit UIVideoEditorController.videoPath: the screen says `unready` itself
 UIKit UIInputViewController.hasDictationKey: of keyboards that are apps, for the system's row beneath them
-UIKit UITextDropProposal.useFastSameViewOperations: how quickly words that stay in their field move, not where to
 UIKit UITextInputContext.*: what an app expects next, so that the system gets ready
 UIKit UIUpdateLink.wantsImmediatePresentation: how soon a frame is on the glass
 UIKit UIUpdateLink.wantsLowLatencyEventDispatch: how soon a finger is heard
@@ -258,11 +257,6 @@ UIKit UIViewController.providesPresentationContextTransitionStyle: measured: who
 UIKit UISheetPresentationController.widthFollowsPreferredContentSizeWhenEdgeAttached: measured on a phone on its side: a large sheet is as wide with it as without
 UIKit UITableView.cellLayoutMarginsFollowReadableWidth: measured upright and on its side: a phone is as narrow as what reads well
 UIKit UIBarItem.landscapeImagePhoneInsets: measured: a bar on glass has the same picture on its side
-UIKit UITabBarAppearance.inlineLayoutAppearance: of a bar on a wide screen; a phone's has the stacked one and the compact one
-UIKit UITabBarAppearance.selectionIndicatorTintColor: measured: a bar on glass shows none of it
-UIKit UITabBarAppearance.stackedItemPositioning: measured: a bar on glass places its tabs by itself
-UIKit UITabBarAppearance.stackedItemWidth: measured: a bar on glass places its tabs by itself
-UIKit UITabBarAppearance.stackedItemSpacing: measured: a bar on glass places its tabs by itself
 UIKit UITabBar.itemWidth: measured: a bar on glass places its tabs by itself
 UIKit UITabBar.itemSpacing: measured: a bar on glass places its tabs by itself
 UIKit UITab.allowsHiding: for its user in a sidebar
