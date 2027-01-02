@@ -246,6 +246,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         5124|Your invitation couldn’t be sent.|||You don’t have permission to share this.
         5375|Sorry, your invitation couldn’t be sent.|
         133020|Could not merge changes.|
+        134110|An error occurred during persistent store migration.|
         """
 }
 public typealias NSErrorPointer = UnsafeMutablePointer<NSError?>?

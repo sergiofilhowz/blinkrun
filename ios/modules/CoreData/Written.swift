@@ -5,9 +5,10 @@ enum Written {
         all.map { e in
             var d: [String: Any] = ["name": e.name ?? "", "hash": e.versionHash, "class": e.managedObjectClassName ?? "", "abstract": e.isAbstract]
             d["super"] = e.superentity?.name
+            d["was"] = e.renamingIdentifier
             d["properties"] = e._all.map { p -> [String: Any] in
                 var o: [String: Any] = ["name": p.name, "optional": p.isOptional, "transient": p.isTransient]
-                o["mark"] = p.versionHashModifier
+                (o["mark"], o["was"]) = (p.versionHashModifier, p.renamingIdentifier)
                 if let a = p as? NSAttributeDescription { o["type"] = Int(a.attributeType.rawValue); o["by"] = a.valueTransformerName }
                 if let r = p as? NSRelationshipDescription {
                     (o["to"], o["max"], o["min"], o["ordered"], o["rule"]) = (r.destinationEntity?.name ?? "", r.maxCount, r.minCount, r.isOrdered, Int(r.deleteRule.rawValue))
@@ -23,7 +24,7 @@ enum Written {
         let m = NSManagedObjectModel()
         m.entities = all.map { d in
             let e = NSEntityDescription()
-            (e.name, e.managedObjectClassName, e.isAbstract) = (d["name"] as? String, d["class"] as? String, d["abstract"] as? Bool ?? false)
+            (e.name, e.managedObjectClassName, e.isAbstract, e.renamingIdentifier) = (d["name"] as? String, d["class"] as? String, d["abstract"] as? Bool ?? false, d["was"] as? String)
             return e
         }
         for (d, e) in zip(all, m.entities) { if let up = d["super"] as? String { m.entitiesByName[up]?.subentities.append(e) } }
@@ -37,7 +38,7 @@ enum Written {
                     (r._toward, r._back, r.maxCount, r.minCount, r.isOrdered, r.deleteRule) = (to, o["inverse"] as? String, o["max"] as? Int ?? 0, o["min"] as? Int ?? 0, o["ordered"] as? Bool ?? false, NSDeleteRule(rawValue: UInt(o["rule"] as? Int ?? 1)) ?? .nullifyDeleteRule)
                     p = r
                 } else { p = NSPropertyDescription() }
-                (p.name, p.isOptional, p.isTransient, p.versionHashModifier) = (o["name"] as! String, o["optional"] as? Bool ?? true, o["transient"] as? Bool ?? false, o["mark"] as? String)
+                (p.name, p.isOptional, p.isTransient, p.versionHashModifier, p.renamingIdentifier) = (o["name"] as! String, o["optional"] as? Bool ?? true, o["transient"] as? Bool ?? false, o["mark"] as? String, o["was"] as? String)
                 return p
             }
         }

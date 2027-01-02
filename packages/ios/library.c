@@ -1863,6 +1863,9 @@ IN_A_ROW lib_Foundation_XMLParser_swift[] = {
 IN_A_ROW lib_Foundation_Wording_swift[] = {
 #embed "../../ios/lib/Foundation/Wording.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_Watching_swift[] = {
+#embed "../../ios/lib/Foundation/Watching.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_ValueTransformer_swift[] = {
 #embed "../../ios/lib/Foundation/ValueTransformer.swift" suffix(,)
 10};
@@ -3505,6 +3508,7 @@ static const struct {
     {"lib/Foundation/Units.swift", lib_Foundation_Units_swift, sizeof lib_Foundation_Units_swift - 1},
     {"lib/Foundation/UserDefaults.swift", lib_Foundation_UserDefaults_swift, sizeof lib_Foundation_UserDefaults_swift - 1},
     {"lib/Foundation/ValueTransformer.swift", lib_Foundation_ValueTransformer_swift, sizeof lib_Foundation_ValueTransformer_swift - 1},
+    {"lib/Foundation/Watching.swift", lib_Foundation_Watching_swift, sizeof lib_Foundation_Watching_swift - 1},
     {"lib/Foundation/Wording.swift", lib_Foundation_Wording_swift, sizeof lib_Foundation_Wording_swift - 1},
     {"lib/Foundation/XMLParser.swift", lib_Foundation_XMLParser_swift, sizeof lib_Foundation_XMLParser_swift - 1},
     {"lib/Native/Crypt.swift", lib_Native_Crypt_swift, sizeof lib_Native_Crypt_swift - 1},

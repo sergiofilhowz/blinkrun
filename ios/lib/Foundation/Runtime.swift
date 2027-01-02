@@ -1,4 +1,4 @@
-// What an app takes from the Objective-C runtime: methods by their names, values by their keys, and who watches them.
+// What an app takes from the Objective-C runtime: methods by their names, values by their keys.
 
 public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConvertible, Sendable {
     public let name: String
@@ -6,10 +6,11 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
     public init(stringLiteral name: String) { self.name = name }
     public var description: String { name }
     @discardableResult public func send(to target: AnyObject, _ a: Any? = nil, _ b: Any? = nil) -> Any? {
-        guard let call = _message(target, name, 0) else { _raise(.invalidArgumentException, "-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())") }
-        return call(target, a, b)
+        if let call = _message(target, name, 0) { return call(target, a, b) }
+        if let type = target as? AnyClass, let call = _classMessage(type, name) { return call(type, a, b) }
+        _raise(.invalidArgumentException, "-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())")
     }
-    public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil }
+    public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil || (target as? AnyClass).map { _classMessage($0, name) != nil } ?? false }
     /// The class that has it, of the target's own and those above it
     public func _holder(in target: AnyObject) -> Any.Type? { _messageHolder(target, name) }
 }
@@ -94,105 +95,3 @@ extension NotificationCenter {
         observe(name, object, owner: owner) { [weak owner] note in if let owner { selector.send(to: owner, note) } }
     }
 }
-
-// MARK: Watching a key
-
-@_foreign public struct NSKeyValueObservingOptions: OptionSet, Sendable {
-    public let rawValue: UInt
-    public init(rawValue: UInt) { self.rawValue = rawValue }
-    public static let new = Self(rawValue: 1), old = Self(rawValue: 2), initial = Self(rawValue: 4), prior = Self(rawValue: 8)
-}
-@_foreign public enum NSKeyValueChange: UInt, Sendable { case setting = 1, insertion, removal, replacement }
-@_foreign public struct NSKeyValueChangeKey: Hashable, RawRepresentable, Sendable {
-    public let rawValue: String
-    public init(rawValue: String) { self.rawValue = rawValue }
-    public static let kindKey = Self(rawValue: "kind"), newKey = Self(rawValue: "new"), oldKey = Self(rawValue: "old"), indexesKey = Self(rawValue: "indexes"), notificationIsPriorKey = Self(rawValue: "notificationIsPrior")
-}
-public struct NSKeyValueObservedChange<Value> {
-    public typealias Kind = NSKeyValueChange
-    public let kind: Kind, newValue: Value?, oldValue: Value?, indexes: IndexSet?, isPrior: Bool
-}
-public final class NSKeyValueObservation: NSObject, @unchecked Sendable {
-    private var end: (() -> Void)?
-    init(_ end: @escaping () -> Void) { self.end = end }
-    public func invalidate() { end?(); end = nil }
-    deinit { end?() }
-}
-
-/// Who watches keys, of whatever objects: nobody pays for it who isn't watched.
-/// Who came last hears first of what has changed, and last of what will.
-enum KeyWatchers {
-    struct One { let id: Int, key: AnyKeyPath?, name: String?, told: (Bool, Any?, Any?) -> Void }
-    static var all: [ObjectIdentifier: [One]] = [:]
-    static var before: [ObjectIdentifier: [String: Any]] = [:]
-    static var last = 0
-    static func add(_ object: AnyObject, _ key: AnyKeyPath?, _ name: String?, _ told: @escaping (Bool, Any?, Any?) -> Void) -> Int {
-        last += 1
-        if _dynamicTold == nil { _dynamicTold = { set($0, $1, $2, $3) } }
-        all[ObjectIdentifier(object), default: []].append(One(id: last, key: key, name: name, told: told))
-        return last
-    }
-    static func remove(_ object: ObjectIdentifier, _ id: Int) {
-        all[object]?.removeAll { $0.id == id }
-        if all[object]?.isEmpty ?? false { all[object] = nil }
-    }
-    /// A `dynamic` variable has a new value.
-    static func set(_ object: AnyObject, _ name: String, _ old: Any, _ new: Any) {
-        guard let who = all[ObjectIdentifier(object)] else { return }
-        let mine = who.filter { $0.name == name || $0.key?._name == name }
-        for one in mine { one.told(true, old, nil) }
-        for one in mine.reversed() { one.told(false, old, new) }
-    }
-    static func willChange(_ object: NSObject, _ name: String) {
-        guard let who = all[ObjectIdentifier(object)], who.contains(where: { $0.name == name }) else { return }
-        let old = object.value(forKey: name)
-        before[ObjectIdentifier(object), default: [:]][name] = old
-        for one in who where one.name == name { one.told(true, old, nil) }
-    }
-    static func didChange(_ object: NSObject, _ name: String) {
-        guard let who = all[ObjectIdentifier(object)], who.contains(where: { $0.name == name }) else { return }
-        let old = before[ObjectIdentifier(object)]?.removeValue(forKey: name), new = object.value(forKey: name)
-        for one in who.reversed() where one.name == name { one.told(false, old, new) }
-    }
-}
-extension NSObjectProtocol where Self: NSObject {
-    public func observe<Value>(_ key: KeyPath<Self, Value>, options: NSKeyValueObservingOptions = [], changeHandler: @escaping (Self, NSKeyValueObservedChange<Value>) -> Void) -> NSKeyValueObservation {
-        let me = ObjectIdentifier(self)
-        let id = KeyWatchers.add(self, key, nil) { [weak self] prior, old, new in
-            guard let self, !prior || options.contains(.prior) else { return }
-            changeHandler(self, NSKeyValueObservedChange(kind: .setting, newValue: options.contains(.new) && !prior ? new as? Value : nil, oldValue: options.contains(.old) ? old as? Value : nil, indexes: nil, isPrior: prior))
-        }
-        if options.contains(.initial) { changeHandler(self, NSKeyValueObservedChange(kind: .setting, newValue: options.contains(.new) ? self[keyPath: key] : nil, oldValue: nil, indexes: nil, isPrior: false)) }
-        return NSKeyValueObservation { KeyWatchers.remove(me, id) }
-    }
-    public func willChangeValue<Value>(for key: KeyPath<Self, Value>) { _changes(key, self[keyPath: key], true) }
-    public func didChangeValue<Value>(for key: KeyPath<Self, Value>) { _changes(key, self[keyPath: key], false) }
-    private func _changes<Value>(_ key: KeyPath<Self, Value>, _ value: Value, _ prior: Bool) {
-        guard let who = KeyWatchers.all[ObjectIdentifier(self)] else { return }
-        for one in prior ? who : who.reversed() where one.key == key { one.told(prior, prior ? value : nil, prior ? nil : value) }
-    }
-    /// A class of ours says that a key has a new value.
-    public func changed<Root, Value>(_ key: KeyPath<Root, Value>, from old: Value, to new: Value) {
-        guard !KeyWatchers.all.isEmpty, let who = KeyWatchers.all[ObjectIdentifier(self)] else { return }
-        for one in who.reversed() where one.key == key || one.name != nil && one.name == key._name { one.told(false, old, new) }
-    }
-}
-extension NSObject {
-    public func addObserver(_ observer: NSObject, forKeyPath path: String, options: NSKeyValueObservingOptions = [], context: UnsafeMutableRawPointer?) {
-        let id = KeyWatchers.add(self, nil, path) { [weak self, weak observer] prior, old, new in
-            guard let self, let observer, !prior || options.contains(.prior) else { return }
-            var change: [NSKeyValueChangeKey: Any] = [.kindKey: NSKeyValueChange.setting.rawValue]
-            if options.contains(.new), !prior { change[.newKey] = new ?? NSNull() }
-            if options.contains(.old) { change[.oldKey] = old ?? NSNull() }
-            if prior { change[.notificationIsPriorKey] = true }
-            observer.observeValue(forKeyPath: path, of: self, change: change, context: context)
-        }
-        Named.all.append((ObjectIdentifier(self), ObjectIdentifier(observer), path, id))
-        if options.contains(.initial) { observer.observeValue(forKeyPath: path, of: self, change: options.contains(.new) ? [.kindKey: NSKeyValueChange.setting.rawValue, .newKey: value(forKeyPath: path) ?? NSNull()] : [.kindKey: NSKeyValueChange.setting.rawValue], context: context) }
-    }
-    public func removeObserver(_ observer: NSObject, forKeyPath path: String, context: UnsafeMutableRawPointer? = nil) {
-        guard let i = Named.all.lastIndex(where: { $0.of == ObjectIdentifier(self) && $0.who == ObjectIdentifier(observer) && $0.path == path }) else { return }
-        KeyWatchers.remove(ObjectIdentifier(self), Named.all.remove(at: i).id)
-    }
-}
-private enum Named { static var all: [(of: ObjectIdentifier, who: ObjectIdentifier, path: String, id: Int)] = [] }
