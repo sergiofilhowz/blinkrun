@@ -483,8 +483,11 @@ final class HostView: UIView, AskedHost {
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
-    override var accessibilityElements: [Any]? { get { host.read() } set {} }
-    override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), host.read(), byPlace: true)] : nil, byPlace: true) }
+    override var accessibilityElements: [Any]? { get { read() } set {} }
+    /// A ground of the app's own that is under it, and heard with it
+    weak var under: HostView?
+    private func read() -> [NSObject] { (under?.host.read() ?? []) + host.read() }
+    override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), read(), byPlace: true)] : nil, byPlace: true) }
     override func sizeThatFits(_ size: CGSize) -> CGSize { around(ProposedViewSize(size)) }
     /// What it shows and the margins around that, which the bars, the hour and the app's own make.
     private func around(_ p: ProposedViewSize) -> CGSize {

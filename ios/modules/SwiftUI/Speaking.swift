@@ -12,6 +12,8 @@ final class Voiced: UIAccessibilityElement {
     var more: AskedPart?
     /// It is the picture or the words of a `Label`.
     var isOfLabel = false
+    /// It is the value of what it is in, and no thing of its own there.
+    var isValue = false
     /// It goes with another: a picture with the words of its label, or what somebody who listens heard already.
     var isMore = false
     /// Where a finger is to be put for it, if not in its middle
@@ -132,7 +134,7 @@ extension Box {
         let v = voiced ?? Voiced(self)
         voiced = v
         (v.active, v.pieces) = (nil, [])
-        (v.accessibilityLabel, v.accessibilityValue, v.accessibilityHint, v.accessibilityIdentifier, v.accessibilityTraits, v.act, v.step, v.accessibilityCustomActions, v.more, v.isOfLabel, v.isMore) = (nil, nil, nil, nil, env.isEnabled ? [] : .notEnabled, nil, nil, nil, nil, false, false)
+        (v.accessibilityLabel, v.accessibilityValue, v.accessibilityHint, v.accessibilityIdentifier, v.accessibilityTraits, v.act, v.step, v.accessibilityCustomActions, v.more, v.isOfLabel, v.isMore, v.isValue) = (nil, nil, nil, nil, env.isEnabled ? [] : .notEnabled, nil, nil, nil, nil, false, false, false)
         dress(v)
         return v
     }
@@ -215,6 +217,9 @@ extension Marked {
                 if Asked.isOn, all.count > 1 { v.more = AskedPart(nil, all.map { piece(.staticText, $0, at: .zero) }) }
             }]
         case "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named": return Asked.isOn ? kinds() : own.spoken()
+        case "value":
+            let all = own.spoken()
+            return [voice { $0.accessibilityValue = all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.joined(separator: String(system: ", ")); $0.accessibilityTraits = .staticText; $0.isValue = true }]
         case "glassed" where Asked.isOn:
             // One thing on glass is as large as the glass.
             let all = own.spoken()

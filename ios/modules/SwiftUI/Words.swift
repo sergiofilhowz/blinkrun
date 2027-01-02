@@ -28,6 +28,8 @@ extension TextLines {
 extension Font {
     /// The font of UIKit that this one is, where this environment holds.
     func uiKit(_ e: EnvironmentValues) -> UIFont { uiKit(e.dynamicTypeSize) }
+    /// How high a line of it is
+    func line(_ e: EnvironmentValues) -> CGFloat { let k = max(1, e.displayScale); return (uiKit(e).lineHeight * k - 0.01).rounded(.up) / k }
     func uiKit(_ size: DynamicTypeSize) -> UIFont {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
         func system(_ size: CGFloat, _ w: Weight?, _ d: Design?) -> UIFont {

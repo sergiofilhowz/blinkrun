@@ -178,7 +178,7 @@ extension NavigationLink: Made {
             if let to { stack.go(from: n, nil) { to } } else { stack.go(from: n, value, nil) }
         }
         let open: @MainActor () -> Bool = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } == true }
-        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); if n.env.told("linkSign") != Visibility.hidden { Chevron() } }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
+        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: n.env.told("linkSign") != Visibility.hidden ? 12 : 0); if n.env.told("linkSign") != Visibility.hidden { Chevron() } }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
             .modifier(Led(open: kept, to: to))
     }
 }
@@ -406,20 +406,23 @@ extension Node {
 extension Picker: Made {
     func made(_ n: Node) -> some View {
         let style = n.env.told["pickerStyle"]?.first, tags: [SelectionValue?] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        let part = MenuPart.pick(now: isMixed ? AnyHashable(ObjectIdentifier(Self.self)) : AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { ($0.tag.map { AnyHashable($0) } ?? AnyHashable(ObjectIdentifier(Options<SelectionValue>.self)), $0.nodes) } })
+        let part = MenuPart.pick(now: ([selection.wrappedValue] + also).map { AnyHashable($0) }, as: style is MenuPickerStyle ? .apart : style is PalettePickerStyle ? .palette : .rows, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { ($0.tag.map { AnyHashable($0) } ?? AnyHashable(ObjectIdentifier(Options<SelectionValue>.self)), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
-        else if style is SegmentedPickerStyle || style is TabsPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
+        else if style is SegmentedPickerStyle || style is TabsPickerStyle || style is PalettePickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
         else if style is WheelPickerStyle || style is InlinePickerStyle && !row { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
         else if style is InlinePickerStyle {
             // All that there is to pick are rows, and in a list they are a section, whose title is the label. In a section of the app's that is a row before them.
             if n.isInSection { if shown { label }; rows } else if shown { Section { rows } header: { Group(subviews: label) { if let one = $0.first { one } } } } else { Section { rows } }
         } else if style is NavigationLinkPickerStyle {
-            NavigationLink { PickScreen(of: self) } label: { LabeledContent { chosen } label: { label } }
+            // Its words are its name and what is picked now its value. Outside of a list a test finds no button there.
+            let title = Tags.words(label, n), list = n.env.told["listStyle"]?.first, tint = n.env.ownTint
+            let link = NavigationLink { PickScreen(of: self, title: title ?? "", list: list, tint: tint) } label: { HStack { label; Spacer(); chosen.foregroundStyle(Color(uiColor: .secondaryLabel)).kept("value") } }
+            if row { link } else { link.kept("kind", Kind.staticText) }
         } else {
             HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
                 if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
-                    HStack(spacing: 4) { ZStack { chosen }; UpDown() }
+                    HStack(spacing: 4) { ZStack { chosen }.frame(minHeight: (n.env.font ?? .body).line(n.env)); UpDown() }
                         .font((n.env.font ?? .body).leading(.tight))
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))
@@ -436,32 +439,43 @@ extension Picker: Made {
 }
 /// All there is to pick, on a screen of its own, which goes as soon as one is picked.
 private struct PickScreen<L: View, V: Hashable, C: View>: View {
-    let of: Picker<L, V, C>
+    let of: Picker<L, V, C>, title: String, list: Any?, tint: AnyShapeStyle?
     @Environment(\.dismiss) private var dismiss
-    var body: some View { List { of.rows { dismiss() } }.navigationTitle(Text("")).navigationBarTitleDisplayMode(.inline) }
+    @Environment(\.self) private var env
+    var body: some View {
+        List {
+            Group(sections: of.content) { all in
+                if all.allSatisfy({ $0.header.isEmpty && $0.footer.isEmpty }), all.count < 2 { rows(of.content) }
+                else { ForEach(all) { s in Section { rows(s.content) } header: { s.header } footer: { s.footer.frame(minHeight: Font.body.line(env), alignment: .top) } } }
+            }
+        }
+        .kept("listStyle", list ?? DefaultListStyle())
+        .navigationTitle(Text(verbatim: title)).navigationBarTitleDisplayMode(.inline)
+    }
+    private func rows(_ all: some View) -> some View { of.rows(all, tint: tint) { dismiss() } }
 }
 extension Picker {
     /// What is picked now: in words of the app's own, or as it says it among the others.
-    @ViewBuilder private var chosen: some View { if let now { now } else { Only(tag: isMixed ? nil : selection.wrappedValue, content: content) } }
-    private var rows: some View { rows {} }
-    /// Each of them a row, with a sign on the one that is picked, in the colour of the app whatever the tint is. What has no tag is a row too, and can't be picked.
-    fileprivate func rows(then: @escaping () -> Void) -> some View {
-        ForEach(subviews: content) { one in
+    @ViewBuilder private var chosen: some View { if let now { now } else { Only(tag: selection.wrappedValue, content: content) } }
+    private var rows: some View { rows(content, tint: nil) {} }
+    /// Each of them a row, with a sign on the one that is picked, in the colour of the app whatever the tint is, but on a screen of its own. What has no tag is a row too, and can't be picked. Where several are picked all are said to be, and none has the sign.
+    fileprivate func rows(_ all: some View, tint: AnyShapeStyle?, then: @escaping () -> Void) -> some View {
+        ForEach(subviews: all) { one in
             if let t = one.containerValues.stands(for: SelectionValue.self) {
-                let now = !isMixed && t == selection.wrappedValue
-                Button { selection.wrappedValue = t; then() } label: { PickRow(now: now, one: one) }.buttonStyle(RowButtonStyle(fades: false)).accessibilityAddTraits(now ? .isSelected : [])
-            } else { PickRow(now: false, one: one) }
+                let now = t == selection.wrappedValue || also.contains(t)
+                Button { selection.wrappedValue = t; then() } label: { PickRow(now: now && also.isEmpty, one: one, tint: tint) }.buttonStyle(RowButtonStyle(fades: false)).accessibilityAddTraits(now ? .isSelected : [])
+            } else { PickRow(now: false, one: one, tint: tint) }
         }
     }
 }
 private struct PickRow: View {
-    let now: Bool, one: Subview
+    let now: Bool, one: Subview, tint: AnyShapeStyle?
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         HStack {
             one.foregroundStyle(EnvironmentValues.system(enabled ? .label : .tertiaryLabel))
             Spacer(minLength: 0)
-            if now { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor).accessibilityHidden(true) }
+            if now { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(tint ?? AnyShapeStyle(Color.accentColor)).accessibilityHidden(true) }
         }
         .contentShape(Rectangle())
     }

@@ -7,4 +7,5 @@ extension UIAccessibilityContrast { public init(_ c: ColorSchemeContrast?) { sel
 extension UIUserInterfaceSizeClass { public init(_ c: UserInterfaceSizeClass?) { self = switch c { case .compact: .compact; case .regular: .regular; default: .unspecified } } }
 extension UILegibilityWeight { public init(_ w: LegibilityWeight?) { self = switch w { case .regular: .regular; case .bold: .bold; default: .unspecified } } }
 extension UITraitEnvironmentLayoutDirection { public init(_ d: LayoutDirection) { self = d == .rightToLeft ? .rightToLeft : .leftToRight } }
+extension LayoutDirection { public init?(_ d: UITraitEnvironmentLayoutDirection) { switch d { case .leftToRight: self = .leftToRight; case .rightToLeft: self = .rightToLeft; default: return nil } } }
 extension NSDirectionalEdgeInsets { public init(_ e: EdgeInsets) { self.init(top: e.top, leading: e.leading, bottom: e.bottom, trailing: e.trailing) } }

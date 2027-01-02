@@ -70,6 +70,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     /// What it may be called
     var names: [String] { [identifier, label, title, value as? String ?? "", placeholderValue ?? ""] }
     func walk(_ f: (Seen) -> Void) { for k in kids { f(k); k.walk(f) } }
+    /// What holds something may be that itself: a button that is called so holds something called so.
+    func withAll(_ f: (Seen) -> Void) { f(self); walk(f) }
     override func value(forKey key: String) -> Any? {
         switch key {
         case "identifier": return identifier
@@ -170,7 +172,7 @@ indirect enum Way {
         case .where_(_, let p): return all.filter { p.evaluate(with: $0) }
         case .kind(_, let t): return all.filter { isIt($0, t) }
         case .named(_, let t, let name): return all.filter { isIt($0, t) && $0.names.contains(name) }
-        case .holding(_, let p, let t, let name): return all.filter { one in var has = false; one.walk { if !has, isIt($0, t), p?.evaluate(with: $0) ?? true, name.map($0.names.contains) ?? true { has = true } }; return has }
+        case .holding(_, let p, let t, let name): return all.filter { one in var has = false; one.withAll { if !has, isIt($0, t), p?.evaluate(with: $0) ?? true, name.map($0.names.contains) ?? true { has = true } }; return has }
         case .item(_, let i): return i >= 0 && i < all.count ? [all[i]] : []
         case .first: return Array(all.prefix(1))
         case .same(_, let s, let i): let alike = all.filter { $0.isAlike(s) }; return i < alike.count ? [alike[i]] : []
