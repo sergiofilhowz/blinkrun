@@ -124,3 +124,4 @@ MapKit MKLocalSearch.regionPriority: starting a search is unready
 MapKit MKDirections.requestsAlternateRoutes: asking the way is unready
 MapKit MKDirections.tollPreference: asking the way is unready
 MapKit MKDirections.highwayPreference: asking the way is unready
+AppIntents View.onAppIntentExecution(): Siri and the Shortcuts app call it, and a button of the app doesn't (measured)

@@ -110,10 +110,11 @@ open class CNContactVCardSerialization: NSObject {
     open class func data(with all: [CNContact]) throws -> Data {
         var out = ""
         func line(_ s: String) { out += s + "\r\n" }
+        let v = ProcessInfo.processInfo.operatingSystemVersion
         for c in all {
             let p = c.own
             func w(_ k: String) -> String { safe(p.words[k] ?? "") }
-            line("BEGIN:VCARD"); line("VERSION:3.0"); line("PRODID:-//blinkrun//EN")
+            line("BEGIN:VCARD"); line("VERSION:3.0"); line("PRODID:-//Apple Inc.//iPhone OS \(v.majorVersion).\(v.minorVersion)//EN")
             line("N:\(w("familyName"));\(w("givenName"));\(w("middleName"));\(w("namePrefix"));\(w("nameSuffix"))")
             line("FN:\(safe(CNContactFormatter.string(from: CNContact(p, nil), style: .fullName) ?? ""))")
             if !w("nickname").isEmpty { line("NICKNAME:\(w("nickname"))") }

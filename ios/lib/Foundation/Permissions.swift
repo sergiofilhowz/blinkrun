@@ -38,3 +38,6 @@ public enum _Permissions {
         DispatchQueue.main.async { show(what, title.contains("%@") ? title.replacingOccurrences(of: "%@", with: name) : "“\(name)” \(title)", message, [deny, allow]) { end($0 == 1) } }
     }
 }
+
+/// What an app has said that it does while nobody looks at it, by the names that it gives the phone. SwiftUI's scenes say it, and so does `BackgroundTasks`.
+public enum _BackgroundWork { nonisolated(unsafe) public static var named: Set<String> = [] }

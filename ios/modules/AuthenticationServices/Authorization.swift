@@ -13,7 +13,7 @@ public struct ASAuthorizationError: _BridgedStoredNSError, @unchecked Sendable {
     @_foreign("ASAuthorizationError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = ASAuthorizationError; case unknown = 1000, canceled, invalidResponse, notHandled, failed, notInteractive, matchedExcludedCredential, credentialImport, credentialExport }
     public init(_ c: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(c.rawValue), userInfo: Self.info(c).merging(userInfo) { $1 })) }
     public static var errorDomain: String { ASAuthorizationErrorDomain }
-    private static func info(_ code: Code) -> [String: Any] { [NSLocalizedDescriptionKey: "The operation couldn’t be completed. (\(ASAuthorizationErrorDomain) error \(code.rawValue).)"] }
+    private static func info(_ code: Code) -> [String: Any] { [:] }
     public static let unknown = Code.unknown, canceled = Code.canceled, invalidResponse = Code.invalidResponse, notHandled = Code.notHandled, failed = Code.failed, notInteractive = Code.notInteractive, matchedExcludedCredential = Code.matchedExcludedCredential
 }
 public struct ASWebAuthenticationSessionError: _BridgedStoredNSError, @unchecked Sendable {
@@ -32,15 +32,15 @@ open class ASAuthorization: NSObject, @unchecked Sendable {
     init(_ p: any ASAuthorizationProvider, _ c: any ASAuthorizationCredential) { (provider, credential) = (p, c) }
 }
 open class ASAuthorizationRequest: NSObject, @unchecked Sendable { public let provider: any ASAuthorizationProvider; init(_ p: any ASAuthorizationProvider) { provider = p } }
-open class ASAuthorizationOpenIDRequest: ASAuthorizationRequest, @unchecked Sendable { open var requestedScopes: [ASAuthorization.Scope]?, state: String?, nonce: String?, requestedOperation = ASAuthorization.OpenIDOperation.operationImplicit }
+open class ASAuthorizationOpenIDRequest: ASAuthorizationRequest, @unchecked Sendable { open var requestedScopes: [ASAuthorization.Scope]?, state: String?, nonce: String?, requestedOperation = ASAuthorization.OpenIDOperation("") }
 public final class ASAuthorizationAppleIDRequest: ASAuthorizationOpenIDRequest, @unchecked Sendable { public var user: String? }
 public final class ASAuthorizationPasswordRequest: ASAuthorizationRequest, @unchecked Sendable {}
 public final class ASAuthorizationAppleIDProvider: NSObject, ASAuthorizationProvider, @unchecked Sendable {
     @_foreign public enum CredentialState: Int, Sendable { case revoked, authorized, notFound, transferred }
     public static let credentialRevokedNotification = Notification.Name("ASAuthorizationAppleIDProviderCredentialRevokedNotification")
     public func createRequest() -> ASAuthorizationAppleIDRequest { ASAuthorizationAppleIDRequest(self) }
-    public func getCredentialState(forUserID u: String, completion f: @escaping (CredentialState, (any Error)?) -> Void) { DispatchQueue.global().async { f(.notFound, nil) } }
-    public func credentialState(forUserID u: String) async throws -> CredentialState { .notFound }
+    public func getCredentialState(forUserID u: String, completion f: @escaping (CredentialState, (any Error)?) -> Void) { DispatchQueue.global().async { f(.revoked, ASAuthorizationError(.unknown)) } }
+    public func credentialState(forUserID u: String) async throws -> CredentialState { throw ASAuthorizationError(.unknown) }
 }
 public final class ASAuthorizationPasswordProvider: NSObject, ASAuthorizationProvider, @unchecked Sendable { public func createRequest() -> ASAuthorizationPasswordRequest { ASAuthorizationPasswordRequest(self) } }
 @_foreign public enum ASUserDetectionStatus: Int, Sendable { case unsupported, unknown, likelyReal }

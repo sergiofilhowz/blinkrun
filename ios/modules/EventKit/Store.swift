@@ -66,7 +66,7 @@ open class EKEvent: EKCalendarItem, @unchecked Sendable {
     open var occurrenceDate: Date! { own.instead ?? own.start }
     open var isDetached: Bool { own.of != nil && own.id != own.of && Kept.all.items[own.id] != nil }
     open var structuredLocation: EKStructuredLocation? { get { own.spot.map(EKStructuredLocation.init) ?? own.place.map { EKStructuredLocation(title: $0) } } set { (own.spot, own.place) = (newValue?.own, newValue?.title) } }
-    open var availability: EKEventAvailability { get { EKEventAvailability(rawValue: own.availability) ?? .busy } set { own.availability = newValue.rawValue } }
+    open var availability: EKEventAvailability { get { own.calendar == nil ? .notSupported : EKEventAvailability(rawValue: own.availability) ?? .busy } set { own.availability = newValue.rawValue } }
     open var status: EKEventStatus { .none }
     open var organizer: EKParticipant? { nil }
     open var birthdayContactIdentifier: String? { nil }
@@ -140,8 +140,8 @@ open class EKEventStore: NSObject, @unchecked Sendable {
 
     open func save(_ e: EKEvent, span: EKSpan) throws { try save(e, span: span, commit: true) }
     open func save(_ e: EKEvent, span: EKSpan, commit: Bool) throws {
-        guard writes else { throw EKError(.eventStoreNotAuthorized) }
         guard e.own.calendar != nil, let c = e.calendar else { throw EKError(.noCalendar) }
+        guard writes else { throw EKError(.eventStoreNotAuthorized) }
         guard c.allowsContentModifications else { throw EKError(.calendarReadOnly) }
         guard !c.own.forReminders else { throw EKError(.calendarDoesNotAllowEvents) }
         guard var start = e.own.start else { throw EKError(.noStartDate) }
@@ -210,8 +210,8 @@ open class EKEventStore: NSObject, @unchecked Sendable {
     // MARK: Reminders
 
     open func save(_ r: EKReminder, commit: Bool) throws {
-        guard hasReminders else { throw EKError(.eventStoreNotAuthorized) }
         guard r.own.calendar != nil, let c = r.calendar else { throw EKError(.noCalendar) }
+        guard hasReminders else { throw EKError(.eventStoreNotAuthorized) }
         guard c.own.forReminders else { throw EKError(.calendarDoesNotAllowReminders) }
         guard (0...9).contains(r.own.priority) else { throw EKError(.priorityIsInvalid) }
         guard !r.hasRecurrenceRules || r.own.due != nil else { throw EKError(.recurringReminderRequiresDueDate) }
