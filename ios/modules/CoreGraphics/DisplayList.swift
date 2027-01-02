@@ -70,11 +70,11 @@ public struct ListTone {
     public var chroma: CGFloat, curve: [CGFloat], add: [CGFloat]
     public init(_ chroma: CGFloat, _ curve: [CGFloat], add: [CGFloat] = [0, 0, 0]) { (self.chroma, self.curve, self.add) = (chroma, curve, add) }
 }
-/// Glass: two blurs and the part of the second one, the tone (with `soft`, a strong colour counts less than a pale one), how far
+/// Glass: two blurs and the part of the second one, the tone (whose chroma is less by `soft` the brighter it is below), how far
 /// from the edge it bends what is below and how much, the light on its edges (a line and a glow), how dark the hair around it is (at the sides, and above and below), and whether what lies next to it
-/// shows in it too.
+/// shows in it too. `picks`: the lens bends the narrow blur alone, and shows only what is lighter there (above 0) or darker (below). `hue`: the blurs of the colours, where these are others than those of the brightness.
 public struct ListGlass {
-    public var wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat, open = false
+    public var wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat, open = false, picks: CGFloat = 0, hue: (wide: CGFloat, narrow: CGFloat, share: CGFloat)?
     public init(wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat) { (self.wide, self.narrow, self.share, self.tone, self.line, self.glow, self.side, self.cap) = (wide, narrow, share, tone, line, glow, side, cap) }
 }
 /// A line drawn along a shape.
@@ -246,7 +246,7 @@ public final class DisplayList: @unchecked Sendable {
     /// What follows until `restore` is drawn on a picture with these bounds, and that is laid down through a matrix of three rows.
     public func turned(_ bounds: CGRect, _ m: [CGFloat], smooth: Bool = true) { groups.append(open); open += 1; stand(); op(6) { put(bounds); for x in m { put(x) }; words.append(smooth ? 1 : 0) } }
     public func backdrop(_ filters: [ListFilter], in s: Outline, _ rule: CGPathFillRule = .winding) { op(7) { put(filters); put(rule); put(s) } }
-    public func glass(_ g: ListGlass, in s: Outline) { op(14) { put(g.wide, g.narrow, g.share, g.tone.chroma, g.soft); for x in g.tone.curve + g.tone.add { put(x) }; put(g.reach, g.bend, g.line, g.glow, g.side, g.cap); words.append(g.open ? 1 : 0); put(s) } }
+    public func glass(_ g: ListGlass, in s: Outline) { op(14) { put(g.wide, g.narrow, g.share, g.tone.chroma, g.soft); for x in g.tone.curve + g.tone.add { put(x) }; put(g.reach, g.bend, g.line, g.glow, g.side, g.cap); words.append((g.open ? 1 : 0) | (g.picks > 0 ? 2 : g.picks < 0 ? 4 : 0) | (g.hue == nil ? 0 : 8)); if let h = g.hue { put(h.wide, h.narrow, h.share) }; put(s) } }
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }
     public func stroke(_ s: Outline, _ ink: Ink, _ line: ListLine, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         guard line.width > 0 else { return }
@@ -261,6 +261,8 @@ public final class DisplayList: @unchecked Sendable {
         }
     }
     /// `hollow` leaves out what lies under the shape.
+    /// What falls into a hole with this edge: dark all around it, as far as four sigmas from its box. Who wants it within something clips.
+    public func shade(around s: Outline, _ by: CGSize, sigma: CGFloat, _ c: CGColor) { op(10) { put(by.width, by.height, sigma); put(c); words.append(2); put(CGPathFillRule.winding); put(s) } }
     public func shadow(_ s: Outline, _ by: CGSize, sigma: CGFloat, _ c: CGColor, hollow: Bool = false, rule: CGPathFillRule = .winding) { op(10) { put(by.width, by.height, sigma); put(c); words.append(hollow ? 1 : 0); put(rule); put(s) } }
     /// What of a picture is shown where what lies between its edges is stretched to so many of its px: from the middle of the first one to that of the last, so that they get no wider at the ends.
     @_spi(Modules) public static func stretched(_ from: CGRect, of whole: CGRect, to s: CGSize) -> CGRect {

@@ -687,14 +687,40 @@ fn (h: mut Hand)->shadow(r: mut Reader) !ListError {
     let dy: f32 = r->number()
     let sigma: f32 = math::max(r->number(), 0.0)
     let color: gfx::Color = r->color()
-    let hollow: bool = r->word() != 0
+    let way: u32 = r->word()
     let rule: raster::FillRule = r->rule()
     let shape: Shape = try r->shape()
     if r.bad {
         return
     }
     h.painter->save()
-    if hollow {
+    if way == 2 {
+        let room: raster::Rect = (
+            shape
+            .bounds()
+            .outset(math::abs(dx) + 4.0 * sigma, math::abs(dy) + 4.0 * sigma)
+        )
+        h.painter->clip_rect(room, false)
+        h.painter->translate(dx, dy)
+        match shape {
+            Shape.Round => h.painter->draw_shadow_around(shape.shape, sigma, color)
+            Shape.Outline => {
+                var around: raster::Path = shape.path.clone()
+                around->add_rect(
+                    room.outset(math::abs(dx) + 4.0 * sigma, math::abs(dy) + 4.0 * sigma),
+                )
+                h.painter->fill_blurred(
+                    around,
+                    raster::FillRule.EvenOdd,
+                    sigma,
+                    gfx::Paint.solid(color),
+                )
+            }
+        }
+        h.painter->restore()
+        return
+    }
+    if way == 1 {
         // All but the shape: an outline far around it turns the inside out.
         let box: raster::Rect = (
             shape

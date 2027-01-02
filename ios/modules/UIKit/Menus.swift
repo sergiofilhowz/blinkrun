@@ -42,7 +42,7 @@ import CoreGraphics
         guard let w = v.window else { gone?(); return }
         close()
         let s = MenuStage(m, v.convert(r, to: w), in: w)
-        s.lifted = lifted
+        s.lifted = shown.map { one in { [one.controller.view] } } ?? lifted
         if let lift { let zero = v.convert(CGPoint.zero, to: w); s.looks = looks.map { ($0, zero) }; looks?.hides(true); s.lift = { list, scale in list.save(); list.transform(CGAffineTransform(translationX: zero.x, y: zero.y)); lift(list, scale); list.restore() } }
         // What it came out of isn't seen until it is gone.
         let away = lift == nil && who === v ? v.layer : nil
