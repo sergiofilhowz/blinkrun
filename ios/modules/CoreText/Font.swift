@@ -326,7 +326,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     }
     lazy var cut: FontCut? = file.map { f in f.cut((descriptor.attributes[kCTFontVariationAttribute] as? NSDictionary).map { d in Dictionary(uniqueKeysWithValues: d.compactMap { k, v in (k as? AnyHashable).map { ($0, v) } }) } ?? descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any], size: size) }
     /// Whether all digits are as wide as each other.
-    private lazy var hasEvenDigits = features.contains("tnum")
+    lazy var hasEvenDigits = features.contains("tnum")
     /// The features that somebody turned on, by their four letters.
     private lazy var features: [String] = said.filter { $0.value != 0 }.map(\.tag)
     /// The same with those turned off, as numbers.
@@ -362,8 +362,11 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     /// What has the letters that this one lacks.
     var fallback: CTFont?, others: [String: CTFont] = [:]
     lazy var rest: [CTFont] = (descriptor.attributes[kCTFontCascadeListAttribute] as? [CTFontDescriptor] ?? []).map { CTFont($0, size: size) }
+    /// Whether it is so old that it has no letters to be written as one or not.
+    public var isOld: Bool { face?.isOld == true }
     /// How much farther than its width the pen goes after a letter, for the one that comes next.
     public func kern(_ a: UInt32, _ b: UInt32) -> CGFloat {
+        if a == UInt32(Self.raised) || b == UInt32(Self.raised) { return kernRaised(a, b) }
         if a >= 0x530, b >= 0x20, !(0x590..<0x600).contains(a), let w = beside(a, b) { return w }
         if let face { return face.kern(a, b) * size }
         if file == nil {
@@ -455,7 +458,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         return lock.withLock { next == 0xFE0E ? written(letter) ?? picture.advance : picture.advance }
     }
     /// How far the pen goes on for a letter.
-    public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter) + leaningSerif(letter); known[letter] = w; return w } }
+    public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let c = letter == UInt32(Self.raised) ? 0x3A : letter, w = (freshAdvance(c) + leaningSerif(c)) * matrix.a; known[letter] = w; return w } }
     /// Whether a letter is a picture where it is told to be one: digits and some signs are, others take no notice.
     static func mayBePicture(_ c: UInt32) -> Bool { c > 0x20 && UnicodeScalar(c)?.properties.isEmoji == true }
     /// What only says something of the letters around it: joiners, soft hyphens, marks of direction. No font shows it.

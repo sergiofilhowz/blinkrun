@@ -195,6 +195,35 @@ import XCTest
         }
         for c in ["\u{115F}", "\u{1160}", "\u{3164}", "\u{FFF9}"] { XCTAssertEqual(wide("a\(c)b"), wide("ab"), accuracy: 0.01) }
     }
+    /// A colon between digits stands as high as they do, and as far from them as an iPhone has it; one that isn't between them stands on the line.
+    func testAColonBetweenDigitsIsRaised() {
+        func wide(_ s: String, _ f: UIFont) -> CGFloat { CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f])), nil, nil, nil)) * 2048 / f.pointSize }
+        func nearer(_ s: String, _ f: UIFont) -> CGFloat { wide(s, f) - s.reduce(0) { $0 + wide(String($1), f) } }
+        let small = UIFont.systemFont(ofSize: 17), large = UIFont.systemFont(ofSize: 34), bold = UIFont.systemFont(ofSize: 17, weight: .bold), even = UIFont.monospacedDigitSystemFont(ofSize: 17, weight: .regular)
+        for (s, f, by) in [("1:1", small, 0), ("7:7", small, -40), ("2:5", small, 33), ("7:", small, -60), ("7:7", large, -70), ("0:0", bold, -30), ("7:7", even, 0)] as [(String, UIFont, CGFloat)] { XCTAssertEqual(nearer(s, f), by, accuracy: 0.5, s) }
+        /// Where the ink of the middle letter is, in parts of the size.
+        func ink(_ s: String, _ f: UIFont) -> CGRect {
+            let r = CTLineGetGlyphRuns(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f]))) as! [CTRun]
+            var g = [CGGlyph](repeating: 0, count: 3); CTRunGetGlyphs(r[0], CFRange(location: 0, length: 3), &g)
+            return CTFontGetBoundingRectsForGlyphs(f, .horizontal, [g[1]], nil, 1)
+        }
+        for f in [small, large, bold] {
+            XCTAssertEqual(ink("1:1", f).midY, f.capHeight / 2, accuracy: 0.02 * f.pointSize)
+            XCTAssertEqual(ink("A:A", f).minY, ink("1:1", f).minY)
+            for s in ["1:a", "1: ", "a:1"] { XCTAssertEqual(ink(s, f).minY, 0, accuracy: 0.02 * f.pointSize, s) }
+        }
+    }
+    /// Two letters come nearer to each other whatever else is said of one of them, but not where its font is another, where it says that it is moved by nothing, or where only one may be
+    /// written as one with others. Letters that are made wider are, and what brings them together isn't.
+    func testPairsGoOnWhereLooksChange() {
+        let f = UIFont.systemFont(ofSize: 17)
+        func wide(_ a: [NSAttributedString.Key: Any]) -> CGFloat {
+            let s = NSMutableAttributedString(string: "AVAVA", attributes: [.font: f]); s.addAttributes(a, range: NSRange(location: 1, length: 1))
+            return s.size().width
+        }
+        for a in [[:], [.foregroundColor: UIColor.red], [.link: "x"], [.underlineStyle: 1], [.baselineOffset: 0], [.tracking: 0]] as [[NSAttributedString.Key: Any]] { XCTAssertEqual(wide(a), 50.8008, accuracy: 0.001) }
+        for (a, w) in [([.kern: 0], 52.959), ([.kern: 1], 51.8008), ([.tracking: 1], 53.959), ([.ligature: 0], 52.959), ([.font: UIFont.systemFont(ofSize: 17.5)], 53.2747), ([.expansion: 0.1], 51.9601)] as [([NSAttributedString.Key: Any], CGFloat)] { XCTAssertEqual(wide(a), w, accuracy: 0.001, "\(a)") }
+    }
     /// Digits of one width have their own, bold ones less than a plain 0, and stand by no pairs.
     func testDigitsOfOneWidthAreInNoPairs() {
         for (size, w, zero, pair) in [(17, UIFont.Weight.regular, 1238.0, 1794.0), (17, .bold, 1323, 1983), (34, .regular, 1261, 1724), (34, .bold, 1348, 1864), (17, .black, 1408, 2172)] as [(CGFloat, UIFont.Weight, CGFloat, CGFloat)] {

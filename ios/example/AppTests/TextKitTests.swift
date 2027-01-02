@@ -1348,9 +1348,20 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
             CTFrameGetLineOrigins(CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(s), CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: 100, height: 100), transform: nil), nil), CFRange(location: 0, length: 0), &at)
             return at[0].y - at[1].y
         }
-        XCTAssertEqual([rows([]), rows([(.lineSpacingAdjustment, 5)]), rows([(.minimumLineSpacing, 6)]), rows([(.minimumLineSpacing, 6), (.maximumLineSpacing, 4)]), rows([(.maximumLineSpacing, 1), (.lineSpacingAdjustment, 2)])], [20, 25, 26, 24, 22])
+        XCTAssertEqual([rows([]), rows([(.lineSpacingAdjustment, 5)]), rows([(.minimumLineSpacing, 6)]), rows([(.minimumLineSpacing, 6), (.maximumLineSpacing, 4)]), rows([(.maximumLineSpacing, 1), (.lineSpacingAdjustment, 2)])], [20, 25, 26, 24, 21])
     }
-    /// What an editor of somebody else's goes by, whose pictures of an iPhone tell how it is there.
+    /// What texts' objects say of themselves when they are printed.
+    func testWhatTextsObjectsSay() {
+        let p = NSMutableParagraphStyle()
+        (p.lineSpacing, p.paragraphSpacingBefore, p.firstLineHeadIndent, p.maximumLineHeight, p.usesDefaultHyphenation) = (1.5, 3.333333333, 1e7, 24.5, true)
+        p.tabStops = [NSTextTab(textAlignment: .left, location: 10), NSTextTab(textAlignment: .center, location: 20.5)]
+        XCTAssertEqual("\(p)", "Alignment Natural, LineSpacing 1.5, ParagraphSpacing 0, ParagraphSpacingBefore 3.33333, HeadIndent 0, TailIndent 0, FirstLineHeadIndent 1e+07, LineHeight 0/24.5, LineHeightMultiple 0 LineBreakMode WordWrapping, Tabs (\n    10L,\n    \"20.5C\"\n), DefaultTabInterval 0, Blocks (\n), Lists (\n), BaseWritingDirection Natural, HyphenationFactor 0, TighteningForTruncation NO, HeaderLevel 0 LineBreakStrategy 0, UsesDefaultHyphenation YES PresentationIntents (\n) ListIntentOrdinal 0 CodeBlockIntentLanguageHint ''")
+        let list = NSTextList(markerFormat: NSTextList.MarkerFormat("{decimal}."), startingItemNumber: 3)
+        XCTAssertTrue("\(list)".hasPrefix("NSTextList 0x") && "\(list)".hasSuffix(" format <{decimal}.> start at 3"), "\(list)")
+        XCTAssertEqual("\(NSShadow())", "NSShadow {0, 0}")
+        XCTAssertEqual(NSCoder.string(for: CGRect(x: 0.1, y: 5, width: 200 / 3, height: 1)), "{{0.10000000000000001, 5}, {66.666666666666671, 1}}")
+        XCTAssertTrue("\(NSTextParagraph(attributedString: NSAttributedString(string: "Words")))".hasSuffix(" \"Words\">"))
+    }
     /// How large a field says that it is: its words, its border, what stands at its ends and what an app's own room of the words leaves free, in Apple's numbers.
     func testHowLargeAFieldIs() {
         final class Own: UITextField {

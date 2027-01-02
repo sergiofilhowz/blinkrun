@@ -395,7 +395,7 @@ public final class CTFrame: _CTKind, @unchecked Sendable {
             at += count
             fresh = LineEnds.ends(units[at - 1])
             if !fresh, !isLast { row!.next += 1; continue }
-            y += up + down + lead + look.spacing
+            y += up + down + lead
             row = nil
             if fresh { y += look.after }
         }
@@ -405,7 +405,7 @@ public final class CTFrame: _CTKind, @unchecked Sendable {
     private static func height(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat) { let h = heights(l, look); return (h.up, h.down) }
     /// A line's parts over and under its foot in whole points, the room after it, and how far its letters hang down.
     private static func heights(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat, lead: CGFloat, hang: CGFloat) {
-        let low = l.heights.down, lead = min(max(l.heights.lead.rounded() + look.moreLead, look.leastLead), look.mostLead)
+        let low = l.heights.down, lead = min(max(l.heights.lead.rounded() + (look.spacing != 0 ? look.spacing : look.moreLead), look.leastLead), look.mostLead)
         var up = l.high.rounded(), down = low.rounded(), hang = low
         if look.multiple > 0 { up += (up + down) * (look.multiple - 1) }
         // What is missing or too much goes to both sides alike.

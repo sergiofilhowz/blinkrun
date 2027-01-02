@@ -48,8 +48,10 @@ extension CTFont: SizedFont {
     private var leansByItself: Bool { face?.isItalic ?? (leans && system == .serif) }
     /// The same letters without what its matrix does to them.
     public var upright: CTFont { CTFont(descriptor.matrix == nil ? descriptor : descriptor.adding([kCTFontMatrixAttribute: NSNull()]), size: size) }
+    /// What draws its letters where its matrix makes them wider or higher, before that is done to them. Nil where it does no more than make them lean.
+    public var loose: CTFont? { matrix.a == 1 && matrix.d == 1 || matrix.a == 0 ? nil : CTFont(upright.descriptor, size: size, matrix: CGAffineTransform(a: 1, b: 0, c: matrix.c / matrix.a, d: 1, tx: 0, ty: 0)) }
     /// How wide a glyph is. Those of the system's font have the number of their letter.
-    public func advance(ofGlyph g: CGGlyph) -> CGFloat { if let file { return cut.map { CGFloat($0.width(g)) * size / CGFloat(file.unitsPerEm) } ?? 0 }; return Clusters.text(g) == nil ? advance(UInt32(g)) : picture.advance }
+    public func advance(ofGlyph g: CGGlyph) -> CGFloat { if let file { return cut.map { CGFloat($0.width(g)) * size * matrix.a / CGFloat(file.unitsPerEm) } ?? 0 }; return Clusters.text(g) == nil ? advance(UInt32(g)) : picture.advance }
     func isPicture(ofGlyph g: CGGlyph) -> Bool { file == nil && (Clusters.text(g) != nil || isPicture(UInt32(g))) }
     /// The font that has a letter: this one, the ones it names for what it lacks, or the system's.
     public func having(_ c: UInt32) -> CTFont {
@@ -80,7 +82,8 @@ extension CTFont: SizedFont {
 
     /// The shapes of glyphs, y up, at the font's size. Those of the system's font are our letters', as wide as its own; an emoji has none.
     @_spi(Modules) public func outlines(_ all: [CGGlyph]) -> [CGPath] {
-        file != nil ? DisplayList.outlines(self, size: size, all) : DisplayList.outlines(self, size: size, all.map { Clusters.text($0) == nil ? $0 : 0x20 }, wide: all.map { advance(ofGlyph: $0) })
+        if let loose { return loose.outlines(all).map { p in let out = CGMutablePath(); out.addPath(p, transform: CGAffineTransform(scaleX: matrix.a, y: matrix.d)); return out } }
+        return file != nil ? DisplayList.outlines(self, size: size, all) : DisplayList.outlines(self, size: size, all.map { Clusters.text($0) == nil ? $0 : 0x20 }, wide: all.map { advance(ofGlyph: $0) })
     }
     /// How wide a letter with all that belongs to it is.
     func advance(ofLetter text: String) -> CGFloat {
@@ -111,8 +114,15 @@ extension CTFont: SizedFont {
         return out
     }
     /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
-    public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
-        let joined = line == nil ? joined(units, spaced: spaced) : []
+    public func write(_ given: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
+        if let loose {
+            let was = list.inked, by = CGAffineTransform(a: matrix.a, b: 0, c: 0, d: matrix.d, tx: x, ty: y)
+            if was != nil { list.inked = .null } else { list.save(); list.transform(by) }
+            loose.write(given, pens: { pens($0) / matrix.a }, x: 0, y: 0, ink: ink, line: line, opacity: opacity, spaced: spaced, into: list)
+            if let was { list.inked = was.union(list.inked!.applying(by)) } else { list.restore() }
+            return
+        }
+        let units = raised(given) ?? given, joined = line == nil ? joined(units, spaced: spaced) : []
         var next = 0, done = 0, i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
         func flush() {
             if let all = list.inked { list.inked = font.inks(glyphs, letters).reduce(all) { $0.union($1) }; (glyphs, letters) = ([], []); return }

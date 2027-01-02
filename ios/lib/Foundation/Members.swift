@@ -62,6 +62,10 @@ extension AttributeScopes.FoundationAttributes.LinkAttribute: ObjectiveCConverti
         throw CocoaError(.coderInvalidValue)
     }
 }
+extension AttributeScopes.FoundationAttributes.ListItemDelimiterAttribute: ObjectiveCConvertibleAttributedStringKey {
+    public static func objectiveCValue(for v: Character) throws -> NSObject { String(v) as NSString }
+    public static func value(for o: NSObject) throws -> Character { guard let s = o as? NSString, let c = String(s).first else { throw CocoaError(.coderInvalidValue) }; return c }
+}
 extension NSCharacterSet { public func isSuperset(of o: CharacterSet) -> Bool { held.isSuperset(of: o) } }
 
 // MARK: Times

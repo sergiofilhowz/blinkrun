@@ -343,7 +343,7 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
 extension UIResponder { public var inputAssistantItem: UITextInputAssistantItem { UITextInputAssistantItem() } }
 
 /// A place in one of the module's own texts, counted in UTF-16.
-final class Place: UITextPosition { nonisolated let at: Int; init(_ at: Int) { self.at = at; super.init() }; nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Place)?.at == at }; nonisolated override var hash: Int { at } }
+final class Place: UITextPosition { nonisolated let at: Int; init(_ at: Int) { self.at = at; super.init() }; nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Place)?.at == at }; nonisolated override var hash: Int { at }; nonisolated override var description: String { "<_UITextKitTextPosition: \(whereabouts(self))> (\(at)F)" } }
 final class Span: UITextRange {
     nonisolated let range: NSRange
     init(_ r: NSRange) { range = r; super.init() }
@@ -352,6 +352,7 @@ final class Span: UITextRange {
     override var isEmpty: Bool { range.length == 0 }
     nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Span)?.range == range }
     nonisolated override var hash: Int { range.hashValue }
+    nonisolated override var description: String { "<_UITextKitTextRange: \(whereabouts(self))> (\(range.location), \(range.length)) 1 textKit2 ranges" }
 }
 
 /// A piece of what is chosen.
@@ -362,6 +363,7 @@ private final class Picked: UITextSelectionRect {
     override var rect: CGRect { own }
     override var containsStart: Bool { first }
     override var containsEnd: Bool { last }
+    nonisolated override var description: String { nonisolated(unsafe) let own = self; return MainActor.assumeIsolated { "<_UIMutableTextSelectionRect: \(whereabouts(own)); rect = \(NSCoder.string(for: own.own))>" } }
 }
 
 // MARK: The text view

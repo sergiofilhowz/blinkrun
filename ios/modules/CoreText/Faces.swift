@@ -22,6 +22,8 @@ public final class Face: @unchecked Sendable {
         (letters, pairs, isHidden) = (Int(all[5]) ?? 0, Int(all[6]) ?? 0, all.count > 7)
     }
     public var isItalic: Bool { traits & 1 != 0 }
+    /// Whether letters stay in pairs where only one of the two may be written as one with others: it is an old font, and knows nothing of that.
+    var isOld: Bool { family == "Helvetica" }
     /// Whether it is a font of the writing that a letter is of, among those that aren't Latin, Greek or Cyrillic: then the letter stands as the font says.
     func writes(_ c: UInt32) -> Bool { writings.contains { $0.contains(c) } }
     private lazy var writings: [Range<UInt32>] = {
@@ -46,6 +48,8 @@ public final class Face: @unchecked Sendable {
     }()
     private lazy var near: [UInt32: CGFloat] = {
         let data = [UInt8](Data(base64Encoded: FaceTables.near[pairs]) ?? Data()), close = FaceTables.close
+        // Helvetica's were made for a thousand units, and the rest was cut off when it got more.
+        let cut = family == "Helvetica" ? CGFloat(unitsPerEm) : 0
         var out: [UInt32: CGFloat] = [:], at = 0
         while at + 1 < data.count {
             let a = UInt32(close[Int(data[at])]), n = Int(data[at + 1])
@@ -55,7 +59,7 @@ public final class Face: @unchecked Sendable {
                 let b = UInt32(close[Int(data[at])])
                 at += 2
                 if by == -128 { by = Int(Int16(bitPattern: UInt16(data[at]) | UInt16(data[at + 1]) << 8)); at += 2 }
-                out[a << 16 | b] = CGFloat(by) / 1000
+                out[a << 16 | b] = cut > 0 ? (CGFloat(by) * cut / 1000).rounded(.towardZero) / cut : CGFloat(by) / 1000
             }
         }
         return out

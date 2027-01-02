@@ -14,6 +14,7 @@ nonisolated final class Mark: NSObject, NSTextLocation {
     override func isEqual(_ o: Any?) -> Bool { (o as? Mark)?.at == at }
     override var hash: Int { at }
     override var description: String { "\(at)" }
+    override var debugDescription: String { "NSCountableTextLocation: \(at)" }
 }
 open nonisolated class NSTextRange: NSObject {
     public let location: any NSTextLocation, endLocation: any NSTextLocation
@@ -31,6 +32,7 @@ open nonisolated class NSTextRange: NSObject {
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSTextRange).map { isEqual(to: $0) } ?? false }
     open override var hash: Int { location.hash ^ endLocation.hash &* 31 }
     open override var description: String { "\(location)...\(endLocation)" }
+    open override var debugDescription: String { if let a = location as? Mark, let b = endLocation as? Mark { "NSCountableTextRange: {\(a.at), \(b.at - a.at)}" } else { description } }
     open func contains(_ l: any NSTextLocation) -> Bool { location.compare(l) != .orderedDescending && l.compare(endLocation) == .orderedAscending }
     open func contains(_ r: NSTextRange) -> Bool { location.compare(r.location) != .orderedDescending && r.endLocation.compare(endLocation) != .orderedDescending }
     open func intersects(_ r: NSTextRange) -> Bool { location.compare(r.endLocation) == .orderedAscending && r.location.compare(endLocation) == .orderedAscending }
@@ -52,6 +54,7 @@ open nonisolated class NSTextParagraph: NSTextElement {
     private let words: NSAttributedString
     public init(attributedString s: NSAttributedString?) { words = s.map { NSAttributedString(attributedString: $0) } ?? NSAttributedString(); super.init(textContentManager: nil) }
     open var attributedString: NSAttributedString { words }
+    open override var description: String { "<\(type(of: self)): \(whereabouts(self)) \"\(attributedString.string)\">" }
     /// How long what ends it is.
     private var ending: Int { let s = attributedString.string as NSString, n = s.length; guard n > 0 else { return 0 }; let c = s.character(at: n - 1); return c == 10 && n > 1 && s.character(at: n - 2) == 13 ? 2 : c == 10 || c == 13 || c == 0x2029 ? 1 : 0 }
     private var start: Int { (elementRange?.location as? Mark)?.at ?? 0 }
@@ -451,6 +454,10 @@ extension NSTextLayoutManagerDelegate {
     public init(textElement e: NSTextElement, range r: NSTextRange?) { (textElement, kept, rangeInElement) = (e, e, r ?? e.elementRange ?? NSTextRange(location: Mark(0))); super.init() }
     public required init?(coder: NSCoder) { unready("a text layout out of an archive") }
 
+    open nonisolated override var description: String {
+        nonisolated(unsafe) let own = self
+        return MainActor.assumeIsolated { "\(type(of: own)): \(whereabouts(own)) range=\(own.rangeInElement) layoutState=\(own.state == .none ? "None" : "LaidOut") frame=\(NSCoder.string(for: own.layoutFragmentFrame))" }
+    }
     private var units: NSRange { textLayoutManager?.units(rangeInElement) ?? NSRange(location: 0, length: 0) }
     private var rows: [NSLayoutManager.Row] { guard let m = textLayoutManager else { return [] }; _ = m.words; return m.inner.rows(units, extra: isLast) }
     open var state: State { textLayoutManager == nil ? .none : .layoutAvailable }
@@ -522,6 +529,10 @@ extension NSTextLayoutManagerDelegate {
         MainActor.assumeIsolated { c.encode(own.attributedString, forKey: "attributedString"); c.encode([own.characterRange.location, own.characterRange.length] as NSArray, forKey: "characterRange") }
     }
     public let attributedString: NSAttributedString, characterRange: NSRange, typographicBounds: CGRect, glyphOrigin: CGPoint
+    open nonisolated override var description: String {
+        nonisolated(unsafe) let own = self
+        return MainActor.assumeIsolated { "<\(type(of: own)): \(whereabouts(own)) \"\((own.attributedString.string as NSString).substring(with: own.characterRange))\">" }
+    }
     /// Who has the line, and where the fragment's text begins there.
     private let inner: NSLayoutManager, from: Int, row: NSLayoutManager.Row, own: (NSTextStorage, NSTextContainer)?, marks: Int
     init(_ s: NSAttributedString, _ r: NSLayoutManager.Row, from i: Int, mark: String? = nil, in m: NSLayoutManager, at b: CGRect, own o: (NSTextStorage, NSTextContainer)? = nil) {
@@ -634,6 +645,10 @@ open nonisolated class NSTextSelection: NSObject, NSSecureCoding {
     @_foreign public enum Affinity: Int, Sendable { case upstream, downstream }
     public let textRanges: [NSTextRange], granularity: Granularity, affinity: Affinity
     open internal(set) var isTransient = false
+    open override var description: String {
+        let by = switch granularity { case .character: "character"; case .word: "word"; case .paragraph: "paragraph"; case .line: "line"; default: "sentence" }
+        return "NSTextSelection:<\(whereabouts(self))> granularity=\(by), affinity=\(affinity == .upstream ? "upstream" : "downstream"), textRanges=\(textRanges as NSArray)"
+    }
     open var anchorPositionOffset: CGFloat = 0, isLogical = false, secondarySelectionLocation: (any NSTextLocation)?, typingAttributes: [NSAttributedString.Key: Any] = [:]
     public init(_ all: [NSTextRange], affinity a: Affinity, granularity g: Granularity) { (textRanges, affinity, granularity) = (all, a, g); super.init() }
     public convenience init(ranges: [NSTextRange], affinity: Affinity, granularity: Granularity) { self.init(ranges, affinity: affinity, granularity: granularity) }

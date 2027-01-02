@@ -887,7 +887,7 @@ public func _macro_imageLiteral(resourceName n: String) -> UIImage { guard let i
 
 /// Points, sizes and the like as texts, as an archive has them
 extension NSCoder {
-    private class func text(_ all: [CGFloat]) -> String { all.map { String(format: "%.17g", Double($0)) == String(format: "%.0f", Double($0)) ? String(format: "%.0f", Double($0)) : "\(Double($0))" }.joined(separator: ", ") }
+    private class func text(_ all: [CGFloat]) -> String { all.map { String(format: "%.17g", Double($0)) }.joined(separator: ", ") }
     public class func string(for p: CGPoint) -> String { "{\(text([p.x, p.y]))}" }
     public class func string(for s: CGSize) -> String { "{\(text([s.width, s.height]))}" }
     public class func string(for v: CGVector) -> String { "{\(text([v.dx, v.dy]))}" }

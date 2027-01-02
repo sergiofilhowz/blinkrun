@@ -71,10 +71,15 @@ extension CTFont {
     }
     /// Put for an accent that is in the letter before it.
     public static let taken: UInt16 = 0x34F
+    /// Put for a colon between digits, which stands as high as they do: no text has this one, and the painter knows it.
+    public static let raised: UInt16 = 0xFDD0
     /// Of the system's font only the letters are known, not its glyphs: a letter and its accent are the one letter for both there.
-    public func composed(_ units: [UInt16], _ range: Range<Int>) -> [UInt16] {
+    public func composed(_ given: [UInt16], _ range: Range<Int>) -> [UInt16] {
         func joins(_ c: UInt16) -> Bool { (0x300..<0x370).contains(c) }
-        guard file == nil, range.contains(where: { joins(units[$0]) }) else { return units }
+        guard file == nil else { return given }
+        var units = given
+        if let high = raised(given[range]) { units.replaceSubrange(range, with: high) }
+        guard range.contains(where: { joins(units[$0]) }) else { return units }
         var out = units
         for i in range.dropFirst() where joins(units[i]) && !joins(units[i - 1]) {
             var end = i + 1
@@ -84,7 +89,39 @@ extension CTFont {
         }
         return out
     }
+    /// A text with its colons raised where they have to be; nil if none has.
+    func raised(_ units: ArraySlice<UInt16>) -> ArraySlice<UInt16>? {
+        guard units.count > 2, file == nil, face == nil, system != .mono, units.contains(0x3A) else { return nil }
+        var out = units, some = false
+        func digit(_ c: UInt16) -> Bool { (0x30...0x39).contains(c) }
+        // Between capitals as well, but for those with serifs; and where the letters are round or lean, one of the two has to be a digit.
+        func high(_ c: UInt16) -> Bool { digit(c) || system != .serif && (c < 0x80 ? (0x41...0x5A).contains(c) : c < 0x530 && UnicodeScalar(c)?.properties.isUppercase == true) }
+        for i in units.indices.dropFirst().dropLast() where units[i] == 0x3A && high(units[i - 1]) && high(units[i + 1]) {
+            if system != .rounded && !leans || digit(units[i - 1]) || digit(units[i + 1]) { (out[i], some) = (Self.raised, true) }
+        }
+        return some ? out : nil
+    }
+    /// How much nearer than its width a digit and a raised colon are, in 2048ths: of small letters, of large ones, of both when they are bold, and of large ones when they are as
+    /// light as they get.
+    private static let beforeRaised: [[CGFloat]] = [[0, 0, 0, 0, 0, 0, 0, -20, 0, 0], [0, 0, 0, 0, 0, 0, 0, -30, 0, 0], [-15, 0, 0, 0, 0, 0, 0, -20, 0, -15], [0, 0, 0, 0, 0, 0, 0, -20, 0, 0], [0, -64.6, -37, 0, 0, -18.5, 0, -85.4, 0, 0]]
+    private static let afterRaised: [[CGFloat]] = [[0, 0, 10, -10, 0, 33, 0, -20, 0, 0], [0, 0, 0, 0, 0, 0, 0, -40, 0, 0], [-15, 0, 5, -5, 0, 16.5, -15, -10, 0, 0], [0, 0, 0, -5, 0, -10, 0, -35, 0, 0], [0, 0, 0, 0, 0, 0, 0, -77, 0, 0]]
+    func kernRaised(_ a: UInt32, _ b: UInt32) -> CGFloat {
+        let first = b == UInt32(Self.raised), d = first ? a : b
+        guard !hasEvenDigits, (0x30...0x39).contains(d) else { return 0 }
+        let p = place, bold = p.light == 1 ? p.between / 0.5 : 0, light = p.light == 0 ? 1 - p.between : 0, i = Int(d - 0x30)
+        if system == .serif { return first && i == 1 ? (-78.1 + 2.5 * p.large / 1.5172 + 5.8 * bold) * size / 2048 : 0 }
+        let l = system == .rounded ? 1 : max(0, min(1, p.large))
+        if slant != matrix.c { return (first ? i == 1 ? -27.9 * l * light : 0 : i == 7 ? -30 : 0) * size / 2048 }
+        let all = first ? Self.beforeRaised : Self.afterRaised, w = min(1, bold), small = all[0][i] * (1 - w) + all[2][i] * w, large = all[1][i] * (1 - w) + all[3][i] * w
+        return (small * (1 - l) + (large + (all[4][i] - large) * light) * l) * size / 2048
+    }
     private func shape(_ units: ArraySlice<UInt16>, _ from: Int, _ spaced: Bool) -> JoinedLetters {
+        if let loose {
+            var j = loose.shape(units, from, spaced)
+            for i in j.glyphs.indices { j.glyphs[i].x *= matrix.a; j.glyphs[i].y *= matrix.d }
+            j.advances = j.advances.map { $0 * matrix.a }
+            return j
+        }
         let text = String(decoding: units, as: UTF16.self), key = "\(listName) \(size) \(wishes) \(spaced)"
         func moved(_ j: JoinedLetters) -> JoinedLetters {
             var j = j

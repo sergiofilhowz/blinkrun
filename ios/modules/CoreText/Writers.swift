@@ -33,7 +33,7 @@ import Foundation
     static let pictures = ".AppleColorEmojiUI"
     /// The font's name without its weight: an empty one is the system's own, and nil goes with the letter before it. One that isn't known has the number of its block.
     public static func name(of c: UInt32) -> String? {
-        if c < 0x300 { return CTFont.isUnseen(c) ? nil : "" }
+        if c < 0x300 || c == UInt32(CTFont.raised) { return CTFont.isUnseen(c) ? nil : "" }
         if c < 0x370 || CTFont.isUnseen(c) || CTFont.isMark(c) || (0xFE00...0xFE0F).contains(c) { return nil }
         if c < 0x900 || (0xE00..<0xE80).contains(c) || (0x10D0..<0x1100).contains(c) || (0x2000..<0x3100).contains(c), case let i = told.partitioningIndex(where: { $0.from > c }), i > 0, told[i - 1].name > 0 { return names[told[i - 1].name - 1] }
         switch c {
