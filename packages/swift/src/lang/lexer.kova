@@ -735,6 +735,19 @@ pub fn (p: mut Parser)->next() {
             p.moves->add(u32(i))
             i = p.past_group(open)
             fresh = true
+        } else if b == '#' && p.says_something(i) {
+            let open: usize = p.past_to_group(i)
+            if p.byte(i + 1) == 'e' {
+                let text: Quote = p.quote_at(p.past_space(open + 1))
+                let said: String = p.src[text.from..<text.to].trim().clone()
+                if p.mends {
+                    p->mind(u32(i), said, false)
+                } else {
+                    p->fail_saying(u32(i), said)
+                }
+            }
+            i = p.past_group(open)
+            fresh = true
         } else {
             break
         }
@@ -776,6 +789,15 @@ fn (p: Parser).is_directive(i: usize) bool {
     }
     let word: String = p.src[(i + 1)..<p.word_end(i + 1)]
     return word == "if" || word == "else" || word == "elseif" || word == "endif"
+}
+
+// Whether `#warning("…")` or `#error("…")` is at `i`, which may stand wherever a declaration may.
+fn (p: Parser).says_something(i: usize) bool {
+    if p.byte(i + 1) != 'w' && p.byte(i + 1) != 'e' {
+        return false
+    }
+    let word: String = p.src[(i + 1)..<p.word_end(i + 1)]
+    return (word == "warning" || word == "error") && p.byte(p.past_to_group(i)) == '('
 }
 
 fn (p: mut Parser)->one(kind: Tk, i: usize) {

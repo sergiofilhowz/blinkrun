@@ -3,14 +3,14 @@
 public let NSURLSessionTransferSizeUnknown: Int64 = -1
 public let NSURLSessionDownloadTaskResumeData = "NSURLSessionDownloadTaskResumeData", NSURLSessionUploadTaskResumeData = "NSURLSessionUploadTaskResumeData"
 
-public enum tls_protocol_version_t: UInt16, Sendable { case TLSv10 = 0x0301, TLSv11, TLSv12, TLSv13 }
+public enum tls_protocol_version_t: UInt16, Sendable { case TLSv10 = 0x0301, TLSv11 = 0x0302, TLSv12 = 0x0303, TLSv13 = 0x0304, DTLSv10 = 0xFEFF, DTLSv12 = 0xFEFD }
 
 open class URLSessionConfiguration: NSObject, NSCopying, @unchecked Sendable {
     @_foreign("NSURLSessionMultipathServiceType") public enum MultipathServiceType: Int, Sendable { case none, handover, interactive, aggregate }
     /// What an app puts here is asked before what the system has.
     static let own: [AnyClass] = [HTTPProtocol.self, WebSocketProtocol.self, FileProtocol.self, DataURLProtocol.self, AboutProtocol.self, FTPProtocol.self]
     open class var `default`: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (.shared, .shared, .shared); return c }
-    open class var ephemeral: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (URLCache(memoryCapacity: 512_000, diskCapacity: 0), HTTPCookieStorage(), URLCredentialStorage()); return c }
+    open class var ephemeral: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (URLCache(memoryCapacity: 512_000, diskCapacity: 0), HTTPCookieStorage(), URLCredentialStorage(keeps: true)); return c }
     /// It goes on no longer than the app does, and is as any other for the rest.
     open class func background(withIdentifier s: String) -> URLSessionConfiguration { let c = `default`; (c.identifier, c.sessionSendsLaunchEvents, c.urlCache) = (s, true, nil); return c }
     public override init() {}
@@ -53,6 +53,7 @@ open class URLSession: NSObject, @unchecked Sendable {
     /// The queue that was made here, where there was none: who is called on it asks in vain which one it is, as on Apple's systems.
     private let calls: DispatchQueue?
     open var sessionDescription: String?
+    open override var description: String { "<__NSURLSessionLocal: \(Unmanaged.passUnretained(self).toOpaque())>" }
     private(set) var running: [URLSessionTask] = []
     private var last = 0, ending = false, ended = false
     /// Who has been let in, by the space that asked: for as long as the session lives
@@ -439,6 +440,35 @@ open class URLSessionTaskTransactionMetrics: NSObject, @unchecked Sendable {
     public internal(set) var localAddress: String?, localPort: Int?, remoteAddress: String?, remotePort: Int?, negotiatedTLSProtocolVersion: tls_protocol_version_t?, negotiatedTLSCipherSuite: tls_ciphersuite_t?
     public internal(set) var isCellular = false, isExpensive = false, isConstrained = false, isMultipath = false, domainResolutionProtocol = DomainResolutionProtocol.unknown
     init(_ r: URLRequest) { request = r; fetchStartDate = Date() }
+}
+/// How versions were counted before `tls_protocol_version_t`
+public enum SSLProtocol: Int32, Sendable {
+    case sslProtocolUnknown = 0, sslProtocol2 = 1, sslProtocol3 = 2, sslProtocol3Only = 3, tlsProtocol1 = 4, tlsProtocol1Only = 5, sslProtocolAll = 6, tlsProtocol11 = 7, tlsProtocol12 = 8, dtlsProtocol1 = 9, tlsProtocol13 = 10, dtlsProtocol12 = 11, tlsProtocolMaxSupported = 999
+    public var _version: tls_protocol_version_t {
+        switch self {
+        case .tlsProtocol1, .tlsProtocol1Only: .TLSv10
+        case .tlsProtocol11: .TLSv11
+        case .tlsProtocol12: .TLSv12
+        case .tlsProtocol13, .tlsProtocolMaxSupported: .TLSv13
+        case .dtlsProtocol1: .DTLSv10
+        case .dtlsProtocol12: .DTLSv12
+        default: unready("the version of TLS that \(self) is")
+        }
+    }
+    public init(_ v: tls_protocol_version_t) {
+        switch v {
+        case .TLSv10: self = .tlsProtocol1
+        case .TLSv11: self = .tlsProtocol11
+        case .TLSv12: self = .tlsProtocol12
+        case .TLSv13: self = .tlsProtocol13
+        case .DTLSv10: self = .dtlsProtocol1
+        case .DTLSv12: self = .dtlsProtocol12
+        }
+    }
+}
+extension URLSessionConfiguration {
+    public var tlsMinimumSupportedProtocol: SSLProtocol { get { SSLProtocol(tlsMinimumSupportedProtocolVersion) } set { tlsMinimumSupportedProtocolVersion = newValue._version } }
+    public var tlsMaximumSupportedProtocol: SSLProtocol { get { SSLProtocol(tlsMaximumSupportedProtocolVersion) } set { tlsMaximumSupportedProtocolVersion = newValue._version } }
 }
 public struct tls_ciphersuite_t: RawRepresentable, Hashable, Sendable {
     public let rawValue: UInt16

@@ -16,7 +16,8 @@ These modules are written from Apple's documentation. Nothing of them has been c
 | CoreNFC | messages and their bytes | no reading; the words of the error |
 | DeviceActivity, FamilyControls, ManagedSettings | settings are kept while the app runs | which error comes when somebody asks |
 | ExternalAccessory, NearbyInteraction, PushToTalk, ReplayKit, SharedWithYou | nothing is near, nothing is recorded | the errors |
-| FileProvider, NetworkExtension | | the errors without an entitlement |
+| FileProvider | | the errors without an entitlement |
+| NetworkExtension | what an app sets up is kept, told, copied, archived, and refused as without the entitlement | the names of algorithms and the order in descriptions of EAP and Passpoint; what saving a filter, a DNS proxy, a relay or push says; three names of notifications; providers' own calls say `unready` |
 | GLKit | all sums | `GLKView` says `unready`: there is no OpenGL |
 | GroupActivities, LiveCommunicationKit | no groups; calls are kept and their delegate hears of them | the system's page of a call isn't drawn |
 | HomeKit | asks, keeps houses, rooms and scenes while the app runs | there are no accessories; which scenes a new house has |

@@ -1,0 +1,59 @@
+none: POSIXErrorCode(rawValue: 22): Invalid argument
+one that is no group: POSIXErrorCode(rawValue: 22): Invalid argument
+a name: POSIXErrorCode(rawValue: 22): Invalid argument
+two ports: POSIXErrorCode(rawValue: 22): Invalid argument
+a service: POSIXErrorCode(rawValue: 22): Invalid argument
+[239.255.77.7:47171, 239.255.77.8:47171] 127.0.0.1:0 true
+setup true [239.255.77.7:47171]
+== to all
+b ready
+a ready
+early went well
+b got early 5 true at 239.255.77.7:47171 true
+a got early 5 true at 239.255.77.7:47171 true
+== to one group
+b got to one of two 13 true at 239.255.77.8:47171 true
+== after the end
+a cancelled
+late POSIXErrorCode(rawValue: 89): Operation canceled
+== the other's end
+b cancelled
+== too long
+c ready
+d ready
+c got 1234 4 true at 239.255.77.7:47171 true
+d got 12345 5 false at 239.255.77.7:47171 true
+d got 1234 4 true at 239.255.77.7:47171 true
+== their end
+c cancelled
+d cancelled
+== begun
+e ready
+answer
+== from outside
+e got hello from somebody
+again true
+alone preparing
+alone ready
+== to the one
+alone got only you
+and you
+true false
+answer
+== back in the group
+e got all from somebody
+== its end
+e cancelled
+== no datagrams
+t failed(POSIXErrorCode(rawValue: 22): Invalid argument)
+== let go
+gone ready
+== nobody
+
+2002:c000:204:: true false false
+::1.2.3.4 false true false
+:: false false false
+::1 false false false
+::ffff:1.2.3.4 false false true
+fe80::1 false false false
+exit 0

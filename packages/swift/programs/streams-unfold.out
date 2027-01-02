@@ -1,0 +1,29 @@
+onCancel
+plain 0 called 0
+throwing 0 called 0
+broken called 0
+ended finished
+built 3
+ended finished(nil)
+built, throwing 3
+ended cancelled
+not finished 3
+onCancel
+woken true
+has 7
+onCancel
+plain 7
+throwing threw CancellationError()
+has 7
+quiet 7
+cancelled at 3
+onCancel
+plain 3
+throwing 3
+[Optional(1), nil, nil, nil, nil] called 2
+Optional(1)
+threw Broken()
+Optional(3)
+Optional(4)
+called 4
+exit 0

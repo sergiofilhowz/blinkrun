@@ -183,3 +183,9 @@ CoreImage CIContext.clearCaches(): it gives memory back
 CoreImage CIContext.reclaimResources(): it gives memory back
 CoreImage CIImage.insertingIntermediate(): where a step is kept for the next time
 ImageIO CGImageSource.CGImageSourceRemoveCacheAtIndex(): it gives memory back
+# For who reads it again, and guesses for a scheduler in the background: measured (ios-net-quiet), no description, error, progress or piece of data is another with them.
+Foundation URLSession.sessionDescription: a word of the app's for itself
+Foundation URLSessionTask.taskDescription: a word of the app's for itself
+Foundation URLSessionTask.countOfBytesClientExpectsToSend: a guess for when to begin in the background; its progress doesn't take it
+Foundation URLSessionTask.countOfBytesClientExpectsToReceive: a guess for when to begin in the background; its progress doesn't take it
+Foundation URLSessionTask.prefersIncrementalDelivery: a server's pieces come as they do without it

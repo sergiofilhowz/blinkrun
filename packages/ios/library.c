@@ -669,6 +669,9 @@ IN_A_ROW modules_Testing_Attachments_swift[] = {
 IN_A_ROW modules_SystemConfiguration_Reachability_swift[] = {
 #embed "../../ios/modules/SystemConfiguration/Reachability.swift" suffix(,)
 10};
+IN_A_ROW modules_SystemConfiguration_CaptiveNetwork_swift[] = {
+#embed "../../ios/modules/SystemConfiguration/CaptiveNetwork.swift" suffix(,)
+10};
 IN_A_ROW modules_Symbols_Effects_swift[] = {
 #embed "../../ios/modules/Symbols/Effects.swift" suffix(,)
 10};
@@ -1182,8 +1185,26 @@ IN_A_ROW modules_PDFKit_Annotation_swift[] = {
 IN_A_ROW modules_NotificationCenter_NotificationCenter_swift[] = {
 #embed "../../ios/modules/NotificationCenter/NotificationCenter.swift" suffix(,)
 10};
-IN_A_ROW modules_NetworkExtension_NetworkExtension_swift[] = {
-#embed "../../ios/modules/NetworkExtension/NetworkExtension.swift" suffix(,)
+IN_A_ROW modules_NetworkExtension_VPN_swift[] = {
+#embed "../../ios/modules/NetworkExtension/VPN.swift" suffix(,)
+10};
+IN_A_ROW modules_NetworkExtension_Tunnels_swift[] = {
+#embed "../../ios/modules/NetworkExtension/Tunnels.swift" suffix(,)
+10};
+IN_A_ROW modules_NetworkExtension_Providers_swift[] = {
+#embed "../../ios/modules/NetworkExtension/Providers.swift" suffix(,)
+10};
+IN_A_ROW modules_NetworkExtension_Parts_swift[] = {
+#embed "../../ios/modules/NetworkExtension/Parts.swift" suffix(,)
+10};
+IN_A_ROW modules_NetworkExtension_Managers_swift[] = {
+#embed "../../ios/modules/NetworkExtension/Managers.swift" suffix(,)
+10};
+IN_A_ROW modules_NetworkExtension_Hotspot_swift[] = {
+#embed "../../ios/modules/NetworkExtension/Hotspot.swift" suffix(,)
+10};
+IN_A_ROW modules_NetworkExtension_Filters_swift[] = {
+#embed "../../ios/modules/NetworkExtension/Filters.swift" suffix(,)
 10};
 IN_A_ROW modules_Network_WebSocket_swift[] = {
 #embed "../../ios/modules/Network/WebSocket.swift" suffix(,)
@@ -1205,6 +1226,9 @@ IN_A_ROW modules_Network_Proxies_swift[] = {
 10};
 IN_A_ROW modules_Network_Network_swift[] = {
 #embed "../../ios/modules/Network/Network.swift" suffix(,)
+10};
+IN_A_ROW modules_Network_Group_swift[] = {
+#embed "../../ios/modules/Network/Group.swift" suffix(,)
 10};
 IN_A_ROW modules_Network_Framer_swift[] = {
 #embed "../../ios/modules/Network/Framer.swift" suffix(,)
@@ -2105,6 +2129,9 @@ IN_A_ROW lib_ObjectiveC_ObjectiveC_swift[] = {
 10};
 IN_A_ROW lib_OSLog_OSLog_swift[] = {
 #embed "../../ios/lib/OSLog/OSLog.swift" suffix(,)
+10};
+IN_A_ROW lib_Native_Watching_swift[] = {
+#embed "../../ios/lib/Native/Watching.swift" suffix(,)
 10};
 IN_A_ROW lib_Native_Waiting_swift[] = {
 #embed "../../ios/lib/Native/Waiting.swift" suffix(,)
@@ -3856,6 +3883,7 @@ static const struct {
     {"lib/Native/Unpacker.swift", lib_Native_Unpacker_swift, sizeof lib_Native_Unpacker_swift - 1},
     {"lib/Native/Unready.swift", lib_Native_Unready_swift, sizeof lib_Native_Unready_swift - 1},
     {"lib/Native/Waiting.swift", lib_Native_Waiting_swift, sizeof lib_Native_Waiting_swift - 1},
+    {"lib/Native/Watching.swift", lib_Native_Watching_swift, sizeof lib_Native_Watching_swift - 1},
     {"lib/OSLog/OSLog.swift", lib_OSLog_OSLog_swift, sizeof lib_OSLog_OSLog_swift - 1},
     {"lib/ObjectiveC/ObjectiveC.swift", lib_ObjectiveC_ObjectiveC_swift, sizeof lib_ObjectiveC_ObjectiveC_swift - 1},
     {"lib/Observation/Observation.swift", lib_Observation_Observation_swift, sizeof lib_Observation_Observation_swift - 1},
@@ -4156,6 +4184,7 @@ static const struct {
     {"modules/Network/Channel.swift", modules_Network_Channel_swift, sizeof modules_Network_Channel_swift - 1},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift - 1},
     {"modules/Network/Framer.swift", modules_Network_Framer_swift, sizeof modules_Network_Framer_swift - 1},
+    {"modules/Network/Group.swift", modules_Network_Group_swift, sizeof modules_Network_Group_swift - 1},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift - 1},
     {"modules/Network/Proxies.swift", modules_Network_Proxies_swift, sizeof modules_Network_Proxies_swift - 1},
     {"modules/Network/Reports.swift", modules_Network_Reports_swift, sizeof modules_Network_Reports_swift - 1},
@@ -4163,7 +4192,13 @@ static const struct {
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift - 1},
     {"modules/Network/TXTRecordDecoder.swift", modules_Network_TXTRecordDecoder_swift, sizeof modules_Network_TXTRecordDecoder_swift - 1},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift - 1},
-    {"modules/NetworkExtension/NetworkExtension.swift", modules_NetworkExtension_NetworkExtension_swift, sizeof modules_NetworkExtension_NetworkExtension_swift - 1},
+    {"modules/NetworkExtension/Filters.swift", modules_NetworkExtension_Filters_swift, sizeof modules_NetworkExtension_Filters_swift - 1},
+    {"modules/NetworkExtension/Hotspot.swift", modules_NetworkExtension_Hotspot_swift, sizeof modules_NetworkExtension_Hotspot_swift - 1},
+    {"modules/NetworkExtension/Managers.swift", modules_NetworkExtension_Managers_swift, sizeof modules_NetworkExtension_Managers_swift - 1},
+    {"modules/NetworkExtension/Parts.swift", modules_NetworkExtension_Parts_swift, sizeof modules_NetworkExtension_Parts_swift - 1},
+    {"modules/NetworkExtension/Providers.swift", modules_NetworkExtension_Providers_swift, sizeof modules_NetworkExtension_Providers_swift - 1},
+    {"modules/NetworkExtension/Tunnels.swift", modules_NetworkExtension_Tunnels_swift, sizeof modules_NetworkExtension_Tunnels_swift - 1},
+    {"modules/NetworkExtension/VPN.swift", modules_NetworkExtension_VPN_swift, sizeof modules_NetworkExtension_VPN_swift - 1},
     {"modules/NotificationCenter/NotificationCenter.swift", modules_NotificationCenter_NotificationCenter_swift, sizeof modules_NotificationCenter_NotificationCenter_swift - 1},
     {"modules/PDFKit/Annotation.swift", modules_PDFKit_Annotation_swift, sizeof modules_PDFKit_Annotation_swift - 1},
     {"modules/PDFKit/Document.swift", modules_PDFKit_Document_swift, sizeof modules_PDFKit_Document_swift - 1},
@@ -4335,6 +4370,7 @@ static const struct {
     {"modules/SwiftUI/Worth.swift", modules_SwiftUI_Worth_swift, sizeof modules_SwiftUI_Worth_swift - 1},
     {"modules/SwiftUI/Zooming.swift", modules_SwiftUI_Zooming_swift, sizeof modules_SwiftUI_Zooming_swift - 1},
     {"modules/Symbols/Effects.swift", modules_Symbols_Effects_swift, sizeof modules_Symbols_Effects_swift - 1},
+    {"modules/SystemConfiguration/CaptiveNetwork.swift", modules_SystemConfiguration_CaptiveNetwork_swift, sizeof modules_SystemConfiguration_CaptiveNetwork_swift - 1},
     {"modules/SystemConfiguration/Reachability.swift", modules_SystemConfiguration_Reachability_swift, sizeof modules_SystemConfiguration_Reachability_swift - 1},
     {"modules/Testing/Attachments.swift", modules_Testing_Attachments_swift, sizeof modules_Testing_Attachments_swift - 1},
     {"modules/Testing/Exits.swift", modules_Testing_Exits_swift, sizeof modules_Testing_Exits_swift - 1},
