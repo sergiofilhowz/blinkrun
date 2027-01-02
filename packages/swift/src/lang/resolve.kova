@@ -1836,11 +1836,16 @@ fn (w: mut Program)->promised(opaque: u32) u32 {
     let whose: u32 = w.types.at(opaque).a
     let node: u32 = w.types.part(opaque, 0)
     let d: Decl = w.decl(whose)
-    return w->read_any(
+    let all: u32 = w->read_any(
         w.node(node).a,
         false,
         Where{ ctx: w.scope_of(whose), file: d.file, some: Some.No, whose: 0 },
     )
+    // `some UIView`: a class alone is that class and no `any` type, but who asks wants one.
+    if w.types.kind(all) == Kd.Nominal {
+        return w.types->make(Kd.Any, all, [])
+    }
+    return all
 }
 
 // The declaration whose names a type written at `decl` sees: a function sees its own parameters, a

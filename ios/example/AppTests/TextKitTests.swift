@@ -652,6 +652,38 @@ import XCTest
         XCTAssertEqual(ink(0.5), [true, true, true, true, false, false])
         XCTAssertEqual(ink(1), [true, true, true, true, true, true])
     }
+    /// What an app puts into a text is made whole: a paragraph has one style, and only a picture's own letter a picture.
+    func testAttributesAreFixed() {
+        func style(_ h: CGFloat) -> NSParagraphStyle { let p = NSMutableParagraphStyle(); p.headIndent = h; return p }
+        func heads(_ t: NSAttributedString) -> [CGFloat] { (0..<t.length).map { (t.attribute(.paragraphStyle, at: $0, effectiveRange: nil) as? NSParagraphStyle)?.headIndent ?? 0 } }
+        let t = NSMutableAttributedString(string: "ab\ncd\u{FFFC}\nef")
+        t.addAttribute(.paragraphStyle, value: style(5), range: NSRange(location: 0, length: 1))
+        t.addAttribute(.paragraphStyle, value: style(7), range: NSRange(location: 4, length: 4))
+        t.addAttribute(.attachment, value: NSTextAttachment(), range: NSRange(location: 4, length: 3))
+        XCTAssertFalse(t.containsAttachments(in: NSRange(location: 0, length: 5)))
+        XCTAssertTrue(t.containsAttachments(in: NSRange(location: 4, length: 2)))
+        t.fixAttributes(in: NSRange(location: 0, length: t.length))
+        XCTAssertEqual(heads(t), [5, 5, 5, 0, 0, 0, 0, 7, 7])
+        XCTAssertEqual((0..<t.length).filter { t.attribute(.attachment, at: $0, effectiveRange: nil) != nil }, [5])
+    }
+    /// A text with looks of its own gives the view those of its first letter, and what is chosen is written on in as it looks by now.
+    func testAViewTakesTheLooksOfItsText() {
+        let v = UITextView(), red = NSMutableAttributedString(string: "red", attributes: [.foregroundColor: UIColor.red, .font: font])
+        red.append(NSAttributedString(string: " blue", attributes: [.foregroundColor: UIColor.blue]))
+        v.attributedText = red
+        XCTAssertEqual(v.textColor, .red)
+        XCTAssertEqual(v.font, font)
+        v.selectedRange = NSRange(location: 1, length: 2)
+        v.textStorage.addAttribute(.foregroundColor, value: UIColor.green, range: v.selectedRange)
+        XCTAssertEqual(v.typingAttributes[.foregroundColor] as? UIColor, .green)
+        v.attributedText = NSAttributedString(string: "bare")
+        XCTAssertNil(v.textColor)
+    }
+    func testAColourOfSwiftUIIsTheSameOneEachTime() {
+        XCTAssertEqual(UIColor(Color.yellow), UIColor(Color.yellow))
+        XCTAssertEqual(UIColor(Color.primary), UIColor(Color.primary))
+        XCTAssertNotEqual(UIColor(Color.yellow), UIColor(Color.red))
+    }
 }
 private struct Coming: TextAttribute {}
 private struct Comes: TextRenderer, Animatable {

@@ -300,6 +300,39 @@ extension NSAttributedString {
     }
 }
 
+nonisolated extension NSAttributedString {
+    /// Whether there is a picture in a part of it.
+    public func containsAttachments(in r: NSRange) -> Bool {
+        var has = false
+        enumerateAttribute(.attachment, in: r) { a, one, stop in
+            guard a != nil else { return }
+            has = has || (string as NSString).range(of: "\u{FFFC}", range: one).length > 0
+            stop.pointee = ObjCBool(has)
+        }
+        return has
+    }
+}
+nonisolated extension NSMutableAttributedString {
+    /// A paragraph has the style that it begins with all along, and only its own letter a picture. Words that their font lacks keep it all the same: another one writes them.
+    public func fixAttributes(in r: NSRange) {
+        guard r.length > 0 else { return }
+        let all = string as NSString, whole = all.paragraphRange(for: r)
+        beginEditing()
+        var at = whole.location
+        while at < NSMaxRange(whole) {
+            let one = all.paragraphRange(for: NSRange(location: at, length: 0)), first = attribute(.paragraphStyle, at: at, effectiveRange: nil), same = NSRange(location: at, length: one.length)
+            var has = NSRange()
+            _ = attribute(.paragraphStyle, at: at, longestEffectiveRange: &has, in: same)
+            if has.length < same.length { if let first { addAttribute(.paragraphStyle, value: first, range: same) } else { removeAttribute(.paragraphStyle, range: same) } }
+            at = NSMaxRange(one)
+        }
+        var bare: [NSRange] = []
+        enumerateAttribute(.attachment, in: r) { a, one, _ in if a != nil { for i in one.location..<NSMaxRange(one) where all.character(at: i) != 0xFFFC { bare.append(NSRange(location: i, length: 1)) } } }
+        for one in bare { removeAttribute(.attachment, range: one) }
+        endEditing()
+    }
+}
+
 // MARK: The storage
 
 @_foreign public nonisolated struct NSTextStorageEditActions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let editedAttributes = Self(rawValue: 1), editedCharacters = Self(rawValue: 2) }

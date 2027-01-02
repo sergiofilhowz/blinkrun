@@ -389,6 +389,8 @@ extension UITextViewDelegate {
             guard let self else { return }
             // Only the older layout knows tables.
             if laying.startsParagraphsApart, textStorage.editedRange.location != NSNotFound, textStorage.hasTable(in: textStorage.editedRange) { _ = layoutManager }
+            // Who gives what is chosen another look writes on in it.
+            if picked.length > 0, textStorage.editedMask == .editedAttributes, NSIntersectionRange(textStorage.editedRange, picked).length > 0 { learn() }
             setNeedsLayout()
             setNeedsDisplay()
             // One that doesn't scroll is as high as its words, if nothing else says how high it is.
@@ -463,14 +465,20 @@ extension UITextViewDelegate {
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); (marked, beneath) = (nil, nil); changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn() }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); (marked, beneath) = (nil, nil); changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn()
+            // From then on the view's own looks are those of the first letter.
+            if textStorage.length > 0 { let a = textStorage.attributes(at: 0, effectiveRange: nil); usual = (a[.font] as? UIFont, a[.foregroundColor] as? UIColor, (a[.paragraphStyle] as? NSParagraphStyle)?.alignment ?? .natural) }
+        }
     }
     private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
-    open var font: UIFont? { didSet { relook(.font, font) } }
-    open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
-    open var textAlignment = NSTextAlignment.natural {
-        didSet {
+    private var usual: (font: UIFont?, colour: UIColor?, side: NSTextAlignment) = (nil, .label, .natural)
+    open var font: UIFont? { get { usual.font } set { usual.font = newValue; relook(.font, newValue) } }
+    open var textColor: UIColor? { get { usual.colour } set { usual.colour = newValue; relook(.foregroundColor, newValue) } }
+    open var textAlignment: NSTextAlignment {
+        get { usual.side }
+        set {
+            usual.side = newValue
             func turned(_ p: Any?) -> NSParagraphStyle { let p = (p as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle(); p.alignment = textAlignment; return p }
             var all: [(NSRange, NSParagraphStyle)] = []
             textStorage.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: textStorage.length)) { p, r, _ in all.append((r, turned(p))) }
