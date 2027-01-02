@@ -285,6 +285,33 @@ import XCTest
         }
         w.isHidden = true
     }
+    func testAPageCurls() {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), v = UIView(frame: CGRect(x: 65, y: 40, width: 170, height: 220))
+        w.backgroundColor = .white
+        w.addSubview(v)
+        w.isHidden = false
+        /// What is seen at a place on the page: the red one, the blue one, the back of a page, or the ground.
+        func at(_ t: Double, _ places: [(CGFloat, CGFloat)]) -> String {
+            Frame.stands = 1000 + t
+            let p = seen(w)
+            return places.map { x, y in let c = p.at(65 + x, 40 + y).map(Int.init); return c[0] > 2 * max(c[2], 20) ? "r" : c[2] > 2 * max(c[0], 20) ? "b" : min(c[0], c[1], c[2]) > 240 ? "-" : "p" }.joined()
+        }
+        func goes(_ o: UIView.AnimationOptions) { Frame.stands = 1000; UIView.transition(with: v, duration: 1, options: [o, .curveLinear]) { v.backgroundColor = UIColor(red: 0, green: 0, blue: 1, alpha: 1) } }
+        // The places are those of pictures of a phone: the lower left corner leaves the page, and at the end its back is seen.
+        v.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        goes(.transitionCurlUp)
+        XCTAssertEqual(at(0.4, [(20, 205), (-1, 208), (150, 183), (150, 200), (85, 100)]), "rrrbr")
+        XCTAssertEqual(at(0.6, [(-8, 167), (20, 155), (20, 185), (140, 118), (140, 140), (168, 40)]), "rrbrbb")
+        XCTAssertEqual(at(0.85, [(10, 10), (60, 22), (100, 5), (150, 0), (85, 60), (85, 200)]), "rpprbb")
+        XCTAssertEqual(at(1.01, [(10, 10), (160, 210), (-5, 100)]), "bb-")
+        // And the way back with the new one
+        v.layer.removeAllAnimations()
+        v.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        goes(.transitionCurlDown)
+        XCTAssertEqual(at(0.15, [(10, 10), (60, 22), (100, 5), (150, 0), (85, 60), (85, 200)]), "bppbrr")
+        XCTAssertEqual(at(0.6, [(20, 205), (-1, 208), (150, 183), (150, 200), (85, 100)]), "bbbrb")
+        w.isHidden = true
+    }
     func testAScreenComesByTurningOver() {
         let w = UIWindow(frame: UIScreen.main.bounds), a = UIViewController(), b = UIViewController()
         (a.view.backgroundColor, b.view.backgroundColor) = (UIColor(red: 1, green: 0, blue: 0, alpha: 1), UIColor(red: 0, green: 0, blue: 1, alpha: 1))

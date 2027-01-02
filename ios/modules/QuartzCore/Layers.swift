@@ -376,7 +376,7 @@ extension CALayerDelegate {
         if own.beginTime == 0 { own.beginTime = clock(now); if clock(now + 1) != own.beginTime { Frame.fresh.append((self, own)) } }
         var key = key
         if let t = own as? CATransition {
-            if ![.fade, .push, .moveIn, .reveal, .flip].contains(t.type) { unready("a CATransition of the type \(t.type.rawValue)") as Void }
+            if ![.fade, .push, .moveIn, .reveal, .flip, .curl, .uncurl].contains(t.type) { unready("a CATransition of the type \(t.type.rawValue)") as Void }
             key = kCATransition
             if t.before == nil { t.keeps(self) }
         }

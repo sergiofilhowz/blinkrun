@@ -90,13 +90,13 @@ extension CALayer {
             guard let a = a as? CATransition, let before = a.before, let now = a.moment(clock(Frame.time)) else { continue }
             let p = CGFloat(a.startProgress) + CGFloat(a.timingFunction.map { $0.value(at: now.part) } ?? now.part) * CGFloat(a.endProgress - a.startProgress)
             if clock(Frame.time + 1) != clock(Frame.time) { Frame.moves = true }
-            pass(a, before, p, into: list) { show(into: list, scale: scale, under: under) }
+            pass(a, before, p, into: list, scale) { show(into: $0, scale: scale, under: under) }
             return
         }
         show(into: list, scale: scale, under: under)
     }
     /// What was there and what is, as a transition has both of them at this part of its way.
-    private func pass(_ t: CATransition, _ before: DisplayList, _ p: CGFloat, into list: DisplayList, now: () -> Void) {
+    private func pass(_ t: CATransition, _ before: DisplayList, _ p: CGFloat, into list: DisplayList, _ scale: CGFloat, now: (DisplayList) -> Void) {
         let place = toSuper, w = bounds.width, h = bounds.height
         // The way that the new one goes, in the space of the layer above.
         let way: CGVector = switch t.subtype { case .fromRight?: CGVector(dx: -w, dy: 0); case .fromTop?: CGVector(dx: 0, dy: -h); case .fromBottom?: CGVector(dx: 0, dy: h); default: CGVector(dx: w, dy: 0) }
@@ -112,8 +112,13 @@ extension CALayer {
         switch t.type {
         // The one that comes is all there half of the way on, and from there the other one goes.
         case .push, .moveIn, .reveal:
-            let old = { lay(t.type == .moveIn ? 0 : p, opacity: min(1, 2 - 2 * p)) { list.append(before) } }, new = { lay(t.type == .reveal ? 0 : p - 1, opacity: min(1, 2 * p), now) }
+            let old = { lay(t.type == .moveIn ? 0 : p, opacity: min(1, 2 - 2 * p)) { list.append(before) } }, new = { lay(t.type == .reveal ? 0 : p - 1, opacity: min(1, 2 * p)) { now(list) } }
             if t.type == .reveal { new(); old() } else { old(); new() }
+        case .curl: PageCurl(bounds.applying(place), p).write(before, over: { now(list) }, into: list, scale: scale)
+        case .uncurl:
+            let new = DisplayList()
+            now(new)
+            PageCurl(bounds.applying(place), 1 - p).write(new, over: { list.append(before) }, into: list, scale: scale)
         case .flip:
             // One plate with two sides turns around its middle, as far back as its near edge needs to stay as high as it was. It is seen from
             // one and a half times as far as it is wide and high together, and gets darker the less of it is seen.
@@ -124,7 +129,7 @@ extension CALayer {
             let back = CATransform3DMakeTranslation(0, 0, -(side ? w : h) / 2 * abs(sin(angle)))
             list.turned(all, CATransform3DMakeTranslation(-m.x, -m.y, 0).then(CATransform3DMakeRotation(angle, side ? 0 : -1, side ? 1 : 0, 0)).then(back).then(deep).then(CATransform3DMakeTranslation(m.x, m.y, 0)).onPlane)
             list.layer(filters: [.colors([dim, 0, 0, 0, 0, 0, dim, 0, 0, 0, 0, 0, dim, 0, 0, 0, 0, 0, 1, 0])])
-            if p < 0.5 { list.append(before) } else { now() }
+            if p < 0.5 { list.append(before) } else { now(list) }
             list.restore()
             list.restore()
         default:
@@ -134,7 +139,7 @@ extension CALayer {
             list.append(before)
             list.restore()
             list.layer(opacity: p, blend: .plusLighter)
-            now()
+            now(list)
             list.restore()
             list.restore()
         }

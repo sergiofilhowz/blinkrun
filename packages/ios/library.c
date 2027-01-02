@@ -945,6 +945,9 @@ IN_A_ROW modules_QuartzCore_Emitters_swift[] = {
 IN_A_ROW modules_QuartzCore_Drawing_swift[] = {
 #embed "../../ios/modules/QuartzCore/Drawing.swift" suffix(,)
 10};
+IN_A_ROW modules_QuartzCore_Curl_swift[] = {
+#embed "../../ios/modules/QuartzCore/Curl.swift" suffix(,)
+10};
 IN_A_ROW modules_QuartzCore_Animations_swift[] = {
 #embed "../../ios/modules/QuartzCore/Animations.swift" suffix(,)
 10};
@@ -3703,6 +3706,7 @@ static const struct {
     {"modules/PhotosUI/PhotosUI.swift", modules_PhotosUI_PhotosUI_swift, sizeof modules_PhotosUI_PhotosUI_swift - 1},
     {"modules/PushKit/PushKit.swift", modules_PushKit_PushKit_swift, sizeof modules_PushKit_PushKit_swift - 1},
     {"modules/QuartzCore/Animations.swift", modules_QuartzCore_Animations_swift, sizeof modules_QuartzCore_Animations_swift - 1},
+    {"modules/QuartzCore/Curl.swift", modules_QuartzCore_Curl_swift, sizeof modules_QuartzCore_Curl_swift - 1},
     {"modules/QuartzCore/Drawing.swift", modules_QuartzCore_Drawing_swift, sizeof modules_QuartzCore_Drawing_swift - 1},
     {"modules/QuartzCore/Emitters.swift", modules_QuartzCore_Emitters_swift, sizeof modules_QuartzCore_Emitters_swift - 1},
     {"modules/QuartzCore/Kinds.swift", modules_QuartzCore_Kinds_swift, sizeof modules_QuartzCore_Kinds_swift - 1},
