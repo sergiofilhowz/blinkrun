@@ -2,7 +2,7 @@
 
 import CoreData
 import SwiftData
-import SwiftUI
+@_spi(Modules) import SwiftUI
 
 private final class NoContext: @unchecked Sendable { @MainActor static let one = try! ModelContainer(for: Schema([]), configurations: ModelConfiguration(isStoredInMemoryOnly: true)) }
 private struct ContextKey: EnvironmentKey { static var defaultValue: ModelContext? { nil } }
@@ -99,4 +99,11 @@ extension Query where Result == SectionedResults<Element, String> {
     public init(filter: Predicate<Element>? = nil, sort: [SortDescriptor<Element>] = [], transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: sort), transaction, _Sectioning(k)) }
     public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value>, order: SortOrder = .forward, transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), transaction, _Sectioning(k)) }
     public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value?>, order: SortOrder = .forward, transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), transaction, _Sectioning(k)) }
+}
+
+/// Which model it was, for the next launch: as the JSON that an identifier is written as
+extension AppStorage {
+    private static func kept(_ key: String, _ u: UserDefaults) -> PersistentIdentifier? { u.data(forKey: key).flatMap { try? JSONDecoder().decode(PersistentIdentifier.self, from: $0) } }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == PersistentIdentifier { self.init(store, { Self.kept(key, $0) ?? wrappedValue }, { $0.set(try? JSONEncoder().encode($1), forKey: key) }) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == PersistentIdentifier? { self.init(store, { Self.kept(key, $0) }, { u, i in u.set(i.flatMap { try? JSONEncoder().encode($0) }, forKey: key) }) }
 }

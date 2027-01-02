@@ -42,9 +42,8 @@ extension EnvironmentValues {
 /// The picture of a good comes from the App Store, and no `.storekit` file has one.
 public enum ProductIconPhase { case loading, success(Image), unavailable, failure(any Error); public var promotionalIcon: Image? { if case .success(let i) = self { i } else { nil } }; public var error: (any Error)? { if case .failure(let e) = self { e } else { nil } } }
 public struct ProductViewStyleConfiguration {
-    public enum State { case loading, unavailable, success(Product), failure(any Error) }
     public struct Icon: View { let own: AnyView; public var body: some View { own } }
-    public let state: State, icon: Icon, hasCurrentEntitlement: Bool, descriptionVisibility: Visibility
+    public let state: Product.TaskState, icon: Icon, hasCurrentEntitlement: Bool, descriptionVisibility: Visibility
     let act: @MainActor () -> Void
     public var product: Product? { if case .success(let p) = state { p } else { nil } }
     @MainActor public func purchase() { act() }
@@ -86,7 +85,7 @@ public struct ProductView<Icon: View, PlaceholderIcon: View>: View {
     @Environment(\.hears) private var hears
     @Environment(\.dress) private var dress
     fileprivate init(_ id: String, _ p: Product?, _ i: @escaping (ProductIconPhase) -> Icon, _ w: PlaceholderIcon) { (self.id, given, icon, waiting) = (id, p, i, w) }
-    private var state: ProductViewStyleConfiguration.State { if let p = given ?? found { .success(p) } else { looked ? .unavailable : .loading } }
+    private var state: Product.TaskState { if let p = given ?? found { .success(p) } else { looked ? .unavailable : .loading } }
     public var body: some View {
         AnyView(look.makeBody(configuration: ProductViewStyleConfiguration(state: state, icon: .init(own: given ?? found == nil ? AnyView(waiting) : AnyView(icon(.unavailable))), hasCurrentEntitlement: has, descriptionVisibility: dress.describes, act: { if let p = given ?? found { Task { await buy(p, hears, dress, dress.offer(for: p)); await reads() } } })))
             .task(id: id) { if given == nil { found = try? await Product.products(for: [id]).first }; looked = true; await reads() }
@@ -124,7 +123,9 @@ public struct StoreView<Icon: View, PlaceholderIcon: View>: View {
 // MARK: What a view says of a shop in it
 
 public enum EntitlementTaskState<Value> { case loading, failure(any Error), success(Value); public var value: Value? { if case .success(let v) = self { v } else { nil } }; 
+    public func map<T>(_ f: (Value) throws -> T) rethrows -> EntitlementTaskState<T> { switch self { case .loading: .loading; case .failure(let e): .failure(e); case .success(let v): .success(try f(v)) } }
     public func map<T>(_ f: (Value) async throws -> T) async rethrows -> EntitlementTaskState<T> { switch self { case .loading: .loading; case .failure(let e): .failure(e); case .success(let v): .success(try await f(v)) } }
+    public func flatMap<T>(_ f: (Value) throws -> EntitlementTaskState<T>) rethrows -> EntitlementTaskState<T> { switch self { case .loading: .loading; case .failure(let e): .failure(e); case .success(let v): try f(v) } }
     public func flatMap<T>(_ f: (Value) async throws -> EntitlementTaskState<T>) async rethrows -> EntitlementTaskState<T> { switch self { case .loading: .loading; case .failure(let e): .failure(e); case .success(let v): try await f(v) } }
 }
 extension EntitlementTaskState: Sendable where Value: Sendable {}

@@ -32,12 +32,13 @@ extension FetchDescriptor: Equatable {
 }
 
 /// What a fetch in batches gives: models come when they are asked for.
-public struct FetchResultsCollection<Element: PersistentModel>: RandomAccessCollection {
-    let all: [NSManagedObject]
+public struct FetchResultsCollection<Element>: RandomAccessCollection {
+    private let all: [Any], one: (Any) -> Element
     public var startIndex: Int { 0 }
     public var endIndex: Int { all.count }
-    public subscript(i: Int) -> Element { (all[i] as! _Object).of(Element.self) }
+    public subscript(i: Int) -> Element { one(all[i]) }
 }
+extension FetchResultsCollection where Element: PersistentModel { init(all: [NSManagedObject]) { self.init(all: all) { ($0 as! _Object).of(Element.self) } } }
 
 /// Where an app works with its models. Nothing that is done here is seen elsewhere until it is saved.
 public class ModelContext: Equatable, CustomDebugStringConvertible {
@@ -177,9 +178,9 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         r.resultType = .managedObjectIDResultType
         return try asked { try core.fetch(r).map { PersistentIdentifier($0) } }
     }
-    public func fetchIdentifiers<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int) throws -> [PersistentIdentifier] {
+    public func fetchIdentifiers<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int) throws -> FetchResultsCollection<PersistentIdentifier> {
         if d.includePendingChanges { throw SwiftDataError.includePendingChangesWithBatchSize }
-        return try fetchIdentifiers(d)
+        return FetchResultsCollection(all: try fetchIdentifiers(d)) { $0 as! PersistentIdentifier }
     }
     /// Goes over what was saved.
     public func enumerate<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int = 5000, allowEscapingMutations: Bool = false, block: (T) throws -> Void) throws {

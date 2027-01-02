@@ -45,7 +45,7 @@ extension Optional: RelationshipCollection where Wrapped: RelationshipCollection
 public protocol BackingData<Model> {
     associatedtype Model: PersistentModel
     init(for: Model.Type)
-    var persistentModelID: PersistentIdentifier? { get }
+    var persistentModelID: PersistentIdentifier? { get set }
     func getValue<V: Decodable>(forKey: KeyPath<Model, V>) -> V
     mutating func setValue<V: Encodable>(forKey: KeyPath<Model, V>, to: V)
     var metadata: Any { get }
@@ -64,7 +64,10 @@ final class _KKMDBackingData<Model: PersistentModel>: BackingData, CustomReflect
     var customMirror: Mirror { Mirror(self, children: ["_managedObject": object, "_nsContext": object.managedObjectContext as Any], displayStyle: .class) }
     init(_ o: _Object) { object = o }
     init(for t: Model.Type) { object = _Object(Model._$model, nil); Model._$start(object) }
-    var persistentModelID: PersistentIdentifier? { PersistentIdentifier(object.objectID) }
+    var persistentModelID: PersistentIdentifier? {
+        get { PersistentIdentifier(object.objectID) }
+        set { if newValue != PersistentIdentifier(object.objectID) { unready("another identifier for the values of a model") } }
+    }
     private var model: Model { object.model as! Model }
     var metadata: Any { Model.schemaMetadata }
     func getValue<V: Decodable>(forKey k: KeyPath<Model, V>) -> V { model[keyPath: k] }

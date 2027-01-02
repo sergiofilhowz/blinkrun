@@ -118,7 +118,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     }
     /// A value with parts of its own
     public final class CompositeAttribute: Attribute, @unchecked Sendable {
-        public let properties: [Attribute]
+        public var properties: [Attribute]
         public override convenience init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil) { self.init(name: name, originalName: originalName, options: options, valueType: valueType, defaultValue: defaultValue, hashModifier: hashModifier, properties: []) }
         public init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil, properties: [Attribute]) {
             self.properties = properties
@@ -213,18 +213,18 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     }
 
     public final class Entity: Hashable, Codable, CustomDebugStringConvertible, @unchecked Sendable {
-        public let name: String
+        public var name: String
         /// Those of the class itself, as it has them
         var own: [any SchemaProperty]
         /// By their names, and what the classes above have is there twice: as Apple's has it.
         public var properties: [any SchemaProperty] { get { (own + inheritedProperties + inheritedProperties).sorted { $0.name < $1.name } } set { own = newValue } }
         public var uniquenessConstraints: [[String]] = [], indices: [[String]] = []
-        public internal(set) weak var superentity: Entity?
-        public internal(set) var superentityName: String?, subentities: Set<Entity> = []
+        public weak var superentity: Entity?
+        public var superentityName: String?, subentities: Set<Entity> = []
         let model: _Model?
         public init(_ name: String) { (self.name, own, model) = (name, [], nil) }
-        public convenience init(_ name: String, properties: any SchemaProperty...) { self.init(name, properties: properties) }
-        public init(_ name: String, subentities: Entity..., properties: [any SchemaProperty]) { (self.name, own, model) = (name, properties, nil); self.subentities = Set(subentities); for e in subentities { (e.superentity, e.superentityName) = (self, name) } }
+        public init(_ name: String, properties: any SchemaProperty...) { (self.name, own, model) = (name, properties, nil) }
+        public init(_ name: String, subentities: Entity..., properties: any SchemaProperty...) { (self.name, own, model) = (name, properties, nil); self.subentities = Set(subentities); for e in subentities { (e.superentity, e.superentityName) = (self, name) } }
         init(_ m: _Model) {
             (model, name) = (m, m.name)
             _Model.named[m.name] = m
@@ -232,17 +232,25 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
             uniquenessConstraints = own.filter(\.isUnique).map { [$0.name] } + m.unique.map { $0.map(_named) }
             indices = m.index.map { [$0.kind] + $0.paths.map(_named) }
         }
-        public var storedProperties: [any SchemaProperty] { (own + inheritedProperties).filter { !$0.isTransient } }
-        public var attributes: Set<Attribute> { Set(own.compactMap { $0 as? Attribute }) }
-        public var relationships: Set<Relationship> { Set(own.compactMap { $0 as? Relationship }) }
-        public var inheritedProperties: [any SchemaProperty] { superentity.map { $0.inheritedProperties + $0.own } ?? inherited }
+        /// What the store is made by, as text: an entity that came from a class, and was changed since, is another one.
+        private var plan: [String] {
+            [name, superentityName ?? ""] + own.map { ($0 as? Relationship).map { "\($0.name) \($0.originalName) \($0.options) \($0.destination) \($0.deleteRule) \($0.minimumModelCount ?? -1) \($0.maximumModelCount ?? -1) \($0.hashModifier ?? "")" } ?? ($0 as? Attribute).map { "\($0.name) \($0.originalName) \($0.options) \($0.hashModifier ?? "")" } ?? $0.name }.sorted()
+        }
+        var isAsWritten: Bool { model.map { m in let e = Entity(m); e.superentityName = m.above?.name; return e.plan == plan } ?? true }
+        public var storedProperties: [any SchemaProperty] {
+            get { (own + inheritedProperties).filter { !$0.isTransient } }
+            set { let up = Set(inheritedProperties.map(\.name)); own = own.filter(\.isTransient) + newValue.filter { !up.contains($0.name) } }
+        }
+        public var attributes: Set<Attribute> { get { Set(own.compactMap { $0 as? Attribute }) } set { own = own.filter { !($0 is Attribute) } + newValue.map { $0 } } }
+        public var relationships: Set<Relationship> { get { Set(own.compactMap { $0 as? Relationship }) } set { own = own.filter { !($0 is Relationship) } + newValue.map { $0 } } }
+        public var inheritedProperties: [any SchemaProperty] { get { superentity.map { $0.inheritedProperties + $0.own } ?? inherited } set { inherited = newValue } }
         /// For who keeps an entity and lets its schema go
         fileprivate var inherited: [any SchemaProperty] = []
         private func table<P: SchemaProperty>(_ all: some Sequence<P>) -> [String: P] { Dictionary(all.map { ($0.name, $0) }) { $1 } }
-        public var attributesByName: [String: Attribute] { table(attributes) }
-        public var relationshipsByName: [String: Relationship] { table(relationships) }
-        public var storedPropertiesByName: [String: any SchemaProperty] { Dictionary(storedProperties.map { ($0.name, $0) }) { $1 } }
-        public var inheritedPropertiesByName: [String: any SchemaProperty] { Dictionary(inheritedProperties.map { ($0.name, $0) }) { $1 } }
+        public var attributesByName: [String: Attribute] { get { table(attributes) } set { attributes = Set(newValue.values) } }
+        public var relationshipsByName: [String: Relationship] { get { table(relationships) } set { relationships = Set(newValue.values) } }
+        public var storedPropertiesByName: [String: any SchemaProperty] { get { Dictionary(storedProperties.map { ($0.name, $0) }) { $1 } } set { storedProperties = Array(newValue.values) } }
+        public var inheritedPropertiesByName: [String: any SchemaProperty] { get { Dictionary(inheritedProperties.map { ($0.name, $0) }) { $1 } } set { inheritedProperties = Array(newValue.values) } }
         public static func == (a: Entity, b: Entity) -> Bool { a === b || a.name == b.name && a.debugDescription == b.debugDescription }
         public func hash(into h: inout Hasher) { h.combine(name) }
         public var debugDescription: String {
@@ -270,6 +278,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     public private(set) var entities: [Entity] = []
     public init() { version = Version(1, 0, 0) }
     public init(_ all: Entity..., version: Version = Version(1, 0, 0)) { (self.version, entities) = (version, all) }
+    public convenience init(_ types: any PersistentModel.Type..., version: Version = Version(1, 0, 0)) { self.init(types, version: version) }
     public init(_ types: [any PersistentModel.Type], version: Version = Version(1, 0, 0)) {
         self.version = version
         // Whoever one of them belongs together with comes too, and the classes above.
@@ -319,7 +328,11 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         let m = NSManagedObjectModel()
         m._isSwiftData = true
         var all: [String: NSEntityDescription] = [:]
-        for e in entities { guard let k = e.model else { continue }; all[e.name] = k.made() }
+        for e in entities {
+            guard let k = e.model else { unready("a store for an entity that was made by hand: '\(e.name)' has no @Model class") }
+            if !e.isAsWritten { unready("a store for an entity that isn't as its class says it any more: '\(k.name)'") }
+            all[e.name] = k.made()
+        }
         for e in entities { guard let k = e.model, let d = all[e.name] else { continue }; d.properties = k.fields.map(k.property) }
         for e in entities { if let up = e.superentityName.flatMap({ all[$0] }), let d = all[e.name] { up.subentities.append(d) } }
         for e in entities {

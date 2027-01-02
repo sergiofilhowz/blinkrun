@@ -920,8 +920,8 @@ final class ScreenBox: Box, Drawn {
         // While one searches there is nothing else.
         let sought = seek?.on == true
         func at(_ all: ToolbarItemPlacement.Own...) -> [(bare: Bool, flush: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)] { items.filter { all.contains($0.at) } }
-        middle = shows ? at(.principal).flatMap(\.boxes) : []
         shows = !notes.hidden && !sought && (notes.title != nil || back != nil || seek.map { $0.at != .bottom } == true || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal, .pinned, .more).isEmpty)
+        middle = shows ? at(.principal).flatMap(\.boxes) : []
         self.large = large && shows
         // What an app puts where a title is goes before the words that it said.
         let called = at(.title).flatMap(\.boxes).first ?? called

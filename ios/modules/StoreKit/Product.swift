@@ -131,7 +131,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
             var name: String { switch self { case .day: "day"; case .week: "week"; case .month: "month"; case .year: "year" } }
             public var localizedDescription: String { name.capitalized }
             public func formatted() -> String { name.capitalized }
-            public func formatted(_ f: FormatStyle) -> String { f.format(self) }
+            public func formatted<S: Foundation.FormatStyle>(_ f: S) -> S.FormatOutput where S.FormatInput == Self { f.format(self) }
             /// The name of the unit in the shop's language: that of a time of one, without its number.
             public struct FormatStyle: Foundation.FormatStyle {
                 var own: Locale

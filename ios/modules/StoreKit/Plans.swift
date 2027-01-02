@@ -91,7 +91,8 @@ public struct SubscriptionStoreControlStyleConfiguration {
     public struct Section: Identifiable {
         public struct Header: View { let own: AnyView; public var body: some View { own } }
         public struct Footer: View { let own: AnyView; public var body: some View { own } }
-        public let id: Int, header: Header?, footer: Footer?, options: [Option]
+        public let id: Int
+        public var header: Header?, footer: Footer?, options: [Option]
     }
     public let sections: [Section], allOptions: [Product], groupDisplayName: String, autoRenewPreference: Product?, descriptionVisibility: Visibility
     public var options: [Option] { sections.flatMap(\.options) }
@@ -121,7 +122,7 @@ private struct Sections<Plan: View>: View {
 public struct AutomaticSubscriptionStoreControlStyle: SubscriptionStoreControlStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { PickerSubscriptionStoreControlStyle().makeBody(configuration: c) } }
 public struct ButtonsSubscriptionStoreControlStyle: SubscriptionStoreControlStyle {
     public nonisolated init() {}
-    public func makeBody(configuration c: Configuration) -> some View { VStack(spacing: 8) { Sections(all: c.sections) { SubscriptionStoreButton($0) } }.transformEnvironment(\.dress) { if $0.label == .automatic { $0.label = .multiline } } }
+    public func makeBody(configuration c: Configuration) -> some View { VStack(spacing: 8) { Sections(all: c.sections) { SubscriptionStoreButton($0) } }.transformEnvironment(\.dress) { if $0.label == .automatic { $0.label = .multiline } else if $0.label.words == .action { $0.label = $0.label.displayName } } }
 }
 public struct PickerSubscriptionStoreControlStyle: SubscriptionStoreControlStyle {
     public nonisolated init() {}
@@ -189,10 +190,13 @@ public struct SubscriptionStoreButton: View {
             Button { option.subscribe() } label: {
                 Group {
                     if option.isHeld { Text(verbatim: String(system: "Subscribed")) }
-                    else if l == .price { Text(verbatim: option.activeOffer.map { Terms.first($0, p) } ?? Terms.pace(p)) }
-                    else if l == .displayName { Text(verbatim: p.displayName) }
-                    else if l == .multiline { VStack(spacing: 0) { Text(verbatim: p.displayName); Text(verbatim: option.activeOffer.map { Terms.first($0, p) } ?? Terms.pace(p)).font(.footnote) } }
-                    else { Text(verbatim: String(system: isFree ? "Try It Free" : "Subscribe")) }
+                    else {
+                        let pace = option.activeOffer.map { Terms.first($0, p) } ?? Terms.pace(p)
+                        VStack(spacing: 0) {
+                            Text(verbatim: l.words == .price ? pace : l.words == .displayName || l.words == nil && l.lines == 2 ? p.displayName : String(system: isFree ? "Try It Free" : "Subscribe"))
+                            if l.lines == 2, l.words != .price { Text(verbatim: pace).font(.footnote) }
+                        }
+                    }
                 }.frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).controlSize(.large).disabled(option.isHeld)
             if l == .automatic || l == .action, !option.isHeld {
@@ -213,14 +217,14 @@ extension EnvironmentValues {
 }
 public struct SubscriptionStorePicker<PickerContent: View, ConfirmationContent: View>: View {
     public typealias Option = SubscriptionStoreControlStyleConfiguration.Option
-    private let plans: PickerContent, confirms: (Option) -> ConfirmationContent, given: Binding<Option?>?, known: [Option]
+    private let plans: AnyView, confirms: (Option) -> ConfirmationContent, given: Binding<Option?>?, known: [Option]
     @State private var own: Option?
     @Environment(\.isSplit) private var isSplit
     /// Who has one begins with it, and everybody else with the first.
     private var now: Option? { let o = given?.wrappedValue ?? own; return known.first { $0.id == o?.id } ?? o ?? known.first(where: \.isHeld) ?? known.first }
-    fileprivate init(_ all: [Option], @ViewBuilder _ plans: () -> PickerContent, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) { (self.plans, confirms, given, known) = (plans(), confirmation, nil, all) }
-    public init(@ViewBuilder pickerContent: () -> PickerContent, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) { (plans, confirms, given, known) = (pickerContent(), confirmation, nil, []) }
-    public init(selection: Binding<Option?>, @ViewBuilder pickerContent: () -> PickerContent, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) { (plans, confirms, given, known) = (pickerContent(), confirmation, selection, []) }
+    fileprivate init(_ all: [Option], @ViewBuilder _ plans: () -> PickerContent, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) { (self.plans, confirms, given, known) = (AnyView(plans()), confirmation, nil, all) }
+    public init(@ViewBuilder pickerContent: () -> PickerContent, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) { (plans, confirms, given, known) = (AnyView(pickerContent()), confirmation, nil, []) }
+    public init(selection: Binding<Option?>, @ViewBuilder pickerContent: () -> PickerContent, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) { (plans, confirms, given, known) = (AnyView(pickerContent()), confirmation, selection, []) }
     public var body: some View {
         let bar = now.map { AnyView(confirms($0)) }
         VStack(spacing: 16) {
@@ -230,13 +234,12 @@ public struct SubscriptionStorePicker<PickerContent: View, ConfirmationContent: 
     }
 }
 /// The plans of a configuration, each with what an app shows for it
-public struct _EachPlan<Content: View>: View {
-    let all: [SubscriptionStoreControlStyleConfiguration.Section], content: (SubscriptionStoreControlStyleConfiguration.PickerOption) -> Content
-    public var body: some View { Sections(all: all) { SubscriptionStorePickerOption($0, label: content) } }
-}
 extension SubscriptionStorePicker {
-    public init<C: View>(_ c: SubscriptionStoreControlStyleConfiguration, @ViewBuilder pickerOptionContent: @escaping (SubscriptionStoreControlStyleConfiguration.PickerOption) -> C, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) where PickerContent == _EachPlan<C> { (plans, confirms, given, known) = (_EachPlan(all: c.sections, content: pickerOptionContent), confirmation, nil, c.options) }
-    public init<C: View>(_ c: SubscriptionStoreControlStyleConfiguration, selection: Binding<Option?>, @ViewBuilder pickerOptionContent: @escaping (SubscriptionStoreControlStyleConfiguration.PickerOption) -> C, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) where PickerContent == _EachPlan<C> { (plans, confirms, given, known) = (_EachPlan(all: c.sections, content: pickerOptionContent), confirmation, selection, c.options) }
+    private init(_ c: SubscriptionStoreControlStyleConfiguration, _ s: Binding<Option?>?, _ each: @escaping (SubscriptionStoreControlStyleConfiguration.PickerOption) -> PickerContent, _ confirmation: @escaping (Option) -> ConfirmationContent) {
+        (plans, confirms, given, known) = (AnyView(Sections(all: c.sections) { SubscriptionStorePickerOption($0, label: each) }), confirmation, s, c.options)
+    }
+    public init(_ c: SubscriptionStoreControlStyleConfiguration, @ViewBuilder pickerOptionContent: @escaping (SubscriptionStoreControlStyleConfiguration.PickerOption) -> PickerContent, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) { self.init(c, nil, pickerOptionContent, confirmation) }
+    public init(_ c: SubscriptionStoreControlStyleConfiguration, selection: Binding<Option?>, @ViewBuilder pickerOptionContent: @escaping (SubscriptionStoreControlStyleConfiguration.PickerOption) -> PickerContent, @ViewBuilder confirmation: @escaping (Option) -> ConfirmationContent) { self.init(c, selection, pickerOptionContent, confirmation) }
 }
 public struct SubscriptionStorePickerOption<Label: View>: View {
     private let option: SubscriptionStoreControlStyleConfiguration.Option, label: (SubscriptionStoreControlStyleConfiguration.PickerOption) -> Label
@@ -329,14 +332,15 @@ public struct IdentifiedStoreContent<IdentifiedView: View> {}
 public struct SubscriptionStoreContentView<Content: StoreContent>: View { let own: Content; public var body: some View { EmptyView() } }
 
 /// The name of a group that has none of its own: how long its plans last
-public struct AutomaticSubscriptionOptionGroupLabel: View { let period: Product.SubscriptionPeriod?; public var body: some View { Text(verbatim: period.map { p in p == .monthly ? String(system: "Monthly") : p == .yearly ? String(system: "Yearly") : p == .weekly ? String(system: "Weekly") : p.formatted() } ?? "") } }
+public struct AutomaticSubscriptionOptionGroupLabel: View { var period: Product.SubscriptionPeriod?, name = ""; public var body: some View { Text(verbatim: period.map { p in p == .monthly ? String(system: "Monthly") : p == .yearly ? String(system: "Yearly") : p == .weekly ? String(system: "Weekly") : p.formatted() } ?? name) } }
 public struct SubscriptionOptionGroup<Content: StoreContent, Label: View, MarketingContent: View>: Stocked {
     private let fits: ((Product) -> Bool)?, own: Content?, label: Label, words: MarketingContent?
     private init(_ f: ((Product) -> Bool)?, _ c: Content?, _ l: Label, _ w: MarketingContent?) { (fits, own, label, words) = (f, c, l, w) }
     fileprivate func stands(_ g: [Product], in s: inout Stand) {
         let mine = fits.map { g.filter($0) } ?? g, it = own?.stand(mine) ?? .of(mine)
         if it.parts.allSatisfy(\.goods.isEmpty), it.groups.isEmpty { return }
-        s.groups.append(.init(label: AnyView(label), words: words.map { AnyView($0) }, stand: it, says: []))
+        let all = it.parts.flatMap(\.goods), times = Set(all.map { $0.subscription?.subscriptionPeriod }), own = label as? AutomaticSubscriptionOptionGroupLabel
+        s.groups.append(.init(label: own == nil ? AnyView(label) : AnyView(AutomaticSubscriptionOptionGroupLabel(period: times.count == 1 ? times.first! : nil, name: all.first?.subscription?.groupDisplayName ?? "")), words: words.map { AnyView($0) }, stand: it, says: []))
     }
     public init(@StoreContentBuilder content: () -> Content, @ViewBuilder label: () -> Label, @ViewBuilder marketingContent: () -> MarketingContent) { self.init(nil, content(), label(), marketingContent()) }
     public init(isIncluded: @escaping (Product) -> Bool, @ViewBuilder label: () -> Label, @ViewBuilder marketingContent: () -> MarketingContent) where Content == Never { self.init(isIncluded, nil, label(), marketingContent()) }
@@ -345,13 +349,13 @@ extension SubscriptionOptionGroup where MarketingContent == AutomaticSubscriptio
     public init(@StoreContentBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(nil, content(), label(), nil) }
     public init(isIncluded: @escaping (Product) -> Bool, @ViewBuilder label: () -> Label) where Content == Never { self.init(isIncluded, nil, label(), nil) }
 }
-extension SubscriptionOptionGroup where Label == EmptyView {
-    public init(@StoreContentBuilder content: () -> Content, @ViewBuilder marketingContent: () -> MarketingContent) { self.init(nil, content(), EmptyView(), marketingContent()) }
-    public init(isIncluded: @escaping (Product) -> Bool, @ViewBuilder marketingContent: () -> MarketingContent) where Content == Never { self.init(isIncluded, nil, EmptyView(), marketingContent()) }
+extension SubscriptionOptionGroup where Label == AutomaticSubscriptionOptionGroupLabel {
+    public init(@StoreContentBuilder content: () -> Content, @ViewBuilder marketingContent: () -> MarketingContent) { self.init(nil, content(), Label(period: nil), marketingContent()) }
+    public init(isIncluded: @escaping (Product) -> Bool, @ViewBuilder marketingContent: () -> MarketingContent) where Content == Never { self.init(isIncluded, nil, Label(period: nil), marketingContent()) }
 }
-extension SubscriptionOptionGroup where Label == EmptyView, MarketingContent == AutomaticSubscriptionStoreMarketingContent {
-    public init(@StoreContentBuilder content: () -> Content) { self.init(nil, content(), EmptyView(), nil) }
-    public init(isIncluded: @escaping (Product) -> Bool) where Content == Never { self.init(isIncluded, nil, EmptyView(), nil) }
+extension SubscriptionOptionGroup where Label == AutomaticSubscriptionOptionGroupLabel, MarketingContent == AutomaticSubscriptionStoreMarketingContent {
+    public init(@StoreContentBuilder content: () -> Content) { self.init(nil, content(), Label(period: nil), nil) }
+    public init(isIncluded: @escaping (Product) -> Bool) where Content == Never { self.init(isIncluded, nil, Label(period: nil), nil) }
 }
 extension SubscriptionOptionGroup where Label == Text {
     public init(_ k: LocalizedStringKey, @StoreContentBuilder content: () -> Content, @ViewBuilder marketingContent: () -> MarketingContent) { self.init(nil, content(), Text(k), marketingContent()) }
@@ -534,7 +538,18 @@ struct Extras: View {
 }
 extension Product { public struct SubscriptionRelationship: OptionSet, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let current = Self(rawValue: 1), upgrade = Self(rawValue: 8), downgrade = Self(rawValue: 2), crossgrade = Self(rawValue: 4), all: Self = [.current, .upgrade, .downgrade, .crossgrade] } }
 public struct StoreButtonKind: Hashable, Sendable { let name: String; public static let automatic = Self(name: "automatic"), cancellation = Self(name: "cancellation"), policies = Self(name: "policies"), redeemCode = Self(name: "redeemCode"), restorePurchases = Self(name: "restorePurchases"), signIn = Self(name: "signIn") }
-public struct SubscriptionStoreButtonLabel: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), action = Self(own: 1), displayName = Self(own: 2), multiline = Self(own: 3), price = Self(own: 4), singleLine = Self(own: 5) }
+/// What the button says, and on how many lines: each may be said after the other, `.multiline.displayName`.
+public struct SubscriptionStoreButtonLabel: Hashable, Sendable {
+    enum Words { case action, displayName, price }
+    var words: Words?, lines: Int?
+    private func with(_ w: Words) -> Self { Self(words: w, lines: lines) }
+    public static let automatic = Self(), action = automatic.action, displayName = automatic.displayName, price = automatic.price, singleLine = automatic.singleLine, multiline = automatic.multiline
+    public var action: Self { with(.action) }
+    public var displayName: Self { with(.displayName) }
+    public var price: Self { with(.price) }
+    public var singleLine: Self { Self(words: words, lines: 1) }
+    public var multiline: Self { Self(words: words, lines: 2) }
+}
 public struct SubscriptionStorePolicyKind: Hashable, Sendable { let name: String; public static let privacyPolicy = Self(name: "privacy"), termsOfService = Self(name: "terms") }
 extension ContainerBackgroundPlacement { public static let subscriptionStore = Self(named: "subscriptionStore"), subscriptionStoreHeader = Self(named: "subscriptionStoreHeader"), subscriptionStoreFullHeight = Self(named: "subscriptionStoreFullHeight") }
 
