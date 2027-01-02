@@ -354,3 +354,20 @@ extension UIView {
     public class func setAnimationRepeatCount(_ n: Float) { if !older.isEmpty { say { said.count = n } } }
     public class func setAnimationRepeatAutoreverses(_ b: Bool) { if !older.isEmpty { say { said.back = b } } }
 }
+/// The same for a movement that somebody else says: how far it is after so many seconds.
+@_spi(Modules) extension UIView {
+    private final class Told: Meter, @unchecked Sendable {
+        let since = Frame.time, lasts: Double, by: (Double) -> Double
+        init(_ l: Double, _ f: @escaping (Double) -> Double) { (lasts, by) = (l, f) }
+        override var part: Double { isMoving ? by(Frame.time - since) : 1 }
+        override var isMoving: Bool { Frame.time - since < lasts }
+    }
+    public class func moves(_ lasts: Double, by part: @escaping (Double) -> Double, _ changes: () -> Void, _ done: (() -> Void)?) {
+        guard areAnimationsEnabled, lasts > 0 else { changes(); if let done { DispatchQueue.main.async { done() } }; return }
+        let m = Motion(lasts, 0, [], meter: Told(lasts, part))
+        m.held = .going
+        m.run(changes, nil)
+        if let done, lasts.isFinite { Frame.after(lasts) { done() } }
+        Frame.ask()
+    }
+}

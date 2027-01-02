@@ -4,7 +4,9 @@ import CoreGraphics
     public let rawValue: Float
     public init(_ v: Float) { rawValue = v }
     public init(rawValue: Float) { self.rawValue = rawValue }
-    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50)
+    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50), dragThatCanResizeScene = Self(510), sceneSizeStayPut = Self(500), dragThatCannotResizeScene = Self(490)
+    public static func + (a: Self, b: Float) -> Self { Self(a.rawValue + b) }
+    public static func - (a: Self, b: Float) -> Self { Self(a.rawValue - b) }
 }
 @_foreign("UILayoutConstraintAxis") public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
 @MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {

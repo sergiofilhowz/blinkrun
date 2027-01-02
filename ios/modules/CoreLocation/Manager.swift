@@ -22,6 +22,7 @@ import Foundation
     @objc optional func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager)
     @objc optional func locationManagerDidResumeLocationUpdates(_ manager: CLLocationManager)
     @objc optional func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit)
+    @objc optional func locationManager(_ manager: CLLocationManager, didFinishDeferredUpdatesWithError error: (any Error)?)
 }
 
 /// What the phone knows, for every manager of the app.
