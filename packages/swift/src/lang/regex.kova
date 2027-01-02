@@ -180,7 +180,7 @@ fn opens_capture(text: String, end: usize) bool {
 fn (w: mut Program)->regex_of(output: u32) u32 {
     for i in 0..<w.modules.len() {
         if w.modules[i].name == W_BIG_REGEX {
-            let decl: u32 = w.global_named(u32(i), W_BIG_REGEX)
+            let decl: u32 = w->global_named(u32(i), W_BIG_REGEX)
             if decl != 0 {
                 return w.types->make(Kd.Nominal, decl, [output])
             }

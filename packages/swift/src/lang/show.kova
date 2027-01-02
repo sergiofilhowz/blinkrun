@@ -238,6 +238,7 @@ pub fn outline_of(src: String, late: bool) Outline {
     var i: usize = 0
     var left: usize = 0
     var waiting = ""
+    let whole: List<u32> = p->all_of(p.tree.at(root).a, u32(src.len()), mut waiting)
     for i < p.tree.len() && p.failure == null && p.failures.len() == 0 {
         let n: Node = p.tree.at(u32(i))
         i += 1
@@ -250,23 +251,7 @@ pub fn outline_of(src: String, late: bool) Outline {
                     let types: u32 = p.tree.item(n.c, TY_TYPES)
                     let few: bool = n.kind != Nk.Protocol
                     let read: u32 = p->members_left(from, n.end - 1, types, few)
-                    let places: List<u32> = mem::replace(mut p.left, List<u32>.new())
-                    var all = List<u32>.new()
-                    var k: usize = 0
-                    for one in p.tree.items(read).clone() {
-                        for k < places.len() && places[k + 1] < p.tree.at(one).at {
-                            all->push(p->member_left(places[k + 1], n.end - 1))
-                            k += 2
-                        }
-                        all->push(one)
-                    }
-                    for k < places.len() {
-                        all->push(p->member_left(places[k + 1], n.end - 1))
-                        k += 2
-                    }
-                    for place in 0..<(places.len() / 2) {
-                        waiting->append("${p.atoms.name(places[place * 2])} ")
-                    }
+                    let all: List<u32> = p->all_of(read, n.end - 1, mut waiting)
                     p.tree.lists[usize(n.c) + 1 + TY_MEMBERS] = p.tree->list(all)
                     left += 1
                 }
@@ -281,13 +266,35 @@ pub fn outline_of(src: String, late: bool) Outline {
     if bad != null {
         return Outline{ text: "${bad.at}: ${bad.said()}", left: left, waiting: own waiting }
     }
-    let list: u32 = p.tree.at(root).a
     var out = ""
-    for k in 0..<p.tree.count(list) {
+    for k, one in whole {
         if k > 0 {
             out->append("\n")
         }
-        out->append(p.show(p.tree.item(list, k)))
+        out->append(p.show(one))
     }
     return Outline{ text: own out, left: left, waiting: own waiting }
+}
+
+// What a list has and what was left unread beside it, in their order; the names of these go to
+// `waiting`.
+fn (p: mut Parser)->all_of(list: u32, end: u32, waiting: mut String) List<u32> {
+    let places: List<u32> = mem::replace(mut p.left, List<u32>.new())
+    var all = List<u32>.new()
+    var k: usize = 0
+    for one in p.tree.items(list).clone() {
+        for k < places.len() && places[k + 1] < p.tree.at(one).at {
+            all->push(p->member_left(places[k + 1], end))
+            k += 2
+        }
+        all->push(one)
+    }
+    for k < places.len() {
+        all->push(p->member_left(places[k + 1], end))
+        k += 2
+    }
+    for place in 0..<(places.len() / 2) {
+        waiting->append("${p.atoms.name(places[place * 2])} ")
+    }
+    return all
 }

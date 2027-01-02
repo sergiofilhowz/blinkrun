@@ -506,7 +506,7 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
             // `.Book` is the `Book` of whichever module of the app has one.
             if parts.before == "" {
                 let atom: u32 = w.p.atoms->intern(parts.after.bytes())
-                let mine: u32 = w.global_named(u32(i), atom)
+                let mine: u32 = w->global_named(u32(i), atom)
                 if !w.modules[i].library && mine != 0 && w.decl(mine).kind.as_type() == kind {
                     return mine
                 }
@@ -519,7 +519,7 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
             for part in parts.after.split(".") {
                 let atom: u32 = w.p.atoms->intern(part.bytes())
                 if at == 0 {
-                    at = w.global_named(u32(i), atom)
+                    at = w->global_named(u32(i), atom)
                 } else {
                     at = w.type_within(at, atom)
                 }
@@ -548,7 +548,7 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
     for one in all {
         let atom: u32 = w.p.atoms->intern(one.bytes())
         for i in 0..<u32(w.modules.len()) {
-            let found: u32 = w.global_named(i, atom)
+            let found: u32 = w->global_named(i, atom)
             let is_class: bool = found != 0 && w.decl(found).kind == Dk.Class
             if !w.modules[usize(i)].library || !is_class {
                 continue

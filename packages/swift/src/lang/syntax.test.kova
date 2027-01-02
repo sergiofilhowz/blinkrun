@@ -228,7 +228,7 @@ test "what is read later is what is there" {
 }
 
 // What a library's type has, and what of it isn't read before somebody asks for its name
-const MEMBERS: [22][2]String = [
+const MEMBERS: [27][2]String = [
     ["struct A { var a = 1; let b: Int; func c() -> Int { 1 }; var d: Int { 2 } }", "c d "],
     [
         "struct A { static let a = 1\nstatic var b: Int = { 2 }()\n  .c\n/* d */\nfunc d() {} }",
@@ -301,6 +301,26 @@ const MEMBERS: [22][2]String = [
     [
         "struct A { static let a = 1 // }\n // static\n static let b = \"\\(c { \"}\" })\" /* } */ }",
         "a b ",
+    ],
+    [
+        "func a() {}; let b = 1; var c: Int { 1 }; var d = 1 { didSet {} }; struct E {}; let f = 2",
+        "a b c d f ",
+    ],
+    [
+        "@inline(__always) public func a(_ b: Int) -> Int { b }\n@_c public func c() {}\nfunc d() {}",
+        "a d ",
+    ],
+    [
+        "@available(a, *)\nfunc b() {}\n@C var d = 1\nlet e: F = 1\n/* */ private let (g, h) = (1, 2)",
+        "b e ",
+    ],
+    [
+        "func == (a: A, b: A) -> Bool { true }; prefix func - (a: A) -> A { a }; func a<B>(_ b: B) {}",
+        "a ",
+    ],
+    [
+        "import A\nlet b = 1 +\n  2\n#if DEBUG\nlet c = 1\n#else\nlet d = 1\n#endif\nextension E { func f() {} }",
+        "b d f ",
     ],
 ]
 

@@ -907,8 +907,9 @@ fn (p: mut Parser)->types_alone(open: u32) [2]u32 {
 
 // Passes over the function or variable that comes next and notes its name and its place. False if
 // it is something else, or one that has to be read: an operator, what has no block or value, what
-// an instance keeps, and what is found by anything else than its name.
-fn (p: mut Parser)->leave_member() bool {
+// an instance keeps, and what is found by anything else than its name. What is `alone`, in no type,
+// is as the constants of one are.
+fn (p: mut Parser)->leave_member(alone: bool) bool {
     let from: usize = usize(p.tok.at)
     let head: Head = p.head_at(from)
     let word: String = p.src[head.at..<p.word_end(head.at)]
@@ -927,7 +928,7 @@ fn (p: mut Parser)->leave_member() bool {
     }
     var past: usize = 0
     if p.src[place] == '=' {
-        if !head.fixed || head.wraps {
+        if head.wraps || !(alone || head.fixed) {
             return false
         }
         past = p.past_value(place + 1)
@@ -979,8 +980,8 @@ fn (p: Parser).head_at(i: usize) Head {
         if p.byte(head.at) == '@' {
             end = p.word_end(head.at + 1)
             match p.src[(head.at + 1)..<end] {
-                // It has no block.
-                "_native" => return head
+                // It has no block, or C asks for it.
+                "_native", "_silgen_name", "_c", "_cdecl" => return head
                 // `@objc(name)`
                 "objc" => {
                     if p.byte(end) == '(' {
@@ -1074,11 +1075,11 @@ fn (p: Parser).past_types(i: usize, is_variable: bool) usize {
 // a line; or 0
 fn (p: Parser).past_value(i: usize) usize {
     var at: usize = i
-    for {
+    for at < p.limit {
         match p.byte(at) {
             '\n' => {
                 let next: usize = p.past_space(at)
-                if p.begins_member(next) {
+                if next >= p.limit || p.begins_member(next) {
                     return at
                 }
                 at = next
@@ -1106,6 +1107,7 @@ fn (p: Parser).past_value(i: usize) usize {
             _ => at = math::max(at + 1, p.word_end(at))
         }
     }
+    return p.limit
 }
 
 // Goes on at another place of the same block.
@@ -1143,7 +1145,7 @@ fn (p: mut Parser)->member_items() u32 {
                 continue
             }
         }
-        if p.leaves_most && p->leave_member() {
+        if p.leaves_most && p->leave_member(false) {
             continue
         }
         let one: u32 = p->declaration(true)
