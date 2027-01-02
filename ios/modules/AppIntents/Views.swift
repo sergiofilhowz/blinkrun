@@ -41,6 +41,14 @@ extension Toggle where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, isOn: Bool, intent: some AppIntent) { self.init(isOn: isOn, intent: intent) { Text(k) } }
     @_disfavoredOverload public nonisolated init(_ s: some StringProtocol, isOn: Bool, intent: some AppIntent) { self.init(isOn: isOn, intent: intent) { Text(s) } }
 }
+extension View {
+    public nonisolated func accessibilityAction<I: AppIntent>(_ actionKind: AccessibilityActionKind = .default, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(actionKind) { does(intent) } }
+    public nonisolated func accessibilityAction<I: AppIntent>(named name: Text, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: name) { does(intent) } }
+    public nonisolated func accessibilityAction<I: AppIntent>(named nameKey: LocalizedStringKey, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: nameKey) { does(intent) } }
+    @_disfavoredOverload public nonisolated func accessibilityAction<I: AppIntent>(named nameResource: LocalizedStringResource, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: nameResource) { does(intent) } }
+    @_disfavoredOverload public nonisolated func accessibilityAction<S: StringProtocol, I: AppIntent>(named name: S, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: name) { does(intent) } }
+    public nonisolated func accessibilityAction<I: AppIntent, L: View>(intent: I, @ViewBuilder label: () -> L) -> some View { accessibilityAction(action: { does(intent) }, label: label) }
+}
 public struct ShortcutsLink: View {
     @Environment(\.linkLook) private var look
     public init() {}

@@ -1,10 +1,7 @@
 // All that is given a key for its words, given a resource: `Text(.greeting)`, `Button(LocalizedStringResource("Go")) {}`.
 
 extension View {
-    @_disfavoredOverload public nonisolated func accessibilityLabel(_ k: LocalizedStringResource) -> some View { accessibilityLabel(LocalizedStringKey(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityHint(_ k: LocalizedStringResource) -> some View { accessibilityHint(LocalizedStringKey(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityValue(_ k: LocalizedStringResource) -> some View { accessibilityValue(LocalizedStringKey(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityAction(named k: LocalizedStringResource, _ f: @escaping () -> Void) -> some View { accessibilityAction(named: LocalizedStringKey(k), f) }
+    @_disfavoredOverload public nonisolated func accessibilityAction(named k: LocalizedStringResource, _ f: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: LocalizedStringKey(k), f) }
     @_disfavoredOverload public nonisolated func badge(_ k: LocalizedStringResource) -> some View { badge(LocalizedStringKey(k)) }
     @_disfavoredOverload public nonisolated func help(_ k: LocalizedStringResource) -> some View { help(LocalizedStringKey(k)) }
     @_disfavoredOverload public nonisolated func alert<A: View>(_ k: LocalizedStringResource, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View { alert(LocalizedStringKey(k), isPresented: isPresented, actions: actions) }

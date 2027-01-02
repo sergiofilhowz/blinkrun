@@ -450,6 +450,9 @@ IN_A_ROW modules_UIKit_Html_swift[] = {
 IN_A_ROW modules_UIKit_Heights_swift[] = {
 #embed "../../ios/modules/UIKit/Heights.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Heard_swift[] = {
+#embed "../../ios/modules/UIKit/Heard.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Glass_swift[] = {
 #embed "../../ios/modules/UIKit/Glass.swift" suffix(,)
 10};
@@ -1890,8 +1893,17 @@ IN_A_ROW modules_ActivityKit_Activities_swift[] = {
 IN_A_ROW modules_Accounts_Accounts_swift[] = {
 #embed "../../ios/modules/Accounts/Accounts.swift" suffix(,)
 10};
+IN_A_ROW modules_Accessibility_Technologies_swift[] = {
+#embed "../../ios/modules/Accessibility/Technologies.swift" suffix(,)
+10};
+IN_A_ROW modules_Accessibility_Content_swift[] = {
+#embed "../../ios/modules/Accessibility/Content.swift" suffix(,)
+10};
 IN_A_ROW modules_Accessibility_Charts_swift[] = {
 #embed "../../ios/modules/Accessibility/Charts.swift" suffix(,)
+10};
+IN_A_ROW modules_Accessibility_Braille_swift[] = {
+#embed "../../ios/modules/Accessibility/Braille.swift" suffix(,)
 10};
 IN_A_ROW modules_Accessibility_Accessibility_swift[] = {
 #embed "../../ios/modules/Accessibility/Accessibility.swift" suffix(,)
@@ -3891,7 +3903,10 @@ static const struct {
     {"modules/Accelerate/Pictures.swift", modules_Accelerate_Pictures_swift, sizeof modules_Accelerate_Pictures_swift - 1},
     {"modules/Accelerate/Waves.swift", modules_Accelerate_Waves_swift, sizeof modules_Accelerate_Waves_swift - 1},
     {"modules/Accessibility/Accessibility.swift", modules_Accessibility_Accessibility_swift, sizeof modules_Accessibility_Accessibility_swift - 1},
+    {"modules/Accessibility/Braille.swift", modules_Accessibility_Braille_swift, sizeof modules_Accessibility_Braille_swift - 1},
     {"modules/Accessibility/Charts.swift", modules_Accessibility_Charts_swift, sizeof modules_Accessibility_Charts_swift - 1},
+    {"modules/Accessibility/Content.swift", modules_Accessibility_Content_swift, sizeof modules_Accessibility_Content_swift - 1},
+    {"modules/Accessibility/Technologies.swift", modules_Accessibility_Technologies_swift, sizeof modules_Accessibility_Technologies_swift - 1},
     {"modules/Accounts/Accounts.swift", modules_Accounts_Accounts_swift, sizeof modules_Accounts_Accounts_swift - 1},
     {"modules/ActivityKit/Activities.swift", modules_ActivityKit_Activities_swift, sizeof modules_ActivityKit_Activities_swift - 1},
     {"modules/AdAttributionKit/AdAttributionKit.swift", modules_AdAttributionKit_AdAttributionKit_swift, sizeof modules_AdAttributionKit_AdAttributionKit_swift - 1},
@@ -4372,6 +4387,7 @@ static const struct {
     {"modules/UIKit/Fragments.swift", modules_UIKit_Fragments_swift, sizeof modules_UIKit_Fragments_swift - 1},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift - 1},
     {"modules/UIKit/Glass.swift", modules_UIKit_Glass_swift, sizeof modules_UIKit_Glass_swift - 1},
+    {"modules/UIKit/Heard.swift", modules_UIKit_Heard_swift, sizeof modules_UIKit_Heard_swift - 1},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift - 1},
     {"modules/UIKit/Html.swift", modules_UIKit_Html_swift, sizeof modules_UIKit_Html_swift - 1},
     {"modules/UIKit/HtmlStyles.swift", modules_UIKit_HtmlStyles_swift, sizeof modules_UIKit_HtmlStyles_swift - 1},
