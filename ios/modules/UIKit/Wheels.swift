@@ -329,7 +329,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         plates()
         guard hasWheels else { view?.removeFromSuperview(); view = nil; show(animated: false); setNeedsLayout(); return }
         halves = Self.halves(own.locale ?? .current)
-        let l = own.locale ?? .current, way = Array((DateFormatter.dateFormat(fromTemplate: "MMMEdjmm", options: 0, locale: l) ?? "").utf8)
+        let l = own.locale ?? .current, form = DateFormatter.dateFormat(fromTemplate: "MMMEdjmm", options: 0, locale: l) ?? ""
+        // `EEE, MMM d 'at' h:mm a` has words of its own, which are between two marks.
+        let way = form.split(separator: "'", omittingEmptySubsequences: false).enumerated().flatMap { $0.offset % 2 == 0 ? Array($0.element.utf8) : [] }
         func at(_ all: [UInt8]) -> Int { way.firstIndex(where: all.contains) ?? way.count }
         // From right to left the first is at the right, but a time is written as ever, and what half of the day it is stands at its other side.
         // The half of the day is before the hour in Chinese and Korean, and the time before the day in Vietnamese.
@@ -405,7 +407,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         switch p {
         case .day: day(r, ", ")
         case .hour: String(system: "{0} o’clock", one: "{0} o’clock", halves ? (r % 24 + 11) % 12 + 1 : r % 24)
-        case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m) }()
+        case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m, written: words(p, r)) }()
         case .hours: String(system: "{0} hours", one: "{0} hour", r)
         default: words(p, r)
         }
