@@ -57,11 +57,11 @@ extension UIApplication {
     public nonisolated func isDefault(_ c: Category) throws -> Bool { false }
 
     @_foreign("UIApplicationExtensionPointIdentifier") public nonisolated struct ExtensionPointIdentifier: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let keyboard = Self(rawValue: "com.apple.keyboard-service") }
-    public class var stateRestorationBundleVersionKey: String { "UIApplicationStateRestorationBundleVersionKey" }
-    public class var stateRestorationSystemVersionKey: String { "UIApplicationStateRestorationSystemVersionKey" }
-    public class var stateRestorationTimestampKey: String { "UIApplicationStateRestorationTimestampKey" }
-    public class var stateRestorationUserInterfaceIdiomKey: String { "UIApplicationStateRestorationUserInterfaceIdiomKey" }
-    public class var stateRestorationViewControllerStoryboardKey: String { "UIStateRestorationViewControllerStoryboardKey" }
+    public class var stateRestorationBundleVersionKey: String { "UIApplicationStateRestorationBundleVersion" }
+    public class var stateRestorationSystemVersionKey: String { "UIApplicationStateRestorationSystemVersion" }
+    public class var stateRestorationTimestampKey: String { "UIApplicationStateRestorationTimestamp" }
+    public class var stateRestorationUserInterfaceIdiomKey: String { "UIApplicationStateRestorationUserInterfaceIdiom" }
+    public class var stateRestorationViewControllerStoryboardKey: String { "UIStateRestorationViewControllerStoryboard" }
     public class var invalidInterfaceOrientationException: NSExceptionName { NSExceptionName("UIApplicationInvalidInterfaceOrientationException") }
 }
 extension UIApplication.OpenExternalURLOptionsKey { public static let eventAttribution = Self(rawValue: "UIApplicationOpenExternalURLOptionsEventAttributionKey") }

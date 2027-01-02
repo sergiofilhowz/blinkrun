@@ -11,6 +11,12 @@ import Observation
 // Nothing of this is here before somebody reads.
 
 public protocol FocusedValueKey { associatedtype Value }
+extension FocusedValues: Equatable {
+    public static func == (a: Self, b: Self) -> Bool {
+        func same<V: Equatable>(_ x: V, _ y: Any) -> Bool { y as? V == x }
+        return a.own.count == b.own.count && a.own.allSatisfy { k, v in b.own[k].map { w in (v as? any Equatable).map { same($0, w) } ?? (type(of: v) is AnyClass && v as AnyObject === w as AnyObject) } ?? false }
+    }
+}
 public struct FocusedValues {
     private var own: [ObjectIdentifier: Any] = [:]
     public subscript<K: FocusedValueKey>(key: K.Type) -> K.Value? { get { own[ObjectIdentifier(key)].flatMap { $0 as? K.Value } } set { own[ObjectIdentifier(key)] = newValue } }

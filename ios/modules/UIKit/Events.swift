@@ -69,6 +69,8 @@ import CoreGraphics
     /// The one that landed first is first.
     @_spi(Modules) public var _order: Int { order }
     var hears: [UIGestureRecognizer] = []
+    /// The view that has heard of it and still has it
+    weak var told: UIView?
     @MainActor public override init() { super.init() }
     open var phase: Phase { step }
     open var type: TouchType { kind }
@@ -142,8 +144,9 @@ import CoreGraphics
         window.first = self
         return true
     }
+    /// Who doesn't have it has none to give.
     @discardableResult open func resignFirstResponder() -> Bool {
-        guard isFirstResponder else { return true }
+        guard isFirstResponder else { return false }
         guard canResignFirstResponder else { return false }
         if let w = windowOfResponder { Keyboard.left(by: self) { w.first = nil } }
         return true
@@ -375,7 +378,7 @@ extension UIResponder: UIResponderStandardEditActions {}
         public init(_ raw: String) { rawValue = raw }
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let file = Self("com.apple.menu.file"), edit = Self("com.apple.menu.edit"), view = Self("com.apple.menu.view"), window = Self("com.apple.menu.window"), help = Self("com.apple.menu.help"), format = Self("com.apple.menu.format"), standardEdit = Self("com.apple.menu.standard-edit"), lookup = Self("com.apple.menu.lookup"), share = Self("com.apple.menu.share"), find = Self("com.apple.menu.find"), replace = Self("com.apple.menu.replace"), learn = Self("com.apple.menu.learn"), autoFill = Self("com.apple.menu.autofill")
-        public static let application = Self("com.apple.menu.application"), about = Self("com.apple.menu.about"), preferences = Self("com.apple.menu.preferences"), services = Self("com.apple.menu.services"), hide = Self("com.apple.menu.hide"), quit = Self("com.apple.menu.quit"), newItem = Self("com.apple.menu.new-item"), open = Self("com.apple.menu.open"), close = Self("com.apple.menu.close"), print = Self("com.apple.menu.print"), document = Self("com.apple.menu.document"), undoRedo = Self("com.apple.menu.undo-redo"), textStyle = Self("com.apple.menu.text-style"), spelling = Self("com.apple.menu.spelling"), speech = Self("com.apple.menu.speech"), font = Self("com.apple.menu.font"), textSize = Self("com.apple.menu.text-size"), textColor = Self("com.apple.menu.text-color"), text = Self("com.apple.menu.text"), writingDirection = Self("com.apple.menu.writing-direction"), alignment = Self("com.apple.menu.alignment"), toolbar = Self("com.apple.menu.toolbar"), sidebar = Self("com.apple.menu.sidebar")
+        public static let application = Self("com.apple.menu.application"), about = Self("com.apple.menu.about"), preferences = Self("com.apple.menu.preferences"), services = Self("com.apple.menu.services"), hide = Self("com.apple.menu.hide"), quit = Self("com.apple.menu.quit"), newItem = Self("com.apple.menu.new-item"), open = Self("com.apple.menu.open"), close = Self("com.apple.menu.close"), print = Self("com.apple.menu.print"), document = Self("com.apple.menu.document"), undoRedo = Self("com.apple.menu.undo-redo"), textStyle = Self("com.apple.menu.text-style"), spelling = Self("com.apple.menu.spelling"), speech = Self("com.apple.command.speech"), font = Self("com.apple.menu.font"), textSize = Self("com.apple.menu.text-size"), textColor = Self("com.apple.menu.text-color"), text = Self("com.apple.menu.text"), writingDirection = Self("com.apple.menu.writing-direction"), alignment = Self("com.apple.menu.alignment"), toolbar = Self("com.apple.menu.toolbar"), sidebar = Self("com.apple.menu.sidebar")
         public static let openRecent = Self("com.apple.menu.open-recent"), findPanel = Self("com.apple.menu.find-panel"), spellingPanel = Self("com.apple.menu.spelling-panel"), spellingOptions = Self("com.apple.menu.spelling-options"), substitutions = Self("com.apple.menu.substitutions"), substitutionsPanel = Self("com.apple.menu.substitutions-panel"), substitutionOptions = Self("com.apple.menu.substitution-options"), transformations = Self("com.apple.menu.transformations"), textStylePasteboard = Self("com.apple.menu.text-style-pasteboard"), fullscreen = Self("com.apple.menu.fullscreen"), minimizeAndZoom = Self("com.apple.menu.minimize-and-zoom"), bringAllToFront = Self("com.apple.menu.bring-all-to-front"), root = Self("com.apple.menu.root")
     }
     @_foreign public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let displayInline = Self(rawValue: 1), destructive = Self(rawValue: 2), singleSelection = Self(rawValue: 32), displayAsPalette = Self(rawValue: 128) }
@@ -383,6 +386,8 @@ extension UIResponder: UIResponderStandardEditActions {}
     public let children: [UIMenuElement], options: Options, identifier: Identifier
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }
     open var preferredElementSize = ElementSize.automatic, displayPreferences: UIMenuDisplayPreferences?
+    /// The document over its rows, in the menu of a screen's title
+    final var head: UIDocumentProperties?
     public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, preferredImageVisibility: ImageVisibility, identifier: Identifier? = nil, options: Options = [], preferredElementSize: ElementSize = .automatic, children: [UIMenuElement] = []) {
         self.init(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, preferredElementSize: preferredElementSize, children: children)
         self.preferredImageVisibility = preferredImageVisibility
@@ -397,7 +402,7 @@ extension UIResponder: UIResponderStandardEditActions {}
         self.subtitle = subtitle
     }
     override func twin() -> UIMenuElement { replacingChildren(children) }
-    open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); (m.preferredElementSize, m.displayPreferences, m.preferredImageVisibility) = (preferredElementSize, displayPreferences, preferredImageVisibility); return m }
+    open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); (m.preferredElementSize, m.displayPreferences, m.preferredImageVisibility, m.head) = (preferredElementSize, displayPreferences, preferredImageVisibility, head); return m }
 }
 @MainActor @preconcurrency open class UIAction: UIMenuElement, UIMenuLeaf {
     @_foreign public struct Identifier: NamedText, Hashable, Sendable {
@@ -451,6 +456,6 @@ extension UIResponder: UIResponderStandardEditActions {}
     }
     public convenience init(input: String, modifierFlags: UIKeyModifierFlags, action: Selector) { self.init(title: "", action: action, input: input, modifierFlags: modifierFlags) }
     public nonisolated static let inputUpArrow = "UIKeyInputUpArrow", inputDownArrow = "UIKeyInputDownArrow", inputLeftArrow = "UIKeyInputLeftArrow", inputRightArrow = "UIKeyInputRightArrow", inputEscape = "UIKeyInputEscape"
-    public nonisolated static let inputPageUp = "UIKeyInputPageUp", inputPageDown = "UIKeyInputPageDown", inputHome = "UIKeyInputHome", inputEnd = "UIKeyInputEnd", inputDelete = "UIKeyInputDelete"
+    public nonisolated static let inputPageUp = "UIKeyInputPageUp", inputPageDown = "UIKeyInputPageDown", inputHome = "UIKeyInputHome", inputEnd = "UIKeyInputEnd", inputDelete = "\u{8}"
     public nonisolated static let f1 = "UIKeyInputF1", f2 = "UIKeyInputF2", f3 = "UIKeyInputF3", f4 = "UIKeyInputF4", f5 = "UIKeyInputF5", f6 = "UIKeyInputF6", f7 = "UIKeyInputF7", f8 = "UIKeyInputF8", f9 = "UIKeyInputF9", f10 = "UIKeyInputF10", f11 = "UIKeyInputF11", f12 = "UIKeyInputF12"
 }

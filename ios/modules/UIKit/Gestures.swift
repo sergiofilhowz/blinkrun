@@ -267,7 +267,7 @@ extension UIGestureRecognizerDelegate {
     var least: CGFloat { 10 }
     var countsFromStep: Bool { false }
     /// Whether it goes a way that is one for this one.
-    func fits(_ d: CGPoint) -> Bool { scroll.map { $0.follows(d) && !isBeaten } ?? true }
+    func fits(_ d: CGPoint) -> Bool { scroll.map { s in s.follows(d) && !isBeaten && fingers.allSatisfy(s.gets) } ?? true }
     open override var numberOfTouches: Int { state == .ended || state == .cancelled ? fingers.count { ![.ended, .cancelled].contains($0.phase) } : isNew ? fingers.count { $0.phase != .ended } : super.numberOfTouches }
     /// How far its fingers went, with what it takes to know that they do.
     @_spi(Modules) public var whole: CGPoint { gone }

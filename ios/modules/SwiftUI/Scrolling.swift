@@ -120,6 +120,8 @@ final class HostingScrollView: UIScrollView {
         return top?.under(p, self, event) ?? self
     }
     override var isMultipleTouchEnabled: Bool { get { true } set {} }
+    /// What is in it waits by itself.
+    override func holdsBack(_ v: UIView) -> Bool { false }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
@@ -159,7 +161,7 @@ class ScrollNode: OneNode, Scrolls {
         // It gives way at its ends though all of it is to be seen, unless the app wants that by its size.
         (view.alwaysBounceVertical, view.alwaysBounceHorizontal) = (a.contains(.vertical) && env.verticalScrollBounceBehavior != .basedOnSize, a.contains(.horizontal) && env.horizontalScrollBounceBehavior != .basedOnSize)
         behavior = env.told("scrollTargetBehavior")
-        if let any = behavior as? AnyScrollTargetBehavior { behavior = any.own }
+        if let any = behavior as? AnyScrollTargetBehavior { behavior = any.base }
         view.isPagingEnabled = behavior is PagingScrollTargetBehavior
         view.decelerationRate = behavior?.properties(context: ScrollTargetBehaviorPropertiesContext(environment: env, axes: axes)).limitsScrolls == true ? .fast : .normal
         phases = (env[told: "onScrollPhaseChange"] ?? []).compactMap { ($0 as? [Any])?.first }

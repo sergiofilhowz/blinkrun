@@ -40,8 +40,8 @@ import XCTest
             row(.green).dropDestination(for: Thing.self) { all, s in self.say("gets \(all.map(\.id)) at \(Int(s.location.x)),\(Int(s.location.y))") }.onDropSessionUpdated { self.drop($0) }
         })
         carry(CGPoint(x: 200, y: 70), CGPoint(x: 120, y: 130))
-        XCTAssertEqual(said(of: "drag"), ["drag initial [\"a\"][]", "drag active [\"a\"][]", "drag ended(SwiftUI.DropOperation.copy) [\"a\"][]", "drag dataTransferCompleted [\"a\"][]"])
-        XCTAssertEqual(said(of: "drop"), ["drop entering 1 copy [\"a\"]", "drop active 1 copy [\"a\"]", "drop ended(SwiftUI.DropOperation.copy) 1 copy [\"a\"]", "drop dataTransferCompleted 1 copy [\"a\"]"])
+        XCTAssertEqual(said(of: "drag"), ["drag initial [\"a\"][]", "drag active [\"a\"][]", "drag ending(copy) [\"a\"][]", "drag ended(copy) [\"a\"][]", "drag dataTransferCompleted [\"a\"][]"])
+        XCTAssertEqual(said(of: "drop"), ["drop entering 1 copy [\"a\"]", "drop active 1 copy [\"a\"]", "drop ended(copy) 1 copy [\"a\"]", "drop dataTransferCompleted 1 copy [\"a\"]"])
         XCTAssertTrue(said.contains("gets [\"a\"] at 120,30"))
     }
     func testWhoTakesItSaysHowItEnds() {

@@ -141,7 +141,8 @@ extension UIBarItem: UIAppearance {
 @MainActor @preconcurrency public final class UIDocumentProperties: NSObject {
     let url: URL?
     public var metadata: AnyObject?
-    public var dragItemsProvider: ((any UIDragSession) -> [UIDragItem])?, activityViewControllerProvider: (() -> UIActivityViewController)?
+    public var dragItemsProvider: ((any UIDragSession) -> [UIDragItem])? { didSet { if dragItemsProvider != nil { unready("a document that is dragged out of the menu of a title") as Void } } }
+    public var activityViewControllerProvider: (() -> UIActivityViewController)? { didSet { if activityViewControllerProvider != nil { unready("a document that is shared out of the menu of a title") as Void } } }
     public var wantsIconRepresentation = true
     public init(url: URL) { self.url = url; super.init() }
     /// Of a document that is in no file: what the metadata of a link say
@@ -192,7 +193,7 @@ extension UINavigationItem {
     private static func one(_ all: [UIBarButtonItem]?) -> [UIBarButtonItemGroup] { all.map { $0.isEmpty ? [] : [$0[0].buttonGroup ?? .fixedGroup(items: $0)] } ?? [] }
 
     public var titleMenuProvider: (([UIMenuElement]) -> UIMenu?)? { get { more?.titles } set { says(\.titles, newValue) } }
-    public var documentProperties: UIDocumentProperties? { get { more?.document } set { if newValue != nil { unready("the document that a title menu begins with") as Void }; says(\.document, newValue) } }
+    public var documentProperties: UIDocumentProperties? { get { more?.document } set { says(\.document, newValue) } }
     public var renameDelegate: (any UINavigationItemRenameDelegate)? { get { more?.renames } set { says(\.renames, newValue) } }
     /// In the place of going back
     public var backAction: UIAction? { get { more?.goesBack } set { says(\.goesBack, newValue) } }

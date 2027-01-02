@@ -1,5 +1,6 @@
 import gfx::raster
 import std::math
+import std::mem
 
 // A wide blur leaves nothing that needs all the px. Where nobody asks for Skia's very own, what
 // goes through one is made half as large first, or a quarter, and large again after it.
@@ -127,7 +128,13 @@ pub fn (p: mut Painter)->filter_below(bounds: raster::Rect, filters: own List<Fi
     let area: raster::Region = p.layer_region(bounds, options)
     let box: raster::Region = p.mirror_in(bounds, area).intersect(p.area)
     let shown: raster::Region = p.state.region.intersect(area)
-    if times == 1 || box.is_empty() || shown.is_empty() {
+    if shown.is_empty() {
+        return
+    }
+    if times == 1 && !box.is_empty() && p->blur_below(box, shown, area, options.filters) {
+        return
+    }
+    if times == 1 || box.is_empty() {
         p->begin_layer(bounds, own options)
         p->restore()
         return
@@ -141,6 +148,104 @@ pub fn (p: mut Painter)->filter_below(bounds: raster::Rect, filters: own List<Fi
     let scale: f32 = mean_scale(p.state.matrix)
     let made: Cutting = (own half).filtered_from(area, shown, options.filters, scale, times)
     p->lay_surface(made.picture, made.area, 1.0, Blend.SourceOver, Pending.none())
+}
+
+// The same where the blur is too small for that: of the px of `area`, which have all that the blur
+// draws from, only those are made that are shown. False where it takes a layer.
+fn (p: mut Painter)->blur_below(
+    box: raster::Region,
+    shown: raster::Region,
+    area: raster::Region,
+    filters: []Filter,
+) bool {
+    let scale: raster::Point = matrix_scales(p.state.matrix)
+    var across: f32 = 0.0
+    var down: f32 = 0.0
+    var pending = Pending.none()
+    for i, f in filters {
+        match f {
+            Filter.Blur => {
+                if i > 0 {
+                    return false
+                }
+                across = f.x * scale.x
+                down = f.y * scale.y
+            }
+            _ => {
+                let step: ?Recolor = f.step()
+                if i == 0 || step == null {
+                    return false
+                }
+                pending.steps->push(step)
+            }
+        }
+    }
+    // One that is too small to do anything, or blurs one way alone, isn't worth a way of its own.
+    if math::min(box_reach(across), box_reach(down)) == 0 {
+        return false
+    }
+    let reach: i32 = i32(math::max(box_reach(across), box_reach(down)))
+    if shown.outset(reach).intersect(area) != shown.outset(reach) {
+        return false
+    }
+    let made: Surface
+    if p.layers.len() == 0 {
+        made = p.target.blurred_around(p.area, box, shown, across, down, mut p.spare)
+    } else {
+        made = p.seen_in(box).blurred_around(box, box, shown, across, down, mut p.spare)
+    }
+    p->lay_surface(made, shown, 1.0, Blend.SourceOver, pending)
+    var done: Surface = own made
+    mem::swap(mut done.pixels, mut p.spare[1])
+    return true
+}
+
+// The px of `shown` once all is blurred, when what is inside of `box` is mirrored around it. This
+// picture has those of `own_area`, and with them all of the box. It may have more px than it is
+// large, as they are those of `spare` if there are enough.
+fn (s: Surface).blurred_around(
+    own_area: raster::Region,
+    box: raster::Region,
+    shown: raster::Region,
+    sigma_x: f32,
+    sigma_y: f32,
+    spare: mut [2]List<u32>,
+) Surface {
+    let width: usize = usize(shown.right - shown.left)
+    let height: usize = usize(shown.bottom - shown.top)
+    let across: i32 = i32(box_reach(sigma_x))
+    let down: i32 = i32(box_reach(sigma_y))
+    var columns = List<usize>.new()
+    for x in (shown.left - across)..<(shown.right + across) {
+        columns->push(usize(mirror_place(x, box.left, box.right) - own_area.left))
+    }
+    // Only the rows that the others come from are blurred across.
+    var rows = List<usize>.new()
+    var first: usize = usize(s.height)
+    var last: usize = 0
+    for y in (shown.top - down)..<(shown.bottom + down) {
+        let row: usize = usize(mirror_place(y, box.top, box.bottom) - own_area.top)
+        rows->push(row)
+        first = math::min(first, row)
+        last = math::max(last, row)
+    }
+    for row in mut rows {
+        row.* -= first
+    }
+    let wide: usize = usize(s.width)
+    let high: usize = last + 1 - first
+    for k, size in [_]usize([width * high, width * height]) {
+        if spare[k].len() < size {
+            spare[k] = List<u32>.filled(size, 0)
+        }
+    }
+    var boxes = Boxes.new(sigma_x)
+    boxes->blur_across(mut spare[0], 1, width, s.pixels[(first * wide)..], columns, 1, wide, high)
+    var out = Surface{ width: u32(width), height: u32(height), pixels: List<u32>.new() }
+    mem::swap(mut out.pixels, mut spare[1])
+    boxes = Boxes.new(sigma_y)
+    boxes->blur_across(mut out.pixels, width, 1, spare[0], rows, width, 1, width)
+    return out
 }
 
 // The px of `area` half as large, when what is inside of `box` is mirrored around it. This picture

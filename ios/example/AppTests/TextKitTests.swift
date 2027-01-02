@@ -1,5 +1,6 @@
 import NaturalLanguage
 import SwiftUI
+@_spi(Fingers) import UIKit
 import XCTest
 
 /// Text that an app lays out itself, with either of UIKit's two ways, and where lines and words end.
@@ -25,6 +26,72 @@ import XCTest
         return all
     }
 
+    /// What a delegate hears of what a program writes, and what goes back and is done again: what comes back is chosen, and letters one after the other are one step.
+    func testWhatGoesBackIsChosen() async throws {
+        final class Ears: NSObject, UITextViewDelegate {
+            var told = ""
+            func textViewDidChangeSelection(_ t: UITextView) { told += " \(t.selectedRange.location)+\(t.selectedRange.length)" }
+            func textViewDidChange(_ t: UITextView) { told += " changed" }
+            func textView(_ t: UITextView, shouldChangeTextIn r: NSRange, replacementText s: String) -> Bool { told += " may \(r.location)+\(r.length) '\(s)'"; return true }
+            func all() -> String { defer { told = "" }; return String(told.dropFirst()) }
+        }
+        let text = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), ears = Ears()
+        (text.text, text.delegate) = ("The quick brown fox", ears)
+        func does(_ at: NSRange, _ f: @escaping () -> Void) async throws -> [String] {
+            text.selectedRange = at; _ = ears.all()
+            var out: [String] = []
+            for g in [f, { text.undoManager?.undo() }, { text.undoManager?.redo() }, { text.undoManager?.undo() }] { g(); out.append(ears.all()); await Task.yield(); try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(text.text, "The quick brown fox")
+            return Array(out.prefix(3))
+        }
+        func range(_ l: Int, _ n: Int) -> UITextRange { let a = text.position(from: text.beginningOfDocument, offset: l)!; return text.textRange(from: a, to: text.position(from: a, offset: n)!)! }
+        func at(_ l: Int, _ n: Int = 0) -> NSRange { NSRange(location: l, length: n) }
+        var told = try await does(at(4)) { for c in "abc" { text.insertText(String(c)) } }
+        XCTAssertEqual(told, ["5+0 changed 6+0 changed 7+0 changed", "may 4+3 '' 4+0 4+0 changed", "may 4+0 'abc' 7+0 7+0 changed"])
+        told = try await does(at(9)) { for _ in 0..<3 { text.deleteBackward() } }
+        XCTAssertEqual(told, ["8+0 changed 7+0 changed 6+0 changed", "may 6+0 'ick' 6+3 6+3 changed", "may 6+3 '' 6+0 6+0 changed"])
+        told = try await does(at(4, 5)) { text.deleteBackward() }
+        XCTAssertEqual(told, ["3+0 changed", "may 3+0 ' quick' 3+6 3+6 changed", "may 3+6 '' 3+0 3+0 changed"], "a word takes the blank before it along")
+        told = try await does(at(4, 5)) { text.insertText("x") }
+        XCTAssertEqual(told, ["5+0 changed", "may 4+1 'quick' 4+5 4+5 changed", "may 4+5 'x' 5+0 5+0 changed"])
+        told = try await does(at(0)) { text.replace(range(10, 5), withText: "red") }
+        XCTAssertEqual(told, ["13+0 changed", "may 10+3 'brown' 10+5 10+5 changed", "may 10+5 'red' 13+0 13+0 changed"])
+        // Who writes with the keys is asked about.
+        text.selectedRange = at(4); _ = ears.all()
+        let window = UIWindow.ofThePhone(); window.addSubview(text); window.makeKeyAndVisible(); text.becomeFirstResponder(); _ = ears.all()
+        window.type(.keyboardB, "b")
+        XCTAssertEqual(ears.all(), "may 4+0 'b' 5+0 changed")
+        // One that doesn't scroll shows what is past its edge.
+        XCTAssertTrue(text.clipsToBounds); text.isScrollEnabled = false; XCTAssertFalse(text.clipsToBounds)
+        window.isHidden = true
+    }
+    /// The lines of a justified paragraph are chosen all together, and a word more stands in one where the blanks can make the room. The older layout takes what fits.
+    func testJustifiedLinesAreChosenTogether() {
+        let fox = "The quick brown fox jumps over the lazy dog and runs away from it, and then it comes back to sleep with the dog until the sun is up."
+        func ends(_ s: String, _ width: CGFloat, hyphens: Float = 0) -> [Int] {
+            let p = NSMutableParagraphStyle(); (p.alignment, p.hyphenationFactor) = (.justified, hyphens)
+            let all = newer(s, width, [.paragraphStyle: p]); var out: [Int] = []
+            all.1.enumerateTextLayoutFragments(from: nil, options: .ensuresLayout) { f in
+                for line in f.textLineFragments { out.append(NSMaxRange(line.characterRange)); XCTAssertLessThanOrEqual(line.typographicBounds.width, width + 0.01) }
+                return true
+            }
+            return out
+        }
+        XCTAssertEqual(ends(fox, 100), [10, 16, 26, 40, 53, 67, 79, 90, 104, 118, 132])
+        XCTAssertEqual(ends(fox, 116), [10, 16, 31, 44, 58, 71, 85, 99, 112, 129, 132])
+        XCTAssertEqual(ends(fox, 150), [16, 35, 53, 71, 90, 108, 129, 132])
+        // 151.59 wide with its blanks as they are
+        XCTAssertEqual(ends("Nobody knows why.", 150), [17])
+        XCTAssertEqual(ends("Nobody knows why.", 149), [13, 17])
+        XCTAssertEqual(lines("Nobody knows why.", 150) { $0.alignment = .justified }.count, 2)
+        let label = UILabel(), p = NSMutableParagraphStyle(); p.alignment = .justified
+        (label.attributedText, label.numberOfLines) = (NSAttributedString(string: "Nobody knows why.", attributes: [.font: font, .paragraphStyle: p]), 0)
+        XCTAssertEqual(label.sizeThatFits(CGSize(width: 150, height: 1e4)), CGSize(width: 150, height: 61.0 / 3))
+        // Words that are cut cost nothing there, and no line is wider than its room with its hyphen.
+        let long = "Internationalization notwithstanding, extraordinary circumstances necessitate unconventional countermeasures."
+        for w in stride(from: CGFloat(60), through: 220, by: 2) { XCTAssertEqual(ends(long, w, hyphens: 1).last, long.utf16.count) }
+        XCTAssertEqual(ends(long, 76, hyphens: 1), [7, 13, 21, 28, 38, 45, 52, 58, 66, 71, 78, 83, 90, 97, 103, 109])
+    }
     func testAParagraphIsAFragmentWithLines() {
         let (k, l, c) = newer(words)
         XCTAssertNil(c.layoutManager)

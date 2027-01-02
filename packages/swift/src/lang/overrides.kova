@@ -257,7 +257,7 @@ fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
 
 // Whether a member is seen in another class: what is private is so in its own, and in what is
 // inside of that.
-fn (w: Program).is_seen_by(one: u32, other: u32) bool {
+pub fn (w: Program).is_seen_by(one: u32, other: u32) bool {
     if u32(w.decl(one).access) == ACCESS_PRIVATE {
         return w.is_inside(other, w.subject(w.holder(one)))
     }

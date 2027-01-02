@@ -95,6 +95,8 @@ extension UIApplication {
             center.post(name: willEnterForegroundNotification, object: app)
             let all = app.opens ?? []
             app.opens = nil
+            // Who appears has been laid out: measured.
+            UIWindow.seen.forEach { $0.layoutIfNeeded() }
             for one in all { one() }
         } else { scene.activationState = .foregroundInactive }
         (app.applicationState, scene.activationState) = (.active, .foregroundActive)

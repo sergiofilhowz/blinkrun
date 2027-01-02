@@ -94,7 +94,7 @@ extension UIMenuElement {
 
 /// The bar of menus over an app with a keyboard or a pointer, which no phone shows, and what is offered for words that are chosen.
 @MainActor @preconcurrency open class UIMenuSystem: NSObject {
-    @_foreign public nonisolated enum ElementGroupPreference: Int, Sendable { case automatic, included, removed }
+    @_foreign public nonisolated enum ElementGroupPreference: Int, Sendable { case automatic, removed, included }
     @MainActor @preconcurrency public final class FindElementGroupConfiguration: NSObject { @_foreign public nonisolated enum Style: Int, Sendable { case automatic, search, nonEditableText, editableText }; public var style = Style.automatic }
     public class var main: UIMenuSystem { UIMainMenuSystem.shared }
     public class var context: UIMenuSystem { UIContextMenuSystem.shared }
@@ -115,7 +115,7 @@ extension UIMenuElement {
     public func setBuildConfiguration(_ c: Configuration, buildHandler: ((any UIMenuBuilder) -> Void)? = nil) { (wanted, fills) = (c, buildHandler) }
 }
 /// What comes before others in a menu of tags: "share" is the one that the system itself has
-public nonisolated let UICommandTagShare = "com.apple.menu.share"
+public nonisolated let UICommandTagShare = "com.apple.command-tag.share"
 
 /// Goes through everybody who may have something to say of a menu, from who has the focus to the app.
 @MainActor final class MenuMaker: UIMenuBuilder {

@@ -229,6 +229,9 @@ extension GestureStateGesture: Felt {
         }
     }
 }
+extension Optional: Felt where Wrapped: Gesture {
+    func feel() -> Feel<Value> { self?.felt() ?? Following(sure: { false }) { _ in .failed } }
+}
 extension SimultaneousGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()

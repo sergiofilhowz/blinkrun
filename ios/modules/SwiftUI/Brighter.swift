@@ -5,7 +5,7 @@ import Foundation
 
 extension Color {
     /// What a colour is, with how much brighter than white what it is part of gets.
-    @frozen public struct ResolvedHDR: Hashable, ShapeStyle, Sendable, Animatable, CustomStringConvertible {
+    @frozen public struct ResolvedHDR: Hashable, ShapeStyle, Sendable, Codable, Animatable, CustomStringConvertible {
         private var own: Color.Resolved
         public var headroom: Float?
         public init(_ color: Color.Resolved, headroom: Float? = nil) { (own, self.headroom) = (color, headroom) }

@@ -73,6 +73,11 @@ extension Never: Scene {}
 nonisolated public protocol BasicScene: Scene where Body == Never {}
 extension BasicScene { public var body: Never { unready("the body of \(Self.self)") } }
 @resultBuilder public struct SceneBuilder { public static func buildBlock<S: Scene>(_ s: S) -> S { s }; public static func buildExpression<S: Scene>(_ s: S) -> S { s }; public static func buildBlock<A: Scene, B: Scene>(_ a: A, _ b: B) -> KeptScene<A> { KeptScene(own: a) { $0 } } }
+extension Group: Scene where Content: Scene {
+    public typealias Body = Never
+    public var body: Never { unready("the body of \(Self.self)") }
+    public nonisolated init(@SceneBuilder content: () -> Content) { self.init(own: content()) }
+}
 /// A scene with something said about it, as what that does to its view. A phone has no menu to put commands in.
 public struct KeptScene<S: Scene>: BasicScene { let own: S, over: @MainActor (AnyView) -> any View; public nonisolated init(own: S, _ over: @escaping @MainActor (AnyView) -> any View) { (self.own, self.over) = (own, over) } }
 public struct WindowGroup<Content: View>: BasicScene { let content: () -> Content; public nonisolated init(@ViewBuilder content: @escaping () -> Content) { self.content = content }; public nonisolated init(id: String, @ViewBuilder content: @escaping () -> Content) { self.content = content } }
@@ -100,10 +105,16 @@ extension Scene {
 extension Never: Commands {}
 nonisolated public protocol BasicCommands: Commands where Body == Never {}
 extension BasicCommands { public var body: Never { unready("the body of \(Self.self)") } }
-@resultBuilder public struct CommandsBuilder { public static func buildExpression<C: Commands>(_ c: C) -> C { c }; public static func buildBlock() -> EmptyCommands { EmptyCommands() }; public static func buildBlock<C: Commands>(_ c: C) -> C { c }; public static func buildBlock<each C: Commands>(_ c: repeat each C) -> TupleCommands<(repeat each C)> { TupleCommands(value: (repeat each c)) }; public static func buildIf<C: Commands>(_ c: C?) -> MaybeCommands<C> { MaybeCommands(own: c) } }
+@resultBuilder public struct CommandsBuilder { public static func buildExpression<C: Commands>(_ c: C) -> C { c }; public static func buildBlock() -> EmptyCommands { EmptyCommands() }; public static func buildBlock<C: Commands>(_ c: C) -> C { c }; public static func buildBlock<each C: Commands>(_ c: repeat each C) -> TupleCommands<(repeat each C)> { TupleCommands(value: (repeat each c)) }; public static func buildIf<C: Commands>(_ c: C?) -> C? { c } }
 public struct EmptyCommands: BasicCommands { public nonisolated init() {} }
 public struct TupleCommands<T>: BasicCommands { let value: T }
-public struct MaybeCommands<C: Commands>: BasicCommands { let own: C? }
+extension EmptyView: Commands {}
+extension Optional: Commands where Wrapped: Commands { public typealias Body = Never; public var body: Never { unready("the body of \(Self.self)") } }
+extension Group: Commands where Content: Commands {
+    public typealias Body = Never
+    public var body: Never { unready("the body of \(Self.self)") }
+    public nonisolated init(@CommandsBuilder content: () -> Content) { self.init(own: content()) }
+}
 public struct CommandGroupPlacement: Sendable { let own: String; public static let appInfo = Self(own: "appInfo"), appSettings = Self(own: "appSettings"), newItem = Self(own: "newItem"), saveItem = Self(own: "saveItem"), undoRedo = Self(own: "undoRedo"), pasteboard = Self(own: "pasteboard"), textEditing = Self(own: "textEditing"), textFormatting = Self(own: "textFormatting"), toolbar = Self(own: "toolbar"), sidebar = Self(own: "sidebar"), windowSize = Self(own: "windowSize"), windowList = Self(own: "windowList"), help = Self(own: "help"), printItem = Self(own: "printItem"), systemServices = Self(own: "systemServices"), appVisibility = Self(own: "appVisibility"), appTermination = Self(own: "appTermination") }
 public struct CommandGroup<Content: View>: BasicCommands { let way: String, place: CommandGroupPlacement, content: Content; public nonisolated init(after p: CommandGroupPlacement, @ViewBuilder addition: () -> Content) { (way, place, content) = ("after", p, addition()) }; public nonisolated init(before p: CommandGroupPlacement, @ViewBuilder addition: () -> Content) { (way, place, content) = ("before", p, addition()) }; public nonisolated init(replacing p: CommandGroupPlacement, @ViewBuilder addition: () -> Content) { (way, place, content) = ("replacing", p, addition()) } }
 public struct CommandMenu<Content: View>: BasicCommands { let name: Text, content: Content; public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content) { (name, self.content) = (Text(k), content()) } }

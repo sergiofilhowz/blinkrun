@@ -65,7 +65,7 @@ extension UIDevice {
 }
 extension UIDocument {
     public struct StateChangedMessage: OfOne { public typealias Subject = UIDocument; public var document: UIDocument; var from: UIDocument { document }; public init(document o: UIDocument) { document = o }; init(from o: UIDocument) { document = o }; public static var name: Notification.Name { stateChangedNotification } }
-    public struct DidMoveToWritableLocationMessage: NotificationCenter.MainActorMessage {
+    public struct DidMoveToWritableLocationMessage: NotificationCenter.AsyncMessage, @unchecked Sendable {
         public typealias Subject = UIDocument
         public var document: UIDocument, oldURL: URL
         public init(document: UIDocument, oldURL: URL) { (self.document, self.oldURL) = (document, oldURL) }

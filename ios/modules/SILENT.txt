@@ -7,7 +7,6 @@ SwiftUI View.defersSystemGestures: the edges belong to the system's own gestures
 SwiftUI SpatialEventCollection.inputDevicePose: how a pencil is held
 SwiftUI SpatialEventCollection.modifierKeys: keys held on a keyboard that is plugged in, while a finger is down
 SwiftUI View.defaultHoverEffect: for a pointer
-SwiftUI View.focusEffectDisabled: the ring around what has the focus is there with a keyboard that is plugged in
 SwiftUI View.focusScope: a remote control's or a keyboard's focus stays in it
 SwiftUI View.focusSection: a remote control's focus goes by it
 SwiftUI View.handGestureShortcut: the hand that wears a watch
@@ -64,14 +63,12 @@ UIKit UIAccessibility.registerGestureConflictWithZoom(): beside the system's own
 # For an iPad, a Mac, a fold.
 SwiftUI View.inspectorColumnWidth: an inspector is a sheet on a phone
 SwiftUI View.navigationSplitViewColumnWidth: one column shows at a time on a phone
-SwiftUI View.navigationSplitViewStyle: one column shows at a time on a phone
 SwiftUI View.presentationSizing: measured (ios-stage-1-edges): a sheet of a phone is the same with every one
 SwiftUI View.handlesExternalEvents: which of several windows gets them; a phone has one
 UIKit UIBarButtonItemGroup.alwaysAvailable: whether a bar that its user can change may lose it, which an iPad's can be
 UIKit UIKeyboardLayoutGuide.followsUndockedKeyboard: a phone's keyboard can't be taken from its place
 UIKit UIScene.requestingScene: which of several windows asked for another; a phone has one
 UIKit UISceneWindowingBehaviors.*: the buttons of a window
-UIKit UISearchBar.isLookToDictateEnabled: for a headset
 UIKit UISplitViewController.displayModeButtonVisibility: one column shows at a time on a phone
 UIKit UISplitViewController.maximumInspectorColumnWidth: an inspector is a sheet on a phone
 UIKit UISplitViewController.maximumPrimaryColumnWidth: one column shows at a time on a phone
@@ -113,17 +110,13 @@ SwiftUI View.fileDialogCustomizationID(): of a Mac's panel
 SwiftUI View.fileDialogImportsUnresolvedAliases(): of a Mac's panel
 SwiftUI View.fileDialogMessage(): a Mac's panel shows it
 SwiftUI View.fileExporterFilenameLabel(): a Mac's panel shows it
-SwiftUI View.materialActiveAppearance(): for windows that others lie in front of; a phone's is always active
 SwiftUI View.tabViewCustomization(): what somebody moved in an iPad's sidebar
 SwiftUI View.tabViewSidebarBottomBar(): an iPad's sidebar
 SwiftUI View.tabViewSidebarFooter(): an iPad's sidebar
 SwiftUI View.tabViewSidebarHeader(): an iPad's sidebar
 SwiftUI TabContent.customizationBehavior(): in an iPad's sidebar
-SwiftUI TabContent.customizationID(): in an iPad's sidebar
-SwiftUI TabContent.sectionActions(): beside a section's title in an iPad's sidebar
 SwiftUI TabViewCustomization.resetTabOrder(): what somebody moved in an iPad's sidebar
 SwiftUI CustomizableToolbarContent.customizationBehavior(): only an iPad lets people choose the buttons of a bar
-SwiftUI TableColumnContent.customizationID(): a phone shows the first column only
 SwiftUI TableColumnContent.disabledCustomizationBehavior(): a phone shows the first column only
 SwiftUI TableColumnCustomization.resetOrder(): a phone shows the first column only
 
@@ -136,8 +129,25 @@ SwiftUI View.previewLayout(): for Xcode's canvas
 SwiftUI View.previewDisplayName: for Xcode's canvas
 SwiftUI View.sensoryFeedback: felt, not seen; a simulator does nothing
 SwiftUI View.userActivity: for Handoff and Spotlight on other devices
-SwiftUI View.writingToolsBehavior: a simulator has no Apple Intelligence
 SwiftUI View.writingToolsAffordanceVisibility(): a simulator has no Apple Intelligence
+SwiftUI View.defaultFocus: measured (ios-stage-1-quiet): nobody has the focus first on a phone, in a sheet neither
+SwiftUI View.dismissalConfirmationDialog(): measured (ios-stage-1-picks): a phone's sheet goes at once
+SwiftUI View.searchDictationBehavior(): measured (ios-stage-1-leftovers): the field is the same
+SwiftUI View.textInputBorderShape: measured (ios-stage-1-newer): a phone's fields look the same
+SwiftUI View.isDetailLink: in which of several columns a screen opens; a phone shows one
+SwiftUI View.windowToolbarFullScreenVisibility(): a Mac's window that fills the screen
+SwiftUI View.allowsWindowActivationEvents(): a click that brings a Mac's window to the front
+SwiftUI View.defaultAdaptableTabBarPlacement(): an iPad's sidebar
+SwiftUI View.defaultTabBarPlacement(): an iPad's sidebar
+SwiftUI View.contentToolbar(): an iPad's sidebar
+SwiftUI TabContent.defaultSectionExpansion(): in an iPad's sidebar
+SwiftUI TabViewCustomization.resetSectionOrder(): what somebody moved in an iPad's sidebar
+SwiftUI View.onInteractiveResizeChange(): somebody pulls at the edge of a window; a phone's fills the screen
+SwiftUI View.typeSelectEquivalent(): typed on a keyboard that is plugged in, to get to a row
+SwiftUI View.interactionActivityTrackingTag(): a name for what Apple's tools measure
+SwiftUI View.toolbarVerticalBehavior(): a bar at the side of a screen that unfolds
+SwiftUI View.toolbarVerticalCompressionBehavior(): a bar at the side of a screen that unfolds
+SwiftUI TimelineViewDefaultContext.invalidateTimelineContent(): what a screen that is always on was given ahead
 
 # An activity is for other devices, the system's search and Siri: one phone by itself has nobody who takes it up.
 Foundation NSUserActivity.isEligibleForHandoff: another device goes on with it
@@ -191,8 +201,9 @@ QuartzCore CALayer.drawsAsynchronously: on which thread it is drawn
 QuartzCore CALayer.wantsExtendedDynamicRangeContent: brighter than white, which a picture of the screen doesn't have
 QuartzCore CAMetalLayer.allowsNextDrawableTimeout: how long a frame is waited for
 QuartzCore CAMetalLayer.maximumDrawableCount: how many frames are on their way at once
+QuartzCore CALayer.contentsFormat: measured: what is drawn is the same
+QuartzCore CATextLayer.allowsFontSubpixelQuantization: measured: its letters move by a pixel at the most
 UIKit NSLayoutManager.allowsNonContiguousLayout: when a text is laid out, not where
-UIKit UIApplication.applicationIconBadgeNumber: on the app's icon; the home screen isn't there
 UIKit UIApplication.isIdleTimerDisabled: a simulator doesn't fall asleep
 UIKit UIDocumentProperties.*: what has one says `unready` itself
 UIKit UIBarMinimization.*: a bar that is to get small says `unready` itself
@@ -202,7 +213,6 @@ UIKit UIDocumentBrowserTransitionController.*: of a screen that says `unready` i
 UIKit UIDocumentBrowserAction.*: of a screen that says `unready` itself
 UIKit UITextFormattingViewController.*: the screen says `unready` itself
 UIKit UIVideoEditorController.videoPath: the screen says `unready` itself
-UIKit UIImageView.preferredImageDynamicRange: brighter than white, which a picture of the screen doesn't have
 UIKit UIInputViewController.hasDictationKey: of keyboards that are apps, for the system's row beneath them
 UIKit UITextDropProposal.useFastSameViewOperations: how quickly words that stay in their field move, not where to
 UIKit UITextInputContext.*: what an app expects next, so that the system gets ready
@@ -222,7 +232,6 @@ UIKit UIDevice.playInputClick(): a click that is heard
 UIKit UIImpactFeedbackGenerator.impactOccurred(): felt, not seen; a simulator does nothing
 UIKit UICanvasFeedbackGenerator.alignmentOccurred(): felt, not seen; a simulator does nothing
 UIKit NSObject.prepareForInterfaceBuilder(): called by Xcode's canvas
-UIKit NSExtensionContext.cancelRequest(): of an app that runs inside of another
 UIKit UIInputViewController.advanceToNextInputMode(): of keyboards that are apps
 UIKit UIInputViewController.handleInputModeList(): of keyboards that are apps
 UIKit UIResponder.clearTextInputContextIdentifier(): which of several keyboards was used there last; it has one
@@ -245,6 +254,21 @@ UIKit UISwitch.onImage: without effect since iOS 7
 # It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
 UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
 UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while another finger carries it
+UIKit UIViewController.providesPresentationContextTransitionStyle: measured: who is presented says how it comes, whatever the context has
+UIKit UISheetPresentationController.widthFollowsPreferredContentSizeWhenEdgeAttached: measured on a phone on its side: a large sheet is as wide with it as without
+UIKit UITableView.cellLayoutMarginsFollowReadableWidth: measured upright and on its side: a phone is as narrow as what reads well
+UIKit UIBarItem.landscapeImagePhoneInsets: measured: a bar on glass has the same picture on its side
+UIKit UITabBarAppearance.inlineLayoutAppearance: of a bar on a wide screen; a phone's has the stacked one and the compact one
+UIKit UITabBarAppearance.selectionIndicatorTintColor: measured: a bar on glass shows none of it
+UIKit UITabBarAppearance.stackedItemPositioning: measured: a bar on glass places its tabs by itself
+UIKit UITabBarAppearance.stackedItemWidth: measured: a bar on glass places its tabs by itself
+UIKit UITabBarAppearance.stackedItemSpacing: measured: a bar on glass places its tabs by itself
+UIKit UITabBar.itemWidth: measured: a bar on glass places its tabs by itself
+UIKit UITabBar.itemSpacing: measured: a bar on glass places its tabs by itself
+UIKit UITab.allowsHiding: for its user in a sidebar
+UIKit UITab.isHiddenByDefault: measured: a phone has it in its bar all the same; it is for its user in a sidebar
+UIKit UILabel.preferredVibrancy: measured: its words on a blur are the same with it
+UIKit UITextView.usesStandardTextScaling: measured: what is seen is the same, for a phone's text has that scale anyway
 
 # What only changes how fast a store answers, or is the store's own.
 CoreData NSPropertyDescription.isIndexed: an index changes how fast a store finds, and nothing that it finds
