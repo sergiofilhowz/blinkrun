@@ -157,7 +157,8 @@ public func _macro_Rule<D>(_ e: Tips.Event<D>, _ f: @escaping @Sendable (Tips.Ev
     private func write() { if let file { try? JSONEncoder().encode(kept).write(to: file) }; changed() }
     func begin(gap g: TimeInterval, place: URL?) throws {
         try lock.withLock {
-            guard !isOpen else { throw TipKitError.tipsDatastoreAlreadyConfigured }
+            // A second time changes nothing, and nobody is told.
+            guard !isOpen else { return }
             (isOpen, gap, file) = (true, g, place?.appendingPathComponent(".tips") ?? Self.usual)
             if let d = try? Data(contentsOf: file!), let k = try? JSONDecoder().decode(Kept.self, from: d) { let early = kept.given; kept = k; kept.given.merge(early) { $0 + $1 } }
         }

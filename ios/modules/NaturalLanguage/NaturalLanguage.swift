@@ -1,6 +1,6 @@
 @_exported import Foundation
 @_spi(Modules) import Foundation
-@_foreign public struct NLLanguage: Hashable, Sendable, RawRepresentable {
+@_foreign public struct NLLanguage: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }

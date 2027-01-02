@@ -28,6 +28,10 @@ struct BarredView: View {
         case "asks": Color.clear.alert("Who?", isPresented: $sheet) { TextField("Name", text: $words); Button("Done") {} }
         case "kit": KitRows().ignoresSafeArea()
         case "floats": Floating().ignoresSafeArea()
+        case "prompted": Prompted().ignoresSafeArea()
+        case "suggested": Suggested().ignoresSafeArea()
+        case "answered": Answered()
+        case "labelled": VStack { PasteButton(payloadType: String.self) { _ in }; RenameButton(); Button("Ready", systemImage: "star") {}; ShareLink(item: "x") }
         case "pages":
             VStack(spacing: 0) {
                 TabView { ForEach(0..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
@@ -64,6 +68,55 @@ private struct OverAPlace: UIViewControllerRepresentable {
         func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
             UIMenu(children: ["Copy", "Paste", "Look at it"].map { UIAction(title: $0) { _ in } })
         }
+    }
+    func makeUIViewController(context: Context) -> Shown { Shown() }
+    func updateUIViewController(_ c: Shown, context: Context) {}
+}
+/// What the system suggests by itself for a view that can do some things, with no delegate; and a stepper as wide as the screen.
+private struct Answered: View {
+    @State private var told = "nothing"
+    private func ask(_ title: String, _ all: [(String, UIAlertAction.Style)]) {
+        let a = UIAlertController(title: title, message: nil, preferredStyle: .alert)
+        for (t, s) in all { a.addAction(UIAlertAction(title: t, style: s) { _ in told = t }) }
+        a.preferredAction = a.actions.first
+        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        scene?.keyWindow?.rootViewController?.present(a, animated: true)
+    }
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("Told \(told)").accessibilityIdentifier("told")
+            Button("Two") { ask("Two", [("First", .default), ("Last", .default)]) }
+            Button("Destroys") { ask("Destroys", [("Delete", .destructive), ("Keep", .default)]) }
+            Button("None") { ask("None", []) }
+            Button("Nowhere") { told = "nowhere" }.frame(width: 0, height: 0).clipped()
+            Button("Outside") { told = "outside" }.offset(x: 600)
+        }
+    }
+}
+private struct Suggested: UIViewControllerRepresentable {
+    final class Able: UIView {
+        let said = UILabel()
+        override var canBecomeFirstResponder: Bool { true }
+        override func canPerformAction(_ a: Selector, withSender sender: Any?) -> Bool { [#selector(copy(_:)), #selector(delete(_:)), #selector(toggleUnderline(_:))].contains(a) }
+        override func copy(_ sender: Any?) { said.text = "Copied" }
+        override func delete(_ sender: Any?) { said.text = "Deleted" }
+        override func toggleUnderline(_ sender: Any?) { said.text = "Underlined" }
+    }
+    final class Shown: UIViewController {
+        private let able = Able(), menu = UIEditMenuInteraction(delegate: nil), steps = UIStepper(), count = UILabel()
+        override func loadView() { view = able }
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.addInteraction(menu)
+            steps.addAction(UIAction { [weak self] _ in guard let self else { return }; count.text = "Steps \(Int(steps.value))" }, for: .valueChanged)
+            let open = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Open") { [weak self] _ in self?.menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: 200, y: 400))) })
+            let all = UIStackView(arrangedSubviews: [able.said, count, steps, open])
+            all.axis = .vertical
+            all.frame = CGRect(x: 0, y: 500, width: 402, height: 200)
+            all.distribution = .fillEqually
+            view.addSubview(all)
+        }
+        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); able.becomeFirstResponder() }
     }
     func makeUIViewController(context: Context) -> Shown { Shown() }
     func updateUIViewController(_ c: Shown, context: Context) {}
@@ -115,4 +168,17 @@ private struct Floating: UIViewRepresentable {
         return all
     }
     func updateUIView(_ v: UIView, context: Context) {}
+}
+/// A bar with a prompt over its title
+private struct Prompted: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let first = UIViewController(), second = UIViewController(), n = UINavigationController()
+        first.title = "First"
+        (second.title, second.navigationItem.prompt) = ("Second", "What is asked")
+        second.view.backgroundColor = .systemBackground
+        second.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", primaryAction: nil)
+        n.viewControllers = [first, second]
+        return n
+    }
+    func updateUIViewController(_ c: UINavigationController, context: Context) {}
 }

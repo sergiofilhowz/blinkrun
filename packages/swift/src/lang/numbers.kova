@@ -1,0 +1,134 @@
+// Numbers that are written out and have no room in their type, as in `let x: UInt8 = 256`.
+
+struct Width {
+    name: u32,
+    bits: usize,
+    signed: bool,
+}
+
+const WIDTHS: [12]Width = [
+    Width{ name: W_BIG_INT, bits: 64, signed: true },
+    Width{ name: W_BIG_UINT8, bits: 8, signed: false },
+    Width{ name: W_BIG_UINT32, bits: 32, signed: false },
+    Width{ name: W_BIG_INT32, bits: 32, signed: true },
+    Width{ name: W_BIG_UINT64, bits: 64, signed: false },
+    Width{ name: W_BIG_UINT, bits: 64, signed: false },
+    Width{ name: W_BIG_INT64, bits: 64, signed: true },
+    Width{ name: W_BIG_UINT16, bits: 16, signed: false },
+    Width{ name: W_BIG_INT8, bits: 8, signed: true },
+    Width{ name: W_BIG_INT16, bits: 16, signed: true },
+    Width{ name: W_BIG_INT128, bits: 128, signed: true },
+    Width{ name: W_BIG_UINT128, bits: 128, signed: false },
+]
+
+// A number of any length in parts, the lowest first: `to` is what a part has room for.
+fn limbs_of(text: []u8, to: u64) List<u64> {
+    var base: u64 = 10
+    var from: usize = 0
+    if text.len() > 2 && text[0] == '0' {
+        match text[1] {
+            'x' => base = 16
+            'o' => base = 8
+            'b' => base = 2
+            _ => {}
+        }
+        if base != 10 {
+            from = 2
+        }
+    }
+    var out = List<u64>.new()
+    for c in text[from..] {
+        if c == '_' {
+            continue
+        }
+        var more: u64 = 0
+        if c >= '0' && c <= '9' {
+            more = u64(c - '0')
+        } else if c >= 'a' {
+            more = u64(c - 'a') + 10
+        } else {
+            more = u64(c - 'A') + 10
+        }
+        for i in 0..<out.len() {
+            let all: u64 = out[i] * base + more
+            out[i] = all % to
+            more = all / to
+        }
+        if more > 0 {
+            out->push(more)
+        }
+    }
+    return out
+}
+
+// Refuses a number that its type has no room for.
+fn (w: mut Program)->check_room(node: u32, type: u32) {
+    let n: Node = w.node(node)
+    let all: []u8 = w.p.src.bytes()
+    let at: usize = usize(n.at)
+    let text: []u8 = all[at..<usize(n.end)]
+    // A minus right before it is its own, unless it stands between two values.
+    let minus: bool = (
+        at > 0 && all[at - 1] == '-' && (at == 1 || " \t\n([{,;:!~".bytes().contains(all[at - 2]))
+    )
+    if text.len() <= 2 && !minus {
+        return
+    }
+    for room in WIDTHS {
+        if !w.is_core(type, room.name) {
+            continue
+        }
+        let parts: List<u64> = limbs_of(text, 1 << 32)
+        if parts.len() == 0 {
+            return
+        }
+        // How many bits it has, and whether it is the first number with so many
+        var top: u64 = parts[parts.len() - 1]
+        var bits: usize = (parts.len() - 1) * 32
+        var round: bool = (top & (top - 1)) == 0
+        for top > 0 {
+            bits += 1
+            top >>= 1
+        }
+        for i in 0..<(parts.len() - 1) {
+            round = round && parts[i] == 0
+        }
+        if room.signed {
+            if bits < room.bits || (minus && bits == room.bits && round) {
+                return
+            }
+        } else if !minus && bits <= room.bits {
+            return
+        }
+        var said = ""
+        let tens: List<u64> = limbs_of(text, 1_000_000_000)
+        for i in 0..<tens.len() {
+            let part = "${tens[tens.len() - 1 - i]}"
+            if i > 0 {
+                for _ in part.len()..<9 {
+                    said->push('0')
+                }
+            }
+            said->append(part)
+        }
+        let name: String = w->show_type(type)
+        if minus && !room.signed {
+            w->refuse(
+                node,
+                "negative integer '-${said}' overflows when stored into unsigned type '${name}'",
+                How.Hard,
+            )
+            return
+        }
+        var sign = ""
+        if minus {
+            sign = "-"
+        }
+        w->refuse(
+            node,
+            "integer literal '${sign}${said}' overflows when stored into '${name}'",
+            How.Hard,
+        )
+        return
+    }
+}

@@ -257,6 +257,8 @@ pub struct Module {
     pub stays: bool,
     // One of those that come with blinkrun, which the program only uses
     pub library: bool,
+    // Which package it is of, as a number: what says `package` is seen in that one only.
+    pub package: u32 = 0,
     // Its language is Swift 6, not 5
     pub six: bool,
     // It is Swift 4, where `try?` adds an optional to one, and an autoclosure goes to another as it

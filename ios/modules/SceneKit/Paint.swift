@@ -42,12 +42,13 @@ struct Lamp {
         let c = pointwiseMax(black(k) / black(6500), V3())
         return c / max(c.x, c.y, c.z)
     }
-    /// From where its light comes to a place, and how much of it gets there.
-    @inline(__always) func reach(_ p: V3) -> (V3, Float) {
+    /// From where its light comes to a place, and how much of it gets there. As in the world only its end counts, and it fades towards that by itself.
+    @inline(__always) func reach(_ p: V3, asInWorld: Bool = false) -> (V3, Float) {
         if kind == .far { return (-way, 1) }
         let d = at - p, far = simd_length(d), l = far > 0 ? d / far : V3(0, 1, 0)
         var k: Float = 1
-        if end > 0 { let t = end > start ? max(0, min(1, (end - far) / (end - start))) : far < end ? 1 : 0; k = falloff == 1 ? t : falloff == 2 ? t * t : t > 0 ? pow(t, falloff) : 0 }
+        if end > 0, asInWorld { let t = far / end, q = max(0, 1 - t * t * t * t); k = q * q }
+        else if end > 0 { let t = end > start ? max(0, min(1, (end - far) / (end - start))) : far < end ? 1 : 0; k = falloff == 1 ? t : falloff == 2 ? t * t : t > 0 ? pow(t, falloff) : 0 }
         if kind == .cone { let c = -simd_dot(l, way); k *= inner > outer ? max(0, min(1, (c - outer) / (inner - outer))) : c >= outer ? 1 : 0 }
         return (l, k)
     }
@@ -55,12 +56,17 @@ struct Lamp {
 
 /// How far a light gets before something is in its way. One that shines to all sides has six of them (`sides`), around the place where it is.
 final class Shadow {
-    let m: M4, size: Int, color: V4, bias: Float, radius: Float, count: Int
+    /// How much further from its light something stands for that, as much as ever and for how much it leans: fitted to an iPhone's pictures.
+    static func back(_ l: SCNLight) -> Float { l.type == .directional ? 0.0055 : 0.0008 }
+    static let leans: Float = 2
+    let m: M4, size: Int, color: V4, radius: Float, count: Int, isLast: Bool
     var depth: [Float], sides: [Shadow] = [], middle = V3()
     init(_ m: M4, _ size: Int, _ l: SCNLight) {
         (self.m, self.size) = (m, size)
         color = Tone.linear(tint(l.shadowColor) ?? V4(0, 0, 0, 0.5))
-        (bias, radius, count) = (Float(l.shadowBias), Float(l.shadowRadius), max(1, l.shadowSampleCount))
+        (radius, count) = (l.type == .omni ? 0 : Float(l.shadowRadius), l.shadowSampleCount > 2 ? l.shadowSampleCount : 1)
+        // Laid over what is there once all is lit, in its own colour; else it only keeps the light away.
+        isLast = l.shadowMode == .deferred
         depth = [Float](repeating: 0, count: size * size)
     }
     /// How much of the light is kept from a place: 0 to 1.
@@ -71,7 +77,7 @@ final class Shadow {
         }
         let c = Mat.of(m, V4(p, 1))
         guard c.w > 0 else { return 0 }
-        let v = c.xyz / c.w, x = (v.x + 1) / 2 * Float(size), y = (1 - v.y) / 2 * Float(size), z = v.z + bias * 0.0055
+        let v = c.xyz / c.w, x = (v.x + 1) / 2 * Float(size), y = (1 - v.y) / 2 * Float(size), z = v.z
         guard v.z >= 0, x >= 0, y >= 0, x < Float(size), y < Float(size) else { return 0 }
         return depth.withUnsafeBufferPointer { d in
             @inline(__always) func one(_ x: Float, _ y: Float) -> Float {
@@ -95,13 +101,14 @@ final class Shadow {
 /// What a material says, ready to be asked for each px.
 struct Coat {
     enum Model { case constant, lambert, phong, blinn, physical, shadow }
-    let model: Model, diffuse: Source?, specular: Source?, emission: Source?, transparent: Source?, reflective: Source?, multiply: Source?, normal: Source?, occlusion: Source?, shines: Source?, metalness: Source?, roughness: Source?, ambient: Source?, coat: Source?, coatRoughness: Source?, coatNormal: Source?
+    let model: Model; private(set) var diffuse: Source?; let specular: Source?, emission: Source?, transparent: Source?, reflective: Source?, multiply: Source?, normal: Source?, occlusion: Source?, shines: Source?, metalness: Source?, roughness: Source?, ambient: Source?, coat: Source?, coatRoughness: Source?, coatNormal: Source?
     let shininess: Float, opacity: Float, fresnel: Float, layers: Layers, mode: SCNTransparencyMode, blend: SCNBlendMode, culls: SCNCullMode?, reads: Bool, writes: Bool, mask: SCNColorMask, fill: SCNFillMode, around: Around?, normalStrength: Float
-    /// Whether what lies below it is seen through it, and whether its colour is multiplied by how much there is of it once more.
-    let isClear: Bool, isThin: Bool, byCorners: Bool
+    /// Whether what lies below it is seen through it, and how much there is of a colour that is clear by itself: it is multiplied by that once more.
+    let isClear: Bool, thin: Float, byCorners: Bool
     /// What is there twice, as a ball that lets light through: all as it comes, only what is nearest, or the far side and then the near one.
     enum Layers { case all, one, two }
-    init(_ m: SCNMaterial, _ opacity: Float) {
+    /// `repeats`: on a floor a picture comes again and again, if nobody said how else.
+    init(_ m: SCNMaterial, _ opacity: Float, repeats: Bool = false) {
         switch m.lightingModel {
         case .constant: model = .constant
         case .lambert: model = .lambert
@@ -125,12 +132,14 @@ struct Coat {
         normalStrength = Float(m.normal.intensity)
         around = tint(m.reflective.contents) == nil ? Around(m.reflective.contents) : nil
         reflective = around == nil ? black(m.reflective) : Source(SCNMaterialProperty(contents: UIColor.white)).map { var s = $0; s.strength = Float(m.reflective.intensity); return s }
-        (shininess, self.opacity, fresnel, mode, blend) = (Float(m.shininess) * 128, opacity * Float(m.transparency), Float(m.fresnelExponent), m.transparencyMode, m.blendMode)
+        (shininess, self.opacity, fresnel, mode, blend) = (Float(m.shininess) * 128, model == .physical || m.blendMode != .alpha ? opacity : opacity * Float(m.transparency), Float(m.fresnelExponent), m.transparencyMode, m.blendMode)
         culls = m.isDoubleSided ? nil : m.cullMode
         (reads, writes, mask, fill) = (m.readsFromDepthBuffer, m.writesToDepthBuffer, m.colorBufferWriteMask, m.fillMode)
         byCorners = !m.isLitPerPixel
-        isThin = diffuse?.isPicture == false && diffuse!.color.w < 1
+        // What is as rough or smooth as in the world, or adds itself to what is there, has no transparency of its own, only that of its colour, its picture and its node.
+        thin = model != .physical && diffuse?.isPicture == false ? diffuse!.color.w : 1
         isClear = self.opacity < 1 || m.blendMode != .alpha && m.blendMode != .replace || diffuse?.isClear == true || transparent != nil || model == .shadow
+        if repeats { if m.diffuse.wrapS == .clamp { diffuse?.how.s = .repeat }; if m.diffuse.wrapT == .clamp { diffuse?.how.t = .repeat } }
         layers = !isClear ? .all : m.transparencyMode == .singleLayer ? .one : m.transparencyMode == .dualLayer ? .two : .all
     }
 }

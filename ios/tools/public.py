@@ -161,6 +161,9 @@ def above(name, known={}):
         for up in conf.get(name, ()): known[name] |= above(up)
     return known[name]
 
+# What gives a type its `init(rawValue:)`: a number or words that its cases stand for, or a protocol that has one.
+RAW = {"Int", "UInt", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "String", "Character", "Double", "Float", "CGFloat", "OptionSet", "RawRepresentable"}
+
 # ---- Apple's
 
 def main():
@@ -178,6 +181,15 @@ def main():
         if not strict: return bool(all_)
         up = above(low.get(owner.lower(), owner))
         return any(w is None or w in up for w in all_)
+    def made(owner, labels, mine):
+        """Whether ours can be made so: it says so itself, or it has that from what it is"""
+        name = low.get(owner.lower(), owner)
+        if any((w or "").lower() == owner.lower() for w in mine): return True
+        up = above(name)
+        if labels == ["rawvalue"]: return bool(up & RAW)
+        # A class without an `init` of its own has all those of the one above it, and that of a coder has to be in each.
+        if labels == ["coder"] or not any((w or "") == name for w, _ in funcs["init"]): return any(w in up for w in mine)
+        return False
     def look(n, own):
         kind, path, title = n.get("type"), n.get("path") or "", n.get("title", "")
         if kind in ("struct", "class", "enum", "protocol"): own = title.split(".")[-1].split("<")[0]
@@ -196,9 +208,7 @@ def main():
                 labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
                 # (An operator's have names that nobody says.)
                 mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if not re.match(r"\w", m.group(1)) or fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
-                ok = any((w or "").lower() == owner.lower() for w in mine) if m and m.group(1) == "init" else there(owner, mine)
-                # (Of a type with raw values it is written by nobody.)
-                if m and m.group(1) == "init" and labels == ["rawvalue"] and low.get(owner.lower()): ok = True
+                ok = made(owner, labels, mine) if m and m.group(1).rstrip("?!") == "init" else there(owner, mine)
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)

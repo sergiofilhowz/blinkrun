@@ -1,0 +1,4 @@
+[2, 5, 9]
+nothing there; unexpected x; full
+["Int, Int -> String", "String -> Int"]
+exit 0

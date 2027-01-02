@@ -135,20 +135,37 @@ public struct MapContentView<SelectedValue, Content>: View {
     public var body: some View {
         GeometryReader { g in
             MapFace(given: given, ref: mine, room: g.safeAreaInsets, hides: shown == .hidden || tools != nil).ignoresSafeArea()
-                .overlay(alignment: .topTrailing) { if let tools, shown != .hidden { VStack(spacing: 8) { tools() }.padding(8).environment(\.mapRef, mine) } }
+                .overlay { if let tools, shown != .hidden { ToolPlaces { tools() }.environment(\.mapRef, mine).environment(\.toolsShown, shown).accessibilityHidden(true) } }
         }
     }
 }
 private struct MapFace: UIViewRepresentable {
     let given: MapGiven, ref: MapRef, room: EdgeInsets, hides: Bool
     func makeCoordinator() -> MapKeeper { MapKeeper() }
-    func makeUIView(context c: Context) -> MKMapView { let m = MKMapView(frame: .zero); m.showsCompass = !hides; c.coordinator.holds(m); return m }
+    func makeUIView(context c: Context) -> MKMapView { let m = MKMapView(frame: .zero); m.isOfSwiftUI = true; m.showsCompass = !hides; c.coordinator.holds(m); return m }
     func updateUIView(_ m: MKMapView, context c: Context) {
         ref.inset = CGSize(width: room.leading, height: room.top)
-        m.layoutMargins = UIEdgeInsets(top: room.top + 8, left: room.leading + 16, bottom: room.bottom + 8, right: room.trailing + 16)
+        (m.insetsLayoutMarginsFromSafeArea, m.layoutMargins) = (false, UIEdgeInsets(top: room.top, left: room.leading, bottom: room.bottom, right: room.trailing))
         m.showsCompass = !hides
         c.coordinator.takes(given, m, c.environment, animated: c.transaction.animation != nil && !c.transaction.disablesAnimations)
         ref.set(m)
+    }
+}
+/// What a tool is, for who places them: an app writes them in any order, and each has its place.
+private struct ToolKind: LayoutValueKey { static let defaultValue: Int? = nil }
+private struct ToolsShownKey: EnvironmentKey { static let defaultValue: Visibility? = nil }
+extension EnvironmentValues { fileprivate var toolsShown: Visibility? { get { self[ToolsShownKey.self] } set { self[ToolsShownKey.self] = newValue } } }
+/// A column at the trailing edge, and the ruler at the other one
+private struct ToolPlaces: Layout {
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { p.replacingUnspecifiedDimensions() }
+    func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = r.minY + 16
+        for v in subviews.sorted(by: { ($0[ToolKind.self] ?? 9) < ($1[ToolKind.self] ?? 9) }) {
+            let s = v.sizeThatFits(.unspecified)
+            if v[ToolKind.self] == 0 { v.place(at: CGPoint(x: r.minX + 16, y: r.minY + 16), proposal: .unspecified); continue }
+            v.place(at: CGPoint(x: r.maxX - 16 - s.width, y: y), proposal: .unspecified)
+            y += s.height + 10
+        }
     }
 }
 /// Keeps an `MKMapView` as SwiftUI says that the map is, and says back what fingers did.
@@ -253,7 +270,7 @@ private struct Same<T: Equatable>: Hashable { let own: T; init(_ t: T) { own = t
         case .automatic:
             let r = parts.rect
             guard !r.isNull else { return }
-            if r.width == 0, r.height == 0 { m.setRegion(MKCoordinateRegion(center: r.origin.coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000), animated: animated) } else { m.setVisibleMapRect(r, edgePadding: UIEdgeInsets(top: m.layoutMargins.top + 52, left: 32, bottom: m.layoutMargins.bottom + 32, right: 32), animated: animated) }
+            if r.width == 0, r.height == 0 { m.setRegion(MKCoordinateRegion(center: r.origin.coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000), animated: animated) } else { m.setVisibleMapRect(r, edgePadding: UIEdgeInsets(top: 60, left: 32, bottom: 40, right: 32), animated: animated) }
         }
     }
     private func moved(_ ended: Bool) {
@@ -295,6 +312,7 @@ final class HostedPlace: MKAnnotationView {
         let h = _hosts(v, e, in: inner)
         // Who wrote the view says what is heard of it.
         isAccessibilityElement = false
+        accessibilityLabel = title
         if h !== inner { inner?.removeFromSuperview(); inner = h; insertSubview(h, at: 0) }
         let s = h.sizeThatFits(CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
         bounds.size = s
@@ -302,7 +320,7 @@ final class HostedPlace: MKAnnotationView {
         centerOffset = CGPoint(x: (0.5 - anchor.x) * s.width, y: (0.5 - anchor.y) * s.height)
         if name.superview == nil { name.isUserInteractionEnabled = false; addSubview(name) }
         name.set(title, .systemFont(ofSize: 10, weight: .semibold))
-        name.center = CGPoint(x: s.width / 2, y: s.height + 2 + name.bounds.height / 2)
+        name.center = CGPoint(x: s.width / 2, y: s.height + 4.67 + name.bounds.height / 2)
     }
 }
 
@@ -363,21 +381,37 @@ public struct MapReader<Content: View>: View {
 /// A control of UIKit's for the map that it is inside of or that has its name.
 private struct MapTool<V: UIView>: UIViewRepresentable {
     let scope: Namespace.ID?, make: () -> V, set: (V, MKMapView) -> Void
+    var tell: (V) -> Void = { _ in }
     func makeUIView(context c: Context) -> V {
         let v = make()
         if let ref = scope.map({ MapRef.of($0) }) ?? c.environment.mapRef { if let m = ref.map { set(v, m) } else { ref.onSet.append { [weak v] in if let v, let m = ref.map { set(v, m) } } } }
         return v
     }
-    func updateUIView(_ v: V, context c: Context) {}
+    func updateUIView(_ v: V, context c: Context) { tell(v) }
 }
-public struct MapCompass: View { let scope: Namespace.ID?; public nonisolated init(scope: Namespace.ID? = nil) { self.scope = scope }; public var body: some View { MapTool(scope: scope, make: { MKCompassButton(mapView: nil) }, set: { $0.mapView = $1 }).frame(width: 44, height: 44) } }
-public struct MapScaleView: View { let scope: Namespace.ID?; public nonisolated init(anchorEdge: HorizontalEdge = .leading, scope: Namespace.ID? = nil) { self.scope = scope }; public var body: some View { MapTool(scope: scope, make: { MKScaleView(mapView: nil) }, set: { v, m in v.mapView = m; m.ears.append(.init(value: v)); v.mapMoved() }).frame(width: 140, height: 20) } }
-public struct MapUserLocationButton: View { let scope: Namespace.ID?; public nonisolated init(scope: Namespace.ID? = nil) { self.scope = scope }; public var body: some View { MapTool(scope: scope, make: { MKUserTrackingButton(mapView: nil) }, set: { v, m in v.mapView = m; m.ears.append(.init(value: v)); v.mapMoved() }).frame(width: 44, height: 44).background(.regularMaterial, in: .circle) } }
+public struct MapCompass: View {
+    let scope: Namespace.ID?
+    @Environment(\.toolsShown) private var shown
+    public nonisolated init(scope: Namespace.ID? = nil) { self.scope = scope }
+    public var body: some View { MapTool(scope: scope, make: { MKCompassButton(mapView: nil) }, set: { $0.mapView = $1 }, tell: { ($0.compassVisibility, $0.isOnMap) = (shown == .visible ? .visible : .adaptive, shown != nil) }).frame(width: 44, height: 44).layoutValue(key: ToolKind.self, value: 3) }
+}
+public struct MapScaleView: View {
+    let scope: Namespace.ID?, edge: HorizontalEdge
+    @Environment(\.toolsShown) private var shown
+    public nonisolated init(anchorEdge: HorizontalEdge = .leading, scope: Namespace.ID? = nil) { (self.scope, edge) = (scope, anchorEdge) }
+    public var body: some View { MapTool(scope: scope, make: { MKScaleView(mapView: nil) }, set: { v, m in v.mapView = m; m.ears.append(.init(value: v)); v.mapMoved() }, tell: { ($0.scaleVisibility, $0.legendAlignment) = (shown == .visible ? .visible : .adaptive, edge == .leading ? .leading : .trailing) }).frame(width: 140, height: 20).layoutValue(key: ToolKind.self, value: 0) }
+}
+public struct MapUserLocationButton: View {
+    let scope: Namespace.ID?
+    @Environment(\.toolsShown) private var shown
+    public nonisolated init(scope: Namespace.ID? = nil) { self.scope = scope }
+    public var body: some View { MapTool(scope: scope, make: { MKUserTrackingButton(mapView: nil) }, set: { v, m in v.mapView = m; m.ears.append(.init(value: v)); v.mapMoved() }, tell: { $0.isOnMap = shown != nil }).frame(width: 44, height: 44).layoutValue(key: ToolKind.self, value: 1) }
+}
 public struct MapPitchToggle: View {
     let scope: Namespace.ID?
-    @Environment(\.mapRef) private var ref
+    @Environment(\.toolsShown) private var shown
     public nonisolated init(scope: Namespace.ID? = nil) { self.scope = scope }
-    public var body: some View { Button("3D") { if let m = (scope.map { MapRef.of($0) } ?? ref)?.map { let c = m.camera; c.pitch = c.pitch > 0 ? 0 : 60; m.setCamera(c, animated: true) } }.frame(width: 44, height: 44).background(.regularMaterial, in: .circle) }
+    public var body: some View { MapTool(scope: scope, make: { PitchButton() }, set: { $0.mapView = $1 }, tell: { $0.isOnMap = shown != nil }).frame(width: 44, height: 44).layoutValue(key: ToolKind.self, value: 2) }
 }
 public struct MapLocationCompass: View { public nonisolated init() {}; public var body: some View { EmptyView() } }
 public struct LookAroundPreview: View {

@@ -15,13 +15,19 @@ open class NSPropertyDescription: NSObject, NSCopying, @unchecked Sendable {
     open var name = "" { didSet { entity._changed() } }
     open var isOptional = true, isTransient = false
     open var userInfo: [AnyHashable: Any]? = [:]
-    open var versionHashModifier: String?, renamingIdentifier: String?
+    open var versionHashModifier: String?
+    /// What it was called before, and what it is called if nobody says so
+    open var renamingIdentifier: String? { get { _was ?? name } set { _was = newValue } }
+    final var _was: String?
     open var isIndexed = false, isIndexedBySpotlight = false
     open internal(set) var validationPredicates: [NSPredicate] = [], validationWarnings: [Any] = []
     /// Where it stands among all that its entity has. Entities below have it in the same place.
     final var _at = 0
     public override init() { entity = .nobody; super.init() }
-    open func setValidationPredicates(_ all: [NSPredicate]?, withValidationWarnings w: [String]?) { validationPredicates = all ?? []; validationWarnings = w ?? [] }
+    open func setValidationPredicates(_ all: [NSPredicate]?, withValidationWarnings w: [String]?) {
+        if (all ?? []).count != (w ?? []).count { _raise(.invalidArgumentException, "There must be as many validation warnings as there are validation predicates.") }
+        (validationPredicates, validationWarnings) = (all ?? [], w ?? [])
+    }
     final var _codes: [Int] { get { validationWarnings.compactMap { ($0 as? NSNumber)?.intValue } } set { validationWarnings = newValue.map { NSNumber(value: $0) } } }
     /// What the store's form depends on. The bytes aren't Apple's, when they change is.
     open var versionHash: Data { _hashed(_traits) }
@@ -30,10 +36,10 @@ open class NSPropertyDescription: NSObject, NSCopying, @unchecked Sendable {
     func _copied() -> NSPropertyDescription { unready("a copy of \(type(of: self))") }
     public func copy(with zone: NSZone? = nil) -> Any { _copied() }
     final func _fill(_ c: NSPropertyDescription) {
-        (c.name, c.isOptional, c.isTransient, c.userInfo, c.versionHashModifier, c.renamingIdentifier) = (name, isOptional, isTransient, userInfo, versionHashModifier, renamingIdentifier)
+        (c.name, c.isOptional, c.isTransient, c.userInfo, c.versionHashModifier, c._was) = (name, isOptional, isTransient, userInfo, versionHashModifier, _was)
         (c.validationPredicates, c.validationWarnings, c.isIndexedBySpotlight) = (validationPredicates, validationWarnings, isIndexedBySpotlight)
     }
-    final var _said: String { "name \(name), isOptional \(isOptional ? 1 : 0), isTransient \(isTransient ? 1 : 0), entity \(entity === NSEntityDescription.nobody ? "(null)" : entity.name ?? "(null)"), renamingIdentifier \(renamingIdentifier ?? name), validation predicates (\n\(validationPredicates.map { "    \"\($0)\"\n" }.joined())), warnings (\n\(validationWarnings.map { "    \($0)\n" }.joined())), versionHashModifier \(versionHashModifier ?? "(null)")\n userInfo \(NSDictionary(dictionary: userInfo ?? [:]))" }
+    final var _said: String { "name \(name), isOptional \(isOptional ? 1 : 0), isTransient \(isTransient ? 1 : 0), entity \(entity === NSEntityDescription.nobody ? "(null)" : entity.name ?? "(null)"), renamingIdentifier \(renamingIdentifier ?? ""), validation predicates (\n\(validationPredicates.map { "    \"\($0)\"\n" }.joined())), warnings (\n\(validationWarnings.map { "    \($0)\n" }.joined())), versionHashModifier \(versionHashModifier ?? "(null)")\n userInfo \(NSDictionary(dictionary: userInfo ?? [:]))" }
     open override var description: String { "(\(super.description)), \(_said)" }
 }
 func _hashed(_ s: String) -> Data { Data(_digest(3, Array(s.utf8))) }
@@ -83,7 +89,7 @@ open class NSAttributeDescription: NSPropertyDescription, @unchecked Sendable {
         (c as? NSDerivedAttributeDescription)?.derivationExpression = (self as? NSDerivedAttributeDescription)?.derivationExpression
         return c
     }
-    open override var description: String { "\(super.description), attributeType \(attributeType.rawValue) , attributeValueClassName \(attributeValueClassName ?? "(null)"), defaultValue \(defaultValue.map { "\($0 is Bool ? ($0 as! Bool ? 1 : 0) : $0)" } ?? "(null)"), preservesValueInHistoryOnDeletion \(preservesValueInHistoryOnDeletion ? "YES" : "NO"), allowsExternalBinaryDataStorage \(allowsExternalBinaryDataStorage ? "YES" : "NO")" }
+    open override var description: String { "\(super.description), attributeType \(attributeType.rawValue) , attributeValueClassName \(attributeValueClassName ?? "(null)"), defaultValue \(defaultValue.map { "\($0 is Bool ? ($0 as! Bool ? 1 : 0) : $0)" } ?? "(null)"), preservesValueInHistoryOnDeletion \(preservesValueInHistoryOnDeletion ? "YES" : "NO"), allowsCloudEncryption \(allowsCloudEncryption ? "YES" : "NO")" }
 }
 /// One that the store works out when it is saved: `articles.@count`, `now()`, `canonical:(title)`
 open class NSDerivedAttributeDescription: NSAttributeDescription, @unchecked Sendable {
@@ -121,12 +127,13 @@ open class NSFetchIndexElementDescription: NSObject, NSCopying, @unchecked Senda
     open var property: NSPropertyDescription?, collationType: NSFetchIndexElementType, isAscending = true
     open var propertyName: String? { property?.name }
     public init(property: NSPropertyDescription, collationType: NSFetchIndexElementType) { (self.property, self.collationType) = (property, collationType) }
-    public func copy(with zone: NSZone? = nil) -> Any { NSFetchIndexElementDescription(property: property!, collationType: collationType) }
+    public func copy(with zone: NSZone? = nil) -> Any { let c = NSFetchIndexElementDescription(property: property!, collationType: collationType); c.isAscending = isAscending; return c }
 }
 open class NSFetchIndexDescription: NSObject, NSCopying, @unchecked Sendable {
     open var name: String, elements: [NSFetchIndexElementDescription], partialIndexPredicate: NSPredicate?
+    open internal(set) weak var entity: NSEntityDescription?
     public init(name: String, elements: [NSFetchIndexElementDescription]?) { (self.name, self.elements) = (name, elements ?? []) }
-    public func copy(with zone: NSZone? = nil) -> Any { NSFetchIndexDescription(name: name, elements: elements) }
+    public func copy(with zone: NSZone? = nil) -> Any { let c = NSFetchIndexDescription(name: name, elements: elements); c.partialIndexPredicate = partialIndexPredicate; return c }
 }
 
 open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
@@ -142,8 +149,10 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
     }
     open var subentitiesByName: [String: NSEntityDescription] { Dictionary(subentities.map { ($0.name ?? "", $0) }) { $1 } }
     open var userInfo: [AnyHashable: Any]? = [:]
-    open var versionHashModifier: String?, renamingIdentifier: String?
-    open var indexes: [NSFetchIndexDescription] = []
+    open var versionHashModifier: String?
+    open var renamingIdentifier: String? { get { _was ?? name } set { _was = newValue } }
+    final var _was: String?
+    open var indexes: [NSFetchIndexDescription] = [] { didSet { for i in indexes { i.entity = self } } }
     open var compoundIndexes: [[Any]] = []
     open var coreSpotlightDisplayNameExpression = NSExpression(forConstantValue: "")
     private var ownConstraints: [[Any]] = []
@@ -154,7 +163,12 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
     /// What it says by itself, without what it has from above
     final var _own: [NSPropertyDescription] = []
     open var properties: [NSPropertyDescription] {
-        get { (superentity?.properties ?? []) + _own }
+        get {
+            guard let superentity else { return _own }
+            // What is from above comes first, but attributes before all else.
+            let all = superentity.properties + _own
+            return all.filter { $0 is NSAttributeDescription } + all.filter { !($0 is NSAttributeDescription) }
+        }
         set {
             _own = newValue.filter { p in p.entity === self || p.entity === NSEntityDescription.nobody || !(superentity?._all.contains { $0 === p } ?? false) }
             for p in _own { p.entity = self }
@@ -237,9 +251,19 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
     open func copy(with zone: NSZone? = nil) -> Any { _copied() }
     final func _copied() -> NSEntityDescription {
         let c = NSEntityDescription()
-        (c.name, c.managedObjectClassName, c.isAbstract, c.userInfo, c.versionHashModifier, c.renamingIdentifier, c.ownConstraints) = (name, managedObjectClassName, isAbstract, userInfo, versionHashModifier, renamingIdentifier, ownConstraints.map { $0.map { ($0 as? NSPropertyDescription)?.name ?? $0 } })
+        (c.name, c.managedObjectClassName, c.isAbstract, c.userInfo, c.versionHashModifier, c._was, c.ownConstraints) = (name, managedObjectClassName, isAbstract, userInfo, versionHashModifier, _was, ownConstraints.map { $0.map { ($0 as? NSPropertyDescription)?.name ?? $0 } })
         c.properties = _own.map { $0._copied() }
-        c.indexes = indexes.map { i in NSFetchIndexDescription(name: i.name, elements: i.elements.compactMap { e in e.propertyName.flatMap { n in c._own.first { $0.name == n } }.map { NSFetchIndexElementDescription(property: $0, collationType: e.collationType) } }) }
+        c.indexes = indexes.map { i in
+            let all = i.elements.compactMap { e -> NSFetchIndexElementDescription? in
+                guard let p = c._own.first(where: { $0.name == e.propertyName }) else { return nil }
+                let d = NSFetchIndexElementDescription(property: p, collationType: e.collationType)
+                d.isAscending = e.isAscending
+                return d
+            }
+            let d = NSFetchIndexDescription(name: i.name, elements: all)
+            d.partialIndexPredicate = i.partialIndexPredicate
+            return d
+        }
         return c
     }
     open class func entity(forEntityName n: String, in context: NSManagedObjectContext) -> NSEntityDescription? {
@@ -251,8 +275,7 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         return e._type.init(entity: e, insertInto: context)
     }
     open override var description: String {
-        func table(_ all: [String]) -> String { "{\n" + all.sorted().map { "    \($0);\n" }.joined() + "}" }
-        return "(\(super.description)) name \(name ?? "(null)"), managedObjectClassName \(managedObjectClassName ?? "(null)"), renamingIdentifier \(renamingIdentifier ?? name ?? "(null)"), isAbstract \(isAbstract ? 1 : 0), superentity name \(superentity?.name ?? "(null)"), properties \(table(_all.map { "\($0.name) = \"\($0)\"" })), subentities \(table(subentities.map { $0.name ?? "" })), userInfo \(NSDictionary(dictionary: userInfo ?? [:])), versionHashModifier \(versionHashModifier ?? "(null)"), uniquenessConstraints (\n\(uniquenessConstraints.map { "    (\n\($0.map { "        \($0)\n" }.joined())    )\n" }.joined()))"
+        return "(\(super.description)) name \(name ?? "(null)"), managedObjectClassName \(managedObjectClassName ?? "(null)"), renamingIdentifier \(renamingIdentifier ?? "(null)"), isAbstract \(isAbstract ? 1 : 0), superentity name \(superentity?.name ?? "(null)"), properties \(NSDictionary(dictionary: propertiesByName)), subentities \(NSDictionary(dictionary: subentitiesByName)), userInfo \(NSDictionary(dictionary: userInfo ?? [:])), versionHashModifier \(versionHashModifier ?? "(null)"), uniquenessConstraints (\n\(uniquenessConstraints.map { "    (\n\($0.map { "        \($0)\n" }.joined())    )\n" }.joined()))"
     }
 }
 extension NSEntityDescription: NSFastEnumeration {}
@@ -341,7 +364,7 @@ open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
     }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSManagedObjectModel).map { $0 === self || $0.entityVersionHashesByName == entityVersionHashesByName } ?? false }
     open override var hash: Int { entities.count }
-    open override var description: String { "(\(super.description)) isEditable \(_isUsed ? 0 : 1), entities {\n\(entities.map { "    \($0.name ?? "") = \"\($0)\";\n" }.sorted().joined())}, fetch request templates \(requests), versionIdentifiers \(versionIdentifiers.map { "\($0.base)" }.sorted())" }
+    open override var description: String { "(\(super.description)) isEditable \(_isUsed ? 0 : 1), entities \(NSDictionary(dictionary: entitiesByName)), fetch request templates \(NSDictionary(dictionary: requests))" }
 }
 public let NSStoreTypeKey = "NSStoreType", NSStoreUUIDKey = "NSStoreUUID", NSStoreModelVersionHashesKey = "NSStoreModelVersionHashes", NSStoreModelVersionIdentifiersKey = "NSStoreModelVersionIdentifiers"
 public let NSPersistentStoreOSCompatibility = "NSPersistentStoreOSCompatibility"

@@ -44,7 +44,7 @@ import XCTest
     /// Its icon on the home screen was touched.
     func comes() { Self.isLeft = false; if talk == nil { start(byIcon: true) } else { _ = talk?.ask("back"); settle(aloud: false) } }
     /// It isn't in front, and so the home screen is.
-    private static var isHome: Bool { open[own].map { $0.isOver || isLeft } ?? true }
+    fileprivate static var isHome: Bool { open[own].map { $0.isOver || isLeft } ?? true }
     private func start(opens url: URL? = nil, byIcon: Bool = false) {
         guard isOwn else {
             // Apple's own are on every phone. Another one is only there where somebody has put it, and here nobody has.
@@ -93,6 +93,7 @@ import XCTest
     public func open(_ url: URL) { _step("Open \(name) with URL \(url.absoluteString)") { _step("Launch \(name)") { start(opens: url) } } }
     fileprivate func take(_ url: URL) { if talk == nil { start(opens: url) } else { if isOwn { Self.isLeft = false }; _ = talk?.ask("open \(url.absoluteString)"); settle() } }
     /// What this process has used, for a metric
+    var process: pid_t { talk?.pid ?? 0 }
     fileprivate var used: _Used { talk.map { _Used.now(of: $0.pid) } ?? _Used() }
     /// Notifications for all of the phone go from a test to the apps that are open and back, and what they say of how long things took.
     private static func listen() {
@@ -156,7 +157,7 @@ import XCTest
             guard w.count == 13, let depth = Int(w[0]), let type = UInt(w[1]), let marks = Int(w[2]) else { continue }
             let s = Seen(Self.looks, all.count)
             s.elementType = ElementType(rawValue: type) ?? .other
-            (s.isEnabled, s.isSelected, s.hasKeys, s.hasFocus) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0, marks & 8 != 0)
+            (s.isEnabled, s.isSelected, s.hasKeys, s.hasFocus, s.isTwin) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0, marks & 8 != 0, marks & 16 != 0)
             do { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
             func n(_ i: Int) -> CGFloat { CGFloat(Double(w[i]) ?? 0) }
             s.frame = CGRect(x: n(3), y: n(4), width: n(5), height: n(6))
@@ -562,7 +563,10 @@ public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
 @MainActor @preconcurrency public final class XCUIScreen: NSObject, XCUIScreenshotProviding {
     public static let main = XCUIScreen()
     public static var screens: [XCUIScreen] { [main] }
-    public func screenshot() -> XCUIScreenshot { XCUIApplication().picture("Screenshot of main screen (ID 1)") }
+    public func screenshot() -> XCUIScreenshot {
+        if XCUIApplication.isHome { unready("a picture of the home screen, which the phone shows while the app isn't in front") }
+        return XCUIApplication().picture("Screenshot of main screen (ID 1)")
+    }
     public override var description: String { "XCUIScreen (displayID: 1, main: YES, integrated)" }
 }
 @MainActor @preconcurrency public final class XCUIScreenshot: NSObject {

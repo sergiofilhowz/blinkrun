@@ -35,9 +35,10 @@ final class Presents: Doing {
             isModalInPresentation = all["interactiveDismissDisabled"]?[0] as? Bool ?? false
             let heights = Array(all["presentationDetents"]?[0] as? Set<PresentationDetent> ?? [.large]), choice = all["presentationDetents"]?.dropFirst().first as? Binding<PresentationDetent>, chosen = choice?.wrappedValue
             let line = all["presentationDragIndicator"]?[0] as? Visibility ?? .automatic, r = (all["presentationCornerRadius"]?[0]).flatMap { number($0) }.map { CGFloat($0) }
-            if let s = all["presentationBackground"]?[0] as? any ShapeStyle {
+            if let given = all["presentationBackground"] {
                 let v = under ?? HostView(frame: view.bounds)
-                v.host.show(Rectangle().fill(AnyShapeStyle(s)).ignoresSafeArea())
+                if let s = given[0] as? any ShapeStyle { v.host.show(Rectangle().fill(AnyShapeStyle(s)).ignoresSafeArea()) }
+                else if let own = given[0] as? AnyView { v.host.show(own.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: given[1] as? Alignment ?? .center).ignoresSafeArea()) }
                 under = v
                 if sheetGround !== v { sheetGround = v }
             }
@@ -121,7 +122,8 @@ extension PresentationDetent {
         case 0: .medium()
         case 1: .large()
         case 2: .custom(identifier: .init("part \(v)")) { ($0.maximumDetentValue * v * 3).rounded() / 3 }
-        default: .custom(identifier: .init("high \(v)")) { _ in v }
+        case 3: .custom(identifier: .init("high \(v)")) { _ in v }
+        default: .custom(identifier: .init("own \(kind!.type)")) { [kind] in kind!.type.height(in: PresentationDetent.Context(maxDetentValue: $0.maximumDetentValue, env: EnvironmentValues(traits: .current))) }
         }
     }
 }
@@ -204,5 +206,23 @@ extension PopoverAttachmentAnchor {
         case .point(let p): return CGRect(x: r.minX + p.x * r.width, y: r.minY + p.y * r.height, width: 0, height: 0)
         case .rect(let s): return (s.values.first as? CGRect)?.offsetBy(dx: r.minX, dy: r.minY) ?? r
         }
+    }
+}
+
+// MARK: A height of the app's own
+
+public protocol CustomPresentationDetent { typealias Context = PresentationDetent.Context; static func height(in context: Context) -> CGFloat? }
+extension PresentationDetent {
+    public static func custom<D: CustomPresentationDetent>(_ type: D.Type) -> Self { Self(own: 4, value: 0, kind: Kind(type: type)) }
+    struct Kind: Hashable, Sendable {
+        let type: any CustomPresentationDetent.Type
+        static func == (a: Self, b: Self) -> Bool { ObjectIdentifier(a.type) == ObjectIdentifier(b.type) }
+        func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(type)) }
+    }
+    /// How high it may be at most, and all that a view there can ask about.
+    @dynamicMemberLookup public struct Context {
+        public let maxDetentValue: CGFloat
+        let env: EnvironmentValues
+        public subscript<T>(dynamicMember path: KeyPath<EnvironmentValues, T>) -> T { env[keyPath: path] }
     }
 }

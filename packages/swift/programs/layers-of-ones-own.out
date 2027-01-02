@@ -1,0 +1,10 @@
+0.0 nil (3.0, 4.0) 2.0
+1.5 Optional("a") (9.0, 4.0) Optional(1.5) Optional(a)
+7.0 Optional(of none) nil Optional(NSPoint: {9, 4})
+0.0 nil (3.0, 4.0) 1 2.0
+false
+true
+false
+false
+Optional(3) nil Optional(1) nil false
+exit 0

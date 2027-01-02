@@ -73,6 +73,7 @@ final class HostingScrollView: UIScrollView {
     private let kept = Written()
     override func setNeedsDisplay() { super.setNeedsDisplay(); kept.drop() }
     override var isRows: Bool { node is ListNode }
+    override var isOfSwiftUI: Bool { true }
     override func isOthers(_ d: CGPoint) -> Bool { node?.host?.drags(hypot(d.x, d.y)) == true }
     override func went(from: Going, to: Going) {
         (node as? ScrollNode)?.went(from, to)
@@ -134,14 +135,17 @@ class ScrollNode: OneNode, Scrolls {
         let (a, bars) = about(v)
         if a != axes { axes = a; reshaped() }
         view.isScrollEnabled = env.isScrollEnabled
-        let hidden = (env.told("scrollIndicators") as ScrollIndicatorVisibility?).map { $0 == .hidden || $0 == .never } ?? !bars
-        (view.showsVerticalScrollIndicator, view.showsHorizontalScrollIndicator) = (!hidden && a.contains(.vertical), !hidden && a.contains(.horizontal))
+        func shows(_ v: ScrollIndicatorVisibility) -> Bool { v == .automatic ? bars : v != .hidden && v != .never }
+        (view.showsVerticalScrollIndicator, view.showsHorizontalScrollIndicator) = (a.contains(.vertical) && shows(env.verticalScrollIndicatorVisibility), a.contains(.horizontal) && shows(env.horizontalScrollIndicatorVisibility))
         view.clipsToBounds = !(env.told("scrollClipDisabled") ?? false)
-        if let m: ScrollDismissesKeyboardMode = env.told("scrollDismissesKeyboard") { view.keyboardDismissMode = m == .immediately ? .onDrag : m == .interactively ? .interactive : .none }
-        if let b: ScrollBounceBehavior = env.told("scrollBounceBehavior") { view.alwaysBounceVertical = b == .always && a.contains(.vertical) } else { view.alwaysBounceVertical = a.contains(.vertical) }
+        let goes = env.scrollDismissesKeyboardMode
+        view.keyboardDismissMode = goes == .immediately ? .onDrag : goes == .interactively ? .interactive : .none
+        // It gives way at its ends though all of it is to be seen, unless the app wants that by its size.
+        (view.alwaysBounceVertical, view.alwaysBounceHorizontal) = (a.contains(.vertical) && env.verticalScrollBounceBehavior != .basedOnSize, a.contains(.horizontal) && env.horizontalScrollBounceBehavior != .basedOnSize)
         behavior = env.told("scrollTargetBehavior")
+        if let any = behavior as? AnyScrollTargetBehavior { behavior = any.own }
         view.isPagingEnabled = behavior is PagingScrollTargetBehavior
-        view.decelerationRate = behavior is ViewAlignedScrollTargetBehavior ? .fast : .normal
+        view.decelerationRate = behavior?.properties(context: ScrollTargetBehaviorPropertiesContext(environment: env, axes: axes)).limitsScrolls == true ? .fast : .normal
         phases = (env[told: "onScrollPhaseChange"] ?? []).compactMap { ($0 as? [Any])?.first }
         wants = (env[told: "defaultScrollAnchor"] ?? []).compactMap { $0 as? [Any] }.map { ($0.count > 1 ? $0[1] as? ScrollAnchorRole : nil, $0[0] as? UnitPoint) }
         refresh = env[told: "refreshable"]?.first as? @Sendable () async -> Void
@@ -155,7 +159,7 @@ class ScrollNode: OneNode, Scrolls {
             view.refreshControl = own
         }
         var inner = env
-        for name in ["defaultScrollAnchor", "scrollPosition", "onScrollPhaseChange", "refreshable", "scrollTargetBehavior", "contentMargins"] where inner[told: name] != nil { inner[told: name] = nil }
+        for name in ["itemMenu", "defaultScrollAnchor", "scrollPosition", "onScrollPhaseChange", "refreshable", "scrollTargetBehavior", "contentMargins"] where inner[told: name] != nil { inner[told: name] = nil }
         if let refresh { inner.refresh = RefreshAction(run: refresh) }
         (margins, ofBars) = (EdgeInsets(), EdgeInsets())
         for one in (env[told: "contentMargins"] ?? []).compactMap({ $0 as? [Any] }) {
@@ -652,7 +656,7 @@ final class ScrollTo<V: Hashable>: Doing {
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
         if was != .some(now) {
             was = .some(now)
-            if let now { node.scrollTo(AnyHashable(now), anchor, with: h.motion) }
+            if let now { node.scrollTo(AnyHashable(now), h.aim ?? anchor, with: h.motion) }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return
@@ -695,7 +699,7 @@ final class ScrollAt: Doing {
             if was != nil { h.asksLengths(in: v) }
             was = now
             if !now.isPositionedByUser {
-                if let id = now.name { node.scrollTo(id, now.anchor ?? anchor, with: h.motion) }
+                if let id = now.name { node.scrollTo(id, h.aim ?? now.anchor ?? anchor, with: h.motion) }
                 else if let p = now.point { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading, with: h.motion) }
                 else if let e = now.edge { to(e, h.motion) }
             }

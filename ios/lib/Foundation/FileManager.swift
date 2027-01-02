@@ -152,9 +152,9 @@ open class FileManager: NSObject, @unchecked Sendable {
     open func url(forUbiquityContainerIdentifier id: String?) -> URL? { nil }
     // Nobody is signed in to a cloud: nothing is there.
     open func isUbiquitousItem(at url: URL) -> Bool { false }
-    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
-    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
-    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
+    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: url]) }
+    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
+    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(fileExists(atPath: to.path) ? .fileWriteFileExists : .ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
     open var ubiquityIdentityToken: (any NSCoding & NSCopying & NSObjectProtocol)? { nil }
 
     // MARK: What is there
@@ -328,7 +328,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         if let (e, at) = Files.remove(Paths.trimmed(p)) { throw CocoaError.file(e, at, reading: false, how: "Remove") }
     }
     open func removeItem(at url: URL) throws { try removeItem(atPath: try own(url, false)) }
-    open func trashItem(at url: URL, resultingItemURL: UnsafeMutablePointer<NSURL?>?) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
+    open func trashItem(at url: URL, resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
     @discardableResult open func replaceItemAt(_ old: URL, withItemAt new: URL, backupItemName: String? = nil, options: ItemReplacementOptions = []) throws -> URL? {
         func failed(_ e: any Error) -> any Error { CocoaError(.fileWriteUnknown, userInfo: ["NSFileOriginalItemLocationKey": old, NSURLErrorKey: old, "NSFileNewItemLocationKey": new, NSUnderlyingErrorKey: _convertErrorToNSError(e)]) }
         let a = old.path, b = new.path
@@ -346,7 +346,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         }
         return old
     }
-    open func replaceItem(at old: URL, withItemAt new: URL, backupItemName: String?, options: ItemReplacementOptions = [], resultingItemURL: UnsafeMutablePointer<NSURL?>?) throws {
+    open func replaceItem(at old: URL, withItemAt new: URL, backupItemName: String?, options: ItemReplacementOptions = [], resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws {
         let u = try replaceItemAt(old, withItemAt: new, backupItemName: backupItemName, options: options)
         resultingItemURL?.pointee = u.map { NSURL($0) }
     }

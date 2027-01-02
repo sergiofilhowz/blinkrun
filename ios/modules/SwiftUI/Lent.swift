@@ -52,7 +52,7 @@ extension Text { @_spi(Modules) @MainActor public func _said(_ e: EnvironmentVal
 /// A shape in a picture of UIKit's, as a style looks here: filled, or along its line.
 @_spi(Modules) @MainActor public func _inks(_ p: CGPath, _ s: any ShapeStyle, _ line: StrokeStyle?, _ e: EnvironmentValues, in c: CGContext) {
     let list = DisplayList(), pen = Pen(list: list, scale: e.displayScale), d = e.dye(s), room = p.boundingBoxOfPath
-    if let line { pen.stroke(.path(p), in: room, d, line) } else { pen.fill(.path(p), in: room, d, e, rule: .evenOdd) }
+    if let line { pen.stroke(.path(p), in: room, d, line, e) } else { pen.fill(.path(p), in: room, d, e, rule: .evenOdd) }
     c.add(.list(list))
 }
 /// What a label says and shows, for who draws it in its own way.

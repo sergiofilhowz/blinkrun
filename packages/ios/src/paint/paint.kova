@@ -314,9 +314,20 @@ fn (h: mut Hand)->begin_layer(r: mut Reader) !ListError {
     if bounds == null && filters.len() == 0 && is_bounded(blend) {
         room = r->room(h.painter.matrix())
     }
+    var mirror: ?raster::Rect = null
+    if r.firm {
+        mirror = bounds
+    }
     h.painter->begin_layer(
         bounds,
-        gfx::LayerOptions{ opacity: opacity, blend: blend, filters: own filters, room: room, .. },
+        gfx::LayerOptions{
+            opacity: opacity,
+            blend: blend,
+            filters: own filters,
+            room: room,
+            mirror: mirror,
+            ..
+        },
     )
     h.levels->push(null)
 }

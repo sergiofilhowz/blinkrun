@@ -13,7 +13,7 @@ public struct ASAuthorizationError: _BridgedStoredNSError, @unchecked Sendable {
     @_foreign("ASAuthorizationError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = ASAuthorizationError; case unknown = 1000, canceled, invalidResponse, notHandled, failed, notInteractive, matchedExcludedCredential, credentialImport, credentialExport, preferSignInWithApple, deviceNotConfiguredForPasskeyCreation }
     public init(_ c: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(c.rawValue), userInfo: Self.info(c).merging(userInfo) { $1 })) }
     public static var errorDomain: String { ASAuthorizationErrorDomain }
-    private static func info(_ code: Code) -> [String: Any] { [NSLocalizedDescriptionKey: "The operation couldn’t be completed. (\(ASAuthorizationErrorDomain) error \(code.rawValue).)"] }
+    private static func info(_ code: Code) -> [String: Any] { [:] }
     public static let unknown = Code.unknown, canceled = Code.canceled, invalidResponse = Code.invalidResponse, notHandled = Code.notHandled, failed = Code.failed, notInteractive = Code.notInteractive, matchedExcludedCredential = Code.matchedExcludedCredential
     public static let credentialImport = Code.credentialImport, credentialExport = Code.credentialExport, preferSignInWithApple = Code.preferSignInWithApple, deviceNotConfiguredForPasskeyCreation = Code.deviceNotConfiguredForPasskeyCreation
 }
@@ -27,8 +27,8 @@ public struct ASWebAuthenticationSessionError: _BridgedStoredNSError, @unchecked
 @objc public protocol ASAuthorizationProvider: NSObjectProtocol {}
 public protocol ASAuthorizationCredential: NSObjectProtocol {}
 open class ASAuthorization: NSObject, @unchecked Sendable {
-    public struct Scope: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let fullName = Self("full_name"), email = Self("email") }
-    public struct OpenIDOperation: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let operationImplicit = Self("implicit"), operationLogin = Self("login"), operationRefresh = Self("refresh"), operationLogout = Self("logout") }
+    public struct Scope: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let fullName = Self("full_name"), email = Self("email") }
+    public struct OpenIDOperation: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let operationImplicit = Self("implicit"), operationLogin = Self("login"), operationRefresh = Self("refresh"), operationLogout = Self("logout") }
     public let provider: any ASAuthorizationProvider, credential: any ASAuthorizationCredential
     init(_ p: any ASAuthorizationProvider, _ c: any ASAuthorizationCredential) { (provider, credential) = (p, c) }
 }
@@ -43,7 +43,7 @@ open class ASAuthorizationRequest: NSObject, NSSecureCoding, NSCopying, @uncheck
     func takes(_ o: ASAuthorizationRequest) {}
 }
 open class ASAuthorizationOpenIDRequest: ASAuthorizationRequest, @unchecked Sendable {
-    open var requestedScopes: [ASAuthorization.Scope]?, state: String?, nonce: String?, requestedOperation = ASAuthorization.OpenIDOperation.operationImplicit
+    open var requestedScopes: [ASAuthorization.Scope]?, state: String?, nonce: String?, requestedOperation = ASAuthorization.OpenIDOperation("")
     override func takes(_ o: ASAuthorizationRequest) { let o = o as! ASAuthorizationOpenIDRequest; (requestedScopes, state, nonce, requestedOperation) = (o.requestedScopes, o.state, o.nonce, o.requestedOperation) }
 }
 public final class ASAuthorizationAppleIDRequest: ASAuthorizationOpenIDRequest, @unchecked Sendable {
@@ -55,8 +55,8 @@ public final class ASAuthorizationAppleIDProvider: NSObject, ASAuthorizationProv
     @_foreign public enum CredentialState: Int, Sendable { case revoked, authorized, notFound, transferred }
     public static let credentialRevokedNotification = Notification.Name("ASAuthorizationAppleIDProviderCredentialRevokedNotification")
     public func createRequest() -> ASAuthorizationAppleIDRequest { ASAuthorizationAppleIDRequest(self) }
-    public func getCredentialState(forUserID u: String, completion f: @escaping (CredentialState, (any Error)?) -> Void) { DispatchQueue.global().async { f(.notFound, nil) } }
-    public func credentialState(forUserID u: String) async throws -> CredentialState { .notFound }
+    public func getCredentialState(forUserID u: String, completion f: @escaping (CredentialState, (any Error)?) -> Void) { DispatchQueue.global().async { f(.revoked, ASAuthorizationError(.unknown)) } }
+    public func credentialState(forUserID u: String) async throws -> CredentialState { throw ASAuthorizationError(.unknown) }
 }
 public final class ASAuthorizationPasswordProvider: NSObject, ASAuthorizationProvider, @unchecked Sendable { public func createRequest() -> ASAuthorizationPasswordRequest { ASAuthorizationPasswordRequest(self) } }
 @_foreign public enum ASUserDetectionStatus: Int, Sendable { case unsupported, unknown, likelyReal }
