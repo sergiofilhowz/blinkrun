@@ -19,14 +19,12 @@ extension UIWindow {
         if !new.isEmpty { down(new, event) }
         let moved = those(.moved), up = those(.ended), off = those(.cancelled)
         if !moved.isEmpty { move(moved, event) }
-        // A tap on the clock
-        let onClock = up.count == 1 && windowScene != nil && up[0].start.y < Phone.current.statusBar && hypot(up[0].last.x - up[0].start.x, up[0].last.y - up[0].start.y) < 10 && event.timestamp - up[0].began < 0.5
         if !up.isEmpty { lift(up, event, cancelled: false) }
-        if onClock { clockTapped(up[0].start.x) }
         if !off.isEmpty { lift(off, event, cancelled: true) }
     }
     /// Brings what is scrolled on this screen back to its top. Of several it is the uppermost one under the finger that isn't there yet, and one around another goes first.
-    private func clockTapped(_ x: CGFloat) {
+    /// Whether there was one.
+    func clockTapped(_ x: CGFloat) -> Bool {
         var top = topmost, all: [UIScrollView] = []
         if let s = top?.seeks?.searchResultsController, s.viewIfLoaded?.isHidden == false { top = s }
         func look(_ v: UIView) {
@@ -35,10 +33,12 @@ extension UIWindow {
             v.subviews.forEach(look)
         }
         top?.viewIfLoaded.map(look)
-        if all.count == 1 { return all[0].goesToTop() }
+        if all.count == 1 { let one = all[0]; defer { one.goesToTop() }; return one.isBelowItsTop }
         func place(_ s: UIScrollView) -> CGRect { s.convert(s.bounds, to: nil) }
         let under = all.filter { s in let r = place(s); return s.isBelowItsTop && r.minX <= x && x < r.maxX }
-        under.enumerated().min { (place($0.element).minY, $0.offset) < (place($1.element).minY, $1.offset) }?.element.goesToTop()
+        guard let one = under.enumerated().min(by: { (place($0.element).minY, $0.offset) < (place($1.element).minY, $1.offset) })?.element else { return false }
+        one.goesToTop()
+        return true
     }
     /// The recognizers of these fingers, each with those that are its own.
     private func each(_ h: [Hold], _ f: (UIGestureRecognizer, [Hold]) -> Void) {
@@ -274,10 +274,15 @@ extension UIWindow {
 @_spi(Fingers) public final class Finger: UITouch {
     private static var count = 0, all: [Finger] = []
     private weak var glass: UIWindow?
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { glass = window; super.init(); Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    /// Whose it is from where it landed until it lifts, wherever it goes. In a window without a scene there is no hour, and no glass around it.
+    private let whose: Glass, start: CGPoint
+    private var landed = 0.0
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { (glass, whose, start) = (window, window.windowScene == nil ? .app : Glass.owner(of: p), p); super.init(); Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
     private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
     private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {
+        for f in these where f.whose == .clock { f.system(p, at ?? ProcessInfo.processInfo.systemUptime) }
+        let these = these.filter { $0.whose == .app }
         if p == .began { all += these }
         for f in these { f.step = p; f.time = at ?? ProcessInfo.processInfo.systemUptime }
         for w in these.reduce(into: [UIWindow]()) { l, f in if let g = f.glass, !l.contains(where: { $0 === g }) { l.append(g) } } {
@@ -288,6 +293,11 @@ extension UIWindow {
             w.sendEvent(e)
         }
         if p == .ended || p == .cancelled { all.removeAll { f in these.contains { $0 === f } } }
+    }
+    /// What the system makes of one of its own: a tap on the hour.
+    private func system(_ p: Phase, _ t: TimeInterval) {
+        if p == .began { landed = t }
+        if p == .ended, t - landed < 0.5, let glass, hypot(now.x + glass.frame.minX - start.x, now.y + glass.frame.minY - start.y) < 10 { Glass.clockTapped(at: start) }
     }
     public static func down(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .began, t) }
     public static func move(_ f: [(Finger, CGPoint)], at t: TimeInterval? = nil) { for (one, p) in f { one.go(p) }; send(f.map(\.0), .moved, t) }
