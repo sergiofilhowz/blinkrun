@@ -98,7 +98,12 @@ extension UIScrollViewDelegate {
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
     /// Its insets as the bars that say how far it has scrolled have them.
     @_spi(Modules) open var insetsOfBars: UIEdgeInsets { adjustedContentInset }
-    @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
+    @_spi(Modules) open var roomOfBars: UIEdgeInsets {
+        // Also where what it holds goes on under them, if nobody says otherwise
+        if contentInsetAdjustmentBehavior == .never { return automaticallyAdjustsScrollIndicatorInsets ? safeAreaInsets : .zero }
+        let i = adjustedContentInset, c = contentInset
+        return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right)
+    }
     /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
     @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
     /// The bar over it has nothing in its row.
