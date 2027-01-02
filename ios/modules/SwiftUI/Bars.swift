@@ -24,15 +24,26 @@ extension CustomizableToolbarContent { public nonisolated func customizationBeha
 public typealias ToolbarContentBuilder = ViewBuilder
 extension TupleView: ToolbarContent {}
 extension _ConditionalContent: ToolbarContent {}
-extension Optional: ToolbarContent where Wrapped: View {}
-extension EmptyView: ToolbarContent {}
-extension Group: ToolbarContent where Content: View {}
+extension Optional: ToolbarContent where Wrapped: ToolbarContent {}
+extension Optional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}
+extension EmptyView: CustomizableToolbarContent {}
+extension Group: ToolbarContent where Content: ToolbarContent {}
+extension Group: CustomizableToolbarContent where Content: CustomizableToolbarContent {}
+extension ForEach: ToolbarContent where Content: ToolbarContent {}
+extension ForEach: CustomizableToolbarContent where Content: CustomizableToolbarContent {}
+extension Never: CustomizableToolbarContent {}
 
-public struct ToolbarItem<Content: View>: CustomizableToolbarContent, Basic {
+/// `ID` is a name for one that somebody may put elsewhere, and nothing for all others.
+public struct ToolbarItem<ID, Content: View>: ToolbarContent, Basic {
+    public let id: ID
     let at: ToolbarItemPlacement, content: Content
-    public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
-    public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
 }
+extension ToolbarItem where ID == () { public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (id, at, self.content) = ((), placement, content()) } }
+extension ToolbarItem where ID == String {
+    public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (self.id, at, self.content) = (id, placement, content()) }
+}
+extension ToolbarItem: CustomizableToolbarContent where ID == String {}
+extension ToolbarItem: Identifiable where ID: Hashable {}
 public struct ToolbarItemGroup<Content: View>: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, content: Content
     public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
@@ -50,7 +61,7 @@ extension ToolbarItemGroup {
     public nonisolated init<C: View, L: View>(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> C, @ViewBuilder label: () -> L) where Content == LabeledToolbarItemGroupContent<C, L> { (at, self.content) = (placement, LabeledToolbarItemGroupContent(content: content(), label: label())) }
 }
 /// What is in the menu at the end of the bar at the top, whether there is room for it or not.
-public struct ToolbarOverflowMenu<Content: View>: ToolbarContent, Basic {
+public struct ToolbarOverflowMenu<Content: View>: CustomizableToolbarContent, Basic {
     let content: Content
     public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() }
 }
@@ -278,6 +289,8 @@ struct Slides: Equatable { let up: Bool, stays: Bool, frees: Bool; var rests = f
     var rest: Rest? { get }
     /// What the screen that goes came out of
     var zoomed: ZoomKey? { get }
+    /// How the titles of the screen with that in it change places.
+    func handover(of n: Node?) -> Handover
 }
 /// What a search takes from the screen as it begins or ends, as it looked: a title goes up as it fades.
 @MainActor final class Rest {
@@ -294,6 +307,29 @@ struct Slides: Equatable { let up: Bool, stays: Bool, frees: Bool; var rests = f
     }
 }
 
+/// A large title gives way to the small one in a time of its own, once it is all under the bar, wherever the finger is by then: it fades where it goes on with
+/// the page, and the small one comes from below it, out of a blur, as the bar gets its veil. Measured on Apple's simulator (iOS 27.2).
+@MainActor final class Handover {
+    private var isOver: Bool?, began = 0.0, from: (small: CGFloat, large: CGFloat) = (0, 1)
+    /// How much there is of the small one and of its veil, and how much is left of the large one.
+    private func now() -> (small: CGFloat, large: CGFloat) {
+        let to: CGFloat = isOver == true ? 1 : 0, t = Frame.time - began
+        guard t < 1 else { return (to, 1 - to) }
+        func left(_ response: Double, _ damping: Double) -> CGFloat {
+            let w = 2 * .pi / response, d = damping * w, b = w * (1 - damping * damping).squareRoot()
+            return b < 0.001 ? (1 + w * t) * exp(-w * t) : exp(-d * t) * (cos(b * t) + d / b * sin(b * t))
+        }
+        let small = to + (from.small - to) * left(0.45, 1), large = 1 - to + (from.large - 1 + to) * left(0.25, 0.8)
+        return (max(0, min(1, small)), max(0, min(1, large)))
+    }
+    func at(_ over: Bool, moves: Bool) -> (small: CGFloat, large: CGFloat) {
+        if isOver != over { (from, began) = isOver == nil || !moves ? ((over ? 1 : 0, over ? 0 : 1), 0) : (now(), Frame.time); isOver = over }
+        let n = now()
+        if began > 0, Frame.time - began < 1 { Frame.moves = true }
+        return n
+    }
+}
+
 /// Has a bar whose buttons may have no room.
 @MainActor protocol Overflows: Node { func refits() }
 
@@ -301,6 +337,12 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private let of: (Any) -> NavigationStack<NavigationPath, C>
     init(_ t: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> NavigationStack<NavigationPath, C>) { self.of = of; super.init(t, up, host, env) }
     private(set) var turn: PageTurn?, rest: Rest?, zoomed: ZoomKey?
+    private var titles: (of: WeakNode, hand: Handover)?
+    func handover(of n: Node?) -> Handover {
+        if let titles, titles.of.node === n { return titles.hand }
+        titles = (WeakNode(node: n), Handover())
+        return titles!.hand
+    }
     private var screen: ScreenBox?
     /// Keeps how the screen looks, before another one comes.
     private func turns(back: Bool) {
@@ -1177,18 +1219,20 @@ final class ScreenBox: Box, Drawn {
     private func head(_ pen: Pen) {
         (node as? any Turns)?.rest?.look(into: pen.list)
         let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, up = up, bar = frame.minY + over_ + Self.high - up, edge = bar + (seek?.at == .under ? Self.high : 0) + scoped
+        let hand: (small: CGFloat, large: CGFloat) = big == nil ? (1, 0) : (node as? any Turns)?.handover(of: own.first?.node).at(gone >= tall, moves: Box.isDrawn && canvas?.view.window != nil && UIView.areAnimationsEnabled) ?? (gone >= tall ? (1, 0) : (0, 1))
         if shows {
             // A hard edge is there before anything has gone under it.
-            let edges = own.first?.node?.firstScroll?.env.edges[.top], isHard = edges == .hard && !large, share = max(0, min(1, (gone - (large ? seek?.at == .under || slides != nil ? tall : tall - 16 : 0) - (climbs ? Self.high : 0)) / 16))
+            let edges = own.first?.node?.firstScroll?.env.edges[.top], isHard = edges == .hard && !large, share = large && !climbs ? hand.small : max(0, min(1, (gone - (large ? tall : 0) - (climbs ? Self.high : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
             let said = ground == nil ? UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) : nil
             if said == nil, share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) {
                 let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: span.minX - 2, y: -2000, width: span.width + 4, height: edge + 2000)
                 switch edges { case .hidden: break; case .soft: list.softened(under: CGRect(x: span.minX, y: 0, width: span.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, over: over, scale: pen.scale) }
             }
-            if let big, gone < tall {
-                list.save()
-                if gone > 0 { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: tall))) }
+            if let big, hand.large > 0 {
+                if hand.large < 1 { list.layer(opacity: hand.large) } else { list.save() }
+                // Under a ground of its own it is nowhere else. Without one it goes on under the buttons.
+                if gone > 0, said != nil || ground != nil { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: tall))) }
                 list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises)))
                 Self.look(big, pen)
                 bigLine?.write(pen)
@@ -1209,9 +1253,14 @@ final class ScreenBox: Box, Drawn {
         if up > 0 { rising(list, pen) }
         defer { if up > 0 { list.restore() } }
         for one in middle { one.write(pen) }
-        // Over a large one the small one only comes once that is gone.
-        if let title { let share = big == nil ? 1 : max(0, min(1, (gone - tall + 16) / 16)); if share > 0 { list.layer(opacity: share); title.look(pen); line?.write(pen); list.restore() } }
-        if let called { let share = big == nil ? 1 : max(0, min(1, (gone - tall + 16) / 16)); if share > 0 { if share < 1 { list.layer(opacity: share) }; called.write(pen); line?.write(pen); if share < 1 { list.restore() } } }
+        guard hand.small > 0, title ?? called != nil else { return }
+        if hand.small < 1 {
+            list.layer(opacity: hand.small, filters: [.blur(4 * (1 - hand.small))])
+            list.transform(CGAffineTransform(translationX: 0, y: 14.5 * (1 - hand.small)))
+        }
+        if let title { title.look(pen) } else { called?.write(pen) }
+        line?.write(pen)
+        if hand.small < 1 { list.restore() }
     }
     /// What stands in a bar that gets small goes up with what is under it, and fades and loses its edges on the way. Measured on Apple's simulator (iOS 27.2).
     private func rising(_ list: DisplayList, _ pen: Pen) {

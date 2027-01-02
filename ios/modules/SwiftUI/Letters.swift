@@ -158,7 +158,7 @@ extension Text {
         public static func reduce(value: inout [AnchoredLayout], nextValue: () -> [AnchoredLayout]) { value += nextValue() }
     }
 }
-public protocol TextAttribute {}
+public protocol TextAttribute: Hashable {}
 public struct TextProxy {
     let box: TextBox
     public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { MainActor.assumeIsolated { box.plain(p) } }

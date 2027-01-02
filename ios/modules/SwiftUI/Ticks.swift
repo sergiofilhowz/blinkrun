@@ -15,6 +15,11 @@ public struct SliderTick<V: BinaryFloatingPoint>: SliderTickContent, Identifiabl
     public init(_ titleResource: LocalizedStringResource, _ value: V) { self.init(value) { Text(titleResource) } }
     @_disfavoredOverload public init<S: StringProtocol>(_ title: S, _ value: V) { self.init(value) { Text(title) } }
 }
+/// By where they are on the slider.
+extension SliderTick: Comparable {
+    public static func == (a: Self, b: Self) -> Bool { a.value == b.value }
+    public static func < (a: Self, b: Self) -> Bool { a.value < b.value }
+}
 public protocol SliderTickContent<Value> {
     associatedtype Value: BinaryFloatingPoint
     associatedtype Body: RandomAccessCollection where Body.Element == SliderTick<Value>

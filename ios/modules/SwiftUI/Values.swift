@@ -1,6 +1,6 @@
 // Angles, places, edges and colours.
 
-public struct Angle: Hashable, Comparable, Sendable, Animatable {
+public struct Angle: Hashable, Comparable, Sendable, Animatable, Codable {
     public var radians: Double
     public init() { radians = 0 }
     public init(radians: Double) { self.radians = radians }
@@ -19,20 +19,26 @@ public struct Angle: Hashable, Comparable, Sendable, Animatable {
     public static func / (a: Angle, k: Double) -> Angle { Angle(radians: a.radians / k) }
     public var animatableData: Double { get { radians * 128 } set { radians = newValue / 128 } }
 }
-public struct UnitPoint: Hashable, Sendable, Animatable {
+public struct UnitPoint: Hashable, Sendable, Animatable, Codable {
     public var x: CGFloat, y: CGFloat
     public init() { (x, y) = (0, 0) }
     public init(x: CGFloat, y: CGFloat) { (self.x, self.y) = (x, y) }
     public static let zero = Self(), center = Self(x: 0.5, y: 0.5), leading = Self(x: 0, y: 0.5), trailing = Self(x: 1, y: 0.5), top = Self(x: 0.5, y: 0), bottom = Self(x: 0.5, y: 1), topLeading = Self(x: 0, y: 0), topTrailing = Self(x: 1, y: 0), bottomLeading = Self(x: 0, y: 1), bottomTrailing = Self(x: 1, y: 1)
     public var animatableData: AnimatablePair<CGFloat, CGFloat> { get { AnimatablePair(x * 128, y * 128) } set { (x, y) = (newValue.first / 128, newValue.second / 128) } }
 }
-public enum Axis: Int8, CaseIterable, Sendable { case horizontal, vertical; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let horizontal = Self(rawValue: 1), vertical = Self(rawValue: 2) } }
+public enum Axis: Int8, CaseIterable, Sendable, CustomStringConvertible { case horizontal, vertical; public var description: String { self == .horizontal ? "horizontal" : "vertical" }; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let horizontal = Self(rawValue: 1), vertical = Self(rawValue: 2) } }
 public enum Edge: Int8, CaseIterable, Sendable {
     case top, leading, bottom, trailing
     public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public init(_ e: Edge) { rawValue = 1 << e.rawValue }; public static let top = Self(.top), leading = Self(.leading), bottom = Self(.bottom), trailing = Self(.trailing), all: Self = [.top, .leading, .bottom, .trailing], horizontal: Self = [.leading, .trailing], vertical: Self = [.top, .bottom] }
 }
-public enum HorizontalEdge: Int8, CaseIterable, Sendable { case leading, trailing; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let leading = Self(rawValue: 1), trailing = Self(rawValue: 2), all: Self = [.leading, .trailing] } }
-public enum VerticalEdge: Int8, CaseIterable, Sendable { case top, bottom; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let top = Self(rawValue: 1), bottom = Self(rawValue: 2), all: Self = [.top, .bottom] } }
+public enum HorizontalEdge: Int8, CaseIterable, Sendable, Codable { case leading, trailing; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let leading = Self(rawValue: 1), trailing = Self(rawValue: 2), all: Self = [.leading, .trailing] } }
+public enum VerticalEdge: Int8, CaseIterable, Sendable, Codable { case top, bottom; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let top = Self(rawValue: 1), bottom = Self(rawValue: 2), all: Self = [.top, .bottom] } }
+extension EdgeInsets: Animatable {
+    public var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>> {
+        get { AnimatablePair(top, AnimatablePair(leading, AnimatablePair(bottom, trailing))) }
+        set { (top, leading, bottom, trailing) = (newValue.first, newValue.second.first, newValue.second.second.first, newValue.second.second.second) }
+    }
+}
 public struct EdgeInsets: Hashable, Sendable {
     /// As much at each edge as keeps clear of the corners at both of its ends too.
     public func inset(by c: RectangleCornerInsets) -> EdgeInsets { EdgeInsets(top: top + max(c.topLeading.height, c.topTrailing.height), leading: leading + max(c.topLeading.width, c.bottomLeading.width), bottom: bottom + max(c.bottomLeading.height, c.bottomTrailing.height), trailing: trailing + max(c.topTrailing.width, c.bottomTrailing.width)) }
@@ -50,6 +56,7 @@ public struct EdgeInsets: Hashable, Sendable {
 // MARK: Lines that views meet on
 
 public protocol AlignmentID { static func defaultValue(in context: ViewDimensions) -> CGFloat }
+extension ViewDimensions: Equatable { public static func == (a: Self, b: Self) -> Bool { a.width == b.width && a.height == b.height } }
 public struct ViewDimensions { public let width: CGFloat, height: CGFloat; let own: (any AlignmentID.Type) -> CGFloat?; public subscript(g: HorizontalAlignment) -> CGFloat { self[g.id] }; public subscript(g: VerticalAlignment) -> CGFloat { self[g.id] }; public subscript(explicit g: HorizontalAlignment) -> CGFloat? { own(g.id) }; public subscript(explicit g: VerticalAlignment) -> CGFloat? { own(g.id) } }
 private enum Start: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
 private enum MiddleX: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width / 2 } }
