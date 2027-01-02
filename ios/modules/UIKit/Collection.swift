@@ -5,6 +5,8 @@ import CoreGraphics
 // cells are made for that, and those that aren't in it any more are used again. Measured on Apple's simulator (iOS 27.2).
 
 @MainActor @preconcurrency open class UICollectionView: UIScrollView {
+    /// The first section of a list begins elsewhere under a large title.
+    override func roomChanged() { if (collectionViewLayout as? UICollectionViewCompositionalLayout)?.hasLists == true { collectionViewLayout.invalidateLayout() } }
     @_foreign public nonisolated enum ElementCategory: UInt, Sendable { case cell, supplementaryView, decorationView }
     @_foreign public nonisolated enum ScrollDirection: Int, Sendable { case vertical, horizontal }
     @_foreign public nonisolated struct ScrollPosition: OptionSet, Sendable {

@@ -326,7 +326,8 @@ final class BarButton: UIControl {
     func follows(_ s: UIScrollView?) {
         // After a search all of it is there.
         if isAway || inPlace { topItem?.folded = 0 }
-        s?.isUnderLarge = isLarge
+        // What began under a large title goes on as it was until the bar is away.
+        if isLarge || isHidden || s?.bar !== self { s?.isUnderLarge = isLarge && !isHidden }
         guard page !== s else { return }
         if page?.bar === self { page?.bar = nil }
         (page, over) = (s, 0)

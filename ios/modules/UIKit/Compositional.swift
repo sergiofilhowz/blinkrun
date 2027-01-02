@@ -414,12 +414,13 @@ struct Cluster {
         }
         stack()
     }
+    var hasLists: Bool { laid.contains { $0.said.list != nil } }
     private func read(_ v: UICollectionView) {
         let isSame = box == v.bounds.size
         box = v.bounds.size
         let n = v.numberOfSections, t = v.traitCollection, old = laid, scale = max(1, t.displayScale)
         laid = (0..<n).map { s in
-            guard let said = one ?? asks?(s, Around(box, .zero, t, section: s, of: n)) else { fatalError("Invalid section definition. Please specify a valid section definition when content is to be rendered for a section. This is a client error.") }
+            guard let said = one ?? asks?(s, Around(box, .zero, t, section: s, of: n, under: v.isUnderLarge)) else { fatalError("Invalid section definition. Please specify a valid section definition when content is to be rendered for a section. This is a client error.") }
             let how = said.contentInsetsReference == .automatic ? configuration.contentInsetsReference : said.contentInsetsReference, a = v.safeAreaInsets, m = v.layoutMargins
             var safe: UIEdgeInsets = switch how {
             case .none: .zero
@@ -545,12 +546,13 @@ public struct UIListSeparatorConfiguration: @unchecked Sendable {
 }
 /// What the rows of a section have in common
 @MainActor final class ListLook {
-    let conf: UICollectionLayoutListConfiguration, isLastSection: Bool
-    init(_ c: UICollectionLayoutListConfiguration, last: Bool) { (conf, isLastSection) = (c, last) }
+    /// `hasRoom`: it is the first, and a large title leaves enough over it.
+    let conf: UICollectionLayoutListConfiguration, isLastSection: Bool, hasRoom: Bool
+    init(_ c: UICollectionLayoutListConfiguration, last: Bool, hasRoom r: Bool) { (conf, isLastSection, hasRoom) = (c, last, r) }
     var isCards: Bool { conf.appearance == .insetGrouped }
     var isSide: Bool { conf.appearance == .sidebar || conf.appearance == .sidebarPlain }
     /// The room over its header
-    var pad: CGFloat { conf.headerMode == .none ? 0 : conf.headerTopPadding ?? (conf.appearance == .plain || conf.appearance == .sidebarPlain ? 22 : 0) }
+    var pad: CGFloat { conf.headerMode == .none ? 0 : conf.headerTopPadding ?? (!hasRoom && (conf.appearance == .plain || conf.appearance == .sidebarPlain) ? 22 : 0) }
     func row(_ i: Int, of n: Int) -> ListRow { let head = conf.headerMode == .firstItemInSection; return ListRow(look: self, role: .cell, isHeadItem: head && i == 0, isFirst: i == (head ? 1 : 0), isLast: i == n - 1) }
     func end(head: Bool) -> ListRow { ListRow(look: self, role: head ? .head : .foot, isHeadItem: false, isFirst: false, isLast: false) }
 }
@@ -585,10 +587,10 @@ extension NSCollectionLayoutSection {
         let at = e as? Around, first = at.map { $0.section == 0 } ?? true, last = at.map { $0.section == $0.of - 1 } ?? true, side = c.appearance == .sidebar || c.appearance == .sidebarPlain, whole = NSCollectionLayoutDimension.fractionalWidth(1)
         func size(_ h: CGFloat) -> NSCollectionLayoutSize { NSCollectionLayoutSize(widthDimension: whole, heightDimension: .estimated(h)) }
         let s = NSCollectionLayoutSection(group: .horizontal(layoutSize: size(side ? 44 : 52), subitems: [NSCollectionLayoutItem(layoutSize: size(side ? 44 : 52))]))
-        let look = ListLook(c, last: last), edge: CGFloat = c.appearance == .plain || c.appearance == .grouped ? 0 : 16, headed = c.headerMode != .none, footed = c.footerMode == .supplementary
+        let hasRoom = first && at?.isUnderLarge == true, look = ListLook(c, last: last, hasRoom: hasRoom), edge: CGFloat = c.appearance == .plain || c.appearance == .grouped ? 0 : 16, headed = c.headerMode != .none, footed = c.footerMode == .supplementary
         (s.list, s.contentInsetsReference) = (look, edge > 0 ? .safeArea : .none)
         switch c.appearance {
-        case .grouped, .insetGrouped: s.contentInsets = NSDirectionalEdgeInsets(top: headed ? 0 : first ? 35 : 17.5, leading: edge, bottom: footed ? 0 : last ? 20 : 17.5, trailing: edge)
+        case .grouped, .insetGrouped: s.contentInsets = NSDirectionalEdgeInsets(top: headed || hasRoom ? 0 : first ? 35 : 17.5, leading: edge, bottom: footed ? 0 : last ? 20 : 17.5, trailing: edge)
         case .sidebar: s.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: edge, bottom: footed ? 0 : 10, trailing: edge)
         case .sidebarPlain: s.contentInsets = NSDirectionalEdgeInsets(top: c.headerMode == .supplementary || footed && !headed ? 8 : 0, leading: edge, bottom: headed || footed ? 8 : 0, trailing: edge)
         case .plain: break
