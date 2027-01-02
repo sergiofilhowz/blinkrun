@@ -828,7 +828,7 @@ open class NSLayoutManager: NSObject {
     open func isValidGlyphIndex(_ i: Int) -> Bool { (0..<numberOfGlyphs).contains(i) }
     /// Every letter has been laid out once it was asked for, also where no container had room for it.
     open func firstUnlaidCharacterIndex() -> Int { lines.count }
-    open func truncatedGlyphRange(inLineFragmentForGlyphAt i: Int) -> NSRange { let l = lines; return (l.rects.isEmpty ? nil : l.text.lines[line(of: i, l)].gone).map { NSRange($0) } ?? NSRange(location: NSNotFound, length: 0) }
+    open func truncatedGlyphRange(inLineFragmentForGlyphAt i: Int) -> NSRange { let l = lines; return (l.rects.isEmpty ? nil : l.text.lines[line(of: i, l)]).flatMap { one in one.gone.flatMap { $0.upperBound == one.range.upperBound ? NSRange($0) : nil } } ?? NSRange(location: NSNotFound, length: 0) }
     open func enumerateLineFragments(forGlyphRange r: NSRange, using f: @escaping (CGRect, CGRect, NSTextContainer, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
         let l = lines
         guard r.length > 0, !l.rects.isEmpty, r.location < l.text.unlaid else { return }

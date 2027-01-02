@@ -15,7 +15,7 @@ device and a filter's `inputExtent` may be a `CGRect`, older versions of swift-s
 | [Codextended](https://github.com/JohnSundell/Codextended) | 0.3.0 | 10 | 10 | 0 | |
 | [combine-schedulers](https://github.com/pointfreeco/combine-schedulers) | 1.2.2 | 24 | 24 | 0 | |
 | [CombineExt](https://github.com/CombineCommunity/CombineExt) | 1.9.0 | 196 | 196 | 0 | |
-| [CoreStore](https://github.com/JohnEstropia/CoreStore) | 9.3.0 | 126 | 122 | 4 | One asks an `AnyObject` for its `superclass()` and goes on to make classes at run time, one has a key path without a root whose class comes from the rest of the line, and two want `Self` in a method of a class to be the class it was called on |
+| [CoreStore](https://github.com/JohnEstropia/CoreStore) | 9.3.0 | 126 | 123 | 3 | One asks an `AnyObject` for its `superclass()` and goes on to make classes at run time, and two want `Self` in a method of a class to be the class it was called on |
 | [CryptoSwift](https://github.com/krzyzanowskim/CryptoSwift) | 1.10.0 | 212 | 212 | 0 | |
 | [DeepDiff](https://github.com/onmyway133/DeepDiff) | 2.3.3 | 52 | 52 | 0 | |
 | [Difference](https://github.com/krzysztofzablocki/Difference) | 1.1.0 | 26 | 26 | 0 | |

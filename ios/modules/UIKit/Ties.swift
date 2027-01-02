@@ -199,6 +199,7 @@ struct Side {
     private func tie(_ c: NSLayoutConstraint, _ axis: Int) {
         let turned = (root === c.firstItem ? root : NSLayoutConstraint.view(c.firstItem)?.superview ?? root).effectiveUserInterfaceLayoutDirection == .rightToLeft
         let s = Side(c.firstAttribute, turned: turned), t = Side(c.secondAttribute, turned: turned)
+        if c.spans != nil { if s.axis == axis { far(c, turned) }; return }
         guard s.axis == axis, let (i, gi) = item(c.firstItem, other: c.secondItem, s) else { return }
         // Where it reads from the right, farther on is farther to the left.
         let flips = turned && (c.firstAttribute.readsAlong || c.secondAttribute.readsAlong), r = !flips || c.relation == .equal ? c.relation : c.relation == .lessThanOrEqual ? .greaterThanOrEqual : .lessThanOrEqual, far = flips ? -c.constant : c.constant
@@ -206,6 +207,26 @@ struct Side {
         // One that is gone says nothing any more.
         guard let (j, gj) = item(c.secondItem, other: c.firstItem, t) else { return }
         tie(i, s, r, j, t, c.multiplier, far, c.priority.rawValue, gi, gj, from: c)
+    }
+    /// One that measures how far it is from one place to another.
+    private func far(_ c: NSLayoutConstraint, _ turned: Bool) {
+        typealias Place = (i: Int, side: Side, guide: UILayoutGuide?, times: Double)
+        func places(_ span: AnchorGap?, _ one: AnyObject?, _ a: NSLayoutAttribute, _ k: Double) -> [Place]? {
+            guard let span else { let s = Side(a, turned: turned); return item(one, other: nil, s).map { [($0.0, s, $0.1, k)] } }
+            let from = Side(span.begins, turned: turned), to = Side(span.ends, turned: turned), k = turned && (span.begins.readsAlong || span.ends.readsAlong) ? -k : k
+            guard let a = item(span.from, other: span.to, from), let b = item(span.to, other: span.from, to) else { return nil }
+            return [(b.0, to, b.1, k), (a.0, from, a.1, -k)]
+        }
+        guard var all = places(c.spans?.0, c.firstItem, c.firstAttribute, 1) else { return }
+        if c.secondAttribute != .notAnAttribute { guard let more = places(c.spans?.1, c.secondItem, c.secondAttribute, -c.multiplier) else { return }; all += more }
+        var sum = Sum(-c.constant)
+        let those = all.filter { $0.side.kind != .length }, same = those.dropFirst().reduce(those.first.map { items[$0.i].space } ?? -1) { common($0, items[$1.i].space) }
+        for p in all {
+            add(p.i, p.side, p.guide, p.times, into: &sum)
+            if p.side.kind != .length { lift(&sum, p.side.axis, p.times, from: items[p.i].space, to: same) }
+        }
+        if c.relation == .lessThanOrEqual { sum.scale(-1) }
+        rules.append(Rule(axis: Side(c.firstAttribute).axis, weight: c.priority.rawValue, sum: sum, equal: c.relation == .equal, most: c.relation == .lessThanOrEqual, from: c))
     }
     private func wide(_ i: Int) -> Double { wides?[i] ?? 0 }
     /// What a view says of its own size

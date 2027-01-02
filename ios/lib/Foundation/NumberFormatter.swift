@@ -71,7 +71,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             let n = NumberPattern("#;" + negative)
             (p.minusPrefix, p.minusSuffix) = (n.minusPrefix, n.minusSuffix)
         }
-        if said.positive == nil, isMoney { (p.least, p.most) = (locale.held.fractions(currencyCode), locale.held.fractions(currencyCode)) }
+        if said.positive == nil, isMoney { let n = locale.held.fractions(numberStyle == .currencyPlural ? locale.held.money ?? "XXX" : currencyCode); (p.least, p.most) = (n, n) }
         made = p
         return p
     }
@@ -143,12 +143,17 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     // MARK: Writing
 
     open class func localizedString(from n: NSNumber, number style: Style) -> String { let f = NumberFormatter(); f.numberStyle = style; return f.string(from: n) ?? "" }
-    open func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, range: UnsafeMutablePointer<NSRange>?) throws {
-        let part = range.map { (s as NSString).substring(with: $0.pointee) } ?? s
-        guard let n = number(from: part) else { unready("NumberFormatter.getObjectValue(_:for:range:) of a text that only begins with a number, or doesn't") }
-        out?.pointee = n
-    }
     open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
+    /// What of a text there is a number in, which is said back
+    open func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, range: UnsafeMutablePointer<NSRange>?) throws {
+        let all = s as NSString, part = range.map { all.substring(with: $0.pointee) } ?? s
+        var end = part.endIndex
+        while true {
+            if let n = number(from: String(part[..<end])) { out?.pointee = n; range?.pointee.length = part[..<end].utf16.count; return }
+            guard end > part.startIndex else { throw CocoaError(.formatting, userInfo: [NSLocalizedDescriptionKey: "The value “\(s)” is invalid."]) }
+            end = part.index(before: end)
+        }
+    }
     open override func string(for v: Any?) -> String? { (v as? NSNumber ?? v.flatMap(boxed) as? NSNumber).flatMap(string(from:)) }
     /// Measures have all the digits that tell a number from its neighbours, and not 15 at most.
     var exact = false
@@ -200,9 +205,10 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             layout.put(d, &out)
         }
         if numberStyle == .currencyPlural {
-            let v = max(d.fraction, layout.fraction), name = l.currency(l.money ?? currencyCode).plural.split(separator: ";").map(String.init)
+            // It is the money of the place that is named, whatever was set.
+            let own = l.money ?? "XXX", v = max(d.fraction, layout.fraction), name = l.currency(own).plural.split(separator: ";").map(String.init)
             let s = (d.minus ? minusSign : "") + String(decoding: out, as: UTF8.self)
-            return (l.form(l.list("cp"), abs(n.doubleValue), digits: v) ?? "{0} {1}").drop { $0 != "{" }.replacingOccurrences(of: "}{", with: "}\u{a0}{").replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: l.form(name, abs(n.doubleValue), digits: v) ?? currencyCode)
+            return (l.form(l.list("cp"), abs(n.doubleValue), digits: v) ?? "{0} {1}").drop { $0 != "{" }.replacingOccurrences(of: "}{", with: "}\u{a0}{").replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: l.form(name, abs(n.doubleValue), digits: v) ?? own)
         }
         if numberStyle == .ordinal { return l.inRow(n.doubleValue) }
         let minus = d.minus
@@ -245,8 +251,9 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         (r.minusBefore, r.minusAfter) = (said.texts["np"] ?? p.minusPrefix ?? "-" + p.prefix, said.texts["ns"] ?? p.minusSuffix ?? p.suffix)
         if numberStyle == .currencyPlural {
             (r.after, r.minusAfter) = (" ¤", " ¤")
-            r.money = [currencyCode]
-            for one in locale.held.currency(currencyCode).plural.split(separator: ";") { r.money.append(String(one.drop { $0 != "~" }.dropFirst())) }
+            let own = locale.held.money ?? "XXX"
+            r.money = [own]
+            for one in locale.held.currency(own).plural.split(separator: ";") { r.money.append(String(one.drop { $0 != "~" }.dropFirst())) }
             if isLenient { r.money.append(currencySymbol) }
         }
         if numberStyle == .ordinal {

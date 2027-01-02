@@ -28,7 +28,7 @@ public func CMTimeMakeWithSeconds(_ s: Double, preferredTimescale t: Int32) -> C
 public func CMClockGetTime(_ c: CMClock) -> CMTime { CMTime(seconds: ProcessInfo.processInfo.systemUptime, preferredTimescale: 1_000_000_000) }
 public final class CMClock: NSObject, @unchecked Sendable { public static let hostTimeClock = CMClock() }
 public func CMClockGetHostTimeClock() -> CMClock { .hostTimeClock }
-@_foreign public struct CMTimeRange: Hashable, Sendable { public var start: CMTime, duration: CMTime; public init(start: CMTime = .zero, duration: CMTime = .zero) { (self.start, self.duration) = (start, duration) }; public var end: CMTime { start + duration }; public static let zero = Self() }
+@_foreign public struct CMTimeRange: Hashable, Sendable { public var start: CMTime, duration: CMTime; public static let invalid = CMTimeRange(start: .invalid, duration: .invalid); public var isValid: Bool { start.isValid && duration.isValid && duration.epoch == 0 && duration.value >= 0 }; public init(start: CMTime = .zero, duration: CMTime = .zero) { (self.start, self.duration) = (start, duration) }; public var end: CMTime { start + duration }; public static let zero = Self() }
 
 public typealias FourCharCode = UInt32
 public typealias CMMediaType = FourCharCode
@@ -62,5 +62,16 @@ public func CMAudioFormatDescriptionCreate(allocator: CFAllocator?, asbd: Unsafe
     kept.initialize(to: asbd.pointee)
     made.sound = UnsafePointer(kept)
     out.pointee = made
+    return 0
+}
+
+/// The bytes of a piece of a film. None is read here, so none has any.
+public final class CMBlockBuffer: NSObject, @unchecked Sendable { let data: Data; init(_ d: Data) { data = d } }
+public let kCMBlockBufferNoErr: OSStatus = 0
+public func CMSampleBufferGetDataBuffer(_ s: CMSampleBuffer) -> CMBlockBuffer? { nil }
+public func CMBlockBufferGetDataLength(_ b: CMBlockBuffer) -> Int { b.data.count }
+public func CMBlockBufferCopyDataBytes(_ b: CMBlockBuffer, atOffset at: Int, dataLength n: Int, destination: UnsafeMutableRawPointer) -> OSStatus {
+    guard at >= 0, n >= 0, at + n <= b.data.count else { return -12705 }
+    b.data.copyBytes(to: UnsafeMutableRawBufferPointer(start: destination, count: n), from: at..<at + n)
     return 0
 }

@@ -111,7 +111,7 @@ open class CLLocation: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable 
         return b * big * (arc - d)
     }
 }
-public final class CLVisit: NSObject, NSCopying, @unchecked Sendable { public let arrivalDate: Date!, departureDate: Date!, coordinate: CLLocationCoordinate2D, horizontalAccuracy: CLLocationAccuracy; public override init() { (coordinate, arrivalDate, departureDate, horizontalAccuracy) = (CLLocationCoordinate2D(), nil, nil, 0) }; init(_ c: CLLocationCoordinate2D, _ a: Date, _ d: Date) { (coordinate, arrivalDate, departureDate, horizontalAccuracy) = (c, a, d, 0) }; public func copy(with: NSZone? = nil) -> Any { self } }
+public final class CLVisit: NSObject, NSCopying, @unchecked Sendable { public let arrivalDate: Date, departureDate: Date, coordinate: CLLocationCoordinate2D, horizontalAccuracy: CLLocationAccuracy; init(_ c: CLLocationCoordinate2D, _ a: Date, _ d: Date) { (coordinate, arrivalDate, departureDate, horizontalAccuracy) = (c, a, d, 0) }; public override convenience init() { self.init(CLLocationCoordinate2D(), .distantPast, .distantFuture) }; public func copy(with: NSZone? = nil) -> Any { self } }
 public final class CLHeading: NSObject, NSCopying, @unchecked Sendable { public let magneticHeading: CLLocationDirection = -1, trueHeading: CLLocationDirection = -1, headingAccuracy: CLLocationDirection = -1, x: CLHeadingComponentValue = 0, y: CLHeadingComponentValue = 0, z: CLHeadingComponentValue = 0, timestamp = Date(); public func copy(with: NSZone? = nil) -> Any { self } }
 
 // MARK: Regions

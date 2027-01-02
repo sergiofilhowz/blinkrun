@@ -7,11 +7,25 @@ import CoreGraphics
     /// Where it is on the screen depends on the way one reads.
     var readsAlong: Bool { switch self { case .leading, .trailing, .leadingMargin, .trailingMargin: true; default: false } }
 }
-@MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject {
+/// An anchor of whatever axis, by what it stands for
+@MainActor private protocol Anchored: AnyObject { var item: AnyObject? { get }; var what: NSLayoutAttribute { get } }
+/// How far it is from one anchor to another: as good as a width or a height, and less than nothing if the other comes first.
+@MainActor final class AnchorGap: NSObject {
+    private(set) weak var from: AnyObject?
+    private(set) weak var to: AnyObject?
+    let begins: NSLayoutAttribute, ends: NSLayoutAttribute
+    fileprivate init(_ a: any Anchored, _ b: any Anchored) { (from, begins, to, ends) = (a.item, a.what, b.item, b.what) }
+}
+@MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject, Anchored {
     let what: NSLayoutAttribute
     public private(set) weak var item: AnyObject?
-    init(_ i: NSObject, _ w: NSLayoutAttribute) { (item, what) = (i, w) }
-    fileprivate func bind(_ r: NSLayoutConstraint.Relation, _ o: NSLayoutAnchor?, _ c: CGFloat, _ m: CGFloat = 1) -> NSLayoutConstraint { NSLayoutConstraint(item, what, r, o?.item, o?.what ?? .notAnAttribute, o == nil ? 0 : m, c) }
+    /// What it measures, if that is no view
+    fileprivate let span: AnchorGap?
+    init(_ i: AnyObject?, _ w: NSLayoutAttribute, _ s: AnchorGap? = nil) { (item, what, span) = (i, w, s) }
+    /// Each time it is asked for it is another one. They are equal if they stand for the same.
+    open override func isEqual(_ o: Any?) -> Bool { (o as? any Anchored).map { ($0 as AnyObject) === self || item != nil && $0.item === item && $0.what == what } ?? false }
+    open override var hash: Int { (item.map { ObjectIdentifier($0).hashValue } ?? 0) ^ what.rawValue }
+    fileprivate func bind(_ r: NSLayoutConstraint.Relation, _ o: NSLayoutAnchor?, _ c: CGFloat, _ m: CGFloat = 1) -> NSLayoutConstraint { let k = NSLayoutConstraint(item, what, r, o?.item, o?.what ?? .notAnAttribute, o == nil ? 0 : m, c); if span != nil || o?.span != nil { k.spans = (span, o?.span) }; return k }
     public func constraint(equalTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.equal, a, c) }
     public func constraint(greaterThanOrEqualTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, c) }
     public func constraint(lessThanOrEqualTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, c) }
@@ -19,11 +33,13 @@ import CoreGraphics
     fileprivate static var space: CGFloat { 8 }
 }
 @MainActor @preconcurrency public final class NSLayoutXAxisAnchor: NSLayoutAnchor<NSLayoutXAxisAnchor> {
+    public func anchorWithOffset(to a: NSLayoutXAxisAnchor) -> NSLayoutDimension { let s = AnchorGap(self, a); return NSLayoutDimension(s.from, .width, s) }
     public func constraint(equalToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.equal, a, Self.space * m) }
     public func constraint(greaterThanOrEqualToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, Self.space * m) }
     public func constraint(lessThanOrEqualToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, Self.space * m) }
 }
 @MainActor @preconcurrency public final class NSLayoutYAxisAnchor: NSLayoutAnchor<NSLayoutYAxisAnchor> {
+    public func anchorWithOffset(to a: NSLayoutYAxisAnchor) -> NSLayoutDimension { let s = AnchorGap(self, a); return NSLayoutDimension(s.from, .height, s) }
     public func constraint(equalToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.equal, a, Self.space * m) }
     public func constraint(greaterThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, Self.space * m) }
     public func constraint(lessThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, Self.space * m) }
@@ -49,6 +65,12 @@ import CoreGraphics
     open var constant: CGFloat { didSet { if constant != oldValue { holder?.tiesChanged() } } }
     open var priority = UILayoutPriority.required { didSet { if priority != oldValue { holder?.tiesChanged() } } }
     open var identifier: String?
+    /// What its ends measure, where that is no view
+    fileprivate(set) var spans: (AnchorGap?, AnchorGap?)?
+    /// All that it ties together
+    var ends: [AnyObject] { (spans?.0.map { [$0.from, $0.to] } ?? [firstItem]).compactMap { $0 } + (spans?.1.map { [$0.from, $0.to] } ?? [secondItem]).compactMap { $0 } }
+    open var firstAnchor: NSLayoutAnchor<AnyObject> { NSLayoutAnchor(firstItem, firstAttribute, spans?.0) }
+    open var secondAnchor: NSLayoutAnchor<AnyObject>? { secondItem.map { NSLayoutAnchor($0, secondAttribute, spans?.1) } }
     /// The view that keeps it: the nearest that both ends are in, or are.
     private weak var holder: UIView?
     init(_ a: AnyObject?, _ of: Attribute, _ r: Relation, _ b: AnyObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat) { (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, constant) = (a, of, r, b, to, m, c) }
@@ -60,9 +82,9 @@ import CoreGraphics
             guard isActive != oldValue else { return }
             guard isActive else { holder?.drop(self); holder = nil; return }
             guard let a = Self.view(firstItem) else { isActive = false; return }
-            let b = Self.view(secondItem)
-            guard let both = b == nil || b === a ? a : sequence(first: a, next: \.superview).first(where: { b!.isDescendant(of: $0) }) else {
-                fatalError("Unable to activate constraint with anchors \(a) and \(b!) because they have no common ancestor.  Does the constraint or its anchors reference items in different view hierarchies?  That's illegal.")
+            let others = ends.dropFirst().compactMap(Self.view)
+            guard let both = others.allSatisfy({ $0 === a }) ? a : sequence(first: a, next: \.superview).first(where: { up in others.allSatisfy { $0.isDescendant(of: up) } }) else {
+                fatalError("Unable to activate constraint with anchors \(a) and \(others.first { !$0.isDescendant(of: a) }!) because they have no common ancestor.  Does the constraint or its anchors reference items in different view hierarchies?  That's illegal.")
             }
             holder = both
             both.keep(self)
@@ -172,7 +194,7 @@ extension UIView {
     /// More than one place would do for it. Nobody is told here which.
     public var hasAmbiguousLayout: Bool { translatesAutoresizingMaskIntoConstraints ? false : ground.solved()?.isOpen(self) ?? false }
     public func exerciseAmbiguityInLayout() {}
-    public func constraintsAffectingLayout(for axis: NSLayoutConstraint.Axis) -> [NSLayoutConstraint] { sequence(first: self, next: \.superview).flatMap(\.constraints).filter { c in (c.firstItem === self || c.secondItem === self) && Side(c.firstAttribute).axis == axis.rawValue } }
+    public func constraintsAffectingLayout(for axis: NSLayoutConstraint.Axis) -> [NSLayoutConstraint] { sequence(first: self, next: \.superview).flatMap(\.constraints).filter { c in c.ends.contains { $0 === self } && Side(c.firstAttribute).axis == axis.rawValue } }
 
     func needTied() -> Tied { if let tied { return tied }; let t = Tied(); tied = t; return t }
     /// The view from which the places of those in this one are worked out: the nearest that has its own frame by itself and nothing in it tied to what is outside.
@@ -182,17 +204,19 @@ extension UIView {
 
     fileprivate func cross(_ c: NSLayoutConstraint, _ n: Int) {
         Ties.inUse = true
-        for (one, isGuide) in [(NSLayoutConstraint.view(c.firstItem), c.firstItem is UILayoutGuide), (NSLayoutConstraint.view(c.secondItem), c.secondItem is UILayoutGuide)] {
+        let ends = c.ends
+        for end in ends {
+            let one = NSLayoutConstraint.view(end), isGuide = end is UILayoutGuide
             if let one, one !== self { one.needTied().ends += n }
             // A guide of a view's own is as good as its edges, but one that an app added lies in it.
-            var v = isGuide && one?.tied?.guides.contains { $0 === c.firstItem || $0 === c.secondItem } == true ? one : one === self ? self : one?.superview
+            var v = isGuide && one?.tied?.guides.contains { g in ends.contains { $0 === g } } == true ? one : one === self ? self : one?.superview
             while let up = v, up !== self { up.needTied().crossed += n; v = up.superview }
         }
     }
     fileprivate func keep(_ c: NSLayoutConstraint) { NSLayoutConstraint.said += 1; c.turn = NSLayoutConstraint.said; needTied().held.append(c); cross(c, 1); tiesChanged() }
     fileprivate func drop(_ c: NSLayoutConstraint) { tied?.held.removeAll { $0 === c }; tiesChanged(); cross(c, -1) }
     /// Ends the constraints with something that isn't here any more.
-    fileprivate func letGo(_ gone: (AnyObject) -> Bool) { for c in sequence(first: self, next: \.superview).flatMap(\.constraints) where c.firstItem.map(gone) == true || c.secondItem.map(gone) == true { c.isActive = false } }
+    fileprivate func letGo(_ gone: (AnyObject) -> Bool) { for c in sequence(first: self, next: \.superview).flatMap(\.constraints) where c.ends.contains(where: gone) { c.isActive = false } }
     /// It goes out of the view it is in: what ties it, or something in it, to what stays is over.
     func untie() {
         guard let up = superview, tied != nil || !translatesAutoresizingMaskIntoConstraints else { return }

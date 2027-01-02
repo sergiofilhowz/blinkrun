@@ -1306,7 +1306,7 @@ fn (w: mut Program)->outer_args(
     }
     var from: u32 = w.type_around(at.ctx)
     if around != 0 && w.decl(around).kind == Dk.Protocol {
-        // `Context` of a protocol that this type conforms to
+        // `Context` of a protocol that this type conforms to, or one around it
         if from != 0 && from != around && count == 1 {
             list[list.len() - 1] = w->self_asked(at.ctx, around)
         }
@@ -1932,6 +1932,11 @@ pub fn (w: mut Program)->refine(decl: u32) {
         if w.nominals[info].superclass == 0 {
             w.nominals[info].superclass = w.nominals[deeper].superclass
         }
+    }
+    // Only objects are what Objective-C's protocols speak of.
+    let object: u32 = w.core_type(W_BIG_ANY_OBJECT)
+    if w.attribute_of(d.mods, W_OBJC) != 0 && !w.nominals[info].refines.contains(object) {
+        w.nominals[info].refines->push(object)
     }
     w.nominals[info].lineage = S_KNOWN
 }
