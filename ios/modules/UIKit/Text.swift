@@ -765,7 +765,14 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
         var glyphs = [CGGlyph](repeating: 1, count: count), usual = [GlyphProperty](repeating: [], count: count)
         let units = Array(storage.string.utf16), chars = Array(0..<count)
         for (i, u) in units.enumerated() { if u == 0x20 { usual[i] = .elastic } else if u < 0x20 { usual[i] = .controlCharacter }; glyphs[i] = u }
-        guard delegate.layoutManager(self, shouldGenerateGlyphs: glyphs, properties: usual, characterIndexes: chars, font: storage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? .bare, forGlyphRange: NSRange(location: 0, length: count)) > 0, let said = properties else { return nil }
+        // It is asked for each stretch of letters that are written alike, of which it may look at the first only.
+        var some = false
+        storage.enumerateAttributes(in: NSRange(location: 0, length: count)) { a, r, _ in
+            glyphs.withUnsafeBufferPointer { g in usual.withUnsafeBufferPointer { p in chars.withUnsafeBufferPointer { c in
+                if delegate.layoutManager(self, shouldGenerateGlyphs: g.baseAddress! + r.location, properties: p.baseAddress! + r.location, characterIndexes: c.baseAddress! + r.location, font: a[.font] as? UIFont ?? .bare, forGlyphRange: r) > 0 { some = true }
+            } } }
+        }
+        guard some, let said = properties else { return nil }
         return said.enumerated().map { i, p -> CGFloat? in
             if p.contains(.null) { return 0 }
             guard p.contains(.controlCharacter), units[i] >= 0x20 else { return nil }
@@ -1007,10 +1014,14 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     open func boundingRect(forGlyphRange r: NSRange, in c: NSTextContainer) -> CGRect {
         let l = lines, some = own(c, l), all = pieces(r, in: c)
         var out = all.dropFirst().reduce(all.first ?? .zero) { $0.union($1) }
-        guard !all.isEmpty, r.length > 0 else { return out }
+        // One that hangs under the letters' feet is said to stand as much lower than its line: an editor's tests go by it.
+        if r.length == 1, !startsParagraphsApart, let b = room(r.location) { out.origin.y -= b.minY }
+        guard !all.isEmpty, r.length > 0, let storage = textStorage else { return out }
         for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where some.contains(n) {
             let one = l.text.lines[n], at = l.rects[n], pad = pad(n, l)
             if NSMaxRange(r) > one.range.upperBound { out = out.union(CGRect(x: at.minX + pad, y: at.minY, width: max(0, at.width - 2 * pad), height: 0)) }
+            // What ends with a line break goes to the edge behind it.
+            else if NSMaxRange(r) == one.range.upperBound, l.text.ways == nil, [10, 13, 0x2028, 0x2029].contains(storage.mutableString.character(at: one.range.upperBound - 1)) { out.size.width = max(out.width, at.maxX - pad - out.minX) }
             else if NSMaxRange(r) == one.range.upperBound, l.text.ways == nil { out.size.width = max(out.width, pad + one.x + one.full - out.minX) }
         }
         if let extra, NSMaxRange(r) >= l.count, some.contains(extra) { out = out.union(CGRect(x: 0, y: l.rects[extra].minY, width: l.rects[extra].maxX - c.lineFragmentPadding, height: l.rects[extra].height)) }

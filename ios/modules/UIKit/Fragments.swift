@@ -277,7 +277,7 @@ extension NSTextLayoutManagerDelegate {
     /// Who shows the text hears once that it has to be laid out again.
     private func asks() { let c = textViewportLayoutController; if c.isLaid { c.isLaid = false; c.delegate?.textViewportLayoutControllerReceivedSetNeedsLayout(c) } }
     func changed() { asks(); fragments = [:]; (isReady, isAsked) = (false, false); inner.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil); seen() }
-    private func seen() { guard !isDrawing, let v = textViewportLayoutController.surface else { return }; v.setNeedsDisplay(); if NSTextAttachment.hasViews { v.setNeedsLayout() } }
+    private func seen() { guard !isDrawing, let v = textViewportLayoutController.surface else { return }; v.setNeedsDisplay(); if NSTextAttachment.hasOwn { v.setNeedsLayout() } }
     /// Whether an app has a word in how paragraphs are drawn.
     var isDrawnByFragments: Bool { delegate != nil || renderingAttributesValidator != nil }
     func draw(_ r: NSRange, at p: CGPoint, in ctx: CGContext) {

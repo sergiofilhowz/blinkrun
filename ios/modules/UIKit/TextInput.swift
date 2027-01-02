@@ -545,7 +545,7 @@ extension UIView {
     private var shownViews: [UIView] = []
     /// The views that stand in the text for attachments.
     private func placeViews() {
-        guard NSTextAttachment.hasViews || !shownViews.isEmpty, let m = textLayoutManager else { return }
+        guard NSTextAttachment.hasOwn || !shownViews.isEmpty, let m = textLayoutManager else { return }
         var all: [UIView] = []
         m.enumerateTextLayoutFragments(from: nil) { f in
             for p in f.textAttachmentViewProviders {
@@ -597,7 +597,8 @@ extension UIView {
     private func takes(_ t: NSAttributedString) {
         let was = picked, now = NSRange(location: t.length, length: 0)
         if t.length == 0, textStorage.length > 0, was != now { held = now; marked = nil; learn() }
-        textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: t)
+        // Nothing in place of nothing is no change, of which nobody hears.
+        if textStorage.length + t.length > 0 { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: t) }
         (marked, beneath) = (nil, nil)
         changes.removeAllActions()
         step = nil
@@ -683,6 +684,8 @@ extension UIView {
         super.layoutSubviews()
         fit()
         measured()
+        // Who waits for the end of laying out hears of it now, and not once the view is drawn.
+        if !isScrollEnabled, laying.delegate != nil { laying.ensureLayout(for: textContainer) }
         placeViews()
         laysViewport()
         // The caret stays in sight when there is less room, as when the keyboard comes.
@@ -1117,17 +1120,19 @@ extension UIView {
         fit()
         return Span((text as NSString).rangeOfComposedCharacterSequence(at: min(textStorage.length - 1, laying.characterIndex(for: CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer, fractionOfDistanceBetweenInsertionPoints: nil))))
     }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize {
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { fits(size) }
+    /// What it asks for itself among constraints isn't what an app's own `sizeThatFits` says.
+    private func fits(_ size: CGSize) -> CGSize {
         let i = textContainerInset, was = textContainer.size, wide = size.width > 0 && size.width < 1e6 ? max(0, size.width - i.left - i.right) : .greatestFiniteMagnitude
         // What is laid out already, and whole, needn't be again.
         if was.width != wide || was.height < 1e6 && !laying.isWhole { textContainer.size = CGSize(width: wide, height: .greatestFiniteMagnitude) }
         defer { if textContainer.size != was { textContainer.size = was } }
         let used = laying.usedRect(for: textContainer), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         // The older way to lay out text doesn't count what a shape has free above the first line.
-        let high = textStorage.length == 0 ? font?.lineHeight ?? used.height : laying.startsParagraphsApart ? used.maxY : used.height
+        let high = textStorage.length == 0 ? font.map { $0.lineHeight + (laying.usesFontLeading ? max(0, $0.leading) : 0) } ?? used.height : laying.startsParagraphsApart ? used.maxY : used.height
         return CGSize(width: textStorage.length == 0 ? 0 : ((min(used.width, textContainer.size.width) + i.left + i.right) * px - 0.001).rounded(.up) / px + 0, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
     }
-    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : sizeThatFits(CGSize(width: room ?? 0, height: 0)) }
+    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : fits(CGSize(width: room ?? 0, height: 0)) }
     private var room: CGFloat?
     override var roomGiven: CGFloat? { get { room } set { room = newValue } }
     override var wrapsWords: Bool { !isScrollEnabled }
@@ -1609,7 +1614,13 @@ extension UITextFieldDelegate {
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         // Apple's at the twelve sizes of text: a line in whole pixels and a little more, whatever room its style wants between lines. With nothing in it, it isn't lower than 22, nor than what it asks for.
         let tall = ((font?.lineHeight ?? 0) * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0), high = words.isEmpty ? empty : tall
-        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, high + 8)) : CGSize(width: w.rounded(.up) + (background == nil ? 2 : 4) * side, height: high + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0))
+        return around(borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, high + 8)) : CGSize(width: w.rounded(.up) + (background == nil ? 2 : 4) * side, height: high + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0)))
+    }
+    /// What an app's own `textRect` leaves free around the words counts too: measured in the pictures of an editor's tests.
+    private func around(_ s: CGSize) -> CGSize {
+        guard CALayer.isApps(type(of: self)) else { return s }
+        func less(_ r: CGRect) -> CGSize? { let own = isEditing ? editingRect(forBounds: r) : textRect(forBounds: r), usual = inner(r); return own.isNull ? nil : CGSize(width: s.width + usual.width - own.width, height: s.height + usual.height - own.height) }
+        return less(CGRect(origin: .zero, size: s)) ?? less(CGRect(x: 0, y: 0, width: s.width + 1000, height: s.height + 1000)) ?? s
     }
     /// How high it is with nothing in it.
     @_spi(Modules) public var empty: CGFloat {
