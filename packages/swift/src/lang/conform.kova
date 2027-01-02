@@ -23,7 +23,7 @@ pub fn (w: mut Program)->trace(decl: u32) {
         if raw != 0 {
             w->conform(decl, w.core_type(W_BIG_RAW_REPRESENTABLE), decl)
         }
-        if raw != 0 || !w.has_payload(decl) {
+        if raw != 0 || !w->has_payload(decl) {
             w->conform(decl, w.core_type(W_BIG_HASHABLE), decl)
             w->conform(decl, w.core_type(W_BIG_EQUATABLE), decl)
         }
@@ -68,8 +68,8 @@ pub fn (w: mut Program)->trace(decl: u32) {
     w.nominals[info].lineage = S_KNOWN
 }
 
-fn (w: Program).has_payload(decl: u32) bool {
-    let members: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+fn (w: mut Program)->has_payload(decl: u32) bool {
+    let members: u32 = w->members_in(w.decl(decl).node)
     for x in w.p.tree.items(members) {
         if w.node(x).kind == Nk.EnumCase {
             for item in w.p.tree.items(w.node(x).a) {

@@ -8,6 +8,7 @@ final class Step: @unchecked Sendable {
     let id: String
     var test: Test?, written: _WrittenTest?, inside: [Step] = [], way = Way.run([])
     weak var outer: Step?
+    let looks = _Looks()
     /// What has happened in it, and in what is in it
     var errors = 0, warnings = 0, knowns = 0, ran = 0, files = 0, cancelled: Skipped?, began = 0.0, told = false, warned: [String] = []
     init(_ i: String, _ t: Test?, _ o: Step?) { (id, test, outer) = (i, t, o) }
@@ -38,8 +39,9 @@ enum Running {
     @MainActor static func all() {
         guard !wanted.isEmpty else { return }
         _hearsBeside = heardBeside
+        _Looks.beside = { Around.now.looks }
         _isInTesting = { Test.current != nil }
-        defer { _hearsBeside = nil }
+        defer { (_hearsBeside, _Looks.beside) = (nil, nil) }
         var over = false
         Task.detached {
             let top = plan()
@@ -117,7 +119,7 @@ enum Running {
             g.addTask {
                 s.ran += 1
                 if c.isParameterized { say("◇", "Test case passing \(counting(c.arguments!.count, "argument")) \(c.words) to \(t.shown) started.") }
-                await Around.with({ $0.testCase = c }) {
+                await Around.with({ $0.testCase = c; $0.looks = s.looks }) {
                     await recording(t.sourceLocation) {
                         try await limited(t) { try await scoped(t, c, t.traits[...], c.body) }
                     }
@@ -178,7 +180,11 @@ enum Running {
                 say(s.knowns > 0 ? "━" : "✔", "\(what) \(t.shown)\(cases) passed \(took).")
             }
             for one in s.warned { _TestReport.tell("wrong", one) }
-            if !t.isSuite { end(s.errors > 0 ? "failed" : s.cancelled != nil ? "skipped" : "passed", s.cancelled?.why) }
+            if !t.isSuite {
+                let how = s.errors > 0 ? "failed" : s.cancelled != nil ? "skipped" : "passed"
+                s.looks.end(how, s.id, now() - s.began)
+                end(how, s.cancelled?.why)
+            }
         }
         try await f()
     }

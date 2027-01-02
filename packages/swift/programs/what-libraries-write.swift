@@ -95,3 +95,85 @@ struct Holding<Content, Storage>: Showing {
 extension Holding { struct Told { var old: Storage, context: Context } }
 let holding = Holding(content: "a", storage: 2, all: [{ print($0.old, $0.context.of.content) }])
 holding.update(1, Seen(of: holding))
+
+// A class below one that is a collection: what the collection has for all is there for it too
+class Sets: ExpressibleByArrayLiteral { var sets: [Int]; required init(arrayLiteral e: Int...) { sets = e } }
+final class Bars: Sets { var width = 2 }
+extension Sets: MutableCollection {
+    var startIndex: Int { 0 }
+    var endIndex: Int { sets.count }
+    func index(after i: Int) -> Int { i + 1 }
+    subscript(i: Int) -> Int { get { sets[i] } set { sets[i] = newValue } }
+}
+extension Sets: RandomAccessCollection { func index(before i: Int) -> Int { i - 1 } }
+let bars: Bars = [1, 2, 3]
+for x in bars { print(x, terminator: " ") }
+print(zip(["a", "b"], bars).map { "\($0)\($1)" }, bars.map { $0 + 1 }, bars.first!, Array(bars), bars.reversed().map { $0 }, type(of: bars.makeIterator()))
+
+// `some P` of what is in an `any`: an `any P` for who asks
+protocol Styled { func said() -> String }
+@resultBuilder enum StyledBuilder {
+    static func buildBlock() -> some Styled { Simple() }
+    static func buildPartialBlock(first: some Styled) -> some Styled { first }
+    static func buildPartialBlock(accumulated: some Styled, next: some Styled) -> some Styled { Both(a: accumulated, b: next) }
+}
+struct Simple: Styled { var n = 1; func said() -> String { "plain\(n)" } }
+struct Named: Styled { var n: String; func said() -> String { n } }
+struct Both<A: Styled, B: Styled>: Styled { let a: A, b: B; func said() -> String { a.said() + "," + b.said() } }
+extension Styled {
+    @StyledBuilder func appending<S: Styled>(_ s: S) -> some Styled { self; s }
+    func twice() -> some Styled { Both(a: self, b: self) }
+    var behind: some Styled { Both(a: Named(n: "b"), b: self) }
+}
+func joined<A: Styled, B: Styled>(_ a: A, _ b: B) -> some Styled { Both(a: a, b: b) }
+var style: any Styled = Simple()
+func add(_ s: Styled) { style = style.appending(s) }
+func build<S: Styled>(@StyledBuilder _ s: () -> S) { style = style.appending(s()) }
+add(Named(n: "a"))
+build { Named(n: "b"); Simple(n: 3) }
+build {}
+print(style.said(), type(of: style))
+let pair = style.twice(), back = style.behind, both = joined(Simple(), style), other = joined(style, style)
+print(pair.said(), back.said(), both.said(), other.said().count)
+print(type(of: back), [pair, back, both].count)
+
+// Who decodes a type that came as a value gets one of that type, and not of the one it is known as.
+import Foundation
+class Shape: Decodable {
+    let name: String
+    enum Keys: String, CodingKey { case name, sides }
+    required init(from d: any Decoder) throws { name = try d.container(keyedBy: Keys.self).decode(String.self, forKey: .name) }
+}
+final class Polygon: Shape {
+    let sides: Int
+    required init(from d: any Decoder) throws { sides = try d.container(keyedBy: Keys.self).decode(Int.self, forKey: .sides); try super.init(from: d) }
+}
+struct Shapes: Decodable {
+    var all: [Shape] = []
+    enum Kinds: String, CodingKey { case all, sides }
+    init(from d: any Decoder) throws {
+        var list = try d.container(keyedBy: Kinds.self).nestedUnkeyedContainer(forKey: .all), ahead = list
+        while !list.isAtEnd {
+            let one = try list.nestedContainer(keyedBy: Kinds.self), type: AnyObject.Type = one.contains(.sides) ? Polygon.self : Shape.self
+            if let type = type as? Shape.Type { all.append(try ahead.decode(type)) }
+        }
+    }
+}
+let text = #"{"all": [{"name": "circle"}, {"name": "square", "sides": 4}]}"#
+print(try JSONDecoder().decode(Shapes.self, from: Data(text.utf8)).all.map { "\($0.name) \(type(of: $0))" })
+let square: Shape.Type = Polygon.self
+print(type(of: try JSONDecoder().decode(square, from: Data(#"{"name": "square", "sides": 4}"#.utf8))))
+let list = try PropertyListSerialization.data(fromPropertyList: ["all": [["name": "circle"], ["name": "square", "sides": 4]]], format: .binary, options: 0)
+print(try PropertyListDecoder().decode(Shapes.self, from: list).all.map { "\($0.name) \(type(of: $0))" })
+print(Array(try Data(contentsOf: URL(string: "data:image/png,%89%50%4e%47%00a")!)))
+
+// An object that watches itself takes that back as it goes.
+class Chart: NSObject {
+    @objc dynamic var bounds = 0
+    @objc dynamic var frame = 0
+    override init() { super.init(); addObserver(self, forKeyPath: "bounds", options: .new, context: nil); addObserver(self, forKeyPath: "frame", options: .new, context: nil) }
+    deinit { removeObserver(self, forKeyPath: "bounds"); removeObserver(self, forKeyPath: "frame"); print("gone") }
+    override func observeValue(forKeyPath k: String?, of: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) { print(k!, change![.newKey]!) }
+}
+final class BarChart: Chart { deinit { print("bar chart") } }
+for _ in 0..<2 { let c = BarChart(); c.bounds = 1; c.frame = 2 }

@@ -37,6 +37,7 @@ private enum Associations {
     }
 }
 private func place(_ object: Any) -> Int {
+    let object = solid(object)
     guard type(of: object) is AnyClass else { unready("what is associated with a \(type(of: object)), which is no object") }
     return Int(bitPattern: Unmanaged.passUnretained(object as AnyObject).toOpaque())
 }

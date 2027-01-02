@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <math.h>
+#include <poll.h>
 #include <link.h>
 #include <sched.h>
 #include <signal.h>
@@ -408,7 +409,7 @@ static inline double sw_fma(double x, double y, double z) { return fma(x, y, z);
 // ---- waits that are passed over: see raw/leap.kova ----
 
 // The hour of a program, or of an app and the test that drives it: then they share it.
-#define SW_PLACES 4
+#define SW_PLACES 8
 #define SW_MOST_LEAPS (1 << 20)
 struct sw_hour {
     _Atomic uint32_t lock;
@@ -427,6 +428,8 @@ struct sw_hour {
     _Atomic uint64_t *given;
     struct sw_place {
         bool is_there, rests;
+        // 0, or one more than the place of the program that this is a thread of: it goes with it.
+        uint32_t of;
         uint64_t until;
         // How many messages were sent to it, and how many it has taken. They are counted before they are sent, and once they are taken.
         _Atomic uint32_t sent, taken;
@@ -435,12 +438,16 @@ struct sw_hour {
 };
 static struct sw_hour sw_no_hour, *sw_hour = &sw_no_hour;
 static uint32_t sw_me;
+// The place of a thread of this program that works by itself, if it has one; and the bells of both in an hour that no other program
+// shares: who made that hour has other files by their numbers.
+static uint32_t sw_them = SW_PLACES;
+static int32_t sw_bells[2] = {-1, -1};
 // It has a place there; for so many things outside it is as if it hadn't; until then too, by the machine's clock
 static bool sw_leaps;
 static uint32_t sw_outside;
 static uint64_t sw_real_until;
 // The files by which the members of an hour talk, or -1
-static int32_t sw_lines[SW_PLACES] = {-1, -1, -1, -1};
+static int32_t sw_lines[SW_PLACES] = {-1, -1, -1, -1, -1, -1, -1, -1};
 // Whether a file was touched since the last time that it went ahead
 static bool sw_touched;
 
@@ -456,21 +463,25 @@ static inline uint64_t sw_ahead(void) { return atomic_load_explicit(&sw_hour->ah
 static inline uint64_t sw_clock(bool real) { return sw_machine_clock(real ? CLOCK_REALTIME : CLOCK_MONOTONIC) + sw_ahead(); }
 
 // Somebody who was ended may have had it: then nobody gets it any more, and time goes by as it does.
-static inline bool sw_hour_lock(void) {
+static inline bool sw_hour_lock(struct sw_hour *h) {
     for (int i = 0; i < 100000; i++) {
         uint32_t nobody = 0;
-        if (atomic_compare_exchange_weak(&sw_hour->lock, &nobody, 1)) return true;
+        if (atomic_compare_exchange_weak(&h->lock, &nobody, 1)) return true;
         if (i > 100) sched_yield();
     }
     return false;
 }
-static inline void sw_hour_open(void) { atomic_store(&sw_hour->lock, 0); }
+static inline void sw_hour_open(struct sw_hour *h) { atomic_store(&h->lock, 0); }
+static inline int32_t sw_bell_of(uint32_t place) {
+    int32_t bell = sw_hour->at[place].bell;
+    return bell >= 0 ? bell : place == sw_me ? sw_bells[0] : place == sw_them ? sw_bells[1] : -1;
+}
 
 // With the lock: all clocks of the hour go on by so much.
 static inline void sw_go_ahead(struct sw_hour *h, uint64_t by) {
     uint32_t n = atomic_load(&h->leaps);
     // Who shares it doesn't know what the others have touched.
-    if (n && !sw_touched && h->at[sw_me].bell < 0) n--;
+    if (n && !sw_touched && sw_bell_of(sw_me) < 0) n--;
     h->past[n].at = sw_machine_clock(CLOCK_REALTIME);
     h->past[n].ahead = atomic_load(&h->ahead) + by;
     atomic_store(&h->leaps, n + 1);
@@ -479,27 +490,31 @@ static inline void sw_go_ahead(struct sw_hour *h, uint64_t by) {
     sw_touched = false;
 }
 
-// This program has nothing to do until then, and can hear from nobody but those of its hour.
-static inline void sw_hour_rests(uint64_t until) {
-    if (!sw_hour_lock()) return;
-    sw_hour->at[sw_me].until = until;
-    sw_hour->at[sw_me].rests = true;
-    sw_hour_open();
+// From here on nobody waits for a time.
+#define SW_FOR_EVER ((uint64_t)1 << 62)
+
+// This one has nothing to do until then, and can hear from nobody but those of its hour.
+static inline void sw_hour_rests(uint32_t me, uint64_t until) {
+    if (!sw_hour_lock(sw_hour)) return;
+    sw_hour->at[me].until = until;
+    sw_hour->at[me].rests = true;
+    sw_hour_open(sw_hour);
 }
-static inline void sw_hour_goes_on(void) {
-    if (sw_hour_lock()) {
-        sw_hour->at[sw_me].rests = false;
-        sw_hour_open();
-    }
+static inline void sw_hour_goes_on(uint32_t me) {
+    bool has = sw_hour_lock(sw_hour);
+    sw_hour->at[me].rests = false;
+    if (has) sw_hour_open(sw_hour);
     uint64_t rung;
-    if (sw_hour->at[sw_me].bell >= 0 && read(sw_hour->at[sw_me].bell, &rung, 8) < 0) {}
+    int32_t bell = sw_bell_of(me);
+    if (bell >= 0 && read(bell, &rung, 8) < 0) {}
 }
 
 // Goes to the first time that anybody of the hour waits for, if all of them rest and nothing is under way between two of them. All
-// go on then, and look what time it is. A test that takes longer than it may is left where it waits at its limit, for who ends it.
-static inline bool sw_hour_leap(void) {
-    if (!sw_hour_lock()) return false;
+// who wait for a time go on then, and look what time it is. A test that takes longer than it may is left where it waits at its limit,
+// for who ends it.
+static inline bool sw_hour_leap(uint32_t me) {
     struct sw_hour *h = sw_hour;
+    if (!sw_hour_lock(h)) return false;
     uint64_t until = UINT64_MAX;
     bool all = true;
     for (int i = 0; i < SW_PLACES; i++) {
@@ -509,31 +524,33 @@ static inline bool sw_hour_leap(void) {
         if (p->until < until) until = p->until;
     }
     // Nobody may wait for a time at all.
-    all = all && until < (uint64_t)1 << 62;
+    all = all && until < SW_FOR_EVER;
     if (all) {
         uint64_t now = sw_clock(false);
         uint64_t left = h->most - (sw_ahead() - atomic_load(&h->began));
         if (until > now) sw_go_ahead(h, until - now < left ? until - now : left);
-        for (int i = 0; i < SW_PLACES; i++) {
-            uint64_t one = 1;
+        for (uint32_t i = 0; i < SW_PLACES; i++) {
+            if (!h->at[i].is_there || (i != me && h->at[i].until >= SW_FOR_EVER)) continue;
             h->at[i].rests = false;
-            if (h->at[i].is_there && i != (int)sw_me && write(h->at[i].bell, &one, 8) < 0) {}
+            if (i != me) sw_ring(sw_bell_of(i));
         }
     }
-    sw_hour_open();
+    sw_hour_open(h);
     return all;
 }
 
 static inline bool sw_has_hour(void) { return sw_hour != &sw_no_hour; }
+static inline bool sw_hour_is_on(void) {
+    return !atomic_load(&sw_hour->over) && sw_ahead() - atomic_load(&sw_hour->began) < sw_hour->most;
+}
 // Whether time may be passed over now
 static inline bool sw_may_leap(void) {
-    return sw_leaps && !sw_outside && !atomic_load(&sw_hour->over) && sw_ahead() - atomic_load(&sw_hour->began) < sw_hour->most &&
-           (!sw_real_until || sw_machine_clock(CLOCK_MONOTONIC) >= sw_real_until);
+    return sw_leaps && !sw_outside && sw_hour_is_on() && (!sw_real_until || sw_machine_clock(CLOCK_MONOTONIC) >= sw_real_until);
 }
 // Somebody else may be at it, which takes as long as it takes: for a while nothing is passed over.
 static inline void sw_wait_outside(void) { sw_real_until = sw_machine_clock(CLOCK_MONOTONIC) + 10000000; }
 
-static inline int32_t sw_hour_bell(void) { return sw_hour->at[sw_me].bell; }
+static inline int32_t sw_hour_bell(void) { return sw_bell_of(sw_me); }
 static inline uint32_t sw_own_place(void) { return sw_me; }
 static inline bool sw_is_line(int32_t file) {
     for (int i = 0; i < SW_PLACES; i++) if (sw_lines[i] == file) return true;
@@ -599,42 +616,46 @@ static inline void sw_mind_touch(int32_t file) {
 
 // For who runs programs: an hour that several can share, with bells for each, or 0. What isn't written to takes no memory.
 #define SW_HOUR_SIZE (sizeof(struct sw_hour) + SW_MOST_LEAPS * (sizeof(struct sw_leap) + 8))
+static inline int32_t sw_new_bell(void) {
+    // Out of the way: a program counts on the numbers of the files that it opens.
+    int bell = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC), high = bell < 0 ? -1 : fcntl(bell, F_DUPFD_CLOEXEC, 900);
+    if (bell >= 0) close(bell);
+    return high;
+}
 static inline uint64_t sw_new_hour(bool rings) {
     struct sw_hour *h = mmap(NULL, SW_HOUR_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (h == MAP_FAILED) return 0;
     h->past = (struct sw_leap *)(h + 1);
     h->given = (_Atomic uint64_t *)(h->past + SW_MOST_LEAPS);
     for (int i = 0; i < SW_PLACES; i++) {
-        h->at[i].bell = -1;
-        if (!rings) continue;
-        // Out of the way: a program counts on the numbers of the files that it opens.
-        int bell = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC), high = bell < 0 ? -1 : fcntl(bell, F_DUPFD_CLOEXEC, 900);
-        if (bell >= 0) close(bell);
-        h->at[i].bell = high;
-        rings = high >= 0;
+        h->at[i].bell = rings ? sw_new_bell() : -1;
+        rings = h->at[i].bell >= 0;
     }
     return (uint64_t)(uintptr_t)h;
 }
 // A place for one more, who goes on from the first; `SW_PLACES` if there is none: then nothing is passed over any more.
-static inline uint32_t sw_join_hour(uint64_t at) {
-    struct sw_hour *h = (struct sw_hour *)(uintptr_t)at;
-    for (uint32_t i = 0; i < SW_PLACES; i++) {
-        if (h->at[i].is_there || (i > 0 && h->at[i].bell < 0)) continue;
+static inline uint32_t sw_take_place(struct sw_hour *h, uint32_t of) {
+    bool has = sw_hour_lock(h);
+    uint32_t i = 0;
+    while (i < SW_PLACES && (h->at[i].is_there || (i > 0 && !of && h->at[i].bell < 0))) i++;
+    if (i < SW_PLACES) {
         h->at[i].rests = false;
         h->at[i].until = 0;
+        h->at[i].of = of;
         atomic_store(&h->at[i].sent, 0);
         atomic_store(&h->at[i].taken, 0);
         h->at[i].is_there = true;
-        return i;
-    }
-    atomic_store(&h->over, true);
-    return SW_PLACES;
+    } else atomic_store(&h->over, true);
+    if (has) sw_hour_open(h);
+    return i;
 }
+static inline uint32_t sw_join_hour(uint64_t at) { return sw_take_place((struct sw_hour *)(uintptr_t)at, 0); }
 // It has ended. Who waits looks again whether anybody is left to wait for.
 static inline void sw_leave_hour(uint64_t at, uint32_t place) {
     struct sw_hour *h = (struct sw_hour *)(uintptr_t)at;
     if (place >= SW_PLACES) return;
     h->at[place].is_there = false;
+    for (int i = 0; i < SW_PLACES; i++) if (h->at[i].of == place + 1) h->at[i].is_there = false;
     for (int i = 0; i < SW_PLACES; i++) {
         uint64_t one = 1;
         if (h->at[i].is_there && h->at[i].bell >= 0 && write(h->at[i].bell, &one, 8) < 0) {}
@@ -661,6 +682,41 @@ static inline void sw_use_hour(uint64_t at, uint32_t place, uint64_t most) {
     sw_leaps = place < SW_PLACES;
     sw_me = sw_leaps ? place : 0;
     if (!sw_hour->most) sw_hour->most = most;
+}
+
+// What a thread of this program needs that works by itself, as the one of its web pages does: as packages/webview/c.h has it. The
+// thread says itself when it rests, and what goes from one to the other is counted as between two programs.
+struct sw_company {
+    // By how much all clocks are ahead of the machine's
+    uint64_t (*ahead)(void);
+    // The thread has nothing to do for so long, or for ever: back when that is over, or sooner.
+    void (*rests)(uint64_t by);
+    // Something goes to the thread, or to the program; and so many of them were taken there.
+    void (*sends)(bool there);
+    void (*took)(bool there, uint32_t many);
+};
+static inline void sw_company_rests(uint64_t by) {
+    struct timespec time = {(time_t)(by / 1000000000), (long)(by % 1000000000)};
+    struct pollfd bell = {sw_bell_of(sw_them), POLLIN, 0};
+    bool leaps = sw_hour_is_on();
+    if (leaps) sw_hour_rests(sw_them, by < SW_FOR_EVER ? sw_clock(false) + by : UINT64_MAX);
+    if (!leaps || !sw_hour_leap(sw_them)) ppoll(&bell, 1, by < SW_FOR_EVER ? &time : NULL, NULL);
+    sw_hour_goes_on(sw_them);
+}
+static inline void sw_company_sends(bool there) {
+    sw_count_sent(there ? sw_them : sw_me);
+    if (there) sw_ring(sw_bell_of(sw_them));
+}
+static inline void sw_company_took(bool there, uint32_t many) { atomic_fetch_add(&sw_hour->at[there ? sw_them : sw_me].taken, many); }
+// A place for the one thread of this program that there may be. Without one nothing is passed over any more, and it only hears what
+// time it is.
+static inline uint64_t sw_bring_company(void) {
+    static const struct sw_company with = {sw_ahead, sw_company_rests, sw_company_sends, sw_company_took}, without = {sw_ahead, 0, 0, 0};
+    if (sw_leaps && sw_hour->at[sw_me].bell < 0) for (int i = 0; i < 2; i++) sw_bells[i] = sw_new_bell();
+    if (sw_leaps && sw_bell_of(sw_me) >= 0) sw_them = sw_take_place(sw_hour, sw_me + 1);
+    if (sw_them < SW_PLACES && sw_bell_of(sw_them) >= 0) return (uint64_t)(uintptr_t)&with;
+    sw_outside++;
+    return (uint64_t)(uintptr_t)&without;
 }
 
 static inline uint64_t sw_chance(void) {

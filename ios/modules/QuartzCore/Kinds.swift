@@ -9,7 +9,6 @@ import Foundation
     override var spreads: Bool { true }
     override func writeLayers(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
         var turn = sublayerTransform == CATransform3DIdentity ? CATransform3DIdentity : around(sublayerTransform)
-        if let flip { turn = turn.then(CATransform3D(flip)) }
         if let under { turn = turn.then(under) }
         // What is farther from who looks comes first, by the middle of each.
         let all = (sublayers ?? []).filter { !$0.isHidden }.enumerated().map { i, one in
@@ -129,26 +128,20 @@ extension CALayer {
     }
     private func scroller(_ p: CGPoint) -> (CAScrollLayer, CGPoint)? { sequence(first: self) { $0.superlayer }.lazy.compactMap { $0 as? CAScrollLayer }.first.map { ($0, convert(p, to: $0)) } }
 }
-@_foreign public struct CAScrollLayerScrollMode: Hashable, Sendable {
+@_foreign public struct CAScrollLayerScrollMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let none = Self(rawValue: "none"), vertically = Self(rawValue: "vertically"), horizontally = Self(rawValue: "horizontally"), both = Self(rawValue: "both")
 }
 
-/// Drawn in parts as they are needed on Apple's. Here nothing is kept as px, and all is drawn at once.
-@MainActor @preconcurrency open class CATiledLayer: CALayer, @unchecked Sendable {
-    open class func fadeDuration() -> CFTimeInterval { 0.25 }
-    open var levelsOfDetail = 1, levelsOfDetailBias = 0, tileSize = CGSize(width: 256, height: 256)
-}
-
 // MARK: Words
 
-@_foreign public struct CATextLayerTruncationMode: Hashable, Sendable {
+@_foreign public struct CATextLayerTruncationMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let none = Self(rawValue: "none"), start = Self(rawValue: "start"), end = Self(rawValue: "end"), middle = Self(rawValue: "middle")
 }
-@_foreign public struct CATextLayerAlignmentMode: Hashable, Sendable {
+@_foreign public struct CATextLayerAlignmentMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let natural = Self(rawValue: "natural"), left = Self(rawValue: "left"), right = Self(rawValue: "right"), center = Self(rawValue: "center"), justified = Self(rawValue: "justified")
@@ -208,7 +201,9 @@ extension CALayer {
     }
     open override func draw(in ctx: CGContext) {
         var y = bounds.minY
+        if !contentsAreFlipped() { ctx.concatenate(over) }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.setShouldSubpixelQuantizeFonts(allowsFontSubpixelQuantization)
         for l in lines(in: bounds.height) {
             let (up, down, lead) = l.room, wide = l.width - CGFloat(CTLineGetTrailingWhitespaceWidth(l))
             let at: CGFloat = alignmentMode == .center ? 0.5 : alignmentMode == .right || alignmentMode == .natural && Self.goesLeft(l) ? 1 : 0

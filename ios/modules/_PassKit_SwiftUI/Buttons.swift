@@ -41,7 +41,7 @@ public struct PayWithApplePayButton<Fallback: View>: View {
     public init(_ l: PayWithApplePayButtonLabel = .plain, request r: PKPaymentRequest, onPaymentAuthorizationChange f: @escaping (PayWithApplePayButtonPaymentAuthorizationPhase) -> Void, onMerchantSessionRequested m: (() async -> PKPaymentRequestMerchantSessionUpdate)? = nil) where Fallback == EmptyView { (label, does) = (l, { PKPaymentAuthorizationController(paymentRequest: r).present() }) }
     public var body: some View {
         let (type, style) = (label.type, style.own)
-        Held(least: CGSize(width: type == .plain ? 100 : 140, height: 30), make: { PKPaymentButton(paymentButtonType: type, paymentButtonStyle: style) }, does: does).id([type.rawValue, style.rawValue])
+        Held(least: CGSize(width: type == .plain ? 100 : 140, height: 30), make: { let b = PKPaymentButton(paymentButtonType: type, paymentButtonStyle: style); b.cornerRadius = 12; b.layer.cornerCurve = .continuous; return b }, does: does).id([type.rawValue, style.rawValue])
     }
 }
 public struct AddPassToWalletButton<Fallback: View>: View {
@@ -51,5 +51,5 @@ public struct AddPassToWalletButton<Fallback: View>: View {
     public init(action: @escaping () -> Void) where Fallback == EmptyView { does = action }
     public init(_ p: [PKPass], onCompletion f: @escaping (Bool) -> Void, @ViewBuilder fallback: () -> Fallback) { does = { PKPassLibrary().addPasses(p) { f($0 == .didAddPasses) } } }
     public init(_ p: [PKPass], onCompletion f: @escaping (Bool) -> Void) where Fallback == EmptyView { does = { PKPassLibrary().addPasses(p) { f($0 == .didAddPasses) } } }
-    public var body: some View { let style = style.own; Held(least: CGSize(width: 180, height: 48), make: { PKAddPassButton(addPassButtonStyle: style) }, does: does).id(style) }
+    public var body: some View { let style = style.own; Held(least: CGSize(width: 122, height: 40), make: { PKAddPassButton(addPassButtonStyle: style) }, does: does).id(style) }
 }

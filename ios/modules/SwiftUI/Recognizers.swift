@@ -20,6 +20,7 @@
     }
     /// A place on the UIView, as one of these spaces has it.
     private func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint? { box.map { Point(phase: .moved, at: p, start: p, time: .distantPast, began: .distantPast, speed: .zero, box: $0).place(p, s) } }
+    func brought(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint { canvas.flatMap { place($0.convert(p, from: nil), s) } ?? p }
     func location(_ s: CoordinateSpace) -> CGPoint { own.flatMap { place($0.location(in: canvas), s) } ?? .zero }
     /// A way on the UIView, which is longer or shorter in a view that is drawn smaller or larger.
     func way(_ s: CoordinateSpace, _ of: (UIPanGestureRecognizer, UIView) -> CGPoint) -> CGPoint? {
@@ -59,7 +60,7 @@ final class Recognizing<R: UIGestureRecognizerRepresentable>: Doing {
     override func settle(_ host: Host) { seat?.sits() }
     override func ended() { if let g = seat?.own { g.view?.removeGestureRecognizer(g) }; seat = nil }
 }
-public struct UIGestureRecognizerRepresentableContext<R: UIGestureRecognizerRepresentable> { public let coordinator: R.Coordinator, converter: UIGestureRecognizerRepresentableCoordinateSpaceConverter; public var environment = EnvironmentValues() }
+public struct UIGestureRecognizerRepresentableContext<Representable: UIGestureRecognizerRepresentable> { public let coordinator: Representable.Coordinator, converter: UIGestureRecognizerRepresentableCoordinateSpaceConverter; public var environment = EnvironmentValues() }
 @MainActor @preconcurrency public struct UIGestureRecognizerRepresentableCoordinateSpaceConverter {
     let seat: RecognizerSeat
     public var localLocation: CGPoint { seat.location(.local) }
@@ -67,6 +68,7 @@ public struct UIGestureRecognizerRepresentableContext<R: UIGestureRecognizerRepr
     public var localTranslation: CGPoint? { translation(in: .local) }
     public var localVelocity: CGPoint? { velocity(in: .local) }
     public func location(in s: some CoordinateSpaceProtocol) -> CGPoint { seat.location(s.coordinateSpace) }
+    public func convert(globalPoint p: CGPoint, to s: some CoordinateSpaceProtocol = .local) -> CGPoint { seat.brought(p, s.coordinateSpace) }
     public func translation(in s: some CoordinateSpaceProtocol) -> CGPoint? { seat.way(s.coordinateSpace) { $0.translation(in: $1) } }
     public func velocity(in s: some CoordinateSpaceProtocol) -> CGPoint? { seat.way(s.coordinateSpace) { $0.velocity(in: $1) } }
 }

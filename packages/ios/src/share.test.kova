@@ -5,17 +5,21 @@ import std::time
 import swiftc::lang
 import swiftc::raw
 
-// A round in which one worker has all tests and is at the first, 0. 5 stands for what it was given
-// twice.
-fn a_round(drives: bool, apart: bool, past: Map<String, f64>, now: std::Instant) Round {
+// A round in which one worker has all tests, of Swift Testing's or of two classes, and is at the
+// first, 0. 5 stands for what it was given twice.
+fn a_round(drives: bool, apart: bool, new: bool, past: Map<String, f64>, now: std::Instant) Round {
     var cases = List<lang::TestCase>.new()
     var whose = List<Whose>.new()
     for i in 0..<6 {
+        var group: String = "A"
+        if i > 2 {
+            group = "B"
+        }
         cases->push(
             lang::TestCase{
-                name: "A/${i}",
-                group: "A",
-                new: false,
+                name: "${group}/${i}",
+                group: group.clone(),
+                new: new,
                 path: "",
                 line: 0,
                 apart: apart,
@@ -86,7 +90,7 @@ fn a_round(drives: bool, apart: bool, past: Map<String, f64>, now: std::Instant)
 
 test "the last tests go to who has nothing to do, each to one alone" (io: std::Io) {
     let now: std::Instant = time::monotonic(io)
-    var round: Round = a_round(false, false, Map<String, f64>.new(), now)
+    var round: Round = a_round(false, false, true, Map<String, f64>.new(), now)
     // The worker has come to 4 out of its order.
     testing::expect(workers::begins(round.running[0].turns + 4 * 4))
     let job: ?Job = round->share(now)
@@ -101,6 +105,25 @@ test "the last tests go to who has nothing to do, each to one alone" (io: std::I
     testing::expect(round->share(now) == null)
 }
 
+test "a class goes whole, and only before it has begun" (io: std::Io) {
+    let now: std::Instant = time::monotonic(io)
+    var round: Round = a_round(false, false, false, Map<String, f64>.new(), now)
+    let job: ?Job = round->share(now)
+    testing::expect(job != null)
+    if job != null {
+        testing::expect(job.tests == List<usize>.from([3, 4, 5, 5]))
+    }
+    // The rest of the class that it is at stays with it, and it can't come to the other any more.
+    testing::expect(round.running[0].left == List<usize>.from([2, 1]))
+    testing::expect(!workers::begins(round.running[0].turns + 3 * 4))
+    testing::expect(round->share(now) == null)
+    // Whose the first one is, all of the class are.
+    var late: Round = a_round(false, false, false, Map<String, f64>.new(), now)
+    testing::expect(workers::begins(late.running[0].turns + 3 * 4))
+    testing::expect(late->share(now) == null)
+    testing::expect(late.running[0].left.len() == 6)
+}
+
 test "what is short stays, and what drives an app, and what goes one after the other" (
     io: std::Io,
 ) {
@@ -108,11 +131,12 @@ test "what is short stays, and what drives an app, and what goes one after the o
     var past = Map<String, f64>.new()
     for i in 0..<6 {
         past->put("A/${i}", 0.01)
+        past->put("B/${i}", 0.01)
     }
-    var short: Round = a_round(false, false, past, now)
+    var short: Round = a_round(false, false, false, past, now)
     testing::expect(short->share(now) == null)
-    var outer: Round = a_round(true, false, Map<String, f64>.new(), now)
+    var outer: Round = a_round(true, false, false, Map<String, f64>.new(), now)
     testing::expect(outer->share(now) == null)
-    var serial: Round = a_round(false, true, Map<String, f64>.new(), now)
+    var serial: Round = a_round(false, true, true, Map<String, f64>.new(), now)
     testing::expect(serial->share(now) == null)
 }

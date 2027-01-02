@@ -53,7 +53,7 @@ open class MXDiagnosticPayload: MXReport, @unchecked Sendable { open var timeSta
 
 public protocol MXMetricManagerSubscriber: NSObjectProtocol { func didReceive(_ p: [MXMetricPayload]); func didReceive(_ p: [MXDiagnosticPayload]) }
 extension MXMetricManagerSubscriber { public func didReceive(_ p: [MXMetricPayload]) {}; public func didReceive(_ p: [MXDiagnosticPayload]) {} }
-public struct MXLaunchTaskID: Hashable, RawRepresentable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ r: String) { rawValue = r } }
+public struct MXLaunchTaskID: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ r: String) { rawValue = r } }
 open class MXMetricManager: NSObject, @unchecked Sendable {
     private static let one = MXMetricManager()
     open class var shared: MXMetricManager { one }

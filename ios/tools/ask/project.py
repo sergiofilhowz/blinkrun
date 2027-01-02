@@ -47,7 +47,8 @@ def finish(q, out, more=False):
         for c, all in seen.items():  # a touch that reached nobody, more often than not
             if len(all) > 2 and len(set(all)) == 1 and c in went:
                 went[c] += "; all its %d pictures are the same" % len(all)
-        write(os.path.join(out, "cases.txt"), "\n".join(went.get(c, c + ": nothing came of it") for c, _ in q.cases) + "\n")
+        begun = {owner(f, [c for c, _ in q.cases]) for f in os.listdir(out) if not f.startswith("asked.") and f.endswith((".txt", ".png"))}
+        write(os.path.join(out, "cases.txt"), "\n".join(went.get(c, c + (": not over when its time was up; what it had until then is here" if c in begun else ": nothing came of it")) for c, _ in q.cases) + "\n")
     for f in os.listdir(out):
         if f.startswith("asked.") and not (more and f == "asked.cases") or f.endswith((".done", ".over", ".shown")):
             os.unlink(os.path.join(out, f))
@@ -98,7 +99,6 @@ def split(s):
     return [p.strip() for p in parts if p.strip()]
 
 
-TIMED = re.compile(r"CADisplayLink|CACurrentMediaTime|ContinuousClock|SuspendingClock|CABasicAnimation|CASpringAnimation|CAKeyframe|UIViewPropertyAnimator|UIView\.animate|withAnimation")
 STATE = re.compile(r"""\b(?:static|class)\s+(?:private\(set\)\s+)?var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*=          # what a type keeps
     | ^(?:(?:@\w+(?:\([^)]*\))?|private|fileprivate|nonisolated(?:\(unsafe\))?|public|weak)\s+)*var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*(?:=|$)   # what the file keeps
     | \bstatic\s+let\s+\w+(?:\s*:\s*\w+)?\s*=\s*[A-Z]\w*\(\)                                   # an object that all share
@@ -181,7 +181,7 @@ class Question:
         self.together = len(self.cases) > 1 and self.kind != "app" and "apart" not in self.settings and (
             "together" in self.settings or not self.has["Ask"] and not STATE.search(code))
         # What measures time or looks at something that moves has the machine to itself.
-        self.quiet = self.settings["quiet"] != "no" if "quiet" in self.settings else bool(TIMED.search(code))
+        self.quiet = self.settings.get("quiet", "no") != "no"  # only if it says so: beside another phone's work frames, timers, animations and pictures come as they do alone (ios-ask-clock-*, ios-ask-film-*)
         self.packages = []
         at = os.path.join(folder, "Packages")
         for p in sorted(os.listdir(at)) if os.path.isdir(at) else []:

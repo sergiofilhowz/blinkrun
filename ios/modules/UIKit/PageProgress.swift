@@ -15,7 +15,7 @@ extension UIPageControlProgressDelegate {
 @MainActor @preconcurrency open class UIPageControlProgress: NSObject {
     weak var heard: (any UIPageControlProgressDelegate)?
     open weak var delegate: (any UIPageControlProgressDelegate)? { get { heard } set { heard = newValue } }
-    weak var control: UIPageControl? { didSet { if oldValue !== control { turns() } } }
+    weak var control: UIPageControl? { didSet { if oldValue !== control { if let control { turned(to: control.currentPage) }; turns() } } }
     open var currentProgress: Float = 0 { didSet { let now = max(0, min(1, currentProgress)); if now != currentProgress { currentProgress = now } else if now != oldValue { control?.setNeedsDisplay(); changed() } } }
     /// It is seen where there are pages.
     open var isProgressVisible: Bool { control.map { $0.numberOfPages > 0 && !$0.isHidden } ?? false }

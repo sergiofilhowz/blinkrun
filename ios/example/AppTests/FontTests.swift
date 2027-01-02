@@ -23,6 +23,19 @@ final class FontTests: XCTestCase {
         for (a, b) in zip(got, want) { XCTAssertEqual(a, b, accuracy: 0.02, file: file, line: at) }
     }
 
+    func testAParagraphSaysHowItWasMade() {
+        var way = CTTextAlignment.right, before: CGFloat = 7, more: CGFloat = 0, width = CTTextAlignment.left
+        let p = withUnsafePointer(to: &way) { a in withUnsafePointer(to: &before) { b in
+            CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: a), CTParagraphStyleSetting(spec: .paragraphSpacingBefore, valueSize: 8, value: b)], 2)
+        } }
+        XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .paragraphSpacingBefore, 8, &more))
+        XCTAssertEqual(more, 7)
+        XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .lineSpacing, 8, &more))
+        XCTAssertEqual(more, 0)
+        XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .alignment, MemoryLayout<CTTextAlignment>.size, &width))
+        XCTAssertEqual(width, .right)
+        XCTAssertFalse(CTParagraphStyleGetValueForSpecifier(p, .paragraphSpacingBefore, 4, &more))
+    }
     func testFontsAreFoundByTheirNames() throws {
         for (name, found) in [("Helvetica", "Helvetica"), ("helvetica", "Helvetica"), ("Helvetica Bold", "Helvetica-Bold"), ("Avenir Next", "AvenirNext-Regular"), ("Times", "TimesNewRomanPSMT"), ("Georgia-BoldItalic", "Georgia-BoldItalic")] {
             XCTAssertEqual(UIFont(name: name, size: 17)?.fontName, found, name)
@@ -281,5 +294,131 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(lines(rect, [kCTFrameClippingPathsAttributeName: [[kCTFramePathClippingPathAttributeName: hole]]]), around)
         XCTAssertEqual(lines(rect, [kCTFramePathWidthAttributeName: 20]), [[20, 10, 54], [24, 10, 34]])
         XCTAssertEqual(lines(CGPath(rect: CGRect(x: 0, y: 0, width: 60, height: 200), transform: nil), [kCTFrameProgressionAttributeName: CTFrameProgression.rightToLeft.rawValue]), [[20, 44, 200], [24, 24, 200]])
+    }
+
+    /// A font of our own, whose letters are boxes.
+    private static let boxes = Data(base64Encoded: """
+        AAEAAAAKAIAAAwAgT1MvMmZiV/kAAACsAAAAYGNtYXABPQFeAAABDAAAAJxnbHlmBxgKPAAAAagAAABIaGVhZGHSQ6IAAAHwAAAANmhoZWEF3gIpAAACKAAAACRobXR4BEwAZAAAAkwA\
+        AAAIbG9jYQAAAGwAAAJUAAAADG1heHAABAAFAAACYAAAACBuYW1lCEMf2AAAAoAAAACacG9zdP+fADIAAAMcAAAAIAAEAlgBkAAFAAACigJYAAAASwKKAlgAAAFeADIBLAAAAAAAAAAA\
+        AAAAAAAAAAEAAAAAAAAAAAAAAABLT1ZBAEAAQQB6AyD/OAAAAyAAyAAAAAEAAAAAAfQCvAAAACAAAQAAAAEAAwABAAAADAAEAJAAAAAGAAQAAQACAFoAev//AAAAQQBh//8AAAAAAAEA\
+        BgA4AAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQAB\
+        AAEAAQABADIAAAFeAlgAAwAAAQEBAQAyAAABLAAAAAACWAAA/agAAAABADIAAAKKArwAAwAAAQEBAQAyAAACWAAAAAACvAAA/UQAAAABAAAAAQAA4GUCEV8PPPUAAwPoAAAAAAAAAAAA\
+        AAAAAAAAAAAyAAACigK8AAAACAACAAEAAAAAAAEAAAMg/zgAAAK8ADIAMgKKAAEAAAAAAAAAAAAAAAAAAAACAZAAMgK8ADIAAAAAAAAAJAAAAEgAAQAAAAIABAABAAAAAAABAAAAAAAA\
+        AAAAAAAAAAAAAAAAAAYATgADAAEECQABAAoAAAADAAEECQACAA4ACgADAAEECQADAA4AGAADAAEECQAEAAoAJgADAAEECQAFABIAMAADAAEECQAGAAoAQgBCAG8AeABlAHMAUgBlAGcA\
+        dQBsAGEAcgBCAG8AeABlAHMAIAAxAEIAbwB4AGUAcwBWAGUAcgBzAGkAbwBuACAAMQBCAG8AeABlAHMAAAADAAAAAAAA/5wAMgAAAAAAAAAAAAAAAAAAAAAAAAAA
+        """)!
+    /// Fonts that an app registers are there when the handler was told that all is done, and gone after they were given back.
+    func testFontsComeAndGo() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("boxes-\(UUID().uuidString).ttf")
+        try Self.boxes.write(to: u)
+        defer { try? FileManager.default.removeItem(at: u) }
+        func does(_ f: (@escaping (CFArray, Bool) -> Bool) -> Void) -> [Int] {
+            let done = expectation(description: "done")
+            nonisolated(unsafe) var codes: [Int] = []
+            f { errors, over in codes += (errors as! [NSError]).map(\.code); if over { done.fulfill() }; return true }
+            wait(for: [done], timeout: 5)
+            return codes
+        }
+        func listed() -> [String] { (CTFontManagerCopyRegisteredFontDescriptors(.process, true) as! [CTFontDescriptor]).map { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as! String } }
+        XCTAssertNil(UIFont(name: "Boxes", size: 12))
+        XCTAssertEqual(does { CTFontManagerRegisterFontURLs([u] as CFArray, .process, true, $0) }, [])
+        XCTAssertEqual(UIFont(name: "Boxes", size: 12)?.fontName, "Boxes")
+        XCTAssertTrue(listed().contains("Boxes"))
+        XCTAssertEqual(does { CTFontManagerRegisterFontURLs([u, URL(fileURLWithPath: "/nowhere.ttf")] as CFArray, .process, true, $0) }, [105, 101])
+        XCTAssertEqual(does { CTFontManagerUnregisterFontURLs([u] as CFArray, .process, $0) }, [])
+        XCTAssertNil(UIFont(name: "Boxes", size: 12))
+        XCTAssertFalse(listed().contains("Boxes"))
+        XCTAssertFalse(CTFontManagerUnregisterFontsForURL(u as CFURL, .process, nil))
+        // One that is only read is for whoever has its descriptor.
+        let d = try XCTUnwrap(CTFontManagerCreateFontDescriptorFromData(Self.boxes as CFData))
+        XCTAssertEqual(CTFontCopyPostScriptName(CTFontCreateWithFontDescriptor(d, 12, nil)) as String, "Boxes")
+        XCTAssertNil(UIFont(name: "Boxes", size: 12))
+    }
+    /// Those of the app's Info.plist are there from its first line on: at the root, in a folder, and two in one file. Whoever looks for one may say any of
+    /// its names, but not that of its file.
+    func testFontsOfAnApp() {
+        func found(_ n: String) -> String? { UIFont(name: n, size: 12)?.fontName }
+        XCTAssertEqual(["Crates-Plain", "Crates Café Plain", "Crates Café", "crates-plain"].map(found), Array(repeating: "Crates-Plain", count: 4))
+        XCTAssertEqual(["Crates-Heavy", "Crates Café Heavy"].map(found), Array(repeating: "Crates-Heavy", count: 2))
+        XCTAssertEqual(["Barrels-Regular", "Barrels-Bold", "Barrels"].map(found), ["Barrels-Regular", "Barrels-Bold", "Barrels-Regular"])
+        XCTAssertEqual(["Crates", "Crates.ttf", "Crates Bold", "Nowhere"].map(found), [nil, nil, nil, nil])
+        // The whole name only as it is written.
+        XCTAssertEqual(["crates café", "crates café plain"].map(found), ["Crates-Plain", nil])
+        XCTAssertEqual(UIFont.fontNames(forFamilyName: "crates café"), ["Crates-Plain", "Crates-Heavy"])
+        XCTAssertEqual(CFArrayGetCount(CTFontManagerCopyRegisteredFontDescriptors(.process, true)), 0, "those of UIAppFonts weren't registered")
+        XCTAssertTrue(Set(UIFont.familyNames).isSuperset(of: ["Crates Café", "Barrels"]))
+        XCTAssertEqual(UIFont(name: "Crates-Plain", size: 12)?.familyName, "Crates Café")
+        func of(_ family: String, _ w: UIFont.Weight) -> String { UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: w]]), size: 12).fontName }
+        XCTAssertEqual([of("Crates Café", .regular), of("Crates Café", .bold), of("Barrels", .heavy)], ["Crates-Plain", "Crates-Heavy", "Barrels-Bold"])
+        XCTAssertEqual(CTFontCopyName(UIFont(name: "Crates-Heavy", size: 12)!, kCTFontVersionNameKey) as String?, "Version 1")
+        XCTAssertEqual(("HA" as NSString).size(withAttributes: [.font: UIFont(name: "Barrels-Bold", size: 10)!]).width, ("HA" as NSString).size(withAttributes: [.font: UIFont(name: "Crates-Plain", size: 10)!]).width)
+    }
+    func testCollections() {
+        func family(_ n: String) -> CTFontDescriptor { CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: n] as CFDictionary) }
+        func names(_ a: CFArray?) -> [String] { ((a as? [CTFontDescriptor]) ?? []).map { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as! String } }
+        let two = CTFontCollectionCreateWithFontDescriptors([family("Courier"), family("Courier")] as CFArray, nil)
+        XCTAssertEqual(names(CTFontCollectionCreateMatchingFontDescriptors(two)).count, 8)
+        XCTAssertEqual(Set(names(CTFontCollectionCreateMatchingFontDescriptorsWithOptions(two, [kCTFontCollectionRemoveDuplicatesOption: true] as CFDictionary))), ["Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique"])
+        XCTAssertGreaterThan(names(CTFontCollectionCreateMatchingFontDescriptors(CTFontCollectionCreateFromAvailableFonts(nil))).count, 200)
+        XCTAssertEqual(CFCopyTypeIDDescription(CFGetTypeID(two)) as String, "CTFontCollection")
+    }
+    /// A typesetter that is told which way all goes doesn't ask the words.
+    func testLinesAreSetTheWayThatIsSaid() throws {
+        let t = words("ab, ", .systemFont(ofSize: 20)), usual = CTTypesetterCreateLine(CTTypesetterCreateWithAttributedString(t), CFRange())
+        let other = CTTypesetterCreateLine(try XCTUnwrap(CTTypesetterCreateWithAttributedStringAndOptions(t, [kCTTypesetterOptionForcedEmbeddingLevel: 1] as CFDictionary)), CFRange())
+        XCTAssertEqual(CTLineGetOffsetForStringIndex(usual, 0, nil), 0, accuracy: 0.01)
+        XCTAssertGreaterThan(CTLineGetOffsetForStringIndex(other, 0, nil), 5)
+        let run = (CTLineGetGlyphRuns(usual) as! [CTRun])[0]
+        XCTAssertEqual(CTRunGetImageBounds(run, nil, CFRange()), CTLineGetImageBounds(usual, nil))
+        XCTAssertLessThan(CTRunGetImageBounds(run, nil, CFRange(location: 0, length: 1)).width, 12)
+    }
+    func testReadingsOverWords() {
+        let r = CTRubyAnnotationCreateWithAttributes(.center, .none, .before, "かんじ" as CFString, [kCTRubyAnnotationSizeFactorAttributeName: 0.4] as CFDictionary)
+        XCTAssertEqual(CTRubyAnnotationGetTextForPosition(r, .before) as String?, "かんじ")
+        XCTAssertNil(CTRubyAnnotationGetTextForPosition(r, .after))
+        XCTAssertEqual(CTRubyAnnotationGetSizeFactor(r), 0.4, accuracy: 0.001)
+        XCTAssertEqual(CTRubyAnnotationGetAlignment(r), .center)
+        XCTAssertEqual(CTRubyAnnotationGetOverhang(r), .none)
+    }
+    @MainActor func testReadingsTakeRoom() {
+        let font = UIFont(name: "HiraginoSans-W3", size: 24)!, key = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
+        let small = CTRubyAnnotationCreateWithAttributes(.auto, .auto, .before, "こころざし" as CFString, [:] as CFDictionary)
+        let m = NSMutableAttributedString(attributedString: words("その志がある", font)), bare = m.size().width
+        m.addAttribute(key, value: small, range: NSRange(location: 2, length: 1))
+        // Five half letters over one need 36 of more room, of which each neighbour lends a quarter of a letter.
+        XCTAssertEqual(m.size().width, bare + 24, accuracy: 0.1)
+        XCTAssertEqual(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(m), nil, nil, nil), bare + 24, accuracy: 0.1)
+        // Lines of Core Text are higher for them, and those of a label are not.
+        var up: CGFloat = 0
+        _ = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(m), &up, nil, nil)
+        XCTAssertEqual(up, font.ascender + 12, accuracy: 0.1)
+        let l = UILabel()
+        l.attributedText = m
+        XCTAssertEqual(l.intrinsicContentSize.height, 24, accuracy: 0.4)
+        // They are drawn over the letters, also where no line has room for them.
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 60)).image { _ in m.draw(at: CGPoint(x: 0, y: 30)) }, p = Pixels(image)
+        XCTAssertTrue((48..<108).contains { x in (20..<28).contains { y in p.at(CGFloat(x), CGFloat(y))[3] > 0 } })
+        XCTAssertFalse((0..<40).contains { x in (20..<28).contains { y in p.at(CGFloat(x), CGFloat(y))[3] > 0 } })
+    }
+    /// What a font of SwiftUI is somewhere, as an iPhone tells it.
+    @MainActor func testFontsAreResolved() {
+        let c = EnvironmentValues().fontResolutionContext
+        func size(_ f: Font) -> CGFloat { f.resolve(in: c).pointSize }
+        XCTAssertEqual([Font.body.scaled(by: 0.33), .title.scaled(by: 0.33), .caption2.scaled(by: 0.33), .system(size: 20).scaled(by: 0.33)].map(size), [5.5, 9.25, 3.75, 6.5])
+        XCTAssertEqual(size(.body.pointSize(10).scaled(by: 2)), 20)
+        func line(_ f: Font) -> CGFloat { let t = f.resolve(in: c).ctFont; return CTFontGetAscent(t) + CTFontGetDescent(t) + CTFontGetLeading(t) }
+        XCTAssertEqual(line(.body.bold().scaled(by: 1.5)), 33, accuracy: 0.001)
+        XCTAssertEqual(line(.system(size: 20).leading(.loose)), line(.system(size: 20)))
+        // Bold letters go, and a weight that isn't bold stays.
+        XCTAssertFalse(Font.body.weight(.heavy).bold(false).resolve(in: c).isBold)
+        XCTAssertTrue(Font.headline.bold(false).resolve(in: c).isBold)
+        XCTAssertEqual(Font.system(size: 20, weight: .medium).bold(false).resolve(in: c).weight.hashValue, Font.system(size: 20, weight: .medium).resolve(in: c).weight.hashValue)
+        // Only one kind of small capitals is taken back, and letters that lean have none.
+        let lower = Font.body.smallCaps().lowercaseSmallCaps(false).resolve(in: c)
+        XCTAssertEqual([lower.isSmallCaps, lower.isLowercaseSmallCaps, lower.isUppercaseSmallCaps], [false, false, true])
+        XCTAssertFalse(Font.body.italic().smallCaps().resolve(in: c).isSmallCaps)
+        XCTAssertTrue(Font.body.italic().monospaced().resolve(in: c).isItalic)
+        XCTAssertEqual(CTFontCopyPostScriptName(Font.body.monospaced().resolve(in: c).ctFont) as String, ".SFUIMono-Regular")
+        XCTAssertNotEqual(Font.default, .body)
     }
 }

@@ -2,43 +2,58 @@ import CoreGraphics
 import ImageIO
 @_spi(Modules) import Metal
 
-/// How light becomes the numbers of a space.
-private struct Out {
-    let matrix: [Four]?, curve: Int, space: CGColorSpace?, plain: Bool
-    init(_ s: CGColorSpace?, plain: Bool) {
-        (space, self.plain) = (s, plain)
-        let n = (s?.name as String? ?? "").replacingOccurrences(of: "kCGColorSpace", with: ""), wide = n.contains("DisplayP3")
-        matrix = wide ? [Four(0.822462, 0.033194, 0.017083, 0), Four(0.177538, 0.966806, 0.072397, 0), Four(0, 0, 0.91052, 0)] : nil
-        curve = plain || s == nil || n.contains("Linear") && (wide || n.contains("SRGB") || n.contains("GenericRGB")) ? 0 : n.hasSuffix("SRGB") || n.hasSuffix("DeviceRGB") || n.hasSuffix("DisplayP3") || s?.model == .monochrome ? 1 : s?.model == .rgb ? 2 : 1
+/// What a space has for light, and light for what it has: numbers that aren't multiplied by how much they cover. Without a space they are light.
+struct Numbers: @unchecked Sendable {
+    private let space: CGColorSpace?, wide: Bool, curve: Int
+    init(_ s: CGColorSpace?) {
+        let n = (s?.name as String? ?? "").replacingOccurrences(of: "kCGColorSpace", with: "")
+        (space, wide) = (s, n.contains("DisplayP3"))
+        curve = s == nil || n.contains("Linear") && (wide || n.contains("SRGB") || n.contains("GenericRGB")) ? 0 : n.hasSuffix("SRGB") || n.hasSuffix("DeviceRGB") || n.hasSuffix("DisplayP3") || s?.model == .monochrome ? 1 : s?.model == .rgb ? 2 : 1
     }
-    /// Straight numbers of the space, for light that isn't multiplied.
-    func callAsFunction(_ c: Four) -> Four {
-        if plain { return c }
-        var o = c
-        if let m = matrix { o = m[0] * c.x + m[1] * c.y + m[2] * c.z }
-        switch curve {
-        case 1: o = Four(Light.curve(o.x), Light.curve(o.y), Light.curve(o.z), 0)
-        case 2: if let p = CGColor(colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, components: [CGFloat(c.x), CGFloat(c.y), CGFloat(c.z), 1])?.converted(to: space!, intent: .defaultIntent, options: nil)?.components, p.count > 2 { o = Four(Float(p[0]), Float(p[1]), Float(p[2]), 0) }
-        default: break
-        }
+    var isLight: Bool { !wide && curve == 0 }
+    /// As files have them.
+    var isUsual: Bool { !wide && curve == 1 }
+    func isSame(as o: Numbers) -> Bool { isLight && o.isLight || isUsual && o.isUsual || space != nil && space?.name != nil && space?.name == o.space?.name }
+    private static let light = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+    private static func turned(_ c: Four, _ a: CGColorSpace, _ b: CGColorSpace) -> Four? {
+        guard let p = CGColor(colorSpace: a, components: [CGFloat(c.x), CGFloat(c.y), CGFloat(c.z), 1])?.converted(to: b, intent: .defaultIntent, options: nil)?.components, p.count > 2 else { return nil }
+        return Four(Float(p[0]), Float(p[1]), Float(p[2]), c.w)
+    }
+    func from(light c: Four) -> Four {
+        if isLight { return c }
+        if curve == 2 { return Self.turned(c, Self.light, space!) ?? c }
+        var o = wide ? Four(0.822462, 0.033194, 0.017083, 0) * c.x + Four(0.177538, 0.966806, 0.072397, 0) * c.y + Four(0, 0, 0.91052, 0) * c.z : c
+        if curve == 1 { o = Four(Light.curve(o.x), Light.curve(o.y), Light.curve(o.z), 0) }
         o.w = c.w
         return o
     }
-    var isUsual: Bool { !plain && matrix == nil && curve == 1 }
+    func light(of c: Four) -> Four {
+        if isLight { return c }
+        if curve == 2 { return Self.turned(c, space!, Self.light) ?? c }
+        var o = curve == 1 ? Four(Light.quick(c.x), Light.quick(c.y), Light.quick(c.z), 0) : c
+        if wide { o = Four(1.22494, -0.042057, -0.019638, 0) * o.x + Four(-0.22494, 1.042057, -0.078636, 0) * o.y + Four(0, 0, 1.098274, 0) * o.z }
+        o.w = c.w
+        return o
+    }
 }
 
 /// Makes pictures of what was only said so far.
 public final class CIContext: NSObject, @unchecked Sendable {
-    private let plain: Bool, working: CGColorSpace?, output: CGColorSpace?, paper: CGContext?
-    public init(options: [CIContextOption: Any]? = nil) {
-        plain = options?[.workingColorSpace] is NSNull
-        working = plain ? nil : (options?[.workingColorSpace] as AnyObject?) as? CGColorSpace ?? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
-        (output, paper) = ((options?[.outputColorSpace] as AnyObject?) as? CGColorSpace, nil)
+    /// The numbers that it works with: those of the files, if it was told of no space at all.
+    private let work: Numbers?, working: CGColorSpace?, output: CGColorSpace?, paper: CGContext?
+    public let workingFormat: CIFormat
+    private let unable: String?
+    public convenience init(options: [CIContextOption: Any]? = nil) { self.init(options, nil) }
+    public convenience init(cgContext c: CGContext, options: [CIContextOption: Any]? = nil) { self.init(options, c) }
+    private init(_ o: [CIContextOption: Any]?, _ c: CGContext?) {
+        let asked = o?[.workingColorSpace] as AnyObject?
+        working = asked is NSNull ? nil : asked as? CGColorSpace ?? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+        (work, output, paper) = (asked is NSNull ? nil : Numbers(working), (o?[.outputColorSpace] as AnyObject?) as? CGColorSpace, c)
+        workingFormat = o?[.workingFormat] as? CIFormat ?? .RGBAh
+        unable = working.map { $0.model != .rgb } == true ? "Core Image working in a space that isn't of red, green and blue" : ![.RGBAh, .RGBAf].contains(workingFormat) ? "Core Image working with px of the format \(workingFormat.rawValue)" : o?[.outputPremultiplied] as? Bool == false ? "px from Core Image that aren't multiplied by their opacity" : nil
     }
-    public init(cgContext c: CGContext, options: [CIContextOption: Any]? = nil) { (plain, working, output, paper) = (options?[.workingColorSpace] is NSNull, CGColorSpace(name: CGColorSpace.extendedLinearSRGB), nil, c) }
-    public convenience override init() { self.init(options: nil) }
+    public convenience override init() { self.init(nil, nil) }
     public var workingColorSpace: CGColorSpace? { working }
-    public var workingFormat: CIFormat { .RGBAh }
     public func inputImageMaximumSize() -> CGSize { CGSize(width: 8192, height: 8192) }
     public func outputImageMaximumSize() -> CGSize { CGSize(width: 8192, height: 8192) }
     public func clearCaches() {}
@@ -46,7 +61,8 @@ public final class CIContext: NSObject, @unchecked Sendable {
 
     /// Rows from the top down, in parts that don't take much memory unless a step looks far around itself.
     private func make(_ i: CIImage, _ b: Box, _ row: (Int, UnsafeMutablePointer<Four>) -> Void) {
-        let k = Render(plain: plain, i), high = i.reach > 100 ? b.height : 256
+        if let unable { unready(unable) }
+        let k = Render(work, i), high = i.reach > 100 ? b.height : 256
         var top = b.y1
         while top > b.y0 {
             let c = Box(x0: b.x0, y0: max(b.y0, top - high), x1: b.x1, y1: top), p = k.paint(i, c)
@@ -55,14 +71,17 @@ public final class CIContext: NSObject, @unchecked Sendable {
         }
     }
     private func write(_ i: CIImage, _ b: Box, _ f: CIFormat, _ s: CGColorSpace?, _ to: UnsafeMutableRawPointer, _ stride: Int) {
-        let out = Out(s, plain: plain), w = b.width, area = b
+        let asked = Numbers(s), asIs = work == nil || s == nil || work!.isSame(as: asked), w = b.width, area = b
+        func out(_ c: Four) -> Four { asIs ? c : asked.from(light: work!.light(of: c)) }
         func each(_ put: @escaping (UnsafeMutableRawPointer, Int, Four) -> Void) { make(i, b) { y, p in let r = to + y * stride; for x in 0..<w { let a = max(0, p[x].w), c = out(straight(p[x])); var o = c * a; o.w = a; put(r, x, o) } } }
         func byte(_ v: Float) -> UInt8 { UInt8(max(0, min(1, v)) * 255 + 0.5) }
+        /// Half as exact: what doesn't fit is cut off, and nothing rounded up.
+        func half(_ v: Float) -> UInt16 { let h = Float16(v); return abs(Float(h)) > abs(v) ? h.bitPattern - 1 : h.bitPattern }
         func word(_ v: Float) -> UInt16 { UInt16(max(0, min(1, v)) * 65_535 + 0.5) }
         func light(_ c: Four) -> Float { c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
         /// Bytes at these places of four.
         func bytes(_ r: Int, _ g: Int, _ b: Int, _ a: Int, _ solid: Bool) {
-            guard out.isUsual else { each { p, x, c in let q = (p + 4 * x).assumingMemoryBound(to: UInt8.self); (q[r], q[g], q[b], q[a]) = (byte(c.x), byte(c.y), byte(c.z), solid ? 255 : byte(c.w)) }; return }
+            guard !asIs, asked.isUsual, work!.isLight else { each { p, x, c in let q = (p + 4 * x).assumingMemoryBound(to: UInt8.self); (q[r], q[g], q[b], q[a]) = (byte(c.x), byte(c.y), byte(c.z), solid ? 255 : byte(c.w)) }; return }
             make(i, area) { y, p in
                 let q = (to + y * stride).assumingMemoryBound(to: UInt8.self)
                 Light.back.withUnsafeBufferPointer { back in
@@ -89,9 +108,9 @@ public final class CIContext: NSObject, @unchecked Sendable {
         case .L16: each { p, x, c in p.storeBytes(of: word(light(c)), toByteOffset: 2 * x, as: UInt16.self) }
         case .RGBA16, .RGBX16: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (word(c.x), word(c.y), word(c.z), word(c.w)) }
         case .RGBAf, .RGBXf: each { p, x, c in let q = (p + 16 * x).assumingMemoryBound(to: Float.self); (q[0], q[1], q[2], q[3]) = (c.x, c.y, c.z, c.w) }
-        case .RGBAh, .RGBXh: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (Float16(c.x).bitPattern, Float16(c.y).bitPattern, Float16(c.z).bitPattern, Float16(c.w).bitPattern) }
+        case .RGBAh, .RGBXh: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (half(c.x), half(c.y), half(c.z), half(c.w)) }
         case .Rf: each { p, x, c in p.storeBytes(of: c.x, toByteOffset: 4 * x, as: Float.self) }
-        case .Rh: each { p, x, c in p.storeBytes(of: Float16(c.x).bitPattern, toByteOffset: 2 * x, as: UInt16.self) }
+        case .Rh: each { p, x, c in p.storeBytes(of: half(c.x), toByteOffset: 2 * x, as: UInt16.self) }
         case .RGf: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: Float.self); (q[0], q[1]) = (c.x, c.y) }
         case .Lf: each { p, x, c in p.storeBytes(of: light(c), toByteOffset: 4 * x, as: Float.self) }
         default: unready("px of the format \(f.rawValue) from Core Image")

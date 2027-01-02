@@ -25,6 +25,22 @@ open nonisolated class UIGraphicsRenderer: NSObject, @unchecked Sendable {
     let bounds: CGRect
     init(_ b: CGRect, _ f: UIGraphicsRendererFormat) { (bounds, format) = (b, f.copy() as! UIGraphicsRendererFormat); format.bounds = b }
     public var allowsImageOutput: Bool { self is UIGraphicsImageRenderer }
+    public typealias DrawingActions = (UIGraphicsRendererContext) -> Void
+    public convenience init(bounds: CGRect) { self.init(bounds, .default()) }
+    public convenience init(bounds: CGRect, format: UIGraphicsRendererFormat) { self.init(bounds, format) }
+    // For a class of an app's own, which says what it draws on
+    open class func rendererContextClass() -> AnyClass { UIGraphicsRendererContext.self }
+    open class func context(with format: UIGraphicsRendererFormat) -> CGContext? { nil }
+    open class func prepare(_ context: CGContext, with rendererContext: UIGraphicsRendererContext) {}
+    open func runDrawingActions(_ drawingActions: (UIGraphicsRendererContext) -> Void, completionActions: ((UIGraphicsRendererContext) -> Void)? = nil) throws {
+        guard let c = type(of: self).context(with: format) else { throw CocoaError(.featureUnsupported) }
+        let r = UIGraphicsRendererContext(c, format)
+        type(of: self).prepare(c, with: r)
+        UIGraphicsPushContext(c)
+        drawingActions(r)
+        completionActions?(r)
+        UIGraphicsPopContext()
+    }
 }
 
 public nonisolated final class UIGraphicsImageRendererFormat: UIGraphicsRendererFormat, @unchecked Sendable {
@@ -39,6 +55,7 @@ public nonisolated final class UIGraphicsImageRendererContext: UIGraphicsRendere
     public var currentImage: UIImage { cgContext.makeImage().map { UIImage(cgImage: $0, scale: (format as! UIGraphicsImageRendererFormat).scale, orientation: .up) } ?? UIImage() }
 }
 public nonisolated final class UIGraphicsImageRenderer: UIGraphicsRenderer, @unchecked Sendable {
+    public typealias DrawingActions = (UIGraphicsImageRendererContext) -> Void
     public convenience init(bounds: CGRect) { self.init(bounds: bounds, format: .default()) }
     public init(bounds: CGRect, format: UIGraphicsImageRendererFormat) { super.init(bounds, format) }
     public convenience init(size: CGSize) { self.init(size: size, format: .default()) }
@@ -96,6 +113,7 @@ public nonisolated final class UIGraphicsPDFRendererContext: UIGraphicsRendererC
     public func setDestinationWithName(_ n: String, for r: CGRect) { cgContext.setDestination(n as CFString, for: r) }
 }
 public nonisolated final class UIGraphicsPDFRenderer: UIGraphicsRenderer, @unchecked Sendable {
+    public typealias DrawingActions = (UIGraphicsPDFRendererContext) -> Void
     public convenience init(bounds: CGRect) { self.init(bounds: bounds, format: .default()) }
     public init(bounds: CGRect, format: UIGraphicsPDFRendererFormat) { super.init(bounds, format) }
     private func write(_ to: CGDataConsumer, _ actions: (UIGraphicsPDFRendererContext) -> Void) {

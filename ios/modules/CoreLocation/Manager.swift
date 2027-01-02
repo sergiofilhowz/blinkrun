@@ -97,6 +97,7 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     open class func isRangingAvailable() -> Bool { false }
     open var activityType = CLActivityType.other, distanceFilter = kCLDistanceFilterNone, desiredAccuracy = kCLLocationAccuracyBest, pausesLocationUpdatesAutomatically = false, allowsBackgroundLocationUpdates = false, showsBackgroundLocationIndicator = false
     open var headingFilter: CLLocationDegrees = 1, headingOrientation = CLDeviceOrientation.portrait
+    open var headingBody: (any CLBodyIdentifiable)?
     open var heading: CLHeading? { nil }
     open var location: CLLocation? { Satellites.mayKnow && _WhereItIs.now != nil ? Satellites.last : nil }
     open var maximumRegionMonitoringDistance: CLLocationDistance { 2_128_000 }
@@ -169,6 +170,8 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     // MARK: What a simulator never tells
 
     open func startUpdatingHeading() {}
+    open func startMonitoringLocationPushes(completion: (@Sendable (Data?, (any Error)?) -> Void)? = nil) { unready("pushes that ask where the phone is") }
+    open func stopMonitoringLocationPushes() {}
     open func stopUpdatingHeading() {}
     open func dismissHeadingCalibrationDisplay() {}
     open func startMonitoringVisits() {}
@@ -181,6 +184,6 @@ public enum _LocationOnce {
         func yes() { if !Satellites.mayKnow { Satellites.once = true; Satellites.told() }; then() }
         guard !Satellites.mayKnow, _Permissions.status("location button") == .undetermined, let show = _Permissions.show else { return yes() }
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
-        show("location button", "Share Current Location?", "“\(name)” gets your current location each time you tap this button.", ["Not Now", "OK"]) { if $0 == 1 { _Permissions.set("location button", .granted); yes() } else { then() } }
+        show("location button", "“\(name)” can only access your location when you choose to share it", "When you share your location with this app, a blue location indicator will appear in the status bar.", ["Not Now", "OK"]) { if $0 == 1 { _Permissions.set("location button", .granted); yes() } else { then() } }
     }
 }

@@ -8,6 +8,8 @@ public nonisolated(unsafe) var _hearsRaised: ((NSException) -> Void)?
     public let rawValue: String
     public init(_ name: String) { rawValue = name }
     public init(rawValue: String) { self.rawValue = rawValue }
+    public static let invalidArchiveOperationException = Self("NSInvalidArchiveOperationException"), invalidUnarchiveOperationException = Self("NSInvalidUnarchiveOperationException")
+    public static let invocationOperationVoidResultException = Self("NSInvocationOperationVoidResultException"), invocationOperationCancelledException = Self("NSInvocationOperationCancelledException")
     public static let genericException = Self("NSGenericException"), rangeException = Self("NSRangeException"), invalidArgumentException = Self("NSInvalidArgumentException"), internalInconsistencyException = Self("NSInternalInconsistencyException")
     public static let mallocException = Self("NSMallocException"), objectInaccessibleException = Self("NSObjectInaccessibleException"), objectNotAvailableException = Self("NSObjectNotAvailableException"), destinationInvalidException = Self("NSDestinationInvalidException")
     public static let portTimeoutException = Self("NSPortTimeoutException"), invalidSendPortException = Self("NSInvalidSendPortException"), invalidReceivePortException = Self("NSInvalidReceivePortException"), portSendException = Self("NSPortSendException"), portReceiveException = Self("NSPortReceiveException")
@@ -30,7 +32,7 @@ open class NSException: NSObject, NSCopying, @unchecked Sendable {
     /// Of one that was never raised.
     open var callStackSymbols: [String] { [] }
     open var callStackReturnAddresses: [NSNumber] { [] }
-    open func raise() { _hearsRaised?(self); fatalError("*** Terminating app due to uncaught exception '\(name.rawValue)', reason: '\(reason ?? "(null)")'") }
+    open func raise() { _hearsRaised?(self); Uncaught.handler?(self); fatalError("*** Terminating app due to uncaught exception '\(name.rawValue)', reason: '\(reason ?? "(null)")'") }
     open class func raise(_ name: NSExceptionName, format: String, arguments: CVaListPointer) { NSException(name: name, reason: NSString(format: format, arguments: arguments) as String).raise() }
     open override var description: String { reason ?? name.rawValue }
     open override var debugDescription: String { "\(name.rawValue)\n\(reason ?? "(null)")" }

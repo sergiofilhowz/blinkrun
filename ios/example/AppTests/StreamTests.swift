@@ -75,4 +75,28 @@ import XCTest
         b.send(20)
         XCTAssertEqual(heard, [1, 11, 31])
     }
+    /// What is made of a publisher has the types that Apple's give, where two of a kind are one.
+    func testWhatIsMadeOfAPublisherIsCalledAsApples() {
+        func name<P: Publisher>(_ p: P) -> String { String(reflecting: P.self).replacingOccurrences(of: "Combine.", with: "") }
+        let p = PassthroughSubject<Int, Never>(), s = "PassthroughSubject<Swift.Int, Swift.Never>"
+        XCTAssertEqual(name(p.map { $0 + 1 }.map { $0 + 1 }), "Publishers.Map<\(s), Swift.Int>")
+        XCTAssertEqual(name(p.map(\.description)), "Publishers.MapKeyPath<\(s), Swift.String>")
+        XCTAssertEqual(name(p.filter { $0 > 1 }.filter { $0 > 2 }), "Publishers.Filter<\(s)>")
+        XCTAssertEqual(name(p.compactMap { Optional($0) }.map { $0 }), "Publishers.CompactMap<\(s), Swift.Int>")
+        XCTAssertEqual(name(p.tryMap { $0 }.map { $0 }), "Publishers.TryMap<\(s), Swift.Int>")
+        XCTAssertEqual(name(p.dropFirst().dropFirst()), "Publishers.Drop<Publishers.Drop<\(s)>>")
+        XCTAssertEqual(name(p.tryMin { $0 < $1 }), "Publishers.TryComparison<\(s)>")
+        XCTAssertEqual(name(Just(1).map(\.description)), "Publishers.MapKeyPath<Just<Swift.Int>, Swift.String>")
+        // Both run, one after the other, and of two that keep something both have to.
+        var all: [String] = []
+        let stop = [p.filter { $0 > 1 }.filter { $0 % 2 == 1 }.sink { all.append("f\($0)") }, p.compactMap { $0 > 2 ? $0 : nil }.map { $0 * 10 }.sink { all.append("c\($0)") }, p.map { $0 + 1 }.map { $0 * 2 }.sink { all.append("m\($0)") }]
+        for n in 1...3 { p.send(n) }
+        XCTAssertEqual(all, ["m4", "m6", "f3", "c30", "m8"])
+        // Of nothing it counts nothing, where that is known beforehand.
+        var counts: [Int] = []
+        _ = Optional<Int>.none.publisher.count().sink { counts.append($0) }
+        _ = Optional(5).publisher.count().sink { counts.append($0) }
+        XCTAssertEqual(counts, [1])
+        withExtendedLifetime(stop) {}
+    }
 }

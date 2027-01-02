@@ -41,7 +41,8 @@ import XCTest
         XCTAssertEqual(d.level, 4); XCTAssertEqual(d.place.y, 2); XCTAssertEqual(d.ink?.components?.first, 1)
         XCTAssertEqual(d.value(forKey: "level") as? CGFloat, 4)
         d.setValue(9, forKey: "level"); XCTAssertEqual(d.level, 9)
-        XCTAssertEqual(Dial(layer: d).level, 9)
+        // A copy made by hand hasn't them; the one that is shown has.
+        XCTAssertEqual(Dial(layer: d).level, 0)
         XCTAssertEqual(Named(layer: Named(title: "a")).title, "a")
         XCTAssertEqual(Rows(height: 3).height, 3)
     }
@@ -74,5 +75,22 @@ import XCTest
         try await Task.sleep(nanoseconds: 400_000_000)
         let way = d.seen.filter { $0 > 10 && $0 < 20 }
         XCTAssertGreaterThan(way.count, 5); XCTAssertEqual(way, way.sorted()); XCTAssertEqual(d.seen.last, 1)
+    }
+    /// Its first picture is of its beginning, however long what came before it in that turn takes.
+    func testItGoesFromItsFirstPicture() async throws {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), d = Dial()
+        w.windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        w.isHidden = false
+        d.frame = CGRect(x: 0, y: 0, width: 50, height: 50)
+        w.layer.addSublayer(d)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        d.level = 1
+        let a = CABasicAnimation(keyPath: "level")
+        (a.fromValue, a.toValue, a.duration) = (10, 20, 0.4)
+        d.add(a, forKey: nil)
+        Thread.sleep(forTimeInterval: 0.15)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let way = d.seen.filter { $0 >= 10 && $0 < 20 }
+        XCTAssertLessThan(try XCTUnwrap(way.first), 11.5); XCTAssertEqual(way, way.sorted()); XCTAssertEqual(d.seen.last, 1)
     }
 }

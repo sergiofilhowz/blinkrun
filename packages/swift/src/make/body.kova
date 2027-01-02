@@ -99,6 +99,11 @@ fn (m: mut Maker)->make_code(id: u32) {
         Ik.EndAt, Ik.CopyAt => m->make_walk(id, key)
         Ik.PathRead, Ik.PathWrite, Ik.PathPut => m->make_path(id, key)
         Ik.Message => m->make_message(id, key)
+        Ik.Imp => m->make_imp(id, key)
+        Ik.Put => m->make_put(id, key)
+        Ik.Recast => m->make_recast(id, key)
+        Ik.Block => m->make_block(id, key)
+        Ik.Sent => m->make_sent(id, key)
         Ik.Main => m->make_main(id, key)
     }
     m->write_pads()
@@ -536,7 +541,7 @@ fn (m: mut Maker)->lazy_body(decl: u32, self: Val) Val {
 
 // Who watches a `dynamic` variable by its name hears before and after it is set.
 fn (m: mut Maker)->tell_who_watches(decl: u32, what: u32) {
-    let of: u32 = m.w.global_named(m.w.core_module(), what)
+    let of: u32 = m.w->global_named(m.w.core_module(), what)
     let any_object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
     let object: Val = m->convert(m->self_here(decl), any_object)
     let name: Val = m->text_value(m.w.name_of(m.w.decl(decl).name).clone())
@@ -556,27 +561,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
         if name != 0 {
             m->bind(name, new, true)
         }
-        let body: u32 = m.w.field(m.w.node(own_set).c, lang::AC_BODY)
-        let plain: u32 = m.w.unwatched.get(decl) ?? 0
-        if plain == 0 {
-            return m->run_block(body)
-        }
-        let early: u32 = m.accessor(decl, lang::W_WILL_SET)
-        let late: u32 = m.accessor(decl, lang::W_DID_SET)
-        var was: Val = none
-        if late != 0 {
-            let self: Val = m->self_here(decl)
-            was = m->owed(m->take(m->read_member(plain, f.pack, self, f.self_type, false)))
-        }
-        if early != 0 {
-            m->observe(early, new, decl)
-        }
-        m->run_block(body)
-        if late != 0 {
-            m->observe(late, was, decl)
-        }
-        m->close(f.base)
-        return none
+        return m->run_block(m.w.field(m.w.node(own_set).c, lang::AC_BODY))
     }
     let self: Val = m->self_here(decl)
     let r: Request = Request.of(decl, f.pack, f.self_type, m.mark())
@@ -595,6 +580,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
         }
         var one: Request = r
         one.above = true
+        one.itself = true
         m->set_member(one, args, self, new)
         m->close(f.base)
         return none
@@ -620,6 +606,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     if above.decl != 0 {
         var one: Request = Request.of(above.decl, above.pack, above.type, m.mark())
         one.above = true
+        one.itself = true
         let l: u32 = (
             m.w.decl(above.decl).flags & (lang::D_COMPUTED | lang::D_OBSERVED | lang::D_LAZY)
         )
@@ -1155,7 +1142,7 @@ fn (m: mut Maker)->prepare_node(node: u32) {
 }
 
 // The pattern of a `Bind`, without its type
-fn (m: Maker).name_pattern(bind: u32) u32 {
+pub fn (m: Maker).name_pattern(bind: u32) u32 {
     let n: lang::Node = m.w.node(bind)
     if n.kind != lang::Nk.Bind {
         return 0
@@ -1968,7 +1955,7 @@ fn (m: mut Maker)->make_message(id: u32, key: Key) {
 
 // A value as it is for who knows it by its key, and back: see `_keyed` and `_unkeyed`.
 fn (m: mut Maker)->by_key(what: u32, type: u32, v: Val) Val {
-    let of: u32 = m.w.global_named(m.w.core_module(), what)
+    let of: u32 = m.w->global_named(m.w.core_module(), what)
     let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [type])
     return m->call(
         Request.of(of, pack, 0, m.mark()),
@@ -2341,7 +2328,7 @@ fn (m: mut Maker)->own_answer(type: u32, word: u32, asks: u32) u32 {
         for one in m.w->members_of(m.decl_of(at), word) {
             let d: lang::Decl = m.w.decl(one)
             if d.kind == lang::Dk.Function && !is_static(d) && m.w.module_of(one) != module {
-                return m.w.global_named(module, asks)
+                return m.w->global_named(module, asks)
             }
         }
         at = m->plain_above(at)
@@ -2450,7 +2437,7 @@ fn (m: mut Maker)->make_initial(id: u32, key: Key) {
     let core: u32 = m.w.core_module()
     let plain: u32 = m->empty_pack()
     let state: u32 = m.c->number(i64(m->global_at(all[0])))
-    let begin: u32 = m.w.global_named(core, lang::W_X_ONCE_BEGIN)
+    let begin: u32 = m.w->global_named(core, lang::W_X_ONCE_BEGIN)
     let first: u32 = m->call_for_word(m->instance(Key.of(Ik.Body, begin, plain)), [state])
     let mine: u32 = m.c->label()
     let other: u32 = m.c->label()
@@ -2478,7 +2465,7 @@ fn (m: mut Maker)->make_initial(id: u32, key: Key) {
         }
     }
     if !m.c.ended() {
-        let end: u32 = m.w.global_named(core, lang::W_X_ONCE_END)
+        let end: u32 = m.w->global_named(core, lang::W_X_ONCE_END)
         m->call_plain(
             m->instance(Key.of(Ik.Body, end, plain)),
             [m.c->number(i64(m->global_at(all[0])))],
@@ -2541,6 +2528,10 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
         }
         for k in 0..<m.w.p.tree.count(n.a) {
             let bind: u32 = m.w.p.tree.item(n.a, k)
+            if n.b != 0 && (m.w.node(n.b).a & lang::MOD_ASYNC) != 0 {
+                m->later_globals(bind)
+                continue
+            }
             let before: u32 = m.mark()
             m.whole_of = 0
             if m.w.declared_by(bind).len() == 0 {
@@ -2568,10 +2559,37 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
     m.c->give([])
 }
 
+// `async let` among the statements of the program: as in a body, but the names are everyone's.
+fn (m: mut Maker)->later_globals(bind: u32) {
+    let all: List<u32> = m.w.declared_by(bind).clone()
+    if all.len() == 0 {
+        m->unready("`async let` without a name in the program's first file")
+        return
+    }
+    let at: usize = m.at
+    let node: u32 = m.node
+    m->first_frame(all[0], 0)
+    let none: u32 = m->empty_pack()
+    let kept: u32 = m->kept_type(all[0], lang::NO_GENERICS, none)
+    let whole: u32 = m.w.types.part(kept, 1)
+    let object: Val = m->later_task(m.w.node(bind).b, whole)
+    m.at = at
+    m.node = node
+    if m.c.ended() {
+        return
+    }
+    for decl in all {
+        let place: Val = m->global_place(decl)
+        // The name doesn't hold it: it ends with the program's statements.
+        m->store_bits(object.as_type(place.type), place.base, place.at)
+    }
+    m->end_later(object, whole)
+}
+
 fn (m: mut Maker)->serve(key: Key) {
     var of: u32 = 0
     for i in 0..<m.w.modules.len() {
-        let found: u32 = m.w.global_named(u32(i), lang::W_X_SERVE_MAIN)
+        let found: u32 = m.w->global_named(u32(i), lang::W_X_SERVE_MAIN)
         if found != 0 && (of == 0 || u32(i) != m.w.core_module()) {
             of = found
         }
@@ -2739,6 +2757,19 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             if m.w.decl(found.decl).kind == lang::Dk.Subscript && kind == Ik.Body {
                 kind = Ik.Getter
             }
+            var what: u32 = A_METHOD
+            if kind == Ik.Getter {
+                what = A_GETTER
+            } else if kind == Ik.Setter {
+                what = A_SETTER
+            }
+            let put: u32 = m->put_for(q.decl, what, type, found.type)
+            if put != 0 {
+                var key: Key = Key.of(Ik.Put, q.decl, q.pack)
+                key.type = m->plain_type(m->self_of(q.decl, q.pack))
+                key.node = ((put - 1) << 2) | what
+                return m->instance(key)
+            }
             if kind != Ik.Setter && found.decl != q.decl {
                 let asked: u32 = m->type_of_decl(
                     q.decl,
@@ -2851,11 +2882,13 @@ fn (m: mut Maker)->make_stand(id: u32, key: Key) {
 }
 
 // What an object of class `type` has for a member of a class above it.
-fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
+pub fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
     let d: lang::Decl = m.w.decl(decl)
     let own_type: u32 = m->plain_type(m->self_of(decl, pack))
     // One that takes more than is asked for, which stands for it where none takes just that
     var wider = Found{ decl: decl, pack: pack, type: own_type }
+    let access: u32 = u32(d.access)
+    let hidden: bool = access == lang::ACCESS_PRIVATE || access == lang::ACCESS_FILE
     var at: u32 = type
     for at != 0 && at != own_type {
         for one in m.w->members_of(m.decl_of(at), d.name) {
@@ -2868,6 +2901,10 @@ fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
                     continue
                 }
             } else if (o.flags & lang::D_OVERRIDE) == 0 {
+                continue
+            }
+            // What the other can't see it doesn't stand for, whatever its name.
+            if hidden && !m.w.is_seen_by(decl, one) {
                 continue
             }
             if d.kind == lang::Dk.Var {

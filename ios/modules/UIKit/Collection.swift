@@ -5,6 +5,8 @@ import CoreGraphics
 // cells are made for that, and those that aren't in it any more are used again. Measured on Apple's simulator (iOS 27.2).
 
 @MainActor @preconcurrency open class UICollectionView: UIScrollView {
+    /// The first section of a list begins elsewhere under a large title.
+    override func roomChanged() { if (collectionViewLayout as? UICollectionViewCompositionalLayout)?.hasLists == true { collectionViewLayout.invalidateLayout() } }
     @_foreign public nonisolated enum ElementCategory: UInt, Sendable { case cell, supplementaryView, decorationView }
     @_foreign public nonisolated enum ScrollDirection: Int, Sendable { case vertical, horizontal }
     @_foreign public nonisolated struct ScrollPosition: OptionSet, Sendable {
@@ -44,7 +46,7 @@ import CoreGraphics
     open weak var prefetchDataSource: (any UICollectionViewDataSourcePrefetching)?
     /// How fast items make room for the one that is carried
     open var reorderingCadence = ReorderingCadence.immediate { didSet { if reorderingCadence != .immediate { unready("items that take their time to make room for one that is carried") as Void } } }
-    open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
+    open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open weak var dragDelegate: (any UICollectionViewDragDelegate)? { didSet { docks() } }
     open weak var dropDelegate: (any UICollectionViewDropDelegate)? 
     open var dragInteractionEnabled = true { didSet { docks() } }
@@ -72,9 +74,12 @@ import CoreGraphics
             plan.prepare()
         }
         let s = source == nil ? .zero : plan.collectionViewContentSize
+        let first = isUnmeasured
         if contentSize != s { contentSize = s }
         laidSize = bounds.size
+        if first { sinks() }
     }
+    override var isUnmeasured: Bool { laidSize == .zero }
     /// A layout that goes by what is seen is told before that changes.
     private func asks(_ new: CGRect) {
         guard counts != nil, new != bounds, plan.shouldInvalidateLayout(forBoundsChange: new) else { return }
@@ -174,9 +179,15 @@ import CoreGraphics
         super.layoutSubviews()
         guard !isTiling else { return }
         backgroundView?.frame = bounds
+        let under = handed(to: self) ?? .zero
+        isUnder = under.top + under.bottom > 0
         tile()
+        // As in a table.
+        if isUnder { isMaking = true; for v in shown.values where v.superview === self { v.clears(of: under) }; isMaking = false }
         indexed()
     }
+    /// Its cells go under what is kept clear at the top and the bottom, and are higher there.
+    private var isUnder = false
     /// The letters at its side; whether its source was asked for them
     private var index: SideIndex?, askedIndex = false
     private func indexed() {
@@ -262,7 +273,7 @@ import CoreGraphics
             if shown[k] == nil { ready[k] = v }
             isMaking = true
             var p = a
-            UIView.performWithoutAnimation { if v.look == nil || v.look!.size != a.size { put(v, a) }; p = v.preferredLayoutAttributesFitting(a) }
+            UIView.performWithoutAnimation { if v.look == nil || v.look!.size != a.size || isUnder && a.aisle == nil { put(v, a) }; p = v.preferredLayoutAttributesFitting(a) }
             isMaking = false
             sure[k] = room(a)
             if plan.shouldInvalidateLayout(forPreferredLayoutAttributes: p, withOriginalAttributes: a) { wishes.append(plan.invalidationContext(forPreferredLayoutAttributes: p, withOriginalAttributes: a)) }
@@ -302,7 +313,7 @@ import CoreGraphics
         }
         for v in ready.values { put(away: v) }
         ready = [:]
-        for (k, v) in shown where !seen.contains(k) && k != lifted {
+        for (k, v) in shown where !seen.contains(k) && k != lifted && !v.holdsFocus {
             if parting == 0 { end(k) } else if let a = leaving?(k) { put(v, a) }
         }
         for one in sides?.all ?? [] { if one.frame != one.cell.frame { one.frame = one.cell.frame } }
@@ -389,8 +400,10 @@ import CoreGraphics
     open func indexPath(forSupplementaryView v: UICollectionReusableView) -> IndexPath? { v.key.flatMap { k in k.kind != nil && shown[k] === v ? k.path : nil } }
     open func cellForItem(at i: IndexPath) -> UICollectionViewCell? { cell(i) }
     open func supplementaryView(forElementKind k: String, at i: IndexPath) -> UICollectionReusableView? { shown[Kept(kind: k, isPlate: false, path: i)] }
-    open var visibleCells: [UICollectionViewCell] { laid(); return cells.sorted { $0.key < $1.key }.map(\.value) }
-    open var indexPathsForVisibleItems: [IndexPath] { laid(); return shown.keys.filter { $0.kind == nil }.map(\.path).sorted() }
+    open var visibleCells: [UICollectionViewCell] { laid(); return cells.filter { isSeen($0.value) }.sorted { $0.key < $1.key }.map(\.value) }
+    open var indexPathsForVisibleItems: [IndexPath] { laid(); return shown.filter { $0.key.kind == nil && isSeen($0.value) }.map(\.key.path).sorted() }
+    /// One that somebody writes in stays when it is scrolled away.
+    private func isSeen(_ v: UIView) -> Bool { !v.holdsFocus || v.frame.intersects(bounds) }
     open func visibleSupplementaryViews(ofKind k: String) -> [UICollectionReusableView] { laid(); return shown.filter { $0.key.kind == k && !$0.key.isPlate }.sorted { $0.key.path < $1.key.path }.map(\.value) }
     open func indexPathsForVisibleSupplementaryElements(ofKind k: String) -> [IndexPath] { laid(); return shown.keys.filter { $0.kind == k && !$0.isPlate }.map(\.path).sorted() }
     open func isUncommitted() -> Bool { depth > 0 }
@@ -422,7 +435,7 @@ import CoreGraphics
             across()
             guard goal != contentOffset else { return setContentOffset(contentOffset, animated: true) }
             // What is on the way turns out to be larger or smaller than thought.
-            glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }, to: { [weak self] in self.flatMap { c in c.isThere(i) ? p == [] ? goal : c.target(i, p) : nil } })
+            glides(to: { [weak self] in self.flatMap { c in c.isThere(i) ? p == [] ? goal : c.target(i, p) : nil } })
             return
         }
         stops()
@@ -475,6 +488,7 @@ import CoreGraphics
     private var down: IndexPath?, isLit = false, waits: Timer?
     private(set) var sides: Asides?, carrier: Carrier?
     private lazy var menus = RowMenus(self)
+    open var contextMenuInteraction: UIContextMenuInteraction? { hasMenu ? menus.interaction : nil }
     private var hasMenu: Bool { toldSays.has("collectionView:contextMenuConfigurationForItemsAt:point:") || toldSays.has("collectionView:contextMenuConfigurationForItemAt:point:") }
     open override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? {
         let v = super.hitTest(p, with: e)
@@ -558,10 +572,10 @@ import CoreGraphics
     }
     func lines(of c: UICollectionViewCell) {
         guard let row = c.row, row.role == .cell, let i = c.key?.path else { return c.lines(over: nil, under: nil) }
-        let w = c.bounds.width, h = c.bounds.height, next = cell(IndexPath(item: i.item + 1, section: i.section)), bare = c.isMarked || next?.isMarked == true && !edits || c.isCarried, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let w = c.bounds.width, h = c.bounds.height, next = cell(IndexPath(item: i.item + 1, section: i.section)), both = c.isMarked && next?.isMarked == true, bare = (c.isMarked || next?.isMarked == true) && !both || c.isCarried, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let (a, b) = row.line(i, c, over: true), (x, y) = row.line(i, c, over: false)
         func line(_ e: NSDirectionalEdgeInsets, _ y: CGFloat) -> CGRect { CGRect(x: flip ? e.trailing : e.leading, y: y, width: max(0, w - e.leading - e.trailing), height: 1) }
-        c.lines(over: a && !c.isMarked ? line(b, 0) : nil, under: x && !bare ? line(y, h - 1) : nil, row.look.conf.separatorConfiguration.color)
+        c.lines(over: a && !c.isMarked ? line(b, 0) : nil, under: x && !bare ? line(y, h - 1) : nil, both ? row.look.conf.separatorConfiguration.multipleSelectionColor : row.look.conf.separatorConfiguration.color, row.look.conf.separatorConfiguration.visualEffect)
     }
     func lines(around c: UICollectionViewCell) {
         guard c.row != nil else { return }
@@ -594,7 +608,7 @@ import CoreGraphics
         if animated, counts != nil { laid() }
         let old = plan, before = shown.mapValues { $0.look! }
         // What is in the middle is there again after it.
-        let mid = CGPoint(x: bounds.midX, y: bounds.midY), middle = before.values.filter { $0.representedElementCategory == .cell }.min { a, b in func far(_ a: UICollectionViewLayoutAttributes) -> CGFloat { hypot(a.center.x - mid.x, a.center.y - mid.y) }; let (x, y) = (far(a), far(b)); return abs(x - y) > 0.01 ? x < y : a.indexPath < b.indexPath }?.indexPath
+        let middle = middle()
         old.prepareForTransition(to: l)
         l.prepareForTransition(from: old)
         for v in shown.values { v.willTransition(from: old, to: l) }
@@ -629,18 +643,40 @@ import CoreGraphics
             self.leaving = { k in k.kind == nil ? l.layoutAttributesForItem(at: k.path) : before[k].map { let b = $0.copy() as! UICollectionViewLayoutAttributes; b.alpha = 0; return b } }
             self.tile()
             (self.entering, self.leaving) = (nil, nil)
-        }) { _ in
+        }) { all in
             self.parting -= 1
             self.isMoving = false
             ends()
             self.setNeedsLayout()
             self.layoutIfNeeded()
-            done?(true)
+            done?(all)
         }
     }
-    open func startInteractiveTransition(to: UICollectionViewLayout, completion: ((Bool, Bool) -> Void)? = nil) -> UICollectionViewTransitionLayout { unready("a layout that a finger turns into another") }
-    open func finishInteractiveTransition() {}
-    open func cancelInteractiveTransition() {}
+    /// The layout that a finger is turning into another
+    var over: Over?
+    /// Which item is the nearest to the middle
+    func middle() -> IndexPath? {
+        let mid = CGPoint(x: bounds.midX, y: bounds.midY)
+        func far(_ a: UICollectionViewLayoutAttributes) -> CGFloat { hypot(a.center.x - mid.x, a.center.y - mid.y) }
+        return shown.values.compactMap(\.look).filter { $0.representedElementCategory == .cell }.min { a, b in let (x, y) = (far(a), far(b)); return abs(x - y) > 0.01 ? x < y : a.indexPath < b.indexPath }?.indexPath
+    }
+    /// Where the page is when that item is in the middle, as far as it goes
+    func place(of i: IndexPath?, in l: UICollectionViewLayout) -> CGPoint {
+        var at = contentOffset
+        let e = adjustedContentInset, size = l.collectionViewContentSize
+        if let i, let a = l.layoutAttributesForItem(at: i) { at = CGPoint(x: a.center.x - bounds.width / 2 - e.left, y: a.center.y - bounds.height / 2 - e.top) }
+        return CGPoint(x: max(-e.left, min(size.width + e.right - bounds.width, at.x)), y: max(-e.top, min(size.height + e.bottom - bounds.height, at.y)))
+    }
+    /// Asks the layout and who is told where the page is to be.
+    func wanted(_ at: CGPoint, _ l: UICollectionViewLayout) -> CGPoint { l.targetContentOffset(forProposedContentOffset: told?.collectionView(self, targetContentOffsetForProposedContentOffset: at) ?? at) }
+    /// Another layout has the say from here on. What only the old one had is gone.
+    func swaps(to l: UICollectionViewLayout) {
+        plan = l
+        l.collectionView = self
+        (isLaid, sure, aisleAt) = (false, [:], [:])
+        dyes()
+        for k in shown.keys where k.isPlate { end(k) }
+    }
 
     // MARK: Changes
     var batch: Changes?, depth = 0
@@ -756,12 +792,12 @@ import CoreGraphics
                 if let a { self.put(v, a) } else { v.alpha = 0 }
             }
             over()
-        }) { _ in
+        }) { all in
             self.parting -= 1
             for g in gone { self.gone(g.1, g.0) }
             self.setNeedsLayout()
             self.layoutIfNeeded()
-            done?(true)
+            done?(all)
         }
     }
     /// Where something begins that is seen after a change
@@ -897,7 +933,8 @@ extension UICollectionView: Laden, DropPlaces {
         s.allowsMoveOperation = d.collectionView(self, dragSessionAllowsMoveOperation: s)
         d.collectionView(self, dragSessionWillBegin: s)
     }
-    func cargoState(_ i: IndexPath, _ on: Int) { cellForItem(at: i)?.dragStateDidChange(.init(rawValue: on)!) }
+    func cargoState(_ i: IndexPath, _ on: Int) { guard let c = cellForItem(at: i) else { return }; c.drags = on == 0 ? .none : on == 1 ? .lifting : .dragging; c.dragStateDidChange(.init(rawValue: on)!) }
+    func aims(_ i: IndexPath?, _ on: Bool) { for v in shown.values { if let c = v as? UICollectionViewCell { c.aimed = !on ? .none : c.key?.path == i && i != nil ? .targeted : .notTargeted } } }
     var rowMenus: RowMenus { menus }
     func cargoMoves(_ i: IndexPath) -> Bool { canMove(i) }
     var isDock: Bool { dropDelegate != nil }
@@ -997,10 +1034,12 @@ extension UICollectionView: Menued {
         return nil
     }
     func rowSwipes(_ i: IndexPath, began: Bool) { if let c = cellForItem(at: i) { lines(around: c) } }
-    func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { delegate?.collectionView(self, contextMenuConfigurationForItemsAt: [i], point: p) ?? delegate?.collectionView(self, contextMenuConfigurationForItemAt: i, point: p) }
+    func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { delegate?.collectionView(self, contextMenuConfigurationForItemsAt: rowsChosen(with: i), point: p) ?? delegate?.collectionView(self, contextMenuConfigurationForItemAt: i, point: p) }
+    /// All that are chosen, if it is one of them
+    func rowsChosen(with i: IndexPath) -> [IndexPath] { let all = indexPathsForSelectedItems ?? []; return all.count > 1 && all.contains(i) ? all : [i] }
     func rowsLetGo() { touchesCancelled([], with: nil) }
-    func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, highlightPreviewForItemAt: i) }
-    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, dismissalPreviewForItemAt: i) }
+    func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, highlightPreviewForItemAt: i) ?? delegate?.collectionView(self, previewForHighlightingContextMenuWithConfiguration: c) }
+    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, dismissalPreviewForItemAt: i) ?? delegate?.collectionView(self, previewForDismissingContextMenuWithConfiguration: c) }
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.collectionView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.collectionView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.collectionView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { guard sides?.open == nil, let c = cellForItem(at: i) as? UICollectionViewListCell, c.handlePlace?.contains(convert(p, to: c)) == true else { return false }; return canMove(i) }
@@ -1037,7 +1076,7 @@ final class UICollectionViewControllerWrapperView: UIView {}
     open override func loadView() {
         if boards() { if let c = viewIfLoaded as? UICollectionView { own = c; ground(c) }; return }
         guard let first else { fatalError("UICollectionView must be initialized with a non-nil layout parameter") }
-        let c = UICollectionView(frame: UIScreen.main.bounds, collectionViewLayout: first)
+        let c = UICollectionView(frame: UIScreen.main.bounds, collectionViewLayout: first).follows()
         (c.dataSource, c.delegate) = (self, self)
         own = c
         ground(c)
@@ -1078,15 +1117,4 @@ final class UICollectionViewControllerWrapperView: UIView {}
     open func numberOfSections(in collectionView: UICollectionView) -> Int { 1 }
     open func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { 0 }
     open func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell { fatalError("a collection controller that has items says what is in them") }
-}
-
-/// Halfway between two layouts.
-@MainActor @preconcurrency open class UICollectionViewTransitionLayout: UICollectionViewLayout {
-    public let currentLayout: UICollectionViewLayout, nextLayout: UICollectionViewLayout
-    open var transitionProgress: CGFloat = 0
-    public init(currentLayout a: UICollectionViewLayout, nextLayout b: UICollectionViewLayout) { (currentLayout, nextLayout) = (a, b); super.init() }
-    public required init?(coder: NSCoder) { unready("a layout between two others, out of a nib") }
-    private var values: [String: CGFloat] = [:]
-    open func updateValue(_ v: CGFloat, forAnimatedKey k: String) { values[k] = v }
-    open func value(forAnimatedKey k: String) -> CGFloat { values[k] ?? 0 }
 }

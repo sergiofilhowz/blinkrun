@@ -123,7 +123,7 @@
             w.type(UIKeyboardHIDUsage(rawValue: id), letters, holding: UIKeyModifierFlags(rawValue: Int(number(2)) << 16))
         case "text":
             let text = words.dropFirst().joined(separator: " ").removingPercentEncoding ?? ""
-            (UIWindow.seen.reversed().lazy.compactMap(\.holder).first as? any UIKeyInput)?.insertText(text)
+            if let input = UIWindow.seen.reversed().lazy.compactMap(\.holder).first as? any UIKeyInput { Writer.writes(text, in: input) }
         case "paste":
             pasted = words.dropFirst().joined(separator: " ").removingPercentEncoding ?? ""
             UIPasteboard.general.string = pasted

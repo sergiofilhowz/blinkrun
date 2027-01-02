@@ -68,6 +68,16 @@ import Network
         func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) { heard.append("asks \(m)"); completionHandler(true) }
     }
 
+    /// A page and its app have one clock, also while neither has anything to do.
+    @Test func whatAPageWaitsFor() async {
+        let ears = Ears(), began = Date()
+        await ears.show("<script>const told = webkit.messageHandlers.told; for (const s of [1000, 3000]) setTimeout(() => told.postMessage(`page ${s}`), s); </script>")
+        ears.heard = []
+        for s in [0.5, 2, 4] { try? await Task.sleep(for: .seconds(began.addingTimeInterval(s).timeIntervalSinceNow)); ears.heard.append("app \(s)") }
+        #expect(ears.heard == ["app 0.5", "told page 1000", "app 2.0", "told page 3000", "app 4.0"])
+        let now = try? await ears.web.evaluateJavaScript("Date.now()") as? Double
+        #expect(abs((now ?? 0) / 1000 - Date().timeIntervalSince1970) < 0.5)
+    }
     @Test func aPageOfWords() async throws {
         let e = Ears()
         #expect(e.web.url == nil && !e.web.isLoading)
@@ -308,7 +318,7 @@ import Network
         // Another page ends it.
         #expect(try await finds("more", 1))
         await e.show("<p>one")
-        #expect(!i.isFindNavigatorVisible && i.activeFindSession == nil)
+        #expect(!i.isFindNavigatorVisible && s.resultCount == 0)
         e.web.isFindInteractionEnabled = false
         #expect(e.web.findInteraction == nil)
         w.isHidden = true
@@ -520,6 +530,13 @@ import Network
             let ours = (words as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: CGFloat(size), weight: weight)]).width
             #expect(abs(try await wide("\(css) \(size)px -apple-system") - ours) < 1, "\(size) \(css)")
         }
+        // Those of Times are as wide as in an app, which aren't on every machine.
+        for (css, name) in [("", "TimesNewRomanPSMT"), ("bold", "TimesNewRomanPS-BoldMT"), ("italic", "TimesNewRomanPS-ItalicMT"), ("italic bold", "TimesNewRomanPS-BoldItalicMT")] {
+            let ours = (words as NSString).size(withAttributes: [.font: UIFont(name: name, size: 20)!]).width
+            #expect(abs(try await wide("\(css) 20px serif") - ours) < 2, "\(name)")
+        }
+        #expect(try await wide("16px Georgia") > wide("16px serif"))
+        #expect(try await wide("16px ui-serif") != wide("16px ui-sans-serif"))
         #expect(try await wide("16px nobody") == wide("16px Times"))
         #expect(try await wide("16px Inter, Helvetica") == wide("16px Arial"))
         #expect(try await wide("16px Courier") > wide("16px Helvetica"))
@@ -797,6 +814,19 @@ import Network
         #expect((color(300, 200)[2] < 150) == grounds && color(20, 200)[2] == 255)
         // The page on the screen is as it was.
         #expect(try await e.web.evaluateJavaScript("innerWidth + ' ' + document.querySelector('.s').offsetHeight + ' ' + matchMedia('print').matches") as? String == "320 100 false")
+    }
+
+    /// Addresses and telephone numbers that a page has as text only become links where an app wants them; what is a link, or no text to read, stays as it is.
+    @Test func textThatBecomesLinks() async {
+        let some = "<p>Call (415) 555-0132, or see www.<b>example</b>.org.</p><a href='about:x'>www.example.org</a><button>www.example.org</button><pre>jane@example.com</pre><iframe srcdoc='<p>https://example.com/a?b=c</p>'></iframe>"
+        for (kinds, links) in [(.all, ["about:x", "https://example.com/a?b=c", "https://www.example.org", "https://www.example.org", "https://www.example.org", "mailto:jane@example.com", "tel:4155550132"]), (.phoneNumber, ["about:x", "tel:4155550132"]), ([], ["about:x"])] as [(WKDataDetectorTypes, [String])] {
+            let e = Ears { c, _ in c.dataDetectorTypes = kinds }
+            await e.show(some)
+            let all = "[...document.links, ...frames[0].document.links].map(a => a.getAttribute('href')).sort()"
+            for _ in 0 ..< 200 { if (try? await e.web.evaluateJavaScript(all) as? [String]) == links { break }; try? await Task.sleep(for: .milliseconds(5)) }
+            #expect((try? await e.web.evaluateJavaScript(all) as? [String]) == links)
+            #expect((try? await e.web.evaluateJavaScript("document.querySelector('p').textContent") as? String) == "Call (415) 555-0132, or see www.example.org.")
+        }
     }
 
     /// A server that lets nobody in who hasn't the word

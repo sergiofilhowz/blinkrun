@@ -125,6 +125,15 @@ import XCTest
         XCTAssertFalse(said.isOn)
         XCTAssertEqual(said.words, "")
     }
+    /// What an app wants in its sidebar is at the bottom of a phone, where the list shows.
+    func testAFieldForASidebar() throws {
+        func field(_ v: some View) -> CGRect? { window.rootViewController = UIHostingController(rootView: v); window.makeKeyAndVisible(); return room("Search") }
+        let rows = List(0..<30) { Text("Row \($0)") }.navigationTitle("Rows").searchable(text: .constant(""), placement: .sidebar)
+        let low = try XCTUnwrap(field(NavigationStack { rows }))
+        XCTAssertGreaterThan(low.minY, 780)
+        XCTAssertEqual(field(NavigationSplitView { rows } detail: { Text("Detail") }), low)
+        XCTAssertNil(field(NavigationSplitView(preferredCompactColumn: .constant(.detail)) { List(0..<30) { Text("Row \($0)") } } detail: { Text("Detail") }.searchable(text: .constant(""), placement: .sidebar)))
+    }
     /// Said around the whole stack, it is the field of its first screen, and ends like one that is said inside.
     func testTheFieldAroundAStackEnds() throws {
         final class Box { var on = false }
@@ -175,6 +184,38 @@ import XCTest
                 XCTAssertEqual(room("Two"), CGRect(x: 111, y: 795, width: 94, height: 54))
                 XCTAssertEqual(said.log, ["tab 1", "Found false"] + (whole ? ["Two false"] : []) + ["+ Two", "Two false", "- Found"], "\(turn)")
             }
+        }
+    }
+    /// How wide the others are beside it; and with the small one somebody goes back without an end to the search.
+    func testTheTabsBesideTheOneToSearchIn() throws {
+        struct Some: View { let said: Said, names: [String]; @State var tab = 0; @State var words = ""
+            var body: some View {
+                TabView(selection: $tab) {
+                    ForEach(names.indices, id: \.self) { i in Tab(names[i], systemImage: "star", value: i) { List(0..<30) { Text("\(names[i]) \($0)") } } }
+                    Tab(value: 9, role: .search) { NavigationStack { List(0..<30) { Text("Found \($0)") }.searchable(text: $words, prompt: "Find a row") } }
+                }.tabViewSearchActivation(.searchTabSelection).onChange(of: tab) { said.log.append("tab \(tab)") }.onChange(of: words) { said.log.append("words \(words)") }
+            }
+        }
+        for (names, wide, step) in [(["One", "Two"], 94, 86), (["One", "Two", "Three"], 100.667, 90.667), (["One", "Two", "Three", "Four"], 76, 68.667), (["Recommended", "Subscriptions"], 113.667, 105.667)] as [([String], CGFloat, CGFloat)] {
+            let said = Said()
+            window.rootViewController = UIHostingController(rootView: Some(said: said, names: names))
+            window.makeKeyAndVisible()
+            for (i, n) in names.enumerated() {
+                let r = try XCTUnwrap(room(n))
+                XCTAssertEqual(r.minX, 25 + CGFloat(i) * step, accuracy: 0.01, n)
+                XCTAssertEqual(r.width, wide, accuracy: 0.01, n)
+            }
+            guard names.count == 4 else { continue }
+            func press(_ n: String) throws { let r = try XCTUnwrap(room(n), n), f = Finger(CGPoint(x: r.midX, y: r.midY), in: window); f.down(); f.up(); window.layoutIfNeeded() }
+            try press("Search")
+            try tap("R")
+            try tap("Search")
+            XCTAssertEqual(room("One"), CGRect(x: 28, y: 798, width: 48, height: 48))
+            XCTAssertEqual(try XCTUnwrap(room("Close")).midX, 350, accuracy: 0.1)
+            try press("One")
+            try press("Search")
+            XCTAssertEqual(said.log, ["tab 9", "words R", "tab 0", "tab 9"])
+            XCTAssertNotNil(room("Close"), "the search went on")
         }
     }
     func testADrawerComesOutWhenItIsPulled() async throws {

@@ -1,0 +1,517 @@
+import c
+import gfx::inflate
+import gfx::raster
+import std
+import std::math
+import std::ptr
+import text::unicode
+import text::utf16
+
+// Where an iPhone's own letters have their ink, as `tools/places.py` packs what its simulator says.
+// Ours are of much the same shape, and each is put into the box of the one that it stands for.
+
+pub const PLAIN: u32 = 0
+pub const ROUNDED: u32 = 1
+pub const EVEN: u32 = 2
+
+// Where the digits are among the letters that have the same room each.
+const EVEN_DIGITS: u32 = 0xE000
+// Twenty boxes, in the order that the tool tells.
+const ROW: usize = 80
+const MONO_LEANING: usize = 72
+const NOTHING: i16 = -32_768
+const UNITS: f32 = 2048.0
+// How much an iPhone's letters lean, and how high above the line they stand on they do it about.
+// Round ones do it less, for otherwise they would seem to fall over, and dots stay round.
+const LEAN: f32 = 0.2126
+const LEANS_LESS: [6]f32 = [0.0, 0.1, 0.12, 0.14, 0.16, 0.18]
+const LESS: [6]String = [
+    ".•·°©®",
+    "@Øøoº%αοо",
+    "CGOQceœΘΟОСесэє“”„",
+    "069;€¼¾½ΩεæЭ",
+    "s23§³θωзбφψ",
+    "a58Заξ²«»",
+]
+const PIVOT: f32 = 0.257
+
+// Each weight from 100 to 900 lies on a line between the lightest, regular and the heaviest.
+const WEIGHTS: [9]f32 = [0.0, 0.2174, 0.6623, 1.0, 1.1858, 1.319, 1.5012, 1.7691, 2.0]
+// Which weight of Inter and of Geist Mono has stems that are as thick.
+const INTER: [9]f32 = [110.0, 170.0, 302.0, 405.0, 512.0, 588.0, 700.0, 822.0, 900.0]
+const GEIST: [9]f32 = [110.0, 190.0, 290.0, 382.0, 470.0, 550.0, 645.0, 760.0, 860.0]
+// Inter's shapes that are nearest to those for small letters and for large ones.
+const SMALL_SHAPE: f32 = 20.0
+const LARGE_SHAPE: f32 = 26.0
+
+fn on_steps(steps: [9]f32, weight: f32) f32 {
+    let at: f32 = math::clamp(weight / 100.0 - 1.0, 0.0, 8.0)
+    let i: usize = math::min(usize(at), 7)
+    return steps[i] + (steps[i + 1] - steps[i]) * (at - f32(i))
+}
+
+// A font of the system at a size, as far as it says where the ink of a letter is.
+struct Place implements std::Equality, std::Hash {
+    design: u32,
+    weight: u32,
+    // From 0 for the shapes of small letters to `MOST_LARGE` for those of large ones, in steps, for
+    // the letters of each are kept.
+    large: u32,
+    leans: bool,
+    // Digits are all as wide.
+    even: bool,
+}
+
+const MOST_LARGE: f32 = 32.0
+
+// The shapes for small letters go up to 17 points, and those for large ones begin at 28.
+fn Place.of(design: u32, weight: f32, size: f32, leans: bool, even: bool) Place {
+    var large: f32 = 0.0
+    if design == PLAIN {
+        large = math::clamp((size - 17.0) / 3.0 * 0.25, 0.0, 0.25)
+        if size > 20.0 {
+            large = math::clamp(0.25 + (size - 20.0) / 8.0 * 0.75, 0.0, 1.0)
+        }
+    }
+    return Place{
+        design: design,
+        weight: u32(math::round(weight)),
+        large: u32(math::round(large * MOST_LARGE)),
+        leans: leans,
+        even: even,
+    }
+}
+
+// The row of a letter.
+fn (p: Places).row(code: u32, at: Place) ?usize {
+    if at.even && code >= 0x30 && code <= 0x39 {
+        let same: ?usize = p.rows.get(EVEN_DIGITS + code)
+        if same != null {
+            return same
+        }
+    }
+    return p.rows.get(code)
+}
+
+fn (p: Place).shape() f32 {
+    return SMALL_SHAPE + (LARGE_SHAPE - SMALL_SHAPE) * f32(p.large) / MOST_LARGE
+}
+
+fn (p: Place).share() f32 {
+    return f32(p.large) / MOST_LARGE
+}
+
+// How heavy ours has to be.
+fn (p: Place).thick() f32 {
+    if p.design == EVEN {
+        return on_steps(GEIST, f32(p.weight))
+    }
+    return on_steps(INTER, f32(p.weight))
+}
+
+// In parts of the size, up from the line that letters stand on
+struct Spread {
+    left: f32,
+    bottom: f32,
+    width: f32,
+    height: f32,
+}
+
+struct Places {
+    rows: Map<u32, usize>,
+    numbers: List<i16>,
+}
+
+#c(never_blocks)
+fn Places.read() Places {
+    var out = Places{ rows: Map<u32, usize>.new(), numbers: List<i16>.new() }
+    var length: usize = 0
+    let at: ?Ptr<u8> = c::ios_font(PLACES, mut length)
+    if at == null {
+        return out
+    }
+    let data: ?List<u8> = inflate::inflate(ptr::read_bytes(at, length), inflate::Wrapper.Deflate)
+    if data == null || data.len() < 8 {
+        panic("the places of letters can't be read")
+    }
+    let count: usize = usize(data[0]) | (usize(data[1]) << 8)
+    let all: usize = count * ROW
+    if data.len() != 8 + 2 * count + 2 * all {
+        panic("the places of letters aren't as many as they say")
+    }
+    for i in 0..<count {
+        out.rows->put(u32(data[8 + 2 * i]) | (u32(data[9 + 2 * i]) << 8), i)
+    }
+    let low: usize = 8 + 2 * count
+    out.numbers->reserve(all)
+    for i in 0..<count {
+        for k in 0..<ROW {
+            let n: usize = low + k * count + i
+            let number: i16 = i16.wrap(u16(data[n]) | (u16(data[n + all]) << 8))
+            if k < 4 || number == NOTHING {
+                out.numbers->push(number)
+                continue
+            }
+            out.numbers->push(number + out.numbers[i * ROW + k % 4])
+        }
+    }
+    return out
+}
+
+fn (p: Places).has(row: usize, k: usize) bool {
+    return p.numbers[row * ROW + k] != NOTHING
+}
+
+// A number of a letter of any weight, from where those of the lightest, of regular and of the
+// heaviest are.
+fn (p: Places).weighed(row: usize, three: [3]usize, k: usize, weight: u32) f32 {
+    let at: f32 = on_steps(WEIGHTS, f32(weight))
+    let i: usize = usize(at > 1.0)
+    let a: f32 = f32(p.numbers[row * ROW + three[i] + k])
+    let b: f32 = f32(p.numbers[row * ROW + three[i + 1] + k])
+    return (a + (b - a) * (at - f32(i))) / UNITS
+}
+
+// Of plain letters regular comes first.
+const SMALL_PLAIN: [3]usize = [4, 0, 8]
+const LARGE_PLAIN: [3]usize = [12, 16, 20]
+const SMALL_LEANING: [3]usize = [24, 28, 32]
+const LARGE_LEANING: [3]usize = [36, 40, 44]
+const ROUND_BOX: [3]usize = [48, 52, 56]
+const MONO_BOX: [3]usize = [60, 64, 68]
+
+// The box between those of three weights, and where a letter has other shapes when it is large,
+// between two such.
+fn (p: Places).weighed_box(row: usize, small: [3]usize, large: ?[3]usize, at: Place) Spread {
+    var four: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+    for k in 0..<4 {
+        four[k] = p.weighed(row, small, k, at.weight)
+        if large != null && at.large > 0 {
+            four[k] += (p.weighed(row, large, k, at.weight) - four[k]) * at.share()
+        }
+    }
+    return Spread{ left: four[0], bottom: four[1], width: four[2], height: four[3] }
+}
+
+fn (p: Places).box(row: usize, at: Place) Spread {
+    if at.design == ROUNDED && p.has(row, ROUND_BOX[0]) {
+        return p.weighed_box(row, ROUND_BOX, null, at)
+    }
+    if at.design == EVEN && p.has(row, MONO_BOX[0]) {
+        return p.weighed_box(row, MONO_BOX, null, at)
+    }
+    return p.weighed_box(row, SMALL_PLAIN, LARGE_PLAIN, at)
+}
+
+// The box of a letter that leans. Null when only the law is known.
+fn (p: Places).leaning(row: usize, at: Place) ?Spread {
+    if at.design == EVEN && p.has(row, MONO_LEANING) && p.has(row, MONO_LEANING + 4) {
+        // Of these there are only regular and bold.
+        let share: f32 = (on_steps(WEIGHTS, f32(at.weight)) - 1.0) / 0.5012
+        var four: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+        for k in 0..<4 {
+            let a: f32 = f32(p.numbers[row * ROW + MONO_LEANING + k])
+            let b: f32 = f32(p.numbers[row * ROW + MONO_LEANING + 4 + k])
+            four[k] = (a + (b - a) * share) / UNITS
+        }
+        return Spread{ left: four[0], bottom: four[1], width: four[2], height: four[3] }
+    }
+    if at.design != PLAIN || !p.has(row, SMALL_LEANING[0]) {
+        return null
+    }
+    return p.weighed_box(row, SMALL_LEANING, LARGE_LEANING, at)
+}
+
+fn move_shape(path: mut raster::Path, m: raster::Matrix) {
+    for i in 0..<path.points.len() {
+        let p: raster::Point = path.points[i]
+        path.points[i] = raster::Point{ x: m.a * p.x + m.c * p.y + m.e, y: m.d * p.y + m.f }
+    }
+}
+
+// What brings a shape into a box, when it has `size` for its own.
+fn to_fit(path: raster::Path, to: Spread, size: f32) ?raster::Matrix {
+    let now: raster::Rect = ink_of(path)
+    if now.right <= now.left || now.bottom <= now.top {
+        return null
+    }
+    let wide: f32 = to.width * size / (now.right - now.left)
+    let high: f32 = to.height * size / (now.bottom - now.top)
+    return raster::Matrix{
+        a: wide,
+        b: 0.0,
+        c: 0.0,
+        d: high,
+        e: to.left * size - now.left * wide,
+        f: -to.bottom * size - now.bottom * high,
+    }
+}
+
+// Makes a letter lean that is where the upright one has to be. `bare` is the one without marks.
+fn (p: Places).lean(path: mut raster::Path, row: ?usize, bare: u32, at: Place, size: f32) {
+    move_shape(mut path, leaning_by(lean_of(bare), size))
+    if row == null {
+        return
+    }
+    let to: ?Spread = p.leaning(row, at)
+    if to != null {
+        let m: ?raster::Matrix = to_fit(path, to, size)
+        if m != null {
+            move_shape(mut path, m)
+        }
+    }
+}
+
+// The letters that one with marks may be drawn upon: an i loses its dot.
+fn without_dot(code: u32) List<u32> {
+    match code {
+        0x69, 0x456 => return List<u32>.from([0x131, code])
+        0x6A, 0x458 => return List<u32>.from([0x237, code])
+        _ => return List<u32>.from([code])
+    }
+}
+
+// Puts a letter whose shape begins with that of another one, `plain`, where the other one is, and
+// its marks as far up, down or aside as the box of the whole goes, if that is known. False when its
+// shape is another.
+fn (p: Places).put_parts(
+    path: mut raster::Path,
+    plain: raster::Path,
+    under: usize,
+    row: ?usize,
+    at: Place,
+    size: f32,
+) bool {
+    let count: usize = plain.points.len()
+    if count == 0 || path.points.len() < count || path.verbs.len() < plain.verbs.len() {
+        return false
+    }
+    for i in 0..<count {
+        let a: raster::Point = path.points[i]
+        let b: raster::Point = plain.points[i]
+        if math::abs(a.x - b.x) > 0.5 || math::abs(a.y - b.y) > 0.5 {
+            return false
+        }
+    }
+    let m: ?raster::Matrix = to_fit(plain, p.box(under, at), size)
+    if m == null {
+        return false
+    }
+    move_shape(mut path, m)
+    if row == null {
+        return true
+    }
+    let all: Spread = p.box(row, at)
+    let whole = raster::Rect{
+        left: all.left * size,
+        top: -(all.bottom + all.height) * size,
+        right: (all.left + all.width) * size,
+        bottom: -all.bottom * size,
+    }
+    let base: raster::Rect = ink_of(plain.mapped(m))
+    // The marks over it, those under it and those beside it each keep together.
+    var boxes: [3]raster::Rect = [NO_INK, NO_INK, NO_INK]
+    let parts: List<MarkPart> = parts_of(path, plain.verbs.len(), count)
+    for one in parts {
+        let i: usize = one.side(base)
+        widen(mut boxes[i], raster::Point{ x: one.ink.left, y: one.ink.top })
+        widen(mut boxes[i], raster::Point{ x: one.ink.right, y: one.ink.bottom })
+    }
+    for one in parts {
+        let i: usize = one.side(base)
+        let right: f32 = aside(boxes[i], base, whole)
+        var down: f32 = 0.0
+        if i == ABOVE {
+            down = whole.top - boxes[i].top
+        } else if i == BELOW {
+            down = whole.bottom - boxes[i].bottom
+        }
+        for k in one.from..<one.to {
+            let q: raster::Point = path.points[k]
+            path.points[k] = raster::Point{ x: q.x + right, y: q.y + down }
+        }
+    }
+    return true
+}
+
+const NO_INK: raster::Rect = raster::Rect{
+    left: f32.INF,
+    top: f32.INF,
+    right: -f32.INF,
+    bottom: -f32.INF,
+}
+const ABOVE: usize = 0
+const BELOW: usize = 1
+const BESIDE: usize = 2
+
+// Points of a shape that are one outline
+struct MarkPart {
+    from: usize,
+    to: usize,
+    ink: raster::Rect,
+}
+
+fn (p: MarkPart).side(base: raster::Rect) usize {
+    let high: f32 = base.bottom - base.top
+    if (
+        p.ink.bottom <= base.top + 0.25 * high && p.ink.left < base.right && p.ink.right > base.left
+    ) {
+        return ABOVE
+    }
+    if p.ink.bottom > base.bottom + 0.02 * high {
+        return BELOW
+    }
+    return BESIDE
+}
+
+// How far marks go to the side, so that they end where the whole does when that is wider than what
+// they stand on.
+fn aside(marks: raster::Rect, base: raster::Rect, whole: raster::Rect) f32 {
+    let left: bool = whole.left < base.left - 1.0
+    let right: bool = whole.right > base.right + 1.0
+    if left && right {
+        return (whole.left + whole.right - marks.left - marks.right) / 2.0
+    }
+    if left {
+        return whole.left - marks.left
+    }
+    if right {
+        return whole.right - marks.right
+    }
+    return 0.0
+}
+
+// The outlines of a shape from a verb and a point on
+fn parts_of(path: raster::Path, verb: usize, point: usize) List<MarkPart> {
+    var out = List<MarkPart>.new()
+    var at: usize = point
+    var start: usize = point
+    var one = raster::Path.new()
+    for v in path.verbs[verb..<path.verbs.len()] {
+        if v == raster::Verb.Move && at > start {
+            out->push(MarkPart{ from: start, to: at, ink: ink_of(one) })
+            one = raster::Path.new()
+            start = at
+        }
+        one.verbs->push(v)
+        for _ in 0..<usize(step_of(v)[1]) {
+            one.points->push(path.points[at])
+            at += 1
+        }
+    }
+    if at > start {
+        out->push(MarkPart{ from: start, to: at, ink: ink_of(one) })
+    }
+    return out
+}
+
+// The box around a shape itself: its control points may lie outside.
+fn ink_of(path: raster::Path) raster::Rect {
+    var box: raster::Rect = NO_INK
+    var at: usize = 0
+    var pen = raster::Point{ x: 0.0, y: 0.0 }
+    for verb in path.verbs {
+        let count: usize = usize(step_of(verb)[1])
+        if count == 0 {
+            continue
+        }
+        if verb == raster::Verb.Quad {
+            let c: raster::Point = path.points[at]
+            let end: raster::Point = path.points[at + 1]
+            box.left = math::min(box.left, bend_of(pen.x, c.x, end.x))
+            box.right = math::max(box.right, bend_of(pen.x, c.x, end.x))
+            box.top = math::min(box.top, bend_of(pen.y, c.y, end.y))
+            box.bottom = math::max(box.bottom, bend_of(pen.y, c.y, end.y))
+        } else {
+            for i in 0..<(count - 1) {
+                widen(mut box, path.points[at + i])
+            }
+        }
+        pen = path.points[at + count - 1]
+        widen(mut box, pen)
+        at += count
+    }
+    return box
+}
+
+fn widen(b: mut raster::Rect, p: raster::Point) {
+    b.left = math::min(b.left, p.x)
+    b.top = math::min(b.top, p.y)
+    b.right = math::max(b.right, p.x)
+    b.bottom = math::max(b.bottom, p.y)
+}
+
+// Where a curve from `a` to `b` turns back, or `a` when it doesn't.
+fn bend_of(a: f32, control: f32, b: f32) f32 {
+    let bend: f32 = a - 2.0 * control + b
+    if bend == 0.0 {
+        return a
+    }
+    let t: f32 = (a - control) / bend
+    if t <= 0.0 || t >= 1.0 {
+        return a
+    }
+    return a + t * (2.0 * (control - a) + t * bend)
+}
+
+fn leaning_by(lean: f32, size: f32) raster::Matrix {
+    return raster::Matrix{ a: 1.0, b: 0.0, c: -lean, d: 1.0, e: -lean * PIVOT * size, f: 0.0 }
+}
+
+fn lean_of(code: u32) f32 {
+    for i in 0..<LESS.len() {
+        for c in utf16::code_points(LESS[i]) {
+            if c == code {
+                return LEANS_LESS[i]
+            }
+        }
+    }
+    return LEAN
+}
+
+// The letter that a text is, if it is one: with its marks in it where there is such a letter.
+// `bare`: without them.
+struct Single {
+    code: u32,
+    bare: u32,
+}
+
+fn Single.of(text: String) ?Single {
+    var all = List<u32>.new()
+    for c in utf16::code_points(text) {
+        if all.len() == 0 || !is_unseen(c) {
+            all->push(c)
+        }
+    }
+    if all.len() == 0 {
+        return null
+    }
+    var code: u32 = all[0]
+    for i in 1..<all.len() {
+        let whole: ?u32 = unicode::compose(code, all[i])
+        if whole != null {
+            code = whole
+        } else if unicode::combining_class(all[i]) == 0 {
+            return null
+        }
+    }
+    var bare: u32 = all[0]
+    for _ in 0..<4 {
+        let parts: List<u32> = unicode::decomposition(bare, false)
+        if parts.len() == 0 {
+            break
+        }
+        bare = parts[0]
+    }
+    return Single{ code: code, bare: bare }
+}
+
+// What only says how others are to be seen, or read.
+fn is_unseen(c: u32) bool {
+    return (
+        (c >= 0x200B && c <= 0x200F)
+        || (c >= 0x2060 && c <= 0x206F)
+        || (c >= 0xFE00 && c <= 0xFE0F)
+        || (c >= 0xE0000 && c <= 0xE0FFF)
+    )
+}

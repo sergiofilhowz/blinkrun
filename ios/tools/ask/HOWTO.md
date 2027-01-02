@@ -72,12 +72,12 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
     // ios: 27.0            the oldest iOS that the app is for, 26.0 if not said: for what is "only available in iOS 26.4 or newer"
-    // keyboard: any        it opens the keyboard, but the answer doesn't depend on how that looks, its language or its suggestions: it isn't kept back (see below)
+    // keyboards: ar he emoji  the phone has these keyboards too, beside the English one, only while this question runs; it costs two starts of the phone, 200 s. Not needed for an app in such a language: with `locale: ar_EG` it has ar, en-GB and emoji by itself, and goes by that whatever is set here
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
     // together             cases share a launch of the app, one after the other: see below
     // apart                each case opens the app anew
-    // quiet                it measures time: nothing else runs beside it. So it is anyway if it has an animation or a display link; `quiet: no` if its time doesn't matter
+    // quiet                it measures how much work something is (CPU time, how long a layout takes): nothing else runs beside it. Not needed for animations, timers and series of pictures
 
 **Cheap and dear.** What costs at Apple's is opening an app: 4 to 7 seconds. So cases share a launch where they can, up to 12 of them, each with a new
 window (or, for a `View`, a new one in the same window) and nothing of the one before on the screen: then a picture costs 2 seconds and a `func question()` next
@@ -85,24 +85,24 @@ to nothing. They do so by themselves if there is no `Ask.swift`, no `@main`, no 
 the same phone (`dark`, `turn`, `locale`, `text`, `args`). If you have such a `static var` but set it back for each case, or an `Ask.swift` whose cases leave nothing behind, say
 `// together`: it's four times as fast. If cases must not know of each other for another reason, say `// apart`.
 
+A question of the system (a permission, say) that is still open when a launch is over gets a "no" before the next one. In such alerts, and among the keys of a keyboard, Apple's tree often has the same button twice, one in the other:
+`buttons["Allow"].tap()` ends the case with "Multiple matching elements found", `buttons["Allow"].firstMatch.tap()` doesn't.
+Where something goes on moving without end (a spinner, a menu held open, a tab bar with an accessory after a slow swipe), XCTest waits 60 seconds at a tap and then goes on by itself. We let it do so once in each launch; after that it waits 3 seconds.
 One that crashes or hangs costs the others nothing either way. What an app wrote or was allowed stays from case to case, and is gone with the next round. A round
 is some 15 minutes for everybody; who has waited longest comes first, and a quarter of it is for what takes no more than 15 seconds. Lines are better written as they are found (`Ask.say`) than all at the end: then a part is an
-answer too. Please keep to 15 cases in a question, and mark ready what you need next.
+answer too. Please keep to 15 cases in a question, and mark ready what you need next. All cases of one launch together get some eight minutes: what takes more is ended with the round and answered with what it has until then, so write lines and pictures as you go, or split it.
 
 **Two phones, and time.** Two simulators, the second a copy of the first, share the questions; a question stays on one. Pictures, trees and measures are the same on both, to the pixel.
-What goes by the clock isn't: how far an animation is when it's looked at, how many pictures a second come out. So `quiet` ones run when the other phone is done.
-Even then others build on that machine: a series of pictures may have a hole of a second, so take times from what the app itself writes down, and ask twice
-before you build on one of them.
+So is what goes by the clock. Measured with the other phone at work and standing still, four to six launches each: every frame after 16.667 ms, animations by code and by scrolling the same,
+a sleep of 10 ms too long by 2.07 ms; a picture of the whole screen takes 53 ms (the median), one in twenty more than 57, one in a series up to 83: some 18 a second at most. What does differ from launch to launch, with or
+without a neighbour, is where in a frame things start (0 to 17 ms). Others build on that machine too, so a series of pictures may still have a hole: take times from what the app itself writes down.
 
-**Since 18:13 on 2027-01-01 the phones are not in en_US.** They are in the region en-BR, with the languages en-BR and pt-BR; a mistake of ours, to be put right. Your app is still opened with en-US and
-en_US: its dates, numbers and words are right, and so were all words of UIKit and SwiftUI that we looked at ("AutoFill", "Vertical scroll bar"). But **the bar says 09:41 instead of 9:41**, and the keyboard's
-suggestions are missing at times. Don't take either for Apple's rule, nor a Portuguese word of the system. An answer from such a phone begins with the line `region en-BR, pt-BR: …` in `log.txt`.
-Until then these are kept back (nothing to do for you, they keep their place): what types into fields or opens the keyboard, and what shows things that the system writes: permissions, share sheets,
-file and photo pickers, the paste button, mail, and web pages with fields for dates or times. (Other web pages go: they have the app's language and region, as measured
-in `ios-ask-web`; only those fields follow the phone, "28 Feb 2027" and "15:30".) So is what uses `typeKey`: after it a phone shows no keyboard of its own any more.
-**If only your lines count** (who has the focus, what was typed) and not how the keyboard looks, what language it has or whether suggestions or a hint lie over
-it, write `// keyboard: any` at the top and touch `ready`: then it goes with the next round. The same if it only looks for a field and opens no keyboard at all.
-It doesn't help with `typeKey`, nor with what shows the system's own screens.
+**The phones are in en_US again**, since 23:25 on 2027-01-01, and so are the system's own words, the bar (9:41) and the keyboard with its suggestions. Nothing is kept back for the
+keyboard or for the system's screens any more; `// keyboard: any` does no harm and isn't needed. What uses `typeKey` waits until there are several: after it a phone shows no keyboard of its own any more and has to be erased, so they go together, once in a while, at the end of a round.
+From 18:13 until then they were in en-BR. An answer from that time begins with the line `region en-BR, pt-BR: …` in `log.txt`: its bar says 09:41 (`ask compare` overlooks that), the keyboard's suggestions
+may be missing in it, and words or dates that the system itself writes may be of that region. What your app writes is right in them. If one of those matters to you: `ask again <name> <cases>`.
+Phone B was erased at 01:26 on 2027-01-02, after the two questions that used `typeKey`, and put in en_US again. It worked for others again from 02:07 on, after `ios-ask-fresh` had found 9:41, letters and suggestions on it; after an erase the
+keyboard has no suggestions the first time it's opened. What was answered between 01:25 and 02:07 came from phone A alone; since then it's both again.
 
 ## What comes back
 

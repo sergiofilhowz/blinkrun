@@ -86,8 +86,8 @@ open class XCTestSuite: XCTest {
     open override var description: String { "<\(kind == nil ? "\(type(of: self))" : "XCTestCaseSuite"):\(_address(self)), \(testCaseCount), \(name)>" }
     open override var debugDescription: String { description }
     open override func perform(_ run: XCTestRun) {
-        // All that it had others have taken.
-        if Going.now == nil, kind != nil, !tests.isEmpty, tests.allSatisfy({ ($0 as? XCTestCase).map { Turns.isGone(Tests.name($0)) } ?? false }) { run.start(); return run.stop() }
+        // Another process has taken this class: nothing of it is done here, not even its `setUp`.
+        if Going.now == nil, kind != nil, let one = tests.first as? XCTestCase, !Turns.takes(Tests.name(one)) { run.start(); return run.stop() }
         let center = XCTestObservationCenter.shared
         run.start()
         print("Test Suite '\(name)' started at \(moment(run.startDate)).")
@@ -210,6 +210,7 @@ final class Going: @unchecked Sendable {
         print("Test Case '\(words)' \(how) (\(String(format: "%.3f", run.totalDuration)) seconds).")
         for one in kept { if one.always || how == "failed" { _TestReport.tell("kept", one.file.path) } else { try? FileManager.default.removeItem(at: one.file) } }
         guard isOutermost else { return }
+        _Looks.here.end(how, test.name, run.totalDuration)
         if let why = why, how == "skipped" { _TestReport.tell("why", why) }
         _TestReport.mark()
         _TestReport.tell(how)
@@ -446,6 +447,27 @@ public enum _TestReport {
         tell("mark", "\(marks)")
     }
 }
+/// How often a test looked at anything: one that passes without is no proof. BLINKRUN_IOS_CHECKS names a file that gets a line for each test,
+/// with that number, its seconds and its name, which ios/tools/hollow.py reads.
+public final class _Looks: @unchecked Sendable {
+    nonisolated(unsafe) private static let to = ProcessInfo.processInfo.environment["BLINKRUN_IOS_CHECKS"].map { open($0, O_WRONLY | O_CREAT | O_APPEND, 0o644) }
+    public static var areCounted: Bool { to != nil }
+    /// Of the test of XCTest that is on
+    public static let here = _Looks()
+    /// Where what a test of Swift Testing's asks of XCTest goes
+    nonisolated(unsafe) public static var beside: (() -> _Looks?)?
+    private let lock = NSLock()
+    private var n = 0
+    public init() {}
+    public func add() { lock.withLock { n += 1 } }
+    static func add() { if to != nil { (beside?() ?? here).add() } }
+    /// The test is over.
+    public func end(_ how: String, _ name: String, _ seconds: Double) {
+        guard let to = Self.to else { return }
+        let n = lock.withLock { let was = self.n; self.n = 0; return was }, line = Array("\(n)\t\(String(format: "%.4f", seconds))\t\(how)\t\(Tests.module)\t\(name)\n".utf8)
+        _ = line.withUnsafeBytes { write(to, $0.baseAddress!, $0.count) }
+    }
+}
 extension _TestReport {
     /// Puts a file by for a test. Another one of that name gets a number.
     public static func keep(_ data: Data, _ name: String, of test: String) {
@@ -485,21 +507,35 @@ public func _keepBeside(_ data: Data, _ name: String) { let a = XCTAttachment(un
 /// have. Who is first has it: this one puts a 1 there.
 @MainActor enum Turns {
     private static var all: [String: Int] = [:]
+    /// Where the first test of each class stands: whose that one is, all of the class are. Those of one class never run beside each other, as in Xcode.
+    private static var heads: [Substring: Int] = [:], mine: Set<Substring> = []
+    private static func kind(_ name: String) -> Substring { name.prefix { $0 != "/" } }
     static func open(_ names: some Sequence<String>, at: Int) {
         guard at != 0 else { return }
         // One that is asked for twice is nobody else's.
-        for (i, n) in names.enumerated() { all[n] = all[n] == nil ? at + 4 * i : 0 }
+        for (i, n) in names.enumerated() {
+            all[n] = all[n] == nil ? at + 4 * i : 0
+            if heads[kind(n)] == nil { heads[kind(n)] = at + 4 * i }
+        }
     }
+    /// A test of a class
     static func takes(_ name: String) -> Bool {
+        let k = kind(name)
+        guard let at = heads[k], !mine.contains(k) else { return true }
+        guard _native_change(at, 0, 1) else { return false }
+        mine.insert(k)
+        return true
+    }
+    /// One that is whoever's who comes to it first
+    static func takesAlone(_ name: String) -> Bool {
         guard let at = all[name], at != 0 else { return true }
         guard _native_change(at, 0, 1) else { return false }
         all[name] = nil
         return true
     }
-    static func isGone(_ name: String) -> Bool { all[name].map { $0 != 0 && UnsafePointer<UInt32>(bitPattern: $0)!.pointee == 2 } ?? false }
 }
 /// Whether a test of Swift Testing's is still this process's when its turn has come
-public func _takesBeside(_ name: String) -> Bool { here { Turns.takes(name) } }
+public func _takesBeside(_ name: String) -> Bool { here { Turns.takesAlone(name) } }
 /// The bundle that the tests are in
 @MainActor private(set) var _testBundle = Bundle.main
 

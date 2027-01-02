@@ -20,6 +20,14 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
         }
     }
     w->check_all_standing(ours)
+    for i in 0..<w.files.len() {
+        if modules.contains(w.files[i].module) {
+            let left: u32 = w.files[i].left
+            for k in 0..<(w.p.tree.count(left) / 2) {
+                w->first_global(w.files[i].module, w.p.tree.item(left, 2 * k))
+            }
+        }
+    }
     // Types first: opening them declares their members, which come after them.
     var id: u32 = 1
     for id < u32(w.decls.len()) {
@@ -27,9 +35,11 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
         if d.kind != Dk.Module && modules.contains(w.files[usize(d.file)].module) {
             if d.kind.is_type() {
                 w->open(id)
+                w->read_all_left(id)
             }
             if d.kind == Dk.Extension && d.info != 0 {
                 w->open(d.info)
+                w->read_all_left(d.info)
             }
         }
         id += 1
@@ -280,15 +290,6 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
                     return false
                 }
             }
-            // To Apple `ContiguousArray` is a type of its own, and here another name of `Array`:
-            // what says the same of both is said once.
-            if (
-                left.ends_with("Array")
-                && right.ends_with("Array")
-                && w.text_of(x.node) == w.text_of(y.node)
-            ) {
-                return false
-            }
         }
     }
     match x.kind {
@@ -314,6 +315,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     }
     if here != there && here.contains("some ") {
         // What a `some P<X>` is of isn't shown.
+        return false
+    }
+    if here != there && (here.contains("throws(") || there.contains("throws(")) {
+        // Nor what a closure throws.
         return false
     }
     let one: u32 = w->type_of(a)

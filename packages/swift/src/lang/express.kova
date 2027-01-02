@@ -653,6 +653,36 @@ fn (w: Program).names_pack(type: u32) bool {
     return false
 }
 
+// Where the only thing found for a call is a name that a protocol has for a type, an extension of
+// it may have another: `typealias Body = Whole` beside `typealias Body = _Body`. Either may be
+// meant.
+fn (w: mut Program)->add_extended(first: usize) {
+    if w.s.choices.len() != first + 1 {
+        return
+    }
+    let found: Choice = w.s.choices[first]
+    let protocol: u32 = w.decl(found.decl).parent
+    if found.base == 0 || w.decl(found.decl).kind != Dk.Alias {
+        return
+    }
+    if w.decl(protocol).kind != Dk.Protocol {
+        return
+    }
+    var at: u32 = w.nested.get(pair(protocol, w.decl(found.decl).name)) ?? 0
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        let is_other: bool = (
+            d.kind == Dk.Alias
+            && w.decl(d.parent).kind == Dk.Extension
+            && w.visible(at, w.decl(w.s.ctx).file)
+        )
+        if is_other && w->place_fits(found.base, d.parent) {
+            w.s.choices->push(Choice{ decl: at, base: found.base, how: found.how })
+        }
+        at = d.next
+    }
+}
+
 // Puts what a name may be into `choices`. Gives the `self` it is a member of, or 0.
 fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
     let first: usize = w.s.choices.len()
@@ -746,6 +776,9 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                     w.s.choices[first].how = HOW_PLAIN
                 }
             }
+            if call != 0 {
+                w->add_extended(first)
+            }
             if w.s.choices.len() > first && (call == 0 || w->any_takes(first, call)) {
                 return self
             }
@@ -794,7 +827,7 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         if w.only_by_name(m, file) {
             continue
         }
-        var one: u32 = w.globals.get(pair(m, name)) ?? 0
+        var one: u32 = w->first_global(m, name)
         for one != 0 {
             if w.visible(one, file) {
                 w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
@@ -878,7 +911,7 @@ fn (w: mut Program)->add_namesakes(found: u32, name: u32, from: usize) {
         if m == w.core || w.only_by_name(m, file) {
             continue
         }
-        let other: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let other: u32 = w.visible_type(w.known_global(m, name), file)
         if other == 0 {
             continue
         }
@@ -905,7 +938,7 @@ fn (w: mut Program)->types_that_make(first: usize, name: u32, from: usize, call:
         if w.only_by_name(m, file) {
             continue
         }
-        let other: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let other: u32 = w.visible_type(w.known_global(m, name), file)
         if other == 0 {
             continue
         }
@@ -928,8 +961,27 @@ fn (w: mut Program)->types_that_make(first: usize, name: u32, from: usize, call:
     }
 }
 
-// Whether a type has an `init` that takes the arguments of a call, by their labels.
+// Whether a type has an `init` that takes the arguments of a call, by their labels, or has one from
+// an extension of a protocol that it conforms to.
 fn (w: mut Program)->has_init_for(type: u32, call: u32) bool {
+    if w->says_init_for(type, call) {
+        return true
+    }
+    if w.decl(type).kind == Dk.Protocol {
+        return false
+    }
+    w->trace(type)
+    let info: usize = usize(w.decl(type).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if w->says_init_for(c.protocol, call) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->says_init_for(type: u32, call: u32) bool {
     for one in w->members_of(type, W_INIT) {
         if w->fit(call, one, w->type_of(one)) {
             return true
@@ -1188,7 +1240,8 @@ fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
 fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
     let of: Node = w.node(n.a)
     let file: u32 = w.decl(w.s.ctx).file
-    if of.kind == Nk.Name && w->type_named(of.a, w.s.ctx, file) == 0 {
+    let is_self: bool = of.kind == Nk.Name && of.a == W_BIG_SELF
+    if of.kind == Nk.Name && !is_self && w->type_named(of.a, w.s.ctx, file) == 0 {
         let m: u32 = w.module_seen(of.a, file)
         if m == 0xFFFFFFFF {
             return 0
@@ -1199,9 +1252,13 @@ fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
         }
         return w->named_as_type(node, found, 0, args)
     }
-    let base: u32 = w->as_written_type(n.a)
+    var base: u32 = w->as_written_type(n.a)
     if base == 0 {
         return 0
+    }
+    if w.types.kind(base) == Kd.Dynamic {
+        // `[Self.Inner]()`: what is in a class is the same for those below it.
+        base = w.types.at(base).a
     }
     if w.types.kind(base) != Kd.Nominal {
         return w->type_of_param(base, n.b)
@@ -1361,7 +1418,15 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
     if f == 0 {
         f = w->link_of(n.a, call + 1)
     }
-    return w->result_of(Ck.Apply, f, call, 0, node)
+    let out: u32 = w->result_of(Ck.Apply, f, call, 0, node)
+    if called.kind == Nk.Closure && w.field(called.a, CL_RESULT) != 0 {
+        // `let any: Any = { () -> Int in 1 }()`: it gives what it says, whatever that becomes.
+        let type: u32 = w->written(w.field(called.a, CL_RESULT))
+        if !w.types.has(type, HAS_VAR) {
+            w->add(Program.plain(Ck.Equal, type, out, 0, 0, node))
+        }
+    }
+    return out
 }
 
 fn (w: mut Program)->index_of(node: u32, n: Node) u32 {
@@ -1541,7 +1606,7 @@ pub fn (w: mut Program)->error_class() u32 {
     if at == 0 {
         return 0
     }
-    let decl: u32 = w.global_named(at - 1, W_BIG_NSERROR)
+    let decl: u32 = w->global_named(at - 1, W_BIG_NSERROR)
     if decl == 0 {
         return 0
     }
@@ -1916,7 +1981,7 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         for name in [n.a, marked] {
-            var one: u32 = w.globals.get(pair(m, name)) ?? 0
+            var one: u32 = w->first_global(m, name)
             for one != 0 {
                 if w.decl(one).kind == Dk.Macro || name == marked {
                     w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
@@ -2140,6 +2205,9 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
         if w.types.arity(into) != 1 {
             return false
         }
+        // Where another of the name takes a key path, that one is meant: `map(\\.name)` of
+        // Combine's `Just`, which has a `map` of its own for functions alone.
+        w->cost(SC_FUNCTION)
         w->close(source)
         w->bind(v, into)
         let thrown: u32 = w->head(w.types.thrown(into))
@@ -2465,8 +2533,8 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
     w.scan_part(mut shape, n.kind, parts[2], n.c, loose)
 }
 
-// Whether a pattern of a `catch` takes every error, by how it is written: `let e`,
-// `let e as NSError`, `_`
+// Whether a pattern of a `catch` takes every error, by how it is written: `let e`, `_`,
+// `let e as NSError`
 fn (w: Program).takes_errors(pattern: u32) bool {
     let n: Node = w.node(pattern)
     if n.kind == Nk.Discard {
@@ -2475,16 +2543,15 @@ fn (w: Program).takes_errors(pattern: u32) bool {
     if n.kind == Nk.Binding {
         return w.node(n.a).kind != Nk.Sequence || w.takes_errors(n.a)
     }
+    if n.kind == Nk.Discard {
+        return true
+    }
     if n.kind != Nk.Sequence || w.p.tree.count(n.a) != 2 {
         return false
     }
     let first: Node = w.node(w.p.tree.item(n.a, 0))
     let op: Node = w.node(w.p.tree.item(n.a, 1))
-    if (
-        op.kind != Nk.OpAs
-        || op.a != 0
-        || (first.kind != Nk.Binding && first.kind != Nk.Name && first.kind != Nk.Discard)
-    ) {
+    if op.kind != Nk.OpAs || op.a != 0 || ![Nk.Binding, Nk.Name, Nk.Discard].contains(first.kind) {
         return false
     }
     let to: Node = w.node(op.b)
@@ -2818,8 +2885,18 @@ fn (w: mut Program)->closure_scope(node: u32, type: u32, scope: u32) u32 {
     var types = List<u32>.new()
     if w.types.arity(type) == 1 && shape.count > 1 {
         let whole: u32 = w->clear(w.types.param(type, 0))
+        let known: bool = (
+            w.types.kind(whole) == Kd.Tuple
+            && usize(w.types.at(whole).count) == 2 * usize(shape.count)
+        )
         for i in 0..<usize(shape.count) {
-            types->push(w.types.part(whole, 2 * i + 1))
+            if known {
+                types->push(w.types.part(whole, 2 * i + 1))
+            } else {
+                // `ForEach(all.enumerated(), id: \.offset) { _, x in … }`, before it is known what
+                // goes in
+                types->push(w->new_var(node))
+            }
         }
     } else {
         for i in 0..<w.types.arity(type) {

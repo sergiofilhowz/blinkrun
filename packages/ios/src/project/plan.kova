@@ -21,6 +21,8 @@ pub struct Plan {
     pub info: Map<String, plist::Value>,
     // What that of a module with tests says, by the module's name
     pub bundles: Map<String, Map<String, plist::Value>>,
+    // Tags of what the app asks for when it needs it
+    pub tags: List<String>,
     // What is there and isn't run, in words
     pub left: List<String>,
     pub packages: List<Package>,
@@ -43,6 +45,7 @@ fn Plan.new() Plan {
         makers: List<Module>.new(),
         info: Map<String, plist::Value>.new(),
         bundles: Map<String, Map<String, plist::Value>>.new(),
+        tags: List<String>.new(),
         left: List<String>.new(),
         packages: List<Package>.new(),
         products: List<String>.new(),
@@ -79,6 +82,13 @@ pub struct Module {
     pub bundle: String,
     // It is a package's.
     pub outside: bool,
+    // Which package, counted from 1; 0 for the app's own. What a package keeps to itself others
+    // don't see.
+    pub package: u32,
+    // The name of that package
+    pub package_name: String,
+    // Files of it are in Objective-C.
+    pub has_objc: bool,
     // It is the program that makes macros.
     pub makes_macros: bool,
     // What its catalogues have gets names of Swift, and the types of colours and pictures have them
@@ -106,6 +116,9 @@ pub fn Module.of(name: String) Module {
         header: "",
         bundle: "",
         outside: false,
+        package: 0,
+        package_name: "",
+        has_objc: false,
         makes_macros: false,
         names_assets: true,
         names_strings: false,
@@ -124,6 +137,8 @@ pub struct Package {
     pub folder: String,
     pub address: String,
     need: Need,
+    // The traits that are asked for, null for those that are on by themselves
+    traits: ?List<String> = null,
 }
 
 // Why a project can't be read, in words for who asked.
@@ -235,13 +250,16 @@ const WHOLE: [14]String = [
     ".mlpackage",
 ]
 
+pub const OBJC_FILES: [2]String = [".m", ".mm"]
+
 // What isn't for the app's folder
-const NOT_KEPT: [8]String = [
+const NOT_KEPT: [9]String = [
     ".swift",
     ".entitlements",
     ".h",
     ".c",
     ".m",
+    ".mm",
     ".modulemap",
     ".xcconfig",
     ".docc",
@@ -282,6 +300,8 @@ fn (m: mut Module)->take_folder(folder: String, below: String, left_out: Set<Str
 fn (m: mut Module)->take(at: String, name: String) {
     if name.ends_with(".swift") {
         m.files->push(at.clone())
+    } else if ends_as(name, OBJC_FILES) {
+        m.has_objc = true
     } else if name == "${m.name}.h" {
         m.header = at.clone()
     } else if !ends_as(name, NOT_KEPT) {

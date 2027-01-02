@@ -378,4 +378,19 @@ private final class Box: UIView {
         XCTAssertEqual(row(.firstBaseline, [1, 2, 0]), ["0 0", "87 12", "137 0"])
         XCTAssertEqual(row(.lastBaseline, [1, 0, 2]), ["0 14", "87 0", "127 26"])
     }
+    /// What is tied to an effect's own view says how large the effect is, also through another one.
+    func testAnEffectIsAsLargeAsWhatIsInIt() {
+        func effect(_ v: UIView) -> UIVisualEffectView {
+            let e = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+            v.translatesAutoresizingMaskIntoConstraints = false
+            e.contentView.addSubview(v)
+            NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: e.contentView.topAnchor, constant: 4), v.bottomAnchor.constraint(equalTo: e.contentView.bottomAnchor, constant: -4), v.leadingAnchor.constraint(equalTo: e.contentView.leadingAnchor, constant: 10), v.trailingAnchor.constraint(equalTo: e.contentView.trailingAnchor, constant: -10)])
+            return e
+        }
+        let one = effect(Box(50, 20)), two = effect(effect(Box(30, 10)))
+        pin(one, 7, 9)
+        pin(two, 7, 99)
+        room.layoutIfNeeded()
+        XCTAssertEqual(said([one, one.contentView, one.contentView.subviews[0], two]), "7 9 70 28 | 0 0 70 28 | 10 4 50 20 | 7 99 70 26")
+    }
 }

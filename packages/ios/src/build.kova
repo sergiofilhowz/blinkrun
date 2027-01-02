@@ -105,11 +105,49 @@ fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Fail
             words: m.words.clone(),
             language: m.language,
             oldest: m.oldest.clone(),
+            package: m.package,
             ..
         }
         all->add_module_with(m.name, own files, own ways)
     }
     return all
+}
+
+// What the library has to have though nobody imports it: SceneKit reads the meshes of other
+// programs with Model I/O, which is there for an app that has such a file.
+fn brought_along(plan: project::Plan, all: sources::Sources, io: std::Io) List<String> {
+    var out = List<String>.new()
+    for m in plan.modules {
+        if !all.mentions(m.name, "import SceneKit") {
+            continue
+        }
+        for other in plan.modules {
+            for one in other.resources {
+                if has_mesh(one.from, io) {
+                    out->push("ModelIO")
+                    return out
+                }
+            }
+        }
+    }
+    return out
+}
+
+// Whether a file, or one of those in a folder, is a mesh that Model I/O reads.
+fn has_mesh(at: String, io: std::Io) bool {
+    for end in [".obj", ".stl", ".ply"] {
+        if at.ends_with(end) {
+            return true
+        }
+    }
+    if at.ends_with(".scnassets") {
+        for name in names_in(at, io) {
+            if has_mesh("${at}/${name}", io) {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether a module is written with SwiftUI.
@@ -143,6 +181,7 @@ fn read_tests(plan: project::Plan, io: std::Io) lang::Program!Failure {
     for one in plan.modules {
         names->push(one.name.clone())
     }
+    names->append(brought_along(plan, all, io))
     // What Xcode's XCTest brings along; tests inside of an app hardly ever ask for it
     var beside: List<String> = plan.driving.clone()
     for name in plan.tests {
@@ -166,7 +205,9 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     w->link()
     w->check_repeats(own_modules(mut w, plan))
     if plan.app != "" && !w->add_opening(w->module_named(plan.app)) {
-        return Failure{ message: "${plan.app} has no `@main`, so there is no app to open" }
+        return Failure{
+            message: "${plan.app} has no `@main` and no `main.swift` that begins something, so there is no app to open",
+        }
     }
     var cases = List<lang::TestCase>.new()
     var modules = List<String>.new()
@@ -184,7 +225,7 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     }
     if w.problems.len() > 0 {
         w->check_imports()
-        return Failure{ message: problems_of(w, 50) }
+        return Failure{ message: "${not_compiled(plan)}${problems_of(w, 50)}" }
     }
     let folder: String = try lay_app(plan, output, io)
     var executable: String = plan.product.clone()
@@ -223,6 +264,26 @@ fn own_modules(w: mut lang::Program, plan: project::Plan) List<u32> {
         }
     }
     return all
+}
+
+// What is said before the problems of a plan's program: which parts of it are in a language that
+// nobody here compiles, for most of the rest comes of that.
+fn not_compiled(plan: project::Plan) String {
+    var out = ""
+    for m in plan.modules {
+        if !m.has_objc {
+            continue
+        }
+        if m.package_name != "" && m.files.len() == 0 {
+            out->append("${m.name}, of the package ${m.package_name}, is in Objective-C")
+        } else if m.package_name != "" {
+            out->append("${m.name}, of the package ${m.package_name}, has files in Objective-C")
+        } else {
+            out->append("${m.name} has files in Objective-C")
+        }
+        out->append(", which isn't compiled: only Swift and C are\n")
+    }
+    return out
 }
 
 // What is wrong with a program, in lines, at most so many.
@@ -296,6 +357,17 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
     }
     let info: String = project::info_xml(facts)
     try write_whole("${folder}/Info.plist", info.bytes(), io)
+    if plan.tags.len() > 0 {
+        // What has a tag is in the app from the start; the app is told which tags there are.
+        var tags = Map<String, plist::Value>.new()
+        for tag in plan.tags {
+            tags->put(tag.clone(), plist::Value.dict())
+        }
+        var all = Map<String, plist::Value>.new()
+        all->put("NSBundleResourceRequestTags", plist::Value.Dict{ members: own tags })
+        let text: String = project::info_xml(all)
+        try write_whole("${folder}/OnDemandResources.plist", text.bytes(), io)
+    }
     // An app finds the file of its code and asks when it was made. There is no code in this one.
     try write_whole("${folder}/PkgInfo", "APPL????".bytes(), io)
     try write_whole("${folder}/${name}", "blinkrun runs this app from its sources.\n".bytes(), io)

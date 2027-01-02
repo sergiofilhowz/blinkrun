@@ -290,9 +290,9 @@ fn (m: mut Maker)->expectation(node: u32, n: lang::Node, x: Names) Val {
     return v
 }
 
-fn (m: Maker).telling(name: u32) u32 {
+fn (m: mut Maker)->telling(name: u32) u32 {
     for i in 0..<m.w.modules.len() {
-        let found: u32 = m.w.global_named(u32(i), name)
+        let found: u32 = m.w->global_named(u32(i), name)
         if found != 0 {
             return found
         }
@@ -310,7 +310,7 @@ fn (m: mut Maker)->tell_of(name: u32, args: []Val) {
     }
     let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, types)
     let mark: u32 = m.mark()
-    m->call(Request.of(m.telling(name), pack, 0, mark), vals(args), Val.nothing(lang::T_VOID))
+    m->call(Request.of(m->telling(name), pack, 0, mark), vals(args), Val.nothing(lang::T_VOID))
 }
 
 // The condition of an expectation: what came of its parts is told if it doesn't hold.
@@ -319,7 +319,7 @@ fn (m: mut Maker)->watched(node: u32, type: u32) Val {
     let is_truth: bool = type == m.ids.truth
     if (
         (plan.parts.len() == 0 && plan.texts.len() == 1)
-        || m.telling(lang::W_X_EXPECTED_TOLD) == 0
+        || m->telling(lang::W_X_EXPECTED_TOLD) == 0
         || (!is_truth && m.w.unwrapped(type) == 0)
     ) {
         return m->expr_to(node, type)

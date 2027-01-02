@@ -17,6 +17,12 @@ import text::utf16
 
 pub const SANS: usize = 0
 pub const MONO: usize = 1
+// The letters with serifs are read only when a list asks for them: `Serif` stands for all but
+// Times, whose letters `Roman` has just as wide. Upright and then italic, `Roman` bold as well.
+pub const SERIF: usize = 2
+pub const ROMAN: usize = 4
+// Not a font: see `Places`.
+const PLACES: u32 = 8
 // Outlines are kept at this size, which is large enough for `gfx` to leave them as they are.
 const KEPT_SIZE: f32 = 1024.0
 // San Francisco's capitals are 1443/2048 of the size high and Inter's 1490/2048, its small letters
@@ -24,6 +30,8 @@ const KEPT_SIZE: f32 = 1024.0
 const SANS_SHRINK: f32 = 0.9685
 const MONO_SHRINK: f32 = 0.9925
 const FAMILIES: [2]String = ["sans", "mono"]
+const SERIFS_FAMILY: String = "serifs"
+const ROMAN_FAMILY: String = "roman"
 // Where the shapes for small and for large letters are on Inter's axis.
 const SMALL: f32 = 14.0
 const LARGE: f32 = 32.0
@@ -40,6 +48,13 @@ enum FontKind implements std::Equality {
         shrink: f32,
         // Whether its shapes change with the size.
         optical: bool,
+        // As in `Place`
+        design: u32,
+        leans: bool,
+        even: bool,
+        // Whether each letter is put where an iPhone has it. Not where those are wider or narrower
+        // than usual, nor when they are its own.
+        placed: bool,
     },
     // So does a font of the machine for one that an iPhone has by name.
     Named {
@@ -57,10 +72,27 @@ struct ListFont {
     weight: f32,
     // Its tangent.
     slant: f32,
+    // As in `TRACK`
+    track: f32,
+}
+
+// What is done to the shapes of a font, so that they are where those are that they stand for.
+enum Fitting implements std::Equality, std::Hash {
+    None,
+    // Small ones are made higher: its font's place in `named`.
+    Lifted {
+        at: usize,
+    },
+    Placed {
+        at: Place,
+    },
+    // They only lean.
+    Leaning,
 }
 
 struct LetterKey implements std::Equality, std::Hash {
     set: gfx::FontSet,
+    fitting: Fitting,
     text: String,
 }
 
@@ -71,6 +103,8 @@ struct Letter {
     pictures: bool,
     // Whether the fonts there are had nothing for it.
     missing: bool,
+    // Whether it is where it has to be, and as wide.
+    placed: bool,
 }
 
 // What a list said of a font that came as a file
@@ -86,6 +120,17 @@ struct NamedFont {
     weight: f32,
     italic: bool,
     serifs: bool,
+    lift: ?Lift,
+}
+
+// How small letters become as high as those of the font that ours stand for, which differ from size
+// to size: from the line to the top of an x all goes up to `to_small`, and from there to the top of
+// a d up to `to_tall`.
+struct Lift {
+    small: f32,
+    tall: f32,
+    to_small: f32,
+    to_tall: f32,
 }
 
 struct Fonts {
@@ -100,9 +145,15 @@ struct Fonts {
     letters: Map<LetterKey, Letter>,
     // Whether the system's own font was given, which needs no fitting.
     given: bool,
+    // Which of our letters with serifs were read.
+    serifs: bool,
+    roman: bool,
+    places: Places,
+    // Whether that was read: at the first letter of the system's font.
+    reads_places: bool,
 }
 
-// The bytes of one of ours, SANS or MONO.
+// The bytes of one of ours.
 #c(never_blocks)
 pub fn own_font(which: usize) List<u8> {
     var length: usize = 0
@@ -111,6 +162,18 @@ pub fn own_font(which: usize) List<u8> {
         return List<u8>.new()
     }
     return ptr::read_bytes(at, length)
+}
+
+// Our letters with serifs, as the pages of a web view read them.
+pub fn own_serifs() gfx::SerifFiles {
+    var out = gfx::SerifFiles{ roman: List<List<u8>>.new(), serif: List<List<u8>>.new() }
+    for i in 0..<4 {
+        out.roman->push(own_font(ROMAN + i))
+    }
+    for i in 0..<2 {
+        out.serif->push(own_font(SERIF + i))
+    }
+    return out
 }
 
 const MOST_OF_A_FONT: usize = 1 << 28
@@ -135,20 +198,24 @@ fn Fonts.open(folders: []String, given: String, io: std::Io) Fonts!std::IoError 
         known: Map<u32, ListFont>.new(),
         letters: Map<LetterKey, Letter>.new(),
         given: false,
+        serifs: false,
+        roman: false,
+        places: Places{ rows: Map<u32, usize>.new(), numbers: List<i16>.new() },
+        reads_places: false,
     }
     if given != "" {
         let file: List<u8>!std::IoError = read_font(given, io)
         if file.error == null {
-            fonts.given = fonts->declare(FAMILIES[SANS], file.clone())
+            fonts.given = fonts->declare(FAMILIES[SANS], file.clone(), false)
         }
         if !fonts.given {
             stderr::print("blinkrun: ${given} isn't a font that can be read\n", io)
         }
     }
     if !fonts.given {
-        fonts->declare(FAMILIES[SANS], own_font(SANS))
+        fonts->declare(FAMILIES[SANS], own_font(SANS), false)
     }
-    fonts->declare(FAMILIES[MONO], own_font(MONO))
+    fonts->declare(FAMILIES[MONO], own_font(MONO), false)
     return fonts
 }
 
@@ -176,7 +243,17 @@ fn (f: mut Fonts)->open_folders(io: std::Io) !ListError {
     }
 }
 
-fn (f: mut Fonts)->declare(family: String, file: own List<u8>) bool {
+fn (f: mut Fonts)->declare(family: String, file: own List<u8>, italic: bool) bool {
+    return f->declare_weights(family, own file, italic, 1.0, 1000.0)
+}
+
+fn (f: mut Fonts)->declare_weights(
+    family: String,
+    file: own List<u8>,
+    italic: bool,
+    from: f32,
+    to: f32,
+) bool {
     let face: ?u32 = f.system->add_face(own file)
     if face == null {
         return false
@@ -185,9 +262,9 @@ fn (f: mut Fonts)->declare(family: String, file: own List<u8>) bool {
         f.scope,
         gfx::WebFace{
             family: family.clone(),
-            weight_from: 1.0,
-            weight_to: 1000.0,
-            italic: false,
+            weight_from: from,
+            weight_to: to,
+            italic: italic,
             stretch_from: 100.0,
             stretch_to: 100.0,
             ranges: List<u32>.new(),
@@ -202,6 +279,15 @@ fn (f: mut Fonts)->declare(family: String, file: own List<u8>) bool {
 const CAPITALS: u32 = 0x63617048
 const LEANS: u32 = 0x6974616C
 const SERIFS: u32 = 0x73657266
+// How many times as high its x is as that of ours, and its d.
+const SMALL_ONES: u32 = 0x736D616C
+const TALL_ONES: u32 = 0x74616C6C
+// How much of the width of each letter is only space behind it, as a part of its size.
+const TRACK: u32 = 0x7472616B
+// How much wider than usual its letters are, or narrower.
+const WIDTH: u32 = 0x77647468
+// Its digits are all as wide.
+const EVENS: u32 = 0x746E756D
 
 fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
     let id: u32 = r->word()
@@ -218,11 +304,32 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
     if r.bad {
         return
     }
-    var font = ListFont{ kind: FontKind.File, file: 0, set: 0, weight: weight, slant: slant }
+    var font = ListFont{
+        kind: FontKind.File,
+        file: 0,
+        set: 0,
+        weight: weight,
+        slant: slant,
+        track: 0.0,
+    }
+    var leans: bool = false
+    var even: bool = false
+    var placed: bool = !f.given
+    for w in wishes {
+        if w.tag == TRACK {
+            font.track = w.value
+        } else if w.tag == LEANS {
+            leans = w.value != 0.0
+        } else if w.tag == EVENS {
+            even = w.value != 0.0
+        } else if w.tag == WIDTH && w.value != 0.0 {
+            placed = false
+        }
+    }
     match kind {
         0 => {
             let family: String = "file ${f.files.len()}"
-            if !f->declare(family, own file) {
+            if !f->declare(family, own file, false) {
                 return ListError.Unreadable{ what: "font", id: id }
             }
             font.set = f->select(family, weight, wishes, false)
@@ -234,16 +341,41 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
             if f.given {
                 shrink = 1.0
             }
-            font.kind = FontKind.Stand{ family: SANS, shrink: shrink, optical: true }
+            var design: u32 = PLAIN
+            if kind == 3 {
+                design = ROUNDED
+            }
+            font.kind = FontKind.Stand{
+                family: SANS,
+                shrink: shrink,
+                optical: true,
+                design: design,
+                leans: leans,
+                even: even,
+                placed: placed,
+            }
         }
-        2 => font.kind = FontKind.Stand{ family: MONO, shrink: MONO_SHRINK, optical: false }
+        2 => {
+            font.kind = FontKind.Stand{
+                family: MONO,
+                shrink: MONO_SHRINK,
+                optical: false,
+                design: EVEN,
+                leans: leans,
+                even: even,
+                placed: placed,
+            }
+        }
         4 => {
             var high: f32 = 0.0
+            var small: f32 = 0.0
+            var tall: f32 = 0.0
             var one = NamedFont{
                 family: utf8::replace_invalid(file),
                 weight: weight,
                 italic: false,
                 serifs: false,
+                lift: null,
             }
             for w in wishes {
                 if w.tag == CAPITALS {
@@ -252,9 +384,15 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
                     one.italic = w.value != 0.0
                 } else if w.tag == SERIFS {
                     one.serifs = w.value != 0.0
+                } else if w.tag == SMALL_ONES {
+                    small = w.value
+                } else if w.tag == TALL_ONES {
+                    tall = w.value
                 }
             }
-            if f.folders.len() > 0 {
+            if one.serifs || one.family == TIMES {
+                f->read_serifs(one.family == TIMES)
+            } else if f.folders.len() > 0 {
                 try f->open_folders(io)
             }
             let own_high: f32 = (
@@ -264,6 +402,23 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
             if high > 0.0 && own_high > 0.0 {
                 shrink = high * KEPT_SIZE / own_high
             }
+            if one.serifs && small > 0.0 {
+                let set: gfx::FontSet = f->named_set(one, KEPT_SIZE, false)
+                let own_small: f32 = -f->letter(set, Fitting.None, "x").path.bounds().top
+                let own_tall: f32 = -f->letter(set, Fitting.None, "d").path.bounds().top
+                if own_small > 0.0 && own_tall > own_small {
+                    var lift = Lift{
+                        small: own_small,
+                        tall: own_tall,
+                        to_small: small * own_small,
+                        to_tall: own_tall,
+                    }
+                    if tall > 0.0 {
+                        lift.to_tall = tall * own_tall
+                    }
+                    one.lift = lift
+                }
+            }
             font.kind = FontKind.Named{ at: f.named.len(), shrink: shrink }
             f.named->push(own one)
         }
@@ -272,12 +427,29 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
     f.known->put(id, font)
 }
 
+const TIMES: String = "Times New Roman"
+
+fn (f: mut Fonts)->read_serifs(roman: bool) {
+    if roman && !f.roman {
+        f.roman = true
+        f->declare_weights(ROMAN_FAMILY, own_font(ROMAN), false, 1.0, 599.0)
+        f->declare_weights(ROMAN_FAMILY, own_font(ROMAN + 1), true, 1.0, 599.0)
+        f->declare_weights(ROMAN_FAMILY, own_font(ROMAN + 2), false, 600.0, 1000.0)
+        f->declare_weights(ROMAN_FAMILY, own_font(ROMAN + 3), true, 600.0, 1000.0)
+    } else if !roman && !f.serifs {
+        f.serifs = true
+        f->declare(SERIFS_FAMILY, own_font(SERIF), false)
+        f->declare(SERIFS_FAMILY, own_font(SERIF + 1), true)
+    }
+}
+
 // The machine's fonts for what ours lack. A sign that is an emoji as well is drawn as a letter
 // where nothing asks for the picture, so the emoji come last there.
-const OTHERS: [14]String = [
+const OTHERS: [15]String = [
     "Noto Sans",
     "Noto Sans Symbols",
     "Noto Sans Symbols 2",
+    "Noto Sans Symbols2",
     "Noto Sans Math",
     "DejaVu Sans",
     "Noto Sans CJK SC",
@@ -292,14 +464,20 @@ const OTHERS: [14]String = [
 ]
 const EMOJI: String = "Noto Color Emoji"
 
-// The machine's fonts that look most like one that an iPhone has by name, the best first.
-// Helvetica's, Times's and Courier's are as wide as Apple's; the others are only of the same kind.
+// The fonts that look most like one that an iPhone has by name, the best first: ours for letters
+// with serifs, or the machine's. Helvetica's and Courier's are as wide as Apple's; the others are
+// only of the same kind.
 fn likes_of(family: String, serifs: bool) List<String> {
+    if family == TIMES {
+        return List<String>.from([ROMAN_FAMILY])
+    }
+    if serifs && !family.starts_with("Courier") {
+        return List<String>.from([SERIFS_FAMILY])
+    }
     match family {
         "Helvetica", "Helvetica Neue", "Arial" => {
             return List<String>.from(["Liberation Sans", "Arimo", "Nimbus Sans"])
         }
-        "Times New Roman" => return List<String>.from(["Liberation Serif", "Tinos", "Nimbus Roman"])
         "Courier", "Courier New" => {
             return List<String>.from(["Liberation Mono", "Cousine", "Nimbus Mono PS"])
         }
@@ -308,12 +486,7 @@ fn likes_of(family: String, serifs: bool) List<String> {
         "Avenir Next Condensed", "DIN Condensed" => {
             return List<String>.from(["Liberation Sans Narrow", "Nimbus Sans Narrow"])
         }
-        _ => {
-            if serifs {
-                return List<String>.from(["Noto Serif", "Liberation Serif", "DejaVu Serif"])
-            }
-            return List<String>.new()
-        }
+        _ => return List<String>.new()
     }
 }
 
@@ -350,6 +523,9 @@ fn (f: mut Fonts)->select(
     pictures: bool,
 ) gfx::FontSet {
     var families = List<String>.from([family.clone()])
+    if family == FAMILIES[MONO] {
+        families->push(FAMILIES[SANS].clone())
+    }
     if pictures {
         families->push(EMOJI)
     }
@@ -372,6 +548,15 @@ fn (f: mut Fonts)->set_for(font: ListFont, size: f32, pictures: bool) gfx::FontS
         }
         FontKind.Named => return f->named_set(f.named[kind.at].clone(), size, pictures)
         FontKind.Stand => {
+            if kind.placed {
+                let at: Place = Place.of(kind.design, font.weight, size, kind.leans, kind.even)
+                return f->select(
+                    FAMILIES[kind.family],
+                    at.thick(),
+                    [sfnt::AxisValue{ tag: OPTICAL_SIZE, value: at.shape() }],
+                    pictures,
+                )
+            }
             if !kind.optical {
                 return f->select(FAMILIES[kind.family], font.weight, [], pictures)
             }
@@ -401,11 +586,75 @@ fn is_leftward(text: String) bool {
     return false
 }
 
+// The letters with serifs have no table that says where a mark goes on a letter: in the middle, and
+// over what is higher than an x as far as over an x.
+fn (f: mut Fonts)->put_marks(set: gfx::FontSet, glyphs: mut List<gfx::Glyph>, small: f32) {
+    let under: raster::Rect = f->glyph(set, glyphs[0].id).bounds()
+    var top: f32 = under.top
+    var pen: f32 = glyphs[0].advance
+    for i in 1..<glyphs.len() {
+        let mark: raster::Rect = f->glyph(set, glyphs[i].id).bounds()
+        glyphs[i].x = (under.left + under.right - mark.left - mark.right) / 2.0 - pen
+        pen += glyphs[i].advance
+        if mark.bottom < -0.8 * small {
+            glyphs[i].y = math::min(top + small, 0.0)
+            top = mark.top + glyphs[i].y
+        }
+    }
+}
+
+fn is_small(text: String) bool {
+    let first: ?utf8::Decoded = utf8::get(text, 0)
+    return first != null && unicode::is_lowercase(first.code_point)
+}
+
+// How wide a letter itself is that takes so much room.
+fn (font: ListFont).drawn(advance: f32, size: f32) f32 {
+    return math::max(advance - font.track * size, advance / 2.0)
+}
+
+fn (font: ListFont).fitting(size: f32) Fitting {
+    let kind: FontKind = font.kind
+    match kind {
+        FontKind.File => return Fitting.None
+        FontKind.Named => return Fitting.Lifted{ at: kind.at }
+        FontKind.Stand => {
+            if kind.placed {
+                return Fitting.Placed{
+                    at: Place.of(kind.design, font.weight, size, kind.leans, kind.even),
+                }
+            }
+            if kind.leans {
+                return Fitting.Leaning
+            }
+            return Fitting.None
+        }
+    }
+}
+
+fn (k: FontKind).shrink() f32 {
+    match k {
+        FontKind.File => return 1.0
+        FontKind.Stand => return k.shrink
+        FontKind.Named => return k.shrink
+    }
+}
+
+fn (l: Lift).up(y: f32) f32 {
+    if y <= 0.0 {
+        return y
+    }
+    if y <= l.small {
+        return y * l.to_small / l.small
+    }
+    return l.to_small + (y - l.small) * (l.to_tall - l.to_small) / (l.tall - l.small)
+}
+
 // Letters are few, but words that are drawn as one are not.
 const MOST_LETTERS: usize = 4096
 
-fn (f: mut Fonts)->letter(set: gfx::FontSet, text: String) Letter in f {
-    let key = LetterKey{ set: set, text: text.clone() }
+fn (f: mut Fonts)->letter(set: gfx::FontSet, fitting: Fitting, text: String) Letter in f {
+    let key = LetterKey{ set: set, fitting: fitting, text: text.clone() }
     if f.letters.get(key) == null {
         if f.letters.len() >= MOST_LETTERS {
             f.letters->clear()
@@ -418,6 +667,21 @@ fn (f: mut Fonts)->letter(set: gfx::FontSet, text: String) Letter in f {
             advance: 0.0,
             pictures: false,
             missing: text.contains(AS_PICTURE),
+            placed: false,
+        }
+        // Only ours are fitted, not those that others have for what ours lack.
+        let ours: bool = runs.len() == 1 && f.system.font_path(runs[0].font) == ""
+        var lift: ?Lift = null
+        match fitting {
+            Fitting.Lifted => {
+                if ours && runs[0].font == f.system.first_font(set) {
+                    lift = f.named[fitting.at].lift
+                }
+            }
+            _ => {}
+        }
+        if lift != null && runs[0].glyphs.len() > 1 {
+            f->put_marks(set, mut runs[0].glyphs, lift.small)
         }
         for run in runs {
             for g in run.glyphs {
@@ -435,6 +699,24 @@ fn (f: mut Fonts)->letter(set: gfx::FontSet, text: String) Letter in f {
             }
             letter.advance += run.advance
         }
+        if lift != null && is_small(text) {
+            for i in 0..<letter.path.points.len() {
+                letter.path.points[i].y = -lift.up(-letter.path.points[i].y)
+            }
+        }
+        match fitting {
+            Fitting.Placed => {
+                if ours {
+                    f->place(mut letter, set, text, fitting.at)
+                }
+            }
+            Fitting.Leaning => {
+                if ours {
+                    move_shape(mut letter.path, leaning_by(LEAN, KEPT_SIZE))
+                }
+            }
+            _ => {}
+        }
         f.letters->put(key.clone(), own letter)
     }
     let found: ?Letter = f.letters.get(key)
@@ -442,4 +724,45 @@ fn (f: mut Fonts)->letter(set: gfx::FontSet, text: String) Letter in f {
         panic("a letter that was kept is gone")
     }
     return found
+}
+
+// Puts a letter into the box that it has on an iPhone. One with marks goes there in two parts: what
+// is under or over them stands where it does without them.
+fn (f: mut Fonts)->place(letter: mut Letter, set: gfx::FontSet, text: String, at: Place) {
+    let one: ?Single = Single.of(text)
+    if one == null {
+        if at.leans {
+            move_shape(mut letter.path, leaning_by(LEAN, KEPT_SIZE))
+        }
+        return
+    }
+    if !f.reads_places {
+        f.reads_places = true
+        f.places = Places.read()
+    }
+    let row: ?usize = f.places.row(one.code, at)
+    var done: bool = false
+    if one.bare != one.code {
+        for bare in without_dot(one.bare) {
+            let under: ?usize = f.places.rows.get(bare)
+            if done || under == null {
+                continue
+            }
+            var word: String = ""
+            utf8::push(mut word, bare)
+            let plain: raster::Path = f->letter(set, Fitting.None, word).path.clone()
+            done = f.places.put_parts(mut letter.path, plain, under, row, at, KEPT_SIZE)
+        }
+    }
+    if !done && row != null {
+        let m: ?raster::Matrix = to_fit(letter.path, f.places.box(row, at), KEPT_SIZE)
+        if m != null {
+            move_shape(mut letter.path, m)
+            done = true
+        }
+    }
+    if at.leans {
+        f.places.lean(mut letter.path, row, one.bare, at, KEPT_SIZE)
+    }
+    letter.placed = done
 }

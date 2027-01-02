@@ -18,7 +18,9 @@ extension BoardCoder {
     var buttonType: UIButton.ButtonType { at["buttonType"].flatMap { Self.kinds[$0] } ?? .custom }
     func read(_ b: UIButton) {
         let n = at
-        b.titleLabel?.font = font(n, "fontDescription") ?? .systemFont(ofSize: b.buttonType == .custom ? 18 : 15)
+        // The 18 points that were once every button's own size are 17 now.
+        let own = n.kid("fontDescription"), old = own?["type"] == "system" && own?.number("pointSize") == 18 && own?["weight"] == nil
+        b.titleLabel?.font = old ? .systemFont(ofSize: 17) : font(n, "fontDescription") ?? .systemFont(ofSize: b.buttonType == .custom ? 18 : 15)
         if let m = pick(n["lineBreakMode"], ["wordWrap", "characterWrap", "clip", "headTruncation", "tailTruncation", "middleTruncation"]) { b.titleLabel?.lineBreakMode = NSLineBreakMode(rawValue: m)! }
         if let i = n.kid("contentEdgeInsets") { b.contentEdgeInsets = insets(i) }
         if let i = n.kid("titleEdgeInsets") { b.titleEdgeInsets = insets(i) }
@@ -227,8 +229,7 @@ extension BoardCoder {
         if let b = n.bool("adjustsFontForContentSizeCategory") { v.adjustsFontForContentSizeCategory = b }
         if let d = n.kid("dataDetectorTypes") {
             var all: UIDataDetectorTypes = []
-            if d.bool("phoneNumber") == true { all.insert(.phoneNumber) }
-            if d.bool("link") == true { all.insert(.link) }
+            for (k, one) in [("phoneNumber", UIDataDetectorTypes.phoneNumber), ("link", .link), ("address", .address), ("calendarEvent", .calendarEvent), ("shipmentTrackingNumber", .shipmentTrackingNumber), ("flightNumber", .flightNumber), ("lookupSuggestion", .lookupSuggestion)] where d.bool(k) == true { all.insert(one) }
             v.dataDetectorTypes = all
             tell(d)
         }

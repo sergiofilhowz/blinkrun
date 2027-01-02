@@ -52,6 +52,87 @@ private final class Telling: UIViewController {
         window.layoutIfNeeded()
         XCTAssertEqual(said(c.view.safeAreaInsets), "116 34")
     }
+    /// A screen that doesn't want the bar hides it as soon as it is pushed, also where nothing was ever shown.
+    func testTheBarIsHiddenWhileAPushedScreenDoesntWantIt() {
+        func pair() -> (UITabBarController, UINavigationController, UIViewController) {
+            let t = UITabBarController(), n = UINavigationController(rootViewController: UIViewController()), c = UIViewController()
+            t.viewControllers = [n]
+            c.hidesBottomBarWhenPushed = true
+            return (t, n, c)
+        }
+        let (t, n, c) = pair()
+        XCTAssertFalse(t.tabBar.isHidden)
+        n.pushViewController(c, animated: false)
+        XCTAssertTrue(t.tabBar.isHidden)
+        // A window without a scene knows of nothing that is kept clear; its bar is as high as the phone's.
+        let (t2, n2, c2) = pair(), w = UIWindow(frame: UIScreen.main.bounds)
+        w.rootViewController = t2
+        w.isHidden = false
+        defer { w.isHidden = true }
+        w.layoutIfNeeded()
+        XCTAssertEqual(t2.tabBar.frame, CGRect(x: 0, y: 791, width: 402, height: 83))
+        n2.pushViewController(c2, animated: false)
+        XCTAssertTrue(t2.tabBar.isHidden)
+        w.layoutIfNeeded()
+        XCTAssertTrue(t2.tabBar.isHidden)
+        n2.popViewController(animated: false)
+        XCTAssertFalse(t2.tabBar.isHidden)
+    }
+    private final class Page: UIViewController {
+        let n: Int, heard: (String) -> Void
+        init(_ n: Int, _ heard: @escaping (String) -> Void) { (self.n, self.heard) = (n, heard); super.init(nibName: nil, bundle: nil); hidesBottomBarWhenPushed = n > 1 }
+        required init?(coder: NSCoder) { nil }
+        private var hidden: String { tabBarController?.tabBar.isHidden == true ? "without a bar" : "with a bar" }
+        override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); heard("\(n) \(Int(view.safeAreaInsets.bottom))") }
+        override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); heard("\(n) will \(hidden)") }
+        override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); heard("\(n) did \(hidden)") }
+    }
+    /// Measured: a bar that goes or comes without a motion does so before the push returns, with all that the screens hear of it. With a motion the
+    /// screen hears that it comes first, and then there is no bar any more, whose glass is seen for a moment after that.
+    func testWhatScreensHearOfABarThatGoes() async {
+        var all: [String] = []
+        func heard() -> [String] { defer { all = [] }; return all }
+        let t = UITabBarController(), n = UINavigationController(rootViewController: Page(1) { all.append($0) }), two = Page(2) { all.append($0) }, three = Page(3) { all.append($0) }
+        t.viewControllers = [n, UIViewController()]
+        show(t)
+        await until { all.count == 3 }
+        XCTAssertEqual(heard(), ["1 will with a bar", "1 83", "1 did with a bar"])
+        n.pushViewController(two, animated: false)
+        XCTAssertEqual(heard(), ["2 will with a bar", "2 83", "2 34", "2 did with a bar"])
+        XCTAssertTrue(t.tabBar.isHidden)
+        // It stays where it is.
+        XCTAssertEqual(t.tabBar.frame.minY, 791)
+        n.popViewController(animated: false)
+        XCTAssertEqual(heard(), ["1 will without a bar", "1 34", "1 83", "1 did without a bar"])
+        XCTAssertFalse(t.tabBar.isHidden)
+        n.pushViewController(three, animated: true)
+        XCTAssertFalse(t.tabBar.isHidden)
+        await until { all.count > 1 }
+        XCTAssertEqual(all.prefix(2), ["3 will with a bar", "3 34"])
+        XCTAssertTrue(t.tabBar.isHidden)
+        XCTAssertEqual(t.tabBar.alpha, 0)
+        await until { t.tabBar.alpha == 1 && all.count > 2 }
+        XCTAssertEqual(heard().last, "3 did without a bar")
+        // What is said after the push changes nothing, and who is taken away keeps what it had to keep clear.
+        three.hidesBottomBarWhenPushed = false
+        window.layoutIfNeeded()
+        XCTAssertTrue(t.tabBar.isHidden)
+        t.selectedIndex = 1
+        XCTAssertEqual(n.view.safeAreaInsets.bottom, 34)
+    }
+    /// The app's own word makes it see-through as well, and pushes and pops leave it so.
+    func testABarThatTheAppHides() async {
+        let t = tabs(2, wrapped: true), n = t.viewControllers![0] as! UINavigationController
+        t.isTabBarHidden = true
+        XCTAssertEqual([t.tabBar.isHidden ? 1 : 0, t.tabBar.alpha, n.view.safeAreaInsets.bottom], [1, 0, 34])
+        let c = UIViewController()
+        c.hidesBottomBarWhenPushed = true
+        n.pushViewController(c, animated: false)
+        n.popViewController(animated: false)
+        XCTAssertTrue(t.tabBar.isHidden)
+        t.setTabBarHidden(false, animated: true)
+        XCTAssertEqual([t.tabBar.isHidden ? 1 : 0, t.tabBar.alpha, n.view.safeAreaInsets.bottom], [0, 1, 83])
+    }
     func testAScreenIsMadeWhenItsTabIsChosen() async {
         let t = tabs(3), all = t.viewControllers!
         await arrives()

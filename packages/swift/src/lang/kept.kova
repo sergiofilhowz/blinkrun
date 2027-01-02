@@ -86,6 +86,7 @@ fn (w: mut Program)->declare_model(decl: u32) {
             all->push(one)
         }
     }
+    let written: List<u32> = all.clone()
     all->sort_by(fn(a: u32, b: u32) bool {
         return w.name_of(w.decl(a).name) < w.name_of(w.decl(b).name)
     })
@@ -93,11 +94,16 @@ fn (w: mut Program)->declare_model(decl: u32) {
     let below: bool = w.types.kind(above) == Kd.Nominal && w.is_model(w.types.at(above).a)
     var base = ""
     var over = ""
+    var up = ""
     var text = ""
     if below {
-        base = "_$base_${class} + "
+        // What a constant starts with knows no `super`: the class above by its name, which comes
+        // first.
+        let heads: u32 = w.field(w.node(w.decl(decl).node).c, TY_INHERITS)
+        up = w.text_of(w.p.tree.item(heads, 0)).clone()
+        base = "${class}._$base_${class} + "
         over = "override "
-        text->append("static let _$base_${class} = super._$model.count\n")
+        text->append("static let _$base_${class} = ${up}._$model.count\n")
         text->append("required init(_$object o: SwiftData._Object) { super.init(_$object: o) }\n")
     } else {
         text->append("@Transient final var _$object: SwiftData._Object?\n")
@@ -132,14 +138,18 @@ fn (w: mut Program)->declare_model(decl: u32) {
             }
         }
         fields->append(
-            "SwiftData._Field(\"${name}\", \\${class}.`${name}`, ${value}\n, [${said}]), ",
+            "SwiftData._Field(\"${name}\", ${written.index_of(one) ?? 0}, \\${class}.`${name}`, ${value}\n, [${said}]), ",
         )
         var does = "get { SwiftData._read(_$o, ${base}${i}) }"
         does->append(" set { SwiftData._write(_$o, ${base}${i}, newValue) }")
-        if (d.flags & D_OBSERVED) != 0 {
-            w->declare_unwatched(decl, one, does)
-        } else {
-            w->give_accessors(d.node, does)
+        // Its `willSet` and `didSet` stand beside these, and nobody calls them.
+        var had: List<u32> = w.p.tree.items(w.node(d.node).c).clone()
+        w->give_accessors(d.node, does)
+        if had.len() > 0 {
+            for x in w.p.tree.items(w.node(d.node).c) {
+                had->push(x)
+            }
+            w.p.tree->set_c(d.node, w.p.tree->list(had))
         }
     }
     text->append("${over}class func _$start(_ o: SwiftData._Object) {\n")
@@ -151,10 +161,11 @@ fn (w: mut Program)->declare_model(decl: u32) {
         "private static let _$model_${class} = SwiftData._Model(${class}.self, \"${class}\", ",
     )
     if below {
-        text->append("above: super._$model, ")
+        text->append("above: ${up}._$model, ")
     }
     text->append("[${fields}]")
-    for x in w.p.tree.items(w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)) {
+    let members: u32 = w->members_in(w.decl(decl).node)
+    for x in w.p.tree.items(members) {
         let n: Node = w.node(x)
         if n.kind != Nk.MacroUse || (n.a != W_BIG_UNIQUE && n.a != W_BIG_INDEX) {
             continue
@@ -172,38 +183,6 @@ fn (w: mut Program)->declare_model(decl: u32) {
     text->append(")\n")
     text->append("${over}class var _$model: SwiftData._Model { _$model_${class} }\n")
     w->add_text(decl, decl, text)
-}
-
-// A variable with `willSet` or `didSet`: these run around the writing of another one that is the
-// same without them. An `init` and the two themselves go by that one.
-fn (w: mut Program)->declare_unwatched(holder: u32, decl: u32, does: String) {
-    let d: Decl = w.decl(decl)
-    let bind: Node = w.node(d.node)
-    let name = "_$plain_${w.name_of(d.name)}"
-    var text = "@Transient final var ${name}"
-    if w.node(bind.a).kind == Nk.PatternTyped {
-        text->append(": ${w.text_of(w.node(bind.a).b)}")
-    }
-    if bind.b != 0 {
-        text->append(" = ${w.text_of(bind.b)}")
-    }
-    let made: u32 = u32(w.decls.len())
-    w->add_text(holder, holder, text)
-    if made == u32(w.decls.len()) {
-        return
-    }
-    // It was read as one that is kept in the object, which it isn't either.
-    w.decls[usize(made)].flags |= D_COMPUTED | D_SETTABLE
-    let info: usize = usize(w.decl(holder).info)
-    w.nominals[info].fields->remove_at(w.nominals[info].fields.len() - 1)
-    w->give_accessors(w.decl(made).node, does)
-    w.unwatched->put(decl, made)
-    var all: List<u32> = w.p.tree.items(bind.c).clone()
-    w->give_accessors(d.node, "get { ${name} } set { ${name} = newValue }")
-    for one in w.p.tree.items(w.node(d.node).c) {
-        all->push(one)
-    }
-    w.p.tree->set_c(d.node, w.p.tree->list(all))
 }
 
 // What `@ModelActor` writes into an actor: a context of its own.

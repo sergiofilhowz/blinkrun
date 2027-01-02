@@ -27,8 +27,11 @@ extension ScreenBox {
     func shelled(_ p: Piece, low: Bool, _ cells: [(Box, CGRect, [NSObject])]) -> [NSObject] {
         guard Asked.isDeep else { return cells.flatMap(\.2) }
         let all: [NSObject] = cells.flatMap { c, r, all -> [NSObject] in
-            guard !all.isEmpty else { return all }
+            // What a test can't ask anything of is there all the same.
+            guard !all.isEmpty else { let at = seen(r.isNull ? c.frame : CGRect(x: r.minX, y: c.frame.minY, width: r.width, height: c.frame.height)); return low ? [] : [shells(2, at, [])] }
             let button = all.count == 1 ? (all[0] as? Voiced)?.more.flatMap { $0.kind == .button ? $0.frame : nil } : nil
+            // The button for what had no room is as large as others that stand together, also alone on its glass.
+            if c === more_, button != nil, !r.isNull { (all[0] as? Voiced)?.more?.frame = seen(CGRect(x: c.frame.midX - 19, y: c.frame.midY - 18, width: 38, height: 36)); return all }
             guard low else {
                 if p.isField || isEnd(p, c) || button != nil && !Self.says(c) && !Self.isPicture(c) { return all }
                 // Something else on the glass is as wide as the glass is there.
@@ -39,11 +42,12 @@ extension ScreenBox {
                 inner.more?.isCovered = button != nil
                 return [shell(r, [inner])]
             }
-            let room = r.isNull ? p.frame : r, isField = (all.first as? Voiced)?.more?.kind == .searchField, isLabel = button != nil && (isEnd(p, c) || !Self.says(c) && !Self.isPicture(c)), side: CGFloat = isField ? 0 : p.frame.height == 48 ? 5 : 4
+            let room = r.isNull ? p.frame : r, isField = (all.first as? Voiced)?.more?.kind == .searchField, isLabel = button != nil && (isEnd(p, c) || !Self.says(c) && !Self.isPicture(c)), side: CGFloat = isField || p.isFlush ? 0 : p.frame.height == 48 ? 5 : 4
             let high = isField ? 28 : button == nil ? c.whole(c.frame).height : isLabel ? room.height - 2 * side : 36
             return [shell(seen(r.isNull ? room : r.insetBy(dx: -side, dy: 0)), [shells(isField ? 1 : isLabel ? 2 : 4, seen((r.isNull ? room.insetBy(dx: side, dy: 0) : r).insetBy(dx: 0, dy: (room.height - high) / 2)), all)])]
         }
-        return low && !all.isEmpty ? [shell(seen(p.frame), all)] : all
+        // The button that a field is as long as nobody searches has something empty on its glass too.
+        return low && !all.isEmpty ? [shell(seen(p.frame), (p === tiny ? [shell(seen(p.frame))] : []) + all)] : all
     }
     /// What is between the bar at the bottom, which is as large as the screen, and what lies on it
     func shelled(low: [NSObject], _ whole: CGRect) -> Voiced {
@@ -70,11 +74,13 @@ extension ListNode {
             let from = n == 0 ? -2 * high : r.minY + all.free.top, to = n == sections.count - 1 ? s.contentSize.height + 2 * high : r.maxY - all.free.bottom
             return CGRect(x: -side.leading, y: from, width: width + side.leading + side.trailing, height: to - from)
         }
+        // A test is told whole px of what is there only for the looks: of where it is and of how large it is.
+        func px(_ r: CGRect) -> CGRect { let k = max(1, env.displayScale); func to(_ v: CGFloat) -> CGFloat { (v * k + 0.01).rounded() / k }; return CGRect(x: to(r.minX), y: to(r.minY), width: to(r.width), height: to(r.height)) }
         var out: [NSObject] = [], lines: [NSObject] = [], now = -1
         func add(_ o: NSObject) { out.append(o); out += lines; lines = [] }
         func begin(_ n: Int) {
             now = n
-            add(top.shell(top.seen(grounds[n])))
+            add(top.shell(px(top.seen(grounds[n]))))
         }
         for one in cells {
             guard let v = one as? Voiced, let box = v.box, box is RowBox || box is HeadBox, var more = v.more, more.kind == .cell, let r = more.frame else { add(one); continue }
@@ -90,13 +96,15 @@ extension ListNode {
                 room = CGRect(x: r.minX + (turned ? after : before), y: r.minY, width: r.width - before - after, height: r.height)
             }
             let moved = row?.side.map { $0.aside.to > 0 } == true ? [box.shell(r)] : []
-            more.inside = moved + [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)] + marks
+            let words = box.canvas?.chosen?.told(by: box)
+            let own = words.map { box.shells(2, room, [$0, box.shell(room, inside, byPlace: true)]) } ?? box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)
+            more.inside = moved + [box.shell(r, row.map { $0.kind == .table && !$0.isChosen ? [] : [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), own] + marks
             more.byPlace = false
             v.more = more
             add(v)
             // A line under it comes after what is next, and the one over a plain list after the first row.
             if let row = box as? RowBox {
-                func made(_ l: CGRect) -> NSObject { onGlass ? row.shells(2, row.seen(l), []) : row.shell(row.seen(l)) }
+                func made(_ l: CGRect) -> NSObject { onGlass ? row.shells(2, px(row.seen(l)), []) : row.shell(px(row.seen(l))) }
                 let all = row.lines(row.frame, first: row.first, last: row.last, told: true).filter { $0.intersects(seen) }, over = all.filter { row.kind == .plain && $0.minY == row.frame.minY }
                 out += over.map(made)
                 lines += all.filter { !over.contains($0) }.map(made)
@@ -127,7 +135,7 @@ extension TabsBox {
             // The tab to search in has a piece of glass of its own, and none of its row is under it while somebody searches.
             let n = isSeeking ? tabs.count : tabs.count - 1
             inBar = Shells.tabs(Array(tabs.prefix(n)), Array(places.prefix(n)), on: on.flatMap { $0 < n ? $0 : nil }, box)
-            let place = isSeeking ? CGRect(x: r.maxX - 83, y: r.minY, width: 62, height: 62) : places[n]
+            let place = isSeeking ? lies ? CGRect(x: r.maxX - 82, y: r.minY, width: 44, height: 44) : CGRect(x: r.maxX - 83, y: r.minY, width: 62, height: 62) : places[n]
             inBar.append(shell(place, isSeeking ? [] : Shells.tabs([tabs[n]], [place], on: nil, box)))
         } else {
             inBar = Shells.tabs(tabs, places, on: on, box)
@@ -137,8 +145,8 @@ extension TabsBox {
         var bar: [NSObject] = [piece(.tabBar, String(system: "Tab Bar"), at: r, in: inBar)]
         var screen = own
         while isSeeking, !(screen is ScreenBox), screen.inside.count == 1 { screen = screen.inside[0] }
-        if let b = (screen as? ScreenBox)?.beside { bar = b.all + bar; from = CGRect(x: r.minX, y: b.frame.minY, width: r.width, height: r.maxY - b.frame.minY) }
+        if let b = (screen as? ScreenBox)?.beside { bar = b.frame.minY < r.minY ? b.all + bar : bar + b.all; from = CGRect(x: r.minX, y: b.frame.minY, width: r.width, height: r.maxY - b.frame.minY) }
         let over = accessory.map { [shells(3, seen($0.frame), $0.spoken())] } ?? []
-        return shell(whole, [page, Shells.row(isSmall ? bar + over : over + bar, from, whole, over: accessory != nil, isSmall: isSmall && !isSeeking, high: isSeeking ? r.height : nil, box)])
+        return shell(whole, [page, Shells.row(isSmall && !isSeeking ? bar + over : over + bar, from, whole, over: accessory != nil, isSmall: isSmall && !isSeeking && !(lies && isApart), high: isSeeking ? r.height : nil, box)])
     }
 }

@@ -57,7 +57,7 @@ final class Aside: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         side.paint(bounds, ground: cell.swipeGround, into: list, scale: scale, traitCollection) { cell.layer.layoutIfNeeded(); cell.layer.writeOwn(into: list, scale: scale) }
         // Its line goes with it, and isn't round at the end.
-        if let l = cell.rowLine { l.layer.away = true; list.fill(.rect(CGRect(x: l.frame.minX + (side.right ? -1 : 1) * side.aside.at, y: bounds.maxY - 1 / max(1, scale), width: l.frame.width, height: 1 / max(1, scale))), .color(Looks.ink(.separator, traitCollection))) }
+        if let l = cell.rowLine { l.layer.away = true; (l as? Hairline)?.write(into: list, CGRect(x: l.frame.minX + (side.right ? -1 : 1) * side.aside.at, y: bounds.maxY - 1 / max(1, scale), width: l.frame.width, height: 1 / max(1, scale))) }
         if !side.held, side.aside.to == 0, side.aside.rests { DispatchQueue.main.async { MainActor.assumeIsolated { self.all?.settle() } } }
     }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { on = t.first.flatMap { side.button(at: $0.location(in: self), bounds) } }
@@ -115,7 +115,7 @@ final class RowPan: UIPanGestureRecognizer {
         let one = Aside(side, cell, i)
         one.all = self
         mine = one
-        table.insertSubview(one, aboveSubview: cell)
+        (cell.superview ?? table).insertSubview(one, aboveSubview: cell)
         cell.isSwiped = true
         cell.layer.away = true
         all.append(one)
@@ -218,7 +218,7 @@ final class RowGrip: UILongPressGestureRecognizer {
     }
     private func take(_ i: IndexPath, _ c: any Face, at y: CGFloat) {
         (from, to, cell, hold) = (i, i, c, y - c.frame.minY)
-        table.bringSubviewToFront(c)
+        c.superview?.bringSubviewToFront(c)
         c.isCarried = true
         (c.layer.shadowOffset, c.layer.shadowRadius, c.layer.shadowColor) = (CGSize(width: 0, height: 2), 10, CGColor(gray: 0, alpha: 1))
         UIView.animate(withDuration: 0.2) { c.layer.shadowOpacity = 0.15 }

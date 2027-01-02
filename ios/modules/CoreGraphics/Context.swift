@@ -6,11 +6,15 @@ public struct Pen: @unchecked Sendable {
     public var lineWidth: CGFloat = 1, cap = CGLineCap.butt, join = CGLineJoin.miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0
     public var shadow: (offset: CGSize, blur: CGFloat, color: CGColor?)?
     /// In the space of the device.
-    public var clips: [(path: CGPath, rule: CGPathFillRule)] = [], masks: [Veil] = [], interpolation = CGInterpolationQuality.default, antialias = true, textMatrix = CGAffineTransform.identity
+    public var clips: [(path: CGPath, rule: CGPathFillRule)] = [], masks: [Veil] = [], interpolation = CGInterpolationQuality.default, asksForEdges = true, allowsEdges = true, textMatrix = CGAffineTransform.identity
+    var antialias: Bool { asksForEdges && allowsEdges }
     /// How many of them a layer that this is in has done already.
     var done = (clips: 0, masks: 0)
     /// Where patterns start, and what numbers alone are colours of.
     var phase = CGSize.zero, fillSpace = CGColorSpace.gray, strokeSpace = CGColorSpace.gray
+    /// Whether letters may stand between px, whether somebody wants them to, and the same of their going to the nearest place for them: where they don't, they are where their pens are.
+    var between = (may: true, should: true), near = (may: true, should: true)
+    var stand: DisplayList.Stand { !(between.may && between.should) ? .whole : near.may && near.should ? .near : .exact }
     var letters = CGTextDrawingMode.fill, spacing: CGFloat = 0, font: AnyObject?, fontSize: CGFloat = 0
 }
 /// What lets a part through of what is drawn: a picture, or a drawing in the space of the device by its opacity or by how light it is.
@@ -127,7 +131,7 @@ public final class CGContext: @unchecked Sendable {
         write(into: list)
         let now = list.image(width: width, height: height, scale: 1, opaque: isOpaque)
         let k = wide == nil && marks.contains(where: { $0.mark.isWide || [$0.pen.fill, $0.pen.stroke].contains { $0.isBeyond } }) ? .drawn(opaque: isOpaque, wide: true) : kind
-        now.lies(k, row: k.row(width))
+        now.lies(k, row: k.each == kind.each && bytesPerRow > 0 ? bytesPerRow : k.row(width))
         (painted, marks) = (now, [])
         return now
     }
@@ -179,6 +183,8 @@ public final class CGContext: @unchecked Sendable {
     public func setFlatness(_ f: CGFloat) {}
     public func setAlpha(_ a: CGFloat) { pen.alpha = a }
     public func setBlendMode(_ m: CGBlendMode) { pen.blend = m }
+    /// The state before, but for what letters cut out since then: that stays, as they are cut out of what comes after the line.
+    @_spi(Modules) public func restoreButClips() { let now = pen.clips; restoreGState(); if now.count > pen.clips.count { pen.clips = now } }
     public func setTextDrawingMode(_ m: CGTextDrawingMode) { pen.letters = m }
     public func setCharacterSpacing(_ s: CGFloat) { pen.spacing = s }
     public func setFontSize(_ s: CGFloat) { pen.fontSize = s }
@@ -198,14 +204,15 @@ public final class CGContext: @unchecked Sendable {
         guard let s = colorSpace, s.isHDR || s.isExtended else { return false }
         unready("a picture that is brighter than white")
     }
-    public func setShouldAntialias(_ on: Bool) { pen.antialias = on }
-    public func setAllowsAntialiasing(_ on: Bool) {}
+    public func setShouldAntialias(_ on: Bool) { pen.asksForEdges = on }
+    /// Both have to be wanted for edges that are smooth.
+    public func setAllowsAntialiasing(_ on: Bool) { pen.allowsEdges = on }
     public func setShouldSmoothFonts(_ on: Bool) {}
     public func setAllowsFontSmoothing(_ on: Bool) {}
-    public func setAllowsFontSubpixelPositioning(_ on: Bool) {}
-    public func setShouldSubpixelPositionFonts(_ on: Bool) {}
-    public func setAllowsFontSubpixelQuantization(_ on: Bool) {}
-    public func setShouldSubpixelQuantizeFonts(_ on: Bool) {}
+    public func setAllowsFontSubpixelPositioning(_ on: Bool) { pen.between.may = on }
+    public func setShouldSubpixelPositionFonts(_ on: Bool) { pen.between.should = on }
+    public func setAllowsFontSubpixelQuantization(_ on: Bool) { pen.near.may = on }
+    public func setShouldSubpixelQuantizeFonts(_ on: Bool) { pen.near.should = on }
     public var textMatrix: CGAffineTransform { get { pen.textMatrix } set { pen.textMatrix = newValue } }
     public var textPosition: CGPoint { get { CGPoint(x: pen.textMatrix.tx, y: pen.textMatrix.ty) } set { (pen.textMatrix.tx, pen.textMatrix.ty) = (newValue.x, newValue.y) } }
 
@@ -436,6 +443,7 @@ extension CGContext {
         case .radial(let g, let a, let r, let b, let s, let o): list.fill(all(pen.transform), .radial(g.stops, a, r, b, s, before: o.contains(.drawsBeforeStartLocation), after: o.contains(.drawsAfterEndLocation)), blend: blend, opacity: alpha)
         case .glyphs(let all, let at, let font):
             guard let font = font as? any ListFont, let size = (font as? any SizedFont)?.listSize else { unready("glyphs of \(type(of: font))") }
+            if pen.stand != .near { list.stand(pen.stand) }
             // Glyphs stand up where y goes up.
             let text = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0).concatenating(pen.textMatrix)
             list.transform(text)
@@ -445,14 +453,15 @@ extension CGContext {
                 for (p, at) in zip(DisplayList.outlines(font, size: size, all, wide: font.listKind == 0 ? nil : all.map { (font as! any SizedFont).listAdvance($0) }), down) { whole.addPath(p, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: at.x, ty: at.y)) }
                 return cover(dye!, list, alpha, blend) { list.clip(Self.outline(whole)) }
             }
-            if font.listKind == 0 { list.glyphs(font, size: size, Array(zip(all, down)), ink, blend: blend, opacity: alpha) }
+            if font.listKind == 0 { list.glyphs(font, size: size, Array(zip(all, down)), ink, blend: blend, opacity: alpha, smooth: pen.antialias) }
             // The system's font isn't here: its glyphs have the numbers of their letters.
-            else { list.letters(font, size: size, zip(all, down).map { ListLetter(Clusters.text($0) ?? String(decoding: [$0], as: UTF16.self), x: $1.x, y: $1.y, advance: (font as! any SizedFont).listAdvance($0)) }, ink, blend: blend, opacity: alpha) }
+            else { list.letters(font, size: size, zip(all, down).map { ListLetter(Clusters.text($0) ?? String(decoding: [$0], as: UTF16.self), x: $1.x, y: $1.y, advance: (font as! any SizedFont).listAdvance($0)) }, ink, blend: blend, opacity: alpha, smooth: pen.antialias) }
         case .letters(let font, let size, let all, let line, let up):
             let over = up ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0) : .identity, color = line == nil ? pen.fill : pen.stroke
+            if pen.stand != .near { list.stand(pen.stand) }
             list.transform(over)
-            guard let dye = Dye(color, pen, base, over.concatenating(way), flipped ? CGFloat(height) : nil, detail) else { return list.letters(font, size: size, all, .color(color), line: line, blend: blend, opacity: alpha) }
-            if let ink = dye.ink { return list.letters(font, size: size, all, ink, line: line, blend: blend, opacity: alpha) }
+            guard let dye = Dye(color, pen, base, over.concatenating(way), flipped ? CGFloat(height) : nil, detail) else { return list.letters(font, size: size, all, .color(color), line: line, blend: blend, opacity: alpha, smooth: pen.antialias) }
+            if let ink = dye.ink { return list.letters(font, size: size, all, ink, line: line, blend: blend, opacity: alpha, smooth: pen.antialias) }
             // The letters are cut out of what covers everything.
             list.layer(opacity: alpha, blend: blend)
             dye.cover(list, room, detail)

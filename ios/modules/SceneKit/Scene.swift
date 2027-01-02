@@ -3,7 +3,7 @@ import UIKit
 // The tree that is shown, and what belongs to the whole room: what lies behind all, fog, the light from everywhere, and how things fall.
 
 open class SCNScene: NSObject, NSSecureCoding {
-    @_foreign public struct Attribute: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct Attribute: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let startTime = Self(rawValue: "kSceneStartTimeAttributeKey"), endTime = Self(rawValue: "kSceneEndTimeAttributeKey"), frameRate = Self(rawValue: "kSceneFrameRateAttributeKey"), upAxis = Self(rawValue: "kSceneUpAxisAttributeKey")
@@ -45,8 +45,14 @@ open class SCNScene: NSObject, NSSecureCoding {
     open func attribute(forKey k: String) -> Any? { says[k] }
     open func setAttribute(_ v: Any?, forKey k: String) { says[k] = v }
     open func write(to url: URL, options: [String: Any]? = nil, delegate: (any SCNSceneExportDelegate)? = nil, progressHandler: SCNSceneExportProgressHandler? = nil) -> Bool {
-        // A small one is as good without being made smaller.
-        guard ["scn", "scnz"].contains(url.pathExtension) else { unready("a scene written to a file .\(url.pathExtension) (only .scn is)") }
+        switch url.pathExtension.lowercased() {
+        // A small one is as good without being made smaller. A phone writes the same where a Mac writes Collada.
+        case "scn", "scnz", "dae": break
+        case let e:
+            guard ["obj", "stl", "ply"].contains(e) else { unready("a scene written to a file .\(e)") }
+            guard let p = Self.porter else { unready("a scene written to a file .\(e) by an app that doesn't import ModelIO") }
+            return (try? p.write(self, url)) ?? false
+        }
         let a = NSKeyedArchiver(requiringSecureCoding: false)
         a.encode(self, forKey: "root")
         return (try? a.encodedData.write(to: url)) != nil
@@ -56,7 +62,7 @@ open class SCNScene: NSObject, NSSecureCoding {
     open func removeParticleSystem(_ p: SCNParticleSystem) { rootNode.enumerateHierarchy { n, _ in n.removeParticleSystem(p) } }
     open var particleSystems: [SCNParticleSystem]? { var out: [SCNParticleSystem] = []; rootNode.enumerateHierarchy { n, _ in out += n.particleSystems ?? [] }; return out.isEmpty ? nil : out }
 }
-@_foreign public struct SCNParticleProperty: RawRepresentable, Hashable, Sendable {
+@_foreign public struct SCNParticleProperty: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let position = Self(rawValue: "position"), angle = Self(rawValue: "angle"), rotationAxis = Self(rawValue: "rotationAxis"), velocity = Self(rawValue: "velocity"), angularVelocity = Self(rawValue: "angularVelocity"), life = Self(rawValue: "life"), color = Self(rawValue: "color"), opacity = Self(rawValue: "opacity")
@@ -165,12 +171,12 @@ open class SCNPhysicsWorld: NSObject {
     open func convexSweepTest(with shape: SCNPhysicsShape, from: SCNMatrix4, to: SCNMatrix4, options: [SCNPhysicsTestOption: Any]? = nil) -> [SCNPhysicsContact] { unready("where two bodies of a scene touch") }
     open func updateCollisionPairs() {}
 }
-@_foreign public struct SCNPhysicsTestOption: RawRepresentable, Hashable, Sendable {
+@_foreign public struct SCNPhysicsTestOption: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let collisionBitMask = Self(rawValue: "collisionBitMask"), searchMode = Self(rawValue: "searchMode"), backfaceCulling = Self(rawValue: "backfaceCulling")
 }
-@_foreign public struct SCNPhysicsTestSearchMode: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let any = Self(rawValue: "any"), closest = Self(rawValue: "closest"), all = Self(rawValue: "all") }
+@_foreign public struct SCNPhysicsTestSearchMode: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let any = Self(rawValue: "any"), closest = Self(rawValue: "closest"), all = Self(rawValue: "all") }
 open class SCNPhysicsContact: NSObject {
     open var nodeA: SCNNode { unready("where two bodies of a scene touch") }
     open var nodeB: SCNNode { nodeA }
@@ -204,8 +210,8 @@ open class SCNPhysicsField: NSObject {
     open class func turbulenceField(smoothness: CGFloat, animationSpeed: CGFloat) -> SCNPhysicsField { SCNPhysicsField() }
 }
 open class SCNPhysicsShape: NSObject, NSCopying {
-    @_foreign public struct Option: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let type = Self(rawValue: "type"), keepAsCompound = Self(rawValue: "keepAsCompound"), scale = Self(rawValue: "scale"), collisionMargin = Self(rawValue: "collisionMargin") }
-    @_foreign public struct ShapeType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let boundingBox = Self(rawValue: "boundingBox"), convexHull = Self(rawValue: "convexHull"), concavePolyhedron = Self(rawValue: "concavePolyhedron") }
+    @_foreign public struct Option: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let type = Self(rawValue: "type"), keepAsCompound = Self(rawValue: "keepAsCompound"), scale = Self(rawValue: "scale"), collisionMargin = Self(rawValue: "collisionMargin") }
+    @_foreign public struct ShapeType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let boundingBox = Self(rawValue: "boundingBox"), convexHull = Self(rawValue: "convexHull"), concavePolyhedron = Self(rawValue: "concavePolyhedron") }
     public let options: [Option: Any]?, sourceObject: Any, transforms: [NSValue]?
     private init(_ o: Any, _ options: [Option: Any]?, _ t: [NSValue]?) { (sourceObject, self.options, transforms) = (o, options, t) }
     public convenience init(geometry: SCNGeometry, options: [Option: Any]? = nil) { self.init(geometry as Any, options, nil) }

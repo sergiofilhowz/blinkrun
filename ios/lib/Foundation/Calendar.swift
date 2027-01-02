@@ -9,10 +9,11 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     }
     public enum Identifier: String, Hashable, Codable, Sendable, CustomDebugStringConvertible {
         case gregorian, buddhist, chinese, coptic, ethiopicAmeteMihret, ethiopicAmeteAlem, hebrew, iso8601, indian, islamic, islamicCivil, japanese, persian, republicOfChina, islamicTabular, islamicUmmAlQura
-        public var debugDescription: String { cldr }
+        @available(iOS 26, *) case bangla, dangi, gujarati, kannada, malayalam, marathi, odia, tamil, telugu, vietnamese, vikram
+        public var debugDescription: String { self == .ethiopicAmeteAlem ? "ethioaa" : cldr }
         var cldr: String { self == .gregorian ? "gregorian" : self == .republicOfChina ? "roc" : self == .islamicCivil ? "islamic-civil" : self == .islamicTabular ? "islamic-tbla" : self == .islamicUmmAlQura ? "islamic-umalqura" : self == .ethiopicAmeteMihret ? "ethiopic" : self == .ethiopicAmeteAlem ? "ethiopic-amete-alem" : rawValue }
         init?(cldr s: String) {
-            let all: [Identifier] = [.gregorian, .buddhist, .chinese, .coptic, .ethiopicAmeteMihret, .ethiopicAmeteAlem, .hebrew, .iso8601, .indian, .islamic, .islamicCivil, .japanese, .persian, .republicOfChina, .islamicTabular, .islamicUmmAlQura]
+            let all: [Identifier] = [.gregorian, .buddhist, .chinese, .coptic, .ethiopicAmeteMihret, .ethiopicAmeteAlem, .hebrew, .iso8601, .indian, .islamic, .islamicCivil, .japanese, .persian, .republicOfChina, .islamicTabular, .islamicUmmAlQura, .bangla, .dangi, .gujarati, .kannada, .malayalam, .marathi, .odia, .tamil, .telugu, .vietnamese, .vikram]
             self = s == "ethioaa" ? .ethiopicAmeteAlem : s == "islamicc" ? .islamicCivil : all.first { $0.cldr == s } ?? .gregorian
         }
     }
@@ -26,7 +27,9 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     private var first: Int?, days: Int?
     private var auto = false
     /// What is before 15 October 1582 is of the Julian calendar, and so has Apple's ISO 8601.
-    var julian: Bool { true }
+    var julian: Bool { turn == nil }
+    /// The year in which a DateFormatter was told that the Gregorian calendar began. Whatever it is, an iPhone counts the days of all times by it; only which years have a 29 February goes by the other before.
+    var turn: Int?
 
     public init(identifier: Identifier) {
         self.identifier = identifier
@@ -153,13 +156,55 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         return isLeap || leap > 0 && number >= leap ? number + 1 : number
     }
 
+    /// Ours and ISO's, which an iPhone reckons by rules of its own; the others it leaves to ICU.
+    var ours: Bool { identifier == .gregorian || identifier == .iso8601 }
+    /// Those with our months and days, whose years begin elsewhere.
+    private var alike: Bool { ours || almanac == nil }
+    /// The months that a year has: in most Hebrew ones there is no Adar I.
+    private func real(_ y: Int) -> Int { identifier == .hebrew && length(y, 6) == 0 ? 12 : months(y) }
+    /// Which quarter of the year it is, and its first and last month. The Hebrew ones are counted from Nisan, and the month of a few days is of the last.
+    private func quarter(_ p: Parts) -> (number: Int, from: Int, to: Int) {
+        let n = month(p).number, i = identifier == .hebrew ? n < 4 ? 0 : n < 8 ? 1 : n < 11 ? 2 : 3 : min((n - 1) / 3, 3), from = i * 3 + 1
+        switch identifier {
+        case .hebrew: return ((i + 2) % 4 + 1, i < 2 ? from : from + 1, i == 1 && length(p.year, 6) > 0 ? 6 : from + (i == 0 ? 2 : 3))
+        case .chinese: let m = place(p.year, from, false); return (i + 1, m, m + 2)
+        default: return (i + 1, from, i == 3 ? months(p.year) : from + 2)
+        }
+    }
+    /// Where an iPhone knows of no year of weeks.
+    private func weekless(_ p: Parts) -> Bool { identifier == .chinese || identifier == .republicOfChina && p.year < 1912 }
+    /// An era from its start to the next one's.
+    private func era(_ p: Parts, _ day: Int) -> DateInterval? {
+        let long = 4_398_046_511_104.0
+        func at(_ day: Int) -> Date { Date(timeIntervalSinceReferenceDate: Double(start(ofDay: day))) }
+        switch identifier {
+        case .gregorian, .iso8601: return p.year > 0 ? DateInterval(start: Date(timeIntervalSinceReferenceDate: -63_113_904_000), duration: long) : nil
+        case .japanese:
+            let all = Calendar.eras, i = all.lastIndex { $0.start <= day } ?? 0
+            guard i + 1 < all.count else { return DateInterval(start: at(all[i].start), duration: long) }
+            // It ends with the day that it began with, in its last year.
+            let one = parts(all[i].start)
+            return DateInterval(start: at(all[i].start), end: at(first(all[i + 1].year, one.month) + one.day - 1))
+        case .chinese: let one = p.year - said(p.year, day).year + 1; return DateInterval(start: at(first(one)), end: at(first(one + 60)))
+        case .republicOfChina, .coptic, .ethiopicAmeteMihret:
+            let one = at(first(year(1, 1)))
+            return DateInterval(start: said(p.year, day).era == 0 ? one - long : one, duration: long)
+        case .islamic, .islamicUmmAlQura: return DateInterval(start: at(-503_472), duration: long)
+        default: return DateInterval(start: at(first(year(0, 1)) + (identifier == .persian ? 1 : 0)), duration: long)
+        }
+    }
+
+    /// The year that a week belongs to, as it is said: that of ours in calendars that count theirs otherwise.
+    func ofWeeks(_ year: Int) -> Int { identifier == .chinese ? year - 2637 : identifier == .ethiopicAmeteAlem ? year + 5500 : year }
+    private func ofWeeks(said year: Int) -> Int { identifier == .chinese ? year + 2637 : identifier == .ethiopicAmeteAlem ? year - 5500 : year }
     /// The year of ours in which one begins, by and large.
     func related(_ year: Int) -> Int {
         switch identifier {
         case .chinese: return year - 2637
         case .hebrew: return year - 3760
         case .coptic: return year + 284
-        case .ethiopicAmeteMihret, .ethiopicAmeteAlem: return year + 8
+        case .ethiopicAmeteMihret: return year + 8
+        case .ethiopicAmeteAlem: return year + 5508
         case .indian: return year + 79
         case .persian: return year + 622
         case .islamic, .islamicCivil, .islamicTabular, .islamicUmmAlQura:
@@ -170,8 +215,6 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         default: return year
         }
     }
-    /// Which of the five names that a language has for Japan's eras is meant.
-    func modern(_ era: Int) -> Int { if era < 232 { unready("the eras of Japan before Meiji by their names") }; return era - 232 }
 
     public func component(_ c: Component, from d: Date) -> Int {
         let w = wall(d)
@@ -198,10 +241,11 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
             case .second: out.second = w.second % 60
             case .weekday: out.weekday = p.weekday
             case .weekdayOrdinal: out.weekdayOrdinal = (p.day - 1) / 7 + 1
-            case .quarter: out.quarter = (p.month - 1) / 3 + 1
+            // Of the others an iPhone says none.
+            case .quarter: out.quarter = ours ? (p.month - 1) / 3 + 1 : 0
             case .weekOfMonth: out.weekOfMonth = week(p.day, p.weekday)
             case .weekOfYear: out.weekOfYear = weekOfYear(p).week
-            case .yearForWeekOfYear: out.yearForWeekOfYear = identifier == .buddhist ? weekOfYear(p).year + 543 : weekOfYear(p).year
+            case .yearForWeekOfYear: out.yearForWeekOfYear = ofWeeks(weekOfYear(p).year)
             case .nanosecond: out.nanosecond = Calendar.part(d)
             case .calendar: out.calendar = self
             case .timeZone: out.timeZone = timeZone
@@ -225,10 +269,10 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     }
     private func made(_ c: DateComponents) -> Date? {
         // What says the most about the day wins, as in ICU.
-        var y = year(c.era, c.year ?? (c.yearForWeekOfYear ?? (identifier == .buddhist ? 544 : 1))), m = c.month ?? 1
+        var y = c.year == nil ? c.yearForWeekOfYear.map { ofWeeks(said: $0) } ?? year(c.era, 1) : year(c.era, c.year!), m = c.month ?? 1
         if almanac != nil { m = place(y, m, c.isLeapMonth == true) }
-        while m < 1 { y -= 1; m += months(y) }
-        while m > months(y) { m -= months(y); y += 1 }
+        while m < 1 { y -= 1; m += real(y) }
+        while m > months(y) { m -= real(y); y += 1 }
         if length(y, m) == 0 { m += 1 }
         let one = self.first(y, m)
         func first(_ weekday: Int, from day: Int) -> Int { day + (weekday - Civil.weekday(day) + 7) % 7 }
@@ -236,7 +280,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         func inWeek(_ start: Int, _ weekday: Int?) -> Int { start + ((weekday ?? firstWeekday) - firstWeekday + 7) % 7 }
         let day: Int
         if let d = c.day { day = almanac == nil && d >= 1 && d <= 31 ? Civil.day(y, m, min(d, length(y, m)), julian: julian) + max(0, d - length(y, m)) : one + d - 1 }
-        else if let w = c.weekOfYear, c.weekday != nil || c.yearForWeekOfYear != nil || c.year == nil && c.month == nil { day = inWeek(start(ofWeek: w, c.yearForWeekOfYear.map { year(nil, $0) } ?? y), c.weekday) }
+        else if let w = c.weekOfYear, c.weekday != nil || c.yearForWeekOfYear != nil || c.year == nil && c.month == nil { day = inWeek(start(ofWeek: w, c.yearForWeekOfYear.map { ofWeeks(said: $0) } ?? y), c.weekday) }
         else if let w = c.weekOfMonth, c.weekday != nil {
             let into = (Civil.weekday(one) - firstWeekday + 7) % 7
             day = inWeek(one - into + (7 - into >= minimumDaysInFirstWeek ? 0 : 7) + (w - 1) * 7, c.weekday)
@@ -244,7 +288,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         else if let n = c.weekdayOrdinal {
             let weekday = c.weekday ?? firstWeekday
             if n >= 0 { day = first(weekday, from: one) + (n - 1) * 7 } else { let last = one + length(y, m) - 1; day = last - (Civil.weekday(last) - weekday + 7) % 7 + (n + 1) * 7 }
-        } else if c.yearForWeekOfYear != nil, c.year == nil { day = inWeek(start(ofWeek: 1, year(nil, c.yearForWeekOfYear!)), c.weekday) }
+        } else if c.yearForWeekOfYear != nil, c.year == nil { day = inWeek(start(ofWeek: 1, ofWeeks(said: c.yearForWeekOfYear!)), c.weekday) }
         else if let weekday = c.weekday, c.month != nil || c.year != nil { day = inWeek(one - (Civil.weekday(one) - firstWeekday + 7) % 7, weekday) + (inWeek(one - (Civil.weekday(one) - firstWeekday + 7) % 7, weekday) < one ? 7 : 0) }
         else if let weekday = c.weekday { day = first(weekday, from: one) } else { day = one }
         let second = (c.hour ?? 0) * 3600 + (c.minute ?? 0) * 60 + (c.second ?? 0)
@@ -282,12 +326,21 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
             let w = wall(d), p = parts(w.day), months = p.year * 12 + p.month - 1 + n * (c == .year ? 12 : 1)
             let y = Civil.floor(months, 12), m = months - y * 12 + 1
             return moved(d, w, to: Civil.day(y, m, min(p.day, Civil.length(y, m, julian: julian)), julian: julian))
-        case .yearForWeekOfYear:
-            let w = wall(d), p = parts(w.day), at = weekOfYear(p), y = at.year + n
+        case .yearForWeekOfYear where identifier != .chinese:
+            // Before the Republic an iPhone goes the other way.
+            let w = wall(d), p = parts(w.day), at = weekOfYear(p), y = at.year + (identifier == .republicOfChina && p.year < 1912 ? -n : n)
             return moved(d, w, to: start(ofWeek: at.week, y) + (p.weekday - firstWeekday + 7) % 7)
+        case .era where turning: return turned(d, to: { min(max($0 + n, 0), $1 - 1) })
         // Neither eras nor quarters are added by Apple's, which gives the date back.
         default: return d
         }
+    }
+    /// Whether there are eras to go from one to another.
+    private var turning: Bool { identifier == .japanese || identifier == .republicOfChina || identifier == .chinese }
+    /// The same year, month and day of another era.
+    private func turned(_ d: Date, to other: (Int, Int) -> Int) -> Date {
+        let w = wall(d), p = parts(w.day), (era, n) = said(p.year, w.day), new = other(era, identifier == .japanese ? Calendar.eras.count : identifier == .chinese ? 83334 : 2)
+        return new == era ? d : moved(d, w, to: first(year(new, n), p.month) + p.day - 1)
     }
     /// Years and months of other lengths: a year later is the month of that number, a month later the next one that the year has.
     private func moved(_ d: Date, _ c: Component, _ n: Int) -> Date {
@@ -321,12 +374,31 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         case .day: return moved(d, w, to: w.day - p.day + 1 + round(p.day - 1 + n, length(p.year, p.month)))
         case .dayOfYear: return moved(d, w, to: w.day - p.ofYear + 1 + round(p.ofYear - 1 + n, length(ofYear: p.year)))
         case .weekday: let into = (p.weekday - firstWeekday + 7) % 7; return moved(d, w, to: w.day - into + round(into + n, 7))
+        case .month where identifier == .chinese:
+            // Round in twelve or thirteen, as there are from one winter solstice to the next, which is in the eleventh month.
+            func leap(_ y: Int) -> Int { let l = almanac!.year(y).leap; return l == 0 ? 0 : l - 1 }
+            let (number, isLeap) = month(p), other = number > 10 ? leap(p.year + 1) : leap(p.year - 1), here = leap(p.year)
+            let long = here > 0 && (here > 10) == (number > 10) || other > 0 && (other > 10) != (number > 10)
+            let m = number - 1 + (isLeap || long && here > 0 && here < number ? 1 : 0)
+            return add(c, round(m + n, long ? 13 : 12) - m, to: d)
         case .month:
             let all = (1...months(p.year)).filter { length(p.year, $0) > 0 }, m = all[round(all.firstIndex(of: p.month)! + n, all.count)]
             return moved(d, w, to: first(p.year, m) + min(p.day, length(p.year, m)) - 1)
+        case .era where turning: return turned(d, to: { round($0 + n, $1) })
+        case .year where turning:
+            // An era that has an end is gone round in, in another there is nothing before its first year.
+            let (era, now) = said(p.year, w.day), all = Calendar.eras
+            let most = identifier == .chinese ? 60 : identifier == .japanese ? all.firstIndex { $0.era == era }.flatMap { $0 + 1 < all.count ? all[$0 + 1].year - all[$0].year + 1 : nil } : nil
+            let new = most.map { round(now + n - 1, $0) + 1 } ?? max(now + (era == 0 ? -n : n), 1)
+            return add(c, year(era, new) - p.year, to: d)
         case .weekdayOrdinal:
             let first = (p.day - 1) % 7, count = (length(p.year, p.month) - 1 - first) / 7 + 1
             return d + Double(round((p.day - 1) / 7 + n, count) - (p.day - 1) / 7) * 604800
+        case .weekOfYear where !alike:
+            // As with the weeks of a month below.
+            let into = (p.weekday - firstWeekday + 7) % 7, head = ((into - p.ofYear + 1) % 7 + 7) % 7, last = length(ofYear: p.year)
+            let from = 7 - head < minimumDaysInFirstWeek ? 8 - head : 1 - head, to = last + 7 - (last - p.ofYear + into) % 7
+            return moved(d, w, to: w.day - p.ofYear + min(max(round(p.ofYear + n * 7 - from, to - from) + from, 1), last))
         case .weekOfYear:
             // The year's last week is found as ICU does, which gives one more or one less than there are in some calendars.
             let at = weekOfYear(p), day = p.ofYear + (at.year < p.year ? length(ofYear: at.year) : at.year > p.year ? -length(ofYear: p.year) : 0)
@@ -362,6 +434,11 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         let gap = b.timeIntervalSince(a)
         guard gap != 0 else { return (0, a) }
         let unit: Double
+        if c == .era, turning {
+            func era(_ d: Date) -> Int { let w = wall(d); return said(parts(w.day).year, w.day).era }
+            let n = era(b) - era(a)
+            return (n, add(c, n, to: a))
+        }
         switch c {
         case .nanosecond: let n = (gap * 1e9).rounded(.towardZero); return (Int(max(min(n, 9e18), -9e18)), b)
         case .second: unit = 1
@@ -385,6 +462,8 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     }
     public func dateComponents(_ all: Set<Component>, from a: Date, to b: Date) -> DateComponents {
         var out = DateComponents(), at = a
+        // Where there is no year of weeks an iPhone leaves it at that.
+        if all.contains(.yearForWeekOfYear), weekless(parts(wall(a).day)) { for c in Component.counted where all.contains(c) { out.setValue(0, for: c) }; return out }
         for c in Component.counted where all.contains(c) { let (n, next) = count(c, at, b); at = next; out.setValue(n, for: c) }
         if all.contains(.calendar) { out.calendar = self }
         return out
@@ -412,13 +491,14 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         let w = wall(d), p = parts(w.day)
         func days(_ a: Int, _ b: Int) -> DateInterval { DateInterval(start: Date(timeIntervalSinceReferenceDate: Double(start(ofDay: a))), end: Date(timeIntervalSinceReferenceDate: Double(start(ofDay: b)))) }
         switch c {
-        case .era:
-            guard p.year > 0 else { return nil }
-            return DateInterval(start: Date(timeIntervalSinceReferenceDate: -63_113_904_000), duration: 4_398_046_511_104)
+        case .era: return era(p, w.day)
         case .year: return days(first(p.year), first(p.year + 1))
-        case .quarter: let m = (p.month - 1) / 3 * 3 + 1; return days(first(p.year, m), first(p.year, m + 3))
+        case .quarter: let q = quarter(p); return days(first(p.year, q.from), first(p.year, q.to + 1))
         case .month: return days(first(p.year, p.month), first(p.year, p.month + 1))
-        case .yearForWeekOfYear: let y = weekOfYear(p).year; return days(start(ofWeek: 1, y), start(ofWeek: 1, y + 1))
+        case .yearForWeekOfYear:
+            if weekless(p) { return nil }
+            let y = weekOfYear(p).year
+            return days(start(ofWeek: 1, y), start(ofWeek: 1, y + 1))
         case .weekOfYear, .weekOfMonth: let from = w.day - (p.weekday - firstWeekday + 7) % 7; return days(from, from + 7)
         case .day, .weekday, .weekdayOrdinal, .dayOfYear: return days(w.day, w.day + 1)
         // An hour is one of the wall's, whose offset may not be of whole hours.
@@ -435,7 +515,27 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         return true
     }
 
+    /// The least and the most that the other calendars have of something, as ICU tells it.
+    private func limits(_ c: Component) -> (Range<Int>, Range<Int>)? {
+        let few = [.coptic, .ethiopicAmeteMihret, .ethiopicAmeteAlem].contains(identifier), alike = alike
+        let moon = [.islamic, .islamicCivil, .islamicTabular, .islamicUmmAlQura].contains(identifier), both = identifier == .chinese || identifier == .hebrew, all = -5_000_000..<5_000_001
+        switch c {
+        case .era:
+            let n = identifier == .japanese ? 0..<Calendar.eras.count : identifier == .chinese ? 1..<83334 : identifier == .coptic || identifier == .ethiopicAmeteMihret || identifier == .republicOfChina ? 0..<2 : 0..<1
+            return (n, n)
+        case .year: return identifier == .japanese ? (1..<2, 1..<142665) : alike ? (1..<140743, 1..<144684) : identifier == .chinese ? (1..<61, 1..<61) : few || moon ? (1..<5_000_001, 1..<5_000_001) : (all, all)
+        case .month: let n = few || identifier == .hebrew ? 1..<14 : 1..<13; return (n, n)
+        case .day: return alike ? (1..<29, 1..<32) : (1..<(few ? 6 : identifier == .indian ? 31 : 30), 1..<(few || both ? 31 : 32))
+        case .weekdayOrdinal: return identifier == .persian ? (1..<6, 1..<6) : (-1..<(alike ? 5 : few ? 2 : 6), -1..<6)
+        case .weekOfMonth: return (1..<(alike ? 5 : few ? 2 : 6), minimumDaysInFirstWeek == 1 ? 1..<7 : 0..<6)
+        case .weekOfYear: return identifier == .chinese ? (1..<51, 1..<56) : identifier == .hebrew ? (1..<52, 1..<57) : moon ? (1..<51, 1..<52) : (1..<53, 1..<54)
+        case .yearForWeekOfYear: return alike ? (-140742..<140743, -140742..<144684) : moon ? (1..<5_000_001, 1..<5_000_001) : (all, all)
+        case .dayOfYear: return both ? (1..<354, 1..<386) : moon ? (1..<355, 1..<356) : (1..<366, 1..<367)
+        default: return nil
+        }
+    }
     public func minimumRange(of c: Component) -> Range<Int>? {
+        if !ours, let l = limits(c) { return l.0 }
         switch c {
         case .year: return 1..<140743
         case .day: return 1..<29
@@ -447,6 +547,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         }
     }
     public func maximumRange(of c: Component) -> Range<Int>? {
+        if !ours, let l = limits(c) { return l.1 }
         switch c {
         case .era: return 0..<2
         case .year: return 1..<144684
@@ -481,14 +582,16 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         }
     }
     public func range(of a: Component, in b: Component, for d: Date) -> Range<Int>? {
+        if !ours, a == .weekday, b == .dayOfYear { return 1..<8 }
         guard Calendar.size(a) < Calendar.size(b), b != .weekdayOrdinal else { return nil }
-        let p = parts(wall(d).day), quarter = (p.month - 1) / 3 * 3 + 1
+        let p = parts(wall(d).day), quarter = quarter(p), months = (b == .year ? 1...months(p.year) : quarter.from...quarter.to).filter { length(p.year, $0) > 0 }
         func days(_ c: Component) -> Int { Int((dateInterval(of: c, for: d)!.duration / 86400).rounded()) }
         switch (a, b) {
+        case (.weekdayOrdinal, .era): return 1..<6
         case (.hour, _), (.minute, _), (.second, _), (.nanosecond, _), (_, .era) where a != .yearForWeekOfYear && a != .dayOfYear: return maximumRange(of: a)
-        case (.month, .year): return 1..<13
-        case (.month, .quarter): return quarter..<quarter + 3
-        case (.quarter, .year): return 1..<5
+        case (.month, .year): return maximumRange(of: .month)
+        case (.month, .quarter): func number(_ m: Int) -> Int { month(Parts(year: p.year, month: m)).number }; return number(quarter.from)..<number(quarter.to) + 1
+        case (.quarter, .year): return identifier == .hebrew ? 3..<3 : 1..<5
         case (.day, .month): return 1..<length(p.year, p.month) + 1
         case (.day, .year), (.dayOfYear, .year): return 1..<length(ofYear: p.year) + 1
         case (.day, .quarter): return 1..<days(.quarter) + 1
@@ -497,21 +600,35 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
             let from = p.day - (p.weekday - firstWeekday + 7) % 7
             return max(1, from)..<min(from + 7, length(p.year, p.month) + 1)
         case (.weekday, .day), (.weekday, .weekdayOrdinal), (.weekday, .dayOfYear): return nil
+        case (.day, .yearForWeekOfYear) where !ours, (.weekdayOrdinal, .yearForWeekOfYear) where !ours:
+            // Those of all months that the year of weeks has something of.
+            guard let all = dateInterval(of: b, for: d) else { return nil }
+            let end = wall(all.end).day
+            var at = parts(wall(all.start).day), n = 0
+            while first(at.year, at.month) < end {
+                let long = length(at.year, at.month)
+                n += a == .day ? long : (long + 6) / 7
+                at = parts(first(at.year, at.month) + long)
+            }
+            return 1..<n + 1
         case (.weekday, _): return 1..<8
         case (.weekdayOrdinal, .month): return 1..<(length(p.year, p.month) + 6) / 7 + 1
         case (.weekOfMonth, .month): let one = parts(first(p.year, p.month)), n = length(p.year, p.month); return week(1, one.weekday)..<week(n, (one.weekday + n - 2) % 7 + 1) + 1
         case (.weekdayOrdinal, .year), (.weekdayOrdinal, .quarter), (.weekOfMonth, .year), (.weekOfMonth, .quarter):
             // Those of each month, one after the other.
             var n = 0, from = 1
-            for m in b == .year ? 1..<13 : quarter..<quarter + 3 {
+            for m in months {
                 let last = length(p.year, m), one = Civil.weekday(first(p.year, m))
-                if a == .weekdayOrdinal { n += (last + 6) / 7 } else { n += week(last, (one + last - 2) % 7 + 1); let low = week(1, one); if m == (b == .year ? 1 : quarter) { n += 1 - low }; from = min(from, low) }
+                if a == .weekdayOrdinal { n += (last + 6) / 7 } else { n += week(last, (one + last - 2) % 7 + 1); let low = week(1, one); if m == months[0] { n += 1 - low }; from = min(from, low) }
             }
             return from..<n + from
-        case (.weekOfYear, .yearForWeekOfYear): let y = weekOfYear(p).year; return 1..<(start(ofWeek: 1, y + 1) - start(ofWeek: 1, y)) / 7 + 1
+        case (.weekOfYear, .yearForWeekOfYear):
+            if weekless(p) { return nil }
+            let y = weekOfYear(p).year
+            return 1..<(start(ofWeek: 1, y + 1) - start(ofWeek: 1, y)) / 7 + 1
         case (.weekOfYear, .year), (.weekOfYear, .quarter), (.weekOfYear, .month):
             // Counted from the first of January, also the days that are of a week of another year.
-            let m = b == .month ? p.month : b == .quarter ? quarter : 1, end = b == .month ? m : b == .quarter ? m + 2 : 12
+            let m = b == .month ? p.month : months[0], end = b == .month ? m : months.last!
             let one = parts(first(p.year, m)), last = parts(first(p.year, end + 1) - 1)
             return week(one.ofYear, one.weekday)..<week(last.ofYear, last.weekday) + 1
         default: return nil
@@ -520,10 +637,12 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     public func ordinality(of a: Component, in b: Component, for d: Date) -> Int? {
         guard Calendar.size(a) < Calendar.size(b), b != .weekdayOrdinal else { return nil }
         let w = wall(d), p = parts(w.day)
+        // That of an era is at 0 h of Greenwich, on what was 3 January of the year 1.
+        let eve = b != .era ? d : ours ? Date(timeIntervalSinceReferenceDate: -63_113_904_000) : era(p, w.day)!.start
         /// Whole days gone by since the start of what is `b`, counted with the clock and not on the wall when that is what Apple's does.
         func day() -> Int? {
             switch b {
-            case .era: return Civil.floor(Int((d.timeIntervalSinceReferenceDate + 63_113_904_000).rounded(.down)), 86400)
+            case .era: return Civil.floor(Int(d.timeIntervalSince(eve).rounded(.down)), 86400)
             case .quarter: return dateInterval(of: b, for: d).map { Civil.floor(Int(d.timeIntervalSince($0.start).rounded(.down)), 86400) }
             case .year: return p.ofYear - 1
             case .month: return p.day - 1
@@ -534,28 +653,34 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         }
         switch a {
         case .year: return b == .era ? said(p.year, w.day).year : nil
-        case .yearForWeekOfYear: return b == .era ? weekOfYear(p).year : nil
+        case .yearForWeekOfYear: return b == .era ? ofWeeks(weekOfYear(p).year) : nil
         case .month:
-            guard b == .era else { return b == .quarter ? (p.month - 1) % 3 + 1 : b == .year ? p.month : nil }
-            // The era starts at 0 h of Greenwich, on what was 3 January.
-            let from = wall(Date(timeIntervalSinceReferenceDate: -63_113_904_000)), of = parts(from.day)
-            return (p.year - 1) * 12 + p.month - ((p.day, w.second) < (of.day, from.second) ? 1 : 0)
+            func place(_ p: Parts) -> Int { identifier == .hebrew && p.month > 6 && length(p.year, 6) == 0 ? p.month - 1 : p.month }
+            if b == .quarter { let from = Parts(year: p.year, month: quarter(p).from); return 1 + (identifier == .chinese ? month(p).number - month(from).number : place(p) - place(from)) }
+            guard b == .era else { return b == .year ? month(p).number : nil }
+            let from = wall(eve), of = identifier == .islamic ? Parts(year: 0, month: 12, day: 30) : parts(from.day)
+            func before(_ y: Int) -> Int { identifier == .hebrew ? Civil.floor(235 * y - 234, 19) : y * months(p.year) }
+            let years = identifier == .chinese ? (of.year..<p.year).reduce(0) { $0 + months($1) } : before(p.year) - before(of.year)
+            return years + place(p) - place(of) + ((p.day, w.second) < (of.day, from.second) ? 0 : 1)
         case .quarter:
             if b == .yearForWeekOfYear { return nil }
-            return b == .era ? (p.year - 1) * 4 + (p.month - 1) / 3 + 1 : (p.month - 1) / 3 + 1
+            return b == .era ? (said(p.year, w.day).year - 1) * 4 + quarter(p).number : quarter(p).number
+        case .dayOfYear where !ours && b != .year: return nil
         case .dayOfYear: return b == .year || b == .quarter || b == .yearForWeekOfYear ? day()! + 1 : nil
         case .day: return day().map { $0 + 1 }
         case .weekday, .weekdayOrdinal:
             if b == .weekOfYear || b == .weekOfMonth { return a == .weekday ? day()! + 1 : nil }
+            if b == .era, !ours { unready("the number of a week in an era of the calendar \(identifier.cldr)") }
             return day().map { $0 / 7 + 1 }
         case .weekOfYear, .weekOfMonth:
             if b == .era {
-                let first = wall(Date(timeIntervalSinceReferenceDate: -63_113_904_000)).day
+                if !ours { unready("the number of a week in an era of the calendar \(identifier.cldr)") }
+                let first = wall(eve).day
                 return Civil.floor(w.day - (p.weekday - firstWeekday + 7) % 7 - first + (parts(first).weekday - firstWeekday + 7) % 7, 7) + 1
             }
             if a == .weekOfYear && b == .month || a == .weekOfMonth && (b == .year || b == .yearForWeekOfYear) { return nil }
             if b == .yearForWeekOfYear { return day()! / 7 + 1 }
-            return week(b == .month ? p.day : b == .year ? p.ofYear : w.day - first(p.year, (p.month - 1) / 3 * 3 + 1) + 1, p.weekday)
+            return week(b == .month ? p.day : b == .year ? p.ofYear : w.day - first(p.year, quarter(p).from) + 1, p.weekday)
         // Of the year of a week Apple's counts the whole days only.
         case .hour where b == .yearForWeekOfYear: return day()! * 24 + 1
         case .minute where b == .yearForWeekOfYear: return day()! * 1440 + 1
@@ -609,8 +734,19 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     public var shortQuarterSymbols: [String] { names("Qa", "Qa") }
     public var standaloneQuarterSymbols: [String] { names("qw", "Qw") }
     public var shortStandaloneQuarterSymbols: [String] { names("qa", "Qa") }
-    public var eraSymbols: [String] { names("Ga", "Ga") }
-    public var longEraSymbols: [String] { names("Gw", "Ga") }
+    /// Where an era of Japan is in the names that a language has, which are all 237 or those since Meiji.
+    func place(ofEra e: Int, in l: LocaleData) -> Int {
+        let less = 237 - l.list("Ga").count
+        if e < less { unready("the eras of Japan before Meiji by their names in this language") }
+        return e - less
+    }
+    /// Those of the Chinese calendar are numbers, and an iPhone has the first of ours for them.
+    private func eras(_ key: String) -> [String] {
+        if identifier == .japanese { _ = place(ofEra: 0, in: (locale ?? Locale(identifier: "")).held.dated(.japanese)) }
+        return identifier == .chinese ? [((locale ?? Locale(identifier: "")).held.list(key).first ?? "")] : names(key, "Ga").filter { !$0.isEmpty }
+    }
+    public var eraSymbols: [String] { eras("Ga") }
+    public var longEraSymbols: [String] { eras("Gw") }
     public var amSymbol: String { names("aa", "aw")[0] }
     public var pmSymbol: String { names("aa", "aw")[1] }
 
@@ -829,6 +965,7 @@ extension NSCalendar {
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let gregorian = Self("gregorian"), buddhist = Self("buddhist"), chinese = Self("chinese"), coptic = Self("coptic"), ethiopicAmeteMihret = Self("ethiopic"), ethiopicAmeteAlem = Self("ethiopic-amete-alem"), hebrew = Self("hebrew"), ISO8601 = Self("iso8601"), indian = Self("indian")
         public static let islamic = Self("islamic"), islamicCivil = Self("islamic-civil"), islamicTabular = Self("islamic-tbla"), islamicUmmAlQura = Self("islamic-umalqura"), japanese = Self("japanese"), persian = Self("persian"), republicOfChina = Self("roc")
+        @available(iOS 26, *) public static let bangla = Self("bangla"), dangi = Self("dangi"), gujarati = Self("gujarati"), kannada = Self("kannada"), malayalam = Self("malayalam"), marathi = Self("marathi"), odia = Self("odia"), tamil = Self("tamil"), telugu = Self("telugu"), vietnamese = Self("vietnamese"), vikram = Self("vikram")
     }
     @_foreign("NSCalendarOptions") public struct Options: OptionSet, Sendable {
         public let rawValue: UInt
@@ -842,6 +979,7 @@ extension Calendar.Identifier {
     static let allNamed: [String: Calendar.Identifier] = [
         "gregorian": .gregorian, "buddhist": .buddhist, "chinese": .chinese, "coptic": .coptic, "ethiopic": .ethiopicAmeteMihret, "ethiopic-amete-alem": .ethiopicAmeteAlem, "hebrew": .hebrew, "iso8601": .iso8601, "indian": .indian,
         "islamic": .islamic, "islamic-civil": .islamicCivil, "islamic-tbla": .islamicTabular, "islamic-umalqura": .islamicUmmAlQura, "japanese": .japanese, "persian": .persian, "roc": .republicOfChina,
+        "bangla": .bangla, "dangi": .dangi, "gujarati": .gujarati, "kannada": .kannada, "malayalam": .malayalam, "marathi": .marathi, "odia": .odia, "tamil": .tamil, "telugu": .telugu, "vietnamese": .vietnamese, "vikram": .vikram,
     ]
 }
 extension Calendar: ObjectBridged { public func _bridgeToObjectiveC() -> NSCalendar { NSCalendar(self) }; public static func from(_ o: NSCalendar) -> Calendar? { o.held } }

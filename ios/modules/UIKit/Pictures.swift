@@ -40,13 +40,18 @@ extension UIImage {
     }
 
     // MARK: How it was asked for
-    public var configuration: Configuration? { symbolConfiguration }
+    public var configuration: Configuration? { symbolConfiguration?.withTraitCollection(traitCollection) ?? Configuration(traitCollection: traitCollection) }
     public var symbolConfiguration: SymbolConfiguration? { more?.said ?? (isSymbolImage ? .unspecified : nil) }
-    public var traitCollection: UITraitCollection { .current }
+    /// Those it was asked for with. One that an app made knows only how sharp it is.
+    public var traitCollection: UITraitCollection {
+        let own = more?.traits.map { [$0] } ?? []
+        guard named != nil && more?.asset == nil || symbolName != nil else { return UITraitCollection(traitsFrom: [UITraitCollection(displayScale: scale)] + own) }
+        return UITraitCollection(traitsFrom: [Thread.isMainThread ? MainActor.assumeIsolated { UIScreen.main.traitCollection } : .current, .current] + own)
+    }
     public var imageAsset: UIImageAsset? { more?.asset ?? UIImageAsset(self) }
     /// What an app is sure to have: it ends without it.
     public convenience init(imageLiteralResourceName n: String) { guard let i = Catalogue.of(nil).picture(n) else { fatalError("Unexpectedly found nil while unwrapping an Optional value: there is no picture \(n)") }; self.init(as: i) }
-    public convenience init?(named n: String, in b: Bundle?, with c: Configuration?) { guard let i = Catalogue.of(b).picture(n) else { return nil }; self.init(as: i); if let c { take(c) }; if let s = symbolName, size == .zero, !Symbol.isKnown(s) { return nil } }
+    public convenience init?(named n: String, in b: Bundle?, with c: Configuration?) { guard let i = Catalogue.of(b).picture(n, for: c?.traitCollection) else { return nil }; self.init(as: i); if let c { take(c) }; if let s = symbolName, size == .zero, !Symbol.isKnown(s) { return nil } }
     public convenience init?(systemName n: String, compatibleWith t: UITraitCollection?) { self.init(systemName: n) }
     public convenience init?(systemName n: String, variableValue v: Double, configuration c: Configuration? = nil) { self.init(systemName: n, withConfiguration: c); var m = more ?? More(); m.value = v; more = m }
     public convenience init?(named n: String, in b: Bundle? = nil, variableValue v: Double, configuration c: Configuration? = nil) { self.init(named: n, in: b, with: c); var m = more ?? More(); m.value = v; more = m }
@@ -69,7 +74,8 @@ extension UIImage {
     public func stretchableImage(withLeftCapWidth l: Int, topCapHeight t: Int) -> UIImage { resizableImage(withCapInsets: UIEdgeInsets(top: CGFloat(t), left: CGFloat(l), bottom: t > 0 ? size.height - CGFloat(t) - 1 : 0, right: l > 0 ? size.width - CGFloat(l) - 1 : 0), resizingMode: .stretch) }
     public var leftCapWidth: Int { Int(capInsets.left) }
     public var topCapHeight: Int { Int(capInsets.top) }
-    @MainActor public func drawAsPattern(in r: CGRect) { guard size.width > 0, size.height > 0 else { return }; for y in stride(from: r.minY, to: r.maxY, by: size.height) { for x in stride(from: r.minX, to: r.maxX, by: size.width) { draw(at: CGPoint(x: x, y: y)) } } }
+    /// Its tiles begin where the context does, not where the room does.
+    @MainActor public func drawAsPattern(in r: CGRect) { guard let c = UIGraphicsGetCurrentContext() else { return }; c.saveGState(); UIColor(patternImage: self).setFill(); c.fill(r); c.restoreGState() }
 
     // MARK: Those of the system
     /// White on a colour, whatever is behind it
@@ -83,13 +89,20 @@ extension UIImage {
 extension UIImage: @MainActor UIAccessibilityIdentification {}
 /// The pictures that are one by their name, for other looks of the phone
 public nonisolated final class UIImageAsset: NSObject, @unchecked Sendable {
+    public init?(coder: NSCoder) { unready("the looks of a picture out of an archive") }
     private var all: [(UITraitCollection?, UIImage)]
     init(_ i: UIImage) { all = [(nil, i)] }
     public override init() { all = [] }
-    public func image(with t: UITraitCollection) -> UIImage { MainActor.assumeIsolated { all.last { $0.0.map { t.containsTraits(in: $0) } ?? false }?.1 ?? all.first?.1.seen(t) ?? UIImage() } }
-    public func image(with c: UIImage.Configuration) -> UIImage { let i = c.traitCollection.map { image(with: $0) } ?? all.first?.1 ?? UIImage(); return i.withConfiguration(c) }
+    public func image(with t: UITraitCollection) -> UIImage {
+        guard let one = all.last(where: { $0.0.map { t.containsTraits(in: $0) } ?? false }) ?? all.first else { return UIImage() }
+        guard let own = one.0 else { return one.1.looks.map { $0[Catalogue.look(t)] } ?? one.1 }
+        let i = UIImage(as: one.1)
+        i.with(traits: own)
+        return i
+    }
+    public func image(with c: UIImage.Configuration) -> UIImage { let i = image(with: c.traitCollection ?? .current); return c is UIImage.SymbolConfiguration ? i.withConfiguration(c) : i }
     public func register(_ i: UIImage, with t: UITraitCollection) { i.take(self); all.append((t, i)) }
     public func register(_ i: UIImage, with c: UIImage.Configuration) { register(i, with: c.traitCollection ?? .current) }
-    public func unregisterImage(with t: UITraitCollection) { MainActor.assumeIsolated { all.removeAll { $0.0.map { t.containsTraits(in: $0) && $0.containsTraits(in: t) } ?? false } } }
-    public func unregisterImage(with c: UIImage.Configuration) { c.traitCollection.map { unregisterImage(with: $0) } }
+    public func unregister(imageWith t: UITraitCollection) { MainActor.assumeIsolated { all.removeAll { $0.0.map { t.containsTraits(in: $0) && $0.containsTraits(in: t) } ?? false } } }
+    public func unregisterImage(with c: UIImage.Configuration) { c.traitCollection.map { unregister(imageWith: $0) } }
 }

@@ -15,6 +15,7 @@ public struct AttributedTextSelection: Equatable, Hashable, Sendable {
     public init(insertionPoint i: AttributedString.Index, typingAttributes: AttributeContainer? = nil) { own = .at(i, typingAttributes) }
     public init(range r: Range<AttributedString.Index>) { own = r.isEmpty ? .at(r.lowerBound, nil) : .parts([r]) }
     public init(ranges: RangeSet<AttributedString.Index>) { own = ranges.isEmpty ? .nowhere : .parts(Array(ranges.ranges)) }
+    public func affinity(in text: AttributedString) -> TextSelectionAffinity { .automatic }
     public func indices(in text: AttributedString) -> Indices {
         func inside(_ i: AttributedString.Index) -> AttributedString.Index { min(max(i, text.startIndex), text.endIndex) }
         switch own {

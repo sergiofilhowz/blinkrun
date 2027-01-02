@@ -9,7 +9,6 @@ import CoreGraphics
     @_foreign public nonisolated enum Style: Int, Sendable { case plain, grouped, insetGrouped }
     @_foreign public nonisolated enum ScrollPosition: Int, Sendable { case none, top, middle, bottom }
     @_foreign public nonisolated enum RowAnimation: Int, Sendable { case fade, right, left, top, bottom, none, middle, automatic = 100 }
-    @_foreign("UITableViewCellSeparatorStyle") public nonisolated enum SeparatorStyle: Int, Sendable { case none, singleLine, singleLineEtched }
     @_foreign public nonisolated enum SeparatorInsetReference: Int, Sendable { case fromCellEdges, fromAutomaticInsets }
     @_foreign public nonisolated enum SelfSizingInvalidation: Int, Sendable { case disabled, enabled, enabledIncludingConstraints }
     public static let automaticDimension: CGFloat = -1, indexSearch = "{search}"
@@ -34,6 +33,7 @@ import CoreGraphics
     private var headPools: [String: [UITableViewHeaderFooterView]] = [:], headNibs: [String: UINib] = [:], headKinds: [String: UITableViewHeaderFooterView.Type] = [:]
     private(set) lazy var sides = Asides(self)
     private lazy var menus = RowMenus(self)
+    open var contextMenuInteraction: UIContextMenuInteraction? { toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") ? menus.interaction : nil }
     private(set) lazy var carrier = Carrier(self)
     private var laidWidth: CGFloat = 0
 
@@ -62,7 +62,7 @@ import CoreGraphics
         (told, toldSays) = (newValue, Says(newValue))
         super.delegate = newValue
         // It has to listen before the first finger comes.
-        if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { _ = menus }
+        if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") || toldSays.has("tableView:shouldShowMenuForRowAt:") { _ = menus }
         if parts != nil { forget() }
     } }
     open weak var prefetchDataSource: (any UITableViewDataSourcePrefetching)?
@@ -80,15 +80,31 @@ import CoreGraphics
     open var sectionFooterHeight = automaticDimension { didSet { if sectionFooterHeight != oldValue { renew() } } }
     open var estimatedRowHeight = automaticDimension { didSet { if estimatedRowHeight != oldValue { renew() } } }
     open var estimatedSectionHeaderHeight = automaticDimension, estimatedSectionFooterHeight = automaticDimension
-    open var fillerRowHeight: CGFloat = 0
+    /// How far apart the lines are that fill a table that is shorter than it has room for. One of groups has none, whatever it is told.
+    open var fillerRowHeight: CGFloat = 0 { didSet { if style != .plain { fillerRowHeight = 0 } else if fillerRowHeight != oldValue { setNeedsLayout() } } }
+    private var fillers: [Hairline] = []
+    private func fills() {
+        let high = fillerRowHeight == Self.automaticDimension ? guess : fillerRowHeight, i = separatorInset, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let n = high > 0 && separatorStyle != .none && all < bounds.maxY ? Int(((bounds.maxY - all) / high).rounded(.up)) : 0
+        while fillers.count > n { fillers.removeLast().removeFromSuperview() }
+        while fillers.count < n { let l = Hairline(); fillers.append(l); insertSubview(l, at: 0) }
+        for (k, l) in fillers.enumerated() {
+            let r = CGRect(x: flip ? i.right : i.left, y: all + CGFloat(k + 1) * high - 1, width: max(0, bounds.width - i.left - i.right), height: 1)
+            if l.frame != r { l.frame = r }
+            let c = separatorColor ?? .clear
+            if l.color != c || l.effect !== separatorEffect { (l.color, l.effect) = (c, separatorEffect); l.setNeedsDisplay() }
+        }
+    }
     open var sectionHeaderTopPadding = automaticDimension { didSet { if sectionHeaderTopPadding != oldValue { renew() } } }
     private(set) var isInsetGiven = false
     private var inset: UIEdgeInsets?
     open var separatorInset: UIEdgeInsets { get { inset ?? UIEdgeInsets(top: 0, left: style == .insetGrouped ? 20 : 16, bottom: 0, right: 0) } set { inset = newValue; isInsetGiven = true; redress() } }
-    open var separatorInsetReference = SeparatorInsetReference.fromCellEdges
-    open var separatorStyle = SeparatorStyle.singleLine { didSet { redress() } }
+    /// Whether what the app says is from the edges, or from where its lines are by themselves.
+    open var separatorInsetReference = SeparatorInsetReference.fromCellEdges { didSet { redress() } }
+    /// What an app gave, from the edges
+    open var separatorStyle = UITableViewCell.SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
-    open var separatorEffect: UIVisualEffect? { didSet { if separatorEffect != nil { unready("the effect of a table's lines") as Void } } }
+    open var separatorEffect: UIVisualEffect? { didSet { redress() } }
     open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout(); (Array(cells.values) as [UIView] + Array(heads.values) + Array(feet.values)).forEach { $0.setNeedsLayout() } } } }
     /// What its rows leave free at their sides for the corners and the camera of a phone that lies on its side: what is in them, that is. They themselves are as wide as it is, but for those with round corners.
     var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return style != .insetGrouped ? (e.left, e.right) : (0, 0) }
@@ -97,7 +113,7 @@ import CoreGraphics
     open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
-    open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
+    open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView); if !isPlain, (oldValue == nil) != (tableHeaderView == nil) { renew() } } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }
     private func swap(_ old: UIView?, _ new: UIView?) { if old !== new { old?.removeFromSuperview() }; if let new { addSubview(new) }; sure = 0; setNeedsLayout() }
     open var sectionIndexMinimumDisplayRowCount = 0 { didSet { setNeedsLayout() } }
@@ -109,7 +125,7 @@ import CoreGraphics
     private var index: SideIndex?, askedIndex = false
     /// How much the letters at its side take of its rows.
     var sideRoom: CGFloat { style == .insetGrouped || index?.superview !== self ? 0 : index!.wide }
-    private func redress() { for c in cells.values { c.setNeedsLayout() } }
+    private func redress() { for c in cells.values { c.setNeedsLayout() }; if fillerRowHeight != 0 { setNeedsLayout() } }
 
     // MARK: Heights
     private var isPlain: Bool { style == .plain }
@@ -117,14 +133,29 @@ import CoreGraphics
     /// How wide a row is, and where it starts.
     var rowSpan: (x: CGFloat, wide: CGFloat) { let e = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return style == .insetGrouped ? (side + e.left, max(0, bounds.width - 2 * side - e.left - e.right)) : (0, bounds.width) }
     private var pad: CGFloat { sectionHeaderTopPadding < 0 ? 22 : sectionHeaderTopPadding }
+    /// The rows of cards lie in a view of their own, which is as wide as the cards: each row's frame begins with that.
+    private var hall: UITableViewWrapperView?
+    private func lays(_ r: CGRect) -> CGRect { hall == nil ? r : r.offsetBy(dx: -rowSpan.x, dy: 0) }
+    private func hallStands() {
+        guard style == .insetGrouped else { return }
+        if hall == nil { hall = UITableViewWrapperView(); insertSubview(hall!, at: backgroundView?.superview === self ? 1 : 0) }
+        let (x, w) = rowSpan, r = CGRect(x: x, y: 0, width: w, height: max(bounds.height, contentSize.height))
+        if hall!.frame != r { UIView.performWithoutAnimation { hall!.frame = r } }
+    }
+    /// Under a large title, or a view of the app's, there is room enough over the first section.
+    private var hasRoom: Bool { isUnderLarge || tableHeaderView != nil }
     private static let row: CGFloat = 52
     /// What is thought of rows that nobody has seen.
     private var guess: CGFloat {
         if !toldSays.has("tableView:heightForRowAt:"), rowHeight >= 0 { return rowHeight }
         return estimatedRowHeight > 0 ? estimatedRowHeight : Self.row
     }
+    /// The heights from before all was asked again
+    private var past: [Heights]?
     func read(_ s: Int) -> Part {
-        var p = Part(rows: Heights(max(0, source?.tableView(self, numberOfRowsInSection: s) ?? 0), each: guess))
+        let n = max(0, source?.tableView(self, numberOfRowsInSection: s) ?? 0), each = guess
+        // Measured: what it knew of the rows before all was asked again is what it thinks of them now.
+        var p = Part(rows: past.flatMap { $0.indices.contains(s) && $0[s].each == each ? $0[s].moved(count: n) { $0 < n ? $0 : nil } : nil } ?? Heights(n, each: each))
         p.title = source?.tableView(self, titleForHeaderInSection: s)
         p.under = source?.tableView(self, titleForFooterInSection: s)
         dress(&p, s)
@@ -134,32 +165,35 @@ import CoreGraphics
         else if toldSays.has("tableView:estimatedHeightForRowAt:") { for r in 0..<p.rows.count { let h = told!.tableView(self, estimatedHeightForRowAt: IndexPath(row: r, section: s)); if h >= 0, h != p.rows.each { p.rows.think(r, h) } } }
         return p
     }
+    /// What Interface Builder writes into every table with groups is no wish: words there take the room that they need.
+    private func usual(_ h: CGFloat) -> CGFloat { !isPlain && h == 18 ? Self.automaticDimension : h }
     /// The room of a header and a footer.
     func dress(_ p: inout Part, _ s: Int) {
         p.asksHead = toldSays.has("tableView:viewForHeaderInSection:")
         p.asksFoot = toldSays.has("tableView:viewForFooterInSection:")
-        let h = toldSays.has("tableView:heightForHeaderInSection:") ? told!.tableView(self, heightForHeaderInSection: s) : sectionHeaderHeight
-        let f = toldSays.has("tableView:heightForFooterInSection:") ? told!.tableView(self, heightForFooterInSection: s) : sectionFooterHeight
+        let h = toldSays.has("tableView:heightForHeaderInSection:") ? told!.tableView(self, heightForHeaderInSection: s) : usual(sectionHeaderHeight)
+        let f = toldSays.has("tableView:heightForFooterInSection:") ? told!.tableView(self, heightForFooterInSection: s) : usual(sectionFooterHeight)
         (p.headIsSure, p.footIsSure, p.gap) = (true, true, 0)
         if h >= 0 { p.head = p.title != nil || p.asksHead || !isPlain ? h : 0 }
         // How many lines a title has is seen when it is.
-        else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, isPlain) }
+        else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : line(.headline) + (s == 0 ? hasRoom ? 53 / 3.0 : 35 : p.under != nil ? 25 : 53 / 3.0), isPlain) }
         else if p.asksHead { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, false) }
         else if isPlain { p.head = 0 }
-        // Under a large title there is room enough.
-        else if s == 0 { (p.head, p.gap) = (0, isUnderLarge ? 0 : 35) } else { p.head = 53 / 3.0 }
-        if isPlain, p.head > 0 { p.gap = pad }
+        else if s == 0 { (p.head, p.gap) = (0, hasRoom ? 0 : 35) } else { p.head = 53 / 3.0 }
+        // One that is said to be of no height still has the room that is over all of them.
+        if isPlain, p.head > 0 || h >= 0 && (p.asksHead || p.title != nil) { p.gap = pad }
         if f >= 0 { p.foot = p.under != nil || p.asksFoot || !isPlain ? f : 0 }
-        else if p.under != nil { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, isPlain) }
+        else if p.under != nil { (p.foot, p.footIsSure) = (isPlain ? 28 : line(.footnote) + 43 / 3.0, isPlain) }
         else if p.asksFoot { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, false) }
         else { p.foot = isPlain ? 0 : 52 / 3.0 }
     }
+    private func line(_ s: UIFont.TextStyle) -> CGFloat { (UIFont.preferredFont(forTextStyle: s, compatibleWith: traitCollection).lineHeight * 3).rounded(.up) / 3 }
     /// What an app says of a row; nil where the row itself knows.
     private func height(_ i: IndexPath) -> CGFloat? {
         let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : still?[i.section].highs[i.row] ?? rowHeight
         return h >= 0 ? h : nil
     }
-    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); sure = 0; (laidWidth, wasFree) = (bounds.width, free) } }
+    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); (sure, past) = (0, nil); (laidWidth, wasFree) = (bounds.width, free) } }
     /// All that is said of heights is asked again.
     private func renew() {
         guard parts != nil else { return }
@@ -193,8 +227,17 @@ import CoreGraphics
     var isBare: Bool { known(); return parts!.allSatisfy { $0.rows.count == 0 } }
     open func numberOfRows(inSection s: Int) -> Int { known(); return parts!.indices.contains(s) ? parts![s].rows.count : 0 }
     open func rect(forSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); let skip = isPlain ? 0 : parts![s].gap; return CGRect(x: 0, y: parts![s].top + skip, width: bounds.width, height: parts![s].high - skip) }
-    open func rectForHeader(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); return CGRect(x: 0, y: parts![s].top + parts![s].gap, width: bounds.width, height: parts![s].head) }
-    open func rectForFooter(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); let p = parts![s]; return CGRect(x: 0, y: p.top + parts![s].high - p.foot, width: bounds.width, height: p.foot) }
+    /// A header or footer that was only guessed is made to be measured, once somebody asks where it is.
+    private func measure(_ s: Int, head: Bool) {
+        guard head ? !parts![s].headIsSure : !parts![s].footIsSure, bounds.width > 0 else { return }
+        let old = head ? heads[s] : feet[s]
+        guard let v = old ?? face(s, head: head) else { return }
+        if head { parts![s].headIsSure = true } else { parts![s].footIsSure = true }
+        if let h = fit(v, s), h != (head ? parts![s].head : parts![s].foot) { if head { parts![s].head = h } else { parts![s].foot = h }; moved(from: s); setNeedsLayout() }
+        if old == nil { put(away: v) }
+    }
+    open func rectForHeader(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; measure(s, head: true); line(); return CGRect(x: 0, y: parts![s].top + parts![s].gap, width: bounds.width, height: parts![s].head) }
+    open func rectForFooter(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; measure(s, head: false); line(); let p = parts![s]; return CGRect(x: 0, y: p.top + parts![s].high - p.foot, width: bounds.width, height: p.foot) }
     private func isThere(_ i: IndexPath) -> Bool { known(); return i.count == 2 && parts!.indices.contains(i.section) && i.row >= 0 && i.row < parts![i.section].rows.count }
     open func rectForRow(at i: IndexPath) -> CGRect { isThere(i) ? place(i) : .zero }
     open func indexPathForRow(at p: CGPoint) -> IndexPath? {
@@ -208,8 +251,8 @@ import CoreGraphics
     open func indexPathsForRows(in r: CGRect) -> [IndexPath]? { known(); return paths(from: r.minY, to: r.maxY) }
     open func cellForRow(at i: IndexPath) -> UITableViewCell? { cells[i] }
     /// Those that are seen, and no others that are still here
-    open var visibleCells: [UITableViewCell] { layoutRows(); return inOrder.map { cells[$0]! } }
-    open var indexPathsForVisibleRows: [IndexPath]? { layoutRows(); return inOrder }
+    open var visibleCells: [UITableViewCell] { (indexPathsForVisibleRows ?? []).map { cells[$0]! } }
+    open var indexPathsForVisibleRows: [IndexPath]? { layoutRows(); return inOrder.filter { !cells[$0]!.holdsFocus || cells[$0]!.frame.intersects(bounds) } }
     private var inOrder: [IndexPath] { cells.keys.sorted() }
     /// Who asks for what is seen after a change gets what will be.
     private func layoutRows() { if window != nil || bounds.width > 0, parts == nil || layer.needsLayout() { layoutIfNeeded() } }
@@ -255,13 +298,16 @@ import CoreGraphics
         return c
     }
     open func dequeueReusableHeaderFooterView(withIdentifier id: String) -> UITableViewHeaderFooterView? {
-        if let h = headPools[id]?.popLast() { h.prepareForReuse(); return h }
+        if let h = headPools[id]?.popLast() { h.isFoot = isFacingDown; h.prepareForReuse(); return h }
         let h = headKinds[id].map { $0.init(reuseIdentifier: id) } ?? headNibs[id].map { $0.one(UITableViewHeaderFooterView.self, "UITableViewHeaderFooterView", id) }
         if let h, h.reuseIdentifier == nil { h.reuseIdentifier = id }
         h?.table = self
+        h?.isFoot = isFacingDown
         h?.settle()
         return h
     }
+    /// The delegate is asked for a footer now: what it gets for that has a footer's looks.
+    private var isFacingDown = false
     private func put(away c: UITableViewCell) { c.removeFromSuperview(); c.layer.removeAllAnimations(); if let id = c.reuseIdentifier { pools[id, default: []].append(c) } }
     private func put(away v: UIView) { v.removeFromSuperview(); v.layer.removeAllAnimations(); if let h = v as? UITableViewHeaderFooterView, let id = h.reuseIdentifier { headPools[id, default: []].append(h) } }
     /// Row by row, from the last to the first, as they go.
@@ -284,14 +330,20 @@ import CoreGraphics
 
     // MARK: Rows that are seen
     private(set) var isMaking = false
+    /// The one whose source makes a row just now
+    static var asking: UITableView?
     private func make(_ i: IndexPath) -> UITableViewCell {
         isMaking = true
         defer { isMaking = false }
         var c: UITableViewCell!
         UIView.performWithoutAnimation {
             guard let source else { fatalError("a table without a data source has no cells") }
+            let was = Self.asking
+            Self.asking = self
             c = source.tableView(self, cellForRowAt: i)
+            Self.asking = was
             c.table = self
+            if semanticContentAttribute != .unspecified, c.semanticContentAttribute == .unspecified { c.semanticContentAttribute = semanticContentAttribute }
             c.settle()
             if toldSays.has("tableView:indentationLevelForRowAt:") { c.indentationLevel = told!.tableView(self, indentationLevelForRowAt: i) }
             let s = place(i)
@@ -321,6 +373,7 @@ import CoreGraphics
             let one = cells[i] ?? ready[i] ?? make(i)
             if cells[i] == nil { ready[i] = one }
             isMaking = true
+            if isUnder, cells[i] == nil { one.frame.origin = place(i).origin }
             var high: CGFloat = 0
             UIView.performWithoutAnimation { high = one.systemLayoutSizeFitting(CGSize(width: rowSpan.wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height }
             h = snap(high)
@@ -330,6 +383,15 @@ import CoreGraphics
         parts![i.section].rows.set(i.row, h)
         if h != was { moved(from: i.section) }
         return h != was
+    }
+    /// Measured: a row on a card keeps clear of the top as it lies before anything is scrolled, and not of the bottom.
+    override var pane: CGRect { style == .insetGrouped ? CGRect(x: bounds.minX, y: 0, width: bounds.width, height: .greatestFiniteMagnitude) : bounds }
+    /// Its rows go under what is kept clear at the top and the bottom, and are higher there.
+    private var isUnder = false
+    /// With other letters each row and each title may be as high as never before.
+    open override func traitCollectionDidChange(_ was: UITraitCollection?) {
+        super.traitCollectionDidChange(was)
+        if let was, was.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory { laidWidth = -1; setNeedsLayout() }
     }
     private func snap(_ v: CGFloat) -> CGFloat { let k = max(1, traitCollection.displayScale); return (v * k - 0.01).rounded(.up) / k }
     /// A row that is seen may have another height by now.
@@ -345,18 +407,23 @@ import CoreGraphics
     /// Where a row comes from that is seen by a change, and how much of it is seen there
     var entering: ((IndexPath) -> (CGRect, CGFloat))?
     override var tilesItself: Bool { true }
-    override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16) }
+    override var usualMargins: NSDirectionalEdgeInsets { let e: CGFloat = controller == nil ? 8 : 0; return NSDirectionalEdgeInsets(top: e, leading: 16, bottom: e, trailing: 16) }
     @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); keysCame() }
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard !isTiling else { return }
         backgroundView?.frame = bounds
+        hallStands()
         known()
         indexed()
         let free = (left: free.left, right: free.right + sideRoom)
         if free != wasFree { for c in cells.values { c.setNeedsLayout() }; for h in Array(heads.values) + Array(feet.values) { h.setNeedsLayout() } }
         if bounds.width != laidWidth || free != wasFree { (laidWidth, wasFree) = (bounds.width, free); for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
+        let under = handed(to: self) ?? .zero
+        isUnder = under.top + under.bottom > 0
         tile()
+        // Measured: a row that another one has pushed from there keeps its height until it goes somewhere else.
+        if isUnder { isMaking = true; for c in cells.values { c.clears(of: under) }; isMaking = false }
         indexed()
     }
     /// Brings the rows that are seen, and lets go of the others.
@@ -364,7 +431,7 @@ import CoreGraphics
         isTiling = true
         defer { isTiling = false }
         // What is at the top stays where it is for the eye, whatever turns out of the rows over it.
-        let anchor = entering == nil && contentOffset.y > -adjustedContentInset.top + 0.5 ? inOrder.first { place($0).maxY > bounds.minY && parts![$0.section].rows.isSure($0.row) } : nil
+        let anchor = entering == nil && contentOffset.y > -adjustedContentInset.top + 0.5 ? inOrder.first { place($0).maxY > bounds.minY } : nil
         for _ in 0..<8 {
             let was = anchor.map { place($0).minY }
             var again = false
@@ -380,29 +447,33 @@ import CoreGraphics
         for c in ready.values { put(away: c) }
         ready = [:]
         let size = CGSize(width: bounds.width, height: all + (gap.map { $0.from == nil ? $0.high : 0 } ?? 0))
-        if contentSize != size { contentSize = size }
+        let first = isUnmeasured
+        if contentSize != size { contentSize = size; hallStands() }
+        if first { sinks() }
         settleOffset()
         let seen = Set(paths(from: bounds.minY, to: bounds.maxY)), lifted = carrier.from
-        if parting == 0 { for i in inOrder.reversed() where !seen.contains(i) && i != lifted { end(i) } }
+        if parting == 0 { for i in inOrder.reversed() where !seen.contains(i) && i != lifted && !cells[i]!.holdsFocus { end(i) } }
         for (i, c) in cells where i != lifted {
-            let r = place(i).offsetBy(dx: 0, dy: room(i))
+            let r = lays(place(i).offsetBy(dx: 0, dy: room(i)))
             if c.frame != r { c.frame = r }
             if let a = sides.aside(of: c), a.frame != r { a.frame = r }
             shape(c, i)
         }
         if let stand { stand.cell.frame = opening }
         ends()
+        if fillerRowHeight != 0 || !fillers.isEmpty { fills() }
         prefetch()
     }
     private func show(_ c: UITableViewCell, _ i: IndexPath) {
         cells[i] = c
-        UIView.performWithoutAnimation { let (r, a) = entering?(i) ?? (place(i), 1); c.frame = r; if c.alpha != a { c.alpha = a }; shape(c, i) }
+        UIView.performWithoutAnimation { let (r, a) = entering?(i) ?? (place(i), 1); c.frame = lays(r); if c.alpha != a { c.alpha = a }; shape(c, i) }
         told?.tableView(self, willDisplay: c, forRowAt: i)
-        UIView.performWithoutAnimation { insertSubview(c, at: backgroundView?.superview === self ? 1 : 0); c.layoutIfNeeded() }
+        UIView.performWithoutAnimation { if let hall { hall.insertSubview(c, at: 0) } else { insertSubview(c, at: backgroundView?.superview === self ? 1 : 0) }; c.layoutIfNeeded() }
         if entering != nil, c.alpha < 1 { c.alpha = 1 }
     }
     private func shift(_ d: CGFloat) { pulled.y += d; contentOffset.y += d }
     private var settled: CGFloat = 0
+    override var isUnmeasured: Bool { settled == 0 && contentSize.height == 0 }
     /// A table that became shorter doesn't stay past its end, unless a finger has it there.
     private func settleOffset() {
         let old = settled
@@ -426,6 +497,11 @@ import CoreGraphics
         super.adjustedContentInsetDidChange()
         if style == .plain, let c = cells[IndexPath(row: 0, section: 0)] { lines(of: c) }
     }
+    /// Whether a bar is over it: what only the clock is over, or what has room from the app, isn't.
+    private var isUnderBar: Bool {
+        guard adjustedContentInset.top > 0, let n = (sequence(first: self as UIResponder) { $0.next }.first { $0 is UIViewController } as? UIViewController)?.navigationController else { return false }
+        return !n.isNavigationBarHidden
+    }
     /// The lines of a row, which depend on where it is and on the one after it.
     func lines(of c: UITableViewCell) {
         guard let i = indexPath(for: c) ?? nil, let p = parts?[i.section] else { return c.lines(top: false, bottom: false, whole: false) }
@@ -434,7 +510,7 @@ import CoreGraphics
         c.isLast = last
         switch style {
         // The very first has one over it too, if the table goes on under a bar and nothing else comes first.
-        case .plain: c.lines(top: i == IndexPath(row: 0, section: 0) && p.head == 0 && tableHeaderView == nil && adjustedContentInset.top > 0 && !c.isMarked, bottom: !bare && !(last && p.foot > 0), whole: false)
+        case .plain: c.lines(top: i == IndexPath(row: 0, section: 0) && p.head == 0 && tableHeaderView == nil && isUnderBar && !c.isMarked, bottom: !bare && !(last && p.foot > 0), whole: false)
         case .grouped: c.lines(top: i.row == 0 && !c.isMarked, bottom: !bare, whole: last)
         case .insetGrouped: c.lines(top: false, bottom: !bare && !last, whole: false)
         }
@@ -458,6 +534,8 @@ import CoreGraphics
     }
     private func face(_ s: Int, head: Bool) -> UIView? {
         var v: UIView?
+        isFacingDown = !head
+        defer { isFacingDown = false }
         UIView.performWithoutAnimation {
             v = head ? parts![s].asksHead ? told?.tableView(self, viewForHeaderInSection: s) : nil : parts![s].asksFoot ? told?.tableView(self, viewForFooterInSection: s) : nil
             if v == nil, let t = head ? parts![s].title : parts![s].under {
@@ -474,18 +552,17 @@ import CoreGraphics
     }
     /// How high it says it is, if it does: one of an app's by what it ties in it, one of the table's by its words.
     private func fit(_ v: UIView, _ s: Int) -> CGFloat? {
-        guard let h = v as? UITableViewHeaderFooterView else { return nil }
-        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? isUnderLarge ? 53 / 3.0 : 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
-        let t = h.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        if let h = v as? UITableViewHeaderFooterView, h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? hasRoom ? 53 / 3.0 : 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
+        let t = v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         return t > 0 ? snap(t) : nil
     }
     private func head(_ s: Int) -> Bool {
         line()
         var p = parts![s]
         let top = bounds.minY + adjustedContentInset.top
-        // In a plain table it stays at the top for as long as its section is there.
+        // In a plain table it stays at the top for as long as its section is there, and its footer pushes it out.
         let more = room(s, head: true)
-        func at() -> CGFloat { let y = p.top + p.gap + more; return isPlain ? max(y, min(top, p.top + p.high + room(s, head: false) - p.head)) : y }
+        func at() -> CGFloat { let y = p.top + p.gap + more; return isPlain ? max(y, min(top, p.top + p.high - p.foot + room(s, head: false) - p.head)) : y }
         guard at() < bounds.maxY, at() + p.head > bounds.minY else { return false }
         let v = heads[s] ?? face(s, head: true)
         guard let v else { return false }
@@ -525,6 +602,7 @@ import CoreGraphics
         clear()
         picked = []
         fetched = []
+        past = toldSays.has("tableView:heightForRowAt:") ? nil : parts?.map { var h = $0.rows; h.doubt(); return h }
         parts = nil
         sure = 0
         askedIndex = false
@@ -533,6 +611,8 @@ import CoreGraphics
     }
     open func reloadSectionIndexTitles() { askedIndex = false; setNeedsLayout() }
     private func indexed() {
+        let stood = index?.superview != nil
+        defer { if stood != (index?.superview != nil) { for c in cells.values { c.setNeedsLayout() } } }
         if !askedIndex {
             askedIndex = true
             index?.removeFromSuperview()
@@ -572,7 +652,7 @@ import CoreGraphics
             let goal = target(i, p)
             guard goal != contentOffset.y else { return setContentOffset(contentOffset, animated: true) }
             // What is on the way turns out to be higher or lower than thought.
-            glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }, to: { [weak self] in self.flatMap { t in t.isThere(i) ? CGPoint(x: t.contentOffset.x, y: p == .none ? goal : t.target(i, p)) : nil } })
+            glides(to: { [weak self] in self.flatMap { t in t.isThere(i) ? CGPoint(x: t.contentOffset.x, y: p == .none ? goal : t.target(i, p)) : nil } })
             return
         }
         stops()
@@ -638,13 +718,13 @@ import CoreGraphics
         guard let p = t.first?.location(in: self) else { return }
         // It is put back once the finger goes, or does something else: another row is asked for its buttons first.
         if let a = sides.open { shuts = a; return }
-        guard let i = indexPathForRow(at: p), let c = cells[i], c.frame.contains(p) else { return super.touchesBegan(t, with: e) }
+        guard let i = indexPathForRow(at: p), let c = cells[i], c.bounds.contains(convert(p, to: c)) else { return super.touchesBegan(t, with: e) }
         if edits, let s = c.signPlace, !allowsMultipleSelectionDuringEditing, c.sign != .none, s.insetBy(dx: -14, dy: -16).contains(convert(p, to: c)) { sign = i; return }
         guard picks, c.sign == .none || edits else { return }
         (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) }; self.light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) } else if self.toldSays.has("tableView:shouldShowMenuForRowAt:") { self.menus.old = i }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -665,7 +745,7 @@ import CoreGraphics
         waits?.invalidate(); waits = nil
         menus.left()
         guard let i = down else { return }
-        down = nil
+        (down, menus.old) = (nil, nil)
         guard isLit else { return }
         isLit = false
         cells[i]?.setHighlighted(false, animated: animated)
@@ -717,6 +797,7 @@ import CoreGraphics
     }
     /// The one that stands for something that hasn't come yet
     private var stand: (who: Standing, cell: UITableViewCell)?
+    var standing: IndexPath? { stand?.who.at }
     /// What an app says while something is let go shows at once: all have made room already.
     private(set) var isLanding = false
 
@@ -791,6 +872,15 @@ extension UITableView: Menued {
     }
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { edits ? nil : delegate?.tableView(self, contextMenuConfigurationForRowAt: i, point: p) }
     func rowsLetGo() { dim(animated: false) }
+    /// The app is asked for the three that the system knows, and for those that it has put into every menu.
+    func rowWords(_ i: IndexPath) -> [UIMenuElement] {
+        guard !edits, let d = delegate, d.tableView(self, shouldShowMenuForRowAt: i) else { return [] }
+        let own = (UIMenuController.shared.menuItems ?? []).map { ($0.title, $0.action) }
+        return ([("Cut", "cut:"), ("Copy", "copy:"), ("Paste", "paste:")].map { (String(system: $0), Selector($1)) } + own).filter { d.tableView(self, canPerformAction: $0.1, forRowAt: i, withSender: nil) }.map { t, a in
+            UIAction(title: t) { [weak self] _ in guard let self else { return }; delegate?.tableView(self, performAction: a, forRowAt: i, withSender: nil) }
+        }
+    }
+    func rowStays(_ i: IndexPath, _ lit: Bool) { cells[i]?.setHighlighted(lit, animated: !lit) }
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForHighlightingContextMenuWithConfiguration: c) }
     func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForDismissingContextMenuWithConfiguration: c) }
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.tableView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
@@ -834,7 +924,8 @@ extension UITableView: Laden, DropPlaces {
         s.allowsMoveOperation = d.tableView(self, dragSessionAllowsMoveOperation: s)
         d.tableView(self, dragSessionWillBegin: s)
     }
-    func cargoState(_ i: IndexPath, _ on: Int) { cells[i]?.dragStateDidChange(.init(rawValue: on)!) }
+    func cargoState(_ i: IndexPath, _ on: Int) { guard let c = cells[i] else { return }; c.drags = on == 0 ? .none : on == 1 ? .lifting : .dragging; c.dragStateDidChange(.init(rawValue: on)!) }
+    func aims(_ i: IndexPath?, _ on: Bool) { for (k, c) in cells { c.aimed = !on ? .none : k == i ? .targeted : .notTargeted } }
     var rowMenus: RowMenus { menus }
     func cargoMoves(_ i: IndexPath) -> Bool { sourceSays.has("tableView:moveRowAt:to:") && source?.tableView(self, canMoveRowAt: i) == true }
     var isDock: Bool { dropDelegate != nil }
@@ -904,7 +995,7 @@ extension UITableView: Laden, DropPlaces {
 // controller itself doesn't, nor does it go to a row that isn't to be seen at all.
 extension UITableView {
     func keysCame() {
-        guard controller is UITableViewController else { return }
+        guard controller is UITableViewController, !Keyboard.isPulled else { return }
         DispatchQueue.main.async { [weak self] in self?.makesRoom() }
     }
     private func makesRoom() {
@@ -931,7 +1022,7 @@ extension UITableView {
     open var refreshControl: UIRefreshControl? { didSet { tableView.refreshControl = refreshControl } }
     open override func loadView() {
         if boards() { return }
-        let t = UITableView(frame: UIScreen.main.bounds, style: look)
+        let t = UITableView(frame: UIScreen.main.bounds, style: look).follows()
         (t.dataSource, t.delegate) = (self, self)
         view = t
     }
@@ -947,3 +1038,6 @@ extension UITableView {
     open func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { tableView.still?[section].title }
     open func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { tableView.still?[section].under }
 }
+
+/// What holds the rows of cards
+final class UITableViewWrapperView: UIView { override var part: AskedPart? { nil } }

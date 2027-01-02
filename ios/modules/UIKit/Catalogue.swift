@@ -34,7 +34,7 @@ import Foundation
             }
             let kind = String(n[n.index(after: dot)...]), key = kind + ":" + before + n[..<dot]
             if kind == "spriteatlas" { take(f + "/" + n, before); continue }
-            if ["imageset", "colorset", "dataset", "symbolset"].contains(kind), places[key] == nil { places[key] = f + "/" + n }
+            if ["imageset", "colorset", "dataset", "symbolset", "appiconset"].contains(kind), places[key] == nil { places[key] = f + "/" + n }
         }
     }
     private static func read(_ f: String) -> [String: Any] { FileManager.default.contents(atPath: f + "/Contents.json").flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:] }
@@ -54,17 +54,26 @@ import Foundation
 
     // MARK: Pictures
 
-    /// The same one each time. SwiftUI finds no files that lie beside the catalogues.
-    public func picture(_ name: String, files: Bool = true) -> UIImage? {
+    /// The same one each time, for what holds now or is asked for. SwiftUI finds no files that lie beside the catalogues.
+    public func picture(_ name: String, files: Bool = true, for t: UITraitCollection? = nil) -> UIImage? { first(name, files).map { p in p.looks.map { $0[Self.look(t ?? .current)] } ?? p } }
+    private func first(_ name: String, _ files: Bool) -> UIImage? {
         Self.lock.withLock {
             let own = places["imageset:" + name], sign = own == nil ? places["symbolset:" + name] : nil
             guard files || own != nil || sign != nil else { return nil }
             if let p = pictures[name] { return p }
             let found = own.map(set) ?? sign.flatMap { f in SymbolTemplate.of(f) == nil ? nil : UIImage(.symbol(f), points: nil, scale: 3) }, p = found ?? file(name)
-            p?.call(name, of: found == nil ? "" : title)
+            for p in p?.looks ?? p.map({ [$0] }) ?? [] { p.call(name, of: found == nil ? "" : title) }
             pictures[name] = .some(p)
             return p
         }
+    }
+    /// What the app shows itself by on the home screen, in the light
+    var icon: UIImage? {
+        let all = places.filter { $0.key.hasPrefix("appiconset:") }
+        guard let f = all["appiconset:AppIcon"] ?? all.min(by: { $0.key < $1.key })?.value else { return nil }
+        func large(_ e: [String: Any]) -> Double { (e["size"] as? String).flatMap { Double($0.prefix { $0 != "x" }) } ?? 0 }
+        let some = (Self.read(f)["images"] as? [[String: Any]] ?? []).filter { $0["filename"] != nil && $0["appearances"] == nil && ["universal", "iphone", "ios-marketing"].contains($0["idiom"] as? String ?? "") }
+        return some.max { large($0) < large($1) }.flatMap { $0["filename"] as? String }.flatMap { FileManager.default.contents(atPath: f + "/" + $0) }.flatMap { UIImage(data: $0) }
     }
     private func set(_ f: String) -> UIImage? {
         let all = Self.read(f), says = all["properties"] as? [String: Any] ?? [:], way = says["template-rendering-intent"] as? String
@@ -86,9 +95,11 @@ import Foundation
             return i.map { i in let k = 1 / i.scale; return i.resizableImage(withCapInsets: UIEdgeInsets(top: CGFloat(caps.top) * k, left: CGFloat(caps.left) * k, bottom: CGFloat(caps.bottom) * k, right: CGFloat(caps.right) * k), resizingMode: center["mode"] as? String == "tile" ? .tile : .stretch) }
         }
         guard let first = looks[0] ?? looks[1] else { return nil }
-        let i = way == "template" ? first.withRenderingMode(.alwaysTemplate) : way == "original" ? first.withRenderingMode(.alwaysOriginal) : first.with()
-        if looks.contains(where: { $0 !== looks[0] }) { i.looks = looks.map { $0 ?? first } }
-        return i
+        func dyed(_ i: UIImage) -> UIImage { i.with(way == "template" ? .alwaysTemplate : way == "original" ? .alwaysOriginal : nil) }
+        guard looks.contains(where: { $0 !== looks[0] }) else { return dyed(first) }
+        let all = looks.map { dyed($0 ?? first) }
+        for (k, i) in all.enumerated() { i.looks = all; i.with(traits: UITraitCollection { $0.userInterfaceStyle = k & 1 == 0 ? .light : .dark; $0[UITraitAccessibilityContrast.self] = k & 2 == 0 ? .normal : .high }) }
+        return all[0]
     }
     /// Of what lies between the edges that stay, as much as the catalogue keeps: the rest isn't in the picture that the app gets.
     private static func cut(_ i: UIImage, _ x: (Int, Double?, Int), _ y: (Int, Double?, Int)) -> UIImage? {
@@ -166,7 +177,7 @@ extension UIColor { public nonisolated convenience init(resource r: ColorResourc
 public protocol NamedPicture: AnyObject {}
 extension UIImage: NamedPicture {}
 extension NamedPicture where Self == UIImage {
-    public nonisolated init?(named: String, in bundle: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { guard let i = Catalogue.of(bundle).picture(named) else { return nil }; self = i }
+    public nonisolated init?(named: String, in bundle: Bundle? = nil, compatibleWith t: UITraitCollection? = nil) { guard let i = Catalogue.of(bundle).picture(named, for: t) else { return nil }; self = i }
     public nonisolated init?(systemName n: String) { guard let i = Symbol.picture(n) else { return nil }; self = i }
     public nonisolated init(resource r: ImageResource) { self = Catalogue.of(r.bundle).picture(r.name) ?? UIImage() }
 }

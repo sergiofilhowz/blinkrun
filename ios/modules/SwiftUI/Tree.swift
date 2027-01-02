@@ -53,6 +53,8 @@ enum Reading {
     private var shown: [Box]?
     /// The boxes it had before it was another shape.
     private var last: [Box]?
+    /// Those that were put in their places last, though it may be of another shape by now
+    final var stood: [Box]? { last ?? shown }
     /// New boxes of its own begin where those were that they take the place of.
     private func hand(_ old: [Box], to new: [Box]) {
         let a = old.filter { $0.node === self }, b = new.filter { $0.node === self }
@@ -183,7 +185,9 @@ enum Reading {
     /// Reads something that it is asked again for when that changes: what a view keeps, and what an `@Observable` has.
     final func reading(_ f: () -> Void) { Reading.by(self) { withObservationTracking(f) { [weak self] in self?.changedFromAnywhere() } } }
     nonisolated final func changedFromAnywhere() {
-        if Thread.isMainThread { MainActor.assumeIsolated { changed() } } else { DispatchQueue.main.async { self.changed() } }
+        if Thread.isMainThread { return MainActor.assumeIsolated { changed() } }
+        nonisolated(unsafe) let m = Moving.elsewhere
+        DispatchQueue.main.async { let was = Moving.now; if let m { Moving.now = m }; self.changed(); Moving.now = was }
     }
     /// What it says of a preference, or what those under it say together.
     func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {

@@ -1,7 +1,7 @@
 import Combine
 import CoreText
 import SwiftUI
-import UIKit
+@_spi(Fingers) import UIKit
 import XCTest
 
 /// Where the lines, the letters and the caret of a text are.
@@ -43,6 +43,125 @@ import XCTest
         XCTAssertEqual(layout.glyphIndex(for: CGPoint(x: word.minX + 1, y: word.midY), in: box), 8)
         storage.replaceCharacters(in: NSRange(location: 0, length: 4), with: "")
         XCTAssertEqual(layout.usedRect(for: box).height, 2 * h, accuracy: 0.5)
+    }
+    /// It scrolls no farther than it takes, when somebody writes and when there is less room.
+    func testTheCaretStaysInSight() {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852)), c = UIViewController()
+        (w.rootViewController, w.isHidden) = (c, false)
+        w.makeKeyAndVisible()
+        func view(_ lines: Int, _ r: CGRect) -> UITextView {
+            let v = UITextView(frame: r)
+            (v.font, v.text) = (.systemFont(ofSize: 17), (1...lines).map { "Line \($0)" }.joined(separator: "\n"))
+            return v
+        }
+        func low(_ v: UITextView, in s: UIScrollView) -> CGFloat { v.convert(v.caretRect(for: v.selectedTextRange!.end), to: s).maxY - s.contentOffset.y }
+        let v = view(20, CGRect(x: 0, y: 100, width: 300, height: 200))
+        c.view.addSubview(v)
+        w.layoutIfNeeded()
+        v.becomeFirstResponder()
+        v.selectedRange = NSRange(location: 20, length: 0)
+        XCTAssertEqual(v.contentOffset.y, 0)
+        for _ in 0..<4 { v.insertText("\n"); w.layoutIfNeeded() }
+        XCTAssertEqual(v.contentOffset.y, 0)
+        for _ in 0..<5 { v.insertText("\n"); w.layoutIfNeeded() }
+        XCTAssertEqual(low(v, in: v), 200, accuracy: 0.4)
+        v.frame.size.height = 120
+        w.layoutIfNeeded()
+        XCTAssertEqual(low(v, in: v), 120, accuracy: 0.4)
+        v.contentOffset = .zero
+        v.insertText("x")
+        XCTAssertEqual(low(v, in: v), 120, accuracy: 0.4)
+        v.resignFirstResponder()
+        v.removeFromSuperview()
+        // One that doesn't scroll goes with what it is in.
+        let s = UIScrollView(frame: CGRect(x: 0, y: 100, width: 300, height: 200)), still = view(3, CGRect(x: 0, y: 150, width: 300, height: 400))
+        (s.contentSize, still.isScrollEnabled) = (CGSize(width: 300, height: 900), false)
+        s.addSubview(still)
+        c.view.addSubview(s)
+        w.layoutIfNeeded()
+        still.becomeFirstResponder()
+        for _ in 0..<5 { still.insertText("\n") }
+        // An empty last line has the room under the text in sight, too; other lines four points.
+        XCTAssertEqual(low(still, in: s), 188.67, accuracy: 0.4)
+        s.contentOffset.y = 0
+        still.insertText("x")
+        XCTAssertEqual(low(still, in: s), 196.67, accuracy: 0.4)
+        still.resignFirstResponder()
+    }
+    /// An editor is as high as its words where nobody says how high, and a view of UIKit that grows gets the room that it wants.
+    func testWhatIsWrittenInGrowsInATree() {
+        struct Own: UIViewRepresentable {
+            let view: UITextView
+            func makeUIView(context: Context) -> UITextView { view.isScrollEnabled = false; view.font = .systemFont(ofSize: 17); view.text = "one"; return view }
+            func updateUIView(_ v: UITextView, context: Context) {}
+        }
+        XCTAssertEqual(UIHostingController(rootView: TextEditor(text: .constant("a\nb\nc")).fixedSize(horizontal: false, vertical: true)).sizeThatFits(in: CGSize(width: 300, height: 800)).height, 82)
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852)), v = UITextView()
+        w.rootViewController = UIHostingController(rootView: VStack { Own(view: v).frame(height: 50); Spacer() })
+        w.makeKeyAndVisible()
+        w.layoutIfNeeded()
+        XCTAssertEqual(v.bounds.height, 50)
+        v.becomeFirstResponder()
+        for _ in 0..<5 { v.insertText("\n") }
+        w.layoutIfNeeded()
+        XCTAssertEqual(v.bounds.height, v.intrinsicContentSize.height, accuracy: 0.4)
+        XCTAssertGreaterThan(v.bounds.height, 130)
+        v.resignFirstResponder()
+    }
+    /// Somebody who looks elsewhere in the text is left there until the next letter.
+    func testALookElsewhereStays() {
+        struct Area: UIViewRepresentable {
+            let view: UITextView
+            func makeUIView(context: Context) -> UITextView { view.text = (1...60).map { "Line \($0)" }.joined(separator: "\n"); view.font = .systemFont(ofSize: 17); return view }
+            func updateUIView(_ v: UITextView, context: Context) {}
+        }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), v = UITextView()
+        w.rootViewController = UIHostingController(rootView: Area(view: v))
+        w.makeKeyAndVisible()
+        w.layoutIfNeeded()
+        v.becomeFirstResponder()
+        v.insertText("\n")
+        func wait(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
+        wait(0.5)
+        let low = v.contentOffset.y, f = Finger(CGPoint(x: 201, y: 250), in: w)
+        f.down()
+        for i in 1...20 { f.move(to: CGPoint(x: 201, y: 250 + 10 * i)); wait(0.01) }
+        f.up()
+        wait(0.5)
+        XCTAssertLessThan(v.contentOffset.y, low - 150)
+        v.insertText("a")
+        XCTAssertEqual(v.contentOffset.y, low, accuracy: 0.5)
+        v.resignFirstResponder()
+    }
+    /// A row that somebody writes in isn't lent to another one when it is scrolled away.
+    func testARowWithTheFocusStays() {
+        final class Rows: NSObject, UITableViewDataSource {
+            func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 50 }
+            func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+                let c = t.dequeueReusableCell(withIdentifier: "row", for: i)
+                if c.contentView.subviews.isEmpty { c.contentView.addSubview(UITextField(frame: CGRect(x: 20, y: 5, width: 200, height: 30))) }
+                (c.contentView.subviews[0] as! UITextField).text = "\(i.row)"
+                return c
+            }
+        }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852)), c = UIViewController(), t = UITableView(frame: CGRect(x: 0, y: 0, width: 393, height: 400)), rows = Rows()
+        (w.rootViewController, w.isHidden) = (c, false)
+        w.makeKeyAndVisible()
+        t.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        t.dataSource = rows
+        c.view.addSubview(t)
+        w.layoutIfNeeded()
+        let field = t.cellForRow(at: IndexPath(row: 2, section: 0))!.contentView.subviews[0] as! UITextField
+        field.becomeFirstResponder()
+        for y in stride(from: 100.0, through: 1000, by: 100) { t.contentOffset.y = y; w.layoutIfNeeded() }
+        XCTAssertTrue(field.isFirstResponder)
+        field.insertText("x")
+        XCTAssertEqual(field.text, "2x")
+        XCTAssertFalse(t.indexPathsForVisibleRows!.contains(IndexPath(row: 2, section: 0)))
+        field.resignFirstResponder()
+        t.contentOffset.y = 1100
+        w.layoutIfNeeded()
+        XCTAssertNil(field.window)
     }
     func testATextViewKnowsItsCaretAndItsHeight() {
         let v = UITextView(frame: CGRect(x: 0, y: 0, width: 200, height: 100)), h = UIFont.systemFont(ofSize: 17).lineHeight
@@ -114,6 +233,34 @@ import XCTest
         f.text = "Short"
         XCTAssertEqual(f.caretRect(for: f.beginningOfDocument).minX, room.minX, accuracy: 1)
         f.resignFirstResponder()
+    }
+    /// A finger that lands on words longer than their field begins to write where it is: they don't go to their end first.
+    func testAFingerOnALongField() {
+        final class Told: NSObject, UITextFieldDelegate {
+            var all: [String] = []
+            func textFieldDidBeginEditing(_ f: UITextField) { all.append("begins") }
+            func textFieldDidChangeSelection(_ f: UITextField) { all.append("\(f.offset(from: f.beginningOfDocument, to: f.selectedTextRange!.start))") }
+        }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), f = UITextField(frame: CGRect(x: 40, y: 100, width: 200, height: 40)), told = Told()
+        w.rootViewController = c
+        w.makeKeyAndVisible()
+        defer { w.isHidden = true }
+        (f.borderStyle, f.text, f.delegate) = (.roundedRect, "The quick brown fox jumps over the lazy dog and runs away", told)
+        c.view.addSubview(f)
+        w.layoutIfNeeded()
+        let one = Finger(CGPoint(x: 150, y: 120), in: w)
+        one.down(); one.up()
+        w.layoutIfNeeded()
+        XCTAssertEqual(told.all, ["57", "begins", "15"])
+        XCTAssertEqual(f.caretRect(for: f.beginningOfDocument).minX, f.editingRect(forBounds: f.bounds).minX, accuracy: 1)
+        f.resignFirstResponder()
+        let p = NSMutableParagraphStyle()
+        p.alignment = .center
+        f.attributedText = NSAttributedString(string: "Some words", attributes: [.paragraphStyle: p, .font: UIFont.systemFont(ofSize: 17)])
+        XCTAssertEqual(f.textAlignment, .center)
+        XCTAssertGreaterThan(f.caretRect(for: f.beginningOfDocument).minX, 50)
+        f.textAlignment = .left
+        XCTAssertLessThan(f.caretRect(for: f.beginningOfDocument).minX, 10)
     }
     func testWordsOfAFieldKeepTheirLooks() {
         let f = UITextField(frame: CGRect(x: 0, y: 0, width: 200, height: 40)), t = NSMutableAttributedString(string: "Red words", attributes: [.font: UIFont.systemFont(ofSize: 17)])
@@ -301,6 +448,22 @@ import XCTest
         XCTAssertEqual(heights("1\n2\n3\n4\n5") { $0.lineLimit(3...) }, [110, 64.29, 64.29, 110])
         XCTAssertEqual(heights("") { $0.lineLimit(3, reservesSpace: true) }, [64.29, 64.29, 64.29, 64.29])
         XCTAssertEqual(heights("One\nTwo") { $0.textFieldStyle(.roundedBorder) }, [52, 8, 42.5, 52])
+    }
+    /// An empty one shows what it asks for, in the looks that this has of its own, and its border is around all of it.
+    func testWhatAnEmptyFieldThatGrowsShows() throws {
+        func seen(_ words: String, _ prompt: Text, _ axis: Axis = .vertical) throws -> Pixels {
+            let r = ImageRenderer(content: TextField("Title", text: .constant(words), prompt: prompt, axis: axis).textFieldStyle(.roundedBorder).frame(width: 120, height: 50).background(.white))
+            r.scale = 2
+            return Pixels(try XCTUnwrap(r.uiImage))
+        }
+        func reds(_ p: Pixels) -> Int { var n = 0; for y in 0..<100 { for x in 0..<240 { let c = p.at(CGFloat(x) / 2, CGFloat(y) / 2); if c[0] > 200, c[1] < 120 { n += 1 } } }; return n }
+        for axis in [Axis.vertical, .horizontal] {
+            XCTAssertGreaterThan(reds(try seen("", Text("Prompt").foregroundColor(.red), axis)), 50)
+            XCTAssertEqual(reds(try seen("Words", Text("Prompt").foregroundColor(.red), axis)), 0)
+            XCTAssertEqual(reds(try seen("", Text("Prompt"), axis)), 0)
+        }
+        let empty = try seen("", Text(""))
+        XCTAssertGreaterThan(empty.ink(in: CGRect(x: 50, y: 0, width: 1, height: 25)), 0, "the line above")
     }
     /// The ways of older programs: each says whether there was something, and puts it where it's told.
     func testAScannerThatPutsWhatItReads() {

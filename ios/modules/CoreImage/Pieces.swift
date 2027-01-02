@@ -63,10 +63,21 @@ final class Piece {
 
 /// One making of a picture: in which light, and what was made already for several.
 final class Render {
-    /// Without a space to work in numbers stay as the file has them.
-    let plain: Bool
+    private let work: Numbers?
+    /// Whether numbers stay as a file has them: without a space to work in, and in the usual one of files.
+    var isCoded: Bool { work == nil || work!.isUsual }
     private var held: [ObjectIdentifier: Piece] = [:], uses: [ObjectIdentifier: Int] = [:]
-    init(plain: Bool, _ root: CIImage) { self.plain = plain; count(root) }
+    init(_ work: Numbers?, _ root: CIImage) { self.work = work; count(root) }
+    /// Light, as it is worked with here.
+    func taken(_ c: Four) -> Four { work == nil || work!.isLight || c.w <= 0 ? c : covering(work!.from(light: straight(c))) }
+    var isLight: Bool { work?.isLight == true }
+    /// What starts from light, whatever is worked with here.
+    func toLight(_ f: @escaping (Four) -> Four) -> (Four) -> Four { guard let n = work, !n.isLight else { return f }; return { f(n.light(of: $0)) } }
+    /// What is known of light alone, done to the numbers that are worked with.
+    func inLight(_ f: @escaping (Four) -> Four) -> (Four) -> Four {
+        guard let n = work, !n.isLight else { return f }
+        return { c in var l = n.light(of: c); l = f(l); return n.from(light: l) }
+    }
     private func count(_ i: CIImage) { let n = uses[ObjectIdentifier(i), default: 0]; uses[ObjectIdentifier(i)] = n + 1; if n == 0 { i.from.forEach(count) } }
     /// Exactly this part of a picture, to be changed if it isn't shared.
     func paint(_ i: CIImage, _ b: Box) -> Piece {
@@ -82,16 +93,17 @@ final class Render {
     /// For looking between px: a file is looked at as it is, and what is found turned into light then.
     func look(_ i: CIImage, _ b: Box) -> (Two) -> Four {
         let near = i.isNearest
-        if !plain, let raw = i.raw {
+        if !isCoded, let raw = i.raw {
             let c = b.cut(i.box), p = c.isEmpty ? Piece(.none) : raw(c, self)
-            return near ? { Light.from(p.nearest($0)) } : { Light.from(p.at($0)) }
+            return near ? { self.taken(Light.from(p.nearest($0))) } : { self.taken(Light.from(p.at($0))) }
         }
         let p = paint(i, b.isEndless ? b.cut(i.box) : b)
         return near ? p.nearest : p.at
     }
     func color(_ c: CIColor) -> Four {
-        let g = plain ? c.cg : c.cg.converted(to: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, intent: .defaultIntent, options: nil) ?? c.cg, p = (g.components ?? [0, 0, 0, 1]).map { Float($0) }, a = Float(c.alpha)
-        return Four(p[0] * a, p[1] * a, p[2] * a, a)
+        let g = work == nil ? c.cg : c.cg.converted(to: CGColorSpace(name: isCoded ? CGColorSpace.extendedSRGB : CGColorSpace.extendedLinearSRGB)!, intent: .defaultIntent, options: nil) ?? c.cg, p = (g.components ?? [0, 0, 0, 1]).map { Float($0) }, a = Float(c.alpha)
+        let v = Four(p[0] * a, p[1] * a, p[2] * a, a)
+        return isCoded ? v : taken(v)
     }
 }
 

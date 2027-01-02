@@ -39,6 +39,18 @@ struct RollingView: View {
         }
     }
 }
+/// Lazy stacks and a group that an app says something of
+struct SaidView: View {
+    var body: some View {
+        VStack {
+            ScrollView { Text("rolls") }.frame(height: 100).accessibilityIdentifier("plain")
+            LazyVGrid(columns: [GridItem(.fixed(60)), GridItem(.fixed(60))], spacing: 0) { ForEach(0..<4) { Text("cell \($0)").frame(height: 20) } }.accessibilityLabel("cells").accessibilityIdentifier("grid")
+            LazyVStack(spacing: 0) { ForEach(0..<2) { Text("all \($0)") } }.accessibilityElement(children: .combine).accessibilityIdentifier("combined")
+            LazyVStack(spacing: 0) { ForEach(0..<2) { Text("gone \($0)") } }.accessibilityHidden(true).accessibilityIdentifier("gone")
+            VStack(spacing: 0) { Text("head"); Text("foot") }.accessibilityElement(children: .contain).accessibilityLabel("both").accessibilityIdentifier("group")
+        }
+    }
+}
 struct OverView: View {
     @State private var sheet = false
     @State private var cover = false
@@ -186,6 +198,38 @@ struct AuditedView: UIViewControllerRepresentable {
         return c
     }
     func updateUIViewController(_ c: UIViewController, context: Context) {}
+}
+/// Names and words that an audit finds fault with, and those with which it doesn't
+struct NamedView: View {
+    var body: some View {
+        VStack {
+            Button("Save button") {}
+            Button("button 48") {}
+            Text("IMG_1234")
+            Text(verbatim: "www.apple.com")
+            Text("a picture.png")
+            Text("ic_close")
+            Color.red.frame(width: 40, height: 40).accessibilityElement()
+            Color.green.frame(width: 16, height: 16).accessibilityElement().accessibilityLabel("Dot")
+            Button("Tiny") {}.frame(width: 16, height: 16).clipped()
+            Grown()
+        }
+    }
+    /// Rows that are as high as their words
+    private struct Grown: UIViewControllerRepresentable {
+        final class Rows: UITableViewController {
+            override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 2 }
+            override func tableView(_ t: UITableView, cellForRowAt p: IndexPath) -> UITableViewCell {
+                let c = UITableViewCell(style: .default, reuseIdentifier: nil)
+                var words = c.defaultContentConfiguration()
+                words.text = "Row \(p.row)"
+                c.contentConfiguration = words
+                return c
+            }
+        }
+        func makeUIViewController(context: Context) -> UIViewController { Rows(style: .plain) }
+        func updateUIViewController(_ c: UIViewController, context: Context) {}
+    }
 }
 /// A page whose words the phone's own bar finds
 struct FindingView: View {

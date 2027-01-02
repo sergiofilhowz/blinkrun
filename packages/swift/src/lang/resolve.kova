@@ -69,7 +69,26 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if here != there && w.only_for_ours(decl, file, here, there) {
         return false
     }
-    return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
+    return (
+        here == there
+        || (
+            w.is_public(decl)
+            && (
+                w.modules[usize(here)].package == w.modules[usize(there)].package
+                || !w.is_for_package(decl)
+            )
+        )
+        || w.files[usize(file)].opened.contains(there)
+    )
+}
+
+// Whether a declaration says `package`, or the extension that it is in.
+fn (w: Program).is_for_package(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.access != 0 || d.parent == 0 {
+        return u32(d.access) == ACCESS_PACKAGE
+    }
+    return w.decl(d.parent).kind == Dk.Extension && u32(w.decl(d.parent).access) == ACCESS_PACKAGE
 }
 
 // What a module keeps for those that ask for it (`@_spi`), by itself or by what it is in, isn't
@@ -89,7 +108,7 @@ fn (w: Program).only_for_ours(decl: u32, file: u32, here: u32, there: u32) bool 
 }
 
 // Whether other modules see a declaration. All of the standard library says nothing of it.
-fn (w: Program).is_public(decl: u32) bool {
+pub fn (w: Program).is_public(decl: u32) bool {
     let d: Decl = w.decl(decl)
     let module: u32 = w.files[usize(d.file)].module
     if module == w.core || w.modules[usize(module)].c != 0 {
@@ -236,12 +255,12 @@ fn (w: Program).module_seen(name: u32, file: u32) u32 {
 }
 
 fn (w: Program).type_in_module(module: u32, name: u32, file: u32) u32 {
-    let found: u32 = w.visible_type(w.globals.get(pair(module, name)) ?? 0, file)
+    let found: u32 = w.visible_type(w.known_global(module, name), file)
     if found != 0 {
         return found
     }
     for m in w.modules[usize(module)].exports {
-        let more: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let more: u32 = w.visible_type(w.known_global(m, name), file)
         if more != 0 {
             return more
         }
@@ -278,7 +297,10 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             if !w.generics[usize(d.generics)].heads {
                 inside = found
             }
-            found = 0
+            // `struct A<Item> where Item: P { typealias Item = Item }`: what it is given.
+            for found != 0 && w.decl(found).kind != Dk.Generic {
+                found = w.decl(found).next
+            }
         }
         if found == 0 && !early && (d.kind.is_type() || d.kind == Dk.Extension) {
             let subject: u32 = w.subject(at)
@@ -322,7 +344,7 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         if w.only_by_name(m, file) {
             continue
         }
-        let found: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let found: u32 = w.visible_type(w.known_global(m, name), file)
         if found != 0 {
             return found
         }
@@ -1348,6 +1370,14 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
             }
         }
     }
+    if outer.kind == Nk.TypeName && outer.a == W_BIG_SELF && outer.c == 0 {
+        let around: u32 = w.type_around(at.ctx)
+        if w.decl(around).kind.is_class() && !w.modules[usize(w.module_of(around))].library {
+            // That of whoever is called isn't known here. (As a value, `Self.Inner()`, it is.)
+            w->problem(node, "'${w.name_of(n.a)}' is not a member type of type 'Self'")
+            return T_ERROR
+        }
+    }
     var base: u32 = w->read_type(n.c, at)
     if base == T_ERROR {
         return T_ERROR
@@ -1855,11 +1885,16 @@ fn (w: mut Program)->promise(opaque: u32) u32 {
     let whose: u32 = w.types.at(opaque).a
     let node: u32 = w.types.part(opaque, 0)
     let d: Decl = w.decl(whose)
-    return w->read_any(
+    let all: u32 = w->read_any(
         w.node(node).a,
         false,
         Where{ ctx: w.scope_of(whose), file: d.file, some: Some.No, whose: 0 },
     )
+    // `some UIView`: a class alone is that class and no `any` type, but who asks wants one.
+    if w.types.kind(all) == Kd.Nominal {
+        return w.types->make(Kd.Any, all, [])
+    }
+    return all
 }
 
 // The declaration whose names a type written at `decl` sees: a function sees its own parameters, a
@@ -1899,6 +1934,11 @@ pub fn (w: mut Program)->refine(decl: u32) {
     }
     if above != 0 {
         w.nominals[info].superclass = above
+    }
+    if d.kind == Dk.Protocol && w.attribute_of(d.mods, W_OBJC) != 0 {
+        // Only objects are of a protocol that Objective-C knows.
+        found->push(w.core_type(W_BIG_ANY_OBJECT))
+        found->push(0)
     }
     for i in 0..<(found.len() / 2) {
         let one: u32 = found[2 * i]

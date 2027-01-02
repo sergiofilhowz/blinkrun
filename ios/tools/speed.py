@@ -19,7 +19,7 @@ IOS = os.path.dirname(HERE)
 SUITES = os.path.expanduser(os.environ.get('SUITES', '~/.cache/blinkrun/ios/suites'))
 TICK = os.sysconf('SC_CLK_TCK')
 # By how much a number may grow, and by how little it may whatever it was: a clock of milliseconds says no more.
-MOST, LEAST = 0.10, {'s': 0.02, 'MB': 1.0, 'ms': 20, '': 5}
+MOST, LEAST = 0.10, {'s': 0.02, 'MB': 1.0, 'ms': 20, 'ms a picture': 0.5, '': 5}
 
 
 def suite(name):
@@ -34,8 +34,8 @@ COMMANDS = {
     'shot': ('from nothing to the first picture', ['shot', f'{IOS}/gallery', '--output', '{o}', '-o', '{o}/shot.png']),
     'words': ('a text of 20,000 words, pictured', ['shot', f'{HERE}/speed', '-e', 'SCREEN=words', '--output', '{o}', '-o', '{o}/shot.png']),
     'unit': ('the tests of the modules, in the app', ['test', f'{IOS}/example', '--output', '{o}']),
-    'unit1': ('the same, one process after the other', ['test', f'{IOS}/example', '--output', '{o}', '-j', '1', '-g', 'Text|Row|Table|Stack|Room|Pixel|Search']),
-    'skip': ('the tests of the modules, without what they only wait for', ['test', f'{IOS}/example', '--skip-waits', '--output', '{o}']),
+    'waits': ('the same, each wait as long as it says', ['test', f'{IOS}/example', '--keep-waits', '--output', '{o}']),
+    'unit1': ('some of them, one process after the other', ['test', f'{IOS}/example', '--output', '{o}', '-j', '1', '-g', 'Text|Row|Table|Stack|Room|Pixel|Search']),
     'ui': ('tests that open the app and drive it from outside', ['test', f'{HERE}/speed', '--output', '{o}']),
     'algorithms': ('tests of swift-algorithms', ['test', 'suite:swift-algorithms', '--output', '{o}', '-j', '4']),
     'collections': ('tests of swift-collections', ['test', 'suite:swift-collections', '--output', '{o}', '-j', '4']),
@@ -45,6 +45,8 @@ COMMANDS = {
 LOOKS = {
     'idle': ('an app that nobody touches, for ten seconds', 'rows', 10, None),
     'scroll': ('a long list in SwiftUI, scrolled for five seconds', 'rows', 5, 'scroll'),
+    'pinned': ('a stack of sections whose headers stay, scrolled for five seconds', 'pinned', 5, 'scroll'),
+    'grid': ('a grid of sections, scrolled for five seconds', 'grid', 5, 'scroll'),
     'table': ('a long list in UIKit, scrolled for five seconds', 'table', 5, 'scroll'),
     'moves': ('things that move for ever, for ten seconds', 'moves', 10, None),
     'type': ('a hundred letters typed after 300 words', 'type', 5, 'type'),
@@ -67,18 +69,20 @@ def below(pid):
 
 
 def memory_of(pid):
-    """What a process and its children have of memory, each page counted once: in MB."""
-    total = 0
+    """What a process and its children have of memory, each page counted once, in MB: what nobody but they can have, and with
+    it the pages of files. How many of those are there is for the system to say, and differs by tens of MB for one program."""
+    own = total = 0
     for one in below(pid):
         try:
             with open(f'/proc/{one}/smaps_rollup') as f:
                 for line in f:
                     if line.startswith('Pss:'):
                         total += int(line.split()[1])
-                        break
+                    elif line.startswith(('Pss_Anon:', 'Pss_Shmem:')):
+                        own += int(line.split()[1])
         except OSError:
             pass
-    return total / 1024
+    return own / 1024, total / 1024
 
 
 class Watch(threading.Thread):
@@ -86,13 +90,31 @@ class Watch(threading.Thread):
 
     def __init__(self, pid):
         super().__init__(daemon=True)
-        self.pid, self.most, self.over = pid, 0, False
+        self.pid, self.most, self.over = pid, (0, 0), False
         self.start()
 
+    def end(self):
+        self.over = True
+        self.join()
+        return {'memory MB': self.most[0], 'with files MB': self.most[1]}
+
     def run(self):
+        # Some are over in a fifth of a second, and need most for a few thousandths of it: between two full looks the pages that
+        # are its own are counted, which is quick, as long as nobody shares them.
+        page, turns = os.sysconf('SC_PAGE_SIZE') / 1048576, 0
         while not self.over:
-            self.most = max(self.most, memory_of(self.pid))
-            time.sleep(0.01)
+            if turns % 10 == 0:
+                self.most = tuple(map(max, self.most, memory_of(self.pid)))
+                alone = len(below(self.pid)) == 1
+            elif alone:
+                try:
+                    with open(f'/proc/{self.pid}/statm') as f:
+                        _, here, shared = map(int, f.read().split()[:3])
+                    self.most = (max(self.most[0], (here - shared) * page), self.most[1])
+                except (OSError, ValueError):
+                    pass
+            turns += 1
+            time.sleep(0.001)
 
 
 def around():
@@ -115,9 +137,7 @@ def command(program, name, watched):
         if p.returncode != 0:
             sys.exit(f'{name}: {program} ended with {p.returncode}\n{said[-3000:]}')
         if watch:
-            watch.over = True
-            watch.join()
-            return {'memory MB': watch.most}
+            return watch.end()
         return {'processor s': use.ru_utime + use.ru_stime, 'wall s': wall}
 
 
@@ -228,9 +248,7 @@ def look(program, name, watched):
             {'scroll': scroll, 'type': write, None: lambda v, s: time.sleep(s)}[doing](v, seconds)
             after = used(p.pid)
             if watch:
-                watch.over = True
-                watch.join()
-                return {'memory MB': watch.most}
+                return watch.end()
             out = {'processor ms': after[0] - before[0], 'pictures': v.pictures - pictures}
             if name == 'idle':
                 out['woken'] = after[1] - before[1]
@@ -285,7 +303,8 @@ def measure(name, programs, runs):
     """For each program what was measured, each time."""
     out = [{} for _ in programs]
     one = command if name in COMMANDS else look if name in LOOKS else size if name == 'size' else build
-    times = [False] * runs + [True] * min(runs, 3) if name in COMMANDS or name in LOOKS else [False] * (1 if name == 'size' else min(runs, 3))
+    few = min(runs, 3) if runs <= 5 else runs
+    times = [False] * runs + [True] * few if name in COMMANDS or name in LOOKS else [False] * (1 if name == 'size' else few)
     for n, watched in enumerate(times):
         # Not always the same one first
         for i in range(len(programs)) if n % 2 == 0 else reversed(range(len(programs))):
@@ -316,7 +335,8 @@ def main():
             sys.exit(f'there is no {one}: --list says what there is')
     programs = [o.ios] + ([o.against] if o.against else [])
     all_, grown = {}, []
-    for name in o.names or whats:
+    # The packages are code of others, which doesn't run on every machine: only who names them gets them.
+    for name in o.names or [k for k in whats if k not in ('algorithms', 'collections')]:
         got = measure(name, programs[:1] if name == 'build' else programs, o.runs)
         if got is None:
             print(f'{name}: not fetched yet, tools/suites.sh of packages/swift does that')
@@ -328,8 +348,10 @@ def main():
             if len(got) > 1 and key in got[1]:
                 was = statistics.median(got[1][key])
                 line = f'  was {was:9.2f}  {100 * (now - was) / was if was else 0:+6.1f} %'
-                # Another program's work makes both the usual and the least run longer only if it is always there.
-                if key != 'pictures' and all(a > b * (1 + MOST) and a - b > LEAST[unit_of(key)] for a, b in ((now, was), (min(values), min(got[1][key])))):
+                # Who shows more pictures in the same time needs more for it: there a picture's time counts. Another
+                # program's work makes both the usual and the least run longer only if it is always there.
+                told = ('pictures', 'with files MB', *(['processor ms'] if 'ms a picture' in got[0] else []))
+                if key not in told and all(a > b * (1 + MOST) and a - b > LEAST.get(key, LEAST[unit_of(key)]) for a, b in ((now, was), (min(values), min(got[1][key])))):
                     grown.append(f'{name}, {key}: {was:.2f} is {now:.2f} now')
                     line += '  <- grown'
             print(f'  {key:16} {now:9.2f}{line}', flush=True)

@@ -33,12 +33,13 @@ extension UIViewImplicitlyAnimating {
 
 // MARK: How fast when
 
-public protocol UITimingCurveProvider: NSCopying {
+public protocol UITimingCurveProvider: NSCoding, NSCopying {
     var timingCurveType: UITimingCurveType { get }
     var cubicTimingParameters: UICubicTimingParameters? { get }
     var springTimingParameters: UISpringTimingParameters? { get }
 }
 public final class UICubicTimingParameters: NSObject, UITimingCurveProvider, @unchecked Sendable {
+    public init?(coder: NSCoder) { unready("a curve of a motion out of an archive") }
     public let animationCurve: UIView.AnimationCurve, controlPoint1: CGPoint, controlPoint2: CGPoint
     public let timingCurveType: UITimingCurveType
     public var cubicTimingParameters: UICubicTimingParameters? { self }
@@ -52,6 +53,7 @@ public final class UICubicTimingParameters: NSObject, UITimingCurveProvider, @un
     public func copy(with zone: NSZone?) -> Any { self }
 }
 public final class UISpringTimingParameters: NSObject, UITimingCurveProvider, @unchecked Sendable {
+    public init?(coder: NSCoder) { unready("a curve of a motion out of an archive") }
     public let initialVelocity: CGVector
     let ratio: Double?, body: (mass: Double, stiffness: Double, damping: Double)
     public var timingCurveType: UITimingCurveType { .spring }
@@ -100,9 +102,10 @@ extension UITimingCurveProvider {
         init(_ a: UIViewPropertyAnimator, since: Double, _ x: PushAxis = .whole) { (animator, self.since, axis) = (a, since, x) }
         override var part: Double { MainActor.assumeIsolated { animator?.part(since, axis) ?? 1 } }
         override var isMoving: Bool { MainActor.assumeIsolated { animator?.isRunning ?? false } }
+        override func lost() { MainActor.assumeIsolated { animator?.loses() } }
     }
     public let timingParameters: (any UITimingCurveProvider)?, delay: TimeInterval = 0
-    private let given: Double
+    let given: Double
     open var duration: TimeInterval { timing.law(given).lasts }
     open var isInterruptible = true, isUserInteractionEnabled = true, isManualHitTestingEnabled = false, pausesOnCompletion = false
     /// Whether a finger moves it evenly, whatever its way of going is
@@ -110,6 +113,7 @@ extension UITimingCurveProvider {
     open private(set) var state = UIViewAnimatingState.inactive, isRunning = false
     private var timing: any UITimingCurveProvider { timingParameters ?? UICubicTimingParameters() }
     private var said: [(run: () -> Void, late: Double)] = [], ends: [(UIViewAnimatingPosition) -> Void] = [], paces: [Pace] = [], timer = 0
+    private static let over = UIViewAnimatingState(rawValue: 5)!
     /// It goes on by itself: whoever started it may forget it.
     private static var running: [ObjectIdentifier: UIViewPropertyAnimator] = [:]
 
@@ -128,12 +132,14 @@ extension UITimingCurveProvider {
 
     // MARK: What it does
     open func addAnimations(_ animation: @escaping () -> Void, delayFactor: CGFloat) {
-        if state == .inactive { said.append((animation, Double(delayFactor))) } else { let at = Double(fractionComplete); move(animation, since: at + (1 - at) * Double(delayFactor)) }
+        if state == .inactive || state == Self.over { said.append((animation, Double(delayFactor))) } else { let at = Double(fractionComplete); move(animation, since: at + (1 - at) * Double(delayFactor)) }
     }
     open func addAnimations(_ animation: @escaping () -> Void) { addAnimations(animation, delayFactor: 0) }
     open func addCompletion(_ completion: @escaping (UIViewAnimatingPosition) -> Void) { ends.append(completion) }
+    /// What is due is done before and after its blocks.
+    open var flushUpdates = false
     private func move(_ body: () -> Void, since: Double) {
-        let p = Pace(self, since: since), m = Motion(duration, 0, [], meter: p)
+        let p = Pace(self, since: since), m = Motion(duration, 0, flushUpdates ? .flushUpdates : [], meter: p)
         m.held = isInterruptible && !isManualHitTestingEnabled ? .seen : .going
         paces.append(p)
         if let v = timing.springTimingParameters?.initialVelocity, v != .zero { let both = (Pace(self, since: since, .x), Pace(self, since: since, .y)); m.axes = both; paces += [both.0, both.1] }
@@ -174,9 +180,9 @@ extension UITimingCurveProvider {
     }
     open var fractionComplete: CGFloat {
         get { state == .stopped || paces.isEmpty && way == nil && said.isEmpty ? 0 : max(0, min(1, isReversed ? 1 - time : time)) }
-        set { wakes(); guard state == .active else { return }; halts(); let f = Double(max(0, min(1, newValue))); stands = isReversed ? 1 - f : f; isEven = scrubsLinearly; Frame.ask() }
+        set { if state == .inactive, said.isEmpty { return }; wakes(); guard state == .active else { return }; halts(); let f = Double(max(0, min(1, newValue))); stands = isReversed ? 1 - f : f; isEven = scrubsLinearly; Frame.ask() }
     }
-    open var isReversed = false { didSet { if isReversed != oldValue, let w = way { let t = time, p = part(0); way = nil; if w.out != nil { springs(w.by, p, w.lasts) } else { goes(w.by, from: t, lasts: w.lasts) } } } }
+    open var isReversed = false { didSet { if isReversed != oldValue, let w = way { let t = time, p = part(0); way = nil; if w.out != nil || w.by.springTimingParameters != nil { springs(w.by, p, w.lasts) } else { goes(w.by, from: t, lasts: w.lasts) } } } }
     private func halts() {
         guard way != nil else { return }
         let even = scrubsLinearly || way!.out != nil
@@ -200,13 +206,15 @@ extension UITimingCurveProvider {
         (stands, isEven) = (isReversed ? 0 : 1, true)
         if !pausesOnCompletion { ends(at: isReversed ? .start : .end, goes: true) }
     }
+    /// Nor is one held any longer whose views are gone: measured.
+    private func loses() { if state == .active, paces.allSatisfy(\.isAway) { arrives() } }
     private func ends(at p: UIViewAnimatingPosition, goes: Bool) {
         let all = ends, paces = paces
         if p == .current { for one in paces { one.stops() } }
         (ends, self.paces, stands) = ([], [], 0)
         for one in paces.reversed() { one.ends(at: p == .end ? 1 : p == .start ? 0 : nil) }
-        // Who is told of it still finds it going, or stopped.
-        (state, isRunning) = (goes ? .inactive : .stopped, goes)
+        // Who is told of it still finds it going, in a state that has no name, or stopped: measured.
+        (state, isRunning) = (goes ? Self.over : .stopped, goes)
         let mine = timer
         for f in all { f(p) }
         // It may have been started again there.

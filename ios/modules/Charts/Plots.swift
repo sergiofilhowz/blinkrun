@@ -38,77 +38,157 @@ extension VectorizedChartContent {
     public nonisolated func accessibilityHidden(_ p: KeyPath<DataElement, Bool>) -> some VectorizedChartContent<DataElement> { each { $1.hidden = $0[keyPath: p] } }
 }
 
-public struct BarPlot<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
+/// The marks of a plot, or of whatever else is in it.
+extension Collector { func plot(_ c: any ChartContent, _ look: Look, _ say: [(Any, inout Look) -> Void]) { if let v = c as? any Vectored { v.plot(self, look, say) } else { walk(c, look) } } }
+
+@MainActor @preconcurrency public struct VectorizedBarPlotContent<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
     public typealias Body = Never
     public typealias DataElement = Data.Element
     let data: Data, one: (Data.Element) -> One
+    nonisolated init(_ d: Data, _ f: @escaping (Data.Element) -> One) { (data, one) = (d, f) }
     func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.add(data, one, look, say) }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>, width: MarkDimension = .automatic, height: MarkDimension = .automatic, stacking: MarkStackingMethod = .standard) { data = d; one = { One(kind: .bar, x: .at(x.of($0)), y: .at(y.of($0)), width: width, height: height, stacking: stacking) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>, width: MarkDimension = .automatic) { data = d; one = { One(kind: .bar, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0)), width: width) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>, height: MarkDimension = .automatic) { data = d; one = { One(kind: .bar, x: .between(xStart.of($0), xEnd.of($0)), y: .at(y.of($0)), height: height) } }
-    public nonisolated init<X: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, yStart: CGFloat? = nil, yEnd: CGFloat? = nil, width: MarkDimension = .automatic, stacking: MarkStackingMethod = .standard) { data = d; one = { One(kind: .bar, x: .at(x.of($0)), y: .fixed(yStart, yEnd), width: width, stacking: stacking) } }
-    public nonisolated init<Y: Plottable>(_ d: Data, xStart: CGFloat? = nil, xEnd: CGFloat? = nil, y: PlottableProjection<Data.Element, Y>, height: MarkDimension = .automatic, stacking: MarkStackingMethod = .standard) { data = d; one = { One(kind: .bar, x: .fixed(xStart, xEnd), y: .at(y.of($0)), height: height, stacking: stacking) } }
 }
-public struct RectanglePlot<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
+@MainActor @preconcurrency public struct BarPlot<Content: ChartContent>: ChartContent, Vectored {
+    public typealias Body = Never
+    let content: Content
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.plot(content, look, say) }
+    private nonisolated init<Data: RandomAccessCollection>(_ d: Data, _ f: @escaping (Data.Element) -> One) where Content == VectorizedBarPlotContent<Data> { content = VectorizedBarPlotContent(d, f) }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: PlottableProjection<Data.Element, some Plottable>, width: MarkDimensions<Data.Element> = .automatic, height: MarkDimensions<Data.Element> = .automatic, stacking: MarkStackingMethod = .standard) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .at(x.of($0)), y: .at(y.of($0)), width: width.of($0), height: height.of($0), stacking: stacking) } }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>, width: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0)), width: width.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, some Plottable>, height: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .between(xStart.of($0), xEnd.of($0)), y: .at(y.of($0)), height: height.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: CGFloat? = nil, yEnd: CGFloat? = nil, width: MarkDimensions<Data.Element> = .automatic, stacking: MarkStackingMethod = .standard) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .at(x.of($0)), y: .fixed(yStart, yEnd), width: width.of($0), stacking: stacking) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, xStart: CGFloat? = nil, xEnd: CGFloat? = nil, y: PlottableProjection<Data.Element, some Plottable>, height: MarkDimensions<Data.Element> = .automatic, stacking: MarkStackingMethod = .standard) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .fixed(xStart, xEnd), y: .at(y.of($0)), height: height.of($0), stacking: stacking) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, yStart: CGFloat? = nil, yEnd: CGFloat? = nil) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .between(xStart.of($0), xEnd.of($0)), y: .fixed(yStart, yEnd)) } }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, xStart: CGFloat? = nil, xEnd: CGFloat? = nil, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .fixed(xStart, xEnd), y: .between(yStart.of($0), yEnd.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: KeyPath<Data.Element, CGFloat>, yEnd: KeyPath<Data.Element, CGFloat>, width: MarkDimensions<Data.Element> = .automatic, stacking: MarkStackingMethod = .standard) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .at(x.of($0)), y: .fixed($0[keyPath: yStart], $0[keyPath: yEnd]), width: width.of($0), stacking: stacking) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, xStart: KeyPath<Data.Element, CGFloat>, xEnd: KeyPath<Data.Element, CGFloat>, y: PlottableProjection<Data.Element, some Plottable>, height: MarkDimensions<Data.Element> = .automatic, stacking: MarkStackingMethod = .standard) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .fixed($0[keyPath: xStart], $0[keyPath: xEnd]), y: .at(y.of($0)), height: height.of($0), stacking: stacking) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, yStart: KeyPath<Data.Element, CGFloat>, yEnd: KeyPath<Data.Element, CGFloat>) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .between(xStart.of($0), xEnd.of($0)), y: .fixed($0[keyPath: yStart], $0[keyPath: yEnd])) } }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, xStart: KeyPath<Data.Element, CGFloat>, xEnd: KeyPath<Data.Element, CGFloat>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) where Content == VectorizedBarPlotContent<Data> { self.init(d) { One(kind: .bar, x: .fixed($0[keyPath: xStart], $0[keyPath: xEnd]), y: .between(yStart.of($0), yEnd.of($0))) } }
+}
+extension BarPlot: VectorizedChartContent where Content: VectorizedChartContent { public typealias DataElement = Content.DataElement }
+@MainActor @preconcurrency public struct VectorizedRectanglePlotContent<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
     public typealias Body = Never
     public typealias DataElement = Data.Element
     let data: Data, one: (Data.Element) -> One
+    nonisolated init(_ d: Data, _ f: @escaping (Data.Element) -> One) { (data, one) = (d, f) }
     func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.add(data, one, look, say) }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>, width: MarkDimension = .automatic, height: MarkDimension = .automatic) { data = d; one = { One(kind: .rectangle, x: .at(x.of($0)), y: .at(y.of($0)), width: width, height: height) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) { data = d; one = { One(kind: .rectangle, x: .between(xStart.of($0), xEnd.of($0)), y: .between(yStart.of($0), yEnd.of($0))) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>, width: MarkDimension = .automatic) { data = d; one = { One(kind: .rectangle, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0)), width: width) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>, height: MarkDimension = .automatic) { data = d; one = { One(kind: .rectangle, x: .between(xStart.of($0), xEnd.of($0)), y: .at(y.of($0)), height: height) } }
 }
-public struct PointPlot<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
+@MainActor @preconcurrency public struct RectanglePlot<Content: ChartContent>: ChartContent, Vectored {
+    public typealias Body = Never
+    let content: Content
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.plot(content, look, say) }
+    private nonisolated init<Data: RandomAccessCollection>(_ d: Data, _ f: @escaping (Data.Element) -> One) where Content == VectorizedRectanglePlotContent<Data> { content = VectorizedRectanglePlotContent(d, f) }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: PlottableProjection<Data.Element, some Plottable>, width: MarkDimensions<Data.Element> = .automatic, height: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .at(x.of($0)), y: .at(y.of($0)), width: width.of($0), height: height.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>, width: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0)), width: width.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, some Plottable>, height: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .between(xStart.of($0), xEnd.of($0)), y: .at(y.of($0)), height: height.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: CGFloat? = nil, yEnd: CGFloat? = nil, width: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .at(x.of($0)), y: .fixed(yStart, yEnd), width: width.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, xStart: CGFloat? = nil, xEnd: CGFloat? = nil, y: PlottableProjection<Data.Element, some Plottable>, height: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .fixed(xStart, xEnd), y: .at(y.of($0)), height: height.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, yStart: CGFloat? = nil, yEnd: CGFloat? = nil) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .between(xStart.of($0), xEnd.of($0)), y: .fixed(yStart, yEnd)) } }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, xStart: CGFloat? = nil, xEnd: CGFloat? = nil, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .fixed(xStart, xEnd), y: .between(yStart.of($0), yEnd.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: KeyPath<Data.Element, CGFloat>, yEnd: KeyPath<Data.Element, CGFloat>, width: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .at(x.of($0)), y: .fixed($0[keyPath: yStart], $0[keyPath: yEnd]), width: width.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, xStart: KeyPath<Data.Element, CGFloat>, xEnd: KeyPath<Data.Element, CGFloat>, y: PlottableProjection<Data.Element, some Plottable>, height: MarkDimensions<Data.Element> = .automatic) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .fixed($0[keyPath: xStart], $0[keyPath: xEnd]), y: .at(y.of($0)), height: height.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, yStart: KeyPath<Data.Element, CGFloat>, yEnd: KeyPath<Data.Element, CGFloat>) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .between(xStart.of($0), xEnd.of($0)), y: .fixed($0[keyPath: yStart], $0[keyPath: yEnd])) } }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, xStart: KeyPath<Data.Element, CGFloat>, xEnd: KeyPath<Data.Element, CGFloat>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .fixed($0[keyPath: xStart], $0[keyPath: xEnd]), y: .between(yStart.of($0), yEnd.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable, Y: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) where Content == VectorizedRectanglePlotContent<Data> { self.init(d) { One(kind: .rectangle, x: .between(xStart.of($0), xEnd.of($0)), y: .between(yStart.of($0), yEnd.of($0))) } }
+}
+extension RectanglePlot: VectorizedChartContent where Content: VectorizedChartContent { public typealias DataElement = Content.DataElement }
+@MainActor @preconcurrency public struct VectorizedRulePlotContent<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
     public typealias Body = Never
     public typealias DataElement = Data.Element
     let data: Data, one: (Data.Element) -> One
+    nonisolated init(_ d: Data, _ f: @escaping (Data.Element) -> One) { (data, one) = (d, f) }
     func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.add(data, one, look, say) }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>) { data = d; one = { One(kind: .point, x: .at(x.of($0)), y: .at(y.of($0))) } }
-    public nonisolated init<X: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, y: CGFloat? = nil) { data = d; one = { One(kind: .point, x: .at(x.of($0)), y: .fixed(y, y)) } }
-    public nonisolated init<Y: Plottable>(_ d: Data, x: CGFloat? = nil, y: PlottableProjection<Data.Element, Y>) { data = d; one = { One(kind: .point, x: .fixed(x, x), y: .at(y.of($0))) } }
 }
-public struct RulePlot<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
+@MainActor @preconcurrency public struct RulePlot<Content: ChartContent>: ChartContent, Vectored {
+    public typealias Body = Never
+    let content: Content
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.plot(content, look, say) }
+    private nonisolated init<Data: RandomAccessCollection>(_ d: Data, _ f: @escaping (Data.Element) -> One) where Content == VectorizedRulePlotContent<Data> { content = VectorizedRulePlotContent(d, f) }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) where Content == VectorizedRulePlotContent<Data> { self.init(d) { One(kind: .rule, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedRulePlotContent<Data> { self.init(d) { One(kind: .rule, x: .between(xStart.of($0), xEnd.of($0)), y: .at(y.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: CGFloat? = nil, yEnd: CGFloat? = nil) where Content == VectorizedRulePlotContent<Data> { self.init(d) { One(kind: .rule, x: .at(x.of($0)), y: .fixed(yStart, yEnd)) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, xStart: CGFloat? = nil, xEnd: CGFloat? = nil, y: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedRulePlotContent<Data> { self.init(d) { One(kind: .rule, x: .fixed(xStart, xEnd), y: .at(y.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: KeyPath<Data.Element, CGFloat>, yEnd: KeyPath<Data.Element, CGFloat>) where Content == VectorizedRulePlotContent<Data> { self.init(d) { One(kind: .rule, x: .at(x.of($0)), y: .fixed($0[keyPath: yStart], $0[keyPath: yEnd])) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, xStart: KeyPath<Data.Element, CGFloat>, xEnd: KeyPath<Data.Element, CGFloat>, y: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedRulePlotContent<Data> { self.init(d) { One(kind: .rule, x: .fixed($0[keyPath: xStart], $0[keyPath: xEnd]), y: .at(y.of($0))) } }
+}
+extension RulePlot: VectorizedChartContent where Content: VectorizedChartContent { public typealias DataElement = Content.DataElement }
+@MainActor @preconcurrency public struct VectorizedPointPlotContent<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
     public typealias Body = Never
     public typealias DataElement = Data.Element
     let data: Data, one: (Data.Element) -> One
+    nonisolated init(_ d: Data, _ f: @escaping (Data.Element) -> One) { (data, one) = (d, f) }
     func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.add(data, one, look, say) }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>) { data = d; one = { One(kind: .rule, x: .between(xStart.of($0), xEnd.of($0)), y: .at(y.of($0))) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) { data = d; one = { One(kind: .rule, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0))) } }
-    public nonisolated init<X: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, yStart: CGFloat? = nil, yEnd: CGFloat? = nil) { data = d; one = { One(kind: .rule, x: .at(x.of($0)), y: .fixed(yStart, yEnd)) } }
-    public nonisolated init<Y: Plottable>(_ d: Data, xStart: CGFloat? = nil, xEnd: CGFloat? = nil, y: PlottableProjection<Data.Element, Y>) { data = d; one = { One(kind: .rule, x: .fixed(xStart, xEnd), y: .at(y.of($0))) } }
 }
-public struct SectorPlot<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
+@MainActor @preconcurrency public struct PointPlot<Content: ChartContent>: ChartContent, Vectored {
+    public typealias Body = Never
+    let content: Content
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.plot(content, look, say) }
+    private nonisolated init<Data: RandomAccessCollection>(_ d: Data, _ f: @escaping (Data.Element) -> One) where Content == VectorizedPointPlotContent<Data> { content = VectorizedPointPlotContent(d, f) }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedPointPlotContent<Data> { self.init(d) { One(kind: .point, x: .at(x.of($0)), y: .at(y.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: CGFloat? = nil) where Content == VectorizedPointPlotContent<Data> { self.init(d) { One(kind: .point, x: .at(x.of($0)), y: .fixed(y, y)) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: CGFloat? = nil, y: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedPointPlotContent<Data> { self.init(d) { One(kind: .point, x: .fixed(x, x), y: .at(y.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: KeyPath<Data.Element, CGFloat>) where Content == VectorizedPointPlotContent<Data> { self.init(d) { One(kind: .point, x: .at(x.of($0)), y: .fixed($0[keyPath: y], $0[keyPath: y])) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: KeyPath<Data.Element, CGFloat>, y: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedPointPlotContent<Data> { self.init(d) { One(kind: .point, x: .fixed($0[keyPath: x], $0[keyPath: x]), y: .at(y.of($0))) } }
+}
+extension PointPlot: VectorizedChartContent where Content: VectorizedChartContent { public typealias DataElement = Content.DataElement }
+@MainActor @preconcurrency public struct VectorizedSectorPlotContent<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
     public typealias Body = Never
     public typealias DataElement = Data.Element
     let data: Data, one: (Data.Element) -> One
+    nonisolated init(_ d: Data, _ f: @escaping (Data.Element) -> One) { (data, one) = (d, f) }
     func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.add(data, one, look, say) }
-    public nonisolated init<V: Plottable>(_ d: Data, angle: PlottableProjection<Data.Element, V>, innerRadius: MarkDimension = .automatic, outerRadius: MarkDimension = .automatic, angularInset: CGFloat? = nil) { data = d; one = { One(kind: .sector, angle: angle.of($0), inner: innerRadius, outer: outerRadius, inset: angularInset) } }
 }
-public struct LinePlot<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
+@MainActor @preconcurrency public struct SectorPlot<Content: ChartContent>: ChartContent, Vectored {
+    public typealias Body = Never
+    let content: Content
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.plot(content, look, say) }
+    private nonisolated init<Data: RandomAccessCollection>(_ d: Data, _ f: @escaping (Data.Element) -> One) where Content == VectorizedSectorPlotContent<Data> { content = VectorizedSectorPlotContent(d, f) }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, angle: PlottableProjection<Data.Element, some Plottable>, innerRadius: MarkDimensions<Data.Element> = .automatic, outerRadius: MarkDimensions<Data.Element> = .automatic, angularInset: CGFloat? = nil) where Content == VectorizedSectorPlotContent<Data> { self.init(d) { One(kind: .sector, angle: angle.of($0), inner: innerRadius.of($0), outer: outerRadius.of($0), inset: angularInset) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, angle: PlottableProjection<Data.Element, some Plottable>, innerRadius: MarkDimensions<Data.Element> = .automatic, outerRadius: MarkDimensions<Data.Element> = .automatic, angularInset: KeyPath<Data.Element, CGFloat>) where Content == VectorizedSectorPlotContent<Data> { self.init(d) { One(kind: .sector, angle: angle.of($0), inner: innerRadius.of($0), outer: outerRadius.of($0), inset: $0[keyPath: angularInset]) } }
+}
+extension SectorPlot: VectorizedChartContent where Content: VectorizedChartContent { public typealias DataElement = Content.DataElement }
+@MainActor @preconcurrency public struct VectorizedLinePlotContent<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
     public typealias Body = Never
     public typealias DataElement = Data.Element
     let data: Data, one: (Data.Element) -> One
-    var curve: Curve?
-    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { if let curve { to.add(curve, look) } else { to.add(data, one, look, say) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>) { data = d; one = { One(kind: .line, x: .at(x.of($0)), y: .at(y.of($0))) } }
-    public nonisolated init<X: Plottable, Y: Plottable, S: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>, series: PlottableProjection<Data.Element, S>) { data = d; one = { One(kind: .line, x: .at(x.of($0)), y: .at(y.of($0)), series: series.of($0)) } }
+    nonisolated init(_ d: Data, _ f: @escaping (Data.Element) -> One) { (data, one) = (d, f) }
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.add(data, one, look, say) }
 }
-public struct AreaPlot<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
+@MainActor @preconcurrency public struct LinePlot<Content: ChartContent>: ChartContent, Vectored {
+    public typealias Body = Never
+    let content: Content
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.plot(content, look, say) }
+    private nonisolated init<Data: RandomAccessCollection>(_ d: Data, _ f: @escaping (Data.Element) -> One) where Content == VectorizedLinePlotContent<Data> { content = VectorizedLinePlotContent(d, f) }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedLinePlotContent<Data> { self.init(d) { One(kind: .line, x: .at(x.of($0)), y: .at(y.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: PlottableProjection<Data.Element, some Plottable>, series: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedLinePlotContent<Data> { self.init(d) { One(kind: .line, x: .at(x.of($0)), y: .at(y.of($0)), series: series.of($0)) } }
+}
+extension LinePlot: VectorizedChartContent where Content: VectorizedChartContent { public typealias DataElement = Content.DataElement }
+@MainActor @preconcurrency public struct VectorizedAreaPlotContent<Data: RandomAccessCollection>: VectorizedChartContent, Vectored {
     public typealias Body = Never
     public typealias DataElement = Data.Element
     let data: Data, one: (Data.Element) -> One
-    var curve: Curve?
-    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { if let curve { to.add(curve, look) } else { to.add(data, one, look, say) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>, stacking: MarkStackingMethod = .standard) { data = d; one = { One(kind: .area, x: .at(x.of($0)), y: .at(y.of($0)), stacking: stacking) } }
-    public nonisolated init<X: Plottable, Y: Plottable, S: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, Y>, series: PlottableProjection<Data.Element, S>, stacking: MarkStackingMethod = .standard) { data = d; one = { One(kind: .area, x: .at(x.of($0)), y: .at(y.of($0)), stacking: stacking, series: series.of($0)) } }
-    public nonisolated init<X: Plottable, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, X>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) { data = d; one = { One(kind: .area, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0))) } }
+    nonisolated init(_ d: Data, _ f: @escaping (Data.Element) -> One) { (data, one) = (d, f) }
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.add(data, one, look, say) }
 }
+@MainActor @preconcurrency public struct AreaPlot<Content: ChartContent>: ChartContent, Vectored {
+    public typealias Body = Never
+    let content: Content
+    func plot(_ to: Collector, _ look: Look, _ say: [(Any, inout Look) -> Void]) { to.plot(content, look, say) }
+    private nonisolated init<Data: RandomAccessCollection>(_ d: Data, _ f: @escaping (Data.Element) -> One) where Content == VectorizedAreaPlotContent<Data> { content = VectorizedAreaPlotContent(d, f) }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: PlottableProjection<Data.Element, some Plottable>, stacking: MarkStackingMethod = .standard) where Content == VectorizedAreaPlotContent<Data> { self.init(d) { One(kind: .area, x: .at(x.of($0)), y: .at(y.of($0)), stacking: stacking) } }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>) where Content == VectorizedAreaPlotContent<Data> { self.init(d) { One(kind: .area, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedAreaPlotContent<Data> { self.init(d) { One(kind: .area, x: .between(xStart.of($0), xEnd.of($0)), y: .at(y.of($0))) } }
+    public nonisolated init<Data: RandomAccessCollection>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, y: PlottableProjection<Data.Element, some Plottable>, series: PlottableProjection<Data.Element, some Plottable>, stacking: MarkStackingMethod = .standard) where Content == VectorizedAreaPlotContent<Data> { self.init(d) { One(kind: .area, x: .at(x.of($0)), y: .at(y.of($0)), stacking: stacking, series: series.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection, Y: Plottable>(_ d: Data, x: PlottableProjection<Data.Element, some Plottable>, yStart: PlottableProjection<Data.Element, Y>, yEnd: PlottableProjection<Data.Element, Y>, series: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedAreaPlotContent<Data> { self.init(d) { One(kind: .area, x: .at(x.of($0)), y: .between(yStart.of($0), yEnd.of($0)), series: series.of($0)) } }
+    public nonisolated init<Data: RandomAccessCollection, X: Plottable>(_ d: Data, xStart: PlottableProjection<Data.Element, X>, xEnd: PlottableProjection<Data.Element, X>, y: PlottableProjection<Data.Element, some Plottable>, series: PlottableProjection<Data.Element, some Plottable>) where Content == VectorizedAreaPlotContent<Data> { self.init(d) { One(kind: .area, x: .between(xStart.of($0), xEnd.of($0)), y: .at(y.of($0)), series: series.of($0)) } }
+}
+extension AreaPlot: VectorizedChartContent where Content: VectorizedChartContent { public typealias DataElement = Content.DataElement }
 
 // MARK: Functions
 
-/// One place of a curve, for the plots of a function.
-public struct FunctionPoint { let x: Told, y: Told, to: Told? }
+/// A curve that a function gives, and the room beneath one.
+@MainActor @preconcurrency public struct FunctionLinePlotContent: ChartContent, Known { public typealias Body = Never; let curve: Curve; nonisolated init(_ c: Curve) { curve = c }; func add(_ to: Collector, _ look: Look) { to.add(curve, look) } }
+@MainActor @preconcurrency public struct FunctionAreaPlotContent: ChartContent, Known { public typealias Body = Never; let curve: Curve; nonisolated init(_ c: Curve) { curve = c }; func add(_ to: Collector, _ look: Look) { to.add(curve, look) } }
 extension Collector {
     func add<D: Sequence>(_ data: D, _ one: (D.Element) -> One, _ look: Look, _ say: [(Any, inout Look) -> Void]) { for e in data { var l = look; for f in say { f(e, &l) }; add(one(e), l) } }
     /// The function at as many places as a curve needs to be smooth, over its own domain or over that of the chart.
@@ -139,33 +219,19 @@ struct Curve {
         }
     }
 }
-extension LinePlot where Data == [FunctionPoint] {
-    public nonisolated init(x: LocalizedStringKey, y: LocalizedStringKey, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> Double) { self.init(Curve(kind: .line, labels: (Text(x), Text(y)), domain: domain) { ($0, f($0), nil) }) }
-    public nonisolated init(x: LocalizedStringKey, y: LocalizedStringKey, t: LocalizedStringKey, domain: ClosedRange<Double>, function f: @escaping @Sendable (Double) -> (x: Double, y: Double)) { self.init(Curve(kind: .line, labels: (Text(x), Text(y)), domain: domain) { let p = f($0); return (p.x, p.y, nil) }) }
-    nonisolated init(_ c: Curve) { data = []; one = { _ in One(kind: .line) }; curve = c }
+extension LinePlot where Content == FunctionLinePlotContent {
+    public nonisolated init(x: LocalizedStringKey, y: LocalizedStringKey, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> Double) { content = FunctionLinePlotContent(Curve(kind: .line, labels: (Text(x), Text(y)), domain: domain) { ($0, f($0), nil) }) }
+    @_disfavoredOverload public nonisolated init(x: some StringProtocol, y: some StringProtocol, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> Double) { content = FunctionLinePlotContent(Curve(kind: .line, labels: (Text(x), Text(y)), domain: domain) { ($0, f($0), nil) }) }
+    public nonisolated init(x: Text, y: Text, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> Double) { content = FunctionLinePlotContent(Curve(kind: .line, labels: (x, y), domain: domain) { ($0, f($0), nil) }) }
+    public nonisolated init(x: LocalizedStringKey, y: LocalizedStringKey, t: LocalizedStringKey, domain: ClosedRange<Double>, function f: @escaping @Sendable (Double) -> (x: Double, y: Double)) { content = FunctionLinePlotContent(Curve(kind: .line, labels: (Text(x), Text(y)), domain: domain) { let p = f($0); return (p.x, p.y, nil) }) }
+    @_disfavoredOverload public nonisolated init(x: some StringProtocol, y: some StringProtocol, t: some StringProtocol, domain: ClosedRange<Double>, function f: @escaping @Sendable (Double) -> (x: Double, y: Double)) { content = FunctionLinePlotContent(Curve(kind: .line, labels: (Text(x), Text(y)), domain: domain) { let p = f($0); return (p.x, p.y, nil) }) }
+    public nonisolated init(x: Text, y: Text, t: Text, domain: ClosedRange<Double>, function f: @escaping @Sendable (Double) -> (x: Double, y: Double)) { content = FunctionLinePlotContent(Curve(kind: .line, labels: (x, y), domain: domain) { let p = f($0); return (p.x, p.y, nil) }) }
 }
-extension AreaPlot where Data == [FunctionPoint] {
-    public nonisolated init(x: LocalizedStringKey, y: LocalizedStringKey, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> Double) { self.init(Curve(kind: .area, labels: (Text(x), Text(y)), domain: domain) { ($0, 0, f($0)) }) }
-    public nonisolated init(x: LocalizedStringKey, yStart: LocalizedStringKey, yEnd: LocalizedStringKey, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> (yStart: Double, yEnd: Double)) { self.init(Curve(kind: .area, labels: (Text(x), Text(yStart)), domain: domain) { let p = f($0); return ($0, p.yStart, p.yEnd) }) }
-    nonisolated init(_ c: Curve) { data = []; one = { _ in One(kind: .area) }; curve = c }
-}
-
-// MARK: In space
-
-/// Charts with depth aren't drawn here.
-@MainActor @preconcurrency public protocol Chart3DContent {}
-@resultBuilder public struct Chart3DContentBuilder {
-    public static func buildBlock<each C: Chart3DContent>(_ c: repeat each C) -> _Several3D { _Several3D() }
-    public static func buildIf<C: Chart3DContent>(_ c: C?) -> _Several3D { _Several3D() }
-}
-public struct _Several3D: Chart3DContent {}
-public struct SurfacePlot: Chart3DContent { public nonisolated init(x: LocalizedStringKey, y: LocalizedStringKey, z: LocalizedStringKey, function: @escaping @Sendable (Double, Double) -> Double) {} }
-extension PointMark: Chart3DContent { public nonisolated init<X: Plottable, Y: Plottable, Z: Plottable>(x: PlottableValue<X>, y: PlottableValue<Y>, z: PlottableValue<Z>) { self.init(x: x, y: y) } }
-extension RuleMark: Chart3DContent {}
-extension RectangleMark: Chart3DContent {}
-extension ForEach: Chart3DContent where Content: Chart3DContent {}
-@MainActor @preconcurrency public struct Chart3D<Content: Chart3DContent>: View {
-    public nonisolated init(@Chart3DContentBuilder content: () -> Content) {}
-    public nonisolated init<Data: RandomAccessCollection, C: Chart3DContent>(_ data: Data, @Chart3DContentBuilder content: @escaping (Data.Element) -> C) where Data.Element: Identifiable, Content == ForEach<Data, Data.Element.ID, C> {}
-    public var body: some View { let _: Never = unready("Chart3D"); EmptyView() }
+extension AreaPlot where Content == FunctionAreaPlotContent {
+    public nonisolated init(x: LocalizedStringKey, y: LocalizedStringKey, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> Double) { content = FunctionAreaPlotContent(Curve(kind: .area, labels: (Text(x), Text(y)), domain: domain) { ($0, 0, f($0)) }) }
+    @_disfavoredOverload public nonisolated init(x: some StringProtocol, y: some StringProtocol, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> Double) { content = FunctionAreaPlotContent(Curve(kind: .area, labels: (Text(x), Text(y)), domain: domain) { ($0, 0, f($0)) }) }
+    public nonisolated init(x: Text, y: Text, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> Double) { content = FunctionAreaPlotContent(Curve(kind: .area, labels: (x, y), domain: domain) { ($0, 0, f($0)) }) }
+    public nonisolated init(x: LocalizedStringKey, yStart: LocalizedStringKey, yEnd: LocalizedStringKey, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> (yStart: Double, yEnd: Double)) { content = FunctionAreaPlotContent(Curve(kind: .area, labels: (Text(x), Text(yStart)), domain: domain) { let p = f($0); return ($0, p.yStart, p.yEnd) }) }
+    @_disfavoredOverload public nonisolated init(x: some StringProtocol, yStart: some StringProtocol, yEnd: some StringProtocol, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> (yStart: Double, yEnd: Double)) { content = FunctionAreaPlotContent(Curve(kind: .area, labels: (Text(x), Text(yStart)), domain: domain) { let p = f($0); return ($0, p.yStart, p.yEnd) }) }
+    public nonisolated init(x: Text, yStart: Text, yEnd: Text, domain: ClosedRange<Double>? = nil, function f: @escaping @Sendable (Double) -> (yStart: Double, yEnd: Double)) { content = FunctionAreaPlotContent(Curve(kind: .area, labels: (x, yStart), domain: domain) { let p = f($0); return ($0, p.yStart, p.yEnd) }) }
 }

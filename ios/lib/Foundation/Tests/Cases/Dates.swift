@@ -8,7 +8,7 @@ for (i, l) in places.enumerated() {
     for d: DateFormatter.Style in [.none, .short, .medium, .long, .full] { for t: DateFormatter.Style in [.none, .short, .medium, .long, .full] {
         f.dateStyle = d; f.timeStyle = t; say("\(d.rawValue)\(t.rawValue)", [f.dateFormat as Any, f.string(from: moments[(i + Int(d.rawValue)) % moments.count])])
     } }
-    f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; say("relative", [f.string(from: Date()), f.string(from: Date() - 86400), f.string(from: Date() + 86400)].map { $0.prefix { !$0.isNumber } })
+    f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true; /* in the afternoon, whenever it is run */ var there = Calendar(identifier: .gregorian); there.timeZone = f.timeZone; let three = there.startOfDay(for: Date()) + 15 * 3600; say("relative", [f.string(from: three), f.string(from: three - 86400), f.string(from: three + 86400)].map { $0.prefix { !$0.isNumber } })
     for t in ["MMM d, yyyy", "MMMd", "yMMMd", "jmm", "Hm", "hm", "EEEMMMd", "yMMMM", "EEEEMMMMd", "yyyyMMdd", "MMMdjmm", "jj", "ms", "Hms", "yQQQ", "E", "MMMM", "d", "yMd", "EEEMMMdjmm", "yMMMEd", "GyMMMd", "Md", "MEd", "ahmm"] { say("template \(t)", DateFormatter.dateFormat(fromTemplate: t, options: 0, locale: f.locale)) }
 }
 topic = "pattern "
