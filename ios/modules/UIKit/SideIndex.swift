@@ -16,7 +16,7 @@ import CoreGraphics
     required init?(coder: NSCoder) { fatalError("init(coder:) is not for this one") }
     /// Where it is in a list that has scrolled so far
     public func stands(in s: UIScrollView) {
-        let e = s.adjustedContentInset, b = s.bounds, left = s.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let e = s.adjustedContentInset, b = s.bounds, left = s.effectiveUserInterfaceLayoutDirection == .rightToLeft && !s.layer.isMirrored
         let r = CGRect(x: left ? b.minX + s.safeAreaInsets.left : b.maxX - s.safeAreaInsets.right - Self.wide, y: b.minY + e.top, width: Self.wide, height: max(0, b.height - e.top - e.bottom))
         if frame != r { if frame.size != r.size { setNeedsDisplay() }; frame = r }
         if superview !== s || s.subviews.last !== self { s.addSubview(self) }

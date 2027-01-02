@@ -49,12 +49,12 @@ struct Cluster {
     /// Of a list: what is after its first row, which is its header, and after its last one
     private var rest: CGFloat { guard let l = said.list, l.conf.appearance == .sidebarPlain, l.conf.headerMode == .firstItemInSection else { return 0 }; return 8 }
 
-    /// `safe`: what of the sides isn't to be used.
+    /// `safe`: what of the sides isn't to be used. Left is where one begins to read: the collection turns all of it over.
     init(_ s: NSCollectionLayoutSection, _ n: Int, count c: Int, up u: Bool, in r: CGSize, safe: UIEdgeInsets, scale k: CGFloat, _ t: UITraitCollection, keeps old: ([Int: CGSize], [Int: CGSize])?) {
         (said, number, count, up, scale, traits, box) = (s, n, c, u, k, t, r)
         aside = s.orthogonalScrollingBehavior != .none
-        let i = s.contentInsets, flip = t.layoutDirection == .rightToLeft
-        edge = UIEdgeInsets(top: i.top + safe.top, left: (flip ? i.trailing : i.leading) + safe.left, bottom: i.bottom + safe.bottom, right: (flip ? i.leading : i.trailing) + safe.right)
+        let i = s.contentInsets
+        edge = UIEdgeInsets(top: i.top + safe.top, left: i.leading + safe.left, bottom: i.bottom + safe.bottom, right: i.trailing + safe.right)
         out = s.list != nil ? (0, 0) : u ? (safe.left, safe.right) : (safe.top, safe.bottom)
         pad = s.list?.pad ?? 0
         // The way that it is scrolled has all of the room; the other what the insets leave of it.
@@ -270,8 +270,8 @@ struct Cluster {
     }
     private lazy var reach: CGFloat = !guesses && whole.badges.isEmpty ? 0 : whole.badges.reduce(0) { max($0, $1.r.width, $1.r.height) }
     private func write(_ g: Int, _ which: Range<Int>, _ l: UICollectionViewCompositionalLayout, _ all: inout [UICollectionViewLayoutAttributes], _ seen: (CGRect) -> Bool) {
-        let c = cluster(g), p = place(g), first = cells(g).lowerBound, flip = traits.layoutDirection == .rightToLeft
-        func at(_ r: CGRect) -> CGRect { var r = CGRect(x: snap(p.x + r.minX), y: snap(p.y + r.minY), width: r.width, height: r.height); if flip, isAcross { r.origin.x = edge.left + (box.width - edge.right) - r.maxX }; return r }
+        let c = cluster(g), p = place(g), first = cells(g).lowerBound
+        func at(_ r: CGRect) -> CGRect { CGRect(x: snap(p.x + r.minX), y: snap(p.y + r.minY), width: r.width, height: r.height) }
         for one in c.pieces where which.contains(first + one.n) {
             var r = at(one.r)
             if let list = said.list, list.conf.headerMode == .firstItemInSection, list.conf.appearance == .sidebarPlain, first + one.n == 0 { r.origin.x = 0; r.size.width = box.width }
@@ -370,6 +370,7 @@ struct Cluster {
     public init(sectionProvider p: @escaping UICollectionViewCompositionalLayoutSectionProvider, configuration c: UICollectionViewCompositionalLayoutConfiguration) { (one, asks, configuration) = (nil, p, c); super.init() }
     public required init?(coder: NSCoder) { unready("a layout out of a nib") }
     private var up: Bool { configuration.scrollDirection == .vertical }
+    open override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
     override var asksCells: Bool { false }
     override var mainWay: NSLayoutConstraint.Axis? { up ? .vertical : .horizontal }
     override var holdsPlace: Bool { true }
@@ -420,11 +421,12 @@ struct Cluster {
         laid = (0..<n).map { s in
             guard let said = one ?? asks?(s, Around(box, .zero, t, section: s, of: n)) else { fatalError("Invalid section definition. Please specify a valid section definition when content is to be rendered for a section. This is a client error.") }
             let how = said.contentInsetsReference == .automatic ? configuration.contentInsetsReference : said.contentInsetsReference, a = v.safeAreaInsets, m = v.layoutMargins
-            let safe: UIEdgeInsets = switch how {
+            var safe: UIEdgeInsets = switch how {
             case .none: .zero
             case .layoutMargins, .readableContent: up ? UIEdgeInsets(top: 0, left: m.left, bottom: 0, right: m.right) : UIEdgeInsets(top: m.top, left: 0, bottom: m.bottom, right: 0)
             default: up ? UIEdgeInsets(top: 0, left: a.left, bottom: 0, right: a.right) : UIEdgeInsets(top: a.top, left: 0, bottom: a.bottom, right: 0)
             }
+            if v.layer.isMirrored { (safe.left, safe.right) = (safe.right, safe.left) }
             return Laid(said, s, count: v.numberOfItems(inSection: s), up: up, in: box, safe: safe, scale: scale, t, keeps: !isSame ? nil : kept[s] ?? (old.indices.contains(s) && old[s].count == v.numberOfItems(inSection: s) ? (old[s].sizes, old[s].ends) : nil))
         }
         kept = [:]

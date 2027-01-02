@@ -14,6 +14,7 @@ extension Symbol {
         guard r.width > 0, r.height > 0 else { return }
         let size = even(r.size, look)
         var dye = dye, all = own.map { $0.pieces(size: size, look: look, mode: dye.mode, turned: turned) } ?? pieces(size: size, look: look)
+        if turned, turns { all = turnedBack(all) }
         // One that has no colours of its own is as one of one colour.
         let hues = own == nil && facts.colours.contains { $0 != UInt8(ascii: "-") && $0 != UInt8(ascii: ".") } ? facts.colours : []
         if case .own(let i) = dye {

@@ -89,8 +89,8 @@ final class BarButton: UIControl {
     private var symbol: String? { item.symbol }
     var words: String? { item.words }
     /// It has a piece of glass of its own, in the tint.
-    /// One that the system calls Done is, but not one of a storyboard: that only is if its style says so.
-    var isLoud: Bool { item.style == .done || item.style == .prominent || item.kind == .done && !item.isOfBoard }
+    /// One that the system calls Done or Save is, but not one of a storyboard: that only is if its style says so.
+    var isLoud: Bool { item.style == .done || item.style == .prominent || (item.kind == .done || item.kind == .save) && !item.isOfBoard }
     private var font: UIFont { said(state_)[.font] as? UIFont ?? .systemFont(ofSize: BarSize.words(traitCollection), weight: isLoud ? .semibold : .medium) }
     private var look: Symbol.Look { Symbol.Look(size: BarSize.words(traitCollection), weight: UIFont.Weight.medium.rawValue, scale: .large) }
     private var text: (NSAttributedString, TextLines)? { words.map { let s = NSAttributedString(string: $0, attributes: [.font: font]); return (s, s.lines(font: font)) } }
@@ -143,6 +143,8 @@ final class BarButton: UIControl {
 /// Those that lie on one piece of glass, or on none.
 @MainActor struct BarPiece {
     var cells: [BarButton], frame = CGRect.zero
+    /// What the app itself keeps free before it, besides what is between two of them
+    var gap: CGFloat = 0
     private let lift = Looks.Lift()
     init(cells: [BarButton]) { self.cells = cells }
     var isLoud: Bool { cells.count == 1 && cells[0].isLoud }
@@ -151,19 +153,19 @@ final class BarButton: UIControl {
     /// It lies on no glass.
     var isBare: Bool { cells.count == 1 && cells[0].item.hidesSharedBackground }
     static func of(_ items: [UIBarButtonItem], deep: Bool) -> [BarPiece] {
-        var out: [BarPiece] = [], open = false
+        var out: [BarPiece] = [], open = false, gap: CGFloat = 0
         for i in items where !i.isHidden {
-            if i.kind == .flexibleSpace || i.kind == .fixedSpace { open = false; continue }
+            if i.kind == .flexibleSpace || i.kind == .fixedSpace { open = false; if i.kind == .fixedSpace { gap += i.width }; continue }
             let b = BarButton(i, deep: deep)
             // Words lie by themselves, as what closes does, and pictures and the app's own views together.
             let alone = b.isLoud || i.kind == .close || i.hidesSharedBackground || !i.sharesBackground || b.words != nil && i.customView == nil
-            if open, !alone { out[out.count - 1].cells.append(b) } else { out.append(BarPiece(cells: [b])) }
+            if open, !alone { out[out.count - 1].cells.append(b) } else { out.append(BarPiece(cells: [b])); (out[out.count - 1].gap, gap) = (gap, 0) }
             open = !alone
         }
         return out
     }
-    /// The room of a button: words have some on both sides, a picture is no narrower than the glass is high.
-    private func wide(_ b: BarButton, _ deep: Bool) -> CGFloat { let w = b.own.width; return b.item.width > 0 && b.item.customView == nil ? b.item.width : b.item.customView != nil ? max(deep ? 36 : 38, w) : cells.count > 1 ? w + (deep ? 14.33 : 16.33) : b.words != nil ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
+    /// The room of a button: words have some on both sides, and at least 54 points at the top; a picture is no narrower than the glass is high.
+    private func wide(_ b: BarButton, _ deep: Bool) -> CGFloat { let w = b.own.width; return b.item.width > 0 && b.item.customView == nil ? b.item.width : b.item.customView != nil ? max(deep ? 36 : 38, w) : cells.count > 1 ? max(deep ? 36 : 38, w + (deep ? 14.33 : 16.33)) : b.words != nil ? max(deep ? 54 : 0, w + (deep ? 24 : 22)) : max(deep ? 36 : 38, w) }
     func width(_ deep: Bool) -> CGFloat { cells.reduce(deep ? 8 : 10) { $0 + wide($1, deep) } + CGFloat(cells.count - 1) * (deep ? 16 : 14) }
     mutating func lay(_ x: CGFloat, _ y: CGFloat, deep: Bool) {
         var at = x + (deep ? 4 : 5)
@@ -444,8 +446,8 @@ final class BarButton: UIControl {
         }
         // A field of a search takes all of it, and reaches under it.
         if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: ask, width: bounds.width, height: 64); at = nil }
-        else if inPlace { at = nil } else if let naming { naming.frame = mirrored(CGRect(x: x, y: ask + 5, width: max(0, right - x), height: 34)); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if right - x >= 40, let l = words(right - x) {
-            // With next to no room there is no title. Where that begins isn't measured: 27 are too few.
+        else if inPlace { at = nil } else if let naming { naming.frame = mirrored(CGRect(x: x, y: ask + 5, width: max(0, right - x), height: 34)); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if right - x >= 60, let l = words(right - x) {
+            // With next to no room there is no title. Where that begins isn't measured: 54 are too few.
             // Where there is a line under it they stand as one, and a chevron stands after them.
             let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(l.1.size.width, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: l.1.size.height + (u?.height ?? 0)))
             at = mirrored(CGRect(origin: CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y), size: l.1.size)).origin
@@ -602,9 +604,10 @@ final class BarButton: UIControl {
             seat.setNeedsLayout()
             return
         }
-        let taken = pieces.reduce(0) { $0 + ($1?.width(deep) ?? 0) }, gaps = pieces.filter { $0 == nil }.count, side = superview is ToolGround ? BarSize.toolsSide : 16, one = gaps > 0 ? max(0, bounds.width - 2 * side - taken) / CGFloat(gaps) : 0
-        var x = gaps > 0 ? side : bounds.midX - (taken + 12 * CGFloat(max(0, pieces.count - 1))) / 2
-        for i in pieces.indices { if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + (gaps > 0 ? 0 : 12) } else { x += one } }
+        func before(_ i: Int) -> CGFloat { guard i > 0, let p = pieces[i] else { return 0 }; return p.gap + (pieces[i - 1] == nil ? 0 : 12) }
+        let taken = pieces.indices.reduce(0) { $0 + (pieces[$1]?.width(deep) ?? 0) + before($1) }, gaps = pieces.filter { $0 == nil }.count, side = superview is ToolGround ? BarSize.toolsSide : 16, one = gaps > 0 ? max(0, bounds.width - 2 * side - taken) / CGFloat(gaps) : 0
+        var x = gaps > 0 ? side : bounds.midX - taken / 2
+        for i in pieces.indices { if let w = pieces[i]?.width(deep) { x += before(i); pieces[i]!.lay(x, 0, deep: deep); x += w } else { x += one } }
         for i in pieces.indices { pieces[i]?.settle(in: self) }
     }
     /// It went up with the keys.
@@ -1092,7 +1095,8 @@ extension UIBarButtonItem {
         switch kind {
         case nil: image?.symbolName
         case .done?: "checkmark"
-        case .cancel?, .stop?, .close?: "xmark"
+        case .cancel?, .close?: "xmark"
+        case .stop?: "stop.fill"
         case .add?: "plus"
         case .compose?: "square.and.pencil"
         case .reply?: "arrowshape.turn.up.left"

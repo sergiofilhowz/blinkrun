@@ -96,6 +96,7 @@ import CoreGraphics
         public static let alignAllLeft = Self(rawValue: 2), alignAllRight = Self(rawValue: 4), alignAllTop = Self(rawValue: 8), alignAllBottom = Self(rawValue: 16), alignAllLeading = Self(rawValue: 32), alignAllTrailing = Self(rawValue: 64), alignAllCenterX = Self(rawValue: 512), alignAllCenterY = Self(rawValue: 1024), alignAllLastBaseline = Self(rawValue: 2048), alignAllFirstBaseline = Self(rawValue: 4096)
         public static let directionLeadingToTrailing = Self([]), directionLeftToRight = Self(rawValue: 1 << 16), directionRightToLeft = Self(rawValue: 2 << 16)
         public static let spacingEdgeToEdge = Self([]), spacingBaselineToBaseline = Self(rawValue: 1 << 19)
+        public static let alignmentMask = Self(rawValue: 0xffff), directionMask = Self(rawValue: 3 << 16), spacingMask = Self(rawValue: 1 << 19)
     }
 }
 @MainActor @preconcurrency open class UILayoutGuide: NSObject {
