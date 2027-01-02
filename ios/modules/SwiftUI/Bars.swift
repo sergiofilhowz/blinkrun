@@ -872,7 +872,8 @@ final class ScreenBox: Box, Drawn {
     /// The size of the text that a large title goes by
     private let letters: UITraitCollection
     init(_ own: [Box], back: Box?, _ notes: Notes, called: Box? = nil, more: Box? = nil, room: CGFloat = 0, large: Bool, keys: Bool = false, _ n: Node) {
-        letters = notes.size ?? n.env.textSize
+        let letters = notes.size ?? n.env.textSize
+        self.letters = letters
         more_ = more
         (self.own, isKeys, ground, stays, scheme) = (own, keys, notes.ground, notes.grounds == .visible, notes.scheme)
         (leads, climbs, slides, isApart) = (notes.aligned.map { $0 == .leading } ?? (notes.leads == true) || notes.climbs, notes.climbs, notes.slides, notes.isApart && notes.seek?.ask.on == true)
@@ -1057,7 +1058,9 @@ final class ScreenBox: Box, Drawn {
         g2.safe = CGRect(x: g.safe.minX, y: top > 0 ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (top > 0 ? room.minY : g.safe.minY))
         g2.slid = freed
         if isApart { g2.kept.bottom -= keys ? lower.over : -7 }
-        g2.tools = hasLow && !isApart && !keys ? max(0, g.safe.maxY - room.maxY) : 0
+        // A field over the keys takes nothing either, and nor do these, from what says how far somebody scrolled: measured.
+        g2.tools = hasLow && !isApart && (!keys || seeksLow) ? max(0, (keys ? g.whole : g.safe).maxY - room.maxY) : 0
+        g2.isSearched = seek.map { $0.at == .bottom } == true && !isApart
         if hasLow, g.own != nil { g2.own = max(room.maxY, end - lower.up - 10) }
         var place = room
         if let n = own.first?.node, let screen = (node as? any Covers)?.screen(of: n), let (how, step) = screen.host?.step(of: screen, large || lies) {

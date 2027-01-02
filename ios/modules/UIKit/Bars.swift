@@ -276,7 +276,7 @@ final class BarButton: UIControl {
     weak var stack: UINavigationController?
     /// A search takes its room, though no item of it has the field.
     var isSought = false { didSet { if isSought != oldValue { changed() } } }
-    private var seeker: UISearchController? { topItem?.searchController }
+    var seeker: UISearchController? { topItem?.searchController }
     /// The field is under the title, and while one searches in its place.
     var isStacked: Bool { topItem?.isStacked == true }
     var isAway: Bool { isSought || !isStacked && searches && lowScopes == nil }
@@ -504,8 +504,8 @@ final class BarButton: UIControl {
             let away = min(folded, folds.field), h = b.barHigh - away
             b.open_ = BarSize.field - min(away, BarSize.field)
             b.isHidden = h < 0.5
-            // On the page itself it lies flat, and on glass once that is under it.
-            if b.searchTextField.bed != .none { b.searchTextField.bed = !inPlace && (folds.field > 0 || isLarge && !isOver) ? .flat : .glass }
+            // On the page itself it lies flat, as where nothing scrolls, and on glass once that is under it.
+            if b.searchTextField.bed != .none { b.searchTextField.bed = !inPlace && (folds.field > 0 || isLarge && !isOver || page == nil) ? .flat : .glass }
             b.frame = CGRect(x: 0, y: stands + over - h, width: bounds.width, height: h)
         }
         lowScopes?.frame = CGRect(x: 16, y: 0, width: bounds.width - 32, height: BarSize.scopes)
@@ -653,9 +653,10 @@ final class BarButton: UIControl {
         let deep = BarSize.toolsAreDeep
         if let seat {
             // The field has all the room that the others leave.
-            let all = pieces.count < 2 ? BarSize.fieldAlone : seeks ? BarSize.fieldOpen : .infinity, near: CGFloat = seeks && bounds.height == BarSize.tools && isOverKeys && !deep ? 8 : BarSize.toolsSide, side = max(near, (bounds.width - all) / 2), wide = pieces.compactMap { $0?.width(deep) }, rest = bounds.width - 2 * side - wide.reduce(0, +) - 12 * CGFloat(wide.count)
-            var x = side
-            if pieces.isEmpty { seat.frame = CGRect(x: x, y: 0, width: bounds.width - 2 * side, height: BarSize.tools) }
+            let all = pieces.count < 2 ? BarSize.fieldAlone : seeks ? BarSize.fieldOpen : .infinity, near: CGFloat = seeks && bounds.height == BarSize.tools && isOverKeys && !deep ? 8 : BarSize.toolsSide, side = max(near, (bounds.width - all) / 2), wide = pieces.compactMap { $0?.width(deep) }, tab: CGFloat = !isOverKeys && seat.bar.seeker?.isInTabs == true ? 60 : 0, rest = bounds.width - 2 * side - tab - wide.reduce(0, +) - 12 * CGFloat(wide.count)
+            // Beside it may be the tab that somebody came from.
+            var x = side + tab
+            if pieces.isEmpty { seat.frame = CGRect(x: x, y: 0, width: bounds.width - 2 * side - tab, height: BarSize.tools) }
             for i in pieces.indices {
                 if i == seatAt { seat.frame = CGRect(x: x, y: 0, width: max(0, rest), height: BarSize.tools); x = seat.frame.maxX + 12 } else if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + 12 }
             }
@@ -690,6 +691,7 @@ final class BarButton: UIControl {
                 return box(c.frame.insetBy(dx: -side, dy: 0), [box(at, [box(at, [c.item.customView ?? c])])])
             })
         }
+        if let seat, seat.superview === self, seat.bar.seeker?.isInTabs == true { return box(all, []) }
         if let seat, seat.superview === self { on.insert(box(seat.frame, [box(seat.frame, [seat])]), at: min(seatAt, on.count)) }
         return box(all, [box(r, [box(r, [box(CGRect(origin: r.origin, size: .zero), on)])])])
     }
@@ -1063,8 +1065,8 @@ extension UINavigationControllerDelegate {
         private var clear: UIEdgeInsets {
             var i = safeAreaInsets
             if hasBar, !own.navigationBar.isAway { i.top = max(safeAreaInsets.top + roomOverBar, BarSize.drop) + own.navigationBar.stands }
-            // A bar without anything in it takes no room from what goes on under it. A screen that ends over the tools keeps what they take besides the phone's own room.
-            if overKeys > 0 { i.bottom = overKeys } else if hasTools { i.bottom = BarSize.toolsRoom + (shown.map { $0.goesUnder(.bottom, clear: own.toolbar.isTranslucent) ? 0 : BarSize.tools - safeAreaInsets.bottom } ?? 0) }
+            // The field that has the place of the tabs takes what these do. A bar without anything in it takes no room from what goes on under it. A screen that ends over the tools keeps what they take besides the phone's own room.
+            if own.toolbar.seat?.bar.seeker?.isInTabs == true {} else if overKeys > 0 { i.bottom = overKeys } else if hasTools { i.bottom = BarSize.toolsRoom + (shown.map { $0.goesUnder(.bottom, clear: own.toolbar.isTranslucent) ? 0 : BarSize.tools - safeAreaInsets.bottom } ?? 0) }
             return i
         }
         /// What a field over the keys takes of the screen with them

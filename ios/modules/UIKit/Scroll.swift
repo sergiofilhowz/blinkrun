@@ -209,6 +209,8 @@ extension UIScrollViewDelegate {
     @_spi(Modules) open func went(from: Going, to: Going) {}
     /// Each thing in it is a row by itself.
     @_spi(Modules) open var isRows: Bool { false }
+    /// Whether its screen has a field to search in at the bottom
+    @_spi(Modules) open var isSearched: Bool { bar?.seeker.map { $0.searchBar.place == .low } == true }
     @_spi(Modules) open var isOfSwiftUI: Bool { false }
     /// Something to draw on: its bars are there with nothing in it.
     @_spi(Modules) open var isPaper: Bool { false }

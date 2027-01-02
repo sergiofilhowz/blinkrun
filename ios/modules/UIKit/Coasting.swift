@@ -292,7 +292,7 @@ extension UIScrollView {
         func clear(_ corner: CGFloat, _ gap: CGFloat, _ side: CGFloat) -> CGFloat { max(0, corner - max(0, gap, side)) }
         func past(_ n: CGFloat, _ free: CGFloat) -> CGFloat { n > free + 0.5 || isOut ? n : 0 }
         let over = r.minY - whole.minY, left = r.minX - whole.minX, right = whole.maxX - r.maxX, under = whole.maxY - r.maxY, isOut = sheet == nil && min(over, left, right, under) < -0.5, lies = isRows || self is UITableView || self is UICollectionView, back = hasBarAtLeft
-        let bottom = isUnderTools ? 0 : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
+        let bottom = isUnderTools ? covered : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
         // The camera is in the middle of the upper edge, 126 points wide.
         let bar = r.maxX - side - 18, camera: CGFloat = sheet == nil && whole.height > whole.width && abs(bar - whole.midX) < 78 ? max(0, 50.667 - max(0, over)) : 0
         return (UIEdgeInsets(top: adds(own.top, i.top, max(past(i.top, safe.top), clear(high, over, back ? left : right), camera)), left: back ? past(i.left, safe.left) + own.left : 0, bottom: adds(own.bottom, i.bottom, max(bottom, clear(low, under, back ? left : right))), right: side),
@@ -302,5 +302,5 @@ extension UIScrollView {
     final var hasBarAtLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// Tools at the bottom float over what scrolls.
     @_spi(Modules) open var hasTools: Bool { isUnderTools }
-    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isToolbarHidden || $0.toolbar.seat != nil } == true } }; return false }
+    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isToolbarHidden || $0.toolbar.seat.map { $0.bar.seeker?.isInTabs != true } == true } == true } }; return false }
 }

@@ -541,7 +541,7 @@ import CoreGraphics
         guard searchController != nil, !isSqueezed else { return false }
         if (placed ?? preferredSearchBarPlacement) == .stacked || !searchBarPlacementAllowsToolbarIntegration { return true }
         guard let c = owner, let n = c.navigationController else { return false }
-        return n.tabBarController != nil
+        return n.tabBarController.map { $0.sought !== searchController } ?? false
     }
     /// Buttons at the bottom that don't say where the field goes leave it no room at all.
     var isSqueezed: Bool {
@@ -683,7 +683,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
         @_foreign public nonisolated struct Identifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
         public let identifier: Identifier
         /// What is behind it at this height
-        public var backgroundEffect: UIVisualEffect? { didSet { if backgroundEffect != nil { unready("the ground of a sheet by its height: Detent.backgroundEffect") as Void } } }
+        public var backgroundEffect: UIVisualEffect?
         private let own: (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?
         private init(_ i: Identifier, _ f: @escaping (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }
         public class func medium() -> Detent { Detent(.medium) { ($0.maximumDetentValue * 0.56 * 3).rounded() / 3 } }

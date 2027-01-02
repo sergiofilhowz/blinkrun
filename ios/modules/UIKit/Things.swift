@@ -265,7 +265,7 @@ final class AskedPiece: UIAccessibilityElement {
             // The part of it that is seen, three points from its ends: as long as what is seen is of the whole. Until somebody scrolls it is as it was with nothing in it.
             if s.isPaper && left <= 0 || !(s is UITableView || s is UITextView) && !s.hasShownBars && (s.isRows || s is UICollectionView || (left > 0 || s.isOfSwiftUI) && s.adjustedContentInset == .zero) {
                 // Rows that all fit under a large title are past their end by less. Measured.
-                let size = s.isRows && !across && left <= 0 && s.loose.top >= 52 ? max(7, max(place.width, place.height) - 6 - (r.height - i.top - i.bottom)) : 7, k = Thing(s)
+                let size = s.isRows && !across && (left <= 0 || s.isSearched) && s.loose.top >= 52 ? max(7, max(place.width, place.height) - 6 - (r.height - i.top - i.bottom)) : 7, k = Thing(s)
                 k.frame = thumb(max(place.width, place.height) - 3 - size + past, size)
                 t.kids = [k]
             } else if left > 0 {

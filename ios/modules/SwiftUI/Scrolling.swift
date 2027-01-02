@@ -58,6 +58,8 @@ final class HostingScrollView: UIScrollView {
     /// What the app asked for around its bars, and how high the buttons are that it goes on under.
     var ofBars = EdgeInsets(), tools: CGFloat = 0
     override var hasTools: Bool { tools > 0 }
+    var searched = false
+    override var isSearched: Bool { searched }
     override var roomOfBars: UIEdgeInsets {
         // A bar with a ground that always shows is as high as the title makes it.
         let title = tall > 0 && node?.env.told("largeTitle", 2) == true ? max(0, min(tall, contentOffset.y + contentInset.top - drawer)) : tall
@@ -286,7 +288,7 @@ class ScrollNode: OneNode, Scrolls {
         let was = (offset: view.contentOffset, inset: view.contentInset, size: view.contentSize, bounds: lastRoom), seen = CGSize(width: room.width - under.left - under.right, height: room.height - under.top + drawer - under.bottom)
         let q = inner(ProposedViewSize(seen)), s = own.size(q)
         let size = CGSize(width: max(s.width, axes.contains(.horizontal) ? 0 : seen.width), height: max(s.height, axes.contains(.vertical) ? 0 : seen.height))
-        (view.margins, view.ofBars, view.tools) = (margins, ofBars, room.maxY > frame.maxY ? g.tools : 0)
+        (view.margins, view.ofBars, view.tools, view.searched) = (margins, ofBars, room.maxY > frame.maxY ? g.tools : 0, g.isSearched)
         view.spared = (room.minY < frame.minY ? g.kept.top : 0, room.maxY > frame.maxY ? g.kept.bottom : 0)
         view.loose = UIEdgeInsets(top: margins.top + tall + drawer, left: margins.leading, bottom: margins.bottom, right: margins.trailing)
         if view.contentInset != under { view.contentInset = under }
