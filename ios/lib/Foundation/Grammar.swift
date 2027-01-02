@@ -125,9 +125,9 @@ extension AttributedString {
                 var its = look
                 its[All.LocalizedNumericArgumentAttribute.self] = number(one.held)
                 if numbered { its[All.ReplacementIndexAttribute.self] = one.index + 1 }
-                if case .text(let t, let alone) = one.held {
+                if case .text(let t, _) = one.held {
                     var t = t
-                    if !alone { t.mergeAttributes(its, mergePolicy: .keepCurrent) } else if numbered { t[All.ReplacementIndexAttribute.self] = one.index + 1 }
+                    t.mergeAttributes(its, mergePolicy: .keepCurrent)
                     out += t
                     continue
                 }

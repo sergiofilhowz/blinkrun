@@ -28,3 +28,6 @@ extension AttributeScopes {
     }
 }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.UIKitAttributes, T>) -> T { self[T.self] } }
+
+/// The scope that goes over to and from an NSAttributedString by itself: see _LooksOfModule.
+final class _Looks: _LooksOfModule { override class var scope: any AttributeScope.Type { AttributeScopes.UIKitAttributes.self } }
