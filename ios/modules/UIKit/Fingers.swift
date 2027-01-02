@@ -379,6 +379,8 @@ extension UITouch {
     public static func down(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .began, t) }
     public static func move(_ f: [(Finger, CGPoint)], at t: TimeInterval? = nil) { for (one, p) in f { one.go(p) }; send(f.map(\.0), .moved, t) }
     public static func up(_ f: [Finger], at t: TimeInterval? = nil) { send(f, .ended, t) }
+    /// Each where it was last, which may be somewhere else than what was heard of it before.
+    static func up(_ f: [(Finger, CGPoint)], at t: TimeInterval?) { for (one, p) in f { one.go(p) }; send(f.map(\.0), .ended, t) }
     /// When it was, if that isn't now.
     public func down(at t: TimeInterval? = nil) { send(.began, t) }
     public func move(to p: CGPoint, at t: TimeInterval? = nil) { go(p); send(.moved, t) }

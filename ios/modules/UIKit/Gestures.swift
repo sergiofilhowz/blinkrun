@@ -186,6 +186,7 @@ extension UIGestureRecognizerDelegate {
             at = p
             if hypot(p.x - start.x, p.y - start.y) > Self.far { fails() }
         case .ended:
+            if hypot(p.x - start.x, p.y - start.y) > Self.far { return fails() }
             // They lift together; one that left before may have come back.
             if these.count < fingers.count { at = middle(fingers.filter { f in !these.contains { $0 === f } }); start = CGPoint(x: start.x + at.x - p.x, y: start.y + at.y - p.y); return }
             guard fingers.count == numberOfTouchesRequired, t - began <= Self.long else { return fails() }

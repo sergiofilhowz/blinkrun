@@ -566,6 +566,7 @@ extension Box {
         guard let home, let view = b.canvas?.view, view !== home else { return (p, start) }
         return (view.convert(home.convert(p, to: nil), from: nil), view.convert(whence, from: nil))
     }
+    func isAway(_ p: CGPoint) -> Bool { hypot(p.x - last.x, p.y - last.y) > 1 }
     func go(_ phase: Point.Phase, _ p: CGPoint, _ now: Date = Date()) {
         timer?.invalidate(); timer = nil
         // Lifting is a step too.
@@ -714,6 +715,8 @@ extension Host {
         case .ended, .cancelled:
             if let first = seconds.removeValue(forKey: id) { first.second(nil); if !first.over { first.go(.moved, first.at, now) } }
             guard let t = fingers.removeValue(forKey: id) else { return }
+            // It may lift somewhere else than where it was heard of last, and went there.
+            if f.phase == .ended, t.isAway(p) { t.go(.moved, p, now) }
             t.go(f.phase == .ended ? .up : .cancelled, p, now)
             for (k, other) in seconds where other === t { seconds[k] = nil }
             if !t.over { held.append(t) }

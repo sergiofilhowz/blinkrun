@@ -49,6 +49,44 @@ import XCTest
         XCTAssertGreaterThanOrEqual(taps, 2)
     }
 
+    /// One that lifts far from where it came down, and was heard of nowhere in between, lifts there: that is no tap.
+    func testAFingerLiftsSomewhereElse() async throws {
+        final class Hears: UIView {
+            var ends: [CGPoint] = [], moves = 0, taps = 0
+            override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { moves += 1 }
+            override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { ends.append(t.first!.location(in: self)) }
+            @objc func tapped() { taps += 1 }
+        }
+        var presses = 0, taps = 0
+        window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+            Button { presses += 1 } label: { Color.red.frame(width: 100, height: 60) }
+            Color.gray.frame(width: 100, height: 60).onTapGesture { taps += 1 }
+        })
+        let v = Hears(frame: CGRect(x: 40, y: 100, width: 100, height: 60))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        window.addSubview(v)
+        let x = window.bounds.midX, y = (window.safeAreaInsets.top + window.bounds.height - window.safeAreaInsets.bottom) / 2
+        for p in [CGPoint(x: 90, y: 130), CGPoint(x: x, y: y - 30), CGPoint(x: x, y: y + 30)] {
+            try await tap(p, 20)
+            try await Task.sleep(for: .milliseconds(400))
+            try finger(p, true, 20)
+            try finger(CGPoint(x: p.x < 100 ? p.x - 80 : p.x - 180, y: p.y), false, 20)
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        XCTAssertEqual(v.ends, [CGPoint(x: 50, y: 30), CGPoint(x: -30, y: 30)])
+        XCTAssertEqual(v.moves, 0)
+        XCTAssertEqual([presses, taps], [1, 1])
+        let g = UITapGestureRecognizer(target: v, action: #selector(Hears.tapped))
+        v.addGestureRecognizer(g)
+        for by in [0.0, -80] {
+            try finger(CGPoint(x: 90, y: 130), true, 20)
+            try finger(CGPoint(x: 90 + by, y: 130), false, 20)
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        XCTAssertEqual(v.taps, 1)
+    }
+
     /// Between two lines that hear of a finger that stays there is a gap which the whole page hears taps in: the finger is as wide as it is.
     func testAFingerBetweenTwoLinesIsOnOneOfThem() async throws {
         var taps = 0, longs = 0
