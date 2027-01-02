@@ -433,7 +433,7 @@ struct DatePattern {
             // A weekday next to a whole date says nothing new.
             if c.day != nil { c.weekday = nil } else if c.weekday == nil { c.day = hasDay && base == nil ? 1 : b0.day } else { if c.weekOfMonth == nil { c.weekdayOrdinal = c.weekdayOrdinal ?? 1 } }
         }
-        if !lenient, cal.almanac == nil, let m = c.month, let d = c.day, let y = c.year, d > cal.length(cal.identifier == .gregorian ? y : own.component(.year, from: from), m) { end?.pointee = 0; return nil }
+        if !lenient, cal.almanac == nil, let m = c.month, let d = c.day, let y = c.year, d > cal.length(cal.identifier == .gregorian ? y : own.component(.year, from: from), m), !(m == 2 && d == 29 && y % 4 == 0 && y < cal.turn ?? y) { end?.pointee = 0; return nil }
         if let base { let b1 = own.dateComponents([.hour, .minute, .second], from: base); c.hour = c.hour ?? b1.hour; c.minute = c.minute ?? b1.minute; c.second = c.second ?? b1.second }
         guard var d = own.date(from: c) else { return nil }
         if !lenient, cal.almanac != nil, let day = c.day, own.component(.day, from: d) != day { end?.pointee = 0; return nil }
@@ -591,7 +591,8 @@ struct PatternFinder {
             return out
         }
     }
-    private static let names = [0, 1, 2, 3, 4, -1, 5, -1, -1, 6, -1, 7, 8, 9, -1, 10]
+    /// Where the form and the name of a field stand among those of a language; the last three have a name only.
+    private static let names = [0, 1, 2, 3, 4, 11, 5, 12, 13, 6, -1, 7, 8, 9, -1, 10]
 
     private func appended(_ want: Skeleton, _ mask: Int) -> [DatePattern.Piece]? {
         guard mask != 0, var (k, missing, _) = nearest(want, mask) else { return nil }
@@ -606,7 +607,7 @@ struct PatternFinder {
             missing = left
             guard done != 0 else { break }
             let top = Int.bitWidth - 1 - done.leadingZeroBitCount, name = PatternFinder.names[top], items = l.list("A")
-            let form = name >= 0 && name < items.count ? items[name] : "{0} {1}"
+            let form = name < 0 ? "{0} {1}" : name > 10 ? "{0} \u{251C}{2}: {1}\u{2524}" : name < items.count ? items[name] : "{0} {1}"
             out = PatternFinder.filled(form, [out, extra, [.text(name >= 0 && name + 11 < items.count ? "'" + items[name + 11].replacingOccurrences(of: "'", with: "''") + "'" : "")]])
         }
         return out

@@ -400,6 +400,7 @@ import CoreGraphics
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
         // A sheet's own is the one that `sheetPresentationController` gives: whoever hears of the one hears of the other.
+        if let q = self as? UIAlertController, q.preferredStyle == .actionSheet { return balloon }
         switch toldStyle {
         case .popover: return popoverPresentationController
         case .automatic, .pageSheet, .formSheet: return sheet
@@ -415,7 +416,9 @@ import CoreGraphics
     private var passes: Coordinator?
     func presented(as t: UITraitCollection?) { imposed = t }
     func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
-    open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
+    private lazy var balloon = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
+    /// A question in the middle of the screen hangs on nothing.
+    open var popoverPresentationController: UIPopoverPresentationController? { (self as? UIAlertController)?.preferredStyle == .alert ? nil : balloon }
     /// A popover has none to show: what it is where there is little room, its own controller tells.
     open var sheetPresentationController: UISheetPresentationController? { toldStyle == .popover ? nil : sheet }
     final lazy var sheet: UISheetPresentationController = UISheetPresentationController(presentedViewController: self, presenting: nil)

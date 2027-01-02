@@ -67,6 +67,7 @@ extension Predicate {
             for (k, v) in zip(keys, given) { b.put(k, v) }
             return try whole.evaluate(b)
         }
+        made = (whole, variable)
     }
 }
 extension Expression {
@@ -79,6 +80,7 @@ extension Expression {
             for (k, v) in zip(keys, given) { b.put(k, v) }
             return try whole.evaluate(b)
         }
+        made = (whole, variable)
     }
 }
 extension PredicateBindings { mutating func put(_ k: PredicateExpressions.VariableID, _ v: Any) { all[k] = v } }
@@ -397,7 +399,10 @@ extension PredicateBindings { mutating func put(_ k: PredicateExpressions.Variab
     /// A regular expression that can be written down
     public struct PredicateRegex: RegexComponent, CustomStringConvertible, @unchecked Sendable {
         public let regex: Regex<AnyRegexOutput>
-        public init?(_ c: some RegexComponent) { regex = Regex(c.regex) }
+        public let stringRepresentation: String
+        /// Only one that is a text, and not what a builder or a modifier made
+        public init?(_ c: some RegexComponent) { guard case .pattern(let s) = c.regex._tree else { return nil }; (regex, stringRepresentation) = (Regex(c.regex), s) }
+        fileprivate init(any c: some RegexComponent) { (regex, stringRepresentation) = (Regex(c.regex), "\(c.regex)") }
         public var description: String { "\(regex)" }
     }
     public struct StringContainsRegex<Subject: StandardPredicateExpression, Regex: StandardPredicateExpression>: StandardPredicateExpression, CustomStringConvertible where Subject.Output: BidirectionalCollection, Regex.Output: RegexComponent, Subject.Output.SubSequence == Substring {
@@ -409,7 +414,7 @@ extension PredicateBindings { mutating func put(_ k: PredicateExpressions.Variab
 
     public static func build_Arg<T>(_ v: T) -> Value<T> { Value(v) }
     public static func build_Arg<T: StandardPredicateExpression>(_ v: T) -> T { v }
-    public static func build_Arg(_ c: some RegexComponent) -> Value<PredicateRegex> { Value(PredicateRegex(c)!) }
+    public static func build_Arg(_ c: some RegexComponent) -> Value<PredicateRegex> { Value(PredicateRegex(any: c)) }
     public static func build_KeyPath<Root: StandardPredicateExpression, Value>(root: Root, keyPath: Swift.KeyPath<Root.Output, Value>) -> KeyPath<Root, Value> { KeyPath(root: root, keyPath: keyPath) }
     public static func build_NilLiteral<Wrapped>() -> NilLiteral<Wrapped> { NilLiteral() }
     public static func build_flatMap<LHS: StandardPredicateExpression, RHS: StandardPredicateExpression, Wrapped, Result>(_ w: LHS, _ f: (Variable<Wrapped>) -> RHS) -> OptionalFlatMap<LHS, Wrapped, RHS, Result> where LHS.Output == Wrapped?, RHS.Output == Result { OptionalFlatMap(w, f) }

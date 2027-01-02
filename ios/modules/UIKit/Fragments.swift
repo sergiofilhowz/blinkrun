@@ -44,7 +44,7 @@ open nonisolated class NSTextElement: NSObject {
     open weak var textContentManager: NSTextContentManager?
     open var elementRange: NSTextRange?
     open var childElements: [NSTextElement] { [] }
-    open var parentElement: NSTextElement? { nil }
+    open weak var parent: NSTextElement? { nil }
     open var isRepresentedElement: Bool { true }
 }
 open nonisolated class NSTextParagraph: NSTextElement {
@@ -62,15 +62,17 @@ open nonisolated class NSTextListElement: NSTextParagraph {
     public let textList: NSTextList, contents: NSAttributedString?, markerAttributes: [NSAttributedString.Key: Any]?
     private let under: [NSTextListElement]
     private weak var over: NSTextListElement?
-    public init(parentElement: NSTextListElement?, textList l: NSTextList, contents c: NSAttributedString?, markerAttributes m: [NSAttributedString.Key: Any]?, childElements all: [NSTextListElement]?) {
-        (textList, contents, markerAttributes, under, over) = (l, c, m, all ?? [], parentElement)
+    public init(parent: NSTextListElement?, textList l: NSTextList, contents c: NSAttributedString?, markerAttributes m: [NSAttributedString.Key: Any]? = nil, children all: [NSTextListElement]?) {
+        (textList, contents, markerAttributes, under, over) = (l, c, m, all ?? [], parent)
         super.init(attributedString: c)
         for one in under { one.over = self }
     }
-    public convenience init(contents c: NSAttributedString, markerAttributes m: [NSAttributedString.Key: Any]?, textList l: NSTextList, childElements all: [NSTextListElement]?) { self.init(parentElement: nil, textList: l, contents: c, markerAttributes: m, childElements: all) }
-    public convenience init?(childElements all: [NSTextListElement], textList l: NSTextList, nestingLevel: Int) { self.init(parentElement: nil, textList: l, contents: nil, markerAttributes: nil, childElements: all) }
+    public convenience init(contents c: NSAttributedString, markerAttributes m: [NSAttributedString.Key: Any]? = nil, textList l: NSTextList, children all: [NSTextListElement]?) { self.init(parent: nil, textList: l, contents: c, markerAttributes: m, children: all) }
+    public convenience init(contents c: NSAttributedString, markerAttributes m: [NSAttributedString.Key: Any]? = nil, textList l: NSTextList, childElements all: [NSTextListElement]?) { self.init(contents: c, markerAttributes: m, textList: l, children: all) }
+    public convenience init?(children all: [NSTextListElement], textList l: NSTextList, nestingLevel: Int) { self.init(parent: nil, textList: l, contents: nil, children: all) }
+    public convenience init?(childElements all: [NSTextListElement], textList l: NSTextList, nestingLevel: Int) { self.init(children: all, textList: l, nestingLevel: nestingLevel) }
     open override var childElements: [NSTextElement] { under }
-    open override var parentElement: NSTextElement? { over }
+    open override weak var parent: NSTextElement? { over }
 }
 
 @_foreign public nonisolated struct NSTextContentManagerEnumerationOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let reverse = Self(rawValue: 1) }
@@ -133,7 +135,7 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
 @MainActor @preconcurrency public protocol NSTextStorageObserving: NSObjectProtocol {
     var textStorage: NSTextStorage? { get set }
     func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange)
-    func performEditingTransaction(for storage: NSTextStorage, _ edit: () -> Void)
+    func performEditingTransaction(for storage: NSTextStorage, using edit: () -> Void)
 }
 /// The text of an `NSTextStorage`, whose paragraphs are its elements.
 @MainActor @preconcurrency open class NSTextContentStorage: NSTextContentManager, NSTextStorageObserving {
@@ -153,13 +155,13 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
     private var length: Int { kept?.length ?? 0 }
     override func changed() { paragraphs = [:]; super.changed() }
     open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) { paragraphs = [:]; if !hasEditingTransaction { changed() } }
-    open func performEditingTransaction(for storage: NSTextStorage, _ edit: () -> Void) { performEditingTransaction(edit) }
+    open func performEditingTransaction(for storage: NSTextStorage, using edit: () -> Void) { performEditingTransaction(edit) }
     /// What the delegate makes of a paragraph, or the paragraph as it is.
     private func element(_ r: NSRange) -> NSTextElement {
         if let one = paragraphs[r.location] { return one }
         let asked = delegate?.textContentManager(self, textElementAt: Mark(r.location)) ?? (delegate as? any NSTextContentStorageDelegate)?.textContentStorage(self, textParagraphWith: r)
         let own = kept?.attributedSubstring(from: r), list = asked == nil && r.length > 0 ? (own?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.textLists.last : nil
-        let one = asked ?? list.map { NSTextListElement(contents: own!, markerAttributes: nil, textList: $0, childElements: nil) } ?? NSTextParagraph(attributedString: own)
+        let one = asked ?? list.map { NSTextListElement(contents: own!, markerAttributes: nil, textList: $0, children: nil) } ?? NSTextParagraph(attributedString: own)
         one.textContentManager = self
         one.elementRange = NSTextRange(r)
         paragraphs[r.location] = one
@@ -197,11 +199,16 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
     func textLayoutManager(_ m: NSTextLayoutManager, textLayoutFragmentFor: any NSTextLocation, in: NSTextElement) -> NSTextLayoutFragment
     func textLayoutManager(_ m: NSTextLayoutManager, shouldBreakLineBefore: any NSTextLocation, hyphenating: Bool) -> Bool
     func textLayoutManager(_ m: NSTextLayoutManager, renderingAttributesForLink: Any, at: any NSTextLocation, defaultAttributes: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]?
+    func textLayoutManager(_ m: NSTextLayoutManager, cacheTextAttachmentViewProvider: NSTextAttachmentViewProvider, for: NSTextAttachment)
+    func textLayoutManager(_ m: NSTextLayoutManager, retrieveCachedTextAttachmentViewProviderFor: NSTextAttachment) -> NSTextAttachmentViewProvider?
 }
 extension NSTextLayoutManagerDelegate {
     public func textLayoutManager(_ m: NSTextLayoutManager, textLayoutFragmentFor: any NSTextLocation, in e: NSTextElement) -> NSTextLayoutFragment { NSTextLayoutFragment(textElement: e, range: e.elementRange) }
     public func textLayoutManager(_ m: NSTextLayoutManager, shouldBreakLineBefore: any NSTextLocation, hyphenating: Bool) -> Bool { true }
     public func textLayoutManager(_ m: NSTextLayoutManager, renderingAttributesForLink: Any, at: any NSTextLocation, defaultAttributes a: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]? { a }
+    /// An attachment keeps its view here as long as it is, so none is ever given away.
+    public func textLayoutManager(_ m: NSTextLayoutManager, cacheTextAttachmentViewProvider: NSTextAttachmentViewProvider, for: NSTextAttachment) {}
+    public func textLayoutManager(_ m: NSTextLayoutManager, retrieveCachedTextAttachmentViewProviderFor: NSTextAttachment) -> NSTextAttachmentViewProvider? { nil }
 }
 @MainActor @preconcurrency open class NSTextLayoutManager: NSObject, NSTextSelectionDataSource {
     @_foreign public nonisolated enum SegmentType: Int, Sendable { case standard, selection, highlight }
@@ -209,6 +216,8 @@ extension NSTextLayoutManagerDelegate {
     open weak var delegate: (any NSTextLayoutManagerDelegate)? { didSet { inner.mayEnd = delegate == nil ? nil : { [weak self] i, hyphen in self.flatMap { m in m.delegate?.textLayoutManager(m, shouldBreakLineBefore: m.place(i), hyphenating: hyphen) } ?? true }; changed() } }
     open var usesFontLeading = true { didSet { inner.usesFontLeading = usesFontLeading; changed() } }
     open var usesHyphenation = false { didSet { inner.usesDefaultHyphenation = usesHyphenation; changed() } }
+    /// Whether words that say no side stand where their own direction begins, or where the phone's does.
+    open var resolvesNaturalAlignmentWithBaseWritingDirection = true { didSet { inner.sidesByWords = resolvesNaturalAlignmentWithBaseWritingDirection; changed() } }
     open var limitsLayoutForSuspiciousContents = false, layoutQueue: OperationQueue?
     open internal(set) weak var textContentManager: NSTextContentManager?
     open var textContainer: NSTextContainer? { didSet { guard isOwn, oldValue !== textContainer else { return }; oldValue?.textLayoutManager = nil; textContainer?.textLayoutManager = self; inner.adopt(textContainer); changed() } }
@@ -392,7 +401,7 @@ extension NSTextLayoutManagerDelegate {
 
 // MARK: Fragments
 
-@MainActor @preconcurrency open class NSTextLayoutFragment: NSObject {
+@MainActor @preconcurrency open class NSTextLayoutFragment: NSObject, NSTextViewportRenderingSurfaceKey {
     @_foreign public nonisolated struct EnumerationOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let reverse = Self(rawValue: 1), estimatesSize = Self(rawValue: 2), ensuresLayout = Self(rawValue: 4), ensuresExtraLineFragment = Self(rawValue: 8) }
     @_foreign public nonisolated enum State: UInt, Sendable { case none, estimatedUsageBounds, calculatedUsageBounds, layoutAvailable }
     open internal(set) weak var textLayoutManager: NSTextLayoutManager?
@@ -487,7 +496,7 @@ extension NSTextLayoutManagerDelegate {
         one.range = 0..<r.length
         self.init(s, one, from: -r.location, in: m, at: CGRect(x: 0, y: 0, width: one.width, height: one.rect.height), own: (text, c))
     }
-    public convenience init(string: String, attributes a: [NSAttributedString.Key: Any], range r: NSRange) { self.init(attributedString: NSAttributedString(string: string, attributes: a), range: r) }
+    public convenience init(string: String, attributes a: [NSAttributedString.Key: Any] = [:], range r: NSRange) { self.init(attributedString: NSAttributedString(string: string, attributes: a), range: r) }
     public required init?(coder: NSCoder) { unready("a text layout out of an archive") }
     open func draw(at p: CGPoint, in ctx: CGContext) { inner.draw(NSRange(row.range), at: CGPoint(x: p.x - row.x, y: p.y - row.rect.minY), in: ctx) }
     open func locationForCharacter(at i: Int) -> CGPoint { CGPoint(x: i >= NSMaxRange(characterRange) ? row.width : i < marks && row.mark != nil ? i == 0 ? 0 : inner.pen(from + marks) - row.x - (i == marks - 1 ? 0 : 25) : inner.pen(from + i) - row.x, y: row.base) }
@@ -508,11 +517,21 @@ extension NSTextLayoutManagerDelegate {
     func textViewportLayoutController(_ c: NSTextViewportLayoutController, configureRenderingSurfaceFor: NSTextLayoutFragment)
     func textViewportLayoutControllerWillLayout(_ c: NSTextViewportLayoutController)
     func textViewportLayoutControllerDidLayout(_ c: NSTextViewportLayoutController)
+    func textViewportLayoutControllerReceivedSetNeedsLayout(_ c: NSTextViewportLayoutController)
+    func textViewportLayoutController(_ c: NSTextViewportLayoutController, cacheRenderingSurface: any NSTextViewportRenderingSurface, for key: any NSTextViewportRenderingSurfaceKey)
+    func textViewportLayoutController(_ c: NSTextViewportLayoutController, retrieveCachedRenderingSurfaceFor key: any NSTextViewportRenderingSurfaceKey) -> (any NSTextViewportRenderingSurface)?
 }
 extension NSTextViewportLayoutControllerDelegate {
     public func textViewportLayoutControllerWillLayout(_ c: NSTextViewportLayoutController) {}
     public func textViewportLayoutControllerDidLayout(_ c: NSTextViewportLayoutController) {}
+    public func textViewportLayoutControllerReceivedSetNeedsLayout(_ c: NSTextViewportLayoutController) {}
+    public func textViewportLayoutController(_ c: NSTextViewportLayoutController, cacheRenderingSurface: any NSTextViewportRenderingSurface, for key: any NSTextViewportRenderingSurfaceKey) {}
+    public func textViewportLayoutController(_ c: NSTextViewportLayoutController, retrieveCachedRenderingSurfaceFor key: any NSTextViewportRenderingSurfaceKey) -> (any NSTextViewportRenderingSurface)? { nil }
 }
+/// The view or layer that shows a fragment, and what it is kept under.
+public protocol NSTextViewportRenderingSurface: NSObjectProtocol {}
+public protocol NSTextViewportRenderingSurfaceKey: NSObjectProtocol {}
+extension NSString: NSTextViewportRenderingSurfaceKey {}
 @MainActor @preconcurrency open class NSTextViewportLayoutController: NSObject {
     public init(textLayoutManager m: NSTextLayoutManager) { textLayoutManager = m; super.init() }
     open weak var delegate: (any NSTextViewportLayoutControllerDelegate)?
@@ -565,10 +584,12 @@ open nonisolated class NSTextSelection: NSObject {
     open internal(set) var isTransient = false
     open var anchorPositionOffset: CGFloat = 0, isLogical = true, secondarySelectionLocation: (any NSTextLocation)?, typingAttributes: [NSAttributedString.Key: Any] = [:]
     public init(_ all: [NSTextRange], affinity a: Affinity, granularity g: Granularity) { (textRanges, affinity, granularity) = (all, a, g); super.init() }
+    public convenience init(ranges: [NSTextRange], affinity: Affinity, granularity: Granularity) { self.init(ranges, affinity: affinity, granularity: granularity) }
+    public convenience init(location: any NSTextLocation, affinity: Affinity) { self.init(location, affinity: affinity) }
     public convenience init(range: NSTextRange, affinity: Affinity, granularity: Granularity) { self.init([range], affinity: affinity, granularity: granularity) }
     public convenience init(_ l: any NSTextLocation, affinity: Affinity) { self.init([NSTextRange(location: l)], affinity: affinity, granularity: .character) }
     public required init?(coder: NSCoder) { unready("a selection out of an archive") }
-    open func textSelection(with all: [NSTextRange]) -> NSTextSelection { let s = NSTextSelection(all, affinity: affinity, granularity: granularity); (s.anchorPositionOffset, s.isLogical, s.typingAttributes) = (anchorPositionOffset, isLogical, typingAttributes); return s }
+    open func textSelection(_ all: [NSTextRange]) -> NSTextSelection { let s = NSTextSelection(all, affinity: affinity, granularity: granularity); (s.anchorPositionOffset, s.isLogical, s.typingAttributes) = (anchorPositionOffset, isLogical, typingAttributes); return s }
 }
 @MainActor @preconcurrency public protocol NSTextSelectionDataSource: NSObjectProtocol {
     var documentRange: NSTextRange { get }
@@ -579,6 +600,15 @@ open nonisolated class NSTextSelection: NSObject {
     func baseWritingDirection(at: any NSTextLocation) -> NSTextSelectionNavigation.WritingDirection
     func enumerateCaretOffsetsInLineFragment(at: any NSTextLocation, using: (CGFloat, any NSTextLocation, Bool, UnsafeMutablePointer<ObjCBool>) -> Void)
     func lineFragmentRange(for: CGPoint, inContainerAt: any NSTextLocation) -> NSTextRange?
+    func enumerateContainerBoundaries(from: any NSTextLocation, reverse: Bool, using: (any NSTextLocation, UnsafeMutablePointer<ObjCBool>) -> Void)
+    func textLayoutOrientation(at: any NSTextLocation) -> NSTextSelectionNavigation.LayoutOrientation
+    func convertInteractionPoint(_ p: CGPoint, toContainerAt: any NSTextLocation) -> CGPoint
+}
+extension NSTextSelectionDataSource {
+    /// A source that says nothing of containers has one, which is its whole text.
+    public func enumerateContainerBoundaries(from: any NSTextLocation, reverse: Bool, using block: (any NSTextLocation, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); block(reverse ? documentRange.location : documentRange.endLocation, &stop) }
+    public func textLayoutOrientation(at: any NSTextLocation) -> NSTextSelectionNavigation.LayoutOrientation { .horizontal }
+    public func convertInteractionPoint(_ p: CGPoint, toContainerAt: any NSTextLocation) -> CGPoint { p }
 }
 /// Where a selection goes by a key or a finger. It is worked out by a text layout manager; for another source of text it says what is missing.
 @MainActor @preconcurrency open class NSTextSelectionNavigation: NSObject {

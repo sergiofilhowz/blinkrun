@@ -39,7 +39,10 @@
             if now.count != here.count || !zip(now, here).allSatisfy({ $0 === $1 }) { for v in here { view.addSubview(v); v.layer.isWrittenAbove = true } }
         }
         hosted = placed
+        chosen?.follows()
     }
+    /// The words in one of its texts that a finger has chosen.
+    var chosen: ChosenText?
 }
 /// The view of a tree that has none any more.
 @MainActor let nowhere = UIView()
@@ -96,6 +99,11 @@ struct Ground {
         if going == nil { guard a != nil else { return }; going = Going(was) }
         going!.flow.go(to: now.animatableData, a)
         if !going!.flow.isMoving { going = nil }
+    }
+    /// Places are counted from elsewhere now: where it was is so much further on.
+    final func counts(from axis: Axis, _ by: CGFloat, _ host: Host) {
+        if turn == host.turn { before?.origin[axis] += by }
+        if let going { going.flow = going.flow.changed { v in var r = CGRect.zero; r.animatableData = v; r.origin[axis] += by; return r.animatableData } }
     }
     final func isElsewhere(_ host: Host) -> Bool { turn == host.turn && before.map { $0 != spot } == true }
     /// Who put it, and the canvas that `frame` is of.

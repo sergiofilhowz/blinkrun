@@ -47,6 +47,7 @@ struct BarredView: View {
                 TabView { ForEach(0..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
                 TabView { Text("One"); Text("Two") }.tabViewStyle(.page).frame(height: 200)
             }
+        case "chosen": Text("Words to choose").textSelection(.enabled)
         case "around": ScrollView(.horizontal) { cells.frame(maxHeight: .infinity) }.ignoresSafeArea()
         case "middle": ScrollView { rows }.frame(width: 52)
         case "sheet": Color.green.sheet(isPresented: $sheet) { ScrollView { rows }.presentationDetents([.medium]) }

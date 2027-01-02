@@ -206,7 +206,7 @@ struct NamedView: View {
             Button("Save button") {}
             Button("button 48") {}
             Text("IMG_1234")
-            Text("www.apple.com")
+            Text(verbatim: "www.apple.com")
             Text("a picture.png")
             Text("ic_close")
             Color.red.frame(width: 40, height: 40).accessibilityElement()

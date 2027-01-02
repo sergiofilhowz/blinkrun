@@ -75,6 +75,19 @@ import XCTest
         try press("Cut")
         XCTAssertEqual(String(t.text.prefix(10)), "The  brown")
     }
+    func testAnAppHearsOfTheMenuOfItsWords() throws {
+        final class Ears: NSObject, UITextViewDelegate {
+            var heard: [String] = []
+            func textView(_ v: UITextView, willPresentEditMenuWith a: any UIEditMenuInteractionAnimating) { heard.append("comes"); a.addCompletion { self.heard.append("is there") } }
+            func textView(_ v: UITextView, willDismissEditMenuWith a: any UIEditMenuInteractionAnimating) { heard.append("goes") }
+        }
+        let t = area(), ears = Ears()
+        t.delegate = ears
+        touch(75, 98); touch(75, 98, taps: 2)
+        XCTAssertEqual(ears.heard, ["comes", "is there"])
+        try press("Copy")
+        XCTAssertEqual(ears.heard, ["comes", "is there", "goes"])
+    }
     func testAllIsChosenFromTheMenuOfTheCaret() throws {
         let t = area()
         t.becomeFirstResponder()

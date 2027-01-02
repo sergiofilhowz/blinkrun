@@ -211,10 +211,10 @@ import CoreGraphics
     private var ownTint: UIColor?
     final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! {
-        get { guard UIView.someGrey else { return ownTint ?? superview?.tintColor ?? .tintColor }; return tintAdjustmentMode == .dimmed ? saidTint.greyed : saidTint }
+        get { guard UIView.someGrey else { return ownTint ?? superview?.tintColor ?? Catalogue.accent ?? .systemBlue }; return tintAdjustmentMode == .dimmed ? saidTint.greyed : saidTint }
         set { ownTint = newValue; tintColorDidChange() }
     }
-    private var saidTint: UIColor { ownTint ?? superview?.saidTint ?? .tintColor }
+    private var saidTint: UIColor { ownTint ?? superview?.saidTint ?? Catalogue.accent ?? .systemBlue }
     /// Whether anything ever had a tint that is grey, or says that it has none
     private static var someGrey = false, tellsAll = false
     private var ownMode = TintAdjustmentMode.automatic

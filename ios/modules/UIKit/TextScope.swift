@@ -22,6 +22,20 @@ extension AttributeScopes {
         public enum UnderlineColorAttribute: AttributedStringKey { public typealias Value = UIColor; public static let name = "NSUnderlineColor" }
         public enum StrikethroughColorAttribute: AttributedStringKey { public typealias Value = UIColor; public static let name = "NSStrikethroughColor" }
         public enum ObliquenessAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "NSObliqueness" }
+        public enum TextEffectAttribute: ObjectiveCConvertibleAttributedStringKey {
+            public typealias Value = NSAttributedString.TextEffectStyle
+            public static let name = "NSTextEffect"
+            public static func objectiveCValue(for v: Value) throws -> NSString { v.rawValue as NSString }
+            public static func value(for o: NSString) throws -> Value { Value(rawValue: o as String) }
+        }
+        public enum TextItemTagAttribute: AttributedStringKey { public typealias Value = String; public static let name = "UITextItemTagAttribute" }
+        public enum AdaptiveImageGlyphAttribute: ObjectiveCConvertibleAttributedStringKey {
+            public typealias Value = AttributedString.AdaptiveImageGlyph
+            public static let name = NSAttributedString.Key.adaptiveImageGlyph.rawValue
+            public static func objectiveCValue(for v: Value) throws -> NSAdaptiveImageGlyph { v.own }
+            public static func value(for o: NSAdaptiveImageGlyph) throws -> Value { Value(o) }
+        }
+        public let textEffect: TextEffectAttribute, textItemTag: TextItemTagAttribute, adaptiveImageGlyph: AdaptiveImageGlyphAttribute
         public let font: FontAttribute, paragraphStyle: ParagraphStyleAttribute, foregroundColor: ForegroundColorAttribute, backgroundColor: BackgroundColorAttribute, ligature: LigatureAttribute, kern: KernAttribute, tracking: TrackingAttribute
         public let strikethroughStyle: StrikethroughStyleAttribute, underlineStyle: UnderlineStyleAttribute, strokeColor: StrokeColorAttribute, strokeWidth: StrokeWidthAttribute, shadow: ShadowAttribute, attachment: AttachmentAttribute
         public let baselineOffset: BaselineOffsetAttribute, underlineColor: UnderlineColorAttribute, strikethroughColor: StrikethroughColorAttribute, obliqueness: ObliquenessAttribute, foundation: FoundationAttributes, accessibility: AccessibilityAttributes

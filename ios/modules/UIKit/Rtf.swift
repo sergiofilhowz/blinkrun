@@ -15,9 +15,9 @@ nonisolated struct RtfReader {
     private enum Target { case text, none, fonts, colors, exact, field, info, lists, mark }
     private struct Level { var format = "{decimal}", start = 1 }
     /// What a row says of one of its cells.
-    private struct Said { var frame = TableFrame(), ground = 0, lies = TextCell.Lies.middle, width: CGFloat?, goesOn = false }
+    private struct Said { var frame = TableFrame(), ground = 0, lies = NSTextBlock.VerticalAlignment.middle, width: CGFloat?, goesOn = false }
     /// A table that is being read, where in it, what its row says, and the cell that the words go to.
-    private struct Grid { var table: TextTable?, frame = TableFrame(), row = 0, column = 0, all: [Said] = [], next = Said(), cell: TextCell?, isUsed = false }
+    private struct Grid { var table: NSTextTable?, frame = TableFrame(), row = 0, column = 0, all: [Said] = [], next = Said(), cell: NSTextTableBlock?, isUsed = false }
     private var grids: [Grid] = [], deep = 1, edge = (isTable: false, side: 0), nestEnd: Int?
     private let d: [UInt8]
     private var i = 0, now = Look(), groups: [Look] = [], out = NSMutableAttributedString(), fonts: [Int: (name: String, family: String)] = [:], colors: [UIColor?] = [], own = (r: 0, g: 0, b: 0, isSaid: false), exact: [CGFloat] = [], place = 0, words = "", bytes: [UInt8] = [], skip = 0, font = 0, usual = 0, field = ""
@@ -92,7 +92,7 @@ nonisolated struct RtfReader {
         if now.hasStyle {
             let p = now.p.mutableCopy() as! NSMutableParagraphStyle
             if let all = uses[now.list] { p.textLists = Array(all.prefix(now.level + 1)) }
-            if now.isCell { p.cells = grids.prefix(deep).compactMap(\.cell) }
+            if now.isCell { p.textBlocks = grids.prefix(deep).compactMap(\.cell) }
             a[.paragraphStyle] = p.copy()
         }
         if colors.indices.contains(now.color), let c = colors[now.color] { a[.foregroundColor] = c }
@@ -158,15 +158,15 @@ nonisolated struct RtfReader {
         guard grids.indices.contains(deep - 1) else { return }
         var g = grids[deep - 1]
         let said = g.all.indices.contains(g.column) ? g.all[g.column] : Said()
-        if g.table == nil { g.table = TextTable(g.frame, collapses: said.width == nil, isEven: said.width == nil) } else { g.table!.frame = g.frame }
+        if g.table == nil { g.table = NSTextTable(g.frame, collapses: said.width == nil) } else { g.table!.frame = g.frame }
         var f = said.frame
         if said.width == nil {
             (f.margin, f.padding, f.border) = ([0, 0, 0, 0], [0, 5, 0, 5], [1, 1, 1, 1])
-            f.inks = [CGColor](repeating: CGColor(srgbRed: 0.75, green: 0.75, blue: 0.75, alpha: 1), count: 4)
+            f.inks = [UIColor?](repeating: UIColor(red: 0.75, green: 0.75, blue: 0.75, alpha: 1), count: 4)
         }
-        if colors.indices.contains(said.ground) { f.ground = colors[said.ground]?.cgColor }
+        if colors.indices.contains(said.ground) { f.ground = colors[said.ground] }
         let more = g.all.dropFirst(g.column + 1).prefix { $0.goesOn }.count
-        g.cell = TextCell(g.table!, row: g.row, column: g.column, columns: 1 + more, width: said.width ?? 0, frame: f, lies: said.lies)
+        g.cell = NSTextTableBlock(g.table!, row: g.row, column: g.column, columns: 1 + more, width: said.width, frame: f, lies: said.lies)
         grids[deep - 1] = g
     }
     private mutating func endCell() {
@@ -191,7 +191,7 @@ nonisolated struct RtfReader {
         case "brdrw" where edge.isTable: grids[last].frame.border[edge.side] = points
         case "brdrw": grids[last].next.frame.border[edge.side] = points
         case "brdrcf":
-            guard let n, colors.indices.contains(n), let c = colors[n]?.cgColor else { return }
+            guard let n, colors.indices.contains(n), let c = colors[n] else { return }
             if edge.isTable { grids[last].frame.inks[edge.side] = c } else { grids[last].next.frame.inks[edge.side] = c }
         default:
             guard let end = w.last, let side = sides[end] else { return }
@@ -349,9 +349,9 @@ nonisolated struct RtfWriter {
 
     init(_ t: NSAttributedString, _ a: [NSAttributedString.DocumentAttributeKey: Any]) {
         let s = t.string as NSString
-        var body = "", at = 0, style: String?, was: [String: String] = [:], item = 0, inside: [TextCell] = []
+        var body = "", at = 0, style: String?, was: [String: String] = [:], item = 0, inside: [NSTextTableBlock] = []
         // The cells that each row of a table has.
-        var rows: [ObjectIdentifier: [Int: [TextCell]]] = [:]
+        var rows: [ObjectIdentifier: [Int: [NSTextTableBlock]]] = [:]
         t.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: s.length), options: []) { p, _, _ in
             for c in (p as? NSParagraphStyle)?.cells ?? [] where rows[ObjectIdentifier(c.table)]?[c.row]?.contains(where: { $0 === c }) != true { rows[ObjectIdentifier(c.table), default: [:]][c.row, default: []].append(c) }
         }
@@ -392,8 +392,8 @@ nonisolated struct RtfWriter {
         page = "{\\rtf1\\ansi\\ansicpg1252\\cocoartf2908\n\\cocoatextscaling1\\cocoaplatform1{\\fonttbl\(table)}\n{\\colortbl;" + colors.map { "\\red\($0.0)\\green\($0.1)\\blue\($0.2);" }.joined() + "}\n{\\*\\expandedcolortbl;" + colors.enumerated().map { i, c in i == 0 ? ";" : "\\cssrgb\\c\(Self.part(c.0))\\c\(Self.part(c.1))\\c\(Self.part(c.2))" + (c.3 < 100_000 ? "\\c\(c.3)" : "") + ";" }.joined() + "}\n" + known + body + "}"
     }
     /// What a row says of its cells before it has them.
-    private mutating func row(_ first: TextCell, _ deep: Int, _ all: [Int: [TextCell]]) -> String {
-        func edge(_ name: String, _ f: TableFrame, _ side: Int) -> String { "\\\(name)" + (f.border[side] > 0 ? "\\brdrs\\brdrw\(Self.twips(f.border[side]))\\brdrcf\(ink(UIColor(cgColor: f.inks[side]))) " : "\\brdrnil ") }
+    private mutating func row(_ first: NSTextTableBlock, _ deep: Int, _ all: [Int: [NSTextTableBlock]]) -> String {
+        func edge(_ name: String, _ f: TableFrame, _ side: Int) -> String { "\\\(name)" + (f.border[side] > 0 ? "\\brdrs\\brdrw\(Self.twips(f.border[side]))\\brdrcf\(ink(f.inks[side] ?? .black)) " : "\\brdrnil ") }
         let f = first.table.frame, rows = all.keys.sorted(), hasEdge = f.border.contains { $0 > 0 }, count = all.values.joined().reduce(1) { max($0, $1.column + $1.columns) }
         var s = "\n\\itap\(deep)\\trowd \\taflags0 \\trgaph108\\trleft-108 "
         // The table has its upper edge in the first row and its lower one in the last.
@@ -404,8 +404,8 @@ nonisolated struct RtfWriter {
         for c in all[first.row] ?? [] {
             let b = c.frame
             for k in 0..<c.columns {
-                s += (c.columns > 1 ? k == 0 ? "\\clmgf " : "\\clmrg " : "") + "\\clvertal\(c.lies == .top ? "t" : c.lies == .middle ? "c" : "b") " + (b.ground.map { "\\clcbpat\(ink(UIColor(cgColor: $0))) " } ?? "\\clshdrawnil ")
-                if c.width > 0 { s += "\\clwWidth\(Int(c.width * 20))\\clftsWidth3 " }
+                s += (c.columns > 1 ? k == 0 ? "\\clmgf " : "\\clmrg " : "") + "\\clvertal\(c.verticalAlignment == .top ? "t" : c.verticalAlignment == .middle ? "c" : "b") " + (b.ground.map { "\\clcbpat\(ink($0)) " } ?? "\\clshdrawnil ")
+                if c.contentWidth > 0 { s += "\\clwWidth\(Int(c.contentWidth * 20))\\clftsWidth3 " }
                 for (n, i) in [("t", 0), ("l", 3), ("b", 2), ("r", 1)] { s += "\\clmar\(n)\(Self.twips(b.margin[i])) " }
                 for (n, i) in [("t", 0), ("l", 3), ("b", 2), ("r", 1)] { s += edge("clbrdr" + n, b, i) }
                 for (n, i) in [("t", 0), ("l", 3), ("b", 2), ("r", 1)] { s += "\\clpad\(n)\(Self.twips(b.padding[i])) " }

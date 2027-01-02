@@ -174,9 +174,10 @@ speed() {
         pids+=($!)
     done; done
     for one in "${pids[@]}"; do wait "$one"; done
-    # The least of three is the one that others disturbed least.
+    # The least of three is the one that others disturbed least. The most memory that a process has goes up and down by which tests met
+    # in one: of it the middle one is taken.
     processor() { awk 'NF == 2 {n = $1 + $2; if (!least || n < least) least = n} END{printf "%.1f", least}' "$out/speed-$1"-*.time; }
-    memory() { sed -n 's/.*of processor, \([0-9]*\) MB at most.*/\1/p' "$out/speed-$1"-*.log | sort -n | head -1; }
+    memory() { sed -n 's/.*of processor, \([0-9]*\) MB at most.*/\1/p' "$out/speed-$1"-*.log | sort -n | sed -n 2p; }
     # How long every line of two projects takes to check, and what an app has of memory that nobody touches: the one that speed.sh has.
     env -u BLINKRUN_NETWORK python3 ios/tools/speed.py check idle --runs 3 --ios "$ios" --against "$last/ios" --json "$out/rest.json" >"$out/rest.log" 2>&1
     rest() { python3 -c 'import json, sys; print("%.2f" % min(json.load(open(sys.argv[1]))[sys.argv[2]][int(sys.argv[3])][sys.argv[4]]))' "$out/rest.json" "$@"; }

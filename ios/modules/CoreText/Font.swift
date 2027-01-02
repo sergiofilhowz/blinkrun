@@ -4,6 +4,8 @@
 public final class FontFile: @unchecked Sendable {
     public let family: String, subfamily: String, postScript: String, full: String
     public let unitsPerEm: Int, ascent: Int, descent: Int, lineGap: Int, xHeight: Int, capHeight: Int, italicAngle: Double
+    /// All that it says of itself, by the numbers that font files have for it
+    let said: [Int: String]
     /// The axes that can be changed: each one's tag, with its smallest, usual and largest value.
     public let axes: [(tag: UInt32, min: Double, usual: Double, max: Double)]
     /// The glyph of each letter, and how wide each glyph is.
@@ -23,11 +25,16 @@ public final class FontFile: @unchecked Sendable {
         (self.bytes, self.tables) = (bytes, tables)
         guard let head = tables["head"], let hhea = tables["hhea"], let name = tables["name"] else { return nil }
         var names: [Int: String] = [:]
+        // American English of Windows comes first, then the Mac's, and then what there is.
+        var ranks: [Int: Int] = [:]
         for i in 0..<u16(name + 2) {
-            let at = name + 6 + 12 * i, from = name + u16(name + 4) + u16(at + 10), count = u16(at + 8), platform = u16(at)
-            guard from + count <= bytes.count, platform == 3 && u16(at + 4) == 0x409 || platform == 1 && names[u16(at + 6)] == nil else { continue }
-            names[u16(at + 6)] = platform == 3 ? String(decoding: stride(from: from, to: from + count - 1, by: 2).map { UInt16(u16($0)) }, as: UTF16.self) : String(decoding: bytes[from..<from + count], as: UTF8.self)
+            let at = name + 6 + 12 * i, from = name + u16(name + 4) + u16(at + 10), count = u16(at + 8), (platform, encoding, tongue, what) = (u16(at), u16(at + 2), u16(at + 4), u16(at + 6))
+            let isWide = platform == 3 || platform == 0, rank = platform == 3 ? (tongue == 0x409 ? 4 : tongue & 0x3FF == 9 ? 3 : 1) : platform == 0 ? 2 : encoding == 0 ? (tongue == 0 ? 3 : 0) : -1
+            guard from + count <= bytes.count, rank >= 0, rank > ranks[what] ?? -1 else { continue }
+            ranks[what] = rank
+            names[what] = isWide ? String(decoding: stride(from: from, to: from + count - 1, by: 2).map { UInt16(u16($0)) }, as: UTF16.self) : String(data: Data(bytes[from..<from + count]), encoding: .macOSRoman) ?? ""
         }
+        said = names
         family = names[16] ?? names[1] ?? ""
         subfamily = names[17] ?? names[2] ?? ""
         (full, postScript) = (names[4] ?? family, names[6] ?? family)
@@ -59,37 +66,105 @@ public final class FontFile: @unchecked Sendable {
     }
 }
 
-/// The fonts an app registered, by each name they answer to.
+extension FontFile {
+    /// The fonts of a file: one, or those of a collection (.ttc), each with its tables in a file of its own.
+    static func all(in data: Data) -> [FontFile] {
+        let b = [UInt8](data)
+        func u32(_ at: Int) -> Int { at + 3 < b.count ? Int(b[at]) << 24 | Int(b[at + 1]) << 16 | Int(b[at + 2]) << 8 | Int(b[at + 3]) : 0 }
+        guard u32(0) == 0x7474_6366 else { return FontFile(data).map { [$0] } ?? [] }
+        return (0..<min(u32(8), 256)).compactMap { n in
+            let from = u32(12 + 4 * n), count = u32(from + 4) >> 16, head = from + 12
+            guard from > 0, head + 16 * count <= b.count else { return nil }
+            var out = Array(b[from..<head + 16 * count])
+            for i in 0..<count {
+                let (at, size) = (u32(head + 16 * i + 8), u32(head + 16 * i + 12)), to = out.count
+                guard at + size <= b.count else { return nil }
+                for k in 0..<4 { out[12 + 16 * i + 8 + k] = UInt8(to >> (24 - 8 * k) & 255) }
+                out += b[at..<at + size]
+                out += [UInt8](repeating: 0, count: (4 - size % 4) % 4)
+            }
+            return FontFile(Data(out))
+        }
+    }
+    /// How heavy it says to be, as traits count it
+    var weight: CGFloat { tables["OS/2"].map { CTFont.weight(css: $0 + 5 < bytes.count ? CGFloat(Int(bytes[$0 + 4]) << 8 + Int(bytes[$0 + 5])) : 400) } ?? 0 }
+    /// Whether it is bold (2) and whether it leans (1), by what it calls itself
+    var signs: UInt32 { let s = subfamily.lowercased(); return (s.contains("bold") ? 2 : 0) | (s.contains("italic") || s.contains("oblique") ? 1 : 0) }
+}
+
+/// The fonts an app registered, by each name they answer to: the one for programs, the whole one, and that of their family.
 public enum FontShelf {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var files: [String: FontFile] = [:]
-    nonisolated(unsafe) private static var urls: Set<URL> = []
-    static func add(_ url: URL) -> CTFontManagerError? {
+    nonisolated(unsafe) private static var files: [String: FontFile] = [:], whole: [String: FontFile] = [:], kin: [String: [FontFile]] = [:]
+    /// Where each was registered from, and whether apps may have it.
+    nonisolated(unsafe) private static var places: [URL: (files: [FontFile], on: Bool)] = [:]
+    /// Those that the app says it has (UIAppFonts) are there before its first line runs.
+    private static let own: Void = {
+        let b = Bundle.main
+        for one in b.object(forInfoDictionaryKey: "UIAppFonts") as? [String] ?? [] { _ = put(b.bundleURL.appendingPathComponent(one), enabled: true) }
+    }()
+    static func add(_ url: URL, enabled: Bool = true) -> CTFontManagerError? { _ = own; return put(url, enabled: enabled) }
+    private static func put(_ url: URL, enabled: Bool) -> CTFontManagerError? {
         guard let data = try? Data(contentsOf: url) else { return .fileNotFound }
-        guard let file = FontFile(data) else { return .unrecognizedFormat }
+        let all = FontFile.all(in: data)
+        guard !all.isEmpty else { return .unrecognizedFormat }
         return lock.withLock {
-            guard urls.insert(url.standardizedFileURL).inserted else { return .alreadyRegistered }
-            for name in [file.postScript, file.full, file.family] where files[name] == nil { files[name] = file }
+            guard places[url.standardizedFileURL] == nil else { return .alreadyRegistered }
+            places[url.standardizedFileURL] = (all, enabled)
+            if enabled { for f in all { name(f) } }
             return nil
         }
     }
+    /// By its names, in large letters or small ones. Of two with one name the first has it.
+    private static func name(_ f: FontFile) {
+        if files[f.postScript.lowercased()] == nil { files[f.postScript.lowercased()] = f }
+        if whole[f.full.lowercased()] == nil { whole[f.full.lowercased()] = f }
+        kin[f.family.lowercased(), default: []].append(f)
+    }
+    private static func forget(_ f: FontFile) -> Bool {
+        let was = files.count
+        files = files.filter { $0.value !== f }
+        whole = whole.filter { $0.value !== f }
+        for (k, v) in kin where v.contains(where: { $0 === f }) { let rest = v.filter { $0 !== f }; kin[k] = rest.isEmpty ? nil : rest }
+        return files.count != was
+    }
+    static func registered(_ on: Bool) -> [(URL, FontFile)] { _ = own; return lock.withLock { places.filter { $0.value.on == on }.flatMap { p in p.value.files.map { (p.key, $0) } }.sorted { $0.0.path < $1.0.path } } }
+    static func place(_ f: FontFile) -> URL? { lock.withLock { places.first { $0.value.files.contains { $0 === f } }?.key } }
     /// One that an app opened by itself: it answers to its names like the others.
     static func add(_ f: FontFile) -> CTFontManagerError? {
-        lock.withLock {
-            if files[f.postScript] != nil { return .alreadyRegistered }
-            for name in [f.postScript, f.full, f.family] where files[name] == nil { files[name] = f }
+        _ = own
+        return lock.withLock {
+            if files[f.postScript.lowercased()] != nil { return .alreadyRegistered }
+            name(f)
             return nil
         }
     }
-    static func remove(_ f: FontFile) -> Bool { lock.withLock { let all = files.filter { $0.value === f || $0.key == f.postScript }; for k in all.keys { files[k] = nil }; return !all.isEmpty } }
+    static func remove(_ f: FontFile) -> Bool { lock.withLock { files[f.postScript.lowercased()].map(forget) ?? false } }
     /// Those that nobody registered: only who has the font itself finds them.
     nonisolated(unsafe) private static var loose: [String: FontFile] = [:]
-    static func hold(_ f: FontFile) { lock.withLock { if files[f.postScript] !== f { loose[f.postScript] = f } } }
-    static func held(_ name: String) -> FontFile? { lock.withLock { files[name] ?? loose[name] } }
-    static func remove(_ url: URL) { lock.withLock { _ = urls.remove(url.standardizedFileURL) } }
-    public static func named(_ name: String) -> FontFile? { lock.withLock { files[name] } }
-    public static var families: [String] { lock.withLock { Set(files.values.map(\.family)).sorted() } }
-    public static func members(of family: String) -> [String] { lock.withLock { Set(files.values.filter { $0.family == family }.map(\.postScript)).sorted() } }
+    static func hold(_ f: FontFile) { lock.withLock { if files[f.postScript.lowercased()] !== f { loose[f.postScript] = f } } }
+    static func held(_ name: String) -> FontFile? { named(name) ?? lock.withLock { loose[name] } }
+    static func remove(_ url: URL) -> Bool {
+        _ = own
+        return lock.withLock {
+            guard let was = places.removeValue(forKey: url.standardizedFileURL)?.files else { return false }
+            for f in was { _ = forget(f) }
+            return true
+        }
+    }
+    public static func named(_ name: String) -> FontFile? {
+        _ = own
+        let n = name.lowercased()
+        return lock.withLock { files[n] ?? whole[n] } ?? like(name, weight: 0, signs: 0)
+    }
+    /// The one of a family that is nearest to a weight, upright or leaning.
+    static func like(_ family: String, weight: CGFloat, signs: UInt32) -> FontFile? {
+        _ = own
+        func far(_ f: FontFile) -> CGFloat { abs(f.weight - weight) + (f.signs & 1 == signs & 1 ? 0 : 10) }
+        return lock.withLock { kin[family.lowercased()]?.min { far($0) < far($1) } }
+    }
+    public static var families: [String] { _ = own; return lock.withLock { kin.values.compactMap { $0.first?.family }.sorted() } }
+    public static func members(of family: String) -> [String] { _ = own; return lock.withLock { Set((kin[family.lowercased()] ?? []).map(\.postScript)).sorted() } }
 }
 
 /// How wide the letters of the system's font are, for the pages of WebKit
@@ -210,7 +285,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     public var isMono: Bool { face?.isWide ?? (file == nil && system == .mono) }
     /// As the traits say it: 0 is regular and 0.4 bold.
     public lazy var weight: CGFloat = {
-        let w = face?.weight ?? (isSystem ? descriptor.ownWeight : 0)
+        let w = face?.weight ?? file?.weight ?? descriptor.ownWeight
         // There are no slanted letters with serifs between regular and semibold.
         return system == .serif && leans && CTFontDescriptor.weights[CTFontDescriptor.near(w)].name == "Medium" ? 0 : w
     }()
@@ -298,12 +373,16 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     /// Letters that this font hasn't are the same in all that lack them.
     private func beside(_ a: UInt32, _ b: UInt32, _ sign: UInt32 = 0) -> CGFloat? {
         guard a < 0x1AB0, b < 0x1AB0, !isMono, file?.glyphs[a] == nil, face?.advance(a) == nil else { return nil }
+        // An Armenian accent stands over the vowel before it, and takes no room of its own.
+        if b == 0x55B || b == 0x55C || b == 0x55E { return [0x561, 0x565, 0x567, 0x568, 0x56B, 0x578, 0x582, 0x585].contains(a < 0x561 ? a + 0x30 : a) ? -advance(b) : a == 0x587 && b == 0x55B ? size * -600 / 2048 : 0 }
         if a >= 0x660, a < 0x700, let w = Scripts.pair(a, b, large: arabic.large, bold: arabicBolder) { return hasEvenDigits ? 0 : w * size / 2048 }
-        return Beside.width(a, b, sign: sign, bold: bolder) * size / 2048
+        return Beside.width(a, b, sign: sign, bold: bolder(b)) * size / 2048
     }
     /// How much of the bold letters is in those that come from elsewhere.
     var larger: CGFloat { lent.large }
     var bolder: CGFloat { (place.light == 1 ? place.between : 0) / (system == .serif ? 0.3253 : 0.317) }
+    /// The same for a letter of a script whose fonts are regular or bold and nothing between: Sinhala, Burmese, Khmer.
+    func bolder(_ c: UInt32) -> CGFloat { (0xD80..<0xE00).contains(c) || (0x1000..<0x10A0).contains(c) || (0x1780..<0x1800).contains(c) ? bolder < 0.3 ? 0 : 1 : bolder }
     /// How much farther the pen goes after a consonant that a sign makes one of with the one before it; nothing if the two don't join. `joiner` is what stands after the
     /// sign, if it says how it is to be written.
     public func joint(_ a: UInt32, _ sign: UInt32, _ b: UInt32, joiner: UInt32 = 0) -> CGFloat {
@@ -313,7 +392,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         if sign == 0xDCA { return joiner != 0x200D ? 0 : b == 0xDBB ? -advance(b) : b == 0xDBA ? size * -173 / 2048 : a == 0xD9A && b == 0xDC2 ? size * -410 / 2048 : 0 }
         if sign == 0x1039, a == 0x103A { return -advance(0x1004) }
         if sign == 0xD4D, a == 0xD7B { return b == 0xD31 ? size * -1138 / 2048 : 0 }
-        if joiner == 0x200D { return Beside.half(a, sign, bold: bolder) * size / 2048 }
+        if joiner == 0x200D { return Beside.half(a, sign, bold: bolder(a)) * size / 2048 }
         guard let w = beside(a, b, sign), w != 0 else { return 0 }
         // One letter has one letter's space beside it.
         if Self.standsApart(b) { return w - apart * size / 2048 }
@@ -386,9 +465,10 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         if file == nil, c == 0xE33 || c == 0xEB3 { return freshAdvance(c - 1) }
         if !isSystem, let other = rest.first(where: { !$0.isSystem && $0.has(c) }) { return other.advance(c) }
         if let face, let w = face.advance(c) ?? Self.plain(c).flatMap({ face.advance($0) }) { return w * size }
+        if let w = signOfDesign(c, even: hasEvenDigits) { return w * size }
         if file == nil, let w = blank(c) { return w * size }
         if let one = instead(c) { return one.advance(c) }
-        if file == nil, (0x30...0x39).contains(c), hasEvenDigits { return system == .usual && !isForeign ? blank(0x2007)! * size : c == 0x30 ? usualAdvance(c) : freshAdvance(0x30) }
+        if file == nil, (0x30...0x39).contains(c), hasEvenDigits { return system == .usual && !isForeign ? blank(0x2007)! * size : usualAdvance(0x30) }
         return usualAdvance(c)
     }
     private func usualAdvance(_ c: UInt32) -> CGFloat {
@@ -468,8 +548,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     /// Where bold is between the regular letters with serifs and the black ones.
     private static let serifBold: CGFloat = 1.5131
     private func leaningSerif(_ c: UInt32) -> CGFloat {
-        guard system == .serif, file == nil, face == nil, leans, !isForeign else { return 0 }
-        let c = hasEvenDigits && (0x30...0x39).contains(c) ? 0x30 : c, all = Serifs.leaning
+        guard system == .serif, file == nil, face == nil, leans, !isForeign, signOfDesign(c, even: hasEvenDigits) == nil else { return 0 }
+        let all = Serifs.leaning
         // One that isn't known leans as what it is made of does.
         func more(_ c: UInt32) -> CGFloat? { all.width(c, large: place.large, bold: serifBolder) }
         return (more(c) ?? UnicodeScalar(c).flatMap { String($0).decomposedStringWithCanonicalMapping.unicodeScalars.first }.flatMap { more($0.value) } ?? 0) * size / 2048
@@ -552,7 +632,13 @@ public final class CTFontDescriptor: NSObject, NSCopying, NSSecureCoding, @unche
     }
     public var name: String? { attributes[kCTFontNameAttribute] as? String }
     public var family: String? { attributes[kCTFontFamilyNameAttribute] as? String }
-    public var file: FontFile? { name.flatMap(FontShelf.held) ?? family.flatMap(FontShelf.named) }
+    public var file: FontFile? {
+        if let f = name.flatMap(FontShelf.held) { return f }
+        guard let family, name == nil || face == nil else { return nil }
+        let t = attributes[kCTFontTraitsAttribute] as? [NSString: Any], signs = UInt32(number(t?[kCTFontSymbolicTrait]) ?? 0)
+        if let style = attributes[Self.style] as? String, let it = FontShelf.members(of: family).lazy.compactMap(FontShelf.named).first(where: { $0.subfamily == style }) { return it }
+        return FontShelf.like(family, weight: number(t?[kCTFontWeightTrait]).map { CGFloat($0) } ?? (signs & 2 != 0 ? 0.4 : 0), signs: signs)
+    }
     /// Which font of the system's own it is.
     lazy var own: (design: CTFont.System, weight: CGFloat)? = foundOwn
     /// A name that nothing has is Helvetica's, and one that begins with a dot Times New Roman's.

@@ -146,18 +146,17 @@ Foundation NSUserActivity.isEligibleForSearch: the system's search, which nobody
 Foundation NSUserActivity.referrerURL: told to who goes on with it elsewhere
 Foundation NSUserActivity.requiredUserInfoKeys: what goes along to another device
 Foundation NSUserActivity.supportsContinuationStreams: streams between two devices
-Foundation NSUserActivity.webpageURL: what a device without the app opens instead
 
-Foundation NSFileCoordinator.purposeIdentifier: between an app and its extensions, so that none is told of what it did itself
 
 # Foundation's own for other systems, for iCloud without an account, and for what is never kept here.
 Foundation NumberFormatter.setDefaultFormatterBehavior(): there is only the one of Mac OS X 10.4 on a phone
+Foundation MassFormatter.isForPersonMassUse: a phone writes the same with it, stones in Great Britain too (asked of one, 72 ways)
+Foundation Progress.isCancellable: for who draws a button; cancel() works without it
+Foundation Progress.isPausable: for who draws a button; pause() works without it
 Foundation NSMetadataQuery.*: a search of iCloud's files, which finds none without an account
 Foundation NSFileVersion.removeOtherVersionsOfItem(): other versions come from iCloud, and there are none
 Foundation NSXPCConnection.*: nothing of it is used before resume(), which says unready
 Foundation NSExtensionContext.cancelRequest(): who asked an extension hears of it; nobody asks here
-Foundation NSExpression.allowEvaluation(): for one out of an archive, and none comes out of one
-Foundation NSPredicate.allowEvaluation(): for one out of an archive, and none comes out of one
 Foundation ProcessInfo.endActivity(): the system may stop the app again, which it never does in a test
 Foundation ProcessInfo.disableSuddenTermination(): a Mac's way to end apps at once
 Foundation ProcessInfo.enableSuddenTermination(): a Mac's way to end apps at once

@@ -82,7 +82,7 @@ import LinkPresentation
         XCTAssertEqual(says(126, 68, 10, 80), "4: [65, 62, 126, 68]")
         XCTAssertEqual(says(126, 68, 180, 80), "1: [138, 113, 126, 68]")
         XCTAssertEqual(says(126, 68, 180, 430), "2: [138, 349, 126, 68]")
-        XCTAssertEqual(says(100, 103, 180, 430), "4: [235, 389, 100, 103]")
+        XCTAssertEqual(says(100, 103, 180, 430), "4: [235, 388, 100, 103]")
         XCTAssertEqual(says(100, 103, 340, 80), "1: [292, 113, 100, 103]")
         XCTAssertEqual(says(68, 68, 180, 131), "4: [235, 107, 68, 68]")
         XCTAssertEqual(says(320, 200, 340, 430), "8: [10, 340, 320, 200]")

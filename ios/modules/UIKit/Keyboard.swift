@@ -34,6 +34,13 @@ import CoreGraphics
     /// The focus goes from one to the other: nothing is to be hidden in between.
     static var moves = 0 { didSet { if moves == 0 { update() } } }
 
+    /// Under the screen for as long as a menu has lifted something: who has the focus keeps it, and nobody is told. (The last is a guess.)
+    static var ducks = false { didSet {
+        guard ducks != oldValue, let r = room else { return }
+        stand.frame.origin.y = ducks ? r.height : 0
+        if UIView.areAnimationsEnabled { Swing.keys.move(stand.layer, "position", CGPoint(x: 0, y: ducks ? -r.height : r.height), CGPoint.zero, adds: true) }
+    } }
+
     /// Looks again at who has the focus and what he wants.
     static func update(again: Bool = false) {
         guard moves == 0 else { return }
@@ -55,6 +62,7 @@ import CoreGraphics
         if w.overrideUserInterfaceStyle != dark { w.overrideUserInterfaceStyle = dark }
         stand.frame = whole
         let high = stand.place()
+        if ducks { stand.frame.origin.y = high }
         if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole) } else if room != nil { go(to: nil, from: whole) }
     }
     /// One lets the focus go. Who has the bar that a field was in takes it again then, so that the bar stays. (That it stays is known; who has the focus then is a guess.)
@@ -114,8 +122,8 @@ import CoreGraphics
 /// Over all the others, and only there for a finger where the keys are.
 private final class Glass: UIWindow {
     override var isSystems: Bool { true }
-    /// Nor have the keys one once they are on their way out.
-    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { guard Keyboard.isThere else { return nil }; let v = super.hitTest(p, with: event); return v === self ? nil : v }
+    /// Nor have the keys one once they are on their way out, or while there is a menu, which a finger next to it sends away and does nothing else.
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { guard Keyboard.isThere, Menus.now?.isWhole != true else { return nil }; let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
 /// What stands at the bottom of the keyboard's window: the keys, or the app's own view in their place, and over them what the app wants there.
 private final class Stand: UIView {

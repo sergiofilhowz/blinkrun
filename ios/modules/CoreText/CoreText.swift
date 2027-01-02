@@ -8,14 +8,18 @@ nonisolated(unsafe) public let kCTFontMatrixAttribute = "NSCTFontMatrixAttribute
 
 @_foreign public enum CTFontOrientation: UInt32, Sendable { case `default`, horizontal, vertical }
 @_foreign public enum CTFontManagerScope: UInt32, Sendable { case none, process, persistent, session }
-@_foreign public enum CTFontManagerError: Int, Sendable { case fileNotFound = 101, insufficientPermissions, unrecognizedFormat, invalidFontData, alreadyRegistered, exceededResourceLimit, assetNotFound, notRegistered = 201, inUse, systemRequired }
+@_foreign public enum CTFontManagerError: Int, Sendable { case fileNotFound = 101, insufficientPermissions, unrecognizedFormat, invalidFontData, alreadyRegistered, exceededResourceLimit, assetNotFound, notRegistered = 201, inUse, systemRequired, registrationFailed = 301, missingEntitlement, insufficientInfo, cancelledByUser, duplicatedName, invalidFilePath, unsupportedScope }
 
 public func CTFontManagerRegisterFontsForURL(_ url: CFURL, _ scope: CTFontManagerScope, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Bool {
     guard let why = FontShelf.add(url as URL) else { return true }
-    error?.pointee = .passRetained(NSError(domain: "com.apple.CoreText.CTFontManagerErrorDomain", code: why.rawValue))
+    error?.pointee = .passRetained(why.told())
     return false
 }
-public func CTFontManagerUnregisterFontsForURL(_ url: CFURL, _ scope: CTFontManagerScope, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Bool { FontShelf.remove(url as URL); return true }
+public func CTFontManagerUnregisterFontsForURL(_ url: CFURL, _ scope: CTFontManagerScope, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Bool {
+    if FontShelf.remove(url as URL) { return true }
+    error?.pointee = .passRetained(CTFontManagerError.notRegistered.told())
+    return false
+}
 
 private func named(_ d: CFDictionary) -> [NSString: Any] { var out: [NSString: Any] = [:]; for (k, v) in d { out[(k as? NSString) ?? (k as! String) as NSString] = v }; return out }
 public func CTFontDescriptorCreateWithAttributes(_ a: CFDictionary) -> CTFontDescriptor { CTFontDescriptor(named(a)) }
@@ -83,7 +87,8 @@ public func CTFontCreatePathForGlyph(_ f: CTFont, _ glyph: CGGlyph, _ t: UnsafeP
 public func CTFontDrawGlyphs(_ f: CTFont, _ glyphs: UnsafePointer<CGGlyph>, _ at: UnsafePointer<CGPoint>, _ count: Int, _ ctx: CGContext) { ctx.add(.glyphs(Array(UnsafeBufferPointer(start: glyphs, count: count)), Array(UnsafeBufferPointer(start: at, count: count)), font: f)) }
 
 /// One line, whatever its text says of breaks. Its runs are letters written alike with one font.
-public final class CTLine: @unchecked Sendable {
+public final class CTLine: _CFKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 266 }
     public let text: NSAttributedString
     public internal(set) var runs: [CTRun] = []
     /// What it takes of a text layer.
@@ -109,11 +114,11 @@ public final class CTLine: @unchecked Sendable {
         }
     }
     /// `edge`: how far from where tabs are counted from it begins.
-    init(_ text: NSAttributedString, edge: CGFloat = 0) {
+    init(_ text: NSAttributedString, edge: CGFloat = 0, forced: Int? = nil) {
         self.text = text
         var units = Array(text.string.utf16)
         /// 1 and 2 where a paragraph says itself that it goes to the right or to the left.
-        func way(_ i: Int) -> UInt32 { (text.attribute(.init(kCTParagraphStyleAttributeName as String), at: i, effectiveRange: nil) as? any ParagraphSaying)?.way ?? 0 }
+        func way(_ i: Int) -> UInt32 { forced.map { $0 & 1 == 1 ? 2 : 1 } ?? (text.attribute(.init(kCTParagraphStyleAttributeName as String), at: i, effectiveRange: nil) as? any ParagraphSaying)?.way ?? 0 }
         let first = units.isEmpty ? 0 : way(0), ways = Ways(units, ways: way, turned: first == 2)
         isLeftward = ways.map { $0.level(ofParagraphAt: 0) & 1 == 1 } ?? false
         self.ways = ways
@@ -129,7 +134,7 @@ public final class CTLine: @unchecked Sendable {
         }
         func turns(_ i: Int) -> Bool { ways != nil && i > 0 && ways!.levels[i] != ways!.levels[i - 1] }
         defer {
-            if units.contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { joinSyllables(units) }
+            if units.contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { spaceSyllables(units); joinSyllables(units) }
             settle()
             if let ways { arrange(ways, units) }
         }
@@ -252,7 +257,8 @@ extension CTLine {
         runs = out
     }
 }
-public final class CTRun: @unchecked Sendable {
+public final class CTRun: _CFKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 267 }
     let font: CTFont, source: CTFont, looks: [NSAttributedString.Key: Any], start: Int
     /// Which of an iPhone's fonts writes it, as `Writers` say, until its first letter nil.
     var writer: String?
@@ -293,7 +299,7 @@ public final class CTRun: @unchecked Sendable {
         }
         return out
     }
-    fileprivate func part(_ r: CFRange) -> Range<Int> { r.location..<(r.length == 0 ? glyphs.count : r.location + r.length) }
+    func part(_ r: CFRange) -> Range<Int> { r.location..<(r.length == 0 ? glyphs.count : r.location + r.length) }
     /// How high it stands and how low it hangs, and what is left free under it.
     var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { delegate.map { ($0.calls.getAscent($0.ref), $0.calls.getDescent($0.ref), 0) } ?? { let h = font.heights(of: letters, up: font.ascentOfCore, for: source); return (h.up, h.down, h.lead) }() }
     private var letters: [UInt32] { texts.flatMap { $0.unicodeScalars.map(\.value) } }
@@ -369,7 +375,12 @@ extension CGContext {
     public init(version: CFIndex, dealloc: @escaping @convention(c) (UnsafeMutableRawPointer) -> Void, getAscent: @escaping Measure, getDescent: @escaping Measure, getWidth: @escaping Measure) { (self.version, self.dealloc, self.getAscent, self.getDescent, self.getWidth) = (version, dealloc, getAscent, getDescent, getWidth) }
 }
 public let kCTRunDelegateVersion1 = 1, kCTRunDelegateCurrentVersion = 1
-public final class CTRunDelegate: @unchecked Sendable {
+public typealias CTRunDelegateDeallocateCallback = @convention(c) (UnsafeMutableRawPointer) -> Void
+public typealias CTRunDelegateGetAscentCallback = CTRunDelegateCallbacks.Measure
+public typealias CTRunDelegateGetDescentCallback = CTRunDelegateCallbacks.Measure
+public typealias CTRunDelegateGetWidthCallback = CTRunDelegateCallbacks.Measure
+public final class CTRunDelegate: _CFKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 268 }
     let calls: CTRunDelegateCallbacks, ref: UnsafeMutableRawPointer
     private static let nothing = UnsafeMutableRawPointer.allocate(byteCount: 8, alignment: 8)
     init(_ c: CTRunDelegateCallbacks, _ r: UnsafeMutableRawPointer?) { (calls, ref) = (c, r ?? Self.nothing) }
@@ -400,11 +411,20 @@ public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMut
 public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { for (i, k) in r.part(range).enumerated() { out[i] = CGPoint(x: r.places[k], y: r.ups[k]) } }
 public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { for (i, k) in r.part(range).enumerated() { out[i] = CGSize(width: r.advances[k], height: 0) } }
 public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { r.draw(ctx, r.part(range)) }
-public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedString; lazy var units = Array(text.string.utf16); lazy var mays = Breaks.all(units); init(_ t: NSAttributedString) { text = t } }
+public final class CTTypesetter: _CFKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 302 }
+    /// Which way all of it goes, if somebody says so
+    let text: NSAttributedString, forced: Int?
+    lazy var units = Array(text.string.utf16)
+    lazy var mays = Breaks.all(units)
+    init(_ t: NSAttributedString, forced f: Int? = nil) { (text, forced) = (t, f) }
+}
+public func CTTypesetterCreateWithAttributedStringAndOptions(_ s: CFAttributedString, _ options: CFDictionary?) -> CTTypesetter? { CTTypesetter(s as NSAttributedString, forced: ((options as NSDictionary?)?[kCTTypesetterOptionForcedEmbeddingLevel] as? NSNumber)?.intValue) }
+public func CTTypesetterCreateLineWithOffset(_ t: CTTypesetter, _ r: CFRange, _ offset: Double) -> CTLine { t.line(r.location, r.length == 0 ? t.text.length - r.location : r.length, edge: CGFloat(offset)) }
 public func CTTypesetterCreateWithAttributedString(_ s: NSAttributedString) -> CTTypesetter { CTTypesetter(s) }
 public func CTTypesetterCreateLine(_ t: CTTypesetter, _ r: CFRange) -> CTLine { t.line(r.location, r.length == 0 ? t.text.length - r.location : r.length) }
 extension CTTypesetter {
-    func line(_ start: Int, _ length: Int, edge: CGFloat = 0) -> CTLine { let l = CTLine(text.attributedSubstring(from: NSRange(location: start, length: length)), edge: edge); l.from = start; return l }
+    func line(_ start: Int, _ length: Int, edge: CGFloat = 0) -> CTLine { let l = CTLine(text.attributedSubstring(from: NSRange(location: start, length: length)), edge: edge, forced: forced); l.from = start; return l }
     /// How many letters from `start` a line has that is so wide: to the last place where it may end, or else as many as fit, and one at least.
     func letters(_ start: Int, _ width: Double, byLetter: Bool, edge: CGFloat = 0) -> Int {
         let u = units

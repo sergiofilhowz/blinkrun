@@ -56,6 +56,8 @@ came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more`, `-rest` (
 - ~~A migration plan runs the stages from the version that the file is of; a file of no version of the plan is taken as it is~~ So it is. ~~What
   isn't found by its old name is found by its name~~ It isn't: old and new have to agree on `originalName`, or the name if none is said [migrate]
 
+- ~~Who was deleted and saved still tells what it had, and who went with it; inserted again it is in the context, and never saved~~ So it is
+  [`ios-store-deleted`]. That a parent which nobody holds any more is nothing to its children, where both are gone
 - Stores of an app's own (iOS 18) [atomic, incremental, drawer, unable of `ios-store-names`]: in which order they are asked and with what; that one which
   can't filter or sort is asked again without that, and then without a limit; that models which a store hands over are known from then on; that
   what waits is counted by fetching; what Core Data says of a store's errors

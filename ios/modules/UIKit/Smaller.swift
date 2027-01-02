@@ -155,8 +155,5 @@ extension UIVideoEditorControllerDelegate {
 extension UIPopoverArrowDirection { public static let unknown = Self(rawValue: .max) }
 @MainActor @preconcurrency public protocol NSExtensionRequestHandling: NSObjectProtocol { func beginRequest(with context: NSExtensionContext) }
 
-extension CTTextAlignment {
-    public init(_ a: NSTextAlignment) { self = switch a { case .left: .left; case .center: .center; case .right: .right; case .justified: .justified; default: .natural } }
-}
 @MainActor @preconcurrency public protocol UILookToDictateCapable: NSObjectProtocol { var isLookToDictateEnabled: Bool { get set } }
 extension UISearchBar: UILookToDictateCapable {}

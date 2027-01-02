@@ -13,6 +13,8 @@ public nonisolated enum UITraitActiveAppearance: UITraitDefinition { public stat
 public nonisolated enum UITraitSceneCaptureState: UITraitDefinition { public static let defaultValue = UISceneCaptureState.inactive }
 public nonisolated enum UITraitToolbarItemPresentationSize: UITraitDefinition { public static let defaultValue = UINSToolbarItemPresentationSize.unspecified }
 public nonisolated enum UITraitTypesettingLanguage: UITraitDefinition { public static let defaultValue: Locale.Language? = nil }
+/// Where words with no side of their own stand: by the first letter of their paragraph, or as the phone is read.
+public nonisolated struct UITraitResolvesNaturalAlignmentWithBaseWritingDirection: UITraitDefinition { public static let defaultValue = true }
 public nonisolated enum UITraitImageDynamicRange: UITraitDefinition { public static let defaultValue = UIImage.DynamicRange.standard }
 /// How much brighter than white something may shine
 @_foreign public nonisolated enum UIHDRHeadroomUsageLimit: Int, Sendable { case unspecified = -1, active, inactive }
@@ -20,7 +22,6 @@ public nonisolated enum UITraitImageDynamicRange: UITraitDefinition { public sta
 @_foreign public nonisolated enum UIVerticalBarEdge: Int, Sendable { case unspecified, leading, trailing }
 public typealias UITrait = any UITraitDefinition.Type
 public nonisolated enum UITraitHDRHeadroomUsageLimit: UITraitDefinition { public static let defaultValue = UIHDRHeadroomUsageLimit.unspecified }
-public nonisolated enum UITraitResolvesNaturalAlignmentWithBaseWritingDirection: UITraitDefinition { public static let defaultValue = false }
 public nonisolated enum UITraitSplitViewControllerLayoutEnvironment: UITraitDefinition { public static let defaultValue = UISplitViewController.LayoutEnvironment.none }
 public nonisolated enum UITraitNavigationTitleAlignment: UITraitDefinition { public static let defaultValue = UINavigationItem.TitleAlignment.automatic }
 public nonisolated enum UITraitSystemPrefersReducedResourceUsage: UITraitDefinition { public static let defaultValue = false }
@@ -50,10 +51,10 @@ extension UITraitCollection {
     public var sceneCaptureState: UISceneCaptureState { self[UITraitSceneCaptureState.self] }
     public var toolbarItemPresentationSize: UINSToolbarItemPresentationSize { self[UITraitToolbarItemPresentationSize.self] }
     public var typesettingLanguage: Locale.Language? { self[UITraitTypesettingLanguage.self] }
+    public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { self[UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] }
     public var imageDynamicRange: UIImage.DynamicRange { self[UITraitImageDynamicRange.self] }
 
     public var hdrHeadroomUsageLimit: UIHDRHeadroomUsageLimit { self[UITraitHDRHeadroomUsageLimit.self] }
-    public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { self[UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] }
     public var splitViewControllerLayoutEnvironment: UISplitViewController.LayoutEnvironment { self[UITraitSplitViewControllerLayoutEnvironment.self] }
     public var navigationTitleAlignment: UINavigationItem.TitleAlignment { self[UITraitNavigationTitleAlignment.self] }
     public var systemPrefersReducedResourceUsage: Bool { self[UITraitSystemPrefersReducedResourceUsage.self] }

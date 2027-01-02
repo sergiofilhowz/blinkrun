@@ -179,15 +179,18 @@ import CoreGraphics
     open var keyCommands: [UIKeyCommand]? { nil }
     open var undoManager: UndoManager? { next?.undoManager }
     open var editingInteractionConfiguration: UIEditingInteractionConfiguration { .default }
-    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:",
-        "pasteAndGo:", "pasteAndSearch:", "find:", "findNext:", "findPrevious:", "findAndReplace:", "useSelectionForFind:", "duplicate:", "export:", "move:", "rename:", "printContent:", "makeTextWritingDirectionLeftToRight:", "makeTextWritingDirectionRightToLeft:", "increaseSize:", "decreaseSize:", "alignCenter:", "alignJustified:", "alignLeft:", "alignRight:", "newFromPasteboard:", "performClose:", "showWritingTools:", "toggleInspector:", "toggleSidebar:", "updateTextAttributesWithConversionHandler:"]
+    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:", "pasteAndGo:", "pasteAndSearch:", "increaseSize:", "decreaseSize:", "makeTextWritingDirectionLeftToRight:", "makeTextWritingDirectionRightToLeft:", "find:", "findAndReplace:", "findNext:", "findPrevious:", "useSelectionForFind:", "duplicate:", "move:", "rename:", "export:", "print:", "alignCenter:", "alignJustified:", "alignLeft:", "alignRight:", "newFromPasteboard:", "performClose:", "toggleInspector:", "toggleSidebar:"]
+    /// Those that Apple writes for all, though hardly anybody does them, and those that every view knows
+    private static let common: Set<String> = ["showWritingTools:", "captureTextFromCamera:"], finds: Set<String> = ["find:", "findAndReplace:", "findNext:", "findPrevious:"]
     /// Whether this one takes the action itself: any that its class declares, and the standard ones only if another class than this has them.
     open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        // A view finds only with what finds in it, whatever else is written for that.
+        if let v = self as? UIView, UIResponder.finds.contains(action.name) { return v.interactions.contains { $0 is UIFindInteraction } }
         guard let has = action._holder(in: self) else { return false }
-        return has != UIResponder.self || !UIResponder.edits.contains(action.name)
+        return has != UIResponder.self || !UIResponder.edits.contains(action.name) && !UIResponder.common.contains(action.name)
     }
     /// Apple declares those here and writes none of them.
-    open override func responds(to s: Selector!) -> Bool { s != nil && UIResponder.edits.contains(s.name) && s._holder(in: self) == UIResponder.self ? false : super.responds(to: s) }
+    open override func responds(to s: Selector!) -> Bool { s != nil && UIResponder.edits.contains(s.name) && !(self is UIView && UIResponder.finds.contains(s.name)) && s._holder(in: self) == UIResponder.self ? false : super.responds(to: s) }
     open func target(forAction action: Selector, withSender sender: Any?) -> Any? { canPerformAction(action, withSender: sender) ? self : after?.target(forAction: action, withSender: sender) }
     /// Who is asked after it: not the screen under this one, if that doesn't want what others over it leave.
     private var after: UIResponder? { if let c = self as? UIViewController, let under = next as? UIViewController, c.parent !== under, !under.performsActionsWhilePresentingModally { under.next } else { next } }
@@ -221,7 +224,7 @@ import CoreGraphics
     open func export(_ sender: Any?) {}
     open func move(_ sender: Any?) {}
     open func rename(_ sender: Any?) {}
-    open func printContent(_ sender: Any?) {}
+    @objc(print:) open func printContent(_ sender: Any?) {}
     open func makeTextWritingDirectionLeftToRight(_ sender: Any?) {}
     open func makeTextWritingDirectionRightToLeft(_ sender: Any?) {}
     open func increaseSize(_ sender: Any?) {}
@@ -236,7 +239,7 @@ import CoreGraphics
     open func toggleInspector(_ sender: Any?) {}
     open func toggleSidebar(_ sender: Any?) {}
     /// Each of the looks that the chosen words have becomes another one.
-    open func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler) {}
+    @objc(updateTextAttributesWithConversionHandler:) open func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler) {}
     open func buildMenu(with builder: any UIMenuBuilder) {}
     open func validate(_ command: UICommand) {}
     open func updateUserActivityState(_ activity: NSUserActivity) {}
@@ -323,7 +326,7 @@ import CoreGraphics
     @objc optional func export(_ sender: Any?)
     @objc optional func move(_ sender: Any?)
     @objc optional func rename(_ sender: Any?)
-    @objc optional func printContent(_ sender: Any?)
+    @objc(print:) optional func printContent(_ sender: Any?)
     @objc optional func toggleBoldface(_ sender: Any?)
     @objc optional func toggleItalics(_ sender: Any?)
     @objc optional func toggleUnderline(_ sender: Any?)
@@ -340,7 +343,7 @@ import CoreGraphics
     @objc optional func toggleInspector(_ sender: Any?)
     @objc optional func toggleSidebar(_ sender: Any?)
     @objc optional func showWritingTools(_ sender: Any)
-    @objc optional func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler)
+    @objc(updateTextAttributesWithConversionHandler:) optional func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler)
 }
 public typealias UITextAttributesConversionHandler = ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]
 extension UIResponder: UIResponderStandardEditActions {}
@@ -391,7 +394,7 @@ extension UIResponder: UIResponderStandardEditActions {}
         self.preferredElementSize = preferredElementSize
     }
     public init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, identifier: Identifier? = nil, options: Options = [], children: [UIMenuElement] = []) {
-        (self.children, self.options, self.identifier) = (children, options, identifier ?? Identifier(UUID().uuidString))
+        (self.children, self.options, self.identifier) = (children, options, identifier ?? Identifier("com.apple.menu.dynamic." + UUID().uuidString))
         super.init(title, image)
         self.subtitle = subtitle
     }
@@ -414,7 +417,7 @@ extension UIResponder: UIResponderStandardEditActions {}
     override func twin() -> UIMenuElement { let a = UIAction(title: title, identifier: identifier, discoverabilityTitle: discoverabilityTitle, attributes: attributes, state: state, handler: handler); (a.selectedImage, a.repeatBehavior) = (selectedImage, repeatBehavior); return a }
     public init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, selectedImage: UIImage? = nil, preferredImageVisibility: ImageVisibility = .automatic, identifier: Identifier? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off, handler: @escaping UIActionHandler) {
         self.selectedImage = selectedImage
-        (self.handler, self.identifier, self.attributes, self.state, self.discoverabilityTitle) = (handler, identifier ?? Identifier(UUID().uuidString), attributes, state, discoverabilityTitle)
+        (self.handler, self.identifier, self.attributes, self.state, self.discoverabilityTitle) = (handler, identifier ?? Identifier("com.apple.action.dynamic." + UUID().uuidString), attributes, state, discoverabilityTitle)
         super.init(title, image)
         (self.subtitle, self.preferredImageVisibility) = (subtitle, preferredImageVisibility)
     }

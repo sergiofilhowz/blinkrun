@@ -238,7 +238,8 @@ open class NSExpression: NSObject, NSSecureCoding, @unchecked Sendable {
 }
 
 open class NSPredicate: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    // Apple's gives who reads a text one of the class that it turns out to be. Here it becomes that one, so what the classes below have is all here.
+    // Apple's gives who reads a text one of the class that it turns out to be. Here it becomes that one, so what the classes below have is all here: none of them may have anything of its own.
+    fileprivate final var chosen: Selector?
     private final let asked: ((Any?, [String: Any]?) -> Bool)?, always: Bool?
     fileprivate final let pair: (left: NSExpression, right: NSExpression, modifier: NSComparisonPredicate.Modifier, type: NSComparisonPredicate.Operator, options: NSComparisonPredicate.Options)?
     fileprivate final let group: (type: NSCompoundPredicate.LogicalType, parts: [NSPredicate])?
@@ -288,6 +289,8 @@ open class NSPredicate: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable
     public convenience init(_says s: _Asked, _ f: @escaping (Any) throws -> Bool) { self.init { o, _ in (try? o.map(f)) ?? false }; _says = s }
     public final var _value: Bool? { always }
     open func allowEvaluation() {}
+    /// Each part of it is shown to `v`, which throws at what it doesn't want.
+    open func allowEvaluation(validator v: any NSPredicateValidating) throws { unready("NSPredicate.allowEvaluation(validator:)") }
     open override var description: String { predicateFormat }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSPredicate).map { $0 === self || asked == nil && $0.predicateFormat == predicateFormat } ?? false }
     open override var hash: Int { predicateFormat.hash }
@@ -438,12 +441,16 @@ open class NSComparisonPredicate: NSPredicate, @unchecked Sendable {
     open var comparisonPredicateModifier: Modifier { pair!.modifier }
     open var predicateOperatorType: Operator { pair!.type }
     open var options: Options { pair!.options }
+    /// What the left one is asked with the right one
+    open var customSelector: Selector? { chosen }
+    public convenience init(leftExpression l: NSExpression, rightExpression r: NSExpression, customSelector s: Selector) { self.init(leftExpression: l, rightExpression: r, modifier: .direct, type: .customSelector); chosen = s }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     public init(leftExpression l: NSExpression, rightExpression r: NSExpression, modifier: Modifier, type: Operator, options: Options = []) {
         super.init((l, r, modifier, type, options), nil)
     }
     open override func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool {
         let a = leftExpression.value(object, bound), b = rightExpression.value(object, bound), judge = _Judge(how: predicateOperatorType, options: options)
+        if let customSelector { let r = a.flatMap { customSelector.send(to: $0 as AnyObject, b) }; return r as? Bool ?? (r as? NSNumber)?.boolValue ?? false }
         switch comparisonPredicateModifier {
         case .direct: return judge.holds(a, b)
         case .all: return (_Judge.list(a) ?? []).allSatisfy { judge.holds($0, b) }

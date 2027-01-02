@@ -222,7 +222,14 @@ extension Duration.UnitsFormatStyle {
     public var attributed: Attributed { Attributed(style: self) }
 }
 extension ByteCountFormatStyle {
-    public struct Attributed: FormatStyle, Sendable { var style: ByteCountFormatStyle; public func format(_ v: Int64) -> AttributedString { AttributedString(marked: style.text(v, marks: true), style.locale.held) }; public func locale(_ l: Locale) -> Self { Self(style: style.locale(l)) } }
+    public struct Attributed: FormatStyle, Sendable {
+        var style: ByteCountFormatStyle
+        public var allowedUnits: Units { get { style.allowedUnits } set { style.allowedUnits = newValue } }
+        public var spellsOutZero: Bool { get { style.spellsOutZero } set { style.spellsOutZero = newValue } }
+        public var includesActualByteCount: Bool { get { style.includesActualByteCount } set { style.includesActualByteCount = newValue } }
+        public func format(_ v: Int64) -> AttributedString { AttributedString(marked: style.text(v, marks: true), style.locale.held) }
+        public func locale(_ l: Locale) -> Self { Self(style: style.locale(l)) }
+    }
     public var attributed: Attributed { Attributed(style: self) }
 }
 extension Measurement where UnitType: Dimension {

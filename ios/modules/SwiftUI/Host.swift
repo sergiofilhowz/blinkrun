@@ -260,7 +260,7 @@
             let all = CGRect(x: whole.minX + i.left, y: whole.minY + i.top, width: max(0, whole.width - i.left - i.right), height: max(0, whole.height - i.top - i.bottom))
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
-            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
+            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); follow(); stir() }
             watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts || $0.isTold) } }
             // The rows that come into sight are made before anybody hears of how far it scrolled.
@@ -286,6 +286,13 @@
         }
         // Sizes that never come to rest are no reason to leave a canvas empty.
         draw()
+    }
+    /// Elements of a lazy container come or go before what is in sight of it.
+    var follows = false
+    private func follow() {
+        guard follows else { return }
+        follows = false
+        for one in watching { if let n = one.node as? any Lazy, !n.gone { n.follow(self) } }
     }
     /// A lazy container scrolled, or its rows got their views, since anybody was told.
     var rouses = false
@@ -487,7 +494,15 @@ final class HostView: UIView, AskedHost {
     /// A ground of the app's own that is under it, and heard with it
     weak var under: HostView?
     private func read() -> [NSObject] { (under?.host.read() ?? []) + host.read() }
-    override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), read(), byPlace: true)] : nil, byPlace: true) }
+    override var part: AskedPart? {
+        guard Asked.isDeep else { return AskedPart(byPlace: true) }
+        let b = host.shown, r = convert(bounds, to: nil), all = b.shell(r, read(), byPlace: true)
+        guard let words = host.canvas.chosen?.told(by: b) else { return AskedPart(nil, [all], byPlace: true) }
+        // Measured: two that are as large as a handle, and nowhere.
+        var p = AskedPart(nil, [words, all])
+        p.before = [0, 1].map { _ in b.shell(CGRect(x: 0, y: 0, width: 16.5, height: 16.5)) }
+        return p
+    }
     override func sizeThatFits(_ size: CGSize) -> CGSize { around(ProposedViewSize(size)) }
     /// What it shows and the margins around that, which the bars, the hour and the app's own make.
     private func around(_ p: ProposedViewSize) -> CGSize {
