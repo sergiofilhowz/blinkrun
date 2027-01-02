@@ -117,6 +117,43 @@ import XCTest
         XCTAssertEqual(e.heard, ["may end", "control ends", "ended", "note ends"])
     }
 
+    // MARK: Keys that a finger pulls down
+
+    /// From the edge of the keys on, a list takes them along with the finger; gone, they are told of before the finger's end, and the focus goes a moment later.
+    func testAListTakesTheKeysDown() async {
+        let f = UITextField(frame: CGRect(x: 20, y: 70, width: 300, height: 40)), list = UIScrollView(frame: CGRect(x: 0, y: 120, width: 402, height: 754)), over = UIView()
+        list.contentSize = CGSize(width: 402, height: 3000)
+        list.contentInsetAdjustmentBehavior = .never
+        list.contentOffset.y = 1000
+        list.keyboardDismissMode = .interactive
+        over.translatesAutoresizingMaskIntoConstraints = false
+        for v in [list, f, over] { page.addSubview(v) }
+        NSLayoutConstraint.activate([over.bottomAnchor.constraint(equalTo: page.keyboardLayoutGuide.topAnchor), over.leadingAnchor.constraint(equalTo: page.leadingAnchor), over.widthAnchor.constraint(equalToConstant: 40), over.heightAnchor.constraint(equalToConstant: 20)])
+        var heard: [String] = []
+        let names = [(UIResponder.keyboardWillHideNotification, "will"), (UIResponder.keyboardDidHideNotification, "did")]
+        let all = names.map { n, w in NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { _ in MainActor.assumeIsolated { heard.append(w + (f.isFirstResponder ? " " : " gone")) } } }
+        defer { all.forEach(NotificationCenter.default.removeObserver) }
+        func edge() -> CGFloat { window.layoutIfNeeded(); return over.frame.maxY }
+        f.becomeFirstResponder()
+        let top = edge(), t = ProcessInfo.processInfo.systemUptime
+        XCTAssertLessThan(top, 600)
+        let g = Finger(CGPoint(x: 200, y: 400), in: window)
+        g.down(at: t); g.move(to: CGPoint(x: 200, y: 420), at: t + 0.05); g.move(to: CGPoint(x: 200, y: top - 10), at: t + 0.1)
+        XCTAssertEqual(edge(), top)
+        g.move(to: CGPoint(x: 200, y: top + 100), at: t + 0.15)
+        XCTAssertEqual(edge(), top + 100)
+        g.move(to: CGPoint(x: 200, y: top + 60), at: t + 0.2)
+        XCTAssertEqual(edge(), top + 60)
+        XCTAssertEqual(heard, [])
+        g.move(to: CGPoint(x: 200, y: top + 120), at: t + 0.25)
+        g.up(at: t + 0.3)
+        XCTAssertEqual(edge(), 840)
+        XCTAssertEqual(heard, ["will "])
+        XCTAssertTrue(f.isFirstResponder)
+        await until { !f.isFirstResponder }
+        XCTAssertEqual(heard, ["will ", "will ", "did ", "did gone"])
+    }
+
     // MARK: Scenes
 
     func testASecondSceneIsRefusedAtOnce() {

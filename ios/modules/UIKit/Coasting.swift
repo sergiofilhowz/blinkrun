@@ -145,8 +145,13 @@ extension UIScrollView {
         let d = isDirectionalLockEnabled ? panGestureRecognizer.whole : .zero
         lane = abs(d.x) > 2 * abs(d.y) ? .horizontal : abs(d.y) > 2 * abs(d.x) ? .vertical : []
         delegate?.scrollViewWillBeginDragging(self)
-        if keyboardDismissMode == .onDrag { _ = window?.first?.resignFirstResponder() }
+        switch keyboardDismissMode {
+        case .onDrag: _ = window?.first?.resignFirstResponder()
+        case .onDragWithAccessory: Keyboard.drops()
+        default: break
+        }
     }
+    private var pullsKeys: Bool { keyboardDismissMode == .interactive || keyboardDismissMode == .interactiveWithAccessory }
     func dragged(by d: CGPoint) {
         // Two fingers that make it larger move it by that too.
         if isZooming { return }
@@ -154,11 +159,15 @@ extension UIScrollView {
         let e = ends, g = gives, waits = refreshControl.map { !$0.isRefreshing } ?? false
         let to = snap(CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y, free: waits ? UIRefreshControl.room : 0)))
         if to != contentOffset { contentOffset = to }
+        if pullsKeys, Keyboard.isThere, panGestureRecognizer.numberOfTouches > 0 {
+            Keyboard.pulled(to: panGestureRecognizer.location(in: nil).y, early: sequence(first: self as UIView, next: \.superview).lazy.map(\.keysPadding).max() ?? 0)
+        }
         if waits, e.y.lowerBound - contentOffset.y >= UIRefreshControl.far { refreshControl?.pulled() }
     }
     /// The finger is gone, at a speed in points a second.
     func released(_ speed: CGPoint) {
         hand = false
+        if pullsKeys { Keyboard.released(withBar: keyboardDismissMode == .interactiveWithAccessory) }
         defer { if !isDecelerating { marks("Scroll_DraggingAndDeceleration", false) } }
         if isZoomBouncing { delegate?.scrollViewWillEndDragging(self, withVelocity: .zero, targetContentOffset: &bounds.origin); delegate?.scrollViewDidEndDragging(self, willDecelerate: false); return }
         let e = ends, g = gives, way = goes, rate = -1000 * log(decelerationRate.rawValue)

@@ -185,6 +185,8 @@ extension UIView {
             return UIEdgeInsets(top: y - v.bounds.minY, left: 0, bottom: min(0, v.bounds.maxY - y), right: 0)
         } as! UIKeyboardLayoutGuide
     }
+    /// So much over the keys a finger on a list in it takes hold of them already.
+    var keysPadding: CGFloat { (tied?.own.first { $0.name == "UIViewKeyboardLayoutGuide" }?.guide as? UIKeyboardLayoutGuide)?.keyboardDismissPadding ?? 0 }
     public var safeAreaLayoutGuide: UILayoutGuide { guide("UIViewSafeAreaLayoutGuide") { $0.safeAreaInsets } }
     public var layoutMarginsGuide: UILayoutGuide { guide("UIViewLayoutMarginsGuide") { $0.layoutMargins } }
     public var readableContentGuide: UILayoutGuide { guide("UIViewReadableContentGuide") { $0.layoutMargins } }

@@ -977,7 +977,7 @@ extension UITableView: Laden, DropPlaces {
 // controller itself doesn't, nor does it go to a row that isn't to be seen at all.
 extension UITableView {
     func keysCame() {
-        guard controller is UITableViewController else { return }
+        guard controller is UITableViewController, !Keyboard.isPulled else { return }
         DispatchQueue.main.async { [weak self] in self?.makesRoom() }
     }
     private func makesRoom() {
