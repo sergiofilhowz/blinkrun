@@ -235,7 +235,7 @@ public struct TableColumnCustomization<RowValue: Identifiable>: Equatable, Senda
 
 typealias CellOf = (Any) -> AnyView
 @MainActor protocol Rowed { func rows(_ c: @escaping CellOf) -> AnyView }
-@MainActor private func rows(_ r: some TableRowContent, _ c: @escaping CellOf) -> AnyView { (r as? any Rowed)?.rows(c) ?? rows(r.tableRowBody, c) }
+@MainActor func rows(_ r: some TableRowContent, _ c: @escaping CellOf) -> AnyView { (r as? any Rowed)?.rows(c) ?? rows(r.tableRowBody, c) }
 
 @MainActor @preconcurrency public protocol TableRowContent<TableRowValue> {
     associatedtype TableRowValue: Identifiable = Self.TableRowBody.TableRowValue

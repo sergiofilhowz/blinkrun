@@ -7,13 +7,13 @@
 // MARK: What an app says
 
 public struct ToolbarItemPlacement: Hashable, Sendable {
-    enum Own: Sendable { case automatic, principal, leading, trailing, bottom, keyboard, confirm, cancel, status, subtitle, largeSubtitle, title, largeTitle, pinned, more }
+    enum Own: Sendable { case automatic, principal, leading, trailing, bottom, keyboard, confirm, cancel, status, subtitle, largeSubtitle, title, largeTitle, pinned, more, last }
     let own: Own
     public static let automatic = Self(own: .automatic), principal = Self(own: .principal), navigation = Self(own: .leading), status = Self(own: .status), keyboard = Self(own: .keyboard), bottomBar = Self(own: .bottom)
     public static let subtitle = Self(own: .subtitle), largeSubtitle = Self(own: .largeSubtitle), largeTitle = Self(own: .largeTitle)
     public static var title: Self { Self(own: .title) }
     public static let topBarLeading = Self(own: .leading), topBarTrailing = Self(own: .trailing), navigationBarLeading = Self(own: .leading), navigationBarTrailing = Self(own: .trailing), topBarPinnedTrailing = Self(own: .pinned)
-    public static let primaryAction = Self(own: .trailing), secondaryAction = Self(own: .trailing), destructiveAction = Self(own: .trailing), confirmationAction = Self(own: .confirm), cancellationAction = Self(own: .cancel)
+    public static let primaryAction = Self(own: .trailing), /* in the menu at the end */ secondaryAction = Self(own: .more), /* after the others */ destructiveAction = Self(own: .last), confirmationAction = Self(own: .confirm), cancellationAction = Self(own: .cancel)
 }
 /// Here they are views like all others, which only a bar shows.
 public protocol ToolbarContent: View {}
@@ -76,7 +76,7 @@ struct Spill: Equatable { let of: ObjectIdentifier, at: Int }
 /// What a bar has no room for, and then what is always in that menu.
 struct SpillMenu: View {
     let all: [AnyView]
-    var body: some View { ForEach(0..<all.count, id: \.self) { all[$0] } }
+    var body: some View { ForEach(0..<all.count, id: \.self) { all[$0] }.kept("ofBar") }
 }
 extension ToolbarItem: Made { func made(_ n: Node) -> some View { content.kept("toolbarItem", at) } }
 extension ToolbarItemGroup: Made { func made(_ n: Node) -> some View { content.kept("toolbarItem", at) } }
@@ -110,7 +110,7 @@ final class Knows: Doing {
     /// `isFlush`: it has no room at its sides. `rank`: the less, the sooner it goes where there is no room for all.
     struct Item {
         let at: ToolbarItemPlacement.Own, node: Node
-        var isBare = false, isFlush = false, rank = 0.0
+        var isBare = false, isFlush = false, rank = 0.0, /* in the menu as well */ isAlways = false
         /// What of it a menu is to show
         func parts(_ k: Int?) -> AnyView {
             if let own = (node.up as? any MadeOf)?.held as? any Itemed { return k.map { AnyView(own.parts.kept("spilled", $0)) } ?? own.parts }
@@ -209,8 +209,13 @@ final class Knows: Doing {
         if menu == nil, let view = t.toldValues[0] as? AnyView { menu = (view, n, t.toldTurn) }
     }
     private static func gather(_ n: Node, _ all: inout [Item], _ look: PartLook = PartLook()) {
-        func item(_ at: ToolbarItemPlacement.Own) -> Item { Item(at: at, node: n, isBare: look.glass == .hidden, isFlush: look.isFlush == true, rank: look.rank ?? 0) }
-        if let t = n as? any Told, t.toldName == "toolbarItem" { all.append(item((t.toldValues[0] as! ToolbarItemPlacement).own)); return }
+        func item(_ at: ToolbarItemPlacement.Own) -> Item { Item(at: at, node: n, isBare: look.glass == .hidden, isFlush: look.isFlush == true, rank: look.rank ?? 0, isAlways: look.always == true) }
+        if let t = n as? any Told, t.toldName == "toolbarItem" {
+            let at = (t.toldValues[0] as! ToolbarItemPlacement).own
+            // Of what is hidden until somebody wants it, a phone hides only what would be in the menu.
+            if at != .more || look.visible != .hidden || look.always == true { all.append(item(at)) }
+            return
+        }
         let inner = (n as? any Told).flatMap { $0.toldName == "toolbarPart" ? $0.toldValues[0] as? PartLook : nil }?.within(look) ?? look
         func has(_ n: Node) -> Bool { (n as? any Told)?.toldName == "toolbarItem" || n.kids.contains(where: has) }
         if has(n) { n.kids.forEach { gather($0, &all, inner) } } else if !n.boxes.isEmpty { all.append(item(.automatic)) }
@@ -678,7 +683,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     }
     /// The menu of what has no room in the bar, and of what is always in it.
     private func overflows(_ n: Notes) {
-        let more = n.items.filter { $0.at == .more }, out = spilled.compactMap { s in n.items.first { ObjectIdentifier($0.node) == s.of }.map { ($0, s.at) } }
+        let more = n.items.filter { $0.at == .more || $0.isAlways }, out = spilled.compactMap { s in n.items.first { ObjectIdentifier($0.node) == s.of }.map { ($0, s.at) } }
         guard let first = out.first?.0 ?? more.first else { crowd?.end(); crowd = nil; return }
         var e = first.node.env
         e[told: "barScheme"] = n.scheme.map { [$0] }
@@ -716,8 +721,8 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
         if env.verticalSizeClass == .compact || isInRow(i, n) { return false }
-        // A screen that is pushed and has no title leaves no room for one, unless its app says that it is large. The first does, for the sake of its buttons.
-        return (n.title != nil || i == 0 && !n.items.isEmpty || n.mode == .large) && leans(i, n)
+        // A screen without a title leaves no room for one, unless its app says that it is large. The first does if something stands in the middle of its bar.
+        return (n.title != nil || i == 0 && n.items.contains { $0.at == .principal || $0.at == .title || $0.at == .largeTitle } || n.mode == .large) && leans(i, n)
     }
     /// Its large title stands in the row of the buttons: beside one that leads back it is under that, as others are.
     private func isInRow(_ i: Int, _ n: Notes) -> Bool { n.inRow && n.title != nil && !n.isSought && (i == 0 || n.noBack) && env.verticalSizeClass != .compact }
@@ -879,7 +884,7 @@ final class ScreenBox: Box, Drawn {
     private let ground: (any ShapeStyle)?, stays: Bool, scheme: ColorScheme?
     let own: [Box]
     private static func look(_ b: Box, _ pen: Pen) { if let t = b as? TitleBox { t.look(pen) } else { b.write(pen) } }
-    private let title: TitleBox?, big: Box?, called: Box?, name: String?, middle: [Box], more: CGFloat,
+    private let title: TitleBox?, big: Box?, called: Box?, /* an item of the app in the place of the title */ isItem: Bool, name: String?, middle: [Box], more: CGFloat,
         /// What is under the title, and under the large one: words, or a view of the app's own
         line: Box?, bigLine: Box?, shows: Bool, large: Bool,
         /// The large title stands in the row of the buttons, and those are all at the far end.
@@ -933,10 +938,11 @@ final class ScreenBox: Box, Drawn {
         let sought = seek?.on == true
         func at(_ all: ToolbarItemPlacement.Own...) -> [(bare: Bool, flush: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)] { items.filter { all.contains($0.at) } }
         middle = at(.principal).flatMap(\.boxes)
-        shows = !notes.hidden && !sought && (notes.title != nil || back != nil || seek.map { $0.at != .bottom } == true || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal, .pinned, .more).isEmpty)
+        shows = !notes.hidden && !sought && (notes.title != nil || back != nil || seek.map { $0.at != .bottom } == true || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal, .pinned, .more, .last).isEmpty)
         (self.large, self.inRow) = (large && shows, inRow && shows)
         // What an app puts where a title is goes before the words that it said.
-        let called = at(.title).flatMap(\.boxes).first ?? called
+        let item = at(.title).flatMap(\.boxes).first, called = item ?? called
+        isItem = item != nil
         (self.called, name) = (shows && middle.isEmpty ? called : nil, shows || seek?.on == true ? notes.title : nil)
         title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .own(.headline, .semibold, size: n.env.barWords - (notes.hasUnder ? 2 : 0)), notes.scheme, said: UINavigationBar.words(large: false), even: notes.hasUnder ? false : nil, n) } : nil
         big = (large || inRow) && shows ? at(.largeTitle).flatMap(\.boxes).first ?? notes.title.map { TitleBox($0, .own(.largeTitle, .bold, size: BarSize.title(letters, full: true) * (inRow && notes.hasUnder ? 22 / 34 : 1)), notes.scheme, said: UINavigationBar.words(large: true), least: inRow ? 0.6 : 1, n) } : nil
@@ -961,12 +967,12 @@ final class ScreenBox: Box, Drawn {
         if shows {
             lead = pieces(at(.leading, .cancel))
             if let back { lead.insert(Piece([back]), at: 0); self.back = back }
-            var loose = at(.trailing, .automatic)
+            var loose = at(.trailing, .automatic) + at(.last)
             let dots = more.map { (bare: false, flush: false, at: ToolbarItemPlacement.Own.trailing, boxes: [$0], parts: false) }, last = pieces(at(.confirm))
             // What is always in the menu has it among the other buttons, and what had no room is in one that stands alone.
-            func all(_ out: Bool) -> [Piece] { out ? pieces(loose) + pieces((dots.map { [$0] } ?? []) + at(.pinned)) + last : pieces(loose + (at(.more).isEmpty ? [] : dots.map { [$0] } ?? []) + at(.pinned)) + last }
+            func all(_ out: Bool) -> [Piece] { out ? pieces(loose) + pieces((dots.map { [$0] } ?? []) + at(.pinned)) + last : pieces(loose + (at(.more).isEmpty && !notes.items.contains(where: \.isAlways) ? [] : dots.map { [$0] } ?? []) + at(.pinned)) + last }
             trail = all(false)
-            let taken = lead.reduce(2 * side - 12) { $0 + width($1, 44) + 12 }, whole = notes.items.filter { $0.at == .trailing || $0.at == .automatic }
+            let taken = lead.reduce(2 * side - 12) { $0 + width($1, 44) + 12 }, whole = notes.items.filter { $0.at == .trailing || $0.at == .automatic } + notes.items.filter { $0.at == .last }
             func isOver(_ p: [Piece], dots: Bool) -> Bool { p.reduce(taken + (dots && more == nil ? 56 : 0)) { $0 + width($1, 44) + 12 } > room }
             if room > 0, isOver(trail, dots: false) {
                 var left = loose.enumerated().flatMap { i, one in one.parts ? [] : one.boxes.indices.filter { !one.boxes[$0].isSpacer }.map { (i, $0, one.boxes[$0]) } }
@@ -1051,8 +1057,7 @@ final class ScreenBox: Box, Drawn {
         }
         let all = own.flatMap { $0.spoken() }.dotsLast
         guard has else { return (all, nil, said(low + under, low: true)) }
-        let isUntold = shows && title == nil, isOwn = bare || isUntold && (lies || isNext || seek.map { $0.at != .bottom } == true)
-        let unnamed = isOwn ? "_TtGC7SwiftUI32NavigationStackHosting" : isUntold && env.told["oldStack"] != nil ? "_TtGC7SwiftUI19UIHosting" : ""
+        let unnamed = !bare && (!shows || title != nil) ? "" : env.told["oldStack"] != nil ? "_TtGC7SwiftUI19UIHosting" : "_TtGC7SwiftUI32NavigationStackHosting"
         let says: String = (big as? TitleBox)?.words ?? title?.words ?? name ?? env.told("stackName") ?? unnamed
         var inBar = said(lead) + named
         inBar += center
@@ -1146,11 +1151,11 @@ final class ScreenBox: Box, Drawn {
         var x = span.minX + side, right = span.maxX - side
         for p in lead { lay(p, x, y, 44); x = p.frame.maxX + 12 }
         for p in trail.reversed() { right -= width(p, 44); lay(p, right, y, 44); right -= 12 }
-        // The title is in the middle if there is room for all of it, else right after the first buttons.
+        // The title is in the middle if there is room for all of it, else right after the first buttons, or where they would begin.
         for one in [title, called].compactMap({ $0 }) + middle {
-            let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p), below = line?.size(p), first = ((one as? TitleBox)?.font.lineHeight).map { ($0 * 3 - 0.01).rounded(.up) / 3 } ?? 18, wide = max(s.width, below?.width ?? 0)
+            let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p), below = line?.size(p), first = ((one as? TitleBox)?.font.lineHeight).map { ($0 * 3 - 0.01).rounded(.up) / 3 } ?? (isItem && one === called ? s.height : 18), wide = max(s.width, below?.width ?? 0)
             var at = leads ? x : span.midX - wide / 2
-            if at < x || at + wide > right { at = lead.isEmpty && !inRow ? max(x, right - wide) : x }
+            if at < x || at + wide > right { at = x }
             let top = y + 22 - (below.map { $0.height + first } ?? s.height) / 2
             // Words in the middle begin on the px before it.
             let px = max(1, env.displayScale)
@@ -1275,7 +1280,7 @@ final class ScreenBox: Box, Drawn {
             // It ends under the header that stays there, and lies over a large title as long as that is there too.
             func veil() {
                 guard said == nil, share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) else { return }
-                let dark = scheme.map { $0 == .dark } ?? dark, top = canvas?.view.bounds.minY ?? 0, r = CGRect(x: span.minX, y: top, width: span.width, height: max(edge, stuck.map { pen.snap($0.ends) } ?? edge) - top), safe = canvas?.view.window?.safeAreaInsets.top ?? 0, color = own.first?.node?.firstScroll?.veilGround ?? CGColor(gray: dark ? 0 : 1, alpha: 1)
+                let dark = scheme.map { $0 == .dark } ?? dark, top = canvas?.view.bounds.minY ?? 0, r = CGRect(x: span.minX, y: top, width: span.width, height: max(edge, stuck.map { pen.snap($0.ends) } ?? edge) - top), safe = canvas?.view.window?.safeAreaInsets.top ?? 0, color = own.first?.node?.firstScroll?.veilGround ?? VeilGround(CGColor(gray: dark ? 0 : 1, alpha: 1))
                 switch edges { case .hidden: break; case .soft: list.softened(under: r, dark: dark, by: .bar, ground: color, safe: safe); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, ground: color, safe: safe, scale: pen.scale) }
             }
             if stuck == nil { veil() }

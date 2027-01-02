@@ -427,6 +427,9 @@ fn (r: mut Reader)->veil() Veil {
         curve: r->curve(),
         add: [r->number(), r->number(), r->number()],
         share: r->share(),
+        behind: r->word(),
+        its: r->number(),
+        light: r->number(),
         blurs: List<f32>.new(),
         stops: List<Stop>.new(),
     }

@@ -7,6 +7,7 @@ extension Color {
     /// What a colour is, with how much brighter than white what it is part of gets.
     @frozen public struct ResolvedHDR: Hashable, ShapeStyle, Sendable, Codable, Animatable, CustomStringConvertible {
         private var own: Color.Resolved
+        private enum CodingKeys: String, CodingKey { case own = "color", headroom }
         public var headroom: Float?
         public init(_ color: Color.Resolved, headroom: Float? = nil) { (own, self.headroom) = (color, headroom) }
         public var red: Float { get { own.red } set { own.red = newValue } }

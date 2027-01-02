@@ -51,7 +51,7 @@ extension Transaction { fileprivate var note: String { get { self[NoteKey.self] 
         XCTAssertNil(plain?.keyboardShortcut)
         XCTAssertEqual(plain?.materialActiveAppearance, .automatic)
         XCTAssertEqual(plain?.buttonRepeatBehavior, .automatic)
-        XCTAssertEqual(plain?.navigationLinkIndicatorVisibility, .automatic)
+        XCTAssertEqual(plain?.navigationLinkIndicatorVisibility, .hidden)
         XCTAssertEqual(said?.imageScale, .small)
         XCTAssertEqual(said?.allowsTightening, true)
         XCTAssertEqual(said?.autocorrectionDisabled, true)
@@ -382,7 +382,7 @@ extension Transaction { fileprivate var note: String { get { self[NoteKey.self] 
         typealias Both = SimultaneousGesture<TapGesture, SpatialTapGesture>
         XCTAssertEqual(ReorderDifference<Int, Int>.Destination(position: .before(3), collectionID: 1), .init(position: .before(3), collectionID: 1))
         XCTAssertEqual(Swift.Set([RectangleCornerInsets(), RectangleCornerInsets()]).count, 1)
-        XCTAssertEqual("\(Axis.vertical) \(Edge.Corner.topLeading) \(ScrollPhase.idle) \(DragSession.Phase.ended(.copy))", "vertical topLeading idle ended with operation copy")
+        XCTAssertEqual("\(Axis.vertical) \(Edge.Corner.topLeading) \(ScrollPhase.idle) \(DragSession.Phase.ended(.copy))", "vertical .topLeading idle ended with operation copy")
     }
     func testWhatMoves() {
         var i = EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4); i.animatableData = (i.animatableData + EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10).animatableData)

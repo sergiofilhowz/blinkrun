@@ -72,7 +72,7 @@ public struct ContainerRelativeShape: InsettableShape {
 extension Edge {
     public enum Corner: Int8, CaseIterable, Sendable, CustomDebugStringConvertible {
         case topLeading, topTrailing, bottomLeading, bottomTrailing
-        public var debugDescription: String { switch self { case .topLeading: "topLeading"; case .topTrailing: "topTrailing"; case .bottomLeading: "bottomLeading"; case .bottomTrailing: "bottomTrailing" } }
+        public var debugDescription: String { switch self { case .topLeading: ".topLeading"; case .topTrailing: ".topTrailing"; case .bottomLeading: ".bottomLeading"; case .bottomTrailing: ".bottomTrailing" } }
         /// How round one is: as round as what it lies in leaves for it, or just so much
         public struct Style: Hashable, Sendable {
             let fixed: CGFloat?, least: CGFloat

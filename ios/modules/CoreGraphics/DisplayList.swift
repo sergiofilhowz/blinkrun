@@ -104,6 +104,8 @@ public struct ListVeil {
         public init(_ at: CGFloat, plain: CGFloat = 0, deep: CGFloat = 0, glass: CGFloat = 0, tone: CGFloat = 0) { (self.at, self.plain, self.deep, self.glass, self.tone) = (at, plain, deep, glass, tone) }
     }
     public var wide: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, share: CGFloat = 1, blurs: [CGFloat], stops: [Stop]
+    /// What was `putBy` under a number: so much of its colour and so much of its light are added there in place of what the tone adds.
+    public var behind: (id: UInt32, own: CGFloat, light: CGFloat)?
     public init(wide: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, blurs: [CGFloat], stops: [Stop]) { (self.wide, self.up, self.down, self.tone, self.blurs, self.stops) = (wide, up, down, tone, blurs, stops) }
 }
 /// A line drawn along a shape.
@@ -286,11 +288,14 @@ public final class DisplayList: @unchecked Sendable {
             put(s)
         }
     }
+    /// Keeps what is painted there so far for a veil to come, over `c` where that is seen through, and blurred.
+    public func putBy(_ id: UInt32, _ r: CGRect, over c: CGColor, blur: CGFloat) { op(22) { words.append(id); put(r.minX, r.minY, r.width, r.height); let c = c.rgba; put(c.0, c.1, c.2, blur) } }
     public func veil(_ v: ListVeil, in r: CGRect) {
         op(17) {
             put(r.minX, r.minY, r.width, r.height, v.wide, v.up, v.down, v.tone.chroma)
             for x in v.tone.curve + v.tone.add { put(x) }
             put(v.share)
+            words.append(v.behind?.id ?? 0); put(v.behind?.own ?? 0, v.behind?.light ?? 0)
             words.append(UInt32(v.blurs.count))
             for b in v.blurs { put(b) }
             words.append(UInt32(v.stops.count))

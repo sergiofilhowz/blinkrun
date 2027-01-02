@@ -65,6 +65,17 @@ import XCTest
             }
         }
     }
+    /// So has one over a page that is seen through: what lies behind that gives the colour, place by place, also where the bar doesn't follow the page.
+    func testAVeilHasTheColourOfWhatLiesBehind() {
+        func check(_ p: Pixels, _ x: CGFloat, _ c: [Int], line: UInt = #line) { let now = p.at(x, 20).prefix(3).map(Int.init); XCTAssertTrue(zip(now, c).allSatisfy { abs($0 - $1) <= 6 }, "\(now) and not \(c)", line: line) }
+        let yellow = Color(red: 1, green: 0.8, blue: 0)
+        check(show(UIHostingController(rootView: NavigationStack { ScrollView { Color.clear.frame(height: 2000) }.scrollEdgeEffectStyle(.hard, for: .all).background(yellow).navigationTitle("T").navigationBarTitleDisplayMode(.inline) })), 340, [255, 213, 0])
+        let n = page(.hard, bar: true) as! UINavigationController, all = n.topViewController!.view!, s = all.subviews[0], v = UIView(frame: all.bounds)
+        v.backgroundColor = UIColor(red: 1, green: 0.8, blue: 0, alpha: 1)
+        all.insertSubview(v, at: 0)
+        s.subviews[0].frame.origin.x = -342
+        check(show(n), 385, [255, 213, 0])
+    }
     /// What the app wants hard is there as a whole as soon as something is under it. By itself an edge comes little by little.
     func testAHardEdgeIsWholeAtOnce() {
         func under(_ style: UIScrollEdgeEffect.Style?, _ gone: CGFloat) -> Int {

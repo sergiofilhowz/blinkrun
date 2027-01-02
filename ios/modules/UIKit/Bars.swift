@@ -370,11 +370,22 @@ final class BarButton: UIControl {
     /// How much of a large title is away, or how far it is pulled down with the page; and how far that has gone under the bar.
     private var up: CGFloat { over > 0 ? -over : max(0, folded - folds.field) }
     private var passed: CGFloat { up + max(0, page.map { $0.contentOffset.y + $0.adjustedContentInset.top } ?? 0) }
-    private var gone: CGFloat {
-        guard let page else { return up }
+    private var gone: CGFloat { up + (page.map(hidden(of:)) ?? 0) }
+    /// How far what is in a page has gone under the bar.
+    private func hidden(of page: UIScrollView) -> CGFloat {
         // Where the app keeps what it scrolls out of the bars' way by itself, all that lies under this one counts, also at rest.
         let free = page.contentInsetAdjustmentBehavior == .never ? max(page.adjustedContentInset.top, convert(CGPoint(x: 0, y: head), to: page).y - page.bounds.minY) : page.adjustedContentInset.top
-        return up + max(0, page.contentOffset.y + free)
+        return max(0, page.contentOffset.y + free)
+    }
+    /// What goes under the bar without being the page that it follows, as where another view lies lower than that: it has a veil all the same.
+    var other: UIScrollView? {
+        guard page == nil, let window, let v = stack?.topViewController?.viewIfLoaded, v.window === window else { return nil }
+        let edge = convert(CGPoint(x: bounds.midX, y: head), to: window)
+        func look(_ v: UIView) -> UIScrollView? {
+            guard !v.isHidden, v.alpha > 0, v.convert(v.bounds, to: window).contains(edge) else { return nil }
+            return v as? UIScrollView ?? v.subviews.reversed().lazy.compactMap(look).first
+        }
+        return look(v)
     }
 
     private func dress() {
@@ -584,13 +595,13 @@ final class BarButton: UIControl {
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool, large shows: Bool = true) {
         let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, hand = handover(), over = convert(CGPoint.zero, to: window).y, safe = window?.safeAreaInsets.top ?? 0, r = CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head)
-        let share = isLarge || isInRow ? hand.small : max(0, min(1, gone / 16)), look = look(scrolled: share > 0)
+        let share = isLarge || isInRow ? hand.small : max(0, min(1, gone / 16)), other = other, veiled = other.map { max(0, min(1, hidden(of: $0) / 16)) } ?? share, look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
         if look.isDressed || look.shadowImage != nil || look.shadowColor != nil { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(head, stands + max(0, self.over))), traitCollection) }
-        if look.isDressed {} else if share > 0, look.ground != .solid {
+        if look.isDressed {} else if veiled > 0, look.ground != .solid {
             // One with nothing in it is none.
             let bare = isFree && !isLarge && asks == nil, r = bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: min(r.height, safe)) : r
-            list.veil(page?.said(.top), under: r, share, dark: dark, by: bare ? nil : .bar, ground: (page ?? self).veilGround, safe: safe, scale: scale)
+            list.veil((page ?? other)?.said(.top), under: r, veiled, dark: dark, by: bare ? nil : .bar, ground: (page ?? other ?? self).veilGround, safe: safe, scale: scale)
         }
         // Its own ground is over that.
         if let c = ownGround { list.fill(.rect(bounds), .color(Looks.ink(c, traitCollection))) }

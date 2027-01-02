@@ -1011,6 +1011,9 @@ IN_A_ROW modules_SwiftUI_Keeping_swift[] = {
 IN_A_ROW modules_SwiftUI_ItemMenus_swift[] = {
 #embed "../../ios/modules/SwiftUI/ItemMenus.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Inserting_swift[] = {
+#embed "../../ios/modules/SwiftUI/Inserting.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Inputs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Inputs.swift" suffix(,)
 10};
@@ -4897,6 +4900,7 @@ static const struct {
     {"modules/SwiftUI/Host.swift", modules_SwiftUI_Host_swift, sizeof modules_SwiftUI_Host_swift - 1},
     {"modules/SwiftUI/Hosted.swift", modules_SwiftUI_Hosted_swift, sizeof modules_SwiftUI_Hosted_swift - 1},
     {"modules/SwiftUI/Inputs.swift", modules_SwiftUI_Inputs_swift, sizeof modules_SwiftUI_Inputs_swift - 1},
+    {"modules/SwiftUI/Inserting.swift", modules_SwiftUI_Inserting_swift, sizeof modules_SwiftUI_Inserting_swift - 1},
     {"modules/SwiftUI/ItemMenus.swift", modules_SwiftUI_ItemMenus_swift, sizeof modules_SwiftUI_ItemMenus_swift - 1},
     {"modules/SwiftUI/Keeping.swift", modules_SwiftUI_Keeping_swift, sizeof modules_SwiftUI_Keeping_swift - 1},
     {"modules/SwiftUI/Keys.swift", modules_SwiftUI_Keys_swift, sizeof modules_SwiftUI_Keys_swift - 1},

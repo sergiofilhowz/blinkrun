@@ -18,6 +18,8 @@ public struct Angle: Hashable, Comparable, Sendable, Animatable, Codable {
     public static func * (a: Angle, k: Double) -> Angle { Angle(radians: a.radians * k) }
     public static func / (a: Angle, k: Double) -> Angle { Angle(radians: a.radians / k) }
     public var animatableData: Double { get { radians * 128 } set { radians = newValue / 128 } }
+    public init(from d: any Decoder) throws { radians = try d.singleValueContainer().decode(Double.self) }
+    public func encode(to e: any Encoder) throws { var c = e.singleValueContainer(); try c.encode(radians) }
 }
 public struct UnitPoint: Hashable, Sendable, Animatable, Codable {
     public var x: CGFloat, y: CGFloat
@@ -25,6 +27,8 @@ public struct UnitPoint: Hashable, Sendable, Animatable, Codable {
     public init(x: CGFloat, y: CGFloat) { (self.x, self.y) = (x, y) }
     public static let zero = Self(), center = Self(x: 0.5, y: 0.5), leading = Self(x: 0, y: 0.5), trailing = Self(x: 1, y: 0.5), top = Self(x: 0.5, y: 0), bottom = Self(x: 0.5, y: 1), topLeading = Self(x: 0, y: 0), topTrailing = Self(x: 1, y: 0), bottomLeading = Self(x: 0, y: 1), bottomTrailing = Self(x: 1, y: 1)
     public var animatableData: AnimatablePair<CGFloat, CGFloat> { get { AnimatablePair(x * 128, y * 128) } set { (x, y) = (newValue.first / 128, newValue.second / 128) } }
+    public init(from d: any Decoder) throws { var c = try d.unkeyedContainer(); x = try c.decode(CGFloat.self); y = try c.decode(CGFloat.self) }
+    public func encode(to e: any Encoder) throws { var c = e.unkeyedContainer(); try c.encode(x); try c.encode(y) }
 }
 public enum Axis: Int8, CaseIterable, Sendable, CustomStringConvertible { case horizontal, vertical; public var description: String { self == .horizontal ? "horizontal" : "vertical" }; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let horizontal = Self(rawValue: 1), vertical = Self(rawValue: 2) } }
 public enum Edge: Int8, CaseIterable, Sendable {
@@ -155,7 +159,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
     /// The four numbers, each in the straight scale of light that SwiftUI gives and in sRGB.
     public struct Resolved: Hashable, ShapeStyle, Sendable, Codable, Animatable, CustomStringConvertible {
         public var linearRed: Float, linearGreen: Float, linearBlue: Float, opacity: Float
-        private static func up(_ v: Float) -> Float { abs(v) <= 0.0031308 ? v * 12.92 : (v < 0 ? -1 : 1) * (1.055 * pow(abs(v), 1 / 2.4) - 0.055) }
+        private static func up(_ v: Float) -> Float { v == 1 ? 1 : abs(v) <= 0.0031308 ? v * 12.92 : (v < 0 ? -1 : 1) * (1.055 * pow(abs(v), 1 / 2.4) - 0.055) }
         private static func down(_ v: Float) -> Float { abs(v) <= 0.04045 ? v / 12.92 : (v < 0 ? -1 : 1) * pow((abs(v) + 0.055) / 1.055, 2.4) }
         public init(colorSpace: RGBColorSpace = .sRGB, red: Float, green: Float, blue: Float, opacity: Float = 1) {
             if colorSpace == .sRGBLinear { (linearRed, linearGreen, linearBlue) = (red, green, blue) } else { (linearRed, linearGreen, linearBlue) = (Self.down(red), Self.down(green), Self.down(blue)) }
@@ -166,6 +170,8 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
             }
             self.opacity = opacity
         }
+        public init(from d: any Decoder) throws { var c = try d.unkeyedContainer(); let r = try c.decode(Float.self), g = try c.decode(Float.self), b = try c.decode(Float.self); self.init(red: r, green: g, blue: b, opacity: try c.decode(Float.self)) }
+        public func encode(to e: any Encoder) throws { var c = e.unkeyedContainer(); for v in [red, green, blue, opacity] { try c.encode(v) } }
         public var red: Float { get { Self.up(linearRed) } set { linearRed = Self.down(newValue) } }
         public var green: Float { get { Self.up(linearGreen) } set { linearGreen = Self.down(newValue) } }
         public var blue: Float { get { Self.up(linearBlue) } set { linearBlue = Self.down(newValue) } }

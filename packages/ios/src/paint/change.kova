@@ -295,6 +295,10 @@ fn (p: mut Plan)->walk() !ListError {
                 op.reach = v.widest() * gfx::mean_scale(m) * SIGMAS + 4.0
                 op.sight = box
             }
+            22 => {
+                p.r.at += 1
+                op.sight = p.r->rect().mapped(m).outset(4.0, 4.0)
+            }
             16, 20, 21 => {}
             8, 9, 10, 11, 12, 13 => {
                 p.r.sees = null
@@ -758,8 +762,16 @@ fn (e: mut Easel)->paint_rows(
     // What lies below this isn't seen.
     var floor: usize = 0
     var hidden: bool = false
+    // What was there when somebody put it by still counts for who shows that.
+    var kept: usize = p.ops.len()
+    for i in p.lookers {
+        let op: Op = p.ops[i]
+        if op.code == 22 && op.sight.top < here.bottom && op.sight.bottom > here.top {
+            kept = math::min(kept, i)
+        }
+    }
     for s in p.solids {
-        if holds(s.box, here) {
+        if s.op < kept && holds(s.box, here) {
             floor = s.op
             hidden = true
         }
@@ -779,6 +791,7 @@ fn (e: mut Easel)->paint_rows(
         stands: List<Stand>.from([Stand{ way: LetterWay.Near, px: null }]),
         over: 0,
         sees: false,
+        behinds: Map<u32, Soft>.new(),
     }
     hand.painter->set_exact()
     if !hidden {

@@ -19,6 +19,8 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     /// What the rows have at their sides, and the rows.
     private(set) lazy var sides = Sides(self)
     private(set) lazy var carry = Carry(self)
+    /// What comes from elsewhere, between them
+    private(set) lazy var gap = RowGap(self)
     /// The row that a finger carries to somewhere else.
     var given: ObjectIdentifier?
     /// Those that have a view, and how many there are with the others.
@@ -355,6 +357,8 @@ final class RowBox: Around {
         if let c = list?.carry, c.isOn { c.look(self, pen) } else { face(pen, first: first, last: last, lined: true) }
         if given { pen.list.restore() }
     }
+    /// Whether the list takes something between its rows
+    var isOfInserts: Bool { list?.rows.contains { $0.deeds.inserts != nil } == true }
     /// Whether a modifier is around all of it.
     func wears(_ m: Marked) -> Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { $0 === m } }
     /// Itself, as the first or the last of its section, and with the line under it.
