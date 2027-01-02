@@ -19,30 +19,47 @@ class Between<Input, Above: Error, Down: Subscriber>: Subscriber, Subscription, 
     func cancel() { ended = true; let s = up; up = nil; s?.cancel() }
     /// The one above has ended by itself.
     final func over() { (ended, up) = (true, nil) }
+    /// It wants no more of the one above, and isn't done with the one below.
+    final func lets() { let s = up; up = nil; s?.cancel() }
 }
 
 /// What becomes of a value
-enum Step<Output> { case give(Output), skip, last(Output), end }
+enum Step<Output> { case give(Output), skip, last(Output), end
+    /// Not given, and no other one asked for: it was counted before.
+    case lost }
 
 final class Steps<Input, Above: Error, Down: Subscriber>: Between<Input, Above, Down> {
     private let step: (Input) throws -> Step<Down.Input>, wrong: (any Error) -> Down.Failure, same: (Above) -> Down.Failure
     /// The one below gets the subscription from above as it is: what never ends by itself needs no place between.
     private let passes: Bool
-    init(_ down: Down, _ name: String, passes: Bool = false, same: @escaping (Above) -> Down.Failure, wrong: @escaping (any Error) -> Down.Failure = { fatalError("\($0)") }, _ step: @escaping (Input) throws -> Step<Down.Input>) {
-        (self.step, self.wrong, self.same, self.passes) = (step, wrong, same, passes)
+    /// How many more than it is asked for it asks for, the first time
+    private var ahead: Int
+    /// What failed and is still told values goes on, where its source doesn't hear that it was cancelled.
+    private let goesOn: Bool
+    private var failed = false
+    init(_ down: Down, _ name: String, passes: Bool = false, ahead: Int = 0, goesOn: Bool = false, same: @escaping (Above) -> Down.Failure, wrong: @escaping (any Error) -> Down.Failure = { fatalError("\($0)") }, _ step: @escaping (Input) throws -> Step<Down.Input>) {
+        (self.step, self.wrong, self.same, self.passes, self.ahead, self.goesOn) = (step, wrong, same, passes, ahead, goesOn)
         super.init(down, name)
     }
     override func receive(subscription s: any Subscription) { if passes { down.receive(subscription: s) } else { super.receive(subscription: s) } }
+    override func request(_ d: Subscribers.Demand) { let more = ahead; ahead = 0; super.request(more > 0 ? d + more : d) }
     override func receive(_ v: Input) -> Subscribers.Demand {
-        guard !ended else { return .none }
+        guard !ended || failed else { return .none }
         do {
             switch try step(v) {
             case .give(let o): return down.receive(o)
             case .skip: return .max(1)
-            case .last(let o): cancel(); _ = down.receive(o); down.receive(completion: .finished)
+            case .lost: break
+            case .last(let o):
+                ended = true
+                _ = down.receive(o)
+                // Who has it may have had enough by then.
+                if up != nil { cancel(); down.receive(completion: .finished) }
             case .end: cancel(); down.receive(completion: .finished)
             }
-        } catch { cancel(); down.receive(completion: .failure(wrong(error))) }
+        } catch {
+            if !failed { cancel(); failed = goesOn; down.receive(completion: .failure(wrong(error))) }
+        }
         return .none
     }
     override func receive(completion c: Subscribers.Completion<Above>) {
@@ -110,8 +127,8 @@ extension Publishers {
     /// Who looks at each value, by a closure that is made anew for each that subscribes: so what it counts is its own.
     public struct _Each<Upstream: Publisher, Output, Failure: Error>: Publisher {
         public let upstream: Upstream
-        let name: String, passes: Bool, same: (Upstream.Failure) -> Failure, wrong: (any Error) -> Failure, make: () -> (Upstream.Output) throws -> Step<Output>
-        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.subscribe(Steps(s, name, passes: passes, same: same, wrong: wrong, make())) }
+        let name: String, passes: Bool, ahead: Int, goesOn: Bool, same: (Upstream.Failure) -> Failure, wrong: (any Error) -> Failure, make: () -> (Upstream.Output) throws -> Step<Output>
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.subscribe(Steps(s, name, passes: passes, ahead: ahead, goesOn: goesOn, same: same, wrong: wrong, make())) }
     }
     /// Who says one thing at the end
     public struct _Whole<Upstream: Publisher, Output, Failure: Error>: Publisher {
@@ -156,8 +173,8 @@ extension Publishers {
 }
 
 extension Publisher {
-    func each<T>(_ name: String, passes: Bool = false, _ make: @escaping () -> (Output) -> Step<T>) -> Publishers._Each<Self, T, Failure> { .init(upstream: self, name: name, passes: passes, same: { $0 }, wrong: { fatalError("\($0)") }, make: make) }
-    func eachTry<T>(_ name: String, _ make: @escaping () -> (Output) throws -> Step<T>) -> Publishers._Each<Self, T, any Error> { .init(upstream: self, name: name, passes: false, same: { $0 }, wrong: { $0 }, make: make) }
+    func each<T>(_ name: String, passes: Bool = false, ahead: Int = 0, _ make: @escaping () -> (Output) -> Step<T>) -> Publishers._Each<Self, T, Failure> { .init(upstream: self, name: name, passes: passes, ahead: ahead, goesOn: false, same: { $0 }, wrong: { fatalError("\($0)") }, make: make) }
+    func eachTry<T>(_ name: String, goesOn: Bool = false, _ make: @escaping () -> (Output) throws -> Step<T>) -> Publishers._Each<Self, T, any Error> { .init(upstream: self, name: name, passes: false, ahead: 0, goesOn: goesOn, same: { $0 }, wrong: { $0 }, make: make) }
     func whole<T>(_ name: String, _ make: @escaping () -> (step: (Output) -> Bool, total: () -> T?)) -> Publishers._Whole<Self, T, Failure> { .init(upstream: self, name: name, same: { $0 }, wrong: { fatalError("\($0)") }, make: { let m = make(); return (m.step, m.total) }) }
     func wholeTry<T>(_ name: String, _ make: @escaping () -> (step: (Output) throws -> Bool, total: () throws -> T?)) -> Publishers._Whole<Self, T, any Error> { .init(upstream: self, name: name, same: { $0 }, wrong: { $0 }, make: make) }
 
@@ -165,19 +182,19 @@ extension Publisher {
     public func map<T>(_ path: KeyPath<Output, T>) -> Publishers.Map<Self, T> { .init(upstream: self) { $0[keyPath: path] } }
     public func map<A, B>(_ a: KeyPath<Output, A>, _ b: KeyPath<Output, B>) -> Publishers.Map<Self, (A, B)> { .init(upstream: self) { ($0[keyPath: a], $0[keyPath: b]) } }
     public func map<A, B, C>(_ a: KeyPath<Output, A>, _ b: KeyPath<Output, B>, _ c: KeyPath<Output, C>) -> Publishers.Map<Self, (A, B, C)> { .init(upstream: self) { ($0[keyPath: a], $0[keyPath: b], $0[keyPath: c]) } }
-    public func tryMap<T>(_ f: @escaping (Output) throws -> T) -> Publishers._Each<Self, T, any Error> { eachTry("TryMap") { { .give(try f($0)) } } }
+    public func tryMap<T>(_ f: @escaping (Output) throws -> T) -> Publishers._Each<Self, T, any Error> { eachTry("TryMap", goesOn: true) { { .give(try f($0)) } } }
     public func mapError<E: Error>(_ f: @escaping (Failure) -> E) -> Publishers.MapError<Self, E> { .init(upstream: self, transform: f) }
     public func replaceNil<T>(with v: T) -> Publishers.Map<Self, T> where Output == T? { .init(upstream: self) { $0 ?? v } }
     public func scan<T>(_ first: T, _ f: @escaping (T, Output) -> T) -> Publishers._Each<Self, T, Failure> { each("Scan", passes: true) { var now = first; return { now = f(now, $0); return .give(now) } } }
-    public func tryScan<T>(_ first: T, _ f: @escaping (T, Output) throws -> T) -> Publishers._Each<Self, T, any Error> { eachTry("TryScan") { var now = first; return { now = try f(now, $0); return .give(now) } } }
+    public func tryScan<T>(_ first: T, _ f: @escaping (T, Output) throws -> T) -> Publishers._Each<Self, T, any Error> { eachTry("TryScan", goesOn: true) { var now = first; return { now = try f(now, $0); return .give(now) } } }
 
-    public func filter(_ keep: @escaping (Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("Filter") { { keep($0) ? .give($0) : .skip } } }
+    public func filter(_ keep: @escaping (Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("Filter", passes: true) { { keep($0) ? .give($0) : .skip } } }
     public func tryFilter(_ keep: @escaping (Output) throws -> Bool) -> Publishers._Each<Self, Output, any Error> { eachTry("TryFilter") { { try keep($0) ? .give($0) : .skip } } }
-    public func compactMap<T>(_ f: @escaping (Output) -> T?) -> Publishers._Each<Self, T, Failure> { each("CompactMap") { { f($0).map { .give($0) } ?? .skip } } }
+    public func compactMap<T>(_ f: @escaping (Output) -> T?) -> Publishers._Each<Self, T, Failure> { each("CompactMap", passes: true) { { f($0).map { .give($0) } ?? .skip } } }
     public func tryCompactMap<T>(_ f: @escaping (Output) throws -> T?) -> Publishers._Each<Self, T, any Error> { eachTry("TryCompactMap") { { try f($0).map { .give($0) } ?? .skip } } }
     public func removeDuplicates(by same: @escaping (Output, Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("RemoveDuplicates") { var last: Output?; return { v in if let l = last, same(l, v) { return .skip }; last = v; return .give(v) } } }
     public func tryRemoveDuplicates(by same: @escaping (Output, Output) throws -> Bool) -> Publishers._Each<Self, Output, any Error> { eachTry("TryRemoveDuplicates") { var last: Output?; return { v in if let l = last, try same(l, v) { return .skip }; last = v; return .give(v) } } }
-    public func dropFirst(_ n: Int = 1) -> Publishers._Each<Self, Output, Failure> { precondition(n >= 0, "count must not be negative"); return each("Drop") { var left = n; return { if left > 0 { left -= 1; return .skip }; return .give($0) } } }
+    public func dropFirst(_ n: Int = 1) -> Publishers._Each<Self, Output, Failure> { precondition(n >= 0, "count must not be negative"); return each("Drop", ahead: n) { var left = n; return { if left > 0 { left -= 1; return .lost }; return .give($0) } } }
     public func drop(while f: @escaping (Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("DropWhile") { var open = false; return { if !open, f($0) { return .skip }; open = true; return .give($0) } } }
     public func tryDrop(while f: @escaping (Output) throws -> Bool) -> Publishers._Each<Self, Output, any Error> { eachTry("TryDropWhile") { var open = false; return { if !open, try f($0) { return .skip }; open = true; return .give($0) } } }
     public func prefix(while f: @escaping (Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("PrefixWhile") { { f($0) ? .give($0) : .end } } }
@@ -200,7 +217,7 @@ extension Publisher {
     public func allSatisfy(_ f: @escaping (Output) -> Bool) -> Publishers._Whole<Self, Bool, Failure> { whole("AllSatisfy") { var all = true; return ({ all = f($0); return all }, { all }) } }
     public func tryAllSatisfy(_ f: @escaping (Output) throws -> Bool) -> Publishers._Whole<Self, Bool, any Error> { wholeTry("TryAllSatisfy") { var all = true; return ({ all = try f($0); return all }, { all }) } }
     public func first() -> Publishers._Whole<Self, Output, Failure> { whole("First") { var one: Output?; return ({ one = $0; return false }, { one }) } }
-    public func first(where f: @escaping (Output) -> Bool) -> Publishers._Whole<Self, Output, Failure> { whole("FirstWhere") { var one: Output?; return ({ guard f($0) else { return true }; one = $0; return false }, { one }) } }
+    public func first(where f: @escaping (Output) -> Bool) -> Publishers._Whole<Self, Output, Failure> { whole("TryFirst") { var one: Output?; return ({ guard f($0) else { return true }; one = $0; return false }, { one }) } }
     public func tryFirst(where f: @escaping (Output) throws -> Bool) -> Publishers._Whole<Self, Output, any Error> { wholeTry("TryFirstWhere") { var one: Output?; return ({ guard try f($0) else { return true }; one = $0; return false }, { one }) } }
     public func last() -> Publishers._Whole<Self, Output, Failure> { whole("Last") { var one: Output?; return ({ one = $0; return true }, { one }) } }
     public func last(where f: @escaping (Output) -> Bool) -> Publishers._Whole<Self, Output, Failure> { whole("LastWhere") { var one: Output?; return ({ if f($0) { one = $0 }; return true }, { one }) } }
@@ -246,7 +263,15 @@ extension Publishers {
         public typealias Failure = Upstream.Failure
         public let upstream: Upstream
         public init(upstream: Upstream) { self.upstream = upstream }
-        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Never, S.Failure == Failure { upstream.subscribe(Sums(s, "IgnoreOutput", same: { $0 }, total: { nil }) { _ in true }) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Never, S.Failure == Failure { upstream.subscribe(Deaf(s)) }
+    }
+    /// Who is below has the subscription of who is above; all of it is asked for besides.
+    final class Deaf<Input, Down: Subscriber>: Subscriber {
+        private let down: Down
+        init(_ d: Down) { down = d }
+        func receive(subscription s: any Subscription) { down.receive(subscription: s); s.request(.unlimited) }
+        func receive(_ v: Input) -> Subscribers.Demand { .none }
+        func receive(completion c: Subscribers.Completion<Down.Failure>) { down.receive(completion: c) }
     }
     public struct CollectByCount<Upstream: Publisher>: Publisher {
         public typealias Output = [Upstream.Output]
@@ -295,6 +320,7 @@ extension Publishers {
         private let other: Down.Input, ofErrors: Bool
         private var some = false, wanted = Subscribers.Demand.none, waits = false
         init(_ down: Down, _ name: String, _ v: Down.Input, ofErrors: Bool) { (other, self.ofErrors) = (v, ofErrors); super.init(down, name) }
+        override func begin() { down.receive(subscription: self); if !ofErrors { up?.request(.unlimited) } }
         override func receive(_ v: Down.Input) -> Subscribers.Demand {
             guard !ended else { return .none }
             some = true

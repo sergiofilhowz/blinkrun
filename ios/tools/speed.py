@@ -35,6 +35,7 @@ COMMANDS = {
     'words': ('a text of 20,000 words, pictured', ['shot', f'{HERE}/speed', '-e', 'SCREEN=words', '--output', '{o}', '-o', '{o}/shot.png']),
     'unit': ('the tests of the modules, in the app', ['test', f'{IOS}/example', '--output', '{o}']),
     'unit1': ('the same, one process after the other', ['test', f'{IOS}/example', '--output', '{o}', '-j', '1', '-g', 'Text|Row|Table|Stack|Room|Pixel|Search']),
+    'skip': ('the tests of the modules, without what they only wait for', ['test', f'{IOS}/example', '--skip-waits', '--output', '{o}']),
     'ui': ('tests that open the app and drive it from outside', ['test', f'{HERE}/speed', '--output', '{o}']),
     'algorithms': ('tests of swift-algorithms', ['test', 'suite:swift-algorithms', '--output', '{o}', '-j', '4']),
     'collections': ('tests of swift-collections', ['test', 'suite:swift-collections', '--output', '{o}', '-j', '4']),

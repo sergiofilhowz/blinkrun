@@ -58,6 +58,8 @@
     /// Something looks different, and is where it was.
     func redrawn() { changes += 1 }
     func unplaced() { changes += 1; unplaced_ = true; if !busy { view.setNeedsLayout() } }
+    /// Where a scroll view is told to go by a value, what is lazy in it says anew how long it is.
+    func asksLengths(in v: UIScrollView) { for w in watching { if let a = w.node as? any Averaging, a.lazyBox?.canvas?.view === v { a.mean.asks = true } } }
     func watch(_ n: Node) { if !n.watched { n.watched = true; watching.append(WeakNode(node: n)) } }
     func count() { puts += 1 }
     /// Settles once more in this frame.
@@ -236,8 +238,10 @@
         defer { busy = false; (motion, overrides, calm, isStill) = (nil, [:], [], false) }
         turn += 1
         sway()
+        // A menu that is open says what has changed too.
+        var changed = false
         for round in 0..<60 {
-            renew()
+            if renew() { changed = true }
             let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
@@ -262,6 +266,7 @@
             for f in left { f() }
             focusing?.settle(self)
             if once { once = false; continue }
+            if late.isEmpty, !unplaced_, changed, let menu = MenuReader.shown, menu.isIn(self) { changed = false; after.append { [weak menu] in menu?.again() } }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
     }
@@ -341,15 +346,14 @@
         return far { shown.spoken() }.dotsLast
     }
     func far(_ words: () -> [NSObject]) -> [NSObject] {
-        guard Asked.isOn, !busy, !reads, watching.contains(where: { $0.node is any Lazy && !($0.node is ListNode) }) else { return words() }
-        isAskedFar = true
-        pass()
-        (isAskedFar, reads) = (false, true)
-        defer { reads = false }
+        guard Asked.isOn, !busy else { return words() }
+        Self.reads = true
+        if !isFar, watching.contains(where: { $0.node is any Lazy && !($0.node is ListNode) }) { isFar = true; pass() }
         return words()
     }
-    /// A test asks for what is on the screen: what is a page away gets its views, and while it is read it counts as if it showed.
-    private(set) var isAskedFar = false, reads = false
+    /// A test has read what is on the screen. From then on, for as long as the app runs, what is a page away gets its views too, and counts as if it showed.
+    private(set) static var reads = false
+    private var isFar = false
     private func place(_ whole: CGRect, _ safe: CGRect, _ own: CGFloat?) {
         redrawn()
         canvas.start()
@@ -576,16 +580,23 @@ extension ScaledMetric: Installed, Asking {
     mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env }
     func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old.dynamicTypeSize != new.dynamicTypeSize }
 }
-private final class Watch { var link: (any NSObjectProtocol)?; deinit { if let link { NotificationCenter.default.removeObserver(link) } } }
+private final class Watch {
+    let store: UserDefaults
+    var link: (any NSObjectProtocol)?
+    init(_ s: UserDefaults) { store = s }
+    deinit { if let link { NotificationCenter.default.removeObserver(link) } }
+}
 extension AppStorage: Kept__ {}
-extension AppStorage: Installed {
+extension AppStorage: Installed, Asking {
     mutating func install(_ node: Node, _ slot: inout AnyObject?) {
-        guard slot == nil else { return }
-        let w = Watch(), get = read
+        given = node.env.told("defaultAppStorage")
+        guard (slot as? Watch)?.store !== store else { return }
+        let w = Watch(store), get = reader
         nonisolated(unsafe) var last = get()
         w.link = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak node] _ in let now = get(); if !alike(last, now) { last = now; node?.changedFromAnywhere() } }
         slot = w
     }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { (old.told("defaultAppStorage") as UserDefaults?) !== (new.told("defaultAppStorage") as UserDefaults?) }
 }
 struct Handed<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }
 

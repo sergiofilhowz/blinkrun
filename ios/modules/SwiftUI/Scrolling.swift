@@ -23,7 +23,7 @@ final class HostingScrollView: UIScrollView {
         if let n = node as? ScrollNode, n.env.told("drawer") == Seek.At.under, n.env.told("largeTitle") == true { n.host?.unplaced() }
         node?.host?.scrolled()
         (node as? ListNode)?.index?.stands(in: self)
-        if let t: WeakNode = node?.env.told("shrinks") { (t.node as? any Shrinking)?.scrolled(self) }
+        for name in ["shrinks", "barSlides"] { if let t: WeakNode = node?.env.told(name) { (t.node as? any Shrinking)?.scrolled(self) } }
     }
     /// What is in it, as it was last put in its place.
     weak var last: Box?
@@ -58,7 +58,12 @@ final class HostingScrollView: UIScrollView {
     override func setNeedsDisplay() { super.setNeedsDisplay(); kept.drop() }
     override var isRows: Bool { node is ListNode }
     override func isOthers(_ d: CGPoint) -> Bool { node?.host?.drags(hypot(d.x, d.y)) == true }
-    override func went(from: Going, to: Going) { (node as? ScrollNode)?.went(from, to) }
+    override func went(from: Going, to: Going) {
+        (node as? ScrollNode)?.went(from, to)
+        if let t: WeakNode = node?.env.told("barSlides") { (t.node as? any Shrinking)?.goes(self, to) }
+    }
+    /// How much of the bar over it is gone: what is in it stays where it is as that changes.
+    var slid: CGFloat = 0
     override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { (node as? ScrollNode)?.lands(to, from, speed) ?? to }
     private func isSide(_ f: UITouch) -> Bool { (node as? ListNode)?.sides.takes(f, self) == true }
     var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
@@ -158,7 +163,9 @@ class ScrollNode: OneNode, Scrolls {
     func lands(_ to: CGPoint, _ from: CGPoint, _ speed: CGPoint) -> CGPoint {
         // A drawer over all else is open or closed, and so is a large title.
         let open = -view.contentInset.top, closed = open + view.drawer
-        for (a, b) in [(open, closed), (closed, closed + tall)] where to.y > a && to.y < b { return CGPoint(x: to.x, y: to.y < (a + b) / 2 ? a : b) }
+        // The bar that a field climbs into the place of goes after the large title.
+        let bar = env.told("largeTitle", 3) == true ? ScreenBox.high : 0
+        for (a, b) in [(open, closed), (closed, closed + tall - bar), (closed + tall - bar, closed + tall)] where to.y > a && to.y < b { return CGPoint(x: to.x, y: to.y < (a + b) / 2 ? a : b) }
         guard let behavior, !(behavior is PagingScrollTargetBehavior) else { return to }
         var i = view.shown
         let open = view.drawer - view.contentInset.top, closes = isNew && tall > 0
@@ -228,6 +235,8 @@ class ScrollNode: OneNode, Scrolls {
         tall = axes.contains(.vertical) && frame.minY - room.minY > title ? title : 0
         let inside = keeps(frame.minX - room.minX, room.maxX - frame.maxX)
         let under = UIEdgeInsets(top: frame.minY - room.minY + margins.top + drawer, left: (inside ? 0 : frame.minX - room.minX) + margins.leading, bottom: room.maxY - frame.maxY + margins.bottom, right: (inside ? 0 : room.maxX - frame.maxX) + margins.trailing)
+        let slid = view.slid
+        view.slid = g.slid
         let was = (offset: view.contentOffset, inset: view.contentInset, size: view.contentSize, bounds: lastRoom), seen = CGSize(width: room.width - under.left - under.right, height: room.height - under.top + drawer - under.bottom)
         let q = inner(ProposedViewSize(seen)), s = own.size(q)
         let size = CGSize(width: max(s.width, axes.contains(.horizontal) ? 0 : seen.width), height: max(s.height, axes.contains(.vertical) ? 0 : seen.height))
@@ -237,7 +246,7 @@ class ScrollNode: OneNode, Scrolls {
         if view.contentSize != size { view.contentSize = size }
         lastRoom = room.size
         // What is shorter than its room is at the start of it, or where the anchor says.
-        let a = anchor(.alignment) ?? UnitPoint(x: axes.contains(.horizontal) && !axes.contains(.vertical) ? 0 : 0.5, y: axes.contains(.vertical) ? 0 : 0.5)
+        let a = anchor(.alignment) ?? UnitPoint(x: 0, y: axes.contains(.vertical) ? 0 : 0.5)
         let at = CGPoint(x: max(0, max(size.width, seen.width) - s.width) * a.x, y: max(0, max(size.height, seen.height) - s.height) * a.y)
         canvas.start()
         // What lies under a bar that it doesn't scroll from under is not safe for who is in it: a background goes on there.
@@ -265,7 +274,7 @@ class ScrollNode: OneNode, Scrolls {
             let free = view.isTracking || view.isDecelerating || view.refreshControl?.isRefreshing == true
             if let hold, let b = was.bounds, close(was.offset, end(was.size, b, was.inset, hold)) { view.contentOffset = end(size, room.size, under, hold) }
             else {
-                var to = CGPoint(x: view.contentOffset.x + was.inset.left - under.left, y: view.contentOffset.y + was.inset.top - under.top)
+                var to = CGPoint(x: view.contentOffset.x + was.inset.left - under.left, y: view.contentOffset.y + was.inset.top + slid - under.top - g.slid)
                 // How much of a title that is no more had gone counts no more, and one that comes is gone unless all is at its start.
                 if tall != had, went > 0 { to.y += tall > had ? tall - had : -min(had - tall, went) }
                 let most = end(size, room.size, under, .bottomTrailing)
@@ -362,6 +371,8 @@ extension Node {
     func named(_ id: AnyHashable) -> (node: Node, late: (box: LateBox, at: Int)?)? {
         if let k = self as? any Told, k.toldName == "id", let v = k.toldValues.first as? AnyHashable, v == id { return (self, nil) }
         if let e = self as? any Named, let i = (e.isNamed ? e.place(of: id) : nil) ?? e.sleeper(called: id) {
+            // What is in the sections before it comes first.
+            if let lazy = e.lazyAbove { for (k, n) in zip(e.awake, e.all) where k < i { for s in n.sleepersBelow where s.lazyAbove === lazy { if let n = s.named(id) { return n } } } }
             if let n = e.node(at: i) { return (n, nil) }
             _ = e.boxes
             if let b = (e as? any Sleeper)?.sleeping.first(where: { $0.from <= i && i < $0.from + $0.count }) { return (e, (b, i - b.from)) }
@@ -376,17 +387,40 @@ extension Node {
         }
         return nil
     }
+    /// Makes what nobody has seen of elements that have others in them, as sections do, until there is one of this name.
+    private func uncovers(_ id: AnyHashable) -> Bool {
+        for s in kids.flatMap(\.allSleepers) where s.all.count + s.rested.count < s.ids.count && s.all.contains(where: { $0.sleepersBelow.contains { $0.lazyAbove === s.lazyAbove } }) {
+            for i in s.ids.indices where s.node(at: i) == nil && !s.rested.contains(where: { $0.at == i }) {
+                s.wake([i])
+                if s.node(at: i)?.named(id) != nil { return true }
+            }
+        }
+        return false
+    }
+    private var allSleepers: [any Sleeper] { ((self as? any Sleeper).map { [$0] } ?? []) + kids.flatMap(\.allSleepers) }
     /// Where what has this name is, in the scroll view that it is in.
     func place(of id: AnyHashable) -> (own: any Scrolls, view: UIScrollView, at: CGRect, lazy: Bool, late: Bool)? {
         guard let (it, late) = named(id), let own = it.ups().dropFirst(late == nil ? 1 : 0).lazy.compactMap({ $0 as? any Scrolls }).first(where: { _ in true }), let v = own.scroll else { return nil }
         var r = CGRect.null
         func add(_ at: CGRect, _ b: Box) { if let c = b.canvas?.view { r = r.union(c === v ? at : c.convert(at, to: v)) } }
         // In a list it is all of the row.
-        if let late { if let by = late.box.by { add(by.spot(late.at, of: late.box), late.box) } } else { for b in it.boxes { let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b; add(b.frame, b) } }
+        if let late { if let by = late.box.by { add(by.spot(late.at, of: late.box), late.box) } } else { for b in it.boxes { let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b; add(b.ofLine, b) } }
         return r.isNull ? nil : (own, v, r, it.lazyAbove != nil || late != nil, late != nil)
     }
     func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {
+        if again > 0, named(id) == nil, uncovers(id) {
+            host?.unplaced()
+            host?.settled { [weak self] in self?.scrollTo(id, anchor, with: a, again: again - 1) }
+            return
+        }
         guard let p = place(of: id) else { return }
+        // All on the way there get their view, if it isn't far: then where it is is known.
+        if p.late, a == nil, again > 0, let n = named(id), let late = n.late, let s = late.box.node as? any Sleeper, let near = (s.lazyAbove as? any Averaging)?.lastSeen(of: s), near < late.box.from + late.at, late.box.from + late.at - near < 50 {
+            s.wake(Array(near + 1...late.box.from + late.at).filter { !s.awake.contains($0) })
+            host?.unplaced()
+            host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) }
+            return
+        }
         if let a, p.view.window != nil {
             // How long those on the way are is known as they come: where it goes is looked up at each step.
             return p.view.glide(a.rests, along: a.value) { [weak self] in self?.place(of: id).flatMap { $0.own.spot($0.at, anchor) } } done: { [weak self] in self?.scrollTo(id, anchor) }
@@ -595,6 +629,7 @@ final class ScrollAt: Doing {
     override func settle(_ h: Host) {
         let now = reading { place.wrappedValue }
         guard was != now, let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
+        if was != nil { h.asksLengths(in: v) }
         was = now
         if let id = now.name { node.scrollTo(id, anchor, with: h.motion) }
         else if let p = now.point { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading, with: h.motion) }

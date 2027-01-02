@@ -1,14 +1,14 @@
 // Sessions and their tasks, as an app has them. What they do with the net is in `Loading.swift`.
 
 public let NSURLSessionTransferSizeUnknown: Int64 = -1
-public let NSURLSessionDownloadTaskResumeData = "NSURLSessionDownloadTaskResumeData"
+public let NSURLSessionDownloadTaskResumeData = "NSURLSessionDownloadTaskResumeData", NSURLSessionUploadTaskResumeData = "NSURLSessionUploadTaskResumeData"
 
 public enum tls_protocol_version_t: UInt16, Sendable { case TLSv10 = 0x0301, TLSv11, TLSv12, TLSv13 }
 
 open class URLSessionConfiguration: NSObject, NSCopying, @unchecked Sendable {
     @_foreign("NSURLSessionMultipathServiceType") public enum MultipathServiceType: Int, Sendable { case none, handover, interactive, aggregate }
     /// What an app puts here is asked before what the system has.
-    fileprivate static let own: [AnyClass] = [HTTPProtocol.self, WebSocketProtocol.self, FileProtocol.self, DataURLProtocol.self, AboutProtocol.self, FTPProtocol.self]
+    static let own: [AnyClass] = [HTTPProtocol.self, WebSocketProtocol.self, FileProtocol.self, DataURLProtocol.self, AboutProtocol.self, FTPProtocol.self]
     open class var `default`: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (.shared, .shared, .shared); return c }
     open class var ephemeral: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (URLCache(memoryCapacity: 512_000, diskCapacity: 0), HTTPCookieStorage(), URLCredentialStorage()); return c }
     /// It goes on no longer than the app does, and is as any other for the rest.
@@ -23,13 +23,17 @@ open class URLSessionConfiguration: NSObject, NSCopying, @unchecked Sendable {
     open var httpShouldUsePipelining = false, httpShouldSetCookies = true, httpCookieAcceptPolicy = HTTPCookie.AcceptPolicy.onlyFromMainDocumentDomain, httpAdditionalHeaders: [AnyHashable: Any]?, httpMaximumConnectionsPerHost = 6
     open var httpCookieStorage: HTTPCookieStorage?, urlCredentialStorage: URLCredentialStorage?, urlCache: URLCache?
     open var protocolClasses: [AnyClass]? = URLSessionConfiguration.own
+    /// What the Network framework's `proxyConfigurations` say
+    public var _proxies: [any _BetweenChoice] = []
+    /// There is one way of loading here, whichever is asked for.
+    open var usesClassicLoadingMode = true
     open func copy(with zone: NSZone? = nil) -> Any {
         let c = URLSessionConfiguration()
         (c.identifier, c.requestCachePolicy, c.timeoutIntervalForRequest, c.timeoutIntervalForResource, c.networkServiceType, c.multipathServiceType) = (identifier, requestCachePolicy, timeoutIntervalForRequest, timeoutIntervalForResource, networkServiceType, multipathServiceType)
         (c.allowsCellularAccess, c.allowsExpensiveNetworkAccess, c.allowsConstrainedNetworkAccess, c.allowsUltraConstrainedNetworkAccess, c.requiresDNSSECValidation, c.waitsForConnectivity) = (allowsCellularAccess, allowsExpensiveNetworkAccess, allowsConstrainedNetworkAccess, allowsUltraConstrainedNetworkAccess, requiresDNSSECValidation, waitsForConnectivity)
         (c.isDiscretionary, c.sessionSendsLaunchEvents, c.shouldUseExtendedBackgroundIdleMode, c.enablesEarlyData, c.sharedContainerIdentifier, c.connectionProxyDictionary) = (isDiscretionary, sessionSendsLaunchEvents, shouldUseExtendedBackgroundIdleMode, enablesEarlyData, sharedContainerIdentifier, connectionProxyDictionary)
         (c.tlsMinimumSupportedProtocolVersion, c.tlsMaximumSupportedProtocolVersion, c.httpShouldUsePipelining, c.httpShouldSetCookies, c.httpCookieAcceptPolicy, c.httpAdditionalHeaders, c.httpMaximumConnectionsPerHost) = (tlsMinimumSupportedProtocolVersion, tlsMaximumSupportedProtocolVersion, httpShouldUsePipelining, httpShouldSetCookies, httpCookieAcceptPolicy, httpAdditionalHeaders, httpMaximumConnectionsPerHost)
-        (c.httpCookieStorage, c.urlCredentialStorage, c.urlCache, c.protocolClasses) = (httpCookieStorage, urlCredentialStorage, urlCache, protocolClasses)
+        (c.httpCookieStorage, c.urlCredentialStorage, c.urlCache, c.protocolClasses, c._proxies, c.usesClassicLoadingMode) = (httpCookieStorage, urlCredentialStorage, urlCache, protocolClasses, _proxies, usesClassicLoadingMode)
         return c
     }
 }
@@ -220,11 +224,11 @@ open class URLSessionTask: NSObject, NSCopying, ProgressReporting, @unchecked Se
     public static let defaultPriority: Float = 0.5, lowPriority: Float = 0.25, highPriority: Float = 0.75
     public override init() {}
     open internal(set) var taskIdentifier = 0, originalRequest: URLRequest?, currentRequest: URLRequest?, response: URLResponse?, error: (any Error)?
-    open internal(set) var countOfBytesReceived: Int64 = 0, countOfBytesSent: Int64 = 0, countOfBytesExpectedToSend: Int64 = 0, countOfBytesExpectedToReceive: Int64 = 0
+    open internal(set) dynamic var countOfBytesReceived: Int64 = 0, countOfBytesSent: Int64 = 0, countOfBytesExpectedToSend: Int64 = 0, countOfBytesExpectedToReceive: Int64 = 0
     open var countOfBytesClientExpectsToSend = NSURLSessionTransferSizeUnknown, countOfBytesClientExpectsToReceive = NSURLSessionTransferSizeUnknown
     open var earliestBeginDate: Date?, taskDescription: String?, priority = URLSessionTask.defaultPriority, prefersIncrementalDelivery = true
     open var delegate: (any URLSessionTaskDelegate)?
-    open internal(set) var state = State.suspended
+    open internal(set) dynamic var state = State.suspended
     var session: URLSession?, load: Load?, paused = 0
     private lazy var told: Progress = { let p = Progress(totalUnitCount: 100); p.kind = .file; p.cancellationHandler = { [weak self] in self?.cancel() }; p.pausingHandler = { [weak self] in self?.suspend() }; p.resumingHandler = { [weak self] in self?.resume() }; return p }()
     private var tellsProgress = false
@@ -383,6 +387,7 @@ extension URLSessionDownloadDelegate {
 // MARK: What a task took
 
 open class URLSessionTaskTransactionMetrics: NSObject, @unchecked Sendable {
+    public var earlyDataStatus: URLSessionTaskMetrics.EarlyDataStatus { .notAttempted }
     @_foreign("NSURLSessionTaskMetricsDomainResolutionProtocol") public enum DomainResolutionProtocol: Int, Sendable { case unknown, udp, tcp, tls, https }
     public internal(set) var request: URLRequest, response: URLResponse?
     public internal(set) var fetchStartDate: Date?, domainLookupStartDate: Date?, domainLookupEndDate: Date?, connectStartDate: Date?, secureConnectionStartDate: Date?, secureConnectionEndDate: Date?, connectEndDate: Date?, requestStartDate: Date?, requestEndDate: Date?, responseStartDate: Date?, responseEndDate: Date?
@@ -394,11 +399,18 @@ open class URLSessionTaskTransactionMetrics: NSObject, @unchecked Sendable {
 }
 public struct tls_ciphersuite_t: RawRepresentable, Hashable, Sendable {
     public let rawValue: UInt16
-    public init(rawValue: UInt16) { self.rawValue = rawValue }
-    public static let AES_128_GCM_SHA256 = Self(rawValue: 0x1301), AES_256_GCM_SHA384 = Self(rawValue: 0x1302), CHACHA20_POLY1305_SHA256 = Self(rawValue: 0x1303)
-    public static let ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 = Self(rawValue: 0xC02B), ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 = Self(rawValue: 0xC02C), ECDHE_RSA_WITH_AES_128_GCM_SHA256 = Self(rawValue: 0xC02F), ECDHE_RSA_WITH_AES_256_GCM_SHA384 = Self(rawValue: 0xC030), ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 = Self(rawValue: 0xCCA8), ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 = Self(rawValue: 0xCCA9)
+    /// There is one for each number, as for all that C counts.
+    public init?(rawValue: UInt16) { self.rawValue = rawValue }
+    private init(_ n: UInt16) { rawValue = n }
+    public static let RSA_WITH_3DES_EDE_CBC_SHA = Self(0x000A), RSA_WITH_AES_128_CBC_SHA = Self(0x002F), RSA_WITH_AES_256_CBC_SHA = Self(0x0035), RSA_WITH_AES_128_GCM_SHA256 = Self(0x009C), RSA_WITH_AES_256_GCM_SHA384 = Self(0x009D), RSA_WITH_AES_128_CBC_SHA256 = Self(0x003C), RSA_WITH_AES_256_CBC_SHA256 = Self(0x003D)
+    public static let ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA = Self(0xC008), ECDHE_ECDSA_WITH_AES_128_CBC_SHA = Self(0xC009), ECDHE_ECDSA_WITH_AES_256_CBC_SHA = Self(0xC00A), ECDHE_RSA_WITH_3DES_EDE_CBC_SHA = Self(0xC012), ECDHE_RSA_WITH_AES_128_CBC_SHA = Self(0xC013), ECDHE_RSA_WITH_AES_256_CBC_SHA = Self(0xC014)
+    public static let ECDHE_ECDSA_WITH_AES_128_CBC_SHA256 = Self(0xC023), ECDHE_ECDSA_WITH_AES_256_CBC_SHA384 = Self(0xC024), ECDHE_RSA_WITH_AES_128_CBC_SHA256 = Self(0xC027), ECDHE_RSA_WITH_AES_256_CBC_SHA384 = Self(0xC028)
+    public static let AES_128_GCM_SHA256 = Self(0x1301), AES_256_GCM_SHA384 = Self(0x1302), CHACHA20_POLY1305_SHA256 = Self(0x1303)
+    public static let ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 = Self(0xC02B), ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 = Self(0xC02C), ECDHE_RSA_WITH_AES_128_GCM_SHA256 = Self(0xC02F), ECDHE_RSA_WITH_AES_256_GCM_SHA384 = Self(0xC030), ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 = Self(0xCCA8), ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 = Self(0xCCA9)
 }
 open class URLSessionTaskMetrics: NSObject, @unchecked Sendable {
     @_foreign("NSURLSessionTaskMetricsResourceFetchType") public enum ResourceFetchType: Int, Sendable { case unknown, networkLoad, serverPush, localCache }
+    /// Nothing goes before both sides have agreed on the keys.
+    @_foreign("NSURLSessionTaskMetricsEarlyDataStatus") public enum EarlyDataStatus: Int, Sendable { case notAttempted, attempted, attemptedAndAccepted }
     public internal(set) var transactionMetrics: [URLSessionTaskTransactionMetrics] = [], taskInterval = DateInterval(), redirectCount = 0
 }

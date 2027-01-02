@@ -77,9 +77,9 @@ extension UITextSearching {
     public private(set) weak var searchableObject: (any UITextSearching)?
     private var hands: Hands!, at: Int?, query = "", options = UITextSearchOptions()
     public init(searchableObject o: any UITextSearching) { super.init(); searchableObject = o; hands = Self.hands(o) { [weak self] in self?.found() } }
+    private final class Held<D: Hashable> { var own: UITextSearchAggregator<D>? }
     private static func hands<S: UITextSearching>(_ o: S, _ found: @escaping () -> Void) -> Hands {
-        final class Held { var own: UITextSearchAggregator<S.DocumentIdentifier>? }
-        let held = Held()
+        let held = Held<S.DocumentIdentifier>()
         func one(_ i: Int) -> (range: UITextRange, document: S.DocumentIdentifier?)? { held.own.flatMap { $0.all.indices.contains(i) ? $0.all[i] : nil } }
         return Hands(
             search: { [weak o] q, how in

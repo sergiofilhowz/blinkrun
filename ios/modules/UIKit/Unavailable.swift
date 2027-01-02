@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // What a screen shows where there is nothing to show: a picture, a title, words under it and up to two buttons, in the middle of it all.
@@ -33,7 +34,7 @@ import CoreGraphics
     public var background = UIBackgroundConfiguration.clear()
     /// It turns a wheel in place of a picture; what it says of a search goes by what is searched for.
     fileprivate var loads = false
-    private var seeks = false
+    private var seeks = false, sought: String?
     // The measures are those of SwiftUI's, whose screens look the same.
     private init() {
         imageProperties.tintColor = .secondaryLabel
@@ -51,15 +52,16 @@ import CoreGraphics
     }
     public static func search() -> Self {
         var c = Self()
-        (c.seeks, c.image, c.text, c.secondaryText) = (true, UIImage(systemName: "magnifyingglass"), "No Results", "Check the spelling or try a new search.")
+        (c.seeks, c.image, c.text, c.secondaryText) = (true, UIImage(systemName: "magnifyingglass"), String(system: "No Results"), String(system: "Check the spelling or try a new search."))
         return c
     }
     public func makeContentView() -> UIView & UIContentView { UIContentUnavailableView(configuration: self) }
     public func updated(for state: any UIConfigurationState) -> Self {
-        guard seeks, let s = state as? UIContentUnavailableConfigurationState, text == "No Results" || text?.hasPrefix("No Results for \u{201C}") == true else { return self }
+        guard seeks, let s = state as? UIContentUnavailableConfigurationState, text == String(system: "No Results") || sought != nil && text == sought else { return self }
         var c = self
         let t = s.searchText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        c.text = t.isEmpty ? "No Results" : "No Results for \u{201C}\(t)\u{201D}"
+        c.sought = t.isEmpty ? nil : String(system: "No Results for “{0}”", t)
+        c.text = c.sought ?? String(system: "No Results")
         return c
     }
     private func same(_ b: Self) -> Bool { button == b.button && buttonProperties == b.buttonProperties && secondaryButton == b.secondaryButton && secondaryButtonProperties == b.secondaryButtonProperties && loads == b.loads && seeks == b.seeks && background == b.background }

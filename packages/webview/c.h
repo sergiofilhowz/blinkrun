@@ -56,11 +56,15 @@ void kv_pages_silence(uint64_t pages);
 // Whether the thread has ended, or does within so many ms.
 bool kv_pages_ended(uint64_t pages, int64_t within);
 
+// By how many milliseconds the clock of who shows the pages is ahead of the machine's
+static double kv_pages_ahead;
+static inline void kv_pages_set_ahead(double ms) { kv_pages_ahead = ms; }
+
 // Milliseconds since 1970.
 static inline double kv_pages_now(void) {
   struct timespec t;
   clock_gettime(CLOCK_REALTIME, &t);
-  return (double)t.tv_sec * 1000.0 + (double)(t.tv_nsec / 1000) / 1000.0;
+  return (double)t.tv_sec * 1000.0 + (double)(t.tv_nsec / 1000) / 1000.0 + kv_pages_ahead;
 }
 
 // Whether this process has a socket that waits for connections on a port.

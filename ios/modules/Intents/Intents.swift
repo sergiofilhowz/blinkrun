@@ -167,7 +167,7 @@ open class INRelevantShortcut: NSObject, @unchecked Sendable { public let shortc
 open class INRelevantShortcutStore: NSObject, @unchecked Sendable { public static let `default` = INRelevantShortcutStore(); private override init() {}; open func setRelevantShortcuts(_ s: [INRelevantShortcut], completionHandler f: (@Sendable ((any Error)?) -> Void)? = nil) { if let f { DispatchQueue.global().async { f(nil) } } }; open func setRelevantShortcuts(_ s: [INRelevantShortcut]) async throws {} }
 
 @_foreign("INVocabularyStringType") public enum INVocabularyStringType: Int, Sendable { case contactName = 1, contactGroupName, photoTag = 100, photoAlbumName, workoutActivityName = 200, carProfileName = 300, carName, paymentsOrganizationName = 400, paymentsAccountNickname, notebookItemTitle = 500, notebookItemGroupName, mediaPlaylistTitle = 700, mediaMusicArtistName, mediaAudiobookTitle, mediaAudiobookAuthorName, mediaShowTitle }
-open class INVocabulary: NSObject { public class func shared() -> Self { Self() }; public override required init() { super.init() }; open func setVocabularyStrings(_ s: NSOrderedSet, of t: INVocabularyStringType) {}; open func setVocabulary(_ s: NSOrderedSet, of t: INVocabularyStringType) {}; open func removeAllVocabularyStrings() {} }
+open class INVocabulary: NSObject { public class func shared() -> Self { Self() }; public override init() { super.init() }; open func setVocabularyStrings(_ s: NSOrderedSet, of t: INVocabularyStringType) {}; open func setVocabulary(_ s: NSOrderedSet, of t: INVocabularyStringType) {}; open func removeAllVocabularyStrings() {} }
 
 // MARK: What a handler says to each thing that it's asked
 

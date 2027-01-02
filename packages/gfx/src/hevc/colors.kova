@@ -1,0 +1,219 @@
+// What was packed, as samples, and as colours.
+
+import gfx::codec
+import std::math
+
+// Light and two colours of a picture, without what the packing added at its right and lower side.
+pub struct Samples {
+    pub width: usize,
+    pub height: usize,
+    pub bits: [2]u32,
+    // Whether they go from 0 to the most there is, and not only as far as a television has it.
+    pub full: bool,
+    // How light and colours are mixed, by the numbers of H.273.
+    pub matrix: u32,
+    pub layers: List<Sheet>,
+}
+
+pub struct Sheet {
+    pub width: usize,
+    pub height: usize,
+    pub data: List<u16>,
+}
+
+// How the samples are meant where the file around them says so: null leaves it to themselves.
+pub struct Mix {
+    pub matrix: ?u32,
+    pub full: ?bool,
+}
+
+// Pictures that lean on those before them, read one after the other.
+pub struct Reel {
+    file: HevcFile,
+    length: usize,
+}
+
+// `config` is what is said of all of them, as HEIC and MP4 have it.
+pub fn Reel.open(config: []u8) ?Reel {
+    var file: HevcFile = HevcFile.new()
+    let length: ?usize = file->read_heads(config)
+    if length == null {
+        return null
+    }
+    return Reel{ file: own file, length: length }
+}
+
+// False when nothing of it can be read.
+pub fn (r: mut Reel)->read(picture: []u8) bool {
+    return r.file->read_picture(picture, r.length)
+}
+
+// The last one that was read.
+pub fn (r: Reel).last() ?Samples {
+    let film: ?Film = r.file.film
+    if film == null || r.file.pictures.len() == 0 {
+        return null
+    }
+    let last: Drawn = r.file.pictures[r.file.pictures.len() - 1]
+    var layers = List<Sheet>.new()
+    for l in last.layers {
+        let width: usize = (film.width - film.left - film.right) >> l.right
+        let height: usize = (film.height - film.top - film.bottom) >> l.down
+        var data = List<u16>.new()
+        data->reserve(width * height)
+        for y in 0..<height {
+            let from: usize = (y + (film.top >> l.down)) * l.stride + (film.left >> l.right)
+            data->append(l.data[from..<(from + width)])
+        }
+        layers->push(Sheet{ width: width, height: height, data: own data })
+    }
+    return Samples{
+        width: layers[0].width,
+        height: layers[0].height,
+        bits: film.bits,
+        full: film.full,
+        matrix: film.matrix,
+        layers: own layers,
+    }
+}
+
+// The last of some pictures that lean on those before them.
+pub fn read_last(config: []u8, pictures: []List<u8>) ?Samples {
+    var reel: ?Reel = Reel.open(config)
+    if reel == null {
+        return null
+    }
+    for bytes in pictures {
+        reel->read(bytes)
+    }
+    return reel.last()
+}
+
+// One that stands by itself, such as a tile of a photo, each side so many times shorter.
+fn read_tile(config: []u8, picture: []u8, mix: Mix, times: u32) ?codec::Picture {
+    var reel: ?Reel = Reel.open(config)
+    if reel == null || !reel->read(picture) {
+        return null
+    }
+    let samples: ?Samples = reel.last()
+    if samples == null {
+        return null
+    }
+    if times > 1 {
+        return samples.colors(mix).gathered(times)
+    }
+    return samples.colors(mix)
+}
+
+// What each number of a sample adds to a part of a px, in 32nds of a step from 0 to 255. Apple's
+// numbers come of thirteen bits behind the point, of which five are left where they are added up.
+fn slopes_of(times: f64, bits: i32, full: bool) List<i32> {
+    let middle: i32 = i32(1) << (bits - 1)
+    var most: f64 = f64(middle - 1)
+    if !full {
+        most = f64(i32(112) << (bits - 8))
+    }
+    let each: i32 = i32(math::round(times * 127.5 / most * 8192.0))
+    var out = List<i32>.new()
+    for v in 0..<(2 * middle) {
+        out->push(((v - middle) * each + 128) >> 8)
+    }
+    return out
+}
+
+fn light_of(bits: i32, full: bool) List<i32> {
+    var low: i32 = 0
+    var high: i32 = (i32(1) << bits) - 1
+    if !full {
+        low = i32(16) << (bits - 8)
+        high = i32(235) << (bits - 8)
+    }
+    let each: i32 = i32(math::round(255.0 / f64(high - low) * 8192.0))
+    var out = List<i32>.new()
+    for v in 0..<(i32(1) << bits) {
+        out->push(((v - low) * each + 128) >> 8)
+    }
+    return out
+}
+
+fn byte_of(x: i32) u32 {
+    return u32(math::clamp((x + 16) >> 5, 0, 255))
+}
+
+// Each colour stands for all px that share it, as Apple's has it: none is a mean of two.
+pub fn (s: Samples).colors(mix: Mix) codec::Picture {
+    let full: bool = mix.full ?? s.full
+    let matrix: u32 = mix.matrix ?? s.matrix
+    let light: List<i32> = light_of(i32(s.bits[0]), full)
+    let color_bits: i32 = i32(s.bits[1])
+    var px = List<u32>.new()
+    px->reserve(s.width * s.height)
+    if s.layers.len() < 3 {
+        for v in s.layers[0].data {
+            px->push((byte_of(light[usize(v)]) * 0x010101) | 0xFF000000)
+        }
+        return codec::Picture{ width: u32(s.width), height: u32(s.height), pixels: own px }
+    }
+    let blue: Sheet = s.layers[1]
+    let red: Sheet = s.layers[2]
+    let right: usize = usize(blue.width < s.width)
+    let down: usize = usize(blue.height < s.height)
+    if matrix == 0 {
+        // These are green, blue and red themselves.
+        let other: List<i32> = light_of(color_bits, full)
+        for y in 0..<s.height {
+            for x in 0..<s.width {
+                let at: usize = (y >> down) * blue.width + (x >> right)
+                px->push(
+                    byte_of(other[usize(red.data[at])])
+                    | (byte_of(light[usize(s.layers[0].data[y * s.width + x])]) << 8)
+                    | (byte_of(other[usize(blue.data[at])]) << 16)
+                    | 0xFF000000,
+                )
+            }
+        }
+        return codec::Picture{ width: u32(s.width), height: u32(s.height), pixels: own px }
+    }
+    // How much of the light is red and how much is blue: of television before it was wide if nobody
+    // says more.
+    var of_red: f64 = 0.299
+    var of_blue: f64 = 0.114
+    if matrix == 1 {
+        of_red = 0.2126
+        of_blue = 0.0722
+    } else if matrix == 9 || matrix == 10 {
+        of_red = 0.2627
+        of_blue = 0.0593
+    } else if matrix == 7 {
+        of_red = 0.212
+        of_blue = 0.087
+    } else if matrix == 4 {
+        of_red = 0.30
+        of_blue = 0.11
+    }
+    let of_green: f64 = 1.0 - of_red - of_blue
+    let reds: List<i32> = slopes_of(2.0 * (1.0 - of_red), color_bits, full)
+    let blues: List<i32> = slopes_of(2.0 * (1.0 - of_blue), color_bits, full)
+    let less_red: List<i32> = slopes_of(2.0 * (of_red - 1.0) * of_red / of_green, color_bits, full)
+    let less_blue: List<i32> = slopes_of(
+        2.0 * (of_blue - 1.0) * of_blue / of_green,
+        color_bits,
+        full,
+    )
+    for y in 0..<s.height {
+        let row: []u16 = s.layers[0].data[(y * s.width)..<((y + 1) * s.width)]
+        let from: usize = (y >> down) * blue.width
+        for x, v in row {
+            let b: usize = usize(blue.data[from + (x >> right)])
+            let r: usize = usize(red.data[from + (x >> right)])
+            let l: i32 = light[usize(v)]
+            px->push(
+                byte_of(l + reds[r])
+                | (byte_of(l + less_red[r] + less_blue[b]) << 8)
+                | (byte_of(l + blues[b]) << 16)
+                | 0xFF000000,
+            )
+        }
+    }
+    return codec::Picture{ width: u32(s.width), height: u32(s.height), pixels: own px }
+}

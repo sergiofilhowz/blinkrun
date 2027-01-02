@@ -11,3 +11,7 @@ extension DispatchData: DataProtocol {
     }
     public var regions: [Region] { _pieces.map { Region(bytes: $0.0, from: $0.1, owner: self) } }
 }
+
+/// How C has it
+public final class __DispatchData: NSObject, @unchecked Sendable { public let _data: DispatchData; init(_ d: DispatchData) { _data = d } }
+extension DispatchData: ObjectBridged { public func _bridgeToObjectiveC() -> __DispatchData { __DispatchData(self) }; public static func from(_ o: __DispatchData) -> DispatchData? { o._data } }

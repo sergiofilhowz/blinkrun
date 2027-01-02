@@ -78,6 +78,22 @@ import XCTest
         withExtendedLifetime(p) {}
     }
 
+    /// What apps wait for before they play: the state of an item, watched as a key.
+    func testWhoWatchesAnItemHearsWhenItIsReady() async throws {
+        for (bytes, end) in [(sound(0.3), AVPlayerItem.Status.readyToPlay), (Data("no sound in here".utf8), .failed)] {
+            let item = AVPlayerItem(url: try file("a.wav", bytes)), seen = Seen()
+            let watch = item.observe(\.status, options: [.initial, .new]) { item, _ in seen.all.append(item.status) }, over = item.observe(\.status) { _, _ in seen.late += 1 }
+            over.invalidate()
+            XCTAssertEqual(seen.all, [.unknown], "the first is told at once")
+            let p = AVPlayer(playerItem: item)
+            await until { seen.all.count > 1 }
+            XCTAssertEqual(seen.all, [.unknown, end])
+            XCTAssertEqual(seen.late, 0, "who has stopped hears nothing")
+            withExtendedLifetime((p, watch)) {}
+        }
+    }
+    private final class Seen: @unchecked Sendable { var all: [AVPlayerItem.Status] = [], late = 0 }
+
     /// An address of the app's own: its delegate gives the bytes.
     private final class Gives: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
         let all: Data

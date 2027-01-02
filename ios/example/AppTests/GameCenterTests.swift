@@ -5,8 +5,11 @@ import XCTest
 @MainActor final class GameCenterTests: XCTestCase {
     func testNobodyIsSignedIn() async {
         XCTAssertFalse(GKLocalPlayer.local.isAuthenticated)
-        do { try await GKLeaderboard.submitScore(10, context: 0, player: GKLocalPlayer.local, leaderboardIDs: ["best"]); XCTFail("a score is kept") }
-        catch { XCTAssertEqual((error as? GKError)?.code, .notAuthenticated) }
+        XCTAssertEqual(GKLocalPlayer.local.alias, "Unknown")
+        // A score is taken without a word; who asks for the others' hears that nobody answers.
+        do { try await GKLeaderboard.submitScore(10, context: 0, player: GKLocalPlayer.local, leaderboardIDs: ["best"]) } catch { XCTFail("\(error)") }
+        do { _ = try await GKLeaderboard.loadLeaderboards(IDs: ["best"]); XCTFail("there are scoreboards") }
+        catch { XCTAssertEqual((error as? GKError)?.code, .communicationsFailure) }
     }
     func testADeed() {
         let a = GKAchievement(identifier: "first")

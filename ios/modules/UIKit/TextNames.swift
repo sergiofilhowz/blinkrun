@@ -75,3 +75,6 @@ private final class Written: NSObject, UITextDocumentProxy {
     public class func current() -> UITextInputContext { UITextInputContext() }
     open var isPencilInputExpected = false, isDictationInputExpected = false, isHardwareKeyboardInputExpected = false
 }
+
+/// What a field gives away of itself, to be as it was later
+struct TextState { let at: [Int]?, holds: Bool }

@@ -59,7 +59,7 @@ final class KeptNode<Content: View>: Node {
     private var content: Content?, now: TransitionPhase?
     private var doing: Doing? { values.first as? Doing }
     override var comesAndGoes: Bool { name == "id" }
-    override var holds: Bool? { name == "holding" ? values[1] as? Bool : nil }
+    override var standsApart: Bool? { name == "holding" ? values[1] as? Bool : nil }
     override var opens: Bool { name == "popover" || name == "id" && isAlone }
     override var begins: Bool { name == "popover" }
     override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
@@ -191,7 +191,7 @@ private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
     "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "reorders", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
-    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch", "searchFocused", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive",
+    "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch", "searchFocused", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
 private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]

@@ -1,0 +1,18 @@
+to another server
+  one /in no login X-Own: yes
+  asked here 0
+  one /in Authorization: Basic am9lOnB3 X-Own: yes
+  two /end no login X-Own: yes
+  200 /end
+to itself
+  one /in Authorization: Basic am9lOnB3 X-Own: yes
+  one /end Authorization: Basic am9lOnB3 X-Own: yes
+  200 /end
+to the other and its own login
+  one /in Authorization: Basic am9lOnB3 X-Own: yes
+  two /in no login X-Own: yes
+  asked here 0
+  two /in Authorization: Basic am9lOnB3 X-Own: yes
+  two /end Authorization: Basic am9lOnB3 X-Own: yes
+  200 /end
+exit 0

@@ -120,6 +120,37 @@ c fn rsa_step(what: u64, parts: u64, count: u64, out: u64) u64 {
     )
 }
 
+// ML-KEM, 768 or 1024, and ML-DSA, 65 or 87 if it is `large`. 0 the secret key, with the public one
+// in it, of the seed at `a`; 1 a text for the public key at `a`, by the 32 bytes at `b`, and the
+// key in it; 2 what the secret at `a` finds in the text at `b`; 3 whether `a` is a public key. 4
+// the public key and the secret of the seed at `a`; 5 the signature by `a` of the hash at `b`, with
+// the 32 bytes at `more`; 6 whether the one at `more` is by the public key `a`.
+#c(never_blocks)
+c fn lattice_step(what: u64, large: u64, a: u64, b: u64, more: u64, out: u64) u64 {
+    if what < 4 {
+        let m = crypt::Kem.new(large == 1)
+        let open: u64 = u64(m.public_size())
+        match what {
+            0 => return gave(out, m.keys(taken(a, 64)))
+            1 => return gave(out, m.encapsulate(taken(a, open), taken(b, 32)))
+            2 => {
+                let secret: List<u8> = taken(a, 2 * open + 32)
+                return gave(out, m.decapsulate(secret, taken(b, u64(m.text_size()))))
+            }
+            _ => return u64(m.has(taken(a, open)))
+        }
+    }
+    let m = crypt::Dsa.new(large == 1)
+    match what {
+        4 => return gave(out, m.keys(taken(a, 32)))
+        5 => return gave(out, m.sign(taken(a, u64(m.secret_size())), taken(b, 64), taken(more, 32)))
+        _ => {
+            let signature: List<u8> = taken(more, u64(m.signature_size()))
+            return u64(m.verify(taken(a, u64(m.public_size())), taken(b, 64), signature))
+        }
+    }
+}
+
 // Ciphers that prove what they carry. `parts` as above: key, nonce, what is proven and isn't
 // hidden, and the text; 0 AES in GCM seals, the tag after the text, 1 opens it, 2 and 3
 // ChaCha20-Poly1305, 4 AES on whole blocks of the text, 5 back. 0 is that it isn't what was sealed.

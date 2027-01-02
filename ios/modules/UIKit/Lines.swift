@@ -64,6 +64,8 @@ import CoreGraphics
         public var asLettersAre = false
         /// What becomes of a last line that there is no more room for: it ends after a word or a letter, or has dots somewhere.
         public var cutting = NSLineBreakMode.byTruncatingTail
+        /// A label that may have more lines than it has room for
+        public var keepsWords = false
         /// The room that a font wants under its letters: between two lines, which that of a font by name isn't, or under every line whatever its font is, or nowhere.
         public enum Leading { case between, all, none }
         public var leading = Leading.between
@@ -93,7 +95,7 @@ import CoreGraphics
         func of(_ p: NSParagraphStyle?) -> Way {
             var w = Way(p)
             w.pages = pages
-            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder)
+            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder, w.keepsWords) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder, keepsWords)
             if w.hyphens == 0 { w.hyphens = usualHyphens }
             if isLabel { w.ending = nil; if p == nil { w.strategy = .standard } }
             w.indent(p)
@@ -368,7 +370,7 @@ import CoreGraphics
                 if end < n { end += units[end] == 13 && end + 1 < n && units[end + 1] == 10 ? 2 : 1 }
                 switch way.cutting {
                 // The only line of a label keeps the letters that fit.
-                case .byWordWrapping where wrapped && spot > at && !way.byLetter && !(way.isLabel && way.lines == 1): close(at, spot, spotWidth, indent, last: true)
+                case .byWordWrapping where wrapped && spot > at && !way.byLetter && !(way.isLabel && way.lines == 1 && !way.keepsWords): close(at, spot, spotWidth, indent, last: true)
                 case .byWordWrapping, .byCharWrapping: close(at, i, seen, indent, last: true)
                 case .byClipping:
                     // What begins past the edge stands at it.
@@ -683,7 +685,10 @@ extension NSAttributedString {
         way.pitch = units.isEmpty ? nil : (attribute(.pitch, at: 0, effectiveRange: nil) as? HeldPitch)?.pitch
         more(&way)
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
-        if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) { return tabled(width, atMost, usual, hidden, way, Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft }), more) }
+        if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) {
+            let ways = Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft })
+            return withoutActuallyEscaping(more) { tabled(width, atMost, usual, hidden, way, ways, $0) }
+        }
         var all = TextLines(units, runs, way, hidden: hidden, styles: styles.count < 2 ? [] : styles.map { ($0.end, way.of($0.style)) })
         if !way.isOlder, !way.isLabel, styles.contains(where: { $0.style?.textLists.isEmpty == false }) { all.marks = Self.marks(units, styles) }
         return all

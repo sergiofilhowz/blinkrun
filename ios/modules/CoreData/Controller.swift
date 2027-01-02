@@ -14,10 +14,10 @@ public protocol NSFetchedResultsSectionInfo: AnyObject { var name: String { get 
 }
 
 open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
-    final class Section: NSFetchedResultsSectionInfo {
+    final class Section: NSObject, NSFetchedResultsSectionInfo {
         let name: String, all: [Any]
         var title: String?
-        init(_ n: String, _ a: [Any]) { (name, all) = (n, a) }
+        init(_ n: String, _ a: [Any]) { (name, all) = (n, a); super.init() }
         var indexTitle: String? { title }
         var numberOfObjects: Int { all.count }
         var objects: [Any]? { all }
@@ -27,7 +27,7 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
     private var parts: [Section]?, listener: (any NSObjectProtocol)?
 
     public convenience init(fetchRequest r: NSFetchRequest<ResultType>, managedObjectContext c: NSManagedObjectContext, sectionNameKeyPath s: String?, cacheName n: String?) {
-        if r.sortDescriptors?.isEmpty ?? true { fatalError("An instance of NSFetchedResultsController requires a fetch request with sort descriptors") }
+        if r.sortDescriptors == nil { fatalError("An instance of NSFetchedResultsController requires a fetch request with sort descriptors") }
         self.init(_any: r, c, s, n)
     }
     /// One that needn't say an order, as a view's request
@@ -108,12 +108,13 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         d.controllerWillChangeContent?(me)
         parts = new
         d.controller?(me, didChangeContentWith: CollectionDifference(ids(gone, was, old, come, now, new))!)
-        for (i, n) in names.enumerated().reversed() where !names2.contains(n) { d.controller?(me, didChange: old[i], atSectionIndex: i, for: .delete) }
         for (i, n) in names2.enumerated() where !names.contains(n) { d.controller?(me, didChange: new[i], atSectionIndex: i, for: .insert) }
         for o in gone { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .delete, newIndexPath: nil) }
         for o in come { d.controller?(me, didChange: o, at: nil, for: .insert, newIndexPath: now[ObjectIdentifier(o)]) }
         for o in keptNow where moved.contains(ObjectIdentifier(o)) { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .move, newIndexPath: now[ObjectIdentifier(o)]) }
         for o in updated { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .update, newIndexPath: now[ObjectIdentifier(o)]) }
+        // A section that goes is told after the objects that were in it.
+        for (i, n) in names.enumerated().reversed() where !names2.contains(n) { d.controller?(me, didChange: old[i], atSectionIndex: i, for: .delete) }
         d.controllerDidChangeContent?(me)
     }
     /// What a snapshot calls the section of a list that has none, as Apple's does

@@ -128,14 +128,14 @@ extension UITextInteractionDelegate {
     public required init?(coder: NSCoder) { direction = .leading; super.init(coder: coder) }
     private var isFirst: Bool { direction == .leading || direction == .top }
     open func preferredFrame(for r: CGRect) -> CGRect {
-        let more = ChoiceEnds.off + ChoiceEnds.round / 2
-        return CGRect(x: (isFirst ? r.minX + 1 : r.maxX) - ChoiceEnds.round / 2, y: isFirst ? r.minY - more : r.minY, width: ChoiceEnds.round, height: r.height + more)
+        let more = Looks.handleOff + Looks.handleRound / 2
+        return CGRect(x: (isFirst ? r.minX + 1 : r.maxX) - Looks.handleRound / 2, y: isFirst ? r.minY - more : r.minY, width: Looks.handleRound, height: r.height + more)
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let ink = Looks.handleInk(self)
         if let customShape { return list.fill(.path(customShape.cgPath), .color(ink)) }
-        let more = ChoiceEnds.off + ChoiceEnds.round / 2, line = CGRect(x: bounds.midX - 1, y: isFirst ? more : 0, width: 2, height: bounds.height - more)
-        ChoiceEnds.write(line, isFirst ? line.minY - ChoiceEnds.off : line.maxY + ChoiceEnds.off, ink, into: list, scale: scale)
+        let more = Looks.handleOff + Looks.handleRound / 2, line = CGRect(x: bounds.midX - 1, y: isFirst ? more : 0, width: 2, height: bounds.height - more)
+        Looks.handle(into: list, line, first: isFirst, ink, scale)
     }
 }
 

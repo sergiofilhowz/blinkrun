@@ -73,4 +73,39 @@ import XCTest
         XCTAssertTrue(done)
         XCTAssertNil(v.layer.animationKeys())
     }
+    /// What an app changes when it is told that the keys come goes as they do, whatever it asks for; where the keys are is there at once.
+    func testWhatGoesWithTheKeys() async {
+        let w = UIWindow.ofThePhone(), c = UIViewController(), f = UITextField(frame: CGRect(x: 20, y: 100, width: 200, height: 40)), a = UIView(frame: CGRect(x: 0, y: 200, width: 40, height: 40)), b = UIView(frame: CGRect(x: 60, y: 200, width: 40, height: 40))
+        w.rootViewController = c
+        w.makeKeyAndVisible()
+        for v in [f, a, b] { c.view.addSubview(v) }
+        var said: [String] = [], frames: [CGRect] = []
+        let names = [("will", UIResponder.keyboardWillShowNotification), ("did", UIResponder.keyboardDidShowNotification), ("hides", UIResponder.keyboardWillHideNotification)]
+        let heard = names.map { n, name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                MainActor.assumeIsolated {
+                    said.append("\(n) \(UIView.inheritedAnimationDuration)")
+                    frames += [UIResponder.keyboardFrameBeginUserInfoKey, UIResponder.keyboardFrameEndUserInfoKey].compactMap { (note.userInfo?[$0] as? NSValue)?.cgRectValue }
+                    guard n == "will" else { return }
+                    a.center.y = 300
+                    UIView.animate(withDuration: 2) { b.center.y = 300 }
+                }
+            }
+        }
+        defer { heard.forEach(NotificationCenter.default.removeObserver); w.isHidden = true }
+        f.becomeFirstResponder()
+        XCTAssertEqual(said, ["will 0.3833"])
+        XCTAssertEqual(frames.first, .zero)
+        XCTAssertEqual(frames.last?.maxY, 874)
+        for v in [a, b] {
+            let s = v.layer.animation(forKey: "position") as? CASpringAnimation
+            XCTAssertEqual(s?.stiffness ?? 0, 555.027, accuracy: 0.001)
+            XCTAssertEqual(s?.damping ?? 0, 47.118, accuracy: 0.001)
+            XCTAssertEqual(s?.duration, 0.3833)
+        }
+        try? await Task.sleep(for: .milliseconds(450))
+        XCTAssertEqual(said, ["will 0.3833", "did 0.0"])
+        UIView.performWithoutAnimation { _ = f.resignFirstResponder() }
+        XCTAssertEqual(said.last, "hides 0.0")
+    }
 }

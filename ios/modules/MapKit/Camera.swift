@@ -39,7 +39,7 @@ public let MKMapCameraZoomDefault: CLLocationDistance = -1
 /// The middle of what is seen, how many points of the screen one of the map is, which way is up, and how far the eye leans back.
 struct Sight: Equatable {
     var center = MKMapPoint(x: 134_217_728, y: 134_217_728), scale = 1e-6, heading = 0.0, pitch = 0.0, size = CGSize.zero
-    /// How wide the eye sees from top to bottom: unmeasured.
+    /// How wide the eye sees from top to bottom.
     static let angle = 30.0 * .pi / 180
     /// How far the eye is from the middle, in points of the screen.
     var far: Double { max(1, Double(size.height)) / 2 / tan(Self.angle / 2) }
@@ -92,8 +92,9 @@ struct Sight: Equatable {
     /// No closer than the ground has anything to show, no farther than the world, and not over its upper and lower edge.
     mutating func settle(_ zoom: MKMapView.CameraZoomRange? = nil, _ within: MKMapRect? = nil) {
         guard size.width > 0, size.height > 0 else { return }
-        let w = MKMapSize.world.width, least = Double(max(size.width, size.height)) / w
-        scale = max(least, min(scale, far * metres / 50))
+        // The world is 1024 points wide at least, and nothing is larger than two points for one of the map.
+        let w = MKMapSize.world.width, least = max(1024, Double(max(size.width, size.height))) / w
+        scale = max(least, min(scale, 2))
         if let zoom {
             if zoom.minCenterCoordinateDistance >= 0, distance < zoom.minCenterCoordinateDistance { distance = zoom.minCenterCoordinateDistance }
             if zoom.maxCenterCoordinateDistance >= 0, distance > zoom.maxCenterCoordinateDistance { distance = zoom.maxCenterCoordinateDistance }

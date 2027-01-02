@@ -12,7 +12,7 @@ private let world = 268_435_456.0
     public init(x: Double, y: Double) { (self.x, self.y) = (x, y) }
     public init(_ c: CLLocationCoordinate2D) {
         guard CLLocationCoordinate2DIsValid(c) else { (x, y) = (-1, -1); return }
-        let most = 85.0511287798066, a = max(-most, min(most, c.latitude)) * .pi / 180
+        let a = max(-85, min(85, c.latitude)) * .pi / 180
         (x, y) = ((c.longitude + 180) / 360 * world, max(0, min(world, (0.5 - log(tan(.pi / 4 + a / 2)) / (2 * .pi)) * world)))
     }
     public var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: (2 * atan(exp((0.5 - y / world) * 2 * .pi)) - .pi / 2) * 180 / .pi, longitude: x / world * 360 - 180) }
@@ -57,7 +57,15 @@ extension MKMapRect: Equatable { public static func == (a: Self, b: Self) -> Boo
 public let MKMapSizeWorld = MKMapSize.world, MKMapRectWorld = MKMapRect.world, MKMapRectNull = MKMapRect.null
 public func MKMapPointForCoordinate(_ c: CLLocationCoordinate2D) -> MKMapPoint { MKMapPoint(c) }
 public func MKMapPointsPerMeterAtLatitude(_ a: CLLocationDegrees) -> Double { 1 / MKMetersPerMapPointAtLatitude(a) }
-public func MKMetersPerMapPointAtLatitude(_ a: CLLocationDegrees) -> CLLocationDistance { cos(a * .pi / 180) * 2 * .pi * 6_378_137 / world }
+public func MKMetersPerMapPointAtLatitude(_ a: CLLocationDegrees) -> CLLocationDistance {
+    func y(_ a: Double) -> Double { MKMapPoint(CLLocationCoordinate2D(latitude: max(-85, min(85, a)), longitude: 0)).y }
+    return degree(a).north / (y(a - 0.5) - y(a + 0.5))
+}
+/// How long a degree is there, to the north and to the east: the series that surveyors use, which Apple's has too.
+private func degree(_ latitude: Double) -> (north: Double, east: Double) {
+    let a = latitude * .pi / 180
+    return (111_132.92 - 559.82 * cos(2 * a) + 1.175 * cos(4 * a) - 0.0023 * cos(6 * a), 111_412.84 * cos(a) - 93.5 * cos(3 * a) + 0.118 * cos(5 * a))
+}
 
 @_foreign public struct MKCoordinateSpan: Sendable {
     public var latitudeDelta: CLLocationDegrees, longitudeDelta: CLLocationDegrees
@@ -69,19 +77,17 @@ public func MKMetersPerMapPointAtLatitude(_ a: CLLocationDegrees) -> CLLocationD
     public init() { (center, span) = (CLLocationCoordinate2D(), MKCoordinateSpan()) }
     public init(center: CLLocationCoordinate2D, span: MKCoordinateSpan) { (self.center, self.span) = (center, span) }
     public init(center c: CLLocationCoordinate2D, latitudinalMeters a: CLLocationDistance, longitudinalMeters b: CLLocationDistance) {
-        let m = MKCoordinateRegion.metres(c.latitude)
-        self.init(center: c, span: MKCoordinateSpan(latitudeDelta: min(180, a / m.0), longitudeDelta: min(360, b / m.1)))
+        let d = degree(c.latitude)
+        self.init(center: c, span: MKCoordinateSpan(latitudeDelta: a / d.north, longitudeDelta: b / d.east))
     }
     public init(_ r: MKMapRect) {
         let a = r.origin.coordinate, b = MKMapPoint(x: r.maxX, y: r.maxY).coordinate
         self.init(center: MKMapPoint(x: r.midX, y: r.midY).coordinate, span: MKCoordinateSpan(latitudeDelta: a.latitude - b.latitude, longitudeDelta: b.longitude - a.longitude))
     }
-    /// How long a degree is, to the north and to the east.
-    private static func metres(_ latitude: Double) -> (Double, Double) { let a = latitude * .pi / 180, e = 0.00669437999014, w = 1 - e * sin(a) * sin(a); return (6_378_137 * (1 - e) / (w * w.squareRoot()) * .pi / 180, max(1e-9, 6_378_137 * cos(a) / w.squareRoot() * .pi / 180)) }
-    /// The smallest part of the flat map that has all of it.
+    /// The part of the flat map that is as high and as wide, with the center in its middle, though to the north of it a degree is longer there than to the south.
     var rect: MKMapRect {
-        let a = MKMapPoint(CLLocationCoordinate2D(latitude: min(90, center.latitude + span.latitudeDelta / 2), longitude: center.longitude)), b = MKMapPoint(CLLocationCoordinate2D(latitude: max(-90, center.latitude - span.latitudeDelta / 2), longitude: center.longitude)), w = span.longitudeDelta / 360 * MKMapSize.world.width
-        return MKMapRect(x: a.x - w / 2, y: a.y, width: w, height: b.y - a.y)
+        let c = MKMapPoint(center), half = asinh(tan(min(179.9, span.latitudeDelta) * .pi / 360) / cos(max(-85, min(85, center.latitude)) * .pi / 180)) * world / (2 * .pi), w = span.longitudeDelta / 360 * world
+        return MKMapRect(x: c.x - w / 2, y: c.y - half, width: w, height: 2 * half)
     }
 }
 public func MKCoordinateRegionMakeWithDistance(_ c: CLLocationCoordinate2D, _ a: CLLocationDistance, _ b: CLLocationDistance) -> MKCoordinateRegion { MKCoordinateRegion(center: c, latitudinalMeters: a, longitudinalMeters: b) }
@@ -137,7 +143,7 @@ public final class MKDistanceFormatter: Formatter, @unchecked Sendable {
             let f = NumberFormatter()
             (f.locale, f.numberStyle, f.maximumFractionDigits) = (locale, .decimal, digits)
             let n = f.string(from: v as NSNumber) ?? "\(v)", full = [UnitLength.meters: "meter", .kilometers: "kilometer", .miles: "mile", .yards: "yard", .feet: "foot"][u]!
-            return n + " " + (unitStyle == .full ? n == "1" ? full : full == "foot" ? "feet" : full + "s" : u.symbol)
+            return n + " " + (unitStyle != .abbreviated ? n == "1" ? full : full == "foot" ? "feet" : full + "s" : u.symbol)
         }
         func step(_ v: Double) -> Double { let s: Double = v < 50 ? 5 : v < 200 ? 10 : 50; return max(s, (v / s).rounded() * s) }
         if isMetric { return d < 950 ? said(step(d), .meters, 0) : said(d / 1000, .kilometers, d < 9950 ? 1 : 0) }

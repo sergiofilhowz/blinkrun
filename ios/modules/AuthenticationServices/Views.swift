@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import SwiftUI
 import UIKit
 
@@ -21,7 +22,7 @@ import UIKit
         addSubview(words)
     }
     public required init?(coder: NSCoder) { unready("a button to sign in with Apple out of a nib") }
-    private var says: String { switch type { case .signIn: "Sign in with Apple"; case .continue: "Continue with Apple"; case .signUp: "Sign up with Apple" } }
+    private var says: String { switch type { case .signIn: String(system: "Sign in with Apple"); case .continue: String(system: "Continue with Apple"); case .signUp: String(system: "Sign up with Apple") } }
     open var cornerRadius: CGFloat = 6 { didSet { layer.cornerRadius = cornerRadius } }
     open override var intrinsicContentSize: CGSize { CGSize(width: 140, height: 30) }
     open override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.6 : 1 } }

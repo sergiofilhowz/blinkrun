@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // A field to search in: at the bottom of the screen, beside the buttons there, or under the title. Measured on Apple's
@@ -6,12 +7,12 @@
 // MARK: What an app says
 
 public struct SearchFieldPlacement: Sendable {
-    enum Own: Sendable { case automatic, toolbar, drawer(always: Bool), other(String) }
+    enum Own: Sendable, Equatable { case automatic, toolbar, drawer(always: Bool), middle, other(String) }
     let own: Own
     var isUp: Bool { if case .drawer = own { true } else { false } }
     public struct NavigationBarDrawerDisplayMode: Sendable { let always: Bool; public static let automatic = Self(always: false), always = Self(always: true) }
     public static let automatic = Self(own: .automatic), toolbar = Self(own: .toolbar), navigationBarDrawer = Self(own: .drawer(always: false))
-    public static let sidebar = Self(own: .other("a sidebar")), toolbarPrincipal = Self(own: .other("the middle of a bar"))
+    public static let sidebar = Self(own: .other("a sidebar")), toolbarPrincipal = Self(own: .middle)
     public static func navigationBarDrawer(displayMode: NavigationBarDrawerDisplayMode) -> Self { Self(own: .drawer(always: displayMode.always)) }
 }
 @MainActor @preconcurrency public struct DismissSearchAction { var run: (@MainActor () -> Void)?; public func callAsFunction() { nonisolated(unsafe) let run = run; MainActor.assumeIsolated { run?() } } }
@@ -208,10 +209,10 @@ struct SearchField: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
             ForEach(all) { one in TokenView(own: one.view, isPicked: picked && one.id == all.last?.id) }
-            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text("Search")) { prompt ?? Text("Search") }.focused($typing)).kept("wipes", wipes)
+            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search"))) { prompt ?? Text(verbatim: String(system: "Search")) }.focused($typing)).kept("wipes", wipes)
             if hasAny {
                 Button { text.wrappedValue = ""; if !all.isEmpty { picked = false; tokens?.drop(nil) } } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, isUp ? 14.333 : 13.333).frame(maxHeight: .infinity) }
-                    .buttonStyle(QuietButtonStyle()).accessibilityLabel("Clear text").accessibilityIdentifier("")
+                    .buttonStyle(QuietButtonStyle()).accessibilityLabel(String(system: "Clear text")).accessibilityIdentifier("")
             } else { Color.clear.frame(width: 13.333, height: 1) }
         }
         .kept("sought", prompt as Any)
@@ -221,7 +222,7 @@ struct SearchField: View {
         .onChange(of: typing) { _, now in if !now { picked = false }; if now, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
         .onChange(of: on.wrappedValue, initial: true) { _, now in if now != typing { typing = now } }
         .onChange(of: text.wrappedValue) { if picked { picked = false; tokens?.drop(all.count - 1) } }
-        if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel(isUp ? "Close" : "close").accessibilityIdentifier("") }
+        if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel(isUp ? String(system: "Close") : "close").accessibilityIdentifier("") }
         if on.wrappedValue, let bar: AnyView = env.told("searchScopes"), let when: SearchScopeActivation = env.told("searchScopes", 1), when.own == 2 || hasAny { bar }
     }
 }

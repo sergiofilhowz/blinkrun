@@ -1,0 +1,914 @@
+import gfx::codec
+import std::math
+
+// What an H.265 file says before the px: of all its pictures, of some of them, and of each slice.
+
+// Which pictures before and after it one may lean on, as distances in the order that they show in.
+struct Near {
+    before: List<i32>,
+    after: List<i32>,
+    // Whether this one leans on it, or only a later one does.
+    uses_before: List<bool>,
+    uses_after: List<bool>,
+}
+
+fn Near.new() Near {
+    return Near{
+        before: List<i32>.new(),
+        after: List<i32>.new(),
+        uses_before: List<bool>.new(),
+        uses_after: List<bool>.new(),
+    }
+}
+
+fn (n: mut Near)->add(distance: i32, used: bool) {
+    if distance < 0 {
+        n.before->push(distance)
+        n.uses_before->push(used)
+    } else {
+        n.after->push(distance)
+        n.uses_after->push(used)
+    }
+}
+
+fn (b: mut Bits)->read_near(all: List<Near>, at: usize, own_list: bool) ?Near {
+    var out = Near.new()
+    if at == 0 || !b->flag() {
+        let before: u32 = b->any()
+        let after: u32 = b->any()
+        if before > 16 || after > 16 {
+            return null
+        }
+        var distance: i32 = 0
+        for _ in 0..<before {
+            distance -= i32(math::min(b->any(), 0xFFFF)) + 1
+            out->add(distance, b->flag())
+        }
+        distance = 0
+        for _ in 0..<after {
+            distance += i32(math::min(b->any(), 0xFFFF)) + 1
+            out->add(distance, b->flag())
+        }
+        return out
+    }
+    // Told by how it differs from another.
+    var back: usize = 1
+    if own_list {
+        back += usize(b->any())
+    }
+    if back > at {
+        return null
+    }
+    let less: bool = b->flag()
+    var by: i32 = i32(math::min(b->any(), 0xFFFF)) + 1
+    if less {
+        by = -by
+    }
+    let other: Near = all[at - back]
+    let befores: usize = other.before.len()
+    let count: usize = befores + other.after.len()
+    var used = List<bool>.filled(count + 1, false)
+    var there = List<bool>.filled(count + 1, true)
+    for i in 0..=count {
+        used[i] = b->flag()
+        if !used[i] {
+            there[i] = b->flag()
+        }
+    }
+    // First those before this picture, from the nearest on, then those after it.
+    for i in 0..<other.after.len() {
+        let k: usize = other.after.len() - 1 - i
+        let d: i32 = other.after[k] + by
+        if d < 0 && there[befores + k] {
+            out->add(d, used[befores + k])
+        }
+    }
+    if by < 0 && there[count] {
+        out->add(by, used[count])
+    }
+    for k in 0..<befores {
+        let d: i32 = other.before[k] + by
+        if d < 0 && there[k] {
+            out->add(d, used[k])
+        }
+    }
+    for i in 0..<befores {
+        let k: usize = befores - 1 - i
+        let d: i32 = other.before[k] + by
+        if d > 0 && there[k] {
+            out->add(d, used[k])
+        }
+    }
+    if by > 0 && there[count] {
+        out->add(by, used[count])
+    }
+    for k in 0..<other.after.len() {
+        let d: i32 = other.after[k] + by
+        if d > 0 && there[befores + k] {
+            out->add(d, used[befores + k])
+        }
+    }
+    if out.before.len() > 16 || out.after.len() > 16 {
+        return null
+    }
+    return out
+}
+
+// What coefficients are multiplied by, by their place: for blocks of 4, 8, 16 and 32 px, six of
+// each, and of the larger two a mean of their own.
+struct Weights {
+    // 24 lists of 64, along the diagonals.
+    lists: List<u8>,
+    means: [24]u8,
+}
+
+fn Weights.usual() Weights {
+    var lists = List<u8>.filled(64 * 24, 16)
+    let alone: List<u8> = codec::from_hex(WEIGHTS_ALONE)
+    let moved: List<u8> = codec::from_hex(WEIGHTS_MOVED)
+    for i in 6..<24 {
+        for k in 0..<64 {
+            if i % 6 < 3 {
+                lists[i * 64 + k] = alone[k]
+            } else {
+                lists[i * 64 + k] = moved[k]
+            }
+        }
+    }
+    return Weights{ lists: own lists, means: [24]u8.filled(16) }
+}
+
+fn (b: mut Bits)->read_weights(whole_colors: bool) Weights {
+    let usual = Weights.usual()
+    var out = Weights.usual()
+    for size in 0..<4 {
+        var step: usize = 1
+        if size == 3 {
+            step = 3
+        }
+        var kind: usize = 0
+        for kind < 6 {
+            let at: usize = size * 6 + kind
+            if !b->flag() {
+                let back: usize = usize(b->any()) * step
+                if back > 0 && back <= kind {
+                    for k in 0..<64 {
+                        out.lists[at * 64 + k] = out.lists[(at - back) * 64 + k]
+                    }
+                    out.means[at] = out.means[at - back]
+                } else {
+                    for k in 0..<64 {
+                        out.lists[at * 64 + k] = usual.lists[at * 64 + k]
+                    }
+                    out.means[at] = 16
+                }
+            } else {
+                var v: i32 = 8
+                if size > 1 {
+                    v = math::clamp(b->signed(), -7, 247) + 8
+                    out.means[at] = u8(v)
+                }
+                var count: usize = 64
+                if size == 0 {
+                    count = 16
+                }
+                for k in 0..<count {
+                    v = (v + math::clamp(b->signed(), -128, 127) + 256) % 256
+                    out.lists[at * 64 + k] = u8(v)
+                }
+            }
+            kind += step
+        }
+    }
+    if whole_colors {
+        // Colours as large as the light have blocks of 32 px too, weighed as those of 16 px.
+        for kind in [_]usize([1, 2, 4, 5]) {
+            for k in 0..<64 {
+                out.lists[(18 + kind) * 64 + k] = out.lists[(12 + kind) * 64 + k]
+            }
+            out.means[18 + kind] = out.means[12 + kind]
+        }
+    }
+    return out
+}
+
+// What holds for all pictures of a file.
+struct Film {
+    // 0 greys, 1 colours half as wide and high, 2 half as wide, 3 whole.
+    colors: u32,
+    width: usize,
+    height: usize,
+    // What is cut off, in px.
+    left: usize,
+    top: usize,
+    right: usize,
+    bottom: usize,
+    bits: [2]u32,
+    order_bits: u32,
+    least_block: u32,
+    square: u32,
+    least_turn: u32,
+    most_turn: u32,
+    depth_moved: u32,
+    depth_alone: u32,
+    weighs: bool,
+    weights: Weights,
+    uneven: bool,
+    offsets: bool,
+    raw: bool,
+    raw_bits: [2]u32,
+    least_raw: u32,
+    most_raw: u32,
+    raw_stays: bool,
+    nears: List<Near>,
+    fars: bool,
+    far_orders: List<u32>,
+    far_uses: List<bool>,
+    old_moves: bool,
+    strong: bool,
+    full: bool,
+    matrix: u32,
+}
+
+fn (b: mut Bits)->skip_profile(layers: u32) {
+    b.at += 96
+    var has = List<bool>.new()
+    if layers > 0 {
+        for _ in 0..<8 {
+            has->push(b->flag())
+            has->push(b->flag())
+        }
+        for i in 0..<usize(layers) {
+            if has[i * 2] {
+                b.at += 88
+            }
+            if has[i * 2 + 1] {
+                b.at += 8
+            }
+        }
+    }
+}
+
+// Null where a film does something that is not known here.
+fn (b: mut Bits)->read_film(number: mut u32) ?Film {
+    b->number(4)
+    let layers: u32 = b->number(3)
+    b->flag()
+    b->skip_profile(layers)
+    number.* = b->any()
+    let colors: u32 = b->any()
+    if colors > 3 || (colors == 3 && b->flag()) {
+        return null
+    }
+    let width: usize = usize(b->any())
+    let height: usize = usize(b->any())
+    if width > 32768 || height > 32768 || !codec::size_is_fine(u32(width), u32(height)) {
+        return null
+    }
+    var cut: [4]usize = [0, 0, 0, 0]
+    if b->flag() {
+        for i in 0..<4 {
+            cut[i] = usize(math::min(b->any(), 32768))
+            if (i < 2 && (colors == 1 || colors == 2)) || (i > 1 && colors == 1) {
+                cut[i] *= 2
+            }
+        }
+    }
+    if cut[0] + cut[1] >= width || cut[2] + cut[3] >= height {
+        return null
+    }
+    let bits: u32 = b->any() + 8
+    let color_bits: u32 = b->any() + 8
+    if bits > 12 || color_bits > 12 {
+        return null
+    }
+    let order_bits: u32 = b->any() + 4
+    var first: u32 = layers
+    if b->flag() {
+        first = 0
+    }
+    for _ in first..=layers {
+        for _ in 0..<3 {
+            b->any()
+        }
+    }
+    let least_block: u32 = b->any() + 3
+    let square: u32 = least_block + b->any()
+    let least_turn: u32 = b->any() + 2
+    let most_turn: u32 = least_turn + b->any()
+    if (
+        order_bits > 16
+        || square > 6
+        || square < 4
+        || most_turn > 5
+        || most_turn > square
+        || least_turn >= least_block
+    ) {
+        return null
+    }
+    let mask: usize = (1 << usize(least_block)) - 1
+    if (width & mask) != 0 || (height & mask) != 0 {
+        return null
+    }
+    let depth_moved: u32 = b->any()
+    let depth_alone: u32 = b->any()
+    let weighs: bool = b->flag()
+    var weights = Weights.usual()
+    if weighs && b->flag() {
+        weights = b->read_weights(colors == 3)
+    }
+    let uneven: bool = b->flag()
+    let offsets: bool = b->flag()
+    let raw: bool = b->flag()
+    var raw_bits: [2]u32 = [8, 8]
+    var least_raw: u32 = 0
+    var most_raw: u32 = 0
+    var raw_stays: bool = false
+    if raw {
+        raw_bits = [b->number(4) + 1, 1]
+        raw_bits[1] = b->number(4) + 1
+        least_raw = b->any() + 3
+        most_raw = least_raw + b->any()
+        raw_stays = b->flag()
+        if raw_bits[0] > bits || raw_bits[1] > color_bits || most_raw > math::min(square, 5) {
+            return null
+        }
+    }
+    let count: usize = usize(b->any())
+    if count > 64 {
+        return null
+    }
+    var nears = List<Near>.new()
+    for i in 0..<count {
+        let one: ?Near = b->read_near(nears, i, false)
+        if one == null {
+            return null
+        }
+        nears->push(own one)
+    }
+    let fars: bool = b->flag()
+    var far_orders = List<u32>.new()
+    var far_uses = List<bool>.new()
+    if fars {
+        let listed: u32 = b->any()
+        if listed > 32 {
+            return null
+        }
+        for _ in 0..<listed {
+            far_orders->push(b->number(order_bits))
+            far_uses->push(b->flag())
+        }
+    }
+    let old_moves: bool = b->flag()
+    let strong: bool = b->flag()
+    var full: bool = false
+    var matrix: u32 = 2
+    if b->flag() {
+        if b->flag() && b->number(8) == 255 {
+            b->number(32)
+        }
+        if b->flag() {
+            b->flag()
+        }
+        if b->flag() {
+            b->number(3)
+            full = b->flag()
+            if b->flag() {
+                b->number(16)
+                matrix = b->number(8)
+            }
+        }
+        if b->flag() {
+            b->any()
+            b->any()
+        }
+        b->number(3)
+        if b->flag() {
+            for _ in 0..<4 {
+                b->any()
+            }
+        }
+        if b->flag() {
+            b->number(32)
+            b->number(32)
+            if b->flag() {
+                b->any()
+            }
+            if b->flag() {
+                b->skip_pace(layers)
+            }
+        }
+        if b->flag() {
+            b->number(3)
+            for _ in 0..<5 {
+                b->any()
+            }
+        }
+    }
+    // The tools that were added later are for films of a studio.
+    if b->flag() && b->number(8) != 0 && !b.is_over() {
+        return null
+    }
+    return Film{
+        colors: colors,
+        width: width,
+        height: height,
+        left: cut[0],
+        top: cut[2],
+        right: cut[1],
+        bottom: cut[3],
+        bits: [bits, color_bits],
+        order_bits: order_bits,
+        least_block: least_block,
+        square: square,
+        least_turn: least_turn,
+        most_turn: most_turn,
+        depth_moved: depth_moved,
+        depth_alone: depth_alone,
+        weighs: weighs,
+        weights: own weights,
+        uneven: uneven,
+        offsets: offsets,
+        raw: raw,
+        raw_bits: raw_bits,
+        least_raw: least_raw,
+        most_raw: most_raw,
+        raw_stays: raw_stays,
+        nears: own nears,
+        fars: fars,
+        far_orders: own far_orders,
+        far_uses: own far_uses,
+        old_moves: old_moves,
+        strong: strong,
+        full: full,
+        matrix: matrix,
+    }
+}
+
+// How fast the file has to come, which matters to who sends it.
+fn (b: mut Bits)->skip_pace(layers: u32) {
+    let one: bool = b->flag()
+    let two: bool = b->flag()
+    var parts: bool = false
+    if one || two {
+        parts = b->flag()
+        if parts {
+            b->number(19)
+        }
+        b->number(8)
+        if parts {
+            b->number(4)
+        }
+        b->number(15)
+    }
+    for _ in 0..=layers {
+        var even: bool = b->flag()
+        if !even {
+            even = b->flag()
+        }
+        var slow: bool = false
+        if even {
+            b->any()
+        } else {
+            slow = b->flag()
+        }
+        var count: u32 = 1
+        if !slow {
+            count = math::min(b->any(), 31) + 1
+        }
+        for has in [one, two] {
+            if has {
+                for _ in 0..<count {
+                    b->any()
+                    b->any()
+                    if parts {
+                        b->any()
+                        b->any()
+                    }
+                    b->flag()
+                }
+            }
+        }
+    }
+}
+
+// What holds for some pictures of a film.
+struct Look {
+    film: u32,
+    leans: bool,
+    says_shown: bool,
+    more_bits: u32,
+    hides_signs: bool,
+    says_start: bool,
+    references: [2]u32,
+    step: i32,
+    alone_only: bool,
+    unturned: bool,
+    steps_change: bool,
+    step_depth: u32,
+    color_steps: [2]i32,
+    slice_color_steps: bool,
+    weighed: [2]bool,
+    lossless: bool,
+    // Where columns and rows of tiles begin, in squares, and where the last one ends.
+    tiled: bool,
+    columns: List<usize>,
+    rows: List<usize>,
+    even_columns: u32,
+    even_rows: u32,
+    over_tiles: bool,
+    waves: bool,
+    over_slices: bool,
+    edges_change: bool,
+    edges_off: bool,
+    edge_limit: i32,
+    edge_step: i32,
+    weights: ?Weights,
+    lists_change: bool,
+    merges_apart: u32,
+    longer_heads: bool,
+}
+
+fn (b: mut Bits)->read_look(number: mut u32) ?Look {
+    number.* = b->any()
+    let film: u32 = b->any()
+    let leans: bool = b->flag()
+    let says_shown: bool = b->flag()
+    let more_bits: u32 = b->number(3)
+    let hides_signs: bool = b->flag()
+    let says_start: bool = b->flag()
+    let first: u32 = b->any() + 1
+    let second: u32 = b->any() + 1
+    let step: i32 = 26 + b->signed()
+    let alone_only: bool = b->flag()
+    let unturned: bool = b->flag()
+    let steps_change: bool = b->flag()
+    var step_depth: u32 = 0
+    if steps_change {
+        step_depth = b->any()
+    }
+    let blue: i32 = b->signed()
+    let red: i32 = b->signed()
+    let slice_color_steps: bool = b->flag()
+    let weighed_one: bool = b->flag()
+    let weighed_two: bool = b->flag()
+    let lossless: bool = b->flag()
+    let tiled: bool = b->flag()
+    let in_waves: bool = b->flag()
+    if first > 16 || second > 16 || step_depth > 3 || math::abs(blue) > 12 || math::abs(red) > 12 {
+        return null
+    }
+    var columns = List<usize>.new()
+    var rows = List<usize>.new()
+    var even_columns: u32 = 0
+    var even_rows: u32 = 0
+    var over_tiles: bool = true
+    if tiled {
+        let across: u32 = b->any() + 1
+        let down: u32 = b->any() + 1
+        if across > 64 || down > 64 {
+            return null
+        }
+        if b->flag() {
+            even_columns = across
+            even_rows = down
+        } else {
+            columns->push(0)
+            for _ in 1..<across {
+                columns->push(columns[columns.len() - 1] + usize(math::min(b->any(), 4096)) + 1)
+            }
+            rows->push(0)
+            for _ in 1..<down {
+                rows->push(rows[rows.len() - 1] + usize(math::min(b->any(), 4096)) + 1)
+            }
+        }
+        over_tiles = b->flag()
+    } else {
+        columns->push(0)
+        rows->push(0)
+    }
+    let over_slices: bool = b->flag()
+    var edges_change: bool = false
+    var edges_off: bool = false
+    var edge_limit: i32 = 0
+    var edge_step: i32 = 0
+    if b->flag() {
+        edges_change = b->flag()
+        edges_off = b->flag()
+        if !edges_off {
+            edge_limit = math::clamp(b->signed(), -6, 6) * 2
+            edge_step = math::clamp(b->signed(), -6, 6) * 2
+        }
+    }
+    var weights: ?Weights = null
+    if b->flag() {
+        weights = b->read_weights(true)
+    }
+    let lists_change: bool = b->flag()
+    let merges_apart: u32 = b->any() + 2
+    let longer_heads: bool = b->flag()
+    if merges_apart > 6 || (b->flag() && b->number(8) != 0 && !b.is_over()) {
+        return null
+    }
+    return Look{
+        film: film,
+        leans: leans,
+        says_shown: says_shown,
+        more_bits: more_bits,
+        hides_signs: hides_signs,
+        says_start: says_start,
+        references: [first, second],
+        step: step,
+        alone_only: alone_only,
+        unturned: unturned,
+        steps_change: steps_change,
+        step_depth: step_depth,
+        color_steps: [blue, red],
+        slice_color_steps: slice_color_steps,
+        weighed: [weighed_one, weighed_two],
+        lossless: lossless,
+        tiled: tiled,
+        columns: own columns,
+        rows: own rows,
+        even_columns: even_columns,
+        even_rows: even_rows,
+        over_tiles: over_tiles,
+        waves: in_waves,
+        over_slices: over_slices,
+        edges_change: edges_change,
+        edges_off: edges_off,
+        edge_limit: edge_limit,
+        edge_step: edge_step,
+        weights: own weights,
+        lists_change: lists_change,
+        merges_apart: merges_apart,
+        longer_heads: longer_heads,
+    }
+}
+
+// Where the tiles of a picture of so many squares lie: the starts of the columns or rows, and the
+// end.
+fn places(given: List<usize>, even: u32, count: usize) List<usize> {
+    var out = List<usize>.new()
+    if even > 0 {
+        for i in 0..=usize(even) {
+            out->push(i * count / usize(even))
+        }
+        return out
+    }
+    for at in given {
+        if at < count {
+            out->push(at)
+        }
+    }
+    out->push(count)
+    return out
+}
+
+// How a picture that is leaned on is weighed: of light, blue and red.
+struct Weighing {
+    weight: [3]i32,
+    add: [3]i32,
+}
+
+// What holds for a slice of a picture.
+struct Slice {
+    // 0 leans on two pictures at most for a block, 1 on one, 2 on none.
+    kind: u32,
+    old_moves: bool,
+    offsets: [2]bool,
+    references: [2]u32,
+    // Which of the pictures each list has, where that isn't the usual order.
+    lists: [2]List<u32>,
+    only_first_moves: bool,
+    other_start: bool,
+    old_from_first: bool,
+    old_place: u32,
+    weigh_bits: [2]u32,
+    weighings: [2]List<Weighing>,
+    merges: u32,
+    step: i32,
+    color_steps: [2]i32,
+    edges_off: bool,
+    edge_limit: i32,
+    edge_step: i32,
+    // Whether edges to slices before it are smoothed.
+    over: bool,
+}
+
+// The pictures that one leans on, or a later one will.
+struct Needs {
+    near: Near,
+    far_orders: List<i32>,
+    far_uses: List<bool>,
+    // Whether a place is told whole, or only its lower bits.
+    far_whole: List<bool>,
+}
+
+fn (n: Needs).count() u32 {
+    var out: u32 = 0
+    for uses in [n.near.uses_before, n.near.uses_after, n.far_uses] {
+        for u in uses {
+            out += u32(one_if(u))
+        }
+    }
+    return out
+}
+
+fn (b: mut Bits)->read_needs(film: Film, order: i32) ?Needs {
+    var near: Near = Near.new()
+    if !b->flag() {
+        let one: ?Near = b->read_near(film.nears, film.nears.len(), true)
+        if one == null {
+            return null
+        }
+        near = own one
+    } else {
+        let at: usize = usize(b->number(bits_for(u32(film.nears.len()))))
+        if at >= film.nears.len() {
+            return null
+        }
+        near = film.nears[at].clone()
+    }
+    var out: Needs = Needs{
+        near: own near,
+        far_orders: List<i32>.new(),
+        far_uses: List<bool>.new(),
+        far_whole: List<bool>.new(),
+    }
+    if !film.fars {
+        return out
+    }
+    var listed: u32 = 0
+    if film.far_orders.len() > 0 {
+        listed = b->any()
+    }
+    let count: u32 = math::min(listed, 32) + math::min(b->any(), 32)
+    if listed > 32 || count > 32 {
+        return null
+    }
+    let turn: i32 = 1 << i32(film.order_bits)
+    var back: i32 = 0
+    for i in 0..<count {
+        let low: u32
+        let used: bool
+        if i < listed {
+            let at: usize = usize(b->number(bits_for(u32(film.far_orders.len()))))
+            if at >= film.far_orders.len() {
+                return null
+            }
+            low = film.far_orders[at]
+            used = film.far_uses[at]
+        } else {
+            low = b->number(film.order_bits)
+            used = b->flag()
+        }
+        let whole: bool = b->flag()
+        if i == listed {
+            back = 0
+        }
+        var at: i32 = i32(low)
+        if whole {
+            back += i32(math::min(b->any(), 0xFFFF))
+            at += (order & -turn) - back *% turn
+        }
+        out.far_orders->push(at)
+        out.far_uses->push(used)
+        out.far_whole->push(whole)
+    }
+    return out
+}
+
+fn (b: mut Bits)->read_weighings(count: u32, colors: bool, bits: [2]u32) List<Weighing> {
+    var light = List<bool>.new()
+    var color = List<bool>.new()
+    for _ in 0..<count {
+        light->push(b->flag())
+    }
+    for _ in 0..<count {
+        color->push(colors && b->flag())
+    }
+    var out = List<Weighing>.new()
+    for i in 0..<usize(count) {
+        let one: [2]i32 = [1 << i32(bits[0]), 1 << i32(bits[1])]
+        var w: Weighing = Weighing{ weight: [one[0], one[1], one[1]], add: [0, 0, 0] }
+        if light[i] {
+            w.weight[0] += math::clamp(b->signed(), -128, 127)
+            w.add[0] = math::clamp(b->signed(), -128, 127)
+        }
+        if color[i] {
+            for k in 1..<3 {
+                w.weight[k] += math::clamp(b->signed(), -128, 127)
+                let by: i32 = math::clamp(b->signed(), -512, 511)
+                w.add[k] = math::clamp(128 + by - ((128 * w.weight[k]) >> i32(bits[1])), -128, 127)
+            }
+        }
+        out->push(w)
+    }
+    return out
+}
+
+// The rest of the head of a slice that doesn't continue another one.
+fn (b: mut Bits)->read_slice(film: Film, look: Look, kind: u32, needs: Needs, fresh: bool) ?Slice {
+    var out: Slice = Slice{
+        kind: kind,
+        old_moves: !fresh && film.old_moves && b->flag(),
+        offsets: [false, false],
+        references: [0, 0],
+        lists: [List<u32>.new(), List<u32>.new()],
+        only_first_moves: false,
+        other_start: false,
+        old_from_first: true,
+        old_place: 0,
+        weigh_bits: [0, 0],
+        weighings: [List<Weighing>.new(), List<Weighing>.new()],
+        merges: 1,
+        step: look.step,
+        color_steps: [0, 0],
+        edges_off: look.edges_off,
+        edge_limit: look.edge_limit,
+        edge_step: look.edge_step,
+        over: look.over_slices,
+    }
+    if film.offsets {
+        out.offsets[0] = b->flag()
+        out.offsets[1] = film.colors != 0 && b->flag()
+    }
+    if kind < 2 {
+        out.references = [look.references[0], 0]
+        if kind == 0 {
+            out.references[1] = look.references[1]
+        }
+        if b->flag() {
+            out.references[0] = b->any() + 1
+            if kind == 0 {
+                out.references[1] = b->any() + 1
+            }
+        }
+        let count: u32 = needs.count()
+        if out.references[0] > 16 || out.references[1] > 16 || count == 0 {
+            return null
+        }
+        if look.lists_change && count > 1 {
+            for list in 0..<(2 - usize(kind)) {
+                if b->flag() {
+                    for _ in 0..<out.references[list] {
+                        out.lists[list]->push(b->number(bits_for(count)))
+                    }
+                }
+            }
+        }
+        out.only_first_moves = kind == 0 && b->flag()
+        out.other_start = look.says_start && b->flag()
+        if out.old_moves {
+            if kind == 0 {
+                out.old_from_first = b->flag()
+            }
+            let side: usize = usize(one_if(!out.old_from_first))
+            if out.references[side] > 1 {
+                out.old_place = b->any()
+            }
+            if out.old_place >= out.references[side] {
+                return null
+            }
+        }
+        if look.weighed[1 - usize(kind)] {
+            let bits: u32 = b->any()
+            var color_bits: i32 = 0
+            if film.colors != 0 {
+                color_bits = i32(math::min(bits, 7)) + math::clamp(b->signed(), -7, 7)
+            }
+            if bits > 7 || color_bits < 0 || color_bits > 7 {
+                return null
+            }
+            out.weigh_bits = [bits, u32(color_bits)]
+            for list in 0..<(2 - usize(kind)) {
+                out.weighings[list] = b->read_weighings(
+                    out.references[list],
+                    film.colors != 0,
+                    out.weigh_bits,
+                )
+            }
+        }
+        out.merges = 5 - math::min(b->any(), 4)
+    }
+    out.step += math::clamp(b->signed(), -100, 100)
+    if look.slice_color_steps {
+        out.color_steps = [math::clamp(b->signed(), -12, 12), 0]
+        out.color_steps[1] = math::clamp(b->signed(), -12, 12)
+    }
+    if look.edges_change && b->flag() {
+        out.edges_off = b->flag()
+        if !out.edges_off {
+            out.edge_limit = math::clamp(b->signed(), -6, 6) * 2
+            out.edge_step = math::clamp(b->signed(), -6, 6) * 2
+        }
+    }
+    if look.over_slices && (out.offsets[0] || out.offsets[1] || !out.edges_off) {
+        out.over = b->flag()
+    }
+    if out.step < -i32(film.bits[0] - 8) * 6 || out.step > 51 {
+        return null
+    }
+    return out
+}

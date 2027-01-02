@@ -1,6 +1,6 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // What a finger does to text: a tap puts the caret at the end of a word that is nearest, two choose the word and three the
 // paragraph; one that stays down takes the caret along; and what is chosen has a handle at both ends.
@@ -184,19 +184,18 @@ extension Choosable {
         guard own.field.window != nil else { return }
         close()
         func can(_ title: String, _ symbol: String, _ s: Selector) -> UIMenuElement? { own.keeper.canPerformAction(s, withSender: nil) ? UICommand(title: title, image: UIImage(systemName: symbol), action: s) : nil }
-        func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIAction(title: title, image: UIImage(systemName: symbol)) { _ in unready(what) as Void } }
+        func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { Menus.later(title, symbol, what) }
         func inner(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIMenu(title: title, image: UIImage(systemName: symbol), children: [later(title, symbol, what)]) }
         let some = own.chosen.length > 0, word = some && own is UITextView && word(own.chosen.location) == own.chosen
-        var edits = [can("Cut", "scissors", Selector("cut:")), can("Copy", "doc.on.doc", Selector("copy:"))]
-        if UIPasteboard.general.hasStrings { edits.append(can("Paste", "doc.on.clipboard", Selector("paste:"))) }
-        if !some { edits += [can("Select", "character.cursor.ibeam", Selector("select:")), can("Select All", "character.textbox", Selector("selectAll:"))] }
+        var edits = [can(String(system: "Cut"), "scissors", Selector("cut:")), can(String(system: "Copy"), "doc.on.doc", Selector("copy:"))]
+        if UIPasteboard.general.hasStrings { edits.append(can(String(system: "Paste"), "doc.on.clipboard", Selector("paste:"))) }
+        if !some { edits += [can(String(system: "Select"), "character.cursor.ibeam", Selector("select:")), can(String(system: "Select All"), "character.textbox", Selector("selectAll:"))] }
         var groups = [edits.compactMap { $0 }]
-        if own.takesCaret { groups.append((word ? [inner("Replace…", "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner("AutoFill", "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
+        if own.takesCaret { groups.append((word ? [inner(String(system: "Replace…"), "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner(String(system: "AutoFill"), "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
         if some {
-            groups.append([later("Look Up", "info.circle", "looking up a word"), later("Translate", "translate", "a translation"), later("Search Web", "magnifyingglass", "a search in the web for a word")])
-            groups.append([later("Share…", "square.and.arrow.up", "sharing a word")])
+            groups += Menus.aboutWords
         }
-        let all: [UIMenuElement] = groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) }
+        let all = Menus.inline(groups)
         guard let m = own.menu(all), !m.children.isEmpty else { return }
         var r = some ? own.parts(own.chosen).reduce(CGRect.null) { $0.union($1) } : own.edge(own.chosen.location)
         r = r.intersection(own.field.bounds)
@@ -220,8 +219,6 @@ extension Choosable {
 /// A line and a dot at both ends of what is chosen, which a finger can take.
 final class ChoiceEnds: UIView {
     private unowned let own: any Choice, by: Choosing
-    /// The size of a dot, and how far its middle is from the line.
-    static let round: CGFloat = 16.5, off: CGFloat = 5.08
     init(_ v: any Choice, _ c: Choosing) { (own, by) = (v, c); super.init(frame: .zero); isOpaque = false; autoresizingMask = [.flexibleWidth, .flexibleHeight] }
     required init?(coder: NSCoder) { unready() }
     /// The lines in this view's space: none for an end that has scrolled out of sight.
@@ -232,24 +229,15 @@ final class ChoiceEnds: UIView {
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         if own.drawsEnds { return }
-        let ink = Looks.handleInk(own.field), (a, b) = lines
-        if let a { Self.write(a, a.minY - Self.off, ink, into: list, scale: scale) }
-        if let b { Self.write(b, b.maxY + Self.off, ink, into: list, scale: scale) }
-    }
-    /// A line, and its dot at a height.
-    static func write(_ at: CGRect, _ y: CGFloat, _ ink: CGColor, into list: DisplayList, scale: CGFloat) {
-        let r = CGRect(x: (at.minX * scale).rounded() / scale, y: at.minY, width: at.width, height: at.height)
-        let dot = Outline.ellipse(CGRect(x: r.midX - round / 2, y: y - round / 2, width: round, height: round))
-        list.shadow(dot, CGSize(width: 0, height: 2), sigma: 8, CGColor(gray: 0, alpha: 0.28), hollow: false)
-        list.fill(Looks.capsule(r), .color(ink))
-        list.fill(dot, .color(ink))
+        let (a, b) = lines
+        Looks.handles(into: list, a, b, of: own.field, scale)
     }
     private var grip: Grip?
     /// The end that stays, and how far the finger is from the one that it took.
     private struct Grip { let stays: Int, by: CGPoint, was: NSRange; var moves = false }
     var isHeld: Bool { grip != nil }
     private func near(_ p: CGPoint, _ most: CGFloat = 22) -> Grip? {
-        let (a, b) = lines, all = [(true, a.map { CGPoint(x: $0.midX, y: $0.minY - Self.off) }, a), (false, b.map { CGPoint(x: $0.midX, y: $0.maxY + Self.off) }, b)]
+        let (a, b) = lines, all = [(true, a.map { CGPoint(x: $0.midX, y: $0.minY - Looks.handleOff) }, a), (false, b.map { CGPoint(x: $0.midX, y: $0.maxY + Looks.handleOff) }, b)]
         let best = all.compactMap { one in one.1.map { (first: one.0, far: hypot($0.x - p.x, $0.y - p.y), line: one.2!) } }.filter { $0.far <= most }.min { $0.far < $1.far }
         return best.map { Grip(stays: $0.first ? NSMaxRange(own.chosen) : own.chosen.location, by: CGPoint(x: $0.line.midX - p.x, y: $0.line.midY - p.y), was: own.chosen) }
     }
@@ -282,16 +270,16 @@ final class ChoiceEnds: UIView {
 }
 
 /// The glass over a finger that looks for a place: what is under it, a little larger.
-final class Loupe: UIView {
+@_spi(Modules) public final class Loupe: UIView {
     private static let size = CGSize(width: 116, height: 85.33), k: CGFloat = 1.24
     /// The finger, as high as the line that it shows, in the window.
-    var at = CGPoint.zero { didSet { place() } }
+    public var at = CGPoint.zero { didSet { place() } }
     /// How much of it is there: it grows out of the line, and goes back into it a little faster.
     private var share = Chase(0, 14), left: Double?
-    init() { super.init(frame: .zero); isOpaque = false; isUserInteractionEnabled = false }
-    required init?(coder: NSCoder) { unready() }
-    func comes() { if UIView.areAnimationsEnabled { share.go(1) } else { share.put(1) } }
-    func goes() {
+    public init() { super.init(frame: .zero); isOpaque = false; isUserInteractionEnabled = false }
+    public required init?(coder: NSCoder) { unready() }
+    public func comes() { if UIView.areAnimationsEnabled { share.go(1) } else { share.put(1) } }
+    public func goes() {
         guard window != nil, UIView.areAnimationsEnabled else { return removeFromSuperview() }
         (left, share) = (Frame.time, Chase(share.at))
         setNeedsDisplay()
@@ -303,7 +291,7 @@ final class Loupe: UIView {
         frame = CGRect(x: x - Self.size.width / 2, y: at.y - 75 - Self.size.height / 2, width: Self.size.width, height: Self.size.height)
         setNeedsDisplay()
     }
-    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+    public override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let window else { return }
         var n = share.now()
         if let left { Frame.moves = true; n *= max(0, 1 - pow(CGFloat(Frame.time - left) / 0.135, 1.6)) }

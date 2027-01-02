@@ -72,7 +72,8 @@ public final class CurrentValueSubject<Output, Failure: Error>: Subject, @unchec
     private var above: [any Subscription] = [], now: Output
     public init(_ value: Output) { now = value }
     deinit { for s in above { s.cancel() } }
-    public var value: Output { get { hearers.lock.withLock { now } } set { send(newValue) } }
+    /// What is put there stays there after the end too, when nobody hears of it.
+    public var value: Output { get { hearers.lock.withLock { now } } set { hearers.lock.withLock { now = newValue }; send(newValue) } }
     public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure {
         let ear = Ear(s, hearers, of: self, "CurrentValueSubject") { self.value }
         if hearers.add(ear) { s.receive(subscription: ear) } else { s.receive(subscription: Subscriptions.empty); s.receive(completion: hearers.end!) }
@@ -144,7 +145,7 @@ extension Publishers {
         public let upstream: Upstream, createSubject: () -> SubjectType
         private lazy var subject = createSubject()
         public init(upstream: Upstream, createSubject: @escaping () -> SubjectType) { (self.upstream, self.createSubject) = (upstream, createSubject) }
-        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { subject.subscribe(Steps(s, "Multicast", passes: true, same: { $0 }) { .give($0) }) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { subject.subscribe(Steps(s, "Multicast", same: { $0 }) { .give($0) }) }
         public func connect() -> any Cancellable { upstream.subscribe(subject) }
     }
     public struct Autoconnect<Upstream: ConnectablePublisher>: Publisher {
@@ -161,7 +162,7 @@ extension Publishers {
         public let upstream: Upstream
         private let shared: Shared<Multicast<Upstream, PassthroughSubject<Output, Failure>>>
         public init(upstream: Upstream) { (self.upstream, shared) = (upstream, Shared(Multicast(upstream: upstream) { .init() }, again: true)) }
-        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { shared.take(s, "Share") }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { shared.take(s, "Multicast") }
         public static func == (a: Share, b: Share) -> Bool { a === b }
     }
     /// Connects with the first who comes and lets go after the last one went.

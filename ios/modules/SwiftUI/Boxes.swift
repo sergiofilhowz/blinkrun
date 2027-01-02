@@ -37,6 +37,8 @@ struct Ground {
     var bare: CGRect?
     /// How high the buttons at the bottom are that what scrolls goes on under.
     var tools: CGFloat = 0
+    /// How much of a bar at the top is gone, that what scrolls had room for.
+    var slid: CGFloat = 0
 }
 
 @MainActor class Box {
@@ -352,7 +354,16 @@ final class Cells: Arranged, Runs {
         super.init(all, node)
         for b in all { (b.core as? LateBox)?.by = self }
     }
-    override func forget() { super.forget(); plan = nil }
+    override func forget() { super.forget(); plan = nil; if node?.host?.isWaking != true { averaging?.mean.told = nil } }
+    private var averaging: (any Averaging)? { node as? any Averaging }
+    /// How long all rows are, and how many of them nobody has seen
+    private var lengths: (whole: CGFloat, unseen: Int) = (0, 0)
+    var long: CGFloat { _ = planned(proposal); return lengths.whole }
+    var unseen: CGFloat { _ = planned(proposal); return CGFloat(lengths.unseen) }
+    /// Whether its elements are one cell each and go on to the right or down
+    func goes(_ b: LateBox) -> Bool { !(axis == .horizontal && turned) && planned(proposal).runs[ObjectIdentifier(b)]?.each == 1 }
+    /// In which lane one without boxes is, and how wide all are
+    func lane(_ k: Int, of b: LateBox) -> (at: Int, all: [CGFloat]) { let p = planned(proposal), n = p.lanes.count; return (((p.runs[ObjectIdentifier(b)]?.lane ?? 0) + k) % n, p.lanes.map(\.length)) }
     private func planned(_ p: ProposedViewSize) -> Plan { if let plan, plan.p == p { return plan }; _ = lay(p); return plan! }
     /// Where the row is that a box is in, and how long
     func line(_ b: Box) -> (at: CGFloat, length: CGFloat)? { planned(proposal).lines[ObjectIdentifier(b)].map { (frame.origin[axis] + $0.at, $0.length) } }
@@ -401,7 +412,15 @@ final class Cells: Arranged, Runs {
         var plan: Plan = (p, lanes, 0, [:], [:])
         defer { self.plan = plan }
         guard !lanes.isEmpty else { return (.zero, []) }
-        var spots = [Spot](repeating: Spot(at: .zero, p: p), count: all.count), pen: CGFloat = 0, lane = 0
+        if let a = averaging, let w = p[across], w.isFinite, a.mean.across != w || a.mean.count == 0 {
+            a.mean = Mean(across: w, begun: true)
+            // The first two rows
+            let first = all.prefix(2 * lanes.count).prefix { !($0.core is LateBox) }.enumerated().map { ($0 / lanes.count, $1.size(ProposedViewSize(axis, nil, lanes[$0 % lanes.count].length))[axis]) }
+            a.mean.add((0..<2).compactMap { n in first.filter { $0.0 == n }.map(\.1).max() })
+            a.mean.one = a.mean.now
+        }
+        let mean = averaging?.mean
+        var spots = [Spot](repeating: Spot(at: .zero, p: p), count: all.count), pen: CGFloat = 0, lane = 0, unseen = 0
         // Of the row that isn't full yet: its boxes, and how long it is at least. Those without boxes may begin in the row of others, and end in one that others go on with.
         enum Part { case cell, head, tail }
         var row: [(i: Int, lane: Int, part: Part)] = [], long: CGFloat = 0
@@ -424,7 +443,7 @@ final class Cells: Arranged, Runs {
             (row, long, lane) = ([], 0, 0)
         }
         for (i, box) in all.enumerated() {
-            let q = ProposedViewSize(axis, nil, lanes[lane].length), one = box.size(q)[axis]
+            let q = ProposedViewSize(axis, nil, lanes[lane].length), one = box.core is LateBox ? mean?.one ?? box.size(q)[axis] : box.size(q)[axis]
             guard let late = box.core as? LateBox else {
                 row.append((i, lane, .cell))
                 (long, lane) = (max(long, one), lane + 1)
@@ -456,12 +475,14 @@ final class Cells: Arranged, Runs {
             var last = -1
             for r in known { let c = (r.at - late.from) * each - run.begun, n = c / lanes.count; if c >= 0, n > last, n < full { run.rows.add(n, r.length); last = n } }
             pen += run.rows.start(full)
+            unseen += run.rows.unknown
             plan.runs[k] = run
             if rest > 0 { row.append((i, 0, .tail)); (long, lane) = (least(cells - rest..<cells), rest) }
         }
         if !row.isEmpty { end() }
         var size = CGSize.zero
-        size[axis] = max(0, pen - gap).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
+        lengths = (max(0, pen - gap), unseen)
+        size[axis] = (mean.flatMap { $0.across == p[across] ? $0.told : nil } ?? lengths.whole).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
         // It is as wide as it may be, and its columns are in there as it says.
         if let whole = p[across], whole.isFinite, whole > size[across] {
             var all = size
@@ -719,7 +740,7 @@ final class Aspect: Around {
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize {
         let r = ratio ?? { let s = own.size(.unspecified); return s.height > 0 ? s.width / s.height : 1 }()
         switch (p.width, p.height) {
-        case (nil, nil): if ratio == nil { return p }; let s = own.size(p); return s.width > 0 && s.height > 0 ? fit(s, r) : p
+        case (nil, nil): return p
         case (let w?, nil): return ProposedViewSize(width: w, height: w / r)
         case (nil, let h?): return ProposedViewSize(width: h * r, height: h)
         case (let w?, let h?): return fit(CGSize(width: w, height: h), r)
