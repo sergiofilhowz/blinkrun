@@ -421,7 +421,7 @@ extension Date {
             var parts = far(now, d)
             let i = parts.firstIndex { $0 != 0 } ?? unit, all = Int(abs(d.timeIntervalSinceReferenceDate - now.timeIntervalSinceReferenceDate)), size = [.hour: 3600, .minute: 60][kept[i].0] ?? 0
             (n, unit) = (parts[i], i)
-            if n != 0, size == 0, kept[i].0 != .second, let own = calendar.dateInterval(of: kept[i].1, for: now) {
+            if size == 0, kept[i].0 != .second, let own = calendar.dateInterval(of: kept[i].1, for: now) {
                 // Days and what is longer are counted from where the one of now starts, or ends: what is 14 hours ahead may be tomorrow.
                 parts = far(d > now ? own.start : own.end - 1, date)
                 if let k = parts.firstIndex(where: { $0 != 0 }) { (n, unit) = (parts[k], k) }

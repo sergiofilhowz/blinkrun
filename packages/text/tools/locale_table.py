@@ -144,7 +144,7 @@ def core(n, out):
 
 def append(n, calendar):
     return [get(n, ['calendar', calendar, 'appendItems', k]) for k in ('Era', 'Year', 'Quarter', 'Month', 'Week', 'Day-Of-Week', 'Day', 'Hour', 'Minute', 'Second', 'Timezone')] \
-        + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone')]
+        + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone', 'weekOfMonth', 'dayOfYear', 'weekdayOfMonth')]
 
 
 def names(n, calendar, tail, out):

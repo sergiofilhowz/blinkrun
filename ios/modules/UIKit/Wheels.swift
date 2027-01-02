@@ -459,9 +459,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private func said(_ p: Part, _ r: Int) -> String {
         switch p {
         case .day: day(r, ", ")
-        // The hour is in the digits of the wheels, and the minutes are in those of who reads.
-        case .hour: { let h = halves ? (r % 24 + 11) % 12 + 1 : r % 24; return String(system: "{0} o’clock", one: "{0} o’clock", h, written: number(h)) }()
-        case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m, written: Digits.write(m, pads: true, .current)) }()
+        // Digits of their own, as Arabic has them: an hour is in them if the wheels and who reads both have them, and the minutes if one of the two has.
+        case .hour: { let h = halves ? (r % 24 + 11) % 12 + 1 : r % 24; return String(system: "{0} o’clock", one: "{0} o’clock", h, written: number(h) == Digits.write(h, .current) ? number(h) : "\(h)") }()
+        case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m, written: words(p, r).first?.isASCII == true ? Digits.write(m, pads: true, .current) : words(p, r)) }()
         case .hours: String(system: "{0} hours", one: "{0} hour", r)
         default: words(p, r)
         }

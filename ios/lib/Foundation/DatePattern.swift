@@ -591,7 +591,8 @@ struct PatternFinder {
             return out
         }
     }
-    private static let names = [0, 1, 2, 3, 4, -1, 5, -1, -1, 6, -1, 7, 8, 9, -1, 10]
+    /// Where the form and the name of a field stand among those of a language; the last three have a name only.
+    private static let names = [0, 1, 2, 3, 4, 11, 5, 12, 13, 6, -1, 7, 8, 9, -1, 10]
 
     private func appended(_ want: Skeleton, _ mask: Int) -> [DatePattern.Piece]? {
         guard mask != 0, var (k, missing, _) = nearest(want, mask) else { return nil }
@@ -606,7 +607,7 @@ struct PatternFinder {
             missing = left
             guard done != 0 else { break }
             let top = Int.bitWidth - 1 - done.leadingZeroBitCount, name = PatternFinder.names[top], items = l.list("A")
-            let form = name >= 0 && name < items.count ? items[name] : "{0} {1}"
+            let form = name < 0 ? "{0} {1}" : name > 10 ? "{0} \u{251C}{2}: {1}\u{2524}" : name < items.count ? items[name] : "{0} {1}"
             out = PatternFinder.filled(form, [out, extra, [.text(name >= 0 && name + 11 < items.count ? "'" + items[name + 11].replacingOccurrences(of: "'", with: "''") + "'" : "")]])
         }
         return out
