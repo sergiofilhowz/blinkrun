@@ -515,6 +515,7 @@ extension Marked {
         }
         switch name {
         case "hidden": break
+        case "onDrag": if !Reorder.hides(self) { own.write(pen) }
         case "matchedTransitionSource": pen.live { [weak self] in if let self, v[0] as? ZoomKey != ZoomSource.away || ZoomSource.away == nil { own.write($0) } }
         case "glassPool": let near = number(0); pen.live { [own] in $0.one { pen in GlassPool.draw(into: pen.list, spacing: near) { var p = pen; p.list = $0; own.write(p) } } }
         case "glassed":
@@ -706,8 +707,7 @@ extension TextBox {
         if let between = w.between(text, k, e) {
             if w.lines.lines.count == 1, lines.lines.count == 1 { let l = between.lines(width: .infinity, atMost: 1, font: e.words); return paint(between, l, room(l.size), d, e, pen) }
             // In other lines than before.
-            let side: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
-            for one in w.pieces(lines.aligned(spot.width, side), w.spot.origin, now.origin, k) {
+            for one in w.pieces(lines.aligned(spot.width, e, turned), w.spot.origin, now.origin, k) {
                 let part = between.attributedSubstring(from: one.range), l = part.lines(width: .infinity, atMost: 1, font: e.words)
                 paint(part, l, CGRect(x: one.at.x, y: one.at.y - (l.lines.first?.baseline ?? 0), width: l.size.width, height: l.size.height), d, e, pen)
             }
@@ -734,15 +734,15 @@ extension TextBox {
                 lines = blank(text).measured(width: r.width, atMost: 0, font: e.words)
                 r = CGRect(x: pen.snap(r.midX - lines.wide / 2), y: pen.snap(r.midY - lines.size.height / 2), width: lines.wide, height: lines.size.height)
             }
-            let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, round = high / 6, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
+            let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, round = high / 6
             for (i, one) in lines.lines.enumerated() {
-                let w = isFull(i, lines) ? r.width : one.width, bar = pen.snap(CGRect(x: r.minX + (r.width - w) * k, y: pen.snap(r.minY + one.baseline) - high, width: w, height: high))
+                let w = isFull(i, lines) ? r.width : one.width, k = lines.side(one, e, turned), bar = pen.snap(CGRect(x: r.minX + (r.width - w) * k, y: pen.snap(r.minY + one.baseline) - high, width: w, height: high))
                 pen.list.fill(.rounded(bar, [round, round, round, round], smooth: true), d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
             }
             return
         }
         let isLayer = pen.lay(d, e)
-        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, apart: true, scale: pen.scale, into: pen.list)
+        text.write(lines.aligned(r.width, e, turned), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, apart: true, scale: pen.scale, into: pen.list)
         if isLayer { pen.list.restore() }
     }
 }
@@ -919,7 +919,7 @@ extension GraphicsContext {
                 let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
                 let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
                 let (text, lines) = t.drawn(in: size), ink = d.ink(room)
-                list.shaded(d, e) { text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                list.shaded(d, e) { text.write(lines.aligned(measured.width, t.env, false), at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env

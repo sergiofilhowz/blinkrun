@@ -36,17 +36,18 @@ UIKit UIView.focusEffect: the ring around what has a keyboard's focus
 UIKit UIViewController.restoresFocusAfterTransition: a keyboard's focus
 
 # What only VoiceOver and other helpers hear: a test finds nothing of it.
-SwiftUI View.accessibilityCustomContent: read aloud only
+SwiftUI View.accessibilityDefaultFocus: where VoiceOver begins
 SwiftUI View.accessibilityDirectTouch: for VoiceOver's gestures
-SwiftUI View.accessibilityDragPoint(): where VoiceOver lifts it
-SwiftUI View.accessibilityDropPoint(): where VoiceOver drops on it
+SwiftUI View.accessibilityDragPoint: where VoiceOver lifts it
+SwiftUI View.accessibilityDropPoint: where VoiceOver drops on it
 SwiftUI View.accessibilityFocused: what VoiceOver stands on; without it, it is never on any
 SwiftUI View.accessibilityIgnoresInvertColors: with Smart Invert on, which nobody can turn on here
+SwiftUI View.accessibilityLabeledPair: read aloud only
 SwiftUI View.accessibilityLinkedGroup: for VoiceOver's way from one to the other
 SwiftUI View.accessibilityRotor(): VoiceOver's rotor
 SwiftUI View.accessibilityRotorEntry(): VoiceOver's rotor
 SwiftUI View.accessibilityScrollAction: a swipe of three fingers in VoiceOver
-SwiftUI View.accessibilityScrollStatus(): read aloud only
+SwiftUI View.accessibilityScrollStatus: read aloud only
 SwiftUI View.accessibilityTextContentType: how VoiceOver reads
 SwiftUI View.accessibilityZoomAction: VoiceOver's zoom
 SwiftUI View.speechAdjustedPitch: read aloud only

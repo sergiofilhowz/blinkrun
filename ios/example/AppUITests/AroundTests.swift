@@ -270,6 +270,16 @@ final class AroundTests: XCTestCase {
         }
         XCTAssertEqual(app.staticTexts["told"].label, "Told nothing")
     }
+    /// A tap is for the place that the app says, if it says one.
+    func testWhereAnElementIsTouched() {
+        barred("reached")
+        for (name, told) in [("up", "up upper"), ("down", "down lower")] {
+            app.otherElements[name].tap()
+            XCTAssertEqual(app.staticTexts["told"].label, "Told \(told)")
+        }
+        app.otherElements["off"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        XCTAssertEqual(app.staticTexts["told"].label, "Told off upper")
+    }
     /// Each of a stepper's buttons has half of it, however wide it is.
     func testAWideStepperIsHalfAndHalf() {
         barred("suggested")

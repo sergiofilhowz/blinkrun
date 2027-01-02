@@ -31,8 +31,8 @@ open class AXDataPoint: NSObject, NSCopying, @unchecked Sendable {
     open var xValue: AXDataPointValue, yValue: AXDataPointValue?, additionalValues: [Value], attributedLabel: NSAttributedString?
     open var label: String? { get { attributedLabel?.string } set { attributedLabel = newValue.map { NSAttributedString(string: $0) } } }
     private init(_ x: AXDataPointValue, _ y: AXDataPointValue?, _ more: [Value], _ l: NSAttributedString?) { (xValue, yValue, additionalValues, attributedLabel) = (x, y, more, l) }
-    public convenience init(x: Double, y: Double?, additionalValues: [Value] = [], label: String? = nil) { self.init(AXDataPointValue(number: x), y.map { AXDataPointValue(number: $0) }, additionalValues, label.map { NSAttributedString(string: $0) }) }
-    public convenience init(x: String, y: Double?, additionalValues: [Value] = [], label: String? = nil) { self.init(AXDataPointValue(category: x), y.map { AXDataPointValue(number: $0) }, additionalValues, label.map { NSAttributedString(string: $0) }) }
+    public convenience init(x: Double, y: Double? = nil, additionalValues: [Value] = [], label: String? = nil) { self.init(AXDataPointValue(number: x), y.map { AXDataPointValue(number: $0) }, additionalValues, label.map { NSAttributedString(string: $0) }) }
+    public convenience init(x: String, y: Double? = nil, additionalValues: [Value] = [], label: String? = nil) { self.init(AXDataPointValue(category: x), y.map { AXDataPointValue(number: $0) }, additionalValues, label.map { NSAttributedString(string: $0) }) }
     public func copy(with: NSZone? = nil) -> Any { AXDataPoint(xValue, yValue, additionalValues, attributedLabel) }
 }
 open class AXDataSeriesDescriptor: NSObject, NSCopying, @unchecked Sendable {
@@ -47,7 +47,7 @@ open class AXChartDescriptor: NSObject, NSCopying, @unchecked Sendable {
     open var title: String? { get { attributedTitle?.string } set { attributedTitle = newValue.map { NSAttributedString(string: $0) } } }
     open var attributedTitle: NSAttributedString?, summary: String?, contentDirection = ContentDirection.leftToRight, contentFrame = CGRect.zero
     open var series: [AXDataSeriesDescriptor], xAxis: any AXDataAxisDescriptor, yAxis: AXNumericDataAxisDescriptor?, additionalAxes: [any AXDataAxisDescriptor]?
-    public init(title: String?, summary: String?, xAxis: any AXDataAxisDescriptor, yAxis: AXNumericDataAxisDescriptor?, additionalAxes: [any AXDataAxisDescriptor] = [], series: [AXDataSeriesDescriptor]) { (attributedTitle, self.summary, self.xAxis, self.yAxis, self.additionalAxes, self.series) = (title.map { NSAttributedString(string: $0) }, summary, xAxis, yAxis, additionalAxes, series) }
-    public init(attributedTitle t: NSAttributedString?, summary: String?, xAxis: any AXDataAxisDescriptor, yAxis: AXNumericDataAxisDescriptor?, additionalAxes: [any AXDataAxisDescriptor] = [], series: [AXDataSeriesDescriptor]) { (attributedTitle, self.summary, self.xAxis, self.yAxis, self.additionalAxes, self.series) = (t, summary, xAxis, yAxis, additionalAxes, series) }
+    public init(title: String? = nil, summary: String? = nil, xAxis: any AXDataAxisDescriptor, yAxis: AXNumericDataAxisDescriptor? = nil, additionalAxes: [any AXDataAxisDescriptor] = [], series: [AXDataSeriesDescriptor]) { (attributedTitle, self.summary, self.xAxis, self.yAxis, self.additionalAxes, self.series) = (title.map { NSAttributedString(string: $0) }, summary, xAxis, yAxis, additionalAxes, series) }
+    @_disfavoredOverload public init(attributedTitle t: NSAttributedString? = nil, summary: String? = nil, xAxis: any AXDataAxisDescriptor, yAxis: AXNumericDataAxisDescriptor? = nil, additionalAxes: [any AXDataAxisDescriptor] = [], series: [AXDataSeriesDescriptor]) { (attributedTitle, self.summary, self.xAxis, self.yAxis, self.additionalAxes, self.series) = (t, summary, xAxis, yAxis, additionalAxes, series) }
     public func copy(with: NSZone? = nil) -> Any { let c = AXChartDescriptor(attributedTitle: attributedTitle, summary: summary, xAxis: xAxis, yAxis: yAxis, additionalAxes: additionalAxes ?? [], series: series); (c.contentDirection, c.contentFrame) = (contentDirection, contentFrame); return c }
 }
