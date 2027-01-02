@@ -385,6 +385,9 @@ pub fn (m: mut Maker)->kept_type(decl: u32, g: u32, pack: u32) u32 {
     if (d.flags & lang::D_LAZY) != 0 {
         type = m.w->optional(type)
     }
+    if d.mods != 0 && (m.w.node(d.mods).a & lang::MOD_ASYNC) != 0 && d.kind == lang::Dk.Var {
+        return m->later_type(d, type)
+    }
     if (d.flags & lang::D_WEAK) != 0 {
         type = m.w.types->make(lang::Kd.Stored, type, [lang::STORED_WEAK])
     } else if (d.flags & lang::D_UNOWNED) != 0 {
@@ -395,6 +398,24 @@ pub fn (m: mut Maker)->kept_type(decl: u32, g: u32, pack: u32) u32 {
         }
     }
     return type
+}
+
+// An `async let` of the program's first file: its task, what that makes, and which part this name
+// is.
+fn (m: mut Maker)->later_type(d: lang::Decl, type: u32) u32 {
+    let pattern: lang::Node = m.w.node(m.name_pattern(d.node))
+    if pattern.kind != lang::Nk.PatternTuple {
+        return m.w.types->make(lang::Kd.Stored, type, [lang::STORED_LATER, type, 0])
+    }
+    let whole: u32 = m->type_of_node(m.w.node(d.node).b)
+    for i in 0..<m.w.p.tree.count(pattern.a) {
+        let inner: lang::Node = m.w.node(m.w.node(m.w.p.tree.item(pattern.a, i)).b)
+        if inner.kind == lang::Nk.PatternName && inner.a == d.name {
+            return m.w.types->make(lang::Kd.Stored, type, [lang::STORED_LATER, whole, u32(i) + 1])
+        }
+    }
+    m->unready("`async let` with a pattern in a pattern")
+    return lang::T_ERROR
 }
 
 // Places the parts one after the other, from `size` on.
