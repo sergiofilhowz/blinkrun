@@ -21,8 +21,8 @@ class A: P {
     class func first() -> Self { func f<T: A>() -> T { T.init() }; return f() }
     static func second() -> Self { made() }
     static func third() -> Self { let x: Self = made(); return x }
-    class func list() -> [Self] { [Self(), made()] }
-    class func table() -> [String: Self] { ["x": made()] }
+    class func list() -> [A] { let all: [Self] = [Self(), made()]; return all }
+    class func table() -> [String: A] { let all: [String: Self] = ["x": made()]; return all }
     class func shelf() -> String { Shelf<Self>().add().add().words }
     class var box: String { Box<Self>().word + ", " + Box<Self>.own + ", " + Box<[Self]>().word }
     // `self` is one of the class around it, but where a `Self` is given.
@@ -41,7 +41,7 @@ class A: P {
     subscript(i: Int) -> String { get { "\(i) \(Box<Self>().word)" } set { kept = i + newValue.count; print("  set", Box<Self>().word) } }
     class func swap(_ a: inout Int, _ b: inout String) { a += 1; b += Box<Self>().word }
     class func fails(_ yes: Bool) throws -> Self { if yes { throw Wrong(word: Box<Self>().word) }; return made() }
-    class func waits() async -> [Self] { await Task.yield(); return [await other()] }
+    class func waits() async -> [A] { await Task.yield(); let all: [Self] = [await other()]; return all }
     private class func other<T: A>() async -> T { await Task.yield(); return T.init() }
     func maybe(_ x: Any) -> Self? { Box<Self>().word.isEmpty ? nil : x as? Self }
     class func nested() -> String { func f() -> String { func g() -> String { Box<Self>().word }; var h: String { Box<Self>().word }; return g() + h }; return f() }

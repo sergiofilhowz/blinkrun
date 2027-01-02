@@ -501,6 +501,13 @@ fn (w: Program).own_class_in(type: u32) u32 {
             }
         }
         Nk.TypeArray, Nk.TypeOptional => return w.own_class_in(n.a)
+        Nk.TypeDictionary => {
+            let at: u32 = w.own_class_in(n.a)
+            if at != 0 {
+                return at
+            }
+            return w.own_class_in(n.b)
+        }
         Nk.TypeTuple => {
             for item in w.p.tree.items(n.a) {
                 let at: u32 = w.own_class_in(w.node(item).b)
