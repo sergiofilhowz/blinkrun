@@ -129,6 +129,7 @@ import CoreGraphics
         (c.title, c.supportsAlpha, c.supportsEyedropper, c.maximumLinearExposure) = (title, supportsAlpha, supportsEyedropper, maximumLinearExposure)
         if let selectedColor { c.selectedColor = selectedColor }
         c.chose = { [weak self] in self?.selectedColor = $0; self?.sendActions(for: .valueChanged) }
+        c.ofAWell()
         c.opens(in: window)
     }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Color"), selectedColor?.accessibilityName, .button) }

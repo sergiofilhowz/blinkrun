@@ -97,9 +97,9 @@ import XCTest
         func first(_ v: UIView) -> UITextView? { v as? UITextView ?? v.subviews.lazy.compactMap(first).first }
         XCTAssertEqual(first(c.view)?.adjustedContentInset.top, 70)
         let n = try XCTUnwrap(c.children.first as? UINavigationController), i = try XCTUnwrap(n.topViewController?.navigationItem)
-        XCTAssertEqual(i.title, "b.txt")
+        XCTAssertEqual(i.title, "b")
         c.currentPreviewItemIndex = 0
-        XCTAssertEqual(i.title, "a.txt")
+        XCTAssertEqual(i.title, "a")
         XCTAssertEqual((c.currentPreviewItem as? NSURL)?.lastPathComponent, "a.txt")
         i.leftBarButtonItem!.primaryAction!.performWithSender(nil, target: nil)
         await rest()

@@ -338,13 +338,14 @@ import CoreGraphics
     static func darker(_ k: CGFloat) -> [CGFloat] { [k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, 1, 0] }
     /// The round well of a colour picker, 28 points wide.
     public static func well(into list: DisplayList, in r: CGRect, _ color: CGColor, _ t: UITraitCollection) {
-        let c = CGPoint(x: r.midX, y: r.midY)
+        // As large as its room, and never more than 36 points.
+        let c = CGPoint(x: r.midX, y: r.midY), all = min(18, r.width / 2, r.height / 2)
         func round(_ n: CGFloat) -> Outline { .ellipse(CGRect(x: c.x - n, y: c.y - n, width: 2 * n, height: 2 * n)) }
-        list.fill(round(14), .angular(ring.enumerated().map { ($1, CGFloat($0) / 24) } + [(ring[0], 1)], c, 0))
+        list.fill(round(all), .angular(ring.enumerated().map { ($1, CGFloat($0) / 24) } + [(ring[0], 1)], c, 0))
         // Paler towards the middle.
-        list.fill(round(14), .radial([(CGColor(gray: 1, alpha: 0.17), 0), (CGColor(gray: 1, alpha: 0), 1)], c, 11, c, 13.8))
-        list.fill(round(11), .color(ink(.systemBackground, t)))
-        list.fill(round(9), .color(color))
+        list.fill(round(all), .radial([(CGColor(gray: 1, alpha: 0.17), 0), (CGColor(gray: 1, alpha: 0), 1)], c, all - 3, c, all - 0.2))
+        list.fill(round(all - 3), .color(ink(.systemBackground, t)))
+        list.fill(round(all - 5), .color(color))
     }
     private static let ring: [CGColor] = [0xE83632, 0xD93C6D, 0xC5389F, 0xB733D0, 0x9D38D8, 0x803ADF, 0x6339E8, 0x576CE8, 0x4498E8, 0x37C0E5, 0x37CFC6, 0x3ADAA2, 0x36E783, 0x54E867, 0x6BE849, 0x82E737, 0xA0E439, 0xC1E438, 0xE3E234, 0xE8CF3B, 0xE8B638, 0xE89F38, 0xE88338, 0xE8633A].map { CGColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
 }
