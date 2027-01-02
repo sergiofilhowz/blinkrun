@@ -7,7 +7,7 @@ static const uint8_t sans[] = {
 static const uint8_t mono[] = {
 #embed "GeistMono.ttf"
 };
-// Cut by tools/serifs.py out of Source Serif 4 and Liberation Serif.
+// Cut by tools/serifs.py out of Source Serif 4, Noto Serif (the slanted ones) and Liberation Serif.
 static const uint8_t serif[] = {
 #embed "Serif.woff"
 };

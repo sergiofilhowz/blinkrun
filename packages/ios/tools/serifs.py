@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Cuts the letters with serifs out of free families for packages/ios/fonts:
 
-    python3 packages/ios/tools/serifs.py <font.ttf> <out.woff> [opsz=17] <name>
+    python3 packages/ios/tools/serifs.py <font.ttf> <out.woff> [opsz=28] [weights=440,670 boxes=serifs.txt looks=regular,bold] <name>
 
 It keeps the letters of `wanted`, as outlines without hints, and the axis of weight where there is one; other axes stay at the value that is given, or at
-the one the font begins with. Of the rest there is only an old table of pairs, for the pages of web views, where there is one: the lists of an app say where
+the one the font begins with. `weights` are those of the family that come nearest to regular and bold as Apple draws them: they are 400 and 700 of what is
+written, which has nothing lighter and goes on to black as an iPhone's does. `boxes` says where the ink of each letter of `looks` is to be and how wide it is, in
+thousandths of the size (left, bottom, width, height, advance), and each letter is put there: serifs.txt has it from serifplaces.py. Of the rest there is only an old table of pairs, for the pages of web views, where there is one: the lists of an app say where
 each letter stands. The result is a WOFF file, whose tables are deflated each. It must have another name than the family it is from: Source and Liberation are reserved to those who made them, which
 the licence wants to be respected in what is changed.
 """
@@ -258,6 +260,131 @@ def share(region, at):
     return k
 
 
+# How far black goes past regular, where bold is at 1, and where the weights between them are: an iPhone's own letters with serifs are told apart so.
+BLACK, HEAVY = 1.949, [(500, 0.352), (600, 0.6127), (700, 1), (800, 1.493), (900, 1.949)]
+
+
+def boxes(path, looks, f):
+    """Of each look: by glyph, where the ink is and how wide the letter is, in the font's own units."""
+    out = [{} for _ in looks]
+    for line in open(path, encoding='utf-8').read().split('\n'):
+        p = line.split(' ')
+        if len(p) == 7 and p[0] in looks and ord(p[1]) in f.letters:
+            left, low, wide, high, whole_ = (float(v) * f.per / 1000 for v in p[2:])
+            out[looks.index(p[0])].setdefault(f.letters[ord(p[1])], (left, low, left + wide, low + high, whole_))
+    return out
+
+
+def ends_of(points, on, ends):
+    """The places an outline goes through that may be at its edges: a point beside the curve isn't one of them, but where the curve turns is."""
+    out, start = [], 0
+    for end in ends:
+        ring, n = [], end + 1 - start
+        for i in range(start, end + 1):
+            after = start + (i + 1 - start) % n
+            ring.append((points[i], on[i]))
+            if not on[i] and not on[after]:
+                ring.append(([(a + b) / 2 for a, b in zip(points[i], points[after])], 1))
+        for i, (p, is_on) in enumerate(ring):
+            if is_on:
+                out.append(p)
+                continue
+            a, b = ring[i - 1][0], ring[(i + 1) % len(ring)][0]
+            for c in (0, 1):
+                d = a[c] - 2 * p[c] + b[c]
+                k = (a[c] - p[c]) / d if d else 0
+                if 0 < k < 1:
+                    out.append([(1 - k) ** 2 * u + 2 * k * (1 - k) * v + k * k * w for u, v, w in zip(a, p, b)])
+        start = end + 1
+    return out
+
+
+class Look:
+    """A font at one place of its axes, whose letters are put where the boxes say."""
+    def __init__(self, font, at, said):
+        self.font, self.at, self.said, self.known = font, at, said, {}
+
+    def plain(self, g):
+        one = self.font.outline(g)
+        out = [list(p) for p in one['points'] + one['edge']]
+        for region, deltas, _ in self.font.moves(g, one):
+            k = share(region, self.at)
+            for p, d in zip(out, deltas):
+                p[0] += k * d[0]
+                p[1] += k * d[1]
+        # What has a part that is turned becomes an outline of its own, and so does a letter that is made of what no box is known of.
+        if one['parts'] and (any(p[3] for p in one['parts']) or g in self.said and one['parts'][0][0] not in self.said):
+            one, points = self.flat(one, out[:-4])
+            out = points + out[-4:]
+        return one, out
+
+    def flat(self, one, places):
+        points, on, ends = [], [], []
+        for (part, _, _, s), (x, y) in zip(one['parts'], places):
+            a, b, c, d = {0: [1, 0, 0, 1], 1: [*s, 0, 0, *s], 2: [*s[:1], 0, 0, *s[1:]], 4: s}[len(s)]
+            its, all = self.plain(part)
+            all = all[:-4]
+            if its['parts']:
+                its, all = self.flat(its, all)
+            ends += [len(points) + e for e in its['ends']]
+            points += [[a * u + c * v + x, b * u + d * v + y] for u, v in all]
+            on += its['on']
+        return dict(points=points, on=on, ends=ends, parts=None, edge=one['edge']), points
+
+    def box(self, g):
+        """Where the ink of it is in the font itself."""
+        one, all = self.plain(g)
+        points = all[:-4]
+        if one['parts']:
+            corners = []
+            for (part, *_), (x, y) in zip(one['parts'], points):
+                b = self.box(part)
+                corners += [(b[0] + x, b[1] + y), (b[2] + x, b[3] + y)] if b else []
+            points = corners
+        else:
+            points = ends_of(points, one['on'], one['ends'])
+        return (min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points)) if points else None
+
+    def way(self, g):
+        """What puts a letter into its box: how many times as wide, how far to the right, how many times as high, how far up."""
+        own, to = self.box(g), self.said.get(g)
+        if not own or not to:
+            return None
+        a, c = ((to[i + 2] - to[i]) / (own[i + 2] - own[i]) if own[i + 2] > own[i] else 1 for i in (0, 1))
+        return a, to[0] - a * own[0], c, to[1] - c * own[1]
+
+    def fitted(self, g):
+        if g in self.known:
+            return self.known[g]
+        one, all = self.plain(g)
+        points, edge, way, parts = all[:-4], all[-4:], self.way(g), one['parts']
+        wide = edge[1][0] - edge[0][0]
+        if parts:
+            # A letter with a mark is the letter, and the mark over its middle and as high as the box says. What is made of several that are the same fills the box.
+            first = self.way(parts[0][0]) or (1, 0, 1, 0)
+            same = len({p[0] for p in parts}) == 1 or points[0] != [0, 0]
+            over, up = way if same and way else first, way or first
+            out = []
+            for i, ((part, *_), (x, y)) in enumerate(zip(parts, points)):
+                b, (a, r, c, u) = self.box(part), self.way(part) or (1, 0, 1, 0)
+                if not b or i == 0 and not same:
+                    out.append([x, y])
+                    continue
+                mx, my = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+                out.append([over[0] * (x + mx) + over[1] - a * mx - r, up[2] * (y + my) + up[3] - c * my - u])
+            base = self.said.get(parts[0][0])
+            wide = self.said[g][4] if g in self.said else wide * base[4] / self.font_wide(parts[0][0]) if base else wide
+        else:
+            out = [[way[0] * x + way[1], way[2] * y + way[3]] for x, y in points] if way else points
+            wide = self.said[g][4] if g in self.said else wide
+        self.known[g] = out + [[0, 0], [wide, 0], [0, 0], [0, 0]]
+        return self.known[g]
+
+    def font_wide(self, g):
+        edge = self.plain(g)[1][-4:]
+        return edge[1][0] - edge[0][0]
+
+
 def whole(v):
     return int(v + 0.5) if v >= 0 else -int(-v + 0.5)
 
@@ -281,12 +408,19 @@ def cut(path, out, pins, names):
     place = {g: i for i, g in enumerate(order)}
     weight = [a[0] for a in f.axes].index('wght') if f.axes else None
     at = [None if i == weight else f.normal(i, pins.get(a[0], a[2])) for i, a in enumerate(f.axes)]
+    looks = []
+    if 'weights' in pins:
+        said = boxes(pins['boxes'], pins['looks'].split(','), f)
+        looks = [Look(f, [f.normal(weight, float(w)) if i == weight else v for i, v in enumerate(at)], one) for w, one in zip(pins['weights'].split(','), said)]
     glyf, loca, hmtx, gvar, box, most = bytearray(), [0], [], [], [9999, 9999, -9999, -9999], [0, 0, 0, 0]
     regions = {}
     for g in order:
-        one = f.outline(g)
+        one = looks[0].plain(g)[0] if looks else f.outline(g)
         base, more = [list(p) for p in one['points'] + one['edge']], {}
-        for region, deltas, _ in f.moves(g, one):
+        if looks:
+            base, bold = (look.fitted(g) for look in looks)
+            more[(0.0, 1.0, 1.0)] = [[(b - a) * BLACK for a, b in zip(p, q)] for p, q in zip(base, bold)]
+        for region, deltas, _ in [] if looks else f.moves(g, one):
             k = share(region, at)
             if k == 0:
                 continue
@@ -322,7 +456,10 @@ def cut(path, out, pins, names):
     tables['hmtx'] = b''.join(struct.pack('>Hh', *m) for m in hmtx)
     tables['glyf'], tables['loca'] = bytes(glyf), struct.pack(f'>{len(loca)}I', *loca)
     tables['cmap'] = letters({u: place[f.letters[u]] for u in kept})
-    tables['OS/2'] = f.tables['OS/2']
+    about = bytearray(f.tables['OS/2'])
+    if looks:
+        struct.pack_into('>hh', about, 86, *(whole(looks[0].said[f.letters[ord(c)]][3]) for c in 'xH'))
+    tables['OS/2'] = bytes(about)
     tables['post'] = struct.pack('>Iihh5I', 0x30000, be('i', f.tables['post'], 4)[0], *be('hh', f.tables['post'], 8), 0, 0, 0, 0, 0)
     words = [(0, f.rights()), (1, names), (2, 'Regular'), (4, names), (6, names.replace(' ', ''))] + [(256, 'Weight')] * bool(f.axes)
     text = b''.join(w.encode('utf-16-be') for _, w in words)
@@ -332,9 +469,9 @@ def cut(path, out, pins, names):
     if pairs:
         tables['kern'] = pairs
     if f.axes:
-        _, low, usual, high = f.axes[weight]
+        low, usual, high = (400, 400, 900) if looks else f.axes[weight][1:]
         tables['fvar'] = struct.pack('>HHHHHHHH', 1, 0, 16, 2, 1, 20, 0, 8) + struct.pack('>4siiiHH', b'wght', *(int(v * 65536) for v in (low, usual, high)), 0, 256)
-        bend = f.bends[weight]
+        bend = [(-1, -1), (0, 0)] + [((w - 400) / 500, k / BLACK) for w, k in HEAVY] if looks else f.bends[weight]
         if bend:
             tables['avar'] = struct.pack('>HHHHH', 1, 0, 0, 1, len(bend)) + b''.join(struct.pack('>hh', whole(a * 16384), whole(b * 16384)) for a, b in bend)
         tables['gvar'] = varied(gvar, sorted(regions, key=lambda r: -regions[r]))
@@ -506,5 +643,5 @@ def packed(tables):
 
 
 if __name__ == '__main__':
-    pins = dict((k, float(v)) for k, v in (a.split('=') for a in sys.argv[3:] if '=' in a))
+    pins = dict((k, v if k in ('weights', 'boxes', 'looks') else float(v)) for k, v in (a.split('=', 1) for a in sys.argv[3:] if '=' in a))
     cut(sys.argv[1], sys.argv[2], pins, next((a for a in sys.argv[3:] if '=' not in a), 'Serif'))

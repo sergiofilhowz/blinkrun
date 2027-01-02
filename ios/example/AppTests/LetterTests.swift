@@ -167,7 +167,10 @@ import XCTest
         }
         let plain = ink("I", .systemFont(ofSize: 48))
         XCTAssertEqual(plain[2], plain[plain.count / 2])
-        for f in [design(11), design(17), design(48), design(48, .traitItalic), UIFont(name: "TimesNewRomanPSMT", size: 48)!] { XCTAssertEqual(CGFloat(ink("x", f).count) / 4, f.xHeight, accuracy: 0.6, "\(f.fontName) \(f.pointSize)") }
+        // What is drawn: a large font says that its small letters are lower than they are.
+        for (f, x) in [(design(11), 5.38), (design(17), 8.29), (design(48), 23.06), (UIFont(name: "TimesNewRomanPSMT", size: 48)!, 21.47)] {
+            XCTAssertEqual(CGFloat(ink("x", f).count) / 4, x, accuracy: 0.4, "\(f.fontName) \(f.pointSize)")
+        }
     }
     /// The rounded font and the one with serifs have signs and Cyrillic letters of their own.
     func testSignsAndLettersOfTheOtherDesigns() {

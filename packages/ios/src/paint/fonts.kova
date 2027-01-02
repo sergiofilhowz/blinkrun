@@ -63,6 +63,8 @@ struct ListFont {
     weight: f32,
     // Its tangent.
     slant: f32,
+    // As in `TRACK`
+    track: f32,
 }
 
 struct LetterKey implements std::Equality, std::Hash {
@@ -248,9 +250,11 @@ fn (f: mut Fonts)->declare_weights(
 const CAPITALS: u32 = 0x63617048
 const LEANS: u32 = 0x6974616C
 const SERIFS: u32 = 0x73657266
-// How high its x is, and its d.
+// How many times as high its x is as that of ours, and its d.
 const SMALL_ONES: u32 = 0x736D616C
 const TALL_ONES: u32 = 0x74616C6C
+// How much of the width of each letter is only space behind it, as a part of its size.
+const TRACK: u32 = 0x7472616B
 
 fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
     let id: u32 = r->word()
@@ -267,7 +271,19 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
     if r.bad {
         return
     }
-    var font = ListFont{ kind: FontKind.File, file: 0, set: 0, weight: weight, slant: slant }
+    var font = ListFont{
+        kind: FontKind.File,
+        file: 0,
+        set: 0,
+        weight: weight,
+        slant: slant,
+        track: 0.0,
+    }
+    for w in wishes {
+        if w.tag == TRACK {
+            font.track = w.value
+        }
+    }
     match kind {
         0 => {
             let family: String = "file ${f.files.len()}"
@@ -327,15 +343,14 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
                 let own_small: f32 = -f->letter(set, 0, "x").path.bounds().top
                 let own_tall: f32 = -f->letter(set, 0, "d").path.bounds().top
                 if own_small > 0.0 && own_tall > own_small {
-                    let k: f32 = KEPT_SIZE / shrink
                     var lift = Lift{
                         small: own_small,
                         tall: own_tall,
-                        to_small: small * k,
+                        to_small: small * own_small,
                         to_tall: own_tall,
                     }
-                    if tall > small {
-                        lift.to_tall = tall * k
+                    if tall > 0.0 {
+                        lift.to_tall = tall * own_tall
                     }
                     one.lift = lift
                 }
@@ -514,6 +529,11 @@ fn (f: mut Fonts)->put_marks(set: gfx::FontSet, glyphs: mut List<gfx::Glyph>, sm
 fn is_small(text: String) bool {
     let first: ?utf8::Decoded = utf8::get(text, 0)
     return first != null && unicode::is_lowercase(first.code_point)
+}
+
+// How wide a letter itself is that takes so much room.
+fn (font: ListFont).drawn(advance: f32, size: f32) f32 {
+    return math::max(advance - font.track * size, advance / 2.0)
 }
 
 fn (font: ListFont).lifted() usize {
