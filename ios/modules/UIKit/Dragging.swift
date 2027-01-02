@@ -334,6 +334,9 @@ extension DragPicture {
             self.menu?()
         }
     }
+    /// How long it has been on its way
+    private var since = 0.0
+    public var lasts: Double { begun ? Frame.time - since : 0 }
     /// From when it is let go until it is over for both ends
     var whole = 0.5
     /// How far the finger goes before anything is carried.
@@ -344,7 +347,7 @@ extension DragPicture {
         at = p
         if !begun {
             guard hypot(p.x - start.x, p.y - start.y) > Self.least else { return }
-            begun = true
+            (begun, since) = (true, Frame.time)
             tell(.begins)
             lifting.ends()
             figure?.begins(preview?())

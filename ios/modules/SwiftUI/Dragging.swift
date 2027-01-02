@@ -87,28 +87,32 @@ final class Loading<T: Transferable>: @unchecked Sendable {
 }
 extension HostView: DropPlaces, Springing {
     /// All the modifiers around what is under a point, from the inside out, through what scrolls.
-    fileprivate func reached(_ p: CGPoint) -> [Reached] {
-        var all: [[Reached]] = [], on: (top: Box, view: UIView)? = (host.shown, self)
+    fileprivate func reached(_ p: CGPoint) -> [Reached] { levels(p).flatMap { $0.all } }
+    /// The same, with the list that each of them is in, if it is the innermost that scrolls.
+    private func levels(_ p: CGPoint) -> [(list: ListNode?, all: [Reached])] {
+        var all: [(list: ListNode?, all: [Reached])] = [], on: (top: Box, view: UIView)? = (host.shown, self)
         while let (top, view) = on {
             on = nil
-            let p = convert(p, to: view)
-            guard let b = top.hit(p) ?? ((view as? HostingScrollView)?.node as? ListNode)?.rows.first(where: { $0.frame.contains(p) && $0.carries != nil }) else { break }
+            let p = convert(p, to: view), list = (view as? HostingScrollView)?.node as? ListNode
+            guard let b = top.hit(p) ?? list?.rows.first(where: { $0.frame.contains(p) && $0.carries != nil }) else { if let list { all.append((list, [])) }; break }
             func found(_ m: Marked) -> Reached? { m.canvas === b.canvas ? Reached(box: m, at: m.brought(p)) : nil }
             let up = sequence(first: b, next: \.over).compactMap { ($0 as? Marked).flatMap(found) }
             // A row that may go to another place is taken up wherever the finger is on it.
             let whole = up.contains { $0.box.name == "onDrag" } ? nil : sequence(first: b, next: \.over).lazy.compactMap { $0 as? RowBox }.first { _ in true }?.carries
-            all.append((whole.flatMap(found).map { [$0] } ?? []) + up)
+            all.append((list, (whole.flatMap(found).map { [$0] } ?? []) + up))
             if let inner = ((b as? ScrollNode.ScrollBox)?.node as? ScrollNode)?.scroll as? HostingScrollView, let t = inner.top { on = (t, inner) }
         }
-        return all.reversed().flatMap { $0 }
+        return all.reversed()
     }
-    /// A whole row of a list takes nothing, as on Apple's.
+    /// A whole row of a list takes nothing, as on Apple's, unless something may be let go between its rows too.
     func dropPlaces(at p: CGPoint) -> [any DropPlace] {
         var own = Reorder.now?.place(convert(p, to: nil))
-        let all: [any DropPlace] = reached(p).compactMap {
-            if $0.box.name == "reorders", let r = own, r.placeID == $0.box.node.map(ObjectIdentifier.init) { own = nil; return r }
-            return $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil
+        func place(_ one: Reached) -> (any DropPlace)? {
+            if one.box.name == "reorders", let r = own, r.placeID == one.box.node.map(ObjectIdentifier.init) { own = nil; return r }
+            return one.box.name == "onDrop" && one.box.env.isEnabled && one.box.values.dropFirst(2).first as? Bool != false && (one.row?.wears(one.box) != true || one.row!.isOfInserts) ? Taker(one) : nil
         }
+        // A list has all that no view in it takes: who is around it hears nothing of that, but for who sorts it.
+        let sorts = own != nil, all: [any DropPlace] = levels(p).flatMap { l in l.all.compactMap(place) + (sorts ? [] : l.list.map { [$0.gap] } ?? []) }
         return (own.map { [$0] } ?? []) + all
     }
     /// What can be pressed there, if it opens for who carries something

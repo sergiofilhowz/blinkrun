@@ -440,7 +440,8 @@ extension Box {
             for (_, one) in (b.left + b.all).enumerated().sorted(by: { ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset) }) { one.write(pen) }
         case let b as LazyStack:
             for one in b.own.left { one.write(pen) }
-            for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; if one.depth == 0 { one.write(pen) } }
+            func each(_ one: Box) { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { return }; if one.depth == 0 { one.write(pen) } }
+            if let gap = (b.node as? ListNode)?.gap, gap.isOn { gap.write(b.own.all, pen, each) } else { b.own.all.forEach(each) }
             for (_, one) in b.own.all.enumerated().filter({ $0.element.depth != 0 }).sorted(by: { ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset) }) { one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
         case let b as Inset where b.isBar:
