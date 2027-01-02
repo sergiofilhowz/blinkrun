@@ -1,0 +1,33 @@
+1 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+3 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+5 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+6 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+7 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+8 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+10 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+13 Array<Optional<Ev>> [Optional(main.Ev.a(1)), Optional(main.Ev.a(3)), Optional(main.Ev.b(1, 1))]
+16 Double 1.5
+18 An main.An
+20 Optional<Int> Optional(1)
+23 Optional<Int> Optional(1)
+24 Optional<Int> Optional(1)
+25 Optional<Int> Optional(1)
+27 Optional<Optional<Int>> Optional(Optional(1))
+28 Array<Optional<Ev>> [Optional(main.Ev.a(1)), Optional(main.Ev.a(3)), Optional(main.Ev.b(1, 1))]
+29 Optional<Ev> Optional(main.Ev.c)
+30 Any 1
+32 Array<Int> [1]
+34 Array<Ev> [main.Ev.a(3), main.Ev.c]
+36 Array<Int> [1, 3, 2]
+37 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+40 Array<Int> [3, 2, 1]
+41 Array<String> ["1", "a", "a"]
+42 Array<(String, Int)> [("1", 1), ("a", 2), ("a", 3)]
+49 Optional<Int> nil
+50 Optional<Int> nil
+51 Optional<Int> Optional(1)
+52 Optional<Int> Optional(3)
+53 Result<Int, Error> success(3)
+54 Optional<Int> Optional(1)
+55 Array<Ev> [main.Ev.a(1), main.Ev.a(3), main.Ev.b(1, 1)]
+exit 0

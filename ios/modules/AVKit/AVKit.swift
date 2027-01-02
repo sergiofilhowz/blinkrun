@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_exported import AVFoundation
 @_exported import UIKit
 import SwiftUI
@@ -32,7 +33,7 @@ extension AVPlayerViewControllerDelegate {
 public struct AVPlaybackSpeed: Hashable, Sendable {
     public let rate: Float, localizedName: String, localizedNumericName: String
     public init(rate: Float, localizedName n: String) { (self.rate, localizedName, localizedNumericName) = (rate, n, "\(rate.formatted())×") }
-    public static let systemDefaultSpeeds = [AVPlaybackSpeed(rate: 0.5, localizedName: "Half Speed"), AVPlaybackSpeed(rate: 1, localizedName: "Normal"), AVPlaybackSpeed(rate: 1.25, localizedName: "1.25× Speed"), AVPlaybackSpeed(rate: 1.5, localizedName: "1.5× Speed"), AVPlaybackSpeed(rate: 2, localizedName: "Double Speed")]
+    public static let systemDefaultSpeeds = [AVPlaybackSpeed(rate: 0.5, localizedName: String(system: "Half Speed")), AVPlaybackSpeed(rate: 1, localizedName: String(system: "Normal")), AVPlaybackSpeed(rate: 1.25, localizedName: "1.25× Speed"), AVPlaybackSpeed(rate: 1.5, localizedName: "1.5× Speed"), AVPlaybackSpeed(rate: 2, localizedName: String(system: "Double Speed"))]
 }
 
 open class AVPlayerViewController: UIViewController {
@@ -61,7 +62,7 @@ open class AVPlayerViewController: UIViewController {
         controls.choose = { [weak self] in self?.selectSpeed($0) }
         controls.speeds = speeds
         // Who listens hears of the picture, too.
-        (film.isAccessibilityElement, film.accessibilityLabel) = (true, "Video")
+        (film.isAccessibilityElement, film.accessibilityLabel) = (true, String(system: "Video"))
     }
     open override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); controls.hasClose = presentingViewController != nil && parent == nil }
     open override var prefersStatusBarHidden: Bool { presentingViewController != nil && parent == nil }
@@ -85,7 +86,7 @@ private final class Controls: UIView {
         dark.backgroundColor = UIColor(white: 0, alpha: 0.4)
         dark.isUserInteractionEnabled = false
         addSubview(dark)
-        for (b, name, word, id, size) in [(play, "play.fill", "Play", "Play/Pause", 30.0), (back, "gobackward.10", "Go Backward 10 Seconds", "Skip Backward", 24), (ahead, "goforward.10", "Go Forward 10 Seconds", "Skip Forward", 24), (out, "xmark", "Close", "Close", 17), (other, "airplayvideo", "AirPlay", "AirPlay", 17), (mute, "speaker.slash.fill", "Volume", "Mute/Unmute", 12)] {
+        for (b, name, word, id, size) in [(play, "play.fill", String(system: "Play"), "Play/Pause", 30.0), (back, "gobackward.10", String(system: "Go Backward 10 Seconds"), "Skip Backward", 24), (ahead, "goforward.10", String(system: "Go Forward 10 Seconds"), "Skip Forward", 24), (out, "xmark", String(system: "Close"), "Close", 17), (other, "airplayvideo", "AirPlay", "AirPlay", 17), (mute, "speaker.slash.fill", String(system: "Volume"), "Mute/Unmute", 12)] {
             let g = Self.glass()
             b.tintColor = .white
             b.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: size > 24 ? .semibold : .medium)), for: .normal)
@@ -99,11 +100,11 @@ private final class Controls: UIView {
         (gone.accessibilityIdentifier, left.accessibilityIdentifier) = ("Elapsed Time", "Remaining Time")
         (bar.minimumTrackTintColor, bar.maximumTrackTintColor) = (.white, UIColor(white: 1, alpha: 0.45))
         bar.sliderStyle = .thumbless
-        (bar.accessibilityLabel, bar.accessibilityIdentifier) = ("Current position", "Current position")
+        (bar.accessibilityLabel, bar.accessibilityIdentifier) = (String(system: "Current position"), "Current position")
         below.contentView.addSubview(bar)
         speed.tintColor = .white
         speed.setImage(UIImage(systemName: "gauge.with.dots.needle.67percent", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.5, weight: .regular)), for: .normal)
-        (speed.accessibilityLabel, speed.accessibilityIdentifier, speed.showsMenuAsPrimaryAction) = ("Playback Speed", "AVPlaybackSpeedControl", true)
+        (speed.accessibilityLabel, speed.accessibilityIdentifier, speed.showsMenuAsPrimaryAction) = (String(system: "Playback Speed"), "AVPlaybackSpeedControl", true)
         below.contentView.addSubview(speed)
         play.addAction(UIAction { [weak self] _ in self?.turn() }, for: .touchUpInside)
         back.addAction(UIAction { [weak self] _ in self?.go(-skip) }, for: .touchUpInside)
@@ -133,7 +134,7 @@ private final class Controls: UIView {
     private func tell() {
         let on = player.map { $0.timeControlStatus != .paused } ?? false, at = player?.currentTime().seconds ?? 0
         play.setImage(UIImage(systemName: on ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)), for: .normal)
-        play.accessibilityLabel = on ? "Pause" : "Play"
+        play.accessibilityLabel = on ? String(system: "Pause") : String(system: "Play")
         gone.text = length == nil ? "--:--" : Self.words(at)
         left.text = length.map { "\u{2212}" + Self.words(max(0, $0 - at)) } ?? "--:--"
         gone.accessibilityLabel = length == nil ? nil : gone.text! + " elapsed"

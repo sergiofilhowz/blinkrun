@@ -115,7 +115,7 @@ import CoreGraphics
     @discardableResult open func resignFirstResponder() -> Bool {
         guard isFirstResponder else { return true }
         guard canResignFirstResponder else { return false }
-        windowOfResponder?.first = nil
+        if let w = windowOfResponder { Keyboard.left(by: self) { w.first = nil } }
         return true
     }
     open var inputView: UIView? { nil }
@@ -155,6 +155,11 @@ import CoreGraphics
     open var pasteConfiguration: UIPasteConfiguration?
     open func canPaste(_ all: [NSItemProvider]) -> Bool { let ids = pasteConfiguration?.acceptableTypeIdentifiers ?? []; return all.contains { p in ids.contains { p.hasItemConformingToTypeIdentifier($0) } } }
     open func paste(itemProviders all: [NSItemProvider]) {}
+    /// What it has to share: who has nothing says nothing.
+    open var activityItemsConfiguration: (any UIActivityItemsConfigurationReading)? { get { shares } set { shares = newValue } }
+    private lazy var shares: (any UIActivityItemsConfigurationReading)? = nil
+    /// Words that the camera sees: here it sees none.
+    open func captureTextFromCamera(_ sender: Any?) { unready("text from the camera") }
     open func select(_ sender: Any?) {}
     open func selectAll(_ sender: Any?) {}
     open func delete(_ sender: Any?) {}
@@ -244,7 +249,8 @@ extension UIResponder: UIResponderStandardEditActions {}
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let paste = Self("com.apple.action.paste"), pasteAndMatchStyle = Self("com.apple.action.pasteAndMatchStyle"), pasteAndGo = Self("com.apple.action.pasteAndGo"), pasteAndSearch = Self("com.apple.action.pasteAndSearch")
     }
-    public let handler: (UIAction) -> Void, identifier: Identifier
+    public internal(set) var handler: (UIAction) -> Void
+    public let identifier: Identifier
     open var attributes: Attributes, state: State, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
     public internal(set) weak var from: AnyObject?
     public var sender: Any? { from }

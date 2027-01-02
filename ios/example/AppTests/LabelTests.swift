@@ -58,6 +58,19 @@ import XCTest
         head.lineBreakMode = .byTruncatingHead
         XCTAssertEqual(ink(head).to, 110, accuracy: 0.7)
     }
+    /// A label that is too low has the lines that fit whole, at least one, and that in its middle even where it has less room than that.
+    func testLowLabels() {
+        for (h, from, to) in [(15, 1, 14), (40.333, 14, 27), (41, 4, 40), (60.667, 13.667, 49.667)] as [(CGFloat, CGFloat, CGFloat)] {
+            let l = label(70, h)
+            l.numberOfLines = 0
+            XCTAssertEqual(ink(l).top, from, accuracy: 0.7, "\(h)")
+            XCTAssertEqual(ink(l).bottom, to, accuracy: 1.1, "\(h)")
+        }
+        // Without dots its last line has whole words.
+        let l = label(70, 25)
+        (l.numberOfLines, l.lineBreakMode) = (0, .byWordWrapping)
+        XCTAssertEqual(ink(l).to, 60.667, accuracy: 0.7)
+    }
     func testWhereItsWordsAre() {
         let l = label(100, 24)
         XCTAssertEqual(l.textRect(forBounds: l.bounds, limitedToNumberOfLines: 2).minY, -8.333, accuracy: 0.01)

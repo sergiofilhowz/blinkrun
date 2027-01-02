@@ -141,7 +141,7 @@ extension CTFont {
         let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0), usual = style == "Title1" && s & 64 != 0 ? -7.734375 : style == "Title2" && s & 64 != 0 ? -4.4140625 : style == "Title3" && s & 64 != 0 ? -2.59375 : Self.room(ofStyle: descriptor.use!) * size
         return usual + nearer
     }
-    /// Two points nearer to each other, or farther, which some small ones can't be
+    /// Two points nearer to each other, or farther, which some small ones can't be.
     @_spi(Modules) public var nearer: CGFloat {
         let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0)
         return s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 && descriptor.style != "Subhead" && descriptor.style != "Footnote" ? 2 : 0

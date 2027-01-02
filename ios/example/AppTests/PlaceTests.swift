@@ -27,7 +27,7 @@ import XCTest
         XCTAssertEqual(p.coordinate.longitude, paris.longitude, accuracy: 1e-9)
         XCTAssertEqual(MKMapPoint(CLLocationCoordinate2D(latitude: 0, longitude: 0)).x, MKMapSize.world.width / 2, accuracy: 1e-6)
     }
-    func testTheMapShowsTheRegionAndWhatIsInIt() {
+    func testTheMapShowsTheRegionAndWhatIsInIt() async throws {
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
         window.rootViewController = UIViewController()
         window.rootViewController?.view.addSubview(map)
@@ -47,6 +47,13 @@ import XCTest
         XCTAssertEqual(map.annotations.count, 1)
         map.selectAnnotation(pin, animated: false)
         XCTAssertEqual(map.selectedAnnotations.count, 1)
+        // A marker stands on its place, and its corner is where a pixel is.
+        for _ in 0..<40 where map.view(for: pin) == nil { try await Task.sleep(for: .milliseconds(25)) }
+        let frame = map.view(for: pin)?.frame ?? .zero
+        XCTAssertEqual(frame.width, 94 / 3, accuracy: 0.001)
+        XCTAssertEqual(frame.minX, 553 / 3, accuracy: 0.001)
+        XCTAssertEqual(frame.minY, 165, accuracy: 0.001)
+        XCTAssertEqual(map.view(for: pin)?.accessibilityLabel, "Tower")
         map.removeAnnotations(map.annotations)
         XCTAssertEqual(map.annotations.count, 0)
     }
@@ -58,5 +65,24 @@ import XCTest
         let l = MKPolyline(coordinates: &both, count: 2)
         XCTAssertEqual(l.pointCount, 2)
         XCTAssertTrue(l.boundingMapRect.intersects(c.boundingMapRect))
+    }
+    /// Both stand 30 points from the sides, with 50 more free over them.
+    func testAllThatStandOnItAreShown() {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 300, height: 400)), (a, b) = (MKPointAnnotation(), MKPointAnnotation())
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(map)
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        (a.coordinate, b.coordinate) = (paris, CLLocationCoordinate2D(latitude: 48.8606, longitude: 2.3376))
+        map.showAnnotations([a, b], animated: false)
+        let (p, q) = (map.convert(a.coordinate, toPointTo: map), map.convert(b.coordinate, toPointTo: map))
+        XCTAssertEqual(p.x, 30, accuracy: 0.01)
+        XCTAssertEqual(q.x, 270, accuracy: 0.01)
+        XCTAssertEqual((p.y + q.y) / 2, 225, accuracy: 0.01)
+    }
+    func testADistanceInWords() {
+        let f = MKDistanceFormatter()
+        f.units = .imperial
+        XCTAssertEqual([345, 1234, 15000, 2_345_678].map { f.string(fromDistance: $0) }, ["0.2 miles", "0.8 miles", "9.3 miles", "1,458 miles"])
     }
 }

@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // Controls that are little more than a drawing: a stepper, the bar of a progress, the dots of pages, the well of a colour. Measured on
@@ -65,7 +66,7 @@ import CoreGraphics
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State) { unready("the pictures of a stepper") }
     open override var part: AskedPart? {
         func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, name, name: name, CGRect(x: x, y: 0, width: 47, height: 32), enabled: on) }
-        return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(47, "Increment", isEnabled && more)])
+        return AskedPart(.stepper, [half(0, String(system: "Decrement"), isEnabled && less), half(47, String(system: "Increment"), isEnabled && more)])
     }
 }
 
@@ -100,7 +101,7 @@ import CoreGraphics
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: progressViewStyle == .bar ? 5 / 3.0 : 4) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: high) }
     override var usualHug: UILayoutPriority { .defaultLow }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Progress", "\(Int((Double(part_) * 100).rounded()))%", .updatesFrequently) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Progress"), String(systemPercent: Int((Double(part_) * 100).rounded())), .updatesFrequently) }
     open override var part: AskedPart? { AskedPart(.progressIndicator, [], frame: convert(bounds.insetBy(dx: 0, dy: -10), to: nil)) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
@@ -130,7 +131,7 @@ import CoreGraphics
         c.chose = { [weak self] in self?.selectedColor = $0; self?.sendActions(for: .valueChanged) }
         c.opens(in: window)
     }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Color", selectedColor?.accessibilityName, .button) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Color"), selectedColor?.accessibilityName, .button) }
 }
 
 /// The dots of pages. A tap on one side of the one that shows goes a page that way.
@@ -142,7 +143,7 @@ import CoreGraphics
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var many = 0, now = 0, first = 0, own: [Int: UIImage] = [:], ownNow: [Int: UIImage] = [:]
     open var numberOfPages: Int { get { many } set { many = max(0, newValue); now = max(0, min(many - 1, now)); hides(); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
-    open var currentPage: Int { get { now } set { now = max(0, min(many - 1, newValue)); setNeedsDisplay() } }
+    open var currentPage: Int { get { now } set { let old = now; now = max(0, min(many - 1, newValue)); setNeedsDisplay(); if now != old { progress?.turned(to: now) } } }
     open var hidesForSinglePage = false { didSet { hides() } }
     private func hides() { let h = hidesForSinglePage && many < 2; if h || oldHides { isHidden = h }; oldHides = h; setNeedsDisplay() }
     private var oldHides = false
@@ -158,8 +159,11 @@ import CoreGraphics
     open func indicatorImage(forPage p: Int) -> UIImage? { own[p] }
     open func setCurrentPageIndicatorImage(_ i: UIImage?, forPage p: Int) { ownNow[p] = i; setNeedsDisplay() }
     open func currentPageIndicatorImage(forPage p: Int) -> UIImage? { ownNow[p] }
-    open var progress: UIPageControlProgress? { didSet { if progress != nil { unready("the progress of a UIPageControl") } } }
-    open func size(forNumberOfPages n: Int) -> CGSize { guard n > 0 else { return .zero }; let room = Looks.dotRoom(traitCollection), long = (room + 8) * CGFloat(max(0, n)) + 20, thick = room + 16; return stands ? CGSize(width: thick, height: long) : CGSize(width: long, height: thick) }
+    open var progress: UIPageControlProgress? { didSet { guard progress !== oldValue else { return }; oldValue?.control = nil; progress?.control = self; invalidateIntrinsicContentSize(); setNeedsDisplay() } }
+    /// What the dot of the page that is shown is longer, where it says how far that is
+    private var longer: CGFloat { progress == nil ? 0 : 2 * Looks.dotRoom(traitCollection) }
+    func advances(to p: Int) { currentPage = p; tell(.valueChanged, nil) }
+    open func size(forNumberOfPages n: Int) -> CGSize { guard n > 0 else { return .zero }; let room = Looks.dotRoom(traitCollection), long = (room + 8) * CGFloat(max(0, n)) + 20 + longer, thick = room + 16; return stands ? CGSize(width: thick, height: long) : CGSize(width: long, height: thick) }
     /// With more than eight it isn't any longer.
     open override var intrinsicContentSize: CGSize { size(forNumberOfPages: min(8, many)) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
@@ -183,13 +187,25 @@ import CoreGraphics
         let t = traitCollection, n = window(), on = Looks.ink(currentPageIndicatorTintColor ?? .white, t), off = pageIndicatorTintColor.map { Looks.ink($0, t) } ?? CGColor(gray: 1, alpha: 0.45)
         if backgroundStyle == .prominent || backgroundStyle == .automatic && interactionState == .continuous { list.fill(Looks.capsule(bounds), .color(Looks.ink(.tertiarySystemFill, t))) }
         for (k, r) in Looks.dotPlaces(middle: stands ? CGPoint(x: bounds.midY, y: bounds.midX) : CGPoint(x: bounds.midX, y: bounds.midY), n, scale: scale, room: Looks.dotRoom(t)).enumerated() {
-            let i = turned ? n - 1 - k : k, page = first + i, r = stands ? CGRect(x: r.minY, y: r.minX, width: r.width, height: r.height) : r, ink = page == now ? on : off, part = part(i, n)
-            guard let m = (page == now ? ownNow[page] ?? preferredCurrentPageIndicatorImage : nil) ?? own[page] ?? preferredIndicatorImage else { Looks.dot(into: list, r, ink, part: part); continue }
+            let i = turned ? n - 1 - k : k, page = first + i, here = turned ? n - 1 - (now - first) : now - first, r = CGRect(x: r.minX + longer / 2 * (k < here ? -1 : k > here ? 1 : -1), y: r.minY, width: r.width + (k == here ? longer : 0), height: r.height), long = r, r = stands ? CGRect(x: r.minY, y: r.minX, width: r.width, height: r.height) : r, ink = page == now ? on : off, part = part(i, n)
+            guard let m = (page == now ? ownNow[page] ?? preferredCurrentPageIndicatorImage : nil) ?? own[page] ?? preferredIndicatorImage else {
+                if page == now, let progress {
+                    // As thick as a dot, and as far along as the page is
+                    let thin = long.height * 0.786, all = CGRect(x: long.minX + (long.height - thin) / 2, y: long.midY - thin / 2, width: long.width - long.height + thin, height: thin), w = all.width * CGFloat(progress.currentProgress)
+                    func laid(_ r: CGRect) -> CGRect { stands ? CGRect(x: r.minY, y: r.minX, width: r.height, height: r.width) : r }
+                    let shape = Looks.capsule(laid(all))
+                    list.fill(shape, .color(off))
+                    list.save(); list.clip(shape)
+                    list.fill(.rect(laid(CGRect(x: turned ? all.maxX - w : all.minX, y: all.minY, width: w, height: all.height))), .color(on))
+                    list.restore()
+                } else { Looks.dot(into: list, r, ink, part: part) }
+                continue
+            }
             let s = m.size, w = s.width * part, h = s.height * part
             m.write(into: list, in: CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h), tint: m.renderingMode == .alwaysOriginal ? nil : ink)
         }
     }
-    private func go(_ p: Int) { let p = max(0, min(many - 1, p)); if p != now { now = p; setNeedsDisplay(); tell(.valueChanged, nil) } }
+    private func go(_ p: Int) { let p = max(0, min(many - 1, p)); if p != now { currentPage = p; tell(.valueChanged, nil) } }
     private var from: CGFloat = 0, began = 0
     open override func beginTracking(_ t: UITouch, with event: UIEvent?) -> Bool { (from, began, interactionState) = (along(t.location(in: self)), now, .discrete); return true }
     open override func continueTracking(_ t: UITouch, with event: UIEvent?) -> Bool {
@@ -205,7 +221,6 @@ import CoreGraphics
         interactionState = .none
     }
     open override func cancelTracking(with event: UIEvent?) { interactionState = .none }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "page \(now + 1) of \(many)", .adjustable) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, String(system: "page {0} of {1}", now + 1, many), .adjustable) }
     open override var part: AskedPart? { AskedPart(.pageIndicator, [], frame: convert(CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + 5), to: nil)) }
 }
-@MainActor @preconcurrency open class UIPageControlProgress: NSObject { open var currentProgress: Float = 0, isProgressVisible = true }

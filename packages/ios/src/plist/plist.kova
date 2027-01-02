@@ -1,6 +1,7 @@
 import std
 
-// Property lists: the text of a project.pbxproj, and the XML of an Info.plist.
+// Property lists: the text of a project.pbxproj, and the XML of an Info.plist. The JSON of a
+// project.xcproj gives the same values.
 
 pub enum Value {
     Text {
@@ -41,6 +42,14 @@ pub fn Value.yes(value: bool) Value {
         return Value.Other{ tag: "true", value: "" }
     }
     return Value.Other{ tag: "false", value: "" }
+}
+
+pub fn Value.list(texts: []String) Value {
+    var items = List<Value>.new()
+    for one in texts {
+        items->push(Value.text(one))
+    }
+    return Value.Array{ items: own items }
 }
 
 // What a member of a dictionary is.
@@ -109,6 +118,15 @@ pub fn (v: Value).texts() List<String> {
     return out
 }
 
+// What is in a member that is a list.
+pub fn (v: Value).items_at(name: String) List<Value> {
+    let found: Value = v.get(name) ?? Value.dict()
+    match found {
+        Value.Array => return found.items.clone()
+        _ => return List<Value>.new()
+    }
+}
+
 // The members of a dictionary, none of anything else.
 pub fn (v: Value).members() Map<String, Value> {
     match v {
@@ -126,6 +144,18 @@ pub fn parse(text: String) Value!PlistError {
     }
     var p = Plain{ text: text.clone(), at: 0 }
     let out: Value = try p->value(0)
+    p->skip()
+    if p.at < text.len() {
+        return p.wrong("there is more after the end")
+    }
+    return out
+}
+
+// JSON as Xcode writes it, with a comma behind the last, too, and with comments. What is `null`
+// isn't there; a number is its digits.
+pub fn parse_json(text: String) Value!PlistError {
+    var p = Plain{ text: text.clone(), at: 0 }
+    let out: Value = try p->json(0)
     p->skip()
     if p.at < text.len() {
         return p.wrong("there is more after the end")
@@ -266,6 +296,72 @@ fn (p: mut Plain)->value(depth: usize) Value!PlistError {
     }
 }
 
+fn (p: mut Plain)->json(depth: usize) Value!PlistError {
+    p->skip()
+    if depth > DEEPEST {
+        return p.wrong("too deep")
+    }
+    let open: u8 = p.byte()
+    if open == '{' {
+        p.at += 1
+        var members = Map<String, Value>.new()
+        p->skip()
+        for p.byte() != '}' {
+            if p.byte() != '"' && p.byte() != '\'' {
+                return p.wrong("there should be a name between quotes")
+            }
+            let name: String = try p->word()
+            try p->expect(':')
+            p->skip()
+            let none: bool = p.text[p.at..].starts_with("null")
+            let value: Value = try p->json(depth + 1)
+            if !none {
+                members->put(own name, own value)
+            }
+            try p->next('}')
+        }
+        p.at += 1
+        return Value.Dict{ members: own members }
+    }
+    if open == '[' {
+        p.at += 1
+        var items = List<Value>.new()
+        p->skip()
+        for p.byte() != ']' {
+            items->push(try p->json(depth + 1))
+            try p->next(']')
+        }
+        p.at += 1
+        return Value.Array{ items: own items }
+    }
+    let word: String = try p->word()
+    if open != '"' && open != '\'' && (word == "true" || word == "false") {
+        return Value.yes(word == "true")
+    }
+    return Value.Text{ value: own word }
+}
+
+// Over the comma behind one of a list; there need be none before its end.
+fn (p: mut Plain)->next(end: u8) !PlistError {
+    p->skip()
+    if p.byte() == ',' {
+        p.at += 1
+        p->skip()
+    } else if p.byte() != end {
+        return p.wrong("there should be a `,`")
+    }
+}
+
+// The digits of a letter by its number, `00e9`.
+fn (p: mut Plain)->code() u32 {
+    var code: u32 = 0
+    for _ in 0..<4 {
+        code = code * 16 + digit_of(p.byte())
+        p.at += 1
+    }
+    return code
+}
+
 // A word, or a text between quotes.
 fn (p: mut Plain)->word() String!PlistError {
     p->skip()
@@ -299,10 +395,15 @@ fn (p: mut Plain)->word() String!PlistError {
             't' => out->push('\t')
             'r' => out->push('\r')
             'U' => {
-                var code: u32 = 0
-                for _ in 0..<4 {
-                    code = code * 16 + digit_of(p.byte())
-                    p.at += 1
+                let code: u32 = p->code()
+                push_code(mut out, code)
+            }
+            'u' => {
+                // JSON's, which has two of them for a letter beyond the first 65,536
+                var code: u32 = p->code()
+                if code >= 0xD800 && code < 0xDC00 && p.text[p.at..].starts_with("\\u") {
+                    p.at += 2
+                    code = 0x10000 + ((code - 0xD800) << 10) + (p->code() & 0x3FF)
                 }
                 push_code(mut out, code)
             }

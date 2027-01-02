@@ -39,7 +39,7 @@ public struct EntityIdentifier: Hashable, Sendable { public let identifier: Stri
 
 public protocol DynamicOptionsProvider: Sendable { associatedtype Result; associatedtype DefaultValue = Never; func results() async throws -> Result; func defaultResult() async -> DefaultValue? }
 extension DynamicOptionsProvider { public func defaultResult() async -> DefaultValue? { nil } }
-public protocol EntityQuery: PersistentlyIdentifiable, DynamicOptionsProvider { associatedtype Entity: AppEntity; func entities(for identifiers: [Entity.ID]) async throws -> [Entity]; func suggestedEntities() async throws -> Result; init() }
+public protocol EntityQuery: PersistentlyIdentifiable, DynamicOptionsProvider { associatedtype Entity: AppEntity; associatedtype Result = [Entity]; func entities(for identifiers: [Entity.ID]) async throws -> [Entity]; func suggestedEntities() async throws -> Result; init() }
 extension EntityQuery { public typealias Dependency = AppDependency; public func results() async throws -> Result { try await suggestedEntities() } }
 extension EntityQuery where Result == [Entity] { public func suggestedEntities() async throws -> [Entity] { [] } }
 public protocol EntityStringQuery: EntityQuery { func entities(matching string: String) async throws -> Result }

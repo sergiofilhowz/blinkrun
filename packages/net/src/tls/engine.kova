@@ -1,9 +1,11 @@
-// A client's TLS 1.3 and 1.2 without a socket: what came is given to it and what has to go is taken
+// One side's TLS 1.3 and 1.2 without a socket: what came is given to it and what has to go is taken
 // from it, and it never waits. For who has many stacks on one thread and waits for files by itself,
 // as Swift's runtime does: with `tls::Connection`, which reads and writes, one slow server would
 // hold up everybody, and a thread of its own for that would cost a stack and two wakeups a read.
-// The handshake stops once the server's flight is there and proven, and goes on when somebody has
-// said whether its certificates are good (`trust`): an app may be asked, and take its time.
+// The handshake stops once the other side's flight is there and proven, and goes on when somebody
+// has said whether its certificates are good (`trust`): an app may be asked, and take its time. It
+// stops too where this side has to sign (`signed`), as private keys are none of its business. Here
+// is a client, and what both sides have in common; the server is in `server.kova`.
 import std
 import std::crypto
 import std::random
@@ -18,6 +20,28 @@ pub enum Phase implements std::Equality {
     // The server has said that it sends nothing more.
     Over,
     Failed,
+    // `signing` waits to be signed as `scheme` says.
+    Signing,
+}
+
+// The kind of the key that signs for this side.
+pub enum KeyKind implements std::Equality {
+    P256,
+    P384,
+    P521,
+    Rsa,
+}
+
+// Who this side is: its certificates as they are, its own first, and its key's kind.
+pub struct Identity {
+    pub chain: List<List<u8>>,
+    pub key: KeyKind,
+}
+
+// A key that both sides have had before, and what it is called.
+pub struct Psk {
+    pub name: List<u8>,
+    pub key: crypto::Secret,
 }
 
 // The message that is waited for.
@@ -46,17 +70,25 @@ pub struct Engine {
     // 0x0304 or 0x0303; 0 before the server has said.
     pub version: u16,
     suite: Suite,
-    // TLS 1.2's read side still in the clear, its key set.
+    // This side is the server.
+    serves: bool,
+    // TLS 1.2's read side still in the clear, its key set, and its write side.
     read_clear: bool,
+    write_clear: bool,
     update_owed: bool,
     useless: usize,
     // The alert that ended it, and whether it is the server's.
     pub alert: u8,
     pub heard: bool,
-    // What the server showed, its own first.
+    // What the other side showed, its own first.
     pub chain: List<x509::Certificate>,
-    // The server would like a certificate of this side's. It gets an empty list.
+    // The server would like a certificate of the client's. It gets an empty list, where there is
+    // none.
     pub requested: bool,
+    // The name that a client asked this server for.
+    pub asked_name: List<u8>,
+    pub signing: List<u8>,
+    pub scheme: u16,
     // The one that the server chose, empty for none.
     pub protocol: List<u8>,
     // What only the handshake needs.
@@ -81,6 +113,18 @@ struct Shake {
     share: ?KeyShare,
     premaster: ?crypto::Secret,
     master: ?crypto::Secret,
+    // Who this side is, and the schemes that the other one verifies.
+    identity: ?Identity,
+    schemes: List<u16>,
+    psks: List<Psk>,
+    // The keys for what comes after the handshake, where it isn't over when they are known.
+    later: ?Traffic,
+    // A server's: what it waits for, its half of TLS 1.2's key while it isn't signed, whether it
+    // asks for a certificate, and whether it insists.
+    turn: Turn,
+    half: List<u8>,
+    asks: bool,
+    needs: bool,
 }
 
 fn Shake.new() Shake {
@@ -100,6 +144,14 @@ fn Shake.new() Shake {
         share: null,
         premaster: null,
         master: null,
+        identity: null,
+        schemes: List<u16>.new(),
+        psks: List<Psk>.new(),
+        later: null,
+        turn: Turn.Hello,
+        half: List<u8>.new(),
+        asks: false,
+        needs: false,
     }
 }
 
@@ -119,21 +171,38 @@ fn phone_suites() List<Suite> {
     ])
 }
 
+// The suites of TLS 1.2 and 1.3, as far as each is wanted: of 1.2 those that are `asked` for, in
+// that order, where any is.
+fn suites_for(asked: []u16, tls12: bool, tls13: bool) List<Suite> {
+    var all: List<Suite> = phone_suites()
+    var suites = List<Suite>.new()
+    for suite in all {
+        if (suite.tls12() && tls12 && asked.len() == 0) || (!suite.tls12() && tls13) {
+            suites->push(suite)
+        }
+    }
+    all->push(Suite.PskAes128GcmSha256)
+    all->push(Suite.PskAes256GcmSha384)
+    for code in asked {
+        let suite: ?Suite = suite_of(all, code)
+        if suite != null && suite.tls12() && tls12 {
+            suites->push(suite)
+        }
+    }
+    return suites
+}
+
 // Begins with a server, for `name`; `protocols` are offered in their order, and of TLS 1.2 and 1.3
-// those that are asked for. The hello is in `out` at once.
+// and their suites those that are asked for, one at least. The hello is in `out` at once.
 pub fn Engine.client(
     name: String,
     protocols: []String,
+    asked: []u16,
     tls12: bool,
     tls13: bool,
     io: std::Io,
 ) Engine {
-    var suites = List<Suite>.new()
-    for suite in phone_suites() {
-        if (suite.tls12() && tls12) || (!suite.tls12() && tls13) {
-            suites->push(suite)
-        }
-    }
+    let suites: List<Suite> = suites_for(asked, tls12, tls13)
     var names = List<u8>.new()
     for protocol in protocols {
         names->push(u8(protocol.len()))
@@ -157,10 +226,16 @@ pub fn Engine.client(
     shake.transcript->append(hello[0..])
     let first: Suite = suites[0]
     shake.suites = own suites
+    var e = Engine.new(first, own shake)
+    e.out = plain_record(HANDSHAKE, FIRST_HELLO_RECORD_VERSION, hello)
+    return e
+}
+
+fn Engine.new(first: Suite, shake: own Shake) Engine {
     return Engine{
         input: List<u8>.new(),
         from: 0,
-        out: plain_record(HANDSHAKE, FIRST_HELLO_RECORD_VERSION, hello),
+        out: List<u8>.new(),
         keys: null,
         messages: List<u8>.new(),
         plain: List<u8>.new(),
@@ -169,16 +244,31 @@ pub fn Engine.client(
         awaited: Awaited.Hello,
         version: 0,
         suite: first,
+        serves: false,
         read_clear: false,
+        write_clear: false,
         update_owed: false,
         useless: 0,
         alert: 0,
         heard: false,
         chain: List<x509::Certificate>.new(),
         requested: false,
+        asked_name: List<u8>.new(),
+        signing: List<u8>.new(),
+        scheme: 0,
         protocol: List<u8>.new(),
         shake: own shake,
     }
+}
+
+// Who this side is, before it has to say so.
+pub fn (e: mut Engine)->show(identity: own Identity) {
+    e.shake.identity = own identity
+}
+
+// A key that the other side has too.
+pub fn (e: mut Engine)->share(psk: own Psk) {
+    e.shake.psks->push(own psk)
 }
 
 // The suite's number on the wire.
@@ -264,12 +354,132 @@ pub fn (e: mut Engine)->trust(good: bool, asked: bool, io: std::Io) {
         return
     }
     e.phase = Phase.Shaking
-    if e.version == TLS13 {
+    if e.serves {
+        e->admit()
+    } else if e.version == TLS13 {
         e->answer()
     } else {
         e->answer12()
     }
     e->go_on(io)
+}
+
+// The signature of `signing`, or nothing where there can't be one.
+pub fn (e: mut Engine)->signed(signature: []u8, io: std::Io) {
+    if e.phase != Phase.Signing {
+        return
+    }
+    e.signing = List<u8>.new()
+    if signature.len() == 0 {
+        e->fail(Alert.InternalError)
+        return
+    }
+    e.phase = Phase.Shaking
+    if e.serves && e.version == TLS12 {
+        e->end_flight12(signature)
+    } else {
+        var body = List<u8>.new()
+        put16(mut body, e.scheme)
+        put_vector16(mut body, signature)
+        e->say(message(CERTIFICATE_VERIFY, body))
+        if e.serves {
+            e->end_flight()
+        } else if e.version == TLS13 {
+            e->finish()
+        } else {
+            e->finish12()
+        }
+    }
+    e->go_on(io)
+}
+
+// Stops for a signature of `content`.
+fn (e: mut Engine)->ask_to_sign(scheme: u16, content: own List<u8>) {
+    e.scheme = scheme
+    e.signing = own content
+    e.phase = Phase.Signing
+}
+
+// The scheme for a key of the kind `key` that the other side verifies, the one that an iPhone would
+// rather have: of TLS 1.3 the curve is the scheme's, and PKCS#1 v1.5 is for 1.2 alone.
+fn (key: KeyKind).scheme_for(taken: []u16, tls12: bool) ?u16 {
+    let mine: List<u16>
+    match key {
+        KeyKind.P256 => mine = List<u16>.from([ECDSA_SECP256R1_SHA256, ECDSA_SECP384R1_SHA384])
+        KeyKind.P384 => mine = List<u16>.from([ECDSA_SECP384R1_SHA384, ECDSA_SECP256R1_SHA256])
+        KeyKind.P521 => mine = List<u16>.from([ECDSA_SECP521R1_SHA512, ECDSA_SECP384R1_SHA384])
+        KeyKind.Rsa => {
+            mine = List<u16>.from([
+                RSA_PSS_RSAE_SHA256,
+                RSA_PKCS1_SHA256,
+                RSA_PSS_RSAE_SHA384,
+                RSA_PKCS1_SHA384,
+                RSA_PSS_RSAE_SHA512,
+                RSA_PKCS1_SHA512,
+            ])
+        }
+    }
+    for i, scheme in mine {
+        let of12: bool = (
+            (key != KeyKind.Rsa && i > 0)
+            || scheme == RSA_PKCS1_SHA256
+            || scheme == RSA_PKCS1_SHA384
+            || scheme == RSA_PKCS1_SHA512
+        )
+        if taken.contains(scheme) && (tls12 || !of12) {
+            return scheme
+        }
+    }
+    return null
+}
+
+// The numbers in a list of two bytes each.
+fn numbers(list: []u8) List<u16> {
+    var out = List<u16>.new()
+    for pair in list.chunks(2) {
+        if pair.len() == 2 {
+            out->push(u16.from_big_endian(pair))
+        }
+    }
+    return out
+}
+
+// What is signed of TLS 1.3 (RFC 8446, 4.4.3).
+fn (e: Engine).signed_content(context: String) List<u8> {
+    var content = List<u8>.filled(64, 0x20)
+    content->append(context)
+    content->push(0)
+    content->append(e.suite.hash_algorithm().digest(e.shake.transcript))
+    return content
+}
+
+// A message of this side's, in as many records as it needs.
+fn (e: mut Engine)->say(said: own List<u8>) {
+    for piece in said.chunks(MAX_CONTENT) {
+        e->put(HANDSHAKE, piece)
+    }
+    e.shake.transcript->append(own said)
+}
+
+// This side's Certificate, with nothing in it where there is none to show.
+fn (e: mut Engine)->show_certificates(show: bool) {
+    var list = List<u8>.new()
+    if show && e.shake.identity != null {
+        for one in e.shake.identity.chain {
+            put24(mut list, one.len())
+            list->append(one[0..])
+            if e.version == TLS13 {
+                put16(mut list, 0)
+            }
+        }
+    }
+    var body = List<u8>.new()
+    if e.version == TLS13 {
+        body->push(0)
+    }
+    put24(mut body, list.len())
+    body->append(own list)
+    e->say(message(CERTIFICATE, body))
 }
 
 fn (e: mut Engine)->fail(alert: Alert) {
@@ -280,7 +490,7 @@ fn (e: mut Engine)->fail(alert: Alert) {
 }
 
 fn (e: mut Engine)->put(content_type: u8, content: []u8) {
-    if e.keys == null || content_type == CHANGE_CIPHER_SPEC {
+    if e.keys == null || e.write_clear || content_type == CHANGE_CIPHER_SPEC {
         e.out->append(plain_record(content_type, LEGACY_VERSION, content))
         return
     }
@@ -308,6 +518,8 @@ fn (e: mut Engine)->one_step(io: std::Io) bool!Alert {
         e.useless = 0
         if e.phase == Phase.Open {
             try e->hear_later(said)
+        } else if e.serves {
+            try e->attend(own said, io)
         } else {
             try e->hear(own said, io)
         }
@@ -506,7 +718,8 @@ fn (e: mut Engine)->hear(said: own List<u8>, io: std::Io) !Alert {
         }
         Awaited.Certificate => {
             if kind == CERTIFICATE_REQUEST && e.version == TLS13 && !e.requested {
-                try read_certificate_request(said)
+                let schemes: Cursor = try read_certificate_request(said)
+                e.shake.schemes = numbers(schemes.rest(said))
                 e.requested = true
             } else if kind != CERTIFICATE {
                 return Alert.UnexpectedMessage
@@ -527,14 +740,10 @@ fn (e: mut Engine)->hear(said: own List<u8>, io: std::Io) !Alert {
                 return Alert.UnexpectedMessage
             }
             let signed: CertificateVerify = try read_certificate_verify(said)
-            var content = List<u8>.filled(64, 0x20)
-            content->append(SERVER_SIGNATURE_CONTEXT)
-            content->push(0)
-            content->append(e.suite.hash_algorithm().digest(e.shake.transcript))
             try verify_signature(
                 e.chain[0].public_key,
                 signed.scheme,
-                content,
+                e.signed_content(SERVER_SIGNATURE_CONTEXT),
                 signed.signature.rest(said),
             )
             e.awaited = Awaited.Finished
@@ -562,8 +771,12 @@ fn (e: mut Engine)->hear(said: own List<u8>, io: std::Io) !Alert {
             e.awaited = Awaited.Done12
         }
         Awaited.Done12 => {
-            if kind == CERTIFICATE_REQUEST && !e.requested {
-                try read_certificate_request12(said)
+            if kind == SERVER_KEY_EXCHANGE && e.suite.psk() && e.shake.premaster == null {
+                // What the server thinks may help to find the key: there is only one.
+                e.shake.premaster = e.premaster_of(0)
+            } else if kind == CERTIFICATE_REQUEST && !e.requested && !e.suite.psk() {
+                let schemes: Cursor = try read_certificate_request12(said)
+                e.shake.schemes = numbers(schemes.rest(said))
                 e.requested = true
             } else if kind != SERVER_HELLO_DONE {
                 return Alert.UnexpectedMessage
@@ -572,6 +785,13 @@ fn (e: mut Engine)->hear(said: own List<u8>, io: std::Io) !Alert {
             } else {
                 // The server sends nothing after it until this side's flight.
                 try e.is_last()
+                if e.suite.psk() {
+                    // It has shown no certificate: that it has the key is what it proves.
+                    e.shake.premaster = e.premaster_of(0)
+                    e.shake.transcript->append(own said)
+                    e->answer12()
+                    return
+                }
                 e.phase = Phase.Judging
             }
         }
@@ -635,7 +855,14 @@ fn (e: mut Engine)->hear_hello(said: own List<u8>, io: std::Io) !Alert {
         e.shake.server_random = said[read.random.at..<read.random.end].clone()
         e.shake.extended = read.extended_master_secret
         try e->choose(read.protocol.rest(said))
-        e.awaited = Awaited.Certificate
+        if e.suite.psk() {
+            if e.shake.psks.len() == 0 {
+                return Alert.IllegalParameter
+            }
+            e.awaited = Awaited.Done12
+        } else {
+            e.awaited = Awaited.Certificate
+        }
         e.shake.transcript->append(own said)
         return
     }
@@ -702,23 +929,50 @@ fn (e: mut Engine)->begin_again(read: ServerHello, said: own List<u8>, io: std::
     e.shake.retried = true
 }
 
-// This side's flight of TLS 1.3: an empty Certificate where one was asked for, then its Finished.
+// The secret of a key that both have had before (RFC 4279, 2): as many zeros as it has bytes, then
+// it, each after its length.
+fn (e: Engine).premaster_of(i: usize) crypto::Secret {
+    let key: []u8 = e.shake.psks[i].key.bytes()
+    var both = List<u8>.new()
+    put_vector16(mut both, List<u8>.filled(key.len(), 0))
+    put_vector16(mut both, key)
+    return crypto::Secret.from(both)
+}
+
+// The scheme for this side's key, if it has one that the other side verifies.
+fn (e: Engine).own_scheme() ?u16 {
+    if e.shake.identity == null {
+        return null
+    }
+    return e.shake.identity.key.scheme_for(e.shake.schemes, e.version == TLS12)
+}
+
+// This side's flight of TLS 1.3: its Certificate where one was asked for, then its Finished.
 fn (e: mut Engine)->answer() {
     if e.shake.traffic == null || e.shake.schedule == null {
         return
     }
     e.shake.schedule->master()
-    let application: Traffic = e.shake.schedule.traffic(e.shake.transcript)
+    e.shake.later = e.shake.schedule.traffic(e.shake.transcript)
     if e.requested {
-        let empty: List<u8> = message(CERTIFICATE, [u8(0), 0, 0, 0])
-        e.shake.transcript->append(empty[0..])
-        e->put(HANDSHAKE, empty)
+        let scheme: ?u16 = e.own_scheme()
+        e->show_certificates(scheme != null)
+        if scheme != null {
+            e->ask_to_sign(scheme, e.signed_content(CLIENT_SIGNATURE_CONTEXT))
+            return
+        }
     }
-    if e.shake.traffic != null {
-        let finished: List<u8> = e.shake.traffic.finished(Side.Client, e.shake.transcript)
-        e->put(HANDSHAKE, message(FINISHED, finished))
+    e->finish()
+}
+
+fn (e: mut Engine)->finish() {
+    if e.shake.traffic == null || e.shake.later == null {
+        return
     }
-    e.keys = application.keys(Side.Client)
+    let finished: List<u8> = e.shake.traffic.finished(Side.Client, e.shake.transcript)
+    let keys: RecordKeys = e.shake.later.keys(Side.Client)
+    e->put(HANDSHAKE, message(FINISHED, finished))
+    e.keys = own keys
     e->open()
 }
 
@@ -740,41 +994,57 @@ fn (e: mut Engine)->hear_exchange12(said: []u8, io: std::Io) !Alert {
 
 // This side's flight of TLS 1.2.
 fn (e: mut Engine)->answer12() {
-    if e.shake.share == null || e.shake.premaster == null {
+    var scheme: ?u16 = null
+    if e.requested {
+        scheme = e.own_scheme()
+        e->show_certificates(scheme != null)
+    }
+    var half = List<u8>.new()
+    if e.shake.share != null {
+        half->push(u8(e.shake.share.public.len()))
+        half->append(e.shake.share.public[0..])
+    } else {
+        put_vector16(mut half, e.shake.psks[0].name)
+    }
+    e->say(message(CLIENT_KEY_EXCHANGE, half))
+    e->derive12()
+    if scheme != null {
+        e->ask_to_sign(scheme, e.shake.transcript.clone())
         return
     }
-    let hash: crypto::HashAlgorithm = e.suite.hash_algorithm()
-    var records = List<u8>.new()
-    if e.requested {
-        let empty: List<u8> = message(CERTIFICATE, [u8(0), 0, 0])
-        records->append(plain_record(HANDSHAKE, LEGACY_VERSION, empty))
-        e.shake.transcript->append(own empty)
+    e->finish12()
+}
+
+// TLS 1.2's keys, once the client's half of the secret has been said.
+fn (e: mut Engine)->derive12() {
+    if e.shake.premaster == null {
+        return
     }
-    var point = List<u8>.new()
-    point->push(u8(e.shake.share.public.len()))
-    point->append(e.shake.share.public[0..])
-    let exchange: List<u8> = message(CLIENT_KEY_EXCHANGE, point)
-    records->append(plain_record(HANDSHAKE, LEGACY_VERSION, exchange))
-    e.shake.transcript->append(own exchange)
     var randoms: List<u8> = e.shake.random.clone()
     randoms->append(e.shake.server_random[0..])
-    let master: crypto::Secret = master_secret(
-        hash,
+    e.shake.master = master_secret(
+        e.suite.hash_algorithm(),
         e.shake.premaster,
         e.shake.extended,
         randoms,
         e.shake.transcript,
     )
-    records->append(plain_record(CHANGE_CIPHER_SPEC, LEGACY_VERSION, [u8(1)]))
-    e.out->append(own records)
-    e.keys = e.suite.key_block(master, e.shake.random, e.shake.server_random)
-    e.read_clear = true
-    let mine: List<u8> = message(
-        FINISHED,
-        verify_data(hash, master, "client finished", e.shake.transcript).bytes(),
+}
+
+fn (e: mut Engine)->finish12() {
+    if e.shake.master == null {
+        return
+    }
+    let keys: RecordKeys = e.suite.key_block(e.shake.master, e.shake.random, e.shake.server_random)
+    let proof: crypto::Secret = verify_data(
+        e.suite.hash_algorithm(),
+        e.shake.master,
+        "client finished",
+        e.shake.transcript,
     )
-    e.shake.transcript->append(mine[0..])
-    e.shake.master = own master
+    e->put(CHANGE_CIPHER_SPEC, [u8(1)])
+    e.keys = own keys
+    e.read_clear = true
     e.awaited = Awaited.Finished12
-    e->put(HANDSHAKE, mine)
+    e->say(message(FINISHED, proof.bytes()))
 }

@@ -38,6 +38,11 @@ enum Suite implements std::Equality {
     EcdheEcdsaChaCha20Poly1305Sha256,
     // TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, 0xcca8.
     EcdheRsaChaCha20Poly1305Sha256,
+    // Of TLS 1.2, with a key that both sides have had before, and no certificate (RFC 4279): only
+    // where somebody asks for one. TLS_PSK_WITH_AES_128_GCM_SHA256, 0x00a8, and
+    // TLS_PSK_WITH_AES_256_GCM_SHA384, 0x00a9 (RFC 5487, 2).
+    PskAes128GcmSha256,
+    PskAes256GcmSha384,
 }
 
 // The suites a client offers, in its order of preference, as Go's: TLS 1.3's, then TLS 1.2's,
@@ -65,8 +70,15 @@ fn (s: Suite).tls12() bool {
         Suite.EcdheEcdsaAes256GcmSha384,
         Suite.EcdheRsaAes256GcmSha384,
         Suite.EcdheEcdsaChaCha20Poly1305Sha256,
-        Suite.EcdheRsaChaCha20Poly1305Sha256 => return true
+        Suite.EcdheRsaChaCha20Poly1305Sha256,
+        Suite.PskAes128GcmSha256,
+        Suite.PskAes256GcmSha384 => return true
     }
+}
+
+// Whether the suite is one of a key that both sides have had before.
+fn (s: Suite).psk() bool {
+    return s == Suite.PskAes128GcmSha256 || s == Suite.PskAes256GcmSha384
 }
 
 // Whether the suite, TLS 1.2's, takes a server's ECDSA key, else an RSA one; TLS 1.3's take either.
@@ -80,7 +92,9 @@ fn (s: Suite).ecdsa() bool {
         Suite.ChaCha20Poly1305Sha256,
         Suite.EcdheRsaAes128GcmSha256,
         Suite.EcdheRsaAes256GcmSha384,
-        Suite.EcdheRsaChaCha20Poly1305Sha256 => return false
+        Suite.EcdheRsaChaCha20Poly1305Sha256,
+        Suite.PskAes128GcmSha256,
+        Suite.PskAes256GcmSha384 => return false
     }
 }
 
@@ -96,6 +110,8 @@ fn (s: Suite).code() u16 {
         Suite.EcdheRsaAes256GcmSha384 => return 0xc030
         Suite.EcdheEcdsaChaCha20Poly1305Sha256 => return 0xcca9
         Suite.EcdheRsaChaCha20Poly1305Sha256 => return 0xcca8
+        Suite.PskAes128GcmSha256 => return 0x00a8
+        Suite.PskAes256GcmSha384 => return 0x00a9
     }
 }
 
@@ -107,21 +123,25 @@ fn (s: Suite).hash_algorithm() crypto::HashAlgorithm {
         Suite.EcdheEcdsaAes128GcmSha256,
         Suite.EcdheRsaAes128GcmSha256,
         Suite.EcdheEcdsaChaCha20Poly1305Sha256,
-        Suite.EcdheRsaChaCha20Poly1305Sha256 => return crypto::HashAlgorithm.Sha256
-        Suite.Aes256GcmSha384, Suite.EcdheEcdsaAes256GcmSha384, Suite.EcdheRsaAes256GcmSha384 => {
-            return crypto::HashAlgorithm.Sha384
-        }
+        Suite.EcdheRsaChaCha20Poly1305Sha256,
+        Suite.PskAes128GcmSha256 => return crypto::HashAlgorithm.Sha256
+        Suite.Aes256GcmSha384,
+        Suite.EcdheEcdsaAes256GcmSha384,
+        Suite.EcdheRsaAes256GcmSha384,
+        Suite.PskAes256GcmSha384 => return crypto::HashAlgorithm.Sha384
     }
 }
 
 fn (s: Suite).aead() crypto::AeadAlgorithm {
     match s {
-        Suite.Aes128GcmSha256, Suite.EcdheEcdsaAes128GcmSha256, Suite.EcdheRsaAes128GcmSha256 => {
-            return crypto::AeadAlgorithm.Aes128Gcm
-        }
-        Suite.Aes256GcmSha384, Suite.EcdheEcdsaAes256GcmSha384, Suite.EcdheRsaAes256GcmSha384 => {
-            return crypto::AeadAlgorithm.Aes256Gcm
-        }
+        Suite.Aes128GcmSha256,
+        Suite.EcdheEcdsaAes128GcmSha256,
+        Suite.EcdheRsaAes128GcmSha256,
+        Suite.PskAes128GcmSha256 => return crypto::AeadAlgorithm.Aes128Gcm
+        Suite.Aes256GcmSha384,
+        Suite.EcdheEcdsaAes256GcmSha384,
+        Suite.EcdheRsaAes256GcmSha384,
+        Suite.PskAes256GcmSha384 => return crypto::AeadAlgorithm.Aes256Gcm
         Suite.ChaCha20Poly1305Sha256,
         Suite.EcdheEcdsaChaCha20Poly1305Sha256,
         Suite.EcdheRsaChaCha20Poly1305Sha256 => return crypto::AeadAlgorithm.ChaCha20Poly1305

@@ -60,6 +60,7 @@ extension _Kept {
         case (.whole(let x), .whole(let y)): return x == y ? 0 : x < y ? -1 : 1
         case (.text(let x), .text(let y)): return x == y ? 0 : x < y ? -1 : 1
         case (.none, _), (_, .none), (.text, _), (_, .text): return nil
+        case (.blob(let x), .blob(let y)): let a = x.data, b = y.data; return a == b ? 0 : a.lexicographicallyPrecedes(b) ? -1 : 1
         case (.any(let x), .any(let y)):
             if let m = x.value as? NSNumber, let n = y.value as? NSNumber { return m.compare(n).rawValue }
             if let m = x.value as? URL, let n = y.value as? URL { return m == n ? 0 : m.absoluteString < n.absoluteString ? -1 : 1 }

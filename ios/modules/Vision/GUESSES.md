@@ -1,10 +1,12 @@
 # What is guessed here
 
-What we know only from Apple's documentation, until Apple's simulator has said so. The question is `ios-charts-minds`; the case is in brackets.
+Measured on Apple's simulator (`ios-charts-minds` [vision, sees]): what requests are before an app sets anything, and which of them can't be carried out in a
+simulator either: codes, faces, what a picture shows, prints of pictures, bodies and masks of people get Apple's errors.
 
-- What requests are before an app sets anything: levels, languages, symbologies, limits, revisions [vision]
-- The words behind symbologies, joints of a body and of a hand [vision]
-- The error for data that is no picture [vision]
+Guessed: what the other requests say; the question is `ios-charts-eyes`. That every kind of request has its own name in the error for data that is no picture.
 
-Not there: seeing. A request that is carried out says `unready` with what it looked for, unless there is no picture, which is an error as with Apple, or it
-was cancelled before. On Apple's simulator text, codes and faces are found. Not written: `VNCoreMLRequest`, tracking and registration of pictures as values.
+Not there: seeing. Apple's simulator reads words, and finds rectangles, outlines and hands; here these requests say `unready` with what they looked for.
+Not written: tracking and registration of pictures as values.
+
+With Core ML (`_CoreML_Vision`): which kind of observation comes of which model is from Apple's documentation; the order of labels, where a found thing is when
+the picture was cut, and the words of errors are guessed. The question is `ios-charts-models-seen`.

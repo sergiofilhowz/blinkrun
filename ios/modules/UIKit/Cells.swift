@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // A row of a table, and what stands over and under a section. The measures are those of Apple's simulator (iOS 27.2).
@@ -66,6 +67,7 @@ final class Hairline: UIView {
     private func label(_ size: CGFloat, _ c: UIColor, _ a: NSTextAlignment = .natural) -> UILabel {
         let l = UILabel()
         (l.font, l.textColor, l.textAlignment) = (.preferredFont(forTextStyle: size == 17 ? .body : size == 15 ? .subheadline : .footnote), c, stacks ? .natural : a)
+        l.isOfCell = true
         if stacks { l.numberOfLines = 0 }
         contentView.addSubview(l)
         return l
@@ -245,7 +247,7 @@ final class Hairline: UIView {
         override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { isDown = false }
         override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { if isDown, let cell { cell.table?.asked(cell) }; isDown = false }
         override var part: AskedPart? { switch kind { case .info: AskedPart(.button, []); case .check, .chevron: AskedPart(.button, []) } }
-        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { switch kind { case .info: ("More Info", nil, .button); case .check: ("checkmark", nil, [.button, .notEnabled]); case .chevron: ("chevron", nil, [.button, .notEnabled]) } }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { switch kind { case .info: (String(system: "More Info"), nil, .button); case .check: ("checkmark", nil, [.button, .notEnabled]); case .chevron: ("chevron", nil, [.button, .notEnabled]) } }
     }
 
     // MARK: Editing
@@ -478,8 +480,8 @@ final class Hairline: UIView {
         func ground(_ inside: [NSObject] = [], _ by: CGFloat = 0) -> NSObject { AskedPiece(self, .other, bounds.offsetBy(dx: by, dy: 0), in: inside) }
         var inside: [NSObject] = by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
         if let s = signPlace {
-            let picture = AskedPiece(self, .image, chooses ? "Circle" : sign == .insert ? "add" : "remove", name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
-            inside.append(AskedPiece(self, .button, chooses ? nil : (sign == .insert ? "Insert " : "Remove ") + name, s.offsetBy(dx: 0, dy: -1), in: [picture], selected: chooses && isSelected))
+            let picture = AskedPiece(self, .image, chooses ? String(system: "Circle") : sign == .insert ? "add" : "remove", name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
+            inside.append(AskedPiece(self, .button, chooses ? nil : String(system: sign == .insert ? "Insert {0}" : "Remove {0}", name), s.offsetBy(dx: 0, dy: -1), in: [picture], selected: chooses && isSelected))
         }
         // A label or a picture with nothing in it isn't there.
         if let picture, picture.image != nil, picture.superview === contentView { inside.append(picture) }
@@ -490,7 +492,7 @@ final class Hairline: UIView {
         if let under { inside.append(under) } else { inside.append(AskedPiece(self, .other, isLast ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line, in: [])) }
         if handlePlace != nil {
             let r = CGRect(x: flips ? clear.end + 20 : bounds.width - clear.end - 47, y: 0, width: 27, height: bounds.height)
-            inside.append(AskedPiece(self, .button, "Reorder " + name, r, in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: r.minX, y: ((r.midY - 7) * 3).rounded() / 3, width: 27, height: 15))]))
+            inside.append(AskedPiece(self, .button, String(system: "Reorder {0}", name), r, in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: r.minX, y: ((r.midY - 7) * 3).rounded() / 3, width: 27, height: 15))]))
         }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
         inside += ends.reversed() as [NSObject]

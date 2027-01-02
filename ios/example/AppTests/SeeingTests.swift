@@ -31,9 +31,17 @@ import XCTest
     func testWhatIsNoPicture() {
         XCTAssertThrowsError(try VNImageRequestHandler(data: Data([1, 2, 3])).perform([VNDetectFaceRectanglesRequest()]))
     }
+    /// Apple's simulator can't look for codes, and says so.
+    func testCodesAreNotFound() async {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in }.cgImage!
+        var heard: (any Error)?
+        XCTAssertThrowsError(try VNImageRequestHandler(cgImage: picture).perform([VNDetectBarcodesRequest { heard = $1 }])) { XCTAssertEqual(($0 as NSError).code, VNError.Code.internalError.rawValue) }
+        XCTAssertEqual(heard?.localizedDescription, "Could not create inference context")
+        do { _ = try await DetectBarcodesRequest().perform(on: picture); XCTFail("codes are found") } catch { XCTAssertEqual((error as NSError).code, 8) }
+    }
     func testThereIsNoCamera() {
         XCTAssertFalse(VNDocumentCameraViewController.isSupported)
         XCTAssertFalse(DataScannerViewController.isSupported)
-        XCTAssertFalse(DataScannerViewController.isAvailable)
+        XCTAssertTrue(DataScannerViewController.isAvailable)
     }
 }

@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // What VoiceOver finds on a screen: an element for each word, picture and control, with what the modifiers say of it. Tests
@@ -172,7 +173,7 @@ extension Marked {
             let all = (values[1] as! [any View]).compactMap { words($0) }.filter { !$0.isEmpty }, inside = own.spoken()
             return [voice { v in
                 // A picture has no words of its own, but it is called something.
-                if all.isEmpty { Self.merge(inside, into: v); v.accessibilityTraits.subtract([.image, .staticText]); v.more = (inside.first as? Voiced)?.more?.symbol.map { AskedPart(symbol: $0) } } else { v.accessibilityLabel = all.joined(separator: ", ") }
+                if all.isEmpty { Self.merge(inside, into: v); v.accessibilityTraits.subtract([.image, .staticText]); v.more = (inside.first as? Voiced)?.more?.symbol.map { AskedPart(symbol: $0) } } else { v.accessibilityLabel = all.joined(separator: String(system: ", ")) }
                 v.accessibilityValue = values[0] as? String
                 if Asked.isOn, all.count > 1 { v.more = AskedPart(nil, all.map { piece(.staticText, $0, at: .zero) }) }
             }]

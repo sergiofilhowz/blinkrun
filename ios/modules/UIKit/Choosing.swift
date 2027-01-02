@@ -1,6 +1,6 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // What a finger does to text: a tap puts the caret at the end of a word that is nearest, two choose the word and three the
 // paragraph; one that stays down takes the caret along; and what is chosen has a handle at both ends.
@@ -29,6 +29,8 @@ import Foundation
     private let tap = UITapGestureRecognizer(target: nil, action: nil), hold = UILongPressGestureRecognizer(target: nil, action: nil)
     /// The handles, over all that is in the window.
     private var ends: ChoiceEnds?, loupe: Loupe?
+    /// The finger that is down is for a link, and not for the words.
+    private var isItems = false
     private var isOpen = false, came: CFTimeInterval = 0, shut: CFTimeInterval = 0, drag: Dragging?
     init(_ v: any Choosable) {
         own = v
@@ -72,6 +74,7 @@ import Foundation
         let p = f.location(in: own), had = own.isFirstResponder && CACurrentMediaTime() - came > 0.05
         switch f.tapCount {
         case 1:
+            if let t = own as? UITextView, let i = t.item(at: p) { return t.takes(i) }
             guard own.takesCaret else { return own.chosen.length > 0 && inside(p) ? turn() : clear() }
             if !own.isFirstResponder, !own.becomeFirstResponder() { return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
@@ -93,6 +96,8 @@ import Foundation
     private func holds() {
         guard own.takesChoice, let f = hold.fingers.first else { return }
         let p = f.location(in: own)
+        if isItems { if hold.state != .changed { isItems = false }; return }
+        if hold.state == .began, let t = own as? UITextView, let i = t.item(at: p) { isItems = true; return t.opens(i) }
         if hold.state == .began, own.isFirstResponder, own.chosen.length > 0, inside(p), let ends {
             // Near an end the finger has that, and elsewhere the words themselves, if the app gives them.
             if ends.takes(ends.convert(p, from: own)) { return }
@@ -149,11 +154,11 @@ import Foundation
         func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { Menus.later(title, symbol, what) }
         func inner(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIMenu(title: title, image: UIImage(systemName: symbol), children: [later(title, symbol, what)]) }
         let some = own.chosen.length > 0, word = some && own is UITextView && word(own.chosen.location) == own.chosen
-        var edits = [can("Cut", "scissors", Selector("cut:")), can("Copy", "doc.on.doc", Selector("copy:"))]
-        if UIPasteboard.general.hasStrings { edits.append(can("Paste", "doc.on.clipboard", Selector("paste:"))) }
-        if !some { edits += [can("Select", "character.cursor.ibeam", Selector("select:")), can("Select All", "character.textbox", Selector("selectAll:"))] }
+        var edits = [can(String(system: "Cut"), "scissors", Selector("cut:")), can(String(system: "Copy"), "doc.on.doc", Selector("copy:"))]
+        if UIPasteboard.general.hasStrings { edits.append(can(String(system: "Paste"), "doc.on.clipboard", Selector("paste:"))) }
+        if !some { edits += [can(String(system: "Select"), "character.cursor.ibeam", Selector("select:")), can(String(system: "Select All"), "character.textbox", Selector("selectAll:"))] }
         var groups = [edits.compactMap { $0 }]
-        if own.takesCaret { groups.append((word ? [inner("Replace…", "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner("AutoFill", "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
+        if own.takesCaret { groups.append((word ? [inner(String(system: "Replace…"), "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner(String(system: "AutoFill"), "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
         if some {
             groups += Menus.aboutWords
         }

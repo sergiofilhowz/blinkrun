@@ -253,8 +253,8 @@ nonisolated struct HtmlSheet {
         case "height": l.height = length(v, l.size)
         case "text-shadow":
             let all = words(v), n = all.compactMap { length($0, l.size) }
-            l.shadow = v == "none" || n.count < 2 ? nil : (n[0], n[1], n.count > 2 ? n[2] : 0, all.lazy.compactMap { length($0, 1) == nil ? color($0, l.color) : nil }.first ?? l.color)
-        case "-webkit-text-stroke": let all = words(v); l.stroke = (all.lazy.compactMap { length($0, l.size) }.first ?? 0, all.lazy.compactMap { length($0, 1) == nil ? color($0, l.color) : nil }.first)
+            l.shadow = v == "none" || n.count < 2 ? nil : (n[0], n[1], n.count > 2 ? n[2] : 0, all.compactMap { length($0, 1) == nil ? color($0, l.color) : nil }.first ?? l.color)
+        case "-webkit-text-stroke": let all = words(v); l.stroke = (all.compactMap { length($0, l.size) }.first ?? 0, all.compactMap { length($0, 1) == nil ? color($0, l.color) : nil }.first)
         case "-webkit-text-stroke-width": l.stroke.width = length(v, l.size) ?? 0
         case "-webkit-text-stroke-color": l.stroke.color = color(v, l.color)
         default: break

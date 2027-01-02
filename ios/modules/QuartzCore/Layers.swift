@@ -83,7 +83,10 @@ extension CALayerDelegate {
     /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
     /// What a layout asks for itself waits for the next picture.
     public static func ask() {
-        guard pass != nil, Thread.isMainThread, !asked else { return }
+        guard pass != nil, Thread.isMainThread else { return }
+        // Whoever asks after that layout, before the next picture, doesn't wait for it with what the layout asked for.
+        if !isPassing { soon = true }
+        guard !asked else { return }
         (asked, soon) = (true, !isPassing)
         let mine = turns
         Frame.after(max(0, last + 1 / 120 - CACurrentMediaTime())) { if asked, turns == mine { now() } }
@@ -92,6 +95,8 @@ extension CALayerDelegate {
         CFRunLoopAddObserver(CFRunLoopGetMain(), ends, .commonModes)
     }
     nonisolated(unsafe) private static var soon = false, turns = 0, ends: CFRunLoopObserver?, firsts: [() -> Void] = []
+    /// Who wants to hear of each layout, by what they are
+    nonisolated(unsafe) public static var each: [ObjectIdentifier: () -> Void] = [:]
     /// At the beginning of the next layout
     public static func first(_ f: @escaping () -> Void) { guard pass != nil else { return after(0, f) }; firsts.append(f); ask() }
     static func now() {
@@ -101,6 +106,7 @@ extension CALayerDelegate {
         let begins = firsts
         firsts = []
         for f in begins { f() }
+        for f in each.values { f() }
         MainActor.assumeIsolated { pass() }
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
@@ -118,6 +124,10 @@ extension CALayerDelegate {
         rest.append(later ? { nonisolated(unsafe) let f = f; DispatchQueue.main.async { f() } } : f)
         ask()
     }
+    /// Nobody waits for a layout.
+    public static var isIdle: Bool { !asked && !isPassing && firsts.isEmpty && rest.isEmpty }
+    /// At the end of the layout that is going on, or of the next one: it asks for none.
+    public static func end(_ f: @escaping () -> Void) { rest.append(f) }
     /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does
     /// that waits, still sees things move.
     public static func after(_ seconds: Double, _ body: @escaping () -> Void) {
@@ -128,7 +138,7 @@ extension CALayerDelegate {
 @MainActor @preconcurrency open class CALayer: NSObject, @unchecked Sendable {
     /// Left out of the picture for a while, whatever the app says of it.
     @_spi(Modules) public var away = false { didSet { if away != oldValue { superlayer?.setNeedsDisplay() } } }
-    public required override init() { super.init() }
+    public override init() { super.init() }
     public init(layer: Any) {
         super.init()
         guard let from = layer as? CALayer else { return }
@@ -153,16 +163,16 @@ extension CALayerDelegate {
     open var sublayerTransform = CATransform3DIdentity { didSet { if sublayerTransform != oldValue { turned("sublayerTransform", oldValue) } } }
     open func affineTransform() -> CGAffineTransform { transform.flat }
     open func setAffineTransform(_ t: CGAffineTransform) { transform = CATransform3D(t) }
+    /// Whether an odd number of the layers from this one up have their y go up.
+    open func contentsAreFlipped() -> Bool { sequence(first: self) { $0.superlayer }.reduce(false) { $0 != $1.isGeometryFlipped } }
     /// From this layer's own space to its superlayer's.
     public var toSuper: CGAffineTransform {
         CGAffineTransform(translationX: -bounds.minX - anchorPoint.x * bounds.width, y: -bounds.minY - anchorPoint.y * bounds.height).concatenating(transform.flat).concatenating(CGAffineTransform(translationX: position.x, y: position.y))
     }
     open var frame: CGRect {
         get {
-            // Where its bounds begin makes no difference, not even of a rounding.
             guard transform.flat.isIdentity else { return bounds.applying(toSuper) }
-            let size = bounds.size
-            return CGRect(x: position.x - anchorPoint.x * size.width, y: position.y - anchorPoint.y * size.height, width: size.width, height: size.height)
+            return CGRect(x: position.x - anchorPoint.x * bounds.width, y: position.y - anchorPoint.y * bounds.height, width: bounds.width, height: bounds.height)
         }
         set {
             let old = frame

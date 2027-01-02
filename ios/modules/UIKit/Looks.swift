@@ -160,9 +160,9 @@ import CoreGraphics
         }
     }
     /// The ground of a field with a rounded border.
-    public static func field(into list: DisplayList, in r: CGRect, enabled: Bool, _ t: UITraitCollection) {
+    public static func field(into list: DisplayList, in r: CGRect, enabled: Bool, ground: CGColor? = nil, _ t: UITraitCollection) {
         let shape = Outline.rounded(r, 5), px = 1 / max(1, t.displayScale), dark = t.userInterfaceStyle == .dark
-        list.fill(shape, .color(dark ? CGColor(gray: enabled ? 0 : 0.11, alpha: 1) : CGColor(gray: enabled ? 1 : 0.98, alpha: 1)))
+        list.fill(shape, .color(ground ?? (dark ? CGColor(gray: enabled ? 0 : 0.11, alpha: 1) : CGColor(gray: enabled ? 1 : 0.98, alpha: 1))))
         list.stroke(.rounded(r.insetBy(dx: px / 2, dy: px / 2), 5 - px / 2), .color(CGColor(gray: dark ? 1 : 0, alpha: enabled ? 0.2 : 0.17)), ListLine(px))
     }
     /// The tint that the app gave, or the system's own for this, which isn't that of its buttons.
@@ -221,7 +221,8 @@ import CoreGraphics
         bar(p.x + 70.2, more, up: true)
     }
     /// The ground of what is beside each other to choose from, and the plate under the one that is chosen.
-    public static func segments(into list: DisplayList, in r: CGRect, on: CGRect?, ink own: CGColor? = nil, _ t: UITraitCollection) {
+    public static func segments(into list: DisplayList, in r: CGRect, on: CGRect?, ink own: CGColor? = nil, ground: CGColor? = nil, _ t: UITraitCollection) {
+        if let ground { list.fill(capsule(r), .color(ground)) }
         list.fill(capsule(r), .color(ink(.tertiarySystemFill, t)))
         guard let on else { return }
         list.fill(capsule(on.insetBy(dx: 2, dy: 2)), .color(own ?? (t.userInterfaceStyle == .dark ? CGColor(red: 90 / 255, green: 90 / 255, blue: 95 / 255, alpha: 1) : CGColor(gray: 1, alpha: 1))))

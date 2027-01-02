@@ -24,6 +24,7 @@ pub struct Easel {
     lenses: Lenses,
     // What `paint_next` painted last
     last: ?Plan,
+    show: ?Show,
 }
 
 struct Hand {
@@ -45,6 +46,7 @@ pub fn Easel.open(folders: []String, given: String, io: std::Io) Easel!std::IoEr
         pictures: Map<u32, gfx::Surface>.new(),
         lenses: Lenses.new(),
         last: null,
+        show: null,
     }
 }
 

@@ -1,0 +1,96 @@
+import gfx::codec
+import gfx::hevc
+import std
+
+// Pictures of a file whose pictures lean on those before them. One file is kept, the last: the next
+// picture of it then costs itself alone.
+pub struct Show {
+    number: u32,
+    colors: hevc::Reel,
+    alpha: ?hevc::Reel,
+}
+
+const NOT_SAID: u32 = 0xFFFFFFFF
+
+// How many pictures, what holds for all of them, and each of them, all with their lengths before
+// them. Nothing when there are none or more is said than there is.
+fn pack_at(bytes: []u8, from: mut usize) ?hevc::Pack {
+    let count: u32 = word_at(bytes, from)
+    var at: usize = from + 4
+    from.* = at
+    if count == 0 {
+        return null
+    }
+    var parts = List<List<u8>>.new()
+    for _ in 0..=count {
+        let long: usize = usize(word_at(bytes, at))
+        if at + 4 + long > bytes.len() {
+            return null
+        }
+        parts->push(bytes[(at + 4)..<(at + 4 + long)].clone())
+        at += 4 + long
+    }
+    from.* = at
+    let config: List<u8> = parts->remove_at(0)
+    return hevc::Pack{ config: own config, pictures: own parts }
+}
+
+// What `answer` says of a picture of H.265, or nothing when it can't be read.
+fn (e: mut Easel)->photo(bytes: []u8, cpu: std::Cpu) ?codec::Picture {
+    var at: usize = 36
+    let colors: ?hevc::Pack = pack_at(bytes, mut at)
+    if colors == null {
+        return null
+    }
+    let alpha: ?hevc::Pack = pack_at(bytes, mut at)
+    var mix = hevc::Mix{ matrix: null, full: null }
+    if word_at(bytes, 24) != NOT_SAID {
+        mix.matrix = word_at(bytes, 24)
+    }
+    if word_at(bytes, 28) != NOT_SAID {
+        mix.full = word_at(bytes, 28) == 1
+    }
+    let number: u32 = word_at(bytes, 4)
+    let photo = hevc::Photo{
+        width: word_at(bytes, 8),
+        height: word_at(bytes, 12),
+        columns: word_at(bytes, 16) & 0xFFFF,
+        times: word_at(bytes, 20),
+        mix: mix,
+        multiplied: word_at(bytes, 32) == 1,
+        colors: own colors,
+        alpha: own alpha,
+        profile: rest_of(bytes, at + 4).clone(),
+    }
+    if photo.columns == 0 || photo.times == 0 {
+        return null
+    }
+    if number == 0 {
+        return photo.read(cpu)
+    }
+    // The bit above the columns says that none before these is leaned on.
+    if word_at(bytes, 16) > 0xFFFF {
+        e.show = null
+        let first: ?hevc::Reel = hevc::Reel.open(photo.colors.config)
+        if first == null {
+            return null
+        }
+        var second: ?hevc::Reel = null
+        if photo.alpha != null {
+            second = hevc::Reel.open(photo.alpha.config)
+        }
+        e.show = Show{ number: number, colors: own first, alpha: own second }
+    }
+    if e.show == null || e.show.number != number {
+        return null
+    }
+    for picture in photo.colors.pictures {
+        e.show.colors->read(picture)
+    }
+    if photo.alpha != null && e.show.alpha != null {
+        for picture in photo.alpha.pictures {
+            e.show.alpha->read(picture)
+        }
+    }
+    return photo.shown(e.show.colors, e.show.alpha)
+}

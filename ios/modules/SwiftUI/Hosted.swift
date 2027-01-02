@@ -193,9 +193,11 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     override func makeBoxes() -> [Box] {
         [HostedBox(field, self) { [weak self] p in
             guard let self else { return .zero }
-            let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.002).rounded(.up) / px, border = field.borderStyle == .roundedRect
+            let f = env.words, px = env.displayScale, up = { (v: CGFloat) in (v * px - 0.002).rounded(.up) / px }, more: CGFloat = field.borderStyle == .roundedRect ? 1 : 0
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width ?? max(words.rounded(.up), 10) + (border ? 28 : 0), height: border ? max(34, h + 8) : words == 0 ? field.bare : h)
+            // No lower than a line of its style, and than UIKit's field
+            let h = words == 0 ? field.bare : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
+            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + 8 * more))
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -265,6 +267,21 @@ final class AreaNode: Node {
         if let r = picked?.range(in: text) ?? rich.flatMap({ r in r.at.map { RichWords.range($0, in: r.text) } }), area.selectedRange != r { area.selectedRange = r }
         if let rich { writes(rich.at ?? here(rich.text), rich.text) }
         telling = false
+        if !given.grows { finds() }
+    }
+    /// The bar that finds words comes and goes as the app says, which hears it when somebody puts it away.
+    private func finds() {
+        area.isFindInteractionEnabled = env[told: "findDisabled"] == nil
+        area.keepsWords = env[told: "replaceDisabled"] != nil
+        guard let shown: Binding<Bool> = env.told("findNavigator") else { return }
+        var wants = false
+        reading { wants = shown.wrappedValue }
+        area.findInteraction?.turned = { now in if shown.wrappedValue != now { shown.wrappedValue = now } }
+        guard let i = area.findInteraction, wants != i.isFindNavigatorVisible else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard self?.gone == false, shown.wrappedValue == wants else { return }
+            if wants { i.presentFindNavigator(showingReplace: false) } else { i.dismissFindNavigator() }
+        }
     }
     /// What is chosen in the editor, as a selection in an attributed text
     private func here(_ t: AttributedString) -> AttributedTextSelection { Range(area.selectedRange, in: t).map { AttributedTextSelection(range: $0) } ?? AttributedTextSelection() }

@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 @_spi(Modules) import QuartzCore
 
@@ -37,50 +38,73 @@ import CoreGraphics
         let goesOn = first != nil && first !== holder
         holder = first
         defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() } }
-        let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first(where: { _ in true }) }
+        let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil } }, over = giver?.inputAccessoryView
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
         (takes as? any UITextInput)?.inputDelegate = stand.ears
         let whole = UIScreen.main.bounds
         guard let first, takes != nil || own != nil || over != nil else { if room != nil { go(to: nil, from: whole) }; return }
         stand.keys.ask(isOn && own == nil ? takes : nil)
-        stand.fill(own: own, over: over)
-        let w = window ?? { let w = Glass(frame: whole); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }()
+        stand.fill(own: own, over: over, of: giver)
+        let w = ready()
         let dark: UIUserInterfaceStyle = switch takes?.keyboardAppearance { case .dark: .dark; case .light: .light; default: (first as? UIView)?.traitCollection.userInterfaceStyle ?? .unspecified }
         if w.overrideUserInterfaceStyle != dark { w.overrideUserInterfaceStyle = dark }
         stand.frame = whole
         let high = stand.place()
         if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole) } else if room != nil { go(to: nil, from: whole) }
     }
+    /// One lets the focus go. Who has the bar that a field was in takes it again then, so that the bar stays.
+    static func left(by r: UIResponder, _ goes: () -> Void) {
+        guard moves == 0, let v = r as? UIView, let bar = stand.over, v.isDescendant(of: bar), let giver = stand.giver, giver !== bar, giver.canBecomeFirstResponder else { return goes() }
+        moves += 1
+        goes()
+        giver.becomeFirstResponder()
+        moves -= 1
+    }
+    /// A bar that has the field in it that is to get the focus stands there already before it has it.
+    static func lends(_ bar: UIView) {
+        if window == nil || bar.window == nil { let w = ready(); stand.fill(own: nil, over: bar); w.isHidden = false }
+    }
+    private static func ready() -> UIWindow { window ?? { let w = Glass(frame: UIScreen.main.bounds); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }() }
+    /// How long it is on its way
+    static let long = 0.3833
+    /// What is changed while this is told goes as the keys do, whatever it asks for itself.
     private static func go(to r: CGRect?, from whole: CGRect) {
         let was = room
         guard was != r else { return }
+        // Keys that only turn into others are there at once.
+        let comes = (was == nil) != (r == nil), moves = comes && UIView.areAnimationsEnabled && UIWindow.seen.contains { $0 !== window && !$0.isHidden }
         let below = CGRect(x: 0, y: whole.maxY, width: whole.width, height: (r ?? was)?.height ?? 0)
         let info: [AnyHashable: Any] = [
-            UIResponder.keyboardFrameBeginUserInfoKey: NSValue(cgRect: was ?? below), UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: r ?? below),
-            UIResponder.keyboardAnimationDurationUserInfoKey: NSNumber(value: 0.25), UIResponder.keyboardAnimationCurveUserInfoKey: NSNumber(value: 7), UIResponder.keyboardIsLocalUserInfoKey: NSNumber(value: true),
+            UIResponder.keyboardFrameBeginUserInfoKey: NSValue(cgRect: was ?? .zero), UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: r ?? below),
+            UIResponder.keyboardAnimationDurationUserInfoKey: NSNumber(value: comes ? long : 0), UIResponder.keyboardAnimationCurveUserInfoKey: NSNumber(value: 7), UIResponder.keyboardIsLocalUserInfoKey: NSNumber(value: true),
         ]
         func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: UIScreen.main, userInfo: info) }
-        tell(UIResponder.keyboardWillChangeFrameNotification)
-        if (was == nil) != (r == nil) || r != nil { tell(r == nil ? UIResponder.keyboardWillHideNotification : UIResponder.keyboardWillShowNotification) }
+        func along(_ f: @escaping () -> Void) { if moves { Motion(long, 0, [], (555.027, 47.118, 0)).run(f, nil) } else { f() } }
+        along {
+            tell(UIResponder.keyboardWillChangeFrameNotification)
+            tell(r == nil ? UIResponder.keyboardWillHideNotification : UIResponder.keyboardWillShowNotification)
+        }
         room = r
         // It comes from under the screen and goes there, and until it is away it is still to be seen.
         turn += 1
-        sways = UIView.areAnimationsEnabled && UIWindow.seen.contains { $0 !== window && !$0.isHidden }
+        sways = moves
         if r != nil {
             window?.isHidden = false
-            if was == nil, sways { Swing.sheet.move(stand.layer, "position", CGPoint(x: 0, y: r!.height), CGPoint.zero, adds: true) }
+            if was == nil, sways { Swing.keys.move(stand.layer, "position", CGPoint(x: 0, y: r!.height), CGPoint.zero, adds: true) }
         } else {
-            let mine = turn, s = Swing.sheet
+            let mine = turn, s = Swing.keys
             func away() { guard turn == mine else { return }; window?.isHidden = true; stand.fill(own: nil, over: nil); stand.keys.ask(nil) }
             if sways { s.move(stand.layer, "position", CGPoint.zero, CGPoint(x: 0, y: was!.height), adds: true); s.after(away) } else { away() }
         }
-        for w in UIWindow.seen where w !== window { w.keyboardMoved() }
-        DispatchQueue.main.async {
-            guard room == r else { return }
+        along { for w in UIWindow.seen where w !== window { w.keyboardMoved() } }
+        let mine = turn
+        func ends() {
+            guard turn == mine else { return }
             tell(UIResponder.keyboardDidChangeFrameNotification)
             tell(r == nil ? UIResponder.keyboardDidHideNotification : UIResponder.keyboardDidShowNotification)
         }
+        if moves { Frame.after(long, ends) } else { DispatchQueue.main.async { ends() } }
     }
 }
 /// Over all the others, and only there for a finger where the keys are.
@@ -93,10 +117,14 @@ private final class Stand: UIView {
     let keys = KeysView(), ears = Ears()
     private var own: UIView?
     private(set) var over: UIView?
+    /// Who wants that there. After a field in it he is asked, as if it stood in his own window.
+    private(set) weak var giver: UIResponder?
+    override var next: UIResponder? { if let giver, (giver as? UIView)?.isDescendant(of: self) != true { return giver }; return super.next }
     override var part: AskedPart? { AskedPart(nil, subviews.filter { $0 !== over }) }
-    init() { super.init(frame: .zero); ears.keys = keys }
+    init() { super.init(frame: .zero); ears.keys = keys; autoresizesSubviews = false }
     required init?(coder: NSCoder) { unready() }
-    func fill(own: UIView?, over: UIView?) {
+    func fill(own: UIView?, over: UIView?, of giver: UIResponder? = nil) {
+        self.giver = giver
         func change(_ was: UIView?, _ now: UIView?) { guard was !== now else { return }; if was?.superview === self { was?.removeFromSuperview() }; if let now { addSubview(now) } }
         change(self.own, own)
         change(self.over, over)
@@ -106,6 +134,8 @@ private final class Stand: UIView {
     }
     private func high(_ v: UIView) -> CGFloat {
         let s = v.intrinsicContentSize.height
+        // One that says that its height may change is as high as what is in it, whatever it was made with.
+        if v.autoresizingMask.contains(.flexibleHeight) || !v.translatesAutoresizingMaskIntoConstraints { let fit = v.constraints.isEmpty ? s : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height; if fit > 0 { return fit } }
         return v.constraints.isEmpty && s > 0 && v.frame.height == 0 ? s : v.frame.height > 0 ? v.frame.height : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0)).height
     }
     /// Puts all in its place and says how high it is.
@@ -457,7 +487,7 @@ final class KeysView: UIView {
         // Between keys there is nothing for a finger: each goes on until the next begins.
         let left: CGFloat = isPad ? lies ? 0 : 0.333 : 2, right: CGFloat = isPad ? lies ? 6 : 6.333 : 4, up: CGFloat = isPad ? 0 : 1
         // The button of the voice, under the keys, has words that are empty. It is there twice, or once and off where nothing is dictated.
-        func voice(_ r: CGRect, _ enabled: Bool) -> AskedPiece { AskedPiece(self, .button, "Dictate", name: "dictation", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)], enabled: enabled) }
+        func voice(_ r: CGRect, _ enabled: Bool) -> AskedPiece { AskedPiece(self, .button, String(system: "Dictate"), name: "dictation", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)], enabled: enabled) }
         let low = CGRect(x: bounds.width - 76.563, y: bounds.height - (lies ? 65.634 : 68.634), width: 68.085, height: 68.735)
         func cell(_ r: CGRect) -> CGRect {
             let next = all.lazy.map(\.r).filter { $0.minY == r.minY && $0.minX > r.minX }.map(\.minX).min()
@@ -476,7 +506,7 @@ final class KeysView: UIView {
             case .plane(let p): one = p == .letters || plane == .letters ? piece(k, .key, p == .letters ? "letters" : "numbers", "more") : piece(k, .button, p == .more ? "symbols" : "numbers", "shift")
             case .enter:
                 let name = Self.names[input?.returnKeyType ?? .default] ?? "Return"
-                one = piece(k, .button, name.lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
+                one = piece(k, .button, String(system: name).lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
             case .space: one = piece(k, .key, "space", "space")
             case .emoji: one = piece(k, .button, "Emoji", "emoji")
             case .talk: beside += [voice(low, true), voice(low, true)]; continue
@@ -512,9 +542,9 @@ final class KeysView: UIView {
         var guesses: [NSObject] = []
         if hasRow {
             let row = CGRect(x: lies ? bounds.midX - 362 : 0, y: 0, width: lies ? 724 : bounds.width, height: 44), third = row.width / 3
-            let all = isLogin ? [AskedPiece(self, .button, "Passwords", row.insetBy(dx: 30, dy: 0), in: [AskedPiece(self, .image, nil, name: "kb-autofill-key", CGRect(x: row.midX - 50.5, y: 14, width: 13, height: 23))])]
+            let all = isLogin ? [AskedPiece(self, .button, String(system: "Passwords"), row.insetBy(dx: 30, dy: 0), in: [AskedPiece(self, .image, nil, name: "kb-autofill-key", CGRect(x: row.midX - 50.5, y: 14, width: 13, height: 23))])]
                 : words.enumerated().map { i, s in AskedPiece(self, .button, s, CGRect(x: row.minX + CGFloat(i) * third, y: 0, width: third, height: 44)) }
-            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: [AskedPiece(self, .scrollView, nil, row), AskedPiece(self, .other, "Typing Predictions", row, in: all)])
+            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: [AskedPiece(self, .scrollView, nil, row), AskedPiece(self, .other, String(system: "Typing Predictions"), row, in: all)])
             guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [page])]
         }
         let board = [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])]
@@ -534,10 +564,10 @@ final class KeysView: UIView {
                 case .shift: "shift"
                 case .delete: "delete"
                 case .plane(let p): p == .letters ? "letters" : p == .more ? "symbols" : "numbers"
-                case .enter: Self.names[input?.returnKeyType ?? .default] ?? "return"
+                case .enter: Self.names[input?.returnKeyType ?? .default].map { String(system: $0) } ?? String(system: "Return").lowercased()
                 case .space: "space"
                 case .emoji: "Emoji"
-                case .talk: "Dictate"
+                case .talk: String(system: "Dictate")
                 case .word: k.label
                 }
                 return e
@@ -558,7 +588,7 @@ final class KeysView: UIView {
             for x in ends { list.fill(Looks.capsule(CGRect(x: x, y: 13, width: 1, height: 24)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.076 : 0.066))) }
         }
         if hasRow, isLogin {
-            let c = CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.585 : 0.675), f = UIFont.systemFont(ofSize: 17), s = NSAttributedString(string: "Passwords", attributes: [.font: f]), l = s.lines(font: f), x = bounds.midX - 30.33
+            let c = CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.585 : 0.675), f = UIFont.systemFont(ofSize: 17), s = NSAttributedString(string: String(system: "Passwords"), attributes: [.font: f]), l = s.lines(font: f), x = bounds.midX - 30.33
             s.write(l, at: CGPoint(x: x, y: 31 - (l.lines.first?.baseline ?? 0)), font: f, color: c, into: list)
             KeySign.key.draw(into: list, in: CGRect(x: x - 20.33, y: 14, width: 13.33, height: 23), c)
         }

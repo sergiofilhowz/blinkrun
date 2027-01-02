@@ -34,6 +34,8 @@ private final class Wire {
     }
     func heard(_ b: [UInt8]) { if inbox.count < 1024 { inbox.append(b); took.bytes += b.count; took.times += 1 } }
     var owes: Bool { secure?.owes ?? false }
+    /// What goes now is the last: it waits for the end, and both go as one, so that who reads hears of both at once.
+    func holdLast() { if !datagrams { _ = _setOption(file, 6, 3, 1) } }
     /// Nothing more goes.
     func finish() { secure?.close(); _ = _shutdown(file, 1) }
 }
@@ -96,7 +98,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private var tls: NWProtocolTLS.Metadata?, socket: NWProtocolWebSocket.Metadata?
 
     /// When it was started, when this try began, how many there were before it, and what each step of it took
-    private var times = (start: UInt64(0), attempt: UInt64(0), before: 0), steps: (found: [EstablishmentReport.Resolution], hands: [EstablishmentReport.Handshake]) = ([], [])
+    private var times = (start: UInt64(0), attempt: UInt64(0), before: 0), steps: (found: [EstablishmentReport.Resolution], hands: [EstablishmentReport.Handshake], between: (at: NWEndpoint?, is: Bool)) = ([], [], (nil, false))
     private(set) var report: EstablishmentReport?
     var counts: Counts {
         guard let w = wire else { return Counts() }
@@ -111,7 +113,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     public func start(queue q: DispatchQueue) { guard queue == nil else { return }; queue = q; times.start = _now(0); prepare(); stack = _spawn { [self] in run(); stack = 0 } }
     private func prepare() {
         let p = currentPath!
-        (times.attempt, steps) = (_now(0), ([], []))
+        (times.attempt, steps) = (_now(0), ([], [], (nil, false)))
         // Without a way there it says so first.
         if p.status != .satisfied { become(.waiting(posix(50))) }
         if !listened { queue!.async { self.pathUpdateHandler?(p) } }
@@ -142,6 +144,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             }
             if cancels { break }
             report = EstablishmentReport(duration: since(times.attempt), attemptStartedAfterInterval: times.before == 0 ? 0 : Double(times.attempt - times.start) / 1e9, previousAttemptCount: times.before, resolutions: steps.found, handshakes: steps.hands)
+            (report!.usedProxy, report!.proxyConfigured, report!.proxyEndpoint) = (steps.between.at != nil, steps.between.is, steps.between.at)
             become(.ready)
             queue!.async { self.viabilityUpdateHandler?(true) }
             return talk()
@@ -171,35 +174,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 guard let o = _Nearby.find(n, t, until: until, stopped: { self.cancels }) else { try check(); throw posix(60) }
                 (name, port) = ("127.0.0.1", o.port)
             }
-            var took: TimeInterval?
-            var all = [_Address(raw: [1, 0] + Array(path.utf8) + [0])]
-            if case .unix = endpoint {} else {
-                if currentPath!.status != .satisfied, parameters.refuses(.loopback) || !isNear && name != "127.0.0.1" { throw posix(50) }
-                let asks = _now(0)
-                switch _addresses(of: name, v4: ip != .v6, v6: ip != .v4, until: until, stopped: { self.cancels }) {
-                case .failure(let e): try check(); throw _now(0) >= until ? posix(60) : NWError.dns(e == .tryAgain ? -65568 : -65554)
-                case .success(let found): 
-                    all = found.map { var a = $0; a.port = port; return a }
-                    took = since(asks)
-                }
-            }
-            let begins = _now(0)
-            if parameters.udp {
-                let f = _socket(all[0].family, 2)
-                if f < 0 { throw posix(Int(-f)) }
-                let own = from(f, all[0]), r = own < 0 ? own : _beginConnect(f, all[0])
-                wire = Wire(f, datagrams: true)
-                if r < 0 { throw posix(Int(-r)) }
-            } else {
-                switch _dial(all, from: from, until: until, stopped: { self.cancels }) {
-                case .success(let f): wire = Wire(f)
-                case .failure(.late): throw posix(60)
-                case .failure(.system(let e)): throw posix(Int(e))
-                case .failure: throw posix(89)
-                }
-                steps.hands = [.init(definition: NWProtocolTCP.definition, handshakeDuration: whole(since(begins), .down), handshakeRTT: whole(_traffic(wire!.file)?.trip ?? 0, .down))]
-            }
-            if let took, isName, let to = wire!.other { steps.found = [.init(source: isNear ? .cache : .query, duration: whole(took, .down), endpointCount: all.count, successfulEndpoint: Network.endpoint(to), preferredEndpoint: Network.endpoint(all[0]))] }
+            if try !through(name, port) { try straight(name, port, path) }
         }
         if let o = parameters.tcp, o.enableKeepalive { for (l, n, v) in [(1, 9, 1), (6, 4, o.keepaliveIdle), (6, 5, o.keepaliveInterval), (6, 6, o.keepaliveCount)] where v > 0 { _ = _setOption(wire!.file, l, n, Int32(v)) } }
         if let o = parameters.tls {
@@ -223,6 +198,71 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             try greet(o, name + (u.port.map { ":\($0)" } ?? ""), path)
         }
     }
+    private func straight(_ name: String, _ port: UInt16, _ path: String) throws {
+        var took: TimeInterval?
+        var all = [_Address(raw: [1, 0] + Array(path.utf8) + [0])]
+        if case .unix = endpoint {} else {
+            if currentPath!.status != .satisfied, parameters.refuses(.loopback) || !isNear && name != "127.0.0.1" { throw posix(50) }
+            let asks = _now(0)
+            switch _addresses(of: name, v4: ip != .v6, v6: ip != .v4, until: until, stopped: { self.cancels }) {
+            case .failure(let e): try check(); throw _now(0) >= until ? posix(60) : NWError.dns(e == .tryAgain ? -65568 : -65554)
+            case .success(let found): 
+                all = found.map { var a = $0; a.port = port; return a }
+                took = since(asks)
+            }
+        }
+        let begins = _now(0)
+        if parameters.udp {
+            let f = _socket(all[0].family, 2)
+            if f < 0 { throw posix(Int(-f)) }
+            let own = from(f, all[0]), r = own < 0 ? own : _beginConnect(f, all[0])
+            wire = Wire(f, datagrams: true)
+            if r < 0 { throw posix(Int(-r)) }
+        } else {
+            switch _dial(all, from: from, until: until, stopped: { self.cancels }) {
+            case .success(let f): wire = Wire(f)
+            case .failure(.late): throw posix(60)
+            case .failure(.system(let e)): throw posix(Int(e))
+            case .failure: throw posix(89)
+            }
+            steps.hands = [.init(definition: NWProtocolTCP.definition, handshakeDuration: whole(since(begins), .down), handshakeRTT: whole(_traffic(wire!.file)?.trip ?? 0, .down))]
+        }
+        if let took, isName, let to = wire!.other { steps.found = [.init(source: isNear ? .cache : .query, duration: whole(took, .down), endpointCount: all.count, successfulEndpoint: Network.endpoint(to), preferredEndpoint: Network.endpoint(all[0]))] }
+    }
+    /// Goes by way of one that stands between, where the app says so. False: none is for this one, or it may do without. UNMEASURED
+    private func through(_ name: String, _ port: UInt16) throws -> Bool {
+        switch endpoint { case .unix, .service: return false; default: break }
+        let all = parameters.preferNoProxies ? [] : parameters.privacy.proxyConfigurations.filter { $0._way(to: name.lowercased()) != nil }
+        guard !all.isEmpty else { return false }
+        if parameters.udp { unready("datagrams by way of a proxy") }
+        steps.between = (nil, true)
+        var wrong: any Error = posix(61)
+        for one in all {
+            let way = one._way(to: name.lowercased())!, tunnel = _Tunnel(way, name, Int(port))
+            do {
+                while true {
+                    guard case .success(let found) = _addresses(of: way.host, until: until, stopped: { self.cancels }) else { try check(); throw NWError.dns(-65554) }
+                    let begins = _now(0)
+                    switch _dial(found.map { var a = $0; a.port = UInt16(truncatingIfNeeded: way.port); return a }, until: until, stopped: { self.cancels }) {
+                    case .success(let f): wire = Wire(f)
+                    case .failure(.late): throw posix(60)
+                    case .failure(.system(let e)): throw posix(Int(e))
+                    case .failure: throw posix(89)
+                    }
+                    steps.hands = [.init(definition: NWProtocolTCP.definition, handshakeDuration: whole(since(begins), .down), handshakeRTT: whole(_traffic(wire!.file)?.trip ?? 0, .down))]
+                    if try tunnel.opens(wire!.file, wait) { steps.between = (one.endpoint, true); return true }
+                    wire!.close()
+                }
+            } catch let e {
+                try check()
+                wire?.close()
+                wire = nil
+                wrong = e is _BetweenError ? posix(54) : e
+            }
+        }
+        if all.contains(where: \.allowFailover) { return false }
+        throw wrong
+    }
     /// Where a socket of its own begins, if the app wants that
     private func from(_ f: Int32, _ to: _Address) -> Int32 {
         guard case .hostPort(let h, let p)? = parameters.requiredLocalEndpoint, to.family != 1 else { return 0 }
@@ -245,33 +285,44 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private var ip: NWProtocolIP.Options.Version { (parameters.defaultProtocolStack.internetProtocol as! NWProtocolIP.Options).version }
 
     private func secure(_ o: sec_protocol_options_t, _ host: String) throws {
-        let w = wire!, name = o.name ?? host, s = _Secure(w.file, name, o.protocols, old: o.least.rawValue < 0x304, new: o.most == .TLSv13)
+        let w = wire!, name = o.name ?? host
+        let s = _Secure(w.file, name, o.protocols, suites: o.suites, old: o.least.rawValue < 0x304, new: o.most == .TLSv13, serves: listened, asks: o.asks ?? false, needs: o.needs)
+        if let i = o.identity { i.identity._show(s, i.others) }
+        for k in o.known { s.share(k.name, k.key) }
         w.secure = s
+        /// What was agreed on, as far as it is known
+        func agreed() -> [SecCertificate] {
+            let chain = s.certificates.compactMap { SecCertificateCreateWithData(nil, Data($0) as CFData) }, name = listened ? s.host : name
+            tls = NWProtocolTLS.Metadata(.init(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite)!, chain, s.protocol, name.isEmpty || (IPv4Address(name) ?? IPv6Address(name) as (any IPAddress)?) != nil ? nil : name))
+            return chain
+        }
+        /// Waits for the app's word.
+        func asked<T>(_ q: DispatchQueue, _ ask: @escaping (@escaping (T) -> Void) -> Void) throws -> T {
+            var said: T?
+            let me = stack
+            q.async { ask { if said == nil { said = $0; _wake(me) } } }
+            while said == nil { try check(); _park() }
+            try check()
+            return said!
+        }
         while true {
             let (p, n) = s.shake()
             switch p {
-            case .shaking:
+            case .shaking, .signing:
                 if n != -35 { throw NWError.tls(OSStatus(s.problem)) }
                 try wait(s.owes ? 5 : 1)
             case .judging:
-                let chain = s.certificates.compactMap { SecCertificateCreateWithData(nil, Data($0) as CFData) }
-                let m = sec_protocol_metadata_t(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite), chain, s.protocol, IPv4Address(name) ?? IPv6Address(name) as (any IPAddress)? == nil ? name : nil)
-                tls = NWProtocolTLS.Metadata(m)
+                let chain = agreed(), m = tls!.securityProtocolMetadata
                 var t: SecTrust?
-                guard !chain.isEmpty, SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(true, name as CFString), &t) == errSecSuccess else { throw NWError.tls(-9808) }
+                guard !chain.isEmpty, SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(!listened, listened ? nil : name as CFString), &t) == errSecSuccess else { throw NWError.tls(-9808) }
                 var problem: OSStatus = 0
-                if let (judge, on) = o.judge {
-                    var said: Bool?
-                    let me = stack
-                    on.async { judge(m, OS_sec_trust(t!)) { if said == nil { said = $0; _wake(me) } } }
-                    while said == nil { try check(); _park() }
-                    try check()
-                    if !said! { problem = -9808 }
-                } else if o.asks, !SecTrustEvaluateWithError(t!, nil) { problem = -9813 }
+                if let (judge, on) = o.judge { if try !asked(on, { judge(m, OS_sec_trust(t!), $0) }) { problem = -9808 } } else if o.asks ?? true, !SecTrustEvaluateWithError(t!, nil) { problem = -9813 }
+                if problem == 0, !listened, s.isAsked, let (choose, on) = o.choose, let i = try asked(on, { choose(m, $0) }) { i.identity._show(s, i.others) }
                 s.trust(problem == 0, asked: o.judge != nil)
                 if problem != 0 { _ = s.flush(); throw NWError.tls(problem) }
             case .open:
                 while s.owes { let n = s.flush(); if n < 0 { if n != -35 { throw posix(-n) }; try wait(4) } }
+                if tls == nil { _ = agreed() }
                 return
             case .over, .failed: throw NWError.tls(OSStatus(s.problem))
             }
@@ -325,6 +376,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                     continue
                 }
             }
+            let last = o.whole && o.context.isFinal && frames == nil && !w.datagrams
+            if last, o.at == 0, !o.bytes.isEmpty { w.holdLast() }
             while outs[i].at < outs[i].bytes.count {
                 let n = outs[i].bytes.withUnsafeBytes { w.give($0.baseAddress! + outs[i].at, $0.count - outs[i].at) }
                 if n == -35 { return nil }
@@ -334,7 +387,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             outs.remove(at: i)
             tell(o.done, nil)
             begun = o.whole ? nil : o.context
-            if o.whole, o.context.isFinal, frames == nil, !w.datagrams { shut = true; w.finish() }
+            if last { shut = true; w.finish() }
         }
         return nil
     }
@@ -342,7 +395,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     // MARK: What is received
 
     private struct Asked { let least: Int, most: Int, whole: Bool, done: Received }
-    private struct Message { var bytes: [UInt8]; let context: ContentContext; var whole = true }
+    private struct Message { var bytes: [UInt8], context: ContentContext; var whole = true }
     private var asked: [Asked] = [], got: [UInt8] = [], messages: [Message] = [], held = 0, ended = false, told = false, refused = 0
     private var frames: Frames?, said = false, closing: NWError?, pings: [NWProtocolWebSocket.Metadata] = []
     private func answer(_ a: Asked, _ b: [UInt8]?, _ c: ContentContext?, _ whole: Bool, _ e: NWError?) { let d = b.map { Data($0) }; queue!.async { a.done(d, c, whole, e) } }
@@ -384,6 +437,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         if wire!.datagrams { datagrams(); return nil }
         if frames != nil { return words() }
         if framers != nil { return pieces() }
+        if told, asked.isEmpty, let broken { return broken }
         while let a = asked.first {
             if ended || got.count >= a.least {
                 let n = min(a.most, got.count), last = ended && n == got.count
@@ -485,8 +539,11 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         // What came before it still goes to who waits, and then they know already.
         let early = !messages.isEmpty && !asked.isEmpty
         if early { become(.failed(e)); while !asked.isEmpty, !messages.isEmpty { hand(asked.removeFirst(), messages.count == 1 ? e : nil) } }
+        if let f = framers, f.problem == nil { _ = f.stop() }
         for a in asked { answer(a, nil, told ? nil : .finalMessage, !told, e); told = true }
         framers?.fail(e)
+        framers?.over(queue!)
+        framers = nil
         for o in outs { tell(o.done, e) }
         (asked, outs, got) = ([], [], [])
         if !early { become(.failed(e)) }
@@ -497,11 +554,10 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         let was = state == .ready || left
         if let f = framers {
             if !thrown, wire != nil, !f.stop() { while !thrown, f.problem == nil { f.work(); if give() != nil { break }; if f.owes { _ = _waitFile(wire!.file, 4) } else { _park() } } } else if wire != nil { _ = give() }
-            f.over()
             f.fail(posix(89))
-            framers = nil
         }
-        if was, !told, !asked.isEmpty { told = true; answer(asked.removeFirst(), nil, .finalMessage, true, nil) }
+        // Who waits for more than came has that.
+        if was, !told, !thrown, !asked.isEmpty { let a = asked.removeFirst(), b = Array(got.prefix(a.most)); told = true; got = []; answer(a, b.isEmpty ? nil : b, b.isEmpty ? .finalMessage : context, true, nil) }
         let gone = posix(was || state == .preparing ? 57 : 89)
         if !was { for a in asked { answer(a, nil, nil, false, posix(89)) } }
         for o in outs { tell(o.done, gone) }
@@ -511,6 +567,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         (asked, outs, got, pings, messages) = ([], [], [], [], [])
         (wire, given) = (nil, nil)
         become(.cancelled)
+        framers?.over(queue!)
+        framers = nil
     }
     fileprivate func came(_ b: [UInt8]) { if let w = wire ?? given { w.heard(b); wake() } }
 
@@ -518,10 +576,17 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
     private var framers: Framers?, finished = false
     private func frame(_ own: [NWProtocolFramer.Options]) throws {
-        let f = Framers(own, self, endpoint, _ownAddress(wire!.file).map { Network.endpoint($0) } ?? endpoint) { [unowned self] b, m, whole in
+        let f = Framers(own, self, endpoint, _ownAddress(wire!.file).map { Network.endpoint($0) } ?? endpoint) { [unowned self] b, m, whole, last in
             held += b.count
-            if let last = messages.last, !last.whole { messages[messages.count - 1].bytes += b; messages[messages.count - 1].whole = whole; return }
-            messages.append(Message(bytes: b, context: ContentContext(identifier: own[0].definition.name, metadata: [m]), whole: whole))
+            // With the last of what has come is what the layer below says of it.
+            func said() -> ContentContext { ContentContext(identifier: own[0].definition.name, metadata: [m] + (last ? context.protocolMetadata : [])) }
+            if let i = messages.indices.last, !messages[i].whole {
+                messages[i].bytes += b
+                messages[i].whole = whole
+                if last, messages[i].context.protocolMetadata.count == 1 { messages[i].context = said() }
+                return
+            }
+            messages.append(Message(bytes: b, context: said(), whole: whole))
         }
         framers = f
         while !f.begin() {
@@ -538,15 +603,16 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         while !w.owes {
             while f.owed < 1 << 16, let i = begun == nil ? (outs.isEmpty ? nil : 0) : outs.firstIndex(where: { $0.context === begun }) {
                 let o = outs.remove(at: i)
-                if shut { broken = posix(32); tell(o.done, broken); continue }
-                let last = o.whole && o.context.isFinal
                 let m = o.context.protocolMetadata.lazy.compactMap { $0 as? NWProtocolFramer.Message }.first { $0.definition == f.all[0].options.definition }
+                if shut { f.lose(o.bytes, m, o.whole); broken = posix(32); tell(o.done, broken); continue }
+                let last = o.whole && o.context.isFinal
                 f.send(last && o.bytes.isEmpty && m == nil ? nil : o.bytes, m, o.whole) { self.tell(o.done, $0) }
                 begun = o.whole ? nil : o.context
                 if last { shut = true }
             }
             if let e = f.problem { return e }
             if !f.owes { break }
+            if shut, f.sent == 0 { w.holdLast() }
             let n = f.out.withUnsafeBytes { w.give($0.baseAddress! + f.sent, $0.count - f.sent) }
             if n == -35 { return nil }
             if n < 0 { return posix(-n) }
@@ -559,8 +625,9 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         let f = framers!
         while true {
             f.work()
-            while let a = asked.first, let m = messages.first, m.whole || ended || m.bytes.count >= a.least { asked.removeFirst(); hand(a) }
+            while let a = asked.first, let m = messages.first, m.whole || ended || m.bytes.count >= a.least { asked.removeFirst(); hand(a, broken) }
             if let e = f.problem { return e }
+            if ended, messages.isEmpty, let broken { return broken }
             if ended { while let a = asked.first { asked.removeFirst(); if told { answer(a, nil, nil, false, posix(96)) } else { told = true; answer(a, nil, .finalMessage, true, nil) } } }
             if ended || held > 1 << 20 { return nil }
             let n = fill()
@@ -618,12 +685,14 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
 public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
-    public struct Service: Equatable, Sendable {
+    public struct Service: Equatable, Sendable, CustomDebugStringConvertible {
         public let name: String?, type: String, domain: String?
-        public var txtRecord: Data?, noAutoRename = false
+        /// What is said of it, as bytes or as a record: each is only what was given as such.
+        public var txtRecord: Data?, txtRecordObject: NWTXTRecord?, noAutoRename = false
+        fileprivate var text: [UInt8] { [UInt8](txtRecordObject?.data ?? txtRecord ?? Data([0])) }
         public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) { (self.name, self.type, self.domain, self.txtRecord) = (name, type, domain, txtRecord) }
-        public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord) { self.init(name: name, type: type, domain: domain, txtRecord: txtRecord.data) }
-        public var txtRecordObject: NWTXTRecord? { get { txtRecord.map { NWTXTRecord($0) } } set { txtRecord = newValue?.data } }
+        public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord) { self.init(name: name, type: type, domain: domain); txtRecordObject = txtRecord }
+        public var debugDescription: String { "\(name ?? "*").\(type).\(domain ?? "*")" }
     }
     public enum ServiceRegistrationChange: Equatable, Sendable { case add(NWEndpoint), remove(NWEndpoint) }
     public static let InfiniteConnectionLimit = Int.max
@@ -638,13 +707,13 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
     private var stack = 0, cancels = false, offered: UInt64? = 0, known: NWEndpoint?
     /// Lets others find it, under the name that it gets for that.
     private func offer(_ was: Service? = nil) {
-        if let was, let service, offered != 0, (was.name, was.type, was.domain) == (service.name, service.type, service.domain) { return _Nearby.change(offered!, text: [UInt8](service.txtRecord ?? Data([0]))) }
+        if let was, let service, offered != 0, (was.name, was.type, was.domain) == (service.name, service.type, service.domain) { return _Nearby.change(offered!, text: service.text) }
         if offered != 0 { _Nearby.withdraw(offered!) }
         if let known { queue!.async { self.serviceRegistrationUpdateHandler?(.remove(known)) } }
         (offered, known) = (0, nil)
         guard let service, state == .ready, _Offer.isNear(service.domain) else { return }
         guard _Offer.isType(service.type) else { return become(.failed(.dns(-65540))) }
-        offered = _Nearby.offer(_Offer(name: service.name ?? _Offer.called, type: service.type, port: port!.rawValue, text: [UInt8](service.txtRecord ?? Data([0]))), renames: !service.noAutoRename) { [weak self] o in
+        offered = _Nearby.offer(_Offer(name: service.name ?? _Offer.called, type: service.type, port: port!.rawValue, text: service.text), renames: !service.noAutoRename) { [weak self] o in
             guard let self else { return }
             guard let o else { return become(.failed(.dns(-65548))) }
             let e = NWEndpoint.service(name: o.name, type: o.type, domain: "local.", interface: nil)
@@ -670,7 +739,7 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
     public func start(queue q: DispatchQueue) {
         guard queue == nil else { return }
         queue = q
-        if parameters.tls != nil { unready("NWListener with TLS") }
+        if parameters.tls != nil, parameters.udp { unready("TLS for datagrams") }
         guard newConnectionHandler != nil else { return become(.failed(posix(22))) }
         let (f, e) = bound()
         if e != 0 { return become(.failed(posix(e))) }

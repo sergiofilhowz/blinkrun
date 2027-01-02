@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // The letters at the side of a long list: a finger on one of them goes to its section, and along them to one after the other.
@@ -53,5 +54,5 @@ import CoreGraphics
     public override func endTracking(_ t: UITouch?, with event: UIEvent?) { (isHeld, last) = (false, nil) }
     public override func cancelTracking(with event: UIEvent?) { (isHeld, last) = (false, nil) }
     public override var part: AskedPart? { AskedPart(.other, []) }
-    public override var accessibilityLabel: String? { get { super.accessibilityLabel ?? "Section index" } set { super.accessibilityLabel = newValue } }
+    public override var accessibilityLabel: String? { get { super.accessibilityLabel ?? String(system: "Section index") } set { super.accessibilityLabel = newValue } }
 }

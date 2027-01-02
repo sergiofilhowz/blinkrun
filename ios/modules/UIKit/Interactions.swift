@@ -209,12 +209,15 @@ extension UIContextMenuInteractionDelegate {
     public override func willMove(to v: UIView?) { super.willMove(to: v); view?.removeGestureRecognizer(hold) }
     public override func didMove(to v: UIView?) { super.didMove(to: v); v?.addGestureRecognizer(hold) }
     private func held() {
-        if hold.state == .began, let view, let m = own?() { return Menus.open(m, at: view.bounds, of: view, by: view) }
+        if hold.state == .began, let view, let m = own?() { return Menus.open(m, at: view.bounds, of: view, by: view, fixed: (view as? UIButton)?.preferredMenuElementOrder == .fixed) }
         if hold.state == .began, let view, let c = delegate?.contextMenuInteraction(self, configurationForMenuAtLocation: hold.location(in: view)) { open(c) }
     }
     @_spi(Modules) public func open(_ c: UIContextMenuConfiguration, _ usual: [UIMenuElement] = []) {
-        guard let view, let m = c.actionProvider?(usual) else { return }
-        let shown = c.shows(), moves = MenuMoves(shown)
+        guard let view else { return }
+        // A page can stand there without a menu.
+        let said = c.actionProvider?(usual), shown = c.shows()
+        guard let m = said ?? (shown == nil ? nil : UIMenu()) else { return }
+        let moves = MenuMoves(shown)
         delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)
         moves.go()
         Menus.open(m, of: delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? UITargetedPreview(view: view), by: view, shown: shown.map { s in s.onPlate { [weak self] in

@@ -216,4 +216,26 @@ import UniformTypeIdentifiers
             #expect(done(t, 2, 1) == nil)
         }
     }
+    /// A photo of an iPhone: it is kept in tiles, which a grid says how to lay, and lies on its side until it is shown.
+    @Test func aPhotoInTiles() throws {
+        let d = try #require(Data(base64Encoded: turned)), s = try #require(CGImageSourceCreateWithData(d as CFData, nil)), says = said(s)
+        #expect(CGImageSourceGetType(s) as String? == "public.heic"); #expect(CGImageSourceGetCount(s) == 1)
+        #expect(says[kCGImagePropertyPixelWidth] as? Int == 120); #expect(says[kCGImagePropertyPixelHeight] as? Int == 60); #expect(says[kCGImagePropertyOrientation] as? Int == 6)
+        let i = try #require(CGImageSourceCreateImageAtIndex(s, 0, nil))
+        #expect(i.width == 120 && i.height == 60)
+        #expect(near(px(i, 20, 30), [220, 30, 40, 255])); #expect(near(px(i, 100, 30), [30, 60, 200, 255]))
+        let u = try #require(UIImage(data: d))
+        #expect(u.size == CGSize(width: 60, height: 120) && u.imageOrientation == .right)
+        let small = try #require(CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 60] as CFDictionary))
+        #expect(small.width == 30 && small.height == 60); #expect(near(px(small, 15, 10), [220, 30, 40, 255])); #expect(near(px(small, 15, 50), [30, 60, 200, 255]))
+    }
+    /// How clear it is lies in a second picture.
+    @Test func aClearPhoto() throws {
+        let i = try #require(UIImage(data: try #require(Data(base64Encoded: clear)))?.cgImage)
+        #expect(px(i, 10, 30) == [0, 0, 0, 0]); #expect(near(px(i, 50, 30), [220, 30, 40, 255]))
+    }
+    private func near(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) < 5 } }
+    // Made by hand, out of pictures of one colour that x265 wrote.
+    private let turned = "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAAB7m1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAADnBpdG0AAAAAAAEAAABAaWxvYwEAAABEAAADAAEAAQAAAAEAAAAAAAAACAACAAAAAAABAAACDgAAAGAAAwAAAAAAAQAAAm4AAABrAAAATWlpbmYAAAAAAAMAAAAVaW5mZQIAAAAAAQAAZ3JpZAAAAAAVaW5mZQIAAAEAAgAAaHZjMQAAAAAVaW5mZQIAAAEAAwAAaHZjMQAAAAD6aXBycAAAAM1pcGNvAAAAFGlzcGUAAAAAAAAAeAAAADwAAAATY29scm5jbHgAAQANAAaAAAAAEHBpeGkAAAAAAwgICAAAAAlpcm90AwAAABRpc3BlAAAAAAAAAEAAAABAAAAAcWh2Y0MBBAgAAACfqAAAAAD/8AD8/fj4AAAPA6AAAQAXQAEMAf//BAgAAAMAn6gAAAMAAP+6AkChAAEAJkIBAQQIAAADAJ+oAAADAAD/oCCBBZbqSTK5sCAAAAMAIAAAAwMhogABAAZEAcFxiRIAAAAlaXBtYQAAAAAAAAADAAEEAQIDhAACBAUCA4YAAwQFAgOGAAAAEGlkYXQAAAABAHgAPAAAABxpcmVmAAAAAAAAABBkaW1nAAEAAgACAAMAAADTbWRhdAAAAFwoAa8FuBAMADO//+jpRC7hThw4cO4sWLFixYw94r//5E7X//3FtbJmNVT2W10W10Wzon/7HugB/zP+Y/lPxnue57nue77vu+77vu+77rtyNqKqpeUVX2iltmAJgAAAAGcoAa8FuBAMADO///D+BNeHv2RkZGRqkpKSkpKSkwXiv//kTVwBe0rmktIbp4OR5H8Pw/D8RQE/8RQFACJ/+yDn//zfl+HjTTTTVVVVVVVU7cjaiqqXlFV9opTwtNR2WLJX0gz5lHOg"
+    private let clear = "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAACOG1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAADnBpdG0AAAAAAAEAAAAwaWxvYwEAAABEAAACAAEAAAAAAAEAAAJYAAAAYAACAAAAAAABAAACuAAAAgwAAAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABodmMxAAAAABVpbmZlAgAAAAACAABodmMxAAAAAXtpcHJwAAABVWlwY28AAAAUaXNwZQAAAAAAAABAAAAAQAAAABNjb2xybmNseAABAA0ABoAAAAAQcGl4aQAAAAADCAgIAAAAcWh2Y0MBBAgAAACfqAAAAAD/8AD8/fj4AAAPA6AAAQAXQAEMAf//BAgAAAMAn6gAAAMAAP+6AkChAAEAJkIBAQQIAAADAJ+oAAADAAD/oCCBBZbqSTK5sCAAAAMAIAAAAwMhogABAAZEAcFxiRIAAAAOcGl4aQAAAAABCAAAACdhdXhDAAAAAHVybjptcGVnOmhldmM6MjAxNTphdXhpZDoxAAAAAHBodmNDAQQIAAAAn+gAAAAA//AA/Pz4+AAADwOgAAEAF0ABDAH//wQIAAADAJ/oAAADAAD/ugJAoQABACVCAQEECAAAAwCf6AAAAwAA/8CCBBZbqSTK5sCAAAADAIAAAAyEogABAAZEAcFxiRIAAAAeaXBtYQAAAAAAAAACAAEEAQIDhAACBAEFBocAAAAaaXJlZgAAAAAAAAAOYXV4bAACAAEAAQAAAnRtZGF0AAAAXCgBrwW4EAwAM7//6OlELuFOHDhw7ixYsWLFjD3iv//kTtf//cW1smY1VPZbXRbXRbOif/se6AH/M/5j+U/Ge57nue57vu+77vu+77vuu3I2oqql5RVfaKW2YAmAAAACCCgBrgtwE8wBMP//3f+6/tv13z3z3z3z3z/z/z/z/z/z/z/z//iEQZm6DmABrgGfyffkx+P3xK74u+Lvi74u+lvpb6W+lvpb6W+lvoKAAByYSMlpi6ohLClrMhzuuwmmVUm+1nri6sjuEAAAG5iNyjONfi1tsXlWXv78DKqVYf+3guPu4FwABjZS4xfEoVPIeegOhSrrtT2RaSyIljmuiPn5gAAA779PfL3U7MaQaQYBpBpQwwhClDDCEMMKTFAAIFdGBnQEzvM2azYqJTHHPlZk7suKnN8bbYzAAAQ23OWxVj4pfYnYmwdidmttpSua22lLba5TgAEUtVYlbAWOvRfIssSEaae8ZqXBzIJW5pG3fIZZsf//yDeOyU7fYc4AkGc4KtlsqtKqrMYbgAACNWdwQV/1LOcdMLvV8BBDVJpKYI54TcDyIoADtv9lEMkzcmxOC2kqU448yDGlzrsqPDjFnIAABFrTMI9gB5qSUuJZ8AEkltl4lkUrARuSJckACZ1n2GeuZwoJQnfjBCOOQvcXFo+KEvY4livgAAD5vJ13Rb3L+YEYEOxgRhQgffAFCB98IIANoAC2zqxvmLFrPSe95BTGYYbX9i6pnyNHRhKgYAACjU+4mlIXa50WUWORRZSCedzooJ53Onnib2ACw0Ep0VLxjhrDuOO5SwwzqD687JGl3TCs0QE="
 }
