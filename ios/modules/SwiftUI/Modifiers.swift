@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 // What can be said of any view. Each one is kept by its name with what it was given, for the tree to read.
 
 public enum Prominence: Hashable, Sendable { case standard, increased }

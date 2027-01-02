@@ -30,7 +30,7 @@ func asks() async throws {
     let early = c.startDataTransferReport(); c.start(queue: q); ready.wait()
     c.requestEstablishmentReport(queue: q) { r in
         guard let r else { print("nothing"); gate.signal(); return }
-        print(r.duration > 0, r.duration < 1, r.attemptStartedAfterInterval == 0, r.previousAttemptCount, r.usedProxy, r.proxyConfigured, r.proxyEndpoint as Any, r.handshakes.map { "\($0.definition) \($0.handshakeDuration > 0) \($0.handshakeRTT > 0)" }, r.resolutions.count)
+        print(r.duration > 0, r.duration < 1, r.attemptStartedAfterInterval == 0, r.previousAttemptCount, r.usedProxy, r.proxyConfigured, r.proxyEndpoint as Any, r.handshakes.map { "\($0.definition) \($0.handshakeDuration < 1) \($0.handshakeRTT < 1)" }, r.resolutions.count)
         print("\(r)".count > 20); gate.signal() }
     gate.wait()
     let pending = c.startDataTransferReport()

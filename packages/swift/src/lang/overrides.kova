@@ -670,7 +670,7 @@ fn (w: mut Program)->calls_alike(given: u32, asked: u32, init: bool) bool {
 
 // Whether a value of the first type may be where the second one is waited for, for who overrides: a
 // `T` for a `T?`, and a class for one above it. `deep` is said of what is in an optional.
-fn (w: mut Program)->takes_place_of(given: u32, asked: u32, deep: bool) bool {
+pub fn (w: mut Program)->takes_place_of(given: u32, asked: u32, deep: bool) bool {
     let x: u32 = w->head(given)
     let y: u32 = w->head(asked)
     let a: Ty = w.types.at(x)

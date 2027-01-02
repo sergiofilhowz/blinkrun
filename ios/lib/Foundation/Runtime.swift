@@ -120,6 +120,7 @@ public final class NSKeyValueObservation: NSObject, @unchecked Sendable {
 }
 
 /// Who watches keys, of whatever objects: nobody pays for it who isn't watched.
+/// Who came last hears first of what has changed, and last of what will.
 enum KeyWatchers {
     struct One { let id: Int, key: AnyKeyPath?, name: String?, told: (Bool, Any?, Any?) -> Void }
     static var all: [ObjectIdentifier: [One]] = [:]
@@ -138,7 +139,9 @@ enum KeyWatchers {
     /// A `dynamic` variable has a new value.
     static func set(_ object: AnyObject, _ name: String, _ old: Any, _ new: Any) {
         guard let who = all[ObjectIdentifier(object)] else { return }
-        for one in who where one.name == name || one.key?._name == name { one.told(true, old, nil); one.told(false, old, new) }
+        let mine = who.filter { $0.name == name || $0.key?._name == name }
+        for one in mine { one.told(true, old, nil) }
+        for one in mine.reversed() { one.told(false, old, new) }
     }
     static func willChange(_ object: NSObject, _ name: String) {
         guard let who = all[ObjectIdentifier(object)], who.contains(where: { $0.name == name }) else { return }
@@ -149,7 +152,7 @@ enum KeyWatchers {
     static func didChange(_ object: NSObject, _ name: String) {
         guard let who = all[ObjectIdentifier(object)], who.contains(where: { $0.name == name }) else { return }
         let old = before[ObjectIdentifier(object)]?.removeValue(forKey: name), new = object.value(forKey: name)
-        for one in who where one.name == name { one.told(false, old, new) }
+        for one in who.reversed() where one.name == name { one.told(false, old, new) }
     }
 }
 extension NSObjectProtocol where Self: NSObject {
@@ -166,12 +169,12 @@ extension NSObjectProtocol where Self: NSObject {
     public func didChangeValue<Value>(for key: KeyPath<Self, Value>) { _changes(key, self[keyPath: key], false) }
     private func _changes<Value>(_ key: KeyPath<Self, Value>, _ value: Value, _ prior: Bool) {
         guard let who = KeyWatchers.all[ObjectIdentifier(self)] else { return }
-        for one in who where one.key == key { one.told(prior, prior ? value : nil, prior ? nil : value) }
+        for one in prior ? who : who.reversed() where one.key == key { one.told(prior, prior ? value : nil, prior ? nil : value) }
     }
     /// A class of ours says that a key has a new value.
     public func changed<Root, Value>(_ key: KeyPath<Root, Value>, from old: Value, to new: Value) {
         guard !KeyWatchers.all.isEmpty, let who = KeyWatchers.all[ObjectIdentifier(self)] else { return }
-        for one in who where one.key == key { one.told(false, old, new) }
+        for one in who.reversed() where one.key == key || one.name != nil && one.name == key._name { one.told(false, old, new) }
     }
 }
 extension NSObject {

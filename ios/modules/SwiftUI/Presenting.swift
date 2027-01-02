@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 import UniformTypeIdentifiers
 
@@ -178,8 +179,8 @@ final class Alerts: Doing {
             a.isEnabled = !p.isOff
             c.addAction(a)
         }
-        if all.isEmpty { c.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in self?.alert = nil; on.wrappedValue = false }) }
-        if sheet, !c.actions.contains(where: { $0.style == .cancel }) { c.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.alert = nil; on.wrappedValue = false }) }
+        if all.isEmpty { c.addAction(UIAlertAction(title: String(system: "OK"), style: .default) { [weak self] _ in self?.alert = nil; on.wrappedValue = false }) }
+        if sheet, !c.actions.contains(where: { $0.style == .cancel }) { c.addAction(UIAlertAction(title: String(system: "Cancel"), style: .cancel) { [weak self] _ in self?.alert = nil; on.wrappedValue = false }) }
         alert = c
         from.present(c, animated: true)
     }

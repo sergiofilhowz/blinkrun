@@ -25,7 +25,7 @@ struct Params<Top: Opts, each P: Opts> {
     func again() -> Self { self }
     var count: Int { var n = 1; for _ in repeat (each P).self { n += 1 }; return n }
 }
-func top<A, each B>(@StackBuilder<A, repeat each B> _ b: () -> (A, repeat each B)) -> A { b().0 }
+func top<A: Opts, each B: Opts>(@StackBuilder<A, repeat each B> _ b: () -> (A, repeat each B)) -> A { b().0 }
 print(Params { TCP() }.count, Params.parameters { TLS(); TCP { IP() }; IP() }.again().count, type(of: Params.parameters { TLS { TCP() } }.again().top))
 print(type(of: top { TCP() }), type(of: top { IP(); TCP(); TLS() }))
 @resultBuilder struct Line { static func buildBlock(_ a: String, _ b: Int...) -> String { "\(a) \(b)" } }

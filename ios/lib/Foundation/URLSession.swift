@@ -394,9 +394,14 @@ open class URLSessionTaskTransactionMetrics: NSObject, @unchecked Sendable {
 }
 public struct tls_ciphersuite_t: RawRepresentable, Hashable, Sendable {
     public let rawValue: UInt16
-    public init(rawValue: UInt16) { self.rawValue = rawValue }
-    public static let AES_128_GCM_SHA256 = Self(rawValue: 0x1301), AES_256_GCM_SHA384 = Self(rawValue: 0x1302), CHACHA20_POLY1305_SHA256 = Self(rawValue: 0x1303)
-    public static let ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 = Self(rawValue: 0xC02B), ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 = Self(rawValue: 0xC02C), ECDHE_RSA_WITH_AES_128_GCM_SHA256 = Self(rawValue: 0xC02F), ECDHE_RSA_WITH_AES_256_GCM_SHA384 = Self(rawValue: 0xC030), ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 = Self(rawValue: 0xCCA8), ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 = Self(rawValue: 0xCCA9)
+    /// There is one for each number, as for all that C counts.
+    public init?(rawValue: UInt16) { self.rawValue = rawValue }
+    private init(_ n: UInt16) { rawValue = n }
+    public static let RSA_WITH_3DES_EDE_CBC_SHA = Self(0x000A), RSA_WITH_AES_128_CBC_SHA = Self(0x002F), RSA_WITH_AES_256_CBC_SHA = Self(0x0035), RSA_WITH_AES_128_GCM_SHA256 = Self(0x009C), RSA_WITH_AES_256_GCM_SHA384 = Self(0x009D), RSA_WITH_AES_128_CBC_SHA256 = Self(0x003C), RSA_WITH_AES_256_CBC_SHA256 = Self(0x003D)
+    public static let ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA = Self(0xC008), ECDHE_ECDSA_WITH_AES_128_CBC_SHA = Self(0xC009), ECDHE_ECDSA_WITH_AES_256_CBC_SHA = Self(0xC00A), ECDHE_RSA_WITH_3DES_EDE_CBC_SHA = Self(0xC012), ECDHE_RSA_WITH_AES_128_CBC_SHA = Self(0xC013), ECDHE_RSA_WITH_AES_256_CBC_SHA = Self(0xC014)
+    public static let ECDHE_ECDSA_WITH_AES_128_CBC_SHA256 = Self(0xC023), ECDHE_ECDSA_WITH_AES_256_CBC_SHA384 = Self(0xC024), ECDHE_RSA_WITH_AES_128_CBC_SHA256 = Self(0xC027), ECDHE_RSA_WITH_AES_256_CBC_SHA384 = Self(0xC028)
+    public static let AES_128_GCM_SHA256 = Self(0x1301), AES_256_GCM_SHA384 = Self(0x1302), CHACHA20_POLY1305_SHA256 = Self(0x1303)
+    public static let ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 = Self(0xC02B), ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 = Self(0xC02C), ECDHE_RSA_WITH_AES_128_GCM_SHA256 = Self(0xC02F), ECDHE_RSA_WITH_AES_256_GCM_SHA384 = Self(0xC030), ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 = Self(0xCCA8), ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 = Self(0xCCA9)
 }
 open class URLSessionTaskMetrics: NSObject, @unchecked Sendable {
     @_foreign("NSURLSessionTaskMetricsResourceFetchType") public enum ResourceFetchType: Int, Sendable { case unknown, networkLoad, serverPush, localCache }

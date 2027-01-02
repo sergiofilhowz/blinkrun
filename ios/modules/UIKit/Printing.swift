@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // Printing: what puts words and views on pages, which an app also uses to make a PDF of them, and the screen that chooses a printer.
 // There is no printer on this phone, as there is none at Apple's simulator, so nothing is ever printed from that screen.
@@ -282,12 +282,12 @@ private final class PrintScreen: UITableViewController {
     let closes: () -> Void
     var left: () -> Void = {}
     private var copies = 1
-    init(_ p: [UIImage], _ c: UIPrintInteractionController, _ f: @escaping () -> Void) { (pages, own, closes) = (p, c, f); super.init(style: .insetGrouped); title = "Options" }
+    init(_ p: [UIImage], _ c: UIPrintInteractionController, _ f: @escaping () -> Void) { (pages, own, closes) = (p, c, f); super.init(style: .insetGrouped); title = String(system: "Options") }
     required init?(coder: NSCoder) { nil }
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [unowned self] _ in closes() })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Print")
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: String(system: "Print"))
         navigationItem.rightBarButtonItem!.isEnabled = false
         let s = UIScrollView(frame: CGRect(x: 0, y: 0, width: 0, height: 280))
         var x: CGFloat = 16
@@ -295,7 +295,7 @@ private final class PrintScreen: UITableViewController {
             let v = UIImageView(image: p), w = 220 * p.size.width / max(1, p.size.height), l = UILabel(frame: CGRect(x: x, y: 250, width: w, height: 20))
             v.frame = CGRect(x: x, y: 20, width: w, height: 220)
             (v.layer.shadowOpacity, v.layer.shadowRadius, v.layer.shadowOffset) = (0.2, 4, .zero)
-            (l.text, l.font, l.textColor, l.textAlignment) = ("Page \(i + 1) of \(pages.count)", .systemFont(ofSize: 13), .secondaryLabel, .center)
+            (l.text, l.font, l.textColor, l.textAlignment) = (String(system: "Page {0} of {1}", i + 1, pages.count), .systemFont(ofSize: 13), .secondaryLabel, .center)
             s.addSubview(v)
             s.addSubview(l)
             x += w + 16
@@ -307,7 +307,7 @@ private final class PrintScreen: UITableViewController {
     override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { own.showsNumberOfCopies ? 2 : 1 }
     override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
         let c = UITableViewCell(style: .value1, reuseIdentifier: nil)
-        if i.row == 0 { (c.textLabel!.text, c.detailTextLabel!.text, c.accessoryType) = ("Printer", "No Printer Selected", .disclosureIndicator); return c }
+        if i.row == 0 { (c.textLabel!.text, c.detailTextLabel!.text, c.accessoryType) = (String(system: "Printer"), String(system: "No Printer Selected"), .disclosureIndicator); return c }
         func says() { c.textLabel!.text = "\(copies) \(copies == 1 ? "Copy" : "Copies")" }
         let s = UIStepper()
         (s.minimumValue, s.maximumValue, s.value, c.selectionStyle) = (1, 99, Double(copies), .none)
@@ -320,9 +320,9 @@ private final class PrintScreen: UITableViewController {
         t.deselectRow(at: i, animated: true)
         guard i.row == 0 else { return }
         let c = UIViewController()
-        c.title = "Printer"
+        c.title = String(system: "Printer")
         var none = UIContentUnavailableConfiguration.empty()
-        (none.image, none.text, none.secondaryText) = (UIImage(systemName: "printer"), "No Printers Found", "There is no printer where this phone is.")
+        (none.image, none.text, none.secondaryText) = (UIImage(systemName: "printer"), String(system: "No Printers Found"), "There is no printer where this phone is.")
         c.contentUnavailableConfiguration = none
         navigationController?.pushViewController(c, animated: true)
     }

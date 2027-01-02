@@ -1,0 +1,62 @@
+names passphrase identity trust chain label keyid
+ec-new 0 1
+  chain ["near.test"]
+  identity 0 0 near.test
+  key 73 256 1 - 1 1 true 97
+  signs true
+  keyid f6773ba771effe2422fbe187307dae83b8099a22
+  label Near
+  trust false 1 -67843
+ec-old 0 1
+  chain ["near.test"]
+  identity 0 0 near.test
+  key 73 256 1 - 1 1 true 97
+  signs true
+  keyid f6773ba771effe2422fbe187307dae83b8099a22
+  label Near
+  trust false 1 -67843
+rsa-new 0 1
+  chain ["far.test", "Test Root"]
+  identity 0 0 far.test
+  key 42 2048 1 - 1 1 true 1190
+  signs true
+  keyid ec36ca98cb5ffe8936b0244c53a0fb5c3081ab9c
+  label Far
+  trust false 2 -67843
+rsa-old 0 1
+  chain ["far.test", "Test Root"]
+  identity 0 0 far.test
+  key 42 2048 1 - 1 1 true 1190
+  signs true
+  keyid ec36ca98cb5ffe8936b0244c53a0fb5c3081ab9c
+  label Far
+  trust false 2 -67843
+ec-empty 0 1
+  chain ["near.test"]
+  identity 0 0 near.test
+  key 73 256 1 - 1 1 true 97
+  signs true
+  keyid f6773ba771effe2422fbe187307dae83b8099a22
+  trust false 1 -67843
+certs 0 0
+ec-clear 0 1
+  chain ["near.test"]
+  identity 0 0 near.test
+  key 73 256 1 - 1 1 true 97
+  signs true
+  keyid f6773ba771effe2422fbe187307dae83b8099a22
+  trust false 1 -67843
+wrong word -25293 -25293 -25293 -25293 none -25293 -25293 -25293 0
+no file -26275 true -26275 -26275 0
+bent -25293 -1
+-25293 The user name or passphrase you entered is not correct.
+-26275 Unable to decode the provided data.
+-25264 MAC verification failed during PKCS12 import (wrong password?)
+-50 One or more parameters passed to a function were not valid.
+-25260 Passphrase is required for import/export.
+-25256 Import/Export format unsupported.
+same true true true
+added 0 -25299
+found 0 true
+deleted 0 -25300
+exit 0

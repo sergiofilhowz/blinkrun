@@ -4,6 +4,7 @@ import std::path
 import std::stdout
 import std::time
 import swiftc::lang
+import swiftc::raw
 import swiftc::run
 import swiftc::sources
 
@@ -15,7 +16,8 @@ import swiftc::sources
 // file called `main.swift`, or the only one, has the program's statements. `--c=` is a folder with
 // a target in C: its headers are in `include`. `--profile=` is a file that is to say where the time
 // went. `--swift-6` is the language of the program, which is Swift 5 without it. `--check=` is a
-// module that the program imports: what is wrong in it is said, and nothing run.
+// module that the program imports: what is wrong in it is said, and nothing run. `--skip-waits`:
+// see `raw/leap.kova`; only without a network.
 
 fn add_c(all: mut sources::Sources, folder: String, io: std::Io) !std::IoError {
     var files = List<String>.new()
@@ -38,6 +40,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var all: sources::Sources = sources::Sources.new()
     var timed = false
     var six = false
+    var skips = false
     var look = ""
     var check = ""
     var profile = ""
@@ -56,6 +59,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             timed = true
         } else if path == "--swift-6" {
             six = true
+        } else if path == "--skip-waits" {
+            skips = true
         } else if path.starts_with("--look=") {
             look = path[7..].clone()
         } else if path.starts_with("--check=") {
@@ -129,6 +134,14 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         if one.len() > 0 {
             r.environment->push(one.clone())
         }
+    }
+    if skips {
+        if !r.environment.contains("BLINKRUN_NETWORK=off") {
+            var err = fs::FileWriter.stderr(io)
+            try err->write("--skip-waits: only with BLINKRUN_NETWORK=off\n".bytes(), io)
+            return 2
+        }
+        raw::leap_alone()
     }
     let ready: std::Instant = time::monotonic(io)
     let code: u8 = try r->run_main(io)

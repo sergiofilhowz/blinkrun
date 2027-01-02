@@ -58,7 +58,7 @@ public struct SiriTipView<Intent: AppIntent>: View {
 extension View {
     public nonisolated func siriTipViewStyle(_ s: SiriTipViewStyle) -> some View { environment(\.tipLook, s) }
     public nonisolated func shortcutsLinkStyle(_ s: ShortcutsLinkStyle) -> some View { environment(\.linkLook, s) }
-    public nonisolated func onAppIntentExecution<I: AppIntent>(_ t: I.Type, perform: @escaping (I) -> Void) -> some View { modifier(Ear(act: perform)) }
+    public nonisolated func onAppIntentExecution<I: TargetContentProvidingIntent>(_ t: I.Type, perform: @escaping (I) -> Void) -> some View { modifier(Ear(act: perform)) }
     /// What is on the screen, for Siri: nobody here asks for it.
     public nonisolated func appEntityIdentifier(_ i: EntityIdentifier?) -> some View { self }
 }
