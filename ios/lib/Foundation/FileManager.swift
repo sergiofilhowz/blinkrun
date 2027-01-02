@@ -185,6 +185,8 @@ open class FileManager: NSObject, @unchecked Sendable {
         }
     }
     open func displayName(atPath p: String) -> String { Paths.last(p) }
+    /// It is the pool's: good for as long as what runs now does.
+    open func fileSystemRepresentation(withPath p: String) -> UnsafePointer<CChar> { NSString(string: p).fileSystemRepresentation }
     open func componentsToDisplay(forPath p: String) -> [String]? { fileExists(atPath: p) ? Paths.parts(p).map { $0 == "/" ? "/" : $0 } : nil }
 
     // MARK: Folders

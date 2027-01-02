@@ -69,6 +69,10 @@ pub struct Module {
     pub c_flags: List<String>,
     pub headers: String,
     pub needs: List<String>,
+    // The header of a framework that has its name, and the modules that it imports: who imports the
+    // framework sees those too.
+    header: String,
+    pub gives: List<String>,
     // The folder of its own, in the app's, that its resources lie in
     pub bundle: String,
     // It is a package's.
@@ -96,6 +100,8 @@ pub fn Module.of(name: String) Module {
         c_flags: List<String>.new(),
         headers: "",
         needs: List<String>.new(),
+        header: "",
+        gives: List<String>.new(),
         bundle: "",
         outside: false,
         makes_macros: false,
@@ -271,9 +277,35 @@ fn (m: mut Module)->take_folder(folder: String, below: String, left_out: Set<Str
 fn (m: mut Module)->take(at: String, name: String) {
     if name.ends_with(".swift") {
         m.files->push(at.clone())
+    } else if name == "${m.name}.h" {
+        m.header = at.clone()
     } else if !ends_as(name, NOT_KEPT) {
         m.resources->push(Resource{ from: at.clone(), to: name.clone() })
     }
+}
+
+// The modules that a header imports, by `#import <UIKit/UIKit.h>` or `@import UIKit;`
+fn imports_of(header: String, own_name: String) List<String> {
+    var out = List<String>.new()
+    for line in header.lines() {
+        let words: List<String> = words_of(line.replace_all("<", " <"))
+        if words.len() < 2 {
+            continue
+        }
+        var name = ""
+        if (words[0] == "#import" || words[0] == "#include") && words[1].starts_with("<") {
+            let parts: ?std::Cut = words[1][1..].cut("/")
+            if parts != null {
+                name = parts.before.clone()
+            }
+        } else if words[0] == "@import" {
+            name = words[1].trim_suffix(";").clone()
+        }
+        if name != "" && name != own_name && !out.contains(name) {
+            out->push(own name)
+        }
+    }
+    return out
 }
 
 // An Info.plist as a file.

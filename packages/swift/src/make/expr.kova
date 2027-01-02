@@ -774,16 +774,28 @@ fn (m: mut Maker)->base_type(p: lang::Pick) u32 {
     return base
 }
 
+// The member that the code is in
+fn (m: Maker).member_around() u32 {
+    var ctx: u32 = m.frames[m.at].decl
+    for ctx != 0 && m.w.holder(ctx) == 0 {
+        ctx = m.w.decl(ctx).parent
+    }
+    return ctx
+}
+
+// Whether that is one of a class, or of an extension of it
+fn (m: Maker).is_in_class() bool {
+    let ctx: u32 = m.member_around()
+    return ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind == lang::Dk.Class
+}
+
 // `Self`: of an object, its own class
 fn (m: mut Maker)->self_meta(type: u32) Val {
     let of: u32 = m.w.types.at(type).a
     if !m.is_class(of) {
         return m->meta(of)
     }
-    var ctx: u32 = m.frames[m.at].decl
-    for ctx != 0 && m.w.holder(ctx) == 0 {
-        ctx = m.w.decl(ctx).parent
-    }
+    let ctx: u32 = m.member_around()
     // In a protocol's extension it is what the caller knows the value as, not what it turns out to
     // be.
     if ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind != lang::Dk.Protocol {
@@ -797,6 +809,10 @@ fn (m: mut Maker)->self_meta(type: u32) Val {
             if m.kind_of(v.type) == lang::Kd.Meta && v.n == 1 {
                 return Val.words(type, [v.v[0]])
             }
+        }
+        let held: ?Bind = m.find(OWN_CLASS)
+        if held != null && held.val.n == 1 {
+            return m->loaded(held.val).as_type(type)
         }
     }
     return m->meta(of)
@@ -1871,7 +1887,30 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     }
     let v: Val = m->call(r, args.clone(), self)
     m->write_back(writes)
+    if is_member && m.w.types.has(whole, lang::HAS_DYNAMIC) {
+        return m->as_itself(p, pack, v)
+    }
     return v
+}
+
+// What a method that gives `Self` gave, called on an `any P` whose objects are of the method's
+// class: an `any P` too.
+fn (m: mut Maker)->as_itself(p: lang::Pick, pack: u32, v: Val) Val {
+    let base: u32 = m->base_type(p)
+    if m.kind_of(base) != lang::Kd.Any {
+        return v
+    }
+    let whole: u32 = m.w->type_of(p.decl)
+    let g: u32 = m.w->generics_of(p.decl)
+    let type: u32 = m->type_with(m.w.types.result(whole), g, pack, base)
+    if type == v.type {
+        return v
+    }
+    let of: u32 = m.w.unwrapped(type)
+    if of != 0 {
+        return m->cast(v, of)
+    }
+    return m->unwrap(m->cast(v, type), code::TRAP_CAST)
 }
 
 // Whether a call of it does nothing that could end what it is called on.

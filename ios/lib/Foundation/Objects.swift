@@ -61,7 +61,27 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     // By name: `Runtime.swift` has how.
     open func responds(to selector: Selector!) -> Bool { _message(self, selector.name, 0) != nil }
     open func value(forKey key: String) -> Any? { key == "self" ? self : (_message(self, key, 1) ?? _message(self, "is" + key.prefix(1).uppercased() + key.dropFirst(), 1)).map { $0(self, nil, nil).map { $0 as AnyObject } } ?? value(forUndefinedKey: key) }
-    open func setValue(_ value: Any?, forKey key: String) { if let set = _message(self, key, 2) { _ = set(self, value, nil) } else { setValue(value, forUndefinedKey: key) } }
+    open func setValue(_ value: Any?, forKey key: String) { if let set = _message(self, key, 2) { _ = set(self, (value as? NSNumber).map { Self.fit($0, _message(self, key, 1)?(self, nil, nil)) } ?? value, nil) } else { setValue(value, forUndefinedKey: key) } }
+    /// A number is cut to the kind that the variable has.
+    private static func fit(_ n: NSNumber, _ now: Any?) -> Any {
+        switch now {
+        case is CGFloat: return CGFloat(n.doubleValue)
+        case is Double: return n.doubleValue
+        case is Float: return n.floatValue
+        case is Bool: return n.boolValue
+        case is Int: return n.intValue
+        case is Int32: return n.int32Value
+        case is Int64: return n.int64Value
+        case is Int16: return n.int16Value
+        case is Int8: return n.int8Value
+        case is UInt: return n.uintValue
+        case is UInt32: return n.uint32Value
+        case is UInt64: return n.uint64Value
+        case is UInt16: return n.uint16Value
+        case is UInt8: return n.uint8Value
+        default: return n
+        }
+    }
     open func value(forKeyPath path: String) -> Any? {
         guard let dot = path.firstIndex(of: ".") else { return value(forKey: path) }
         return (value(forKey: String(path[..<dot])) as? NSObject)?.value(forKeyPath: String(path[path.index(after: dot)...]))

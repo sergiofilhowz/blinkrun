@@ -108,12 +108,19 @@ open class Scanner: NSObject, @unchecked Sendable {
 // The older way: what was read goes where a pointer says, and the answer is whether there was something.
 extension Scanner {
     private func give<T>(_ x: T?, _ to: UnsafeMutablePointer<T>?) -> Bool { guard let x else { return false }; to?.pointee = x; return true }
-    public func scanInt(_ to: UnsafeMutablePointer<Int>?) -> Bool { give(scanInt(), to) }
-    public func scanInt32(_ to: UnsafeMutablePointer<Int32>?) -> Bool { give(scanInt32(), to) }
-    public func scanInt64(_ to: UnsafeMutablePointer<Int64>?) -> Bool { give(scanInt64(), to) }
-    public func scanUnsignedLongLong(_ to: UnsafeMutablePointer<UInt64>?) -> Bool { give(scanUInt64(), to) }
-    public func scanFloat(_ to: UnsafeMutablePointer<Float>?) -> Bool { give(scanFloat(), to) }
-    public func scanDouble(_ to: UnsafeMutablePointer<Double>?) -> Bool { give(scanDouble(), to) }
-    public func scanHexInt32(_ to: UnsafeMutablePointer<UInt32>?) -> Bool { give(scanUInt64(representation: .hexadecimal).map { UInt32(clamping: $0) }, to) }
-    public func scanHexInt64(_ to: UnsafeMutablePointer<UInt64>?) -> Bool { give(scanUInt64(representation: .hexadecimal), to) }
+    @discardableResult public func scanInt(_ to: UnsafeMutablePointer<Int>?) -> Bool { give(scanInt(), to) }
+    @discardableResult public func scanInt32(_ to: UnsafeMutablePointer<Int32>?) -> Bool { give(scanInt32(), to) }
+    @discardableResult public func scanInt64(_ to: UnsafeMutablePointer<Int64>?) -> Bool { give(scanInt64(), to) }
+    @discardableResult public func scanUnsignedLongLong(_ to: UnsafeMutablePointer<UInt64>?) -> Bool { give(scanUInt64(), to) }
+    @discardableResult public func scanFloat(_ to: UnsafeMutablePointer<Float>?) -> Bool { give(scanFloat(), to) }
+    @discardableResult public func scanDouble(_ to: UnsafeMutablePointer<Double>?) -> Bool { give(scanDouble(), to) }
+    @discardableResult public func scanHexInt32(_ to: UnsafeMutablePointer<UInt32>?) -> Bool { give(scanUInt64(representation: .hexadecimal).map { UInt32(clamping: $0) }, to) }
+    @discardableResult public func scanHexInt64(_ to: UnsafeMutablePointer<UInt64>?) -> Bool { give(scanUInt64(representation: .hexadecimal), to) }
+    @discardableResult public func scanHexFloat(_ to: UnsafeMutablePointer<Float>?) -> Bool { give(scanFloat(representation: .hexadecimal), to) }
+    @discardableResult public func scanHexDouble(_ to: UnsafeMutablePointer<Double>?) -> Bool { give(scanDouble(representation: .hexadecimal), to) }
+    private func give(_ x: String?, _ to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let x else { return false }; to?.pointee = x as NSString; return true }
+    @discardableResult public func scanString(_ s: String, into to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { give(scanString(s), to) }
+    @discardableResult public func scanUpTo(_ s: String, into to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { give(scanUpToString(s), to) }
+    @discardableResult public func scanCharacters(from s: CharacterSet, into to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { give(scanCharacters(from: s), to) }
+    @discardableResult public func scanUpToCharacters(from s: CharacterSet, into to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { give(scanUpToCharacters(from: s), to) }
 }

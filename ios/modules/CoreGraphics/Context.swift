@@ -26,6 +26,16 @@ public enum Mark: @unchecked Sendable {
     case letters(any ListFont, CGFloat, [ListLetter], line: CGFloat?, up: Bool), list(DisplayList)
 }
 
+extension Mark {
+    /// A picture of a space with more colours than sRGB, whichever of them it has (measured)
+    var isWide: Bool {
+        switch self {
+        case .image(let i, _), .tiles(let i, _): !i.isMask && i.colorSpace?.isWideGamutRGB == true
+        default: false
+        }
+    }
+}
+
 /// Keeps what is drawn, in order, until somebody wants the pixels: those of a context without memory of its own are only made then.
 public final class CGContext: @unchecked Sendable {
     public let width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int, colorSpace: CGColorSpace?, bitmapInfo: CGBitmapInfo
@@ -114,7 +124,7 @@ public final class CGContext: @unchecked Sendable {
         if let painted { list.image(painted, to: CGRect(x: 0, y: 0, width: width, height: height), by: .nearest) }
         write(into: list)
         let now = list.image(width: width, height: height, scale: 1, opaque: isOpaque)
-        let k = wide == nil && marks.contains(where: { [$0.pen.fill, $0.pen.stroke].contains { $0.isBeyond } }) ? .drawn(opaque: isOpaque, wide: true) : kind
+        let k = wide == nil && marks.contains(where: { $0.mark.isWide || [$0.pen.fill, $0.pen.stroke].contains { $0.isBeyond } }) ? .drawn(opaque: isOpaque, wide: true) : kind
         now.lies(k, row: k.row(width))
         (painted, marks) = (now, [])
         return now

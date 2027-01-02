@@ -355,13 +355,6 @@ nonisolated final class SVGReader {
         }
         return p
     }
-    /// The numbers of a colour of a gradient are those of sRGB, but they are taken for those of the generic space that came before it.
-    private static func generic(_ c: CGColor) -> CGColor {
-        guard let n = c.components, n.count == 4 else { return c }
-        let r = pow(n[0], 1.8), g = pow(n[1], 1.8), b = pow(n[2], 1.7)
-        func curve(_ v: CGFloat) -> CGFloat { v <= 0.0031308 ? max(0, v) * 12.92 : min(1, 1.055 * pow(v, 1 / 2.4) - 0.055) }
-        return CGColor(srgbRed: curve(r + 0.0018 * g + 0.0012 * b), green: curve(0.0194 * r + 0.9487 * g + 0.0319 * b), blue: curve(b), alpha: n[3])
-    }
     /// In a mask only how light a colour is counts, as a picture in greys has it.
     private func shade(_ c: CGColor) -> CGColor { isMask ? c.converted(to: CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, intent: .defaultIntent, options: nil) ?? c : c }
     private func ink(_ f: Fill, _ opacity: CGFloat, _ p: CGPath) -> Ink? {
@@ -383,13 +376,9 @@ nonisolated final class SVGReader {
                 stops.append((c.copy(alpha: c.alpha * o * opacity)!, last))
             }
             guard let first = stops.first else { return nil }
-            if stops.count == 1 { return .color(shade(Self.generic(first.color))) }
-            // Between two colours it goes by their numbers in an older space, which this one is only told of in steps.
-            stops = stops.indices.flatMap { i -> [Ink.Stop] in
-                let a = stops[i]
-                guard i + 1 < stops.count, stops[i + 1].at > a.at, stops[i + 1].color != a.color, let p = a.color.components, let q = stops[i + 1].color.components else { return [(shade(Self.generic(a.color)), a.at)] }
-                return (0..<16).map { k in let t = CGFloat(k) / 16; return (shade(Self.generic(CGColor(srgbRed: p[0] + (q[0] - p[0]) * t, green: p[1] + (q[1] - p[1]) * t, blue: p[2] + (q[2] - p[2]) * t, alpha: p[3] + (q[3] - p[3]) * t))), a.at + (stops[i + 1].at - a.at) * t) }
-            }
+            if stops.count == 1 { return .color(shade(first.color)) }
+            // Like a gradient that names no space (measured)
+            stops = CGGradient(colorsSpace: nil, colors: stops.map(\.0) as CFArray, locations: stops.map(\.1))!.stops.map { (shade($0.color), $0.at) }
             guard !own || b.width > 0 && b.height > 0 else { return .color(stops.last!.color) }
             let m = (says("gradientTransform").map(Self.transform) ?? .identity).concatenating(own ? CGAffineTransform(a: b.width, b: 0, c: 0, d: b.height, tx: b.minX, ty: b.minY) : .identity)
             if t.name == "linearGradient" { return .linear(stops, CGPoint(x: at("x1", 0, room.width), y: at("y1", 0, room.height)), CGPoint(x: at("x2", 1, room.width), y: at("y2", 0, room.height)), m) }

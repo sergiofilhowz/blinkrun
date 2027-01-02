@@ -442,7 +442,7 @@ extension Image {
 final class PictureBox: Box {
     let image: Image
     init(_ i: Image, _ n: Node) { image = i; super.init(n) }
-    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env), (l, t) = image.sides(env); guard image.stretches else { return CGSize(width: s.width - l - t, height: s.height) }; var r = s; if let g = image.sign(env) { let f = g.free(env.symbolLook); r = CGSize(width: s.width - f.left - f.right, height: s.height - f.top - f.bottom) }; r = p.replacingUnspecifiedDimensions(by: r); let e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env), (l, t) = image.sides(env); guard image.stretches else { return CGSize(width: s.width - l - t, height: s.height) }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {

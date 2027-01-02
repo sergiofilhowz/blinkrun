@@ -226,6 +226,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
         if (
             p.text_at("isa") != "PBXSourcesBuildPhase"
             && p.text_at("isa") != "PBXResourcesBuildPhase"
+            && p.text_at("isa") != "PBXHeadersBuildPhase"
         ) {
             continue
         }
@@ -250,6 +251,12 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
                 let at: String = path::resolve(name, x.place_of(e.key))
                 m->take(at, path::basename(at))
             }
+        }
+    }
+    if m.header != "" && t.kind.contains("framework") {
+        let header: String!ProjectError = read_text(m.header, io)
+        if header.error == null {
+            m.gives = imports_of(header, m.name)
         }
     }
     for i in 0..<m.files.len() {

@@ -15,6 +15,10 @@ enum Cap implements std::Equality {
     Address,
 }
 
+// Stands for `Self` among the variables that a closure names: the class of the object that it was
+// made in, which it knows without holding the object.
+const OWN_CLASS: u32 = 0xfffffffe
+
 pub fn (m: Maker).closure_value(node: u32, type: u32, bare: bool) Val {
     var at: u32 = node
     if !bare {
@@ -77,6 +81,10 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
         var called = List<u32>.new()
         for k in 0..<usize(m.lists[usize(list)]) {
             let one: u32 = m.lists[usize(list) + 1 + k]
+            if one == OWN_CLASS {
+                out->push(one)
+                continue
+            }
             let d: lang::Decl = m.w.decl(one)
             let runs: bool = d.kind == lang::Dk.Function || (d.flags & lang::D_COMPUTED) != 0
             if !runs && !m.is_of_part(d.node, parts[i], inside, i == 0) {
@@ -105,6 +113,13 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
                 }
                 let theirs: List<u32> = all[j].clone()
                 for one in theirs {
+                    if one == OWN_CLASS {
+                        if !all[k].contains(one) {
+                            all[k]->push(one)
+                            more = true
+                        }
+                        continue
+                    }
                     let at: u32 = m.w.decl(one).node
                     if !all[k].contains(one) && !m.is_of_part(at, parts[k], inside, k == 0) {
                         all[k]->push(one)
@@ -186,6 +201,11 @@ fn (m: mut Maker)->see(out: mut List<u32>, node: u32, whole: lang::Node) {
     }
     match n.kind {
         lang::Nk.Struct, lang::Nk.Class, lang::Nk.Enum, lang::Nk.Actor => return
+        lang::Nk.Name => {
+            if n.a == lang::W_BIG_SELF && !out.contains(OWN_CLASS) {
+                out->push(OWN_CLASS)
+            }
+        }
         _ => {}
     }
     let parts: String = n.kind.parts_of()
@@ -371,6 +391,9 @@ fn (m: mut Maker)->let_stay(node: u32) {
     let list: u32 = m->seen_by(node)
     for i in 0..<usize(m.lists[usize(list)]) {
         let one: u32 = m.lists[usize(list) + 1 + i]
+        if one == OWN_CLASS {
+            continue
+        }
         let d: lang::Decl = m.w.decl(one)
         if (d.flags & (lang::D_LET | lang::D_ARGUMENT)) == 0 || m->is_sole_name(one) {
             m.boxed->put(one, true)
@@ -503,6 +526,14 @@ pub fn (m: mut Maker)->local_type(decl: u32) u32 {
 }
 
 fn (m: mut Maker)->capture_type(decl: u32) u32 {
+    if decl == OWN_CLASS {
+        // Elsewhere the type itself says it all.
+        if !m.is_in_class() {
+            return lang::T_VOID
+        }
+        let own_type: u32 = m->self_of(m.member_around(), m.frames[m.at].pack)
+        return m.w.types->make(lang::Kd.Meta, own_type, [])
+    }
     let type: u32 = m->local_type(decl)
     if m.is_class(type) && m.w.decl(decl).name == lang::W_SELF {
         return type
@@ -524,6 +555,12 @@ fn (m: mut Maker)->context_type(list: u32) u32 {
 
 // What a closure holds of a name, to be put into its object.
 fn (m: mut Maker)->captured(decl: u32, type: u32) Val {
+    if decl == OWN_CLASS {
+        if type == lang::T_VOID {
+            return Val.nothing(type)
+        }
+        return m->self_meta(type)
+    }
     let found: ?Bind = m.find(decl)
     if found == null {
         m->say("`${m.w.name_of(m.w.decl(decl).name)}` isn't there for a closure")

@@ -115,7 +115,34 @@ public final class AVAssetResourceLoadingRequest: NSObject, @unchecked Sendable 
     public func finishLoading() { end(nil) }
     public func finishLoading(with e: (any Error)?) { end(e ?? URLError(.unknown)) }
 }
-public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity; public let asset: AVAsset; public init(asset: AVAsset) { self.asset = asset; super.init() }; public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }; public func cancelAllCGImageGeneration() {} }
+extension NSValue {
+    public convenience init(time t: CMTime) { self.init(holding: t) }
+    public convenience init(timeRange r: CMTimeRange) { self.init(holding: r) }
+    public var timeValue: CMTime { held as? CMTime ?? .zero }
+}
+/// Pictures of a film, which nothing here can read yet; of what has none to show it says what Apple's does.
+public final class AVAssetImageGenerator: NSObject, @unchecked Sendable {
+    @_foreign public enum Result: Int, Sendable { case succeeded, failed, cancelled }
+    public typealias CompletionHandler = @Sendable (CMTime, CGImage?, CMTime, Result, (any Error)?) -> Void
+    public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity
+    public let asset: AVAsset
+    public init(asset: AVAsset) { self.asset = asset; super.init() }
+    public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {
+        if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }
+        throw AVError(.noImageAtTime)
+    }
+    public func generateCGImagesAsynchronously(forTimes all: [NSValue], completionHandler: @escaping CompletionHandler) {
+        Task.detached { [self] in
+            for t in all.map(\.timeValue) {
+                do { let i = try await image(at: t); completionHandler(t, i.image, i.actualTime, .succeeded, nil) } catch { completionHandler(t, nil, .zero, .failed, error) }
+            }
+        }
+    }
+    public func generateCGImageAsynchronously(for t: CMTime, completionHandler: @escaping @Sendable (CGImage?, CMTime, (any Error)?) -> Void) {
+        generateCGImagesAsynchronously(forTimes: [NSValue(time: t)]) { completionHandler($1, $2, $4) }
+    }
+    public func cancelAllCGImageGeneration() {}
+}
 
 @_foreign public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {

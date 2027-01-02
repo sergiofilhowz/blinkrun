@@ -98,4 +98,16 @@ import XCTest
         XCTAssertEqual(item.presentationSize, CGSize(width: 180, height: 320))
         withExtendedLifetime((p, g)) {}
     }
+
+    /// Who asks for several pictures is told of each, also where there is none.
+    func testASoundHasNoPictures() async throws {
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: try file("a.wav", sound(1)))), all = [0, 0.5].map { CMTime(seconds: $0, preferredTimescale: 600) }
+        let told = expectation(description: "both"); told.expectedFulfillmentCount = 2
+        g.generateCGImagesAsynchronously(forTimes: all.map { NSValue(time: $0) }) { _, image, _, result, error in
+            XCTAssertNil(image); XCTAssertEqual(result, .failed); XCTAssertNotNil(error)
+            told.fulfill()
+        }
+        await fulfillment(of: [told], timeout: 5)
+        XCTAssertEqual(NSValue(time: all[1]).timeValue, all[1])
+    }
 }

@@ -78,7 +78,7 @@ public final class CGImageSource: @unchecked Sendable {
         for (k, v) in g.extra where k != "type" { out[k] = v }
         return out
     }
-    fileprivate var whole: [String: Any] { var out: [String: Any] = ["FileSize": data.count]; for (k, v) in file?.says ?? [:] { out[k] = v }; return out }
+    fileprivate var whole: [String: Any] { var out: [String: Any] = file?.extra ?? [:]; out["FileSize"] = data.count; for (k, v) in file?.says ?? [:] { out[k] = v }; return out }
 }
 public func CGImageSourceGetTypeID() -> CFTypeID { 0x494D47 }
 public func CGImageSourceCreateWithData(_ data: CFData, _ options: CFDictionary?) -> CGImageSource? { CGImageSource(data as Data) }

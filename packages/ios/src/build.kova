@@ -64,6 +64,13 @@ fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Fail
         if m.bundle != "" {
             files->push(accessor_of(m.bundle))
         }
+        if m.gives.len() > 0 {
+            var text = ""
+            for one in m.gives {
+                text->append("#if canImport(${one})\n@_exported import ${one}\n#endif\n")
+            }
+            files->push(sources::File{ path: "${m.name}.h", text: own text, .. })
+        }
         let symbols: ?String = m.symbols(shows_screens(files), io)
         if symbols != null {
             files->push(
