@@ -34,6 +34,8 @@ public enum Edge: Int8, CaseIterable, Sendable {
 public enum HorizontalEdge: Int8, CaseIterable, Sendable { case leading, trailing; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let leading = Self(rawValue: 1), trailing = Self(rawValue: 2), all: Self = [.leading, .trailing] } }
 public enum VerticalEdge: Int8, CaseIterable, Sendable { case top, bottom; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let top = Self(rawValue: 1), bottom = Self(rawValue: 2), all: Self = [.top, .bottom] } }
 public struct EdgeInsets: Hashable, Sendable {
+    /// As much at each edge as keeps clear of the corners at both of its ends too.
+    public func inset(by c: RectangleCornerInsets) -> EdgeInsets { EdgeInsets(top: top + max(c.topLeading.height, c.topTrailing.height), leading: leading + max(c.topLeading.width, c.bottomLeading.width), bottom: bottom + max(c.bottomLeading.height, c.bottomTrailing.height), trailing: trailing + max(c.topTrailing.width, c.bottomTrailing.width)) }
     public var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat
     public init() { (top, leading, bottom, trailing) = (0, 0, 0, 0) }
     public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) { (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing) }
@@ -59,9 +61,14 @@ enum LineEnd: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CG
 public struct HorizontalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let leading = Self(Start.self), center = Self(MiddleX.self), trailing = Self(EndX.self), listRowSeparatorLeading = Self(LineStart.self), listRowSeparatorTrailing = Self(LineEnd.self) }
 public struct VerticalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let top = Self(Start.self), center = Self(MiddleY.self), bottom = Self(EndY.self), firstTextBaseline = Self(FirstLine.self), lastTextBaseline = Self(LastLine.self) }
 /// One line out of those that several views have: in the middle of them, but the first line of words is the highest and the last one the lowest.
-extension HorizontalAlignment { public func combineExplicit<S: Sequence>(_ all: S) -> CGFloat? where S.Element == CGFloat? { let all = all.compactMap { $0 }; return all.isEmpty ? nil : all.reduce(0, +) / CGFloat(all.count) } }
+extension HorizontalAlignment {
+    /// The middle of several views isn't any of theirs.
+    public func combineExplicit<S: Sequence>(_ all: S) -> CGFloat? where S.Element == CGFloat? { self == .center ? nil : combined(all) }
+    func combined<S: Sequence>(_ all: S) -> CGFloat? where S.Element == CGFloat? { let all = all.compactMap { $0 }; return all.isEmpty ? nil : all.reduce(0, +) / CGFloat(all.count) }
+}
 extension VerticalAlignment {
-    public func combineExplicit<S: Sequence>(_ all: S) -> CGFloat? where S.Element == CGFloat? {
+    public func combineExplicit<S: Sequence>(_ all: S) -> CGFloat? where S.Element == CGFloat? { self == .center ? nil : combined(all) }
+    func combined<S: Sequence>(_ all: S) -> CGFloat? where S.Element == CGFloat? {
         let all = all.compactMap { $0 }
         return self == .firstTextBaseline ? all.min() : self == .lastTextBaseline ? all.max() : all.isEmpty ? nil : all.reduce(0, +) / CGFloat(all.count)
     }
@@ -148,7 +155,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         public var green: Float { get { Self.up(linearGreen) } set { linearGreen = Self.down(newValue) } }
         public var blue: Float { get { Self.up(linearBlue) } set { linearBlue = Self.down(newValue) } }
         public var cgColor: CGColor { CGColor(srgbRed: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(opacity)) }
-        public var description: String { "#" + [red, green, blue, opacity].map { String(format: "%02X", Int((max(0, min(1, $0)) * 255).rounded())) }.joined() }
+        public var description: String { "#" + [red, green, blue, opacity].map { String(format: "%02X", Int((max(0, $0) * 255).rounded())) }.joined() }
         public typealias Resolved = Never
         /// By how the eye takes it: the roots of what its three kinds of cells get, which is Oklab before its hues are told apart. As much
         /// of it as can be seen, and in 128ths, as Apple's has it.
@@ -201,9 +208,13 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         }
     }
     /// The words' own colours aren't UIKit's: a level below one is UIKit's next, where one below any other colour is that colour paler.
-    indirect enum Own: Hashable, Sendable { case primary, secondary, ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double, device: Bool), named(NamedColor), accent }
+    indirect enum Own: Hashable, Sendable { case primary, secondary, ui(UIColor), fixed(Resolved), faded(Color, Double), lit(Color, Light), mixed(Color, Color, Double, device: Bool), named(NamedColor), accent }
     struct NamedColor: Hashable, Sendable, CustomStringConvertible { let name: String, bundle: Bundle?; var description: String { "NamedColor(name: \"\(name)\", bundle: \(bundle.map { "Optional(\($0))" } ?? "nil"))" } }
+    /// One of SwiftUI's own, which no other is the same as, however it looks.
+    enum Name: String, Sendable { case clear, black, white, red, orange, yellow, green, mint, teal, cyan, blue, indigo, purple, pink, brown, gray }
     let own: Own
+    private(set) var name: Name?
+    private func called(_ n: Name) -> Color { var c = self; c.name = n; return c }
     init(_ own: Own) { self.own = own }
     public init(_ c: UIColor) { own = .ui(c) }
     public init(uiColor: UIColor) { own = .ui(uiColor) }
@@ -226,16 +237,28 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         case .primary: return Color(UIColor.label).resolve(in: e)
         case .secondary: return Color(UIColor.secondaryLabel).resolve(in: e)
         case .faded(let c, let o): var r = c.resolve(in: e); r.opacity *= Float(o); return r
+        // That it is brighter or darker shows only to who asks for that, and on the screen.
+        case .lit(let c, _): return c.resolve(in: e)
         case .mixed(let a, let b, let t, let isPlain): return isPlain ? .plain(a.resolve(in: e), b.resolve(in: e), Float(t)) : .between(a.resolve(in: e), b.resolve(in: e), Float(t))
         case .named(let n): return Color(Catalogue.of(n.bundle).colour(n.name) ?? .clear).resolve(in: e)
         case .accent: return Color(Catalogue.accent ?? .systemBlue).resolve(in: e)
         }
     }
     public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }
-    public var description: String { if case .named(let n) = own { "\(n)" } else { "\(own)" } }
+    public var description: String {
+        if let name { return name.rawValue }
+        return switch own {
+        case .named(let n): "\(n)"
+        case .lit(let c, let l): "\(c)\(l)"
+        case .fixed(let r): "\(r)"
+        case .ui(let c): "\(c)"
+        case .faded(let c, let o): "\(Int(o * 100))% \(c)"
+        default: "\(own)"
+        }
+    }
     public var gradient: AnyGradient { AnyGradient(own: Gradient(colors: [self]), soft: true) }
-    public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1), primary = Color(.primary), secondary = Color(.secondary), accentColor = Color(.accent)
-    public static let red = Color(UIColor.systemRed), orange = Color(UIColor.systemOrange), yellow = Color(UIColor.systemYellow), green = Color(UIColor.systemGreen), mint = Color(UIColor.systemMint), teal = Color(UIColor.systemTeal), cyan = Color(UIColor.systemCyan), blue = Color(UIColor.systemBlue), indigo = Color(UIColor.systemIndigo), purple = Color(UIColor.systemPurple), pink = Color(UIColor.systemPink), brown = Color(UIColor.systemBrown), gray = Color(UIColor.systemGray)
+    public static let clear = Color(white: 0, opacity: 0).called(.clear), black = Color(white: 0).called(.black), white = Color(white: 1).called(.white), primary = Color(.primary), secondary = Color(.secondary), accentColor = Color(.accent)
+    public static let red = Color(UIColor.systemRed).called(.red), orange = Color(UIColor.systemOrange).called(.orange), yellow = Color(UIColor.systemYellow).called(.yellow), green = Color(UIColor.systemGreen).called(.green), mint = Color(UIColor.systemMint).called(.mint), teal = Color(UIColor.systemTeal).called(.teal), cyan = Color(UIColor.systemCyan).called(.cyan), blue = Color(UIColor.systemBlue).called(.blue), indigo = Color(UIColor.systemIndigo).called(.indigo), purple = Color(UIColor.systemPurple).called(.purple), pink = Color(UIColor.systemPink).called(.pink), brown = Color(UIColor.systemBrown).called(.brown), gray = Color(UIColor.systemGray).called(.gray)
 }
 extension ShapeStyle where Self == Color {
     public static var clear: Color { .clear }; public static var black: Color { .black }; public static var white: Color { .white }; public static var red: Color { .red }; public static var orange: Color { .orange }; public static var yellow: Color { .yellow }; public static var green: Color { .green }; public static var mint: Color { .mint }; public static var teal: Color { .teal }; public static var cyan: Color { .cyan }
@@ -245,10 +268,10 @@ extension UIColor {
     public convenience init(_ c: Color) {
         switch c.own {
         case .fixed(let r): self.init(cgColor: r.cgColor)
-        case .ui(let u): self.init(of: u) { u.resolvedColor(with: $0) }
+        case .ui(let u): self.init(u)
         case .primary: self.init(of: c) { UIColor.label.resolvedColor(with: $0) }
         case .secondary: self.init(of: c) { UIColor.secondaryLabel.resolvedColor(with: $0) }
-        default: self.init(of: c) { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.resolve(in: e).cgColor) }
+        default: self.init(of: c) { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.seen(in: e)) }
         }
     }
 }

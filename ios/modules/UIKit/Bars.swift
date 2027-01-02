@@ -380,7 +380,7 @@ final class BarButton: UIControl {
         if let naming, naming.superview !== self { addSubview(naming) }
         if let v = i.titleView { if v is UISearchBar { insertSubview(v, at: 0) } else { addSubview(v) } }
     }
-    /// What has no room is in a menu at the edge, and what was nearest to that goes first. What an app has for the middle has room there only on a larger screen.
+    /// What has no room is in a menu at the edge, and what was nearest to that goes first, unless something else is said to be needed less. What an app has for the middle has room there only on a larger screen.
     private func spills(_ i: UINavigationItem) {
         fitted = bounds.width
         let middle = (i.more?.center ?? []).filter { !$0.isHidden }
@@ -396,8 +396,9 @@ final class BarButton: UIControl {
         guard bounds.width > 0, !shares else { return }
         var left = trail
         while !left.isEmpty, 2 * BarSize.side - 12 + wide(lead) + wide(gone.isEmpty ? left : left + [BarPiece(cells: [dots()])]) > bounds.width {
-            let c = left[left.count - 1].cells.removeLast()
-            if left[left.count - 1].cells.isEmpty { left.removeLast() }
+            let least = left.flatMap(\.cells).map(\.item.visibilityPriority.rawValue).min(), p = left.lastIndex { $0.cells.contains { $0.item.visibilityPriority.rawValue == least } }!
+            let c = left[p].cells.remove(at: left[p].cells.lastIndex { $0.item.visibilityPriority.rawValue == least }!)
+            if left[p].cells.isEmpty { left.remove(at: p) }
             gone.append(c.item.menuRepresentation ?? UIAction(title: c.item.title ?? "") { _ in })
         }
         if !gone.isEmpty { trail = left + [BarPiece(cells: [dots()])] }
@@ -686,6 +687,7 @@ extension UINavigationControllerDelegate {
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
             if let outer { outer.names() }
+            tabBarController?.clears()
         }
     }
     /// One stack within another, as the columns of a UISplitViewController are on a phone: there is only the bar of the outer one, which has
@@ -804,16 +806,20 @@ extension UINavigationControllerDelegate {
             grows?.view.layer.away = false
             kept?.zoom = zoom
         }
-        private(set) lazy var finger = PageFinger(on: self) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() }
+        private(set) lazy var finger: PageFinger = {
+            let f = PageFinger(on: self) { [weak self] in self?.may($0) == true } zooms: { [weak self] in self?.own.all.last?.zooms == true } begins: { [weak self] in self?.draws($0) }
+            f.asks = { [weak self] in self?.own.all.last?.mayGoBack(at: $0, $1, $2) ?? $2 }
+            return f
+        }()
         private var pull: (by: PagePull, over: (Bool) -> Void)?
         /// Whether a finger there may draw the upper screen away: where a button leads back.
         private func may(_ p: CGPoint) -> Bool {
             guard own.viewControllers.count > 1, pull == nil, host.turn?.isMoving != true, let i = own.line.last?.navigationItem else { return false }
             return !i.hidesBackButton && (i.leftItemsSupplementBackButton || (i.leftBarButtonItems ?? []).isEmpty)
         }
-        private func draws() -> PagePull? {
+        private func draws(_ grip: PagePull.Grip?) -> PagePull? {
             guard own.viewControllers.count > 1, pull == nil else { return nil }
-            let p = PagePull(width: bounds.width) { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
+            let p = PagePull(width: bounds.width, grip: grip) { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
             keep(back: true, p)
             guard host.kept != nil else { return nil }
             pull = (p, { _ in })
@@ -901,7 +907,7 @@ extension UINavigationControllerDelegate {
                 own.delegate?.navigationController(own, willShow: was, animated: true)
                 own.delegate?.navigationController(own, didShow: was, animated: true)
             }
-            if let t = turn, t.back, t.pull == nil, let was, let c, was.preferredTransition != nil {
+            if let t = turn, t.back, t.pull == nil || t.pull!.grip != nil, let was, let c, was.preferredTransition != nil {
                 layoutIfNeeded()
                 if let s = was.preferredTransition?.source(on: c, of: was) { turn!.zoom = PageTurn.Zoom(s, in: host, scale: k); hidden = s.view.layer; hidden?.away = true }
             }

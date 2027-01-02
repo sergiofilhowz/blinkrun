@@ -58,8 +58,8 @@ import CoreGraphics
     /// UIKit makes its own plain ones pale twice.
     static func offItemInk(loud: Bool, dark: Bool) -> CGColor { let c = offInk(loud: loud, dark: dark); return loud ? c : c.copy(alpha: c.alpha * c.alpha)! }
     /// The system's glass with its shadow. A tint takes the place of the glass's own tone. `open`: what lies next to it shows in it too.
-    /// `melted`: a container draws its pieces, each look of them over the one before; only the first has a shadow.
-    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, open: Bool = false, small: CGFloat? = nil, shade: Bool = true, melted: Int? = nil, dark: Bool) {
+    /// `melted`: a container draws its pieces, each look of them over the one before; only the first has a shadow. `body`: the plate without its arrow.
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, open: Bool = false, small: CGFloat? = nil, shade: Bool = true, melted: Int? = nil, body: Outline? = nil, dark: Bool) {
         if melted == nil, let pool = list.follower as? GlassPool { return pool.add(s, GlassPool.Look(clear: clear, tint: tint, off: off, what: what, open: open, dark: dark), list) }
         if !shade || melted ?? 0 > 0 {}
         // That of a notification stands on the app with hardly a shadow, and nothing in it is as strong as in a bar.
@@ -70,25 +70,31 @@ import CoreGraphics
             : dark ? ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(1.027, [0.135, 0.769, -0.024, -0.181]), line: 0.145, glow: 0.055, side: 0.8, cap: 0.35)
             : ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(0.847, [0.545, 0.438, 0.011, -0.012]), line: 0.2, glow: 0.07, side: 0.325, cap: 0.1)
         g.open = open
+        // What is large is another glass than a bar's, and mixes what lies farther away.
+        let small = small ?? min(s.bounds.width, s.bounds.height), large = what == .bar ? !clear && small > 100 : what != .banner
         if what == .banner { g.tone = dark ? g.tone : ListTone(0.847, [0.522, 0.47, 0.011, -0.012]); (g.line, g.glow, g.side) = (0.13, 0.05, 0.5) }
-        else if what != .bar {
-            g.tone = dark ? ListTone(1.08, [what == .sheet ? 0.1255 : 0.1275, 0.733, 0, 0]) : ListTone(0.96, [what == .sheet ? 0.457 : 0.48, 0.751, -0.237, 0])
-            (g.wide, g.narrow, g.share, g.open, g.line, g.glow) = (what == .balloon ? 70 : 59, 10, 0.5, true, 0.12, 0)
+        if large {
+            g.tone = what == .sheet ? dark ? ListTone(1.29, [0.1256, 0.9809, -0.5868, -0.0485]) : ListTone(0.95, [0.5215, 0.4972, -0.021, 0])
+                : dark ? ListTone(1.31, [0.1236, 0.8838, -0.3745, -0.1554]) : ListTone(0.965, [0.5336, 0.5438, 0.0122, -0.0932])
+            g.soft = dark ? what == .sheet ? 0.58 : 0.72 : what == .sheet ? 0 : -0.05
+            (g.wide, g.narrow, g.share) = what == .sheet ? dark ? (23, 9.3, 0.73) : (19.4, 8.7, 0.6) : dark ? (60.25, 12.1, 0.838) : (19.25, 5.62, 0.462)
+            if !dark, what != .sheet { g.hue = (85, 21, 0.5) }
+            (g.open, g.line, g.glow, g.picks) = (true, 0.02, dark ? 0.07 : 0.06, dark ? -1 : 1)
         }
-        // Its edge shows what is there, where that of a bar is a lens.
-        let plain = what != .bar && what != .banner && !(what == .balloon && dark)
-        if plain { g.reach = dark ? 2 : 3.5 }
-        if what == .menu || what == .balloon && !dark {
-            g.tone = dark ? ListTone(1.3, [0.1237, 0.6542, -0.1421, 0]) : ListTone(1.05, [0.48, 0.8132, -0.37, 0.0708])
-            (g.wide, g.narrow, g.share, g.soft) = dark ? (45, 11.2, 0.655, 1.59) : (75, 11.7, 0.45, 0.05)
-        }
-        if let c = tint?.rgba, c.3 > 0 { g.soft = 0; g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
+        if let c = tint?.rgba, c.3 > 0 { g.soft = 0; g.hue = nil; g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
         // What would have a tint, and can't be pressed.
         if off { g.soft = 0; g.tone = dark ? ListTone(0, [0.231, 0.75, 0, 0]) : ListTone(0, [0.53, 0.31, 0, 0]) }
         // The lens is strong in large pieces, and small ones have none.
-        let small = small ?? min(s.bounds.width, s.bounds.height)
-        g.bend = (plain ? dark ? -30 : -48 : 54) * max(0, min(1, (small - 52) / 68))
+        if large, !dark { (g.reach, g.bend) = (what == .sheet ? 18 : 24, 45) }
+        g.bend *= max(0, min(1, (small - 52) / 68))
         list.glass(g, in: s)
+        // Its rim throws a pale shadow into it, farther from above.
+        if large, case .rounded(let r, let corners, _) = body ?? s {
+            list.save()
+            list.clip(s)
+            list.shade(around: .rounded(r.insetBy(dx: 8, dy: 8), corners.map { max(0, $0 - 8) }, smooth: false), CGSize(width: 0, height: 7.5), sigma: 5, CGColor(gray: 0, alpha: 0.02))
+            list.restore()
+        }
     }
 
     /// The glass of a loupe, over what it makes larger.
@@ -166,19 +172,37 @@ import CoreGraphics
         }
     }
     /// 31 points high; the part of the track up to the thumb has the tint.
-    public static func slider(into list: DisplayList, in r: CGRect, part: CGFloat, enabled: Bool, tint: CGColor, rest: CGColor? = nil, thumb ink: CGColor? = .white, _ t: UITraitCollection) {
+    /// `from`: where its colour begins, if that isn't its beginning. `bare`: it has no thumb, and is full at its end.
+    public static func slider(into list: DisplayList, in r: CGRect, from: CGFloat? = nil, part: CGFloat, bare: Bool = false, enabled: Bool, tint: CGColor, rest: CGColor? = nil, thumb ink: CGColor? = .white, _ t: UITraitCollection) {
         dimmed(list, enabled) {
-            let part = max(0, min(1, part)), track = CGRect(x: r.minX, y: r.midY - 3, width: r.width, height: 6), x = (r.width - 37) * part
+            let part = max(0, min(1, part)), thick: CGFloat = bare ? 7 : 6, track = CGRect(x: r.minX, y: r.midY - thick / 2, width: r.width, height: thick), x = (r.width - 37) * part
             list.save()
             list.clip(capsule(track))
             list.fill(.rect(track), .color(rest ?? CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.1)))
             // It ends under the middle of the thumb, but at both ends it is all or nothing.
-            if part > 0 { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: part == 1 ? r.width : x + 18.5, height: 6)), .color(tint)) }
+            if let from {
+                let a = (bare ? r.width * from : (r.width - 37) * from + 18.5), b = bare ? r.width * part : x + 18.5
+                list.fill(capsule(CGRect(x: track.minX + min(a, b), y: track.minY, width: abs(b - a), height: thick)), .color(tint))
+            } else if bare { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: r.width * part, height: thick)), .color(tint)) }
+            else if part > 0 { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: part == 1 ? r.width : x + 18.5, height: 6)), .color(tint)) }
             list.restore()
             guard let ink else { return }
             let thumb = capsule(CGRect(x: r.minX + x.rounded(), y: r.minY + (r.height / 2 - 12).rounded(), width: 37, height: 24))
             list.shadow(thumb, CGSize(width: 0, height: 1), sigma: 5, CGColor(gray: 0, alpha: 0.14))
             list.fill(thumb, .color(ink))
+        }
+    }
+    /// The dots under a slider, where its thumb may stand.
+    public static func dots(into list: DisplayList, in r: CGRect, at all: [CGFloat], _ scale: CGFloat, _ t: UITraitCollection) {
+        guard !all.isEmpty else { return }
+        let ink = self.ink(.tertiaryLabel, t)
+        for p in all {
+            // Each is a view of its own, and no more of it is seen than has room there.
+            let at = CGRect(x: r.minX + 16.5 + (r.width - 37) * p, y: r.minY + 22.5, width: 3, height: 3)
+            list.save()
+            list.clip(.rect(CGRect(x: (at.minX * scale).rounded(.down) / scale, y: (at.minY * scale).rounded(.down) / scale, width: 3, height: 3)))
+            list.fill(.ellipse(at), .color(ink))
+            list.restore()
         }
     }
     /// The ground of a field with a rounded border.

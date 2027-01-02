@@ -5,7 +5,7 @@ import CoreGraphics
 
 @_foreign public nonisolated enum UIBarMetrics: Int, Sendable { case `default`, compact, defaultPrompt = 101, compactPrompt }
 
-@MainActor @preconcurrency open class UISegmentedControl: UIControl {
+@MainActor @preconcurrency open class UISegmentedControl: UIControl, Springing {
     public nonisolated static let noSegment = -1
     private final class One: UIView {
         let words = UILabel(), picture = UIImageView()
@@ -107,6 +107,16 @@ import CoreGraphics
     open func backgroundImage(for s: State, barMetrics m: UIBarMetrics) -> UIImage? { backs[Under(state: s.rawValue, metrics: m.rawValue)] }
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State, barMetrics m: UIBarMetrics) { dividers[Between(left: l.rawValue, right: r.rawValue, metrics: m.rawValue)] = i; changed() }
     open func dividerImage(forLeftSegmentState l: State, rightSegmentState r: State, barMetrics m: UIBarMetrics) -> UIImage? { dividers[Between(left: l.rawValue, right: r.rawValue, metrics: m.rawValue)] }
+    /// Which of them: the first, the last, those between, or the only one
+    @_foreign("UISegmentedControlSegment") public nonisolated enum Segment: Int, Sendable { case any, left, center, right, alone }
+    private var offs: [Int: UIOffset] = [:]
+    open func setContentPositionAdjustment(_ o: UIOffset, forSegmentType s: Segment, barMetrics m: UIBarMetrics) { offs[m.rawValue * 8 + s.rawValue] = o; setNeedsLayout() }
+    open func contentPositionAdjustment(forSegmentType s: Segment, barMetrics m: UIBarMetrics) -> UIOffset { offs[m.rawValue * 8 + s.rawValue] ?? .zero }
+    private func moves(_ i: Int) -> UIOffset {
+        guard !offs.isEmpty else { return .zero }
+        let flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, first = i == 0, last = i == ones.count - 1
+        return offs[(first && last ? Segment.alone : first != last ? first != flip ? .left : .right : .center).rawValue] ?? offs[Segment.any.rawValue] ?? .zero
+    }
     private var backPicture: UIImage? { backgroundImage(for: .normal, barMetrics: .default) }
     private var gap: CGFloat { dividerImage(forLeftSegmentState: .normal, rightSegmentState: .normal, barMetrics: .default)?.size.width ?? 0 }
     private func stands(_ i: Int) -> State { !isEnabled || !ones[i].isOn ? .disabled : i == chosen ? .selected : i == took ? .highlighted : .normal }
@@ -192,7 +202,8 @@ import CoreGraphics
             let w = e[i + 1] - e[i]
             o.frame = CGRect(x: flip ? bounds.width - e[i + 1] - gap * CGFloat(i) : e[i] + gap * CGFloat(i), y: 0, width: w, height: bounds.height)
             let s = o.words.intrinsicContentSize, t = CGSize(width: min(s.width, max(0, w - 8)), height: s.height), m = o.picture.image.map { CGSize(width: $0.size.width, height: min($0.size.height, bounds.height)) } ?? .zero
-            func middle(_ s: CGSize) -> CGRect { CGRect(x: (((w - s.width) / 2 + o.off.width) * px).rounded() / px, y: (((bounds.height - s.height) / 2 + o.off.height) * px).rounded() / px, width: s.width, height: s.height) }
+            let moved = moves(i)
+            func middle(_ s: CGSize) -> CGRect { CGRect(x: (((w - s.width) / 2 + o.off.width + moved.horizontal) * px).rounded() / px, y: (((bounds.height - s.height) / 2 + o.off.height + moved.vertical) * px).rounded() / px, width: s.width, height: s.height) }
             (o.words.frame, o.picture.frame) = (middle(t), middle(m))
         }
     }
@@ -235,12 +246,15 @@ import CoreGraphics
     }
     open override func endTracking(_ t: UITouch?, with event: UIEvent?) {
         defer { took = nil; carries = false; setNeedsDisplay() }
-        guard let i = took, isTouchInside else { return }
+        if let i = took, isTouchInside { lands(i, event) }
+    }
+    private func lands(_ i: Int, _ event: UIEvent?) {
         if isMomentary { chosen = i; says(i, event); chosen = Self.noSegment; return }
         guard i != chosen else { return }
         choose(i)
         says(i, event)
     }
+    public func spring(at p: CGPoint) -> Sprung? { !isSpringLoaded || !isEnabled ? nil : segment(p).flatMap { i in ones[i].isOn && i != chosen ? Sprung(ones[i]) { [weak self] in self?.lands(i, nil) } : nil } }
     private func says(_ i: Int, _ event: UIEvent?) { if let a = ones[i].action { a.from = self; a.handler(a) }; tell(.valueChanged, event) }
     open override func cancelTracking(with event: UIEvent?) { (took, carries) = (nil, false); if chosen >= 0 { plate.go(CGFloat(chosen)) }; setNeedsDisplay() }
 

@@ -50,6 +50,8 @@ struct Plate {
     var plain = false
     /// In the place of a ground.
     var glass: Glass?
+    /// As wide as there is room for
+    var wide = false
 
     /// Words alone, in the tint.
     static func bare(_ e: EnvironmentValues, _ role: ButtonRole?, down: Bool) -> Plate {
@@ -62,6 +64,7 @@ struct Plate {
         p.pad = EdgeInsets(top: y, leading: x, bottom: y, trailing: x)
         p.shape = round.own == 3 ? AnyShape(Circle()) : round.own == 2 ? AnyShape(RoundedRectangle(cornerRadius: round.radius ?? (small ? 5 : large ? 9 : 7), style: .continuous)) : p.shape
         p.small = small
+        p.wide = e.buttonSizing == .flexible
         let red: AnyShapeStyle? = role == .destructive && e.ownTint == nil ? EnvironmentValues.system(.systemRed) : nil
         if !e.isEnabled { (p.ground, p.ink) = (EnvironmentValues.system(.secondarySystemFill), EnvironmentValues.system(.tertiaryLabel, 0.75)) }
         else if prominent { (p.ground, p.ink) = (red ?? e.tinted, AnyShapeStyle(Color.white)) }
@@ -77,6 +80,7 @@ struct Plate {
     /// A switch that is a button: with a ground while it is on.
     static func held(_ e: EnvironmentValues, on: Bool, down: Bool) -> Plate {
         var p = bordered(e, nil, prominent: false, down: down)
+        p.wide = false
         p.ground = on ? AnyShapeStyle(e.tinted.opacity(0.18)) : nil
         p.ink = e.isEnabled ? e.tinted : EnvironmentValues.system(.tertiaryLabel)
         return p
@@ -89,7 +93,7 @@ struct Plate {
     }
     func around(_ label: some View) -> any View {
         guard pad != EdgeInsets() else { return dim == 1 ? label : label.opacity(dim) }
-        let own = label.padding(pad)
+        let own = (wide ? AnyView(label.frame(maxWidth: .infinity)) : AnyView(label)).padding(pad)
         if let glass { return own.background(GlassPlate(glass: glass, shape: shape)).opacity(dim) }
         guard let ground else { return own.opacity(dim) }
         return own.background(ground, in: shape).opacity(dim)
@@ -153,17 +157,17 @@ struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevro
 
 /// Those to pick from, each with the views it is shown by.
 @MainActor struct Options<S: Hashable> {
-    var all: [(tag: S, nodes: [Node])] = []
-    /// By the `tag` that a view has, or by its name in the `ForEach` that made it.
+    var all: [(tag: S?, nodes: [Node])] = []
+    /// By the `tag` that a view has, or by its name in the `ForEach` that made it. One whose tag is of another kind is shown with the rest, and isn't ever picked.
     init(under n: Node) { look(n) }
     private mutating func look(_ n: Node) {
-        if let t = n as? any Told, t.toldName == "tag", let v = t.toldValues.first as? S { all.append((v, [n])); return }
+        if let t = n as? any Told, t.toldName == "tag" { all.append((t.tagged(S.self), [n])); return }
         if let e = n as? any Named {
             for i in e.ids.indices {
                 guard let own = e.node(at: i) else { continue }
                 let had = all.count
                 look(own)
-                if all.count == had, let v = e.picked(at: i).base as? S { all.append((v, [own])) }
+                if all.count == had { all.append((e.picked(at: i).base as? S, [own])) }
             }
             return
         }
@@ -173,15 +177,17 @@ struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevro
 /// Of all that there is to pick, the one with this tag.
 struct Only<S: Hashable, C: View>: Basic, Grown {
     let tag: S?, content: C
+    /// Or the one at this place
+    var at: Int?
     static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { OnlyNode<S, C>(Self.self, up, host, env) }
 }
 final class OnlyNode<S: Hashable, C: View>: OneNode {
-    private var tag: S?
+    private var tag: S?, at: Int?
     override func passes(_ from: Node) -> Bool { false }
-    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag { tag = v.tag; reshaped() }; kid = grow(kid, v.content, env, self) }
+    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag || at != v.at { (tag, at) = (v.tag, v.at); reshaped() }; kid = grow(kid, v.content, env, self) }
     override func makeBoxes() -> [Box] {
-        guard let kid, let tag else { return [] }
-        let own = Options<S>(under: kid).all.first { $0.tag == tag }?.nodes.flatMap(\.boxes) ?? []
+        guard let kid, tag != nil || at != nil else { return [] }
+        let all = Options<S>(under: kid).all, own = (at.map { all.indices.contains($0) ? all[$0] : nil } ?? all.first { $0.tag == tag })?.nodes.flatMap(\.boxes) ?? []
         return own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
     }
 }
@@ -197,7 +203,7 @@ struct EvenRow: Layout {
     static func part(_ r: CGRect, _ i: Int, _ n: Int, high: CGFloat, whole: Bool = true) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = whole ? (CGFloat(i) * w).rounded(.down) : CGFloat(i) * w, b = !whole ? a + w : i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: high) }
 }
 struct Segments<S: Hashable, C: View>: View {
-    let selection: Binding<S>, tags: [S], content: C
+    let selection: Binding<S>, tags: [S?], content: C
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
     @Environment(\.self) private var env
@@ -207,7 +213,7 @@ struct Segments<S: Hashable, C: View>: View {
         let now = tags.firstIndex(of: selection.wrappedValue), onGlass = scopes != nil, high: CGFloat = onGlass ? 35 : size == .large || size == .extraLarge ? 48 : 31
         EvenRow(high: high, least: 32).callAsFunction {
             ForEach(tags.indices, id: \.self) { i in
-                Button { selection.wrappedValue = tags[i] } label: { Only(tag: tags[i], content: content).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
+                Button { if let t = tags[i] { selection.wrappedValue = t } } label: { Only(tag: S?.none, content: content, at: i).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())
                     .transformEnvironment(\.self) { $0[told: "inSegment"] = [i == now] }
                     .accessibilityAddTraits(i == now ? .isSelected : [])
@@ -230,14 +236,36 @@ struct QuietButtonStyle: ButtonStyle { func makeBody(configuration c: Configurat
 
 // MARK: Rows
 
+/// Ends in the sign of a link, which a badge keeps clear of.
+protocol LinkLike { var isLinkLike: Bool { get } }
+extension NavigationLink: LinkLike { var isLinkLike: Bool { true } }
+extension Kept: LinkLike { var isLinkLike: Bool { (content as? any LinkLike)?.isLinkLike == true } }
 /// A view with something small at the end of its row.
 struct Badged<V: View>: Made {
     let own: V, badge: Text?
     /// A number is told as it is, whatever its digits look like.
     var told: String?
     func made(_ n: Node) -> some View {
-        if n.inList, let badge { HStack { own; Spacer(minLength: 0); badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("badged", told ?? badge.words) } else { own }
+        if n.inList, let badge {
+            HStack {
+                own
+                Spacer(minLength: 0)
+                if (own as? any LinkLike)?.isLinkLike == true { Color.clear.frame(width: 2, height: 1) }
+                if n.env.badgeProminence == .increased { badge.foregroundStyle(.white).padding(.horizontal, 6).frame(minWidth: 24, minHeight: 24).background(Color.red, in: Capsule(style: .continuous)).kept("kind", Kind.staticText, badge, true) }
+                else { badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }
+            }
+            .kept("badged", told ?? badge.words)
+        } else { own }
     }
+}
+/// How much a badge in a list asks for attention: the most has a red ground.
+public struct BadgeProminence: Hashable, Sendable { let own: Int; public static let decreased = Self(own: 0), standard = Self(own: 1), increased = Self(own: 2) }
+/// Whether a button is as wide as its words or as its room.
+public struct ButtonSizing: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), fitted = Self(own: 1), flexible = Self(own: 2) }
+extension View {
+    public nonisolated func badgeProminence(_ prominence: BadgeProminence) -> some View { environment(\.badgeProminence, prominence) }
+    /// Only those with a ground are wider for it.
+    public nonisolated func buttonSizing(_ sizing: ButtonSizing) -> some View { environment(\.buttonSizing, sizing) }
 }
 /// What something is called, and what it is worth, at the two ends of a row.
 public struct LabeledContent<Label: View, Content: View>: Basic {

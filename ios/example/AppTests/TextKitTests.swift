@@ -666,23 +666,77 @@ import XCTest
         XCTAssertEqual(heads(t), [5, 5, 5, 0, 0, 0, 0, 7, 7])
         XCTAssertEqual((0..<t.length).filter { t.attribute(.attachment, at: $0, effectiveRange: nil) != nil }, [5])
     }
-    /// A text with looks of its own gives the view those of its first letter, and what is chosen is written on in as it looks by now.
-    func testAViewTakesTheLooksOfItsText() {
-        let v = UITextView(), red = NSMutableAttributedString(string: "red", attributes: [.foregroundColor: UIColor.red, .font: font])
-        red.append(NSAttributedString(string: " blue", attributes: [.foregroundColor: UIColor.blue]))
+    /// The view's own looks are those that one writes with: of what the caret stands after, of what is chosen, or as somebody says.
+    func testAViewLooksAsOneWritesInIt() {
+        let v = UITextView(), red = NSMutableAttributedString(string: "red ", attributes: [.foregroundColor: UIColor.red, .font: font])
+        red.append(NSAttributedString(string: "blue", attributes: [.foregroundColor: UIColor.blue]))
+        XCTAssertEqual(v.textColor, .label)
+        XCTAssertNil(v.font)
         v.attributedText = red
+        XCTAssertEqual(v.textColor, .blue)
+        XCTAssertNil(v.font)
+        v.selectedRange = NSRange(location: 1, length: 2)
         XCTAssertEqual(v.textColor, .red)
         XCTAssertEqual(v.font, font)
-        v.selectedRange = NSRange(location: 1, length: 2)
         v.textStorage.addAttribute(.foregroundColor, value: UIColor.green, range: v.selectedRange)
         XCTAssertEqual(v.typingAttributes[.foregroundColor] as? UIColor, .green)
+        v.typingAttributes = [.foregroundColor: UIColor.brown]
+        v.textStorage.addAttribute(.foregroundColor, value: UIColor.cyan, range: v.selectedRange)
+        XCTAssertEqual(v.textColor, .brown, "what somebody said holds until the caret goes")
+        v.selectedRange = NSRange(location: 2, length: 0)
+        XCTAssertEqual(v.textColor, .cyan)
+        v.attributedText = red
+        v.text = ""
+        XCTAssertEqual(v.textColor, .red, "without words, as the first of them")
+        v.text = "more"
+        XCTAssertEqual(v.attributedText, NSAttributedString(string: "more", attributes: [.foregroundColor: UIColor.red, .font: font]))
         v.attributedText = NSAttributedString(string: "bare")
+        XCTAssertEqual(v.textColor, .red, "the caret stands where it stood")
+        v.attributedText = NSAttributedString(string: "bare!")
         XCTAssertNil(v.textColor)
+        v.text = "words"
+        XCTAssertEqual(v.textColor, .label)
+    }
+    func testAFieldLooksAsItsFirstLetter() {
+        let f = UITextField(), red = NSMutableAttributedString(string: "red ", attributes: [.foregroundColor: UIColor.red, .font: font])
+        red.append(NSAttributedString(string: "blue", attributes: [.foregroundColor: UIColor.blue]))
+        XCTAssertEqual(f.defaultTextAttributes[.font] as? UIFont, .systemFont(ofSize: 17))
+        XCTAssertEqual((f.defaultTextAttributes[.paragraphStyle] as? NSParagraphStyle)?.alignment, .natural)
+        f.attributedText = red
+        XCTAssertEqual(f.textColor, .red)
+        XCTAssertEqual(f.font, font)
+        XCTAssertEqual(f.typingAttributes?[.foregroundColor] as? UIColor, .blue)
+        XCTAssertEqual(f.defaultTextAttributes[.foregroundColor] as? UIColor, .label)
+        f.textColor = .brown
+        XCTAssertEqual(f.typingAttributes?[.foregroundColor] as? UIColor, .brown)
+        f.typingAttributes = [.foregroundColor: UIColor.green, .font: font]
+        f.insertText("x")
+        XCTAssertEqual(f.attributedText?.attribute(.foregroundColor, at: 8, effectiveRange: nil) as? UIColor, .green)
+        XCTAssertEqual(f.textColor, .brown)
+    }
+    /// The older layout wants a font for all words, and a paragraph is of one style in both.
+    func testAStorageMendsItsText() {
+        let bare = NSTextStorage(string: "one two\nthree")
+        XCTAssertEqual(bare.attribute(.font, at: 0, effectiveRange: nil) as? UIFont, UIFont(name: "Helvetica", size: 12))
+        let side = NSMutableParagraphStyle()
+        side.alignment = .center
+        bare.addAttribute(.paragraphStyle, value: side, range: NSRange(location: 4, length: 5))
+        XCTAssertNil(bare.attribute(.paragraphStyle, at: 5, effectiveRange: nil), "the paragraph began without one")
+        XCTAssertEqual(bare.attribute(.paragraphStyle, at: 12, effectiveRange: nil) as? NSParagraphStyle, side)
+        for older in [false, true] {
+            let v = UITextView(usingTextLayoutManager: !older)
+            v.attributedText = NSAttributedString(string: "bare")
+            XCTAssertEqual(v.attributedText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont, older ? UIFont(name: "Helvetica", size: 12) : nil)
+        }
     }
     func testAColourOfSwiftUIIsTheSameOneEachTime() {
         XCTAssertEqual(UIColor(Color.yellow), UIColor(Color.yellow))
         XCTAssertEqual(UIColor(Color.primary), UIColor(Color.primary))
         XCTAssertNotEqual(UIColor(Color.yellow), UIColor(Color.red))
+        XCTAssertEqual(UIColor(Color.yellow), .systemYellow)
+        let own = UIColor { _ in .red }
+        XCTAssertEqual(UIColor(Color(uiColor: own)), own)
+        XCTAssertNotEqual(own, UIColor { _ in .red })
     }
 
     /// A view in the text asks how wide its column is: a container is told in every way to lay out text, and the view's own in a view.

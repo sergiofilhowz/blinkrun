@@ -64,7 +64,12 @@ extension UIScrollView {
     // MARK: Ends
 
     func ends(_ i: UIEdgeInsets) -> (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {
-        (0 - i.left...max(0 - i.left, contentSize.width + i.right - bounds.width), 0 - i.top...max(0 - i.top, contentSize.height + i.bottom - bounds.height))
+        if contentAlignmentPoint != .zero {
+            // What is smaller than it stands where it was said.
+            func one(_ near: CGFloat, _ size: CGFloat, _ far: CGFloat, _ room: CGFloat, _ p: CGFloat) -> ClosedRange<CGFloat> { let free = room - near - size - far; return free > 0 ? 0 - near - free * p...0 - near - free * p : 0 - near...0 - near - free }
+            return (one(i.left, contentSize.width, i.right, bounds.width, contentAlignmentPoint.x), one(i.top, contentSize.height, i.bottom, bounds.height, contentAlignmentPoint.y))
+        }
+        return (0 - i.left...max(0 - i.left, contentSize.width + i.right - bounds.width), 0 - i.top...max(0 - i.top, contentSize.height + i.bottom - bounds.height))
     }
     /// What a bar has folded away comes back before its start is reached; and something short rests under a bar with all but the field of a search.
     var ends: (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {
@@ -102,7 +107,12 @@ extension UIScrollView {
 
     // MARK: A finger
 
-    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) }
+    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) && !isZooms(d) }
+    /// The screen that it is on goes back with the finger into what it grew out of.
+    private func isZooms(_ d: CGPoint) -> Bool {
+        guard d.y > abs(d.x), !(self is Wheel), refreshControl == nil else { return false }
+        return sequence(first: self as UIView, next: \.superview).contains { $0.gestureRecognizers?.contains { ($0 as? ZoomPan)?.wants(d, from: self) == true } == true }
+    }
     /// The sheet that it is in takes the finger: to another height of it, or away from the start of what scrolls.
     private func isSheets(_ d: CGPoint) -> Bool {
         guard abs(d.y) > abs(d.x), !(self is Wheel), d.y < 0 || refreshControl == nil, let s = sheet else { return false }

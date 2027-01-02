@@ -108,6 +108,10 @@ fn (m: mut Maker)->path_class(parts: []Part) u32 {
 fn (m: Maker).path_arguments(node: u32) List<[2]u32> {
     var out = List<[2]u32>.new()
     let n: lang::Node = m.w.node(node)
+    if n.kind != lang::Nk.KeyPath {
+        // `x.name`, where a key path is asked for: it has no brackets.
+        return out
+    }
     if n.c != 0 {
         for one in m.w.p.tree.items(m.w.node(n.c).b) {
             out->push([n.c, one])

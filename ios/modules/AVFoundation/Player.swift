@@ -21,6 +21,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     /// The player it is in.
     @MainActor weak var player: AVPlayer?
     private var film: Film?, asked = false
+    open override var description: String { "<\(super.description.dropFirst().dropLast()), asset = \(asset)>" }
     open private(set) var status = Status.unknown
     open private(set) var error: (any Error)?
     open var duration: CMTime { film?.duration ?? .indefinite }
@@ -73,11 +74,30 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     private var place = 0.0, since = 0.0, speed: Float = 0, ending: Timer?, watches: [Watch] = []
 
     public nonisolated override init() { super.init() }
-    public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init(); playerItem?.player = self; playerItem?.start() }
+    public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init(); if playerItem != nil { wakes() }; playerItem?.player = self; playerItem?.start() }
     public convenience init(url: URL) { self.init(playerItem: AVPlayerItem(url: url)) }
     open private(set) var currentItem: AVPlayerItem? { didSet { changed(\AVPlayer.currentItem, from: oldValue, to: currentItem) } }
+    /// Who watches its rate hears of that before what comes of it.
+    open override class func automaticallyNotifiesObservers(forKey key: String) -> Bool { key != "rate" && super.automaticallyNotifiesObservers(forKey: key) }
+    /// What plays for it is another program, which has to be there first: it says what it was told once more then.
+    private func wakes() {
+        if status != .unknown || isWaking { return }
+        isWaking = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            changed(\AVPlayer.actionAtItemEnd, from: actionAtItemEnd, to: actionAtItemEnd)
+            status = .readyToPlay
+            changed(\AVPlayer.status, from: .unknown, to: status)
+            changed(\AVPlayer.isMuted, from: isMuted, to: isMuted)
+            changed(\AVPlayer.volume, from: volume, to: volume)
+        }
+    }
+    private var isWaking = false
     open func replaceCurrentItem(with i: AVPlayerItem?) {
         guard i !== currentItem else { return }
+        if i != nil { wakes() }
+        let was = timeControlStatus
+        defer { if was == timeControlStatus { changed(\AVPlayer.timeControlStatus, from: was, to: was) } }
         currentItem?.player = nil
         (place, since) = (i.map { $0.begins.isNumeric ? $0.begins.seconds : 0 } ?? 0, 0)
         currentItem = i
@@ -98,8 +118,8 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
             follow()
         }
     }
-    open dynamic var defaultRate: Float = 1, volume: Float = 1, isMuted = false, actionAtItemEnd = ActionAtItemEnd.pause, automaticallyWaitsToMinimizeStalling = true, allowsExternalPlayback = true, preventsDisplaySleepDuringVideoPlayback = true
-    open var status: Status { .readyToPlay }
+    open var defaultRate: Float = 1, volume: Float = 1, isMuted = false, actionAtItemEnd = ActionAtItemEnd.pause, automaticallyWaitsToMinimizeStalling = true, allowsExternalPlayback = true, preventsDisplaySleepDuringVideoPlayback = true
+    open private(set) var status = Status.unknown
     open var error: (any Error)? { nil }
     open func play() { rate = defaultRate }
     open func pause() { rate = 0 }

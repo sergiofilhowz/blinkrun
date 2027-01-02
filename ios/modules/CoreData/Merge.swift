@@ -23,6 +23,7 @@ open class NSConstraintConflict: NSObject, @unchecked Sendable {
         (constraint, databaseObject, databaseSnapshot, conflictingObjects, conflictingSnapshots) = (c, d, s, o, all.compactMap { $0 as? [AnyHashable: Any] })
         constraintValues = Dictionary(c.map { ($0, o.first?.value(forKey: $0) ?? NSNull()) }) { $1 }
     }
+    public convenience init(constraint c: [String], database d: NSManagedObject?, databaseSnapshot s: [AnyHashable: Any]?, conflicting o: [NSManagedObject], conflictingSnapshots all: [Any]) { self.init(constraint: c, databaseObject: d, databaseSnapshot: s.map { Dictionary($0.map { ("\($0.key)", $0.value) }) { $1 } }, conflictingObjects: o, conflictingSnapshots: all) }
     open override var description: String { "NSConstraintConflict (0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))) for constraint \(NSArray(array: constraint)): database: \(databaseObject.map { "\($0)" } ?? "(null)"), conflictedObjects: \(NSArray(array: conflictingObjects))" }
 }
 extension NSManagedObject {
@@ -58,7 +59,11 @@ open class NSMergePolicy: NSObject, @unchecked Sendable {
         for c in all {
             let o = c.sourceObject
             guard let context = o._context else { continue }
-            guard let now = c._now else { context._wasDeleted(o, comesBack: mergeType == .overwriteMergePolicyType); continue }
+            guard let now = c._now else {
+                // SwiftData's stays where it is, and nothing of it is written.
+                if mergeType != .overwriteMergePolicyType || context._owner == nil { context._wasDeleted(o, comesBack: mergeType == .overwriteMergePolicyType) }
+                continue
+            }
             if o._isGoing { if mergeType == .rollbackMergePolicyType { context._stays(o, now) } else { o._row = now }; continue }
             switch mergeType {
             case .rollbackMergePolicyType: o._marks = _Marks(); context.renew(o, now)

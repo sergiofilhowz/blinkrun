@@ -70,6 +70,22 @@ extension Binding where Value: MutableCollection {
         return Binding<Value.Element>(of: at == nil || seen == nil && place.seen != nil ? nil : place_, place.steps + (at.map { [$0] } ?? []), seen: seen, get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 })
     }
 }
+/// A way to several things is several ways, one to each of them.
+extension Binding: Sequence where Value: MutableCollection { public typealias Element = Binding<Value.Element>; public typealias Iterator = IndexingIterator<Binding<Value>>; public typealias SubSequence = Slice<Binding<Value>> }
+extension Binding: Collection where Value: MutableCollection {
+    public typealias Index = Value.Index
+    public typealias Indices = Value.Indices
+    public var startIndex: Value.Index { wrappedValue.startIndex }
+    public var endIndex: Value.Index { wrappedValue.endIndex }
+    public var indices: Value.Indices { wrappedValue.indices }
+    public func index(after i: Value.Index) -> Value.Index { wrappedValue.index(after: i) }
+    public func formIndex(after i: inout Value.Index) { wrappedValue.formIndex(after: &i) }
+}
+extension Binding: BidirectionalCollection where Value: BidirectionalCollection, Value: MutableCollection {
+    public func index(before i: Value.Index) -> Value.Index { wrappedValue.index(before: i) }
+    public func formIndex(before i: inout Value.Index) { wrappedValue.formIndex(before: &i) }
+}
+extension Binding: RandomAccessCollection where Value: MutableCollection, Value: RandomAccessCollection {}
 
 @propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
     public var wrappedValue: Value
@@ -212,7 +228,7 @@ private nonisolated(unsafe) let keys = (
     type: OwnKey(DynamicTypeSize.large), scale: OwnKey(CGFloat(3)), locale: OwnKey(Locale.current), calendar: OwnKey(Calendar.current), zone: OwnKey(TimeZone.current), weight: OwnKey(LegibilityWeight?.none),
     enabled: OwnKey(true), focused: OwnKey(false), font: OwnKey(Font?.none), limit: OwnKey(Int?.none), spacing: OwnKey(CGFloat(0)), least: OwnKey(CGFloat(1)), align: OwnKey(TextAlignment.leading), truncation: OwnKey(Text.TruncationMode.tail), scrolls: OwnKey(true), dismiss: OwnKey(DismissAction()), refresh: OwnKey(RefreshAction?.none), presented: OwnKey(false),
     url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(52 + UIFont.room(.body)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
-private struct Settings: Equatable { var motion: Bool?, transparency: Bool?, voice: Bool?, differentiate: Bool?, switcher: Bool?, invert: Bool?, animated: Bool? }
+private struct Settings: Equatable { var motion: Bool?, transparency: Bool?, voice: Bool?, differentiate: Bool?, switcher: Bool?, invert: Bool?, animated: Bool?, helped: Bool?, fades: Bool? }
 extension EnvironmentValues {
     /// What a view can do, and nothing that it looks like.
     fileprivate static let acting: Set<ObjectIdentifier> = [ObjectIdentifier(keys.dismiss), ObjectIdentifier(keys.refresh), ObjectIdentifier(keys.url), ObjectIdentifier(keys.window), ObjectIdentifier(keys.close), ObjectIdentifier(keys.focus), ObjectIdentifier(keys.undo), ObjectIdentifier(keys.presented), ObjectIdentifier(keys.phase)]
@@ -278,7 +294,17 @@ extension EnvironmentValues {
     public var accessibilitySwitchControlEnabled: Bool { self[own: settings].switcher ?? now { $0.isSwitchControlRunning } }
     public var accessibilityInvertColors: Bool { self[own: settings].invert ?? now { $0.isInvertColorsEnabled } }
     public var accessibilityPlayAnimatedImages: Bool { self[own: settings].animated ?? true }
-    public var accessibilityShowButtonShapes: Bool { false }
+    public var accessibilityShowButtonShapes: Bool { now { $0.buttonShapesEnabled } }
+    /// Somebody who helps is on.
+    public var accessibilityEnabled: Bool { get { self[own: settings].helped ?? now { $0.isVoiceOverRunning || $0.isSwitchControlRunning } } set { self[own: settings].helped = newValue } }
+    public var accessibilityPrefersCrossFadeTransitions: Bool { get { self[own: settings].fades ?? now { $0.isReduceMotionEnabled && $0.prefersCrossFadeTransitions } } set { self[own: settings].fades = newValue } }
+    public var accessibilityShowBorders: Bool { AccessibilitySettings.showBordersEnabled }
+    public var accessibilityReduceHighlightingEffects: Bool { AccessibilitySettings.isReduceHighlightingEffectsEnabled }
+    public var accessibilityAssistiveAccessEnabled: Bool { AccessibilitySettings.isAssistiveAccessEnabled }
+    public var accessibilityLargeContentViewerEnabled: Bool { now { _ in UILargeContentViewerInteraction.isEnabled } }
+    // Nobody can turn these on here.
+    public var accessibilityDimFlashingLights: Bool { false }
+    public var accessibilityQuickActionsEnabled: Bool { false }
 }
 
 /// A key of UIKit's traits and SwiftUI's environment at once.
@@ -323,6 +349,9 @@ final class FocusCell<V: Hashable> {
     var own: Cell<Value>
     public init() where Value == Bool { own = Cell(false) }
     public init<T: Hashable>() where Value == T? { own = Cell(nil) }
+    // None of them is ever on here.
+    public init(for technologies: AccessibilityTechnologies) where Value == Bool { self.init() }
+    public init<T: Hashable>(for technologies: AccessibilityTechnologies) where Value == T? { self.init() }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding { Binding(own: own) }
 }
@@ -386,7 +415,7 @@ extension View {
 @MainActor var sceneKept: [String: AnyObject] = [:]
 public protocol ContainerValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// What a view says to the container that it is in, which reads it of a `Subview`.
-public struct ContainerValues { var tagged: Any?, named: AnyHashable?; private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
+public struct ContainerValues { var tagged: Any?, isExact = false, named: AnyHashable?; private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
 @MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<DelegateType: NSObject & UIApplicationDelegate>: DynamicProperty { public let wrappedValue: DelegateType
     public init(_ type: DelegateType.Type = DelegateType.self) { wrappedValue = type.init(); UIApplication.shared.own = wrappedValue } }
 extension UIApplicationDelegateAdaptor where DelegateType: ObservableObject { public var projectedValue: ObservedObject<DelegateType>.Wrapper { ObservedObject(wrappedValue: wrappedValue).projectedValue } }

@@ -52,7 +52,7 @@ final class HostedBox: Box {
 extension Box {
     /// Tells a view of what the environment here has other than the view that it goes in.
     func surround(_ v: UIView, _ g: Ground) {
-        let e = env, around = g.canvas.view.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light, way: UIUserInterfaceLayoutDirection = e.isTurned ? .rightToLeft : .leftToRight
+        let e = env, around = g.canvas.view.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light, way: UITraitEnvironmentLayoutDirection = e.isTurned ? .rightToLeft : .leftToRight
         v.surroundings = around.userInterfaceStyle == .unspecified || around.userInterfaceStyle == style && around.layoutDirection == way ? nil : UIView.Surroundings(style, way)
     }
 }
@@ -186,14 +186,14 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         (field as? Wiped)?.wipes = env.told("wipes")
         field.isSecureTextEntry = given.secret
         field.isEnabled = env.isEnabled
-        field.borderStyle = (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil ? .roundedRect : .none
+        field.borderStyle = (env.told("textFieldStyle") as (any BorderLook)?) != nil ? .roundedRect : .none
         let f = env.words
         if !same(field.font, f) { field.font = f; resize() }
         let prompt = given.prompt ?? given.label as? Text
         field.placeholder = prompt?.words
         field.attributedPlaceholder = prompt?.attributed(env)
         (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, (given.label as? Text)?.words ?? given.prompt?.words, text)
-        field.textAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
+        field.textAlignment = env.writingSide(text)
         telling = true
         let other = field.text != text
         if other { field.text = text }
@@ -242,28 +242,6 @@ private final class FieldEar: NSObject, UITextFieldDelegate {
     func textFieldDidChangeSelection(_ f: UITextField) { node?.picked() }
     func textFieldShouldReturn(_ f: UITextField) -> Bool { node?.entered(); f.resignFirstResponder(); return true }
 }
-extension TextField: Grown {
-    static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldOrArea<Label>(Self.self, up, host, env) }
-}
-/// One line, or as many as the words need: by the axis it was given.
-final class FieldOrArea<L: View>: OneNode {
-    private var axis: Axis?
-    override func take(_ v: Any, _ env: EnvironmentValues) {
-        let t = v as! TextField<L>
-        self.env = env
-        if axis != t.axis {
-            kid?.end()
-            axis = t.axis
-            kid = t.axis == .horizontal ? FieldNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt, label: t.label, secret: false, told: t.told) }
-                : AreaNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt ?? (t.label as? Text), grows: true) }
-            reshaped()
-        }
-        kid!.take(v, env)
-    }
-}
-extension SecureField: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: nil, prompt: t.prompt, label: t.label, secret: true, told: t.told) } } }
-extension TextEditor: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { AreaNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: t.selection, prompt: nil, grows: false, rich: t.rich) } } }
-
 /// Words over many lines: an editor, or a field that grows.
 final class AreaNode: Node {
     struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, grows: Bool; var rich: RichWords? }
@@ -277,6 +255,9 @@ final class AreaNode: Node {
         Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue; rich = given.rich.map { ($0.text.wrappedValue, $0.selection?.wrappedValue) } } onChange: { [weak self] in self?.changedFromAnywhere() } }
         dress(area, env)
         area.isEditable = env.isEnabled
+        // An editor has a ground of its own, but for a plain one.
+        let isBare = given.grows || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
+        area.backgroundColor = isBare ? .clear : .systemBackground
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt?.words, text, given.grows)
         if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
         area.showsHorizontalScrollIndicator = given.grows
@@ -287,7 +268,7 @@ final class AreaNode: Node {
             let t = Text(rich.text).attributed(env)
             if area.attributedText != t { let at = area.selectedRange; area.attributedText = t; area.selectedRange = at; resize() }
         } else if area.text != text { area.text = text; resize() }
-        let side: NSTextAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
+        let side = env.writingSide(text)
         if spaced != env.lineSpacing || area.textAlignment != side { (spaced, area.textAlignment) = (env.lineSpacing, side); resize() }
         if spaced > 0 {
             let p = NSMutableParagraphStyle()
@@ -339,7 +320,7 @@ final class AreaNode: Node {
     private var around: UITextField?
     override func makeBoxes() -> [Box] {
         // The look with a border has it around the lines.
-        let bordered = given.grows && (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil, by = bordered ? CGSize(width: 6, height: 4) : .zero
+        let bordered = given.grows && (env.told("textFieldStyle") as (any BorderLook)?) != nil, by = bordered ? CGSize(width: 6, height: 4) : .zero
         if bordered { let b = around ?? UITextField(frame: .zero); (b.borderStyle, b.isUserInteractionEnabled, b.accessibilityElementsHidden, b.isEnabled) = (.roundedRect, false, true, env.isEnabled); around = b } else { around?.removeFromSuperview(); around = nil }
         let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }

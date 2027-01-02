@@ -85,24 +85,28 @@ extension UITargetedPreview {
         let shown = table.rowPreview(i, c) ?? UITargetedPreview(view: cell), moves = MenuMoves(own)
         open = i
         table.rowMenu(c, comes: true, moves)
-        moves.go()
+        var performs: MenuMoves?
         let taps = { [weak self] in
             let moves = MenuMoves(own)
+            if own != nil { moves.preferredCommitStyle = .pop }
+            performs = moves
             self?.table.rowMenu(c, tapped: moves)
             Menus.close()
-            moves.go()
         }
         Menus.open(m, of: shown, by: shown.view, shown: own.map { $0.onPlate(taps) }) { [weak self] in
             self?.open = nil
-            // What was chosen happens first.
-            DispatchQueue.main.async { MainActor.assumeIsolated {
+            let ends = { @MainActor () -> Void in
                 guard let self else { return }
                 let moves = MenuMoves(own)
                 self.table.rowMenu(c, comes: false, moves)
+                performs?.go()
                 moves.go()
                 self.table.rowLeaves(i, c)?.isBack(of: shown)
-            } }
+            }
+            // What was chosen happens first.
+            if performs != nil { ends() } else { DispatchQueue.main.async { MainActor.assumeIsolated(ends) } }
         }
+        moves.go()
         Menus.now?.taken = taps
     }
 }

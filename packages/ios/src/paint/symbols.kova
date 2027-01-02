@@ -14,7 +14,7 @@ const NAMES: usize = 1024
 
 const MEASURES: usize = 512
 
-const DRAWINGS: usize = 256
+const DRAWINGS: usize = 512
 
 // Of a measure: five numbers in three weights, and of some more
 const NUMBERS: usize = 15

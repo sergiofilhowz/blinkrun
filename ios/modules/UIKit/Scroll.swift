@@ -50,8 +50,7 @@ extension UIScrollViewDelegate {
         set {
             // No zero is less than nothing.
             let old = bounds.origin, newValue = CGPoint(x: newValue.x + 0, y: newValue.y + 0)
-            bounds.origin = newValue
-            changed(\UIScrollView.contentOffset, from: old, to: newValue)
+            if newValue != old { bounds.origin = newValue }
             if newValue != old { bar?.scrolled(self); if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }; if UITabBarController.someShrinks { TabFold.hears(self) }; bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }
     }
@@ -67,8 +66,19 @@ extension UIScrollViewDelegate {
         super.didMoveToWindow()
         if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
-    open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place() } }
-    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { if Keyboard.place != nil { wasTouched = true }; insetsChanged() } } }
+    /// Where what is smaller than it stands in it: from 0, its start, to 1, its end, in both directions
+    open var contentAlignmentPoint = CGPoint.zero { didSet { if contentAlignmentPoint != oldValue { setNeedsLayout() } } }
+    /// Puts it there, as long as nobody moves it.
+    private func aligns() {
+        guard contentAlignmentPoint != .zero, going == .stands else { return }
+        let e = ends
+        let to = CGPoint(x: min(max(contentOffset.x, e.x.lowerBound), e.x.upperBound), y: min(max(contentOffset.y, e.y.lowerBound), e.y.upperBound))
+        if contentOffset != to { contentOffset = to }
+    }
+    open var contentSize = CGSize.zero { didSet { if contentSize != oldValue { stays(contentOffset) }; bars?.place(); if contentAlignmentPoint != .zero { setNeedsLayout() } } }
+    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { let at = contentOffset; if Keyboard.place != nil { wasTouched = true }; insetsChanged(); stays(at) } } }
+    /// Apple's sets where it is anew then, and who watches that hears of it.
+    private func stays(_ at: CGPoint) { if contentOffset == at, _isWatched(self) { changed(\UIScrollView.contentOffset, from: at, to: at) } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// Without the room that a refresh control takes for as long as it turns.
@@ -137,6 +147,7 @@ extension UIScrollViewDelegate {
     open override func layoutSubviews() {
         super.layoutSubviews()
         handsOn()
+        defer { aligns() }
         if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
@@ -358,7 +369,9 @@ extension UIScrollViewDelegate {
     @_foreign public nonisolated enum ContentHorizontalAlignment: Int, Sendable { case center, left, right, fill, leading, trailing }
     private final class Told { weak var target: AnyObject?; let action: Selector, events: Event; init(_ t: AnyObject?, _ a: Selector, _ e: Event) { (target, action, events) = (t, a, e) } }
     private var told: [Told] = [], actions: [(UIAction, Event)] = []
-    open var isEnabled = true, isSelected = false, isHighlighted = false
+    open var isEnabled = true, isSelected = false
+    /// One that is off isn't.
+    open var isHighlighted = false { didSet { if isHighlighted, !isEnabled { isHighlighted = false } } }
     open var contentVerticalAlignment = ContentVerticalAlignment.center { didSet { setNeedsLayout() } }
     open var contentHorizontalAlignment = ContentHorizontalAlignment.center { didSet { setNeedsLayout() } }
     /// As it is on this side of the world
@@ -488,10 +501,18 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency public protocol UIPickerViewAccessibilityDelegate: UIPickerViewDelegate {
     func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String?
     func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String?
+    func pickerView(_ v: UIPickerView, accessibilityAttributedLabelForComponent: Int) -> NSAttributedString?
+    func pickerView(_ v: UIPickerView, accessibilityAttributedHintForComponent: Int) -> NSAttributedString?
+    func pickerView(_ v: UIPickerView, accessibilityUserInputLabelsForComponent: Int) -> [String]
+    func pickerView(_ v: UIPickerView, accessibilityAttributedUserInputLabelsForComponent: Int) -> [NSAttributedString]
 }
 extension UIPickerViewAccessibilityDelegate {
     public func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String? { nil }
     public func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String? { nil }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedLabelForComponent c: Int) -> NSAttributedString? { pickerView(v, accessibilityLabelForComponent: c)?.spoken }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedHintForComponent c: Int) -> NSAttributedString? { pickerView(v, accessibilityHintForComponent: c)?.spoken }
+    public func pickerView(_ v: UIPickerView, accessibilityUserInputLabelsForComponent: Int) -> [String] { [] }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedUserInputLabelsForComponent c: Int) -> [NSAttributedString] { pickerView(v, accessibilityUserInputLabelsForComponent: c).map(\.spoken) }
 }
 extension UIPickerViewDelegate {
     public func pickerView(_ v: UIPickerView, attributedTitleForRow: Int, forComponent: Int) -> NSAttributedString? { nil }

@@ -80,14 +80,14 @@ public struct Spring: Hashable, Sendable {
     public func settlingDuration<V: VectorArithmetic>(target: V, initialVelocity: V = .zero, epsilon: Double) -> Double {
         let far = target.magnitudeSquared.squareRoot(), push = initialVelocity.magnitudeSquared.squareRoot(), a = dampingRatio * speed
         guard far > 0 || push > 0, a > 0 else { return 0 }
-        if dampingRatio < 1 { return max(0, log((far + abs(a * far - push)) / epsilon) / a) }
+        if dampingRatio < 1 { return max(0, log((far + sum(target, a, initialVelocity, -1).magnitudeSquared.squareRoot()) / epsilon) / a) }
         var t = 0.0
         while t < 1000 { t += 0.1; let l = left(t); if abs(l.of * far - l.push * push) < epsilon { break } }
         return t
     }
     public var settlingDuration: Double { settlingDuration(target: 1.0, epsilon: 0.001) }
     public func settlingDuration<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, epsilon: Double) -> TimeInterval { settlingDuration(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, epsilon: epsilon) }
-    public func force<V: Animatable>(fromValue a: V, toValue b: V, position: V, velocity v: V) -> V { var out = b; out.animatableData = force(target: b.animatableData - a.animatableData, position: position.animatableData - a.animatableData, velocity: v.animatableData); return out }
+    public func force<V: Animatable>(fromValue a: V, toValue b: V, position: V, velocity v: V) -> V { var out = b; out.animatableData = force(target: b.animatableData - a.animatableData, position: position.animatableData, velocity: v.animatableData); return out }
     public func value<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, time: Double) -> V { var out = b; out.animatableData = a.animatableData + value(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, time: time); return out }
     public func velocity<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, time: Double) -> V { var out = b; out.animatableData = velocity(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, time: time); return out }
 }
@@ -105,6 +105,8 @@ public struct AnimationContext<Value: VectorArithmetic> {
     public var state = AnimationState<Value>(), isLogicallyComplete = false, environment = EnvironmentValues()
     /// Of a spring: how far it is, how fast, and at which of its steps.
     var swing: (at: Value, speed: Value, time: Double)?
+    /// Of one that took over from another: the response it began with, and when.
+    var bent: (from: Double, at: Double)?
     /// Of each thing that is done again: how often it was, and since when.
     var turns: [(Int, Double)] = []
     public func withState<T>(_ s: AnimationState<T>) -> AnimationContext<T> { var c = AnimationContext<T>(); (c.state, c.isLogicallyComplete, c.environment) = (s, isLogicallyComplete, environment); return c }
@@ -117,6 +119,13 @@ public protocol CustomAnimation: Hashable, Sendable {
 extension CustomAnimation {
     public func velocity<V: VectorArithmetic>(value: V, time: TimeInterval, context: AnimationContext<V>) -> V? { nil }
     public func shouldMerge<V: VectorArithmetic>(previous: Animation, value: V, time: TimeInterval, context: inout AnimationContext<V>) -> Bool { false }
+}
+extension Animation: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        if case .spring(let s, let over) = own { return "FluidSpringAnimation(response: \(s.response), dampingFraction: \(s.dampingRatio), blendDuration: \(over), delay: 0.0)" }
+        return "\(own)"
+    }
+    public var debugDescription: String { "AnyAnimator(\(description))" }
 }
 extension Animation {
     /// How much of a way is behind it after some seconds. Nothing once it is over.
@@ -132,7 +141,20 @@ extension Animation {
     }
     public func shouldMerge<V: VectorArithmetic>(previous: Animation, value: V, time: TimeInterval, context: inout AnimationContext<V>) -> Bool {
         if case .custom(let a) = own { return (a.v.base as? any CustomAnimation)?.shouldMerge(previous: previous, value: value, time: time, context: &context) ?? false }
-        return swings && previous.swings
+        guard swings, previous.swings, let old = previous.coil(context) else { return false }
+        context.bent = context.swing.map { (old, $0.time) }
+        return true
+    }
+    /// The response a spring has by now.
+    private func coil<V>(_ c: AnimationContext<V>) -> Double? {
+        func look(_ o: Own) -> Double? { switch o { case .spring(let s, let d): Self.response(s, d, c); case .faster(let o, _), .told(let o, _): look(o); default: nil } }
+        return look(own)
+    }
+    /// It goes from that of the one before to its own little by little, the longer the slower. How much it is held back is its own at once.
+    private static func response<V>(_ s: Spring, _ over: Double, _ c: AnimationContext<V>) -> Double {
+        guard over > 0, let (from, at) = c.bent, let now = c.swing?.time, from != s.response else { return s.response }
+        let p = max(0, min(1, (now - at) / over))
+        return from + (s.response - from) * p * p * (3 - 2 * p)
     }
     /// One of SwiftUI's own springs, that can be sent elsewhere on its way.
     var swings: Bool { func look(_ o: Own) -> Bool { switch o { case .spring: true; case .faster(let o, _), .told(let o, _): look(o); default: false } }; return look(own) }
@@ -141,7 +163,7 @@ extension Animation {
         func part(_ k: Double) -> V { var v = way; v.scale(by: k); return v }
         switch o {
         case .curve(let u, let d): return t > d ? nil : part(d > 0 ? u.value(at: t / d) : 1)
-        case .spring(let s): return swing(s, way, t, &c)
+        case .spring(let s, let d): return swing(s, d, way, t, &c)
         case .physics(let s, let push):
             return t >= rests(s, push) ? nil : part(s.value(target: 1.0, initialVelocity: push, time: t))
         case .delayed(let o, let d): return t < d ? .zero : go(o, way, t - d, &c, deep)
@@ -160,10 +182,13 @@ extension Animation {
         case .custom(let a): return (a.v.base as? any CustomAnimation)?.animate(value: way, time: t, context: &c)
         }
     }
-    private static func swing<V: VectorArithmetic>(_ s: Spring, _ to: V, _ t: Double, _ c: inout AnimationContext<V>) -> V? {
+    private static func swing<V: VectorArithmetic>(_ s: Spring, _ over: Double, _ to: V, _ t: Double, _ c: inout AnimationContext<V>) -> V? {
         var (at, speed, now) = c.swing ?? (.zero, .zero, 0)
         guard s.response > 0, t - now < 10 else { return nil }
-        let step = 1.0 / 300, w = s.speed, hold = 1 - 2 * s.dampingRatio * w * step
+        let step = 1.0 / 300
+        // What it is by the end of this picture counts for all of it.
+        if c.bent != nil { c.swing!.time = max(now, t - 1.5 * step) }
+        let w = 2 * .pi / response(s, over, c), hold = 1 - 2 * s.dampingRatio * w * step
         while now + step < t {
             var pull = to - at
             pull.scale(by: w * w * step)
@@ -192,7 +217,7 @@ extension Animation {
     private static func lasts(_ o: Own, _ rest: Bool) -> Double {
         switch o {
         case .curve(_, let d): return d
-        case .spring(let s): return rest ? over(o) : s.response
+        case .spring(let s, _): return rest ? over(o) : s.response
         case .physics(let s, let push): return rest ? rests(s, push) : s.response
         case .delayed(let o, let d): return lasts(o, rest) + d
         case .faster(let o, let k): return lasts(o, rest) / max(k, 0.001)

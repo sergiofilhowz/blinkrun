@@ -11,7 +11,7 @@ extension NSManagedObjectContext {
     /// The stores that a request is for, each with the number that it has for the entity
     fileprivate final func shelves(_ r: NSPersistentStoreRequest, _ e: NSEntityDescription) -> [(NSPersistentStore, _Shelf, Int32)] {
         // Apple's other stores aren't databases, and take none of this.
-        for s in r.affectedStores ?? persistentStoreCoordinator?.persistentStores ?? [] where s.type != NSSQLiteStoreType { fatalError("Unknown command type \(r)") }
+        for s in r.affectedStores ?? persistentStoreCoordinator?.persistentStores ?? [] where s.type != NSSQLiteStoreType { _raise(.internalInconsistencyException, "Unknown command type \(r)") }
         return (persistentStoreCoordinator?.persistentStores ?? []).filter { s in r.affectedStores?.contains { $0 === s } ?? true }.compactMap { s in s._shelf.flatMap { f in f.entity(e.name ?? "").map { (s, f, $0) } } }
     }
     fileprivate final func commit(_ s: NSPersistentStore, _ f: _Shelf, _ acts: [_Act]) throws { if acts.isEmpty { return }; try f.commit(acts, author: transactionAuthor, context: name); persistentStoreCoordinator?._saved(by: self) }
@@ -207,11 +207,21 @@ open class NSPersistentHistoryChange: NSObject, NSCopying, @unchecked Sendable {
         tombstone = a.kind == .delete && !a.left.isEmpty ? Dictionary(a.left.compactMap { i, v in v.plain((e._all[i] as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType).map { (e._all[i].name as AnyHashable, $0) } }) { $1 } : nil
     }
     public func copy(with zone: NSZone? = nil) -> Any { self }
-    open class var entityDescription: NSEntityDescription? { nil }
+    nonisolated(unsafe) private static let entity_: NSEntityDescription = {
+        let e = NSEntityDescription()
+        e.name = "Change"
+        e.properties = [("changeID", .integer64AttributeType), ("changedObjectID", .objectIDAttributeType), ("changeType", .integer64AttributeType), ("tombstone", .transformableAttributeType), ("updatedProperties", .transformableAttributeType)].map { n, t in let a = NSAttributeDescription(); (a.name, a.attributeType) = (n, t as NSAttributeType); return a }
+        return e
+    }()
+    /// What a condition on changes may ask, as Apple names them
+    final var _fields: [String: Any] { var d: [String: Any] = ["changeID": changeID, "changedObjectID": changedObjectID, "changeType": changeType.rawValue]; d["updatedProperties"] = updatedProperties; d["tombstone"] = tombstone; return d }
+    open class var entityDescription: NSEntityDescription? { entity_ }
+    open class func entityDescription(with c: NSManagedObjectContext) -> NSEntityDescription? { entity_ }
+    open class var fetchRequest: NSFetchRequest<any NSFetchRequestResult>? { let r = NSFetchRequest<any NSFetchRequestResult>(entityName: "Change"); r.entity = entity_; return r }
     open override var description: String { "<NSPersistentHistoryChange: \(changeID) \(changedObjectID) \(changeType)>" }
 }
 open class NSPersistentHistoryTransaction: NSObject, NSCopying, @unchecked Sendable {
-    public let timestamp: Date, changes: [NSPersistentHistoryChange]?, transactionNumber: Int64, storeID: String, bundleID: String, processID: String, contextName: String?, author: String?, token: NSPersistentHistoryToken
+    public let timestamp: Date, transactionNumber: Int64, storeID: String, bundleID: String, processID: String, contextName: String?, author: String?, token: NSPersistentHistoryToken
     init(_ d: _Deed, _ s: NSPersistentStore, _ f: _Shelf, changes with: Bool) {
         (timestamp, transactionNumber, storeID, bundleID, processID, contextName, author) = (d.when, Int64(d.number), s.identifier, d.bundle, d.process, d.context, d.author)
         token = NSPersistentHistoryToken([s.identifier: d.number])
@@ -222,6 +232,9 @@ open class NSPersistentHistoryTransaction: NSObject, NSCopying, @unchecked Senda
         for c in changes ?? [] { c.transaction = self }
     }
     public func copy(with zone: NSZone? = nil) -> Any { self }
+    open private(set) var changes: [NSPersistentHistoryChange]?
+    /// With those of its changes that fit, or not at all
+    final func _only(_ p: NSPredicate) -> Self? { changes = changes?.filter { p.evaluate(with: $0._fields) }; return changes?.isEmpty ?? true ? nil : self }
     open func objectIDNotification() -> Notification {
         func ids(_ t: NSPersistentHistoryChangeType) -> Set<NSManagedObjectID> { Set((changes ?? []).filter { $0.changeType == t }.map(\.changedObjectID)) }
         let all = [NSInsertedObjectIDsKey: ids(.insert), NSUpdatedObjectIDsKey: ids(.update), NSDeletedObjectIDsKey: ids(.delete)]
@@ -282,7 +295,7 @@ open class NSPersistentHistoryChangeRequest: NSPersistentStoreRequest, @unchecke
             if case .after(nil, let t?) = what, let n = t[s.identifier], let first = f.deeds.first?.number, n < first - 1, n > 0 { throw _wrong(NSPersistentHistoryTokenExpiredError, [:]) }
         }
         if deletes { return NSPersistentHistoryResult(NSNumber(value: true), resultType) }
-        if case .asked(let r) = what, let p = r.predicate { all = all.filter { p.evaluate(with: $0._fields) } }
+        if case .asked(let r) = what, let p = r.predicate { if r.entityName == "Change" { all = all.compactMap { $0._only(p) } } else { all = all.filter { p.evaluate(with: $0._fields) } } }
         let out: Any? = switch resultType {
         case .statusOnly: NSNumber(value: !all.isEmpty)
         case .objectIDs: all.flatMap { ($0.changes ?? []).map(\.changedObjectID) }

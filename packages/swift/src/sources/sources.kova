@@ -11,6 +11,8 @@ import swiftc::lang
 pub struct Module {
     pub name: String,
     pub files: List<File>,
+    // Those that are read only if something in them is named, see rare.kova
+    rare: List<File>,
     pub ways: Ways,
     // What it imports
     needs: List<String>,
@@ -54,6 +56,9 @@ pub struct Sources {
     targets: List<Target>,
     // The files of a module of the library, for when somebody imports it
     files_of: ?fn(String) List<File>,
+    // The library is read as an app reads it even where it's what is asked for: each type only once
+    // somebody wants what it has.
+    pub late: bool,
 }
 
 // A target in C. It may have several modules, those in its module map.
@@ -91,6 +96,7 @@ pub fn Sources.new() Sources {
         expansions: Map<String, lang::Expansion>.new(),
         targets: List<Target>.new(),
         files_of: null,
+        late: false,
     }
 }
 
@@ -146,20 +152,22 @@ pub fn (s: mut Sources)->add_module_of(name: String, files: own List<File>, lang
 }
 
 pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, ways: own Ways) {
-    var needs = List<String>.new()
-    for one in files {
-        imports_of(one.text, mut needs)
+    var m = Module{
+        name: name.clone(),
+        files: own files,
+        rare: List<File>.new(),
+        ways: own ways,
+        needs: List<String>.new(),
+        wanted: false,
+        only_named: false,
     }
-    s.modules->push(
-        Module{
-            name: name.clone(),
-            files: own files,
-            ways: own ways,
-            needs: own needs,
-            wanted: false,
-            only_named: false,
-        },
-    )
+    if m.ways.library {
+        m->set_rare_aside()
+    }
+    for one in m.files {
+        imports_of(one.text, mut m.needs)
+    }
+    s.modules->push(own m)
 }
 
 // The library of C that isn't in a folder: who has a file of it, `include/stdio.h`
@@ -373,6 +381,7 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
     if s.modules[i].only_named && files_of != null {
         s.modules[i].only_named = false
         s.modules[i].files = files_of(name)
+        s.modules[i]->set_rare_aside()
         for one in s.modules[i].files {
             imports_of(one.text, mut s.modules[i].needs)
         }
@@ -466,7 +475,8 @@ fn (s: mut Sources)->show_library(order: List<usize>) {
     }
 }
 
-// The program of these modules and all that they import.
+// The program of these modules and all that they import. Of what comes with blinkrun and isn't
+// among them, most types stay unread.
 pub fn (s: mut Sources)->program(names: []String) lang::Program {
     var atoms: lang::Atoms = lang::Atoms.new()
     var config = lang::Config{ .. }
@@ -497,6 +507,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         s->want(name, mut order)
     }
     s->show_library(order)
+    let rare: List<Rare> = s.rare_in(order)
     var w: lang::Program = lang::Program.new(own config, own atoms)
     w.expansions = s.expansions.clone()
     for i in order {
@@ -516,6 +527,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
             }
         }
         w.modules[usize(module)].library = s.modules[i].ways.library
+        w.p.leaves = s.modules[i].ways.library && (s.late || !names.contains(s.modules[i].name))
         w.modules[usize(module)].package = s.modules[i].ways.package
         if s.modules[i].name == "XCTest" {
             w.notes_throws = true
@@ -536,6 +548,11 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         for one in s.modules[i].files {
             w->note_attributes(one.text)
         }
+        for one in rare {
+            if one.module == i {
+                w->note_attributes(s.text_of_rare(one))
+            }
+        }
         // Macros are known before they are used.
         for one in s.modules[i].files {
             if one.text.contains("#externalMacro") {
@@ -547,7 +564,13 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
                 w->add_file(one.path, one.text, module, one.held)
             }
         }
+        for one in rare {
+            if one.module == i {
+                w->add_file(s.modules[i].rare[one.file].path, s.text_of_rare(one), module, 0)
+            }
+        }
     }
+    w.p.leaves = false
     w.p->share_held()
     for one in s.c.problems {
         w.problems->push(

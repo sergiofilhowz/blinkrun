@@ -24,7 +24,7 @@ public struct NEVPNError: _BridgedStoredNSError, @unchecked Sendable {
 @_foreign public enum NEVPNIKEv2DiffieHellmanGroup: Int, Sendable { case groupInvalid, group14 = 14, group15, group16, group17, group18, group19, group20, group21, group31 = 31, group32 }
 @_foreign public enum NEVPNIKEv2PostQuantumKeyExchangeMethod: Int, Sendable { case methodNone, method36 = 36, method37 }
 @_foreign public enum NEVPNIKEv2CertificateType: Int, Sendable { case RSA = 1, ECDSA256, ECDSA384, ECDSA521, ed25519, RSAPSS }
-@_foreign public enum NEVPNIKEv2TLSVersion: Int, Sendable { case versionDefault, version1_0, version1_1, version1_2, version1_3 }
+@_foreign public enum NEVPNIKEv2TLSVersion: Int, Sendable { case versionDefault, version1_0, version1_1, version1_2; @available(iOS 27.0, *) case version1_3 }
 @_foreign public enum NEVPNIKEv2DeadPeerDetectionRate: Int, Sendable { case none, low, medium, high }
 @_foreign public enum NEOnDemandRuleAction: Int, Sendable { case connect = 1, disconnect, evaluateConnection, ignore }
 @_foreign public enum NEOnDemandRuleInterfaceType: Int, Sendable { case any, wiFi = 2, cellular }

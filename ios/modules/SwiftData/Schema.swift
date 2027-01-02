@@ -2,6 +2,15 @@ import CoreData
 
 // What a container is to keep: the entities that classes stand for, with what each of them has, and how they belong together
 
+@_native("rt.type_count") private func partCount(_ t: Any.Type) -> Int
+@_native("rt.type_part") private func part(_ t: Any.Type, _ i: Int) -> Any.Type
+@_native("rt.type_label") private func partLabel(_ t: Any.Type, _ i: Int) -> String
+@_native("rt.case_count") private func caseCount(_ t: Any.Type) -> Int
+/// What a case holds, or 0
+@_native("rt.case_part") private func casePart(_ t: Any.Type, _ i: Int) -> Int
+@_native("rt.case_label") private func caseLabel(_ t: Any.Type, _ i: Int) -> String
+private func raw<R: RawRepresentable>(_: R.Type) -> Any.Type { R.RawValue.self }
+
 public protocol SchemaProperty: Codable, Hashable, CustomDebugStringConvertible {
     var name: String { get set }
     var originalName: String { get set }
@@ -35,6 +44,8 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public struct Option: Hashable, Codable, Sendable, CustomDebugStringConvertible {
             let name: String, transformer: String?
             private init(_ n: String, _ t: String? = nil) { (name, transformer) = (n, t) }
+            /// A value that encodes itself is kept so here in any case.
+            public static let codable = Self("codable")
             public static let spotlight = Self("spotlight"), allowsCloudEncryption = Self("allowsCloudEncryption"), externalStorage = Self("externalStorage"), preserveValueOnDeletion = Self("preserveValueOnDeletion"), ephemeral = Self("ephemeral"), unique = Self("unique")
             public static func transformable(by t: ValueTransformer.Type) -> Self {
                 let n = NSStringFromClass(t)
@@ -49,7 +60,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public init(_ options: Option..., originalName: String? = nil, hashModifier: String? = nil) { (self.options, self.originalName, self.hashModifier) = (options, originalName ?? "", hashModifier) }
         public init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil) {
             (self.name, self.originalName, self.options, self.valueType, self.defaultValue, self.hashModifier) = (name, originalName ?? "", options, valueType, defaultValue, hashModifier)
-            mayBeNothing = valueType is any Maybe.Type
+            mayBeNothing = valueType is any _Maybe.Type
         }
         fileprivate static func of(_ f: _Field) -> Attribute {
             let s = f.said.first as? Attribute
@@ -59,8 +70,26 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
             // A list or a set of plain values is a whole for Apple's; a table isn't, and has no parts either.
             let list = f.bare as? any Gathered.Type
             if list?.each is any _Plain.Type, s?.transformer == nil { all.append(.transformable(by: "NSSecureUnarchiveFromData")) }
-            if !(f.bare is any _Plain.Type), list == nil, f.bare is any Decodable.Type, s?.transformer == nil { return CompositeAttribute(name: f.name, originalName: first.isEmpty ? nil : first, options: all, valueType: value, defaultValue: f.first, hashModifier: s?.hashModifier, properties: []) }
+            if !(f.bare is any _Plain.Type), list == nil, f.bare is any Decodable.Type, s?.transformer == nil { return CompositeAttribute(name: f.name, originalName: first.isEmpty ? nil : first, options: all, valueType: value, defaultValue: f.first, hashModifier: s?.hashModifier, properties: parts(f.name, f.bare)) }
             return Attribute(name: f.name, originalName: first.isEmpty ? nil : first, options: all, valueType: value, defaultValue: f.first, hashModifier: s?.hashModifier)
+        }
+        /// What a value has in it that is kept as a whole: the variables of a struct, the cases of an enum, or the one value that stands for it
+        fileprivate static func parts(_ name: String, _ t: Any.Type) -> [Attribute] {
+            if let r = t as? any RawRepresentable.Type { return [Attribute(name: name, valueType: raw(r))] }
+            let n = caseCount(t)
+            if n == 0 { return (0..<partCount(t)).map { one(partLabel(t, $0), part(t, $0)) } }
+            return (0..<n).map { i in
+                let name = caseLabel(t, i), to = casePart(t, i)
+                if to == 0 { return Attribute(name: name, valueType: String.self) }
+                let held = unsafeBitCast(to, to: Any.Type.self), all = held is any _Plain.Type ? 0 : partCount(held)
+                let isTuple = all > 0 && "\(held)".hasPrefix("(")
+                return CompositeAttribute(name: name, valueType: held, properties: isTuple ? (0..<all).map { let l = partLabel(held, $0); return one(l.isEmpty ? "_\($0)" : l, part(held, $0)) } : [one("_0", held)])
+            }
+        }
+        private static func one(_ name: String, _ t: Any.Type) -> Attribute {
+            let bare = (t as? any _Maybe.Type)?.inner ?? t
+            if bare is any _Plain.Type || bare is any Gathered.Type || !(bare is any Decodable.Type) { return Attribute(name: name, valueType: t) }
+            return CompositeAttribute(name: name, valueType: t, properties: parts(name, bare))
         }
         var transformer: String? { options.lazy.compactMap(\.transformer).first }
         public var isAttribute: Bool { true }
@@ -68,6 +97,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public var isUnique: Bool { options.contains(.unique) }
         public var isTransient: Bool { options.contains(.ephemeral) }
         public var isTransformable: Bool { transformer != nil }
+        public var isCodable: Bool { options.contains(.codable) }
         public var debugDescription: String { "Attribute - name: \(name), options: \(options), valueType: \(valueType), defaultValue: \(defaultValue.map { "\($0)" } ?? "nil"), hashModifier: \(hashModifier ?? "nil")" }
         private enum Keys: CodingKey { case name, originalName, options, hashModifier, isOptional }
         public required init(from d: any Decoder) throws {
@@ -83,11 +113,13 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     /// A value with parts of its own
     public final class CompositeAttribute: Attribute, @unchecked Sendable {
         public let properties: [Attribute]
+        public override convenience init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil) { self.init(name: name, originalName: originalName, options: options, valueType: valueType, defaultValue: defaultValue, hashModifier: hashModifier, properties: []) }
         public init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil, properties: [Attribute]) {
             self.properties = properties
             super.init(name: name, originalName: originalName, options: options, valueType: valueType, defaultValue: defaultValue, hashModifier: hashModifier)
         }
         public required init(from d: any Decoder) throws { properties = []; try super.init(from: d) }
+        public override var debugDescription: String { "CompositeAttribute - name: \(name), options: \(options), valueType: \(valueType), defaultValue: \(defaultValue.map { "\($0)" } ?? "nil")\n      Properties:\(properties.map { "\n        \($0.debugDescription)" }.joined())" }
     }
 
     public final class Relationship: SchemaProperty, @unchecked Sendable {
@@ -111,7 +143,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public var isUnique: Bool { options.contains(.unique) }
         public var isTransient: Bool { false }
         public var isToOneRelationship: Bool { !isMany }
-        public var debugDescription: String { "Relationship - name: \(name), options: \(options), valueType: \(valueType), destination: \(destination), inverseName:  \(inverseName ?? "nil"), inverseKeypath: \(inverseKeyPath as Any)" }
+        public var debugDescription: String { "Relationship - name: \(name), options: \(options), valueType: \(valueType), destination: \(destination), inverseName: \(inverseName ?? " nil"), inverseKeypath: \(inverseKeyPath as Any)" }
         private enum Keys: CodingKey { case name, originalName, options, destination, inverseName, deleteRule, minimumModelCount, maximumModelCount, hashModifier, isToOne, isOptional }
         public init(from d: any Decoder) throws {
             let c = try d.container(keyedBy: Keys.self)
@@ -127,7 +159,16 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         }
     }
 
-    public struct Index<T: PersistentModel>: Sendable {
+    /// What `#Index` and `#Unique` say, as values
+    public final class Unique<T: PersistentModel>: @unchecked Sendable {
+        public enum CodingKeys: CodingKey { case constraints }
+        public let constraints: [[PartialKeyPath<T>]]
+        public init(_ constraints: [PartialKeyPath<T>]...) { self.constraints = constraints }
+    }
+    public final class Index<T: PersistentModel>: @unchecked Sendable {
+        public let indices: [Types<T>]
+        public init(_ indices: [PartialKeyPath<T>]...) { self.indices = indices.map { .binary($0) } }
+        public init(_ indices: Types<T>...) { self.indices = indices }
         public enum Types<Model: PersistentModel>: ExpressibleByArrayLiteral, @unchecked Sendable {
             case binary([PartialKeyPath<Model>]), rtree([PartialKeyPath<Model>])
             public init(arrayLiteral all: PartialKeyPath<Model>...) { self = .binary(all) }
@@ -142,9 +183,11 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public internal(set) var superentityName: String?, subentities: Set<Entity> = []
         let model: _Model?
         public init(_ name: String) { (self.name, properties, model) = (name, [], nil) }
+        public convenience init(_ name: String, properties: any SchemaProperty...) { self.init(name, properties: properties) }
         public init(_ name: String, subentities: Entity..., properties: [any SchemaProperty]) { (self.name, self.properties, model) = (name, properties, nil); self.subentities = Set(subentities); for e in subentities { (e.superentity, e.superentityName) = (self, name) } }
         init(_ m: _Model) {
             (model, name) = (m, m.name)
+            _Model.named[m.name] = m
             properties = m.written.map { $0.target == nil ? Attribute.of($0) : Relationship($0) }
             uniquenessConstraints = properties.filter(\.isUnique).map { [$0.name] } + m.unique.map { $0.map(_named) }
             indices = m.index.map { [$0.kind] + $0.paths.map(_named) }
@@ -160,7 +203,10 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public var inheritedPropertiesByName: [String: any SchemaProperty] { Dictionary(inheritedProperties.map { ($0.name, $0) }) { $1 } }
         public static func == (a: Entity, b: Entity) -> Bool { a === b || a.name == b.name && a.debugDescription == b.debugDescription }
         public func hash(into h: inout Hasher) { h.combine(name) }
-        public var debugDescription: String { "Schema.Entity - name: \(name)\n\(properties.map { "\($0.debugDescription)\n" }.joined())" }
+        public var debugDescription: String {
+            func list(_ all: [String]) -> String { all.map { "\n    \($0)" }.joined() }
+            return "Entity - name: \(name)\n  superentity: \(superentityName ?? "")\n  subentities:\(list(subentities.map(\.name).sorted()))\n  storedProperties:\(list(storedProperties.map(\.debugDescription)))\n  inheritedProperties:\(list(inheritedProperties.map(\.debugDescription)))\n  uniquenessConstraints:\(list(uniquenessConstraints.map { "\($0)" }))\n  indices:\(list(indices.map { "\($0)" }))"
+        }
         private enum Keys: CodingKey { case name, attributes, relationships, superentityName, uniquenessConstraints, indices }
         public init(from d: any Decoder) throws {
             let c = try d.container(keyedBy: Keys.self)
@@ -176,6 +222,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         }
     }
 
+    public static let schemaEncodingVersion = Version(1, 0, 0)
     public var encodingVersion = Version(1, 0, 0)
     public let version: Version
     public private(set) var entities: [Entity] = []
@@ -217,7 +264,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     public func entity<T: PersistentModel>(for t: T.Type) -> Entity? { entitiesByName[t._$model.name] }
     public static func == (a: Schema, b: Schema) -> Bool { a === b || a.version == b.version && a.entities == b.entities }
     public func hash(into h: inout Hasher) { h.combine(version); h.combine(entities.count) }
-    public var debugDescription: String { "Schema\n\(entities.map(\.debugDescription).joined())" }
+    public var debugDescription: String { "Schema\nversion: \(version)\nschemaEncodingVersion: \(Version(1, 0, 0))\nencodingVersion: \(encodingVersion)\nentities:\(entities.map { "\n \($0.debugDescription)" }.joined())" }
     private enum Keys: CodingKey { case encodingVersion, version, entities }
     public init(from d: any Decoder) throws { let c = try d.container(keyedBy: Keys.self); (encodingVersion, version, entities) = (try c.decode(Version.self, forKey: .encodingVersion), try c.decode(Version.self, forKey: .version), try c.decode([Entity].self, forKey: .entities)) }
     public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: Keys.self); try c.encode(encodingVersion, forKey: .encodingVersion); try c.encode(version, forKey: .version); try c.encode(entities, forKey: .entities) }

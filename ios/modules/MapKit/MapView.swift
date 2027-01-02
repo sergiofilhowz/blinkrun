@@ -16,6 +16,8 @@
     @objc optional func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView)
     @objc optional func mapView(_ mapView: MKMapView, didDeselect view: MKAnnotationView)
     @objc optional func mapView(_ mapView: MKMapView, didSelect annotation: any MKAnnotation)
+    /// The card for a place of Apple's maps or for a `MKMapItemAnnotation`.
+    @objc optional func mapView(_ mapView: MKMapView, selectionAccessoryFor annotation: any MKAnnotation) -> MKSelectionAccessory?
     @objc optional func mapView(_ mapView: MKMapView, didDeselect annotation: any MKAnnotation)
     @objc optional func mapViewWillStartLocatingUser(_ mapView: MKMapView)
     @objc optional func mapViewDidStopLocatingUser(_ mapView: MKMapView)
@@ -62,6 +64,7 @@ final class Ground: UIView {
     open weak var delegate: (any MKMapViewDelegate)?
     let ground = Ground(), stand = UIView(), legal = LegalLabel()
     private(set) var compass: MKCompassButton?, ruler: MKScaleView?
+    private var follower: MKUserTrackingButton?, leaner: PitchButton?
 
     private func begins() {
         _noted("MapKit has no map data here: the ground is plain, and only what the app puts on it is drawn")
@@ -136,10 +139,12 @@ final class Ground: UIView {
         let m = layoutMargins
         edged(m)
         legal.frame = CGRect(x: m.left + LegalLabel.place.minX, y: bounds.height - m.bottom - LegalLabel.place.minY, width: LegalLabel.place.width, height: LegalLabel.place.height)
-        if showsCompass, sight.heading != 0 || compass != nil {
-            if compass == nil { let c = MKCompassButton(mapView: self); compass = c; addSubview(c) }
-            compass!.frame.origin = CGPoint(x: bounds.width - max(m.right, 8) - compass!.bounds.width, y: max(m.top, 8))
-        } else if !showsCompass { compass?.removeFromSuperview(); compass = nil }
+        if showsCompass, sight.heading != 0, compass == nil { let c = MKCompassButton(mapView: self); compass = c; addSubview(c) } else if !showsCompass { compass?.removeFromSuperview(); compass = nil }
+        if showsUserTrackingButton != (follower != nil) { if let f = follower { f.removeFromSuperview(); follower = nil } else { let f = MKUserTrackingButton(mapView: self); f.isOnMap = true; follower = f; addSubview(f) } }
+        if (pitchButtonVisibility == .visible) != (leaner != nil) { if let l = leaner { l.removeFromSuperview(); leaner = nil } else { let l = PitchButton(frame: CGRect(x: 0, y: 0, width: 44, height: 44)); l.mapView = self; l.isOnMap = true; leaner = l; addSubview(l) } }
+        // In the order that SwiftUI's stand in
+        var y = max(m.top, 8)
+        for b in [follower, leaner, compass] as [UIView?] { if let b { b.frame.origin = CGPoint(x: bounds.width - max(m.right, 8) - b.bounds.width, y: y); y += b.bounds.height + 10 } }
         if showsScale { if ruler == nil { let r = MKScaleView(mapView: self); ruler = r; addSubview(r) }; ruler!.frame.origin = CGPoint(x: max(m.left, 8), y: max(m.top, 8)) } else { ruler?.removeFromSuperview(); ruler = nil }
     }
     private func sized(_ size: CGSize) {
@@ -235,7 +240,8 @@ final class Ground: UIView {
     open var isZoomEnabled = true, isScrollEnabled = true, isRotateEnabled = true, isPitchEnabled = true
     open var showsCompass = true { didSet { setNeedsLayout() } }
     open var showsScale = false { didSet { setNeedsLayout() } }
-    open var pitchButtonVisibility = MKFeatureVisibility.adaptive, showsUserTrackingButton = false
+    open var pitchButtonVisibility = MKFeatureVisibility.adaptive { didSet { setNeedsLayout() } }
+    open var showsUserTrackingButton = false { didSet { setNeedsLayout() } }
     open var pointOfInterestFilter: MKPointOfInterestFilter?, showsPointsOfInterest = true, showsBuildings = true, showsTraffic = false, selectableMapFeatures = MKMapFeatureOptions(rawValue: 0)
 
     // MARK: Places
@@ -364,6 +370,7 @@ final class Ground: UIView {
         return p.intersects(q)
     }
 
+    open var annotationVisibleRect: CGRect { bounds }
     open var selectedAnnotations: [any MKAnnotation] = []
     open func selectAnnotation(_ a: any MKAnnotation, animated: Bool) {
         guard !selectedAnnotations.contains(where: { $0 === a }) else { return }
@@ -377,6 +384,7 @@ final class Ground: UIView {
         delegate?.mapView?(self, didSelect: v)
         delegate?.mapView?(self, didSelect: a)
         onSelect?(a)
+        if (delegate?.mapView?(self, selectionAccessoryFor: a) ?? nil) != nil { unready("the card about a place of Apple's maps: MKSelectionAccessory") }
         crowds()
     }
     open func deselectAnnotation(_ a: (any MKAnnotation)?, animated: Bool) {
@@ -448,6 +456,7 @@ final class Ground: UIView {
         laid[p.0][p.1] = b; laid[q.0][q.1] = a
         ground.setNeedsDisplay()
     }
+    open func exchangeOverlay(at i: Int, withOverlayAt k: Int) { guard laid[MKOverlayLevel.aboveLabels.rawValue].indices.contains(i), laid[MKOverlayLevel.aboveLabels.rawValue].indices.contains(k) else { return }; laid[MKOverlayLevel.aboveLabels.rawValue].swapAt(i, k); ground.setNeedsDisplay() }
     open func removeOverlay(_ o: any MKOverlay) { for l in laid.indices { laid[l].removeAll { $0 === o } }; renderers[ObjectIdentifier(o)] = nil; ground.setNeedsDisplay() }
     open func removeOverlays(_ all: [any MKOverlay]) { all.forEach(removeOverlay) }
     open func renderer(for o: any MKOverlay) -> MKOverlayRenderer? { renderers[ObjectIdentifier(o)] }

@@ -8,10 +8,10 @@ import CoreGraphics
     var largeTitle: String?, largeImage: UIImage?, showsLarge = false, scalesLarge = false, largeInsets = UIEdgeInsets.zero
     /// What it took over from what is said of all of its kind
     var stamped: [Int: Any] = [:], named: [String: Any?] = [:]
-    var touchOptions: UIAccessibilityDirectTouchOptions = []
+    var touchOptions: UIAccessibility.DirectTouchOptions = []
     var restores: String?, group: String?, groupPriority = UIFocusGroupPriority.ignored
 }
-@_foreign public nonisolated struct UIFocusGroupPriority: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let ignored = Self(rawValue: 0), previouslyFocused = Self(rawValue: 1000), prioritized = Self(rawValue: 2000), currentlyFocused = Self(rawValue: Int.max) }
+@_foreign public nonisolated struct UIFocusGroupPriority: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public init(_ raw: Int) { rawValue = raw }; public static let ignored = Self(rawValue: 0), previouslyFocused = Self(rawValue: 1000), prioritized = Self(rawValue: 2000), currentlyFocused = Self(rawValue: Int.max) }
 
 extension UIView {
     private func rarely<T>(_ k: ReferenceWritableKeyPath<Rare, T>, _ v: T) { if rare == nil { rare = Rare() }; rare![keyPath: k] = v }
@@ -48,25 +48,47 @@ extension UIView {
 
     // MARK: For somebody who hears the screen, or sees it in other colours
     /// What stays as it is where the phone turns all colours round, as a photo does
-    public var accessibilityDirectTouchOptions: UIAccessibilityDirectTouchOptions { get { rare?.touchOptions ?? [] } set { rarely(\.touchOptions, newValue) } }
+    public var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { rare?.touchOptions ?? [] } set { rarely(\.touchOptions, newValue) } }
 
     // MARK: The rooms that the system leaves in it
     public nonisolated struct LayoutRegion: Hashable, Sendable {
-        /// Which way it gives way to the round corners and what the system has in them: on a phone nothing is there
+        /// Which way it gives way to the round corners, and to what the system has in them
         public enum AdaptivityAxis: Int, Sendable { case horizontal, vertical }
-        enum Kind: Sendable { case safe, margins, readable }
+        enum Kind: Hashable, Sendable { case safe, margins, readable, bar }
         let kind: Kind, corner: AdaptivityAxis?
         public static func safeArea(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(kind: .safe, corner: c) }
         public static func margins(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(kind: .margins, corner: c) }
         public static func readableContent(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(kind: .readable, corner: c) }
+        /// Where a bar of an app's own would stand, as high as the system's or as said
+        public static func bar(onEdge e: UIRectEdge) -> Self { Self(kind: .bar, corner: nil) }
+        public static func bar(onEdge e: UIRectEdge, extent: CGFloat) -> Self { Self(kind: .bar, corner: nil) }
+        public static func bar(onEdge e: NSDirectionalRectEdge) -> Self { Self(kind: .bar, corner: nil) }
+        public static func bar(onEdge e: NSDirectionalRectEdge, extent: CGFloat) -> Self { Self(kind: .bar, corner: nil) }
     }
-    public func layoutGuide(for r: LayoutRegion) -> UILayoutGuide { switch r.kind { case .safe: safeAreaLayoutGuide; case .margins: layoutMarginsGuide; case .readable: readableContentGuide } }
-    public func edgeInsets(for r: LayoutRegion) -> UIEdgeInsets {
-        switch r.kind {
-        case .safe: return safeAreaInsets
-        case .margins: return layoutMargins
-        case .readable: let f = readableContentGuide.layoutFrame; return UIEdgeInsets(top: f.minY - bounds.minY, left: f.minX - bounds.minX, bottom: bounds.maxY - f.maxY, right: bounds.maxX - f.maxX)
+    public func layoutGuide(for r: LayoutRegion) -> UILayoutGuide {
+        switch (r.kind, r.corner) {
+        case (.bar, _): unready("the place of a bar at an edge")
+        case (.safe, nil): safeAreaLayoutGuide
+        case (.margins, nil): layoutMarginsGuide
+        case (.readable, nil): readableContentGuide
+        case (let k, let c?): guide("UIView-\(k)-\(c)") { $0.edgeInsets(for: r) }
         }
+    }
+    public func edgeInsets(for r: LayoutRegion) -> UIEdgeInsets {
+        let i: UIEdgeInsets
+        switch r.kind {
+        case .safe: i = safeAreaInsets
+        case .margins: i = layoutMargins
+        case .readable: let f = readableContentGuide.layoutFrame; i = UIEdgeInsets(top: f.minY - bounds.minY, left: f.minX - bounds.minX, bottom: bounds.maxY - f.maxY, right: bounds.maxX - f.maxX)
+        case .bar: unready("the place of a bar at an edge")
+        }
+        guard let c = r.corner, window != nil else { return i }
+        // Measured: what lies in a corner stays as far from its edge as the round of it goes in at its middle, with the radius that is left there, or that of half of the view.
+        func deep(_ at: UIRectCorner) -> CGFloat { let s = traitCollection.displayScale; return (min(around(at, bounds), bounds.width / 2, bounds.height / 2) * (1 - 0.5.squareRoot()) * s).rounded() / s }
+        let (tl, tr, bl, br) = (deep(.topLeft), deep(.topRight), deep(.bottomLeft), deep(.bottomRight)), s = safeAreaInsets
+        var more = UIEdgeInsets.zero
+        if c == .vertical { (more.top, more.bottom) = (max(0, max(tl, tr) - s.top), max(0, max(bl, br) - s.bottom)) } else { (more.left, more.right) = (max(0, max(tl, bl) - s.left), max(0, max(tr, br) - s.right)) }
+        return UIEdgeInsets(top: i.top + more.top, left: i.left + more.left, bottom: i.bottom + more.bottom, right: i.right + more.right)
     }
     public func directionalEdgeInsets(for r: LayoutRegion) -> NSDirectionalEdgeInsets { let i = edgeInsets(for: r), turned = effectiveUserInterfaceLayoutDirection == .rightToLeft; return NSDirectionalEdgeInsets(top: i.top, leading: turned ? i.right : i.left, bottom: i.bottom, trailing: turned ? i.left : i.right) }
 
@@ -134,7 +156,7 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
 
 // MARK: Motion, hover, large words
 
-@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil } }
+@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; public init?(coder: NSCoder) { unready("a motion effect out of an archive") }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil } }
 @MainActor @preconcurrency open class UIInterpolatingMotionEffect: UIMotionEffect {
     @_foreign("UIInterpolatingMotionEffectType") public nonisolated enum EffectType: Int, Sendable { case tiltAlongHorizontalAxis, tiltAlongVerticalAxis }
     public let keyPath: String, type: EffectType
@@ -163,15 +185,6 @@ public nonisolated struct UIHoverLiftEffect: UIHoverEffect { public init() {} }
 extension UIHoverEffect where Self == UIHoverAutomaticEffect { public static var automatic: Self { Self() } }
 extension UIHoverEffect where Self == UIHoverHighlightEffect { public static var highlight: Self { Self() } }
 extension UIHoverEffect where Self == UIHoverLiftEffect { public static var lift: Self { Self() } }
-@MainActor @preconcurrency public struct UIShape {
-    let path: (CGRect) -> UIBezierPath
-    public static func fixedRect(_ r: CGRect, cornerRadius c: CGFloat = 0) -> UIShape { UIShape { _ in UIBezierPath(roundedRect: r, cornerRadius: c) } }
-    public static func rect(cornerRadius c: CGFloat = 0) -> UIShape { UIShape { UIBezierPath(roundedRect: $0, cornerRadius: c) } }
-    public static var rect: UIShape { UIShape { UIBezierPath(rect: $0) } }
-    public static var capsule: UIShape { UIShape { UIBezierPath(roundedRect: $0, cornerRadius: min($0.width, $0.height) / 2) } }
-    public static var circle: UIShape { UIShape { r in let n = min(r.width, r.height); return UIBezierPath(ovalIn: CGRect(x: r.midX - n / 2, y: r.midY - n / 2, width: n, height: n)) } }
-    public static func path(_ p: UIBezierPath) -> UIShape { UIShape { _ in p } }
-}
 /// Shows what a finger holds in large, where words are as large as for those who see badly. It isn't shown here.
 @MainActor @preconcurrency public final class UILargeContentViewerInteraction: Interaction {
     public weak var delegate: (any UILargeContentViewerInteractionDelegate)?

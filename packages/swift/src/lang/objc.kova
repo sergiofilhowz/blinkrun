@@ -138,17 +138,41 @@ pub fn (w: mut Program)->is_dynamic(decl: u32) bool {
     return above != 0 && w->is_dynamic(above)
 }
 
-// Whether who sets a variable of a class tells those who watch it by its name.
+// Whether who sets a variable of a class tells those who watch it by its name: what is `dynamic`,
+// and all of Apple's own that an app may set.
 pub fn (w: mut Program)->tells_watchers(decl: u32) bool {
     let d: Decl = w.decl(decl)
     if w.is_watched(d.mods) {
         return true
+    }
+    if d.kind != Dk.Var {
+        return false
+    }
+    if w.modules[usize(w.module_of(decl))].library && w.is_set_by_all(d.mods) {
+        return !w.name_of(d.name).starts_with("_") && w->is_of_objc(w.subject(w.holder(decl)))
     }
     if (d.flags & D_OVERRIDE) == 0 {
         return false
     }
     let above: u32 = w->overridden_by(decl)
     return above != 0 && w->tells_watchers(above)
+}
+
+// Whether a class comes of `NSObject`.
+pub fn (w: mut Program)->is_of_objc(class: u32) bool {
+    var at: u32 = class
+    for _ in 0..<100 {
+        if w.name_of(w.decl(at).name) == "NSObject" {
+            return true
+        }
+        w->trace(at)
+        let next: u32 = w.nominal(at).superclass
+        if next == 0 || w.types.kind(next) != Kd.Nominal {
+            return false
+        }
+        at = w.types.at(next).a
+    }
+    return false
 }
 
 // Whether Objective-C sees a property: what comes with blinkrun is taken to be so.

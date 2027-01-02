@@ -30,6 +30,7 @@ import Foundation
 }
 /// A place that takes the focus for others
 @MainActor @preconcurrency open class UIFocusGuide: UILayoutGuide {
+    /// Who is asked in its place
     open var isEnabled = true, preferredFocusEnvironments: [any UIFocusEnvironment]! = []
     open weak var preferredFocusedView: UIView?
 }
@@ -50,11 +51,14 @@ extension UIScrollView: UIFocusItemScrollableContainer { public var visibleSize:
     open class func help() -> any UIFocusDebuggerOutput { Words("Nothing on this phone moves a focus.") }
     open class func status() -> any UIFocusDebuggerOutput { Words("No focused item was found.") }
     open class func checkFocusability(for e: any UIFocusEnvironment) -> any UIFocusDebuggerOutput { Words("Nothing on this phone moves a focus.") }
+    open class func focusGroups(for e: any UIFocusEnvironment) -> any UIFocusDebuggerOutput { Words("Nothing on this phone moves a focus.") }
+    open class func preferredFocusEnvironments(for e: any UIFocusEnvironment) -> any UIFocusDebuggerOutput { Words("Nothing on this phone moves a focus.") }
     open class func simulateFocusUpdateRequest(from e: any UIFocusEnvironment) -> any UIFocusDebuggerOutput { Words("Nothing on this phone moves a focus.") }
 }
 public protocol UIFocusDebuggerOutput: NSObjectProtocol {}
-@_foreign public nonisolated struct UIFocusSoundIdentifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let none = Self(rawValue: "none"), `default` = Self(rawValue: "default") }
+@_foreign public nonisolated struct UIFocusSoundIdentifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let none = Self(rawValue: "none"), `default` = Self(rawValue: "default") }
 extension UIFocusSystem {
     public class func environment(_ e: any UIFocusEnvironment, contains o: any UIFocusEnvironment) -> Bool { e.contains(o) }
     public class func register(_ sound: URL, forSoundIdentifier: UIFocusSoundIdentifier) {}
 }
+@_foreign public nonisolated enum UIFocusItemDeferralMode: Int, Sendable { case automatic, always, never }

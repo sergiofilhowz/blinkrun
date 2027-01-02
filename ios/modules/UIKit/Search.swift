@@ -16,6 +16,8 @@ extension UIBarPositioningDelegate { public func position(for bar: any UIBarPosi
     func searchBarTextDidEndEditing(_ b: UISearchBar)
     func searchBar(_ b: UISearchBar, textDidChange t: String)
     func searchBar(_ b: UISearchBar, shouldChangeTextIn r: NSRange, replacementText t: String) -> Bool
+    /// The same of several places at once. Who doesn't say it is asked of the first.
+    func searchBar(_ b: UISearchBar, shouldChangeTextInRanges ranges: [NSValue], replacementText t: String) -> Bool
     func searchBarSearchButtonClicked(_ b: UISearchBar)
     func searchBarBookmarkButtonClicked(_ b: UISearchBar)
     func searchBarCancelButtonClicked(_ b: UISearchBar)
@@ -29,6 +31,7 @@ extension UISearchBarDelegate {
     public func searchBarTextDidEndEditing(_ b: UISearchBar) {}
     public func searchBar(_ b: UISearchBar, textDidChange t: String) {}
     public func searchBar(_ b: UISearchBar, shouldChangeTextIn r: NSRange, replacementText t: String) -> Bool { true }
+    public func searchBar(_ b: UISearchBar, shouldChangeTextInRanges ranges: [NSValue], replacementText t: String) -> Bool { searchBar(b, shouldChangeTextIn: ranges.first?.rangeValue ?? NSRange(), replacementText: t) }
     public func searchBarSearchButtonClicked(_ b: UISearchBar) {}
     public func searchBarBookmarkButtonClicked(_ b: UISearchBar) {}
     public func searchBarCancelButtonClicked(_ b: UISearchBar) {}
@@ -283,6 +286,8 @@ final class EndButton: UIControl {
     open func scopeBarButtonTitleTextAttributes(for s: UIControl.State) -> [NSAttributedString.Key: Any]? { scopes.titleTextAttributes(for: s) }
     open func setScopeBarButtonBackgroundImage(_ i: UIImage?, for s: UIControl.State) { if i != nil { unready("the pictures of a search bar's scopes") } }
     open func setScopeBarButtonDividerImage(_ i: UIImage?, forLeftSegmentState l: UIControl.State, rightSegmentState r: UIControl.State) { if i != nil { unready("the pictures of a search bar's scopes") } }
+    open func scopeBarButtonBackgroundImage(for s: UIControl.State) -> UIImage? { nil }
+    open func scopeBarButtonDividerImage(forLeftSegmentState l: UIControl.State, rightSegmentState r: UIControl.State) -> UIImage? { nil }
     private func shaped() { invalidateIntrinsicContentSize(); setNeedsLayout(); setNeedsDisplay(); seeker?.reshaped() }
 
     // MARK: Where all is
@@ -340,7 +345,7 @@ final class EndButton: UIControl {
     func began() { if !isLow { end.isEnabled = true }; delegate?.searchBarTextDidBeginEditing(self); seeker?.begins(byHand: true) }
     func mayEnd() -> Bool { delegate?.searchBarShouldEndEditing(self) != false }
     func ended() { if place == .own { end.isEnabled = false }; delegate?.searchBarTextDidEndEditing(self) }
-    func may(_ s: String, in r: NSRange) -> Bool { delegate?.searchBar(self, shouldChangeTextIn: r, replacementText: s) != false }
+    func may(_ s: String, in r: NSRange) -> Bool { delegate?.searchBar(self, shouldChangeTextInRanges: [NSValue(range: r)], replacementText: s) != false }
     func changed() { delegate?.searchBar(self, textDidChange: text ?? ""); seeker?.typed() }
     /// The keys go with it in a search of a screen, and stay with a bar that is by itself.
     func searched() { delegate?.searchBarSearchButtonClicked(self); if seeker?.isActive == true { searchTextField.resignFirstResponder() } }
@@ -438,7 +443,7 @@ extension UISearchControllerDelegate {
     open var automaticallyShowsScopeBar = true { didSet { scopeBarActivation = automaticallyShowsScopeBar ? .automatic : .manual } }
     open var showsSearchResultsController = false { didSet { automaticallyShowsSearchResultsController = false; shows() } }
     open var scopeBarActivation = ScopeBarActivation.automatic
-    open var ignoresSearchSuggestionsForSearchBarPlacementStacked = false
+    open var ignoresSearchSuggestionsForSearchBarPlacementStacked = false { didSet { shows() } }
     /// They are over what is found, until one is taken or there are none.
     open var searchSuggestions: [any UISearchSuggestion]? { didSet { taken = nil; hints.all = searchSuggestions ?? []; shows() } }
     private lazy var hints = Hints { [weak self] s in self?.takes(s) }
@@ -457,6 +462,8 @@ extension UISearchControllerDelegate {
     /// Whose navigation item it is, if any's.
     weak var item: UINavigationItem?
     private var on = false
+    /// The tabs that it is one of go back to the one before.
+    var whenOver: ((UISearchController) -> Void)?
     open var isActive: Bool { get { on } set { if newValue { begins(byHand: false) } else { ends() } } }
     /// The screen that it is searched in
     private var home: UIViewController? { item?.owner ?? sequence(first: searchBar as UIResponder, next: \.next).lazy.compactMap { $0 as? UIViewController }.first { _ in true } }
@@ -493,6 +500,7 @@ extension UISearchControllerDelegate {
                 gone()
                 if home?.seeks === self { home?.seeks = nil }
                 delegate?.didDismissSearchController(self)
+                whenOver?(self)
             }
             completion?()
         }
@@ -550,7 +558,7 @@ extension UISearchControllerDelegate {
         let sees = on && searchResultsController != nil && (automaticallyShowsSearchResultsController ? searchBar.text?.isEmpty == false : showsSearchResultsController)
         v.shades = on && obscuresBackgroundDuringPresentation
         if taken != nil, taken != searchBar.text { taken = nil }
-        let hinted = on && !hints.all.isEmpty && taken == nil
+        let hinted = on && !hints.all.isEmpty && taken == nil && !(ignoresSearchSuggestionsForSearchBarPlacementStacked && searchBarPlacement == .stacked)
         if hinted { hints.frame = v.bounds; hints.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.addSubview(hints) } else { hints.removeFromSuperview() }
         v.isHidden = !sees && !v.shades && !hinted
         searchResultsController?.viewIfLoaded?.isHidden = !sees

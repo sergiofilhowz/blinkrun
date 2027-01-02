@@ -9,8 +9,13 @@ extension UIColor {
     /// Paler by as much as the system's own labels are
     public nonisolated func withProminence(_ p: Prominence) -> UIColor {
         guard p != .primary else { return self }
-        return UIColor { t in let c = self.resolvedColor(with: t), dark = t.userInterfaceStyle == .dark; return c.withAlphaComponent(c.cgColor.alpha * (p == .secondary ? 0.6 : p == .tertiary ? 0.3 : dark ? 0.16 : 0.18)) }
+        let paler = UIColor { t in let c = self.resolvedColor(with: t), dark = t.userInterfaceStyle == .dark; return c.withAlphaComponent(c.cgColor.alpha * (p == .secondary ? 0.6 : p == .tertiary ? 0.3 : dark ? 0.16 : 0.18)) }
+        paler.stands = p
+        return paler
     }
+    public nonisolated var prominence: Prominence { stands }
+    /// Brighter than white by so many stops, where a screen can be: this one can't.
+    public nonisolated convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat, exposure: CGFloat) { self.init(red: red, green: green, blue: blue, alpha: alpha) }
     /// A picture that repeats from the top left corner on
     public nonisolated convenience init(patternImage i: UIImage) {
         self.init(cgColor: i.seenImage.map { CGColor(CGPattern($0, CGAffineTransform(scaleX: 1 / i.scale, y: 1 / i.scale))) } ?? .black)
@@ -83,7 +88,6 @@ public nonisolated func UIRectClip(_ r: CGRect) { UIGraphicsGetCurrentContext()?
 
 extension UITraitCollection {
     public nonisolated var imageConfiguration: UIImage.Configuration { UIImage.Configuration(traitCollection: self) }
-    public nonisolated var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { false }
 }
 
 // MARK: The clipboard
@@ -92,9 +96,9 @@ extension UIPasteboard {
     public var colors: [UIColor]? { get { let c = items.compactMap { $0["com.apple.uikit.color"] as? UIColor }; return c.isEmpty ? nil : c } set { items = (newValue ?? []).map { ["com.apple.uikit.color": $0] } } }
     public var color: UIColor? { get { colors?.first } set { colors = newValue.map { [$0] } } }
     public var hasColors: Bool { colors != nil }
-    public func setItemProviders(_ all: [NSItemProvider], localOnly: Bool, expirationDate: Date?) { itemProviders = all }
+    public func setItemProviders(_ all: [NSItemProvider], localOnly: Bool, expirationDate d: Date?) { itemProviders = all; lasts(until: d) }
     public func setObjects(_ all: [any NSItemProviderWriting]) { setObjects(all, localOnly: false, expirationDate: nil) }
-    public func setObjects(_ all: [any NSItemProviderWriting], localOnly: Bool, expirationDate: Date?) { itemProviders = all.map { NSItemProvider(object: $0) } }
+    public func setObjects(_ all: [any NSItemProviderWriting], localOnly: Bool, expirationDate d: Date?) { itemProviders = all.map { NSItemProvider(object: $0) }; lasts(until: d) }
     public func setObjects<T>(_ all: [T]) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderWriting { setObjects(all.map { $0._bridgeToObjectiveC() }) }
     public func setObjects<T>(_ all: [T], localOnly: Bool, expirationDate: Date?) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderWriting { setObjects(all.map { $0._bridgeToObjectiveC() }, localOnly: localOnly, expirationDate: expirationDate) }
     public func itemSet(withPasteboardTypes t: [String]) -> IndexSet? { let s = IndexSet(items.indices.filter { i in t.contains { items[i][$0] != nil } }); return s.isEmpty ? nil : s }
@@ -106,8 +110,9 @@ extension UIPasteboard {
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let probableWebURL = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.probable-web-url"), probableWebSearch = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.probable-web-search"), number = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.number")
     }
-    private func found(_ all: Set<DetectionPattern>) -> [DetectionPattern: Any] {
-        guard let s = string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? url?.absoluteString, !s.isEmpty else { return [:] }
+    private func found(_ all: Set<DetectionPattern>) -> [DetectionPattern: Any] { (string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? url?.absoluteString).map { found(in: $0, all) } ?? [:] }
+    func found(in s: String, _ all: Set<DetectionPattern> = [.number, .probableWebURL, .probableWebSearch]) -> [DetectionPattern: Any] {
+        guard !s.isEmpty else { return [:] }
         var out: [DetectionPattern: Any] = [:]
         let web = !s.contains(" ") && (s.hasPrefix("http://") || s.hasPrefix("https://") || s.split(separator: ".").count > 1 && s.split(separator: ".").last!.allSatisfy(\.isLetter))
         if all.contains(.number), let n = Double(s) { out[.number] = NSNumber(value: n) }

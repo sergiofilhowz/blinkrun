@@ -43,6 +43,14 @@ private struct Plates: View {
         }.frame(width: 32, height: 32).background(Color(red: 0.12, green: 0.12, blue: 0.35), in: .rect(cornerRadius: 7.2, style: .continuous))
     }
 }
+extension View {
+    public nonisolated func accessibilityAction<I: AppIntent>(_ actionKind: AccessibilityActionKind = .default, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(actionKind) { does(intent) } }
+    public nonisolated func accessibilityAction<I: AppIntent>(named name: Text, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: name) { does(intent) } }
+    public nonisolated func accessibilityAction<I: AppIntent>(named nameKey: LocalizedStringKey, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: nameKey) { does(intent) } }
+    @_disfavoredOverload public nonisolated func accessibilityAction<I: AppIntent>(named nameResource: LocalizedStringResource, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: nameResource) { does(intent) } }
+    @_disfavoredOverload public nonisolated func accessibilityAction<S: StringProtocol, I: AppIntent>(named name: S, intent: I) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: name) { does(intent) } }
+    public nonisolated func accessibilityAction<I: AppIntent, L: View>(intent: I, @ViewBuilder label: () -> L) -> some View { accessibilityAction(action: { does(intent) }, label: label) }
+}
 public struct ShortcutsLink: View {
     @Environment(\.linkLook) private var look
     @Environment(\.colorScheme) private var scheme

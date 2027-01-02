@@ -213,8 +213,20 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         769|The disk could not be ejected.|
         1024|The value is invalid.||The value is invalid.|Please provide a valid value.
         1550|%{PROPERTY}@ is not valid.|
+        1551|One or more constraints were violated.|
         1560|Multiple validation errors occurred.|
         1570|%{PROPERTY}@ is a required value.|
+        1580|Too few items in %{PROPERTY}@.|
+        1590|Too many items in %{PROPERTY}@.|
+        1600|Items cannot be deleted from %{PROPERTY}@.|
+        1610|%{PROPERTY}@ is too large.|
+        1620|%{PROPERTY}@ is too small.|
+        1630|%{PROPERTY}@ is too late.|
+        1640|%{PROPERTY}@ is too soon.|
+        1650|%{PROPERTY}@ is invalid.|
+        1660|%{PROPERTY}@ is too long.|
+        1670|%{PROPERTY}@ is too short.|
+        1680|%{PROPERTY}@ is invalid.|
         2048|The value is invalid.||The value is invalid.|Please provide a valid value.
         3072|The operation was cancelled.||The operation was cancelled.
         3328|The requested operation couldn’t be completed because the feature is not supported.||The requested operation is not supported.
@@ -247,14 +259,28 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         5123|Your invitation couldn’t be sent.|||Changes were made on another device. Please try again.
         5124|Your invitation couldn’t be sent.|||You don’t have permission to share this.
         5375|Sorry, your invitation couldn’t be sent.|
+        132000|Could not acquire a lock in a managed object context.|
+        132010|Could not acquire a lock in a managed persistent store coordinator.|
         133000|Attempt to access an object not found in store.|
+        133010|Cannot save objects with references outside of their own stores.|
         133020|Could not merge changes.|
+        134000|Failed to save. Unknown store type, format, or version.|
+        134010|The store type is inconsistent with the data format.|
+        134020|The model configuration used to open the store is incompatible with the one that was used to create the store.|
         134030|An error occurred while saving.|
+        134040|Save operation could not be completed.|
         134060|A Core Data error occurred.|
+        134070|An error occurred in the persistent store.|
         134080|An error occurred while opening the persistent store.|
+        134090|A timeout error occurred while connecting to the persistent store.|
         134100|The managed object model version used to open the persistent store is incompatible with the one that was used to create the persistent store.|
         134110|An error occurred during persistent store migration.|
+        134120|Persistent store migration was cancelled before completion.|
+        134130|Persistent store migration failed, missing source managed object model.|
         134140|Persistent store migration failed, missing mapping model.|
+        134150|Persistent store migration failed, there was a problem with the source persistent store.|
+        134160|Persistent store migration failed, there was a problem with the destination persistent store.|
+        134170|Persistent store migration failed while processing entity migration policy.|
         134180|An SQLite error occurred.|
         """
 }
@@ -353,7 +379,7 @@ public struct URLError: _BridgedStoredNSError, @unchecked Sendable {
     public var downloadTaskResumeData: Data? { userInfo[NSURLSessionDownloadTaskResumeData] as? Data }
     public var uploadTaskResumeData: Data? { userInfo[NSURLSessionUploadTaskResumeData] as? Data }
     public enum BackgroundTaskCancelledReason: Int, Sendable { case userForceQuitApplication, backgroundUpdatesDisabled, insufficientSystemResources }
-    public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained }
+    public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained, ultraConstrained }
     public var backgroundTaskCancelledReason: BackgroundTaskCancelledReason? { (userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] as? Int).flatMap(BackgroundTaskCancelledReason.init) }
     public var networkUnavailableReason: NetworkUnavailableReason? { (userInfo[NSURLErrorNetworkUnavailableReasonKey] as? Int).flatMap(NetworkUnavailableReason.init) }
 }

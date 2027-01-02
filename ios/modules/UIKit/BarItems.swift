@@ -12,6 +12,7 @@ import CoreGraphics
     func take(_ o: UIBarButtonItemStateAppearance) { (titleTextAttributes, titlePositionAdjustment, backgroundImage, backgroundImagePositionAdjustment) = (o.titleTextAttributes, o.titlePositionAdjustment, o.backgroundImage, o.backgroundImagePositionAdjustment) }
 }
 @MainActor @preconcurrency open class UIBarButtonItemAppearance: NSObject, NSCopying {
+    public required init(coder: NSCoder) { unready("how the buttons of a bar look out of an archive") }
     public let normal = UIBarButtonItemStateAppearance(), highlighted = UIBarButtonItemStateAppearance(), disabled = UIBarButtonItemStateAppearance(), focused = UIBarButtonItemStateAppearance()
     public init(style: UIBarButtonItem.Style = .plain) { super.init() }
     public override convenience init() { self.init(style: .plain) }
@@ -40,12 +41,12 @@ extension UIBarButtonItem {
     }
     /// What few of them say
     final class More {
-        var badge: Badge?, possible: Set<String>?, selected = false, turns = false, order = UIContextMenuConfiguration.ElementOrder.automatic, name: String?, bare = false, shares = true, moves = true
+        var badge: Badge?, possible: Set<String>?, selected = false, turns = false, order = UIContextMenuConfiguration.ElementOrder.automatic, name: String?, bare = false, shares = true, moves = true, priority = UIBarButtonItemVisibilityPriority.standard, axis = AxisBehavior.automatic
         var grounds: [[Int]: UIImage] = [:], shifts: [Int: UIOffset] = [:], lifts: [Int: CGFloat] = [:], backGrounds: [[Int]: UIImage] = [:], backShifts: [Int: UIOffset] = [:], backLifts: [Int: CGFloat] = [:]
         weak var group: UIBarButtonItemGroup?
     }
     private var own: More { if more == nil { more = More() }; return more! }
-    private func says<T: Equatable>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { if own[keyPath: k] != v { own[keyPath: k] = v; changed() } }
+    func says<T: Equatable>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { if own[keyPath: k] != v { own[keyPath: k] = v; changed() } }
     public var badge: Badge? { get { more?.badge } set { says(\.badge, newValue) } }
     /// Any of these fit in it, so that it doesn't change its width as its words change.
     public var possibleTitles: Set<String>? { get { more?.possible } set { says(\.possible, newValue) } }
@@ -86,6 +87,7 @@ extension UIBarButtonItem {
 
 /// Buttons that stay together
 @MainActor @preconcurrency public final class UIBarButtonItemGroup: NSObject {
+    public init?(coder: NSCoder) { unready("a group of buttons out of an archive") }
     public var barButtonItems: [UIBarButtonItem] { didSet { tells() } }
     /// Shown in their place where there isn't room for all
     public var representativeItem: UIBarButtonItem?
@@ -108,18 +110,18 @@ extension UIBarButtonItem {
 
 /// Nothing of it is taken over by the items: a bar asks here for what they don't say.
 @MainActor enum ItemStamps {
-    private static var all: [(kind: UIBarItem.Type, within: [any UIAppearanceContainer.Type], item: UIBarItem)] = []
-    static func of(_ k: UIBarItem.Type, _ w: [any UIAppearanceContainer.Type]) -> UIBarItem {
-        if let one = all.first(where: { $0.kind == k && $0.within.map { ObjectIdentifier($0) } == w.map { ObjectIdentifier($0) } }) { return one.item }
+    private static var all: [(kind: UIBarItem.Type, within: [any UIAppearanceContainer.Type], traits: UITraitCollection?, item: UIBarItem)] = []
+    static func of(_ k: UIBarItem.Type, _ w: [any UIAppearanceContainer.Type], _ t: UITraitCollection? = nil) -> UIBarItem {
+        if let one = all.first(where: { $0.kind == k && $0.traits == t && $0.within.map { ObjectIdentifier($0) } == w.map { ObjectIdentifier($0) } }) { return one.item }
         let i: UIBarItem = k == UIBarButtonItem.self ? UIBarButtonItem() : k == UITabBarItem.self ? UITabBarItem() : k == UIBarItem.self ? UIBarItem() : unready("the appearance of \(k)")
-        all.append((k, w, i))
+        all.append((k, w, t, i))
         return i
     }
     /// What speaks of an item in a bar, the narrowest first
     static func said(_ i: UIBarItem, in v: UIView?) -> [UIBarItem] {
         guard !all.isEmpty else { return [] }
         return all.filter { s in
-            guard i.isKind(of: s.kind) else { return false }
+            guard i.isKind(of: s.kind), s.traits.map({ (v?.traitCollection ?? .current).containsTraits(in: $0) }) != false else { return false }
             var left = s.within[...], at: UIResponder? = v
             while let next = left.first, let one = at { if (one as? NSObject)?.isKind(of: next as! AnyClass) == true { left = left.dropFirst() }; at = one.next }
             return left.isEmpty
@@ -129,8 +131,8 @@ extension UIBarButtonItem {
 extension UIBarItem: UIAppearance {
     public static func appearance() -> Self { ItemStamps.of(self, []) as! Self }
     public static func appearance(whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds) as! Self }
-    public static func appearance(for t: UITraitCollection) -> Self { ItemStamps.of(self, []) as! Self }
-    public static func appearance(for t: UITraitCollection, whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds) as! Self }
+    public static func appearance(for t: UITraitCollection) -> Self { ItemStamps.of(self, [], t) as! Self }
+    public static func appearance(for t: UITraitCollection, whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds, t) as! Self }
 }
 
 // MARK: What a screen says of its bar
@@ -142,6 +144,8 @@ extension UIBarItem: UIAppearance {
     public var dragItemsProvider: ((any UIDragSession) -> [UIDragItem])?, activityViewControllerProvider: (() -> UIActivityViewController)?
     public var wantsIconRepresentation = true
     public init(url: URL) { self.url = url; super.init() }
+    /// Of a document that is in no file: what the metadata of a link say
+    public init(metadata m: AnyObject) { let told = (m as? any Introduces)?.introduced; url = told?.from ?? URL(fileURLWithPath: "/" + (told?.title ?? "")); super.init(); metadata = m }
 }
 @MainActor @preconcurrency public protocol UINavigationItemRenameDelegate: AnyObject {
     func navigationItem(_ i: UINavigationItem, didEndRenamingWith title: String)
@@ -164,10 +168,10 @@ extension UINavigationItem {
         var name: String?, leading: [UIBarButtonItemGroup]?, center: [UIBarButtonItemGroup] = [], trailing: [UIBarButtonItemGroup]?, pinned: UIBarButtonItemGroup?, over: UIDeferredMenuElement?
         var titles: (([UIMenuElement]) -> UIMenu?)?, document: UIDocumentProperties?, goesBack: UIAction?
         weak var renames: (any UINavigationItemRenameDelegate)?
-        var subtitle: String?, largeSubtitle: String?, largeTitle: String?, rich: AttributedString?, richUnder: AttributedString?, richLargeUnder: AttributedString?, under: UIView?, largeUnder: UIView?
+        var subtitle: String?, largeSubtitle: String?, largeTitle: String?, rich: AttributedString?, richUnder: AttributedString?, richLargeUnder: AttributedString?, under: UIView?, largeUnder: UIView?, shrinks: UIBarMinimization?, squeezes: UIVerticalBarCompressionBehavior?
     }
     private var own: More { if more == nil { more = More() }; return more! }
-    private func says<T>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { own[keyPath: k] = v; changed() }
+    func says<T>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { own[keyPath: k] = v; changed() }
     public var style: ItemStyle { get { more?.style ?? .navigator } set { says(\.style, newValue) } }
     public var backButtonDisplayMode: BackButtonDisplayMode { get { more?.back ?? .default } set { says(\.back, newValue) } }
     public func setHidesBackButton(_ h: Bool, animated: Bool) { hidesBackButton = h }

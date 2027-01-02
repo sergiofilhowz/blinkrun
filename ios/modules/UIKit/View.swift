@@ -37,6 +37,8 @@ import CoreGraphics
         public static let curveEaseInOut = Self([]), curveEaseIn = Self(rawValue: 1 << 16), curveEaseOut = Self(rawValue: 2 << 16), curveLinear = Self(rawValue: 3 << 16)
         public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
         public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
+        /// What is due is done before a change goes in and before it is over.
+        public static let flushUpdates = Self(rawValue: 1 << 29)
     }
     /// The seventh has no name: what the keyboard goes by, and a hand that lets go.
     @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear, _keys = 7 }
@@ -65,9 +67,9 @@ import CoreGraphics
     }
 
     // MARK: Place
-    open var frame: CGRect { get { layer.frame } set { let was = frame, old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old); changed(\UIView.frame, from: was, to: newValue) } }
-    open var bounds: CGRect { get { layer.bounds } set { let was = bounds; layer.bounds = newValue; sized(from: was.size); changed(\UIView.bounds, from: was, to: newValue) } }
-    open var center: CGPoint { get { layer.position } set { let was = center; layer.position = newValue; pulls(); changed(\UIView.center, from: was, to: newValue) } }
+    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.lies(at: newValue); sized(from: old) } }
+    open var bounds: CGRect { get { layer.bounds } set { let was = bounds.size; layer.bounds = newValue; sized(from: was) } }
+    open var center: CGPoint { get { layer.position } set { layer.position = newValue; pulls() } }
     open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
     open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
     open var contentScaleFactor: CGFloat { get { layer.contentsScale } set { layer.contentsScale = newValue } }
@@ -197,8 +199,8 @@ import CoreGraphics
     open func didMoveToWindow() {}
 
     // MARK: Look
-    open var alpha: CGFloat { get { CGFloat(layer.opacity) } set { let old = alpha; layer.opacity = Float(newValue); changed(\UIView.alpha, from: old, to: newValue) } }
-    open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
+    open var alpha: CGFloat { get { CGFloat(layer.opacity) } set { layer.opacity = Float(newValue) } }
+    open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() } } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
     open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; grounds() } }
@@ -220,13 +222,15 @@ import CoreGraphics
     /// Who it is the mask of: in no window itself, it moves where that one is in one.
     private weak var masks: UIView?
     private var showsSomewhere: Bool { window != nil || sequence(first: self, next: \.superview).contains { $0.masks?.showsSomewhere == true } }
-    open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: traitCollection.layoutDirection) }
+    open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: traitCollection.layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight) }
     /// Where a room in it is, that was counted from where words begin: what has to do with the way one reads is laid out from the left, and turned over here.
     final func mirrored(_ r: CGRect, in all: CGRect? = nil) -> CGRect { effectiveUserInterfaceLayoutDirection == .rightToLeft ? { CGRect(x: $0.minX + $0.maxX - r.maxX, y: r.minY, width: r.width, height: r.height) }(all ?? bounds) : r }
     /// A picture looks the other way where one reads from the other side, if it means to.
     final func turns(_ i: UIImage?) -> Bool { i?.turns == true && effectiveUserInterfaceLayoutDirection == .rightToLeft }
-    open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIScreen.main.traitCollection.layoutDirection) }
+    open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIApplication.way) }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute, relativeTo d: UIUserInterfaceLayoutDirection) -> UIUserInterfaceLayoutDirection { switch a { case .unspecified: d; case .forceRightToLeft: .rightToLeft; default: .leftToRight } }
+    /// How it is on paper
+    open func draw(_ rect: CGRect, for formatter: UIViewPrintFormatter) { layer.render(in: UIGraphicsGetCurrentContext()!) }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
@@ -442,7 +446,7 @@ import CoreGraphics
     open var insetsLayoutMarginsFromSafeArea = true { didSet { if insetsLayoutMarginsFromSafeArea != oldValue { marginsChanged() } } }
     /// Before somebody says something else
     var usualMargins: NSDirectionalEdgeInsets { controller == nil ? NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8) : .zero }
-    private func marginsChanged() { layoutMarginsDidChange(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews where v.preservesSuperviewLayoutMargins { v.marginsChanged() } }
+    private func marginsChanged() { layoutMarginsDidChange(); controller?.viewLayoutMarginsDidChange(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews where v.preservesSuperviewLayoutMargins { v.marginsChanged() } }
     open func layoutMarginsDidChange() { setNeedsLayout() }
     /// The part of what is kept clear at the edges of who it is in that falls on this view: never more than that, wherever it lies.
     open var safeAreaInsets: UIEdgeInsets { clearHere ?? .zero }
@@ -539,8 +543,11 @@ import CoreGraphics
     open var canBecomeFocused: Bool { false }
     open var isFocused: Bool { false }
     open var focusEffect: UIFocusEffect?
+    open var preferredFocusEnvironments: [any UIFocusEnvironment] { [] }
     open func setNeedsFocusUpdate() {}
     open func updateFocusIfNeeded() {}
+    open func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool { true }
+    open func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {}
 
     // MARK: Traits
     open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if oldValue != overrideUserInterfaceStyle { traitsMayHaveChanged() } } }
@@ -564,8 +571,8 @@ import CoreGraphics
     final var rare: Rare?
     /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
     @_spi(Modules) public struct Surroundings: Equatable {
-        let style: UIUserInterfaceStyle, way: UIUserInterfaceLayoutDirection
-        public init(_ s: UIUserInterfaceStyle, _ w: UIUserInterfaceLayoutDirection) { (style, way) = (s, w) }
+        let style: UIUserInterfaceStyle, way: UITraitEnvironmentLayoutDirection
+        public init(_ s: UIUserInterfaceStyle, _ w: UITraitEnvironmentLayoutDirection) { (style, way) = (s, w) }
     }
     @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue != surroundings { traitsMayHaveChanged(); setNeedsDisplay() } } }
     private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
@@ -598,12 +605,18 @@ import CoreGraphics
         guard let m = Motion.now, Self.areAnimationsEnabled, showsSomewhere, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
-    public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }
+    public class func performWithoutAnimation(_ actions: () -> Void) {
+        let was = areAnimationsEnabled, flushes = was && Motion.now?.flushes == true
+        if flushes { Motion.flush() }
+        areAnimationsEnabled = false
+        actions()
+        if flushes { Motion.flush() }
+        areAnimationsEnabled = was
+    }
     public private(set) static var areAnimationsEnabled = true
     public class func setAnimationsEnabled(_ on: Bool) { areAnimationsEnabled = on }
 
-    open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0).offsetBy(dx: $0.frame.minX, dy: $0.frame.minY) } ?? frame } set { givenFrame = newValue } }
-    private var givenFrame: CGRect?
+    open override var accessibilityFrame: CGRect { get { hear(\.frame) ?? window.map { convert(bounds, to: $0).offsetBy(dx: $0.frame.minX, dy: $0.frame.minY) } ?? frame } set { say(\.frame, newValue) } }
 }
 @_foreign public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
 @MainActor @preconcurrency public protocol UITraitOverrides: UIMutableTraits { func contains(_ t: any UITraitDefinition.Type) -> Bool; mutating func remove(_ t: any UITraitDefinition.Type) }
@@ -622,9 +635,31 @@ final class TraitChanges: UITraitOverrides {
 nonisolated struct Given<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
 
 open class UIFocusEffect: NSObject {}
-@MainActor @preconcurrency public protocol UIFocusEnvironment: NSObjectProtocol { var parentFocusEnvironment: (any UIFocusEnvironment)? { get }; var focusItemContainer: (any UIFocusItemContainer)? { get } }
-@MainActor @preconcurrency public protocol UIFocusItemContainer: AnyObject { var coordinateSpace: any UICoordinateSpace { get } }
-@MainActor @preconcurrency public protocol UIFocusItem: UIFocusEnvironment { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
+@MainActor @preconcurrency public protocol UIFocusEnvironment: NSObjectProtocol {
+    var preferredFocusEnvironments: [any UIFocusEnvironment] { get }
+    var parentFocusEnvironment: (any UIFocusEnvironment)? { get }
+    var focusItemContainer: (any UIFocusItemContainer)? { get }
+    func setNeedsFocusUpdate()
+    func updateFocusIfNeeded()
+    func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool
+    func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator)
+    func soundIdentifierForFocusUpdate(in context: UIFocusUpdateContext) -> UIFocusSoundIdentifier?
+    var focusGroupIdentifier: String? { get }
+}
+@MainActor @preconcurrency public protocol UIFocusItemContainer: NSObjectProtocol {
+    var coordinateSpace: any UICoordinateSpace { get }
+    func focusItems(in rect: CGRect) -> [any UIFocusItem]
+}
+@MainActor @preconcurrency public protocol UIFocusItem: UIFocusEnvironment {
+    var canBecomeFocused: Bool { get }
+    var isFocused: Bool { get }
+    var frame: CGRect { get }
+    var focusEffect: UIFocusEffect? { get }
+    var focusGroupPriority: UIFocusGroupPriority { get }
+    var focusItemDeferralMode: UIFocusItemDeferralMode { get }
+    var isTransparentFocusItem: Bool { get }
+    func didHintFocusMovement(_ hint: UIFocusMovementHint)
+}
 extension UIView {
     /// Whether somebody writes in it, or in something that is in it.
     var holdsFocus: Bool { (window?.holder as? UIView)?.isDescendant(of: self) == true }
@@ -632,12 +667,32 @@ extension UIView {
     @objc @_spi(Modules) open func takes(_ url: URL) -> Bool { false }
 }
 extension UIFocusEnvironment {
+    public func soundIdentifierForFocusUpdate(in context: UIFocusUpdateContext) -> UIFocusSoundIdentifier? { nil }
+    public var focusGroupIdentifier: String? { parentFocusEnvironment?.focusGroupIdentifier }
     /// Whether one is this one, or within it.
     public func contains(_ one: any UIFocusEnvironment) -> Bool { var at: (any UIFocusEnvironment)? = one; while let now = at { if now === self { return true }; at = now.parentFocusEnvironment }; return false }
+}
+extension UIFocusItem {
+    public var isFocused: Bool { false }
+    public var focusEffect: UIFocusEffect? { nil }
+    public var focusGroupPriority: UIFocusGroupPriority { .ignored }
+    public var focusItemDeferralMode: UIFocusItemDeferralMode { .automatic }
+    public var isTransparentFocusItem: Bool { false }
+    public func didHintFocusMovement(_ hint: UIFocusMovementHint) {}
+}
+extension UIViewController: UIFocusEnvironment {
+    public var parentFocusEnvironment: (any UIFocusEnvironment)? { parent ?? viewIfLoaded?.superview }
+    public var focusItemContainer: (any UIFocusItemContainer)? { viewIfLoaded }
+    @objc open var preferredFocusEnvironments: [any UIFocusEnvironment] { viewIfLoaded.map { [$0] } ?? [] }
+    @objc open func setNeedsFocusUpdate() {}
+    @objc open func updateFocusIfNeeded() {}
+    @objc open func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool { true }
+    @objc open func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {}
 }
 extension UIView: UIFocusItem, UIFocusItemContainer {
     public var parentFocusEnvironment: (any UIFocusEnvironment)? { superview }
     public var focusItemContainer: (any UIFocusItemContainer)? { self }
+    public func focusItems(in rect: CGRect) -> [any UIFocusItem] { subviews.filter { $0.frame.intersects(rect) } }
     public var coordinateSpace: any UICoordinateSpace { self }
     /// Whoever types in here stops. Whether nobody does any more.
     @discardableResult public func endEditing(_ force: Bool) -> Bool {
@@ -659,8 +714,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 @MainActor @preconcurrency public final class UIFocusSystem: NSObject {
     public weak var focusedItem: (any UIFocusItem)?
     static let one = UIFocusSystem()
-    public class func focusSystem(for environment: Any) -> UIFocusSystem? { one }
-    public func requestFocusUpdate(to: Any) {}
+    public class func focusSystem(for environment: any UIFocusEnvironment) -> UIFocusSystem? { one }
+    public func requestFocusUpdate(to environment: any UIFocusEnvironment) {}
     public func updateFocusIfNeeded() {}
 }
 
@@ -908,10 +963,18 @@ extension UIFont {
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial, systemUltraThinMaterialLight, systemThinMaterialLight, systemMaterialLight, systemThickMaterialLight, systemChromeMaterialLight, systemUltraThinMaterialDark, systemThinMaterialDark, systemMaterialDark, systemThickMaterialDark, systemChromeMaterialDark }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject, NSCopying {
+    public override init() { super.init() }
+    public init?(coder: NSCoder) { unready("an effect out of an archive") }
     public func copy(with zone: NSZone? = nil) -> Any { twin() }
     func twin() -> UIVisualEffect { self }
     /// What it makes of all that is under a shape.
     func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) {}
+}
+/// One colour, and nothing of what is behind it
+@MainActor @preconcurrency open class UIColorEffect: UIVisualEffect {
+    let color: UIColor?
+    public init(color c: UIColor?) { color = c; super.init() }
+    override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { if let color { list.fill(s, .color(Looks.ink(color, t))) } }
 }
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect {
     public typealias Style = UIBlurEffectStyle

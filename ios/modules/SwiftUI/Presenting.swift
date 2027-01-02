@@ -38,7 +38,7 @@ final class Presents: Doing {
             if let given = all["presentationBackground"] {
                 let v = under ?? HostView(frame: view.bounds)
                 if let s = given[0] as? any ShapeStyle { v.host.show(Rectangle().fill(AnyShapeStyle(s)).ignoresSafeArea()) }
-                else if let own = given[0] as? AnyView { v.host.show(own.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: given[1] as? Alignment ?? .center).ignoresSafeArea()) }
+                else if let own = given[0] as? AnyView { let at = given[1] as? Alignment ?? .center; v.host.show(ZStack(alignment: at) { own }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: at).ignoresSafeArea()); isSheetGroundOver = true; (view as? HostView)?.under = v }
                 under = v
                 if sheetGround !== v { sheetGround = v }
             }

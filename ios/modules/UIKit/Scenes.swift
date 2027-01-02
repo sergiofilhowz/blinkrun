@@ -35,11 +35,16 @@ import Foundation
         (delegateClass, sceneClass, storyboard) = (type("UISceneDelegateClassName"), type("UISceneClassName"), Self.board(said?["UISceneStoryboardFile"]))
         isFirst = name == nil
     }
+    public convenience init(name: String?) { self.init(name: name, sessionRole: .windowApplication) }
+    public convenience override init() { self.init(name: nil) }
+    public convenience init?(coder: NSCoder) { unready("a scene's configuration out of an archive") }
     /// The storyboard of this name. An empty one is none: it stays behind where somebody took the storyboard out.
     static func board(_ name: Any?) -> UIStoryboard? { (name as? String).flatMap { $0.isEmpty ? nil : UIStoryboard(name: $0, bundle: nil) } }
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }
 }
 @MainActor @preconcurrency public final class UISceneSession: NSObject {
+    public init?(coder: NSCoder) { unready("a session of a scene out of an archive") }
+    public override init() { super.init() }
     @_foreign public nonisolated struct Role: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication"), windowExternalDisplayNonInteractive = Self(rawValue: "UIWindowSceneSessionRoleExternalDisplayNonInteractive") }
     public let persistentIdentifier = UUID().uuidString, role = Role.windowApplication
     public internal(set) lazy var configuration = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
@@ -117,3 +122,12 @@ extension UIApplication {
         }
     }
 }
+/// What a `main.swift` opens its app with. Here it comes back in a program that runs tests, which goes on with them.
+@MainActor @discardableResult public func UIApplicationMain(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>, _ principal: String?, _ delegate: String?) -> Int32 {
+    func kind(_ n: String, _ word: String) -> NSObject.Type { NSClassFromString(n) as? NSObject.Type ?? { fatalError("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Unable to instantiate the UIApplication \(word) instance. No class named \(n) is loaded.'") }() }
+    if let principal, let k = kind(principal, "subclass") as? UIApplication.Type { UIApplication.kind = k }
+    let own = delegate.flatMap { kind($0, "delegate").init() as? any UIApplicationDelegate }
+    UIApplication.open(own ?? (UIApplication.shared as? any UIApplicationDelegate) ?? Nobody())
+    return 0
+}
+private final class Nobody: NSObject, UIApplicationDelegate {}

@@ -8,7 +8,9 @@ private extension UIButton.ButtonType {
     /// What the system's own are called
     var says: String? { switch self { case .detailDisclosure, .infoLight, .infoDark: "More Info"; case .contactAdd: "add"; case .close: "close"; default: nil } }
 }
-@MainActor @preconcurrency open class UIButton: UIControl {
+@MainActor @preconcurrency open class UIButton: UIControl, Springing {
+    open var isSpringLoaded = false
+    public func spring(at p: CGPoint) -> Sprung? { isSpringLoaded && isEnabled ? Sprung(self) { [weak self] in self?.performPrimaryAction() } : nil }
     @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:], shades: [State: UIColor] = [:], sizes: [State: UIImage.SymbolConfiguration] = [:]
     private let plainLabel = UILabel(), plainImage = UIImageView()
@@ -16,8 +18,19 @@ private extension UIButton.ButtonType {
     private var shown: UIImageView { look?.picture ?? plainImage }
     /// Those that are only a sign of the system's keep it to themselves.
     private var isSign: Bool { look == nil && [.detailDisclosure, .infoLight, .infoDark, .contactAdd].contains(buttonType) }
-    open var titleLabel: UILabel? { isSign ? nil : label }
-    open var imageView: UIImageView? { isSign ? nil : shown }
+    open var titleLabel: UILabel? { places(); return isSign ? nil : label }
+    open var imageView: UIImageView? { places(); return isSign ? nil : shown }
+    /// Who asks for the words or the picture finds them where they belong, also before any layout: measured.
+    private var placed: CGSize?, isPlacing = false
+    private func places() { if look == nil, placed != bounds.size, !isPlacing, !bounds.isEmpty { place() } }
+    private func place() {
+        isPlacing = true
+        let c = bounds.inset(by: contentEdgeInsets)
+        dress()
+        shown.frame = imageRect(forContentRect: c)
+        if label.superview != nil { label.frame = titleRect(forContentRect: c) }
+        (placed, isPlacing) = (bounds.size, false)
+    }
     open var menu: UIMenu? { didSet { if menu != nil { isContextMenuInteractionEnabled = true } } }
     open override var showsMenuAsPrimaryAction: Bool { didSet { if look != nil { changed() } } }
     open var buttonType = ButtonType.custom
@@ -68,8 +81,8 @@ private extension UIButton.ButtonType {
     open var subtitleLabel: UILabel? { look?.more }
     // How a button stands that no configuration was given
     open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
-    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { setNeedsLayout() } }
-    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { setNeedsLayout() } }
+    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { placed = nil; setNeedsLayout() } }
+    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { placed = nil; setNeedsLayout() } }
     open var adjustsImageWhenHighlighted = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var adjustsImageWhenDisabled = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var showsTouchWhenHighlighted = false, reversesTitleShadowWhenHighlighted = false
@@ -99,7 +112,7 @@ private extension UIButton.ButtonType {
     }
     public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { does(primaryAction) } }
     override func does(_ a: UIAction) { titles[.normal] = a.title; images[.normal] = a.image; super.does(a) }
-    private func changed() { carry(); if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
+    private func changed() { carry(); placed = nil; if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
     open func setTitle(_ t: String?, for s: State) { titles[s] = t; changed() }
     open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { words[s] = t; changed() }
     open func setImage(_ i: UIImage?, for s: State) { images[s] = i; changed() }
@@ -198,10 +211,7 @@ private extension UIButton.ButtonType {
         super.layoutSubviews()
         update()
         if let look { return look.lay() }
-        let c = bounds.inset(by: contentEdgeInsets)
-        dress()
-        shown.frame = imageRect(forContentRect: c)
-        if label.superview != nil { label.frame = titleRect(forContentRect: c) }
+        place()
     }
     open override var intrinsicContentSize: CGSize {
         update()

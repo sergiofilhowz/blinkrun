@@ -1,0 +1,56 @@
+QUIC TLS QUIC
+generic, attribution: developer | transport nil application []
+setup quic, attribution: developer | transport Options application []
+["a"] idle 3 data 4 local 7 remote 8 uni 9 streams 5 6 datagram 10 udp 1300 bidirectional false
+setup udp, tls, attribution: developer | transport Options application ["Options"]
+*.a.* name nil type a domain nil nil false true false
+Optional(*.a.*) setup tcp, don't always open listener socket, attribution: developer | transport Options application []
+applicationService(name: "a")
+1.2.3.4:5 -> 1.2.3.4:7 true
+a.test:5 -> a.test:7 true
+::1.5 -> ::1.7 true
+fe80::1%lo0.5 -> fe80::1%lo0.7 true
+n._t._tcp.local. -> n._t._tcp.local. true
+http://a.test:81/x?y -> http://a.test:7/x?y true
+http://a.test/x -> http://a.test:7/x true
+file:///x -> file:///x true
+a:0
+a 0 0.5 false true 0 nil nil nil true
+Default Message 0 0.0 false
+true
+true false true
+[127.0.0.1:9] setup true true true
+generic, attribution: developer
+tcp, tls, attribution: developer
+0 0 0 0 false false false false 1
+true tcp, tls, no expensive, attribution: developer
+Network.ProtocolStack
+Network.ProtocolOptions<Network.TLSProtocol> true
+1 Network.ProtocolOptions<Network.TCPProtocol> Optional(Network.ProtocolOptions<Network.IPProtocol>)
+udp, tls, attribution: developer
+quic, attach protocol listener, attribution: developer
+nil nil
+1.2.3.4:80 1 host 1.2.3.4 port 80
+a.test:80 2 host a.test port 80
+1.2.3.4 80
+n._t._tcp.local. 3 n _t._tcp local host nil
+http://a.test:81/x 4 http://a.test:81/x host a.test port 81
+1.2.3.4:80 1 host 1.2.3.4 2 true true
+tcp Network.ProtocolOptions<Network.TCPProtocol> tcp
+tls Network.ProtocolOptions<Network.TLSProtocol> tls
+udp Network.ProtocolOptions<Network.UDPProtocol> udp
+quic Network.ProtocolOptions<Network.QUICStreamProtocol> quic
+ws Network.ProtocolOptions<Network.CProtocol> WebSocket
+30000 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615 65535 0 false false
+1 1005 true false Network.ProtocolMetadata<Network.CProtocol>
+true true 0 0
+true true true 3 true 4 2 3 1 0
+a 4 false 2
+b 2 false 0
+c 3 false 0
+a 4 2
+[4, 97, 61, 1, 2, 1, 98, 2, 99, 61]
+true true
+true false true b
+c=
+exit 0

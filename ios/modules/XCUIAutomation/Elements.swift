@@ -70,6 +70,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     /// What it may be called
     var names: [String] { [identifier, label, title, value as? String ?? "", placeholderValue ?? ""] }
     func walk(_ f: (Seen) -> Void) { for k in kids { f(k); k.walk(f) } }
+    /// What holds something may be that itself: a button that is called so holds something called so.
+    func withAll(_ f: (Seen) -> Void) { f(self); walk(f) }
     override func value(forKey key: String) -> Any? {
         switch key {
         case "identifier": return identifier
@@ -170,7 +172,7 @@ indirect enum Way {
         case .where_(_, let p): return all.filter { p.evaluate(with: $0) }
         case .kind(_, let t): return all.filter { isIt($0, t) }
         case .named(_, let t, let name): return all.filter { isIt($0, t) && $0.names.contains(name) }
-        case .holding(_, let p, let t, let name): return all.filter { one in var has = false; one.walk { if !has, isIt($0, t), p?.evaluate(with: $0) ?? true, name.map($0.names.contains) ?? true { has = true } }; return has }
+        case .holding(_, let p, let t, let name): return all.filter { one in var has = false; one.withAll { if !has, isIt($0, t), p?.evaluate(with: $0) ?? true, name.map($0.names.contains) ?? true { has = true } }; return has }
         case .item(_, let i): return i >= 0 && i < all.count ? [all[i]] : []
         case .first: return Array(all.prefix(1))
         case .same(_, let s, let i): let alike = all.filter { $0.isAlike(s) }; return i < alike.count ? [alike[i]] : []
@@ -707,6 +709,7 @@ public struct XCUIGestureVelocity: RawRepresentable, Hashable, Sendable, Express
 @_foreign public struct XCUIKeyboardKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
+    public init(_ rawValue: String) { self.rawValue = rawValue }
     public static let delete = Self(rawValue: "\u{7F}"), `return` = Self(rawValue: "\r"), enter = Self(rawValue: "\u{3}"), tab = Self(rawValue: "\t"), space = Self(rawValue: " "), escape = Self(rawValue: "\u{1B}"), upArrow = Self(rawValue: "\u{2191}"), downArrow = Self(rawValue: "\u{2193}"), leftArrow = Self(rawValue: "\u{2190}"), rightArrow = Self(rawValue: "\u{2192}"), forwardDelete = Self(rawValue: "\u{F728}"), home = Self(rawValue: "\u{F729}"), end = Self(rawValue: "\u{F72B}"), pageUp = Self(rawValue: "\u{F72C}"), pageDown = Self(rawValue: "\u{F72D}"), clear = Self(rawValue: "\u{F739}"), help = Self(rawValue: "\u{F746}"), capsLock = Self(rawValue: "\u{F880}"), shift = Self(rawValue: "\u{F881}"), control = Self(rawValue: "\u{F882}"), option = Self(rawValue: "\u{F883}"), command = Self(rawValue: "\u{F884}"), rightShift = Self(rawValue: "\u{F885}"), rightControl = Self(rawValue: "\u{F886}"), rightOption = Self(rawValue: "\u{F887}"), rightCommand = Self(rawValue: "\u{F888}"), secondaryFn = Self(rawValue: "\u{F889}")
     public static let F1 = Self(rawValue: "\u{F704}"), F2 = Self(rawValue: "\u{F705}"), F3 = Self(rawValue: "\u{F706}"), F4 = Self(rawValue: "\u{F707}"), F5 = Self(rawValue: "\u{F708}"), F6 = Self(rawValue: "\u{F709}"), F7 = Self(rawValue: "\u{F70A}"), F8 = Self(rawValue: "\u{F70B}"), F9 = Self(rawValue: "\u{F70C}"), F10 = Self(rawValue: "\u{F70D}"), F11 = Self(rawValue: "\u{F70E}"), F12 = Self(rawValue: "\u{F70F}")
     public static let F13 = Self(rawValue: "\u{F710}"), F14 = Self(rawValue: "\u{F711}"), F15 = Self(rawValue: "\u{F712}"), F16 = Self(rawValue: "\u{F713}"), F17 = Self(rawValue: "\u{F714}"), F18 = Self(rawValue: "\u{F715}"), F19 = Self(rawValue: "\u{F716}")

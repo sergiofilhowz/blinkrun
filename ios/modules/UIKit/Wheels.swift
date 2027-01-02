@@ -22,7 +22,13 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         return AskedPart(.pickerWheel, all, frame: (superview as? UIPickerView).map { p in p.convert(p.reach(of: self), to: nil) })
     }
     override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
-    override var accessibilityLabel: String? { get { (superview as? UIPickerView)?.named(self) } set {} }
+    override var accessibilityLabel: String? { get { accessibilityAttributedLabel?.string } set {} }
+    override var accessibilityAttributedLabel: NSAttributedString? { get { said("Label") { $0.pickerView($1, accessibilityAttributedLabelForComponent: $2) } } set {} }
+    override var accessibilityHint: String? { get { accessibilityAttributedHint?.string } set {} }
+    override var accessibilityAttributedHint: NSAttributedString? { get { said("Hint") { $0.pickerView($1, accessibilityAttributedHintForComponent: $2) } } set {} }
+    override var accessibilityUserInputLabels: [String]! { get { accessibilityAttributedUserInputLabels?.map(\.string) } set {} }
+    override var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { said("UserInputLabels") { $0.pickerView($1, accessibilityAttributedUserInputLabelsForComponent: $2) } } set {} }
+    private func said<T>(_ what: String, _ f: (any UIPickerViewAccessibilityDelegate, UIPickerView, Int) -> T?) -> T? { (superview as? UIPickerView)?.said(self, what, f) }
     override var accessibilityTraits: UIAccessibilityTraits { get { isChosen ? [.adjustable, .selected] : .adjustable } set {} }
     /// Apple's says so of the wheels of a date, and beside a day of those of its time, but not of a time alone.
     private var isChosen: Bool {
@@ -92,9 +98,10 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     /// The view of a row, while there is one.
     open func view(forRow r: Int, forComponent c: Int) -> UIView? { _ = fill(); stock(); return made[Spot(c: c, r: r)] }
     open func rowSize(forComponent c: Int) -> CGSize { let all = fill(); return all.indices.contains(c) ? CGSize(width: span(c).wide, height: all[c][0].tall) : .zero }
-    fileprivate func named(_ w: Wheel) -> String? {
-        guard says.has("pickerView:accessibilityLabelForComponent:"), let c = columns.firstIndex(where: { $0[0] === w }) else { return nil }
-        return (delegate as? any UIPickerViewAccessibilityDelegate)?.pickerView(self, accessibilityLabelForComponent: c)
+    /// What the app says of a column to those who hear it, if it does
+    fileprivate func said<T>(_ w: Wheel, _ what: String, _ f: (any UIPickerViewAccessibilityDelegate, UIPickerView, Int) -> T?) -> T? {
+        guard says.has("pickerView:accessibility\(what)ForComponent:") || says.has("pickerView:accessibilityAttributed\(what)ForComponent:"), let d = delegate as? any UIPickerViewAccessibilityDelegate, let c = columns.firstIndex(where: { $0[0] === w }) else { return nil }
+        return f(d, self, c)
     }
     /// The columns, made when they are first asked for.
     private func fill() -> [[Wheel]] {
@@ -295,7 +302,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
 
 @MainActor @preconcurrency open class UIDatePicker: UIControl {
     @_foreign public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
-    open var date = Date() { didSet { if !still { isDated = true; show(animated: false) } } }
+    open var date = Date() { didSet { date = even(date); if !still { isDated = true; show(animated: false) } } }
     open var minimumDate: Date? { didSet { if minimumDate != oldValue { month?.show() } } }
     open var maximumDate: Date? { didSet { if maximumDate != oldValue { month?.show() } } }
     open override var isEnabled: Bool { didSet { if isEnabled != oldValue { month?.show(); [day, time].forEach { $0?.setNeedsDisplay() } } } }
@@ -303,15 +310,28 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open var locale: Locale? { didSet { build() } }
     open var timeZone: TimeZone? { didSet { build() } }
     open var datePickerMode = Mode.dateAndTime { didSet { if datePickerMode != oldValue { build() } } }
-    open var preferredDatePickerStyle = UIDatePickerStyle.automatic { didSet { if preferredDatePickerStyle != oldValue { build() } } }
-    open var minuteInterval = 1 { didSet { if minuteInterval != oldValue { build() } } }
+    open var preferredDatePickerStyle = UIDatePickerStyle.automatic { didSet {
+        guard preferredDatePickerStyle != oldValue else { return }
+        keepsEven()
+        build()
+        // Who sets no frame has one as large as it wants to be from here on.
+        frame.size = sizeThatFits(bounds.size)
+    } }
+    open var minuteInterval = 1 { didSet { if minuteInterval != oldValue { keepsEven(); build() } } }
     /// Asked of a timer that was given a date and nothing since, it is how late it is there.
     open var countDownDuration: TimeInterval {
         get { guard isDated, datePickerMode == .countDownTimer else { return lasts }; let at = own.dateComponents([.hour, .minute], from: date); return TimeInterval((at.hour ?? 0) * 60 + (at.minute ?? 0)) * 60 }
         set { (lasts, isDated) = (newValue, false); if !still { show(animated: false) } }
     }
     private var lasts: TimeInterval = 0, isDated = false
-    open var roundsToMinuteInterval = true
+    open var roundsToMinuteInterval = true { didSet { if roundsToMinuteInterval != oldValue { keepsEven() } } }
+    /// The minutes that its steps have, the last of them before; the month in place has no seconds either.
+    private func even(_ d: Date) -> Date {
+        let at = own.dateComponents([.minute, .second, .nanosecond], from: d), over = roundsToMinuteInterval && datePickerMode != .countDownTimer ? (at.minute ?? 0) % max(1, min(30, minuteInterval)) : 0
+        let seconds = preferredDatePickerStyle == .inline ? Double(at.second ?? 0) + Double(at.nanosecond ?? 0) / 1e9 : 0
+        return over > 0 || seconds > 0 ? d.addingTimeInterval(-Double(over * 60) - seconds) : d
+    }
+    private func keepsEven() { let d = even(date); if d != date { (still, date) = (true, d); still = false } }
     open var datePickerStyle: UIDatePickerStyle { hasWheels ? .wheels : preferredDatePickerStyle == .automatic ? .compact : preferredDatePickerStyle }
     open func setDate(_ d: Date, animated: Bool) { still = true; date = d; isDated = true; still = false; show(animated: animated) }
     /// Wheels are as large as they always were.

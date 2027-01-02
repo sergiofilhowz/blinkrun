@@ -15,7 +15,7 @@ public typealias CodableAttributedStringKey = EncodableAttributedStringKey & Dec
 extension EncodableAttributedStringKey where Value: Encodable { public static func encode(_ v: Value, to e: any Encoder) throws { try v.encode(to: e) } }
 extension DecodableAttributedStringKey where Value: Decodable { public static func decode(from d: any Decoder) throws -> Value { try Value(from: d) } }
 
-public protocol AttributeScope: DecodingConfigurationProviding, EncodingConfigurationProviding, SendableMetatype { static var decodingConfiguration: AttributeScopeCodableConfiguration { get }; static var encodingConfiguration: AttributeScopeCodableConfiguration { get } }
+public protocol AttributeScope: DecodingConfigurationProviding, EncodingConfigurationProviding, SendableMetatype { static func _has(_ name: String) -> Bool; static var decodingConfiguration: AttributeScopeCodableConfiguration { get }; static var encodingConfiguration: AttributeScopeCodableConfiguration { get } }
 /// Only its type is ever used: a path through it names a key.
 @dynamicMemberLookup public enum AttributeDynamicLookup { public subscript<T: AttributedStringKey>(_: T.Type) -> T { get { unready("a value of AttributeDynamicLookup") } } }
 public enum AttributeScopes {}
@@ -134,6 +134,8 @@ public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugString
     public struct Builder<K: AttributedStringKey>: Sendable { let held: AttributeContainer; public func callAsFunction(_ v: K.Value) -> AttributeContainer { var c = held; c[K.self] = v; return c } }
     public mutating func merge(_ o: AttributeContainer, mergePolicy p: AttributedString.AttributeMergePolicy = .keepNew) { all.merge(o.all) { p == .keepNew ? $1 : $0 } }
     public func merging(_ o: AttributeContainer, mergePolicy p: AttributedString.AttributeMergePolicy = .keepNew) -> AttributeContainer { var c = self; c.merge(o, mergePolicy: p); return c }
+    /// Those of its attributes that a scope has.
+    @_spi(Modules) public func within<S: AttributeScope>(_: S.Type) -> Self { var c = self; c.all = all.filter { S._has($0.key) }; return c }
     public var description: String { "{\n" + all.sorted { $0.key < $1.key }.map { "\t\($0.key) = \($0.value.base)\n" }.joined() + "}" }
 }
 @dynamicMemberLookup public struct ScopedAttributeContainer<S: AttributeScope>: @unchecked Sendable {

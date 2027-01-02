@@ -19,22 +19,35 @@ open class Progress: NSObject, @unchecked Sendable {
     @available(*, noasync, message: "Progress for the current thread cannot be used in async contexts.") open func becomeCurrent(withPendingUnitCount n: Int64) { Progress.stack.append((self, n)) }
     @available(*, noasync, message: "Progress for the current thread cannot be used in async contexts.") open func resignCurrent() { guard let (p, n) = Progress.stack.popLast(), p === self else { preconditionFailure("Progress was not the current progress on this thread") }; if n > 0 { completedUnitCount += n } }
     open func performAsCurrent<R>(withPendingUnitCount n: Int64, using f: () throws -> R) rethrows -> R { becomeCurrent(withPendingUnitCount: n); defer { resignCurrent() }; return try f() }
-    open func addChild(_ p: Progress, withPendingUnitCount n: Int64) { willChange(); p.parent = self; p.share = n; inner.append((p, n)); if p.isFinished { p.finished() }; changed() }
-    open dynamic var totalUnitCount: Int64 = 0 { willSet { willChange() } didSet { changed() } }
-    open dynamic var completedUnitCount: Int64 = 0 { willSet { willChange() } didSet { changed() } }
+    open func addChild(_ p: Progress, withPendingUnitCount n: Int64) { turn { p.parent = self; p.share = n; inner.append((p, n)); if p.isFinished { p.finished() } } }
+    private var all: Int64 = 0, done: Int64 = 0
+    open var totalUnitCount: Int64 { get { all } set { if newValue != all { turn { all = newValue } } } }
+    open var completedUnitCount: Int64 { get { done } set { if newValue != done { turn { done = newValue } } } }
     /// Called at each change, for what watches it.
     public var whenChanged: ((Progress) -> Void)?
-    /// What hangs on the counts, for who watches it: of those above it too
-    private static let hang = ["fractionCompleted", "isFinished", "isIndeterminate", "localizedDescription", "localizedAdditionalDescription"]
-    private func willChange() { if !KeyWatchers.all.isEmpty { parent?.willChange(); for k in Self.hang { willChangeValue(forKey: k) } } }
-    private func changed() {
-        let up = parent
-        if isFinished { finished() }
-        whenChanged?(self)
-        if !KeyWatchers.changing.isEmpty { for k in Self.hang.reversed() { didChangeValue(forKey: k) } }
-        up?.changed()
+    /// What hangs on the counts, in the order in which who watches it hears of what is another one: of those above it too
+    private static let hang = ["isFinished", "completedUnitCount", "totalUnitCount", "fractionCompleted", "isIndeterminate"]
+    private var values: [NSObject] { [isFinished as NSNumber, done as NSNumber, all as NSNumber, fractionCompleted as NSNumber, isIndeterminate as NSNumber] }
+    open override class func automaticallyNotifiesObservers(forKey key: String) -> Bool { !hang.contains(key) && super.automaticallyNotifiesObservers(forKey: key) }
+    open override class func keyPathsForValuesAffectingValue(forKey key: String) -> Set<String> { key.hasPrefix("localized") ? ["completedUnitCount", "totalUnitCount", "fractionCompleted"] : super.keyPathsForValuesAffectingValue(forKey: key) }
+    private func turn(_ f: () -> Void) {
+        let up = Array(sequence(first: self) { $0.parent })
+        defer { for p in up { p.whenChanged?(p) } }
+        func all() { f(); for p in up where p.isFinished { p.finished() } }
+        if KeyWatchers.all.isEmpty { return all() }
+        let old = up.map { ($0, $0.values) }, was = up.map { ($0.all, $0.done, $0.parent, $0.inner) }
+        all()
+        let new = up.map { ($0.all, $0.done, $0.parent, $0.inner) }
+        var told: [(Progress, String)] = []
+        for (p, old) in old { for ((k, a), b) in zip(zip(Self.hang, old), p.values) where a != b { told.append((p, k)) } }
+        // Each hears what was while that is still so.
+        for (p, w) in zip(up, was) { (p.all, p.done, p.parent, p.inner) = w }
+        for (p, k) in told { p.willChangeValue(forKey: k) }
+        for (p, n) in zip(up, new) { (p.all, p.done, p.parent, p.inner) = n }
+        for (p, k) in told { p.didChangeValue(forKey: k) }
     }
-    private func finished() { guard let p = parent, let i = p.inner.firstIndex(where: { $0.0 === self }) else { return }; p.inner.remove(at: i); parent = nil; p.completedUnitCount += share }
+    /// What has come to its end counts as the part that it was of the one above.
+    private func finished() { guard let p = parent, let i = p.inner.firstIndex(where: { $0.0 === self }) else { return }; p.inner.remove(at: i); parent = nil; p.done += share }
     @objc open var fractionCompleted: Double {
         if totalUnitCount <= 0 { return completedUnitCount > 0 && totalUnitCount == 0 ? 1 : 0 }
         return (Double(completedUnitCount) + inner.reduce(0) { $0 + Double($1.1) * $1.0.fractionCompleted }) / Double(totalUnitCount)

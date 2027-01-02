@@ -17,7 +17,7 @@ public struct LAError: _BridgedStoredNSError, @unchecked Sendable {
 @_foreign public enum LABiometryType: Int, Sendable { case none = 0, touchID = 1, faceID = 2, opticID = 4 }
 @_foreign public enum LACredentialType: Int, Sendable { case applicationPassword = 0, smartCardPIN = -3 }
 @_foreign public enum LAAccessControlOperation: Int, Sendable { case createItem, useItem, createKey, useKeySign, useKeyDecrypt, useKeyKeyExchange }
-@_foreign public enum LACompanionType: Int, Sendable { case watch = 1, mac = 2, vision = 3 }
+@_foreign public enum LACompanionType: Int, Sendable { @available(iOS, unavailable) case watch = 1; case mac = 2, vision = 4 }
 public let LATouchIDAuthenticationMaximumAllowableReuseDuration: TimeInterval = 300
 private func problem(_ code: Int, _ said: String, _ why: String) -> NSError { NSError(domain: LAErrorDomain, code: code, userInfo: [NSLocalizedDescriptionKey: said, NSDebugDescriptionErrorKey: why]) }
 /// What an app compares to hear that somebody else may open the phone by now; here nobody ever does.
@@ -44,7 +44,7 @@ open class LAContext: NSObject, _AuthenticationContext, @unchecked Sendable {
     }
     open func evaluatePolicy(_ p: LAPolicy, localizedReason r: String, reply f: @escaping (Bool, (any Error)?) -> Void) {
         precondition(!r.isEmpty, "Non-empty localizedReason must be provided.")
-        guard let e = wrong(p) else { unready("LAContext.evaluatePolicy(.deviceOwnerAuthentication), which asks for the code") }
+        guard let e = wrong(p) ?? (interactionNotAllowed ? problem(-1004, "User interaction required.", "User interaction required.") : nil) else { unready("LAContext.evaluatePolicy(.deviceOwnerAuthentication), which asks for the code") }
         DispatchQueue.global().async { f(false, e) }
     }
     open func evaluatePolicy(_ p: LAPolicy, localizedReason r: String) async throws -> Bool {
@@ -64,6 +64,7 @@ open class LAContext: NSObject, _AuthenticationContext, @unchecked Sendable {
     open func isCredentialSet(_ t: LACredentialType) -> Bool { false }
 }
 public final class LADomainState: NSObject, @unchecked Sendable {
+    static let ofNow = LADomainState()
     fileprivate override init() {}
     public var biometry: LADomainStateBiometry { LADomainStateBiometry() }
     public var companion: LADomainStateCompanion { LADomainStateCompanion() }

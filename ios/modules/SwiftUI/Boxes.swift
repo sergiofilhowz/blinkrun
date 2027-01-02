@@ -55,6 +55,11 @@ struct Ground {
     var slid: CGFloat = 0
     /// What the app keeps clear at the top and at the bottom for views of its own that are no bars.
     var kept: (top: CGFloat, bottom: CGFloat) = (0, 0)
+    /// How much there is beyond each edge of a room that reaches the end of what is clear: what a reader says is not safe.
+    func covered(_ r: CGRect, _ turned: Bool) -> EdgeInsets {
+        let left = r.minX <= safe.minX + 0.01 ? max(0, r.minX - whole.minX).plain : 0, right = r.maxX >= safe.maxX - 0.01 ? max(0, whole.maxX - r.maxX).plain : 0
+        return EdgeInsets(top: r.minY <= safe.minY + 0.01 ? max(0, r.minY - whole.minY).plain : 0, leading: turned ? right : left, bottom: r.maxY >= safe.maxY - 0.01 ? max(0, whole.maxY - r.maxY).plain : 0, trailing: turned ? left : right)
+    }
 }
 
 @MainActor class Box {
@@ -753,8 +758,8 @@ func bled(_ r: CGRect, _ g: Ground, _ edges: Edge.Set, _ of: SafeAreaRegions = .
     return CGRect(x: l, y: t, width: right - l, height: b - t)
 }
 final class Bleeding: Around {
-    let edges: Edge.Set, of: SafeAreaRegions
-    init(_ e: Edge.Set, _ of: SafeAreaRegions, _ own: Box, _ n: Node) { (edges, self.of) = (e, of); super.init(own, n) }
+    let edges: Edge.Set, of: SafeAreaRegions, alignment: Alignment?
+    init(_ e: Edge.Set, _ of: SafeAreaRegions, _ a: Alignment? = nil, _ own: Box, _ n: Node) { (edges, self.of, alignment) = (e, of, a); super.init(own, n) }
     override func place(_ g: Ground) {
         // The edges that it touches go on, and it is offered that much more.
         let room = bled(frame, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - frame.width }, height: proposal.height.map { $0 + room.height - frame.height })
@@ -764,6 +769,7 @@ final class Bleeding: Around {
         if edges.contains(.bottom), of.contains(.keyboard) { g.own = nil }
         // It begins where its room does, or ends there if only the far edge is one that it goes under. Nobody puts it in the middle.
         let d = own.dimensions(q)
+        if let alignment { let at = aligned(d, room.size, alignment); return own.put(CGPoint(x: room.minX + at.x, y: room.minY + at.y), q, g, by: self) }
         func at(_ first: Edge.Set, _ last: Edge.Set, _ low: CGFloat, _ high: CGFloat, _ size: CGFloat) -> CGFloat { edges.contains(last) && !edges.contains(first) ? high - size : low }
         own.put(CGPoint(x: at(.leading, .trailing, room.minX, room.maxX, d.width), y: at(.top, .bottom, room.minY, room.maxY, d.height)), q, g, by: self)
     }
@@ -867,6 +873,9 @@ final class Centred: Around {
 final class Said: Around {
     /// The name of a control and the control beside it keep others as far away as the control by itself does.
     var isOfControl = false
+    /// Who wants to know what of the screen is clear where it is put.
+    var hears: ((Ground) -> Void)?
+    override func place(_ g: Ground) { hears?(g); super.place(g) }
     override var rims: ViewSpacing { isOfControl ? ViewSpacing() : own.rims }
     var rank: Double?, over_: Double?, values: [ObjectIdentifier: Any] = [:], guides: [(id: any AlignmentID.Type, of: (ViewDimensions) -> CGFloat)] = []
     override var priority: Double { rank ?? own.priority }

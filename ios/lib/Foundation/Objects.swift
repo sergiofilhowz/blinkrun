@@ -347,14 +347,12 @@ open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open override var description: String {
         switch held {
         case let v as NSRange: return "NSRange: {\(v.location), \(v.length)}"
-        case let v as CGPoint: return "NSPoint: {\(shortest(v.x)), \(shortest(v.y))}"
-        case let v as CGSize: return "NSSize: {\(shortest(v.width)), \(shortest(v.height))}"
-        case let v as CGRect: return "NSRect: {{\(shortest(v.minX)), \(shortest(v.minY))}, {\(shortest(v.width)), \(shortest(v.height))}}"
-        case let v as CGAffineTransform: return "CGAffineTransform: {{\(shortest(v.a)), \(shortest(v.b)), \(shortest(v.c)), \(shortest(v.d))}, {\(shortest(v.tx)), \(shortest(v.ty))}}"
+        case let v as any _Structure:
+            guard let all = v._numbers else { return "\(v)" }
+            return "\(v is CGPoint ? "NSPoint" : v is CGSize ? "NSSize" : v is CGRect ? "NSRect" : "\(type(of: v))"): \(all)"
         default: return "\(held)"
         }
     }
-    private func shortest(_ v: CGFloat) -> String { plainNumber(Double(v)) }
 }
 
 /// As `%.17g` with no more digits than are needed: 1 and not 1.0.

@@ -288,7 +288,7 @@ fn (p: mut Plan)->walk() !ListError {
                 if g.open {
                     // Its px are halved on the way, which has to begin at the same one.
                     op.reach = 2.0 * FARTHEST
-                    let more: f32 = math::max(g.wide, g.narrow) * gfx::mean_scale(m) * 2.5 + 2.0
+                    let more: f32 = g.widest() * gfx::mean_scale(m) * 2.5 + 2.0
                     op.sight = box.outset(more, more)
                 }
             }

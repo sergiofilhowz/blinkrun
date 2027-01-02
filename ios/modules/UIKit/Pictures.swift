@@ -83,6 +83,7 @@ extension UIImage {
 extension UIImage: @MainActor UIAccessibilityIdentification {}
 /// The pictures that are one by their name, for other looks of the phone
 public nonisolated final class UIImageAsset: NSObject, @unchecked Sendable {
+    public init?(coder: NSCoder) { unready("the looks of a picture out of an archive") }
     private var all: [(UITraitCollection?, UIImage)]
     init(_ i: UIImage) { all = [(nil, i)] }
     public override init() { all = [] }
@@ -90,6 +91,6 @@ public nonisolated final class UIImageAsset: NSObject, @unchecked Sendable {
     public func image(with c: UIImage.Configuration) -> UIImage { let i = c.traitCollection.map { image(with: $0) } ?? all.first?.1 ?? UIImage(); return i.withConfiguration(c) }
     public func register(_ i: UIImage, with t: UITraitCollection) { i.take(self); all.append((t, i)) }
     public func register(_ i: UIImage, with c: UIImage.Configuration) { register(i, with: c.traitCollection ?? .current) }
-    public func unregisterImage(with t: UITraitCollection) { MainActor.assumeIsolated { all.removeAll { $0.0.map { t.containsTraits(in: $0) && $0.containsTraits(in: t) } ?? false } } }
-    public func unregisterImage(with c: UIImage.Configuration) { c.traitCollection.map { unregisterImage(with: $0) } }
+    public func unregister(imageWith t: UITraitCollection) { MainActor.assumeIsolated { all.removeAll { $0.0.map { t.containsTraits(in: $0) && $0.containsTraits(in: t) } ?? false } } }
+    public func unregisterImage(with c: UIImage.Configuration) { c.traitCollection.map { unregister(imageWith: $0) } }
 }
