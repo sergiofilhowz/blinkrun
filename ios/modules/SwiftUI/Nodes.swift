@@ -204,7 +204,10 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         for r in rested { if var r = Optional(r), let k = now(r.at) { (r.at, r.old) = (k, true); left.append(r) } else { lost.append((r.at, r.node)) } }
         left.sort { $0.at < $1.at }
         // One at least has its view: the others are taken to be as long.
-        awake = late ? had.isEmpty && left.isEmpty && n > 0 ? [0] : had.keys.sorted() : Array(0..<n)
+        let above = late ? lazyAbove as? any Averaging : nil
+        // Elements that come or go are heard of at once; those of a section that has just come into sight were counted before.
+        if host?.isWaking != true { above?.mean.told = nil }
+        awake = late ? had.isEmpty && left.isEmpty && n > 0 ? above.map { Array(0..<min(n, $0.takesFirst())) } ?? [0] : had.keys.sorted() : Array(0..<n)
         let was = all
         all = awake.map { i in made(i, had[i] ?? (late ? nil : back(AnyHashable(id(new[i])), Content.self))) }
         rested = left
@@ -225,6 +228,23 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         for (i, node) in zip(awake, all) { while k < some.count, some[k].at < i { now.append(some[k]); k += 1 }; now.append((i, node)) }
         now += some[k...]
         (awake, all) = (now.map(\.at), now.map(\.node))
+        reshaped()
+    }
+    func wake(from i: Int, while more: (Node) -> Bool) {
+        host?.isWaking = true
+        defer { host?.isWaking = false }
+        var some: [(at: Int, node: Node)] = [], i = i
+        let up = Set(awake)
+        while i < count, !up.contains(i) {
+            var node: Node!
+            if let k = place(resting: i) { let r = rested.remove(at: k); r.node.comes(); node = r.old ? made(i, r.node) : r.node } else { node = made(i, nil) }
+            some.append((i, node))
+            guard more(node) else { break }
+            i += 1
+        }
+        guard let first = some.first?.at else { return }
+        let k = awake.firstIndex { $0 > first } ?? awake.count
+        awake.insert(contentsOf: some.map(\.at), at: k); all.insert(contentsOf: some.map(\.node), at: k)
         reshaped()
     }
     /// Where it is among those that rest
@@ -360,13 +380,14 @@ final class RowNode<Content: View>: OneNode, Row {
 extension Node { var isGroup: Bool { let own = boxes, below = kids.flatMap(\.boxes); return own.count == below.count && zip(own, below).allSatisfy { $0 === $1 } } }
 
 /// A stack in a scroll view shows only what is in sight: the others haven't appeared.
-final class LazyNode<V: Holding>: HoldingNode<V>, Lazy, Settling {
+final class LazyNode<V: Holding>: HoldingNode<V>, Averaging, Settling {
     var lazyBox: Box? { boxes.first }
     var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { V.self is any Lying.Type ? .horizontal : .vertical }
-    var looked: Looked?
+    var looked: Looked?, mean = Mean()
+    var tracks: [GridItem]? { view.said.first as? [GridItem] }
     override var opens: Bool { true }
-    override func take(_ v: Any, _ env: EnvironmentValues) { super.take(v, env); host?.watch(self) }
+    override func take(_ v: Any, _ env: EnvironmentValues) { super.take(v, env); mean.asks = true; host?.watch(self) }
     func settle(_ h: Host) { rouse(h) }
 }
 /// Those that go across.
@@ -374,6 +395,12 @@ protocol Lying {}
 extension LazyHStack: Lying {}
 extension LazyHGrid: Lying {}
 extension Node {
+    /// Whether it is in the header of a section in there
+    func isHeader(under top: Node) -> Bool {
+        var at: Node = self
+        while let up = at.up, up !== top { if (up as? any Sectioned)?.isHead(at) == true { return true }; at = up }
+        return false
+    }
     /// The box that the lazy container above it puts, of those that this node is in.
     func lone(under top: Node) -> Box? {
         var at = boxes.first
@@ -384,16 +411,34 @@ extension Node {
 /// Across, it takes all the room there is. Along, it is whole points long, whatever is in it.
 final class LazyStack: Box {
     let own: Stack
+    /// The first two things in it, but for headers
+    private let firsts: [Box]
     init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ n: Node) {
         // A section in a lazy stack is its header, its rows and its footer, one after the other.
         let all = all.flatMap { b in b.section.map { $0.header + $0.rows + $0.footer } ?? [b] }
         own = Stack(axis, guide, gap, all.map { b in (b.core as? LateBox).map { RunBox(b, $0, axis, gap ?? b.rims.distance(to: b.rims, along: axis), n) } ?? b }, n)
+        firsts = own.all.prefix(2).filter { !($0 is RunBox) && $0.core.node?.isHeader(under: n) != true }
         super.init(n)
     }
     override var inside: [Box] { [own] }
-    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(own.axis, nil, p[own.axis.other]) }
-    override func forget() { super.forget(); own.forget() }
-    override func measure(_ p: ProposedViewSize) -> CGSize { var s = own.size(inner(p)); s[own.axis] = s[own.axis].rounded(.up); s[own.axis.other] = max(s[own.axis.other], (p[own.axis.other] ?? 0).plain); return s }
+    private var averaging: (any Averaging)? { node as? any Averaging }
+    func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(own.axis, nil, p[own.axis.other]) }
+    override func forget() { super.forget(); own.forget(); if node?.host?.isWaking != true { averaging?.mean.told = nil } }
+    /// The same, of other lengths of what nobody has seen
+    func again() { super.forget(); own.forget() }
+    override func measure(_ p: ProposedViewSize) -> CGSize {
+        let axis = own.axis, across = p[axis.other]
+        if let a = averaging, let across, across.isFinite, a.mean.across != across || a.mean.count == 0 {
+            a.mean = Mean(across: across, begun: true)
+            a.mean.add(firsts.map { $0.size(inner(p))[axis] })
+            a.mean.one = a.mean.now
+        }
+        var s = own.size(inner(p))
+        s[axis] = s[axis].rounded(.up)
+        if let m = averaging?.mean, let told = m.told, m.across == across { s[axis] = told.rounded(.up) }
+        s[axis.other] = max(s[axis.other], (across ?? 0).plain)
+        return s
+    }
     override func place(_ g: Ground) {
         let q = inner(proposal), across = own.axis.other, d = own.dimensions(q)
         var at = frame.origin
@@ -404,12 +449,13 @@ final class LazyStack: Box {
 }
 
 extension Section: Grown where Parent: View, Content: View, Footer: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { SectionNode<Parent, Content, Footer>(Self.self, up, host, env) } }
-@MainActor protocol Sectioned: Node {}
+@MainActor protocol Sectioned: Node { func isHead(_ n: Node) -> Bool }
 final class SectionNode<P: View, C: View, F: View>: Node, Sectioned {
     /// In another section of a list its header and its footer are rows like any other.
     private var isInner: Bool { for n in ups().dropFirst() { if n is any Sectioned { return true }; if n is any Listing { return false } }; return false }
     private var header: Node?, rows: Node?, footer: Node?
     override var kids: [Node] { [header, rows, footer].compactMap { $0 } }
+    func isHead(_ n: Node) -> Bool { n === header }
     /// Its rows, also while they are being made
     override func joins(_ kid: Node) -> Bool { kid === rows || header != nil && rows == nil }
     override func take(_ v: Any, _ env: EnvironmentValues) {
