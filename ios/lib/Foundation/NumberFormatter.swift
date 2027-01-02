@@ -142,7 +142,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     // MARK: Writing
 
     open class func localizedString(from n: NSNumber, number style: Style) -> String { let f = NumberFormatter(); f.numberStyle = style; return f.string(from: n) ?? "" }
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
     /// What of a text there is a number in, which is said back
     open func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, range: UnsafeMutablePointer<NSRange>?) throws {
         let all = s as NSString, part = range.map { all.substring(with: $0.pointee) } ?? s

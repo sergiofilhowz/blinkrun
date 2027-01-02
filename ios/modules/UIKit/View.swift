@@ -7,6 +7,8 @@ import CoreGraphics
     public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50), dragThatCanResizeScene = Self(510), sceneSizeStayPut = Self(500), dragThatCannotResizeScene = Self(490)
     public static func + (a: Self, b: Float) -> Self { Self(a.rawValue + b) }
     public static func - (a: Self, b: Float) -> Self { Self(a.rawValue - b) }
+    public static func += (a: inout Self, b: Float) { a = a + b }
+    public static func -= (a: inout Self, b: Float) { a = a - b }
 }
 @_foreign("UILayoutConstraintAxis") public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
 @MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {
@@ -63,9 +65,9 @@ import CoreGraphics
     }
 
     // MARK: Place
-    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old) } }
-    open var bounds: CGRect { get { layer.bounds } set { let old = bounds.size; layer.bounds = newValue; sized(from: old) } }
-    open var center: CGPoint { get { layer.position } set { layer.position = newValue; pulls() } }
+    open var frame: CGRect { get { layer.frame } set { let was = frame, old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old); changed(\UIView.frame, from: was, to: newValue) } }
+    open var bounds: CGRect { get { layer.bounds } set { let was = bounds; layer.bounds = newValue; sized(from: was.size); changed(\UIView.bounds, from: was, to: newValue) } }
+    open var center: CGPoint { get { layer.position } set { let was = center; layer.position = newValue; pulls(); changed(\UIView.center, from: was, to: newValue) } }
     open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
     open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
     open var contentScaleFactor: CGFloat { get { layer.contentsScale } set { layer.contentsScale = newValue } }

@@ -2,7 +2,7 @@
 
 // A picture in memory that others may have too. Here it's the app's alone.
 
-public struct IOSurfacePropertyKey: RawRepresentable, Hashable, Sendable {
+public struct IOSurfacePropertyKey: NamedText, Hashable, Sendable {
     public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }
     public static let allocSize = Self(rawValue: "IOSurfaceAllocSize"), width = Self(rawValue: "IOSurfaceWidth"), height = Self(rawValue: "IOSurfaceHeight"), bytesPerRow = Self(rawValue: "IOSurfaceBytesPerRow"), bytesPerElement = Self(rawValue: "IOSurfaceBytesPerElement"), elementWidth = Self(rawValue: "IOSurfaceElementWidth"), elementHeight = Self(rawValue: "IOSurfaceElementHeight"), offset = Self(rawValue: "IOSurfaceOffset"), pixelFormat = Self(rawValue: "IOSurfacePixelFormat"), name = Self(rawValue: "IOSurfaceName")
 }

@@ -788,7 +788,7 @@ fn (m: Maker).member_around() u32 {
 }
 
 // `Self`: of an object, its own class
-fn (m: mut Maker)->self_meta(type: u32) Val {
+pub fn (m: mut Maker)->self_meta(type: u32) Val {
     let of: u32 = m.w.types.at(type).a
     if !m.is_class(of) {
         return m->meta(of)
@@ -966,9 +966,15 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
         let no: u32 = m.c->label()
         m->nest()
         let mark: u32 = m.mark()
-        m->when_of(one, self, yes, no)
+        let object: Val = m->when_of(one, self, yes, no)
         m.c->put(yes)
-        m->unready("`${m.w.name_of(m.w.decl(one).name)}` of an object that has it as another type")
+        if !m->read_inside(one, type, object, home) {
+            m->unready(
+                "`${m.w.name_of(m.w.decl(one).name)}` of an object that has it as another type",
+            )
+        }
+        m->leave_to(mark)
+        m.c->jump(done)
         m.c->put(no)
         m->close(mark)
     }
@@ -998,6 +1004,24 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
     }
     m.c->put(done)
     return m->owed(home)
+}
+
+// A `UILayoutPriority` that is asked for as a `Float`: what is given is what is in it.
+fn (m: mut Maker)->read_inside(member: u32, type: u32, object: Val, home: Val) bool {
+    let had: u32 = m->plain_type(m.w->type_of(member))
+    if m.w.decl(member).kind != lang::Dk.Var || m.kind_of(had) != lang::Kd.Nominal {
+        return false
+    }
+    let l: Layout = m->layout(had)
+    if l.fields != 1 || m.is_class(had) || m.field_at(l, 0).type != m.w.unwrapped(type) {
+        return false
+    }
+    let inner: u32 = m.mark()
+    let none: u32 = m->empty_pack()
+    let v: Val = m->read_member(member, none, m->inside(object), m->self_of(member, none), false)
+    m->settle(m->convert(m->part(v, m.field_at(l, 0)), type), home)
+    m->close(inner)
+    return true
 }
 
 // What a class may have or not, as an optional.
@@ -1650,6 +1674,40 @@ fn (m: mut Maker)->keep_list(list: []u32) u32 {
     return at
 }
 
+// Whether each argument is of just its parameter's type, where that of any number is a list: then
+// Apple's hands over the list as it is, where else it would be one of its elements: `f(list)` of
+// `func f(_ all: Any...)`.
+fn (m: mut Maker)->is_list_itself(type: u32, list: u32, fits: u32) bool {
+    let arity: usize = m.w.types.arity(type)
+    if m.w.p.tree.count(list) != arity {
+        return false
+    }
+    for i in 0..<arity {
+        let flags: u32 = m.w.types.param_flags(type, i)
+        if (
+            usize(m.lists[usize(fits) + 1 + i]) != i
+            || (flags & (lang::ARG_PACK | lang::ARG_AUTOCLOSURE)) != 0
+        ) {
+            return false
+        }
+        var to: u32 = m.w.types.param(type, i)
+        if (flags & lang::ARG_VARIADIC) != 0 {
+            to = m.w->array(to)
+        }
+        let node: u32 = m.w.node(m.w.p.tree.item(list, i)).b
+        if (
+            (flags & lang::ARG_VARIADIC) != 0
+            && m.w.types.has(m.w.facts.at(node).type, lang::HAS_PARAM)
+        ) {
+            return false
+        }
+        if m->type_of_node(node) != to {
+            return false
+        }
+    }
+    return true
+}
+
 fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u32) List<Val> {
     let count: usize = m.w.p.tree.count(list)
     let arity: usize = m.w.types.arity(type)
@@ -1675,6 +1733,12 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
         let p: usize = usize(m.lists[usize(fits) + 1 + i])
         let to: u32 = m.w.types.param(type, p)
         let flags: u32 = m.w.types.param_flags(type, p)
+        if (flags & lang::ARG_VARIADIC) != 0 && m->is_list_itself(type, list, fits) {
+            values[p] = m->argument(m.w.node(m.w.p.tree.item(list, i)).b, m.w->array(to), 0)
+            set[p] = true
+            i += 1
+            continue
+        }
         if (flags & mask) != 0 {
             // All that go to it, as one array
             var nodes = List<u32>.new()
@@ -2064,13 +2128,18 @@ fn (m: mut Maker)->operator(node: u32, x: Names, nodes: []u32, type: u32) Val {
     }
     let chaining: bool = m.chaining
     m.chaining = false
+    // What an operator that assigns asks for only where it needs it
+    var later: u32 = 0
+    if nodes.len() == 2 {
+        later = m.w.types.param_flags(of, 1) & lang::ARG_AUTOCLOSURE
+    }
     if first_place && nodes.len() == 2 && chaining {
         let place: Val = m->argument(nodes[0], m.w.types.param(of, 0), lang::ARG_INOUT)
         args->push(place)
-        args->push(m->steady(m->argument(nodes[1], m.w.types.param(of, 1), 0)))
+        args->push(m->steady(m->argument(nodes[1], m.w.types.param(of, 1), later)))
     } else if first_place && nodes.len() == 2 {
         // What it is changed by comes first, then its place.
-        let by: Val = m->steady(m->argument(nodes[1], m.w.types.param(of, 1), 0))
+        let by: Val = m->steady(m->argument(nodes[1], m.w.types.param(of, 1), later))
         args->push(m->argument(nodes[0], m.w.types.param(of, 0), lang::ARG_INOUT))
         args->push(by)
     } else {
@@ -2129,6 +2198,8 @@ pub struct Written {
     // The bits above those
     high: u64,
     real: f64,
+    // All of them, as `StaticBigInt` has them
+    words: List<u64>,
 }
 
 pub fn (m: mut Maker)->number_value(x: Written, type: u32) Val {
@@ -2150,6 +2221,9 @@ pub fn (m: mut Maker)->number_value(x: Written, type: u32) Val {
         if m.w.is_core(type, lang::W_BIG_INT128) || m.w.is_core(type, lang::W_BIG_UINT128) {
             return Val.words(type, [m.c->number(i64.wrap(x.bits)), m.c->number(i64.wrap(x.high))])
         }
+        if m.w.is_core(type, lang::W_BIG_STATIC_BIG_INT) {
+            return m->big_number(x.words, type)
+        }
         let of: u32 = m->literal_type(type, lang::W_BIG_INTEGER_LITERAL_TYPE, m.ids.int)
         if of == type {
             m->say("a number for `${m.w->show_type(type)}`")
@@ -2163,6 +2237,66 @@ pub fn (m: mut Maker)->number_value(x: Written, type: u32) Val {
     }
     let of: u32 = m->literal_type(type, lang::W_BIG_FLOAT_LITERAL_TYPE, m.ids.double)
     return m->by_literal(lang::W_BIG_EXPRESSIBLE_BY_FLOAT_LITERAL, type, m->number_value(x, of))
+}
+
+// A `StaticBigInt`: where its words are, and how many bits tell it from every other number, one of
+// them for the sign
+fn (m: mut Maker)->big_number(words: []u64, type: u32) Val {
+    let last: u64 = words[words.len() - 1]
+    let below: bool = (last >> 63) != 0
+    var top: u64 = last
+    if below {
+        top = ~last
+    }
+    var bits: u64 = 64 * u64(words.len() - 1) + 1
+    for top != 0 {
+        top = top >> 1
+        bits += 1
+    }
+    let at: u64 = m.data->room(8 * u64(words.len()), 8)
+    for i, one in words {
+        raw::set64(at + 8 * u64(i), one)
+    }
+    return Val.words(type, [m.c->number(i64(at)), m.c->number(i64(bits))])
+}
+
+// The words of a whole number with one more digit at its end
+fn grow(words: mut List<u64>, base: u64, digit: u64) {
+    var carry: u64 = digit
+    for i in 0..<words.len() {
+        let low: u64 = (words[i] & 0xFFFFFFFF) * base + carry
+        let high: u64 = (words[i] >> 32) * base + (low >> 32)
+        words[i] = (high << 32) | (low & 0xFFFFFFFF)
+        carry = high >> 32
+    }
+    if carry != 0 {
+        words->push(carry)
+    }
+}
+
+// Less what it was, and with its sign in the highest bit: as few words as that needs
+fn as_signed(words: mut List<u64>, negative: bool) {
+    words->push(0)
+    if negative {
+        var carry: u64 = 1
+        for i in 0..<words.len() {
+            words[i] = ~words[i] +% carry
+            if words[i] != 0 {
+                carry = 0
+            }
+        }
+    }
+    for words.len() > 1 {
+        let n: usize = words.len()
+        var above: u64 = 0
+        if (words[n - 2] >> 63) != 0 {
+            above = 0xFFFF_FFFF_FFFF_FFFF
+        }
+        if words[n - 1] != above {
+            break
+        }
+        words->pop()
+    }
 }
 
 fn read_number(text: String, negative: bool, whole: bool) Written {
@@ -2184,6 +2318,7 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
         var bits: u64 = 0
         var high: u64 = 0
         var real: f64 = 0.0
+        var words: List<u64> = List<u64>.from([0])
         for c in b[from..] {
             if c == '_' {
                 continue
@@ -2202,7 +2337,9 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
             bits = (top << 32) | (low & 0xFFFFFFFF)
             high = high *% base +% (top >> 32)
             real = real * f64(base) + f64(digit)
+            grow(mut words, base, digit)
         }
+        as_signed(mut words, negative)
         // Rounded once, not with each digit.
         if high == 0 {
             real = f64(bits)
@@ -2217,7 +2354,7 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
             bits = 0 -% bits
             real = -real
         }
-        return Written{ whole: true, bits: bits, high: high, real: real }
+        return Written{ whole: true, bits: bits, high: high, real: real, words: own words }
     }
     var plain: String = ""
     for c in b {
@@ -2229,7 +2366,7 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
     if negative {
         real = -real
     }
-    return Written{ whole: false, bits: 0, high: 0, real: real }
+    return Written{ whole: false, bits: 0, high: 0, real: real, words: List<u64>.new() }
 }
 
 // ---- texts ----

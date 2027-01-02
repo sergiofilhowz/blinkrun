@@ -69,7 +69,26 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if here != there && w.only_for_ours(decl, file, here, there) {
         return false
     }
-    return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
+    return (
+        here == there
+        || (
+            w.is_public(decl)
+            && (
+                w.modules[usize(here)].package == w.modules[usize(there)].package
+                || !w.is_for_package(decl)
+            )
+        )
+        || w.files[usize(file)].opened.contains(there)
+    )
+}
+
+// Whether a declaration says `package`, or the extension that it is in.
+fn (w: Program).is_for_package(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.access != 0 || d.parent == 0 {
+        return u32(d.access) == ACCESS_PACKAGE
+    }
+    return w.decl(d.parent).kind == Dk.Extension && u32(w.decl(d.parent).access) == ACCESS_PACKAGE
 }
 
 // What a module keeps for those that ask for it (`@_spi`), by itself or by what it is in, isn't
@@ -1888,6 +1907,11 @@ pub fn (w: mut Program)->refine(decl: u32) {
     }
     if above != 0 {
         w.nominals[info].superclass = above
+    }
+    if d.kind == Dk.Protocol && w.attribute_of(d.mods, W_OBJC) != 0 {
+        // Only objects are of a protocol that Objective-C knows.
+        found->push(w.core_type(W_BIG_ANY_OBJECT))
+        found->push(0)
     }
     for i in 0..<(found.len() / 2) {
         let one: u32 = found[2 * i]

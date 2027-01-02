@@ -105,6 +105,7 @@ fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Fail
             words: m.words.clone(),
             language: m.language,
             oldest: m.oldest.clone(),
+            package: m.package,
             ..
         }
         all->add_module_with(m.name, own files, own ways)

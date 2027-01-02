@@ -12,7 +12,7 @@ extension NSURL: @preconcurrency QLPreviewItem { public var previewItemURL: URL?
     func previewControllerWillDismiss(_ c: QLPreviewController)
     func previewControllerDidDismiss(_ c: QLPreviewController)
     func previewController(_ c: QLPreviewController, shouldOpen: URL, for: any QLPreviewItem) -> Bool
-    func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: UnsafeMutablePointer<UIView?>) -> CGRect
+    func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: AutoreleasingUnsafeMutablePointer<UIView?>) -> CGRect
     func previewController(_ c: QLPreviewController, transitionImageFor: any QLPreviewItem, contentRect: UnsafeMutablePointer<CGRect>) -> UIImage?
     func previewController(_ c: QLPreviewController, transitionViewFor: any QLPreviewItem) -> UIView?
     func previewController(_ c: QLPreviewController, editingModeFor: any QLPreviewItem) -> QLPreviewItemEditingMode
@@ -23,7 +23,7 @@ extension QLPreviewControllerDelegate {
     public func previewControllerWillDismiss(_ c: QLPreviewController) {}
     public func previewControllerDidDismiss(_ c: QLPreviewController) {}
     public func previewController(_ c: QLPreviewController, shouldOpen: URL, for: any QLPreviewItem) -> Bool { true }
-    public func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: UnsafeMutablePointer<UIView?>) -> CGRect { .zero }
+    public func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: AutoreleasingUnsafeMutablePointer<UIView?>) -> CGRect { .zero }
     public func previewController(_ c: QLPreviewController, transitionImageFor: any QLPreviewItem, contentRect: UnsafeMutablePointer<CGRect>) -> UIImage? { nil }
     public func previewController(_ c: QLPreviewController, transitionViewFor: any QLPreviewItem) -> UIView? { nil }
     public func previewController(_ c: QLPreviewController, editingModeFor: any QLPreviewItem) -> QLPreviewItemEditingMode { .disabled }

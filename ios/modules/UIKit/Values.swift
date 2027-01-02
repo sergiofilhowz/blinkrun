@@ -25,7 +25,7 @@
 @_foreign public nonisolated enum UILegibilityWeight: Int, Sendable { case unspecified = -1, regular, bold }
 @_foreign public nonisolated enum UIDisplayGamut: Int, Sendable { case unspecified = -1, SRGB, P3 }
 
-@_foreign public nonisolated struct UIContentSizeCategory: Hashable, Sendable, Comparable {
+@_foreign public nonisolated struct UIContentSizeCategory: NamedText, Hashable, Sendable, Comparable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private init(_ s: String) { rawValue = "UICTContentSizeCategory\(s)" }
@@ -297,7 +297,7 @@ extension CTFont {
         public init(_ rawValue: CGFloat) { self.rawValue = rawValue }
         public static let ultraLight = Self(rawValue: -0.800000011920929), thin = Self(rawValue: -0.6000000238418579), light = Self(rawValue: -0.4000000059604645), regular = Self(rawValue: 0), medium = Self(rawValue: 0.23000000417232513), semibold = Self(rawValue: 0.30000001192092896), bold = Self(rawValue: 0.4000000059604645), heavy = Self(rawValue: 0.5600000023841858), black = Self(rawValue: 0.6200000047683716)
     }
-    @_foreign("UIFontTextStyle") public nonisolated struct TextStyle: Hashable, Sendable {
+    @_foreign("UIFontTextStyle") public nonisolated struct TextStyle: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let largeTitle = Self(rawValue: "UICTFontTextStyleTitle0"), title1 = Self(rawValue: "UICTFontTextStyleTitle1"), title2 = Self(rawValue: "UICTFontTextStyleTitle2"), title3 = Self(rawValue: "UICTFontTextStyleTitle3"), headline = Self(rawValue: "UICTFontTextStyleHeadline"), subheadline = Self(rawValue: "UICTFontTextStyleSubhead")
@@ -399,17 +399,17 @@ extension CTFont {
     public nonisolated class var labelFontSize: CGFloat { 17 }
 }
 extension CTFontDescriptor {
-    @_foreign("UIFontDescriptorAttributeName") public nonisolated struct AttributeName: Hashable, Sendable {
+    @_foreign("UIFontDescriptorAttributeName") public nonisolated struct AttributeName: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let name = Self(rawValue: "NSFontNameAttribute"), family = Self(rawValue: "NSFontFamilyAttribute"), size = Self(rawValue: "NSFontSizeAttribute"), featureSettings = Self(rawValue: "NSCTFontFeatureSettingsAttribute"), cascadeList = Self(rawValue: "NSCTFontCascadeListAttribute"), traits = Self(rawValue: "NSCTFontTraitsAttribute"), face = Self(rawValue: "NSFontFaceAttribute"), visibleName = Self(rawValue: "NSFontVisibleNameAttribute"), textStyle = Self(rawValue: "NSCTFontUIUsageAttribute"), fixedAdvance = Self(rawValue: "NSCTFontFixedAdvanceAttribute"), characterSet = Self(rawValue: "NSCTFontCharacterSetAttribute"), matrix = Self(rawValue: "NSCTFontMatrixAttribute"), symbolic = Self(rawValue: "NSCTFontSymbolicTrait")
     }
-    @_foreign("UIFontDescriptorTraitKey") public nonisolated struct TraitKey: Hashable, Sendable {
+    @_foreign("UIFontDescriptorTraitKey") public nonisolated struct TraitKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let symbolic = Self(rawValue: "NSCTFontSymbolicTrait"), weight = Self(rawValue: "NSCTFontWeightTrait"), width = Self(rawValue: "NSCTFontProportionTrait"), slant = Self(rawValue: "NSCTFontSlantTrait")
     }
-    @_foreign("UIFontDescriptorFeatureKey") public nonisolated struct FeatureKey: Hashable, Sendable {
+    @_foreign("UIFontDescriptorFeatureKey") public nonisolated struct FeatureKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let type = Self(rawValue: "CTFeatureTypeIdentifier"), selector = Self(rawValue: "CTFeatureSelectorIdentifier"), featureIdentifier = type, typeIdentifier = selector
@@ -433,7 +433,7 @@ extension CTFontDescriptor {
         public static let classFreeformSerifs = Self(rawValue: 7 << 28), classSansSerif = Self(rawValue: 8 << 28), classOrnamentals = Self(rawValue: 9 << 28), classScripts = Self(rawValue: 10 << 28), classSymbolic = Self(rawValue: 12 << 28)
     }
     public nonisolated var symbolicTraits: SymbolicTraits { SymbolicTraits(rawValue: signs) }
-    @_foreign("UIFontDescriptorSystemDesign") public nonisolated struct SystemDesign: Hashable, Sendable {
+    @_foreign("UIFontDescriptorSystemDesign") public nonisolated struct SystemDesign: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let `default` = Self(rawValue: "NSCTFontUIFontDesignDefault"), rounded = Self(rawValue: "NSCTFontUIFontDesignRounded"), monospaced = Self(rawValue: "NSCTFontUIFontDesignMonospaced"), serif = Self(rawValue: "NSCTFontUIFontDesignSerif")
@@ -476,7 +476,7 @@ public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
     /// As the lines of its style grow, and not its letters
     public func scaledValue(for v: CGFloat) -> CGFloat { scaledValue(for: v, compatibleWith: nil) }
     public func scaledFont(for f: UIFont) -> UIFont { scaledFont(for: f, compatibleWith: nil) }
-    public func scaledValue(for v: CGFloat, compatibleWith traits: UITraitCollection?) -> CGFloat { let c = (traits ?? .current).preferredContentSizeCategory; return c == .large ? v : (v * style.line(c) / style.line() * 3).rounded() / 3 }
+    public func scaledValue(for v: CGFloat, compatibleWith traits: UITraitCollection?) -> CGFloat { let c = (traits ?? .current).preferredContentSizeCategory; let k = Phone.current.scale; return c == .large ? v : (v * style.line(c) / style.line() * k).rounded() / k }
     public func scaledFont(for f: UIFont, compatibleWith traits: UITraitCollection?) -> UIFont { f.scaled(style, .infinity, traits) }
     public func scaledFont(for f: UIFont, maximumPointSize most: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> UIFont { f.scaled(style, most, traits) }
 }
@@ -499,6 +499,14 @@ extension CGRect {
     public nonisolated func inset(by i: UIEdgeInsets) -> CGRect { CGRect(x: minX + i.left, y: minY + i.top, width: width - i.left - i.right, height: height - i.top - i.bottom) }
 }
 @_foreign public nonisolated struct UIOffset: Hashable, Sendable { public var horizontal: CGFloat, vertical: CGFloat; public init(horizontal: CGFloat = 0, vertical: CGFloat = 0) { (self.horizontal, self.vertical) = (horizontal, vertical) }; public static let zero = Self() }
+extension NSValue {
+    public nonisolated convenience init(uiEdgeInsets i: UIEdgeInsets) { self.init(holding: i) }
+    public nonisolated convenience init(directionalEdgeInsets i: NSDirectionalEdgeInsets) { self.init(holding: i) }
+    public nonisolated convenience init(uiOffset o: UIOffset) { self.init(holding: o) }
+    public nonisolated var uiEdgeInsetsValue: UIEdgeInsets { held as? UIEdgeInsets ?? .zero }
+    public nonisolated var directionalEdgeInsetsValue: NSDirectionalEdgeInsets { held as? NSDirectionalEdgeInsets ?? .zero }
+    public nonisolated var uiOffsetValue: UIOffset { held as? UIOffset ?? UIOffset() }
+}
 @_foreign public nonisolated struct UIRectEdge: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -513,8 +521,18 @@ extension CGRect {
 
 // MARK: Drawing
 
-public nonisolated final class UIBezierPath: NSObject, @unchecked Sendable {
+public nonisolated final class UIBezierPath: NSObject, NSCopying, @unchecked Sendable {
     private var own = CGMutablePath()
+    public func copy(with zone: NSZone?) -> Any {
+        let p = UIBezierPath(cgPath: own)
+        (p.lineWidth, p.lineCapStyle, p.lineJoinStyle, p.miterLimit, p.usesEvenOddFillRule, p.flatness, p.dash) = (lineWidth, lineCapStyle, lineJoinStyle, miterLimit, usesEvenOddFillRule, flatness, dash)
+        return p
+    }
+    public override func isEqual(_ o: Any?) -> Bool {
+        guard let o = o as? UIBezierPath else { return false }
+        return o === self || own == o.own && lineWidth == o.lineWidth && lineCapStyle == o.lineCapStyle && lineJoinStyle == o.lineJoinStyle && miterLimit == o.miterLimit && usesEvenOddFillRule == o.usesEvenOddFillRule && flatness == o.flatness && dash == o.dash
+    }
+    public override var hash: Int { own.hashValue }
     public var lineWidth: CGFloat = 1, lineCapStyle = CGLineCap.butt, lineJoinStyle = CGLineJoin.miter, miterLimit: CGFloat = 10, usesEvenOddFillRule = false, flatness: CGFloat = 0.6
     private var dash: (lengths: [CGFloat], phase: CGFloat) = ([], 0)
     public override init() { super.init() }
@@ -682,12 +700,13 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         case (.symbol(let a), .symbol(let b)): guard a == b, symbolLook == o.symbolLook, (more?.said?.given ?? 0) == (o.more?.said?.given ?? 0) else { return false }
         // Of pixels, those of the same picture are, and not those that only look like them.
         case (.pixels(let a), .pixels(let b)): guard a === b, scale == o.scale, imageOrientation == o.imageOrientation, alignmentRectInsets == o.alignmentRectInsets, capInsets == o.capInsets, resizingMode == o.resizingMode else { return false }
-        case (.none, .none): break
-        default: return false
+        default: guard isNothing, o.isNothing else { return false }
         }
         return renderingMode == o.renderingMode && tint == o.tint && more?.value == o.more?.value && more?.said?.way == o.more?.said?.way && (more?.said?.isMany ?? false) == (o.more?.said?.isMany ?? false)
     }
-    public override var hash: Int { switch own { case .symbol: Int(size.width * 3) &* 1009 &+ Int(size.height * 3) &+ (more?.value.map(\.hashValue) ?? 0); case .pixels(let c): ObjectIdentifier(c).hashValue; case .none: 0; default: super.hash } }
+    public override var hash: Int { switch own { case .symbol: Int(size.width * 3) &* 1009 &+ Int(size.height * 3) &+ (more?.value.map(\.hashValue) ?? 0); case .pixels(let c): ObjectIdentifier(c).hashValue; case .none: 0; default: isNothing ? 0 : super.hash } }
+    /// Also one that was drawn without any room
+    private var isNothing: Bool { switch own { case .none: true; case .marks(let c): c.width == 0 || c.height == 0; default: false } }
     func take(_ c: Configuration) { if let c = c as? SymbolConfiguration { say(c) } }
     func take(_ a: UIImageAsset) { var m = more ?? More(); m.asset = a; more = m }
     private func say(_ c: SymbolConfiguration) { symbolLook = c.over(symbolLook); var m = more ?? More(); m.said = m.said?.applying(c) ?? c; more = m }

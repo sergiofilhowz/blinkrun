@@ -14,12 +14,23 @@ public nonisolated struct Phone: Sendable {
     /// Apple's simulator gives the name it has itself.
     public var name = getenv("SIMULATOR_DEVICE_NAME").map { String(cString: $0) } ?? "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
     /// What the island and the home bar take.
-    public var safeArea: UIEdgeInsets { isLying ? UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62) : UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0) }
-    public var statusBar: CGFloat { isLying ? 0 : 54 }
+    public var safeArea: UIEdgeInsets {
+        let top = above, bar: CGFloat = top == 20 ? 0 : 34
+        return isLying ? UIEdgeInsets(top: 0, left: top == 20 ? 0 : top, bottom: bar == 0 ? 0 : 20, right: top == 20 ? 0 : top) : UIEdgeInsets(top: top, left: 0, bottom: bar, right: 0)
+    }
+    public var statusBar: CGFloat { isLying ? 0 : above == 62 ? 54 : above }
+    /// By how high a phone is: those with a button under the screen have neither notch nor bar.
+    private var above: CGFloat { size.height < 2 * size.width ? 20 : [812: 50, 844: 47, 852: 59, 896: 48, 926: 47, 932: 59][size.height] ?? 62 }
     /// How round its glass is at the corners: what lies as far from two edges as its own corners need has corners around the same middle.
     public static let corner: CGFloat = 62
     public init() {}
-    nonisolated(unsafe) public static var current = Phone()
+    /// Another one for tests whose pictures were taken on it: `BLINKRUN_PHONE=375x667@2`, its points and its scale.
+    nonisolated(unsafe) public static var current: Phone = {
+        var phone = Phone()
+        let n = (getenv("BLINKRUN_PHONE").map { String(cString: $0) } ?? "").split { $0 == "x" || $0 == "@" }.compactMap { Double(String($0)) }
+        if n.count == 3 { (phone.size, phone.scale) = (CGSize(width: n[0], height: n[1]), CGFloat(n[2])) }
+        return phone
+    }()
 }
 
 @MainActor @preconcurrency public final class UIScreen: NSObject, UITraitEnvironment {
@@ -163,7 +174,7 @@ extension UIApplicationDelegate {
         public static let url = Self(own: "URL"), sourceApplication = Self(own: "SourceApplication"), remoteNotification = Self(own: "RemoteNotification"), annotation = Self(own: "Annotation"), location = Self(own: "Location"), userActivityDictionary = Self(own: "UserActivityDictionary"), userActivityType = Self(own: "UserActivityType"), shortcutItem = Self(own: "ShortcutItem"), bluetoothCentrals = Self(own: "BluetoothCentrals"), bluetoothPeripherals = Self(own: "BluetoothPeripherals"), cloudKitShareMetadata = Self(own: "CloudKitShareMetadata")
     }
     @_foreign public nonisolated struct OpenURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
-    @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
+    @_foreign public nonisolated struct OpenExternalURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     @objc(sharedApplication) public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
     /// What may also run beside an app asks for it by name. Without an app, as in tests that have none, it is nil.
     @discardableResult open nonisolated override class func perform(_ s: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
@@ -410,15 +421,18 @@ extension UIApplication {
     var ownHolds: [Any] = [], ownLate: [Any] = []
     open func sendEvent(_ event: UIEvent) { deliver(event) }
     /// As much of what the screen keeps clear at its edges as the window goes under. Without a scene it knows of none.
-    open override var safeAreaInsets: UIEdgeInsets {
+    open override var safeAreaInsets: UIEdgeInsets { keepsClear }
+    private var keepsClear: UIEdgeInsets {
         guard windowScene != nil else { return .zero }
         let all = Phone.current.safeArea, screen = UIScreen.main.bounds
         func part(_ n: CGFloat, _ off: CGFloat) -> CGFloat { max(0, min(n, n - off)) }
         return UIEdgeInsets(top: part(all.top, frame.minY), left: part(all.left, frame.minX), bottom: part(all.bottom, screen.maxY - frame.maxY), right: part(all.right, screen.maxX - frame.maxX))
     }
-    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene.
+    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene. What an app's
+    /// own kind of window says instead goes for it too.
     var rootInsets: UIEdgeInsets {
         var s = safeAreaInsets
+        guard s == keepsClear else { return s }
         s.top = windowScene == nil ? Phone.current.statusBar : Phone.current.safeArea.top
         return s
     }
@@ -432,8 +446,8 @@ extension UIResponder {
 // MARK: The clipboard
 
 public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
-    @_foreign public struct Name: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
-    @_foreign("UIPasteboardOption") public struct OptionsKey: Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
+    @_foreign public struct Name: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
+    @_foreign("UIPasteboardOption") public struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
     nonisolated(unsafe) private static var named: [Name: UIPasteboard] = [:]
     public static let general = UIPasteboard(.general)
     public let name: Name

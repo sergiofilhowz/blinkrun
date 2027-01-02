@@ -1,0 +1,4 @@
+false true [] ["-v", "--verbose"] nil
+3 -
+true true false
+exit 0

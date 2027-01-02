@@ -170,7 +170,7 @@ class Around: Box {
     let own: Box
     init(_ own: Box, _ node: Node) { self.own = own; super.init(node) }
     override var inside: [Box] { [own] }
-    override var priority: Double { own.priority }
+    override var priority: Double { own.priority == -.infinity && !isSpacer ? 0 : own.priority }
     override var depth: Double { own.depth }
     override var isSpacer: Bool { own.isSpacer }
     override var rims: ViewSpacing { own.rims }
@@ -198,7 +198,7 @@ extension CGFloat { var plain: CGFloat { isFinite ? self : 0 } }
 /// Guides of several, as one: the first line's is the highest, the last line's the lowest and any other the mean.
 func together(_ id: any AlignmentID.Type, _ all: [CGFloat]) -> CGFloat? {
     guard !all.isEmpty else { return nil }
-    if id == VerticalAlignment.firstTextBaseline.id { return all.min() }
+    if id == VerticalAlignment.firstTextBaseline.id || id == FirstMiddle.self { return all.min() }
     if id == VerticalAlignment.lastTextBaseline.id { return all.max() }
     return all.reduce(0, +) / CGFloat(all.count)
 }
@@ -250,17 +250,22 @@ final class Stack: Arranged {
         return .row(axis, all.map(\.rims))
     }
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
+        let a = arrange(p, across: p[axis.other])
+        // Who is asked how large it is across gives all of them that room, and not what each would like.
+        guard p[axis.other] == nil, zip(all, a.spots).contains(where: { $0.size($1.p)[axis.other] != a.size[axis.other] }) else { return a }
+        return arrange(p, across: a.size[axis.other])
+    }
+    private func arrange(_ p: ProposedViewSize, across: CGFloat?) -> (size: CGSize, spots: [Spot]) {
         guard !all.isEmpty else { return (.zero, []) }
-        let across = p[axis.other], gaps = zip(all, all.dropFirst()).map { gap ?? $0.rims.distance(to: $1.rims, along: axis) }
+        let gaps = zip(all, all.dropFirst()).map { gap ?? $0.rims.distance(to: $1.rims, along: axis) }
         var offers = [CGFloat?](repeating: nil, count: all.count)
         if let whole = p[axis] {
             var left = whole - gaps.reduce(0, +)
-            func rank(_ b: Box) -> Double { b.isSpacer ? -.infinity : b.priority }
-            let ranks = Set(all.map(rank)).sorted(by: >)
+            let ranks = Set(all.map(\.priority)).sorted(by: >)
             for (n, r) in ranks.enumerated() {
-                let mine = all.indices.filter { rank(all[$0]) == r }
+                let mine = all.indices.filter { all[$0].priority == r }
                 // The ones that come later keep at least their smallest size.
-                let kept = n + 1 < ranks.count ? all.filter { rank($0) < r }.reduce(0) { $0 + $1.size(ProposedViewSize(axis, 0, across))[axis] } : 0
+                let kept = n + 1 < ranks.count ? all.filter { $0.priority < r }.reduce(0) { $0 + $1.size(ProposedViewSize(axis, 0, across))[axis] } : 0
                 left -= kept
                 let gives = mine.count == 1 ? [0] : mine.map { i in all[i].size(ProposedViewSize(axis, .infinity, across))[axis] - all[i].size(ProposedViewSize(axis, 0, across))[axis] }
                 for (n, k) in mine.indices.sorted(by: { (gives[$0], $0) < (gives[$1], $1) }).enumerated() {
@@ -295,15 +300,16 @@ final class Pile: Arranged {
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         guard !all.isEmpty else { return (.zero, []) }
         // Those of the highest priority say how large it is; the others are offered that.
-        let top = all.map(\.priority).max()!, first = all.map { $0.priority == top }
+        let ranks = all.map { max(0, $0.priority) == 0 && $0.isSpacer ? 0 : $0.priority }, top = ranks.max()!, first = ranks.map { $0 == top }
         func union(_ q: ProposedViewSize, _ which: (Int) -> Bool) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
             var (l, r, t, b) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), any = false
             for i in all.indices where which(i) { let d = all[i].dimensions(q), x = d[alignment.horizontal.id], y = d[alignment.vertical.id]; if any { l = max(l, x); r = max(r, d.width - x); t = max(t, y); b = max(b, d.height - y) } else { (l, r, t, b, any) = (x, d.width - x, y, d.height - y, true) } }
             return (l, r, t, b)
         }
         let (l, r, t, b) = union(p) { first[$0] }, size = CGSize(width: l + r, height: t + b)
+        // Who isn't told how large it may be gets, like those others, what there is in the end.
         let spots = all.indices.map { i in
-            let q = first[i] ? p : ProposedViewSize(size), d = all[i].dimensions(q)
+            let q = first[i] ? ProposedViewSize(width: p.width ?? size.width, height: p.height ?? size.height) : ProposedViewSize(size), d = all[i].dimensions(q)
             return Spot(at: CGPoint(x: l - d[alignment.horizontal.id], y: t - d[alignment.vertical.id]), p: q)
         }
         return (size, spots)
@@ -550,14 +556,15 @@ final class GridBox: Arranged {
         let columns = (0..<count).map { i in inner.filter { $0.column == i && $0.span == 1 && !$0.unsized.contains(.horizontal) }.map(\.box) }
         var wide = [CGFloat](repeating: 0, count: count)
         if let whole = p.width {
-            var left = whole - gapX * CGFloat(count - 1), waiting = count
+            var left = whole - gapX * CGFloat(count - 1)
             func most(_ i: Int) -> CGFloat { columns[i].map { $0.size(ProposedViewSize(width: .infinity, height: nil)).width }.max() ?? 0 }
             func least(_ i: Int) -> CGFloat { columns[i].map { $0.size(ProposedViewSize(width: 0, height: nil)).width }.max() ?? 0 }
-            let gives = (0..<count).map { most($0) - least($0) }
-            for i in (0..<count).sorted(by: { (gives[$0], $0) < (gives[$1], $1) }) {
-                let offer = max(0, left / CGFloat(waiting))
-                wide[i] = columns[i].map { $0.size(ProposedViewSize(width: offer, height: nil)).width }.max() ?? 0
-                left -= wide[i]; waiting -= 1
+            // All are offered the same. What is left by those that don't want as much is for the others, and only that: who wraps its words takes no more.
+            var open = Array(0..<count)
+            while !open.isEmpty {
+                let offer = max(0, left / CGFloat(open.count)), sure = open.filter { most($0) <= offer || least($0) >= offer }, now = sure.isEmpty ? open : sure
+                for i in now { wide[i] = columns[i].map { $0.size(ProposedViewSize(width: offer, height: nil)).width }.max() ?? 0; left -= wide[i] }
+                open.removeAll(where: now.contains)
             }
         } else { for i in 0..<count { wide[i] = columns[i].map { $0.size(.unspecified).width }.max() ?? 0 } }
         func room(_ c: Cell) -> CGFloat { wide[c.column..<c.column + c.span].reduce(0, +) + gapX * CGFloat(c.span - 1) }
@@ -818,6 +825,8 @@ final class SpacerBox: Box {
     private var way: Axis?
     init(_ l: CGFloat?, _ n: Node) { least = l ?? 8; super.init(n) }
     override var isSpacer: Bool { true }
+    /// The last one to be given room, if nobody says otherwise
+    override var priority: Double { -.infinity }
     override var rims: ViewSpacing { .zero }
     override var along: Axis? { get { way } set { way = newValue } }
     override func measure(_ p: ProposedViewSize) -> CGSize {

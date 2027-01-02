@@ -190,7 +190,7 @@ extension StringProtocol {
         }
     }
 }
-public struct StringTransform: RawRepresentable, Hashable, Sendable {
+public struct StringTransform: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }

@@ -55,6 +55,8 @@ const EXECUTE: u64 = 59
 
 const CONTROL: u64 = 72
 
+const UMASK: u64 = 95
+
 const TRACE: u64 = 101
 
 const PROCESS_CONTROL: u64 = 157

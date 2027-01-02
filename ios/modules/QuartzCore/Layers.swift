@@ -26,16 +26,16 @@ extension NSValue {
     public var caTransform3DValue: CATransform3D { held as? CATransform3D ?? CATransform3DIdentity }
 }
 
-@_foreign public struct CALayerContentsGravity: Hashable, Sendable {
+@_foreign public struct CALayerContentsGravity: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let center = Self(rawValue: "center"), top = Self(rawValue: "top"), bottom = Self(rawValue: "bottom"), left = Self(rawValue: "left"), right = Self(rawValue: "right")
     public static let topLeft = Self(rawValue: "topLeft"), topRight = Self(rawValue: "topRight"), bottomLeft = Self(rawValue: "bottomLeft"), bottomRight = Self(rawValue: "bottomRight")
     public static let resize = Self(rawValue: "resize"), resizeAspect = Self(rawValue: "resizeAspect"), resizeAspectFill = Self(rawValue: "resizeAspectFill")
 }
-@_foreign public struct CALayerCornerCurve: Hashable, Sendable { public let rawValue: String; public static let circular = Self(rawValue: "circular"), continuous = Self(rawValue: "continuous") }
-@_foreign public struct CALayerContentsFormat: Hashable, Sendable { public let rawValue: String; public static let RGBA8Uint = Self(rawValue: "RGBA8"), RGBA16Float = Self(rawValue: "RGBAh"), gray8Uint = Self(rawValue: "Gray8"), automatic = Self(rawValue: "Automatic") }
-@_foreign public struct CALayerContentsFilter: Hashable, Sendable { public let rawValue: String; public static let nearest = Self(rawValue: "nearest"), linear = Self(rawValue: "linear"), trilinear = Self(rawValue: "trilinear") }
+@_foreign public struct CALayerCornerCurve: NamedText, Hashable, Sendable { public let rawValue: String; public static let circular = Self(rawValue: "circular"), continuous = Self(rawValue: "continuous") }
+@_foreign public struct CALayerContentsFormat: NamedText, Hashable, Sendable { public let rawValue: String; public static let RGBA8Uint = Self(rawValue: "RGBA8"), RGBA16Float = Self(rawValue: "RGBAh"), gray8Uint = Self(rawValue: "Gray8"), automatic = Self(rawValue: "Automatic") }
+@_foreign public struct CALayerContentsFilter: NamedText, Hashable, Sendable { public let rawValue: String; public static let nearest = Self(rawValue: "nearest"), linear = Self(rawValue: "linear"), trilinear = Self(rawValue: "trilinear") }
 @_foreign public struct CACornerMask: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -177,6 +177,8 @@ extension CALayerDelegate {
         super.init()
         guard let from = layer as? CALayer else { return }
         take(from: from)
+        // Those that were given by name only the picture of it has that is made for the screen.
+        own = [:]
     }
     public required init?(coder: NSCoder) { unready("CALayer(coder:)") }
 
@@ -530,14 +532,14 @@ extension CALayerDelegate {
     open func action(forKey event: String) -> (any CAAction)? { MainActor.assumeIsolated { delegate?.action(for: self, forKey: event) } ?? actions?[event] ?? Self.defaultAction(forKey: event) ?? own(event) }
     open class func defaultAction(forKey event: String) -> (any CAAction)? { nil }
     open class func needsDisplay(forKey key: String) -> Bool { false }
-    open class func defaultValue(forKey key: String) -> Any? { nil }
+    open class func defaultValue(forKey key: String) -> Any? { key == "opacity" ? 1 as NSNumber : nil }
     open func shouldArchiveValue(forKey key: String) -> Bool { value(forKey: key) != nil }
     /// A layer takes any name, as a dictionary does; those of an app's own `@NSManaged` variables are among them.
     final var own: [String: Any] = [:]
     open override func value(forUndefinedKey key: String) -> Any? { own[key] ?? Self.defaultValue(forKey: key) }
     open override func setValue(_ value: Any?, forUndefinedKey key: String) {
         let was = self.value(forUndefinedKey: key)
-        own[key] = value
+        own[key] = (value as? String).map { $0 as NSString } ?? value
         if Self.needsDisplay(forKey: key) { setNeedsDisplay() }
         turned(key, was)
     }
@@ -651,6 +653,7 @@ extension CALayerDelegate {
         var new = self
         Self.quietly {
             new = Self(layer: self)
+            new.own = own.merging(new.own) { $1 }
             // A variable of an app's own that the layer itself knows nothing of is set by its name.
             for (_, a) in animations { for key in names(a) { if let v = own[key] { new.setValue(v, forKey: key) } } }
             new.mask = mask?.asShown()

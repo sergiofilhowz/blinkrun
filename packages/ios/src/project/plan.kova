@@ -79,6 +79,9 @@ pub struct Module {
     pub bundle: String,
     // It is a package's.
     pub outside: bool,
+    // Which package, counted from 1; 0 for the app's own. What a package keeps to itself others
+    // don't see.
+    pub package: u32,
     // It is the program that makes macros.
     pub makes_macros: bool,
     // What its catalogues have gets names of Swift, and the types of colours and pictures have them
@@ -106,6 +109,7 @@ pub fn Module.of(name: String) Module {
         header: "",
         bundle: "",
         outside: false,
+        package: 0,
         makes_macros: false,
         names_assets: true,
         names_strings: false,

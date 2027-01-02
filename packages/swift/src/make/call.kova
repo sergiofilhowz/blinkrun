@@ -1414,7 +1414,7 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     let subject: u32 = m.w.subject(m.w.holder(one))
     let shared: bool = m.w.decl(subject).kind == lang::Dk.Protocol
     if shared {
-        args->push(type)
+        args->push(holder)
     } else if !beside {
         args->append(m.w.types.list_of(holder))
     }
@@ -1427,6 +1427,9 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
                 return none
             }
         }
+    }
+    if shared {
+        args[0] = type
     }
     let first: usize = args.len()
     let count: usize = m.w.generics[usize(g)].all.len()
@@ -1465,7 +1468,57 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     if count > first && !m.w->requirements_hold(g, made, lang::NO_GENERICS) {
         return none
     }
+    if count > first && m->asks_more(one, asked, pack, type, args[0..<first]) {
+        return none
+    }
     return Found{ decl: one, pack: made, type: type }
+}
+
+// Whether `one` asks something of its own parameters that `asked` doesn't say of those that it is
+// for: `put<T: Coding & Unboxed>` isn't `put<T: Coding>`, also where the `T` at hand is both.
+fn (m: mut Maker)->asks_more(one: u32, asked: u32, pack: u32, type: u32, around: []u32) bool {
+    let scope: u32 = m.w->generics_of(asked)
+    if scope <= lang::NO_GENERICS || m.w.generics[usize(scope)].owner != asked {
+        return false
+    }
+    var open: List<u32> = m.w.types.list_of(pack).clone()
+    let all: List<u32> = m.w.generics[usize(scope)].all.clone()
+    for i in usize(m.w.generics[usize(scope)].count_around)..<math::min(all.len(), open.len()) {
+        if (m.w.decl(all[i]).flags & lang::D_PACK) != 0 {
+            return false
+        }
+        open[i] = m.w.types->make(lang::Kd.Param, all[i], [])
+    }
+    let type_asked: u32 = m.w->type_of(asked)
+    if m.w.types.has(type_asked, lang::HAS_MEMBER | lang::HAS_OPAQUE) {
+        return false
+    }
+    let free: u32 = m.w.types->make(lang::Kd.Pack, 0, open)
+    let wanted: u32 = m->type_with(type_asked, scope, free, type)
+    let g: u32 = m.w->generics_of(one)
+    var args = List<u32>.from(around)
+    for _ in around.len()..<m.w.generics[usize(g)].all.len() {
+        args->push(0)
+    }
+    if !m->matches(m.w->type_of(one), wanted, g, mut args, type, 0) {
+        return false
+    }
+    for i in 0..<m.w.generics[usize(g)].requirements.len() {
+        let r: lang::Requirement = m.w.generics[usize(g)].requirements[i]
+        if r.kind != lang::Rk.Conforms || m.w.types.kind(r.a) != lang::Kd.Param {
+            continue
+        }
+        for k in around.len()..<args.len() {
+            let is_it: bool = m.w.generics[usize(g)].all[k] == m.w.types.at(r.a).a
+            if !is_it || args[k] == 0 || m.w.types.kind(args[k]) != lang::Kd.Param {
+                continue
+            }
+            if m.w->conformance(args[k], r.b, scope) == 0 {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether the type `a`, which has the parameters of `g` in it, is `b` for some arguments; those

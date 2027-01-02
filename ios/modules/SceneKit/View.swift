@@ -211,7 +211,7 @@ extension SCNNode {
 }
 
 @MainActor @preconcurrency open class SCNView: UIView, @preconcurrency SCNSceneRenderer {
-    @_foreign public struct Option: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct Option: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let preferredRenderingAPI = Self(rawValue: "SCNPreferredRenderingAPIKey"), preferredDevice = Self(rawValue: "SCNPreferredDeviceKey"), preferLowPowerDevice = Self(rawValue: "SCNPreferLowPowerDeviceKey")

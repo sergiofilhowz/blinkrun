@@ -148,6 +148,7 @@ public func dlsym(_ from: UnsafeMutableRawPointer!, _ symbol: UnsafePointer<CCha
         if at == 1 { unready("dlsym of \(name)") }
         return UnsafeMutableRawPointer(bitPattern: at)
     }
+    if whole, let it = UnsafeMutableRawPointer(bitPattern: _symbol(name)) { return it }
     guard let from, from == accessibility else { return nil }
     let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }
     return name == "_AXSAutomationEnabled" ? unsafeBitCast(get, to: UnsafeMutableRawPointer.self) : name == "_AXSSetAutomationEnabled" ? unsafeBitCast(put, to: UnsafeMutableRawPointer.self) : nil

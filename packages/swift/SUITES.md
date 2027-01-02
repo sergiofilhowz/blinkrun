@@ -3,6 +3,11 @@
 They were written against Apple's Swift, so each that fails is something that ours lacks. `tools/suites.sh` fetches the packages
 at these versions, runs their tests and compares how many pass with what is written here. No package is changed to make it pass.
 
+None of these tests compares pictures: what swift-html and swift-argument-parser keep to compare with is text. Charts, lottie-ios,
+swift-markdown-ui and swift-snapshot-testing do compare them, and have no row yet. Until `MTLCreateSystemDefaultDevice()` gives a
+device and a filter's `inputExtent` may be a `CGRect`, older versions of swift-snapshot-testing find every two pictures equal when
+`perceptualPrecision` is below 1, so that a test of theirs that passes shows nothing.
+
 | Package | Version | Tests | Pass | Fail | Why |
 |---|---|---:|---:|---:|---|
 | [BigInt](https://github.com/attaswift/BigInt) | v6.0.1 | 211 | 211 | 0 | |

@@ -51,6 +51,7 @@ final class _Buffer<Element> {
     }
     init<S: Sequence>(_ elements: S) where S.Element == Element {
         if let same = elements as? [Element] { self = same; return }
+        if let same = elements as? ContiguousArray<Element> { self = same._all; return }
         self.init()
         append(contentsOf: elements)
     }
@@ -341,6 +342,7 @@ extension Array: Decodable where Element: Decodable {
     }
     init(arrayLiteral elements: Element...) { self.init(elements) }
     init(_ all: [Element]) { self.init(_buffer: all._buffer, startIndex: 0, endIndex: all.count, _shift: 0) }
+    var _owner: AnyObject? { return _shift == 0 ? _buffer : nil }
     init<S: Sequence>(_ elements: S) where S.Element == Element { self.init(Array(elements)) }
     @inline(__always) var count: Int { return endIndex - startIndex }
     @inline(__always) var isEmpty: Bool { return endIndex == startIndex }
@@ -409,6 +411,14 @@ extension Array: Decodable where Element: Decodable {
     }
     func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Element>) throws -> R) rethrows -> R? { return try withUnsafeBufferPointer(body) }
 }
+extension ArraySlice {
+    // An array, unless a slice is wanted
+    func filter(_ isIncluded: (Element) throws -> Bool) rethrows -> [Element] {
+        var out = [Element]()
+        for one in self where try isIncluded(one) { out.append(one) }
+        return out
+    }
+}
 extension ArraySlice: Equatable where Element: Equatable {
     static func == (a: ArraySlice<Element>, b: ArraySlice<Element>) -> Bool {
         if a.count != b.count { return false }
@@ -425,7 +435,6 @@ extension ArraySlice: CustomStringConvertible, CustomDebugStringConvertible {
     var description: String { return Array(self).description }
     var debugDescription: String { return "ArraySlice(" + description + ")" }
 }
-typealias ContiguousArray<Element> = Array<Element>
 
 // Collections go to those of wider types, and are asked whether they are of narrower ones, by what
 // they have. The compiler calls these.

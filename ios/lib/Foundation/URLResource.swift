@@ -44,7 +44,7 @@
     public static let namedPipe = Self(rawValue: "NSURLFileResourceTypeNamedPipe"), characterSpecial = Self(rawValue: "NSURLFileResourceTypeCharacterSpecial"), directory = Self(rawValue: "NSURLFileResourceTypeDirectory"), blockSpecial = Self(rawValue: "NSURLFileResourceTypeBlockSpecial")
     public static let regular = Self(rawValue: "NSURLFileResourceTypeRegular"), symbolicLink = Self(rawValue: "NSURLFileResourceTypeSymbolicLink"), socket = Self(rawValue: "NSURLFileResourceTypeSocket"), unknown = Self(rawValue: "NSURLFileResourceTypeUnknown")
 }
-public struct URLUbiquitousItemDownloadingStatus: RawRepresentable, Hashable, Sendable {
+public struct URLUbiquitousItemDownloadingStatus: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let current = Self(rawValue: "NSURLUbiquitousItemDownloadingStatusCurrent"), downloaded = Self(rawValue: "NSURLUbiquitousItemDownloadingStatusDownloaded"), notDownloaded = Self(rawValue: "NSURLUbiquitousItemDownloadingStatusNotDownloaded")
@@ -77,6 +77,8 @@ public struct URLResourceValues: @unchecked Sendable {
     public var labelNumber: Int? { get { held(.labelNumberKey) } set { set(.labelNumberKey, newValue) } }
     public var fileProtection: URLFileProtection? { held(.fileProtectionKey) }
     public var isExcludedFromBackup: Bool? { get { held(.isExcludedFromBackupKey) } set { set(.isExcludedFromBackupKey, newValue) } }
+    public var isUserImmutable: Bool? { get { held(.isUserImmutableKey) } set { set(.isUserImmutableKey, newValue) } }
+    public var isSystemImmutable: Bool? { held(.isSystemImmutableKey) }
     public var creationDate: Date? { get { held(.creationDateKey) } set { set(.creationDateKey, newValue) } }
     public var contentAccessDate: Date? { get { held(.contentAccessDateKey) } set { set(.contentAccessDateKey, newValue) } }
     public var contentModificationDate: Date? { get { held(.contentModificationDateKey) } set { set(.contentModificationDateKey, newValue) } }
@@ -207,6 +209,7 @@ extension URL {
             case .hasHiddenExtensionKey: Files.setFinder(p, Files.Finder.ending, values.hasHiddenExtension ?? false)
             case .isPackageKey: if Files.type(s) == Files.folderBit { Files.setFinder(p, Files.Finder.package, values.isPackage ?? false) }
             case .isExcludedFromBackupKey: _ = _native_set_mark(p, URL.backup, values.isExcludedFromBackup ?? false ? [1] : nil)
+            case .isUserImmutableKey: if values.isUserImmutable ?? false { unready("a file that nobody may change") }
             case .creationDateKey: if let d = values.creationDate { Files.setMade(p, d) }
             case .contentModificationDateKey: written = values.contentModificationDate
             case .contentAccessDateKey: read = values.contentAccessDate.map(Files.nanoseconds)

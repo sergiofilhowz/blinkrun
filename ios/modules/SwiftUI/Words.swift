@@ -212,7 +212,10 @@ extension Text {
                 if let l = run[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .underlineStyle, e, &b) }
                 if let l = run[AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .strikethroughStyle, e, &b) }
                 if run.inlinePresentationIntent?.contains(.strikethrough) == true { b[.strikethroughStyle] = NSNumber(value: 1) }
-                if let to = run.link { b[.link] = to; b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) } }
+                if let to = run.link {
+                    b[.link] = to
+                    if let c = run[AttributeScopes.UIKitAttributes.ForegroundColorAttribute.self], run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] == nil { b[.foregroundColor] = c }
+                    else if run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] == nil { b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) } } }
                 m.append(NSAttributedString(string: String(t[run.range].characters), attributes: b))
             }
             return m

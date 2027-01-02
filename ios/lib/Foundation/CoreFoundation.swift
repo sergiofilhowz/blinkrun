@@ -144,16 +144,76 @@ public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
     guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }
-@_foreign public enum CFNumberType: CFIndex, Sendable { case sInt8Type = 1, sInt16Type, sInt32Type, sInt64Type, float32Type, float64Type, charType, shortType, intType, longType, longLongType, floatType, doubleType, cfIndexType, nsIntegerType, cgFloatType }
+public let kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan), kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity)
+public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
+@_foreign public enum CFNumberType: CFIndex, Sendable {
+    case sInt8Type = 1, sInt16Type, sInt32Type, sInt64Type, float32Type, float64Type, charType, shortType, intType, longType, longLongType, floatType, doubleType, cfIndexType, nsIntegerType, cgFloatType
+    public static var maxType: CFNumberType { .cgFloatType }
+    /// The one of those with a width that it is the same as
+    fileprivate var plain: CFNumberType {
+        switch self {
+        case .charType: .sInt8Type
+        case .shortType: .sInt16Type
+        case .intType: .sInt32Type
+        case .longType, .longLongType, .cfIndexType, .nsIntegerType: .sInt64Type
+        case .floatType: .float32Type
+        case .doubleType, .cgFloatType: .float64Type
+        default: self
+        }
+    }
+}
 /// What it is kept as: one without a sign has room for it in the next larger type.
 public func CFNumberGetType(_ n: CFNumber!) -> CFNumberType {
     if n.isBool { return .charType }
     if n is NSDecimalNumber { return .doubleType }
-    return switch String(cString: n.objCType) { case "c", "B": .sInt8Type; case "C", "s": .sInt16Type; case "S", "i": .sInt32Type; case "f": .float32Type; case "d": .float64Type; default: .sInt64Type }
+    return switch String(cString: n.objCType) {
+    case "c": .sInt8Type
+    case "s", "C": .sInt16Type
+    case "i", "S": .sInt32Type
+    case "f": .float32Type
+    case "d": .float64Type
+    default: .sInt64Type
+    }
 }
-public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { switch CFNumberGetType(n) { case .sInt8Type, .charType: 1; case .sInt16Type: 2; case .sInt32Type, .float32Type: 4; default: 8 } }
-public let kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan), kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity)
-public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
+public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { [1, 2, 4, 8, 4, 8][CFNumberGetType(n).plain.rawValue - 1] }
+public func CFNumberCreate(_ a: CFAllocator!, _ type: CFNumberType, _ from: UnsafeRawPointer!) -> CFNumber! {
+    switch type.plain {
+    case .sInt8Type: NSNumber(value: from.loadUnaligned(as: Int8.self))
+    case .sInt16Type: NSNumber(value: from.loadUnaligned(as: Int16.self))
+    case .sInt32Type: NSNumber(value: from.loadUnaligned(as: Int32.self))
+    case .float32Type: NSNumber(value: from.loadUnaligned(as: Float.self))
+    case .float64Type: NSNumber(value: from.loadUnaligned(as: Double.self))
+    default: NSNumber(value: from.loadUnaligned(as: Int64.self))
+    }
+}
+/// Whether the number is the same in the type that is asked for
+@discardableResult public func CFNumberGetValue(_ n: CFNumber!, _ type: CFNumberType, _ to: UnsafeMutableRawPointer!) -> Bool {
+    // One without a sign may also be taken for the one with a sign that has its bits; of a decimal one nobody hears that it was cut.
+    func put<T: Equatable>(_ x: T, _ back: NSNumber) -> Bool {
+        to.copyMemory(from: [x], byteCount: MemoryLayout<T>.size)
+        if n.isDecimal { return true }
+        if let x = x as? Double, !n.isReal { return n.hasSign ? Int64(exactly: x) == n.int64Value : UInt64(exactly: x) == n.uint64Value }
+        if back == n { return true }
+        guard !back.isReal else { return false }
+        let (own, size): (Int64, Int) = switch n.kind {
+        case 67: (Int64(n.int8Value), 1)
+        case 83: (Int64(n.int16Value), 2)
+        case 73: (Int64(n.int32Value), 4)
+        default: (n.int64Value, n.isReal ? 0 : 8)
+        }
+        return MemoryLayout<T>.size <= size && back.int64Value == own
+    }
+    return switch type.plain {
+    case .sInt8Type: put(n.int8Value, NSNumber(value: n.int8Value))
+    case .sInt16Type: put(n.int16Value, NSNumber(value: n.int16Value))
+    case .sInt32Type: put(n.int32Value, NSNumber(value: n.int32Value))
+    case .float32Type: put(n.floatValue, NSNumber(value: n.floatValue))
+    case .float64Type: put(n.doubleValue, NSNumber(value: n.doubleValue))
+    default: put(n.int64Value, NSNumber(value: n.int64Value))
+    }
+}
+public enum CFComparisonResult: CFIndex, Sendable { case compareLessThan = -1, compareEqualTo, compareGreaterThan }
+public func CFNumberCompare(_ a: CFNumber!, _ b: CFNumber!, _ context: UnsafeMutableRawPointer!) -> CFComparisonResult { CFComparisonResult(rawValue: a.compare(b).rawValue)! }
 
 // MARK: Words, and what languages do with them
 
@@ -223,7 +283,7 @@ public enum CFStringEncodings: CFIndex, Sendable {
     case GB_2312_80 = 0x630, GBK_95, GB_18030_2000, ISO_2022_JP = 0x820, EUC_JP = 0x920, EUC_CN = 0x930, EUC_TW, EUC_KR = 0x940, shiftJIS = 0xA01, KOI8_R, big5, macRomanLatin1, HZ_GB_2312, big5_HKSCS_1999, VISCII, KOI8_U, big5_E
 }
 /// Those that Foundation has a number of its own for.
-private let encodings: [(CFStringEncoding, UInt)] = [(0, 30), (0x500, 12), (0x201, 5), (0xB01, 2), (0x600, 1), (0x08000100, 4), (0xBFF, 7), (0x100, 10), (0x202, 9), (0x920, 3), (0xA01, 8), (0x420, 8), (0x501, 15), (0x502, 11), (0x503, 13), (0x504, 14), (0x820, 21), (0x21, 6)]
+private let encodings: [(CFStringEncoding, UInt)] = [(0, 30), (0x500, 12), (0x201, 5), (0xB01, 2), (0x600, 1), (0x08000100, 4), (0xBFF, 7), (0x100, 10), (0x202, 9), (0x920, 3), (0x420, 8), (0x501, 15), (0x502, 11), (0x503, 13), (0x504, 14), (0x820, 21), (0x21, 6)]
 public func CFStringConvertEncodingToNSStringEncoding(_ e: CFStringEncoding) -> UInt { encodings.first { $0.0 == e }?.1 ?? UInt(e) | 0x80000000 }
 public func CFStringConvertNSStringEncodingToEncoding(_ e: UInt) -> CFStringEncoding { encodings.first { $0.1 == e }?.0 ?? CFStringEncoding(truncatingIfNeeded: e & 0x7FFFFFFF) }
 public enum CFStringBuiltInEncodings: CFStringEncoding, Sendable {
