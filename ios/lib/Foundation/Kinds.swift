@@ -38,16 +38,26 @@ enum Kinds {
     }
     /// An app may not send what anybody can read, but to its own network and where its Info.plist has it. A program without a bundle may.
     static func needsSecurity(_ host: String) -> Bool {
-        guard Bundle.main.bundleIdentifier != nil, host.contains("."), !host.contains(":"), !host.lowercased().hasSuffix(".local"), _Address(host) == nil else { return false }
-        guard let rules = Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any] else { return true }
+        guard Bundle.main.bundleIdentifier != nil else { return false }
         func yes(_ a: Any?) -> Bool { (a as? Bool) ?? (a as? NSNumber)?.boolValue ?? false }
-        let h = host.lowercased()
+        let h = host.lowercased(), rules = Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any] ?? [:]
+        // What is said of one name holds for that one, near or not. A name in capitals is nobody's.
         for (k, v) in rules["NSExceptionDomains"] as? [String: Any] ?? [:] {
             guard let v = v as? [String: Any] else { continue }
-            let k = k.lowercased()
             if h == k || yes(v["NSIncludesSubdomains"]) && h.hasSuffix("." + k) { return !yes(v["NSExceptionAllowsInsecureHTTPLoads"]) && !yes(v["NSTemporaryExceptionAllowsInsecureHTTPLoads"]) }
         }
-        return !yes(rules["NSAllowsArbitraryLoads"])
+        if isNear(h) { return false }
+        // That everything may be loaded doesn't hold where a finer rule is there, whatever that says.
+        return !yes(rules["NSAllowsArbitraryLoads"]) || ["NSAllowsLocalNetworking", "NSAllowsArbitraryLoadsInWebContent", "NSAllowsArbitraryLoadsForMedia"].contains { rules[$0] != nil }
+    }
+    /// Whether a name or an address is of the network that the phone is in: a name of one word or of `.local`, an address that isn't handed out to the world
+    private static func isNear(_ h: String) -> Bool {
+        guard let a = _Address(h)?.host else { return !h.contains(".") && !h.contains(":") || h.hasSuffix(".local") || h.hasSuffix(".local.") }
+        func old(_ b: ArraySlice<UInt8>) -> Bool { let (x, y) = (b.first!, b.dropFirst().first!); return x == 10 || x == 127 || x == 172 && y & 0xf0 == 16 || x == 192 && y == 168 || x == 169 && y == 254 }
+        if a.count == 4 { return old(a[...]) }
+        if a[0] == 0xfe && a[1] & 0xc0 == 0x80 || a[0] & 0xfe == 0xfc { return true }
+        guard a[..<10].allSatisfy({ $0 == 0 }) else { return false }
+        return a[10] == 255 && a[11] == 255 ? old(a[12...]) : a[10..<15].allSatisfy { $0 == 0 } && a[15] == 1
     }
     /// Whether this machine has a way to anywhere but itself
     static var isOffline: Bool {

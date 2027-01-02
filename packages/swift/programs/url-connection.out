@@ -78,7 +78,7 @@
   finished main kCFRunLoopDefaultMode
   over
 == no such scheme
-  will send a after 0 now a -> a main kCFRunLoopDefaultMode
+  will send  after 0 now  ->  main kCFRunLoopDefaultMode
   may use the storage
   failed NSURLError NSURLErrorDomain -1002 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError"] main kCFRunLoopDefaultMode
   over

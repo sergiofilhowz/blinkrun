@@ -44,7 +44,8 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
     public typealias CachePolicy = NSURLRequest.CachePolicy
     public typealias NetworkServiceType = NSURLRequest.NetworkServiceType
     public typealias Attribution = NSURLRequest.Attribution
-    public var url: URL?, cachePolicy: CachePolicy, timeoutInterval: TimeInterval
+    public var url: URL? { didSet { url = url?.old } }
+    public var cachePolicy: CachePolicy, timeoutInterval: TimeInterval
     public var mainDocumentURL: URL?, networkServiceType = NetworkServiceType.default, attribution = Attribution.developer
     public var allowsCellularAccess = true, allowsExpensiveNetworkAccess = true, allowsConstrainedNetworkAccess = true, assumesHTTP3Capable = false, requiresDNSSECValidation = false, httpShouldHandleCookies = true, httpShouldUsePipelining = false
     /// Names are looked up each time anew here, and cookies aren't kept apart by who stands around a page.
@@ -56,7 +57,7 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
     /// What `URLProtocol` keeps with it, by names
     var kept: [String: Any] = [:]
 
-    public init(url: URL, cachePolicy: CachePolicy = .useProtocolCachePolicy, timeoutInterval: TimeInterval = 60) { (self.url, self.cachePolicy, self.timeoutInterval) = (url, cachePolicy, timeoutInterval) }
+    public init(url: URL, cachePolicy: CachePolicy = .useProtocolCachePolicy, timeoutInterval: TimeInterval = 60) { (self.url, self.cachePolicy, self.timeoutInterval) = (url.old, cachePolicy, timeoutInterval) }
     /// The known ones are said in capitals, however they are written.
     public var httpMethod: String? { get { method } set { let m = newValue ?? "GET", u = m.uppercased(); method = ["GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS"].contains(u) ? u : m } }
     /// What is set is added to what there is, as Apple's does.
@@ -68,7 +69,7 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
     /// Neither the body nor the time that it may take is looked at.
     public static func == (a: Self, b: Self) -> Bool {
         func names(_ r: Self) -> [String: String] { Dictionary((r.fields ?? [:]).map { ($0.key.lowercased(), $0.value) }) { $1 } }
-        return a.url == b.url && a.method == b.method && a.cachePolicy == b.cachePolicy && a.mainDocumentURL == b.mainDocumentURL && a.httpShouldHandleCookies == b.httpShouldHandleCookies && a.allowsCellularAccess == b.allowsCellularAccess && (a.fields == b.fields || names(a) == names(b))
+        return a.url == b.url && a.method == b.method && a.cachePolicy == b.cachePolicy && a.mainDocumentURL == b.mainDocumentURL && a.httpShouldHandleCookies == b.httpShouldHandleCookies && a.allowsCellularAccess == b.allowsCellularAccess && a.allowsPersistentDNS == b.allowsPersistentDNS && a.cookiePartitionIdentifier == b.cookiePartitionIdentifier && (a.fields == b.fields || names(a) == names(b))
     }
     public func hash(into h: inout Hasher) { h.combine(url); h.combine(method) }
     public var description: String { url?.description ?? "url: nil" }

@@ -91,6 +91,7 @@ extension Load {
     }
     private func open(_ t: URLSessionWebSocketTask) throws {
         let key = Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64EncodedString(), session = session
+        try mayGoOpenly()
         let answer = try exchange([("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Key", key), ("Sec-WebSocket-Version", "13"), ("Sec-WebSocket-Extensions", "permessage-deflate")], false)
         let r = answer.response, link = link!
         t.response = r

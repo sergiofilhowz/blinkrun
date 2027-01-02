@@ -62,7 +62,7 @@ final class Old: Least {
 @MainActor func goes(_ what: String, _ path: String, _ kind: (Log) -> Least = { Most($0) }, _ change: (inout URLRequest) -> Void = { _ in }, _ then: (NSURLConnection) -> Void = { _ in }, begins: Bool = true) async throws {
     let log = Log(), s = try await Server(log); var r = URLRequest(url: URL(string: "http://127.0.0.1:\(s.port)\(path)")!, timeoutInterval: 2); change(&r)
     let c = NSURLConnection(request: r, delegate: kind(log), startImmediately: begins); if c == nil { log.add("nil") } else { then(c!) }
-    for _ in 0..<600 where !log.has("over") { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<(what == "too slow" ? 600 : 120) where !log.has("over") { try await Task.sleep(for: .milliseconds(5)) }
     try await Task.sleep(for: .milliseconds(100)); s.stop(); tell("== \(what)"); for l in log.l.withLock({ log.all }) { tell("  " + l.replacingOccurrences(of: ":\(s.port)", with: ":port")) }; _ = c
 }
 @MainActor func asks() async {

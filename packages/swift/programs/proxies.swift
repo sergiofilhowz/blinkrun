@@ -1,5 +1,5 @@
 // Loading by way of proxies: of the web, tunnels and SOCKS, by the dictionary of a session and by its ProxyConfigurations, for an NWConnection too, with
-// servers in this same program. UNMEASURED
+// servers in this same program. As Apple's, but for the order of what two do at once
 import Foundation
 import CFNetwork
 import Network
@@ -30,7 +30,7 @@ final class Server: @unchecked Sendable {
     func head(_ c: NWConnection, _ had: Data = Data(), _ f: @escaping @Sendable (String, Data) -> Void) {
         if let r = had.range(of: Data("\r\n\r\n".utf8)) {
             let h = String(decoding: had[..<r.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
-            log.add("heard " + h.map { $0.hasPrefix("User-Agent") ? "User-Agent" : $0 }.joined(separator: " | ").replacingOccurrences(of: ":\(port)", with: ":port")); f(h[0], had[r.upperBound...]); return
+            log.add("heard " + h.map { one in ["User-Agent", "Sec-WebSocket-Key"].first { one.hasPrefix($0) } ?? one }.joined(separator: " | ").replacingOccurrences(of: ":\(port)", with: ":port")); f(h[0], had[r.upperBound...]); return
         }
         c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [self] d, _, end, e in if let d { head(c, had + d, f) } else if end || e != nil { log.add("ends" + (had.isEmpty ? "" : " after \(had.count)")); c.cancel() } }
     }

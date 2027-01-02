@@ -16,7 +16,7 @@ let files: [String: String] = [
     "ec-clear": "MIIDUAIBAzCCA0kGCSqGSIb3DQEHAaCCAzoEggM2MIIDMjCCAlMGCSqGSIb3DQEHAaCCAkQEggJAMIICPDCCAjgGCyqGSIb3DQEMCgEDoIICADCCAfwGCiqGSIb3DQEJFgGgggHsBIIB6DCCAeQwggGLoAMCAQICFGxTooJ0KhfJaNeUgM84vJyk4LPxMAoGCCqGSM49BAMCMCQxEjAQBgNVBAMMCW5lYXIudGVzdDEOMAwGA1UECgwFVGVzdHMwHhcNMjcwMTAxMjI0NzExWhcNMzYxMjI5MjI0NzExWjAkMRIwEAYDVQQDDAluZWFyLnRlc3QxDjAMBgNVBAoMBVRlc3RzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6xbT42NffH3KGELFQwzkuCNkGxZieDy3bJ3s7QINiIFrseHrm0FphbT98dIeKD0HeA4xkqR91UxXmf8gQE+rW6OBmjCBlzAdBgNVHQ4EFgQUU3SkhJbH93ExAuUZNugUUzYPqdYwHwYDVR0jBBgwFoAUU3SkhJbH93ExAuUZNugUUzYPqdYwDwYDVR0TAQH/BAUwAwEB/zAlBgNVHREEHjAcggluZWFyLnRlc3SCCWxvY2FsaG9zdIcEfwAAATAdBgNVHSUEFjAUBggrBgEFBQcDAQYIKwYBBQUHAwIwCgYIKoZIzj0EAwIDRwAwRAIgHED8oUubxr7+bUIBXCS52i5JTDoClyIQOu8rYCI+zY8CIBckCvB5fYuxFTDwp6456d27/3nUYGtpr10FiN0eIkqcMSUwIwYJKoZIhvcNAQkVMRYEFPZ3O6dx7/4kIvvhhzB9roO4CZoiMIHYBgkqhkiG9w0BBwGggcoEgccwgcQwgcEGCyqGSIb3DQEMCgEBoIGKMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgcMlh6bE0MEoIvK02h3m+wNWPg0/fuFRqeINMBdmBx8KhRANCAATrFtPjY198fcoYQsVDDOS4I2QbFmJ4PLdsneztAg2IgWux4eubQWmFtP3x0h4oPQd4DjGSpH3VTFeZ/yBAT6tbMSUwIwYJKoZIhvcNAQkVMRYEFPZ3O6dx7/4kIvvhhzB9roO4CZoi",
 ]
 func identity(_ n: String, _ w: String = "secret") -> (SecIdentity, [SecCertificate]) { var all: CFArray?; _ = SecPKCS12Import(Data(base64Encoded: files[n]!)! as CFData, [kSecImportExportPassphrase as String: w] as CFDictionary, &all); let d = (all as! [[String: Any]])[0]; return (d["identity"] as! SecIdentity, d["chain"] as! [SecCertificate]) }
-final class Log: @unchecked Sendable { let l = NSLock(); var all: [String] = []; func add(_ s: String) { l.lock(); all.append(s); l.unlock() }; func taken() -> [String] { l.lock(); defer { all = []; l.unlock() }; return all } }
+final class Log: @unchecked Sendable { let l = NSLock(); var all: [String] = []; func add(_ s: String) { l.lock(); all.append(s); l.unlock() }; func settles() async { var n = -1, still = 0; while still < 12 { try? await Task.sleep(for: .milliseconds(20)); let now = l.withLock { all.count }; still = now == n ? still + 1 : 0; n = now } }; func taken() -> [String] { l.lock(); defer { all = []; l.unlock() }; return all } }
 struct Way { var id: String? = "ec-new", chain = false, serverNames: [String] = [], clientNames: [String] = [], sMin: tls_protocol_version_t? = nil, sMax: tls_protocol_version_t? = nil, cMin: tls_protocol_version_t? = nil, cMax: tls_protocol_version_t? = nil, auth = false, clientID: String? = nil, name: String? = "near.test", trusts = true, suites: [tls_ciphersuite_t] = [], serverJudges: Bool? = nil, serverSuites: [tls_ciphersuite_t] = [], serverKeys: [(String, String)] = [], clientKeys: [(String, String)] = [], chooses: String? = nil }
 let psk = tls_ciphersuite_t(rawValue: TLS_PSK_WITH_AES_128_GCM_SHA256)!, psk2 = tls_ciphersuite_t(rawValue: TLS_PSK_WITH_AES_256_GCM_SHA384)!
 func state(_ s: NWConnection.State) -> String { switch s { case .failed(let e): "failed(\(e))"; case .waiting(let e): "waiting(\(e))"; default: "\(s)" } }
@@ -26,7 +26,10 @@ func told(_ c: NWConnection) -> String {
     var n = 0, g: [String] = []; _ = sec_protocol_metadata_access_peer_certificate_chain(s) { c in n += 1; g.append(SecCertificateCopySubjectSummary(sec_certificate_copy_ref(c).takeRetainedValue()) as String? ?? "-") }
     return "\(String(sec_protocol_metadata_get_negotiated_tls_protocol_version(s).rawValue, radix: 16)) \(String(sec_protocol_metadata_get_negotiated_tls_ciphersuite(s).rawValue, radix: 16)) alpn \(sec_protocol_metadata_get_negotiated_protocol(s).map { String(cString: $0) } ?? "-") name \(sec_protocol_metadata_get_server_name(s).map { String(cString: $0) } ?? "-") peer \(n) \(g) early \(sec_protocol_metadata_get_early_data_accepted(s))"
 }
-func goes(_ what: String, _ w: Way) async {
+/// They all go at once, and are told in order.
+nonisolated(unsafe) var going: [Task<[String], Never>] = []
+func goes(_ what: String, _ w: Way) async { going.append(Task { await went(what, w) }) }
+func went(_ what: String, _ w: Way) async -> [String] {
     let log = Log(), q = DispatchQueue(label: "tls"), so = NWProtocolTLS.Options(), s = so.securityProtocolOptions
     if let n = w.id { let (i, all) = identity(n, n == "rsa-new" ? "p\u{e4}sse" : "secret"); sec_protocol_options_set_local_identity(s, w.chain ? sec_identity_create_with_certificates(i, all as CFArray)! : sec_identity_create(i)!) }
     for n in w.serverNames { sec_protocol_options_add_tls_application_protocol(s, n) }
@@ -48,7 +51,7 @@ func goes(_ what: String, _ w: Way) async {
         let r = sec_trust_copy_ref(t).takeRetainedValue(), all = (SecTrustCopyCertificateChain(r) as? [SecCertificate]) ?? []
         log.add("client judges \(SecTrustGetCertificateCount(r)) \(all.map { SecCertificateCopySubjectSummary($0) as String? ?? "-" }) name \(sec_protocol_metadata_get_server_name(m).map { String(cString: $0) } ?? "-")"); done(w.trusts) }, q)
     let p = NWParameters(tls: so); p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-    guard let l = try? NWListener(using: p) else { return print(what, "no listener") }
+    guard let l = try? NWListener(using: p) else { return ["\(what) no listener"] }
     var server: NWConnection?, client: NWConnection?
     l.stateUpdateHandler = { x in
         log.add("listener \(x)")
@@ -63,8 +66,8 @@ func goes(_ what: String, _ w: Way) async {
         k.stateUpdateHandler = { log.add("server \(state($0))"); if $0 == .ready { log.add("server has \(told(k))"); k.receive(minimumIncompleteLength: 5, maximumLength: 9) { d, _, end, e in log.add("server got \(d.map { String(decoding: $0, as: UTF8.self) } ?? "-") \(end) \(e as Any)"); k.send(content: Data("there".utf8), completion: .contentProcessed { log.add("server sent \($0 as Any)") }); k.receive(minimumIncompleteLength: 1, maximumLength: 9) { d, _, end, e in log.add("server then \(d?.count ?? -1) \(end) \(e as Any)"); k.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in }) } } } }
         k.start(queue: q)
     }
-    l.start(queue: q); try? await Task.sleep(for: .milliseconds(900)); q.sync { client?.cancel(); server?.cancel(); l.cancel() }; try? await Task.sleep(for: .milliseconds(100))
-    let all = log.taken(); print("== \(what)"); for who in ["listener", "client", "server"] { for x in all where x.hasPrefix(who) { print("  " + x) } }
+    l.start(queue: q); await log.settles(); q.sync { client?.cancel(); server?.cancel(); l.cancel() }; try? await Task.sleep(for: .milliseconds(100))
+    let all = log.taken(); return ["== \(what)"] + ["listener", "client", "server"].flatMap { who in all.filter { $0.hasPrefix(who) }.map { "  " + $0 } }
 }
 func asks() async throws {
     await part("plain") { await goes("plain", Way()); await goes("rsa", Way(id: "rsa-new")); await goes("rsa with its chain", Way(id: "rsa-old", chain: true)); await goes("no identity", Way(id: nil)) }
@@ -79,5 +82,5 @@ func asks() async throws {
     await part("keys") { await goes("keys", Way(id: nil, suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: k)); await goes("keys, 1.2 said", Way(id: nil, sMax: .TLSv12, cMax: .TLSv12, suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: k)); await goes("keys, longer ones", Way(id: nil, suites: [psk2], serverSuites: [psk, psk2], serverKeys: k, clientKeys: k)); await goes("keys, no suites", Way(id: nil, serverKeys: k, clientKeys: k)) }
     await part("keys2") { await goes("keys, 1.3 only", Way(id: nil, sMin: .TLSv13, cMin: .TLSv13, serverKeys: k, clientKeys: k)); await goes("another key", Way(id: nil, suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: [("one", "another key of thirty-two bytes")])); await goes("another name", Way(id: nil, suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: [("two", k[0].1)])); await goes("keys and an identity", Way(suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: k)); await goes("only the server has keys", Way(serverSuites: [psk], serverKeys: k)); await goes("two keys", Way(id: nil, suites: [psk], serverSuites: [psk], serverKeys: [("zero", "0")] + k, clientKeys: k)) }
 }
-func question() async throws { try await asks() }
-try await question()
+try await asks()
+for t in going { for l in await t.value { print(l) } }

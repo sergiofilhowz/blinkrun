@@ -84,7 +84,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         guard queue != nil else { return nil }
         var p = isNear ? .loopback : NWPathMonitor.network
         if p.status == .satisfied, parameters.refuses(p) { p = p.refused }
-        p.remoteEndpoint = endpoint
+        // Who goes by way of another speaks with that one.
+        p.remoteEndpoint = wire == nil ? endpoint : steps.between.at ?? endpoint
         if let w = wire, w.hub == nil { p.localEndpoint = _ownAddress(w.file).map { Network.endpoint($0) } }
         return p
     }
@@ -236,7 +237,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         }
         if let took, isName, let to = wire!.other { steps.found = [.init(source: isNear ? .cache : .query, duration: whole(took, .down), endpointCount: all.count, successfulEndpoint: Network.endpoint(to), preferredEndpoint: Network.endpoint(all[0]))] }
     }
-    /// Goes by way of one that stands between, where the app says so. False: none is for this one, or it may do without. UNMEASURED
+    /// Goes by way of one that stands between, where the app says so. False: none is for this one, or it may do without.
     private func through(_ name: String, _ port: UInt16) throws -> Bool {
         switch endpoint { case .unix, .service: return false; default: break }
         let all = parameters.preferNoProxies ? [] : parameters.privacy.proxyConfigurations.filter { $0._way(to: name.lowercased()) != nil }

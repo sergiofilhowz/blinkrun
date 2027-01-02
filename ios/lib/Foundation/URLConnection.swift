@@ -1,6 +1,5 @@
 // The way to load before there were sessions: one object for each request, whose delegate hears of it on the run loop where it began, or on a
-// queue. The loading itself is a session's, with what the old way did of its own, as Apple's still does: a GET that was lost before any
-// answer goes again, twice; one whose challenge nobody took goes again without, and only then is the 401 told.
+// queue. The loading itself is a session's, with what the old way did of its own, as Apple's still does: one whose challenge nobody took goes again without, and only then is the 401 told.
 
 @objc public protocol NSURLConnectionDelegate: NSObjectProtocol {
     @objc optional func connection(_ connection: NSURLConnection, didFailWithError error: any Error)
@@ -41,18 +40,27 @@ open class NSURLConnection: NSObject, @unchecked Sendable {
     /// What is at an address, with this stack waiting for it. Whatever went wrong, it couldn't be opened.
     class func contents(_ u: URL) throws -> (Data, URLResponse?) {
         var a: URLResponse?
-        guard let d = try? sendSynchronousRequest(URLRequest(url: u), returning: &a), (a as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true else { throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: u]) }
+        // (It is kept for others, and never taken from what was kept.)
+        guard let d = try? sendSynchronousRequest(URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData), returning: &a), (a as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true else { throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: u]) }
         return (d, a)
     }
     open class func sendAsynchronousRequest(_ r: URLRequest, queue: OperationQueue, completionHandler done: @escaping (URLResponse?, Data?, (any Error)?) -> Void) {
         load(r) { d, a, e in queue.addOperation { done(a, d, e) } }
     }
 
-    private class func load(_ r: URLRequest, _ tries: Int = 2, _ done: @escaping @Sendable (Data?, URLResponse?, (any Error)?) -> Void) {
-        session.dataTask(with: r) { d, a, e in if tries > 0, lost(r, e, a) { load(r, tries - 1, done) } else { done(d, a, e.map(own)) } }.resume()
+    private class func load(_ r: URLRequest, _ done: @escaping @Sendable (Data?, URLResponse?, (any Error)?) -> Void) {
+        let one = Nobody(), t = session.dataTask(with: r) { d, a, e in if one.isAsked { session.dataTask(with: r) { done($0, $1, $2.map(own)) }.resume() } else { done(d, a, e.map(own)) } }
+        t.delegate = one
+        t.resume()
     }
-    /// Whether the connection went before anything came over it, and asking once more changes nothing
-    private class func lost(_ r: URLRequest, _ e: (any Error)?, _ a: URLResponse?) -> Bool { a == nil && (r.httpMethod ?? "GET") == "GET" && (e as? URLError)?.code == .networkConnectionLost }
+    /// Where there is no delegate nobody has a login either, and that the request goes once more without one is the same.
+    private final class Nobody: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        private(set) var isAsked = false
+        func urlSession(_ s: URLSession, task: URLSessionTask, didReceive c: URLAuthenticationChallenge, completionHandler done: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            isAsked = ![NSURLAuthenticationMethodServerTrust, NSURLAuthenticationMethodClientCertificate].contains(c.protectionSpace.authenticationMethod)
+            done(.performDefaultHandling, nil)
+        }
+    }
     /// An error as it is where no session is known
     private class func own(_ e: any Error) -> any Error { Load.unmarked(e as NSError) }
     private class func refusal(_ u: URL?) -> NSError { NSError(domain: NSURLErrorDomain, code: NSURLErrorUserCancelledAuthentication, userInfo: u.map { [NSURLErrorFailingURLErrorKey: $0, NSURLErrorFailingURLStringErrorKey: $0.absoluteString] } ?? [:]) }
@@ -61,7 +69,7 @@ open class NSURLConnection: NSObject, @unchecked Sendable {
     public let originalRequest: URLRequest
     public var currentRequest: URLRequest { originalRequest }
     /// It is held until all has been said.
-    private var delegate: AnyObject?, ear: Ear?, task: URLSessionDataTask?, queue: OperationQueue?, loops: [(RunLoop, RunLoop.Mode)] = [], isOver = false, tries = 2
+    private var delegate: AnyObject?, ear: Ear?, task: URLSessionDataTask?, queue: OperationQueue?, loops: [(RunLoop, RunLoop.Mode)] = [], isOver = false
     public convenience init?(request: URLRequest, delegate: Any?) { self.init(request: request, delegate: delegate, startImmediately: true) }
     public init?(request r: URLRequest, delegate d: Any?, startImmediately: Bool) {
         (originalRequest, delegate) = (r, d.map { $0 as AnyObject })
@@ -110,7 +118,6 @@ open class NSURLConnection: NSObject, @unchecked Sendable {
         return d.connection!(self, willSend: r, redirectResponse: after)
     }
     fileprivate func ends(_ t: URLSessionTask, _ e: (any Error)?, _ refused: Bool) {
-        if tries > 0, let r = t.currentRequest, NSURLConnection.lost(r, e, t.response) { tries -= 1; return goes(r) }
         say { [self] d in
             if let e { d.connection?(self, didFailWithError: refused ? NSURLConnection.refusal(originalRequest.url) : NSURLConnection.own(e)) } else { (d as? any NSURLConnectionDataDelegate)?.connectionDidFinishLoading?(self) }
             end()
