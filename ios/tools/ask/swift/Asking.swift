@@ -102,7 +102,7 @@ private func attempt(_ work: () -> Void) -> Bool { work(); return true }
             func give(_ wrong: String) -> ArraySlice<Case> {
                 answer.say(wrong)
                 went(wrong)
-                XCTFail("\(c.name): \(wrong)")
+                _ = attempt { XCTFail("\(c.name): \(wrong)") }  // after an element that wasn't there XCTest ends the test at the next failure, whosever that is
                 return cases[(i + 1)...]
             }
             if shows || ask != nil, i > cases.startIndex, let wrong = wait(for: folder.appendingPathComponent("\(c.name).shown"), app, until: began.addingTimeInterval(20), 20) { return give(wrong) }
