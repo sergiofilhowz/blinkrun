@@ -125,7 +125,7 @@ public final class CIContext: NSObject, @unchecked Sendable {
     }
     /// Into a picture of Metal: at once, or when that work is done.
     public func render(_ i: CIImage, to t: any MTLTexture, commandBuffer: (any MTLCommandBuffer)?, bounds: CGRect, colorSpace: CGColorSpace) {
-        guard let t = t as? MetalPicture else { return }
+        guard let t = t as? MetalPicture else { unready("drawing with Core Image into a \(type(of: t))") }
         let f: CIFormat = switch t.pixelFormat { case .bgra8Unorm: .BGRA8; case .rgba8Unorm: .RGBA8; case .rgba16Float: .RGBAh; case .rgba32Float: .RGBAf; default: unready("drawing with Core Image into px of the kind \(t.pixelFormat.rawValue) for Metal") }
         let b = CGRect(x: bounds.minX, y: bounds.minY, width: min(bounds.width, CGFloat(t.width)), height: min(bounds.height, CGFloat(t.height)))
         if let work = commandBuffer as? MetalWork { work.then { self.render(i, toBitmap: t.room, rowBytes: t.bytesPerRow, bounds: b, format: f, colorSpace: colorSpace) } } else { render(i, toBitmap: t.room, rowBytes: t.bytesPerRow, bounds: b, format: f, colorSpace: colorSpace) }
