@@ -804,6 +804,7 @@ fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     set_kept(SEED, raw::chance())
     raw::close_network(r.environment)
     r.mind_files()
+    raw::set_modes(r.environment)
     let wrong: String = r->prepare()
     if wrong != "" {
         var err = fs::FileWriter.stderr(io)
