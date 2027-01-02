@@ -637,6 +637,7 @@ import CoreGraphics
                 last = at
                 picture = c >= 0x2000 && run.font.isPicture(UInt32(c)); after = false; flag = false; at += 1
             }
+            if kerned, units[end - run.count..<end].contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { run.font.syllables(units, end - run.count..<end) { out[$0] += $1 } }
             for j in joined { for (i, w) in zip(j.range, j.advances) { out[i] = w == 0 ? 0 : w + run.kern } }
         }
         return out

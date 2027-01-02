@@ -129,7 +129,7 @@ public final class CTLine: @unchecked Sendable {
         }
         func turns(_ i: Int) -> Bool { ways != nil && i > 0 && ways!.levels[i] != ways!.levels[i - 1] }
         defer {
-            if units.contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { joinSyllables(units) }
+            if units.contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { spaceSyllables(units); joinSyllables(units) }
             settle()
             if let ways { arrange(ways, units) }
         }

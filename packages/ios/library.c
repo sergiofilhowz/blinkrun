@@ -1578,6 +1578,9 @@ IN_A_ROW modules_CoreText_Ways_swift[] = {
 IN_A_ROW modules_CoreText_Systems_swift[] = {
 #embed "../../ios/modules/CoreText/Systems.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreText_Syllables_swift[] = {
+#embed "../../ios/modules/CoreText/Syllables.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreText_Signs_swift[] = {
 #embed "../../ios/modules/CoreText/Signs.swift" suffix(,)
 10};
@@ -1622,6 +1625,9 @@ IN_A_ROW modules_CoreText_FaceTables_swift[] = {
 10};
 IN_A_ROW modules_CoreText_Drawing_swift[] = {
 #embed "../../ios/modules/CoreText/Drawing.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreText_Designs_swift[] = {
+#embed "../../ios/modules/CoreText/Designs.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreText_Cut_swift[] = {
 #embed "../../ios/modules/CoreText/Cut.swift" suffix(,)
@@ -4177,6 +4183,7 @@ static const struct {
     {"modules/CoreText/Breaks.swift", modules_CoreText_Breaks_swift, sizeof modules_CoreText_Breaks_swift - 1},
     {"modules/CoreText/CoreText.swift", modules_CoreText_CoreText_swift, sizeof modules_CoreText_CoreText_swift - 1},
     {"modules/CoreText/Cut.swift", modules_CoreText_Cut_swift, sizeof modules_CoreText_Cut_swift - 1},
+    {"modules/CoreText/Designs.swift", modules_CoreText_Designs_swift, sizeof modules_CoreText_Designs_swift - 1},
     {"modules/CoreText/Drawing.swift", modules_CoreText_Drawing_swift, sizeof modules_CoreText_Drawing_swift - 1},
     {"modules/CoreText/FaceTables.swift", modules_CoreText_FaceTables_swift, sizeof modules_CoreText_FaceTables_swift - 1},
     {"modules/CoreText/Faces.swift", modules_CoreText_Faces_swift, sizeof modules_CoreText_Faces_swift - 1},
@@ -4192,6 +4199,7 @@ static const struct {
     {"modules/CoreText/Scripts.swift", modules_CoreText_Scripts_swift, sizeof modules_CoreText_Scripts_swift - 1},
     {"modules/CoreText/Serifs.swift", modules_CoreText_Serifs_swift, sizeof modules_CoreText_Serifs_swift - 1},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift - 1},
+    {"modules/CoreText/Syllables.swift", modules_CoreText_Syllables_swift, sizeof modules_CoreText_Syllables_swift - 1},
     {"modules/CoreText/Systems.swift", modules_CoreText_Systems_swift, sizeof modules_CoreText_Systems_swift - 1},
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift - 1},
     {"modules/CoreText/Widths.swift", modules_CoreText_Widths_swift, sizeof modules_CoreText_Widths_swift - 1},

@@ -206,10 +206,23 @@ extension CTFont {
             }
             last = i
         }
-        return w
+        return w + Syllables.more(units, bold: bolder) * size / 2048
     }
 }
 extension CTLine {
+    /// Each syllable gets the room that it has as a whole.
+    func spaceSyllables(_ units: [UInt16]) {
+        var all: CGFloat = 0
+        for run in runs {
+            var more: [Int: CGFloat] = [:]
+            if run.font.file == nil, !run.isLeftward, let a = run.indices.first, let b = run.indices.last { run.font.syllables(units, a..<b + 1) { more[$0] = $1 } }
+            for k in run.glyphs.indices {
+                run.places[k] += all
+                if let w = more[run.indices[k]] { run.advances[k] += w; all += w }
+            }
+        }
+        width += all
+    }
     /// The first letter of each syllable has all of it, for the painter.
     func joinSyllables(_ units: [UInt16]) {
         for run in runs where run.font.file == nil && !run.isLeftward {

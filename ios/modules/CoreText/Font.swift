@@ -298,6 +298,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     /// Letters that this font hasn't are the same in all that lack them.
     private func beside(_ a: UInt32, _ b: UInt32, _ sign: UInt32 = 0) -> CGFloat? {
         guard a < 0x1AB0, b < 0x1AB0, !isMono, file?.glyphs[a] == nil, face?.advance(a) == nil else { return nil }
+        // An Armenian accent stands over the vowel before it, and takes no room of its own.
+        if b == 0x55B || b == 0x55C || b == 0x55E { return [0x561, 0x565, 0x567, 0x568, 0x56B, 0x578, 0x582, 0x585].contains(a < 0x561 ? a + 0x30 : a) ? -advance(b) : a == 0x587 && b == 0x55B ? size * -600 / 2048 : 0 }
         if a >= 0x660, a < 0x700, let w = Scripts.pair(a, b, large: arabic.large, bold: arabicBolder) { return hasEvenDigits ? 0 : w * size / 2048 }
         return Beside.width(a, b, sign: sign, bold: bolder) * size / 2048
     }
@@ -386,9 +388,10 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         if file == nil, c == 0xE33 || c == 0xEB3 { return freshAdvance(c - 1) }
         if !isSystem, let other = rest.first(where: { !$0.isSystem && $0.has(c) }) { return other.advance(c) }
         if let face, let w = face.advance(c) ?? Self.plain(c).flatMap({ face.advance($0) }) { return w * size }
+        if let w = signOfDesign(c, even: hasEvenDigits) { return w * size }
         if file == nil, let w = blank(c) { return w * size }
         if let one = instead(c) { return one.advance(c) }
-        if file == nil, (0x30...0x39).contains(c), hasEvenDigits { return system == .usual && !isForeign ? blank(0x2007)! * size : c == 0x30 ? usualAdvance(c) : freshAdvance(0x30) }
+        if file == nil, (0x30...0x39).contains(c), hasEvenDigits { return system == .usual && !isForeign ? blank(0x2007)! * size : usualAdvance(0x30) }
         return usualAdvance(c)
     }
     private func usualAdvance(_ c: UInt32) -> CGFloat {
@@ -468,8 +471,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     /// Where bold is between the regular letters with serifs and the black ones.
     private static let serifBold: CGFloat = 1.5131
     private func leaningSerif(_ c: UInt32) -> CGFloat {
-        guard system == .serif, file == nil, face == nil, leans, !isForeign else { return 0 }
-        let c = hasEvenDigits && (0x30...0x39).contains(c) ? 0x30 : c, all = Serifs.leaning
+        guard system == .serif, file == nil, face == nil, leans, !isForeign, signOfDesign(c, even: hasEvenDigits) == nil else { return 0 }
+        let all = Serifs.leaning
         // One that isn't known leans as what it is made of does.
         func more(_ c: UInt32) -> CGFloat? { all.width(c, large: place.large, bold: serifBolder) }
         return (more(c) ?? UnicodeScalar(c).flatMap { String($0).decomposedStringWithCanonicalMapping.unicodeScalars.first }.flatMap { more($0.value) } ?? 0) * size / 2048

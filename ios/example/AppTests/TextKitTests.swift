@@ -921,6 +921,31 @@ import XCTest
         XCTAssertFalse(traits(4).contains(.traitBold))
         XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 5, effectiveRange: nil))
     }
+    /// In 2048ths of the size, as a simulator says
+    private func wide(_ s: String, _ f: UIFont) -> CGFloat { CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f])), nil, nil, nil)) / f.pointSize * 2048 }
+    func testLettersThatAreWrittenAsOneHaveTheRoomOfOne() {
+        let f = UIFont.systemFont(ofSize: 17)
+        for (s, w) in [("कोमुनिदाद", 7821.3), ("সাংকেতিক", 8781.8), ("સ્વીકારો", 6354.9), ("ଦକ୍ଷିଣ", 4886.5), ("தெற்கு", 6037.5), ("ఐలాండ్స్", 7645.2), ("ಝಪೋಟೆಕ್", 10555.4), ("രാജ്യം", 5083.1), ("ሶፍትዌር", 7764), ("կղզիներ", 7986), ("အလိုအလျောက်", 14012.4)] {
+            XCTAssertEqual(wide(s, f), w, accuracy: 1.1, s)
+            let l = UILabel()
+            (l.font, l.text) = (f, s)
+            XCTAssertEqual(l.intrinsicContentSize.width, (w * 17 / 2048 * 3 - 0.02).rounded(.up) / 3, accuracy: 0.34, s)
+        }
+        // An Armenian accent stands over its vowel; what follows a lam with its alef, which are one letter, comes nearer to that.
+        XCTAssertEqual(wide("ա՛", f), wide("ա", f), accuracy: 0.1)
+        XCTAssertEqual(wide("բ՛", f), wide("բ", f) + 681, accuracy: 0.6)
+        XCTAssertEqual(wide("لاد", f) - wide("لا", f) - wide("د", f), -32, accuracy: 0.6)
+    }
+    func testDigitsOfOneWidthAreAsWideAsAMinusInTheOtherForms() {
+        for (design, leans, size, own, even, stop) in [(UIFontDescriptor.SystemDesign.rounded, false, 17, 1287, 1283, 565), (.serif, false, 17, 1266.8, 1168.8, 532), (.default, true, 17, 1238, 1276, 556), (.rounded, false, 60, 1250, 1246, 528)] as [(UIFontDescriptor.SystemDesign, Bool, CGFloat, CGFloat, CGFloat, CGFloat)] {
+            var d = UIFont.systemFont(ofSize: size).fontDescriptor.withDesign(design)!
+            if leans { d = d.withSymbolicTraits(.traitItalic)! }
+            let f = UIFont(descriptor: d, size: size), columns = UIFont(descriptor: d.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector]]]), size: size)
+            XCTAssertEqual(wide("0", f), own, accuracy: 1, design.rawValue)
+            for s in ["0", "1", "€", "−"] { XCTAssertEqual(wide(s, columns), even, accuracy: 1, design.rawValue + s) }
+            XCTAssertEqual(wide(".", columns), stop, accuracy: 1, design.rawValue)
+        }
+    }
     func testRowsOfATableStandByThemselves() {
         let t = NSTextTable(), m = NSMutableAttributedString()
         t.numberOfColumns = 2
