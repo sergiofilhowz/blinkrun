@@ -52,7 +52,7 @@ final class HostedBox: Box {
 extension Box {
     /// Tells a view of what the environment here has other than the view that it goes in.
     func surround(_ v: UIView, _ g: Ground) {
-        let e = env, around = g.canvas.view.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light, way: UIUserInterfaceLayoutDirection = e.isTurned ? .rightToLeft : .leftToRight
+        let e = env, around = g.canvas.view.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light, way: UITraitEnvironmentLayoutDirection = e.isTurned ? .rightToLeft : .leftToRight
         v.surroundings = around.userInterfaceStyle == .unspecified || around.userInterfaceStyle == style && around.layoutDirection == way ? nil : UIView.Surroundings(style, way)
     }
 }

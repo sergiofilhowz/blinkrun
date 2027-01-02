@@ -6,7 +6,7 @@ public struct CLLocationUpdate: Sendable {
     public let location: CLLocation?
     public var isStationary: Bool { stationary }
     public let stationary: Bool, authorizationDenied: Bool, authorizationDeniedGlobally = false, authorizationRestricted = false, authorizationRequestInProgress: Bool, insufficientlyInUse: Bool, locationUnavailable: Bool, accuracyLimited = false, serviceSessionRequired = false
-    public enum LiveConfiguration: Sendable { case `default`, automotiveNavigation, otherNavigation, fitness, airborne }
+    public enum LiveConfiguration: Sendable { case `default`, automotiveNavigation, otherNavigation, fitness, airborne, maritime }
     public struct Updates: AsyncSequence, Sendable {
         public typealias Element = CLLocationUpdate
         public typealias Failure = any Error
@@ -34,10 +34,47 @@ public struct CLLocationUpdate: Sendable {
     }
     public static func liveUpdates(_ c: LiveConfiguration = .default) -> Updates { Updates() }
 }
-public final class CLBackgroundActivitySession: NSObject, @unchecked Sendable { public override init() {}; public func invalidate() {} }
+/// What stands in the way of a session: how it is now, and then each time that it changes.
+struct Told<D: Sendable>: Sendable {
+    static func make(_ now: @escaping @Sendable () -> D) -> AsyncStream<D>.Iterator {
+        AsyncStream<D> { c in
+            let id = Satellites.hear { _ = c.yield(now()) }
+            c.onTermination = { _ in DispatchQueue.main.async { Satellites.ears[id] = nil } }
+            _ = c.yield(now())
+        }.makeAsyncIterator()
+    }
+}
+public final class CLBackgroundActivitySession: NSObject, @unchecked Sendable {
+    public struct Diagnostic: Sendable {
+        public let authorizationDenied = Satellites.status == .denied, authorizationDeniedGlobally = false, authorizationRestricted = Satellites.status == .restricted, authorizationRequestInProgress = Satellites.status == .notDetermined, insufficientlyInUse = false, serviceSessionRequired = false
+    }
+    public final class Diagnostics: AsyncSequence, Sendable {
+        public typealias Element = Diagnostic
+        public typealias Failure = any Error
+        public struct Iterator: AsyncIteratorProtocol { var own = Told.make { Diagnostic() }; public mutating func next() async throws -> Diagnostic? { await own.next() } }
+        public func makeAsyncIterator() -> Iterator { Iterator() }
+    }
+    public override init() {}
+    public var diagnostics: Diagnostics { Diagnostics() }
+    public func invalidate() {}
+}
 public final class CLServiceSession: NSObject, @unchecked Sendable {
     public enum AuthorizationRequirement: Int, Sendable { case none, whenInUse, always }
-    public init(authorization a: AuthorizationRequirement) { super.init(); if a != .none { Satellites.ask(always: a == .always) } }
+    public struct Diagnostic: Sendable {
+        public let authorizationDenied = Satellites.status == .denied, authorizationDeniedGlobally = false, authorizationRestricted = Satellites.status == .restricted, authorizationRequestInProgress = Satellites.status == .notDetermined, insufficientlyInUse = false, serviceSessionRequired = false
+        public let alwaysAuthorizationDenied: Bool, fullAccuracyDenied = false
+    }
+    public final class Diagnostics: AsyncSequence, Sendable {
+        public typealias Element = Diagnostic
+        public typealias Failure = any Error
+        let always: Bool
+        init(_ a: Bool) { always = a }
+        public struct Iterator: AsyncIteratorProtocol { var own: AsyncStream<Diagnostic>.Iterator; public mutating func next() async throws -> Diagnostic? { await own.next() } }
+        public func makeAsyncIterator() -> Iterator { let a = always; return Iterator(own: Told.make { Diagnostic(alwaysAuthorizationDenied: a && Satellites.status != .authorizedAlways && Satellites.status != .notDetermined) }) }
+    }
+    private let needs: AuthorizationRequirement
+    public var diagnostics: Diagnostics { Diagnostics(needs == .always) }
+    public init(authorization a: AuthorizationRequirement) { needs = a; super.init(); if a != .none { Satellites.ask(always: a == .always) } }
     public convenience init(authorization a: AuthorizationRequirement, fullAccuracyPurposeKey: String) { self.init(authorization: a) }
     public func invalidate() {}
 }
@@ -52,6 +89,13 @@ public actor CLMonitor {
     public struct Event: Sendable {
         public enum State: Int, Sendable { case unknown, satisfied, unsatisfied, unmonitored }
         public let identifier: String, state: State, date: Date, refinement: (any CLCondition)? = nil
+        /// No beacon is ever near a phone in a simulator.
+        public var conditionUnsupported: Bool { isBeacon }
+        public var authorizationDenied: Bool { Satellites.status == .denied }
+        public var authorizationRestricted: Bool { Satellites.status == .restricted }
+        public var authorizationRequestInProgress: Bool { Satellites.status == .notDetermined }
+        public let authorizationDeniedGlobally = false, accuracyLimited = false, conditionLimitExceeded: Bool, insufficientlyInUse = false, persistenceUnavailable = false, serviceSessionRequired = false
+        let isBeacon: Bool
     }
     public struct Record: Sendable { public let condition: any CLCondition, lastEvent: Event }
     public struct Events: AsyncSequence, Sendable {
@@ -74,7 +118,7 @@ public actor CLMonitor {
     public var identifiers: [String] { order }
     public func add(_ c: any CLCondition, identifier: String, assuming s: Event.State = .unknown) {
         if records[identifier] == nil { order.append(identifier) }
-        records[identifier] = Record(condition: c, lastEvent: Event(identifier: identifier, state: s, date: Date()))
+        records[identifier] = Record(condition: c, lastEvent: Event(identifier: identifier, state: s, date: Date(), conditionLimitExceeded: order.count > 20, isBeacon: c is BeaconIdentityCondition))
         look()
     }
     public func remove(_ identifier: String) { records[identifier] = nil; order.removeAll { $0 == identifier } }
@@ -85,7 +129,7 @@ public actor CLMonitor {
             guard let r = records[id], let c = r.condition as? CircularGeographicCondition else { continue }
             let s: Event.State = CLLocation.geodesic(here.coordinate, c.center) <= c.radius ? .satisfied : .unsatisfied
             guard s != r.lastEvent.state else { continue }
-            let e = Event(identifier: id, state: s, date: Date())
+            let e = Event(identifier: id, state: s, date: Date(), conditionLimitExceeded: false, isBeacon: false)
             records[id] = Record(condition: c, lastEvent: e)
             out.yield(e)
         }

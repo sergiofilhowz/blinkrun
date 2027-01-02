@@ -961,8 +961,27 @@ fn (w: mut Program)->types_that_make(first: usize, name: u32, from: usize, call:
     }
 }
 
-// Whether a type has an `init` that takes the arguments of a call, by their labels.
+// Whether a type has an `init` that takes the arguments of a call, by their labels, or has one from
+// an extension of a protocol that it conforms to.
 fn (w: mut Program)->has_init_for(type: u32, call: u32) bool {
+    if w->says_init_for(type, call) {
+        return true
+    }
+    if w.decl(type).kind == Dk.Protocol {
+        return false
+    }
+    w->trace(type)
+    let info: usize = usize(w.decl(type).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if w->says_init_for(c.protocol, call) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->says_init_for(type: u32, call: u32) bool {
     for one in w->members_of(type, W_INIT) {
         if w->fit(call, one, w->type_of(one)) {
             return true

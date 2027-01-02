@@ -173,7 +173,13 @@ extension Marked {
         }
         switch name {
         case "hidden": return []
-        case "speaks": return parts() + own.spoken()
+        case "speaks":
+            let all = parts() + own.spoken()
+            guard values[1] as? Bool == true, !all.isEmpty else { return all }
+            return [voice { v in
+                (v.isAccessibilityElement, v.accessibilityElements) = (false, all)
+                if Asked.isOn { v.more = AskedPart(.other, all, frame: seen(frame)) }
+            }]
         case "opacity": return (values[0] as? Double ?? 1) < 0.01 ? [] : own.spoken()
         case "accessibilityHidden":
             guard values.allSatisfy({ $0 as? Bool == true }) else { return own.spoken() }
@@ -335,7 +341,7 @@ extension [NSObject] {
     fileprivate var lone: NSObject? { count == 1 && (self[0] is UIScrollView || (self[0] as? Voiced)?.more?.isLone == true) ? self[0] : nil }
     /// The dots of pages are what a screen has last, and what a scroll view has.
     var dotsLast: [NSObject] {
-        func isDots(_ o: NSObject) -> Bool { (o as? Voiced)?.more?.kind == .pageIndicator }
+        func isDots(_ o: NSObject) -> Bool { (o as? Voiced)?.more?.kind == .pageIndicator || o is UIPageControl }
         return contains(where: isDots) ? filter { !isDots($0) } + filter(isDots) : self
     }
 }

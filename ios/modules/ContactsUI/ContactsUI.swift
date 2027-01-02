@@ -7,7 +7,16 @@ import SwiftUI
 // ours. Who chooses needs no permission: the app sees only whom it was given.
 
 public let CNContactPhoneNumberKeys = [CNContactPhoneNumbersKey]
-@objc public final class CNContactProperty: NSObject, @unchecked Sendable { public let contact: CNContact, key: String, value: Any?, identifier: String?, label: String?; init(_ c: CNContact, _ k: String, _ v: Any?, _ i: String?, _ l: String?) { (contact, key, value, identifier, label) = (c, k, v, i, l) } }
+@objc public final class CNContactProperty: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public func copy(with: NSZone? = nil) -> Any { self }
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(contact, forKey: "contact"); for (k, v) in [("key", key), ("identifier", identifier), ("label", label)] { c.encode(v, forKey: k) }; c.encode(value, forKey: "value") }
+    public convenience init?(coder c: NSCoder) {
+        func s(_ k: String) -> String? { c.decodeObject(of: NSString.self, forKey: k) as String? }
+        guard let p = c.decodeObject(of: CNContact.self, forKey: "contact"), let k = s("key") else { return nil }
+        self.init(p, k, c.decodeObject(of: [NSString.self, CNPhoneNumber.self, CNPostalAddress.self, CNContactRelation.self, CNSocialProfile.self, CNInstantMessageAddress.self, NSDateComponents.self], forKey: "value"), s("identifier"), s("label"))
+    }
+    public let contact: CNContact, key: String, value: Any?, identifier: String?, label: String?; init(_ c: CNContact, _ k: String, _ v: Any?, _ i: String?, _ l: String?) { (contact, key, value, identifier, label) = (c, k, v, i, l) } }
 @objc @MainActor public protocol CNContactPickerDelegate: NSObjectProtocol {
     @objc optional func contactPickerDidCancel(_ p: CNContactPickerViewController)
     @objc optional func contactPicker(_ p: CNContactPickerViewController, didSelect contact: CNContact)

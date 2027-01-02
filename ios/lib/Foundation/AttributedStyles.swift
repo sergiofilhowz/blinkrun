@@ -2,7 +2,6 @@
 
 extension AttributeScopes.FoundationAttributes {
     public struct NumberFormatAttributes: AttributeScope {
-        public static func _has(_ name: String) -> Bool { name == NumberPartAttribute.name || name == SymbolAttribute.name }
         public enum NumberPartAttribute: CodableAttributedStringKey {
             public enum NumberPart: Int, Codable, Sendable { case integer, fraction }
             public typealias Value = NumberPart; public static let name = "Foundation.NumberFormatPart"

@@ -28,8 +28,15 @@ extension View { fileprivate func spot(_ r: CGRect) -> some View { layoutValue(k
 private struct Beyond: View {
     let draw: (inout GraphicsContext) -> Void
     private let by: CGFloat
-    nonisolated init(by: CGFloat = 50, _ f: @escaping (inout GraphicsContext) -> Void) { (self.by, draw) = (by, f) }
-    var body: some View { Canvas { c, _ in c.translateBy(x: by, y: by); draw(&c) }.padding(-by).allowsHitTesting(false) }
+    /// Views that are drawn among the rest, each by its number
+    private let among: [(id: Int, view: AnyView)]
+    nonisolated init(by: CGFloat = 50, among: [(id: Int, view: AnyView)] = [], _ f: @escaping (inout GraphicsContext) -> Void) { (self.by, self.among, draw) = (by, among, f) }
+    var body: some View {
+        Group {
+            if among.isEmpty { Canvas { c, _ in c.translateBy(x: by, y: by); draw(&c) } }
+            else { Canvas { c, _ in c.translateBy(x: by, y: by); draw(&c) } symbols: { ForEach(among, id: \.id) { $0.view.tag($0.id) } } }
+        }.padding(-by).allowsHitTesting(false)
+    }
 }
 
 private struct Face: View {
@@ -39,13 +46,14 @@ private struct Face: View {
     var body: some View {
         let s = solved, proxy = ChartProxy(solved: s, room: room, shift: s.rolls == nil ? .zero : CGPoint(x: shift.x, y: shift.y - s.lift))
         Spots {
+            // What is heard is the marks, and the legend after them; not the words of the axes, nor notes.
+            if s.rolls == nil { Color.clear.modifier(Heard(solved: s, whole: true)).spot(CGRect(origin: .zero, size: s.room)) }
             s.parts(rolling: false, CGPoint.zero)
-            if s.rolls == nil { plot(proxy).spot(s.plot) } else { rolling(proxy).spot(s.plot) }
+            if s.rolls == nil { plot(proxy).accessibilityHidden(true).spot(s.plot) } else { rolling(proxy).spot(s.plot) }
             s.notes(rolling: false, CGPoint.zero)
         }
         .background { ForEach(s.said.under.indices, id: \.self) { i in s.said.under[i].1(proxy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: s.said.under[i].0) } }
         .overlay { ForEach(s.said.over.indices, id: \.self) { i in s.said.over[i].1(proxy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: s.said.over[i].0) } }
-        .modifier(Heard(solved: s, on: s.rolls == nil))
     }
     private func plot(_ p: ChartProxy) -> some View {
         let own = AnyView(ChartPlotContent(solved: solved).modifier(Picks(said: solved.said, proxy: p)))
@@ -60,20 +68,20 @@ private struct Face: View {
                 s.notes(rolling: true, CGPoint(x: s.plot.minX, y: s.plot.minY))
             }
             .frame(width: s.field.width, height: s.field.height)
-            .modifier(Heard(solved: s, on: true))
+            .modifier(Heard(solved: s, whole: false))
         }
         // The axis that goes with it is beside what a finger can take hold of.
         .scrollClipDisabled()
         .clipShape(Path(strip.offsetBy(dx: -s.plot.minX, dy: -s.plot.minY)))
         .scrollPosition(Binding(get: { hold.place(way, s) }, set: { _ in }))
-        .scrollTargetBehavior(Aiming(solved: s))
+        .scrollTargetBehavior(Aiming(chart: p))
         .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, at in shift = at; hold.went(to: at, way, s) }
     }
 }
 /// What is heard of the marks, in the plot or in what of it is scrolled.
 private struct Heard: ViewModifier {
-    let solved: Solved, on: Bool
-    func body(content: Content) -> some View { if on { let s = solved; content.speaks { s.heard() }.accessibilityElement(children: .contain) } else { content } }
+    let solved: Solved, whole: Bool
+    @ViewBuilder func body(content: Content) -> some View { let s = solved; if whole { content.speaks(whole: true) { s.heard() } } else { content.speaks { s.heard() }.accessibilityElement(children: .contain) } }
 }
 /// What a chart was last scrolled to, and by whom.
 @MainActor private final class Hold {
@@ -116,7 +124,7 @@ private struct Traced: View, Animatable {
     let solved: Solved
     var at: Places
     nonisolated var animatableData: Places { get { at } set { at = newValue } }
-    var body: some View { Beyond { c in solved.plot(&c, at) } }
+    var body: some View { solved.plot(at) }
 }
 /// Every corner of every form. Two plots whose forms have as many corners can be between each other; others can't.
 struct Places: VectorArithmetic {
@@ -129,6 +137,15 @@ struct Places: VectorArithmetic {
 }
 extension Path {
     func corners(_ put: (CGPoint) -> Void) { forEach { switch $0 { case .move(let p), .line(let p): put(p); case .quadCurve(let p, let c): put(p); put(c); case .curve(let p, let a, let b): put(p); put(a); put(b); case .closeSubpath: break } } }
+    /// What is inside of the first of its lines: a rim without its hole.
+    var firstLoop: Path {
+        var out = Path(), done = false
+        forEach { e in
+            guard !done else { return }
+            switch e { case .move(let p): out.move(to: p); case .line(let p): out.addLine(to: p); case .quadCurve(let p, let c): out.addQuadCurve(to: p, control: c); case .curve(let p, let a, let b): out.addCurve(to: p, control1: a, control2: b); case .closeSubpath: out.closeSubpath(); done = true }
+        }
+        return out
+    }
     /// The same path with its corners elsewhere.
     func moved(_ next: () -> CGPoint) -> Path {
         var out = Path()
@@ -144,7 +161,7 @@ extension Solved {
 
     /// Notes lie on the marks.
     func notes(rolling: Bool, _ from: CGPoint) -> some View {
-        ForEach(views.indices.filter { views[$0].isNote && views[$0].rolls == rolling }, id: \.self) { i in self.views[i].view.spot(self.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
+        ForEach(views.indices.filter { views[$0].isNote && views[$0].rolls == rolling }, id: \.self) { i in self.views[i].view.accessibilityHidden(true).spot(self.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
     }
     /// What is beside the plot and behind it: both axes, or the one that scrolls with the plot, or the one that doesn't.
     @ViewBuilder func parts(rolling: Bool, _ from: CGPoint) -> some View {
@@ -160,7 +177,7 @@ extension Solved {
     @ViewBuilder func layer(_ ways: [Axis], _ size: CGSize, cut: Bool = false) -> some View {
         let by = words.map { max(50, $0.at.maxX - size.width, $0.at.maxY - size.height, -$0.at.minX, -$0.at.minY) }.max() ?? 50
         Beyond(by: by) { c in if cut { c.clip(to: Path(CGRect(x: -by, y: -by, width: size.width + 2 * by, height: size.height + by))) }; self.axes(&c, ways) }.spot(CGRect(origin: .zero, size: size))
-        ForEach(views.indices.filter { views[$0].way.map(ways.contains) ?? false }, id: \.self) { i in self.views[i].view.spot(self.views[i].at) }
+        ForEach(views.indices.filter { views[$0].way.map(ways.contains) ?? false }, id: \.self) { i in self.views[i].view.accessibilityHidden(true).spot(self.views[i].at) }
     }
     func axes(_ c: inout GraphicsContext, _ ways: [Axis]) {
         for w in wires where ways.contains(w.way) { var p = Path(); p.move(to: w.from); p.addLine(to: w.to); c.stroke(p, with: .style(w.ink), style: w.stroke) }
@@ -172,22 +189,45 @@ extension Solved {
             d.draw(d.resolve(t), in: CGRect(x: -w.at.height / 2, y: -w.at.width / 2, width: w.at.height + 1, height: w.at.width + 1))
         }
     }
-    func plot(_ c: inout GraphicsContext, _ at: Places) {
+    fileprivate func plot(_ at: Places) -> Beyond {
         var i = 0, paths: [Path] = []
         let now = at.all
         for f in forms { paths.append(f.path.moved { i += 2; return i <= now.count ? CGPoint(x: now[i - 2], y: now[i - 1]) : .zero }) }
-        draw(&c, 0..<forms.count, paths, 0)
+        return sheet(0..<forms.count, paths, 0)
+    }
+    private func sheet(_ r: Range<Int>, _ paths: [Path], _ deep: Int) -> Beyond { Beyond(among: styled(r, paths, deep)) { self.draw(&$0, r, paths, deep) } }
+    /// Those at `i` and after it that share its effect
+    private func together(_ i: Int, _ r: Range<Int>, _ deep: Int) -> Range<Int> {
+        var to = i + 1
+        while to < r.upperBound, forms[to].effects.count > deep, forms[to].effects[deep].id == forms[i].effects[deep].id { to += 1 }
+        return i..<to
+    }
+    /// The layers that the app has in its hand as a view, each as large as the plot
+    private func styled(_ r: Range<Int>, _ paths: [Path], _ deep: Int) -> [(id: Int, view: AnyView)] {
+        var i = r.lowerBound, out: [(id: Int, view: AnyView)] = []
+        while i < r.upperBound {
+            guard forms[i].effects.count > deep else { i += 1; continue }
+            let e = forms[i].effects[deep], these = together(i, r, deep)
+            if case .styled(let f) = e.what { out.append((e.id, f(AnyView(sheet(these, paths, deep + 1).frame(width: field.width, height: field.height))))) } else { out += styled(these, paths, deep + 1) }
+            i = these.upperBound
+        }
+        return out
     }
     /// Forms that have the first `deep` of their effects already.
     private func draw(_ c: inout GraphicsContext, _ r: Range<Int>, _ paths: [Path], _ deep: Int) {
         var i = r.lowerBound
         while i < r.upperBound {
-            guard forms[i].effects.count > deep else { draw(forms[i], paths[i], &c); i += 1; continue }
-            let e = forms[i].effects[deep]
-            var to = i + 1
-            while to < r.upperBound, forms[to].effects.count > deep, forms[to].effects[deep].id == e.id { to += 1 }
+            guard forms[i].effects.count > deep else {
+                var d = c, k = i + 1
+                if !forms[i].isKnot {
+                    var under = Path()
+                    while k < r.upperBound, forms[k].isKnot { under.addPath(paths[k].firstLoop); k += 1 }
+                    if k > i + 1 { d.clip(to: under, options: .inverse) }
+                }
+                draw(forms[i], paths[i], &d); i += 1; continue
+            }
+            let e = forms[i].effects[deep], these = together(i, r, deep)
             var d = c
-            let these = i..<to
             switch e.what {
             case .blur(let n): d.addFilter(.blur(radius: n)); d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
             case .shadow(let ink, let n, let x, let y): d.addFilter(.shadow(color: ink, radius: n, x: x, y: y)); d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
@@ -195,8 +235,9 @@ extension Solved {
             case .clip(let s, let style): d.clip(to: s.path(in: these.reduce(CGRect.null) { $0.union(paths[$1].boundingRect) }), style: style); draw(&d, these, paths, deep + 1)
             case .mask(let marks): let cut = forms(of: marks); d.clipToLayer { c in for f in cut { self.draw(f, f.path, &c) } }; draw(&d, these, paths, deep + 1)
             case .together: d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
+            case .styled: if let s = d.resolveSymbol(id: e.id) { d.draw(s, at: CGPoint(x: field.width / 2, y: field.height / 2)) }
             }
-            i = to
+            i = these.upperBound
         }
     }
     private func draw(_ f: Form, _ path: Path, _ c: inout GraphicsContext) {
@@ -212,15 +253,82 @@ extension Solved {
 
     // MARK: Listening
 
+    /// Marks at the same place are heard as one, with what there is between them; lines across the plot come first. What the app has words for is heard by itself.
     func heard() -> [SpokenPart] {
-        marks.indices.compactMap { i in
+        struct Key: Hashable { let kind: Int, at: Datum?, bin: String?, own: Int? }
+        var order: [Key] = [], all: [Key: [Int]] = [:]
+        for i in marks.indices {
             let m = marks[i]
-            guard m.look.hidden != true, !boxes[i].isNull else { return nil }
-            let (label, value) = told(m), (at, bin) = m.angle == nil ? spot(i) : (boxes[i], nil)
-            return SpokenPart(at: rolls == nil ? at.offsetBy(dx: plot.minX, dy: plot.minY) : at, label: m.look.label.map(spoken) ?? bin ?? label, value: m.look.value.map(spoken) ?? value, name: m.look.name)
+            guard m.look.hidden != true, !boxes[i].isNull else { continue }
+            let isAlone = m.look.label != nil || m.look.value != nil || m.look.name != nil || m.kind == .rule || m.angle != nil, flat = Self.stands(m), s = flat ? x : y
+            let key = isAlone ? Key(kind: 0, at: nil, bin: nil, own: i) : Key(kind: m.kind == .bar ? 1 : m.kind == .rectangle ? 2 : 3, at: s.isNames ? (flat ? m.x : m.y).told.first?.from : nil, bin: spot(i).1, own: nil)
+            if all[key] == nil { order.append(key) }
+            all[key, default: []].append(i)
         }
+        let isRule = { (k: Key) in k.own.map { self.marks[$0].kind == .rule } ?? false }
+        return (order.filter(isRule) + order.filter { !isRule($0) }).map { heard(all[$0]!) }
     }
-    /// Where somebody finds a mark who listens: across all of the plot, as wide as its name has room, or as the one of about ten round steps that its number or time is in, and times are counted from where the axis begins. That one has words of its own.
+    private func heard(_ these: [Int]) -> SpokenPart {
+        let i = these[0], m = marks[i]
+        var (at, bin) = m.angle == nil ? spot(i) : (boxes[i], nil), (label, value) = told(m)
+        if m.kind == .rule, m.look.label == nil {
+            (at, label) = (boxes[i].insetBy(dx: boxes[i].width == 0 ? -0.5 : 0, dy: boxes[i].height == 0 ? -0.5 : 0), nil)
+            value = [m.x, m.y].lazy.compactMap { if case .at(let t) = $0 { self.said(t, $0 as Side, m) } else { nil } }.first ?? value
+        } else if m.angle == nil, m.look.value == nil {
+            if m.kind == .rectangle {
+                // Names in the plot make it thinner for the eye only.
+                at = these.reduce(.null) { r, k in
+                    var b = boxes[k]
+                    if y.isNames, case .at(let t) = marks[k].y, let c = y.at(t.from) { let w = marks[k].height.of(y.step, or: y.step * Measures.bar); b = CGRect(x: b.minX, y: c - w / 2, width: b.width, height: w) }
+                    return r.union(b)
+                }
+            }
+            value = worth(these) ?? value
+        }
+        return SpokenPart(at: rolls == nil ? at.offsetBy(dx: plot.minX, dy: plot.minY) : at, label: m.look.label.map(spoken) ?? bin ?? label, value: m.look.value.map(spoken) ?? value, name: m.look.name)
+    }
+    private func said(_ t: Told, _ s: Side, _ m: One) -> String? { if case .number(let n) = t.from { number(n, on: { if case .at(let q) = m.x, q.from == t.from { return x }; return y }()) } else { word(t.from) } }
+    /// A number with a tenth of what its scale counts in, and no more.
+    private func number(_ n: Double, on s: Scale? = nil, _ far: Double? = nil) -> String {
+        let far = far ?? s.map { abs($0.high - $0.low) } ?? abs(n), digits = far > 0 ? max(0, min(12, 2 - Int((log10(far) + 1e-9).rounded(.down)))) : 0
+        return n.formatted(.number.precision(.fractionLength(0...digits)).locale(env.locale))
+    }
+    /// What marks at one place are worth together: the sum of bars, the mean of what colours say, and else from where to where they go.
+    private func worth(_ these: [Int]) -> String? {
+        let first = marks[these[0]], flat = Self.stands(first), side = { (m: One) in flat ? m.y : m.x }
+        struct Way { let name: String, all: [Double], far: Double }
+        func way(_ told: [Told], _ far: Double) -> Way? { let n = told.compactMap { if case .number(let n) = $0.from { n } else { nil } }; return n.isEmpty || n.count < these.count ? nil : Way(name: spoken(told[0].label), all: n, far: far) }
+        func far(_ k: Kinds) -> Double { if case .lengths(let a, let b) = k.domain { b - a } else { 0 } }
+        let s = flat ? y : x
+        var ways: [Way] = []
+        if !s.isNames, let w = way(these.compactMap { if case .at(let t) = side(marks[$0]) { t } else { nil } }, abs(s.high - s.low)) { ways.append(w) }
+        if let w = way(these.compactMap { marks[$0].look.inkBy }, far(inks)) { ways.append(w) }
+        if let w = way(these.compactMap { marks[$0].look.sizeBy }, far(sizes)) { ways.append(w) }
+        guard !ways.isEmpty else { return nil }
+        // What tells them apart: one thing that is called so, or several at once.
+        let kinds = [first.look.inkBy, first.look.symbolBy, first.look.lineBy].compactMap { $0 }.filter { $0.from.along == nil }, n: String
+        if s.isNames, let t = side(first).told.first { n = many(spoken(t.label)) } else if kinds.count == 1 { n = many(spoken(kinds[0].label)) } else { n = kinds.isEmpty ? "values" : "series" }
+        return ways.map { w in
+            let said = { self.number($0, w.far) }
+            var out = said(w.all[0])
+            if w.all.count > 1 {
+                let low = w.all.indices.min { w.all[$0] < w.all[$1] }!, high = w.all.indices.max { w.all[$0] < w.all[$1] }!, sum = w.all.reduce(0, +)
+                switch first.kind {
+                case .bar: out = "total " + said(sum)
+                case .rectangle: out = "average " + said(sum / Double(w.all.count))
+                default: out = w.all.count == 2 ? "\(said(w.all[0])) to \(said(w.all[1]))" : "varies between \(said(w.all[min(low, high)])) and \(said(w.all[max(low, high)]))"
+                }
+                out += ", \(w.all.count) \(n)"
+            }
+            return ways.count > 1 ? "\(w.name) \(out)" : out
+        }.joined(separator: "; ")
+    }
+    private func many(_ s: String) -> String {
+        let low = s.lowercased()
+        if low.hasSuffix("y"), let c = low.dropLast().last, !"aeiou".contains(c) { return s.dropLast() + "ies" }
+        return s + (["s", "x", "z", "ch", "sh"].contains(where: low.hasSuffix) ? "es" : "s")
+    }
+    /// Where somebody finds a mark who listens: across all of the plot, as wide as its name has room, or as the one of about ten round steps that its number or time is in, and times are counted from the last whole day, or hour, before the axis begins. That one has words of its own.
     private func spot(_ i: Int) -> (CGRect, String?) {
         let m = marks[i], flat = Self.stands(m), s = flat ? x : y, length = flat ? field.width : field.height
         guard let t = (flat ? m.x : m.y).told.first else { return (boxes[i], nil) }
@@ -232,10 +340,11 @@ extension Solved {
             let low = min(s.low, s.high), high = max(s.low, s.high), ends: (Double, Double), name: (Double) -> String
             if s.isMoment {
                 let moment = { Date(timeIntervalSinceReferenceDate: $0) }, pace = Ticks.pace(of: high - low, near: 10), c = s.calendar
-                var a = moment(low)
+                var a = c.dateInterval(of: pace.part, for: moment(low))?.start ?? moment(low)
                 while let b = c.date(byAdding: pace.part, value: pace.count, to: a), b.timeIntervalSinceReferenceDate <= v, b > a { a = b }
                 ends = (a.timeIntervalSinceReferenceDate, (c.date(byAdding: pace.part, value: pace.count, to: a) ?? a).timeIntervalSinceReferenceDate)
-                name = { moment($0).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: self.env.locale, calendar: c, timeZone: c.timeZone)) }
+                let day = Date.FormatStyle(locale: env.locale, calendar: c, timeZone: c.timeZone).month(.abbreviated).day().year(), style = pace.part == .second ? day.hour().minute().second() : pace.part == .minute ? day.hour().minute() : day.hour()
+                name = { moment($0).formatted(style) }
             } else {
                 let step = Ticks.step(low, high, about: 11), k = (v / step + 1e-9).rounded(.down)
                 ends = (k * step, (k + 1) * step)

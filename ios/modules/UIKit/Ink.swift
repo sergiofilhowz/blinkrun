@@ -9,8 +9,13 @@ extension UIColor {
     /// Paler by as much as the system's own labels are
     public nonisolated func withProminence(_ p: Prominence) -> UIColor {
         guard p != .primary else { return self }
-        return UIColor { t in let c = self.resolvedColor(with: t), dark = t.userInterfaceStyle == .dark; return c.withAlphaComponent(c.cgColor.alpha * (p == .secondary ? 0.6 : p == .tertiary ? 0.3 : dark ? 0.16 : 0.18)) }
+        let paler = UIColor { t in let c = self.resolvedColor(with: t), dark = t.userInterfaceStyle == .dark; return c.withAlphaComponent(c.cgColor.alpha * (p == .secondary ? 0.6 : p == .tertiary ? 0.3 : dark ? 0.16 : 0.18)) }
+        paler.stands = p
+        return paler
     }
+    public nonisolated var prominence: Prominence { stands }
+    /// Brighter than white by so many stops, where a screen can be: this one can't.
+    public nonisolated convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat, exposure: CGFloat) { self.init(red: red, green: green, blue: blue, alpha: alpha) }
     /// A picture that repeats from the top left corner on
     public nonisolated convenience init(patternImage i: UIImage) {
         self.init(cgColor: i.seenImage.map { CGColor(CGPattern($0, CGAffineTransform(scaleX: 1 / i.scale, y: 1 / i.scale))) } ?? .black)
@@ -83,7 +88,6 @@ public nonisolated func UIRectClip(_ r: CGRect) { UIGraphicsGetCurrentContext()?
 
 extension UITraitCollection {
     public nonisolated var imageConfiguration: UIImage.Configuration { UIImage.Configuration(traitCollection: self) }
-    public nonisolated var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { false }
 }
 
 // MARK: The clipboard
@@ -106,8 +110,9 @@ extension UIPasteboard {
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let probableWebURL = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.probable-web-url"), probableWebSearch = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.probable-web-search"), number = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.number")
     }
-    private func found(_ all: Set<DetectionPattern>) -> [DetectionPattern: Any] {
-        guard let s = string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? url?.absoluteString, !s.isEmpty else { return [:] }
+    private func found(_ all: Set<DetectionPattern>) -> [DetectionPattern: Any] { (string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? url?.absoluteString).map { found(in: $0, all) } ?? [:] }
+    func found(in s: String, _ all: Set<DetectionPattern> = [.number, .probableWebURL, .probableWebSearch]) -> [DetectionPattern: Any] {
+        guard !s.isEmpty else { return [:] }
         var out: [DetectionPattern: Any] = [:]
         let web = !s.contains(" ") && (s.hasPrefix("http://") || s.hasPrefix("https://") || s.split(separator: ".").count > 1 && s.split(separator: ".").last!.allSatisfy(\.isLetter))
         if all.contains(.number), let n = Double(s) { out[.number] = NSNumber(value: n) }

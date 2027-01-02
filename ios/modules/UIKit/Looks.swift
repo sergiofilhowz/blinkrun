@@ -327,14 +327,6 @@ import CoreGraphics
     public static let dotRoom: CGFloat = 29 / 3.0
     /// How wide the room of a dot is with text of this size; the next one is 8 points on.
     static func dotRoom(_ t: UITraitCollection) -> CGFloat { let i = t.preferredContentSizeCategory.place; return i == 3 ? dotRoom : i < 3 ? 26 / 3.0 : i == 4 ? 11 : 12 }
-    public static func dots(into list: DisplayList, middle c: CGPoint, _ n: Int, at: Int, on: CGColor, off: CGColor, scale: CGFloat) {
-        for (i, r) in dotPlaces(middle: c, n, scale: scale).enumerated() { dot(into: list, r, i == at ? on : off) }
-    }
-    static func dotPlaces(middle c: CGPoint, _ n: Int, scale: CGFloat, room dotRoom: CGFloat = dotRoom) -> [CGRect] {
-        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let dotStep = dotRoom + 8, x = px(c.x - CGFloat(n - 1) / 2 * dotStep - dotRoom / 2), y = px(c.y - dotRoom / 2)
-        return (0..<max(0, n)).map { CGRect(x: x + CGFloat($0) * dotStep, y: y, width: dotRoom, height: dotRoom) }
-    }
     static func dot(into list: DisplayList, _ r: CGRect, _ ink: CGColor, part: CGFloat = 1) { let s = r.width * 0.786 * part; list.fill(.ellipse(CGRect(x: r.midX - s / 2, y: r.midY - s / 2, width: s, height: s)), .color(ink)) }
     public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, track: CGColor? = nil, round: Bool = true, _ t: UITraitCollection) {
         func bar(_ w: CGFloat) -> Outline { let r = CGRect(x: r.minX, y: r.minY, width: w, height: r.height); return round ? capsule(r) : .rect(r) }

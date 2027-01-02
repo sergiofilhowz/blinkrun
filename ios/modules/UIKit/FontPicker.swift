@@ -15,7 +15,10 @@ extension UIFontPickerViewControllerDelegate {
 
 @MainActor @preconcurrency open class UIFontPickerViewController: UIViewController {
     @MainActor @preconcurrency open class Configuration: NSObject, NSCopying {
-        open var includeFaces = false, displayUsingSystemFont = false, filteredTraits: UIFontDescriptor.SymbolicTraits = [], filteredLanguagesPredicate: NSPredicate?
+        open var includeFaces = false, displayUsingSystemFont = false, filteredTraits: UIFontDescriptor.SymbolicTraits = []
+        // Which languages a font has letters for isn't known here.
+        open var filteredLanguagesPredicate: NSPredicate? { didSet { if filteredLanguagesPredicate != nil { unready("fonts by the languages that they have letters for") as Void } } }
+        open var languageFilter: Predicate<[String]>? { didSet { if languageFilter != nil { unready("fonts by the languages that they have letters for") as Void } } }
         public override init() { super.init() }
         public func copy(with zone: NSZone? = nil) -> Any { let c = Configuration(); (c.includeFaces, c.displayUsingSystemFont, c.filteredTraits, c.filteredLanguagesPredicate) = (includeFaces, displayUsingSystemFont, filteredTraits, filteredLanguagesPredicate); return c }
         open class func filterPredicate(forFilteredLanguages l: [String]) -> NSPredicate? { NSPredicate { all, _ in (all as? [String]).map { Set(l).isSubset(of: $0) } ?? false } }

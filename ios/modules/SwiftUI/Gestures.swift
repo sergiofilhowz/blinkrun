@@ -97,6 +97,7 @@ extension View {
     public nonisolated func onKeyPress(characters: CharacterSet, phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { kept("onKeyPress", characters, phases, action) }
     public nonisolated func onKeyPress(phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { kept("onKeyPress", phases, action) }
     public nonisolated func keyboardShortcut(_ k: KeyEquivalent, modifiers: EventModifiers = .command) -> some View { kept("keyboardShortcut", KeyboardShortcut(k, modifiers: modifiers)) }
+    public nonisolated func keyboardShortcut(_ k: KeyEquivalent, modifiers: EventModifiers = .command, localization: KeyboardShortcut.Localization) -> some View { kept("keyboardShortcut", KeyboardShortcut(k, modifiers: modifiers, localization: localization)) }
     public nonisolated func keyboardShortcut(_ s: KeyboardShortcut) -> some View { kept("keyboardShortcut", s) }
     public nonisolated func keyboardShortcut(_ s: KeyboardShortcut?) -> some View { kept("keyboardShortcut", s as Any) }
     public nonisolated func focusable(_ on: Bool = true) -> some View { kept("focusable", on) }
