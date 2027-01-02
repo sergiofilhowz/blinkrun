@@ -124,6 +124,35 @@ test "a class goes whole, and only before it has begun" (io: std::Io) {
     testing::expect(late.running[0].left.len() == 6)
 }
 
+test "tests that a class has made itself go with it" (io: std::Io) {
+    let now: std::Instant = time::monotonic(io)
+    var round: Round = a_round(false, false, false, Map<String, f64>.new(), now)
+    for group in ["B", "A"] {
+        round.cases->push(
+            lang::TestCase{
+                name: "${group}/more",
+                group: group.clone(),
+                new: false,
+                path: "",
+                line: 0,
+                apart: false,
+            },
+        )
+        round.whose->push(round.whose[0].clone())
+    }
+    for which in List<usize>.from([6, 7, 6]) {
+        round.running[0].left->push(which)
+    }
+    let job: ?Job = round->share(now)
+    testing::expect(job != null)
+    if job != null {
+        testing::expect(job.tests == List<usize>.from([3, 4, 5, 5, 6, 6]))
+    }
+    // That of the class that it is at stays there.
+    testing::expect(round.running[0].left == List<usize>.from([2, 1, 7]))
+    testing::expect(round->share(now) == null)
+}
+
 test "what is short stays, and what drives an app, and what goes one after the other" (
     io: std::Io,
 ) {

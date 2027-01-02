@@ -29,15 +29,22 @@ fn (round: Round).guess(at: usize, which: usize, now: std::Instant) f64 {
 
 // Those of one that go together, in their order: a class whole, as its tests may use the same files
 // and never run beside each other in Xcode; of Swift Testing's each alone. What has begun isn't
-// among them.
+// among them. Tests that a class has made itself, of which nobody knew, go with it: where it was it
+// doesn't run any more.
 fn (round: Round).units(one: Running) List<List<usize>> {
     var order: List<usize> = one.left.clone()
     order->sort()
     var out = List<List<usize>>.new()
     for which in order {
-        let last: usize = out.len()
-        if last > 0 && !round.cases[which].new && round.same_class(out[last - 1][0], which) {
-            out[last - 1]->push(which)
+        var place: ?usize = null
+        for i, unit in out {
+            if round.same_class(unit[0], which) {
+                place = i
+                break
+            }
+        }
+        if place != null {
+            out[place]->push(which)
         } else {
             out->push(List<usize>.from([which]))
         }
@@ -57,7 +64,13 @@ fn (round: Round).units(one: Running) List<List<usize>> {
                 count += 1
             }
         }
-        if count == unit.len() {
+        var waits: usize = 0
+        for k in unit {
+            if one.tests.index_of(k) != null {
+                waits += 1
+            }
+        }
+        if waits >= count {
             whole->push(unit.clone())
         }
     }
