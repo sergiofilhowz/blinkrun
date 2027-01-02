@@ -237,4 +237,4 @@ def main():
     if "--paths" in sys.argv: return
     for o in sorted(by): print("##", o); print("\n".join(by[o]))
     print(f"{module}: {len(seen)} names, {count} of iOS missing" + (f", {blind} whose page didn't come" if blind else ""))
-main()
+if __name__ == "__main__": main()
