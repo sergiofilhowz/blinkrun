@@ -342,7 +342,10 @@ extension UIScrollViewDelegate {
         guard isEnabled, g.view !== self else { return true }
         switch g {
         case let t as UITapGestureRecognizer: return t.numberOfTapsRequired > 1 || t.numberOfTouchesRequired > 1 || !(self is UIButton || self is UISwitch || self is UIStepper || self is UISegmentedControl || self is UIPageControl || self is UITextField)
-        case is UIPanGestureRecognizer: return !(self is UISwitch)
+        case let p as UIPanGestureRecognizer:
+            // What goes along them is theirs, and up or down it is for who scrolls. A page goes back by a finger on a switch all the same.
+            let d = p.whole
+            return abs(d.y) > abs(d.x) || !(self is UISegmentedControl || self is UISwitch && !(p is PagePan))
         case let w as UISwipeGestureRecognizer: if let s = self as? UISlider, !w.direction.isDisjoint(with: [.left, .right]) { return !s.thumbRect(forBounds: s.bounds, trackRect: s.trackRect(forBounds: s.bounds), value: s.value).contains(w.location(in: s)) }; return true
         default: return true
         }
