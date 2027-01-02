@@ -156,10 +156,21 @@ final class Load {
             if cancelled { while why == nil { _park() }; try check() }
             try pause()
             try prepare()
-            if let u = (task as? URLSessionUploadTask)?.again { try takeUp(u) }
             if let t = task as? URLSessionWebSocketTask { try converse(t) } else if let t = task as? URLSessionStreamTask { try stream(t) } else {
                 do {
-                    while let next = try load() { request = next; task.currentRequest = next }
+                    if let u = (task as? URLSessionUploadTask)?.again { place = u.place }
+                    var resumes = place != nil
+                    while true {
+                        do {
+                            if try resumes && !takeUp() { break }
+                            while let next = try load() { request = next; task.currentRequest = next }
+                            break
+                        } catch let e as NSURLError where e.code == -1005 && !asksHowMuch && why == nil && cuts < 3 && upload != nil {
+                            // What was cut off goes on by itself where the server has said how.
+                            letGo(false)
+                            (resumes, cuts) = (true, cuts + 1)
+                        }
+                    }
                     if let turned { try stay(turned) }
                 } catch is Turned { try stream(task as! URLSessionStreamTask) } catch { if let turned { leave(turned, error) }; throw error }
             }
@@ -178,7 +189,6 @@ final class Load {
             if let p = d.partial { request.setValue("bytes=\(p.size)-", forHTTPHeaderField: "Range"); request.setValue(p.mark, forHTTPHeaderField: "If-Range") }
         }
         if let u = task as? URLSessionUploadTask {
-            if u.lost { throw failure(-3003) }
             if let f = u.file {
                 let s = _native_stat(f.path, true)
                 if s.isEmpty { throw failure(-1100) }
@@ -191,6 +201,8 @@ final class Load {
     private var uploads = false
     /// Where the rest of an upload may go if this is cut off, once the server has said so; how much it has already, and that it is asked for that
     private var place: URL?, from = 0, asksHowMuch = false
+    /// What the rest of it goes in place of, and how often it was cut off without more of it there. UNMEASURED: how often is too often
+    private var part: URLRequest?, cuts = 0
     /// What it takes to go on with it later
     var upload: Upload? {
         guard uploads, let place else { return nil }
@@ -200,20 +212,26 @@ final class Load {
         default: return nil
         }
     }
-    /// The server says how much it has, and the rest follows. Where it doesn't know of it any more all of it goes again. UNMEASURED
-    private func takeUp(_ u: Upload) throws {
-        let first = request, all = sent
-        place = u.place
-        (request.url, request.httpMethod, sent, asksHowMuch) = (u.place, "HEAD", .none, true)
-        let a = try exchange([], false)
+    /// The server says how much it has, and the rest follows. Where it has all of it, or knows of none, that is the answer to all of it, and nothing follows.
+    private func takeUp() throws -> Bool {
+        let all = sent, had = from
+        from = 0
+        part = part ?? request
+        request = part!
+        (request.url, request.httpMethod, sent, asksHowMuch) = (place, "HEAD", .none, true)
+        let a = try exchange([], false), r = a.response
+        if !(200...299).contains(r.statusCode) || r.value(forHTTPHeaderField: "Upload-Complete") == "?1" { try deliver(a, "HEAD"); return false }
+        now!.response = nil
         try a.skip()
-        letGo(false)
+        letGo(a.isWhole)
         (sent, asksHowMuch) = (all, false)
-        guard (200...299).contains(a.response.statusCode), let n = a.response.value(forHTTPHeaderField: "Upload-Offset").flatMap({ Int($0) }), n >= 0, n <= all.size! else { (request, place) = (first, nil); return }
+        let n = min(max(r.value(forHTTPHeaderField: "Upload-Offset").flatMap { Int($0) } ?? 0, 0), all.size!)
+        if n > had { cuts = 0 }
+        from = n
         request.httpMethod = "PATCH"
         request.setValue("application/partial-upload", forHTTPHeaderField: "Content-Type")
         request.setValue("\(n)", forHTTPHeaderField: "Upload-Offset")
-        from = n
+        return true
     }
     /// How much of the body is to go
     private var size: Int? { sent.size.map { $0 - from } }
@@ -643,7 +661,7 @@ final class Load {
         for (k, v) in own where k.lowercased() != "connection" { all.append((k, v)) }
         all += more
         if noCache { add("Cache-Control", "no-cache") }
-        if method == "POST", !sent.isNone { add("Content-Type", "application/x-www-form-urlencoded") }
+        if method == "POST", !sent.isNone, sent.size != 0 { add("Content-Type", "application/x-www-form-urlencoded") }
         let extra = session.settings.httpAdditionalHeaders ?? [:]
         if extra.isEmpty, own.isEmpty, sent.isNone, method == "GET" || method == "HEAD" { add("Accept", "*/*"); add("Accept-Language", Kinds.languages) }
         add("Connection", "keep-alive")
@@ -654,7 +672,7 @@ final class Load {
         if !has("Authorization"), let f = server.known(session, method, target) { add("Authorization", f) }
         add("User-Agent", Kinds.agent)
         add("Accept-Language", Kinds.languages)
-        if uploads { if !asksHowMuch { add("Upload-Complete", "?1") }; add("Upload-Draft-Interop-Version", "6") }
+        if uploads, asksHowMuch || sent.size != 0 { if !asksHowMuch { add("Upload-Complete", "?1") }; add("Upload-Draft-Interop-Version", "6") }
         if let n = size { if n > 0 || asksHowMuch || !(method == "GET" || method == "HEAD") { add("Content-Length", "\(n)") } } else { add("Transfer-Encoding", "chunked") }
         add("Accept-Encoding", secure ? "gzip, deflate, br" : "gzip, deflate")
         return all
@@ -1182,7 +1200,7 @@ final class Load {
         return (String(status[0]), code, fields)
     }
     private func inform(_ version: String, _ code: Int, _ fields: [(String, String)]) {
-        let r = HTTPURLResponse(request.url!, code, version, fields), task = task, session = session
+        let r = HTTPURLResponse(part?.url ?? request.url!, code, version, fields), task = task, session = session
         // Only this draft of it is understood; another server's is left alone.
         if code == 104, uploads, r.value(forHTTPHeaderField: "Upload-Draft-Interop-Version") == "6", let p = r.value(forHTTPHeaderField: "Location"), let u = URL(string: p, relativeTo: request.url) { place = u.absoluteURL }
         tell { $0.urlSession(session, task: task, didReceiveInformationalResponse: r) }
@@ -1195,7 +1213,7 @@ final class Load {
         let fields = came.map { $0.0.lowercased() == "transfer-encoding" && chunked ? ("Transfer-Encoding", "Identity") : $0 }
         let none = request.httpMethod == "HEAD" || code == 204 || code == 304 || code == 101
         let keeps = version == "HTTP/1.1" ? !connection.contains("close") : connection.contains("keep-alive")
-        let r = HTTPURLResponse(url, code, version, fields)
+        let r = HTTPURLResponse(part?.url ?? url, code, version, fields)
         if code != 401 { server.passed(session) }
         if code != 407 { between?.passed(session) }
         now!.response = r

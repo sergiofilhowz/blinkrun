@@ -119,8 +119,9 @@ open class URLSession: NSObject, @unchecked Sendable {
     open func uploadTask(withResumeData d: Data) -> URLSessionUploadTask { taken(d) { _ in } }
     open func uploadTask(withResumeData d: Data, completionHandler h: @escaping @Sendable (Data?, URLResponse?, (any Error)?) -> Void) -> URLSessionUploadTask { taken(d) { $0.handler = h } }
     private func taken(_ d: Data, _ change: (URLSessionUploadTask) -> Void) -> URLSessionUploadTask {
-        let u = Upload(d)
-        return made(URLSessionUploadTask(), u.map { body($0.request, $0.bytes.map { Data($0) }) } ?? URLRequest(url: URL(string: "about:resume")!)) { ($0.again, $0.lost, $0.file) = (u, u == nil, u?.file.map { URL(fileURLWithPath: $0) }); change($0) }
+        // Out of what nobody knows comes one that never does anything nor ends, as Apple's.
+        guard let u = Upload(d) else { let t = URLSessionUploadTask(); add(t); (t.state, t.session) = (.running, nil); return t }
+        return made(URLSessionUploadTask(), body(u.request, u.bytes.map { Data($0) })) { ($0.again, $0.file) = (u, u.file.map { URL(fileURLWithPath: $0) }); change($0) }
     }
     open func downloadTask(with r: URLRequest) -> URLSessionDownloadTask { made(URLSessionDownloadTask(), r) }
     open func downloadTask(with u: URL) -> URLSessionDownloadTask { downloadTask(with: plain(u)) }
@@ -276,7 +277,7 @@ open class URLSessionDataTask: URLSessionTask, @unchecked Sendable {
     open override var kindName: String { "DataTask" }
 }
 open class URLSessionUploadTask: URLSessionDataTask, @unchecked Sendable {
-    var file: URL?, streams = false, again: Upload?, lost = false
+    var file: URL?, streams = false, again: Upload?
     open override var kindName: String { "UploadTask" }
     open func cancel(byProducingResumeData h: @escaping @Sendable (Data?) -> Void) {
         let d = state == .running || state == .suspended ? load?.upload?.data : nil

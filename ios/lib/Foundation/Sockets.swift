@@ -305,7 +305,7 @@ extension Load {
         if let w = t.writes.first, w.until <= now { t.writes.removeFirst(); let e = failure(-1001, stream: (-2102, 4)); session.call { w.done(e) } }
         if t.reads.isEmpty, t.closesRead { close(t, 1) }
         if t.writes.isEmpty, t.closesWrite { close(t, 2) }
-        if t.captures, t.reads.isEmpty, t.writes.isEmpty { b.taken = { [weak self] in self?.wake() }; captured(t, Stream.pair(b, Pair(1 << 17))) }
+        if t.captures, t.reads.isEmpty, t.writes.isEmpty { b.taken = { [weak self] in self?.wake() }; b.endsAtOnce = true; captured(t, Stream.pair(b, Pair(1 << 17))) }
     }
     /// All of the body is here: it's over once both ends are closed, or somebody else has them.
     func stay(_ t: URLSessionStreamTask) throws {
@@ -353,7 +353,9 @@ extension Load {
             try reading(waits)
             if waits, t.before! == (0, 0) { continue }
             if t.captures, t.reads.isEmpty, t.writes.isEmpty, !link.owes {
-                return captured(t, Stream.pair(Wire(hand()!, t.host, t.port)))
+                let w = Wire(hand()!, t.host, t.port)
+                w.come.endsAtOnce = true
+                return captured(t, Stream.pair(w))
             }
             if t.closesRead, t.reads.isEmpty { close(t, 1) }
             if t.halved && t.deaf { return }

@@ -136,6 +136,8 @@ extension StreamDelegate { public func stream(_ s: Stream, handle e: Stream.Even
 final class Pair {
     let room: Int
     var held: [UInt8] = [], over = false
+    /// Whether the end is said at once, without bytes that turn out to be none
+    var endsAtOnce = false
     let reads = _Line(), writes = _Line()
     weak var input: InputStream?, output: OutputStream?
     /// Where one of the ends is another computer: what there is to do once something was taken out or put in
@@ -197,7 +199,7 @@ open class InputStream: Stream, @unchecked Sendable {
     }
     fileprivate override var next: Event? {
         // That the other end has ended is read, as all else: nothing comes, and that is the end.
-        if let pair { return !pair.held.isEmpty || pair.over && state == .open && !hasEnded ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
+        if let pair { return !pair.held.isEmpty || pair.over && state == .open && !hasEnded && !pair.endsAtOnce ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
         return hasBytesAvailable ? .hasBytesAvailable : waits ? nil : .endEncountered
     }
     open override func close() {
