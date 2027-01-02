@@ -1,3 +1,4 @@
+@_spi(Modules) import Accessibility
 import CoreGraphics
 @_spi(Modules) import Foundation
 
@@ -104,8 +105,8 @@ final class AskedPiece: UIAccessibilityElement {
         return app()
     }
     static func app() -> Thing {
-        Asked.isOn = true
-        defer { Asked.isOn = false }
+        (Asked.isOn, AccessibilityRequest.asked) = (true, .automation)
+        defer { (Asked.isOn, AccessibilityRequest.asked) = (false, nil) }
         let t = Thing(UIApplication.shared), info = Bundle.main
         (t.kind, t.frame) = (.application, UIScreen.main.bounds)
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
@@ -377,7 +378,7 @@ final class AskedPiece: UIAccessibilityElement {
         return did
     }
     /// How far along a slider is
-    var part_: CGFloat? { part?.along ?? value.flatMap { $0.hasSuffix("%") ? Double($0.dropLast()).map { CGFloat($0 / 100) } : nil } }
+    var part_: CGFloat? { part?.along ?? (who as? UISlider)?.along ?? value.flatMap { $0.hasSuffix("%") ? Double($0.dropLast()).map { CGFloat($0 / 100) } : nil } }
     func turnWheel(to v: String) -> Bool {
         guard let w = who as? Wheel, let p = w.superview as? UIPickerView else { return false }
         return p.turn(w, to: v)

@@ -34,7 +34,7 @@ final class Voiced: UIAccessibilityElement {
         get {
             guard let b = box else { return .zero }
             let r = place.map { $0.offsetBy(dx: b.frame.minX, dy: b.frame.minY) } ?? b.frame
-            return b.seen(Asked.isOn && accessibilityTraits.contains(.button) ? b.whole(r) : r)
+            return b.seen(Asked.isOn && !(b is TextBox) && (accessibilityTraits.contains(.button) || b.words.isEmpty) ? b.whole(r) : r)
         }
         set {}
     }
@@ -312,7 +312,7 @@ extension Marked {
         case "accessibilityAction":
             let f = values[1] as! () -> Void
             if let k = values[0] as? AccessibilityActionKind {
-                if k == .default { return each { ($0 as? Voiced)?.act = f } }
+                if k == .default { return each { ($0 as? Voiced)?.act = f; $0.accessibilityTraits.insert(.button) } }
                 return each { if k == .escape { ($0 as? Voiced)?.escape = f } }
             }
             let name = words(values[0]) ?? ""

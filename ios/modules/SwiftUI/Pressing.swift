@@ -326,7 +326,7 @@ extension Slider: Made {
         return HStack {
             if let least { least }
             SliderTrack(part: part, marks: marks, go: go, editing: editing)
-                .accessibilityValue(range == 0...1 ? String(systemPercent: Int((part * 100).rounded()), bare: true) : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
+                .accessibilityValue(range == 0...1 || range == 0...100 ? String(systemPercent: Int((part * 100).rounded()), bare: true) : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
                 .kept("along", CGFloat(part))
