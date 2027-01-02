@@ -88,10 +88,11 @@ public final class CFSocket: _CFKind, @unchecked Sendable {
             var b = [UInt8](repeating: 0, count: 1 << 16), a = [UInt8](repeating: 0, count: 128), n: socklen_t = 128
             let k = b.withUnsafeMutableBytes { b in a.withUnsafeMutableBytes { recvfrom(file, b.baseAddress!, b.count, MSG_DONTWAIT, $0.baseAddress!.assumingMemoryBound(to: sockaddr.self), &n) } }
             if k < 0 { if errno == EAGAIN { return }; on &= ~3 }
-            // The end comes as nothing at all, once.
-            if k == 0, type == SOCK_STREAM { on &= ~3 }
             let d = Data(b[..<max(0, k)]) as CFData
-            told?(self, .dataCallBack, n > 0 ? Data(a[..<Int(n)]) as CFData : nil, Unmanaged.passUnretained(d).toOpaque(), info)
+            // Of a stream it's the other end's address. UNMEASURED but for a pair of sockets.
+            told?(self, .dataCallBack, n > 0 ? Data(a[..<Int(n)]) as CFData : CFSocketCopyPeerAddress(self), Unmanaged.passUnretained(d).toOpaque(), info)
+            // The end comes as nothing at all, once, and with it goes the socket.
+            if k == 0, type == SOCK_STREAM { invalidate() }
         }
     }
     private var type: Int32 { var t: Int32 = 0, n: socklen_t = 4; _ = getsockopt(file, SOL_SOCKET, SO_TYPE, &t, &n); return t }

@@ -192,6 +192,8 @@ func linux(_ a: UnsafeRawPointer, _ size: socklen_t) -> _Address {
 func give(_ a: _Address, _ to: UnsafeMutableRawPointer?, _ size: UnsafeMutablePointer<socklen_t>?) {
     guard let to, let size else { return }
     var all = a.raw
+    // A socket in the file system that has no name still says so at full length.
+    if all.count == 2 { all += [UInt8](repeating: 0, count: 14) }
     if all.count > 1 { (all[0], all[1]) = (UInt8(min(255, all.count)), a.isV6 ? 30 : UInt8(a.family)) }
     UnsafeMutableRawBufferPointer(start: to, count: Int(size.pointee)).copyBytes(from: all.prefix(Int(size.pointee)))
     size.pointee = socklen_t(all.count)

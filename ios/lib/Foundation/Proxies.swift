@@ -38,8 +38,9 @@ private func between(_ url: URL, _ d: [String: Any]) -> [[String: Any]] {
         return p.hasPrefix("*") ? host.hasSuffix(p.dropFirst()) : host == p
     }
     var all: [[String: Any]] = []
-    let isOwn = host == "localhost" || host == "::1" || host.hasPrefix("127.")
-    if !isOwn, !((d["ExceptionsList"] as? [String] ?? []).contains(where: covers)), !((d["ExcludeSimpleHostnames"] as? NSNumber)?.boolValue ?? false && !host.contains(".")) {
+    // A phone's own address is as any other, but where names without a dot are left out.
+    let isSimple = !host.contains(".") || host.hasPrefix("127.")
+    if !((d["ExceptionsList"] as? [String] ?? []).contains(where: covers)), !((d["ExcludeSimpleHostnames"] as? NSNumber)?.boolValue ?? false && isSimple) {
         if on("ProxyAutoConfig") {
             if let s = d["ProxyAutoConfigURLString"] as? String, let u = URL(string: s) { all.append([kCFProxyTypeKey as String: kCFProxyTypeAutoConfigurationURL, kCFProxyAutoConfigurationURLKey as String: u]) }
             else if let s = d["ProxyAutoConfigJavaScript"] as? String { all.append([kCFProxyTypeKey as String: kCFProxyTypeAutoConfigurationJavaScript, kCFProxyAutoConfigurationJavaScriptKey as String: s]) }
@@ -47,6 +48,8 @@ private func between(_ url: URL, _ d: [String: Any]) -> [[String: Any]] {
         if scheme == "http", let p = one("HTTP", kCFProxyTypeHTTP) { all.append(p) }
         if scheme == "https", let p = one("HTTPS", kCFProxyTypeHTTPS) { all.append(p) }
         if let p = one("SOCKS", kCFProxyTypeSOCKS) { all.append(p) }
+        // A script isn't the last one to be asked.
+        if all.count == 1, on("ProxyAutoConfig") { all.append(none) }
     }
     return all.isEmpty ? [none] : all
 }

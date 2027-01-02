@@ -126,6 +126,7 @@ open class Stream: NSObject, @unchecked Sendable {
         i?.pointee = a
         o?.pointee = b
     }
+    final class func pair(_ come: Pair, _ go: Pair) -> (InputStream, OutputStream) { (InputStream(come), OutputStream(go)) }
     final class func pair(_ w: Wire) -> (InputStream, OutputStream) { (InputStream(w.come, w), OutputStream(w.go, w)) }
 }
 public protocol StreamDelegate: NSObjectProtocol { func stream(_ s: Stream, handle e: Stream.Event) }
