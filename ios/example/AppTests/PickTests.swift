@@ -181,3 +181,79 @@ import XCTest
         XCTAssertLessThan(p.at(200, 840)[0], 100)
     }
 }
+
+/// A table where there is room for its columns
+@MainActor final class WideTableTests: XCTestCase {
+    private var window: UIWindow!
+    override func setUp() async throws { window = .ofThePhone(); window.isHidden = false; window.makeKeyAndVisible() }
+    override func tearDown() async throws { window.isHidden = true; window = nil; Asked.isOn = false }
+    private func show(_ v: some View) { window.rootViewController = UIHostingController(rootView: v); window.layoutIfNeeded() }
+    private func things() -> [(depth: Int, kind: Kind, label: String, frame: CGRect, name: String, value: String)] { Asked.isOn = true; defer { Asked.isOn = false }; return Asked.tree() }
+    private func tap(_ label: String) throws {
+        let all = things(), one = try XCTUnwrap(all.first { ($0.kind == .button || $0.kind == .staticText) && $0.label == label }, "\(all.map(\.label))"), f = Finger(CGPoint(x: one.frame.midX, y: one.frame.midY), in: window)
+        f.down()
+        f.up()
+        window.layoutIfNeeded()
+    }
+    private struct Fruit: Identifiable { let id: Int, name: String, kind: String, weight: Int }
+    private struct Fruits: View {
+        let heads: Visibility, told: ([String], Int?) -> Void
+        @State private var order = [KeyPathComparator(\Fruit.name)]
+        @State private var picked: Int?
+        @State private var custom = TableColumnCustomization<Fruit>()
+        private let fruits = (0..<30).map { Fruit(id: $0, name: "Fruit \($0)", kind: ["Apple", "Pear", "Plum"][$0 % 3], weight: 100 + $0 * 7 % 50) }
+        var body: some View {
+            Table(fruits, selection: $picked, sortOrder: $order, columnCustomization: $custom) {
+                TableColumn("Name", value: \.name)
+                TableColumn("Kind", value: \.kind).width(90)
+                TableColumn("Weight", value: \.weight) { Text("\($0.weight)") }.width(min: 40, ideal: 60)
+                TableColumn("Secret", value: \.name) { _ in Text("None") }.defaultVisibility(.hidden).customizationID("secret")
+            }
+            .tableColumnHeaders(heads).environment(\.horizontalSizeClass, .regular)
+            .onChange(of: order) { told(order.map { "\($0.keyPath == \Fruit.name ? "name" : "kind") \($0.order == .forward ? "up" : "down")" }, picked) }
+            .onChange(of: picked) { told([], picked) }
+        }
+    }
+    /// Columns share the room that those of a width of their own leave over; their names stand over the rows.
+    func testItsColumns() throws {
+        show(Fruits(heads: .automatic) { _, _ in })
+        let all = things()
+        func frame(_ s: String) -> CGRect? { all.first { $0.kind == .staticText && $0.label == s }?.frame }
+        XCTAssertEqual(all.filter { $0.kind == .button }.map(\.label), ["Name", "Kind", "Weight"])
+        XCTAssertEqual(all.filter { $0.kind == .button }.map { [$0.frame.minX, $0.frame.width] }, [[24, 124], [156, 90], [254, 124]])
+        XCTAssertEqual(all.filter { $0.kind == .image }.map(\.name), ["chevron.up"])
+        XCTAssertEqual([frame("Fruit 0")?.minX, frame("Apple")?.minX, frame("100")?.minX], [24, 156, 254])
+        XCTAssertEqual(all.first { $0.kind == .cell }?.frame, CGRect(x: 16, y: 102, width: 370, height: 52))
+        XCTAssertFalse(all.contains { $0.label == "Secret" || $0.label == "None" })
+        show(Fruits(heads: .hidden) { _, _ in })
+        XCTAssertFalse(things().contains { $0.kind == .button })
+        XCTAssertEqual(things().first { $0.kind == .cell }?.frame.minY, 62)
+    }
+    /// A finger on a name puts the rows in its order first, and one more turns that; one on a row chooses it.
+    func testItsOrderAndWhatIsChosen() async throws {
+        var order: [String] = [], picked: Int?
+        show(Fruits(heads: .automatic) { order = $0; picked = $1 })
+        try tap("Kind")
+        await until { !order.isEmpty }
+        XCTAssertEqual(order, ["kind up", "name up"])
+        try tap("Kind")
+        await until { order.first == "kind down" }
+        XCTAssertEqual(order, ["kind down", "name up"])
+        XCTAssertEqual(things().filter { $0.kind == .image }.map(\.name), ["chevron.down"])
+        try tap("Fruit 3")
+        await until { picked != nil }
+        XCTAssertEqual(picked, 3)
+        window.layoutIfNeeded()
+        let p = Pixels(UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }), y = try XCTUnwrap(things().first { $0.label == "Fruit 3" }).frame.midY
+        XCTAssertEqual(p.at(230, y), [0, 136, 255, 255])
+        XCTAssertEqual(p.at(8, y), [255, 255, 255, 255])
+    }
+    /// Where there is no room it is a list of its first column.
+    func testWithoutRoom() {
+        show(Fruits(heads: .automatic) { _, _ in }.environment(\.horizontalSizeClass, .compact))
+        XCTAssertTrue(things().contains { $0.kind == .button && $0.label == "Kind" })
+        show(Table([Fruit(id: 0, name: "One", kind: "Two", weight: 3)]) { TableColumn("Name") { Text($0.name) }; TableColumn("Kind") { Text($0.kind) } })
+        XCTAssertTrue(things().contains { $0.label == "One" })
+        XCTAssertFalse(things().contains { $0.label == "Two" || $0.label == "Name" })
+    }
+}

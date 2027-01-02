@@ -101,7 +101,7 @@ struct SectionRoom {
     init(_ e: EnvironmentValues, _ kind: ListKind) {
         (leading, trailing) = (kind.side, kind.side)
         spacing = e.told("listSectionSpacing")
-        guard kind != .plain else { return }
+        guard !kind.isBare else { return }
         for one in (e[told: "listSectionMargins"] ?? []).compactMap({ $0 as? [Any] }) {
             guard let at = one[0] as? Edge.Set, let n = one[1] as? CGFloat else { continue }
             if at.contains(.leading) { leading = n }; if at.contains(.trailing) { trailing = n }; if at.contains(.top) { top = n }; if at.contains(.bottom) { bottom = n }
