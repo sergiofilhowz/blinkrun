@@ -1,0 +1,8 @@
+W2 W2 V8 W2 W2 W2 W2 
+V8 W2 nil W2 
+W2 W2 W2 V8 W2 W2 W2 V3 W2 W2 W2 
+W2 W2 S7 W2 W2 W2 
+5 -1 b 1! [] [2, 3] 0.5 
+S0 S7 S3 S0 
+S7 S0 S7 S0 nil S4 S5 S7 S7 nil S0 S7 S7 S7 
+exit 0

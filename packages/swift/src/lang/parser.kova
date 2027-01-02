@@ -701,8 +701,13 @@ fn (p: mut Parser)->labels() u32 {
     var i: usize = usize(p.tok.end)
     for {
         i = p.past_blanks(i)
-        let end: usize = p.word_end(i)
-        if end == i || p.byte(end) != ':' {
+        let quoted: bool = p.byte(i) == '`'
+        var end: usize = p.word_end(i + usize(quoted))
+        if end == i + usize(quoted) {
+            return 0
+        }
+        end += usize(quoted && p.byte(end) == '`')
+        if p.byte(end) != ':' {
             return 0
         }
         i = p.past_blanks(end + 1)

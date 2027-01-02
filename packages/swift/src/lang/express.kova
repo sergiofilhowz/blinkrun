@@ -1341,6 +1341,10 @@ fn (w: mut Program)->operate(node: u32, op: u32, types: []u32, nodes: []u32) u32
 }
 
 fn (w: mut Program)->infix(node: u32, n: Node) u32 {
+    if w.operators.get(n.c) == null {
+        w->no_operator(n.c, node, "cannot find operator '${w.name_of(n.c)}' in scope")
+        return T_ERROR
+    }
     let g: usize = w.group(w.operators.get(n.c) ?? 0)
     if g < w.groups.len() && w.groups[g].assigns {
         let to: u32 = w->visit_place(n.a)
@@ -1711,7 +1715,7 @@ fn (w: mut Program)->check_order(list: []u32) {
 // Where its group is, or too far if that isn't sure
 fn (w: Program).group_of(op: u32) usize {
     let n: Node = w.node(op)
-    if n.kind == Nk.Op && w.of_two_groups.get(n.a) != null {
+    if n.kind == Nk.Op && (w.of_two_groups.get(n.a) != null || w.operators.get(n.a) == null) {
         return w.groups.len()
     }
     return w.group(w.group_name(n))
@@ -2345,6 +2349,11 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
             if loose {
                 shape.throws = true
             }
+        }
+        Nk.Defer => {
+            // Nothing that is thrown gets out of it.
+            w.scan(mut shape, n.a, false)
+            return
         }
         Nk.Await => shape.awaits = true
         Nk.Return => {
@@ -3016,6 +3025,11 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         return true
     }
     w->note(Nt.Body, c.node, done, 0, 0, 0)
+    if made.wraps {
+        // As in a closure of one expression: where `few.flatMap { …; return one($0) } ?? .zero`
+        // goes to an `S?`, an `S??` in there would be a way like any other.
+        w->cost(SC_OPTIONAL)
+    }
     if made.wrong.len() > 0 {
         w.s.spoilt = w.s.spoilt || made.follows
         if made.wrong_sure {

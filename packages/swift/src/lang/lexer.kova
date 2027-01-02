@@ -458,6 +458,18 @@ fn (p: Parser).past_blanks(i: usize) usize {
     }
 }
 
+// The same, and past the ends of lines
+fn (p: Parser).past_space(i: usize) usize {
+    var at: usize = i
+    for {
+        let next: usize = p.past_comment(p.past_blanks(at))
+        if next == at && p.byte(at) != '\n' {
+            return at
+        }
+        at = next + usize(p.byte(next) == '\n')
+    }
+}
+
 struct Answer {
     at: usize,
     yes: bool,

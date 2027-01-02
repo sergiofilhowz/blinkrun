@@ -309,7 +309,7 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
         // Of types that aren't there nobody knows whether they are the same.
         return false
     }
-    if one == other {
+    if one == other || w->differ_in_some(one, other) {
         return true
     }
     let first: Decl = w.decl(a)
@@ -319,6 +319,23 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     }
     // Of generic ones each has parameters of its own, of the same names here.
     return w.part_of(x.node, FN_GENERICS) != "" && w->show_type(one) == w->show_type(other)
+}
+
+// Whether only what they give sets two functions apart, and that is a `some P` of both.
+fn (w: mut Program)->differ_in_some(one: u32, other: u32) bool {
+    var plain = List<u32>.new()
+    for type in [one, other] {
+        let t: Ty = w.types.at(type)
+        if t.kind != Kd.Function || w.types.kind(w.types.result(type)) != Kd.Opaque {
+            return false
+        }
+        var parts = List<u32>.from([T_ANY])
+        for i in 1..<usize(t.count) {
+            parts->push(w.types.part(type, i))
+        }
+        plain->push(w.types->make(Kd.Function, t.a, parts))
+    }
+    return plain[0] == plain[1]
 }
 
 // Whether this can't have the name of a type that is where it is: what a value has can.

@@ -28,6 +28,19 @@ struct Frame {
     apart: u32,
     // The optional of what nobody knows yet that it goes to, or 0: `compactMap { … }`
     maybe: u32,
+    // See `Checked.wraps`
+    wraps: bool = false,
+}
+
+// How many levels of `?` a type has
+fn (w: Program).levels_of(type: u32) usize {
+    var count: usize = 0
+    var at: u32 = w.unwrapped(type)
+    for at != 0 {
+        count += 1
+        at = w.unwrapped(at)
+    }
+    return count
 }
 
 // `[]` or `[:]`
@@ -1189,6 +1202,7 @@ fn (w: mut Program)->check_inside(
         empties: List<u32>.new(),
         apart: 0,
         maybe: maybe,
+        ..
     }
     var given: u32 = result
     let n: Node = w.node(node)
@@ -1271,6 +1285,7 @@ fn (w: mut Program)->check_inside(
             wrong_node: wrong_node,
             follows: follows,
             wrong_sure: wrong_sure,
+            wraps: f.wraps,
             next: w.checked_at.get(key) ?? 0,
         },
     )
@@ -1335,6 +1350,7 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
                 empties: List<u32>.new(),
                 apart: 0,
                 maybe: 0,
+                ..
             }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
@@ -1495,6 +1511,7 @@ fn (w: mut Program)->main_statements(node: u32) {
         empties: List<u32>.new(),
         apart: 0,
         maybe: 0,
+        ..
     }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
@@ -1662,6 +1679,7 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 return scope
             }
             let type: u32 = w->solve(n.a, f.result, scope)
+            f.wraps = f.wraps || w.levels_of(type) < w.levels_of(f.result)
             if f.result == 0 {
                 if f.found == 0 {
                     f.found = type
@@ -3129,6 +3147,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         empties: List<u32>.new(),
         apart: 0,
         maybe: 0,
+        ..
     }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {

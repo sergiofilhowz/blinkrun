@@ -570,7 +570,7 @@ pub fn (p: mut Parser)->arguments(close: Tk) u32 {
     p.plain = false
     p->next()
     var out = List<u32>.new()
-    for p.tok.kind != close && !p.is(Tk.End) {
+    for p.tok.kind != close {
         out->push(p->argument())
         if !p->has_more(close) {
             break
@@ -601,8 +601,20 @@ fn (p: mut Parser)->argument() u32 {
             p->next()
         }
     }
-    let value: u32 = p->expression()
+    let value: u32 = p->expression_or("expected expression in list of expressions")
     return p->node(Nk.Argument, at, label, value, 0)
+}
+
+// An expression; if none is there, that is said in the words of what it is for.
+fn (p: mut Parser)->expression_or(text: String) u32 {
+    let at: u32 = p.tok.at
+    let one: u32 = p->expression()
+    let bad: ?Failure = p.failure.clone()
+    if bad != null && bad.at == at && bad.said() == "expected expression" {
+        p.failure = null
+        p->fail_saying(at, text)
+    }
+    return one
 }
 
 // `()`, `(a)`, `(a, b)`, or a type of the same form.
@@ -654,8 +666,12 @@ fn (p: mut Parser)->collection() u32 {
     }
     var out = List<u32>.new()
     var pairs = false
-    for !p.is(Tk.RightBracket) && !p.is(Tk.End) {
-        let one: u32 = p->expression()
+    for !p.is(Tk.RightBracket) {
+        var lacks = "expected expression in container literal"
+        if pairs {
+            lacks = "expected key expression in dictionary literal"
+        }
+        let one: u32 = p->expression_or(lacks)
         if p.tree.at(one).kind == Nk.Marked && p.tree.at(one).a == W_REPEAT {
             p.tree->set_c(one, 2)
         }
@@ -667,9 +683,11 @@ fn (p: mut Parser)->collection() u32 {
             let type: u32 = p->type_simple()
             return p->node(Nk.TypeValue, at, type, 0, 0)
         }
-        if p->take(Tk.Colon) {
+        if (pairs || out.len() == 1) && p->take(Tk.Colon) {
             pairs = true
-            out->push(p->expression())
+            out->push(p->expression_or("expected value in dictionary literal"))
+        } else if pairs {
+            p->expected("expected ':' in dictionary literal")
         }
         if !p->has_more(Tk.RightBracket) {
             break

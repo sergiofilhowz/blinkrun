@@ -2,7 +2,7 @@
 // says so.
 
 // Whole numbers by themselves are `Double`s where what is asked of them is a `Double`'s.
-print((3 * 3 + 4 * 4).squareRoot(), (2 * 2).squareRoot(), (7 * 2).isMultiple(of: 7))
+print((3.0 * 3 + 4 * 4).squareRoot(), (2 * 2.0).squareRoot(), (7 * 2).isMultiple(of: 7))
 
 // An option says what its value is: `any Maker`, not the `Fixed` that is given.
 protocol Option { associatedtype Value }
