@@ -294,7 +294,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
 
 @MainActor @preconcurrency open class UIDatePicker: UIControl {
     @_foreign public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
-    open var date = Date() { didSet { if !still { isDated = true; show(animated: false) } } }
+    open var date = Date() { didSet { date = even(date); if !still { isDated = true; show(animated: false) } } }
     open var minimumDate: Date? { didSet { if minimumDate != oldValue { month?.show() } } }
     open var maximumDate: Date? { didSet { if maximumDate != oldValue { month?.show() } } }
     open override var isEnabled: Bool { didSet { if isEnabled != oldValue { month?.show(); [day, time].forEach { $0?.setNeedsDisplay() } } } }
@@ -302,15 +302,28 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open var locale: Locale? { didSet { build() } }
     open var timeZone: TimeZone? { didSet { build() } }
     open var datePickerMode = Mode.dateAndTime { didSet { if datePickerMode != oldValue { build() } } }
-    open var preferredDatePickerStyle = UIDatePickerStyle.automatic { didSet { if preferredDatePickerStyle != oldValue { build() } } }
-    open var minuteInterval = 1 { didSet { if minuteInterval != oldValue { build() } } }
+    open var preferredDatePickerStyle = UIDatePickerStyle.automatic { didSet {
+        guard preferredDatePickerStyle != oldValue else { return }
+        keepsEven()
+        build()
+        // Who sets no frame has one as large as it wants to be from here on.
+        frame.size = sizeThatFits(bounds.size)
+    } }
+    open var minuteInterval = 1 { didSet { if minuteInterval != oldValue { keepsEven(); build() } } }
     /// Asked of a timer that was given a date and nothing since, it is how late it is there.
     open var countDownDuration: TimeInterval {
         get { guard isDated, datePickerMode == .countDownTimer else { return lasts }; let at = own.dateComponents([.hour, .minute], from: date); return TimeInterval((at.hour ?? 0) * 60 + (at.minute ?? 0)) * 60 }
         set { (lasts, isDated) = (newValue, false); if !still { show(animated: false) } }
     }
     private var lasts: TimeInterval = 0, isDated = false
-    open var roundsToMinuteInterval = true
+    open var roundsToMinuteInterval = true { didSet { if roundsToMinuteInterval != oldValue { keepsEven() } } }
+    /// The minutes that its steps have, the last of them before; the month in place has no seconds either.
+    private func even(_ d: Date) -> Date {
+        let at = own.dateComponents([.minute, .second, .nanosecond], from: d), over = roundsToMinuteInterval && datePickerMode != .countDownTimer ? (at.minute ?? 0) % max(1, min(30, minuteInterval)) : 0
+        let seconds = preferredDatePickerStyle == .inline ? Double(at.second ?? 0) + Double(at.nanosecond ?? 0) / 1e9 : 0
+        return over > 0 || seconds > 0 ? d.addingTimeInterval(-Double(over * 60) - seconds) : d
+    }
+    private func keepsEven() { let d = even(date); if d != date { (still, date) = (true, d); still = false } }
     open var datePickerStyle: UIDatePickerStyle { hasWheels ? .wheels : preferredDatePickerStyle == .automatic ? .compact : preferredDatePickerStyle }
     open func setDate(_ d: Date, animated: Bool) { still = true; date = d; isDated = true; still = false; show(animated: animated) }
     /// Wheels are as large as they always were.

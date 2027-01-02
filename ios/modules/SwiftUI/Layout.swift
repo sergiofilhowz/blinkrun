@@ -122,31 +122,31 @@ public struct ScrollViewReader<Content: View>: Basic { public var content: (Scro
 /// Where a scroll view is: at an element, an edge or a point. A finger that scrolls makes it the user's: then it is at no edge and no point any more,
 /// and names the element that is in sight, if its names are of the type it was made for.
 public struct ScrollPosition: Equatable, Sendable {
-    private var id: UncheckedHashable?, spot: CGPoint?, side: Edge?, kind: ObjectIdentifier, byUser = false
+    private var id: UncheckedHashable?, side: Edge?, kind: ObjectIdentifier, byUser = false
+    /// Each way for itself, and a point only where both are said.
+    public private(set) var x: CGFloat?, y: CGFloat?
     private(set) var anchor: UnitPoint?
     struct UncheckedHashable: Equatable, @unchecked Sendable { let v: any Hashable & Sendable; static func == (a: Self, b: Self) -> Bool { AnyHashable(a.v) == AnyHashable(b.v) } }
     var name: AnyHashable? { id.map { AnyHashable($0.v) } }
     public init(idType: (some Hashable & Sendable).Type = Never.self) { kind = ObjectIdentifier(idType) }
     public init<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { (self.id, self.anchor, kind) = (UncheckedHashable(v: id), anchor, ObjectIdentifier(ID.self)) }
     public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { (side, kind) = (edge, ObjectIdentifier(idType)) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { (spot, kind) = (point, ObjectIdentifier(idType)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { (x, y, kind) = (point.x, point.y, ObjectIdentifier(idType)) }
     public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { self.init(idType: idType, point: CGPoint(x: x, y: y)) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { self.init(idType: idType, point: CGPoint(x: x, y: 0)) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { self.init(idType: idType, point: CGPoint(x: 0, y: y)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { (self.x, kind) = (x, ObjectIdentifier(idType)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { (self.y, kind) = (y, ObjectIdentifier(idType)) }
     public var viewID: (any Hashable & Sendable)? { id?.v }
     public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { id?.v as? T }
     public var edge: Edge? { side }
-    public var point: CGPoint? { spot }
-    public var x: CGFloat? { spot?.x }
-    public var y: CGFloat? { spot?.y }
-    public var isPositionedByUser: Bool { get { byUser } set { byUser = newValue; if newValue { (spot, side) = (nil, nil) } } }
-    private mutating func go(_ i: UncheckedHashable?, _ a: UnitPoint?, _ p: CGPoint?, _ e: Edge?) { (id, anchor, spot, side, byUser) = (i, a, p, e, false) }
-    public mutating func scrollTo<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { go(UncheckedHashable(v: id), anchor, nil, nil); kind = ObjectIdentifier(ID.self) }
-    public mutating func scrollTo(edge: Edge) { go(nil, nil, nil, edge) }
-    public mutating func scrollTo(point: CGPoint) { go(nil, nil, point, nil) }
+    public var point: CGPoint? { x.flatMap { x in y.map { CGPoint(x: x, y: $0) } } }
+    public var isPositionedByUser: Bool { get { byUser } set { byUser = newValue; if newValue { (x, y, side) = (nil, nil, nil) } } }
+    private mutating func go(_ i: UncheckedHashable?, _ a: UnitPoint?, _ x: CGFloat?, _ y: CGFloat?, _ e: Edge?) { (id, anchor, self.x, self.y, side, byUser) = (i, a, x, y, e, false) }
+    public mutating func scrollTo<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { go(UncheckedHashable(v: id), anchor, nil, nil, nil); kind = ObjectIdentifier(ID.self) }
+    public mutating func scrollTo(edge: Edge) { go(nil, nil, nil, nil, edge) }
+    public mutating func scrollTo(point: CGPoint) { go(nil, nil, point.x, point.y, nil) }
     public mutating func scrollTo(x: CGFloat, y: CGFloat) { scrollTo(point: CGPoint(x: x, y: y)) }
-    public mutating func scrollTo(x: CGFloat) { scrollTo(x: x, y: spot?.y ?? 0) }
-    public mutating func scrollTo(y: CGFloat) { scrollTo(x: spot?.x ?? 0, y: y) }
+    public mutating func scrollTo(x: CGFloat) { go(nil, nil, x, nil, nil) }
+    public mutating func scrollTo(y: CGFloat) { go(nil, nil, nil, y, nil) }
     /// Whether the names of elements are of no interest to it
     var namesNone: Bool { kind == ObjectIdentifier(Never.self) }
     /// A finger went on to where this element is.
