@@ -475,7 +475,7 @@ extension UITextViewDelegate {
     private var ownInput: UIView?, ownBar: UIView?
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
-    open var selectedRange: NSRange { get { picked } set { let whole = textStorage.length, at = min(max(0, newValue.location), whole); move(to: NSRange(location: at, length: min(newValue.length, whole - at))) } }
+    open var selectedRange: NSRange { get { picked } set { if isLent { return }; let whole = textStorage.length, at = min(max(0, newValue.location), whole); move(to: NSRange(location: at, length: min(newValue.length, whole - at))) } }
     private func move(to r: NSRange) { if r != picked { moves(to: r); tells(change: false) } }
     func moves(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; learn(); inputDelegate?.selectionDidChange(self); choosing.shows() }
     func tells(change: Bool) { if change { said() } else { told?.textViewDidChangeSelection(self) } }
@@ -652,10 +652,12 @@ extension UITextViewDelegate {
         move(to: NSRange(location: r.location + inside.location, length: inside.length))
     }
     open func unmarkText() { marked = nil }
+    /// Of views that share a layout the first one answers for all of the text, and the others know no place in it.
+    private var isLent: Bool { laying.textContainers.count > 1 && laying.textContainers[0] !== textContainer }
     open var beginningOfDocument: UITextPosition { Place(0) }
-    open var endOfDocument: UITextPosition { Place(textStorage.length) }
-    open func textRange(from a: UITextPosition, to b: UITextPosition) -> UITextRange? { Span(NSRange(location: min(at(a), at(b)), length: abs(at(b) - at(a)))) }
-    open func position(from p: UITextPosition, offset: Int) -> UITextPosition? { let to = at(p) + offset; return (0...textStorage.length).contains(to) ? Place(to) : nil }
+    open var endOfDocument: UITextPosition { Place(isLent ? 0 : textStorage.length) }
+    open func textRange(from a: UITextPosition, to b: UITextPosition) -> UITextRange? { isLent ? nil : Span(NSRange(location: min(at(a), at(b)), length: abs(at(b) - at(a)))) }
+    open func position(from p: UITextPosition, offset: Int) -> UITextPosition? { let to = at(p) + offset; return !isLent && (0...textStorage.length).contains(to) ? Place(to) : nil }
     /// To the right is on in a paragraph that goes to the right, and back in one that goes to the left; by whole letters.
     open func position(from p: UITextPosition, in d: UITextLayoutDirection, offset: Int) -> UITextPosition? {
         guard d == .right || d == .left else { return beside(p, d == .down ? offset : -offset) }
@@ -704,7 +706,8 @@ extension UITextViewDelegate {
         let a = all.location
         guard all.length > 0 else { return [] }
         var out: [CGRect] = []
-        laying.enumerateEnclosingRects(forGlyphRange: all, withinSelectedGlyphRange: all, in: textContainer) { one, _ in out.append(one.offsetBy(dx: self.corner.x, dy: self.corner.y)) }
+        // Those in another view's container are told as they stand there.
+        for c in laying.textContainers { laying.enumerateEnclosingRects(forGlyphRange: all, withinSelectedGlyphRange: all, in: c) { one, _ in out.append(one.offsetBy(dx: self.corner.x, dy: self.corner.y)) } }
         guard !laying.startsParagraphsApart, laying.isLeftward(paragraphAt: a) else { return out }
         // The older layout has those of a line as they are read.
         return out.enumerated().sorted { $0.element.minY != $1.element.minY ? $0.offset < $1.offset : $0.element.minX > $1.element.minX }.map(\.element)
@@ -713,9 +716,9 @@ extension UITextViewDelegate {
     /// Where the next letter goes, as its line is laid out.
     fileprivate func spot(_ i: Int) -> CGRect { fit(); return laying.caret(i).offsetBy(dx: corner.x, dy: corner.y) }
     /// A place that isn't laid out, because the view is too low for it.
-    private func isHidden(_ i: Int) -> Bool { let all = laying.glyphRange(for: textContainer); return i < all.location || i >= NSMaxRange(all) && !laying.isWhole }
+    private func isHidden(_ i: Int) -> Bool { !laying.isWhole && i >= NSMaxRange(laying.glyphRange(for: laying.textContainers.last ?? textContainer)) }
     /// The caret is as thick as two points, in the middle of where the letter goes, and a point higher than its line at both ends.
-    open func caretRect(for p: UITextPosition) -> CGRect { let r = spot(at(p)); return isHidden(at(p)) ? CGRect(x: 0, y: -1, width: laying.startsParagraphsApart ? 0 : 2, height: px(5.0 / 3)) : CGRect(x: px(r.minX - 1), y: px(r.minY - 1), width: 2, height: px(r.height + 2, .down)) }
+    open func caretRect(for p: UITextPosition) -> CGRect { if isLent { return .zero }; let r = spot(at(p)); return isHidden(at(p)) ? CGRect(x: 0, y: -1, width: laying.startsParagraphsApart ? 0 : 2, height: px(5.0 / 3)) : CGRect(x: px(r.minX - 1), y: px(r.minY - 1), width: 2, height: px(r.height + 2, .down)) }
     /// What is chosen, as an app is told of it: on whole px, and a little over the first of its lines and under the last.
     private func shown(_ all: [CGRect]) -> [CGRect] {
         guard let first = all.first?.minY, let last = all.last?.minY else { return [] }
@@ -734,7 +737,7 @@ extension UITextViewDelegate {
         let firsts = all.indices.filter { all[$0].minY == top }, lasts = all.indices.filter { all[$0].minY == low }, start = isLeftward(from) ? firsts.last : firsts.first, end = isLeftward(to - 1) ? lasts.first : lasts.last
         return all.enumerated().map { Picked($1, first: $0 == start, last: $0 == end, isLeftward(from) ? .rightToLeft : .leftToRight) }
     }
-    open func closestPosition(to p: CGPoint) -> UITextPosition? { fit(); return Place(laying.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
+    open func closestPosition(to p: CGPoint) -> UITextPosition? { if isLent { return nil }; fit(); return Place(laying.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? {
         guard hasText else { return nil }

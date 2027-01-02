@@ -381,9 +381,10 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         // Letters for code are all as wide in Hebrew, Arabic and Georgian too; of other scripts the system's stand there.
         if isMono, (0x5BE..<0x780).contains(c) || (0x10D0..<0x1100).contains(c) { return (c < 0x780 ? 1229 : 1233) / 2048 * size }
         // Narrow kana are nearly half as wide as wide ones; only small black ones are wider than others.
+        let blacker: CGFloat = weight >= 0.6 && size < 20 && !isForeign ? 67.7 : 0
+        var kana: CGFloat { part(Signs.kana) + blacker / 2048 }
         if (0x3041..<0x3100).contains(c) && !Self.rareKana.contains(c) || (0xFF66..<0xFFA0).contains(c), isSystem, !isForeign, system != .serif || c >= 0xFF66 {
-            let wider: CGFloat = weight >= 0.6 && size < 20 ? 67.7 : 0
-            return size * (part(Signs.kana) + (c < 0xFF66 ? wider : wider / 2 - 963) / 2048)
+            return size * (kana - (c < 0xFF66 ? 0 : blacker / 2 + 963) / 2048)
         }
         // Bold is here as the system calls it, a little lighter than a bold font; other fonts have nothing between it and the regular one.
         // Dashes, quotes and squares aren't among them, and most texts have no other letters than those.
@@ -394,6 +395,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
             // The rounded ones have a width for small letters and one for large ones, as the system's do; what is the same in all sizes is in the system's table.
             if system == .rounded, let one = Scripts.width(c, large: Self.between(size, [(17, 0), (28, 1)]), bold: bold, .rounded) { return (one.width + (one.own ? more : 0)) / 2048 * size }
             if let one = (isForeign ? Scripts.width(c, large: 0, bold: bold, light: light, .foreign) : system == .serif ? Scripts.width(c, large: large, bold: bold, light: light, .serif) : nil) ?? Scripts.width(c, large: large, bold: bold, light: light), !isMono || !one.own || (0x530..<0x1D00).contains(c) || c >= 0x2E80 { return (one.width + (one.own ? more : 0)) / 2048 * size }
+            if !isMono || c >= 0x2E80, Scripts.isLikeKana(c) { return size * kana }
         }
         // The bold letters have no Greek ones with a breathing: those come from a font for code.
         if (0x1F00..<0x1F70).contains(c) || (0x1F74..<0x1FB0).contains(c), isSystem, system != .serif, place.light == 1, place.between > 0.3 { return 1233 / 2048 * size }
@@ -405,10 +407,11 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if (0x60C..<0x6D6).contains(c) { return formed(Int(c - 0x60C)) }
         if sign != 0 { return CGFloat(sign) / 16_384 * size }
         // Chinese, Japanese and Korean fill a square; other scripts are about as wide as a Latin letter.
-        if (0xAC00..<0xD7B0).contains(c) { return size * 0.865 }
+        if (0xAC00..<0xD7B0).contains(c) || (0x1100..<0x1113).contains(c) || (0x1161..<0x1176).contains(c) || (0x11A8..<0x11C3).contains(c) { return size * 0.865 }
         if (0x3041..<0x3100).contains(c) { return size * part(Signs.kana) }
         if (0x2E80..<0xA4D0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFE10..<0xFE70).contains(c) || (0xFF00..<0xFFF0).contains(c) || (0x1F200..<0x1F300).contains(c) || (0x20000..<0x40000).contains(c) { return size * part(Signs.squares) }
-        return size * 0.6
+        // No font has it, as far as is known: a box stands there.
+        return size * 1.1
     }
     /// The white ones between letters, and what has no letter of its own, by what each is a part of: the em, a digit, a full stop, the usual space. What comes to each
     /// letter of the system's font at a size comes to them too.
