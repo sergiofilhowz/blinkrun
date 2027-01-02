@@ -95,7 +95,7 @@ import Foundation
         case let v as UITextView where !v.text.isEmpty: (ratio, size) = (of(v.textColor), v.font?.pointSize ?? 12)
         case is UIView: return nil
         default:
-            guard let l = (t.who as? any Lettered)?.lettering.first else { return nil }
+            guard t.kind != .switch, let l = (t.who as? any Lettered)?.lettering.first else { return nil }
             (ratio, size) = (Shot.ratio(Shot.light(front), Shot.light(back)), l.size)
         }
         if ratio < 3 { return ("Contrast failed", "Contrast failed for \(t.made)") }

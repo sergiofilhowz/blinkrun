@@ -23,8 +23,8 @@ extension XCUIApplication {
     public func performAccessibilityAudit(for types: XCUIAccessibilityAuditType = .all, _ issueHandler: ((XCUIAccessibilityAuditIssue) throws -> Bool)? = nil) throws {
         // What nobody looks for here yet is told, and not passed over as if there were none of it: who names it gets no answer, and
         // who asks for all gets what there is. All have kinds that there are no names for.
-        let lacks = [("traits", XCUIAccessibilityAuditType.trait), ("places that are no elements", .elementDetection)].filter { types.contains($0.1) }.map(\.0).joined(separator: " and ")
-        if !lacks.isEmpty {
+        if types.contains(.elementDetection) {
+            let lacks = "places that are no elements"
             if types.rawValue >> 34 == 0 { unready("an accessibility audit for " + lacks) }
             if Self.told.insert(lacks).inserted { FileHandle.standardError.write(Data("blinkrun: an accessibility audit doesn't look for \(lacks) yet; the rest was looked for\n".utf8)) }
         }
