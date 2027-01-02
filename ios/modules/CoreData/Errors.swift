@@ -211,7 +211,7 @@ extension NSManagedObject {
         info[NSValidationValueErrorKey] = v ?? NSNull()
         if let rule { info[NSValidationPredicateErrorKey] = rule }
         if code == NSValidationRelationshipDeniedDeleteError { info["NSValidationErrorShouldAttemptRecoveryKey"] = 1 }
-        let m = entity.managedObjectModel, name = m == nil || m!._hasWords || m!._isSwiftData ? p.name : "%{PROPERTY}@"
+        let m = entity.managedObjectModel, name = m == nil || m!._hasWords ? p.name : "%{PROPERTY}@"
         let says: String? = switch code {
         case NSValidationMissingMandatoryPropertyError: "\(name) is a required value."
         case NSValidationRelationshipLacksMinimumCountError: "Too few items in \(name)."

@@ -30,7 +30,8 @@ extension UIColor {
 // MARK: Fonts
 
 extension CTFont {
-    @_foreign("UIFontWidth") public nonisolated struct Width: Hashable, Sendable, RawRepresentable {
+    @_foreign("UIFontWidth") public nonisolated struct Width: Hashable, Comparable, Sendable, RawRepresentable {
+        public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
         public init(_ rawValue: CGFloat) { self.rawValue = rawValue }
@@ -77,10 +78,11 @@ extension UIBezierPath {
     public func stroke(with m: CGBlendMode, alpha a: CGFloat) { mixed(m, a) { MainActor.assumeIsolated { stroke() } } }
 }
 public nonisolated func UIRectFillUsingBlendMode(_ r: CGRect, _ m: CGBlendMode) { guard let c = UIGraphicsGetCurrentContext() else { return }; c.saveGState(); c.setBlendMode(m); c.fill(r); c.restoreGState() }
-/// A frame of one point, all of it within the room
+/// A frame of one point in the colour for lines, all of it within the room
 public nonisolated func UIRectFrame(_ r: CGRect) { UIRectFrameUsingBlendMode(r, .copy) }
 public nonisolated func UIRectFrameUsingBlendMode(_ r: CGRect, _ m: CGBlendMode) {
-    for e in [CGRect(x: r.minX, y: r.minY, width: r.width, height: 1), CGRect(x: r.minX, y: r.maxY - 1, width: r.width, height: 1), CGRect(x: r.minX, y: r.minY + 1, width: 1, height: r.height - 2), CGRect(x: r.maxX - 1, y: r.minY + 1, width: 1, height: r.height - 2)] { UIRectFillUsingBlendMode(e, m) }
+    guard let c = UIGraphicsGetCurrentContext() else { return }
+    c.saveGState(); c.setBlendMode(m); c.stroke(r.insetBy(dx: 0.5, dy: 0.5), width: 1); c.restoreGState()
 }
 public nonisolated func UIRectClip(_ r: CGRect) { UIGraphicsGetCurrentContext()?.clip(to: r) }
 

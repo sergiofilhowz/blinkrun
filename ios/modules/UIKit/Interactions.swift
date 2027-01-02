@@ -1,7 +1,7 @@
 import CoreGraphics
 
 @MainActor @preconcurrency public protocol UIInteraction: NSObjectProtocol { var view: UIView? { get }; func willMove(to view: UIView?); func didMove(to view: UIView?) }
-@MainActor @preconcurrency open class Interaction: NSObject, UIInteraction { public private(set) weak var view: UIView?; open func willMove(to v: UIView?) {}; open func didMove(to v: UIView?) { view = v }; override init() { super.init() } }
+@MainActor @preconcurrency open class Interaction: NSObject, UIInteraction { public internal(set) weak var view: UIView?; open func willMove(to v: UIView?) {}; open func didMove(to v: UIView?) { view = v }; override init() { super.init() } }
 @MainActor @preconcurrency public final class UISpringLoadedInteraction: Interaction {}
 
 /// A word about something that a pointer rests on. A phone has no pointer.
@@ -40,14 +40,14 @@ extension UIToolTipInteractionDelegate { public func toolTipInteraction(_ i: UIT
 @MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public var latchingAxes: UIAxis = []; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
 @MainActor @preconcurrency public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
 public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat); public static let defaultCornerRadius: CGFloat = 8 }
-@MainActor @preconcurrency public final class UIPointerStyle: NSObject, NSCopying {
-    public func copy(with zone: NSZone? = nil) -> Any { self }
-    public let shape: UIPointerShape?, axes: UIAxis, hides: Bool
-    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (shape, axes, hides) = (s, a, h) }
+@MainActor @preconcurrency public final class UIPointerStyle: UIHoverStyle {
+    public override func copy(with zone: NSZone? = nil) -> Any { let s = UIPointerStyle(form, axes, hides); (s.own, s.accessories) = (own, accessories); return s }
+    private let form: UIPointerShape?, axes: UIAxis, hides: Bool
+    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (form, axes, hides) = (s, a, h); super.init(effect: nil) }
     public convenience init(shape: UIPointerShape, constrainedAxes: UIAxis = []) { self.init(shape, constrainedAxes, false) }
-    public private(set) var effect: UIPointerEffect?
+    private var own: UIPointerEffect?
     public var accessories: [UIPointerAccessory] = []
-    public convenience init(effect: UIPointerEffect, shape: UIPointerShape? = nil) { self.init(shape, [], false); self.effect = effect }
+    public convenience init(effect: UIPointerEffect, shape: UIPointerShape? = nil) { self.init(shape, [], false); own = effect }
     public class func hidden() -> UIPointerStyle { UIPointerStyle(nil, [], true) }
     public class func system() -> UIPointerStyle { UIPointerStyle(nil, [], false) }
 }
@@ -81,13 +81,13 @@ extension UIPointerInteractionDelegate {
 
 // MARK: The same in a text
 @MainActor @preconcurrency public protocol UITextDraggable: UITextInput { var isTextDragActive: Bool { get }; var textDragOptions: UITextDragOptions { get set }; var textDragDelegate: (any UITextDragDelegate)? { get set }; var textDragInteraction: UIDragInteraction? { get } }
-@MainActor @preconcurrency public protocol UITextDroppable: UITextInput { var isTextDropActive: Bool { get }; var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
+@MainActor @preconcurrency public protocol UITextDroppable: UITextInput, UITextPasteConfigurationSupporting { var isTextDropActive: Bool { get }; var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
 @_foreign public nonisolated struct UITextDragOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let stripTextColorFromPreviews = Self(rawValue: 1) }
 /// Whether a text that nobody can write in takes words that are let go over it, and can be written in after that.
 @_foreign public nonisolated enum UITextDropEditability: UInt, Sendable { case no, temporary, yes }
 @MainActor @preconcurrency public protocol UITextDragRequest: NSObjectProtocol { var dragRange: UITextRange { get }; var suggestedItems: [UIDragItem] { get }; var existingItems: [UIDragItem] { get }; var isSelected: Bool { get }; var dragSession: any UIDragSession { get } }
 @MainActor @preconcurrency public protocol UITextDropRequest: NSObjectProtocol { var dropPosition: UITextPosition { get }; var suggestedProposal: UITextDropProposal { get }; var isSameView: Bool { get }; var dropSession: any UIDropSession { get } }
-@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { @_foreign("UITextDropAction") public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; @_foreign("UITextDropPerformer") public enum Performer: Int, Sendable { case view, delegate }; @_foreign("UITextDropProgressMode") public enum ProgressMode: UInt, Sendable { case system, custom }; public var dropProgressMode = ProgressMode.system, dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false }
+@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { @_foreign("UITextDropAction") public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; @_foreign("UITextDropPerformer") public enum Performer: Int, Sendable { case view, delegate }; @_foreign("UITextDropProgressMode") public enum ProgressMode: UInt, Sendable { case system, custom }; public var dropProgressMode = ProgressMode.system, dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false; override func another() -> UIDropProposal { let p = UITextDropProposal(operation: operation); (p.dropProgressMode, p.dropPerformer, p.dropAction, p.useFastSameViewOperations) = (dropProgressMode, dropPerformer, dropAction, useFastSameViewOperations); return p } }
 @MainActor @preconcurrency public protocol UITextDragDelegate: NSObjectProtocol {
     func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag: any UITextDragRequest) -> [UIDragItem]
     func textDraggableView(_ v: UIView & UITextDraggable, dragPreviewForLiftingItem: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview?
@@ -201,15 +201,7 @@ extension UIEditMenuInteractionDelegate {
     }
     /// What the system suggests by itself: all that it knows and that somebody from this view on says to be able to do
     private static func usual(_ v: UIView) -> [UIMenuElement] {
-        func can(_ all: (String, String, String)...) -> [UIMenuElement] {
-            all.compactMap { title, symbol, name in v.target(forAction: Selector(name), withSender: nil) == nil ? nil : UICommand(title: title, image: UIImage(systemName: symbol), action: Selector(name)) }
-        }
-        let edits = can((String(system: "Cut"), "scissors", "cut:"), (String(system: "Copy"), "doc.on.doc", "copy:"), (String(system: "Paste"), "doc.on.clipboard", "paste:"), (String(system: "Delete"), "trash", "delete:"),
-            (String(system: "Select"), "character.cursor.ibeam", "select:"), (String(system: "Select All"), "character.textbox", "selectAll:"))
-        let styles = can((String(system: "Bold"), "bold", "toggleBoldface:"), (String(system: "Italic"), "italic", "toggleItalics:"), (String(system: "Underline"), "underline", "toggleUnderline:"))
-        // In other languages these aren't known yet.
-        let inside = Bundle.main.preferredLocalizations.first?.hasPrefix("en") != false ? styles : [UIDeferredMenuElement { _ in unready("bold and italic words in a menu, in this language") as Void }]
-        return Menus.inline([edits, styles.isEmpty ? [] : [UIMenu(title: String(system: "Format"), image: UIImage(systemName: "bold.italic.underline"), children: inside)]])
+        MenuMaker.asked(v, EditMenu.words(fills: false))
     }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }
     private var config: UIEditMenuConfiguration?
@@ -254,11 +246,15 @@ extension UIContextMenuInteractionDelegate {
     public weak var delegate: (any UIContextMenuInteractionDelegate)?
     public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
     /// With what it is for lifted out of a blurred screen, as a phone always has it, or as a list beside a pointer
-    public private(set) var menuAppearance = appearance.unknown
+    public private(set) var menuAppearance: appearance { get { rows?.open != nil ? .rich : look } set { look = newValue } }
+    private var look = appearance.unknown
     public func location(in view: UIView?) -> CGPoint { hold.location(in: view) }
     /// A button's own menu, that a long press opens too.
     private var own: (() -> UIMenu?)?
     init(own: @escaping () -> UIMenu?, _ d: (any UIContextMenuInteractionDelegate)? = nil) { (self.own, delegate) = (own, d); super.init() }
+    /// That of all rows of a list, whose finger the list has
+    private weak var rows: RowMenus?
+    init(rows r: RowMenus, _ h: UILongPressGestureRecognizer) { rows = r; super.init(); hold = h; view = r.view }
     private lazy var hold: UILongPressGestureRecognizer = { let g = UILongPressGestureRecognizer(target: nil, action: nil); g.ear = { [weak self] in guard let self else { return }; if let takes { takes(hold) } else { held() } }; return g }()
     /// Who asks somebody else first what there is under the finger has it for itself, and says by `open` what comes of it.
     @_spi(Modules) public var takes: ((UILongPressGestureRecognizer) -> Void)?
@@ -303,7 +299,7 @@ extension UIContextMenuInteractionDelegate {
     }
     public func dismissMenu() { if isOurs { Menus.close() } }
     /// Whether the menu that is open is of this interaction.
-    private var isOurs: Bool { view != nil && Menus.now?.who === view }
+    private var isOurs: Bool { rows.map { $0.open != nil } ?? (view != nil && Menus.now?.who === view) }
     /// Another menu takes the place of the one that is open, or none does.
     public func updateVisibleMenu(_ f: (UIMenu) -> UIMenu) { if isOurs { Menus.now?.changes(f) } }
 }

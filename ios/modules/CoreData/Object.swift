@@ -31,7 +31,7 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     public static func _number(_ text: String) -> Int64 { let n = text[(text.lastIndex(of: "/") ?? text.startIndex)...].dropFirst(); return n.first == "p" ? Int64(n.dropFirst()) ?? Int64(n.hashValue) : 1 - (Int64(n.dropFirst(1 + run.count)) ?? 1) }
     public final func _is(_ o: NSManagedObjectID) -> Bool { _key == o._key }
 }
-public struct NSSnapshotEventType: OptionSet, Sendable {
+@_foreign public struct NSSnapshotEventType: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let undoInsertion = Self(rawValue: 2), undoDeletion = Self(rawValue: 4), undoUpdate = Self(rawValue: 8), rollback = Self(rawValue: 16), refresh = Self(rawValue: 32), mergePolicy = Self(rawValue: 64)
@@ -60,6 +60,8 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     final var _values: [_Kept] = []
     /// What the store, or the context above, had when it was last asked
     final var _row: _Row?
+    /// The same of a fault: nothing of it is there, but its store knows that somebody goes by this row
+    final var _seen: _Row?
     final var _state: State = []
     final var _marks = _Marks()
     final var _before: Before?
@@ -173,9 +175,9 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
             // As long as it is a fault its keys have nothing.
             _values = entity._nothing
             _state.remove(.fault)
-            _tells { (_row, _values) = (r, r.values) }
+            _tells { (_row, _seen, _values) = (r, nil, r.values) }
         } else {
-            (_row, _values) = (r, r.values)
+            (_row, _seen, _values) = (r, nil, r.values)
             _state.remove(.fault)
         }
         _quietly { awakeFromFetch() }
@@ -468,7 +470,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open func validateForUpdate() throws { try _validate() }
     open func validateForDelete() throws { let all = _denied(); if !all.isEmpty { throw _several(all) } }
 
-    open override var description: String { "<\(NSStringFromClass(type(of: self)).split(separator: ".").last ?? ""): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entity.name ?? ""); id: \(_id); data: \(_listed))" }
+    open override var description: String { "<\(entity._objectType == nil || entity.managedObjectModel?._isSwiftData != true ? NSStringFromClass(type(of: self)).split(separator: ".").last ?? "" : "NSManagedObject"): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entity.name ?? ""); id: \(_id); data: \(_listed))" }
     private var _listed: String {
         if isFault { return "<fault>" }
         func one(_ i: Int) -> String {

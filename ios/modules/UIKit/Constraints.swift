@@ -21,6 +21,7 @@ import CoreGraphics
     public private(set) weak var item: AnyObject?
     /// What it measures, if that is no view
     fileprivate let span: AnchorGap?
+    public required convenience init?(coder: NSCoder) { unready("the edge of a view out of an archive") }
     init(_ i: AnyObject?, _ w: NSLayoutAttribute, _ s: AnchorGap? = nil) { (item, what, span) = (i, w, s) }
     /// Each time it is asked for it is another one. They are equal if they stand for the same.
     open override func isEqual(_ o: Any?) -> Bool { (o as? any Anchored).map { ($0 as AnyObject) === self || item != nil && $0.item === item && $0.what == what } ?? false }
@@ -103,7 +104,7 @@ import CoreGraphics
     }
 }
 @MainActor @preconcurrency open class UILayoutGuide: NSObject {
-    public init?(coder: NSCoder) { unready("a guide of a layout out of an archive") }
+    public required init?(coder: NSCoder) { unready("a guide of a layout out of an archive") }
     public internal(set) weak var owningView: UIView?
     /// What the system says of its own; where the constraints put one of an app.
     let edges: ((UIView) -> UIEdgeInsets)?, scrolls: Scrolls?
@@ -184,6 +185,8 @@ extension UIView {
             return UIEdgeInsets(top: y - v.bounds.minY, left: 0, bottom: min(0, v.bounds.maxY - y), right: 0)
         } as! UIKeyboardLayoutGuide
     }
+    /// So much over the keys a finger on a list in it takes hold of them already.
+    var keysPadding: CGFloat { (tied?.own.first { $0.name == "UIViewKeyboardLayoutGuide" }?.guide as? UIKeyboardLayoutGuide)?.keyboardDismissPadding ?? 0 }
     public var safeAreaLayoutGuide: UILayoutGuide { guide("UIViewSafeAreaLayoutGuide") { $0.safeAreaInsets } }
     public var layoutMarginsGuide: UILayoutGuide { guide("UIViewLayoutMarginsGuide") { $0.layoutMargins } }
     public var readableContentGuide: UILayoutGuide { guide("UIViewReadableContentGuide") { $0.layoutMargins } }

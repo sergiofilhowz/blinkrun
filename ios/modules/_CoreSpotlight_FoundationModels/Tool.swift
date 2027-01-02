@@ -4,9 +4,11 @@
 import CoreSpotlight
 import FoundationModels
 
-public struct SearchableItemAttribute: Hashable, Sendable {
-    let name: String
-    private init(_ n: String) { name = n }
+public struct SearchableItemAttribute: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    private init(_ n: String) { rawValue = n }
+    var name: String { rawValue }
     public static let alternateNames = Self("alternateNames"), contentType = Self("contentType"), contentTypeTree = Self("contentTypeTree"), contentURL = Self("contentURL"), darkThumbnailURL = Self("darkThumbnailURL"), displayName = Self("displayName"), keywords = Self("keywords"), metadataModificationDate = Self("metadataModificationDate"), path = Self("path"), rankingHint = Self("rankingHint")
     public static let relatedUniqueIdentifier = Self("relatedUniqueIdentifier"), thumbnailData = Self("thumbnailData"), thumbnailURL = Self("thumbnailURL"), title = Self("title"), domainIdentifier = Self("domainIdentifier"), weakRelatedUniqueIdentifier = Self("weakRelatedUniqueIdentifier"), audiences = Self("audiences"), contentDescription = Self("contentDescription"), creator = Self("creator"), encodingApplications = Self("encodingApplications")
     public static let fileSize = Self("fileSize"), fontNames = Self("fontNames"), identifier = Self("identifier"), kind = Self("kind"), pageCount = Self("pageCount"), pageHeight = Self("pageHeight"), pageWidth = Self("pageWidth"), securityMethod = Self("securityMethod"), subject = Self("subject"), theme = Self("theme")
@@ -61,7 +63,7 @@ public struct ResolvedContact: Sendable {
     public init(displayName: String) { self.displayName = displayName }
 }
 public protocol ContactResolver: Sendable { func userIdentity() -> ResolvedContact }
-public enum SearchPipelineDataType: CaseIterable, Hashable, Sendable { case items, scoredItems, groupedItems, text, count, statistic, table }
+public enum SearchPipelineDataType: String, CaseIterable, Codable, Sendable { case items, scoredItems, groupedItems, count, table, statistic, text }
 public struct SearchPipelineData: Sendable {
     public enum Payload: Sendable { case items([SearchableItem]), scoredItems([ScoredSearchableItem]), groupedItems([SearchableItemAttribute: [SearchableItem]]), text(String), count(Int), statistic(name: String, value: Double), table(SearchResultsTable) }
     public var payload: Payload

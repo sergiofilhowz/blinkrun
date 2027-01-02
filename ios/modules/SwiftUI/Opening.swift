@@ -41,7 +41,7 @@ struct Staged<S: Scene>: Basic, Grown {
 @MainActor protocol Staging { var shown: any View { get } }
 extension WindowGroup: Staging { var shown: any View { content() } }
 /// What an app shows with Assistive Access on, in place of its other scenes. Nobody can turn that on here.
-nonisolated public struct AssistiveAccess<Content: View>: BasicScene { let content: () -> Content; public nonisolated init(@ViewBuilder content: @escaping () -> Content) { self.content = content } }
+nonisolated public struct AssistiveAccess<Content: View>: BasicScene { let content: () -> Content; public nonisolated init(@ViewBuilder content: () -> Content) { let c = content(); self.content = { c } } }
 extension AssistiveAccess: Staging { var shown: any View { EmptyView() } }
 extension SceneBuilder { public static func buildBlock<C: View, B: Scene>(_ a: AssistiveAccess<C>, _ b: B) -> KeptScene<B> { KeptScene(own: b) { $0 } } }
 extension Group: Staging where Content: Scene { var shown: any View { Staged(scene: content) } }

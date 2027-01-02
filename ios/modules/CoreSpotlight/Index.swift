@@ -98,13 +98,14 @@ open class CSSearchableIndex: NSObject, @unchecked Sendable {
     }
 }
 /// What an extension is that fills the index while its app is gone. It is never gone here without its index.
-open class CSIndexExtensionRequestHandler: NSObject, CSSearchableIndexDelegate {
+open class CSIndexExtensionRequestHandler: NSObject, CSSearchableIndexDelegate, NSExtensionRequestHandling {
     public override init() { super.init() }
+    open func beginRequest(with context: NSExtensionContext) { unready("an extension that fills the index, which nobody runs here") }
     open func searchableIndex(_ i: CSSearchableIndex, reindexAllSearchableItemsWithAcknowledgementHandler f: @escaping () -> Void) { f() }
     open func searchableIndex(_ i: CSSearchableIndex, reindexSearchableItemsWithIdentifiers: [String], acknowledgementHandler f: @escaping () -> Void) { f() }
 }
 /// What an extension is that reads files for the search of the whole phone
-open class CSImportExtension: NSObject { public override init() { super.init() }; open func update(_ attributes: CSSearchableItemAttributeSet, forFileAt: URL) throws {} }
+open class CSImportExtension: NSObject, NSExtensionRequestHandling { public override init() { super.init() }; open func beginRequest(with context: NSExtensionContext) { unready("an extension that reads files for the search of the phone, which nobody runs here") }; open func update(_ attributes: CSSearchableItemAttributeSet, forFileAt: URL) throws {} }
 open class CSSearchableIndexDescription: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let protectionClass: FileProtectionType?
     private override init() { protectionClass = nil }

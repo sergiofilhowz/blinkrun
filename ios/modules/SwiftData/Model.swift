@@ -18,7 +18,15 @@ extension PersistentModel {
     public var modelContext: ModelContext? { _$o.managedObjectContext?._owner as? ModelContext }
     public var hasChanges: Bool { let o = _$o; return o.managedObjectContext != nil && (o.hasChanges || o.owner?.isNew(o) == true) }
     public var isDeleted: Bool { let o = _$o; if _isReading { o.seen(-2) }; return o.isDeleted }
-    public static var schemaMetadata: [Schema.PropertyMetadata] { ((_$model.above?.type.schemaMetadata) ?? []) + _$model.written.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) } }
+    public static var schemaMetadata: [Schema.PropertyMetadata] {
+        let m = _$model
+        var all = m.written.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) }
+        // What belongs to none of them is under a path that is always there.
+        func add(_ name: String, _ p: any SchemaProperty) { all.append(Schema.PropertyMetadata(name: "SwiftData.Schema.\(name)", keypath: \Schema.encodingVersion, metadata: p)) }
+        if !m.index.isEmpty { add("Index", Schema.Index<Self>(all: m.index.map { i in let p = i.paths.map { $0 as! PartialKeyPath<Self> }; return i.kind == "rtree" ? .rtree(p) : .binary(p) })) }
+        if !m.unique.isEmpty { add("Unique", Schema.Unique<Self>(all: m.unique.map { $0.map { $0 as! PartialKeyPath<Self> } })) }
+        return all
+    }
     public static func == (a: Self, b: Self) -> Bool { a === b }
     public func hash(into h: inout Hasher) { h.combine(persistentModelID) }
     public func getValue<V>(forKey k: KeyPath<Self, V>) -> V { self[keyPath: k] }
@@ -273,7 +281,7 @@ public final class _Model {
             if r.maxCount == 1, f.isMany { r.maxCount = 0 }
             r.minCount = f.isMany ? s?.minimumModelCount ?? 0 : 0
             switch s?.deleteRule ?? .nullify { case .noAction: r.deleteRule = .noActionDeleteRule; case .nullify: r.deleteRule = .nullifyDeleteRule; case .cascade: r.deleteRule = .cascadeDeleteRule; case .deny: r.deleteRule = .denyDeleteRule }
-            r.isOptional = f.isOptional || f.isMany
+            r.isOptional = f.isOptional || f.isMany && r.minCount == 0
             p = r
         } else {
             let a = NSAttributeDescription(), s = said as? Schema.Attribute
@@ -290,7 +298,7 @@ public final class _Model {
             p = a
         }
         p.name = f.name
-        (p.renamingIdentifier, p.versionHashModifier) = (said.flatMap { ["", f.name].contains($0.originalName) ? nil : $0.originalName }, said?.hashModifier)
+        (p.renamingIdentifier, p.versionHashModifier) = (said.flatMap { ["", f.name].contains($0.originalName) ? nil : $0.originalName }, (said as? Schema.Attribute)?.hashModifier ?? (said as? Schema.Relationship)?.hashModifier)
         return p
     }
 }

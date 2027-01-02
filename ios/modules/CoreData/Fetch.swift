@@ -8,12 +8,12 @@ extension NSManagedObjectID: NSFetchRequestResult {}
 extension NSDictionary: NSFetchRequestResult {}
 extension NSNumber: NSFetchRequestResult {}
 
-public struct NSFetchRequestResultType: OptionSet, Sendable {
+@_foreign public struct NSFetchRequestResultType: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let managedObjectResultType = Self([]), managedObjectIDResultType = Self(rawValue: 1), dictionaryResultType = Self(rawValue: 2), countResultType = Self(rawValue: 4)
 }
-public enum NSPersistentStoreRequestType: UInt, Sendable { case fetchRequestType = 1, saveRequestType, batchInsertRequestType = 5, batchUpdateRequestType, batchDeleteRequestType }
+@_foreign public enum NSPersistentStoreRequestType: UInt, Sendable { case fetchRequestType = 1, saveRequestType, batchInsertRequestType = 5, batchUpdateRequestType, batchDeleteRequestType }
 
 open class NSPersistentStoreRequest: NSObject, NSCopying, @unchecked Sendable {
     open var affectedStores: [NSPersistentStore]?
@@ -202,6 +202,7 @@ extension NSManagedObjectContext {
         let ahead: [[String]] = r.returnsObjectsAsFaults ? [] : (r.relationshipKeyPathsForPrefetching ?? []).map { $0.split(separator: ".").map(String.init) }
         return all.map { w in
             let o = _object(w)
+            if _owner == nil, case .row(let x, let s) = w { x.readers |= s._bit; s._older.drop(o._id._key); if o._state.contains(.fault) { o._seen = x } }
             defer { for p in ahead { o._fetchAhead(p[...]) } }
             if o._state.contains(.fault) { if !r.returnsObjectsAsFaults { o._fire() } } else if r.shouldRefreshRefetchedObjects, let x = _newest(o) { renew(o, x) }
             return o

@@ -171,7 +171,9 @@ public func CTFontDescriptorGetTypeID() -> CFTypeID { 261 }
 
 @_foreign public enum CTCharacterCollection: UInt16, Sendable { case identityMapping, adobeCNS1, adobeGB1, adobeJapan1, adobeJapan2, adobeKorea1 }
 /// Which glyph is written for letters, whatever the font has for them by itself.
-public final class CTGlyphInfo: @unchecked Sendable {
+public final class CTGlyphInfo: _CTKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 262 }
+    public var _values: AnyHashable? { [glyph, font, words, number, collection] as [AnyHashable?] }
     let glyph: CGGlyph, font: CTFont?, words: String, number: CGFontIndex, collection: CTCharacterCollection
     init(_ g: CGGlyph, _ f: CTFont?, _ s: String, _ n: CGFontIndex = 0, _ c: CTCharacterCollection = .identityMapping) { (glyph, font, words, number, collection) = (g, f, s, n, c) }
 }

@@ -219,7 +219,7 @@ open class CKAsset: NSObject, CKRecordValue, @unchecked Sendable {
     public init(fileURL: URL) { self.fileURL = fileURL }
     open override var description: String { _said("CKAsset", "path=\(fileURL?.path ?? "(null)"), UUID=\(own)") }
     /// Of a file that is in iCloud already, which another app hands over
-    public struct ExportedAssetID: Hashable, Sendable {}
+    public struct ExportedAssetID: Hashable, Codable, Sendable {}
     public convenience init(importing: ExportedAssetID) { unready("a file of iCloud's from another app") }
 }
 

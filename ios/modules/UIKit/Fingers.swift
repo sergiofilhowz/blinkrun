@@ -6,7 +6,7 @@ import CoreGraphics
 /// One finger from the moment it lands until it lifts.
 @MainActor private final class Hold {
     let touch: UITouch, view: UIView, start: CGPoint, began: TimeInterval
-    var recognizers: [UIGestureRecognizer], taken = false, landed = false, last: CGPoint, lastTime: TimeInterval
+    var recognizers: [UIGestureRecognizer], taken = false, landed = false, isLost = false, last: CGPoint, lastTime: TimeInterval
     init(_ t: UITouch, _ v: UIView, _ g: [UIGestureRecognizer], _ p: CGPoint) { (touch, view, recognizers, start, last, began, lastTime) = (t, v, g, p, p, t.timestamp, t.timestamp) }
     /// The scroll view that it is in, until when that keeps the finger to itself, and whether it let the view have it.
     weak var box: UIScrollView?
@@ -123,6 +123,10 @@ extension UIWindow {
                 guard let action = c.action, let on = one.target(forAction: action, withSender: c) else { continue }
                 return UIApplication.shared.sendAction(action, to: on, from: c, for: nil)
             }
+        }
+        // What the app has put into the bar of menus
+        for c in MenuMaker.keys where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
+            if let action = c.action, let on = to.target(forAction: action, withSender: c) { return UIApplication.shared.sendAction(action, to: on, from: c, for: nil) }
         }
         return false
     }
@@ -275,7 +279,9 @@ extension UIWindow {
         frees()
         rests()
     }
-    private func lose(_ lost: [Hold], _ event: UIEvent) {
+    private func lose(_ all: [Hold], _ event: UIEvent) {
+        let lost = all.filter { !$0.isLost }
+        for h in lost { h.isLost = true }
         let steps = lost.map(\.touch.step)
         // The fingers go on for the recognizer, and are over for the view.
         var done: [UIView] = []
@@ -332,19 +338,21 @@ extension UIGestureRecognizer {
 extension UIWindow {
     /// A recognizer knew by the time alone, with no finger moving.
     func took(_ g: UIGestureRecognizer) { lose(holds.filter { $0.recognizers.contains { $0 === g } && decide($0) }, UIEvent()); frees(); rests() }
+    /// One that is just being told that it has its fingers, and for which the views must have lost them by then.
+    func takes(_ g: UIGestureRecognizer) { lose(holds.filter { $0.taken && $0.landed && $0.recognizers.contains { $0 === g } }, UIEvent()) }
 }
 /// Fingers for a test: an event with one of them, or with several that do the same at once.
 @_spi(Fingers) public final class Finger: UITouch {
     private static var count = 0, all: [Finger] = []
     private weak var glass: UIWindow?
     /// Whose it is from where it landed until it lifts, wherever it goes. In a window without a scene there is no hour, and no glass around it.
-    private let whose: Glass, start: CGPoint
+    private let whose: Glass, start: CGPoint, isAtClock: Bool
     private var landed = 0.0
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct) { (glass, whose, start) = (window, UIApplication.shared.deaf > 0 ? .none : window.windowScene == nil ? .app : Glass.owner(of: p), p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct) { (glass, whose, start) = (window, UIApplication.shared.deaf > 0 ? .none : window.windowScene == nil ? .app : Glass.owner(of: p), p); isAtClock = whose != .none && window.windowScene != nil && Glass.isAtClock(p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
     private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
     private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {
-        for f in these where f.whose == .clock { f.system(p, at ?? ProcessInfo.processInfo.systemUptime) }
+        for f in these where f.isAtClock { f.system(p, at ?? ProcessInfo.processInfo.systemUptime) }
         let these = these.filter { $0.whose == .app }
         if p == .began { all += these }
         for f in these { f.step = p; f.time = at ?? ProcessInfo.processInfo.systemUptime }

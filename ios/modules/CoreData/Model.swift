@@ -3,12 +3,12 @@ import Combine
 
 // What an app says of the things it keeps: entities, what each of them has, and how they belong together.
 
-public enum NSAttributeType: UInt, Sendable {
+@_foreign public enum NSAttributeType: UInt, Sendable {
     case undefinedAttributeType = 0, integer16AttributeType = 100, integer32AttributeType = 200, integer64AttributeType = 300, decimalAttributeType = 400, doubleAttributeType = 500, floatAttributeType = 600
     case stringAttributeType = 700, booleanAttributeType = 800, dateAttributeType = 900, binaryDataAttributeType = 1000, UUIDAttributeType = 1100, URIAttributeType = 1200, transformableAttributeType = 1800, objectIDAttributeType = 2000, compositeAttributeType = 2100
 }
-public enum NSDeleteRule: UInt, Sendable { case noActionDeleteRule = 0, nullifyDeleteRule, cascadeDeleteRule, denyDeleteRule }
-public enum NSFetchIndexElementType: UInt, Sendable { case binary = 0, rTree }
+@_foreign public enum NSDeleteRule: UInt, Sendable { case noActionDeleteRule = 0, nullifyDeleteRule, cascadeDeleteRule, denyDeleteRule }
+@_foreign public enum NSFetchIndexElementType: UInt, Sendable { case binary = 0, rTree }
 
 open class NSPropertyDescription: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     open internal(set) unowned(unsafe) var entity: NSEntityDescription
@@ -171,9 +171,22 @@ open class NSEntityDescription: NSObject, NSCopying, NSCoding, @unchecked Sendab
     open var versionHashModifier: String?
     open var renamingIdentifier: String? { get { _was ?? name } set { _was = newValue } }
     final var _was: String?
-    open var indexes: [NSFetchIndexDescription] = [] { didSet { for i in indexes { i.entity = self } } }
-    open var compoundIndexes: [[Any]] = []
-    open var coreSpotlightDisplayNameExpression = NSExpression(forConstantValue: "")
+    private var ownIndexes: [NSFetchIndexDescription] = []
+    /// Also those that a property or `compoundIndexes` asks for, in the way of before there were any of these
+    open var indexes: [NSFetchIndexDescription] {
+        get { ownIndexes + _own.filter { p in p.isIndexed && !ownIndexes.contains { $0.name == p.name } }.map { index(of: [$0]) } }
+        set { ownIndexes = newValue; for i in newValue { i.entity = self } }
+    }
+    private func index(of all: [NSPropertyDescription]) -> NSFetchIndexDescription {
+        let i = NSFetchIndexDescription(name: all.map(\.name).joined(separator: "_"), elements: all.map { NSFetchIndexElementDescription(property: $0, collationType: .binary) })
+        i.entity = self
+        return i
+    }
+    open var compoundIndexes: [[Any]] {
+        get { ownIndexes.filter { $0.elements.count > 1 }.map { $0.elements.compactMap(\.property) } }
+        set { ownIndexes = ownIndexes.filter { $0.elements.count < 2 } + newValue.map { all in index(of: all.compactMap { $0 as? NSPropertyDescription ?? ($0 as? String).flatMap { propertiesByName[$0] } }) } }
+    }
+    open var coreSpotlightDisplayNameExpression = NSExpression(forKeyPath: "")
     private var ownConstraints: [[Any]] = []
     open var uniquenessConstraints: [[Any]] {
         get { (superentity?.uniquenessConstraints ?? []) + ownConstraints }

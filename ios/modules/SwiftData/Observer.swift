@@ -131,6 +131,7 @@ public struct _Sectioning<Element: PersistentModel> {
         return IndexPath(indexes: [at, i])
     }
 }
+extension ResultsObserver: CustomDebugStringConvertible { public var debugDescription: String { "MRO - \(fetchDescriptor)" } }
 extension ResultsObserver where SectionTitle == Never {
     public convenience init(fetchDescriptor d: FetchDescriptor<Element> = FetchDescriptor<Element>(), modelContext c: ModelContext, isolation: isolated (any Actor)? = #isolation) throws { try self.init(d, nil, c, isolation) }
     public convenience init(fetchDescriptor d: FetchDescriptor<Element> = FetchDescriptor<Element>(), modelContainer c: ModelContainer, isolation: isolated (any Actor)? = #isolation) throws { try self.init(d, nil, ModelContext(c), isolation) }

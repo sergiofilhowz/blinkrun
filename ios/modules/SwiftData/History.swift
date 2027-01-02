@@ -2,14 +2,15 @@
 
 import CoreData
 
-public protocol HistoryToken: Comparable, Hashable, Codable, Sendable { associatedtype TokenType: Codable, Hashable; var tokenValue: TokenType? { get }; var storeIdentifier: String { get } }
+public protocol HistoryToken: Comparable, Hashable, Codable, Identifiable, Sendable { associatedtype TokenType: Codable, Hashable; var tokenValue: TokenType? { get }; var storeIdentifier: String { get } }
+extension HistoryToken { public var id: Int { hashValue } }
 public struct DefaultHistoryToken: HistoryToken {
     public let tokenValue: [String: Int64]?
     public var storeIdentifier: String { tokenValue?.keys.sorted().first ?? "" }
     public static func < (a: Self, b: Self) -> Bool { let y = b.tokenValue ?? [:]; return (a.tokenValue ?? [:]).contains { $1 < y[$0] ?? 0 } }
 }
 
-public protocol HistoryTransaction<TokenType>: Hashable, Sendable {
+public protocol HistoryTransaction<TokenType>: Hashable, Identifiable, Sendable {
     associatedtype TokenType: HistoryToken
     associatedtype TransactionIdentifier: Comparable, Hashable, Sendable
     var transactionIdentifier: TransactionIdentifier { get }
@@ -19,7 +20,8 @@ public protocol HistoryTransaction<TokenType>: Hashable, Sendable {
     var timestamp: Date { get }
     var token: TokenType { get }
 }
-public struct DefaultHistoryTransaction: HistoryTransaction, Identifiable {
+extension HistoryTransaction { public var id: TransactionIdentifier { transactionIdentifier } }
+public struct DefaultHistoryTransaction: HistoryTransaction {
     public let author: String?, bundleIdentifier: String, processIdentifier: String, storeIdentifier: String, timestamp: Date, token: DefaultHistoryToken, transactionIdentifier: Int64, changes: [HistoryChange]
     public var id: Int64 { transactionIdentifier }
     init(_ t: NSPersistentHistoryTransaction) {

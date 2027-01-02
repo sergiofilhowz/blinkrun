@@ -33,7 +33,7 @@ extension UIViewImplicitlyAnimating {
 
 // MARK: How fast when
 
-public protocol UITimingCurveProvider: NSCopying {
+public protocol UITimingCurveProvider: NSCoding, NSCopying {
     var timingCurveType: UITimingCurveType { get }
     var cubicTimingParameters: UICubicTimingParameters? { get }
     var springTimingParameters: UISpringTimingParameters? { get }
@@ -105,7 +105,7 @@ extension UITimingCurveProvider {
         override func lost() { MainActor.assumeIsolated { animator?.loses() } }
     }
     public let timingParameters: (any UITimingCurveProvider)?, delay: TimeInterval = 0
-    private let given: Double
+    let given: Double
     open var duration: TimeInterval { timing.law(given).lasts }
     open var isInterruptible = true, isUserInteractionEnabled = true, isManualHitTestingEnabled = false, pausesOnCompletion = false
     /// Whether a finger moves it evenly, whatever its way of going is
@@ -136,8 +136,10 @@ extension UITimingCurveProvider {
     }
     open func addAnimations(_ animation: @escaping () -> Void) { addAnimations(animation, delayFactor: 0) }
     open func addCompletion(_ completion: @escaping (UIViewAnimatingPosition) -> Void) { ends.append(completion) }
+    /// What is due is done before and after its blocks.
+    open var flushUpdates = false
     private func move(_ body: () -> Void, since: Double) {
-        let p = Pace(self, since: since), m = Motion(duration, 0, [], meter: p)
+        let p = Pace(self, since: since), m = Motion(duration, 0, flushUpdates ? .flushUpdates : [], meter: p)
         m.held = isInterruptible && !isManualHitTestingEnabled ? .seen : .going
         paces.append(p)
         if let v = timing.springTimingParameters?.initialVelocity, v != .zero { let both = (Pace(self, since: since, .x), Pace(self, since: since, .y)); m.axes = both; paces += [both.0, both.1] }
@@ -178,7 +180,7 @@ extension UITimingCurveProvider {
     }
     open var fractionComplete: CGFloat {
         get { state == .stopped || paces.isEmpty && way == nil && said.isEmpty ? 0 : max(0, min(1, isReversed ? 1 - time : time)) }
-        set { wakes(); guard state == .active else { return }; halts(); let f = Double(max(0, min(1, newValue))); stands = isReversed ? 1 - f : f; isEven = scrubsLinearly; Frame.ask() }
+        set { if state == .inactive, said.isEmpty { return }; wakes(); guard state == .active else { return }; halts(); let f = Double(max(0, min(1, newValue))); stands = isReversed ? 1 - f : f; isEven = scrubsLinearly; Frame.ask() }
     }
     open var isReversed = false { didSet { if isReversed != oldValue, let w = way { let t = time, p = part(0); way = nil; if w.out != nil || w.by.springTimingParameters != nil { springs(w.by, p, w.lasts) } else { goes(w.by, from: t, lasts: w.lasts) } } } }
     private func halts() {
@@ -204,7 +206,8 @@ extension UITimingCurveProvider {
         (stands, isEven) = (isReversed ? 0 : 1, true)
         if !pausesOnCompletion { ends(at: isReversed ? .start : .end, goes: true) }
     }
-    private func loses() { if isRunning, paces.allSatisfy(\.isAway) { arrives() } }
+    /// Nor is one held any longer whose views are gone: measured.
+    private func loses() { if state == .active, paces.allSatisfy(\.isAway) { arrives() } }
     private func ends(at p: UIViewAnimatingPosition, goes: Bool) {
         let all = ends, paces = paces
         if p == .current { for one in paces { one.stops() } }

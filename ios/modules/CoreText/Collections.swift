@@ -73,9 +73,12 @@ nonisolated(unsafe) public let kCTRubyAnnotationSizeFactorAttributeName = "CTRub
 nonisolated(unsafe) public let kCTFontDescriptorLanguageAttribute = "CTFontDescriptorLanguageAttribute" as CFString
 
 public typealias CTFontPriority = UInt32
-@_foreign public enum CTFontStylisticClass: UInt32, Sendable {
-    case classOldStyleSerifs = 0x1000_0000, classTransitionalSerifs = 0x2000_0000, classModernSerifs = 0x3000_0000, classClarendonSerifs = 0x4000_0000, classSlabSerifs = 0x5000_0000
-    case classFreeformSerifs = 0x7000_0000, classSansSerif = 0x8000_0000, classOrnamentals = 0x9000_0000, classScripts = 0xA000_0000, classSymbolic = 0xC000_0000
+@_foreign public struct CTFontStylisticClass: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let classOldStyleSerifs = Self(rawValue: 0x1000_0000), classTransitionalSerifs = Self(rawValue: 0x2000_0000), classModernSerifs = Self(rawValue: 0x3000_0000), classClarendonSerifs = Self(rawValue: 0x4000_0000)
+    public static let classSlabSerifs = Self(rawValue: 0x5000_0000), classFreeformSerifs = Self(rawValue: 0x7000_0000), classSansSerif = Self(rawValue: 0x8000_0000), classOrnamentals = Self(rawValue: 0x9000_0000)
+    public static let classScripts = Self(rawValue: 0xA000_0000), classSymbolic = Self(rawValue: 0xC000_0000)
 }
 
 // MARK: Collections
@@ -85,7 +88,7 @@ public typealias CTFontPriority = UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
     public static let unique = Self(rawValue: 1), standardSort = Self(rawValue: 2)
 }
-public class CTFontCollection: _CFKind, @unchecked Sendable {
+public class CTFontCollection: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 263 }
     /// What was asked for; nil are all that there are.
     let asked: [CTFontDescriptor]?, once: Bool

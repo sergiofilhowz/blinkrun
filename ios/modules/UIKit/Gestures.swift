@@ -137,7 +137,11 @@ extension UIGestureRecognizerDelegate {
     open func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {}
     open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {}
     open func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {}
+    open func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent) {}
     open func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {}
+    open func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) {}
+    /// Only a pencil guesses first how hard it is pressed.
+    open func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) {}
     open func reset() {}
     open func ignore(_ touch: UITouch, for event: UIEvent) { fingers.removeAll { $0 === touch } }
     open func canPrevent(_ other: UIGestureRecognizer) -> Bool { true }
@@ -410,6 +414,6 @@ extension UIGestureRecognizerDelegate {
     open var zOffset: CGFloat { 0 }
     open var altitudeAngle: CGFloat { .pi / 2 }
     open func azimuthAngle(in view: UIView?) -> CGFloat { 0 }
-    open func azimuthUnitVector(in view: UIView?) -> CGVector { CGVector(dx: 1, dy: 0) }
+    open func azimuthUnitVector(in view: UIView?) -> CGVector { .zero }
     open var rollAngle: CGFloat { 0 }
 }

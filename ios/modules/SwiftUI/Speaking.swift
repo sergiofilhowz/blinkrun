@@ -94,6 +94,8 @@ extension PictureBox {
 extension Box {
     /// What is taken out isn't said either: a sign for each letter.
     private static func blank(_ s: String) -> String { String(repeating: "\u{100BB7}", count: s.count) }
+    /// What a test finds of it while it is held up over a menu: a row with all that is in it, and of anything else only that it is there.
+    func carried() -> [NSObject] { !Asked.isOn || self is RowBox ? spoken() : [piece(.other)] }
     /// The elements in it, in the order they are read.
     func spoken() -> [NSObject] {
         switch self {
@@ -104,10 +106,11 @@ extension Box {
             let words = t.string.isInCapitals ? t.text.words : written.replacingOccurrences(of: "\u{FFFC}", with: "")
             let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
             // One that says nothing is there all the same, for who looks at all of a screen.
-            if words.isEmpty { return Asked.isDeep && t.frame.height > 0 ? [t.piece(.staticText, "", at: t.seen(t.frame))] : [] }
+            if (t.text.spoken ?? words).isEmpty { return Asked.isDeep && t.frame.height > 0 ? [t.piece(.staticText, "", at: t.seen(t.frame))] : [] }
             return [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
                 $0.accessibilityTraits = Asked.isOn && !env.isEnabled ? [.staticText, .notEnabled] : .staticText
+                if t.text.looks.contains(where: { $0.name == "accessibilityHeading" }) { $0.accessibilityTraits.insert(.header) }
                 // Who draws the words itself may ask for room around them.
                 if Asked.isOn, let r = env.renderer { let m = r.displayPadding; $0.more = AskedPart(frame: t.seen(t.frame.inset(by: UIEdgeInsets(top: -m.top, left: -(t.turned ? m.trailing : m.leading), bottom: -m.bottom, right: -(t.turned ? m.leading : m.trailing))))) }
                 if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }, frame: $0.more?.frame) } }
@@ -141,7 +144,10 @@ extension Box {
     /// Several as one: their words one after the other, and the first action there is. The buttons in it, if more than one or `under` another, are actions of it.
     static func merge(_ all: [NSObject], into v: Voiced, under: Bool = false) {
         let all = all.flatMap(flat)
-        let words = all.filter { ($0 as? Voiced)?.isMore != true }.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }
+        var heard = all.filter { ($0 as? Voiced)?.isMore != true && $0.accessibilityLabel?.isEmpty == false }
+        // A button with words goes by them, and not by the picture beside them.
+        if under, Asked.isOn { let said = heard.filter { ($0 as? Voiced)?.more?.symbol == nil || !$0.accessibilityTraits.contains(.image) }; if !said.isEmpty { heard = said } }
+        let words = heard.compactMap(\.accessibilityLabel)
         if !words.isEmpty { v.accessibilityLabel = words.joined(separator: String(system: ", ")) }
         let values = all.compactMap(\.accessibilityValue).filter { !$0.isEmpty }
         if !values.isEmpty { v.accessibilityValue = values.joined(separator: String(system: ", ")) }
@@ -220,10 +226,10 @@ extension Marked {
         case "value":
             let all = own.spoken()
             return [voice { $0.accessibilityValue = all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.joined(separator: String(system: ", ")); $0.accessibilityTraits = .staticText; $0.isValue = true }]
-        case "glassed" where Asked.isOn:
-            // One thing on glass is as large as the glass.
+        case "glassed" where Asked.isOn && values.isEmpty, "onDrag" where Asked.isOn, "onDrop" where Asked.isOn:
+            // One thing on glass is as large as the glass, and one that is taken up, or takes something, as large as what the finger has of it.
             let all = own.spoken()
-            if all.count == 1, let v = all[0] as? Voiced, v.more?.kind == nil { v.more = v.more ?? AskedPart(); v.more!.frame = seen(frame) }
+            if all.count == 1, let v = all[0] as? Voiced, v.more?.kind == nil { v.more = v.more ?? AskedPart(); v.more!.frame = seen(name == "glassed" ? frame : onPixels) }
             return all
         case "opens" where Asked.isOn:
             let all = own.spoken()
@@ -334,6 +340,8 @@ extension Image {
         }
     }
 }
+extension CGRect { /// In the numbers that Apple's has what takes several together in
+    var inFloat: CGRect { CGRect(x: CGFloat(Float(minX)), y: CGFloat(Float(minY)), width: CGFloat(Float(minX) + Float(width) - Float(minX)), height: CGFloat(Float(minY) + Float(height) - Float(minY))) } }
 extension [NSObject] {
     /// What they take together, in the numbers that Apple's has it in
     var room: CGRect {

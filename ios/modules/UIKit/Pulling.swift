@@ -106,20 +106,25 @@ import CoreGraphics
     }
     /// What is further than that goes away, and what goes as fast as that. (A finger that lifts within a millisecond of its last step counts as slower at Apple's, up to 700.)
     private static let far: CGFloat = 0.455, fast: CGFloat = 465
-    /// How many points one has to go that goes back into what it grew out of: 70 are too few, also quickly, and 150 enough. Where between isn't measured.
-    private static let back: CGFloat = 100
+    /// How many points one has to go that goes back into what it grew out of: 140 are too few, and 160 enough, and ten of them don't count; for a quick one down 120 are, and 110 to the side aren't.
+    private static let back: CGFloat = 140
     private static weak var now: PagePull?
     static func stop() { now?.comesBack() }
     private func goes(_ g: UIPanGestureRecognizer) {
         guard let v = g.view else { return }
-        if g.state == .began { pull = begins(g === whole ? PagePull.Grip(at: g.location(in: v), side: whole.side) : nil); Self.now = pull }
+        if g.state == .began {
+            // What the finger was on is no longer pressed in the picture that is taken of the screen.
+            v.window?.takes(g)
+            pull = begins(g === whole ? PagePull.Grip(at: g.location(in: v), side: whole.side) : nil)
+            Self.now = pull
+        }
         let d = g.translation(in: v), speed = g.velocity(in: v), ends = g.state == .ended || g.state == .cancelled
         guard let pull else { return }
         if ends { self.pull = nil }
         if let grip = pull.grip {
             let far = grip.along(d)
             pull.follows(d, share: Flight.share(far, grip, v.bounds.size))
-            if ends { pull.lets(g.state == .ended && far > Self.back, speed: grip.along(speed) / max(1, grip.side.y == 0 ? v.bounds.width : v.bounds.height)) }
+            if ends { pull.lets(g.state == .ended && (far > Self.back || grip.side.y != 0 && far > 90 && speed.y > Self.fast), speed: grip.along(speed) / max(1, grip.side.y == 0 ? v.bounds.width : v.bounds.height)) }
             return
         }
         let way = v.toPagesBefore / max(1, v.bounds.width)
@@ -144,11 +149,13 @@ import CoreGraphics
 /// One that takes a screen back into what it grew out of: down, or to where the pages before lie, from anywhere, but not askew between the two. What scrolls that way has it first, unless it is at its start.
 @_spi(Modules) public final class ZoomPan: UIPanGestureRecognizer {
     override public var holdsBack: Bool { false }
+    override var least: CGFloat { 13 }
     /// The way that it goes
     private(set) var side = CGPoint(x: 0, y: 1)
     private func way(_ d: CGPoint) -> CGPoint? {
         let before = view?.toPagesBefore ?? 1
-        return d.y * 0.7 > abs(d.x) ? CGPoint(x: 0, y: 1) : d.x * before * 0.7 > abs(d.y) ? CGPoint(x: before, y: 0) : nil
+        // 20 degrees askew is taken, and 32 isn't; nor is one that goes up as well.
+        return d.y * 0.5 > abs(d.x) ? CGPoint(x: 0, y: 1) : d.x * before * 0.5 > abs(d.y) && d.y > -d.x * before * 0.2 ? CGPoint(x: before, y: 0) : nil
     }
     override func fits(_ d: CGPoint) -> Bool {
         guard let to = way(d), fingers.first?.hears.prefix(while: { $0 !== self }).contains(where: { ($0 as? UIPanGestureRecognizer)?.isHeld == true }) != true else { return false }

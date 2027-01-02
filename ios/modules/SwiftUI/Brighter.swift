@@ -7,6 +7,7 @@ extension Color {
     /// What a colour is, with how much brighter than white what it is part of gets.
     @frozen public struct ResolvedHDR: Hashable, ShapeStyle, Sendable, Codable, Animatable, CustomStringConvertible {
         private var own: Color.Resolved
+        private enum CodingKeys: String, CodingKey { case own = "color", headroom }
         public var headroom: Float?
         public init(_ color: Color.Resolved, headroom: Float? = nil) { (own, self.headroom) = (color, headroom) }
         public var red: Float { get { own.red } set { own.red = newValue } }
@@ -30,10 +31,13 @@ extension Color {
         }
     }
     public init(_ c: ResolvedHDR) { self.init(.lit(Color(Resolved(colorSpace: .sRGBLinear, red: c.linearRed, green: c.linearGreen, blue: c.linearBlue, opacity: c.opacity)), .room(c.headroom.map(Double.init)))) }
+    public init<T: Hashable & ShapeStyle>(_ color: T) where T.Resolved == Color.Resolved { self.init(.asked(Asks(color) { Color(color.resolve(in: $0)) })) }
+    public init<T: Hashable & ShapeStyle>(_ color: T) where T.Resolved == ResolvedHDR { self.init(.asked(Asks(color) { Color(color.resolve(in: $0)) })) }
     public func exposureAdjust(_ stops: Double) -> Color { Color(.lit(self, .by(pow(2, stops)))) }
     public func headroom(_ headroom: Double?) -> Color { Color(.lit(self, .room(headroom))) }
     public func resolveHDR(in environment: EnvironmentValues) -> ResolvedHDR {
         guard case .lit(let c, let light) = own else {
+            if case .asked(let a) = own { return a.color(environment).resolveHDR(in: environment) }
             if case .faded(let c, let o) = own { var r = c.resolveHDR(in: environment); r.opacity *= Float(o); return r }
             return ResolvedHDR(resolve(in: environment))
         }
@@ -50,7 +54,7 @@ extension Color {
         case by(Double), room(Double?)
         var description: String { switch self { case .by(let k): ".linearScale(\(k))"; case .room(let h): " headroom=\(h.map { "\($0)" } ?? "nil")" } }
     }
-    private var isLit: Bool { switch own { case .lit: true; case .faded(let c, _): c.isLit; default: false } }
+    private var isLit: Bool { switch own { case .lit: true; case .faded(let c, _): c.isLit; case .asked: true; default: false } }
     /// What is drawn, which isn't what it says it is if it is brighter or darker by its light.
     func seen(in e: EnvironmentValues) -> CGColor { isLit ? resolveHDR(in: e).shown.cgColor : resolve(in: e).cgColor }
 }

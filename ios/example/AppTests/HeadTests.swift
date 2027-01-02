@@ -78,3 +78,54 @@ import XCTest
         w.isHidden = true
     }
 }
+
+/// Where the first section begins: by what a delegate says, under a view of the app's, and under a large title. As measured.
+@MainActor final class FirstSectionTests: XCTestCase {
+    private class Base: NSObject, UITableViewDataSource, UITableViewDelegate {
+        func numberOfSections(in t: UITableView) -> Int { 2 }
+        func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 2 }
+        func tableView(_ t: UITableView, cellForRowAt p: IndexPath) -> UITableViewCell { let c = UITableViewCell(); c.textLabel?.text = "Row"; return c }
+    }
+    private final class None: Base { func tableView(_ t: UITableView, heightForHeaderInSection s: Int) -> CGFloat { 0 }; func tableView(_ t: UITableView, viewForHeaderInSection s: Int) -> UIView? { nil } }
+    private final class Label: Base { func tableView(_ t: UITableView, viewForHeaderInSection s: Int) -> UIView? { let l = UILabel(); l.text = "Own"; return l } }
+    private func shown(_ v: UIScrollView, large: Bool) -> UINavigationController {
+        let w = UIWindow.ofThePhone(), c = UIViewController(), nav = UINavigationController(rootViewController: c); c.view = v; c.title = "Title"; nav.navigationBar.prefersLargeTitles = large
+        w.rootViewController = nav; w.isHidden = false; w.layoutIfNeeded()
+        return nav
+    }
+    private func rows(_ style: UITableView.Style, _ d: Base, large: Bool = false, head: Bool = false) -> [CGFloat] {
+        let t = UITableView(frame: .zero, style: style); (t.dataSource, t.delegate) = (d, d)
+        if head { t.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 40)) }
+        let nav = shown(t, large: large); defer { nav.view.window?.isHidden = true }
+        return (0..<2).map { (t.rectForRow(at: [$0, 0]).minY * 1000).rounded() / 1000 }
+    }
+    func testATable() {
+        XCTAssertEqual(rows(.plain, Base()), [0, 104])
+        XCTAssertEqual(rows(.plain, None()), [22, 148])
+        XCTAssertEqual(rows(.plain, Label()), [42.333, 188.667])
+        XCTAssertEqual(rows(.grouped, Base()), [35, 174])
+        XCTAssertEqual(rows(.grouped, Base(), head: true), [40, 179])
+        XCTAssertEqual(rows(.grouped, Base(), large: true), [0, 139])
+        XCTAssertEqual(rows(.insetGrouped, Label()), [20.333, 162])
+    }
+    /// What began under a large title stays where it was when that gets small, until there is no bar.
+    func testATitleThatGetsSmall() {
+        let t = UITableView(frame: .zero, style: .insetGrouped), d = Base(); t.dataSource = d
+        let nav = shown(t, large: true); defer { nav.view.window?.isHidden = true }
+        func first() -> CGFloat { nav.view.layoutIfNeeded(); return t.rectForRow(at: [0, 0]).minY }
+        XCTAssertEqual(first(), 0)
+        nav.navigationBar.prefersLargeTitles = false; XCTAssertEqual(first(), 0)
+        nav.setNavigationBarHidden(true, animated: false); XCTAssertEqual(first(), 35)
+    }
+    func testACollection() {
+        func first(_ a: UICollectionLayoutListConfiguration.Appearance, large: Bool) -> CGFloat {
+            let v = UICollectionView(frame: CGRect(x: 0, y: 0, width: 402, height: 874), collectionViewLayout: UICollectionViewCompositionalLayout.list(using: UICollectionLayoutListConfiguration(appearance: a)))
+            let row = UICollectionView.CellRegistration<UICollectionViewListCell, Int> { c, _, _ in c.contentConfiguration = c.defaultContentConfiguration() }
+            let d = UICollectionViewDiffableDataSource<Int, Int>(collectionView: v) { v, i, n in v.dequeueConfiguredReusableCell(using: row, for: i, item: n) }
+            var s = NSDiffableDataSourceSnapshot<Int, Int>(); s.appendSections([0]); s.appendItems([1, 2]); d.apply(s, animatingDifferences: false)
+            let nav = shown(v, large: large); defer { nav.view.window?.isHidden = true }
+            return v.layoutAttributesForItem(at: [0, 0])?.frame.minY ?? -1
+        }
+        XCTAssertEqual([first(.insetGrouped, large: false), first(.insetGrouped, large: true), first(.plain, large: true)], [35, 0, 0])
+    }
+}

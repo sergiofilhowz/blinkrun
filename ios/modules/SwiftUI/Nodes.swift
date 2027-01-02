@@ -131,8 +131,11 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     private var view: ForEach<Data, ID, Content>?, held: Held?
     /// Something is carried to another place, and its things stand as if it were there already.
     var carried: Carried? { didSet { if carried != nil || oldValue != nil { changed() } } }
+    /// The empty place among them, and who it is in front of
+    private var gap: (box: Box, at: Int)?
+    var empty: Box? { gap?.box }
     private func asCarried(_ d: Data) -> Held {
-        guard let carried, let view else { return Held(d) }
+        guard let carried, carried.gap == nil, let view else { return Held(d) }
         var all = d.filter { !carried.away.contains(AnyHashable(view.id($0))) }
         if let here = carried.here { all.insert(contentsOf: here.compactMap { $0 as? Data.Element }, at: carried.before.flatMap { b in all.firstIndex { AnyHashable(view.id($0)) == b } } ?? all.count) }
         return .copied(all)
@@ -233,7 +236,9 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         all = awake.map { i in made(i, had[i] ?? (late ? nil : back(AnyHashable(id(new[i])), Content.self))) }
         rested = left
         for (i, node) in lost.sorted(by: { $0.at > $1.at }) { views[ObjectIdentifier(node)] = nil; lose(node, AnyHashable(id(old![i]))) }
-        if m != n || head < n || all.count != was.count || !zip(all, was).allSatisfy({ $0 === $1 }) { reshaped() }
+        let gap = carried?.gap.map { size in Filling(self) { _ in size } }, hadGap = self.gap
+        self.gap = gap.map { ($0, carried!.before.flatMap(place) ?? n) }
+        if m != n || head < n || hadGap?.at != self.gap?.at || all.count != was.count || !zip(all, was).allSatisfy({ $0 === $1 }) { reshaped() }
     }
     func wake(_ late: [Int]) {
         host?.isWaking = true
@@ -280,7 +285,12 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     func node(at i: Int) -> Node? { awake.firstIndex(of: i).map { all[$0] } }
     override func makeBoxes() -> [Box] {
         (sleeping, guesses) = ([], [])
-        guard late, all.count < count else { return all.flatMap(\.boxes) }
+        guard late, all.count < count else {
+            guard let gap else { return all.flatMap(\.boxes) }
+            var out = zip(awake, all).flatMap { i, n in (i == gap.at ? [gap.box] : []) + n.boxes }
+            if gap.at == count { out.append(gap.box) }
+            return out
+        }
         var out: [Box] = [], next = 0
         let asks = varies(Content.self)
         if asks, said.isEmpty { said = Array(repeating: nil, count: count) }
@@ -454,10 +464,11 @@ final class LazyStack: Box {
     /// The first two things in it, but for headers
     private let firsts: [Box]
     let pins: [PinBox]
-    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, _ n: Node) {
+    /// `heads`: those in `all` that stay in sight in a list, which knows them
+    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, heads: [PinBox] = [], _ n: Node) {
         // A section in a lazy stack is its header, its rows and its footer, one after the other.
         let (all, pins) = PinBox.pinned(all.flatMap { b in b.section.map { $0.header + $0.rows + $0.footer } ?? [b] }, which, axis, n)
-        self.pins = pins
+        self.pins = pins + heads
         own = Stack(axis, guide, gap, all.map { b in (b.core as? LateBox).map { RunBox(b, $0, axis, gap ?? b.rims.distance(to: b.rims, along: axis), n) } ?? b }, n)
         firsts = own.all.prefix(2).filter { !($0 is RunBox) && $0.core.node?.isHeader(under: n) != true }
         super.init(n)
@@ -664,7 +675,7 @@ extension Text: Leaf {
         if let a = was.renderer, let b = e.renderer { n.set(4, from: a, was, to: b, e) }
         guard let b = n.old?.first as? TextBox, b.canvas != nil, !b.string.isEqual(to: new.attributed(e)) else { return }
         let how: ContentTransition = e.told("contentTransition") ?? .interpolate
-        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }
+        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity || how == .usual { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }
         else if let a = n.host?.motion(for: n), how.own == 3 {
             let before = (was.told("contentTransition") as ContentTransition?)?.value, down = how.value.flatMap { v in before.map { v < $0 } } ?? how.down
             n.ways = n.ways ?? [:]

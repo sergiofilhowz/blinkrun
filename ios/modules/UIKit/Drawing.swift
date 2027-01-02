@@ -7,7 +7,7 @@ import QuartzCore
 
 /// What letters are filled with when that isn't one colour: a gradient, a picture.
 @_spi(Modules) public final class HeldInk: @unchecked Sendable {
-    let make: (CGRect) -> Ink
+    public let make: (CGRect) -> Ink
     /// It spans all the lines, whichever letters it is for: what they cover, and not all the room that they have.
     @MainActor static var room: CGRect { if let found { return found }; let r = find(); found = r; return r }
     @MainActor private static var found: CGRect?, find: () -> CGRect = { .zero }
@@ -17,6 +17,7 @@ import QuartzCore
     public init(filters: [ListFilter] = [], share: CGFloat = 1, blend: CGBlendMode = .normal, _ make: @escaping (CGRect) -> Ink) { (self.filters, self.share, self.blend, self.make) = (filters, share, blend, make) }
     var isLayer: Bool { !filters.isEmpty || share < 1 || blend != .normal }
 }
+extension NSAttributedString.Key { static let ruby = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String) }
 extension NSAttributedString.Key { @_spi(Modules) public static let heldInk = NSAttributedString.Key("BlinkrunInk"), dots = NSAttributedString.Key("BlinkrunDots") }
 
 extension NSAttributedString {
@@ -130,12 +131,17 @@ extension NSAttributedString {
     }
     /// Letters that are written alike, in parts where not all go to the right.
     @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ t: TextLines, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
-        guard let ways = t.ways else { return write(a, units, range, { t.pens[$0] }, t.pens[range.lowerBound], stop: stop, x, y, usual, color, tint, line, into: list) }
+        let wants = t.rooms[range.lowerBound]
+        if let words = t.rubies[range.lowerBound] {
+            let main = list.inked == nil ? a[.foregroundColor].flatMap { ($0 as? UIColor)?.cgColor }.map { Ink.color($0) } ?? color : .color(.black)
+            for w in words { w.font.write(Array(w.text.utf16)[...], pens: { _ in 0 }, x: x + t.pens[range.lowerBound] + w.at.x, y: y - w.at.y, ink: w.color.map { .color($0) } ?? main, into: list) }
+        }
+        guard let ways = t.ways else { return write(a, units, range, wants, { t.pens[$0] }, t.pens[range.lowerBound], stop: stop, x, y, usual, color, tint, line, into: list) }
         var units = units
         for (i, c) in ways.turned where range.contains(i) { units[i] = c }
-        for one in t.parts(range) { write(a, units, one.range, { t.pens[$0] }, one.from, stop: one.to, x, y, usual, color, tint, line, into: list) }
+        for one in t.parts(range) { write(a, units, one.range, wants, { t.pens[$0] }, one.from, stop: one.to, x, y, usual, color, tint, line, into: list) }
     }
-    @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ pens: (Int) -> CGFloat, _ from: CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
+    @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ wants: CGRect?, _ pens: (Int) -> CGFloat, _ from: CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
         var letters = units[range], pens = pens
         // A word that was cut ends in a hyphen, which looks as its last letter does.
         if let hyphen = line.hyphen, range.upperBound == line.range.upperBound { let own = pens; pens = { $0 == range.upperBound ? hyphen : own($0) }; letters.append(0x2D) }
@@ -143,7 +149,7 @@ extension NSAttributedString {
         func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? (a[k] as? NSUnderlineStyle).map { Double($0.rawValue) } ?? 0) }
         let font = NSAttributedString.Key.shaped(a[.font] as? UIFont ?? usual, a), y = y - NSAttributedString.Key.lift(a, font), px = 1 / max(1, UITraitCollection.current.displayScale)
         if let all = list.inked {
-            if let one = a[.attachment] as? NSTextAttachment { let b = one.room(a, range.lowerBound, 1e7); list.inked = all.union(CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)) }
+            if let one = a[.attachment] as? NSTextAttachment { let b = wants ?? one.room(a, range.lowerBound, .infinity, font: font); list.inked = all.union(CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)) }
             return font.write(letters, pens: pens, x: x, y: y, ink: .color(.black), spaced: number(.kern) != 0 || number(.tracking) != 0, into: list)
         }
         if let back = ink(a[.backgroundColor]) { list.fill(.rect(CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)), .color(back)) }
@@ -156,7 +162,7 @@ extension NSAttributedString {
         func own(_ i: Ink) -> Ink { if case .below(let all, _) = i { return .below(all, CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)) }; return i }
         let main = held.map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         if let one = a[.attachment] as? NSTextAttachment {
-            let b = one.room(a, range.lowerBound, 1e7), at = CGRect(x: x + from + b.minX + (one.lineLayoutPadding > 0 ? max(0, (stop - from - b.minX - b.width) / 2) : 0), y: y - b.maxY, width: b.width, height: b.height)
+            let b = wants ?? one.room(a, range.lowerBound, .infinity, font: font), at = CGRect(x: x + from + b.minX + (one.lineLayoutPadding > 0 ? max(0, (stop - from - b.minX - b.width) / 2) : 0), y: y - b.maxY, width: b.width, height: b.height)
             let plain: CGColor? = ink(a[.foregroundColor]) ?? { if case .color(let c) = held == nil ? color : main { c } else { nil } }()
             // A sign among words has their ink, whatever it is made of.
             if plain == nil, let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil), i.symbolName != nil || i.renderingMode == .alwaysTemplate {
@@ -179,7 +185,10 @@ extension NSAttributedString {
         let under = Int(number(.underlineStyle)), through = Int(number(.strikethroughStyle))
         rule(under, ink(a[.underlineColor]).map { .color($0) } ?? main, y - CTFontGetUnderlinePosition(font), CTFontGetUnderlineThickness(font))
         let width = number(.strokeWidth)
+        // With a line along them letters are where the line is.
+        if width < 0 { list.save(); list.stand(.exact) }
         if width <= 0 { font.write(letters, pens: pens, x: x, y: y, ink: main, spaced: number(.kern) != 0 || number(.tracking) != 0, into: list) }
+        if width < 0 { list.restore() }
         if width != 0 { font.write(letters, pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
         rule(through, ink(a[.strikethroughColor]).map { .color($0) } ?? main, y - font.strike, CTFontGetUnderlineThickness(font))
     }
@@ -199,8 +208,11 @@ extension UIImage {
     nonisolated var exif: Int { switch imageOrientation { case .up: 1; case .upMirrored: 2; case .down: 3; case .downMirrored: 4; case .leftMirrored: 5; case .right: 6; case .rightMirrored: 7; case .left: 8 } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape. `per` is for how many px to a point edges are cut, where that isn't the picture's own scale.
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, larger: ListSampling? = nil, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false, per: CGFloat? = nil) {
+        (looks == nil && more?.asset == nil ? self : seen(.current)).put(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, larger: larger, moving: moving, smooth: smooth, beyond: beyond, per: per)
+    }
+    /// The same, of just this one: what an app draws itself isn't looked up again.
+    @MainActor func put(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, larger: ListSampling? = nil, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false, per: CGFloat? = nil) {
         guard !r.isEmpty else { return }
-        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, larger: larger, moving: moving, smooth: smooth, beyond: beyond, per: per) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
@@ -249,7 +261,7 @@ extension UIImage {
         if size == nil, imageOrientation == .up, edges == nil, tint == nil, case .pixels(let c) = own { return c }
         let list = DisplayList()
         list.transform(CGAffineTransform(scaleX: k, y: k))
-        write(into: list, in: CGRect(origin: .zero, size: s), by: .weighed)
+        put(into: list, in: CGRect(origin: .zero, size: s), by: .weighed)
         return list.image(width: max(1, Int((s.width * k).rounded())), height: max(1, Int((s.height * k).rounded())), scale: 1, opaque: opaque)
     }
 }

@@ -18,10 +18,6 @@
         b.chosen = self
         Self.now = self
         words.goes = { [weak b] in b?.chosen = nil }
-        words.stays = { [weak n] p in
-            guard let n, let top = n.host?.shown, let v = top.canvas?.view, let b = top.hit(v.convert(p, from: nil)) else { return false }
-            return sequence(first: b, next: \.over).contains { $0 is PressBox || ($0 as? Marked).map { $0.name == "onTapGesture" || $0.name.hasSuffix("esture") } == true }
-        }
     }
     /// The text was put in its place again, or is no more.
     func follows() {
@@ -30,36 +26,34 @@
         if words.superview !== v || v.subviews.last !== words { v.addSubview(words) }
         let (text, lines) = t.shown
         words.takes(text, lines)
+        // The text went from under a finger that is still there.
+        if let held { finger(.changed, at: held) }
     }
+    func isOf(_ t: TextBox) -> Bool { node === t.node && words.window != nil }
     /// What is chosen has the fingers on its text from then on.
     func hit(_ p: CGPoint, _ v: UIView, _ e: UIEvent?) -> UIView? { words.superview === v ? words.hitTest(words.convert(p, from: v), with: e) : nil }
     /// What a test finds over the text, if that is in there
     func told(by b: Box) -> NSObject? {
-        guard words.window != nil, let t = node?.boxes.first, sequence(first: t, next: \.over).contains(where: { $0 === b }) else { return nil }
+        guard words.isChosen, let t = node?.boxes.first, sequence(first: t, next: \.over).contains(where: { $0 === b }) else { return nil }
         return b.shell(words.convert(words.bounds, to: nil), [words])
     }
-    func finger(_ s: UIGestureRecognizer.State, at p: CGPoint) { words.finger(s, at: words.convert(p, from: nil)) }
+    private var held: CGPoint?
+    func finger(_ s: UIGestureRecognizer.State, at p: CGPoint) { held = s == .began || s == .changed ? p : nil; words.finger(s, at: words.convert(p, from: nil)) }
     func twice(at p: CGPoint) { words.twice(at: words.convert(p, from: nil)) }
 }
 extension TextBox {
-    /// Whether a finger may choose words of it. Those of a button are the button's, one that is a whole row of a list is the row's, and one
-    /// with a link in it has that.
+    /// Whether a finger may choose words of it. Those of a button are the button's.
     var isChoosable: Bool {
-        guard let s: any TextSelectability = env.told("textSelection"), type(of: s).allowsSelection, !env.isBlank, string.length > 0, links.isEmpty else { return false }
-        var isAlone = true, around = over
-        while let b = around {
-            if b is PressBox { return false }
-            if b is RowBox { return !isAlone }
-            if b.inside.count > 1 { isAlone = false }
-            around = b.over
-        }
-        return true
+        guard let s: any TextSelectability = env.told("textSelection"), type(of: s).allowsSelection, !env.isBlank, string.length > 0 else { return false }
+        return !sequence(first: self as Box, next: \.over).contains { $0 is PressBox }
     }
+    /// A menu of the app's comes for a finger that stays, and not the words.
+    private var hasMenu: Bool { sequence(first: self as Box, next: \.over).contains { b in (b as? Marked).map { $0.name == "contextMenu" && $0.env.isEnabled } == true } }
     /// The words as they are seen, and where.
     fileprivate var shown: (NSAttributedString, TextLines) { let (t, l) = drawn(proposal); return (t, l.aligned(frame.width, env, turned)) }
     fileprivate var ground: CGRect { let k = env.displayScale; return CGRect(x: (frame.minX * k).rounded() / k, y: (frame.minY * k).rounded() / k, width: frame.width, height: frame.height) }
     /// A finger that stays takes the word under it, and all that it goes over from there; two taps take the word.
-    var choosing: [any Gesture] { [HoldsWords(text: self), SpatialTapGesture(count: 2, coordinateSpace: .global).onEnded { [weak self] v in if let self { ChosenText(self)?.twice(at: v.location) } }] }
+    var choosing: [any Gesture] { canvas?.chosen?.isOf(self) == true ? [] : (hasMenu ? [] : [HoldsWords(text: self)]) + [SpatialTapGesture(count: 2, coordinateSpace: .global).onEnded { [weak self] v in if let self { ChosenText(self)?.twice(at: v.location) } }] }
 }
 private struct HoldsWords: BasicGesture, Felt {
     typealias Value = Void

@@ -128,6 +128,8 @@ import XCTest
     /// A time between its steps goes back to the one before, unless the app wants it as it is; a style gives the picker its size.
     func testAPickerGoesByItsSteps() {
         let d = UIDatePicker(), at = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 4, hour: 10, minute: 7, second: 31))!
+        // How long the words of now are goes by the hour: one with two digits is 10.333 wider.
+        let first = d.sizeThatFits(.zero).width
         d.date = at
         XCTAssertEqual(d.date, at)
         d.minuteInterval = 5
@@ -138,7 +140,8 @@ import XCTest
         d.roundsToMinuteInterval = false
         d.date = at
         XCTAssertEqual(d.date, at)
-        XCTAssertEqual(d.frame.width, 204.333, accuracy: 0.01, "as large as it wants to be from the beginning")
+        XCTAssertEqual(d.frame.width, first, accuracy: 0.01, "as large as it wants to be from the beginning")
+        XCTAssertGreaterThan(d.frame.width, 190)
         d.preferredDatePickerStyle = .compact
         XCTAssertEqual(d.frame.height, 36)
         XCTAssertGreaterThan(d.frame.width, 100)

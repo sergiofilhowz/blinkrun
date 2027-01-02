@@ -111,7 +111,8 @@ final class Platter: UIView {
         guard key != nil else { return }
         let own = frame(from).origin, y = finger.y + v.contentOffset.y - hold.y
         way = CGPoint(x: finger.x + v.contentOffset.x - hold.x - own.x, y: y - own.y)
-        to = rows.indices.min { abs(top($0) - y) < abs(top($1) - y) }!
+        // Just between two it stays where it is.
+        for i in rows.indices.sorted(by: { abs($0 - to) < abs($1 - to) }) where abs(top(i) - y) < abs(top(to) - y) - 1e-6 { to = i }
         for (i, r) in rows.enumerated() where i != from {
             var c = aside[r.key] ?? Chase(0, 20.944)
             c.go(room(i))

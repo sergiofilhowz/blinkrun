@@ -1,0 +1,725 @@
+// The veil under bars: what scrolls under them gets blurred, and paler or darker, more or less so
+// by its height. All of that is one picture of what lies under the veil, made row by row.
+
+import gfx
+import gfx::raster
+import std::math
+import std::mem
+
+struct Veil {
+    // What it lies over. Nothing beyond that is seen in its blurs.
+    box: raster::Rect,
+    // As of glass: a wide blur, how far each colour goes from it towards a narrow one, by whether
+    // that is brighter or darker, and the tone of the two.
+    wide: f32,
+    up: f32,
+    down: f32,
+    chroma: f32,
+    curve: [4]f32,
+    add: [3]f32,
+    // How much of all of it is there
+    share: f32,
+    // The narrow blurs that are made, from the narrowest on. What is between two is mixed of them.
+    blurs: List<f32>,
+    stops: List<Stop>,
+}
+
+// What is at a height, and goes evenly to what is at the next
+struct Stop {
+    at: f32,
+    // How far what is seen plainly is blurred, and the narrow blur that is mixed with the wide one
+    plain: f32,
+    deep: f32,
+    // How much there is of that mixture, and how much of the tone
+    glass: f32,
+    tone: f32,
+}
+
+fn (v: Veil).widest() f32 {
+    // A list that says none is refused, but not before it was looked through.
+    if v.blurs.len() == 0 {
+        return v.wide
+    }
+    return math::max(v.wide, v.blurs[v.blurs.len() - 1])
+}
+
+// A blur whose px are at most so large a part of its sigma is straight between them, for the eye.
+const FINE: f32 = 1.7
+// One with less than this many px is the mean of px and their neighbours.
+const LEAST: f32 = 1.0
+// A gaussian is nothing any more so many sigmas away.
+const END: f32 = 3.2
+
+// Half of a gaussian from its middle on, which adds up to 1 with the other half
+fn bell(sigma: f32) List<f32> {
+    let reach: i32 = math::max(i32(math::ceil(sigma * END)), 1)
+    var out = List<f32>.new()
+    var sum: f32 = 0.0
+    for i in 0..<(reach + 1) {
+        let w: f32 = f32(math::exp(-f64(i * i) / (2.0 * f64(sigma) * f64(sigma))))
+        out->push(w)
+        sum += w
+        if i > 0 {
+            sum += w
+        }
+    }
+    for w in mut out {
+        w.* /= sum
+    }
+    return out
+}
+
+// How much of a bell lies within `long` px when its middle is at `i`
+fn within(half: []f32, i: usize, long: usize) f32 {
+    var sum: f32 = 0.0
+    for k, w in half {
+        if i + k < long {
+            sum += w
+        }
+        if k > 0 && k <= i {
+            sum += w
+        }
+    }
+    return sum
+}
+
+// A blur of the ground, whose rows are made as they are asked for, from above. They are real
+// numbers of 0 to 255: red, green and blue one after the other, `stride` apart. What lies outside
+// of the ground doesn't count.
+struct Haze {
+    // How often the ground is halved for it, how large its px are then, and where it begins in px
+    // of the ground
+    times: usize,
+    step: f32,
+    left: f32,
+    top: f32,
+    width: usize,
+    height: usize,
+    weights: List<f32>,
+    // What makes each column whole that an edge is near to
+    parts: List<f32>,
+    // The last rows of the small picture, blurred along themselves, and which comes next. A row
+    // that is unpacked has nothing on both sides, as far as the blur reaches.
+    wide: usize,
+    rows: List<f32>,
+    next: usize,
+    unpacked: List<f32>,
+    sum: List<f32>,
+}
+
+fn (g: mut Ground)->haze(sigma: f32) Haze {
+    var times: usize = 0
+    var size: i32 = 1
+    for f32(size * 2) * FINE <= sigma {
+        size *= 2
+        times += 1
+    }
+    g->halve(times)
+    var left: f32 = 0.0
+    var top: f32 = 0.0
+    var blurs_itself: f32 = 0.0
+    if times > 0 {
+        left = f32(g.small[times - 1].left * size - g.left)
+        top = f32(g.small[times - 1].top * size - g.top)
+        // Small px and the lines between them blur it already.
+        blurs_itself = 0.25
+    }
+    let step: f32 = f32(size)
+    let weights: List<f32> = bell(
+        math::sqrt(math::max(sigma * sigma / (step * step) - blurs_itself, 0.01)),
+    )
+    let reach: usize = weights.len() - 1
+    let width: usize = usize(g.halved(times).width)
+    let wide: usize = (width + 7) / 8 * 8
+    var parts = List<f32>.filled(wide, 1.0)
+    for x in 0..<width {
+        parts[x] = 1.0 / within(weights, x, width)
+    }
+    return Haze{
+        times: times,
+        step: step,
+        left: left,
+        top: top,
+        width: width,
+        height: usize(g.halved(times).height),
+        weights: own weights,
+        parts: own parts,
+        wide: wide,
+        rows: List<f32>.filled((2 * reach + 1) * wide * 3, 0.0),
+        next: 0,
+        unpacked: List<f32>.filled((2 * reach + wide + 8) * 3, 0.0),
+        sum: List<f32>.filled(wide * 3, 0.0),
+    }
+}
+
+fn (g: Ground).halved(times: usize) gfx::Surface in g {
+    if times == 0 {
+        return g.seen
+    }
+    return g.small[times - 1].picture
+}
+
+// Row `y` of the small picture goes in among the last ones.
+fn (h: mut Haze)->reads(px: []u32, y: usize) {
+    let reach: usize = h.weights.len() - 1
+    let room: usize = 2 * reach + h.wide + 8
+    var i: usize = 0
+    for i < h.width {
+        let all = gfx::Lanes.from_pixels(
+            u32x8.load_padded(px[i..<math::min(i + 8, h.width)], 0xFF000000),
+        )
+        let at: usize = reach + i
+        all.r.store(mut h.unpacked[at..<(at + 8)])
+        all.g.store(mut h.unpacked[(room + at)..<(room + at + 8)])
+        all.b.store(mut h.unpacked[(2 * room + at)..<(2 * room + at + 8)])
+        i += 8
+    }
+    let slot: usize = y % (2 * reach + 1) * h.wide * 3
+    for c in 0..<3 {
+        let from: []f32 = h.unpacked[(c * room)..<((c + 1) * room)]
+        let row: mut []f32 = mut h.rows[(slot + c * h.wide)..<(slot + (c + 1) * h.wide)]
+        var x: usize = 0
+        for x < h.width {
+            let at: usize = reach + x
+            var sum: f32x8 = f32x8.load(from[at..<(at + 8)]) * f32x8.filled(h.weights[0])
+            for k in 1..<(reach + 1) {
+                sum += (
+                    (
+                        f32x8.load(from[(at + k)..<(at + k + 8)])
+                        + f32x8.load(from[(at - k)..<(at - k + 8)])
+                    )
+                    * f32x8.filled(h.weights[k])
+                )
+            }
+            (sum * f32x8.load(h.parts[x..<(x + 8)])).store(mut row[x..<(x + 8)])
+            x += 8
+        }
+    }
+}
+
+// Rows from `first` up to `end` are there, but those that were too long ago.
+fn (h: mut Haze)->goes_on(g: Ground, first: usize, end: usize) {
+    let s: gfx::Surface = g.halved(h.times)
+    h.next = math::max(h.next, first)
+    for h.next < end {
+        h->reads(s.pixels[(h.next * usize(s.width))..<((h.next + 1) * usize(s.width))], h.next)
+        h.next += 1
+    }
+}
+
+// Row `y` of the blur, as wide as the ground. Rows are asked for from above.
+fn (h: mut Haze)->spread_out(g: Ground, y: usize, width: usize, stride: usize, out: mut List<f32>) {
+    let reach: usize = h.weights.len() - 1
+    let many: usize = 2 * reach + 1
+    let first: usize = y - math::min(y, reach)
+    let end: usize = math::min(y + reach + 1, h.height)
+    h->goes_on(g, first, end)
+    let whole: f32 = 1.0 / within(h.weights, y, h.height)
+    for x in mut h.sum {
+        x.* = 0.0
+    }
+    for row in first..<end {
+        var far: usize = y - math::min(row, y)
+        if row > y {
+            far = row - y
+        }
+        let from: usize = row % many * h.wide * 3
+        add_row(mut h.sum, h.rows[from..<(from + h.wide * 3)], h.weights[far] * whole)
+    }
+    for c in 0..<3 {
+        spread_row(
+            h.sum[(c * h.wide)..<(c * h.wide + h.width)],
+            usize(h.step),
+            i32(h.left),
+            mut out[(c * stride)..<(c * stride + width)],
+        )
+    }
+}
+
+// A row whose px are `step` times as large, the first of them at `left`: straight from the middle
+// of one to that of the next.
+fn spread_row(row: []f32, step: usize, left: i32, to: mut []f32) {
+    let size: i32 = i32(step)
+    let width: i32 = i32(to.len())
+    let last: usize = row.len() - 1
+    if step == 1 {
+        for x in 0..<width {
+            to[usize(x)] = row[math::min(usize(x - left), last)]
+        }
+        return
+    }
+    let start: i32 = left + size / 2
+    for x in 0..<math::clamp(start, 0, width) {
+        to[usize(x)] = row[0]
+    }
+    for x in math::clamp(start + size * i32(last), 0, width)..<width {
+        to[usize(x)] = row[last]
+    }
+    let each: f32 = 1.0 / f32(step)
+    let half: f32 = each / 2.0
+    let ramp: f32x4 = f32x4.load([half, half + each, half + 2.0 * each, half + 3.0 * each])
+    for i in 0..<last {
+        let from: i32 = start + i32(i) * size
+        let a: f32 = row[i]
+        let d: f32 = row[i + 1] - a
+        if step == 2 {
+            if from >= 0 && from + 1 < width {
+                to[usize(from)] = a + d * 0.25
+                to[usize(from + 1)] = a + d * 0.75
+                continue
+            }
+        } else if from >= 0 && from + size <= width {
+            var at: usize = usize(from)
+            var b: f32x4 = f32x4.filled(a) + ramp * f32x4.filled(d)
+            let more: f32x4 = f32x4.filled(d * each * 4.0)
+            for _ in 0..<(step / 4) {
+                b.store(mut to[at..<(at + 4)])
+                b += more
+                at += 4
+            }
+            continue
+        }
+        for k in 0..<size {
+            if from + k >= 0 && from + k < width {
+                to[usize(from + k)] = a + d * (half + f32(k) * each)
+            }
+        }
+    }
+}
+
+fn add_row(row: mut []f32, more: []f32, share: f32) {
+    let part: f32x8 = f32x8.filled(share)
+    var i: usize = 0
+    for i < row.len() {
+        (f32x8.load(row[i..<(i + 8)]) + f32x8.load(more[i..<(i + 8)]) * part).store(
+            mut row[i..<(i + 8)],
+        )
+        i += 8
+    }
+}
+
+// Rows of a haze as they are asked for, from above. One without a haze is the ground.
+struct Sheet {
+    haze: ?Haze,
+    stride: usize,
+    above: List<f32>,
+    below: List<f32>,
+    upper: i32,
+    lower: i32,
+    // It is the ground, each px a half of itself and a quarter of its neighbours each way.
+    fine: bool,
+    row: List<f32>,
+}
+
+fn Sheet.new(haze: own ?Haze, stride: usize, fine: bool) Sheet {
+    var room: usize = stride * 3
+    if haze == null {
+        room = 0
+    }
+    return Sheet{
+        haze: own haze,
+        stride: stride,
+        above: List<f32>.filled(room, 0.0),
+        below: List<f32>.filled(room, 0.0),
+        upper: -1,
+        lower: -1,
+        fine: fine,
+        row: List<f32>.filled(room, 0.0),
+    }
+}
+
+// Puts what is seen at row `y` of the ground into `row`.
+fn (s: mut Sheet)->takes(g: Ground, y: f32, width: usize) {
+    if s.haze == null {
+        return
+    }
+    let at: f32 = math::clamp(
+        (y + 0.5 - s.haze.top) / s.haze.step - 0.5,
+        0.0,
+        f32(s.haze.height - 1),
+    )
+    let upper: i32 = i32(at)
+    let share: f32 = at - f32(upper)
+    if s.haze.step == 1.0 {
+        if s.upper != upper {
+            s.haze->spread_out(g, usize(upper), width, s.stride, mut s.row)
+            s.upper = upper
+        }
+        return
+    }
+    let lower: i32 = math::min(upper + 1, i32(s.haze.height) - 1)
+    if s.upper != upper {
+        if s.lower == upper {
+            mem::swap(mut s.above, mut s.below)
+            mem::swap(mut s.upper, mut s.lower)
+        } else {
+            s.haze->spread_out(g, usize(upper), width, s.stride, mut s.above)
+            s.upper = upper
+        }
+    }
+    if s.lower != lower {
+        s.haze->spread_out(g, usize(lower), width, s.stride, mut s.below)
+        s.lower = lower
+    }
+    mix_rows(mut s.row, s.above, s.below, share)
+}
+
+// Reads row `y` if it will be needed for the first row that is asked for, which is `start`.
+fn (s: mut Sheet)->keeps(g: Ground, y: usize, start: usize) {
+    if s.haze != null && s.haze.times == 0 && y < start && y + s.haze.weights.len() > start {
+        s.haze->goes_on(g, y, y + 1)
+    }
+}
+
+// The row as it is seen
+fn (s: mut Sheet)->sees(px: []u32) {
+    let n: usize = s.stride
+    var i: usize = 0
+    for i < px.len() {
+        let all = gfx::Lanes.from_pixels(
+            u32x8.load_padded(px[i..<math::min(i + 8, px.len())], 0xFF000000),
+        )
+        all.r.store(mut s.row[i..<(i + 8)])
+        all.g.store(mut s.row[(n + i)..<(n + i + 8)])
+        all.b.store(mut s.row[(2 * n + i)..<(2 * n + i + 8)])
+        i += 8
+    }
+}
+
+fn mix_rows(out: mut []f32, a: []f32, b: []f32, share: f32) {
+    let part: f32x8 = f32x8.filled(share)
+    var i: usize = 0
+    for i < out.len() {
+        let x: f32x8 = f32x8.load(a[i..<(i + 8)])
+        (x + (f32x8.load(b[i..<(i + 8)]) - x) * part).store(mut out[i..<(i + 8)])
+        i += 8
+    }
+}
+
+// The same of px that have a half of themselves and a quarter of their neighbours each way: the row
+// above, this one and the one below
+fn (s: mut Sheet)->softly(above: []u32, here: []u32, below: []u32, room: mut List<u32>) {
+    let n: usize = here.len()
+    var i: usize = 0
+    for i < n {
+        let end: usize = math::min(i + 8, n)
+        softer(
+            u32x8.load_padded(above[i..<end], 0xFF000000),
+            u32x8.load_padded(here[i..<end], 0xFF000000),
+            u32x8.load_padded(below[i..<end], 0xFF000000),
+        ).store(mut room[(i + 1)..<(i + 9)])
+        i += 8
+    }
+    room[0] = room[1]
+    room[n + 1] = room[n]
+    let stride: usize = s.stride
+    i = 0
+    for i < n {
+        let all = gfx::Lanes.from_pixels(
+            softer(
+                u32x8.load(room[i..<(i + 8)]),
+                u32x8.load(room[(i + 1)..<(i + 9)]),
+                u32x8.load(room[(i + 2)..<(i + 10)]),
+            ),
+        )
+        all.r.store(mut s.row[i..<(i + 8)])
+        all.g.store(mut s.row[(stride + i)..<(stride + i + 8)])
+        all.b.store(mut s.row[(2 * stride + i)..<(2 * stride + i + 8)])
+        i += 8
+    }
+}
+
+// A half of `b` and a quarter of each of the others
+fn softer(a: u32x8, b: u32x8, c: u32x8) u32x8 {
+    let mask: u32x8 = u32x8.filled(0xFF00FF)
+    let round: u32x8 = u32x8.filled(0x20002)
+    let one: u32x8 = u32x8.filled(1)
+    let two: u32x8 = u32x8.filled(2)
+    let eight: u32x8 = u32x8.filled(8)
+    let even: u32x8 = (a & mask) +% ((b & mask) << one) +% (c & mask) +% round
+    let odd: u32x8 = (
+        ((a >> eight) & mask) +% (((b >> eight) & mask) << one) +% ((c >> eight) & mask) +% round
+    )
+    return ((even >> two) & mask) | (((odd >> two) & mask) << eight) | u32x8.filled(0xFF000000)
+}
+
+// Which two blurs a sigma lies between, counted from 1, where 0 is what has none, and how much
+// there is of the second
+struct Mixed {
+    first: usize,
+    second: usize,
+    share: f32,
+}
+
+fn (m: Mixed).needs(blur: usize) bool {
+    return blur == m.second || (blur == m.first && m.share < 1.0)
+}
+
+fn (v: Veil).mixed(sigma: f32) Mixed {
+    var below: f32 = 0.0
+    for i, s in v.blurs {
+        if sigma <= s {
+            return Mixed{
+                first: i,
+                second: i + 1,
+                share: (sigma * sigma - below * below) / (s * s - below * below),
+            }
+        }
+        below = s
+    }
+    return Mixed{ first: v.blurs.len(), second: v.blurs.len(), share: 0.0 }
+}
+
+// What is at a height, which the stops go around
+fn stop_at(stops: []Stop, y: f32) Stop {
+    var before: Stop = stops[0]
+    for s in stops {
+        if y < s.at {
+            let u: f32 = math::clamp((y - before.at) / math::max(s.at - before.at, 1e-3), 0.0, 1.0)
+            return Stop{
+                at: y,
+                plain: before.plain + (s.plain - before.plain) * u,
+                deep: before.deep + (s.deep - before.deep) * u,
+                glass: before.glass + (s.glass - before.glass) * u,
+                tone: before.tone + (s.tone - before.tone) * u,
+            }
+        }
+        before = s
+    }
+    return before
+}
+
+fn (s: Stop).is_nothing() bool {
+    return s.glass <= 0.0 && s.tone <= 0.0 && s.plain <= 0.0
+}
+
+fn (h: mut Hand)->veil(v: Veil) {
+    let m: raster::Matrix = h.painter.matrix()
+    let scale: f32 = gfx::mean_scale(m)
+    let box: raster::Rect = v.box.mapped(m)
+    let area: raster::Region = raster::Region{
+        left: i32(math::round(box.left)),
+        top: i32(math::round(box.top)),
+        right: i32(math::round(box.right)),
+        bottom: i32(math::round(box.bottom)),
+    }.intersect(h.painter.clip_region())
+    if area.is_empty() || scale <= 0.0 || v.share <= 0.0 {
+        return
+    }
+    var stops = List<Stop>.new()
+    for s in v.stops {
+        stops->push(
+            Stop{
+                at: m.apply(raster::Point{ x: v.box.left, y: s.at }).y - f32(area.top),
+                plain: s.plain,
+                deep: s.deep,
+                glass: s.glass,
+                tone: s.tone,
+            },
+        )
+    }
+    if stops[0].at > stops[stops.len() - 1].at {
+        stops->reverse()
+    }
+    var ground = Ground{
+        seen: h.seen_in(area),
+        left: area.left,
+        top: area.top,
+        small: List<Small>.new(),
+    }
+    let width: usize = usize(ground.seen.width)
+    let stride: usize = (width + 7) / 8 * 8
+    // What each row is made of, and which blurs are needed. The first is none, and the last the
+    // wide one.
+    let wide: usize = v.blurs.len() + 1
+    var rows = List<Stop>.new()
+    var used = List<usize>.filled(wide + 1, usize.MAX)
+    for y in 0..<usize(ground.seen.height) {
+        let s: Stop = stop_at(stops, f32(y) + 0.5)
+        rows->push(s)
+        if s.is_nothing() {
+            continue
+        }
+        var all = List<usize>.new()
+        if s.glass < 1.0 {
+            let p: Mixed = v.mixed(s.plain)
+            all->append([p.first, p.second])
+        }
+        if s.glass > 0.0 {
+            let d: Mixed = v.mixed(s.deep)
+            all->append([d.first, d.second, wide])
+        }
+        for i in all {
+            used[i] = math::min(used[i], y)
+        }
+    }
+    var sheets = List<Sheet>.new()
+    for i in 0..<(wide + 1) {
+        var haze: ?Haze = null
+        var fine: bool = false
+        if i > 0 && used[i] == usize.MAX {
+            haze = null
+        } else if i == wide {
+            haze = ground->haze(v.wide * scale)
+        } else if i > 0 {
+            fine = v.blurs[i - 1] * scale < LEAST
+            if !fine {
+                haze = ground->haze(v.blurs[i - 1] * scale)
+            }
+        }
+        sheets->push(Sheet.new(own haze, stride, fine))
+        if i == 0 || fine {
+            sheets[i].row = List<f32>.filled(stride * 3, 0.0)
+        }
+    }
+    var mixed_plain = List<f32>.filled(stride * 3, 0.0)
+    var mixed_deep = List<f32>.filled(stride * 3, 0.0)
+    var row = List<f32>.filled(stride * 3, 0.0)
+    var room = List<u32>.filled(stride + 10, 0)
+    var before = List<u32>.new()
+    // The row below the one that was put there
+    var kept_row: usize = 0
+    var first: usize = rows.len()
+    var last: usize = 0
+    for y, s in rows {
+        if s.is_nothing() {
+            continue
+        }
+        first = math::min(first, y)
+        last = y + 1
+        let here: f32 = f32(y)
+        let from: usize = y * width
+        // What is seen here is gone after this, and may yet be needed.
+        for i in 1..<(wide + 1) {
+            sheets[i]->keeps(ground, y, used[i])
+        }
+        let under: usize = math::min(y + 1, rows.len() - 1) * width
+        // The row above as it was
+        let above: []u32
+        if y > 0 && kept_row == y {
+            above = before
+        } else if y > 0 {
+            above = ground.seen.pixels[(from - width)..<from]
+        } else {
+            above = ground.seen.pixels[0..<width]
+        }
+        let p: Mixed = v.mixed(s.plain)
+        let d: Mixed = v.mixed(s.deep)
+        for i in 0..<wide {
+            let asked: bool = (s.glass < 1.0 && p.needs(i)) || (s.glass > 0.0 && d.needs(i))
+            if i == 0 && (asked || v.share < 1.0) {
+                sheets[0]->sees(ground.seen.pixels[from..<(from + width)])
+            } else if asked && sheets[i].fine {
+                sheets[i]->softly(
+                    above,
+                    ground.seen.pixels[from..<(from + width)],
+                    ground.seen.pixels[under..<(under + width)],
+                    mut room,
+                )
+            } else if asked {
+                sheets[i]->takes(ground, here, width)
+            }
+        }
+        if s.glass > 0.0 {
+            sheets[wide]->takes(ground, here, width)
+        }
+        let plain: []f32
+        if s.glass < 1.0 && p.share >= 1.0 {
+            plain = sheets[p.second].row
+        } else {
+            if s.glass < 1.0 {
+                mix_rows(mut mixed_plain, sheets[p.first].row, sheets[p.second].row, p.share)
+            }
+            plain = mixed_plain
+        }
+        let deep: []f32
+        if s.glass > 0.0 && d.share >= 1.0 {
+            deep = sheets[d.second].row
+        } else {
+            if s.glass > 0.0 {
+                mix_rows(mut mixed_deep, sheets[d.first].row, sheets[d.second].row, d.share)
+            }
+            deep = mixed_deep
+        }
+        v.toned(s, sheets[0].row, plain, deep, sheets[wide].row, width, mut row)
+        before->clear()
+        before->append(ground.seen.pixels[from..<(from + width)])
+        kept_row = y + 1
+        put_down(row, stride, 0, mut ground.seen.pixels[from..<(from + width)])
+    }
+    if first >= last {
+        return
+    }
+    h.painter->save()
+    h.painter->set_matrix(raster::Matrix{ .. })
+    let part = raster::Rect{ left: 0.0, top: f32(first), right: f32(width), bottom: f32(last) }
+    h.painter->draw_image(
+        ground.seen,
+        part,
+        raster::Rect{
+            left: f32(area.left),
+            top: f32(area.top) + part.top,
+            right: f32(area.right),
+            bottom: f32(area.top) + part.bottom,
+        },
+        gfx::Sampling{ quality: gfx::Quality.Nearest, .. },
+        gfx::Paint.solid(gfx::BLACK),
+    )
+    h.painter->restore()
+}
+
+// Makes a row out of what is seen there, what is seen plainly, and the narrow and the wide blur.
+fn (v: Veil).toned(
+    s: Stop,
+    ground: []f32,
+    plain: []f32,
+    deep: []f32,
+    wide: []f32,
+    width: usize,
+    out: mut []f32,
+) {
+    let n: usize = out.len() / 3
+    let glass: f32x8 = f32x8.filled(s.glass)
+    let tone: f32x8 = f32x8.filled(s.tone)
+    let all: f32x8 = f32x8.filled(v.share)
+    let unit: f32x8 = f32x8.filled(1.0 / 255.0)
+    let whole: f32x8 = f32x8.filled(255.0)
+    let none: f32x8 = f32x8.filled(0.0)
+    var i: usize = 0
+    for i < width {
+        var c: [3]f32x8 = [f32x8.filled(0.0), f32x8.filled(0.0), f32x8.filled(0.0)]
+        for k in 0..<3 {
+            let at: usize = k * n + i
+            var x: f32x8 = f32x8.load(plain[at..<(at + 8)])
+            if s.glass > 0.0 {
+                let far: f32x8 = f32x8.load(wide[at..<(at + 8)])
+                let near: f32x8 = f32x8.load(deep[at..<(at + 8)])
+                let part: f32x8 = (near > far).select(f32x8.filled(v.up), f32x8.filled(v.down))
+                let both_of: f32x8 = far + (near - far) * part
+                if s.glass < 1.0 {
+                    x = x + (both_of - x) * glass
+                } else {
+                    x = both_of
+                }
+            }
+            c[k] = x
+        }
+        let light: f32x8 = grey_of(c[0], c[1], c[2])
+        let y: f32x8 = light * unit
+        let high: f32x8 = f32x8.filled(v.curve[2]) + y * f32x8.filled(v.curve[3])
+        let chroma: f32x8 = f32x8.filled(v.chroma)
+        let grey: f32x8 = (
+            (f32x8.filled(v.curve[0]) + y * (f32x8.filled(v.curve[1]) + y * high)) * whole
+            - chroma * light
+        )
+        for k in 0..<3 {
+            let at: usize = k * n + i
+            let lit: f32x8 = grey + chroma * c[k] + f32x8.filled(v.add[k]) * whole
+            let held: f32x8 = (lit > whole).select(whole, (lit > none).select(lit, none))
+            let seen: f32x8 = f32x8.load(ground[at..<(at + 8)])
+            let x: f32x8 = c[k] + (held - c[k]) * tone
+            (seen + (x - seen) * all).store(mut out[at..<(at + 8)])
+        }
+        i += 8
+    }
+}

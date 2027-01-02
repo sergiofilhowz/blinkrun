@@ -72,19 +72,21 @@ public struct ContainerRelativeShape: InsettableShape {
 extension Edge {
     public enum Corner: Int8, CaseIterable, Sendable, CustomDebugStringConvertible {
         case topLeading, topTrailing, bottomLeading, bottomTrailing
-        public var debugDescription: String { switch self { case .topLeading: "topLeading"; case .topTrailing: "topTrailing"; case .bottomLeading: "bottomLeading"; case .bottomTrailing: "bottomTrailing" } }
+        public var debugDescription: String { switch self { case .topLeading: ".topLeading"; case .topTrailing: ".topTrailing"; case .bottomLeading: ".bottomLeading"; case .bottomTrailing: ".bottomTrailing" } }
         /// How round one is: as round as what it lies in leaves for it, or just so much
         public struct Style: Hashable, Sendable {
             let fixed: CGFloat?, least: CGFloat
             public static let concentric = Self(fixed: nil, least: 0)
-            public static func concentric(minimum: Style) -> Self { Self(fixed: nil, least: minimum.fixed ?? minimum.least) }
+            public static func concentric(minimum: Style? = nil) -> Self { Self(fixed: nil, least: minimum.map { $0.fixed ?? $0.least } ?? 0) }
             public static func fixed(_ r: CGFloat) -> Self { Self(fixed: r, least: 0) }
         }
         public struct Set: OptionSet, Hashable, Sendable, CustomDebugStringConvertible {
             public var debugDescription: String { told(Corner.allCases.map { ("\($0)", Self($0)) }, of: self) }
+            public typealias Element = Self
             public let rawValue: Int8
             public init(rawValue: Int8) { self.rawValue = rawValue }
             public init(_ c: Corner) { rawValue = 1 << c.rawValue }
+            public func contains(_ corner: Corner) -> Bool { rawValue & 1 << corner.rawValue != 0 }
             public static let topLeading = Self(.topLeading), topTrailing = Self(.topTrailing), bottomLeading = Self(.bottomLeading), bottomTrailing = Self(.bottomTrailing), all: Self = [.topLeading, .topTrailing, .bottomLeading, .bottomTrailing]
             public static let none: Self = [], top: Self = [.topLeading, .topTrailing], bottom: Self = [.bottomLeading, .bottomTrailing], leading: Self = [.topLeading, .bottomLeading], trailing: Self = [.topTrailing, .bottomTrailing]
         }

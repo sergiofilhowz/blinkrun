@@ -209,7 +209,7 @@ final class Alerts: Doing {
         func look(_ n: Node) { if let p = n as? any Pressed { all.append(p) } else { n.kids.forEach(look) } }
         look(buttons!)
         fields(buttons!).forEach { c.add($0.field) }
-        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.edged(in: h.view)); p.follows = node.followed(in: h.view) }
+        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect, p.canOverlapSourceViewRect) = (h.view, node.edged(in: h.view), true); p.follows = node.followed(in: h.view) }
         for p in all {
             let name = p.boxes.flatMap { $0.spoken() }.compactMap(\.accessibilityLabel).joined(separator: " ")
             let a = UIAlertAction(title: name, style: p.role == .cancel ? .cancel : p.role == .destructive ? .destructive : .default) { [weak self] _ in self?.alert = nil; p.fire(); on.wrappedValue = false }

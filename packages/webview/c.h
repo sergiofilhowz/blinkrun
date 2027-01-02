@@ -8,6 +8,7 @@
 #endif
 #include <dirent.h>
 #include <errno.h>
+#include <math.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
@@ -22,6 +23,22 @@
 #include <unistd.h>
 
 typedef struct kv_pages kv_pages;
+
+// Where waits are passed over the pages have the hour of who shows them, `sw_company` in packages/swift/c.h, and a place of their own in
+// it. Without that place all but the first are missing; and who has no such hour gives none.
+struct kv_hour {
+  // By how many nanoseconds all clocks are ahead of the machine's
+  uint64_t (*ahead)(void);
+  // The pages have nothing to do for so long, or for ever (`UINT64_MAX`): back when that is over, or sooner.
+  void (*rests)(uint64_t by);
+  // Something goes to the pages, or to who shows them; and so many of them were taken there.
+  void (*sends)(bool there);
+  void (*took)(bool there, uint32_t many);
+};
+extern const struct kv_hour *kv_hour;
+void kv_pages_share(uint64_t hour);
+// Nothing is done for so many milliseconds, or until something goes to the pages. False: there is nobody to say it to.
+bool kv_pages_rest(double ms);
 
 uint64_t kv_pages_new(void);
 // Begins the thread and waits until it has taken its end of the line (`kv_pages_begun`). Without a thread, as in the tests of this
@@ -56,15 +73,13 @@ void kv_pages_silence(uint64_t pages);
 // Whether the thread has ended, or does within so many ms.
 bool kv_pages_ended(uint64_t pages, int64_t within);
 
-// By how many milliseconds the clock of who shows the pages is ahead of the machine's
-static double kv_pages_ahead;
-static inline void kv_pages_set_ahead(double ms) { kv_pages_ahead = ms; }
+static inline double kv_pages_ahead(void) { return kv_hour ? (double)(kv_hour->ahead() / 1000) / 1000.0 : 0; }
 
 // Milliseconds since 1970.
 static inline double kv_pages_now(void) {
   struct timespec t;
   clock_gettime(CLOCK_REALTIME, &t);
-  return (double)t.tv_sec * 1000.0 + (double)(t.tv_nsec / 1000) / 1000.0 + kv_pages_ahead;
+  return (double)t.tv_sec * 1000.0 + (double)(t.tv_nsec / 1000) / 1000.0 + kv_pages_ahead();
 }
 
 // Whether this process has a socket that waits for connections on a port.

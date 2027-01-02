@@ -138,4 +138,22 @@ import XCTest
         XCTAssertEqual([Product.SubscriptionPeriod.Unit.week, .year].map(\.localizedDescription), ["Week", "Year"])
         XCTAssertEqual(Transaction.OfferType.code.localizedDescription, "Offer code")
     }
+
+    private func name<T: Identifiable & Hashable>(_ t: T) -> String where T.ID == String { t.id }
+    func testWhatIsComparedAndWrittenDown() async throws {
+        let all = try await Product.products(for: ["shop.coins", "shop.monthly"])
+        XCTAssertEqual(all.count, 2)
+        for p in all { XCTAssertTrue(p.debugDescription.contains(p.id)) }
+        let here = await Storefront.current
+        XCTAssertEqual(here.map { name($0) }, here?.id)
+        XCTAssertEqual(Set([Product.SubscriptionRelationship.upgrade, .upgrade, .current]).count, 2)
+        let e: any LocalizedError = StoreKit.Transaction.RefundRequestError.failed
+        XCTAssertEqual([e.errorDescription, e.failureReason, e.recoverySuggestion], ["Unable to Request Refund", "Something went wrong.", "Try again."])
+        XCTAssertEqual(VerificationResult<String>.unverified("a", .invalidSignature).debugDescription, "\"a\"")
+        let options: [Product.PurchaseOption] = [.quantity(2), .simulatesAskToBuyInSandbox(true), .custom(key: "k", value: "v"), .custom(key: "k", value: Data([1, 2])), .onStorefrontChange { _ in true }]
+        XCTAssertEqual(options.map(\.debugDescription), ["\"quantity\": 2", "\"simulatesAskToBuyInSandbox\": true", "\"k\": v", "\"k\": AQI=", "\"onStorefrontChange\""])
+        XCTAssertEqual(Product.SubscriptionPeriod.everySixMonths.debugDescription, "6 Months")
+        let d = try JSONEncoder().encode([Product.PurchaseOption.SubscriptionRenewalBehavior.cancelImmediately])
+        XCTAssertEqual(try JSONDecoder().decode([Product.PurchaseOption.SubscriptionRenewalBehavior].self, from: d), [.cancelImmediately])
+    }
 }

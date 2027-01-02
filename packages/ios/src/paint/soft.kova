@@ -118,15 +118,7 @@ fn floored(x: i32, step: i32) i32 {
     return x - over
 }
 
-// A blur of what is under `area`. So many times halved its px are at most a quarter of a sigma:
-// what is straight between them is then less than half a level off.
-fn (g: mut Ground)->blurred(area: raster::Region, sigma: f32) Soft {
-    var times: usize = 0
-    var step: i32 = 1
-    for f32(step * 2) * 4.0 <= sigma {
-        step *= 2
-        times += 1
-    }
+fn (g: mut Ground)->halve(times: usize) {
     for g.small.len() < times {
         let n: usize = g.small.len()
         let next: Small
@@ -137,6 +129,18 @@ fn (g: mut Ground)->blurred(area: raster::Region, sigma: f32) Soft {
         }
         g.small->push(own next)
     }
+}
+
+// A blur of what is under `area`. So many times halved its px are at most a quarter of a sigma:
+// what is straight between them is then less than half a level off.
+fn (g: mut Ground)->blurred(area: raster::Region, sigma: f32) Soft {
+    var times: usize = 0
+    var step: i32 = 1
+    for f32(step * 2) * 4.0 <= sigma {
+        step *= 2
+        times += 1
+    }
+    g->halve(times)
     let more: i32 = i32(math::ceil(sigma * SIGMAS)) + step
     if times == 0 {
         return softened(g.seen, g.left, g.top, area, more, step, sigma)
@@ -341,23 +345,26 @@ fn (l: mut RowReader)->row(s: Soft, y: f32, from: usize, end: usize, out: mut []
 struct Blurs {
     wide: ?Soft,
     narrow: Soft,
-    hue_wide: ?Soft,
-    hue_narrow: ?Soft,
+    away: ?Soft,
 }
 
 fn (around: mut Ground)->blurs(area: raster::Region, scale: f32, g: Glass) Blurs {
-    var out = Blurs{
-        wide: null,
-        narrow: around->blurred(area, g.narrow * scale),
-        hue_wide: null,
-        hue_narrow: null,
-    }
+    var out = Blurs{ wide: null, narrow: around->blurred(area, g.narrow * scale), away: null }
     if g.wide != g.narrow {
         out.wide = around->blurred(area, g.wide * scale)
     }
-    if g.hue_wide > 0.0 {
-        out.hue_wide = around->blurred(area, g.hue_wide * scale)
-        out.hue_narrow = around->blurred(area, g.hue_narrow * scale)
+    if g.away > 0.0 {
+        let more: i32 = i32(math::ceil(g.out * scale))
+        let wider = raster::Region{
+            left: area.left - more,
+            top: area.top - more,
+            right: area.right + more,
+            bottom: area.bottom + more,
+        }
+        var away: Soft = around->blurred(wider, g.away * scale)
+        away.left -= f32(more)
+        away.top -= f32(more)
+        out.away = own away
     }
     return out
 }
@@ -366,12 +373,10 @@ fn (around: mut Ground)->blurs(area: raster::Region, scale: f32, g: Glass) Blurs
 struct Mixing {
     wide: ?RowReader,
     narrow: RowReader,
-    hue_wide: ?RowReader,
-    hue_narrow: ?RowReader,
+    away: ?RowReader,
     far: List<f32>,
     near: List<f32>,
-    hue_far: List<f32>,
-    hue_near: List<f32>,
+    farther: List<f32>,
 }
 
 fn (b: Blurs).mixing(first: f32, each: f32, count: usize) Mixing {
@@ -380,22 +385,18 @@ fn (b: Blurs).mixing(first: f32, each: f32, count: usize) Mixing {
     var out = Mixing{
         wide: null,
         narrow: own narrow,
-        hue_wide: null,
-        hue_narrow: null,
+        away: null,
         far: List<f32>.new(),
         near: List<f32>.filled(room, 0.0),
-        hue_far: List<f32>.new(),
-        hue_near: List<f32>.new(),
+        farther: List<f32>.new(),
     }
     if b.wide != null {
         out.wide = b.wide.lines(first, each, count)
         out.far = List<f32>.filled(room, 0.0)
     }
-    if b.hue_wide != null && b.hue_narrow != null {
-        out.hue_wide = b.hue_wide.lines(first, each, count)
-        out.hue_narrow = b.hue_narrow.lines(first, each, count)
-        out.hue_far = List<f32>.filled(room, 0.0)
-        out.hue_near = List<f32>.filled(room, 0.0)
+    if b.away != null {
+        out.away = b.away.lines(first, each, count)
+        out.farther = List<f32>.filled(room, 0.0)
     }
     return out
 }
@@ -405,11 +406,8 @@ fn (m: mut Mixing)->takes(b: Blurs, y: f32, from: usize, end: usize) {
     if b.wide != null && m.wide != null {
         m.wide->row(b.wide, y, from, end, mut m.far)
     }
-    if b.hue_wide != null && m.hue_wide != null {
-        m.hue_wide->row(b.hue_wide, y, from, end, mut m.hue_far)
-    }
-    if b.hue_narrow != null && m.hue_narrow != null {
-        m.hue_narrow->row(b.hue_narrow, y, from, end, mut m.hue_near)
+    if b.away != null && m.away != null {
+        m.away->row(b.away, y, from, end, mut m.farther)
     }
 }
 
@@ -487,8 +485,7 @@ fn (m: mut Mixing)->toned(g: Glass, from: usize, end: usize) {
     let unit: f32x8 = f32x8.filled(1.0 / 255.0)
     let whole: f32x8 = f32x8.filled(255.0)
     let two: bool = m.wide != null
-    let hues: bool = m.hue_wide != null
-    let share: f32x8 = f32x8.filled(g.hue_share)
+    let away: bool = m.away != null
     var i: usize = from
     for i < end {
         let r1: f32x8 = f32x8.load(m.near[i..<(i + 8)])
@@ -505,30 +502,57 @@ fn (m: mut Mixing)->toned(g: Glass, from: usize, end: usize) {
             gr = g0 + (g1 - g0) * (g1 > g0).select(up, down)
             b = b0 + (b1 - b0) * (b1 > b0).select(up, down)
         }
-        let y: f32x8 = grey_of(r, gr, b) * unit
-        if hues {
-            let r2: f32x8 = f32x8.load(m.hue_far[i..<(i + 8)])
-            let g2: f32x8 = f32x8.load(m.hue_far[(n + i)..<(n + i + 8)])
-            let b2: f32x8 = f32x8.load(m.hue_far[(2 * n + i)..<(2 * n + i + 8)])
-            r = r2 + (f32x8.load(m.hue_near[i..<(i + 8)]) - r2) * share
-            gr = g2 + (f32x8.load(m.hue_near[(n + i)..<(n + i + 8)]) - g2) * share
-            b = b2 + (f32x8.load(m.hue_near[(2 * n + i)..<(2 * n + i + 8)]) - b2) * share
+        var y: f32x8 = grey_of(r, gr, b) * unit
+        if away {
+            let share: f32x8 = cubic(g.share, y)
+            let r2: f32x8 = (f32x8.load(m.farther[i..<(i + 8)]) - r) * share
+            let g2: f32x8 = (f32x8.load(m.farther[(n + i)..<(n + i + 8)]) - gr) * share
+            let b2: f32x8 = (f32x8.load(m.farther[(2 * n + i)..<(2 * n + i + 8)]) - b) * share
+            r += r2
+            gr += g2
+            b += b2
+            y += grey_of(r2, g2, b2) * unit * f32x8.filled(g.light)
         }
         let chroma: f32x8 = f32x8.filled(g.chroma) - f32x8.filled(g.soft) * y
-        let high: f32x8 = f32x8.filled(g.curve[2]) + y * f32x8.filled(g.curve[3])
-        let light: f32x8 = (
-            (f32x8.filled(g.curve[0]) + y * (f32x8.filled(g.curve[1]) + y * high)) * whole
-        )
+        let light: f32x8 = cubic(g.curve, y) * whole
         let grey: f32x8 = light - chroma * grey_of(r, gr, b)
-        (grey + chroma * r + f32x8.filled(g.add[0]) * whole).store(mut m.near[i..<(i + 8)])
-        (grey + chroma * gr + f32x8.filled(g.add[1]) * whole).store(
-            mut m.near[(n + i)..<(n + i + 8)],
-        )
-        (grey + chroma * b + f32x8.filled(g.add[2]) * whole).store(
-            mut m.near[(2 * n + i)..<(2 * n + i + 8)],
-        )
+        var r2: f32x8 = grey + chroma * r + f32x8.filled(g.add[0]) * whole
+        var g2: f32x8 = grey + chroma * gr + f32x8.filled(g.add[1]) * whole
+        var b2: f32x8 = grey + chroma * b + f32x8.filled(g.add[2]) * whole
+        if g.tint != null {
+            let t: Tint = g.tint
+            let none: f32x8 = f32x8.filled(0.0)
+            let one: f32x8 = f32x8.filled(1.0)
+            r2 = (r2 > whole).select(whole, (r2 < none).select(none, r2))
+            g2 = (g2 > whole).select(whole, (g2 < none).select(none, g2))
+            b2 = (b2 > whole).select(whole, (b2 < none).select(none, b2))
+            let bright: f32x8 = grey_of(r2, g2, b2)
+            let free: f32x8 = f32x8.filled(t.from) + f32x8.filled(t.way) * bright * unit
+            let part: f32x8 = (free < none).select(none, (free > one).select(one, free))
+            let share: f32x8 = f32x8.filled(t.share)
+            let more: f32x8 = f32x8.filled(t.chroma)
+            let over_r: f32x8 = from_to(t.low.r, t.high.r, part) * whole + more * (r2 - bright)
+            let over_g: f32x8 = from_to(t.low.g, t.high.g, part) * whole + more * (g2 - bright)
+            let over_b: f32x8 = from_to(t.low.b, t.high.b, part) * whole + more * (b2 - bright)
+            r2 += (over_r - r2) * share
+            g2 += (over_g - g2) * share
+            b2 += (over_b - b2) * share
+        }
+        r2.store(mut m.near[i..<(i + 8)])
+        g2.store(mut m.near[(n + i)..<(n + i + 8)])
+        b2.store(mut m.near[(2 * n + i)..<(2 * n + i + 8)])
         i += 8
     }
+}
+
+// Four numbers: a, b, c and d of a + b y + c y² + d y³
+fn from_to(a: f32, b: f32, part: f32x8) f32x8 {
+    return f32x8.filled(a) + f32x8.filled(b - a) * part
+}
+
+fn cubic(c: [4]f32, y: f32x8) f32x8 {
+    let high: f32x8 = f32x8.filled(c[2]) + y * f32x8.filled(c[3])
+    return f32x8.filled(c[0]) + y * (f32x8.filled(c[1]) + y * high)
 }
 
 fn grey_of(r: f32x8, g: f32x8, b: f32x8) f32x8 {

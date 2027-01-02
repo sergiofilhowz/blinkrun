@@ -122,21 +122,47 @@ public nonisolated let UICommandTagShare = "com.apple.command-tag.share"
     let system: UIMenuSystem
     private(set) var root: UIMenu
     init(_ s: UIMenuSystem, _ all: [UIMenuElement]) { (system, root) = (s, UIMenu(identifier: .root, children: all)) }
-    static func asked(_ first: UIResponder?, _ all: [UIMenuElement]) -> [UIMenuElement] {
+    /// What the system does for who has the focus while a menu is made, whatever its class says; an app's own that says no to all has none of it.
+    private(set) static var offers: (who: UIResponder, what: Set<String>)?
+    /// The bar as the app left it. No phone shows one, but its keys are felt.
+    private static var bar: UIMenu?
+    /// It is made once, as soon as the app has begun, for who has something to say of it.
+    static func buildsBar() {
+        guard let d = UIApplication.shared.delegate as? UIResponder, let has = Selector("buildMenuWithBuilder:")._holder(in: d), has != UIResponder.self else { return }
+        let m = MenuMaker(.main, EditMenu.bar(Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? Bundle.main.infoDictionary?["CFBundleName"] as? String ?? ProcessInfo.processInfo.processName))
+        d.buildMenu(with: m)
+        bar = m.root
+    }
+    static var keys: [UIKeyCommand] {
+        func all(_ m: UIMenu) -> [UIKeyCommand] { m.children.flatMap { e -> [UIKeyCommand] in if let i = e as? UIMenu { return all(i) }; return (e as? UIKeyCommand).map { $0 is SystemKey ? [] : [$0] } ?? [] } }
+        return bar.map(all) ?? []
+    }
+    /// `offers`: what the system would do; `but`: what isn't to be seen now, though somebody could do it.
+    static func asked(_ first: UIResponder?, _ all: [UIMenuElement], offers names: Set<String> = [], but: Set<String> = []) -> [UIMenuElement] {
         let m = MenuMaker(.context, all)
+        offers = first.map { ($0, names) }
+        defer { offers = nil }
         var at = first
         while let r = at { r.buildMenu(with: m); at = r.next }
-        // A command that nobody there can do isn't offered.
+        return kept(m.root.children, but) { first?.target(forAction: $0, withSender: $1) as? UIResponder }
+    }
+    /// A menu without the commands that nobody can do, neither from who has the focus on nor from who it is of.
+    static func kept(_ m: UIMenu, of who: UIResponder) -> UIMenu {
+        func has(_ m: UIMenu) -> Bool { m.children.contains { ($0 as? UICommand)?.action != nil || ($0 as? UIMenu).map(has) == true } }
+        let w = (who as? UIView)?.window
+        return has(m) ? m.replacingChildren(kept(m.children) { (w?.first?.target(forAction: $0, withSender: $1) ?? who.target(forAction: $0, withSender: $1)) as? UIResponder }) : m
+    }
+    private static func kept(_ all: [UIMenuElement], _ but: Set<String> = [], _ target: (Selector, UICommand) -> UIResponder?) -> [UIMenuElement] {
         func kept(_ all: [UIMenuElement]) -> [UIMenuElement] {
             all.compactMap { e in
-                if let i = e as? UIMenu { let k = kept(i.children); return k.isEmpty && !i.children.isEmpty ? nil : i.replacingChildren(k) }
+                if let i = e as? UIMenu { let k = kept(i.children); return k.isEmpty ? nil : i.replacingChildren(k) }
                 guard let c = e as? UICommand, let a = c.action else { return e }
-                guard let who = first?.target(forAction: a, withSender: c) as? UIResponder else { return nil }
-                who.validate(c)
+                guard !but.contains(a.name), let who = target(a, c) else { return nil }
+                if a.name != "promptForReplace:" { who.validate(c) }
                 return c
             }
         }
-        return kept(m.root.children)
+        return kept(all)
     }
     /// Puts others in the place of the first that fits.
     private func change(_ fits: (UIMenuElement) -> Bool, _ others: (UIMenuElement) -> [UIMenuElement]) {

@@ -29,14 +29,20 @@ import CoreGraphics
     func menuComes(_ a: any UIEditMenuInteractionAnimating)
     func menuGoes(_ a: any UIEditMenuInteractionAnimating)
     /// Whether a finger there may begin, and that one did or is done.
-    func begins(at p: CGPoint) -> Bool
+    func begins(at p: CGPoint, held: Bool) -> Bool
     func ends()
+    /// A finger beside what is chosen, where there is no caret
+    func unchoose()
+    /// Whether a finger there is on what is chosen
+    func covers(_ p: CGPoint) -> Bool
     /// Whether the handles are drawn by somebody else.
     var drawsEnds: Bool { get }
 }
 extension Choice {
     func unit(_ i: Int, _ g: UITextGranularity) -> NSRange? { nil }
-    func begins(at p: CGPoint) -> Bool { true }
+    func begins(at p: CGPoint, held: Bool) -> Bool { true }
+    func unchoose() { chosen = NSRange(location: 0, length: 0) }
+    func covers(_ p: CGPoint) -> Bool { parts(chosen).contains { $0.contains(p) } }
     func ends() {}
     func menuComes(_ a: any UIEditMenuInteractionAnimating) {}
     func menuGoes(_ a: any UIEditMenuInteractionAnimating) {}
@@ -106,9 +112,11 @@ extension Choosable {
         guard own.takesChoice, let f = tap.fingers.first else { return }
         // The button that clears it, or one of the app's beside the words, has the finger for itself.
         if let v = own.field.hitTest(f.location(in: own.field), with: nil), v !== own.field, v is UIControl { return }
-        guard own.begins(at: f.location(in: own.field)) else { return }
+        guard own.begins(at: f.location(in: own.field), held: false) else { return }
         defer { own.ends() }
         let p = f.location(in: own.field), had = own.keeper.isFirstResponder && CACurrentMediaTime() - came > 0.05
+        // In a text of SwiftUI's the menu goes for a finger on what is chosen, and doesn't come again.
+        if own is ChosenWords, own.chosen.length > 0, inside(p) { return }
         switch f.tapCount {
         case 1:
             if let t = own as? UITextView, let i = t.item(at: p) { return t.takes(i) }
@@ -122,7 +130,8 @@ extension Choosable {
             }
             if (own as? UITextView)?.clearsOnInsertion == true { own.chosen = NSRange(location: 0, length: own.whole.length); return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
-            let to = stop(p)
+            // On a token it goes before all of them.
+            let heads = (own as? UITextField)?.heads.count ?? 0, to = heads > 0 && own.parts(NSRange(location: 0, length: heads)).contains { $0.minX <= p.x && p.x < $0.maxX } ? 0 : stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }
             close()
             own.chosen = NSRange(location: to, length: 0)
@@ -130,15 +139,9 @@ extension Choosable {
         default: choose(own.unit(index(p), .paragraph) ?? own.whole.paragraphRange(for: NSRange(location: min(index(p), own.whole.length), length: 0)))
         }
     }
-    private func inside(_ p: CGPoint) -> Bool { own.parts(own.chosen).contains { $0.contains(p) } }
-    private func clear() { close(); own.chosen = NSRange(location: 0, length: 0) }
-    /// Chooses a word without the menu.
-    func takes(wordAt p: CGPoint) {
-        let w = word(index(p))
-        guard w.length > 0, own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
-        close()
-        own.chosen = w
-    }
+    private func inside(_ p: CGPoint) -> Bool { own.covers(p) }
+    private func clear() { close(); own.unchoose() }
+    func takes(wordAt p: CGPoint) { if case let w = word(index(p)), w.length > 0 { choose(w) } }
     private func choose(_ r: NSRange) {
         guard own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
         if r.length > 0 { own.chosen = r }
@@ -149,7 +152,7 @@ extension Choosable {
         let p = f.location(in: own.field)
         if isItems { if hold.state != .changed { isItems = false }; return }
         if hold.state == .began, let t = own as? UITextView, let i = t.item(at: p) { isItems = true; return t.opens(i) }
-        if hold.state == .began, !own.begins(at: p) { isItems = true; return }
+        if hold.state == .began, !own.begins(at: p, held: true) { isItems = true; return }
         defer { if hold.state != .began, hold.state != .changed { own.ends() } }
         if hold.state == .began, own.keeper.isFirstResponder, own.chosen.length > 0, inside(p), let ends {
             // Near an end the finger has that, and elsewhere the words themselves, if the app gives them.
@@ -162,6 +165,7 @@ extension Choosable {
                 return
             }
         }
+        if hold.state == .began, own is ChosenWords, own.chosen.length > 0, inside(p) { isItems = true; return }
         if let d = drag {
             let at = f.location(in: nil)
             switch hold.state {
@@ -207,17 +211,12 @@ extension Choosable {
     func open() {
         guard own.field.window != nil else { return }
         close()
-        func can(_ title: String, _ symbol: String, _ s: Selector) -> UIMenuElement? { own.keeper.canPerformAction(s, withSender: nil) ? UICommand(title: title, image: UIImage(systemName: symbol), action: s) : nil }
-        func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { Menus.later(title, symbol, what) }
-        func inner(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIMenu(title: title, image: UIImage(systemName: symbol), children: [later(title, symbol, what)]) }
         let some = own.chosen.length > 0, word = some && own is UITextView && word(own.chosen.location) == own.chosen
-        var edits = [can(String(system: "Cut"), "scissors", Selector("cut:")), can(String(system: "Copy"), "doc.on.doc", Selector("copy:"))]
-        if UIPasteboard.general.hasStrings { edits.append(can(String(system: "Paste"), "doc.on.clipboard", Selector("paste:"))) }
-        if !some { edits += [can(String(system: "Select"), "character.cursor.ibeam", Selector("select:")), can(String(system: "Select All"), "character.textbox", Selector("selectAll:"))] }
-        var groups = [edits.compactMap { $0 }]
-        if own.takesCaret { groups.append((word ? [inner(String(system: "Replace…"), "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner(String(system: "AutoFill"), "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
-        if some { groups += Menus.aboutWords }
-        let all = MenuMaker.asked(own.keeper, Menus.inline(groups))
+        var offers: Set<String> = some ? ["_define:", "_translate:", "_searchWeb:", "share:"] : []
+        if word, own.takesCaret { offers.insert("promptForReplace:") }
+        var but: Set<String> = some ? ["select:", "selectAll:"] : []
+        if !UIPasteboard.general.hasStrings { but.insert("paste:") }
+        let all = MenuMaker.asked(own.keeper, EditMenu.words(fills: own.takesCaret), offers: offers, but: but)
         guard let m = own.menu(all), !m.children.isEmpty else { return }
         var r = some ? own.parts(own.chosen).reduce(CGRect.null) { $0.union($1) } : own.edge(own.chosen.location)
         r = r.intersection(own.field.bounds)

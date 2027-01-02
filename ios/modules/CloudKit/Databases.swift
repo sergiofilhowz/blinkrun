@@ -147,8 +147,8 @@ open class CKDatabase: NSObject, @unchecked Sendable {
     @discardableResult open func configuredWith<R>(configuration c: CKOperation.Configuration? = nil, group g: CKOperationGroup? = nil, body: @Sendable (CKDatabase) async throws -> R) async rethrows -> R { try await body(self) }
     open func databaseChanges(since t: CKServerChangeToken?, resultsLimit: Int? = nil) async throws -> (modifications: [DatabaseChange.Modification], deletions: [DatabaseChange.Deletion], changeToken: CKServerChangeToken, moreComing: Bool) { try await no() }
     open func recordZoneChanges(inZoneWith z: CKRecordZone.ID, since t: CKServerChangeToken?, desiredKeys: [CKRecord.FieldKey]? = nil, resultsLimit: Int? = nil) async throws -> (modificationResultsByID: [CKRecord.ID: Result<RecordZoneChange.Modification, any Error>], deletions: [RecordZoneChange.Deletion], changeToken: CKServerChangeToken, moreComing: Bool) { try await no() }
-    public enum DatabaseChange { public struct Modification: Sendable { public let zoneID: CKRecordZone.ID }; public struct Deletion: Sendable { public enum Reason: Sendable { case deleted, purged, encryptedDataReset }; public let zoneID: CKRecordZone.ID, reason: Reason } }
-    public enum RecordZoneChange { public struct Modification: @unchecked Sendable { public let record: CKRecord }; public struct Deletion: Sendable { public let recordID: CKRecord.ID, recordType: CKRecord.RecordType } }
+    public enum DatabaseChange { public struct Modification: Hashable, Sendable { public let zoneID: CKRecordZone.ID }; public struct Deletion: Hashable, Sendable { public enum Reason: Sendable { case deleted, purged, encryptedDataReset }; public let zoneID: CKRecordZone.ID, reason: Reason } }
+    public enum RecordZoneChange { public struct Modification: Hashable, @unchecked Sendable { public let record: CKRecord }; public struct Deletion: Hashable, Sendable { public let recordID: CKRecord.ID, recordType: CKRecord.RecordType } }
 }
 
 // MARK: Operations
@@ -158,6 +158,11 @@ open class CKOperation: Operation, @unchecked Sendable {
     public typealias ID = String
     static func newID() -> String { let n = String(UInt64.random(in: 0 ... .max), radix: 16, uppercase: true); return String(repeating: "0", count: 16 - n.count) + n }
     open class Configuration: NSObject, @unchecked Sendable { open var container: CKContainer?, qualityOfService = QualityOfService.default, allowsCellularAccess = true, isLongLived = false, timeoutIntervalForRequest: TimeInterval = 60, timeoutIntervalForResource: TimeInterval = 604_800; public override init() { super.init() }
+        fileprivate init(like c: Configuration) {
+            super.init()
+            (container, qualityOfService, allowsCellularAccess, isLongLived) = (c.container, c.qualityOfService, c.allowsCellularAccess, c.isLongLived)
+            (timeoutIntervalForRequest, timeoutIntervalForResource) = (c.timeoutIntervalForRequest, c.timeoutIntervalForResource)
+        }
         fileprivate final var own: String { "timeoutForRequest=\(NSNumber(value: timeoutIntervalForRequest)), discretionary=Infers Disc" }
         open override var description: String { _said("CKOperationConfiguration", own) }
     }
@@ -184,11 +189,17 @@ open class CKOperation: Operation, @unchecked Sendable {
     fileprivate func fails(_ e: CKError) {}
     open override func main() { fails(isCancelled ? CKError(.operationCancelled) : why()) }
 }
-open class CKOperationGroup: NSObject, NSSecureCoding, @unchecked Sendable {
+open class CKOperationGroup: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     @_foreign("CKOperationGroupTransferSize") public enum TransferSize: Int, Sendable { case unknown, kilobytes, megabytes, tensOfMegabytes, hundredsOfMegabytes, gigabytes, tensOfGigabytes, hundredsOfGigabytes }
     public let operationGroupID: String
     open var defaultConfiguration: CKOperation.Configuration! = .init(), name: String?, quantity = 0, expectedSendSize = TransferSize.unknown, expectedReceiveSize = TransferSize.unknown
     public override init() { operationGroupID = CKOperation.newID(); super.init() }
+    private init(like g: CKOperationGroup) {
+        operationGroupID = g.operationGroupID
+        super.init()
+        (defaultConfiguration, name, quantity, expectedSendSize, expectedReceiveSize) = (g.defaultConfiguration.map(CKOperation.Configuration.init(like:)), g.name, g.quantity, g.expectedSendSize, g.expectedReceiveSize)
+    }
+    open func copy(with zone: NSZone? = nil) -> Any { CKOperationGroup(like: self) }
     open override var description: String { _said("CKOperationGroup", "operationGroupID=\(operationGroupID), defaultConfiguration=\(defaultConfiguration.map { "\($0)" } ?? "(null)")\(name.map { ", name=\($0)" } ?? "")") }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with c: NSCoder) { c.encode(operationGroupID, forKey: "OperationGroupID"); c.encode(name, forKey: "Name"); c.encode(quantity, forKey: "Quantity"); c.encode(expectedSendSize.rawValue, forKey: "ExpectedSendSize"); c.encode(expectedReceiveSize.rawValue, forKey: "ExpectedReceiveSize") }
@@ -249,7 +260,19 @@ open class CKFetchDatabaseChangesOperation: CKDatabaseOperation, @unchecked Send
     fileprivate override func fails(_ e: CKError) { fetchDatabaseChangesResultBlock?(.failure(e)); fetchDatabaseChangesCompletionBlock?(nil, false, e) }
 }
 open class CKFetchRecordZoneChangesOperation: CKDatabaseOperation, @unchecked Sendable {
-    open class ZoneConfiguration: NSObject, @unchecked Sendable { public init?(coder: NSCoder) { unready("an archive of a CKFetchRecordZoneChangesOperation.ZoneConfiguration") }; open var previousServerChangeToken: CKServerChangeToken?, resultsLimit = 0, desiredKeys: [CKRecord.FieldKey]?; public override init() { super.init() }; public convenience init(previousServerChangeToken: CKServerChangeToken? = nil, resultsLimit: Int? = nil, desiredKeys: [CKRecord.FieldKey]? = nil) { self.init(); (self.previousServerChangeToken, self.resultsLimit, self.desiredKeys) = (previousServerChangeToken, resultsLimit ?? 0, desiredKeys) } }
+    open class ZoneConfiguration: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+        open var previousServerChangeToken: CKServerChangeToken?, resultsLimit = 0, desiredKeys: [CKRecord.FieldKey]?
+        public override init() { super.init() }
+        public convenience init(previousServerChangeToken: CKServerChangeToken? = nil, resultsLimit: Int? = nil, desiredKeys: [CKRecord.FieldKey]? = nil) { self.init(); (self.previousServerChangeToken, self.resultsLimit, self.desiredKeys) = (previousServerChangeToken, resultsLimit ?? 0, desiredKeys) }
+        public static var supportsSecureCoding: Bool { true }
+        public required init?(coder c: NSCoder) {
+            super.init()
+            (previousServerChangeToken, resultsLimit) = (c.decodeObject(of: CKServerChangeToken.self, forKey: "previousServerChangeToken"), c.decodeInteger(forKey: "resultsLimit"))
+            desiredKeys = c.decodeObject(of: [NSArray.self, NSString.self], forKey: "desiredKeys") as? [CKRecord.FieldKey]
+        }
+        open func encode(with c: NSCoder) { c.encode(previousServerChangeToken, forKey: "previousServerChangeToken"); c.encode(resultsLimit, forKey: "resultsLimit"); c.encode(desiredKeys, forKey: "desiredKeys") }
+        open func copy(with zone: NSZone? = nil) -> Any { ZoneConfiguration(previousServerChangeToken: previousServerChangeToken, resultsLimit: resultsLimit, desiredKeys: desiredKeys) }
+    }
     open var recordZoneIDs: [CKRecordZone.ID]?, configurationsByRecordZoneID: [CKRecordZone.ID: ZoneConfiguration]?, fetchAllChanges = true, recordWasChangedBlock: ((CKRecord.ID, Result<CKRecord, any Error>) -> Void)?, recordChangedBlock: ((CKRecord) -> Void)?, recordWithIDWasDeletedBlock: ((CKRecord.ID, CKRecord.RecordType) -> Void)?
     open var recordZoneChangeTokensUpdatedBlock: ((CKRecordZone.ID, CKServerChangeToken?, Data?) -> Void)?, recordZoneFetchResultBlock: ((CKRecordZone.ID, Result<(serverChangeToken: CKServerChangeToken, clientChangeTokenData: Data?, moreComing: Bool), any Error>) -> Void)?, fetchRecordZoneChangesResultBlock: ((Result<Void, any Error>) -> Void)?, fetchRecordZoneChangesCompletionBlock: (((any Error)?) -> Void)?
     public override init() { super.init() }

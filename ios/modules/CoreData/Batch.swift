@@ -1,8 +1,8 @@
 // Many at once, without objects; and what has happened to a store since some time.
 
-public enum NSBatchInsertRequestResultType: UInt, Sendable { case statusOnly = 0, objectIDs, count }
-public enum NSBatchUpdateRequestResultType: UInt, Sendable { case statusOnlyResultType = 0, updatedObjectIDsResultType, updatedObjectsCountResultType }
-public enum NSBatchDeleteRequestResultType: UInt, Sendable { case resultTypeStatusOnly = 0, resultTypeObjectIDs, resultTypeCount }
+@_foreign public enum NSBatchInsertRequestResultType: UInt, Sendable { case statusOnly = 0, objectIDs, count }
+@_foreign public enum NSBatchUpdateRequestResultType: UInt, Sendable { case statusOnlyResultType = 0, updatedObjectIDsResultType, updatedObjectsCountResultType }
+@_foreign public enum NSBatchDeleteRequestResultType: UInt, Sendable { case resultTypeStatusOnly = 0, resultTypeObjectIDs, resultTypeCount }
 open class NSBatchInsertResult: NSPersistentStoreResult, @unchecked Sendable { public let result: Any?, resultType: NSBatchInsertRequestResultType; init(_ r: Any?, _ t: NSBatchInsertRequestResultType) { (result, resultType) = (r, t) } }
 open class NSBatchUpdateResult: NSPersistentStoreResult, @unchecked Sendable { public let result: Any?, resultType: NSBatchUpdateRequestResultType; init(_ r: Any?, _ t: NSBatchUpdateRequestResultType) { (result, resultType) = (r, t) } }
 open class NSBatchDeleteResult: NSPersistentStoreResult, @unchecked Sendable { public let result: Any?, resultType: NSBatchDeleteRequestResultType; init(_ r: Any?, _ t: NSBatchDeleteRequestResultType) { (result, resultType) = (r, t) } }
@@ -14,7 +14,7 @@ extension NSManagedObjectContext {
         for s in r.affectedStores ?? persistentStoreCoordinator?.persistentStores ?? [] where s.type != NSSQLiteStoreType { _raise(.internalInconsistencyException, "Unknown command type \(r)") }
         return (persistentStoreCoordinator?.persistentStores ?? []).filter { s in r.affectedStores?.contains { $0 === s } ?? true }.compactMap { s in s._shelf.flatMap { f in f.entity(e.name ?? "").map { (s, f, $0) } } }
     }
-    fileprivate final func commit(_ s: NSPersistentStore, _ f: _Shelf, _ acts: [_Act]) throws { if acts.isEmpty { return }; try f.commit(acts, author: transactionAuthor, context: name); persistentStoreCoordinator?._saved(by: self) }
+    fileprivate final func commit(_ s: NSPersistentStore, _ f: _Shelf, _ acts: [_Act]) throws { if acts.isEmpty { return }; try f.commit(acts, author: transactionAuthor, context: name, by: s); persistentStoreCoordinator?._saved(by: self) }
 }
 
 open class NSBatchInsertRequest: NSPersistentStoreRequest, @unchecked Sendable {
@@ -196,8 +196,8 @@ open class NSPersistentHistoryToken: NSObject, NSCopying, NSSecureCoding, @unche
     open override var hash: Int { _numbers.hashValue }
     open override var description: String { "<NSPersistentHistoryToken - \(_numbers)>" }
 }
-public enum NSPersistentHistoryChangeType: Int, Sendable { case insert = 0, update, delete }
-public enum NSPersistentHistoryResultType: Int, Sendable { case statusOnly = 0, objectIDs, count, transactionsOnly, changesOnly, transactionsAndChanges }
+@_foreign public enum NSPersistentHistoryChangeType: Int, Sendable { case insert = 0, update, delete }
+@_foreign public enum NSPersistentHistoryResultType: Int, Sendable { case statusOnly = 0, objectIDs, count, transactionsOnly, changesOnly, transactionsAndChanges }
 open class NSPersistentHistoryChange: NSObject, NSCopying, @unchecked Sendable {
     public let changeID: Int64, changedObjectID: NSManagedObjectID, changeType: NSPersistentHistoryChangeType, tombstone: [AnyHashable: Any]?, updatedProperties: Set<NSPropertyDescription>?
     open internal(set) weak var transaction: NSPersistentHistoryTransaction?

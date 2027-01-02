@@ -9,29 +9,48 @@ nonisolated public struct Tab<Value: Hashable, Content: View, Label: View>: TabC
     let value: Value?, role: TabRole?, content: Content, label: Label
     public nonisolated init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.value, self.role, self.content, self.label) = (value, role, content(), label()) }
 }
+extension Tab { @_disfavoredOverload public nonisolated init<T: Hashable>(value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) where Value == T? { self.init(value: Optional(value), role: role, content: content, label: label) } }
 extension Tab where Value == Never { public nonisolated init(role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (value, self.role, self.content, self.label) = (nil, role, content(), label()) } }
-extension Tab where Label == SwiftUI.Label<Text, Image> {
-    public nonisolated init(_ k: LocalizedStringKey, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
-    public nonisolated init(_ k: LocalizedStringKey, image: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(k, image: image) } }
-    public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(k, image: image) } }
-    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
-    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(s, image: image) } }
-    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(s, image: image) } }
+extension Tab where Label == DefaultTabLabel {
+    public nonisolated init(_ t: LocalizedStringKey, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    public nonisolated init(_ t: LocalizedStringKey, image: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    public nonisolated init(_ t: LocalizedStringKey, image: ImageResource, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, image: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, image: ImageResource, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, image: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, image: ImageResource, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    // Of a choice that may be none.
+    @_disfavoredOverload public nonisolated init<T: Hashable>(_ t: LocalizedStringKey, systemImage: String, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    @_disfavoredOverload public nonisolated init<T: Hashable>(_ t: LocalizedStringKey, image: String, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<T: Hashable>(_ t: LocalizedStringKey, image: ImageResource, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<T: Hashable>(_ t: LocalizedStringResource, systemImage: String, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    @_disfavoredOverload public nonisolated init<T: Hashable>(_ t: LocalizedStringResource, image: String, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<T: Hashable>(_ t: LocalizedStringResource, image: ImageResource, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, T: Hashable>(_ t: S, systemImage: String, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, T: Hashable>(_ t: S, image: String, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, T: Hashable>(_ t: S, image: ImageResource, value: T, role: TabRole? = nil, @ViewBuilder content: () -> Content) where Value == T? { self.init(value: Optional(value), role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
 }
-extension Tab where Value == Never, Label == SwiftUI.Label<Text, Image> {
-    public nonisolated init(_ k: LocalizedStringKey, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
-    public nonisolated init(_ k: LocalizedStringKey, image: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(k, image: image) } }
-    public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(k, image: image) } }
-    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
-    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(s, image: image) } }
-    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(s, image: image) } }
+extension Tab where Value == Never, Label == DefaultTabLabel {
+    public nonisolated init(_ t: LocalizedStringKey, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    public nonisolated init(_ t: LocalizedStringKey, image: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    public nonisolated init(_ t: LocalizedStringKey, image: ImageResource, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, image: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, image: ImageResource, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, systemImage: systemImage)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, image: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, image: ImageResource, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(own: SwiftUI.Label(t, image: image)) } }
 }
 /// The tab to search in has its name and picture from the system.
 extension Tab where Label == DefaultTabLabel { public nonisolated init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(role: role) } } }
 extension Tab where Value == Never, Label == DefaultTabLabel { public nonisolated init(role: TabRole?, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(role: role) } } }
 nonisolated public struct DefaultTabLabel: View {
-    let role: TabRole?
-    public var body: some View { if role == .search { SwiftUI.Label(String(system: "Search", as: "tab"), systemImage: "magnifyingglass") } }
+    private let own: SwiftUI.Label<Text, Image>?, role: TabRole?
+    init(role: TabRole?) { (own, self.role) = (nil, role) }
+    init(own: SwiftUI.Label<Text, Image>) { (self.own, role) = (own, nil) }
+    public var body: some View { if let own { own } else if role == .search { SwiftUI.Label(String(system: "Search", as: "tab"), systemImage: "magnifyingglass") } }
 }
 extension Tab: Made { func made(_ n: Node) -> some View { let l = label, room = Begins(content: content).environment(\.searchLink, role == .search ? n.env.told("searchLink") : nil).kept("tabRole", role); if let value { room.tabItem { l }.tag(value) } else { room.tabItem { l } } } }
 /// What is in a tab: it begins when the tab shows for the first time, and is there from then on.
@@ -74,12 +93,21 @@ extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env
 
 /// What the row shows of a tab.
 struct TabFace: Equatable {
-    var words = "", picture: String?, own: Image?, badge: String?, isSearch = false, isPinned = false
-    /// What is carried opens a tab that it rests over, unless the app says otherwise.
-    var springs = SpringLoadingBehavior.enabled
+    var words = "", picture: String?, own: Image?, badge: String?, isSearch = false, isPinned = false, /* stands apart from the others */ isProminent = false
+    /// What is carried opens a tab that it rests over, if the app says so.
+    var springs = SpringLoadingBehavior.automatic
+    var drops: TabDrop?
     /// What is told of its badge: a number is one of things.
     var told: String { badge.map { n in Int(n).map { String(system: "{0} items", one: "{0} item", $0) } ?? n } ?? "" }
 }
+/// What a tab would have let go over it, and who gets it then.
+struct TabDrop: Equatable {
+    let types: [UTType], taker: @MainActor () -> (any DropDelegate)?
+    static func == (a: Self, b: Self) -> Bool { a.types == b.types }
+}
+/// Who it is that gets it is asked as late as it gets it.
+private struct LateDrop: DropDelegate { let to: TabDrop; func performDrop(info: DropInfo) -> Bool { to.taker()?.performDrop(info: info) ?? false } }
+extension View { @ViewBuilder func takes(_ d: TabDrop?) -> some View { if let d { onDrop(of: d.types, delegate: LateDrop(to: d)) } else { self } } }
 /// Has a row of tabs that gets small, or large again, as somebody scrolls.
 @MainActor protocol Shrinking: Node { func scrolled(_ v: UIScrollView); func goes(_ v: UIScrollView, _ now: UIScrollView.Going) }
 extension Shrinking { func goes(_ v: UIScrollView, _ now: UIScrollView.Going) {} }
@@ -149,7 +177,8 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     private func tag(_ i: Int) -> S? { tag(tabs[i], i) }
     // MARK: A tab to search in
     /// Which one it is, if the app ties it to the search. It stands apart from the others then, a circle at the end of the row.
-    private var apart: Int? { env.told["tabViewSearchActivation"] == nil ? nil : faces.firstIndex { $0.isSearch } }
+    private var apart: Int? { faces.firstIndex { $0.isProminent } ?? searches }
+    private var searches: Int? { env.told["tabViewSearchActivation"] == nil ? nil : faces.firstIndex { $0.isSearch } }
     func hasApart(_ n: Node) -> Bool { env.told["tabViewSearchActivation"] != nil && n.ups().prefix { $0 !== self }.contains { n in (n as? any Told).map { $0.toldName == "tabRole" && $0.toldValues.first as? TabRole == .search } == true } }
     private weak var showing: Node?
     func hasShown(_ n: Node) -> Bool { showing.map { s in n.ups().contains { $0 === s } } == true }
@@ -160,7 +189,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     }
     /// The search in that tab, while there is one: the row is small then, with the tab before it, and the field is beside that.
     private var sought: Seek? {
-        guard let i = apart, i == seen, tabs.indices.contains(i) else { return nil }
+        guard let i = searches, i == seen, tabs.indices.contains(i) else { return nil }
         func look(_ n: Node) -> Seek? {
             if let t = n as? any Told, t.toldName == "searchable" { return t.toldValues[1] as? Seek }
             for k in n.kids where (n as? any Covers)?.covers(k) != true { if let s = look(k) { return s } }
@@ -189,8 +218,10 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
         if let item = said(b, "tabItem"), let s = item.node as? any Sided { s.beside.forEach(look) }
         if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : Text("\($0)").words } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.words(Whereabouts()) }
-        if b.env.springLoadingBehavior == .disabled { f.springs = .disabled }
-        f.isSearch = (said(b, "tabRole")?.values.first as? TabRole) == .search
+        f.springs = b.env.springLoadingBehavior
+        if let m = said(b, "tabDrop") { f.drops = TabDrop(types: m.values[0] as! [UTType]) { [weak m] in m.flatMap { Reached(box: $0, at: .zero).now.values[1] as? any DropDelegate } } }
+        let role = said(b, "tabRole")?.values.first as? TabRole
+        (f.isSearch, f.isProminent) = (role == .search, role == .prominent)
         f.isPinned = (said(b, "tabPlacement")?.values.first as? TabPlacement) == .pinned
         return f
     }
@@ -272,9 +303,15 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
             if i == most { if inMore { over = nil }; inMore = true; changed(); return reshaped() }
             inMore = false
         }
+        // The one that shows is pressed again: back to the first screen of it, or to the top of that.
+        if i == seen, tabs.indices.contains(i) { first(tabs[i].node) }
         if let s = view?.selection { if let t = tag(i) { s.wrappedValue = t } } else { at = i }
         changed()
         reshaped()
+    }
+    private func first(_ n: Node?) {
+        func stack(_ n: Node) -> UINavigationController? { (n as? any Stacked)?.controller ?? n.kids.lazy.compactMap(stack).first }
+        if let n, stack(n)?.popToRootViewController(animated: true) == nil { n.firstScroll?.scroll?.goesToTop() }
     }
     func covers(_ n: Node) -> Bool {
         let ups = Array(n.ups())
@@ -298,7 +335,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         defer { if dots.now(max(0, min(all.count - 1, page)), all.map(Self.face), env) { row?.reshaped() } }
         func tag(_ i: Int) -> S? { self.tag(all[i], i) }
         if let asked, last == nil || last!.asked != asked, let to = all.indices.first(where: { tag($0) == asked }) {
-            if to != page { v.setContentOffset(CGPoint(x: v.start(CGFloat(to) * v.bounds.width, env.isTurned), y: v.contentOffset.y), animated: last != nil) }
+            if to != page { v.setContentOffset(CGPoint(x: v.start(CGFloat(to) * v.bounds.width, env.isTurned), y: v.contentOffset.y), animated: last != nil && h.motion(for: self) != nil) }
             last = (to, asked)
         } else if !v.isTracking, !v.isDecelerating, !v.isScrollAnimating, page != last?.page ?? 0, all.indices.contains(page) {
             let now = tag(page)
@@ -418,7 +455,7 @@ struct TabRow: View {
     @ViewBuilder private func row(_ lies: Bool) -> some View { if isSmall { small } else if lies { lying } else { standing } }
     private func circle(_ i: Int, _ wide: CGFloat) -> some View {
         Button { pick(i) } label: { TabPicture(face: faces[i]).foregroundStyle(i == at ? tint : Color(uiColor: .label)).frame(width: wide, height: wide).contentShape(Circle()) }
-            .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs)
+            .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs).takes(faces[i].drops)
             .accessibilityLabel(faces[i].words).accessibilityValue(faces[i].told).accessibilityAddTraits(i == at ? .isSelected : [])
             .background(GlassPlate(glass: .regular, shape: AnyShape(Circle())))
             .overlay(alignment: .topTrailing) { if let b = faces[i].badge { TabBadge(words: b).fixedSize() } }
@@ -427,7 +464,7 @@ struct TabRow: View {
         let i = at.flatMap { main.contains($0) ? $0 : nil } ?? main.first
         if let i {
             Button { pick(i) } label: { TabPicture(face: faces[i]).foregroundStyle(i == at ? tint : Color(uiColor: .label)).frame(width: tall == .compact ? 44 : 48, height: tall == .compact ? 44 : 48).contentShape(Rectangle()) }
-                .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs)
+                .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs).takes(faces[i].drops)
                 .accessibilityLabel(faces[i].words).accessibilityValue(String(system: "Collapsed")).accessibilityAddTraits(i == at ? .isSelected : [])
                 .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
         }
@@ -437,7 +474,7 @@ struct TabRow: View {
         HStack(spacing: 4) {
             ForEach(main, id: \.self) { i in
                 Button { pick(i) } label: { LyingTabFaceView(face: faces[i], on: i == at, tint: tint).contentShape(Rectangle()) }
-                    .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs)
+                    .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs).takes(faces[i].drops)
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: scheme == .dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityValue(faces[i].told).accessibilityAddTraits(i == at ? .isSelected : [])
             }
@@ -450,7 +487,7 @@ struct TabRow: View {
         HStack(spacing: -over) {
             ForEach(Array(main.enumerated()), id: \.element) { k, i in
                 Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: wide[k], height: 54).contentShape(Rectangle()) }
-                    .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs)
+                    .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs).takes(faces[i].drops)
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityValue(faces[i].told).accessibilityAddTraits(i == at ? .isSelected : [])
             }

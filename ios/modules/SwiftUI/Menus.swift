@@ -49,7 +49,10 @@ extension Node {
         // What UIKit knows of a place is where it is in pixels.
         let k = h.view.traitCollection.displayScale, low = low
         func snap(_ v: CGFloat) -> CGFloat { k > 0 ? (v * k + 1e-4).rounded() / k : v }
-        let (x, y) = (snap(at.minX), snap(at.minY)), at = CGRect(x: x, y: y, width: snap(at.maxX) - x, height: snap(at.maxY) - y)
+        let (x, y) = (snap(at.minX), snap(at.minY))
+        // A button with room around its words is for the menu whole points high, and ends where it ends; its middle is as it was laid out.
+        let isButton = lift == nil && over == nil && at.height > 21 && abs(at.height - at.height.rounded(.down) - 1 / 3) < 0.01
+        let at = isButton ? CGRect(x: at.minX, y: snap(at.maxY - at.height.rounded(.down)), width: at.width, height: at.height.rounded(.down)) : CGRect(x: x, y: y, width: snap(at.maxX) - x, height: snap(at.maxY) - y)
         // What the app shows over it is a tree of its own, that knows what the view did.
         let plate = over.map { v in
             let c = UIHostingController(rootView: AnyView(v)), from = self.env
@@ -63,8 +66,8 @@ extension Node {
             return Menus.Shown(c, s)
         }
         Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed || env.menuOrder == .fixed, margin: low ? 28 : 8, lift: lift, looks: held.flatMap { $0() }.map { b in
-            Menus.Lifted(path: b.shape(for: .contextMenuPreview), round: (b as? RowBox)?.kind == .cards ? 26 : 15) { [weak b, weak h] on in MenuReader.lifted = on ? b : nil; MenuReader.row = on ? (b as? RowBox)?.key : nil; h?.redrawn() }
-        }, lifted: held.map { f in { f()?.spoken() ?? [] } }, shown: plate) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { open.end() } } }
+            Menus.Lifted(path: b.shape(for: .contextMenuPreview), round: (b as? RowBox)?.kind == .cards ? 26 : 15) { [weak b, weak h] on in MenuReader.lifted = on ? b : nil; MenuReader.from = on && !(b is RowBox) ? b?.node : nil; MenuReader.row = on ? (b as? RowBox)?.key : nil; h?.redrawn(); b?.canvas?.view.setNeedsDisplay() }
+        }, lifted: held.map { f in { f()?.carried() ?? [] } }, shown: plate) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { open.end() } } }
     }
     fileprivate var envInMenu: EnvironmentValues {
         var e = env
@@ -104,9 +107,11 @@ extension Marked {
 @MainActor enum MenuReader {
     /// What is lifted over a menu isn't seen where it was, but for its picture over the menu.
     static weak var lifted: Box?
+    /// What a button is made of is made anew as the finger leaves it, while its menu is open: then it is the one of the same view.
+    static weak var from: Node?
     /// A row may be made anew while its menu is open.
     static var row: AnyHashable?
-    static func hides(_ b: Box) -> Bool { !isLifting && (b === lifted || row != nil && (b as? RowBox).map { $0.key == row } == true) }
+    static func hides(_ b: Box) -> Bool { !isLifting && (b === lifted || from != nil && b.node === from && from?.boxes.first === b || row != nil && (b as? RowBox).map { $0.key == row } == true) }
     static var isLifting = false
     static weak var away: Node? { didSet { oldValue?.host?.redrawn(); away?.host?.redrawn() } }
     /// What is in the menu that is open
@@ -195,6 +200,12 @@ extension Marked {
         n.kids.forEach { look($0, &all) }
         // One of several: the others have room somewhere else.
         if let t = n as? any Told, t.toldName == "spilled", let k = t.toldValues[0] as? Int { let own = Array(all[first...]); all.removeSubrange(first...); if own.indices.contains(k) { all.append(own[k]) }; return }
+        // What a bar has in its menu has no lines between its parts, and goes by no picture.
+        if let t = n as? any Told, t.toldName == "ofBar" {
+            all = all.filter { if case .line = $0 { false } else { true } }
+            for case .one(let e) in all where e.accessibilityIdentifier == e.image?.symbolName { e.accessibilityIdentifier = nil }
+            return
+        }
         // What an app calls something is said of what it is a part of.
         if let t = n as? any Told, t.toldName.hasPrefix("accessibility"), let said = t.toldValues.first {
             for case .one(let e) in all[first...] {

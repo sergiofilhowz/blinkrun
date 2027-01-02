@@ -79,7 +79,10 @@ public struct KeyEquivalent: Hashable, ExpressibleByExtendedGraphemeClusterLiter
 }
 public struct KeyboardShortcut: Hashable, Sendable { public enum Localization: Hashable, Sendable { case automatic, withoutMirroring, custom }; public var key: KeyEquivalent, modifiers: EventModifiers, localization = Localization.automatic; public init(_ k: KeyEquivalent, modifiers: EventModifiers = .command, localization: Localization = .automatic) { (key, self.modifiers, self.localization) = (k, modifiers, localization) }; public static let defaultAction = Self(.return, modifiers: []), cancelAction = Self(.escape, modifiers: []) }
 extension KeyPress: CustomDebugStringConvertible { public var debugDescription: String { "KeyPress(phase: \(phase), key: \(key), characters: \(characters.debugDescription), modifiers: \(modifiers))" } }
-extension KeyPress.Phases: CustomDebugStringConvertible { public var debugDescription: String { told([("down", .down), ("repeat", .repeat), ("up", .up)], of: self) } }
+extension KeyPress.Phases: CustomDebugStringConvertible { public var debugDescription: String { self == .all ? ".all" : isOne ? String(one.dropFirst().dropLast()) : one }
+    private var isOne: Bool { rawValue.nonzeroBitCount == 1 }
+    private var one: String { told([(".down", .down), (".repeat", .repeat), (".up", .up)], of: self) }
+ }
 public struct KeyPress: Sendable { public struct Phases: OptionSet, Sendable, Hashable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let down = Self(rawValue: 1), `repeat` = Self(rawValue: 2), up = Self(rawValue: 4), all: Self = [.down, .repeat, .up] }; public enum Result: Sendable { case handled, ignored }; public let phase: Phases, key: KeyEquivalent, characters: String, modifiers: EventModifiers }
 public enum HoverPhase: Equatable, Sendable { case active(CGPoint), ended }
 public struct DefaultFocusEvaluationPriority: Sendable { let own: Int; public static let automatic = Self(own: 0), userInitiated = Self(own: 1) }

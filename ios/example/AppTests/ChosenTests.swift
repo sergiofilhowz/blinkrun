@@ -38,13 +38,16 @@ import XCTest
         show(Text("Words to choose").textSelection(.enabled))
         press(201, 451, to: CGPoint(x: 240, y: 451))
         XCTAssertEqual(copied(), "to choose")
-        // Copying leaves them chosen, from the menu too; a tap elsewhere doesn't.
+        // Copying leaves them chosen, from the menu too, and so does a tap far off. One beside them on the text doesn't.
         UIPasteboard.general.string = ""
         let item = all().first { String(describing: type(of: $0)) == "MenuCell" && !$0.isHidden }.map { $0.convert($0.bounds, to: nil) } ?? .zero
         tap(item.midX, item.midY)
         XCTAssertEqual(UIPasteboard.general.string, "to choose")
         XCTAssertNotNil(words)
         tap(201, 700)
+        XCTAssertEqual(copied(), "to choose")
+        tap(140, 451)
+        wait(0.4)
         XCTAssertNil(words)
     }
     func testWhatIsSaidOfAStackIsSaidOfItsTexts() {
@@ -61,38 +64,57 @@ import XCTest
         XCTAssertEqual(all().filter { $0.accessibilityIdentifier == words?.accessibilityIdentifier }.count, 1)
         tap(201, 750)
         press(201, top + 2 * step + 10)
-        XCTAssertNil(words)
+        XCTAssertEqual(copied(), "Under")
         press(190, top + step + 10)
         // A button is pressed, and the words stay as they are.
         press(201, top + 3 * step + 10)
         XCTAssertEqual(taps, 1)
         XCTAssertEqual(copied(), "Under")
     }
-    func testWordsThatAreAlsoALinkOrARowOfTheirOwnAreNotChosen() {
-        show(Text("Words to **choose** and a [link](https://example.com/a)").textSelection(.enabled))
-        press(201, 451)
-        XCTAssertNil(words)
+    func testWordsOfLinksAndRowsAreChosenToo() {
+        var opened: [String] = []
+        show(Text("Words to choose and a [link](https://example.com/a)").textSelection(.enabled).environment(\.openURL, OpenURLAction { opened.append($0.absoluteString); return .handled }))
+        press(290, 451)
+        XCTAssertEqual(copied(), "link")
+        XCTAssertEqual(opened, [])
         show(List { Text("Words to choose").textSelection(.enabled); Label("Words with a star", systemImage: "star").textSelection(.enabled) })
         func place(_ s: String) -> CGRect { all().flatMap { $0.accessibilityElements ?? [] }.compactMap { $0 as? NSObject }.first { $0.accessibilityLabel == s }?.accessibilityFrame ?? .zero }
         let one = place("Words to choose"), other = place("Words with a star")
-        press(one.minX + 60, one.midY)
+        press(one.maxX + 40, one.midY)
         XCTAssertNil(words)
+        press(one.minX + 30, one.midY)
+        XCTAssertEqual(copied(), "Words")
+        tap(201, 800)
         press(other.minX + 115, other.midY)
         XCTAssertEqual(copied(), "star", "\(one) \(other)")
     }
-    func testTwoTapsChooseAWordAndOtherWordsHaveNothingChosen() {
+    /// The app's own menu comes for a finger that stays, and not the words.
+    func testAMenuOfTheAppGoesFirst() {
+        show(Text("Words to choose").textSelection(.enabled).contextMenu { Button("Of the app") {} })
+        press(201, 451)
+        XCTAssertNil(words)
+    }
+    /// Another text has the letters chosen that are at the same places.
+    func testTwoTapsChooseAWordAndOtherWordsKeepThePlaces() {
         struct Page: View {
             @State private var said = "Words to choose"
-            var body: some View { VStack(spacing: 30) { Text(said).textSelection(.enabled); Button("Other") { said = "Others to choose" } } }
+            var body: some View { VStack(spacing: 30) { Button("Other") { said = "Others to choose" }; Text(said).textSelection(.enabled) } }
         }
         show(Page())
-        let top: CGFloat = 451 - (2 * 61 / 3 + 30) / 2
-        tap(201, top + 10, times: 2)
+        let top: CGFloat = 451 - (2 * 61 / 3 + 30) / 2, low = top + 61 / 3 + 40
+        tap(201, low, times: 2)
         XCTAssertEqual(copied(), "to")
-        tap(201, top + 61 / 3 + 40)
+        // One more on the same word, and two on another
+        tap(201, low)
+        XCTAssertEqual(copied(), "to")
+        tap(150, low, times: 2)
+        XCTAssertEqual(copied(), "Words")
+        press(230, low)
+        tap(201, 800)
+        tap(201, top + 10)
         window.layoutIfNeeded()
         wait(0.1)
-        XCTAssertNil(words)
+        XCTAssertEqual(copied(), " choos")
     }
     /// The handles go with the words, also when those are in something that scrolls.
     func testHandlesGoWithWordsThatScroll() {

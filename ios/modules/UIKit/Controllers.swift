@@ -24,7 +24,7 @@ import CoreGraphics
     }
     open var viewIfLoaded: UIView? { made }
     open var isViewLoaded: Bool { made != nil }
-    open func loadView() { if !boards() { made = UIView(frame: UIScreen.main.bounds) } }
+    open func loadView() { if !boards() { made = UIView(frame: UIScreen.main.bounds).follows() } }
     open func loadViewIfNeeded() { _ = view }
     open func viewDidLoad() {}
     /// Whether what it shows is edited
@@ -150,7 +150,9 @@ import CoreGraphics
     }
 
     /// Who was presented is followed by who presented it, and not by what it stands on.
-    open override var next: UIResponder? { (parent == nil ? from : nil) ?? made?.superview ?? parent }
+    open override var next: UIResponder? { (parent == nil ? from : nil) ?? made?.superview ?? parent ?? covering }
+    /// One whose view is out, as another covers the whole screen, goes on with the window of that one.
+    private var covering: UIWindow? { sequence(first: over, next: { $0?.over }).lazy.prefix { $0 != nil }.compactMap { $0?.made?.window }.first { _ in true } }
     public private(set) weak var parent: UIViewController?
     open private(set) var children: [UIViewController] = []
     /// Who takes one in while it is seen itself makes it come: that is said once more when it is there.
@@ -210,6 +212,7 @@ import CoreGraphics
         if let over { return NSLog("%@", "Attempt to present \(c) on \(self), which is already presenting \(over)") }
         guard c.from == nil else { fatalError("Application tried to present modally a view controller \(c) that is already being presented by \(c.from!)") }
         guard let window = view.window else { return NSLog("%@", "Attempt to present \(c) on \(self), whose view is not in the window hierarchy") }
+        c.settlesHow()
         // One that takes its place where there is as little room as on a phone
         if let other = c.adapts(in: traitCollection) { return takes(other, by: source, animated, completion) }
         (over, c.from, c.passage) = (c, self, .comes)
@@ -400,17 +403,27 @@ import CoreGraphics
     var adapted: UIModalPresentationStyle?
     /// It comes in the place of another, and nobody is asked again.
     final var isStandIn = false
+    /// Made when it is first asked for, by what the style is then, and the same one from then on: as on a phone, a style that is told later doesn't change it.
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
+        if let how { return how }
+        let style = modalPresentationStyle
+        how = switch style {
+        case .popover: UIPopoverPresentationController(presentedViewController: self, presenting: nil)
         // A sheet's own is the one that `sheetPresentationController` gives: whoever hears of the one hears of the other.
-        if let q = self as? UIAlertController, q.preferredStyle == .actionSheet { return balloon }
-        switch toldStyle {
-        case .popover: return popoverPresentationController
-        case .automatic, .pageSheet, .formSheet: return sheet
-        default: return plainHow
+        case .automatic, .pageSheet, .formSheet: sheet
+        case .none: nil
+        case .custom where !(self is UIAlertController || self is UISearchController): nil
+        default: UIPresentationController(presentedViewController: self, presenting: nil)
         }
+        how?.told = style
+        return how
     }
-    private lazy var plainHow = UIPresentationController(presentedViewController: self, presenting: nil)
+    private var how: UIPresentationController?
+    /// One that was asked for before it was told how it comes is of no use once it does.
+    func settlesHow() { if let told = how?.told, told != modalPresentationStyle { how = nil } }
+    /// That of the nearest of its parents which is presented
+    private var nearestHow: UIPresentationController? { (sequence(first: self) { $0.parent }.first { $0.from != nil } ?? self).presentationController }
     /// As the app itself presents it
     var ownHow: UIPresentationController?
     /// What goes on while one takes the place of another
@@ -419,11 +432,9 @@ import CoreGraphics
     private var passes: Coordinator?
     func presented(as t: UITraitCollection?) { imposed = t }
     func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
-    private lazy var balloon = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
-    /// A question in the middle of the screen hangs on nothing, and neither does what is told to be a sheet.
-    open var popoverPresentationController: UIPopoverPresentationController? { (self as? UIAlertController)?.preferredStyle == .alert || toldStyle == .pageSheet || toldStyle == .formSheet ? nil : balloon }
+    open var popoverPresentationController: UIPopoverPresentationController? { nearestHow as? UIPopoverPresentationController }
     /// A popover has none to show: what it is where there is little room, its own controller tells.
-    open var sheetPresentationController: UISheetPresentationController? { toldStyle == .popover ? nil : sheet }
+    open var sheetPresentationController: UISheetPresentationController? { nearestHow as? UISheetPresentationController }
     final lazy var sheet: UISheetPresentationController = UISheetPresentationController(presentedViewController: self, presenting: nil)
     open var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
     private var tabItem: UITabBarItem?
@@ -433,6 +444,10 @@ import CoreGraphics
         set { guard tabItem !== newValue else { return }; tabItem = newValue; tabBarController?.again() }
     }
     open var hidesBottomBarWhenPushed = false
+    /// It said so as it was pushed: what it says later changes nothing, measured.
+    final var wantsNoBar = false
+    /// It is on its way out, and hears no more of what is clear in the room that it leaves.
+    final var isLeaving = false
     open func setToolbarItems(_ all: [UIBarButtonItem]?, animated: Bool) { toolbarItems = all }
     open internal(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
@@ -461,7 +476,7 @@ import CoreGraphics
     open var interfaceOrientation: UIInterfaceOrientation { viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
     open var prefersInterfaceOrientationLocked: Bool { false }
     open var childViewControllerForInterfaceOrientationLock: UIViewController? { nil }
-    open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() { Turning.settle() }
+    open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() { if seen { Turning.asksWhetherItStays() } }
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
     open var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
     open var shouldAutorotate: Bool { true }
@@ -526,7 +541,7 @@ import CoreGraphics
         guard searchController != nil, !isSqueezed else { return false }
         if (placed ?? preferredSearchBarPlacement) == .stacked || !searchBarPlacementAllowsToolbarIntegration { return true }
         guard let c = owner, let n = c.navigationController else { return false }
-        return n.tabBarController != nil
+        return n.tabBarController.map { $0.sought !== searchController } ?? false
     }
     /// Buttons at the bottom that don't say where the field goes leave it no room at all.
     var isSqueezed: Bool {
@@ -630,6 +645,8 @@ extension UIPopoverPresentationControllerDelegate {
     open internal(set) var arrowDirection = UIPopoverArrowDirection(rawValue: .max)
     /// Views that hear of fingers although it is over them
     open var passthroughViews: [UIView]?
+    /// Nowhere, where it is a sheet
+    open override var containerView: UIView? { let c = presentedViewController; return !(c is UIAlertController) && c.stageWay == .sheet ? nil : super.containerView }
     /// It stays 10 points off the edges by itself, without saying so.
     open var popoverLayoutMargins = UIEdgeInsets.zero, canOverlapSourceViewRect = false
     open override var adaptivePresentationStyle: UIModalPresentationStyle { .formSheet }
@@ -666,7 +683,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
         @_foreign public nonisolated struct Identifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
         public let identifier: Identifier
         /// What is behind it at this height
-        public var backgroundEffect: UIVisualEffect? { didSet { if backgroundEffect != nil { unready("the ground of a sheet by its height: Detent.backgroundEffect") as Void } } }
+        public var backgroundEffect: UIVisualEffect?
         private let own: (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?
         private init(_ i: Identifier, _ f: @escaping (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }
         public class func medium() -> Detent { Detent(.medium) { ($0.maximumDetentValue * 0.56 * 3).rounded() / 3 } }
@@ -709,7 +726,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
     open var severity = UIAlertControllerSeverity.default
     open var message: String?, preferredStyle = Style.alert, preferredAction: UIAlertAction?
     open private(set) var actions: [UIAlertAction] = [], textFields: [UITextField]?
-    public convenience init(title: String?, message: String?, preferredStyle: Style) { self.init(nibName: nil, bundle: nil); (self.title, self.message, self.preferredStyle) = (title, message, preferredStyle) }
+    public convenience init(title: String?, message: String?, preferredStyle: Style) { self.init(nibName: nil, bundle: nil); (self.title, self.message, self.preferredStyle, modalPresentationStyle) = (title, message, preferredStyle, preferredStyle == .alert ? .custom : .popover) }
     open func addAction(_ a: UIAlertAction) { actions.append(a); viewIfLoaded?.superview?.setNeedsLayout() }
     open override func loadView() { view = QuestionView(self) }
     /// The keys come with it.

@@ -341,6 +341,22 @@ fn is_bounded(blend: gfx::Blend) bool {
     )
 }
 
+// Whether nothing stays nothing in all of them, but for how far they reach
+fn is_clear_around(filters: []gfx::Filter) bool {
+    for f in filters {
+        match f {
+            gfx::Filter.Blur, gfx::Filter.DropShadow, gfx::Filter.Opacity => {}
+            gfx::Filter.Matrix => {
+                if f.m[19] > 0.0 {
+                    return false
+                }
+            }
+            _ => return false
+        }
+    }
+    return true
+}
+
 // Whether what an operation draws shows what lies below it: `sees` says so after it.
 fn (r: mut Reader)->note_sight(code: u32) {
     match code {

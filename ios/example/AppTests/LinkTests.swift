@@ -50,7 +50,7 @@ import XCTest
         d.heard = []
         tap(try middle(t, terms), w)
         XCTAssertEqual(UIApplication.shared.opened.count, before + 1)
-        XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}", #"menu https://terms.example/a "https://terms.example/a" UITextItemDefaultMenuIdentifier ["Open Link", "Copy Link", "Share…"]"#, "comes {9, 12} false"])
+        XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}", #"menu https://terms.example/a "https://terms.example/a" UITextItemDefaultMenuIdentifier ["Open", "Add to Reading List", "Copy", "Share…"]"#, "comes {9, 12} false"])
         Menus.close()
         XCTAssertEqual(d.heard.last, "goes {9, 12}")
         // Marked words have none.
@@ -73,26 +73,56 @@ import XCTest
         XCTAssertFalse(t.isFirstResponder)
         w.isHidden = true
     }
-    /// What a text view finds by itself is no part of its text.
+    private func finds(_ t: UITextView) -> [String] {
+        var all: [String] = []
+        t.textStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: t.textStorage.length)) { v, r, _ in if let v { all.append("\((t.text as NSString).substring(with: r)) \(v)") } }
+        return all
+    }
+    private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.06)) }
+    /// What a text view finds by itself gets into its text as links, a moment after that is there, and goes again where one may write.
     func testAViewFindsLinksAndNumbers() throws {
         let d = Newer(), (t, w) = text(d), before = UIApplication.shared.opened.count, s = "See www.example.org/a or call 408-555-0123."
         t.text = s
         t.dataDetectorTypes = [.link, .phoneNumber]
+        XCTAssertEqual(finds(t), [])
+        turn()
         w.layoutIfNeeded()
         let link = (s as NSString).range(of: "www.example.org/a"), number = (s as NSString).range(of: "408-555-0123")
         d.gives = { _ in UIAction { _ in } }
         tap(try middle(t, link), w)
         tap(try middle(t, number), w)
-        XCTAssertEqual(d.heard, ["https://www.example.org/a {4, 17}", "tel:4085550123 {30, 12}"])
-        t.textStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: t.textStorage.length)) { v, _, _ in XCTAssertNil(v) }
+        XCTAssertEqual(d.heard, ["https://www.example.org/a {4, 17}", "tel:408-555-0123 {30, 12}"])
+        XCTAssertEqual(finds(t), ["www.example.org/a https://www.example.org/a", "408-555-0123 tel:408-555-0123"])
         // Only what was asked for, and nothing where one writes.
         t.dataDetectorTypes = .phoneNumber
+        turn()
         tap(try middle(t, link), w)
         t.isEditable = true
+        turn()
+        XCTAssertEqual(finds(t), [])
         tap(try middle(t, number), w)
         XCTAssertEqual(d.heard.count, 2)
         XCTAssertEqual(UIApplication.shared.opened.count, before)
         w.isHidden = true
+    }
+    /// Days, places, flights, parcels, sums and measures are found too, and what the app has marked itself stays as it is.
+    func testAViewFindsOtherThings() {
+        let t = UITextView()
+        t.isEditable = false
+        t.dataDetectorTypes = .all
+        func all(_ s: String) -> [String] { t.text = s; turn(); return finds(t).map { $0.replacingOccurrences(of: "x-apple-data-detectors://embedded-result/", with: "@") } }
+        XCTAssertEqual(all("Come on June 3, 2030 at 5 pm."), ["June 3, 2030 at 5 pm @8"])
+        XCTAssertEqual(all("I am on flight UA 101 to Newark."), ["UA 101 @15"])
+        XCTAssertEqual(all("It is on its way as 1Z999AA10123456784 by UPS."), ["1Z999AA10123456784 @20"])
+        XCTAssertEqual(all("It costs 30 euros and is 12 km away."), ["30 euros @9", "12 km @25"])
+        let own = NSMutableAttributedString(string: "Own www.example.org or 408-555-0123")
+        own.addAttribute(.link, value: URL(string: "own://a")!, range: NSRange(location: 0, length: 7))
+        t.attributedText = own
+        turn()
+        XCTAssertEqual(finds(t), ["Own www own://a", "408-555-0123 tel:408-555-0123"])
+        t.isSelectable = false
+        turn()
+        XCTAssertEqual(finds(t), ["Own www own://a"])
     }
     func testOlderAppsAreAskedWhetherToOpenIt() throws {
         let d = Older(), (t, w) = text(d), before = UIApplication.shared.opened.count
@@ -105,7 +135,19 @@ import XCTest
     func testAFingerThatStaysAsksForAMenu() throws {
         let d = Newer(), (t, w) = text(d), all = NSRange(location: t.textStorage.length, length: 0)
         tap(try middle(t, terms), w, holds: 0.7)
-        XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}", #"menu https://terms.example/a "https://terms.example/a" UITextItemDefaultMenuIdentifier ["Open Link", "Copy Link", "Share…"]"#, "comes {9, 12} true"])
+        XCTAssertEqual(d.heard.first, "https://terms.example/a {9, 12}")
+        XCTAssertTrue(d.heard[1].hasPrefix(#"menu https://terms.example/a "" com.apple.menu.dynamic."#))
+        XCTAssertTrue(d.heard[1].hasSuffix(#" ["Open Link", "Add to Reading List", "Copy Link", "Share…"]"#))
+        XCTAssertEqual(d.heard.last, "comes {9, 12} false")
+        Menus.close()
+        // What was chosen is so again only where one writes or has chosen something.
+        XCTAssertEqual(d.heard.last, "goes {9, 12}")
+        t.becomeFirstResponder()
+        t.selectedRange = all
+        t.textStorage.addAttribute(.link, value: URL(string: "mailto:a@b.example")!, range: NSRange(location: 9, length: 12))
+        d.heard = []
+        tap(try middle(t, terms), w, holds: 0.7)
+        XCTAssertEqual(d.heard, ["mailto:a@b.example {9, 12}", #"menu mailto:a@b.example "mailto:a@b.example" UITextItemDefaultMenuIdentifier ["Open", "Copy", "Share…"]"#, "comes {9, 12} true"])
         Menus.close()
         XCTAssertEqual(d.heard.last, "goes \(all)")
         XCTAssertEqual(t.selectedRange, all)
@@ -123,6 +165,7 @@ import XCTest
         w.rootViewController = old.rootViewController
         w.makeKeyAndVisible()
         w.layoutIfNeeded()
+        t.textStorage.addAttribute(.link, value: URL(string: "terms://a")!, range: NSRange(location: 9, length: 12))
         t.isEditable = true
         t.becomeFirstResponder()
         t.selectedRange = NSRange(location: 4, length: 0)
@@ -164,6 +207,7 @@ import XCTest
         t.attributedText = NSAttributedString(string: "Call me: 408-555-0123", attributes: [.font: UIFont.systemFont(ofSize: 17), .foregroundColor: UIColor.black])
         XCTAssertLessThan(try ink(terms).reduce(0, +), 90)
         t.dataDetectorTypes = .phoneNumber
+        turn()
         XCTAssertGreaterThan(try ink(terms)[2], 200)
         w.isHidden = true
     }

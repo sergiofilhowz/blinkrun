@@ -25,6 +25,8 @@ public final class UITextAlternatives: NSObject, Sendable {
 /// What a keyboard proposes for an answer. Nobody proposes anything here.
 @MainActor @preconcurrency open class UIInputSuggestion: NSObject { override init() { super.init() } }
 @MainActor @preconcurrency open class UISmartReplySuggestion: UIInputSuggestion { open var smartReply: String { "" } }
+/// What a keyboard makes of words that look for photos. This one guesses no such thing, and so nobody gets one.
+@MainActor @preconcurrency public final class UIPhotoSearchSuggestion: UIInputSuggestion { public let whoValues: [String] = [], whatValues: [String] = [], whereValues: [String] = [], whenValues: [String] = [] }
 /// Room that a text keeps for words that are still to come.
 @MainActor @preconcurrency open class UITextPlaceholder: NSObject {
     private final class Gap: NSTextAttachment { override func image(forBounds b: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { UIImage() } }
@@ -45,7 +47,14 @@ public final class UITextAlternatives: NSObject, Sendable {
 }
 /// A picture that stands for a letter, made by the keyboard of a person who drew one. There is no such keyboard here; what somebody kept of one
 /// can be carried along, not seen.
-open nonisolated class NSAdaptiveImageGlyph: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+open nonisolated class NSAdaptiveImageGlyph: NSObject, CTAdaptiveImageProviding, NSCopying, NSSecureCoding, @unchecked Sendable {
+    /// Its picture, within the room that is offered and in its middle
+    public func image(forProposedSize s: CGSize, scaleFactor k: CGFloat, imageOffset: UnsafeMutablePointer<CGPoint>, imageSize: UnsafeMutablePointer<CGSize>) -> CGImage? {
+        guard let i = UIImage(data: imageContent)?.cgImage, i.width > 0, i.height > 0 else { return nil }
+        let by = min(s.width / CGFloat(i.width), s.height / CGFloat(i.height)), size = CGSize(width: CGFloat(i.width) * by, height: CGFloat(i.height) * by)
+        (imageSize.pointee, imageOffset.pointee) = (size, CGPoint(x: (s.width - size.width) / 2, y: (s.height - size.height) / 2))
+        return i
+    }
     open class var supportsSecureCoding: Bool { true }
     open class var contentType: UTType { .heic }
     public let imageContent: Data
