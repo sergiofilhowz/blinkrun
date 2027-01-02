@@ -9,5 +9,4 @@ layer []
 around ["frame (0.0, 0.0, 150.0, 50.0)"]
 constraints ["bounds (0.0, 0.0, 70.0, 40.0)", "center"]
 fit ["bounds (0.0, 0.0, 70.0, 40.0)"]
-["gone"]
 exit 0

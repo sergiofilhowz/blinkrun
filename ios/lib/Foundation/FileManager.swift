@@ -97,7 +97,7 @@ open class FileManager: NSObject, @unchecked Sendable {
     @_foreign("NSURLRelationship") public enum URLRelationship: Int, Sendable { case contains, same, other }
 
     private static let one = FileManager()
-    open class var `default`: FileManager { one }
+    @objc(defaultManager) open class var `default`: FileManager { one }
     open weak var delegate: (any FileManagerDelegate)?
     public override init() {}
 

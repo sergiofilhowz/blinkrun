@@ -258,6 +258,156 @@ fn (w: mut Program)->expand_file(block: u32, module: u32, path: String, from: u3
         let listed: u32 = w.p.tree->list(all)
         w.p.tree->set_a(block, listed)
     }
+    w->expand_bodies(module, path, from, to)
+}
+
+// The same for what bodies declare, each of which is read now if it has such a macro in it. One in
+// a comment or in a text belongs to nothing.
+fn (w: mut Program)->expand_bodies(module: u32, path: String, from: u32, to: u32) {
+    var done = List<u32>.new()
+    var at: usize = usize(from)
+    for at < usize(to) {
+        if w.p.src[at] != '@' || !is_name_byte(w.p.byte(at + 1)) {
+            at += 1
+            continue
+        }
+        var end: usize = at + 1
+        for end < usize(to) && is_name_byte(w.p.byte(end)) {
+            end += 1
+        }
+        let name: u32 = w.p->intern_range(at + 1, end)
+        if w.plugins.get(name) != null {
+            let body: u32 = w->read_bodies_at(u32(at), from)
+            if body != 0 {
+                w->expand_local(u32(at), body, module, path, from, mut done)
+            }
+        }
+        at = end
+    }
+}
+
+// The nodes that were read of a file that begins at `from`, and of what came later
+fn (w: Program).first_node(from: u32) usize {
+    var i: usize = w.p.tree.len()
+    for i > 1 {
+        let at: u32 = w.node(u32(i - 1)).at
+        if at != 0 && at < from {
+            return i
+        }
+        i -= 1
+    }
+    return i
+}
+
+// Reads the body that a place is in, and the one in that. Gives the last of them, or 0.
+fn (w: mut Program)->read_bodies_at(at: u32, from: u32) u32 {
+    var last: u32 = 0
+    for {
+        var inner: u32 = 0
+        for i in w.first_node(from)..<w.p.tree.len() {
+            let n: Node = w.node(u32(i))
+            let within: bool = n.kind == Nk.Body && n.a <= at && at < n.b
+            if within && (inner == 0 || n.a > w.node(inner).a) {
+                inner = u32(i)
+            }
+        }
+        if inner == 0 || inner == last {
+            return last
+        }
+        last = inner
+        w.p->body(inner)
+        w->say_failure()
+    }
+}
+
+// What a body declares around a macro's attribute, with what the macro writes for it
+fn (w: mut Program)->expand_local(
+    at: u32,
+    body: u32,
+    module: u32,
+    path: String,
+    from: u32,
+    done: mut List<u32>,
+) {
+    let first: usize = w.first_node(from)
+    var block: u32 = 0
+    var item: u32 = 0
+    for i in first..<w.p.tree.len() {
+        let n: Node = w.node(u32(i))
+        if n.kind != Nk.Block || n.at < w.node(body).a || n.at > at || n.end <= at {
+            continue
+        }
+        for x in w.p.tree.items(n.a) {
+            let one: Node = w.node(x)
+            if one.at <= at && at < one.end && (block == 0 || n.at > w.node(block).at) {
+                block = u32(i)
+                item = x
+            }
+        }
+    }
+    if item == 0 || done.contains(item) {
+        return
+    }
+    let holds: bool = w.node(item).kind.is_type_item()
+    var said = false
+    for use in w.plugged(item) {
+        said = said || w.node(use).at == at
+    }
+    if !holds && !said {
+        return
+    }
+    done->push(item)
+    // What is around it, from within
+    var heads = List<String>.new()
+    var last: u32 = item
+    for {
+        var next: u32 = 0
+        for i in first..<w.p.tree.len() {
+            let n: Node = w.node(u32(i))
+            let outer: bool = n.kind.is_type_item() || n.kind == Nk.Function || n.kind == Nk.Init
+            let around: bool = outer && n.at < w.node(last).at && w.node(item).end <= n.end
+            if around && (next == 0 || n.at > w.node(next).at) {
+                next = u32(i)
+            }
+        }
+        if next == 0 {
+            break
+        }
+        heads->push(w.head_of(next))
+        last = next
+    }
+    let around = Around{ node: 0, name: "", heads: own heads, deep: 0 }
+    var late = List<u32>.new()
+    let one: u32 = w.p.tree->list([item])
+    let all: List<u32> = w->expand_list(one, around, mut late, module, path)
+    if late.len() > 0 {
+        w->problem_at_start(item, "local type cannot have attached extension macro")
+    }
+    if all.len() < 2 {
+        return
+    }
+    var whole = List<u32>.new()
+    for x in List<u32>.from(w.p.tree.items(w.node(block).a)) {
+        if x == item {
+            whole->append(all.clone())
+        } else {
+            whole->push(x)
+        }
+    }
+    let listed: u32 = w.p.tree->list(whole)
+    w.p.tree->set_a(block, listed)
+}
+
+// A type, or what adds to one
+fn (k: Nk).is_type_item() bool {
+    return (
+        k == Nk.Struct
+        || k == Nk.Class
+        || k == Nk.Enum
+        || k == Nk.Actor
+        || k == Nk.Protocol
+        || k == Nk.Extension
+    )
 }
 
 // The declarations of a list with what was written for them
@@ -556,14 +706,7 @@ fn (w: mut Program)->expand_at(
 ) List<u32> {
     var beside = List<u32>.new()
     let kind: Nk = w.node(item).kind
-    let holds: bool = (
-        kind == Nk.Struct
-        || kind == Nk.Class
-        || kind == Nk.Enum
-        || kind == Nk.Actor
-        || kind == Nk.Protocol
-        || kind == Nk.Extension
-    )
+    let holds: bool = kind.is_type_item()
     var name: String = around.name.clone()
     if holds {
         if kind == Nk.Extension {
@@ -696,12 +839,15 @@ fn (w: Program).inherits_by_name(item: u32, name: String) bool {
     return false
 }
 
-// `struct Name<T>: Some {}`, without what is in it
+// `struct Name<T>: Some {}`, without what is in it; a function without its body
 fn (w: Program).head_of(item: u32) String {
     let text: String = w.source_of(item)
     let open: ?usize = text.index_of("{")
     if open == null {
         return text
+    }
+    if !w.node(item).kind.is_type_item() {
+        return text[..<open].trim().clone()
     }
     return "${text[..<open]}{}"
 }

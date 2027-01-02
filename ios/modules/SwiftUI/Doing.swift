@@ -453,7 +453,7 @@ final class HearsPreference<K: PreferenceKey>: Doing where K.Value: Equatable {
     private var was: K.Value?
     nonisolated init(_ k: K.Type, _ f: @escaping (K.Value) -> Void) { tell_ = f }
     override func began(after old: Doing?) { was = (old as? HearsPreference<K>)?.was }
-    override func settle(_ h: Host) { guard let node else { return }; let now = node.kids.first?.preference(K.self) ?? K.defaultValue; if was != now { let first = was == nil; was = now; if !first || now != K.defaultValue { tell_(now) } } }
+    override func settle(_ h: Host) { guard let node else { return }; let now = node.kids.first?.preference(K.self) ?? K.defaultValue; if was != now { let first = was == nil; was = now; if !first || now != K.defaultValue || node.kids.contains(where: \.hasGrid) { tell_(now) } } }
 }
 /// A view made out of what those inside said, behind or before them.
 final class WithPreference<K: PreferenceKey, V: View>: Doing {

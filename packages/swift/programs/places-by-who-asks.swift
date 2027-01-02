@@ -25,7 +25,7 @@ extension View {
         w.rootViewController = h
         w.isHidden = false
         w.layoutIfNeeded()
-        print(name, high, told.filter { !$0.isEmpty }.map { $0.joined(separator: "; ") }, rects.map { $0.sorted { $0.key < $1.key }.map { $0.key + " " + short($0.value) } })
+        print(name, high, told.map { $0.joined(separator: "; ") }, rects.map { $0.sorted { $0.key < $1.key }.map { $0.key + " " + short($0.value) } })
         w.isHidden = true
     }
     let third = 1 / CGFloat(3), long = "Outside of a dog, a book is man's best friend. Inside of a dog it's too dark to read."

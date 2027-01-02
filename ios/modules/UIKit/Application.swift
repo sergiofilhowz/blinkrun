@@ -34,7 +34,7 @@ public nonisolated struct Phone: Sendable {
 }
 
 @MainActor @preconcurrency public final class UIScreen: NSObject, UITraitEnvironment {
-    public static let main = UIScreen()
+    @objc(mainScreen) public static let main = UIScreen()
     public class var screens: [UIScreen] { [main] }
     public var bounds: CGRect { CGRect(origin: .zero, size: Phone.current.screen) }
     /// However the phone is turned, it is that of one that stands.
@@ -88,7 +88,7 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
 }
 @MainActor @preconcurrency public final class UIDevice: NSObject {
     @_foreign public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
-    public static let current = UIDevice()
+    @objc(currentDevice) public static let current = UIDevice()
     public var name: String { Phone.current.name }
     public var model: String { Phone.current.model }
     public var localizedModel: String { Phone.current.model }

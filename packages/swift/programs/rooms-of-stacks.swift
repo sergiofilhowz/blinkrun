@@ -50,6 +50,7 @@ private struct Flow: Layout {
 @MainActor func roomsOfStacks() {
     show("bar", HStack(spacing: 0) { Rectangle().frame(width: 3).tell("bar"); Text(long).tell("text") }.fixedSize(horizontal: false, vertical: true))
     show("equal", HStack(spacing: 0) { Text("short").frame(maxHeight: .infinity).tell("short"); Text(long).frame(maxHeight: .infinity).tell("long") }.fixedSize(horizontal: false, vertical: true))
+    show("divided", HStack { Divider().tell("line"); Text(long).tell("text") }.fixedSize(horizontal: false, vertical: true))
     show("under", VStack(spacing: 0) { Text("words").tell("text"); Rectangle().frame(height: 2).tell("line") }.fixedSize())
     show("scrolled", ScrollView { HStack(spacing: 0) { Color.red.frame(width: 3).tell("bar"); Text(long).tell("text") } })
     show("over", ScrollView { ZStack { Color.red.tell("colour"); Text(long).tell("text") } })

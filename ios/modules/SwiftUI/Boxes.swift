@@ -628,14 +628,15 @@ final class GridBox: Arranged {
         let columns = (0..<count).map { i in inner.filter { $0.column == i && $0.span == 1 && !$0.unsized.contains(.horizontal) }.map(\.box) }
         var wide = [CGFloat](repeating: 0, count: count)
         if let whole = p.width {
-            var left = whole - gapX * CGFloat(count - 1), waiting = count
-            func most(_ i: Int) -> CGFloat { columns[i].map { $0.size(ProposedViewSize(width: .infinity, height: nil)).width }.max() ?? 0 }
-            func least(_ i: Int) -> CGFloat { columns[i].map { $0.size(ProposedViewSize(width: 0, height: nil)).width }.max() ?? 0 }
-            // Who gives way least is asked first, as in a stack; those that give way as much as each other are offered the same.
-            let gives = (0..<count).map { most($0) - least($0) }
+            var share = (whole - gapX * CGFloat(count - 1)) / CGFloat(count), waiting = count
+            func widest(_ i: Int, _ q: ProposedViewSize) -> CGFloat { columns[i].map { $0.size(q).width }.max() ?? 0 }
+            // Who gives way least is asked first, as in a stack; those that give way as much as each other are offered the same, and what they leave of it is shared by the rest.
+            let gives = (0..<count).map { widest($0, .infinity) - widest($0, .zero) }, high = p.height.map { $0 / CGFloat(max(1, rows.count)) }
             for give in Set(gives).sorted() {
-                let offer = max(0, left / CGFloat(waiting))
-                for i in 0..<count where gives[i] == give { wide[i] = columns[i].map { $0.size(ProposedViewSize(width: offer, height: nil)).width }.max() ?? 0; left -= wide[i]; waiting -= 1 }
+                let same = (0..<count).filter { gives[$0] == give }
+                for i in same { wide[i] = widest(i, ProposedViewSize(width: max(0, share), height: high)) }
+                waiting -= same.count
+                if waiting > 0 { share += (share * CGFloat(same.count) - same.reduce(0) { $0 + wide[$1] }) / CGFloat(waiting) }
             }
         } else { for i in 0..<count { wide[i] = columns[i].map { $0.size(.unspecified).width }.max() ?? 0 } }
         func room(_ c: Cell) -> CGFloat { wide[c.column..<c.column + c.span].reduce(0, +) + gapX * CGFloat(c.span - 1) }

@@ -35,7 +35,7 @@ open class NSExpression: NSObject, NSSecureCoding, @unchecked Sendable {
     public convenience init(forMinusSet a: NSExpression, with b: NSExpression) { self.init(.sets("MINUS", a, b)) }
 
     open var expressionType: ExpressionType {
-        switch _own { case .constant: .constantValue; case .object: .evaluatedObject; case .variable: .variable; case .path(let of, _): of.map { $0.expressionType == ._word } ?? false ? .function : .keyPath; case .list: .aggregate; case .block: .block; case .sub: .subquery; case .either: .conditional; case .any: .anyKey; case .word: ._word; case .sets(let n, _, _): n == "UNION" ? .unionSet : n == "MINUS" ? .minusSet : .intersectSet; default: .function }
+        switch _own { case .constant: .constantValue; case .object: .evaluatedObject; case .variable: .variable; case .path(let of, _): of.map { $0.expressionType == ._word || $0.expressionType == .variable } ?? false ? .function : .keyPath; case .list: .aggregate; case .block: .block; case .sub: .subquery; case .either: .conditional; case .any: .anyKey; case .word: ._word; case .sets(let n, _, _): n == "UNION" ? .unionSet : n == "MINUS" ? .minusSet : .intersectSet; default: .function }
     }
     open var constantValue: Any? { if case .constant(let v) = _own { return v }; return nil }
     /// Words of the language itself: a key that is one of them is written with a `#`.
@@ -203,7 +203,7 @@ open class NSExpression: NSObject, NSSecureCoding, @unchecked Sendable {
             func part(_ e: NSExpression) -> String { if case .sum = e._own { return "(\(e))" }; return "\(e)" }
             return "\(part(a)) \(sign) \(part(b))"
         case .item(let of, let at): return "\(of)[\(at)]"
-        case .called(let name, let with): return "\(name)(\(with.map(\.description).joined(separator: ", ")))"
+        case .called(let name, let with): return "\(name)\(with.isEmpty || name == "FUNCTION" || name.contains(":") ? "" : ":")(\(with.map(\.description).joined(separator: ", ")))"
         case .block: return "BLOCK"
         case .sub(let of, let v, let p): return "SUBQUERY(\(of), $\(v), \(p.predicateFormat))"
         case .either(let p, let a, let b): return "TERNARY(\(p.predicateFormat), \(a), \(b))"

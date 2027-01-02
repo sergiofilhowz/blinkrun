@@ -1,4 +1,4 @@
 true Optional(Rome) Optional(3) Optional(shop)
 true
-sharedApplication main current default default standard shared.town
+sharedApplication mainScreen currentDevice defaultCenter defaultManager standardUserDefaults shared.town
 exit 0

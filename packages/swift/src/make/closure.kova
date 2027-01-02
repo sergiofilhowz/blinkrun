@@ -877,7 +877,7 @@ pub fn (m: mut Maker)->function_value(
                 key.called = m.frames[m.at].called
             }
             let id: u32 = m->instance(key)
-            m->note_decl(id, decl, 0)
+            m->note_decl(id, decl)
             if (d.flags & lang::D_LOCAL) == 0 {
                 return m->code_value(id, of)
             }
@@ -908,20 +908,20 @@ pub fn (m: mut Maker)->function_value(
     }
     if empty || self.form == Vf.Nothing {
         let plain: u32 = m->instance(key)
-        m->note_decl(plain, decl, 0)
+        m->note_decl(plain, decl)
         return m->code_value(plain, of)
     }
     key.kind = Ik.Bound
     let held: Val = m->solid(self)
     key.node = held.type
     let bound: u32 = m->instance(key)
-    m->note_decl(bound, decl, held.type)
+    m->note_decl(bound, decl)
     return m->holding(bound, held, of)
 }
 
-// Keeps which actor a declared function belongs to that is a value now: `held` is the type of the
-// `self` that it holds, or 0.
-fn (m: mut Maker)->note_decl(id: u32, decl: u32, held: u32) {
+// Keeps which actor a declared function belongs to that is a value now: its type says so, but for a
+// method of an actor, which as a value is nobody's.
+fn (m: mut Maker)->note_decl(id: u32, decl: u32) {
     let code: u64 = m.entries[usize(id)]
     match m.w->home_of(decl) {
         lang::Home.Main => m.actors_of->put(code, 1)
@@ -929,8 +929,6 @@ fn (m: mut Maker)->note_decl(id: u32, decl: u32, held: u32) {
             let of: lang::ActorOf = m.w->actor_of(decl)
             if of.whose == lang::Whose.Shared {
                 m->keep_shared(code, of.at)
-            } else if of.whose == lang::Whose.Itself && held != 0 && m->is_object(held) {
-                m.actors_of->put(code, u64(m->box_at(held)) * 4 + 3)
             }
         }
         _ => {}

@@ -191,6 +191,9 @@ enum Reading {
         for kid in kids { if let v = kid.preference(key) { if all == nil { all = v } else { K.reduce(value: &all!) { v } } } }
         return all
     }
+    /// A `Grid` says what is usual of every preference that nobody in it says: it is told, where else it isn't.
+    final var hasGrid: Bool { isGrid || kids.contains(where: \.hasGrid) }
+    var isGrid: Bool { false }
     /// All the nodes from here down.
     final func each(_ f: (Node) -> Void) { f(self); for kid in kids { kid.each(f) } }
     final func ups() -> some Sequence<Node> { sequence(first: self) { $0.up } }

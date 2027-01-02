@@ -31,37 +31,21 @@ fn has_feature(name: String, six: bool) bool {
     }
 }
 
+// Those of the library alone, which begin with a `_`, aren't told of.
 fn has_attribute(name: String) bool {
     match name {
-        "available", "attached", "freestanding", "autoclosure", "escaping", "convention" => {
-            return true
-        }
-        "discardableResult", "dynamicCallable", "dynamicMemberLookup", "frozen" => return true
-        "globalActor", "inlinable", "usableFromInline", "inline", "main", "testable" => return true
-        "objc", "nonobjc", "objcMembers", "propertyWrapper", "resultBuilder" => return true
-        "requires_stored_property_inits", "warn_unqualified_access" => return true
-        "UIApplicationMain", "NSApplicationMain", "unchecked", "preconcurrency" => return true
-        "Sendable", "retroactive", "backDeployed", "NSCopying", "NSManaged" => return true
-        "GKInspectable", "IBAction", "IBOutlet", "IBDesignable", "IBInspectable" => return true
-        "IBSegueAction", "isolated", "concurrent", "unsafe", "safe", "unknown" => return true
-        "implementation", "abi", "nonexhaustive", "specialized", "export", "c" => return true
-        "section", "used", "exclusivity", "differentiable", "derivative" => return true
-        "transpose", "noDerivative", "_exported", "_spi", "_spiOnly" => return true
-        "_spi_available", "_implementationOnly", "_disfavoredOverload" => return true
-        "_documentation", "_marker", "_silgen_name", "_semantics", "_transparent" => return true
-        "_alwaysEmitIntoClient", "_backDeploy", "_specialize", "_cdecl" => return true
-        "_fixed_layout", "_implements", "_nonEphemeral", "_noImplicitCopy" => return true
-        "_optimize", "_originallyDefinedIn", "_typeEraser", "_weakLinked" => return true
-        "_unsafeInheritExecutor", "_inheritActorContext", "_implicitSelfCapture" => return true
-        "_unavailableFromAsync", "_lifetime", "_addressable", "_addressableSelf" => return true
-        "_addressableForDependencies", "_moveOnly", "_rawLayout", "_extern" => return true
-        "_expose", "_section", "_used", "_eagerMove", "_noEagerMove" => return true
-        "_lexicalLifetimes", "_hasStorage", "_preInverseGenerics" => return true
-        "_allowFeatureSuppression", "_staticInitializeObjCMetadata" => return true
-        "_dynamicReplacement", "_assemblyVision", "_effects", "_foreign" => return true
-        "_private", "_show_in_interface", "_objcImplementation", "_restatedObjCConformance" => {
-            return true
-        }
+        "available", "attached", "freestanding", "autoclosure", "escaping" => return true
+        "convention", "discardableResult", "dynamicCallable", "dynamicMemberLookup" => return true
+        "frozen", "globalActor", "inlinable", "usableFromInline", "inline", "main" => return true
+        "testable", "objc", "nonobjc", "objcMembers", "propertyWrapper" => return true
+        "resultBuilder", "requires_stored_property_inits" => return true
+        "warn_unqualified_access", "UIApplicationMain", "NSApplicationMain" => return true
+        "unchecked", "preconcurrency", "Sendable", "retroactive", "backDeployed" => return true
+        "NSCopying", "NSManaged", "GKInspectable", "IBAction", "IBOutlet" => return true
+        "IBDesignable", "IBInspectable", "IBSegueAction", "isolated", "concurrent" => return true
+        "unsafe", "safe", "unknown", "implementation", "abi", "nonexhaustive" => return true
+        "specialized", "export", "c", "section", "used", "exclusivity" => return true
+        "differentiable", "derivative", "transpose", "noDerivative" => return true
         _ => return false
     }
 }

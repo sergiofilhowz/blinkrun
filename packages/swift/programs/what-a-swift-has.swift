@@ -15,6 +15,7 @@ func says() {
     #if hasAttribute(available) && hasAttribute(retroactive) && hasAttribute(nonexhaustive) && hasAttribute(concurrent)
     print("attributes")
     #endif
+    // Those of the library alone aren't told of.
     #if hasAttribute(_spi) && hasAttribute(_disfavoredOverload) && hasAttribute(unchecked) && hasAttribute(Sendable)
     print("attributes of its own")
     #endif

@@ -127,6 +127,7 @@ open class NSLock: NSObject, NSLocking, @unchecked Sendable {
     @available(*, noasync, message: "Use async-safe scoped locking instead") open func unlock() { if line == nil || !line!.callOne() { held = false } }
 }
 open class NSRecursiveLock: NSObject, NSLocking, @unchecked Sendable {
+    // -1: nobody's but the one's who has waited longest
     private var owner = 0, count = 0
     private let line = _Line()
     open var name: String?
@@ -134,7 +135,7 @@ open class NSRecursiveLock: NSObject, NSLocking, @unchecked Sendable {
     public override init() {}
     @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock() {
         let me = _stackSerial()
-        while owner != 0 && owner != me { line.wait() }
+        if owner != 0 && owner != me { line.wait() }
         owner = me
         count += 1
     }
@@ -147,12 +148,14 @@ open class NSRecursiveLock: NSObject, NSLocking, @unchecked Sendable {
     }
     @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock(before limit: Date) -> Bool {
         let until = _uptime(after: limit.timeIntervalSinceNow)
-        while !`try`() { if !line.wait(until: until) { return false } }
+        if `try`() { return true }
+        if !line.wait(until: until) { return false }
+        (owner, count) = (_stackSerial(), 1)
         return true
     }
     @available(*, noasync, message: "Use async-safe scoped locking instead") open func unlock() {
         count -= 1
-        if count <= 0 { (owner, count) = (0, 0); line.callOne() }
+        if count <= 0 { (owner, count) = (line.callOne() ? -1 : 0, 0) }
     }
 }
 /// `@synchronized` of Objective-C: one lock for each object, there while somebody has it or waits for it.

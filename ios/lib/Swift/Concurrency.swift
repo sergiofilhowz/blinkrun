@@ -226,17 +226,17 @@ enum _Tasks {
     // Whether there is any such task
     static var chosen = false
     // By its stack, who has left its executor to wait, or until somebody asks that it goes on
-    static var away: [Int: (any TaskExecutor, serial: Int)] = [:]
+    static var away: [Int: (any TaskExecutor, serial: Int, job: _Job?)] = [:]
     static func leave(toComeBack: Bool) {
         let serial = _serial()
         guard let host = _Actors.hosts[serial], host.isOfTask else { return }
         _Actors.hosts[serial] = nil
-        if toComeBack, let executor = host.executor as? any TaskExecutor { away[_currentStack()] = (executor, serial) }
+        if toComeBack, let executor = host.executor as? any TaskExecutor { away[_currentStack()] = (executor, serial, _currentJob()) }
         host.end()
     }
     // Asks the executor for a turn of the stack
-    static func ask(_ executor: any TaskExecutor, _ serial: Int, _ stack: Int) {
-        executor.enqueue(ExecutorJob(UnownedJob(_run: {
+    static func ask(_ executor: any TaskExecutor, _ serial: Int, _ stack: Int, _ job: _Job?) {
+        executor.enqueue(ExecutorJob(UnownedJob(of: job, _run: {
             let host = _Host(executor, isOfTask: true)
             _Actors.hosts[serial] = host
             host.hold(stack)
@@ -246,24 +246,24 @@ enum _Tasks {
         let serial = _serial()
         if let here = _Actors.hosts[serial], here.executor === executor { return }
         leave(toComeBack: false)
-        ask(executor, serial, _currentStack())
+        ask(executor, serial, _currentStack(), _currentJob())
         while _Actors.hosts[serial] == nil { _park() }
     }
-    // Goes to the end of the executor's line, if it is on one. `yield` does so twice: as it begins and as it comes back.
-    static func takeTurns() -> Bool {
+    // Goes to the end of the executor's line, if it is on one. `yield` does so twice: as it begins, with a job that isn't the task's, and as it comes back.
+    static func takeTurns(_ job: _Job?) -> Bool {
         let serial = _serial()
         guard let host = _Actors.hosts[serial], let executor = host.executor as? any TaskExecutor, host.isOfTask else { return false }
         _giveActor()
         _Actors.hosts[serial] = nil
-        ask(executor, serial, _currentStack())
+        ask(executor, serial, _currentStack(), job)
         host.end()
         while _Actors.hosts[serial] == nil { _park() }
         return true
     }
     static func comeBack() { if let one = away.removeValue(forKey: _currentStack()) { go(one.0) } }
-    static func begin(_ executor: any TaskExecutor, _ body: @escaping () -> Void) {
+    static func begin(_ executor: any TaskExecutor, _ job: _Job, _ body: @escaping () -> Void) {
         chosen = true
-        executor.enqueue(ExecutorJob(UnownedJob(_run: {
+        executor.enqueue(ExecutorJob(UnownedJob(of: job, _run: {
             let host = _Host(executor, isOfTask: true)
             host.hold(_spawn { _Actors.hosts[_serial()] = host; body() }, isNew: true)
         })))
@@ -271,7 +271,7 @@ enum _Tasks {
 }
 // Lets one go on that waits
 func _rouse(_ stack: Int) {
-    if _Tasks.chosen, let one = _Tasks.away.removeValue(forKey: stack) { return _Tasks.ask(one.0, one.serial, stack) }
+    if _Tasks.chosen, let one = _Tasks.away.removeValue(forKey: stack) { return _Tasks.ask(one.0, one.serial, stack, one.job) }
     _wake(stack)
 }
 
@@ -288,7 +288,7 @@ func _goTo(_ executor: any SerialExecutor, _ actor: AnyObject) {
         if _Tasks.chosen { _ = _Tasks.away.removeValue(forKey: _currentStack()) }
         let me = _currentStack()
         var host: _Host?
-        executor.enqueue(ExecutorJob(UnownedJob(_run: { let h = _Host(executor); host = h; h.hold(me) })))
+        executor.enqueue(ExecutorJob(UnownedJob(of: _currentJob(), _run: { let h = _Host(executor); host = h; h.hold(me) })))
         while host == nil { _park() }
         _Actors.hosts[serial] = host
     }
@@ -399,6 +399,7 @@ class _Job {
     var priority = TaskPriority.medium
     var sleeping = 0
     var executor: (any TaskExecutor)?
+    let work = UnownedJob.Work()
     // What is to be done when it has ended
     var ends: [() -> Void] = []
     init() {}
@@ -444,7 +445,7 @@ final class _Work<Success>: _Job {
         if let one = priority { work.priority = one }
         // Who is for the main actor has a place in its line from now on, and a stack when its turn comes.
         if !_isMain(operation) {
-            if let executor = executor ?? _Hook.pool { _Tasks.begin(executor) { work.run(operation) } } else if _Main.hasHook { _Main.add { _Main.lend(_spawn { _Main.pooled = true; work.run(operation) }, parked: false) } } else { _ = _spawn { work.run(operation) } }
+            if let executor = executor ?? _Hook.pool { _Tasks.begin(executor, work) { work.run(operation) } } else if _Main.hasHook { _Main.add { _Main.lend(_spawn { _Main.pooled = true; work.run(operation) }, parked: false) } } else { _ = _spawn { work.run(operation) } }
         } else if now && _onMain() { _Main.lend(_spawn { work.run(operation) }, parked: false) } else {
             _Main.add { _Main.lend(_spawn { work.run(operation) }, parked: false) }
         }
@@ -538,7 +539,7 @@ extension Task where Success == Never, Failure == Never {
     static var currentPriority: TaskPriority { return _currentJob()?.priority ?? .userInitiated }
     static var basePriority: TaskPriority? { return _currentJob()?.priority }
     static func checkCancellation() throws { if _currentJob()?.cancelled ?? false { throw CancellationError() } }
-    static func yield() async { if _Tasks.chosen && _Tasks.takeTurns() { if _Hook.pool == nil { _ = _Tasks.takeTurns() }; return }; _giveMain(); _yieldStack(); _goOn() }
+    static func yield() async { if _Tasks.chosen && _Tasks.takeTurns(nil) { _ = _Tasks.takeTurns(_currentJob()); return }; _giveMain(); _yieldStack(); _goOn() }
     static func sleep(nanoseconds duration: UInt64) async throws { try _sleep(_now(0) + duration) }
     static func sleep(_ duration: UInt64) async { try? _sleep(_now(0) + duration) }
     static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C = ContinuousClock()) async throws { try await clock.sleep(until: deadline, tolerance: tolerance) }
@@ -868,12 +869,16 @@ struct JobPriority: RawRepresentable, Sendable, Equatable, Hashable, Comparable 
     static func < (a: JobPriority, b: JobPriority) -> Bool { return a.rawValue < b.rawValue }
 }
 struct UnownedJob: @unchecked Sendable, CustomStringConvertible {
-    final class Work { let run: () -> Void; init(_ run: @escaping () -> Void) { self.run = run } }
-    // Nobody but who runs it lets it go: a program may keep it as a pointer.
+    final class Work { var turns: [() -> Void] = [] }
+    // Nobody but who runs it lets it go: a program may keep it as a pointer. All turns of a task are the same one.
     let _work: Unmanaged<Work>
-    init(_run: @escaping () -> Void) { _work = .passRetained(Work(_run)) }
+    init(of job: _Job? = nil, _run: @escaping () -> Void) {
+        let work = job?.work ?? Work()
+        work.turns.append(_run)
+        _work = .passRetained(work)
+    }
     init(_ job: consuming ExecutorJob) { _work = job._job._work }
-    func _run() { _work.takeRetainedValue().run() }
+    func _run() { let turn = _work.takeRetainedValue().turns.removeFirst(); turn() }
     var priority: JobPriority { return JobPriority(rawValue: 25) }
     var description: String { return "UnownedJob" }
     func runSynchronously(on executor: UnownedSerialExecutor) { _run() }
@@ -1132,9 +1137,10 @@ struct AsyncThrowingMapSequence<Base: AsyncSequence, Transformed>: AsyncSequence
         typealias Failure = any Error
         var _base: Base.AsyncIterator
         let _transform: (Base.Element) async throws -> Transformed
+        var _finished = false
         mutating func next() async throws -> Transformed? {
-            guard let one = try await _base.next(isolation: nil) else { return nil }
-            return try await _transform(one)
+            guard !_finished, let one = try await _base.next(isolation: nil) else { return nil }
+            do { return try await _transform(one) } catch { _finished = true; throw error }
         }
     }
     typealias AsyncIterator = Iterator

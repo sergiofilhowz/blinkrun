@@ -240,7 +240,8 @@ public final class CADisplayLink: NSObject, @unchecked Sendable {
 
 @MainActor @preconcurrency open class CAShapeLayer: CALayer, @unchecked Sendable {
     open var path: CGPath?, fillRule = CAShapeLayerFillRule.nonZero
-    open var fillColor: CGColor? = .black { didSet { if fillColor != oldValue { turned("fillColor", oldValue) } } }
+    // It has the colours of the device and is no grey, as Apple's.
+    open var fillColor: CGColor? = CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: [0, 0, 0, 1]) { didSet { if fillColor != oldValue { turned("fillColor", oldValue) } } }
     open var strokeColor: CGColor? { didSet { if strokeColor != oldValue { turned("strokeColor", oldValue) } } }
     open var strokeStart: CGFloat = 0 { didSet { if strokeStart != oldValue { turned("strokeStart", oldValue) } } }
     open var strokeEnd: CGFloat = 1 { didSet { if strokeEnd != oldValue { turned("strokeEnd", oldValue) } } }

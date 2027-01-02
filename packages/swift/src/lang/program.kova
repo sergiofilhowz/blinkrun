@@ -1066,18 +1066,26 @@ pub fn (w: Program).type_around(decl: u32) u32 {
 
 // Where something was written that is copied into a text that nobody wrote. Before a copy it says
 // `/*@1234*/`, its place, and `/*@*/` where the copy ends. What is no copy stands where the macro
-// does that it came from.
+// does that it came from, which another one may have written.
 fn (w: Program).written_at(at: u32) u32 {
-    let from: u32 = w.copied_from(at)
-    if from != at {
-        return from
-    }
-    for g in w.p.grafts {
-        if at >= g[0] && at <= g[1] {
-            return w.node(g[2]).at
+    var place: u32 = at
+    for _ in 0..<16 {
+        let from: u32 = w.copied_from(place)
+        if from != place {
+            return from
+        }
+        var within = false
+        for g in w.p.grafts {
+            if !within && place >= g[0] && place <= g[1] {
+                place = w.node(g[2]).at
+                within = true
+            }
+        }
+        if !within {
+            return place
         }
     }
-    return at
+    return place
 }
 
 fn (w: Program).copied_from(at: u32) u32 {

@@ -44,7 +44,7 @@ open class UserDefaults: NSObject, @unchecked Sendable {
     private var more: [String] = []
     private var volatile: [String: [String: Any]] = [:]
     nonisolated(unsafe) private static var one: UserDefaults?
-    open class var standard: UserDefaults { if let one { return one }; let d = UserDefaults(name: mine); one = d; return d }
+    @objc(standardUserDefaults) open class var standard: UserDefaults { if let one { return one }; let d = UserDefaults(name: mine); one = d; return d }
     open class func resetStandardUserDefaults() { one?.synchronize(); one = nil }
     private init(name: String) { self.name = name }
     public convenience override init() { self.init(name: UserDefaults.mine) }

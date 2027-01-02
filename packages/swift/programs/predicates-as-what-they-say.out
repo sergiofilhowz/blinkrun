@@ -1,13 +1,13 @@
 $IntRow_s1 > 23 | $IntRow_s1 > 23 | 2 $IntRow_s1 | 0 23 | 2 0
 $NameRow_s1 contains 'God' | $NameRow_s1 CONTAINS "God" | 2 $NameRow_s1 | 0 "God" | 99 0
-$a.b == 2 | $a.b == 2 | 3 $a.b | 0 2 | 4 0
-$a.b.c == $d | $a.b.c == $d | 3 $a.b.c | 2 $d | 4 0
+$a.b == 2 | $a.b == 2 | 4 $a.b | 0 2 | 4 0
+$a.b.c == $d | $a.b.c == $d | 4 $a.b.c | 2 $d | 4 0
 name == 'x' | name == "x" | 3 name | 0 "x" | 4 0
 a.b == c | a.b == c | 3 a.b | 3 c | 4 0
 SELF == 1 | SELF == 1 | 1 SELF | 0 1 | 4 0
 SELF.a == 1 | a == 1 | 3 a | 0 1 | 4 0
 $a + 1 > 2 | $a + 1 > 2 | 4 $a + 1 | 0 2 | 2 0
-count(a) > 2 | count(a) > 2 | 4 count(a) | 0 2 | 2 0
+count(a) > 2 | count:(a) > 2 | 4 count:(a) | 0 2 | 2 0
 a.@count > 2 | a.@count > 2 | 3 a.@count | 0 2 | 2 0
 a IN {1, 2} | a IN {1, 2} | 3 a | 14 {1, 2} | 10 0
 ANY a == 1 | ANY a == 1 | 3 a | 0 1 | 4 2
