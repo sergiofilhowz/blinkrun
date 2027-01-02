@@ -180,7 +180,7 @@ func asks() async {
     await part("web sockets") {
         let l = Log(), s = try await web(l, connect: "HTTP/1.1 403 No\r\nContent-Length: 0\r\n\r\n"), c = URLSessionConfiguration.ephemeral; c.connectionProxyDictionary = on("HTTP", s.port, on("HTTPS", s.port))
         let ears = Ears(l, nil), session = URLSession(configuration: c, delegate: ears, delegateQueue: nil); await withCheckedContinuation { k in ears.done = k; session.webSocketTask(with: URL(string: "ws://a.test/chat")!).resume() }; await withCheckedContinuation { k in ears.done = k; session.webSocketTask(with: URL(string: "wss://a.test/chat")!).resume() }
-        print("== web sockets"); for x in l.l.withLock({ l.all }) { print("  " + x.replacingOccurrences(of: "\(s.port)", with: "<proxy>")) }; session.invalidateAndCancel(); s.stop()
+        /* when the first one ends isn't in step with when the second begins */ print("== web sockets"); for x in l.l.withLock({ l.all }) where x != "ends" { print("  " + x.replacingOccurrences(of: "\(s.port)", with: "<proxy>")) }; session.invalidateAndCancel(); s.stop()
     }
 }
 func opt<T>(_ v: T?) -> String { v.map { "\($0)" } ?? "nil" }

@@ -446,7 +446,6 @@ true x true true http://a.test
   way: proxy true again false nil to nil names true connects true secures false status 0
   completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
   connection 2
-  ends
   heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
   way: proxy true again false nil to nil names true connects true secures false status 0
   completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
