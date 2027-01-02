@@ -503,7 +503,7 @@ struct Growth {
 /// One menu: rows on a plate of glass.
 final class MenuPanel: UIView {
     static let wide: CGFloat = 250, most: CGFloat = 520, edge: CGFloat = 10, under: CGFloat = 0.972
-    private enum Part { case row(UIMenuElement), title(String, top: Bool), document(UIDocumentProperties), line, gap, cells([UIMenuElement], MenuTiles.Kind), near, head(UIMenu) }
+    private enum Part { case row(UIMenuElement), title(String, top: Bool), document(UIDocumentProperties), name(String), line, gap, cells([UIMenuElement], MenuTiles.Kind), near, head(UIMenu) }
     private unowned let stage: MenuStage
     private let room = Room(), marked: Bool
     private final class Room: UIScrollView { var scrolls: (() -> Void)?; override func layoutSubviews() { super.layoutSubviews(); scrolls?() } }
@@ -532,6 +532,7 @@ final class MenuPanel: UIView {
         }
         func gather(_ m: UIMenu) {
             for e in m.children {
+                if let n = e as? MenuName { all += [.name(n.title), .line]; continue }
                 if let d = e as? UIDeferredMenuElement {
                     if let there = s.made(of: d) { gather(UIMenu(children: there)) } else { late.append(d); all.append(.row(d)) }
                     continue
@@ -574,6 +575,7 @@ final class MenuPanel: UIView {
             case .title(let t, let top): let l = MenuTitle(t, top: top, left: marked ? 43 : 28, right: nests ? 40 : 28); (v, h) = (l, l.fit(Self.wide))
             case .cells(let all, let k): let t = MenuTiles(all, k, s); (v, h) = (t, t.high)
             case .document(let d): (v, h) = (DocumentHead(d), DocumentHead.high)
+            case .name(let n): (v, h) = (MenuNameHead(n), MenuNameHead.high)
             case .gap: (v, h) = (nil, 20)
             case .near: (v, h) = (nil, 10)
             case .line: (v, h) = (nil, isHead ? 20 : 21)
@@ -693,7 +695,7 @@ final class MenuPanel: UIView {
     /// The other way around, but for the titles: each stays over what it is the title of, and the one that leads back over all.
     private var upward: [(part: Part, view: UIView?, high: CGFloat)] {
         var first = isInside ? 2 : 0
-        switch parts.first?.part { case .title(_, top: true)?, .document?: first = 1; default: break }
+        switch parts.first?.part { case .title(_, top: true)?, .document?: first = 1; case .name?: first = 2; default: break }
         var all: [(part: Part, view: UIView?, high: CGFloat)] = [], group = all
         for p in parts.dropFirst(first) {
             switch p.part {

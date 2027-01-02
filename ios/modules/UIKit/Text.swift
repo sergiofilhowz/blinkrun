@@ -614,21 +614,21 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     private static func takesRoom(_ a: [NSAttributedString.Key: Any]) -> Bool { a[.font] != nil || a[.kern] != nil || a[.tracking] != nil || a[.paragraphStyle] != nil || a[.baselineOffset] != nil }
     /// The colours of words that are marked as with a pen.
     var marks: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { if !marks.elementsEqual(oldValue, by: { $0.range == $1.range && ($0.a as NSDictionary).isEqual($1.a as NSDictionary) }) { painted = nil } } }
-    /// What a text view found in its text, which looks like a link.
-    var finds: [NSRange] = [] { didSet { if finds != oldValue { painted = nil } } }
+    /// Dates, places and the like that a text view found have a pale line under them, and not the looks of links.
+    private static let paleLine: [NSAttributedString.Key: Any] = [.underlineStyle: 1, .underlineColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.459) : UIColor(white: 0, alpha: 0.259) }]
     private var painted: NSTextStorage?
     var folds: [NSRange] = []
     private var looks: NSTextStorage? {
         guard !overlay.isEmpty || !links.isEmpty || !marks.isEmpty, let s = textStorage else { return textStorage }
         if let painted { return painted }
         let whole = NSRange(location: 0, length: s.length)
-        var at: [NSRange] = []
-        if !links.isEmpty { s.enumerateAttribute(.link, in: whole) { v, r, _ in if v != nil { at.append(r) } } }
-        if !links.isEmpty { at += finds.map { NSIntersectionRange($0, whole) } }
-        if overlay.isEmpty, at.isEmpty, marks.isEmpty { painted = s; return s }
+        var at: [NSRange] = [], pale: [NSRange] = []
+        s.enumerateAttribute(.link, in: whole) { v, r, _ in if let v { if (v as? URL)?.scheme == "x-apple-data-detectors" { pale.append(r) } else if !links.isEmpty { at.append(r) } } }
+        if overlay.isEmpty, at.isEmpty, pale.isEmpty, marks.isEmpty { painted = s; return s }
         let all = NSTextStorage(attributedString: s)
         for one in marks { all.addAttributes(one.a, range: NSIntersectionRange(one.range, whole)) }
         for r in at { all.addAttributes(links, range: r) }
+        for r in pale { all.addAttributes(Self.paleLine, range: r) }
         for one in overlay { all.addAttributes(one.a, range: NSIntersectionRange(one.range, whole)) }
         painted = all
         return all

@@ -35,35 +35,58 @@ extension UITextView {
             guard let v = textStorage.attribute(k, at: i, longestEffectiveRange: &r, in: whole), let c = content(k, v), parts(r).contains(where: { $0.insetBy(dx: -4, dy: 0).contains(p) }) else { continue }
             return UITextItem(c, r)
         }
-        return detected.first { NSLocationInRange(i, $0.range) && parts($0.range).contains { $0.insetBy(dx: -4, dy: 0).contains(p) } }.map { UITextItem(.link($0.url), $0.range) }
+        return nil
     }
-    struct Detected { let range: NSRange, url: URL }
-    /// Links, numbers, addresses, dates and flights that nobody has marked, where the text is only read. They aren't in the text itself.
-    var detected: [Detected] {
-        guard !dataDetectorTypes.isEmpty, !isEditable, isSelectable, textStorage.length > 0 else { return [] }
-        let text = textStorage.string, types = dataDetectorTypes
-        if let finds, finds.text == text, finds.types == types { return finds.all }
-        let whole = NSRange(location: 0, length: textStorage.length), kinds: [(UIDataDetectorTypes, NSTextCheckingResult.CheckingType)] = [(.link, .link), (.phoneNumber, .phoneNumber), (.address, .address), (.calendarEvent, .date), (.flightNumber, .transitInformation)]
-        for (one, name, looks) in [(.shipmentTrackingNumber, "parcels' numbers", #"\b1Z[0-9A-Z]{16}\b"#), (.money, "sums of money", #"[$€£¥]\s?\d|\d\s?[€£¥]"#), (.physicalValue, "measures", #"\d\s?(km|cm|mm|kg|mph|lbs?|miles?|feet|ft|°[CF])\b"#)] as [(UIDataDetectorTypes, String, String)] where types.contains(one) && text.range(of: looks, options: .regularExpression) != nil {
-            unready("finding \(name) in a text view by itself: dataDetectorTypes") as Void
-        }
-        var all: [Detected] = []
-        if let d = try? NSDataDetector(types: kinds.reduce(0) { types.contains($1.0) ? $0 | $1.1.rawValue : $0 }) {
-            for (i, one) in d.matches(in: text, range: whole).enumerated() {
-                var own = false
-                textStorage.enumerateAttribute(.link, in: one.range) { v, _, _ in own = own || v != nil }
-                guard !own, let u = one.url ?? one.phoneNumber.flatMap({ URL(string: "tel:" + $0.filter { $0.isNumber || "+*#,;".contains($0) }) }) ?? URL(string: "x-apple-data-detectors://\(i)") else { continue }
-                all.append(Detected(range: one.range, url: u))
+    /// Marks what was found, and not marked by the app, as Apple's does.
+    private static let found = NSAttributedString.Key("DDResultAttributeName")
+    private var hasFinds: Bool { var some = false; textStorage.enumerateAttribute(Self.found, in: NSRange(location: 0, length: textStorage.length)) { v, _, stop in if v != nil { some = true; stop.pointee = true } }; return some }
+    /// Links, numbers, addresses, dates and flights that nobody has marked become links of the text where it is only read, a moment after it is there.
+    func looksForData() {
+        guard !isFinding, !dataDetectorTypes.isEmpty || finds != nil else { return }
+        isFinding = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in guard let self else { return }; marksData(); isFinding = false }
+    }
+    private func marksData() {
+        let text = textStorage.string, types: UIDataDetectorTypes = isEditable || !isSelectable ? [] : dataDetectorTypes, whole = NSRange(location: 0, length: textStorage.length)
+        var all: [(range: NSRange, url: URL, what: NSTextCheckingResult)] = []
+        if let finds, finds.text == text, finds.types == types { all = finds.all } else if !types.isEmpty, whole.length > 0 { all = Self.data(in: text, types) }
+        finds = types.isEmpty ? nil : (text, types, all)
+        // What the app says itself stays.
+        var mine: [NSRange] = [], own: [NSRange] = []
+        textStorage.enumerateAttributes(in: whole) { a, r, _ in if a[Self.found] != nil { mine.append(r) } else if a[.link] != nil { own.append(r) } }
+        all.removeAll { one in own.contains { NSIntersectionRange($0, one.range).length > 0 } }
+        guard mine != all.map(\.range) else { return }
+        textStorage.beginEditing()
+        for r in mine { textStorage.removeAttribute(.link, range: r); textStorage.removeAttribute(Self.found, range: r) }
+        for one in all { textStorage.addAttributes([.link: one.url, Self.found: one.what], range: one.range) }
+        textStorage.endEditing()
+    }
+    private static func data(in text: String, _ types: UIDataDetectorTypes) -> [(range: NSRange, url: URL, what: NSTextCheckingResult)] {
+        let s = text as NSString, whole = NSRange(location: 0, length: s.length), kinds: [(UIDataDetectorTypes, NSTextCheckingResult.CheckingType)] = [(.link, .link), (.phoneNumber, .phoneNumber), (.address, .address), (.calendarEvent, .date), (.flightNumber, .transitInformation)]
+        var all: [(range: NSRange, url: URL, what: NSTextCheckingResult)] = []
+        func add(_ r: NSRange, _ u: URL?, _ w: NSTextCheckingResult) { if !all.contains(where: { NSIntersectionRange($0.range, r).length > 0 }), let u = u ?? URL(string: "x-apple-data-detectors://embedded-result/\(r.location)") { all.append((r, u, w)) } }
+        let asked = kinds.reduce(0) { types.contains($1.0) ? $0 | $1.1.rawValue : $0 }
+        if asked != 0, let d = try? NSDataDetector(types: asked) {
+            for one in d.matches(in: text, range: whole) {
+                let words = s.substring(with: one.range)
+                // A page without a word of how to get it is got safely.
+                if let u = one.url { add(one.range, u.scheme == "http" && !words.lowercased().hasPrefix("http") ? URL(string: "https" + u.absoluteString.dropFirst(4)) : u, one) }
+                else if one.phoneNumber != nil { add(one.range, words.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed).flatMap { URL(string: "tel:" + $0) }, one) }
+                else { add(one.range, nil, one) }
             }
         }
-        finds = (text, types, all)
-        return all
+        // The numbers of UPS, which begin alike
+        if types.contains(.shipmentTrackingNumber), let e = try? NSRegularExpression(pattern: #"\b1Z[0-9A-Z]{16}\b"#) { for one in e.matches(in: text, range: whole) { add(one.range, nil, one) } }
+        if types.contains(.money) || types.contains(.physicalValue) {
+            for r in Sums.find(in: text, money: types.contains(.money), measures: types.contains(.physicalValue)) { add(r.range, nil, r) }
+        }
+        return all.sorted { $0.range.location < $1.range.location }
     }
-    /// The links of a part of the text, the app's and those that were found.
+    /// The links of a part of the text
     func linked(in r: NSRange) -> [NSRange] {
         var all: [NSRange] = []
         textStorage.enumerateAttribute(.link, in: r) { v, one, _ in if v != nil { all.append(one) } }
-        return (all + detected.map(\.range).filter { NSIntersectionRange($0, r).length > 0 }).sorted { $0.location < $1.location }
+        return all
     }
     private func older(_ i: UITextItem, _ how: UITextItemInteraction) -> Bool {
         switch i.content {
@@ -92,6 +115,8 @@ extension UITextView {
     func opens(_ i: UITextItem, tapped: Bool = false) {
         if !tapped { _ = primary(i) }
         guard older(i, .presentActions) else { return }
+        // The menu of a page that was found has nothing lifted over it: measured where the phone has no way to the page.
+        let tapped = tapped || { if case .link(let u) = i.content { return u.scheme?.hasPrefix("http") == true && textStorage.attribute(Self.found, at: i.range.location, effectiveRange: nil) != nil }; return false }()
         let to = told, usual = UIMenu(title: title(i), identifier: UIMenu.Identifier("UITextItemDefaultMenuIdentifier"), children: actions(i)), had = selectedRange
         guard let c = to.map({ $0.textView(self, menuConfigurationFor: i, defaultMenu: usual) }) ?? .init(menu: usual), !c.menu.children.isEmpty else { return }
         choosing.isQuiet = true
@@ -129,16 +154,40 @@ extension UITextView {
     }
     /// The places of some letters, line by line, as high as the lines are
     func rows(_ r: NSRange) -> [CGRect] { laying.segments(r, toTheEdge: false).filter { $0.rect.width > 0 }.map { $0.rect.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top - laying.head) } }
-    private func title(_ i: UITextItem) -> String { if case .link(let u) = i.content { u.absoluteString } else { "" } }
+    private func title(_ i: UITextItem) -> String {
+        guard case .link(let u) = i.content else { return "" }
+        switch u.scheme?.lowercased() {
+        case "x-apple-data-detectors": return (textStorage.string as NSString).substring(with: i.range)
+        case "mailto", "tel": return ""
+        default: return textStorage.attribute(Self.found, at: i.range.location, effectiveRange: nil) == nil ? u.absoluteString : ""
+        }
+    }
     private func actions(_ i: UITextItem) -> [UIMenuElement] {
-        func one(_ title: String, _ symbol: String, _ f: @escaping () -> Void) -> UIMenuElement { UIAction(title: title, image: UIImage(systemName: symbol)) { _ in f() } }
+        /// `dd`: what Apple's calls it, and how a test finds it
+        func one(_ title: String, _ symbol: String, by app: String? = nil, dd: (String, String)? = nil, _ f: @escaping () -> Void) -> UIMenuElement {
+            let a = UIAction(title: title, subtitle: app, image: UIImage(systemName: symbol), identifier: dd.map { UIAction.Identifier("com.apple.datadetectors.\($0.0).\(UUID().uuidString)") }) { _ in f() }
+            a.accessibilityIdentifier = dd.map { "dd-" + $0.1 }
+            return a
+        }
+        func group(_ all: UIMenuElement...) -> UIMenu { UIMenu(options: .displayInline, children: all) }
         switch i.content {
         case .link(let u):
-            let isPage = u.scheme?.hasPrefix("http") == true
-            return [
-                one(isPage ? "Open Link" : "Open", "safari") { Self.open(u) }, one(isPage ? "Copy Link" : "Copy", "link") { UIPasteboard.general.url = u },
-                one("Share…", "square.and.arrow.up") { unready("sharing a link of a text") as Void },
-            ]
+            let words = (textStorage.string as NSString).substring(with: i.range), shares = one("Share…", "square.and.arrow.up", dd: ("DDShareAction", "share")) { unready("sharing a link of a text") as Void }
+            func copy(_ title: String) -> UIMenuElement { one(title, "doc.on.doc", dd: ("DDCopyAction", "copy")) { UIPasteboard.general.string = words } }
+            func person() -> UIMenuElement { one("Add to Contacts", "person.crop.circle.badge.plus", dd: ("DDAddToAddressBookAction", "add-to-contacts")) { unready("a person for the address book out of a text") as Void } }
+            func message(_ to: String) -> UIMenuElement { one("Message", "message", by: "Messages", dd: ("DDTextMessageAction", "text-message")) { if let u = URL(string: "sms:" + to) { Self.open(u) } } }
+            switch u.scheme?.lowercased() {
+            case "http", "https": return [one("Open Link", "safari", dd: ("DDOpenURLAction", "open-url")) { Self.open(u) }, one("Add to Reading List", "eyeglasses", dd: ("DDAddToReadingListAction", "add-to-reading-list")) { unready("the reading list of a text's link") as Void }, one("Copy Link", "link", dd: ("DDCopyAction", "copy")) { UIPasteboard.general.url = u }, shares]
+            case "mailto": return [MenuName(words), group(one("Email", "envelope", dd: ("DDSendMailAction", "send-mail")) { Self.open(u) }, message(words)), person(), copy("Copy Email")]
+            case "tel": return [MenuName(words), group(one("Call", "phone", by: "Phone", dd: ("DDCallKitAudioAction", "call")) { Self.open(u) }, message(String(u.absoluteString.dropFirst(4)))), person(), copy("Copy")]
+            case "x-apple-data-detectors":
+                let what = textStorage.attribute(Self.found, at: i.range.location, effectiveRange: nil) as? NSTextCheckingResult, isPlace = what?.resultType == .address
+                func maps(_ k: String) { if let to = words.addingPercentEncoding(withAllowedCharacters: .alphanumerics), let u = URL(string: "http://maps.apple.com/?\(k)=\(to)") { Self.open(u) } }
+                if isPlace { return [one("Get Directions", "arrow.triangle.turn.up.right.diamond", dd: ("DDDirectionsAction", "directions")) { maps("daddr") }, one("Open in Maps", "map", dd: ("DDOpenMapsAction", "open-maps")) { maps("q") }, person(), copy("Copy Address"), shares] }
+                unready("what the menu of a date, a flight or a parcel in a text has") as Void
+                return [copy("Copy")]
+            default: return [one("Open", "safari") { Self.open(u) }, one("Copy", "link") { UIPasteboard.general.url = u }, shares]
+            }
         case .textAttachment(let a):
             return [
                 one("Copy Image", "doc.on.doc") { UIPasteboard.general.image = a.image ?? a.contents.flatMap { UIImage(data: $0) } },
