@@ -66,7 +66,7 @@ extension UITextInputTraits {
 
 @_foreign public nonisolated enum UITextLayoutDirection: Int, Sendable { case right = 2, left, up, down }
 @_foreign public nonisolated enum UITextStorageDirection: Int, Sendable { case forward, backward }
-@_foreign public nonisolated struct UITextDirection: Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static func storage(_ d: UITextStorageDirection) -> Self { Self(rawValue: d.rawValue) }; public static func layout(_ d: UITextLayoutDirection) -> Self { Self(rawValue: d.rawValue) } }
+@_foreign public nonisolated struct UITextDirection: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static func storage(_ d: UITextStorageDirection) -> Self { Self(rawValue: d.rawValue) }; public static func layout(_ d: UITextLayoutDirection) -> Self { Self(rawValue: d.rawValue) } }
 @_foreign public nonisolated enum UITextGranularity: Int, Sendable { case character, word, sentence, paragraph, line, document }
 @MainActor @preconcurrency open class UITextPosition: NSObject { @MainActor public override init() { super.init() } }
 @MainActor @preconcurrency open class UITextRange: NSObject { @MainActor public override init() { super.init() }; open var start: UITextPosition { UITextPosition() }; open var end: UITextPosition { UITextPosition() }; open var isEmpty: Bool { true } }
@@ -330,8 +330,10 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
     public func hideMenu() { if isMenuVisible { Menus.close() } }
     public func update() {}
 }
-@MainActor @preconcurrency public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }
-    public init?(coder c: NSCoder) { primaryLanguage = c.decodeObject(forKey: "primaryLanguage") as? String }
+@MainActor @preconcurrency public final class UITextInputMode: NSObject, NSSecureCoding { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }
+    public init?(coder c: NSCoder) { primaryLanguage = c.decodeObject(of: NSString.self, forKey: "primaryLanguage") as String? }
+    public nonisolated static var supportsSecureCoding: Bool { true }
+    public nonisolated func encode(with c: NSCoder) { c.encode(primaryLanguage, forKey: "primaryLanguage") }
     /// The keyboards that there are: that of the phone's language, and the English one and emoji beside one that isn't written with Latin letters.
     static let all: [UITextInputMode] = KeyTongue.modes.map { UITextInputMode($0) }
     public class var activeInputModes: [UITextInputMode] { all }
@@ -619,10 +621,9 @@ extension UITextViewDelegate {
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none; @available(iOS, unavailable) case roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
-        if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: ownFinds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
+        if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: self); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
     } }
     open private(set) var findInteraction: UIFindInteraction?
-    private lazy var ownFinds = OwnFinds()
     /// What a search has found in it, and which of them it is at; and whether that may be only looked at.
     final var found: [(range: NSRange, isNow: Bool)] = []
     @_spi(Modules) public final var keepsWords = false

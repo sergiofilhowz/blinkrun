@@ -51,9 +51,10 @@ extension CTParagraphStyle: ParagraphSaying {
     }
     @_spi(Modules) public var way: UInt32 { switch settings[.baseWritingDirection]?.first { case 0: 1; case 1: 2; default: 0 } }
 }
-public final class CTTextTab: _CFKind, @unchecked Sendable {
+public final class CTTextTab: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 269 }
     let alignment: CTTextAlignment, location: Double, options: CFDictionary?
+    public var _values: AnyHashable? { [alignment, location, options as NSDictionary?] as [AnyHashable?] }
     init(_ a: CTTextAlignment, _ l: Double, _ o: CFDictionary?) { (alignment, location, options) = (a, l, o) }
 }
 public func CTTextTabCreate(_ a: CTTextAlignment, _ location: Double, _ options: CFDictionary?) -> CTTextTab { CTTextTab(a, location, options) }
@@ -303,9 +304,9 @@ public func CTRunGetTextMatrix(_ r: CTRun) -> CGAffineTransform { r.font.matrix 
 
 // MARK: Frames
 
-public final class CTFramesetter: _CFKind, @unchecked Sendable { public var _cfType: CFTypeID { 265 }; let setter: CTTypesetter; init(_ t: NSAttributedString) { setter = CTTypesetter(t) } }
+public final class CTFramesetter: _CTKind, @unchecked Sendable { public var _cfType: CFTypeID { 265 }; let setter: CTTypesetter; init(_ t: NSAttributedString) { setter = CTTypesetter(t) } }
 /// Lines in a shape. Where each begins counts from the corner at the left and the bottom of the shape's box, y up.
-public final class CTFrame: _CFKind, @unchecked Sendable {
+public final class CTFrame: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 264 }
     let path: CGPath, asked: CFRange, lines: [CTLine], origins: [CGPoint], seen: Int, used: CGSize, attributes: CFDictionary?
     fileprivate let isUpright: Bool

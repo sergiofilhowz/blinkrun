@@ -43,7 +43,7 @@ open class NSCoder: NSObject {
     open func decodeCGRect(forKey k: String) -> CGRect { decodeRect(forKey: k) }
     open func decodeObject<T: NSObject & NSCoding>(of type: T.Type, forKey k: String) -> T? { decodeObject(forKey: k) as? T }
     open func decodeObject(of classes: [AnyClass]?, forKey k: String) -> Any? { decodeObject(forKey: k) }
-    open func decodeArrayOfObjects<T: NSObject & NSCoding>(ofClass type: T.Type, forKey k: String) -> [T]? { decodeObject(forKey: k) as? [T] }
+    open func decodeArrayOfObjects<T: NSObject & NSCoding>(ofClass type: T.Type, forKey k: String) -> [T]? { decodeObject(of: [NSArray.self, type], forKey: k) as? [T] }
     open func decodePropertyList(forKey k: String) -> Any? { decodeObject(forKey: k) }
     open func decodeTopLevelObject(forKey k: String) throws -> Any? { let v = decodeObject(forKey: k); if let e = error { throw e }; return v }
 

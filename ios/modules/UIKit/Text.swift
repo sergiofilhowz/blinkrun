@@ -204,7 +204,10 @@ open class NSTextAttachment: NSObject, NSSecureCoding, NSTextAttachmentContainer
     private var file: FileWrapper?
     /// The picture that its file has, for which `image` stays empty.
     private var known: UIImage??
-    private var picture: UIImage? {
+    /// Whether it grows with the largest sizes of text.
+    open var adjustsImageSizeForAccessibilityContentSizeCategory = false
+    private var picture: UIImage? { adjustsImageSizeForAccessibilityContentSizeCategory ? plain?.grown(.current) : plain }
+    private var plain: UIImage? {
         if let image { return image }
         if known == nil { known = .some((contents ?? file?.regularFileContents).flatMap { UIImage(data: $0) }) }
         return known!
@@ -471,7 +474,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
 @_foreign public nonisolated enum NSTextLayoutOrientation: Int, Sendable { case horizontal, vertical }
 /// Who says whether lines stand under each other or beside each other.
 public protocol NSTextLayoutOrientationProvider { var layoutOrientation: NSLayoutManager.TextLayoutOrientation { get } }
-open class NSTextContainer: NSObject, NSTextLayoutOrientationProvider {
+open class NSTextContainer: NSObject, NSSecureCoding, NSTextLayoutOrientationProvider {
     open var layoutOrientation: NSLayoutManager.TextLayoutOrientation { .horizontal }
     open var size: CGSize, widthTracksTextView = false, heightTracksTextView = false
     open var lineFragmentPadding: CGFloat = 5 { didSet { if lineFragmentPadding != oldValue { changed() } } }
@@ -490,7 +493,26 @@ open class NSTextContainer: NSObject, NSTextLayoutOrientationProvider {
     }
     public init(size: CGSize) { self.size = size }
     @MainActor public override convenience init() { self.init(size: .zero) }
-    public required init(coder: NSCoder) { unready("a text container out of an archive") }
+    open nonisolated class var supportsSecureCoding: Bool { true }
+    open nonisolated func encode(with c: NSCoder) {
+        nonisolated(unsafe) let (c, own) = (c, self)
+        MainActor.assumeIsolated {
+            c.encode(own.size, forKey: "NSSize")
+            for (k, v) in [("NSWidthTracks", own.widthTracksTextView), ("NSHeightTracks", own.heightTracksTextView)] { c.encode(v, forKey: k) }
+            c.encode(Double(own.lineFragmentPadding), forKey: "NSLineFragmentPadding")
+            c.encode(own.maximumNumberOfLines, forKey: "NSMaximumNumberOfLines")
+            c.encode(own.lineBreakMode.rawValue, forKey: "NSLineBreakMode")
+            c.encode(own.exclusionPaths as NSArray, forKey: "NSExclusionPaths")
+        }
+    }
+    public required init(coder c: NSCoder) {
+        size = c.decodeCGSize(forKey: "NSSize")
+        super.init()
+        (widthTracksTextView, heightTracksTextView) = (c.decodeBool(forKey: "NSWidthTracks"), c.decodeBool(forKey: "NSHeightTracks"))
+        (lineFragmentPadding, maximumNumberOfLines) = (CGFloat(c.decodeDouble(forKey: "NSLineFragmentPadding")), c.decodeInteger(forKey: "NSMaximumNumberOfLines"))
+        lineBreakMode = NSLineBreakMode(rawValue: c.decodeInteger(forKey: "NSLineBreakMode")) ?? .byWordWrapping
+        exclusionPaths = c.decodeArrayOfObjects(ofClass: UIBezierPath.self, forKey: "NSExclusionPaths") ?? []
+    }
     open var isSimpleRectangularTextContainer: Bool { exclusionPaths.isEmpty && maximumNumberOfLines == 0 }
     open func lineFragmentRect(forProposedRect r: CGRect, at i: Int, writingDirection: NSWritingDirection, remaining: UnsafeMutablePointer<CGRect>?) -> CGRect { CGRect(x: 0, y: r.minY, width: min(size.width, r.width), height: r.height) }
 }
@@ -525,7 +547,7 @@ extension NSLayoutManagerDelegate {
 }
 @_foreign public nonisolated struct NSGlyphProperty: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let null = Self(rawValue: 1), controlCharacter = Self(rawValue: 2), elastic = Self(rawValue: 4), nonBaseCharacter = Self(rawValue: 8) }
 @_foreign public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let zeroAdvancement = Self(rawValue: 1), whitespace = Self(rawValue: 2), horizontalTab = Self(rawValue: 4), lineBreak = Self(rawValue: 8), paragraphBreak = Self(rawValue: 16), containerBreak = Self(rawValue: 32) }
-open class NSLayoutManager: NSObject {
+open class NSLayoutManager: NSObject, NSSecureCoding {
     public typealias GlyphProperty = NSGlyphProperty
     public typealias TextLayoutOrientation = NSTextLayoutOrientation
     public typealias ControlCharacterAction = NSControlCharacterAction
@@ -540,7 +562,23 @@ open class NSLayoutManager: NSObject {
     /// Whether a paragraph that is read from the right stands there, in the newer layout.
     var sidesByWords = true { didSet { laid = nil } }
     @MainActor public override init() { super.init() }
-    public required init?(coder: NSCoder) { unready("a text layout out of an archive") }
+    open nonisolated class var supportsSecureCoding: Bool { true }
+    /// With its containers, and with its text if that is in the archive too.
+    open nonisolated func encode(with c: NSCoder) {
+        nonisolated(unsafe) let (c, own) = (c, self)
+        MainActor.assumeIsolated {
+            for (k, v) in [("NSUsesFontLeading", own.usesFontLeading), ("NSNonContiguous", own.allowsNonContiguousLayout), ("NSHyphenation", own.usesDefaultHyphenation), ("NSLimits", own.limitsLayoutForSuspiciousContents)] { c.encode(v, forKey: k) }
+            c.encode(own.textContainers as NSArray, forKey: "NSTextContainers")
+            c.encodeConditionalObject(own.textStorage, forKey: "NSTextStorage")
+        }
+    }
+    public required init?(coder c: NSCoder) {
+        super.init()
+        (usesFontLeading, allowsNonContiguousLayout) = (c.decodeBool(forKey: "NSUsesFontLeading"), c.decodeBool(forKey: "NSNonContiguous"))
+        (usesDefaultHyphenation, limitsLayoutForSuspiciousContents) = (c.decodeBool(forKey: "NSHyphenation"), c.decodeBool(forKey: "NSLimits"))
+        for one in c.decodeArrayOfObjects(ofClass: NSTextContainer.self, forKey: "NSTextContainers") ?? [] { addTextContainer(one) }
+        if textStorage == nil { c.decodeObject(of: NSTextStorage.self, forKey: "NSTextStorage")?.addLayoutManager(self) }
+    }
     /// The letters around one that stand where their font's widths put them, which those of one look do here.
     open func range(ofNominallySpacedGlyphsContaining i: Int) -> NSRange {
         var r = NSRange(location: i, length: 1)
