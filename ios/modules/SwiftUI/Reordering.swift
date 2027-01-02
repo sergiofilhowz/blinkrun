@@ -2,6 +2,7 @@
 
 // What is carried to another place among its own, in a `reorderContainer`. While it is under way each `ForEach` shows its things in the
 // order that they would have if it were let go now, and what is carried keeps its place open there. The app hears of it once, at the end.
+// For what comes from elsewhere room is made too, and who takes it is told where.
 
 public struct ReorderableSingleCollectionIdentifier: Hashable, Sendable { init() {} }
 /// What was put where: in front of another, or behind all
@@ -52,8 +53,9 @@ struct Reorders { let isOn: Bool, of: Any.Type, among: Any.Type, moved: ([AnyHas
     var carried: Carried? { get set }
     func fits(_ one: Any) -> Bool
 }
-/// Who of it is away, and who is in front of which, or behind all.
-struct Carried { let away: Set<AnyHashable>, here: [Any]?, before: AnyHashable? }
+/// Who of it is away, and who is in front of which, or behind all. What comes from elsewhere isn't one of them: it has an empty place there,
+/// as large as it is.
+struct Carried { let away: Set<AnyHashable>, here: [Any]?, before: AnyHashable?, gap: CGSize? }
 
 /// Something that is on its way.
 @MainActor final class Reorder {
@@ -62,7 +64,7 @@ struct Carried { let away: Set<AnyHashable>, here: [Any]?, before: AnyHashable? 
     private(set) static weak var now: Reorder?
     let ids: [AnyHashable]
     private weak var home: Node?
-    private let things: [Any], from: Place?
+    private let things: [Any], from: Place?, gap: CGSize?
     private(set) var to: Place?
     /// Whom the finger came upon last: it makes room once, however large it is, until the finger has been elsewhere.
     private var over: Place?
@@ -82,15 +84,17 @@ struct Carried { let away: Set<AnyHashable>, here: [Any]?, before: AnyHashable? 
     }
     /// The container around a view that is taken up
     static func home(_ around: [Reached], _ c: AnyHashable) -> (at: Int, says: Reorders)? {
-        for (i, one) in around.enumerated() { if one.box.name == "reorders", let r = one.box.values[0] as? Reorders, r.among == type(of: c.base) { return r.isOn ? (i, r) : nil } }
+        for (i, one) in around.enumerated() { if one.box.name == "reorders", let r = one.box.values[0] as? Reorders, r.among == type(of: c.base) { return (i, r) } }
         return nil
     }
     init(_ ids: [AnyHashable], _ home: Node, _ r: Reorders) {
         let rows = Self.rows(home, r), all = rows.map(\.each.things)
-        (self.ids, self.home) = (ids, home)
+        (self.ids, self.home, gap) = (ids, home, nil)
         things = ids.compactMap { id in all.lazy.compactMap { $0.first { $0.id == id }?.it }.first { _ in true } }
         from = zip(rows, all).lazy.compactMap { r, t in t.firstIndex { $0.id == ids[0] }.map { i in Place(collection: r.of, before: t[(i + 1)...].first { !ids.contains($0.id) }?.id) } }.first { _ in true }
     }
+    /// Something from elsewhere, and how large it is
+    private init(_ gap: CGSize, _ home: Node) { (ids, things, from, self.home, self.gap) = ([], [], nil, home, gap) }
     private var says: Reorders? { (home as? any Told)?.toldValues[0] as? Reorders }
     func begins() { Self.now = self; home?.host?.redrawn(); for r in rows { r.each.boxes.forEach { $0.canvas?.view.setNeedsDisplay() } } }
     private var rows: [Row] { home.flatMap { h in says.map { Self.rows(h, $0) } } ?? [] }
@@ -110,15 +114,15 @@ struct Carried { let away: Set<AnyHashable>, here: [Any]?, before: AnyHashable? 
         guard over != at, things.allSatisfy(r.each.fits) else { return }
         over = at
         // From before it to behind it, and the other way round
-        let was = all.firstIndex { ids.contains($0) }
-        put(was.map { $0 < i } == true ? Place(collection: r.of, before: all[(i + 1)...].first { !ids.contains($0) }) : at)
+        let behind = gap == nil ? all.firstIndex { ids.contains($0) }.map { $0 < i } : to.flatMap { $0.collection != r.of ? nil : $0.before.map { b in all.firstIndex(of: b).map { $0 <= i } ?? false } ?? false }
+        put(behind == true ? Place(collection: r.of, before: all[(i + 1)...].first { !ids.contains($0) }) : at)
     }
     /// Nobody would have it where the finger is now.
     func leaves() { over = nil; put(nil) }
     private func put(_ p: Place?) {
         guard p != to else { return }
         to = p
-        withAnimation { for r in rows { r.each.carried = p.map { Carried(away: Set(ids), here: $0.collection == r.of ? things : nil, before: $0.before) } } }
+        withAnimation { for r in rows { r.each.carried = p.map { Carried(away: Set(ids), here: $0.collection == r.of ? things : nil, before: $0.before, gap: $0.collection == r.of ? gap : nil) } } }
     }
     /// It is let go: whoever keeps them hears where it is now, and has them in that order from then on. That is where it comes to rest.
     func drops() -> CGRect? {
@@ -129,13 +133,15 @@ struct Carried { let away: Set<AnyHashable>, here: [Any]?, before: AnyHashable? 
     }
     func ends() { if to != nil { put(nil) }; if Self.now === self { Self.now = nil }; home?.host?.redrawn(); for r in rows { r.each.boxes.forEach { $0.canvas?.view.setNeedsDisplay() } } }
 
-    /// Where something else that is under way came upon them last
-    private static var other: (by: ObjectIdentifier, at: Place)?
-    static func place(of d: Dragging) -> Place? { other.flatMap { $0.by == ObjectIdentifier(d) ? $0.at : nil } }
+    /// Something else that is under way, and where it came upon them last
+    private static var other: (by: ObjectIdentifier, it: Reorder)?
+    static func place(of d: Dragging) -> Place? { other.flatMap { $0.by == ObjectIdentifier(d) ? $0.it.to : nil } }
+    static func goes(_ d: Dragging) { if let o = other, o.by == ObjectIdentifier(d) { o.it.leaves(); other = nil } }
     static func comes(_ d: Dragging, _ n: Node?) {
         func look(_ n: Node) -> (Node, Reorders)? { (n as? any Told).flatMap { $0.toldName == "reorders" ? ($0.toldValues[0] as? Reorders).map { (n, $0) } : nil } ?? n.kids.lazy.compactMap(look).first { _ in true } }
-        guard let (home, r) = n.flatMap(look), r.isOn, let (row, i) = found(d.finger, rows(home, r)) else { return }
-        other = (ObjectIdentifier(d), Place(collection: row.of, before: row.each.id(at: i)))
+        guard let (home, r) = n.flatMap(look), r.isOn else { return }
+        if other?.by != ObjectIdentifier(d) { other = (ObjectIdentifier(d), Reorder(d.room.size, home)) }
+        other!.it.goes(to: d.finger)
     }
 
     /// The node of the one that a view is of, and its name while it is among them

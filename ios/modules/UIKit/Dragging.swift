@@ -246,6 +246,8 @@ extension DragPicture {
     func goes(_ d: Dragging) -> UIDropOperation
     func left(_ d: Dragging)
     func gets(_ d: Dragging)
+    /// It was let go here, and isn't taken.
+    func refuses(_ d: Dragging)
     /// The picture has arrived.
     func concludes(_ d: Dragging)
     /// All that had it over them are told when it is over.
@@ -254,6 +256,7 @@ extension DragPicture {
 @_spi(Modules) extension DropPlace {
     public var placeID: ObjectIdentifier { ObjectIdentifier(self) }
     public var asksAgain: Bool { false }
+    public func refuses(_ d: Dragging) {}
     public func concludes(_ d: Dragging) {}
     public func over(_ d: Dragging) {}
 }
@@ -394,7 +397,7 @@ extension DragPicture {
     private func stop(told: Bool) {
         guard !done else { return }
         done = true
-        if told { place?.left(self) }
+        if told { place?.left(self) } else { place?.refuses(self) }
         (place, operation) = (nil, .cancel)
         if begun { tell(.ends(.cancel)) }
         // A text and a list have done with what they don't get before the picture is back.

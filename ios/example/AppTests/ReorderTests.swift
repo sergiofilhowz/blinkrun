@@ -97,13 +97,18 @@ import XCTest
     func testWhatComesFromElsewhereIsSaidWhereAmongThemItWas() {
         let s = seen
         show(VStack(spacing: 0) {
-            Color.red.frame(width: 100, height: 100).draggable(Thing(id: "new"))
+            Color.red.frame(width: 100, height: 60).padding(.top, 40).draggable(Thing(id: "new"))
             VStack(spacing: 0) { ForEach(["a", "b"].map(Thing.init)) { Row($0.id, s) }.reorderable() }.padding(.bottom, 100).contentShape(.rect)
                 .reorderContainer(for: Thing.self) { _ in s.said.append("moved") }
                 .dropDestination(for: Thing.self) { all, d in s.said.append("\(all.map(\.id)) \(d.reorderDestination(for: Thing.self).map { "\($0.position)" } ?? "nowhere")") }
         })
-        carry(CGPoint(x: 200, y: 80), CGPoint(x: 200, y: 175))
-        XCTAssertEqual(seen.said, ["[\"new\"] before(\"b\")"])
+        // Above `a` at first, and behind it once the finger is on it there. The room is as large as what it is for.
+        carry(CGPoint(x: 200, y: 80), CGPoint(x: 200, y: 110)) { XCTAssertEqual([seen.at["a"]!.minY, seen.at["b"]!.minY], [200, 250]) }
+        carry(CGPoint(x: 200, y: 80), CGPoint(x: 200, y: 110), CGPoint(x: 200, y: 210)) { XCTAssertEqual([seen.at["a"]!.minY, seen.at["b"]!.minY], [100, 250]) }
+        XCTAssertEqual(seen.said, ["[\"new\"] before(\"a\")", "[\"new\"] before(\"b\")"])
+        XCTAssertEqual([seen.at["a"]!.minY, seen.at["b"]!.minY], [100, 150])
+        carry(CGPoint(x: 200, y: 80), CGPoint(x: 200, y: 110), CGPoint(x: 200, y: 600)) { XCTAssertEqual([seen.at["a"]!.minY, seen.at["b"]!.minY], [100, 150]) }
+        XCTAssertEqual(seen.said.count, 2)
     }
     /// A row is taken up wherever the finger is on it, and those that the list has chosen go along.
     func testRowsOfAList() {

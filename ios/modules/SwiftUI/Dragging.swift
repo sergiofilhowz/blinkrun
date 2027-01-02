@@ -31,11 +31,13 @@ struct Offer {
     var space: Namespace.ID?
     /// Which of the collections of a `reorderContainer` it is of: only where there is one it is taken up.
     var collection: AnyHashable?
+    /// What its container knows it by
+    var name: AnyHashable?
     @MainActor static func has(_ b: Box) -> Offer? { guard let m = b as? Marked, m.name == "onDrag", m.env.isEnabled else { return nil }; return m.values[0] as? Offer }
 }
 extension View {
-    public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { gives { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
-    public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { gives(preview: preview()) { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
+    public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { gives { Gift(items: [carried(v())]) } }
+    public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { gives(preview: preview()) { Gift(items: [carried(v())]) } }
     /// What was said of a row before `onDrag` was: where there is nothing to give, it isn't lifted.
     public nonisolated func itemProvider(_ f: (() -> NSItemProvider?)?) -> some View { gives { Gift(items: f?().map { [$0] } ?? []) } }
     public nonisolated func onDrag(_ f: @escaping () -> NSItemProvider) -> some View { gives { Gift(items: [f()]) } }
@@ -102,7 +104,7 @@ extension HostView: DropPlaces, Springing {
         return all.reversed().flatMap { $0 }
     }
     /// A whole row of a list takes nothing, as on Apple's.
-    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { if $0.box.name == "reorders", let r = Reorder.now, r.isIn($0.box.node) { return ReorderPlace($0.box.node!, r) }; return $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
+    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { if $0.box.name == "reorders", let r = Reorder.now, r.isIn($0.box.node), ($0.box.values[0] as? Reorders)?.isOn == true { return ReorderPlace($0.box.node!, r) }; return $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
     /// What can be pressed there, if it opens for who carries something
     func spring(at p: CGPoint) -> Sprung? {
         var on: (top: Box, view: UIView)? = (host.shown, self), found: Sprung?
@@ -191,24 +193,40 @@ private final class Taker: DropPlace {
     private func info(_ d: Dragging) -> DropInfo { DropInfo(location: on.place(d), drag: d, size: on.box.frame.size) }
     /// What the views around it say of its drops, or hear of them
     private func around(_ name: String) -> [Reached] { sequence(first: on.now as Box, next: \.over).compactMap { b in (b as? Marked).flatMap { $0.name == name ? Reached(box: $0, at: .zero) : nil } } }
-    private func say(_ p: DropSession.Phase, _ d: Dragging) { for one in around("onDropSessionUpdated") { (one.box.values[0] as? (DropSession) -> Void)?(d.session(p, at: one.place(d), one.box.frame.size)) } }
+    /// Who says what may become of it is asked first, whatever there is to say.
+    @discardableResult private func say(_ p: DropSession.Phase, _ d: Dragging) -> DropOperation? {
+        let said = around("dropConfiguration").first.flatMap { one in (one.box.values[0] as? (DropSession) -> DropConfiguration)?(d.session(p, at: one.place(d), one.box.frame.size)).operation }
+        for one in around("onDropSessionUpdated") { (one.box.values[0] as? (DropSession) -> Void)?(d.session(p, at: one.place(d), one.box.frame.size)) }
+        return said
+    }
     var asksAgain: Bool { true }
     func takes(_ d: Dragging) -> Bool { let i = info(d); return i.hasItemsConforming(to: types) && delegate.validateDrop(info: i) }
     func entered(_ d: Dragging) { delegate.dropEntered(info: info(d)); say(.entering, d) }
     func goes(_ d: Dragging) -> UIDropOperation {
         comes(d)
-        say(.active, d)
-        let own = delegate.dropUpdated(info: info(d))?.operation
-        return (around("dropConfiguration").first.flatMap { one in (one.box.values[0] as? (DropSession) -> DropConfiguration)?(d.session(.active, at: one.place(d), one.box.frame.size)).operation } ?? own ?? .copy).kit
+        let said = say(.active, d), own = delegate.dropUpdated(info: info(d))?.operation
+        return (said ?? own ?? .copy).kit
     }
-    func left(_ d: Dragging) { delegate.dropExited(info: info(d)); say(.exiting, d) }
+    func left(_ d: Dragging) { delegate.dropExited(info: info(d)); say(.exiting, d); Reorder.goes(d) }
     func gets(_ d: Dragging) {
         // A delegate isn't told that what it gets has left, and who only knows whether something is near is told first.
         if let near = delegate as? Simple { near.dropExited(info: info(d)) }
         _ = delegate.performDrop(info: info(d))
-        say(.ended(DropOperation(d.operation)), d)
+        Reorder.goes(d)
     }
-    func concludes(_ d: Dragging) { say(.dataTransferCompleted, d) }
+    /// Who it came from hears first that it is over.
+    func concludes(_ d: Dragging) {
+        let then = d.tell
+        d.tell = { [unowned d] what in
+            then(what)
+            if case .ended(let o) = what { self.say(.dataTransferCompleted, d); self.say(.ended(DropOperation(o)), d) }
+        }
+    }
+    func refuses(_ d: Dragging) {
+        (delegate as? Simple)?.dropExited(info: info(d))
+        say(.ended(.cancel), d)
+        Reorder.goes(d)
+    }
 }
 
 /// It goes along as one of UIKit's, as it is where nothing is said of the surroundings.
