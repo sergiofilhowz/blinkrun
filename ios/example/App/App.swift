@@ -57,9 +57,13 @@ struct ExampleApp: App {
             switch screen {
             case "items": ItemsView().ignoresSafeArea()
             case "asking": AskingView()
+            case "tree": TreeView()
+            case "later": LaterView()
+            case "made", "maderows": MadeView(rows: screen == "maderows")
             case "rows": RowsView()
             case "over": OverView()
             case "barred": BarredView()
+            case "played": PlayedView()
             case "rolling": RollingView()
             case "audited": AuditedView().ignoresSafeArea()
             case "page": PageView().ignoresSafeArea()

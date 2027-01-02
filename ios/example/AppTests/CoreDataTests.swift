@@ -346,6 +346,53 @@ import XCTest
     }
 }
 
+/// What is heard of a managed object that changes at once, and not by being set
+private final class Ear: NSObject {
+    var heard: [String] = []
+    override func observeValue(forKeyPath p: String?, of o: Any?, change c: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        heard.append(c?[.notificationIsPriorKey] != nil ? "\(p!) will" : "\(p!) \(c?[.oldKey] ?? "-") \(c?[.newKey] ?? "-")")
+    }
+    func take() -> [String] { defer { heard = [] }; return heard }
+}
+extension CoreDataTests {
+    /// The last key that is told of a change to come is the first that is told that it came.
+    func testWhoWatchesAnObjectHearsWhatChangesItAtOnce() throws {
+        let e = NSEntityDescription(), m = NSManagedObjectModel(), ear = Ear(), upper = NSDerivedAttributeDescription()
+        (e.name, e.managedObjectClassName) = ("Note", "NSManagedObject")
+        e.properties = ["name", "other"].map { let a = NSAttributeDescription(); (a.name, a.attributeType, a.isOptional) = ($0, .stringAttributeType, true); return a } + [upper]
+        (upper.name, upper.attributeType, upper.isOptional, upper.derivationExpression) = ("upper", .stringAttributeType, true, NSExpression(format: "uppercase:(name)"))
+        m.entities = [e]
+        let k = NSPersistentContainer(name: "Note", managedObjectModel: m)
+        k.persistentStoreDescriptions = [NSPersistentStoreDescription(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite"))]
+        k.loadPersistentStores { XCTAssertNil($1) }
+        let c = k.viewContext, o = NSEntityDescription.insertNewObject(forEntityName: "Note", into: c), keys = ["name", "other", "upper"]
+        o.setValue("a", forKey: "name"); o.setValue("o", forKey: "other"); try c.save()
+        for key in keys { o.addObserver(ear, forKeyPath: key, options: [.old, .new, .prior], context: nil) }
+        defer { for key in keys { o.removeObserver(ear, forKeyPath: key) } }
+
+        o.setValue("b", forKey: "name")
+        XCTAssertEqual(ear.take(), ["name will", "name a b"])
+        try c.save()
+        XCTAssertEqual(ear.take(), ["upper will", "upper A B"])
+        c.refresh(o, mergeChanges: true)
+        XCTAssertEqual(ear.take(), ["name will", "other will", "upper will", "upper B B", "other o o", "name b b"])
+
+        let below = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        below.parent = c
+        let x = try below.existingObject(with: o.objectID)
+        x.setValue("c", forKey: "name"); try below.save()
+        XCTAssertEqual(ear.take(), ["name will", "name b c"])
+        x.setValue("c", forKey: "name"); try below.save()
+        XCTAssertEqual(ear.take(), [])
+        try c.save()
+        XCTAssertEqual(ear.take(), ["upper will", "upper B C"])
+
+        c.reset()
+        XCTAssertEqual(ear.take(), ["name will", "other will", "upper will", "upper C <null>", "other o <null>", "name c <null>"])
+        XCTAssertTrue(o.isFault); XCTAssertNil(o.managedObjectContext)
+    }
+}
+
 /// What an app adds to a class that Xcode writes
 extension Work {
     @objc func validateTitle(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>) throws {

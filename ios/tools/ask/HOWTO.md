@@ -70,6 +70,7 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
     // ios: 27.0            the oldest iOS that the app is for, 26.0 if not said: for what is "only available in iOS 26.4 or newer"
+    // keyboard: any        it opens the keyboard, but the answer doesn't depend on how that looks, its language or its suggestions: it isn't kept back (see below)
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
     // together             cases share a launch of the app, one after the other: see below
@@ -96,10 +97,13 @@ en_US: its dates, numbers and words are right, and so were all words of UIKit an
 suggestions are missing at times. Don't take either for Apple's rule, nor a Portuguese word of the system. An answer from such a phone begins with the line `region en-BR, pt-BR: …` in `log.txt`.
 Until then these are kept back (nothing to do for you, they keep their place): what types into fields or opens the keyboard, and what shows things that the system writes: permissions, share sheets,
 file and photo pickers, the pasteboard, mail, web views. So is what uses `typeKey`: after it a phone shows no keyboard of its own any more.
+**If only your lines count** (who has the focus, what was typed) and not how the keyboard looks, what language it has or whether suggestions or a hint lie over
+it, write `// keyboard: any` at the top and touch `ready`: then it goes with the next round. The same if it only looks for a field and opens no keyboard at all.
+It doesn't help with `typeKey`, nor with what shows the system's own screens.
 
 ## What comes back
 
-`$Q/<name>/answer/`: what you wrote, pictures, trees; `cases.txt` with how each case went; `log.txt` with what the app and its tests printed; `tests.txt` with each test, whether it
+`$Q/<name>/answer/`: what you wrote, pictures, trees; `cases.txt` with how each case went (and whether all its pictures are the same: then a touch may have reached nobody; at Apple's none does in the status bar); `log.txt` with what the app and its tests printed; `tests.txt` with each test, whether it
 passed and why not; `crash.txt` if the app crashed; `failed.txt` if it didn't compile or didn't run, in the words of Apple's compiler. `answer/` appears
 at once. Of a long question a part may come first: `list` says "partly answered", and the rest follows with the next round. To ask again, change the files and `touch ready` once more: the old answer stays until the new one replaces it. If only some cases
 are wanted again, `$Q/ask again <name> <case> …`: that is cheap, and the rest of the answer stays as it is. To take a

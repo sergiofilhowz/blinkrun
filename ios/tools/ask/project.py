@@ -3,7 +3,7 @@ ours. It runs on both machines, so it keeps to Python 3.9."""
 import json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone", "ios"}
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone", "ios", "keyboard"}
 SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
          "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
 NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
@@ -40,6 +40,13 @@ def finish(q, out, more=False):
     if os.path.exists(notes):
         for l in read(notes).splitlines():
             went[l.split(":")[0]] = l
+        seen = {}
+        for f in os.listdir(out):
+            if f.endswith(".png") and q.has["Ask"]:
+                seen.setdefault(owner(f, [c for c, _ in q.cases]), []).append(open(os.path.join(out, f), "rb").read())
+        for c, all in seen.items():  # a touch that reached nobody, more often than not
+            if len(all) > 2 and len(set(all)) == 1 and c in went:
+                went[c] += "; all its %d pictures are the same" % len(all)
         write(os.path.join(out, "cases.txt"), "\n".join(went.get(c, c + ": nothing came of it") for c, _ in q.cases) + "\n")
     for f in os.listdir(out):
         if f.startswith("asked.") and not (more and f == "asked.cases") or f.endswith((".done", ".over", ".shown")):

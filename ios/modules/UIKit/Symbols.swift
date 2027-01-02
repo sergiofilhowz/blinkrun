@@ -27,9 +27,23 @@ public nonisolated struct Symbol: Sendable {
     public var title: String { own?.title ?? name }
     /// How an app's own one is coloured where nobody says it
     @_spi(Modules) public var wish: SymbolWish? { own.flatMap { $0.wish.flatMap(SymbolWish.init) } }
-    /// Whether it is another picture where words go from right to left. Apple's are the same seen in a mirror, but for a digit, a tick
-    /// or a stroke in a few of them; here all of it is turned over.
-    public var turns: Bool { name.hasPrefix("/") ? false : facts.turn > 0 }
+    /// Whether it is another picture where words go from right to left. Apple's are the same seen in a mirror, but for
+    /// what is read and, in a few of them, a tick or a stroke; here such a stroke is turned over too.
+    public var turns: Bool { turn > 0 }
+    /// The form of a language is turned as the one of all is.
+    private var turn: Int { name.hasPrefix("/") ? 0 : max(facts.turn, SymbolFacts.of(name)?.turn ?? 0) }
+    /// What is turned back before all of it is turned over
+    func turnedBack(_ all: [SymbolPiece]) -> [SymbolPiece] {
+        let ticks = turn == 2
+        return all.contains { $0.reads != nil } ? all.map { p in
+            guard let r = p.reads, ticks || !r.tick else { return p }
+            let q = CGMutablePath()
+            q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * r.mid, ty: 0))
+            var p = p
+            p.path = q
+            return p
+        } : all
+    }
 
     func room(_ look: Look) -> SymbolRoom {
         if let own { return own.room(look) }

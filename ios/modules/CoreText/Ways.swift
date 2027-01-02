@@ -57,13 +57,32 @@ public struct Ways: Sendable {
         }
         return all.map(\.at)
     }
-    /// Which way the dots go that stand for letters of a line that are gone. They go as the nearest of these would, or in the middle as any that stays beside them and goes to the left.
-    public func dots(for gone: Range<Int>, of line: Range<Int>) -> UInt8 {
+    /// Which way a token goes that stands for letters of a line that are gone. It goes as the nearest of these would, or in the middle as any that stays beside them and goes to the left.
+    func token(for gone: Range<Int>, of line: Range<Int>) -> UInt8 {
         if gone.isEmpty { return level(ofParagraphAt: line.lowerBound) }
         if gone.lowerBound == line.lowerBound { return levels[gone.upperBound - 1] }
         return gone.upperBound == line.upperBound ? levels[gone.lowerBound] : max(levels[gone.lowerBound - 1], levels[gone.upperBound])
     }
-    public mutating func put(_ level: UInt8, at i: Int) { levels[i] = level }
+    /// The same for the dots of a view: as the first of these did, or in the middle as the last one where that was deeper in words
+    /// of the other kind. Blanks don't count, and numbers among words that go to the left do as those.
+    public func dots(for gone: Range<Int>, of line: Range<Int>, in units: [UInt16]) -> UInt8 {
+        let own = level(ofParagraphAt: line.lowerBound)
+        func depth(_ i: Int) -> UInt8 { own == 0 && levels[i] == 2 && (0x30...0x39).contains(units[i]) ? 1 : levels[i] }
+        guard let first = gone.first(where: { units[$0] != 0x20 }), let last = gone.last(where: { units[$0] != 0x20 }) else { return gone.isEmpty ? own : levels[gone.lowerBound] }
+        return gone.lowerBound > line.lowerBound && gone.upperBound < line.upperBound ? max(levels[gone.lowerBound], depth(last)) : depth(first)
+    }
+    /// Whether the letter before a place and the one after it are written as one.
+    @_spi(Modules) public static func joins(_ units: [UInt16], _ i: Int) -> Bool { i > 0 && i < units.count && Arabic.isOne(units[i - 1]) && Arabic.isOne(units[i]) && (1...2).contains(Arabic.form(units, i - 1)) }
+    /// A line of this text with dots for some of its letters: the others go as they did. `before` and `after` are how many joiners are beside the dots.
+    public func cut(_ line: Range<Int>, gone: Range<Int>, dots: UInt8, before: Int = 0, after: Int = 0) -> Ways {
+        var out = self
+        out.levels = Array(levels[line.lowerBound..<gone.lowerBound]) + Array(repeating: levels[max(0, gone.lowerBound - 1)], count: before) + [dots]
+        out.levels += Array(repeating: levels[min(levels.count - 1, gone.upperBound)], count: after) + Array(levels[gone.upperBound..<line.upperBound])
+        out.paragraphs = [(out.levels.count, level(ofParagraphAt: line.lowerBound))]
+        out.turned = [:]
+        for (i, c) in turned where line.contains(i) && !gone.contains(i) { out.turned[i < gone.lowerBound ? i - line.lowerBound : i - line.lowerBound - gone.count + before + 1 + after] = c }
+        return out
+    }
 }
 
 // Arabic letters of a word are joined, and each has another form for it: alone, as the first, in the middle and as the last.

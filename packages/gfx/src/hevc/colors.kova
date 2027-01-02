@@ -217,3 +217,72 @@ pub fn (s: Samples).colors(mix: Mix) codec::Picture {
     }
     return codec::Picture{ width: u32(s.width), height: u32(s.height), pixels: own px }
 }
+
+// The other way: the light of px, and for `colored` ones what makes them blue and red, one for
+// every four px. What is clear is taken as it is.
+pub fn sheets_of(width: u32, height: u32, pixels: []u32, colored: bool) List<Sheet> {
+    let w: usize = usize(width)
+    let h: usize = usize(height)
+    var light = List<u16>.new()
+    light->reserve(w * h)
+    var out = List<Sheet>.new()
+    if !colored {
+        for px in pixels {
+            light->push(u16(px & 255))
+        }
+        out->push(Sheet{ width: w, height: h, data: own light })
+        return out
+    }
+    for px in pixels {
+        light->push(
+            u16(
+                (19595 * (px & 255) + 38470 * ((px >> 8) & 255) + 7471 * ((px >> 16) & 255) + 32768)
+                >> 16
+            ),
+        )
+    }
+    out->push(Sheet{ width: w, height: h, data: own light })
+    let wide: usize = (w + 1) / 2
+    let high: usize = (h + 1) / 2
+    var blue = List<u16>.new()
+    var red = List<u16>.new()
+    blue->reserve(wide * high)
+    red->reserve(wide * high)
+    for y in 0..<high {
+        let rows: [2]usize = [y * 2 * w, math::min(y * 2 + 1, h - 1) * w]
+        for x in 0..<wide {
+            var sum: [3]i32 = [0, 0, 0]
+            for row in rows {
+                for column in [_]usize([x * 2, math::min(x * 2 + 1, w - 1)]) {
+                    let px: u32 = pixels[row + column]
+                    sum[0] += i32(px & 255)
+                    sum[1] += i32((px >> 8) & 255)
+                    sum[2] += i32((px >> 16) & 255)
+                }
+            }
+            // 128 and a half, four times.
+            let middle: i32 = (1 << 25) + (1 << 17)
+            blue->push(
+                u16(
+                    math::clamp(
+                        (middle + 32768 * sum[2] - 11058 * sum[0] - 21710 * sum[1]) >> 18,
+                        0,
+                        255,
+                    )
+                ),
+            )
+            red->push(
+                u16(
+                    math::clamp(
+                        (middle + 32768 * sum[0] - 27439 * sum[1] - 5329 * sum[2]) >> 18,
+                        0,
+                        255,
+                    )
+                ),
+            )
+        }
+    }
+    out->push(Sheet{ width: wide, height: high, data: own blue })
+    out->push(Sheet{ width: wide, height: high, data: own red })
+    return out
+}

@@ -7,12 +7,12 @@
 // MARK: What an app says
 
 public struct SearchFieldPlacement: Sendable {
-    enum Own: Sendable { case automatic, toolbar, drawer(always: Bool), other(String) }
+    enum Own: Sendable, Equatable { case automatic, toolbar, drawer(always: Bool), middle, other(String) }
     let own: Own
     var isUp: Bool { if case .drawer = own { true } else { false } }
     public struct NavigationBarDrawerDisplayMode: Sendable { let always: Bool; public static let automatic = Self(always: false), always = Self(always: true) }
     public static let automatic = Self(own: .automatic), toolbar = Self(own: .toolbar), navigationBarDrawer = Self(own: .drawer(always: false))
-    public static let sidebar = Self(own: .other("a sidebar")), toolbarPrincipal = Self(own: .other("the middle of a bar"))
+    public static let sidebar = Self(own: .other("a sidebar")), toolbarPrincipal = Self(own: .middle)
     public static func navigationBarDrawer(displayMode: NavigationBarDrawerDisplayMode) -> Self { Self(own: .drawer(always: displayMode.always)) }
 }
 @MainActor @preconcurrency public struct DismissSearchAction { var run: (@MainActor () -> Void)?; public func callAsFunction() { nonisolated(unsafe) let run = run; MainActor.assumeIsolated { run?() } } }

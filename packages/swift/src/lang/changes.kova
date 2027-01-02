@@ -197,6 +197,10 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         }
         return "'${name}' is a get-only property"
     }
+    if d.mods != 0 && (w.node(d.mods).a & MOD_OPTIONAL) != 0 {
+        // What a class may leave out can only be asked for, whatever the protocol says of it.
+        return "'${name}' is a get-only property"
+    }
     if !w.can_set(main.decl) {
         return "'${name}' setter is inaccessible"
     }
@@ -268,7 +272,12 @@ fn (w: Program).why_local_stays(decl: u32, first: bool) String {
     }
     let name: String = w.name_of(d.name).clone()
     if (d.flags & (D_LET | D_SETTABLE)) == D_LET {
-        if first && (d.flags & D_LATER) != 0 && d.parent == w.s.ctx {
+        // What a closure given to a wrapper declares is looked at with `_x`, and is of `x`.
+        let here: Decl = w.decl(w.s.ctx)
+        let own_ctx: bool = (
+            d.parent == w.s.ctx || ((here.flags & D_SYNTHETIC) != 0 && d.parent == here.info)
+        )
+        if first && (d.flags & D_LATER) != 0 && own_ctx {
             return ""
         }
         return "'${name}' is a 'let' constant"
@@ -307,7 +316,7 @@ fn (w: mut Program)->why_path_stays(n: Node) String {
     let given: u32 = w.node(w.p.tree.item(n.b, 0)).b
     if w.node(given).kind == Nk.KeyPath {
         // Written here: what it goes by says what can be done with it.
-        match w.path_written(given) {
+        match w->path_written(given) {
             W_BIG_KEY_PATH => return "key path is read-only"
             W_BIG_WRITABLE_KEY_PATH => return w->why_stays(n.a, false)
             _ => return ""
@@ -325,14 +334,14 @@ fn (w: mut Program)->why_path_stays(n: Node) String {
     return ""
 }
 
-fn (w: Program).path_written(node: u32) u32 {
+fn (w: mut Program)->path_written(node: u32) u32 {
     var out: u32 = W_BIG_WRITABLE_KEY_PATH
     let list: u32 = w.node(node).b
     for i in 0..<w.p.tree.count(list) {
         let part: u32 = w.p.tree.item(list, i)
         let main: Pick = w.picked_at(part)
         if main.decl != 0 && main.how != HOW_ITEM {
-            out = w.path_step(main.decl, out)
+            out = w->path_step(main.decl, out)
             if !w.can_set(main.decl) {
                 out = W_BIG_KEY_PATH
             }
@@ -385,6 +394,10 @@ fn (w: mut Program)->lies_in_base(decl: u32) bool {
         return false
     }
     if w.decl(subject).kind != Dk.Protocol {
+        return true
+    }
+    if w->may_be_left_out(decl) {
+        // `q.n = 3` of an `optional var`: Apple's wants the variable itself to be one that changes.
         return true
     }
     if w->implies(subject, w.core_type(W_BIG_ANY_OBJECT)) {

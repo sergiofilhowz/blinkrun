@@ -81,7 +81,15 @@ fn (w: mut Program)->look_in(type: u32, name: u32, by_type: bool, file: u32) {
     }
     match t.kind {
         Kd.Nominal => w->look_in_nominal(type, name, by_type, file)
-        Kd.Dynamic => w->look_in(t.a, name, by_type, file)
+        Kd.Dynamic => {
+            w->look_in(t.a, name, by_type, file)
+            // What a protocol has for everyone has this very `Self`.
+            for i in first..<w.s.choices.len() {
+                if w.s.choices[i].base == t.a {
+                    w.s.choices[i].base = type
+                }
+            }
+        }
         Kd.Param, Kd.Member, Kd.Opaque, Kd.Opened, Kd.Any, Kd.Var => {
             let all: u32 = w->bound(type, w.env)
             var base: u32 = type
@@ -96,11 +104,14 @@ fn (w: mut Program)->look_in(type: u32, name: u32, by_type: bool, file: u32) {
             if above != 0 && w.types.kind(above) != Kd.Meta {
                 let from: usize = w.s.choices.len()
                 w->look_in(above, name, by_type, file)
-                if t.kind == Kd.Param || t.kind == Kd.Member || (t.kind == Kd.Any && !by_type) {
-                    // `T: Shape`: a `Self` that `Shape` gives is a `T`. So it is of an
-                    // `any P & Shape`.
+                // `T: Shape`: a `Self` that `Shape` gives is a `T`. That of an `any P`, whose
+                // objects are of `Shape`, is an `any P`.
+                let is_any: bool = t.kind == Kd.Any && !by_type
+                if t.kind == Kd.Param || t.kind == Kd.Member || is_any {
                     for i in from..<w.s.choices.len() {
-                        if w.s.choices[i].base == above {
+                        let one: u32 = w->type_of(w.s.choices[i].decl)
+                        let same: bool = !is_any || w.types.has(one, HAS_DYNAMIC)
+                        if w.s.choices[i].base == above && same {
                             w.s.choices[i].base = type
                         }
                     }
@@ -1051,7 +1062,7 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         return w->relate(meta, into, Ck.Equal, node)
     }
     if w.s.writes && (d.kind == Dk.Var || d.kind == Dk.Subscript) {
-        let why: String = w.why_unwritten(node, c.decl)
+        let why: String = w->why_unwritten(node, c.decl)
         if why.len() > 0 {
             return w->fail(node, why)
         }
@@ -1063,6 +1074,8 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         return w->relate(T_ERROR, into, Ck.Equal, node)
     }
     if w.has_lost_part(type) {
+        // Takes anything: one of its name that is whole comes first.
+        w->cost(SC_BARRED)
         w->lose()
     }
     // `f<Int>(…)`
@@ -1205,7 +1218,7 @@ fn (w: Program).type_args(node: u32) u32 {
 
 // What is found by a `subscript(dynamicMember: WritableKeyPath<T, U>)` has to be one that can be
 // written to. Why `decl` isn't, if that is how `node` came to it.
-fn (w: Program).why_unwritten(node: u32, decl: u32) String {
+fn (w: mut Program)->why_unwritten(node: u32, decl: u32) String {
     var by: u32 = 0
     for i in 0..<w.s.notes.len() {
         let n: Note = w.s.notes[w.s.notes.len() - 1 - i]
@@ -1219,7 +1232,7 @@ fn (w: Program).why_unwritten(node: u32, decl: u32) String {
     if by == 0 {
         return ""
     }
-    let how: u32 = w.path_step(decl, W_BIG_WRITABLE_KEY_PATH)
+    let how: u32 = w->path_step(decl, W_BIG_WRITABLE_KEY_PATH)
     if (
         !(w.is_core(by, W_BIG_WRITABLE_KEY_PATH) && how == W_BIG_KEY_PATH)
         && !(
@@ -1838,7 +1851,11 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
             if w.is_core(b, W_BIG_ANY_HASHABLE) {
                 return true
             }
-            return w.decl(y.a).kind.is_class() && w->as_type(w->clear(a), y.a, w.env) != 0
+            if !w.decl(y.a).kind.is_class() {
+                return false
+            }
+            let above: u32 = w->as_type(w->clear(a), y.a, w.env)
+            return above != 0 && w->is_of_the_same(above, b)
         }
         Kd.Function => {
             if x.kind != Kd.Function || x.count == y.count {
@@ -2339,7 +2356,7 @@ fn (w: mut Program)->is_left_open(c: Choice) bool {
 // Whether a protocol leaves it to a class to have this: it says `@objc optional`. Those of Apple's
 // that come from Objective-C have something for it in an extension here, which the modules that
 // come with blinkrun call without asking; those that have it on Apple's too say `@_alwaysThere`.
-fn (w: mut Program)->may_be_left_out(decl: u32) bool {
+pub fn (w: mut Program)->may_be_left_out(decl: u32) bool {
     let d: Decl = w.decl(decl)
     if d.mods != 0 && (w.node(d.mods).a & MOD_OPTIONAL) != 0 {
         return true
@@ -3060,7 +3077,7 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             } else if kind == V_KEY_PATH {
                 // `\.a == \.b`: what a path is by itself
                 let from: Con = w.s.cons[usize(w.info(type).source - 1)]
-                type = w->core_of(w.path_kind(from.node), [from.c, from.d])
+                type = w->core_of(w->path_kind(from.node), [from.c, from.d])
                 others += 1
             } else {
                 let b: Bounds = w->bounds_of(type)
@@ -3691,6 +3708,10 @@ fn (w: mut Program)->run_named(c: Con) bool {
 // wrong with any other.
 fn (w: mut Program)->no_operator(name: u32, node: u32, otherwise: String) bool {
     let text: String = w.name_of(name).clone()
+    if text == "++" || text == "--" {
+        let hint: String = "did you mean '${text[..<1]}= 1'?"
+        return w->fail(node, "cannot find operator '${text}' in scope; ${hint}")
+    }
     if w.operators.get(name) == null && text.len() > 1 {
         let last: String = text[(text.len() - 1)..]
         let before: String = text[..<(text.len() - 1)]
@@ -4223,9 +4244,12 @@ fn (w: mut Program)->meet(a: u32, b: u32) u32 {
 }
 
 // Whether a value of one known type goes to another. To a `T: Shape` of the function that this
-// stands in no `Shape` does.
+// stands in no `Shape` does, and to `Self` nothing of the class around it.
 fn (w: mut Program)->comes_to(a: u32, b: u32) bool {
     let of: Kd = w.types.kind(b)
+    if of == Kd.Dynamic && w.types.kind(a) != Kd.Dynamic {
+        return false
+    }
     return a == b || (of != Kd.Param && of != Kd.Member && w->may_go(a, b, NO_GENERICS))
 }
 
@@ -4244,6 +4268,24 @@ fn (w: mut Program)->nearer(a: u32, b: u32) u32 {
     return a
 }
 
+// Of one class twice, whether nothing that is known says that they are of other things: a `Box<A>`
+// is no `Box<B>`, whatever an `A` goes to.
+fn (w: mut Program)->is_of_the_same(a: u32, b: u32) bool {
+    for i in 0..<usize(w.types.at(a).count) {
+        let p: u32 = w->head(w.types.part(a, i))
+        let q: u32 = w->head(w.types.part(b, i))
+        let known: bool = !w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR)
+        if p != q && known && w.is_plain(p) && w.is_plain(q) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (w: Program).is_plain(type: u32) bool {
+    return w.types.kind(type) == Kd.Nominal || w.types.kind(type) == Kd.Any
+}
+
 // Whether this class is the other one, or comes from it.
 fn (w: mut Program)->is_below(class: u32, other: u32) bool {
     return (
@@ -4253,6 +4295,15 @@ fn (w: mut Program)->is_below(class: u32, other: u32) bool {
         && w.decl(w.types.at(other).a).kind == Dk.Class
         && w->may_go(class, other, NO_GENERICS)
     )
+}
+
+// The class that is written around `Self`
+fn (w: Program).class_of_self(type: u32) u32 {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Dynamic {
+        return t.a
+    }
+    return type
 }
 
 // The type that values of both types can go to.
@@ -4287,10 +4338,16 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
         let inner: u32 = w->join(x, y)
         return w->optional(inner)
     }
+    if w.types.kind(a) == Kd.Dynamic || w.types.kind(b) == Kd.Dynamic {
+        // `[Self(), Other()]`
+        return w->join(w.class_of_self(a), w.class_of_self(b))
+    }
     if w.types.kind(a) == Kd.Meta && w.types.kind(b) == Kd.Meta {
         // `[B.self, C.self]`, both being an `A`
-        let one: u32 = w->head(w.types.at(a).a)
-        let other: u32 = w->head(w.types.at(b).a)
+        let one_head: u32 = w->head(w.types.at(a).a)
+        let one: u32 = w.class_of_self(one_head)
+        let other_head: u32 = w->head(w.types.at(b).a)
+        let other: u32 = w.class_of_self(other_head)
         if w.types.kind(one) == Kd.Any && w->may_go(b, a, NO_GENERICS) {
             return a
         }
@@ -4344,8 +4401,11 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
     // The nearest class above both
     var at: u32 = a
     for at != 0 {
-        if w.types.kind(at) == Kd.Nominal && w->as_type(b, w.types.at(at).a, w.env) != 0 {
-            return at
+        if w.types.kind(at) == Kd.Nominal {
+            let its: u32 = w->as_type(b, w.types.at(at).a, w.env)
+            if its != 0 && w->is_of_the_same(its, at) {
+                return at
+            }
         }
         at = w->superclass(at, w.env)
     }
@@ -4690,8 +4750,12 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Give => {
-                if best.rank > 450 {
-                    best = Step{ kind: Sk.Give, at: u32(i), rank: 450 }
+                var rank: u32 = 450
+                if w->gives_unsaid(c) {
+                    rank = 990
+                }
+                if best.rank > rank {
+                    best = Step{ kind: Sk.Give, at: u32(i), rank: rank }
                 }
             }
             Ck.Closure => {
@@ -6239,6 +6303,17 @@ const C_SIGNS: [4][2]u32 = [
     [W_BIG_INT64, W_BIG_UINT64],
 ]
 
+// `{ _ in fatal("no") }` that is to give nothing, of a `func fatal<T>() -> T`: where nobody says
+// what its `T` is, it is that.
+fn (w: mut Program)->gives_unsaid(c: Con) bool {
+    let of: u32 = w->head(c.a)
+    if w->head(c.b) != T_VOID || w.types.kind(of) != Kd.Var || w.info(of).kind != V_PLAIN {
+        return false
+    }
+    let b: Bounds = w->bounds_of(of)
+    return b.lower == 0 && b.upper == 0 && b.literals == 0
+}
+
 // Tries all that is open. Whether a way was found; the best is in `best`.
 fn (w: mut Program)->search() bool {
     if w->sinks(w.decl(w.s.ctx).node) || !w->settle() {
@@ -6392,6 +6467,8 @@ fn (w: mut Program)->search() bool {
             w->close(step.at)
             if w->head(c.b) != T_VOID {
                 w->convert(c.a, c.b, c.node)
+            } else if w->gives_unsaid(c) {
+                w->unify(w->head(c.a), T_VOID)
             }
             return w->search()
         }

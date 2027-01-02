@@ -37,6 +37,10 @@ struct Ground {
     var bare: CGRect?
     /// How high the buttons at the bottom are that what scrolls goes on under.
     var tools: CGFloat = 0
+    /// How much of a bar at the top is gone, that what scrolls had room for.
+    var slid: CGFloat = 0
+    /// What the app keeps clear at the top and at the bottom for views of its own that are no bars.
+    var kept: (top: CGFloat, bottom: CGFloat) = (0, 0)
 }
 
 @MainActor class Box {
@@ -700,6 +704,7 @@ final class Inset: Around {
         case .leading: at.x += t; g2.safe = CGRect(x: max(g.safe.minX, frame.minX) + t, y: g.safe.minY, width: g.safe.maxX - max(g.safe.minX, frame.minX) - t, height: g.safe.height)
         case .trailing: g2.safe.size.width = min(g.safe.maxX, frame.maxX) - t - g.safe.minX
         }
+        if edge == .top { g2.kept.top = isBar ? 0 : g.kept.top + t } else if edge == .bottom { g2.kept.bottom = isBar ? 0 : g.kept.bottom + t }
         let d = own.dimensions(inner(proposal))
         if d.size[axis.other] < frame.size[axis.other] { at[axis.other] += aligned(d, frame.size, alignment)[axis.other] }
         own.put(at, inner(proposal), g2, by: self)
