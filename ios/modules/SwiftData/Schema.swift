@@ -11,7 +11,7 @@ import CoreData
 @_native("rt.case_label") private func caseLabel(_ t: Any.Type, _ i: Int) -> String
 private func raw<R: RawRepresentable>(_: R.Type) -> Any.Type { R.RawValue.self }
 
-public protocol SchemaProperty: Codable, Hashable, CustomDebugStringConvertible {
+public protocol SchemaProperty: Codable, Hashable {
     var name: String { get set }
     var originalName: String { get set }
     var isAttribute: Bool { get }
@@ -19,12 +19,14 @@ public protocol SchemaProperty: Codable, Hashable, CustomDebugStringConvertible 
     var isTransient: Bool { get }
     var isOptional: Bool { get }
     var isUnique: Bool { get }
-    var hashModifier: String? { get set }
     var valueType: any Any.Type { get set }
 }
 extension SchemaProperty {
-    public var isRelationship: Bool { !isAttribute }
-    public static func == (a: Self, b: Self) -> Bool { a.debugDescription == b.debugDescription }
+    public var isAttribute: Bool { false }
+    public var isRelationship: Bool { false }
+    public var isTransient: Bool { false }
+    public var isOptional: Bool { false }
+    public static func == (a: Self, b: Self) -> Bool { String(reflecting: a) == String(reflecting: b) }
     public func hash(into h: inout Hasher) { h.combine(name); h.combine(originalName) }
 }
 
@@ -40,7 +42,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public init(name: String, keypath: AnyKeyPath, defaultValue: Any? = nil, metadata: (any SchemaProperty)? = nil) { (self.name, self.keypath, self.defaultValue, self.metadata) = (name, keypath, defaultValue, metadata) }
     }
 
-    public class Attribute: SchemaProperty, @unchecked Sendable {
+    public class Attribute: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
         public struct Option: Hashable, Codable, Sendable, CustomDebugStringConvertible {
             enum Coders: String, Codable { case json }
             let name: String, transformer: String?
@@ -126,7 +128,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public override var debugDescription: String { "CompositeAttribute - name: \(name), options: \(options), valueType: \(valueType), defaultValue: \(defaultValue.map { "\($0)" } ?? "nil")\n      Properties:\(properties.map { "\n        \($0.debugDescription)" }.joined())" }
     }
 
-    public final class Relationship: SchemaProperty, @unchecked Sendable {
+    public final class Relationship: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
         public enum DeleteRule: String, Hashable, Codable, Sendable { case noAction, nullify, cascade, deny }
         public struct Option: Hashable, Codable, Sendable, CustomDebugStringConvertible { let name: String; public static let unique = Self(name: "unique"); public var debugDescription: String { name } }
         public var name = "", originalName: String, options: [Option], valueType: any Any.Type = Any.self, destination = "", inverseName: String?, inverseKeyPath: AnyKeyPath?, keypath: AnyKeyPath?
@@ -142,7 +144,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
             (deleteRule, hashModifier, isMany, mayBeNothing) = (s?.deleteRule ?? .nullify, s?.hashModifier, f.isMany, f.isOptional)
             (minimumModelCount, maximumModelCount) = (s?.minimumModelCount, s?.maximumModelCount)
         }
-        public var isAttribute: Bool { false }
+        public var isRelationship: Bool { true }
         public var isOptional: Bool { mayBeNothing }
         public var isUnique: Bool { options.contains(.unique) }
         public var isTransient: Bool { false }
@@ -164,18 +166,14 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     }
 
     /// What `#Index` and `#Unique` say, as values
-    public final class Unique<T: PersistentModel>: SchemaProperty, @unchecked Sendable {
+    public final class Unique<T: PersistentModel>: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
         public enum CodingKeys: CodingKey { case constraints }
         public let constraints: [[PartialKeyPath<T>]]
         public init(_ constraints: [PartialKeyPath<T>]...) { self.constraints = constraints }
         public init(from d: any Decoder) throws { constraints = try Self.paths(d.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .constraints)) }
         public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .constraints) }
         private var names: [[String]] { constraints.map { $0.map { _named($0) } } }
-        public var name = "", originalName = "", hashModifier: String?, valueType: any Any.Type = [[PartialKeyPath<T>]].self
-        public var isAttribute: Bool { false }
-        public var isRelationship: Bool { false }
-        public var isTransient: Bool { false }
-        public var isOptional: Bool { false }
+        public var name = "", originalName = "", valueType: any Any.Type = [[PartialKeyPath<T>]].self
         public var isUnique: Bool { true }
         public var debugDescription: String { "Unique - constraints: \(names)" }
         public static func == (a: Unique, b: Unique) -> Bool { a.constraints == b.constraints }
@@ -187,7 +185,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
             } }
         }
     }
-    public final class Index<T: PersistentModel>: SchemaProperty, @unchecked Sendable {
+    public final class Index<T: PersistentModel>: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
         public enum CodingKeys: CodingKey { case indices }
         public init(from d: any Decoder) throws {
             indices = try d.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .indices).map { all in
@@ -197,11 +195,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         }
         public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .indices) }
         private var names: [[String]] { indices.map { [$0.parts.kind] + $0.parts.paths.map { _named($0) } } }
-        public var name = "", originalName = "", hashModifier: String?, valueType: any Any.Type = [Types<T>].self
-        public var isAttribute: Bool { false }
-        public var isRelationship: Bool { false }
-        public var isTransient: Bool { false }
-        public var isOptional: Bool { false }
+        public var name = "", originalName = "", valueType: any Any.Type = [Types<T>].self
         public var isUnique: Bool { false }
         public var debugDescription: String { "Index - indices: \(names)" }
         public static func == (a: Index, b: Index) -> Bool { a.names == b.names }
@@ -251,7 +245,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public func hash(into h: inout Hasher) { h.combine(name) }
         public var debugDescription: String {
             func list(_ all: [String]) -> String { all.map { "\n    \($0)" }.joined() }
-            return "Entity - name: \(name)\n  superentity: \(superentityName ?? "")\n  subentities:\(list(subentities.map(\.name).sorted()))\n  storedProperties:\(list(storedProperties.map(\.debugDescription)))\n  inheritedProperties:\(list(inheritedProperties.map(\.debugDescription)))\n  uniquenessConstraints:\(list(uniquenessConstraints.map { "\($0)" }))\n  indices:\(list(indices.map { "\($0)" }))"
+            return "Entity - name: \(name)\n  superentity: \(superentityName ?? "")\n  subentities:\(list(subentities.map(\.name).sorted()))\n  storedProperties:\(list(storedProperties.map { String(reflecting: $0) }))\n  inheritedProperties:\(list(inheritedProperties.map { String(reflecting: $0) }))\n  uniquenessConstraints:\(list(uniquenessConstraints.map { "\($0)" }))\n  indices:\(list(indices.map { "\($0)" }))"
         }
         private enum Keys: CodingKey { case name, attributes, relationships, superentityName, uniquenessConstraints, indices }
         public init(from d: any Decoder) throws {

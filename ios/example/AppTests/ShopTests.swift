@@ -147,7 +147,7 @@ import XCTest
         let here = await Storefront.current
         XCTAssertEqual(here.map { name($0) }, here?.id)
         XCTAssertEqual(Set([Product.SubscriptionRelationship.upgrade, .upgrade, .current]).count, 2)
-        let e: any LocalizedError = Transaction.RefundRequestError.ineligible
+        let e: any LocalizedError = StoreKit.Transaction.RefundRequestError.failed
         XCTAssertNotNil(e.errorDescription)
         XCTAssertTrue(VerificationResult<String>.unverified("a", .invalidSignature).debugDescription.contains("a"))
         let d = try JSONEncoder().encode([Product.PurchaseOption.SubscriptionRenewalBehavior.cancelImmediately])

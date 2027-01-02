@@ -290,7 +290,7 @@ public final class _Model {
             p = a
         }
         p.name = f.name
-        (p.renamingIdentifier, p.versionHashModifier) = (said.flatMap { ["", f.name].contains($0.originalName) ? nil : $0.originalName }, said?.hashModifier)
+        (p.renamingIdentifier, p.versionHashModifier) = (said.flatMap { ["", f.name].contains($0.originalName) ? nil : $0.originalName }, (said as? Schema.Attribute)?.hashModifier ?? (said as? Schema.Relationship)?.hashModifier)
         return p
     }
 }
