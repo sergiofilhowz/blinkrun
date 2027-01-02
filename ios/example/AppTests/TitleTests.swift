@@ -203,4 +203,32 @@ import XCTest
         let c = UIHostingController(rootView: HStack(spacing: 0) { Text("A name"); TextField("x", text: .constant("")) })
         XCTAssertEqual(c.sizeThatFits(in: CGSize(width: 300, height: 100)).width, 300)
     }
+    /// It goes on under the bar, and once it is all there the small one takes its place in a time of its own: nobody has to scroll for it.
+    func testALargeTitleGivesWay() throws {
+        func scroll(in v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
+        show(NavigationStack { List(0..<60, id: \.self) { Text("Row \($0)") }.navigationTitle("Title") })
+        let list = try XCTUnwrap(scroll(in: window)), rest = list.contentOffset.y
+        Frame.stands = CACurrentMediaTime()
+        /// How dark the letters of both titles are at their darkest, above the page, and where the small one is darkest
+        func inks(_ far: CGFloat, after t: Double) -> (large: Int, small: Int) {
+            Frame.stands! += t
+            list.contentOffset.y = rest + far
+            window.layoutIfNeeded()
+            let p = Pixels(UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+            func darkest(_ r: CGRect) -> Int { stride(from: r.minY, to: r.maxY, by: 1 / 3.0).flatMap { y in stride(from: r.minX, to: r.maxX, by: 1 / 3.0).map { Int(p.at($0, y)[1]) } }.min() ?? 255 }
+            return (darkest(CGRect(x: 16, y: 64, width: 70, height: 50)), darkest(CGRect(x: 180, y: 64, width: 42, height: 50)))
+        }
+        _ = inks(0, after: 0)
+        let under = inks(40, after: 0.1)
+        XCTAssertLessThan(under.large, 10); XCTAssertGreaterThan(under.small, 235)
+        XCTAssertGreaterThan(inks(53, after: 0.1).small, 235)
+        let soon = inks(53, after: 0.06), later = inks(53, after: 0.14), done = inks(53, after: 1)
+        XCTAssertTrue((60...180).contains(soon.large), "\(soon)"); XCTAssertGreaterThan(soon.small, 190)
+        XCTAssertGreaterThan(later.large, 235); XCTAssertTrue((40...180).contains(later.small), "\(later)")
+        XCTAssertLessThan(done.small, 10)
+        // Back again as soon as it is below the edge
+        _ = inks(50, after: 0.1)
+        let back = inks(50, after: 1)
+        XCTAssertLessThan(back.large, 10); XCTAssertGreaterThan(back.small, 235)
+    }
 }
