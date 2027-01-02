@@ -402,7 +402,7 @@ extension UIApplication {
             // An app that knows nothing of scenes has one all the same, and its windows are in it.
             if !isHidden, windowScene == nil, !UIApplication.shared.hasScenes { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene }
             // A window that hides tells its controllers nothing, and neither does one that shows again.
-            if !isHidden, let there = stands() { tells(there) }
+            if !isHidden { traitsMayHaveChanged(deep: false); if let there = stands() { tells(there) } }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.passes() } }
             setNeedsLayout()

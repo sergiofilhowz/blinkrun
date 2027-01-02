@@ -599,7 +599,7 @@ import CoreGraphics
         waits = true
         Self.turning.append(self)
         Frame.ask()
-        if let w = self as? UIWindow, let new, let then = w.turns(new, hasDyes: new.hasDifferentColorAppearance(comparedTo: lastTraits)) { Self.after.append(then) }
+        if let w = self as? UIWindow, let new, lastTraits?.isEqual(new) != true, let then = w.turns(new, hasDyes: new.hasDifferentColorAppearance(comparedTo: lastTraits)) { Self.after.append(then) }
     }
     /// Tells all that wait, those around first.
     @discardableResult static func tellTraits() -> Bool {
@@ -636,7 +636,7 @@ import CoreGraphics
     func traitsMayHaveChanged(deep: Bool) {
         waits = false
         let was = lastTraits, now = traitCollection, first = was == nil, turns = was.map { $0 !== now && !$0.isEqual(now) } ?? false
-        let isSomewhere = !first || madeFor != nil || isUnderWindow
+        let isSomewhere = !first || madeFor != nil || self is UIWindow || isUnderWindow
         if isSomewhere { lastTraits = now }
         if turns, let was {
             Stamps.turned(self)
