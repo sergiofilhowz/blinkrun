@@ -87,7 +87,7 @@ extension UITextField {
     public required init?(coder: NSCoder) { configuration = Configuration(); super.init(coder: coder); starts() }
     public convenience init() { self.init(configuration: Configuration()) }
     private func starts() {
-        addAction(UIAction { [unowned self] _ in (target as? UIResponder)?.paste(itemProviders: UIPasteboard.general.itemProviders) }, for: .touchUpInside)
+        addAction(UIAction { [unowned self] _ in if takes { (target as? UIResponder)?.paste(itemProviders: UIPasteboard.general.itemProviders) } }, for: .touchUpInside)
         plate.isUserInteractionEnabled = false
         plate.addSubview(face)
         addSubview(plate)

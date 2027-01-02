@@ -907,6 +907,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     }
     /// On glass, pale words take the same from every colour that is below, or add it in the dark: how much.
     var vibrance: CGFloat?
+    /// Or what becomes of each colour that is below
+    var dye: [ListFilter]?
     /// The lines that there is room for, smaller or closer together where that is allowed.
     private func fitted(_ m: NSMutableAttributedString, _ r: CGSize) -> (TextLines, UIFont) {
         let all = NSRange(location: 0, length: m.length), least = r.height + 0.1, ends = effectiveUserInterfaceLayoutDirection == .rightToLeft
@@ -954,6 +956,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
         defer { if shade != nil { list.restore() } }
+        if let dye, !list.isApart { return m.write(t, at: CGPoint(x: r.minX, y: y), font: font, ink: .below(dye, r), into: list) }
         if let vibrance {
             return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
                 m.addAttribute(.foregroundColor, value: UIColor(cgColor: c), range: all)
