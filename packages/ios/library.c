@@ -330,6 +330,9 @@ IN_A_ROW modules_UIKit_ShareSheet_swift[] = {
 IN_A_ROW modules_UIKit_Segments_swift[] = {
 #embed "../../ios/modules/UIKit/Segments.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_SearchTokens_swift[] = {
+#embed "../../ios/modules/UIKit/SearchTokens.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Search_swift[] = {
 #embed "../../ios/modules/UIKit/Search.swift" suffix(,)
 10};
@@ -4368,6 +4371,7 @@ static const struct {
     {"modules/UIKit/Scenes.swift", modules_UIKit_Scenes_swift, sizeof modules_UIKit_Scenes_swift - 1},
     {"modules/UIKit/Scroll.swift", modules_UIKit_Scroll_swift, sizeof modules_UIKit_Scroll_swift - 1},
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift - 1},
+    {"modules/UIKit/SearchTokens.swift", modules_UIKit_SearchTokens_swift, sizeof modules_UIKit_SearchTokens_swift - 1},
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift - 1},
     {"modules/UIKit/ShareSheet.swift", modules_UIKit_ShareSheet_swift, sizeof modules_UIKit_ShareSheet_swift - 1},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift - 1},

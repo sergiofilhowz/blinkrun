@@ -212,6 +212,8 @@ open class NSTextAttachment: NSObject, NSSecureCoding {
         guard usesTextAttachmentView, let c = fileType.flatMap({ Self.textAttachmentViewProviderClass(forFileType: $0) }) as? NSTextAttachmentViewProvider.Type else { return nil }
         return c.init(textAttachment: self, parentView: parent, textLayoutManager: textContainer?.textLayoutManager, location: location)
     }
+    /// Draws it among the letters.
+    @MainActor func draws(into list: DisplayList, in r: CGRect, _ a: [NSAttributedString.Key: Any], at i: Int, _ b: CGRect, tint: CGColor?) { image(for: b, attributes: a, location: Mark(i), textContainer: nil)?.write(into: list, in: r, tint: tint) }
     open func image(for b: CGRect, attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer c: NSTextContainer?) -> UIImage? { image(forBounds: b, textContainer: c, characterIndex: 0) }
     open func attachmentBounds(for: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer c: NSTextContainer?, proposedLineFragment r: CGRect, position p: CGPoint) -> CGRect { attachmentBounds(for: c, proposedLineFragment: r, glyphPosition: p, characterIndex: (location as? Mark)?.at ?? 0) }
     @MainActor public override convenience init() { self.init(data: nil, ofType: nil) }
