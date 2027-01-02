@@ -47,9 +47,6 @@ SwiftUI View.speechAlwaysIncludesPunctuation: read aloud only
 SwiftUI View.speechAnnouncementsQueued: read aloud only
 SwiftUI View.speechSpellsOutCharacters: read aloud only
 UIKit UIAccessibilityCustomRotorSearchPredicate.searchDirection: asked by VoiceOver only
-UIKit UIResponder.accessibilityCustomRotors: VoiceOver's rotor
-UIKit UIResponder.accessibilityLanguage: in which voice it is read
-UIKit UIResponder.shouldGroupAccessibilityChildren: the order in which VoiceOver reads
 
 # For an iPad, a Mac, a fold.
 SwiftUI View.inspectorColumnWidth: an inspector is a sheet on a phone

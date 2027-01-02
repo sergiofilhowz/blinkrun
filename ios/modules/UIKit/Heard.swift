@@ -3,6 +3,8 @@ import Foundation
 
 // What an app says of a view for who can't see it, beyond its name: most views have nothing of it. Each of these may be said by a closure
 // too, which is asked each time; it goes before what was said without one.
+// A test finds the elements, what hides others, actions, places and words. Only VoiceOver, Voice Control and braille hear the rest, which a phone
+// shows nothing of: rotors, language, kind of text, containers, grouping, headers, navigation, expanded, drag and drop points, other names.
 
 @MainActor public typealias AXStringReturnBlock = () -> String?
 @MainActor public typealias AXAttributedStringReturnBlock = () -> NSAttributedString?
