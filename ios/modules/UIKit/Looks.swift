@@ -52,7 +52,7 @@ import CoreGraphics
     private static func mixed(_ grey: CGFloat, _ share: CGFloat) -> [CGFloat] { let k = 1 - share, g = grey * share; return [k, 0, 0, 0, g, 0, k, 0, 0, g, 0, 0, k, 0, g, 0, 0, 0, 1, 0] }
     /// What a piece of glass is there for: a bar or a button, or something that comes over a screen, which is brighter, mixes more of
     /// what is below and next to it, and has a wider shadow.
-    public enum Glazing { case bar, sheet, question, balloon, menu }
+    public enum Glazing { case bar, sheet, question, balloon, menu, banner }
     /// The words and signs of a bar's button that can't be pressed.
     public static func offInk(loud: Bool, dark: Bool) -> CGColor { dark ? CGColor(gray: 1, alpha: loud ? 0.28 : 0.245) : CGColor(gray: 0, alpha: loud ? 0.37 : 0.31) }
     /// UIKit makes its own plain ones pale twice.
@@ -61,14 +61,18 @@ import CoreGraphics
     /// `melted`: a container draws its pieces, each look of them over the one before; only the first has a shadow. `body`: the plate without its arrow.
     public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, open: Bool = false, small: CGFloat? = nil, shade: Bool = true, melted: Int? = nil, body: Outline? = nil, dark: Bool) {
         if melted == nil, let pool = list.follower as? GlassPool { return pool.add(s, GlassPool.Look(clear: clear, tint: tint, off: off, what: what, open: open, dark: dark), list) }
-        if !shade || melted ?? 0 > 0 {} else if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
+        if !shade || melted ?? 0 > 0 {}
+        // That of a notification stands on the app with hardly a shadow, and nothing in it is as strong as in a bar.
+        else if what == .banner { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: 0.018), hollow: true) }
+        else if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
         else if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
         var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, share: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), line: 0.31, glow: 0.133, side: 0.3, cap: 0)
             : dark ? ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(1.027, [0.135, 0.769, -0.024, -0.181]), line: 0.145, glow: 0.055, side: 0.8, cap: 0.35)
             : ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(0.847, [0.545, 0.438, 0.011, -0.012]), line: 0.2, glow: 0.07, side: 0.325, cap: 0.1)
         g.open = open
         // What is large is another glass than a bar's, and mixes what lies farther away.
-        let small = small ?? min(s.bounds.width, s.bounds.height), large = what != .bar || !clear && small > 100
+        let small = small ?? min(s.bounds.width, s.bounds.height), large = what == .bar ? !clear && small > 100 : what != .banner
+        if what == .banner { g.tone = dark ? g.tone : ListTone(0.847, [0.522, 0.47, 0.011, -0.012]); (g.line, g.glow, g.side) = (0.13, 0.05, 0.5) }
         if large {
             g.tone = what == .sheet ? dark ? ListTone(1.29, [0.1256, 0.9809, -0.5868, -0.0485]) : ListTone(0.95, [0.5215, 0.4972, -0.021, 0])
                 : dark ? ListTone(1.31, [0.1236, 0.8838, -0.3745, -0.1554]) : ListTone(0.965, [0.5336, 0.5438, 0.0122, -0.0932])
@@ -329,14 +333,6 @@ import CoreGraphics
     public static let dotRoom: CGFloat = 29 / 3.0
     /// How wide the room of a dot is with text of this size; the next one is 8 points on.
     static func dotRoom(_ t: UITraitCollection) -> CGFloat { let i = t.preferredContentSizeCategory.place; return i == 3 ? dotRoom : i < 3 ? 26 / 3.0 : i == 4 ? 11 : 12 }
-    public static func dots(into list: DisplayList, middle c: CGPoint, _ n: Int, at: Int, on: CGColor, off: CGColor, scale: CGFloat) {
-        for (i, r) in dotPlaces(middle: c, n, scale: scale).enumerated() { dot(into: list, r, i == at ? on : off) }
-    }
-    static func dotPlaces(middle c: CGPoint, _ n: Int, scale: CGFloat, room dotRoom: CGFloat = dotRoom) -> [CGRect] {
-        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let dotStep = dotRoom + 8, x = px(c.x - CGFloat(n - 1) / 2 * dotStep - dotRoom / 2), y = px(c.y - dotRoom / 2)
-        return (0..<max(0, n)).map { CGRect(x: x + CGFloat($0) * dotStep, y: y, width: dotRoom, height: dotRoom) }
-    }
     static func dot(into list: DisplayList, _ r: CGRect, _ ink: CGColor, part: CGFloat = 1) { let s = r.width * 0.786 * part; list.fill(.ellipse(CGRect(x: r.midX - s / 2, y: r.midY - s / 2, width: s, height: s)), .color(ink)) }
     public static func progress(into list: DisplayList, in r: CGRect, part: CGFloat, tint: CGColor, track: CGColor? = nil, round: Bool = true, _ t: UITraitCollection) {
         func bar(_ w: CGFloat) -> Outline { let r = CGRect(x: r.minX, y: r.minY, width: w, height: r.height); return round ? capsule(r) : .rect(r) }
@@ -362,14 +358,15 @@ import CoreGraphics
     static func darker(_ k: CGFloat) -> [CGFloat] { [k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, 1, 0] }
     /// The round well of a colour picker, 28 points wide.
     /// The wheel of all colours, paler towards the middle. With a colour only its edge is left, and nothing is between the two.
+    /// It is as large as its room, and never more than 36 points.
     public static func well(into list: DisplayList, in r: CGRect, _ color: CGColor?) {
-        let c = CGPoint(x: r.midX, y: r.midY), wheel = CGMutablePath()
+        let c = CGPoint(x: r.midX, y: r.midY), wheel = CGMutablePath(), all = min(18, r.width / 2, r.height / 2)
         func round(_ n: CGFloat) -> CGRect { CGRect(x: c.x - n, y: c.y - n, width: 2 * n, height: 2 * n) }
-        wheel.addEllipse(in: round(14))
-        if color != nil { wheel.addEllipse(in: round(11)) }
+        wheel.addEllipse(in: round(all))
+        if color != nil { wheel.addEllipse(in: round(all - 3)) }
         list.fill(.path(wheel), .angular(ring.enumerated().map { ($1, CGFloat($0) / 24) } + [(ring[0], 1)], c, 0), rule: .evenOdd)
-        list.fill(.path(wheel), .radial([(CGColor(gray: 0.91, alpha: 1), 0), (CGColor(gray: 0.91, alpha: 0), 1)], c, 0, c, 14), rule: .evenOdd)
-        if let color { list.fill(.ellipse(round(9)), .color(color)) }
+        list.fill(.path(wheel), .radial([(CGColor(gray: 0.91, alpha: 1), 0), (CGColor(gray: 0.91, alpha: 0), 1)], c, 0, c, all), rule: .evenOdd)
+        if let color { list.fill(.ellipse(round(all - 5)), .color(color)) }
     }
     private static let ring: [CGColor] = [0xE83632, 0xD93C6D, 0xC5389F, 0xB733D0, 0x9D38D8, 0x803ADF, 0x6339E8, 0x576CE8, 0x4498E8, 0x37C0E5, 0x37CFC6, 0x3ADAA2, 0x36E783, 0x54E867, 0x6BE849, 0x82E737, 0xA0E439, 0xC1E438, 0xE3E234, 0xE8CF3B, 0xE8B638, 0xE89F38, 0xE88338, 0xE8633A].map { CGColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
 }

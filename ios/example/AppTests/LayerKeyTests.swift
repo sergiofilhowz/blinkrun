@@ -41,7 +41,8 @@ import XCTest
         XCTAssertEqual(d.level, 4); XCTAssertEqual(d.place.y, 2); XCTAssertEqual(d.ink?.components?.first, 1)
         XCTAssertEqual(d.value(forKey: "level") as? CGFloat, 4)
         d.setValue(9, forKey: "level"); XCTAssertEqual(d.level, 9)
-        XCTAssertEqual(Dial(layer: d).level, 9)
+        // A copy made by hand hasn't them; the one that is shown has.
+        XCTAssertEqual(Dial(layer: d).level, 0)
         XCTAssertEqual(Named(layer: Named(title: "a")).title, "a")
         XCTAssertEqual(Rows(height: 3).height, 3)
     }

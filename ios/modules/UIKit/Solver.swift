@@ -96,32 +96,41 @@ nonisolated final class Simplex {
             let i = Int(home[Int(v)]), s = rows[i].is
             if s.n >= -Self.near { return true }
             var best: Sum.Part?
-            for p in s.parts where p.k > Sum.least || free[Int(p.of)] { if best == nil || turn < 200 && abs(p.k) > abs(best!.k) { best = p } }
+            // What a bound leaves goes before how long something is.
+            func counts(_ p: Sum.Part) -> Double { abs(p.k) + (isLength[Int(p.of)] ? 0 : 1e-9) }
+            for p in s.parts where p.k > Sum.least || free[Int(p.of)] { if best == nil || turn < 200 && counts(p) > counts(best!) { best = p } }
             guard let best else { return false }
             let way: Double = best.k > 0 ? 1 : -1, own = -s.n / abs(best.k)
             if let other = room(best.of, way, but: i), other.far < own { swap(other.row, best.of) } else { swap(i, best.of); return true }
         }
         return false
     }
-    /// An equation is the same as one unknown less, where that may be anything and no bound goes by it.
-    private func settle(_ s: Sum, lengths: Bool = false) -> Bool {
-        guard let p = s.parts.last(where: { p in (free[Int(p.of)] || lengths && isLength[Int(p.of)] && s.n / -p.k >= 0) && !rows.contains { !free[Int($0.of)] && $0.is.share(of: p.of) != 0 } }) else { return false }
+    /// Whether something is said of it already, besides what it is itself.
+    private func isUsed(_ v: Int32) -> Bool { rows.contains { $0.is.share(of: v) != 0 } }
+    /// Which unknown of an equation it is that the others say, `s` being zero. One that may be anything; or a length of which nothing
+    /// was said yet, where it is not below zero with the others at zero: so `v.width <= 50` makes `v` as wide, and where its width had
+    /// been spoken of before it stays as it is, which is nothing if nothing takes it from there.
+    private func subject(_ s: Sum, _ most: Bool) -> Sum.Part? {
+        var any: Sum.Part?
+        for p in s.parts where free[Int(p.of)] { if !isUsed(p.of) { return p }; if any == nil { any = p } }
+        if let any { return any }
+        let way: Double = abs(s.n) < Sum.least ? (most ? 1 : -1) : s.n > 0 ? -1 : 1
+        return s.parts.first { isLength[Int($0.of)] && $0.k * way > 0 && !isUsed($0.of) }
+    }
+    /// `s` is `more` less `less`, or zero: one unknown is known by the others then. `most`: it was said as something not above another.
+    private func settle(_ s: Sum, most: Bool = false, more: Int32? = nil, less: Int32? = nil) -> Bool {
+        guard let p = subject(s, most) else { return false }
         var s = s
+        if let more { s.add(more, -1) }
+        if let less { s.add(less, 1) }
         _ = s.take(p.of)
         s.scale(-1 / p.k)
         replace(p.of, s)
         put(p.of, s)
         return true
     }
-    /// A bound of what may be anything else is where that is, until something takes it from there: `v.top <= 10` puts it at 10, and `v.width <= 50` makes it as wide.
-    private func lean(_ s: Sum, _ y: Int32, _ less: Int32? = nil) -> Bool {
-        var s = s
-        s.add(y, -1)
-        if let less { s.add(less, 1) }
-        return settle(s) || settle(s, lengths: true)
-    }
     /// What has to be: this sum is zero, or not below it. False if that can't be.
-    func require(_ s: Sum, equal: Bool) -> Bool {
+    func require(_ s: Sum, equal: Bool, most: Bool = false) -> Bool {
         var s = known(s)
         if s.parts.isEmpty { return equal ? abs(s.n) < 1e-4 : s.n > -1e-4 }
         if equal {
@@ -129,7 +138,7 @@ nonisolated final class Simplex {
             if s.n > 0 { s.scale(-1) }
         }
         let y = unknown(free: false)
-        if !equal, lean(s, y) { return true }
+        if !equal, settle(s, most: most, more: y) { return true }
         put(y, s)
         guard raise(y) else { removeRow(Int(home[Int(y)])); return false }
         if equal {
@@ -143,7 +152,7 @@ nonisolated final class Simplex {
         for i in rows.indices { rows[i].is.drop(stays) }
     }
     /// What ought to be, all with the same weight: as little as possible is missing of it. Nothing that comes later takes from it.
-    func wish(_ all: [(is: Sum, equal: Bool)]) {
+    func wish(_ all: [(is: Sum, equal: Bool, most: Bool)]) {
         goal = Sum()
         for one in all {
             var s = known(one.is)
@@ -158,7 +167,7 @@ nonisolated final class Simplex {
             } else {
                 let y = unknown(free: false), less = unknown(free: false)
                 missing.append(less)
-                if lean(s, y, less) { goal.add(less, 1); continue }
+                if settle(s, most: one.most, more: y, less: less) { goal.add(less, 1); continue }
                 if s.n >= 0 { s.add(less, 1); goal.add(less, 1); put(y, s) } else { s.scale(-1); s.add(y, 1); goal.add(s); put(less, s) }
             }
         }

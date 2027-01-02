@@ -3,7 +3,7 @@ import CoreGraphics
 // What the cells and headers of lists show, said as a value: `UIListContentConfiguration`, `UIBackgroundConfiguration` and the
 // state that they follow. Measured on Apple's simulator (iOS 27.2).
 
-@_foreign public nonisolated struct UIConfigurationStateCustomKey: RawRepresentable, Hashable, Sendable {
+@_foreign public nonisolated struct UIConfigurationStateCustomKey: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ v: String) { rawValue = v }
@@ -199,14 +199,19 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         invalidateIntrinsicContentSize()
     }
     var says: String { words.text ?? own.text ?? "" }
-    /// The room over its words and under them
+    /// The room over its words and under them, wherever it is
     var high: (CGFloat, CGFloat) { (own.directionalLayoutMargins.top, own.directionalLayoutMargins.bottom) }
-    private func margins() -> UIEdgeInsets {
-        let m = own.directionalLayoutMargins, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        var e = UIEdgeInsets(top: m.top, left: flip ? m.trailing : m.leading, bottom: m.bottom, right: flip ? m.leading : m.trailing)
-        if let s = superview, own.axesPreservingSuperviewLayoutMargins.contains(.horizontal) { let o = s.layoutMargins; (e.left, e.right) = (max(e.left, o.left - frame.minX), max(e.right, o.right - (s.bounds.width - frame.maxX))) }
-        return e
+    override var usualMargins: NSDirectionalEdgeInsets { own.directionalLayoutMargins }
+    /// Those of its configuration, and what isn't clear of it besides.
+    open override var layoutMargins: UIEdgeInsets {
+        get {
+            var e = super.layoutMargins
+            if let s = superview, own.axesPreservingSuperviewLayoutMargins.contains(.horizontal) { let o = s.layoutMargins; (e.left, e.right) = (max(e.left, o.left - frame.minX), max(e.right, o.right - (s.bounds.width - frame.maxX))) }
+            return e
+        }
+        set { super.layoutMargins = newValue }
     }
+    open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout(); invalidateIntrinsicContentSize(); superview?.grew() }
     private var inLine = false, size: UIContentSizeCategory?
     /// As high as a line of the usual size
     private func small() -> CGSize {
@@ -215,7 +220,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     }
     /// Where each is in this width, and how high all is.
     private func places(_ width: CGFloat) -> (image: CGRect, text: CGRect, more: CGRect, high: CGFloat) {
-        let e = margins(), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, lead = flip ? e.right : e.left
+        let e = layoutMargins, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, lead = flip ? e.right : e.left
         var x = lead, image = CGRect.zero, column: CGFloat = 0
         if picture.superview != nil, !inLine {
             var s = picture.whole
@@ -263,9 +268,11 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     }
     override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if words.superview != nil, size != traitCollection.preferredContentSizeCategory { show() } }
     open override func layoutMarginsDidChange() { super.layoutMarginsDidChange(); setNeedsLayout() }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: places(bounds.width > 0 ? bounds.width : 320).high) }
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: places(s.width).high) }
-    open override func systemLayoutSizeFitting(_ target: CGSize, withHorizontalFittingPriority h: UILayoutPriority, verticalFittingPriority v: UILayoutPriority) -> CGSize { CGSize(width: target.width, height: places(target.width).high) }
+    /// No lower than a row of its kind, with all that isn't clear of it
+    private func tall(_ width: CGFloat) -> CGFloat { max(own.least(traitCollection), places(width).high) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: tall(bounds.width > 0 ? bounds.width : 320)) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: tall(s.width)) }
+    open override func systemLayoutSizeFitting(_ target: CGSize, withHorizontalFittingPriority h: UILayoutPriority, verticalFittingPriority v: UILayoutPriority) -> CGSize { CGSize(width: target.width, height: tall(target.width)) }
     /// Where the line under the cell begins
     var textStart: CGFloat? { words.superview != nil ? (effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.width - words.frame.maxX : words.frame.minX) : nil }
     private func edges(of v: UIView) -> UILayoutGuide? {
@@ -282,10 +289,24 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
 
 // MARK: What is under it
 
+/// The shadow of a ground. At first it has a colour and nothing else, so nobody sees it.
+@MainActor @preconcurrency public struct UIShadowProperties: @preconcurrency Hashable {
+    public var color = UIColor.black, colorTransformer: UIConfigurationColorTransformer?, opacity: CGFloat = 0, radius: CGFloat = 0, offset = CGSize.zero, path: UIBezierPath?
+    init() {}
+    public func resolvedColor() -> UIColor { colorTransformer?(color) ?? color }
+    public static func == (a: Self, b: Self) -> Bool { a.color == b.color && a.opacity == b.opacity && a.radius == b.radius && a.offset == b.offset && a.path == b.path && (a.colorTransformer == nil) == (b.colorTransformer == nil) }
+    public func hash(into h: inout Hasher) { h.combine(opacity); h.combine(radius) }
+    /// Only around the shape: what lies under it stays clear even where the ground has no colour.
+    func write(into list: DisplayList, _ shape: Outline, _ r: CGRect, _ t: UITraitCollection) {
+        guard opacity > 0 else { return }
+        let c = Looks.ink(resolvedColor(), t), ink = c.copy(alpha: c.alpha * opacity) ?? c
+        if let path { list.shadow(.path(path.cgPath.copy(using: [CGAffineTransform(translationX: r.minX, y: r.minY)]) ?? path.cgPath), offset, sigma: radius, ink) } else { list.shadow(shape, offset, sigma: radius, ink, hollow: true) }
+    }
+}
 @MainActor @preconcurrency public struct UIBackgroundConfiguration: @preconcurrency Hashable {
     public var customView: UIView?, cornerRadius: CGFloat = 0, backgroundInsets = NSDirectionalEdgeInsets.zero, edgesAddingLayoutMarginsToBackgroundInsets: NSDirectionalRectEdge = []
     public var backgroundColor: UIColor?, backgroundColorTransformer: UIConfigurationColorTransformer?, visualEffect: UIVisualEffect?, image: UIImage?, imageContentMode = UIView.ContentMode.scaleToFill
-    public var strokeColor: UIColor?, strokeColorTransformer: UIConfigurationColorTransformer?, strokeWidth: CGFloat = 0, strokeOutset: CGFloat = 0
+    public var strokeColor: UIColor?, strokeColorTransformer: UIConfigurationColorTransformer?, strokeWidth: CGFloat = 0, strokeOutset: CGFloat = 0, shadowProperties = UIShadowProperties()
     private enum Role { case none, cell, plain, grouped, head, side, button }
     private var role = Role.none
     /// The colour it has as long as an app gives it none.
@@ -329,7 +350,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     }
     public static func == (a: Self, b: Self) -> Bool {
         a.customView === b.customView && a.cornerRadius == b.cornerRadius && a.backgroundInsets == b.backgroundInsets && a.backgroundColor == b.backgroundColor && a.visualEffect === b.visualEffect && a.image === b.image && a.strokeColor == b.strokeColor && a.strokeWidth == b.strokeWidth && a.strokeOutset == b.strokeOutset
-            && a.edgesAddingLayoutMarginsToBackgroundInsets == b.edgesAddingLayoutMarginsToBackgroundInsets && (a.backgroundColorTransformer == nil) == (b.backgroundColorTransformer == nil)
+            && a.edgesAddingLayoutMarginsToBackgroundInsets == b.edgesAddingLayoutMarginsToBackgroundInsets && (a.backgroundColorTransformer == nil) == (b.backgroundColorTransformer == nil) && a.shadowProperties == b.shadowProperties
     }
     public func hash(into h: inout Hasher) { h.combine(cornerRadius); h.combine(strokeWidth) }
     /// Where it is behind a view of this size
@@ -351,12 +372,13 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         let r = g.room(v.bounds, v)
         if b!.frame != r { b!.frame = r }
         if own.frame != b!.bounds { own.frame = b!.bounds }
-        (b!.layer.cornerRadius, b!.clipsToBounds) = (g.cornerRadius, g.cornerRadius > 0)
+        (b!.layer.cornerRadius, b!.layer.cornerCurve, b!.clipsToBounds) = (g.cornerRadius, .continuous, g.cornerRadius > 0)
     }
     /// Writes its colour, picture and edge into what a view paints.
     func write(into list: DisplayList, _ whole: CGRect, _ v: UIView) {
         let r = room(whole, v), n = min(cornerRadius, r.width / 2, r.height / 2), t = v.traitCollection
-        func shape(_ r: CGRect, _ n: CGFloat) -> Outline { n > 0 ? .rounded(r, n) : .rect(r) }
+        func shape(_ r: CGRect, _ n: CGFloat) -> Outline { n > 0 ? .rounded(r, n, smooth: true) : .rect(r) }
+        shadowProperties.write(into: list, shape(r, n), r, t)
         visualEffect?.draw(into: list, shape(r, n), t)
         let c = Looks.ink(resolvedBackgroundColor(for: v.tintColor), t)
         if c.alpha > 0 { list.fill(shape(r, n), .color(c)) }

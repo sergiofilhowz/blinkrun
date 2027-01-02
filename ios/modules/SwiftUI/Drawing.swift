@@ -116,6 +116,8 @@ extension EnvironmentValues {
         switch c.change.name {
         case "opacity": d.opacity *= CGFloat(c.change.values[0] as! Double)
         case "blendMode": d.blend = c.change.values[0] as! BlendMode
+        // Its places are those of a room that the app says, as the shape has it.
+        case "in": if case .room(let f) = d.own { let all = c.change.values[0] as! CGRect; d.own = .room { r in f(all.offsetBy(dx: r.minX, dy: r.minY)) } }
         default: d.shadows.append(c.change.values[0] as! ShadowStyle)
         }
         return d
@@ -502,9 +504,9 @@ extension Marked {
     }
     /// All that a background covers that goes on under the edges, as far as it is on its way.
     var reachWide: CGRect {
-        guard let wide else { return frame }
-        let (now, end) = (frame, spot)
-        return CGRect(x: now.minX + wide.minX - end.minX, y: now.minY + wide.minY - end.minY, width: now.width + wide.width - end.width, height: now.height + wide.height - end.height)
+        guard wide != nil, let beyond else { return frame }
+        let now = frame, d = Box.isDrawn ? beyond.now : beyond.end
+        return CGRect(x: now.minX + d.minX, y: now.minY + d.minY, width: now.width + d.width, height: now.height + d.height)
     }
     func look(_ pen: Pen) {
         let v = node?.ways == nil ? values : node!.now(values), list = pen.list, e = env
@@ -617,12 +619,13 @@ extension Marked {
     }
     /// How it is made larger, turned or moved on the plane, if it says so: for what is drawn, and for a finger on it.
     var turning: CGAffineTransform? {
-        guard ["scaleEffect", "rotationEffect", "transformEffect", "flipsForRightToLeftLayoutDirection"].contains(name) else { return nil }
+        guard ["scaleEffect", "rotationEffect", "transformEffect", "flipsForRightToLeftLayoutDirection", "layoutDirectionBehavior"].contains(name) else { return nil }
         let v = node?.ways == nil ? values : node!.now(values)
         switch name {
         case "scaleEffect": let k = v[0] as! CGSize; return around(CGAffineTransform(scaleX: k.width, y: k.height), anchor(v[1] as! UnitPoint))
         case "rotationEffect": return around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), anchor(v[1] as! UnitPoint))
         case "transformEffect": return around(v[0] as! CGAffineTransform, frame.origin)
+        case "layoutDirectionBehavior": if case .mirrors(let way) = v[0] as! LayoutDirectionBehavior, way == env.layoutDirection { return around(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) }; return nil
         case "flipsForRightToLeftLayoutDirection": return v[0] as! Bool && turned ? around(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) : nil
         default: return nil
         }

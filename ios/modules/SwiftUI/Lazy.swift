@@ -385,7 +385,7 @@ extension Lazy {
                 for k in by.between(seen.origin[axis] - further, seen.maxOn(axis) - further, of: b) {
                     var r = by.spot(k, of: b)
                     // One is there as soon as the room before it is.
-                    if goes { let gap = run?.gap ?? cells?.gap ?? 0; r.origin[axis] -= gap; r.size[axis] += gap }
+                    if goes { let gap = run?.gap ?? cells?.row(of: b).gap ?? 0; r.origin[axis] -= gap; r.size[axis] += gap }
                     guard shows(further == 0 ? r : r.offsetBy(dx: axis == .horizontal ? further : 0, dy: axis == .vertical ? further : 0), in: seen) else { continue }
                     if goes { on = (k, r.maxOn(axis) - by.spot(k, of: b).size[axis] + further); break }
                     late.append(b.from + k)
@@ -412,16 +412,18 @@ extension Lazy {
                     further += at - on.at - was
                 } else if let cells = by as? Cells {
                     var (lane, lanes) = cells.lane(k, of: b), long: CGFloat = 0
+                    let (gap, ends) = cells.row(of: b)
                     s.wake(from: b.from + k) { n in
-                        if lane == 0 { was += cells.spot(k, of: b).size[axis] + cells.gap }
+                        if lane == 0 { was += cells.spot(k, of: b).size[axis] + gap }
                         k += 1
                         for b in n.boxes {
                             long = max(long, b.size(ProposedViewSize(axis, nil, lanes[lane]))[axis])
                             lane += 1
-                            if lane == lanes.count { at += long + cells.gap; (lane, long) = (0, 0) }
+                            if lane == lanes.count { at += long + gap; (lane, long) = (0, 0) }
                         }
-                        return at - cells.gap < end
+                        return at - gap < end
                     }
+                    if ends, lane > 0, k == b.count { at += long + gap }
                     further += at - on.at - was
                 }
             } else { s.wake(late) }

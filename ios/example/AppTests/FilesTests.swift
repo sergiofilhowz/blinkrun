@@ -97,9 +97,9 @@ import XCTest
         func first(_ v: UIView) -> UITextView? { v as? UITextView ?? v.subviews.lazy.compactMap(first).first }
         XCTAssertEqual(first(c.view)?.adjustedContentInset.top, 70)
         let n = try XCTUnwrap(c.children.first as? UINavigationController), i = try XCTUnwrap(n.topViewController?.navigationItem)
-        XCTAssertEqual(i.title, "b.txt")
+        XCTAssertEqual(i.title, "b")
         c.currentPreviewItemIndex = 0
-        XCTAssertEqual(i.title, "a.txt")
+        XCTAssertEqual(i.title, "a")
         XCTAssertEqual((c.currentPreviewItem as? NSURL)?.lastPathComponent, "a.txt")
         i.leftBarButtonItem!.primaryAction!.performWithSender(nil, target: nil)
         await rest()
@@ -154,9 +154,8 @@ import XCTest
         c.completionWithItemsHandler = { t, done, _, _ in told.append("\(t?.rawValue ?? "nil") \(done)") }
         window.rootViewController!.present(c, animated: false)
         await rest()
-        func table(_ v: UIView) -> UITableView? { v as? UITableView ?? v.subviews.lazy.compactMap(table).first }
-        let t = try XCTUnwrap(table(c.view)), row = try XCTUnwrap((0..<t.numberOfRows(inSection: 0)).first { t.dataSource?.tableView(t, cellForRowAt: IndexPath(row: $0, section: 0)).accessibilityLabel == "Save to Files" })
-        t.delegate?.tableView?(t, didSelectRowAt: IndexPath(row: row, section: 0))
+        func all(_ v: UIView) -> [UIControl] { (v as? UIControl).map { [$0] } ?? v.subviews.flatMap { all($0) } }
+        try XCTUnwrap(all(c.view).first { $0.accessibilityLabel == "Save to Files" }).sendActions(for: .touchUpInside)
         await rest()
         let p = try XCTUnwrap(c.presentedViewController as? UIDocumentPickerViewController)
         list(p.children[0] as! UINavigationController).navigationItem.rightBarButtonItem!.primaryAction!.performWithSender(nil, target: nil)

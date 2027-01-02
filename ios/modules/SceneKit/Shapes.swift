@@ -292,7 +292,9 @@ open class SCNFloor: _Measured {
     open var width: CGFloat = 0 { didSet { anew() } }; open var length: CGFloat = 0 { didSet { anew() } }
     public override init() { super.init() }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
-    override var span: (V3, V3, Float?)? { (V3(-1e9, 0, -1e9), V3(1e9, 1e-5, 1e9), 0) }
+    /// It reaches as far as its width to each side, and everywhere without one.
+    private var reach: (Float, Float)? { width > 0 || length > 0 ? (width > 0 ? Float(width) : 1e9, length > 0 ? Float(length) : 1e9) : nil }
+    override var span: (V3, V3, Float?)? { let (x, z) = reach ?? (1e9, 1e9); return (V3(-x, 0, -z), V3(x, 1e-5, z), 0) }
     override func measure(as o: _Measured) { let o = o as! SCNFloor; (reflectivity, reflectionFalloffStart, reflectionFalloffEnd, reflectionResolutionScaleFactor, width, length) = (o.reflectivity, o.reflectionFalloffStart, o.reflectionFalloffEnd, o.reflectionResolutionScaleFactor, o.width, o.length) }
     /// What its lists say is a small square; on the screen it lies flat and goes on and on.
     override func make() -> ([SCNGeometrySource], [SCNGeometryElement]) {
@@ -302,8 +304,9 @@ open class SCNFloor: _Measured {
     }
     override func meshed() -> Mesh {
         var w = Weave(); w.part()
-        let (x, z) = (width > 0 ? Float(width) / 2 : 1000, length > 0 ? Float(length) / 2 : 1000)
-        w.net(1, 1, turned: true) { j, i in let p = V3(i == 0 ? -x : x, 0, j == 0 ? z : -z); return (p, V3(0, 1, 0), SIMD2(p.x + 0.5, p.z + 0.5)) }
+        let (x, z) = reach.map { (min(1000, $0.0), min(1000, $0.1)) } ?? (1000, 1000)
+        // A picture on it is 100 wide and long, and begins in the middle.
+        w.net(1, 1, turned: true) { j, i in let p = V3(i == 0 ? -x : x, 0, j == 0 ? z : -z); return (p, V3(0, 1, 0), SIMD2(p.x / 100, p.z / 100)) }
         let m = w.made()
         return Mesh(m.0, m.1)
     }

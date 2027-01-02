@@ -27,6 +27,16 @@ private struct Size: Codable, Equatable { var width = 1.0, height = 2.0 }
     var before = -1
     init(_ title: String) { self.title = title; lines = ["x"] }
 }
+@available(iOS 26, *) @Model private class Beast {
+    var name: String
+    var legs: Int = 4
+    init(_ name: String) { self.name = name }
+}
+@available(iOS 26, *) @Model private final class Hound: Beast {
+    var barks: Bool = true
+    var age: Int = 1
+    init(_ name: String, age: Int) { super.init(name); self.age = age }
+}
 private enum First: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
     static var models: [any PersistentModel.Type] { [Note.self] }
@@ -48,6 +58,7 @@ private enum Plan: SchemaMigrationPlan {
         try modelContext.save()
         return last!.persistentModelID
     }
+    var facts: (isOnMain: Bool, saves: Bool) { (Thread.isMainThread, modelContext.autosaveEnabled) }
     func takesItsTurn(_ log: Turns) { log.now += 1; for _ in 0..<1000 { _ = modelContext.hasChanges }; log.most = max(log.most, log.now); log.now -= 1; log.times += 1 }
 }
 private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 0 }
@@ -235,6 +246,49 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
         }
     }
     private func settle() async throws { window.layoutIfNeeded(); try await Task.sleep(nanoseconds: 50_000_000); window.layoutIfNeeded() }
+    func testAClassBelowAnother() throws {
+        guard #available(iOS 26, *) else { return }
+        let c = ModelContext(try ModelContainer(for: Hound.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)))
+        c.insert(Hound("b", age: 3)); c.insert(Beast("a")); c.insert(Hound("c", age: 5))
+        try c.save()
+        let all = try c.fetch(FetchDescriptor<Beast>(sortBy: [SortDescriptor(\.name)]))
+        XCTAssertEqual(all.map(\.name), ["a", "b", "c"])
+        XCTAssertEqual(all.map { ($0 as? Hound)?.age }, [nil, 3, 5])
+        XCTAssertEqual(try c.fetch(FetchDescriptor<Hound>(predicate: #Predicate { $0.age > 3 && $0.legs == 4 })).map(\.name), ["c"])
+        try c.delete(model: Beast.self, includeSubclasses: false)
+        XCTAssertEqual(try c.fetchCount(FetchDescriptor<Beast>()), 2)
+    }
+    func testASchemaHasWhatTheClassSaysInItsOrder() {
+        let all = Schema([Novelist.self]).entitiesByName
+        XCTAssertEqual(all["Novel"]?.properties.map(\.name), ["title", "pages", "price", "cover", "size", "tags", "writer"])
+        XCTAssertEqual(all["Novel"]?.attributesByName["tags"]?.isTransformable, true)
+        XCTAssertTrue(all["Novel"]?.attributesByName["size"] is Schema.CompositeAttribute)
+        XCTAssertEqual(all["Novelist"]?.uniquenessConstraints, [["name"]])
+        XCTAssertEqual(all["Novelist"]?.relationshipsByName["novels"]?.inverseName, "writer")
+    }
+    func testAnActorStaysWhereItWasMade() async throws {
+        let k = try container(), here = Clerk(modelContainer: k), far = await Task.detached { Clerk(modelContainer: k) }.value
+        let (a, b) = (await here.facts, await far.facts)
+        XCTAssertEqual([a.isOnMain, b.isOnMain], [true, false])
+        XCTAssertEqual([a.saves, b.saves, ModelContext(k).autosaveEnabled], [false, false, true])
+    }
+    func testAnErasedStoreLeavesEmptyFiles() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("erased.store"), k = try ModelContainer(for: Novelist.self, configurations: ModelConfiguration(url: u)), c = ModelContext(k)
+        defer { for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: u.path + end) } }
+        c.insert(Novelist("a"))
+        try c.save()
+        try k.erase()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: u.path))
+        XCTAssertEqual(try ModelContext(ModelContainer(for: Novelist.self, configurations: ModelConfiguration(url: u))).fetchCount(FetchDescriptor<Novelist>()), 0)
+    }
+    func testWhatIsOnlyReadIsNotSaved() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("read.store")
+        defer { for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: u.path + end) } }
+        _ = try ModelContainer(for: Novelist.self, configurations: ModelConfiguration(url: u))
+        let c = ModelContext(try ModelContainer(for: Novelist.self, configurations: ModelConfiguration(url: u, allowsSave: false)))
+        c.insert(Novelist("a"))
+        XCTAssertThrowsError(try c.save()) { XCTAssertEqual(($0 as NSError).code, CocoaError.fileWriteNoPermission.rawValue) }
+    }
     func testAListFollowsTheContainer() async throws {
         let k = try container(), c = k.mainContext, seen = Seen()
         c.autosaveEnabled = false

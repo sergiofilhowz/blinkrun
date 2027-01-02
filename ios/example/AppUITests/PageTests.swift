@@ -1,17 +1,20 @@
 import XCTest
 
-/// What a test finds in a page, and does there.
-final class PageTests: XCTestCase {
-    private let app = XCUIApplication()
-    private var page: XCUIElement { app.webViews.firstMatch }
+/// What a test finds in a page, and does there. A page takes the time that it takes, and the tests of a class go one after the
+/// other: so there is a class for each thing that is done.
+class PageCase: XCTestCase {
+    let app = XCUIApplication()
+    var page: XCUIElement { app.webViews.firstMatch }
 
     override func setUp() { continueAfterFailure = false }
-    private func open(_ name: String, _ first: String, _ more: String...) {
+    func open(_ name: String, _ first: String, _ more: String...) {
         app.launchArguments = ["-screen", "page", "-page", name] + more
         app.launch()
         XCTAssertTrue(page.staticTexts[first].waitForExistence(timeout: 10))
     }
+}
 
+final class PageTests: PageCase {
     func testAFormIsFilledIn() {
         open("form", "Who are you?")
         let name = page.textFields["Name"]
@@ -93,6 +96,9 @@ final class PageTests: XCTestCase {
         pulls(0.995, 0.1)
         XCTAssertTrue(page.staticTexts["The last page"].waitForExistence(timeout: 2))
     }
+}
+
+final class PageChoiceTests: PageCase {
     func testThePhoneShowsWhatThereIsToChoose() {
         open("choices", "Choices")
         page.buttons["Fruit"].tap()
@@ -127,7 +133,9 @@ final class PageTests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(page.staticTexts["day input day change 2027-03-12 day blur"].waitForExistence(timeout: 2))
     }
+}
 
+final class PageHeldTests: PageCase {
     func testALinkThatIsHeldHasAMenu() {
         open("holds", "said")
         page.links["Theirs"].press(forDuration: 1)
@@ -160,6 +168,9 @@ final class PageTests: XCTestCase {
         app.buttons["Copy"].tap()
         XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label MATCHES '.*40 by 20.*40 by 20.*'")).firstMatch.waitForExistence(timeout: 2))
     }
+}
+
+final class PageWordTests: PageCase {
     func testAWordIsChosenAndCopied() {
         open("holds", "said")
         page.staticTexts["word"].press(forDuration: 1)
@@ -204,7 +215,9 @@ final class PageTests: XCTestCase {
         app.menuItems["Paste"].tap()
         XCTAssertEqual(page.textFields["Field"].value as? String, "from a script")
     }
+}
 
+final class PagePlayTests: PageCase {
     func testAFilmPlaysWhereItIs() {
         open("films", "said", "-inline", "YES")
         page.buttons["Play"].firstMatch.tap()
@@ -229,7 +242,9 @@ final class PageTests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(page.staticTexts["said filled true filled false"].waitForExistence(timeout: 5))
     }
+}
 
+final class PageBrowserTests: PageCase {
     private func browses(_ button: String) {
         app.launchArguments = ["-screen", "browsing"]
         app.launch()
@@ -262,7 +277,9 @@ final class PageTests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["canceled"].waitForExistence(timeout: 5))
     }
+}
 
+final class PageKeyTests: PageCase {
     /// The phone's own bar finds words in a page that SwiftUI shows, and what it goes to is above the keys.
     func testTheBarFindsWords() {
         let app = XCUIApplication(), page = app.webViews

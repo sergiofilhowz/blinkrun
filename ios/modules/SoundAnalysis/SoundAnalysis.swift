@@ -12,7 +12,7 @@ public struct SNError: _BridgedStoredNSError, @unchecked Sendable {
     public static var errorDomain: String { SNErrorDomain }
     @_foreign("SNErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = SNError; case unknownError = 1, operationFailed, invalidFormat, invalidModel, invalidFile }
 }
-public struct SNClassifierIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let version1 = Self(rawValue: "SNClassifierIdentifierVersion1") }
+public struct SNClassifierIdentifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let version1 = Self(rawValue: "SNClassifierIdentifierVersion1") }
 public protocol SNRequest: NSObjectProtocol {}
 public protocol SNResult: NSObjectProtocol {}
 public protocol SNResultsObserving: NSObjectProtocol { func request(_ r: any SNRequest, didProduce: any SNResult); func request(_ r: any SNRequest, didFailWithError: any Error); func requestDidComplete(_ r: any SNRequest) }

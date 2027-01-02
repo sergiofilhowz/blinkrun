@@ -463,7 +463,7 @@ extension NSTextLayoutManagerDelegate {
     }
     open func frameForTextAttachment(at l: any NSTextLocation) -> CGRect {
         guard let m = textLayoutManager, case let i = m.index(l), let a = m.inner.textStorage?.attribute(.attachment, at: i, effectiveRange: nil) as? NSTextAttachment, let row = rows.first(where: { $0.range.contains(i) }), let corner = corner(rows) else { return .zero }
-        let b = a.room(m.inner.textStorage!.attributes(at: i, effectiveRange: nil), i, row.rect.width)
+        let b = a.room(m.inner.textStorage!.attributes(at: i, effectiveRange: nil), i, row.rect.width, in: m.textContainer)
         return CGRect(x: m.inner.pen(i) - corner.x + b.minX, y: row.rect.minY - corner.y + row.base - b.maxY, width: b.width, height: b.height)
     }
 }

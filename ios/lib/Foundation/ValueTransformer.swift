@@ -1,6 +1,6 @@
 // Something that makes one thing of another, known by a name
 
-@_foreign public struct NSValueTransformerName: RawRepresentable, Hashable, Sendable {
+@_foreign public struct NSValueTransformerName: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }

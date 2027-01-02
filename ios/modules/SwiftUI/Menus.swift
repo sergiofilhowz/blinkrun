@@ -18,10 +18,10 @@ extension Node {
     var inMenu: Bool { env.told["inMenu"] != nil }
     /// Opens a menu with these views over a part of the screen.
     /// `held`: what stays in the light, as a menu of something that was held is opened.
-    func open(_ content: any View, fixed: Bool = false, held: (() -> Box?)? = nil, over: (any View)? = nil) {
+    func open(_ content: any View, fixed: Bool = false, held: (() -> Box?)? = nil, over: (any View)? = nil, at room: CGRect? = nil) {
         guard let h = host else { return }
         // Growing something under it makes its boxes anew, which are nowhere yet.
-        var at = held?().map { b in b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame } ?? reach(in: h.view)
+        var at = held?().map { b in b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame } ?? room ?? reach(in: h.view)
         // One out of a bar comes from the glass that the button is on.
         let bar = boxes.first.flatMap { sequence(first: $0, next: \.over).lazy.compactMap { $0 as? ScreenBox }.first(where: { _ in true }) }, low = env.told("inBar") == ToolbarItemPlacement.Own.bottom
         if let r = bar?.glass(under: CGPoint(x: at.midX, y: at.midY)) { at = r } else if held == nil { at.origin = CGPoint(x: (at.minX * 3 + 1e-4).rounded() / 3, y: (at.minY * 3 + 1e-4).rounded() / 3) }

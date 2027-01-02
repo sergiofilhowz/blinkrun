@@ -1,0 +1,27 @@
+<svg width="60" height="60" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="nothing"/>
+    <linearGradient id="mixed"><stop offset="1" stop-color="red"/><stop offset="0" stop-color="blue"/></linearGradient>
+    <linearGradient id="short" x1="0" x2="0"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+    <linearGradient id="parts" gradientUnits="userSpaceOnUse" x1="10%" x2="90%"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+    <radialGradient id="point" r="0"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></radialGradient>
+    <rect id="box" width="10" height="10" fill="red"/>
+    <symbol id="round" viewBox="0 0 5 10"><rect width="5" height="10"/></symbol>
+  </defs>
+  <rect width="10" height="10" fill="red" display="none"/>
+  <rect x="12" width="10" height="10" fill="rgb(0 128 0)"/>
+  <g fill="red"><rect x="24" width="10" height="10" fill="url(#no)"/></g>
+  <rect x="36" width="10" height="10" style="FILL:rgb(0,128,0);;fill:red"/>
+  <rect x="48" width="10" height="10" fill="url('#mixed')"/>
+  <rect y="12" width="10" height="10" fill="blue" clip-path="url(#nothing)"/>
+  <rect x="12" y="12" width="10" height="10" fill="url(#mixed)"/>
+  <rect x="24" y="12" width="10" height="10" fill="url(#short)"/>
+  <use href="#box" x="36" y="12" width="5" height="5" fill="blue"/>
+  <use href="#round" x="48" y="12"/>
+  <path d="L 10 34 0 34" fill="red"/>
+  <path d="M12 24H22V34H12Z X 3" fill="red"/>
+  <rect x="30" y="24" width="-6" height="10" fill="red"/>
+  <image x="36" y="24" width="10" height="10"/>
+  <rect x="48" y="24" width="10" height="10" fill="url(#parts)"/>
+  <rect y="36" width="10" height="10" fill="url(#point)"/>
+</svg>

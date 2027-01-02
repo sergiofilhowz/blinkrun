@@ -64,7 +64,6 @@ extension RealityViewContentProtocol {
     public func add(_ e: Entity) { entities.append(e) }
     public func remove(_ e: Entity) { entities.remove(e) }
 }
-@MainActor @preconcurrency public protocol EntityCollection: RandomAccessCollection where Element == Entity, Index == Int { func append(_ e: Entity); func remove(_ e: Entity) }
 /// What stands in a RealityView
 @MainActor @preconcurrency public struct RealityViewEntityCollection: @preconcurrency EntityCollection {
     public typealias Element = Entity

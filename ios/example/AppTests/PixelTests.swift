@@ -432,7 +432,8 @@ import XCTest
         let v = UIImageView(image: four), room = UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
         room.backgroundColor = .white
         room.addSubview(v)
-        func seen() -> Pixels { Pixels(UIGraphicsImageRenderer(size: room.bounds.size, format: f).image { _ in room.drawHierarchy(in: room.bounds, afterScreenUpdates: true) }) }
+        // In a picture as sharp as the screen, since a less sharp one mixes what is seen.
+        func seen() -> Pixels { Pixels(UIGraphicsImageRenderer(size: room.bounds.size).image { _ in room.drawHierarchy(in: room.bounds, afterScreenUpdates: true) }) }
         v.frame = CGRect(x: 10, y: 10, width: 40, height: 20)
         v.layer.magnificationFilter = .nearest
         v.layer.contentsRect = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)

@@ -163,6 +163,8 @@ extension CALayer {
             list.save()
             list.transform(place.flat)
         } else {
+            // A context has no depth: what is turned in it isn't drawn there at all.
+            if list.isOfContext { return }
             // Turned away from who looks at it.
             if !isDoubleSided { let m = place.onPlane; if (m[0] * m[4] - m[1] * m[3]) * m[8] < 0 { return } }
             list.turned(extent, place.onPlane, smooth: isSmooth)
@@ -178,13 +180,18 @@ extension CALayer {
         // The end of a spring is less than what can be seen, and needs no group of its own.
         let own = isWrittenAbove && shareAbove > 0 ? opacity / shareAbove : opacity, opacity = own > 0.998 ? 1 : own
         let blend = mixing
-        if opacity < 1 || mask != nil || blend != .normal { list.layer(opacity: CGFloat(opacity), blend: blend); ends += 1 }
-        if shadowOpacity > 0, let c = shadowColor, !masksToBounds {
-            let c = c.copy(alpha: c.alpha * CGFloat(shadowOpacity))!
-            if let shadowPath { list.shadow(.path(shadowPath), shadowOffset, sigma: shadowRadius, c) }
-            else if let b = backgroundColor, b.alpha == 1, mask == nil { list.shadow(outline, shadowOffset, sigma: shadowRadius, c) }
+        // On the screen its bounds cut its shadow off too; in a context they cut only what it holds, and that has a shadow.
+        let shade = shadowOpacity > 0 && (!masksToBounds || list.isOfContext) ? shadowColor : nil
+        // In a context each is as clear as the layer, what is drawn and its shadow behind it, and not both as one.
+        let apart = list.isOfContext && shade != nil && opacity < 1
+        if opacity < 1 && !apart || mask != nil || blend != .normal { list.layer(opacity: apart ? 1 : CGFloat(opacity), blend: blend); ends += 1 }
+        if let c = shade {
+            let c = c.copy(alpha: c.alpha * CGFloat(shadowOpacity))!, c2 = apart ? c.copy(alpha: c.alpha * CGFloat(opacity))! : c
+            if let shadowPath { list.shadow(.path(shadowPath), shadowOffset, sigma: shadowRadius, c2) }
+            else if let b = backgroundColor, b.alpha == 1, mask == nil { list.shadow(outline, shadowOffset, sigma: shadowRadius, c2) }
             // The shadow of what is really drawn.
             else { list.layer(filters: [.shadow(shadowOffset, shadowRadius, c)]); ends += 1 }
+            if apart { list.layer(opacity: CGFloat(opacity)); ends += 1 }
         }
         let smooth = isSmooth
         // Round corners that lie at a fraction of a px: or are turned: only px whose middle is in the bounds are touched, each as much as the edge covers of it.

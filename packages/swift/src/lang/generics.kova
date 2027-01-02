@@ -95,7 +95,7 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
         w->ask_before(g, w.field(n.c, FN_RESULT), at)
     }
     if params != 0 && d.kind != Dk.Alias {
-        // `class Many<T, C: Cell> where C.Value == Set<T>`, too
+        // `where Cell.Value == Set<T>`: that is a set says that a `T` is `Hashable`.
         for r in w.p.tree.items(requirements).clone() {
             if w.node(r).c != 0 {
                 w->ask_before(g, w.node(r).a, at)
@@ -2153,6 +2153,20 @@ fn (w: mut Program)->named_as_asked(decl: u32, name: u32, param: u32, asker: u32
                         }
                     }
                 }
+            }
+        }
+    }
+    if w.modules[usize(w.module_of(decl))].library {
+        return type
+    }
+    // `struct Line<Priority, Element>: Sequence` that goes over pairs: what the iterator gives says
+    // more than the name does.
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: u32 = w.conformances[usize(w.nominals[info].conforms[i])].protocol
+        if w->asker_from(c, name) != 0 && (asker == 0 || w->goes_with(c, asker)) {
+            let found: u32 = w->same_witness(decl, c, name)
+            if found != 0 {
+                return found
             }
         }
     }

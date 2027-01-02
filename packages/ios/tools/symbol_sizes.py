@@ -78,7 +78,7 @@ def settled(l, more, seen):
 
 
 # The letters of ios/modules/UIKit/SymbolPaint.swift, in light surroundings
-COLOURS = {(255, 0, 255): '-', (255, 255, 255): 'w', (255, 56, 60): 'r', (0, 136, 255): 'b', (52, 199, 89): 'g', (255, 141, 40): 'o', (255, 204, 0): 'y', (0, 0, 0): 'd', (0, 192, 232): 'c',
+COLOURS = {(255, 0, 255): '-', (255, 255, 255): 'w', (255, 56, 60): 'r', (0, 136, 255): 'b', (52, 199, 89): 'g', (255, 141, 40): 'o', (255, 204, 0): 'y', (0, 0, 0): 'x', (0, 192, 232): 'c',
            (97, 85, 245): 'i', (142, 142, 147): 'a', (255, 45, 85): 'k', (203, 48, 224): 'p', (38, 38, 38): 'h', (172, 127, 94): 'n', (0, 195, 208): 't', (222, 187, 147): 'e',
            (186, 235, 0): 'j', (147, 248, 173): 'v'}
 # Those of letters of the second and the third kind, and a tenth of them; all with their alpha
@@ -173,6 +173,10 @@ def main(folder):
     spots = {n: some for n, *some in lines('colours.txt')}
     # Most are of one rank, or of two without colours of their own.
     colours = {n: coloured(ranks, spots.get(n, [])) for n, _, *ranks in lines('palette.txt')}
+    # What is black where it is light is white where it is dark, as words are, but for what is black by itself: a ladybird.
+    for n, *some in lines('dark.txt'):
+        if 'x' in colours.get(n, '') and any(x.startswith('000000ff') and int(x.split(',')[5]) > 30 for x in some):
+            colours[n] = colours[n].replace('x', 'd')
     old = {a: b for a, b in lines('aliases.txt') if b in sizes and a != b and '.' in a + '.' and not (a.isupper() and len(a) == 32)}
     groups = collections.OrderedDict()
     for n in sorted(sizes, key=str.encode):

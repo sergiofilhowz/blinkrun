@@ -13,7 +13,7 @@
 @_foreign public struct UNNotificationCategoryOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let customDismissAction = Self(rawValue: 1), allowInCarPlay = Self(rawValue: 2), hiddenPreviewsShowTitle = Self(rawValue: 4), hiddenPreviewsShowSubtitle = Self(rawValue: 8) }
 public let UNNotificationDefaultActionIdentifier = "com.apple.UNNotificationDefaultActionIdentifier", UNNotificationDismissActionIdentifier = "com.apple.UNNotificationDismissActionIdentifier"
 public final class UNNotificationSound: NSObject, @unchecked Sendable { public static let `default` = UNNotificationSound("default"), defaultCritical = UNNotificationSound("critical"); let name: String; init(_ n: String) { name = n }; public convenience init(named n: UNNotificationSoundName) { self.init(n.rawValue) }; public override func isEqual(_ o: Any?) -> Bool { (o as? UNNotificationSound)?.name == name }; public override var hash: Int { name.hashValue } }
-@_foreign public struct UNNotificationSoundName: Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue } }
+@_foreign public struct UNNotificationSoundName: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue } }
 open class UNNotificationContent: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
     public fileprivate(set) var title = "", subtitle = "", body = "", userInfo: [AnyHashable: Any] = [:], categoryIdentifier = "", threadIdentifier = "", sound: UNNotificationSound?, badge: NSNumber?, interruptionLevel = UNNotificationInterruptionLevel.active, relevanceScore = 0.0, targetContentIdentifier: String?, summaryArgument = "", attachments: [UNNotificationAttachment] = []
     public override init() { super.init() }
@@ -106,8 +106,11 @@ public final class UNUserNotificationCenter: NSObject, @unchecked Sendable {
     public func notificationCategories() async -> Set<UNNotificationCategory> { lock.withLock { categories } }
     /// Whether nobody has the app before their eyes: then a notification is the phone's to show, and only kept here.
     nonisolated(unsafe) @_spi(Modules) public static var isAway: () -> Bool = { false }
+    /// Puts a banner over the app, where somebody looks at it, and says so if it was touched.
+    nonisolated(unsafe) @_spi(Modules) public static var shows: (UNNotification, @escaping () -> Void) -> Void = { _, _ in }
     public func add(_ r: UNNotificationRequest, withCompletionHandler done: (@Sendable ((any Error)?) -> Void)? = nil) {
-        if r.trigger == nil { lock.withLock { drop([r.identifier]) }; DispatchQueue.main.async { self.deliver(r) } } else { lock.withLock { drop([r.identifier]); pending.append(r); wait(for: r, after: Date()) } }
+        // One without a trigger comes at once, and it's only then that the one who adds it goes on.
+        if r.trigger == nil { lock.withLock { drop([r.identifier]) }; let done = done.map { f in { f(nil) } }; return DispatchQueue.main.async { self.deliver(r, done) } } else { lock.withLock { drop([r.identifier]); pending.append(r); wait(for: r, after: Date()) } }
         done?(nil)
     }
     /// The alarm of each one that waits
@@ -124,15 +127,23 @@ public final class UNUserNotificationCenter: NSObject, @unchecked Sendable {
         alarms[r.identifier] = rings
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at.timeIntervalSinceNow), execute: rings)
     }
+    /// Somebody touched it: then it isn't kept any longer.
+    private func chosen(_ n: UNNotification) {
+        lock.withLock { delivered.removeAll { $0 === n } }
+        delegate?.userNotificationCenter(self, didReceive: UNNotificationResponse(notification: n, actionIdentifier: UNNotificationDefaultActionIdentifier)) {}
+    }
     /// Its time has come. While the app is open it says itself what becomes of it, and one that doesn't say has nothing shown.
-    private func deliver(_ r: UNNotificationRequest) {
-        guard lock.withLock({ [.authorized, .provisional].contains(status) }) else { return }
+    private func deliver(_ r: UNNotificationRequest, _ done: (@Sendable () -> Void)? = nil) {
+        guard lock.withLock({ [.authorized, .provisional].contains(status) }) else { done?(); return }
         let n = UNNotification(request: r)
         func keep() { lock.withLock { delivered.removeAll { $0.request.identifier == r.identifier }; delivered.append(n) } }
-        if Self.isAway() { return keep() }
-        delegate?.userNotificationCenter(self, willPresent: n) { o in
-            if o.contains(.list) || o.contains(.alert) { keep() }
-            if !o.isDisjoint(with: [.banner, .alert]) { unready("a notification's banner over the app that it belongs to") }
+        if Self.isAway() { keep(); done?(); return }
+        guard let d = delegate else { done?(); return }
+        let done = Held(done)
+        d.userNotificationCenter(self, willPresent: n) { o in
+            if !o.isDisjoint(with: [.banner, .list, .alert]) { keep() }
+            if !o.isDisjoint(with: [.banner, .alert]) { Self.shows(n) { self.chosen(n) } }
+            done.it?()
         }
     }
     public func add(_ r: UNNotificationRequest) async throws { add(r, withCompletionHandler: nil) }

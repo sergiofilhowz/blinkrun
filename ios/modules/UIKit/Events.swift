@@ -121,21 +121,21 @@ import CoreGraphics
     open var inputView: UIView? { nil }
     open var inputAccessoryView: UIView? { nil }
     open var inputViewController: UIViewController? { nil }
-    open var textInputMode: UITextInputMode? { .english }
+    open var textInputMode: UITextInputMode? { .now }
     open var textInputContextIdentifier: String? { nil }
     open func reloadInputViews() { if isFirstResponder { Keyboard.update(again: true) } }
 
-    open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesBegan(touches, with: event) }
-    open func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesMoved(touches, with: event) }
-    open func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesEnded(touches, with: event) }
-    open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesCancelled(touches, with: event) }
+    @objc(touchesBegan:withEvent:) open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesBegan(touches, with: event) }
+    @objc(touchesMoved:withEvent:) open func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesMoved(touches, with: event) }
+    @objc(touchesEnded:withEvent:) open func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesEnded(touches, with: event) }
+    @objc(touchesCancelled:withEvent:) open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesCancelled(touches, with: event) }
     open func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) {}
     open func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) { if let next { next.pressesBegan(presses, with: event) } else { event?.left = presses } }
     open func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesChanged(presses, with: event) }
     open func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesEnded(presses, with: event) }
     open func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesCancelled(presses, with: event) }
     open func motionBegan(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
-    open func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
+    @objc(motionEnded:withEvent:) open func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
 
     open var keyCommands: [UIKeyCommand]? { nil }
     open var undoManager: UndoManager? { next?.undoManager }
@@ -146,6 +146,8 @@ import CoreGraphics
         guard let has = action._holder(in: self) else { return false }
         return has != UIResponder.self || !UIResponder.edits.contains(action.name)
     }
+    /// Apple declares those here and writes none of them.
+    open override func responds(to s: Selector!) -> Bool { s != nil && UIResponder.edits.contains(s.name) && s._holder(in: self) == UIResponder.self ? false : super.responds(to: s) }
     open func target(forAction action: Selector, withSender sender: Any?) -> Any? { canPerformAction(action, withSender: sender) ? self : next?.target(forAction: action, withSender: sender) }
     open func cut(_ sender: Any?) {}
     open func copy(_ sender: Any?) {}
@@ -267,7 +269,7 @@ extension UIResponder: UIResponderStandardEditActions {}
     func twin() -> UIMenuElement { self }
 }
 @MainActor @preconcurrency open class UIMenu: UIMenuElement {
-    @_foreign public struct Identifier: Hashable, Sendable {
+    @_foreign public struct Identifier: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ raw: String) { rawValue = raw }
         public init(rawValue: String) { self.rawValue = rawValue }
@@ -290,7 +292,7 @@ extension UIResponder: UIResponderStandardEditActions {}
     open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); (m.preferredElementSize, m.displayPreferences) = (preferredElementSize, displayPreferences); return m }
 }
 @MainActor @preconcurrency open class UIAction: UIMenuElement, UIMenuLeaf {
-    @_foreign public struct Identifier: Hashable, Sendable {
+    @_foreign public struct Identifier: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ raw: String) { rawValue = raw }
         public init(rawValue: String) { self.rawValue = rawValue }

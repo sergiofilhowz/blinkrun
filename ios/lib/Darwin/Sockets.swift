@@ -315,6 +315,7 @@ public func getpeername(_ s: Int32, _ to: UnsafeMutablePointer<sockaddr>!, _ siz
     manners[file] = nil
     manners.closes(file, false)
     forget(file)
+    _Files.closed(file)
     let r = _native_close(file)
     // Who waited for it goes on first.
     if r == 0, (UnsafeRawPointer(__error()!) + 72).load(as: Int.self) != 0 { _yieldStack() }

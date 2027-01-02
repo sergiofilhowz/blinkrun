@@ -13,7 +13,7 @@ extension CTFont: SizedFont {
     }
     public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
-        guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c) || text.unicodeScalars.dropFirst().first?.value == 0xFE0F && Self.mayBePicture(c) else { return nil }
+        guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c, then: text.unicodeScalars.dropFirst().first?.value ?? 0) else { return nil }
         return pictureBox
     }
     public var listKind: UInt32 { file != nil ? 0 : face != nil ? System.serif.rawValue : system.rawValue }
@@ -77,13 +77,14 @@ extension CTFont: SizedFont {
     private var isWide: Bool { if let face { return face.isWide }; guard let i = file?.glyphs[0x69], let m = file?.glyphs[0x4D], let cut else { return false }; return cut.width(i) == cut.width(m) }
 
     /// The shapes of glyphs, y up, at the font's size. Those of the system's font are our letters', as wide as its own; an emoji has none.
-    func outlines(_ all: [CGGlyph]) -> [CGPath] {
+    @_spi(Modules) public func outlines(_ all: [CGGlyph]) -> [CGPath] {
         file != nil ? DisplayList.outlines(self, size: size, all) : DisplayList.outlines(self, size: size, all.map { Clusters.text($0) == nil ? $0 : 0x20 }, wide: all.map { advance(ofGlyph: $0) })
     }
     /// How wide a letter with all that belongs to it is.
     func advance(ofLetter text: String) -> CGFloat {
         if text.utf16.count == 1 { return advance(text.unicodeScalars.first!.value) }
         if let c = text.unicodeScalars.first, Self.mayBePicture(c.value), text.unicodeScalars.contains(where: { $0.value == 0xFE0F }) { return picture.advance }
+        if let c = text.unicodeScalars.first?.value, text.unicodeScalars.dropFirst().first?.value == 0xFE0E { return advance(c, then: 0xFE0E) }
         return text.precomposedStringWithCanonicalMapping.unicodeScalars.reduce(0) { max($0, advance($1.value)) }
     }
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.

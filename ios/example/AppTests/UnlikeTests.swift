@@ -189,7 +189,7 @@ final class UnlikeTests: XCTestCase {
             return shown(a) != shown(b)
         }
         ask("ImageRenderer") { a, b in
-            func shown(_ i: CGImage) -> Data { ImageRenderer(content: Image(decorative: i, scale: 1)).uiImage!.pngData()! }
+            @MainActor func shown(_ i: CGImage) -> Data { ImageRenderer(content: Image(decorative: i, scale: 1)).uiImage!.pngData()! }
             return shown(a) != shown(b)
         }
     }

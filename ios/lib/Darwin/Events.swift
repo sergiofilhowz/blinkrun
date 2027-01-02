@@ -32,6 +32,8 @@ private let canRead: UInt32 = 1, canWrite: UInt32 = 4, hasFailed: UInt32 = 8, ha
 private final class Events {
     let number: Int32
     var files: [Int32: Watched] = [:], timers: [UInt: Timed] = [:], own: [UInt: (wanted: Wanted, isSet: Bool)] = [:]
+    /// What is done to files, and what of it wasn't told yet
+    var watched: [UInt: (wanted: Wanted, came: UInt32, watch: _Watch?)] = [:]
     /// The program's own events that were set off, in the order they were
     var set: [UInt] = []
     var waiting: [Int] = []
@@ -43,7 +45,8 @@ private final class Events {
         case EVFILT_READ, EVFILT_WRITE, EVFILT_EXCEPT: return changeFile(e)
         case EVFILT_USER: return changeOwn(e)
         case EVFILT_TIMER: return changeTimer(e)
-        case EVFILT_VNODE, EVFILT_PROC, EVFILT_SIGNAL, EVFILT_AIO, EVFILT_MACHPORT, EVFILT_FS, EVFILT_VM: unready("kevent: the filter \(e.filter)")
+        case EVFILT_VNODE: return changeWatch(e)
+        case EVFILT_PROC, EVFILT_SIGNAL, EVFILT_AIO, EVFILT_MACHPORT, EVFILT_FS, EVFILT_VM: unready("kevent: the filter \(e.filter)")
         default: return EINVAL
         }
     }
@@ -101,6 +104,7 @@ private final class Events {
         wake()
     }
     func forget(_ file: Int32) {
+        watched[UInt(bitPattern: Int(file))] = nil
         guard let all = files.removeValue(forKey: file), all.heard != nil else { return }
         _ = withUnsafeTemporaryAllocation(byteCount: 12, alignment: 4) { _native_call(233, Int(number), 2, Int(file), Int(bitPattern: $0.baseAddress!)) }
     }
@@ -127,6 +131,24 @@ private final class Events {
         if fires { one.event.data = e.data }
         if fires, old?.isSet != true { set.append(e.ident) }
         own[e.ident] = (one, fires || old?.isSet == true)
+        return 0
+    }
+    private func changeWatch(_ e: kevent) -> Int32 {
+        guard let file = Int32(exactly: e.ident), _native_call(72, Int(file), 1) >= 0 else { return EBADF }
+        let old = watched[e.ident], (new, wrong) = changed(old?.wanted, e)
+        if wrong != 0 { return wrong }
+        guard let one = new else {
+            if let w = old?.watch { _Files.stop(w) }
+            watched[e.ident] = nil
+            return 0
+        }
+        if old != nil { watched[e.ident]!.wanted = one; return 0 }
+        guard let w = _Files.watch(file, { [unowned self] in
+            guard let mine = watched[e.ident], $0 & mine.wanted.event.fflags != 0 else { return }
+            watched[e.ident]!.came |= $0 & mine.wanted.event.fflags
+            if mine.wanted.isOn { wake() }
+        }) else { return EINVAL }
+        watched[e.ident] = (one, 0, w)
         return 0
     }
     private func changeTimer(_ e: kevent) -> Int32 {
@@ -183,6 +205,12 @@ private final class Events {
                 if let left = after(one.wanted) { next.wanted = left; timers[ident] = next } else { timers[ident] = nil }
             }
         }
+        for (ident, one) in watched where one.came != 0 && one.wanted.isOn && n < room {
+            var e = one.wanted.event
+            (e.fflags, e.data) = (one.came, 0)
+            put(e)
+            if let left = after(one.wanted) { watched[ident]!.wanted = left; if left.has(EV_CLEAR) { watched[ident]!.came = 0 } } else { if let w = one.watch { _Files.stop(w) }; watched[ident] = nil }
+        }
         // A file tells three things at most.
         let most = min(64, room - n)
         guard !files.isEmpty, most > 0 else { return n }
@@ -226,6 +254,11 @@ private final class Events {
     /// When the next timer is due
     var next: UInt64 { return timers.values.reduce(UInt64.max) { $1.wanted.isOn ? min($0, $1.due) : $0 } }
     func wake() { for one in waiting { _wake(one) } }
+    func end() {
+        for one in watched.values { if let w = one.watch { _Files.stop(w) } }
+        watched = [:]
+        wake()
+    }
 }
 /// How many wait to be taken in
 private func callers(_ s: Int32) -> Int {
@@ -248,7 +281,7 @@ func awake(_ s: Int32) {
 /// A file is no more, and with it all that was asked of it.
 func forget(_ file: Int32) {
     if queues.isEmpty { return }
-    if let one = queues.removeValue(forKey: file) { one.wake() }
+    if let one = queues.removeValue(forKey: file) { one.end() }
     for one in queues.values { one.forget(file) }
 }
 

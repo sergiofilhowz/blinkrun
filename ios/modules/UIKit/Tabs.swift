@@ -487,8 +487,8 @@ extension UITabBarControllerDelegate {
         private var away: Bool { own.hides || (shown as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
         /// What its bar leaves of the screen
         private var clear: UIEdgeInsets { var i = safeAreaInsets; if hasBar, own.tabBar.isTranslucent || shown?.goesUnder(.bottom, clear: false) != true { i.bottom = high }; if plate != nil, !(hasBar && own.tabBar.isSmall) { i.bottom = hasBar ? i.bottom + 56 : 62 }; return i }
-        /// As high where it ends above the screen's edge as it is there
-        private var high: CGFloat { BarSize.tabs + max(safeAreaInsets.bottom, window?.safeAreaInsets.bottom ?? 0) }
+        /// As high where it ends above the screen's edge as it is there, and whatever a window of the app's own says is clear: measured.
+        private var high: CGFloat { BarSize.tabs + Phone.current.safeArea.bottom }
         var hasBar: Bool { !away && !own.tabBar.isHidden }
         /// Where the view of a screen goes: up to the bar, if it doesn't go on under it
         private func place(_ c: UIViewController) -> CGRect {

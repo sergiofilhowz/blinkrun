@@ -50,6 +50,7 @@ public struct Logger: Sendable {
     static let on = ProcessInfo.processInfo.environment["BLINKRUN_IOS_LOG"] != nil
     public init(subsystem: String, category: String) { (self.subsystem, self.category) = (subsystem, category) }
     public init() { self.init(subsystem: "", category: "") }
+    public init(_ logObj: OSLog) { self = logObj.to }
     public func log(level: OSLogType = .default, _ m: OSLogMessage) { if Self.on { FileHandle.standardError.write(Data("[\(subsystem):\(category)] \(m.text)\n".utf8)) } }
     public func trace(_ m: OSLogMessage) { log(level: .debug, m) }
     public func debug(_ m: OSLogMessage) { log(level: .debug, m) }

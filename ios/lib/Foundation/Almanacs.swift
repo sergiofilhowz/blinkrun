@@ -20,6 +20,7 @@ struct Almanac {
     init?(_ kind: Calendar.Identifier) {
         switch kind {
         case .gregorian, .iso8601, .buddhist, .republicOfChina, .japanese: return nil
+        case .bangla, .dangi, .gujarati, .kannada, .malayalam, .marathi, .odia, .tamil, .telugu, .vietnamese, .vikram: unready("the calendar \(kind.cldr)")
         default: self.kind = kind
         }
     }

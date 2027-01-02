@@ -132,7 +132,9 @@ extension UIWindow {
     /// Who has a finger that lands. What moves by itself and stops for it has it already.
     private func land(_ touch: UITouch, _ event: UIEvent) -> Hold? {
         let p = touch.location(in: self)
-        guard let view = hitTest(p, with: event) else { return nil }
+        let found = hitTest(p, with: event)
+        Menus.landed(p, in: self)
+        guard let view = found else { return nil }
         touch.on = view
         var all: [UIGestureRecognizer] = []
         for v in sequence(first: view, next: \.superview) {
@@ -291,7 +293,7 @@ extension UIWindow {
     /// Whose it is from where it landed until it lifts, wherever it goes. In a window without a scene there is no hour, and no glass around it.
     private let whose: Glass, start: CGPoint
     private var landed = 0.0
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { (glass, whose, start) = (window, window.windowScene == nil ? .app : Glass.owner(of: p), p); super.init(); Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct) { (glass, whose, start) = (window, window.windowScene == nil ? .app : Glass.owner(of: p), p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
     private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
     private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {

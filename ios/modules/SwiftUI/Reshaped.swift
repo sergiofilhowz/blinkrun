@@ -52,10 +52,10 @@ public nonisolated struct TransformedShape<Content: Shape>: Shape {
 
 /// It takes all the room it is given, whatever the shape it is made from would.
 public nonisolated struct _SizedShape<S: Shape>: Shape {
-    public var shape: S, size: CGSize
-    public init(shape: S, size: CGSize) { (self.shape, self.size) = (shape, size) }
+    public var shape: S, size: CGSize, anchor: UnitPoint
+    public init(shape: S, size: CGSize, anchor: UnitPoint = .topLeading) { (self.shape, self.size, self.anchor) = (shape, size, anchor) }
     public static var role: ShapeRole { S.role }
-    public func path(in r: CGRect) -> Path { shape.path(in: CGRect(origin: r.origin, size: size)) }
+    public func path(in r: CGRect) -> Path { shape.path(in: CGRect(origin: CGPoint(x: r.minX + (r.width - size.width) * anchor.x, y: r.minY + (r.height - size.height) * anchor.y), size: size)) }
     public var animatableData: AnimatablePair<S.AnimatableData, CGSize.AnimatableData> { get { AnimatablePair(shape.animatableData, size.animatableData) } set { (shape.animatableData, size.animatableData) = (newValue.first, newValue.second) } }
     public var layoutDirectionBehavior: LayoutDirectionBehavior { shape.layoutDirectionBehavior }
     public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
@@ -112,6 +112,8 @@ extension Shape {
     public nonisolated func rotation(_ a: Angle, anchor: UnitPoint = .center) -> RotatedShape<Self> { RotatedShape(shape: self, angle: a, anchor: anchor) }
     public nonisolated func transform(_ t: CGAffineTransform) -> TransformedShape<Self> { TransformedShape(shape: self, transform: t) }
     public nonisolated func size(_ s: CGSize) -> some Shape { _SizedShape(shape: self, size: s) }
+    public nonisolated func size(_ s: CGSize, anchor: UnitPoint) -> some Shape { _SizedShape(shape: self, size: s, anchor: anchor) }
+    public nonisolated func size(width: CGFloat, height: CGFloat, anchor: UnitPoint) -> some Shape { size(CGSize(width: width, height: height), anchor: anchor) }
     public nonisolated func size(width: CGFloat, height: CGFloat) -> some Shape { size(CGSize(width: width, height: height)) }
 
     public nonisolated func intersection<T: Shape>(_ o: T, eoFill: Bool = false) -> some Shape { JoinedShape(one: self, other: o) { $0.intersection($1, eoFill: eoFill) } }

@@ -159,8 +159,10 @@ extension UIEditMenuInteractionDelegate {
     public init(delegate: (any UIEditMenuInteractionDelegate)?) { self.delegate = delegate; super.init() }
     public func presentEditMenu(with c: UIEditMenuConfiguration) {
         config = c
-        open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: [])
-        guard let open, let view, !open.children.isEmpty else { return }
+        guard let view else { return }
+        let usual = Self.usual(view)
+        open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: usual) ?? UIMenu(children: usual)
+        guard let open, !open.children.isEmpty else { return }
         let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null
         Menus.words(open, at: r.isNull ? CGRect(origin: c.sourcePoint, size: .zero) : r, of: view, by: view, over: c.preferredArrowDirection == .down ? true : c.preferredArrowDirection == .up ? false : nil) { [weak self] in
             guard let self else { return }
@@ -170,6 +172,18 @@ extension UIEditMenuInteractionDelegate {
             a.all.forEach { $0() }
         }
     }
+    /// What the system suggests by itself: all that it knows and that somebody from this view on says to be able to do
+    private static func usual(_ v: UIView) -> [UIMenuElement] {
+        func can(_ all: (String, String, String)...) -> [UIMenuElement] {
+            all.compactMap { title, symbol, name in v.target(forAction: Selector(name), withSender: nil) == nil ? nil : UICommand(title: title, image: UIImage(systemName: symbol), action: Selector(name)) }
+        }
+        let edits = can((String(system: "Cut"), "scissors", "cut:"), (String(system: "Copy"), "doc.on.doc", "copy:"), (String(system: "Paste"), "doc.on.clipboard", "paste:"), (String(system: "Delete"), "trash", "delete:"),
+            (String(system: "Select"), "character.cursor.ibeam", "select:"), (String(system: "Select All"), "character.textbox", "selectAll:"))
+        let styles = can((String(system: "Bold"), "bold", "toggleBoldface:"), (String(system: "Italic"), "italic", "toggleItalics:"), (String(system: "Underline"), "underline", "toggleUnderline:"))
+        // In other languages these aren't known yet.
+        let inside = Bundle.main.preferredLocalizations.first?.hasPrefix("en") != false ? styles : [UIDeferredMenuElement { _ in unready("bold and italic words in a menu, in this language") as Void }]
+        return Menus.inline([edits, styles.isEmpty ? [] : [UIMenu(title: String(system: "Format"), image: UIImage(systemName: "bold.italic.underline"), children: inside)]])
+    }
     private final class After: NSObject, UIEditMenuInteractionAnimating { var all: [() -> Void] = []; func addCompletion(_ c: @escaping () -> Void) { all.append(c) }; func addAnimations(_ a: @escaping () -> Void) { a() } }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }
     private var config: UIEditMenuConfiguration?
@@ -177,6 +191,8 @@ extension UIEditMenuInteractionDelegate {
     public func updateVisibleMenuPosition(animated: Bool) { reloadVisibleMenu() }
     public func location(in v: UIView?) -> CGPoint { .zero }
 }
+public typealias UIContextMenuContentPreviewProvider = () -> UIViewController?
+public typealias UIContextMenuActionProvider = ([UIMenuElement]) -> UIMenu?
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
     @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
     public var preferredMenuElementOrder = ElementOrder.automatic

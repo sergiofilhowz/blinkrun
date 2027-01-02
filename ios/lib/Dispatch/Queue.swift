@@ -231,6 +231,18 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
     public func asyncAfter(wallDeadline: DispatchWallTime, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], @_implicitSelfCapture execute work: @escaping @Sendable @convention(block) () -> Void) {
         after(wallDeadline.uptime, Entry(isBarrier: flags.contains(.barrier), begin: work, runs: true))
     }
+    public func asyncUnsafe(group: DispatchGroup? = nil, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], @_implicitSelfCapture execute work: @escaping @convention(block) () -> Void) {
+        nonisolated(unsafe) let work = work
+        async(group: group, qos: qos, flags: flags) { work() }
+    }
+    public func asyncAfterUnsafe(deadline: DispatchTime, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], @_implicitSelfCapture execute work: @escaping @convention(block) () -> Void) {
+        nonisolated(unsafe) let work = work
+        asyncAfter(deadline: deadline, qos: qos, flags: flags) { work() }
+    }
+    public func asyncAfterUnsafe(wallDeadline: DispatchWallTime, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], @_implicitSelfCapture execute work: @escaping @convention(block) () -> Void) {
+        nonisolated(unsafe) let work = work
+        asyncAfter(wallDeadline: wallDeadline, qos: qos, flags: flags) { work() }
+    }
     public func asyncAfter(deadline: DispatchTime, execute: DispatchWorkItem) { after(deadline.rawValue, Entry(isBarrier: false, begin: { execute.perform() }, runs: true)) }
     public func asyncAfter(wallDeadline: DispatchWallTime, execute: DispatchWorkItem) { after(wallDeadline.uptime, Entry(isBarrier: false, begin: { execute.perform() }, runs: true)) }
     private func after(_ time: UInt64, _ entry: Entry) {

@@ -1,0 +1,80 @@
+af_ZA true ,| |[3]
+am_ET true .|,|[3]
+ar_SA true ٫|٬|[3]
+be_BY true ,| |[3]
+bg_BG true ,| |[3]
+ca_ES true ,|.|[3]
+cs_CZ true ,| |[3]
+da_DK true ,|.|[3]
+de_AT true ,| |[3]
+de_CH true .|’|[3]
+de_DE true ,|.|[3]
+el_GR true ,|.|[3]
+en_AU true .|,|[3]
+en_CA true .|,|[3]
+en_GB true .|,|[3]
+en_IE true .|,|[3]
+en_NZ true .|,|[3]
+en_US true .|,|[3]
+en_IN true .|,|[3, 2]
+es_ES true ,|.|[3]
+es_MX true .|,|[3]
+et_EE true ,| |[3]
+eu_ES true ,|.|[3]
+fi_FI true ,| |[3]
+fr_BE true ,| |[3]
+fr_CA true ,| |[3]
+fr_CH true ,| |[3]
+fr_FR true ,| |[3]
+he_IL true .|,|[3]
+hi_IN true .|,|[3, 2]
+hr_HR true ,|.|[3]
+hu_HU true ,| |[3]
+hy_AM true ,| |[3]
+id_ID false .||[]
+is_IS true ,|.|[3]
+it_CH true .|’|[3]
+it_IT true ,|.|[3]
+ja_JP true .|,|[3]
+kk_KZ true ,| |[3]
+ko_KR true .|,|[3]
+lt_LT true ,| |[3]
+lv_LV true ,| |[3]
+nb_NO true ,| |[3]
+nl_BE true ,|.|[3]
+nl_NL true ,|.|[3]
+no_NO true ,|.|[3, 3]
+pl_PL true ,| |[3]
+pt_BR true ,|.|[3]
+pt_PT true ,| |[3]
+ro_RO true ,|.|[3]
+ru_RU true ,| |[3]
+sk_SK true ,| |[3]
+sl_SI true ,|.|[3]
+sr_YU true ,| |[3, 3]
+sv_SE true ,| |[3]
+th_TH false .||[]
+tr_TR true ,|.|[3]
+uk_UA true ,| |[3]
+vi_VN false .||[]
+zh_CN true .|,|[3]
+zh_HK true .|,|[3]
+zh_TW true .|,|[3]
+UTF-8 nil
+en_US.utf8 nil
+fr_FR.ISO8859-1 fr_FR.ISO8859-1
+fr_FR.ISO8859-15 fr_FR.ISO8859-15
+fr-FR nil
+fr nil
+C.UTF-8 C.UTF-8
+FR_FR nil
+C C C
+fr_FR.UTF-8 fr_FR.UTF-8 fr_FR.UTF-8
+de_DE.UTF-8 fr_FR.UTF-8/fr_FR.UTF-8/fr_FR.UTF-8/de_DE.UTF-8/fr_FR.UTF-8/fr_FR.UTF-8
+C/C/C/fr_FR.UTF-8/C/C fr_FR.UTF-8
+1.0 2.5 3.5 1.0 Optional(1.5) nil 2.5 2.50
+2,5 1,23457e+06
+1 234 567,2 1 234 567
+1.5 1.0 Optional(1.5) 1.5
+C
+exit 0

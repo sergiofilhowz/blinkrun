@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 // What is pasted is more than words: who says which types it takes gets them as providers, text by way of its delegate.
 
 /// One thing on its way into text, until somebody has said what it becomes there
-private final class Pasted: NSObject, UITextPasteItem {
+private final class Pasted: NSObject, UISearchTextFieldPasteItem {
     let itemProvider: NSItemProvider, localObject: Any? = nil, defaultAttributes: [NSAttributedString.Key: Any]
     private let plain: Bool, over: (NSAttributedString?) -> Void
     private var isOver = false
@@ -14,6 +14,7 @@ private final class Pasted: NSObject, UITextPasteItem {
     func setResult(string s: String) { end(NSAttributedString(string: s, attributes: defaultAttributes)) }
     func setResult(attributedString s: NSAttributedString) { end(s) }
     func setResult(attachment a: NSTextAttachment) { end(NSAttributedString(attachment: a)) }
+    func setSearchTokenResult(_ t: UISearchToken) { end(NSAttributedString(attachment: TokenMark(t))) }
     func setNoResult() { end(nil) }
     func setDefaultResult() {
         let picture = !plain && itemProvider.hasItemConformingToTypeIdentifier("public.image"), id = picture ? "public.image" : "public.text"
@@ -47,8 +48,8 @@ extension UITextView {
             let s = pasteDelegate?.textPasteConfigurationSupporting(self, combineItemAttributedStrings: got, for: r) ?? got.reduce(into: NSMutableAttributedString()) { $0.append($1) }
             guard s.string.contains("\u{FFFC}") else { return insertText(s.string) }
             let at = selectedRange
-            let d = delegate as? any UITextViewDelegate
-            guard d?.textView(self, shouldChangeTextIn: at, replacementText: s.string) ?? true else { return }
+            let d = told
+            guard d?.textView(self, shouldChangeTextInRanges: [NSValue(range: at)], replacementText: s.string) ?? true else { return }
             textStorage.replaceCharacters(in: at, with: s)
             selectedRange = NSRange(location: at.location + s.length, length: 0)
             d?.textViewDidChange(self)
@@ -57,7 +58,11 @@ extension UITextView {
     }
 }
 extension UITextField {
-    open override func paste(itemProviders all: [NSItemProvider]) { Pasting.take(all, into: self, defaultTextAttributes, plain: true) { [self] got in if !got.isEmpty { insertText(got.map(\.string).joined().replacingOccurrences(of: "\n", with: " ")) } } }
+    open override func paste(itemProviders all: [NSItemProvider]) { Pasting.take(all, into: self, defaultTextAttributes, plain: true) { [self] got in
+        let tokens = got.compactMap { $0.length == 1 ? ($0.attribute(.attachment, at: 0, effectiveRange: nil) as? TokenMark)?.token : nil }, words = got.map(\.string).joined().replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\u{FFFC}", with: "")
+        (self as? UISearchTextField)?.takes(tokens)
+        if !words.isEmpty { insertText(words) }
+    } }
 }
 
 /// A button that pastes without the phone asking first. It is on while there is something that its target takes.
@@ -81,8 +86,11 @@ extension UITextField {
         var c = UIButton.Configuration.filled()
         if configuration.displayMode != .iconOnly { c.title = String(system: "Paste") }
         if configuration.displayMode != .labelOnly { c.image = UIImage(systemName: "doc.on.clipboard") }
-        (c.imagePadding, c.cornerStyle, c.baseForegroundColor, c.baseBackgroundColor) = (6, configuration.cornerStyle, configuration.baseForegroundColor, configuration.baseBackgroundColor)
+        (c.imagePadding, c.cornerStyle, c.baseForegroundColor, c.baseBackgroundColor) = (5 / 3, configuration.cornerStyle, configuration.baseForegroundColor, configuration.baseBackgroundColor)
         if configuration.cornerRadius >= 0 { c.background.cornerRadius = configuration.cornerRadius }
+        // As high in each language, and as wide as SwiftUI's.
+        c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 8)
+        c.titleTextAttributesTransformer = .init { var a = $0; a.font = UIFont.systemFont(ofSize: 17); return a }
         button.configuration = c
         button.addAction(UIAction { [unowned self] _ in (target as? UIResponder)?.paste(itemProviders: UIPasteboard.general.itemProviders) }, for: .touchUpInside)
         addSubview(button)
@@ -92,8 +100,8 @@ extension UITextField {
     deinit { if let ears { NotificationCenter.default.removeObserver(ears) } }
     private func looks() { let on = (target as? UIResponder)?.canPaste(UIPasteboard.general.itemProviders) ?? false; super.isEnabled = on; button.isEnabled = on }
     public override func layoutSubviews() { super.layoutSubviews(); button.frame = bounds }
-    public override var intrinsicContentSize: CGSize { button.intrinsicContentSize }
-    public override func sizeThatFits(_ s: CGSize) -> CGSize { button.sizeThatFits(s) }
+    public override var intrinsicContentSize: CGSize { CGSize(width: button.intrinsicContentSize.width, height: 103 / 3) }
+    public override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
 }
 
 // MARK: What goes by itself
