@@ -610,7 +610,15 @@ extension UIView {
         if _isWatched(self), bounds.width > 0 { measured() }
         if laying.startsParagraphsApart { laying.laysAtOnce() }
     }
-    private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typing[k] = v }
+    private func relook(_ k: NSAttributedString.Key, _ v: Any?) {
+        let all = NSRange(location: 0, length: textStorage.length)
+        // All of it has that already: no layout for it.
+        if let v = v as? NSObject, typing[k] as? NSObject == v {
+            var r = NSRange()
+            if all.length == 0 || textStorage.attribute(k, at: 0, longestEffectiveRange: &r, in: all) as? NSObject == v && r == all { return }
+        }
+        if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typing[k] = v
+    }
     /// The view's own looks are those that one writes with.
     open var font: UIFont? { get { typing[.font] as? UIFont } set { relook(.font, newValue) } }
     open var textColor: UIColor? { get { typing[.foregroundColor] as? UIColor } set { relook(.foregroundColor, newValue) } }

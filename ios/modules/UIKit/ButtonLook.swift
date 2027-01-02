@@ -70,6 +70,11 @@ extension UIButton {
         public static func clearGlass() -> Self { Self(.clearGlass) }
         public static func prominentClearGlass() -> Self { Self(.loudClearGlass) }
 
+        /// Nothing would look otherwise with that one. Of what an app's own functions make of it nobody knows.
+        func looks(like b: Self) -> Bool {
+            self == b && titleLineBreakMode == b.titleLineBreakMode && subtitleLineBreakMode == b.subtitleLineBreakMode && preferredSymbolConfigurationForImage == b.preferredSymbolConfigurationForImage && showsActivityIndicator == b.showsActivityIndicator && indicator == b.indicator && macIdiomStyle == b.macIdiomStyle
+                && ![self, b].contains { $0.titleTextAttributesTransformer != nil || $0.subtitleTextAttributesTransformer != nil || $0.imageColorTransformer != nil || $0.activityIndicatorColorTransformer != nil || $0.indicatorColorTransformer != nil }
+        }
         public static func == (a: Self, b: Self) -> Bool {
             a.look == b.look && a.attributedTitle == b.attributedTitle && a.attributedSubtitle == b.attributedSubtitle && a.image === b.image && a.background == b.background && a.cornerStyle == b.cornerStyle && a.buttonSize == b.buttonSize && a.contentInsets == b.contentInsets
                 && a.imagePlacement == b.imagePlacement && a.imagePadding == b.imagePadding && a.imageReservation == b.imageReservation && a.symbolContentTransition === b.symbolContentTransition && a.titlePadding == b.titlePadding && a.titleAlignment == b.titleAlignment && a.baseForegroundColor == b.baseForegroundColor && a.baseBackgroundColor == b.baseBackgroundColor

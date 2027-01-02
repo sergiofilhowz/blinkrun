@@ -439,8 +439,8 @@ import CoreGraphics
         let n = Ties(self, fit: (size, withHorizontalFittingPriority.rawValue, verticalFittingPriority.rawValue)).fitting, k = max(1, traitCollection.displayScale)
         return CGSize(width: (n.width * k - 0.001).rounded(.up) / k, height: (n.height * k - 0.001).rounded(.up) / k)
     }
-    open func setContentHuggingPriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { needTied().hugs[axis.rawValue] = p; superview?.tiesChanged() }
-    open func setContentCompressionResistancePriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { needTied().resists[axis.rawValue] = p; superview?.tiesChanged() }
+    open func setContentHuggingPriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { if tied?.hugs[axis.rawValue] != p { needTied().hugs[axis.rawValue] = p; superview?.tiesChanged() } }
+    open func setContentCompressionResistancePriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { if tied?.resists[axis.rawValue] != p { needTied().resists[axis.rawValue] = p; superview?.tiesChanged() } }
     open func contentHuggingPriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { tied?.hugs[axis.rawValue] ?? usualHug }
     open func contentCompressionResistancePriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { tied?.resists[axis.rawValue] ?? usualResistance }
     /// Before somebody says something else

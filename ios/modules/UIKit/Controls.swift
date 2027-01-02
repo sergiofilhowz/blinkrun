@@ -44,6 +44,7 @@ private extension UIButton.ButtonType {
         get { look?.said }
         set {
             guard let newValue else { if let look { look.gone(); self.look = nil; changed(); setNeedsDisplay() }; return }
+            if let look, !isStale, look.said.looks(like: newValue) { return }
             if let look { look.said = newValue } else { look = ButtonLook(self, newValue); label.removeFromSuperview(); shown.removeFromSuperview() }
             if !isUpdating { isStale = true }
             changed()
@@ -80,9 +81,9 @@ private extension UIButton.ButtonType {
     open override func didMoveToSuperview() { super.didMoveToSuperview(); if superview != nil, look != nil { update() } }
     open var subtitleLabel: UILabel? { look?.more }
     // How a button stands that no configuration was given
-    open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
-    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { placed = nil; setNeedsLayout() } }
-    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { placed = nil; setNeedsLayout() } }
+    open var contentEdgeInsets = UIEdgeInsets.zero { didSet { if contentEdgeInsets != oldValue { changed() } } }
+    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { if titleEdgeInsets != oldValue { placed = nil; setNeedsLayout() } } }
+    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { if imageEdgeInsets != oldValue { placed = nil; setNeedsLayout() } } }
     open var adjustsImageWhenHighlighted = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var adjustsImageWhenDisabled = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var showsTouchWhenHighlighted = false, reversesTitleShadowWhenHighlighted = false
@@ -129,19 +130,20 @@ private extension UIButton.ButtonType {
         changed()
     }
     private func changed() { carry(); placed = nil; if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
-    open func setTitle(_ t: String?, for s: State) { titles[s] = t; changed() }
-    open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { words[s] = t; changed() }
-    open func setImage(_ i: UIImage?, for s: State) { images[s] = i; changed() }
+    // A button of an app's may say all of these in each of its layouts: what is so already asks for none.
+    open func setTitle(_ t: String?, for s: State) { if titles[s] != t { titles[s] = t; changed() } }
+    open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { if words[s] != t { words[s] = t.map { $0.copy() as! NSAttributedString }; changed() } }
+    open func setImage(_ i: UIImage?, for s: State) { if images[s] != i { images[s] = i; changed() } }
     open func setBackgroundImage(_ i: UIImage?, for s: State) { grounds[s] = i; setNeedsDisplay() }
-    open func setTitleColor(_ c: UIColor?, for s: State) { colors[s] = c; changed() }
+    open func setTitleColor(_ c: UIColor?, for s: State) { if colors[s] != c { colors[s] = c; changed() } }
     open func title(for s: State) -> String? { titles[s] ?? titles[.normal] }
     open func attributedTitle(for s: State) -> NSAttributedString? { words[s] ?? words[.normal] }
     open func image(for s: State) -> UIImage? { images[s] ?? images[.normal] }
     open func titleColor(for s: State) -> UIColor? { colors[s] ?? colors[.normal] ?? (buttonType == .custom ? .white : tintColor) }
     open func backgroundImage(for s: State) -> UIImage? { grounds[s] ?? grounds[.normal] }
-    open func setTitleShadowColor(_ c: UIColor?, for s: State) { shades[s] = c; changed() }
+    open func setTitleShadowColor(_ c: UIColor?, for s: State) { if shades[s] != c { shades[s] = c; changed() } }
     open func titleShadowColor(for s: State) -> UIColor? { shades[s] ?? shades[.normal] }
-    open func setPreferredSymbolConfiguration(_ c: UIImage.SymbolConfiguration?, forImageIn s: State) { sizes[s] = c; changed() }
+    open func setPreferredSymbolConfiguration(_ c: UIImage.SymbolConfiguration?, forImageIn s: State) { if sizes[s] != c { sizes[s] = c; changed() } }
     open func preferredSymbolConfigurationForImage(in s: State) -> UIImage.SymbolConfiguration? { sizes[s] ?? sizes[.normal] }
     open var currentPreferredSymbolConfiguration: UIImage.SymbolConfiguration? { preferredSymbolConfigurationForImage(in: state) }
     open var currentAttributedTitle: NSAttributedString? { attributedTitle(for: state) }
