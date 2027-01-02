@@ -12,7 +12,8 @@ extension Symbol {
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) { write(into: list, in: r, look: look, .one(ink), opacity: opacity, blend: blend, turned: turned) }
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ dye: SymbolDye, value: CGFloat? = nil, draws: Bool? = nil, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false, moving: SymbolMoving? = nil) {
         guard r.width > 0, r.height > 0 else { return }
-        var dye = dye, all = own.map { $0.pieces(size: r.size, look: look, mode: dye.mode, turned: turned) } ?? pieces(size: r.size, look: look)
+        let size = even(r.size, look)
+        var dye = dye, all = own.map { $0.pieces(size: size, look: look, mode: dye.mode, turned: turned) } ?? pieces(size: size, look: look)
         // One that has no colours of its own is as one of one colour.
         let hues = own == nil && facts.colours.contains { $0 != UInt8(ascii: "-") && $0 != UInt8(ascii: ".") } ? facts.colours : []
         if case .own(let i) = dye {
@@ -22,30 +23,38 @@ extension Symbol {
                 for i in all.indices where all[i].colour == 0 { all[i].colour = hues[all[i].cut == .sign ? 3 : all0 ? 2 : min(2, all[i].rank)]; if all[i].cut == .sign, all[i].colour != UInt8(ascii: ".") { all[i].cut = .no; all[i].rank = 3 } }
             }
         }
-        // What a value does is known of each of the system's; a part may have steps that the whole has not.
+        // What a value does is known of each of the system's; a part may have steps that the whole has not. A line is drawn only for who asks for that.
         let moves = moving?.isEmpty == false
-        if own == nil, value != nil || moves, facts.value != .steps { for i in all.indices { all[i].from = nil } }
-        if own == nil, let value, facts.value == .line, draws != false { all = Self.drawn(all, value) }
-        if let moving, moves { guard let m = Self.moved(all, r.size, look.size, moving, name, turned: turned && turns) else { return }; all = m }
+        let line = own == nil && value != nil && draws == true && facts.draws
+        if own == nil, value != nil || moves, !facts.lights || line { for i in all.indices { all[i].from = nil } }
+        if line { all = Self.drawn(all, value!) }
+        if let moving, moves { guard let m = Self.moved(all, size, look.size, moving, name, turned: turned && turns) else { return }; all = m }
         list.save()
         if turned, turns { list.mirror(in: r) }
-        list.transform(CGAffineTransform(translationX: r.minX, y: r.minY))
-        paint(all, CGRect(origin: .zero, size: r.size), dye, value, opacity, blend, into: list)
+        list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: r.height / size.height, tx: r.minX, ty: r.minY))
+        paint(all, CGRect(origin: .zero, size: size), dye, value, opacity, blend, into: list)
         list.restore()
     }
-    /// A ring is faint but for the part that a value has drawn, from the top on; what stands in a thermometer, from below; and of others the longest line, from where it begins.
+    /// The ring around it is faint but for the part that a value has drawn, from the top on; what stands in a thermometer, from the bulb on; and of others the longest line, from where it begins.
     private static func drawn(_ all: [SymbolPiece], _ value: CGFloat) -> [SymbolPiece] {
         let lines = all.indices.filter { all[$0].cut == .no && !all[$0].filled && all[$0].line > 0 }
         func box(_ i: Int) -> CGRect { all[i].path.boundingBoxOfPath }
-        func isRing(_ i: Int) -> Bool { all[i].path.isRound }
+        func longest(_ some: [Int]) -> Int? { some.max { box($0).width + box($0).height < box($1).width + box($1).height } }
+        let ring = longest(lines.filter { all[$0].path.isRound })
         // The quicksilver stands in something round.
-        func isColumn(_ i: Int) -> Bool { let b = box(i); return b.width == 0 && b.height > 0 && all.contains { let c = $0.path.boundingBoxOfPath; return $0.filled && $0.path.isClosed && $0.cut == .no && hypot(c.midX - b.midX, c.midY - b.maxY) < all[i].line } }
-        guard let i = lines.first(where: isRing) ?? lines.first(where: isColumn) ?? lines.max(by: { box($0).width + box($0).height < box($1).width + box($1).height }) else { return all }
+        func bulb(_ i: Int) -> Int? { let b = box(i); return b.width > 0 || b.height == 0 ? nil : all.indices.first { k in let c = box(k); return all[k].filled && all[k].path.isClosed && all[k].cut == .no && hypot(c.midX - b.midX, c.midY - b.maxY) < all[i].line } }
+        var column = lines.first { bulb($0) != nil }
+        // A scale around it that goes much farther is what shows the value.
+        if let c = column, let l = longest(lines.filter { !all[$0].path.isClosed }), box(l).width + box(l).height > 4 * box(c).height { column = nil }
+        guard let i = ring ?? column ?? longest(lines) else { return all }
         var out = all
         let b = box(i), v = max(0, min(1, value)), p = CGMutablePath()
         out[i].share *= faint
-        guard v > 0 else { return out }
-        if isRing(i) { p.addArc(center: CGPoint(x: b.midX, y: b.midY), radius: b.width / 2, startAngle: -.pi / 2, endAngle: -.pi / 2 + 2 * .pi * v, clockwise: false) } else if isColumn(i) { p.move(to: CGPoint(x: b.midX, y: b.maxY)); p.addLine(to: CGPoint(x: b.midX, y: b.maxY - b.height * v)) } else { p.addPath(all[i].path.part(from: 0, to: v)) }
+        guard v > 0 else { if column == i, let k = bulb(i) { out[k].share *= faint }; return out }
+        if ring == i { p.addArc(center: CGPoint(x: b.midX, y: b.midY), radius: b.width / 2, startAngle: -.pi / 2, endAngle: -.pi / 2 + 2 * .pi * v, clockwise: false) } else if column == i, let k = bulb(i) {
+            let from = box(k).minY + all[i].line / 2
+            p.move(to: CGPoint(x: b.midX, y: b.maxY)); p.addLine(to: CGPoint(x: b.midX, y: from + (b.minY - from) * v))
+        } else { p.addPath(all[i].path.part(from: 0, to: v)) }
         var part = all[i]
         part.path = p
         out.insert(part, at: i + 1)
@@ -53,7 +62,7 @@ extension Symbol {
     }
     /// How many steps of a variable value it has: 1 where that does something else, or nothing.
     @_spi(Modules) @MainActor public var steps: Int {
-        guard own != nil || facts.value == .steps else { return 1 }
+        guard own != nil || facts.lights else { return 1 }
         let l = Look(size: 100), s = size(l)
         return max(1, Set((own.map { $0.pieces(size: s, look: l, mode: .monochrome, turned: false) } ?? pieces(size: s, look: l)).compactMap(\.from)).count)
     }

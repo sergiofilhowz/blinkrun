@@ -219,6 +219,13 @@ fn is_heard_here(port: u16) bool {
     return c::kv_pages_listens(port)
 }
 
+// The time of the pages is so many milliseconds ahead of the machine's: said before the first of
+// them.
+#c(never_blocks)
+pub fn set_ahead(ms: f64) {
+    c::kv_pages_set_ahead(ms)
+}
+
 #c(never_blocks)
 fn clock() f64 {
     return c::kv_pages_now()

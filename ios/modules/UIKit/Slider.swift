@@ -83,6 +83,11 @@ import CoreGraphics
         rests()
         super.touchesBegan(touches, with: event)
     }
+    /// A finger that goes along it is for it, on the thumb or not: what it is in neither scrolls nor goes back.
+    open override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g.view !== self, let d = (g as? UIPanGestureRecognizer)?.whole, abs(d.x) > abs(d.y) { return false }
+        return super.gestureRecognizerShouldBegin(g)
+    }
     private func rests() { thumb.stops(); if let end = ends { ends = nil; end() } }
     /// That the finger moved is told before what it made of the value.
     open override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {

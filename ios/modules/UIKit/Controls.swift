@@ -112,7 +112,7 @@ import CoreGraphics
     open var currentTitleColor: UIColor { colors[state] ?? (isEnabled || buttonType == .custom ? colors[.normal] : nil) ?? (buttonType == .custom ? .white : isEnabled ? tintColor : .tertiaryLabel) }
     open var currentTitle: String? { title(for: state) }
     open var currentImage: UIImage? { image(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? currentImage?.accessibilityLabel, look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? ([.detailDisclosure, .infoLight, .infoDark].contains(buttonType) ? "More Info" : currentImage?.accessibilityLabel ?? currentImage?.named?.name), look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
 
     open override var isEnabled: Bool { didSet { changed() } }
     open override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { changed() } } }
@@ -203,7 +203,7 @@ import CoreGraphics
         if i.width > 0 {
             // A symbol stands on the line that the words stand on, whether there are any or not.
             if let low = imageView!.image!.baselineOffsetFromBottom { let px = max(1, traitCollection.displayScale); s.height = ((max(font.ascender, i.height - low) + max(line - font.ascender, low)) * px).rounded() / px } else { s.height = max(i.height, line) }
-        } else { if e == .zero, ground == .zero { s.height += 12 }; s.width = max(30, s.width) }
+        } else { if e == .zero, ground == .zero { s.height += 12 }; if ground == .zero { s.width = max(30, s.width) } }
         return CGSize(width: max(ground.width, s.width + e.left + e.right), height: max(ground.height, s.height + e.top + e.bottom))
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { update(); return look?.places(nil, wide: size.width > 0 ? size.width : .infinity).size ?? intrinsicContentSize }
@@ -282,8 +282,13 @@ import CoreGraphics
     private var swing: Swing?
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var thumbTintColor: UIColor? { didSet { setNeedsDisplay() } }
+    @_foreign("UISwitchStyle") public nonisolated enum Style: Int, Sendable { case automatic, checkbox, sliding }
+    open var preferredStyle = Style.automatic
+    open var style: Style { .sliding }
+    /// What only a checkbox shows, and pictures that no switch has shown since iOS 7
+    open var title: String?, onImage: UIImage?, offImage: UIImage?
     open func setOn(_ on: Bool, animated: Bool) { guard on != isOn else { return }; isOn = on; if animated, window != nil, UIView.areAnimationsEnabled { swing = .toggle } }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, isOn ? "1" : "0", [.button, .toggleButton]) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (sequence(first: self as UIView, next: \.superview).lazy.compactMap { ($0 as? UITableViewCell)?.title }.first, isOn ? "1" : "0", [.button, .toggleButton]) }
     /// It is always as large as it is.
     open override var intrinsicContentSize: CGSize { CGSize(width: 61, height: 28) }
     open override var alignmentRectInsets: UIEdgeInsets { UIEdgeInsets(top: 0, left: 0, bottom: 0, right: Looks.switchSize.width - 61) }

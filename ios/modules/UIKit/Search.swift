@@ -324,7 +324,7 @@ final class EndButton: UIControl {
         guard place == .own else { return nil }
         // What is behind it is a picture, and so is what is behind its scopes.
         let bed = AskedPiece(self, .image, bounds, in: [])
-        return AskedPart(.other, hasScopes ? subviews.filter { $0 !== scopes } + [bed, AskedPiece(self, .image, CGRect(x: 0, y: bounds.height - 47, width: bounds.width, height: 47), in: []), scopes] : [bed] + subviews)
+        return AskedPart(.other, hasScopes ? subviews.filter { $0 !== scopes } + [bed, AskedPiece(self, .image, CGRect(x: 0, y: bounds.height - 47, width: bounds.width, height: 47), in: []), scopes] : [bed, AskedPiece(self, .other, bounds, in: subviews)])
     }
 
     // MARK: What happens to it

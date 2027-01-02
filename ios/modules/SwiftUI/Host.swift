@@ -230,8 +230,10 @@
         defer { busy = false; (motion, overrides, calm, isStill) = (nil, [:], [], false) }
         turn += 1
         sway()
+        // A menu that is open says what has changed too.
+        var changed = false
         for round in 0..<60 {
-            renew()
+            if renew() { changed = true }
             let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
@@ -241,7 +243,9 @@
             // The rows that come into sight are made before anybody hears of how far it scrolled.
             for one in all where !one.acts && one.node is any Lazy && !one.node.gone { one.node.settle(self) }
             if unplaced_, round < 40 { rouses = true; continue }
-            for one in all where !one.acts && !(one.node is any Lazy) && !one.node.gone { one.node.settle(self) }
+            for one in all where !one.acts && !(one.node is any Lazy) && !one.node.measures && !one.node.gone { one.node.settle(self) }
+            // How large they are is told from outside to inside, and of what stands beside each other the last first.
+            for one in all.reversed() where !one.acts && one.node.measures && !(one.node is any Lazy) && !one.node.gone { one.node.settle(self) }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             let heard = !fresh.isEmpty
@@ -254,6 +258,7 @@
             for f in left { f() }
             focusing?.settle(self)
             if once { once = false; continue }
+            if late.isEmpty, !unplaced_, changed, let menu = MenuReader.shown, menu.isIn(self) { changed = false; after.append { [weak menu] in menu?.again() } }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
     }
@@ -267,8 +272,10 @@
             for n in all { let w = Int(n.tells ? n.turns : n.wave); while waves.count <= w { waves.append([]) }; waves[w].append(n) }
             for wave in waves { for n in wave.reversed() where !n.gone { n.settle(self) } }
         }
+        // The first screen of a stack was there before what lies over it from the beginning.
+        func inOrder(_ all: [any Settling]) { if fresh.count > 1 { each(all.filter { isFresh($0) }); each(all.filter { !isFresh($0) }) } else { each(all) } }
         if view.window != nil {
-            guard rouses else { return each(all) }
+            guard rouses else { return inOrder(all) }
             // Rows that go out of sight hear it before new ones that come. Rows of a stack that come back hear it before those that go.
             func lazy(_ n: Node) -> Node? { n.ups().dropFirst().first { $0 is any Lazy } }
             var new: Set<ObjectIdentifier> = [], back: [any Settling] = [], gone: [any Settling] = [], others: [any Settling] = []
@@ -279,7 +286,7 @@
                 else if l is ListNode || new.contains(ObjectIdentifier(l)) || !appears(n) { others.append(n) }
                 else { back.append(n) }
             }
-            each(back); each(gone); each(others)
+            each(back); each(gone); inOrder(others)
             return
         }
         // All goes: screens of their own before what is around them, and the rows of a list from the first on.
@@ -566,16 +573,23 @@ extension ScaledMetric: Installed, Asking {
     mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env }
     func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old.dynamicTypeSize != new.dynamicTypeSize }
 }
-private final class Watch { var link: (any NSObjectProtocol)?; deinit { if let link { NotificationCenter.default.removeObserver(link) } } }
+private final class Watch {
+    let store: UserDefaults
+    var link: (any NSObjectProtocol)?
+    init(_ s: UserDefaults) { store = s }
+    deinit { if let link { NotificationCenter.default.removeObserver(link) } }
+}
 extension AppStorage: Kept__ {}
-extension AppStorage: Installed {
+extension AppStorage: Installed, Asking {
     mutating func install(_ node: Node, _ slot: inout AnyObject?) {
-        guard slot == nil else { return }
-        let w = Watch(), get = read
+        given = node.env.told("defaultAppStorage")
+        guard (slot as? Watch)?.store !== store else { return }
+        let w = Watch(store), get = reader
         nonisolated(unsafe) var last = get()
         w.link = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak node] _ in let now = get(); if !alike(last, now) { last = now; node?.changedFromAnywhere() } }
         slot = w
     }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { (old.told("defaultAppStorage") as UserDefaults?) !== (new.told("defaultAppStorage") as UserDefaults?) }
 }
 struct Handed<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }
 

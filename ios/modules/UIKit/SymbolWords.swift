@@ -25,7 +25,7 @@
         if n.hasPrefix("/") { return Symbol(n).title }
         guard Symbol.isKnown(n) else { return n }
         if let w = lock.withLock({ known[n] }) { return w[keyPath: which] }
-        let low = sentence(n[...]), high = low.capitalized, own = String(system: high), w = own == high ? (high, low) : (own, own)
+        let low = sentence(n[...]), high = low.capitalized(with: Locale(identifier: "en")), own = String(system: high), w = own == high ? (high, low) : (own, own)
         lock.withLock { known[n] = w }
         return w[keyPath: which]
     }

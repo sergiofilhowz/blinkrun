@@ -58,7 +58,8 @@ final class BarButton: UIControl {
         addAction(UIAction { [weak self, weak i] _ in
             guard let self, let i else { return }
             if let back { return back() }
-            if let a = i.primaryAction { a.from = i; a.handler(a) } else if let m = i.menu { Menus.open(m, at: bounds, of: self, by: i) }
+            if i.changesSelectionAsPrimaryAction, i.menu == nil { i.isSelected.toggle() }
+            if let a = i.primaryAction { a.from = i; a.handler(a) } else if let m = i.menu { Menus.open(m, at: bounds, of: self, by: i, fixed: i.preferredMenuElementOrder == .fixed) }
             if let action = i.action { UIApplication.shared.sendAction(action, to: i.target, from: i, for: nil) }
         }, for: .primaryActionTriggered)
     }
@@ -83,15 +84,20 @@ final class BarButton: UIControl {
     private var symbol: String? { item.symbol }
     var words: String? { item.words }
     /// It has a piece of glass of its own, in the tint.
-    var isLoud: Bool { item.style == .done || item.style == .prominent || item.kind == .done }
+    var isLoud: Bool { item.style == .done || item.style == .prominent }
     private var font: UIFont { said(state_)[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: isLoud ? .semibold : .medium) }
     private var look: Symbol.Look { Symbol.Look(size: 17, weight: UIFont.Weight.medium.rawValue, scale: .large) }
     private var text: (NSAttributedString, TextLines)? { words.map { let s = NSAttributedString(string: $0, attributes: [.font: font]); return (s, s.lines(font: font)) } }
     var own: CGSize {
-        if let v = item.customView { let s = v.bounds.size; return s == .zero ? v.sizeThatFits(CGSize(width: 1000, height: 44)) : s }
+        if let v = item.customView {
+            // As large as it wants to be, and as it stands where it wants nothing
+            let s = v.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize), b = v.bounds.size, r = CGSize(width: s.width > 0 ? s.width : b.width, height: s.height > 0 ? s.height : b.height)
+            return r == .zero ? v.sizeThatFits(CGSize(width: 1000, height: 44)) : r
+        }
         if let t = text {
             let f = font, most = item.possibleTitles.map { $0.reduce(t.1.size.width) { max($0, NSAttributedString(string: $1, attributes: [.font: f]).size().width) } } ?? 0
-            return CGSize(width: max(t.1.size.width, most), height: t.1.size.height)
+            let px = max(1, traitCollection.displayScale)
+            return CGSize(width: (max(t.1.size.width, most) * px - 0.01).rounded(.up) / px, height: t.1.size.height)
         }
         if let sign { return sign.size }
         return symbol.map { Symbol($0).size(look) } ?? item.image?.size ?? .zero
@@ -99,13 +105,14 @@ final class BarButton: UIControl {
     override func layoutSubviews() { super.layoutSubviews(); if let v = item.customView { let s = own; v.frame = CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2, width: s.width, height: s.height) } }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard item.customView == nil else { return }
-        let color = said(state_)[.foregroundColor] as? UIColor, ink = color.map { Looks.ink($0, traitCollection) } ?? (!isEnabled ? Looks.offItemInk(loud: isLoud, dark: traitCollection.userInterfaceStyle == .dark) : isLoud ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection)), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
+        let color = words == nil ? nil : said(state_)[.foregroundColor] as? UIColor, ink = color.map { Looks.ink($0, traitCollection) } ?? (!isEnabled ? Looks.offItemInk(loud: isLoud, dark: traitCollection.userInterfaceStyle == .dark) : isLoud || item.isSelected ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection)), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
         let r = CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height)
         list.save()
         list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
         lift.paint(piece, dark: traitCollection.userInterfaceStyle == .dark, tinted: isLoud, bar: true, held: isHighlighted, into: list) {
             list.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
             if faint < 1 { list.layer(opacity: faint) }
+            if item.isSelected, !isLoud { list.fill(Looks.capsule(bounds.insetBy(dx: 0, dy: deep ? 4 : 5)), .color(Looks.ink(item.tintColor ?? tintColor, traitCollection))) }
             let said = looks?()?.of(state_), shift = item.titlePositionAdjustment(for: .default), moved = shift != .zero ? shift : said?.map(\.titlePositionAdjustment).first { $0 != .zero } ?? .zero
             if let i = item.backgroundImage(for: state_, barMetrics: .default) ?? item.backgroundImage(for: .normal, barMetrics: .default) ?? said?.compactMap(\.backgroundImage).first, i.size.width > 0 { i.write(into: list, in: CGRect(x: 0, y: (bounds.height - i.size.height) / 2, width: bounds.width, height: i.size.height), tint: nil) }
             if let (a, l) = text { a.write(l, at: CGPoint(x: r.midX - l.size.width / 2 + moved.horizontal, y: r.minY + moved.vertical), font: font, color: ink, into: list) }
@@ -140,14 +147,15 @@ final class BarButton: UIControl {
         for i in items where !i.isHidden {
             if i.kind == .flexibleSpace || i.kind == .fixedSpace { open = false; continue }
             let b = BarButton(i, deep: deep)
-            let alone = b.isLoud || i.hidesSharedBackground || !i.sharesBackground
+            // Pictures go together, and so do views; words have a piece for themselves.
+            let alone = b.isLoud || b.words != nil || i.kind == .close || i.hidesSharedBackground || !i.sharesBackground
             if open, !alone { out[out.count - 1].cells.append(b) } else { out.append(BarPiece(cells: [b])) }
             open = !alone
         }
         return out
     }
     /// The room of a button: words have some on both sides, a picture is no narrower than the glass is high.
-    private func wide(_ b: BarButton, _ deep: Bool) -> CGFloat { let w = b.own.width; return b.item.width > 0 && b.item.customView == nil ? b.item.width : cells.count > 1 ? w + (deep ? 14.33 : 16.33) : b.words != nil ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
+    private func wide(_ b: BarButton, _ deep: Bool) -> CGFloat { let w = b.own.width; return b.item.width > 0 && b.item.customView == nil ? b.item.width : cells.count > 1 && b.item.customView == nil ? w + (deep ? 14.33 : 16.33) : b.words != nil ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
     func width(_ deep: Bool) -> CGFloat { cells.reduce(deep ? 8 : 10) { $0 + wide($1, deep) } + CGFloat(cells.count - 1) * (deep ? 16 : 14) }
     mutating func lay(_ x: CGFloat, _ y: CGFloat, deep: Bool) {
         var at = x + (deep ? 4 : 5)
@@ -185,7 +193,8 @@ final class BarButton: UIControl {
         let low = traitCollection.verticalSizeClass == .compact, i = topItem?.more
         if !scrolled, let a = (low ? i?.lowEdge : nil) ?? i?.edge ?? (i?.standard == nil ? (low ? compactScrollEdgeAppearance : nil) ?? scrollEdgeAppearance : nil) { return a }
         if let a = (low ? i?.low : nil) ?? i?.standard ?? (low ? compactAppearance : nil) { return a }
-        return old.isEmpty && barTintColor == nil && isTranslucent ? standardAppearance : old.dress(standardAppearance, tint: barTintColor, solid: !isTranslucent, compact: low)
+        // A colour, and that nothing is seen through it, is for a bar that something is under.
+        return old.isEmpty && (!scrolled || barTintColor == nil && isTranslucent) ? standardAppearance : old.dress(standardAppearance, tint: barTintColor, solid: !isTranslucent, compact: low)
     }
     open weak var delegate: (any UINavigationBarDelegate)? { willSet { if newValue != nil, stack != nil { fatalError("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Cannot manually set the delegate on a UINavigationBar managed by a controller.'") } } }
     open var items: [UINavigationItem]? = [] { didSet { changed() } }
@@ -217,16 +226,24 @@ final class BarButton: UIControl {
     static var tall: CGFloat { BarSize.large }
     /// The top controller's own title, when its item has none.
     private var title: String? { topItem?.title ?? stack?.line.last?.title }
+    /// What an app asks stands over all else, which is that much further down.
+    private var ask: CGFloat { topItem?.prompt?.isEmpty == false && !inPlace ? 34 : 0 }
+    private var head: CGFloat { Self.high + ask }
+    private var asks: (NSAttributedString, TextLines, CGRect)? {
+        guard ask > 0, let t = topItem?.prompt else { return nil }
+        let f = UIFont.systemFont(ofSize: 13), s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: max(0, bounds.width - 32), atMost: 1, font: f), w = (l.size.width * 3).rounded(.up) / 3
+        return (s, l, CGRect(x: ((bounds.width - w) / 2 * 3).rounded() / 3, y: 29 / 3, width: w, height: 47 / 3))
+    }
     /// How high a large title is, with the line under it
     private var tall: CGFloat { Self.tall + (topItem?.more.map { $0.largeSubtitle ?? $0.subtitle ?? $0.richLargeUnder.map { String($0.characters) } ?? "" }?.isEmpty == false ? 19.333 : 0) }
     var isLarge: Bool {
         guard !inPlace, prefersLargeTitles, traitCollection.verticalSizeClass != .compact else { return false }
-        let way = topItem?.largeTitleDisplayMode ?? .automatic
-        return way != .never && (way == .always || stack == nil || (items?.count ?? 0) < 2)
+        // One that says nothing is as the one before it.
+        return (items ?? []).last { $0.largeTitleDisplayMode != .automatic }?.largeTitleDisplayMode != .never
     }
     var full: CGFloat {
         let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : 0
-        return inPlace ? field : Self.high + (isLarge ? tall : 0) + field
+        return inPlace ? field : head + (isLarge ? tall : 0) + field
     }
     func changed() { dressed = false; setNeedsLayout(); stack?.viewIfLoaded?.setNeedsLayout() }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: stands) }
@@ -319,20 +336,21 @@ final class BarButton: UIControl {
         if let v = i.titleView { if v is UISearchBar { insertSubview(v, at: 0) } else { addSubview(v) } }
     }
     override open var part: AskedPart? {
-        var all: [NSObject] = (lead + trail).flatMap(\.cells)
+        var all: [NSObject] = (lead + trail).flatMap(\.cells).map { $0.item.customView ?? $0 }
+        if let (s, _, r) = asks { all.append(AskedPiece(self, .staticText, s.string, r)) }
         if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !(isLarge && up < tall - 10) { all.append(hint) } else if let title = (isLarge && up < tall - 10 ? topItem?.largeTitle : nil) ?? title, !title.isEmpty {
             let big = isLarge && up < tall - 10, s = big ? NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 34, weight: .bold)]).size() : words()?.1.size ?? .zero
-            let r = big ? mirrored(CGRect(x: 16, y: Self.high + (tall > Self.tall ? 6.67 : 3.67) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
+            let r = big ? mirrored(CGRect(x: 16, y: head + (tall > Self.tall ? 6.67 : 3.67) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
             // Whole pixels around it, as a label has
             let wide = (r.width * px).rounded(.up) / px, x = big ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
             if let l = big ? bigUnder : under(.infinity) {
-                let p = big ? CGPoint(x: 16, y: Self.high + 45 - up) : CGPoint(x: (at?.x ?? 0) + (s.width - l.1.size.width) / 2, y: (at?.y ?? 0) + 18)
+                let p = big ? CGPoint(x: 16, y: head + 45 - up) : CGPoint(x: (at?.x ?? 0) + (s.width - l.1.size.width) / 2, y: (at?.y ?? 0) + s.height)
                 all.append(AskedPiece(self, .staticText, l.0.string, big ? mirrored(CGRect(origin: p, size: l.1.size)) : CGRect(origin: p, size: l.1.size)))
             }
         }
         if isStacked, let b = seeker?.searchBar, !b.isHidden { all += b.subviews }
-        return AskedPart(.navigationBar, all, byPlace: true, symbol: title ?? "")
+        return AskedPart(.navigationBar, all, byPlace: true, symbol: title ?? topItem?.titleView.map { NSStringFromClass(type(of: $0)) } ?? "")
     }
     /// Something is under it.
     private var isOver: Bool { gone > (isLarge ? isStacked && folds.field == 0 ? tall : 36 : 0) }
@@ -359,9 +377,9 @@ final class BarButton: UIControl {
         super.layoutSubviews()
         if !dressed { dress() }
         var x = BarSize.side, right = bounds.width - BarSize.side
-        for i in lead.indices { lead[i].lay(x, 0, deep: true); x = lead[i].frame.maxX + 12 }
-        for i in trail.indices.reversed() { right -= trail[i].width(true); trail[i].lay(right, 0, deep: true); right -= 12 }
-        func middle(_ s: CGSize) -> CGPoint { var at = bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }; return CGPoint(x: at, y: 22 - s.height / 2) }
+        for i in lead.indices { lead[i].lay(x, ask, deep: true); x = lead[i].frame.maxX + 12 }
+        for i in trail.indices.reversed() { right -= trail[i].width(true); trail[i].lay(right, ask, deep: true); right -= 12 }
+        func middle(_ s: CGSize) -> CGPoint { var at = bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }; return CGPoint(x: at, y: ask + 22 - s.height / 2) }
         if isStacked, let b = seeker?.searchBar {
             let away = min(folded, folds.field), h = b.barHigh - away
             b.open_ = BarSize.field - min(away, BarSize.field)
@@ -371,10 +389,10 @@ final class BarButton: UIControl {
             b.frame = CGRect(x: 0, y: stands + over - h, width: bounds.width, height: h)
         }
         // A field of a search takes all of it, and reaches under it.
-        if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 64); at = nil }
-        else if inPlace { at = nil } else if let naming { naming.frame = mirrored(CGRect(x: x, y: 5, width: max(0, right - x), height: 34)); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if let l = words(right - x) {
+        if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: ask, width: bounds.width, height: 64); at = nil }
+        else if inPlace { at = nil } else if let naming { naming.frame = mirrored(CGRect(x: x, y: ask + 5, width: max(0, right - x), height: 34)); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if let l = words(right - x) {
             // Where there is a line under it they stand as one, and a chevron stands after them.
-            let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(l.1.size.width, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: u.map { $0.height + 18 } ?? l.1.size.height))
+            let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(l.1.size.width, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: l.1.size.height + (u?.height ?? 0)))
             at = mirrored(CGRect(origin: CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y), size: l.1.size)).origin
             if let hint { hint.words = title ?? ""; hint.frame = mirrored(CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height)); hint.isHidden = isLarge && up < tall - 10 }
         } else { at = nil }
@@ -414,18 +432,22 @@ final class BarButton: UIControl {
         }
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool) {
-        let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + Self.high)
+        let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + head)
         let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? tall : 36 : 0)) / 16)), look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
-        if look.isDressed || look.shadowImage != nil || look.shadowColor !== UIBarAppearance.line { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(Self.high, stands + max(0, self.over))), traitCollection) }
-        if look.isDressed {} else if share > 0, look.ground == .usual { list.scrolled(under: r, share, dark: dark, scale: scale) }
+        if look.isDressed || look.shadowImage != nil || look.shadowColor !== UIBarAppearance.line { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(head, stands + max(0, self.over))), traitCollection) }
+        if look.isDressed {} else if share > 0, look.ground != .solid {
+            let said = page?.said(.top)
+            if said?.isHidden == true {} else if said?.style === UIScrollEdgeEffect.Style.soft { list.softened(under: CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head), far: 2000, dark: dark) } else { list.scrolled(under: r, share, dark: dark, scale: scale) }
+        }
         let ink = Looks.ink(.label, traitCollection)
+        if let (s, l, r) = asks { s.write(l, at: r.origin, font: .systemFont(ofSize: 13), color: ink, into: list) }
         if large, up < tall, let title = topItem?.largeTitle ?? title {
             let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .systemFont(ofSize: 34, weight: .bold), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
             list.save()
-            if up > 0 { list.clip(.rect(CGRect(x: 0, y: Self.high, width: bounds.width, height: tall))) }
-            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: Self.high + (tall > Self.tall ? 6.67 : 3.67) - up), size: l.size)).origin, font: f, color: ink, into: list)
-            if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: Self.high + 45 - up), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+            if up > 0 { list.clip(.rect(CGRect(x: 0, y: head, width: bounds.width, height: tall))) }
+            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > Self.tall ? 6.67 : 3.67) - up), size: l.size)).origin, font: f, color: ink, into: list)
+            if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + 45 - up), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
             list.restore()
         }
         if !buttons, let v = topItem?.titleView { list.save(); list.transform(CGAffineTransform(translationX: v.frame.minX, y: v.frame.minY)); v.layer.writeOwn(into: list, scale: scale); list.restore() }
@@ -433,10 +455,10 @@ final class BarButton: UIControl {
         if let at, let (s, l, f) = words(bounds.width - 32) {
             let share = large ? max(0, min(1, (up - 36) / 16)) : 1
             if share > 0 {
-                let m = look.titlePositionAdjustment, at = CGPoint(x: at.x + m.horizontal, y: at.y + m.vertical)
+                let m = under(0) == nil ? look.titlePositionAdjustment : .zero, at = CGPoint(x: at.x + m.horizontal, y: at.y + m.vertical)
                 list.layer(opacity: share)
                 s.write(l, at: CGPoint(x: (at.x * scale).rounded() / scale, y: (at.y * scale).rounded() / scale), font: f, color: ink, into: list)
-                if let (a, u, f) = under(bounds.width - 32) { a.write(u, at: CGPoint(x: ((at.x + (l.size.width - u.size.width) / 2) * scale).rounded() / scale, y: ((at.y + 18) * scale).rounded() / scale), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+                if let (a, u, f) = under(bounds.width - 32) { a.write(u, at: CGPoint(x: ((at.x + (l.size.width - u.size.width) / 2) * scale).rounded() / scale, y: ((at.y + l.size.height) * scale).rounded() / scale), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
                 list.restore()
             }
         }
@@ -525,7 +547,7 @@ final class BarButton: UIControl {
             seat.setNeedsLayout()
             return
         }
-        let taken = pieces.reduce(0) { $0 + ($1?.width(deep) ?? 0) }, gaps = pieces.filter { $0 == nil }.count, side = BarSize.toolsSide, one = gaps > 0 ? max(0, bounds.width - 2 * side - taken) / CGFloat(gaps) : 0
+        let taken = pieces.reduce(0) { $0 + ($1?.width(deep) ?? 0) }, gaps = pieces.filter { $0 == nil }.count, side = superview is ToolGround ? BarSize.toolsSide : 16, one = gaps > 0 ? max(0, bounds.width - 2 * side - taken) / CGFloat(gaps) : 0
         var x = gaps > 0 ? side : bounds.midX - (taken + 12 * CGFloat(max(0, pieces.count - 1))) / 2
         for i in pieces.indices { if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + (gaps > 0 ? 0 : 12) } else { x += one } }
         for i in pieces.indices { pieces[i]?.settle(in: self) }
@@ -533,7 +555,21 @@ final class BarButton: UIControl {
     /// It went up with the keys.
     var isOverKeys = false
     func changed() { dressed = false; setNeedsLayout() }
-    override open var part: AskedPart? { AskedPart(.toolbar, subviews, frame: window?.bounds, symbol: "Toolbar") }
+    /// One of a stack is told as large as the screen. What holds its pieces of glass is there as views within views.
+    override open var part: AskedPart? {
+        guard let window else { return nil }
+        func other(_ r: CGRect, _ inside: [NSObject] = []) -> NSObject { AskedPiece(self, .other, r, in: inside) }
+        let low = superview is ToolGround, all = low ? convert(window.bounds, from: window) : bounds, top = low ? window.safeAreaInsets.top : 0, side: CGFloat = low ? 0 : 16
+        let room = CGRect(x: all.minX + side, y: all.minY + top, width: all.width - 2 * side, height: all.height - top)
+        var held: [NSObject] = pieces.compactMap { $0 }.map { p in
+            other(p.frame, p.cells.map { c in
+                let r = c.frame.insetBy(dx: 0, dy: 5), one: NSObject = c.item.customView ?? c
+                return other(CGRect(x: c.frame.minX - 5, y: c.frame.minY, width: c.frame.width + 10, height: c.frame.height), [other(r, [other(r, [one])])])
+            })
+        }
+        if let seat { held.append(seat) }
+        return AskedPart(.toolbar, [other(all, [other(room, [other(room, [other(CGRect(origin: room.origin, size: .zero), held)])])])], frame: convert(all, to: nil), symbol: "Toolbar")
+    }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? (String(system: "Toolbar"), nil, []) : nil }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let a = look
@@ -543,6 +579,9 @@ final class BarButton: UIControl {
     }
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
+
+/// What has a toolbar at its lower end
+@MainActor protocol ToolGround: UIView {}
 
 // MARK: The controllers of one screen after another
 
@@ -568,7 +607,13 @@ extension UINavigationControllerDelegate {
     private var all: [UIViewController] = [] {
         didSet {
             let v = viewIfLoaded as? Screens
-            for c in oldValue where !all.contains(c) { if let s = c.seeks { UIView.performWithoutAnimation { s.ends() } }; c.willMove(toParent: nil); c.moving = false; if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } }
+            for c in oldValue where !all.contains(c) {
+                if let s = c.seeks { UIView.performWithoutAnimation { s.ends() } }
+                c.willMove(toParent: nil)
+                c.moving = false
+                // One that goes at once has no stack any more when it hears that; one that moves away has it until it is away.
+                if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } else if v?.host.kept == nil { v?.last = c; c.quits() }
+            }
             for c in all where c.parent !== self { takesIn(c); c.moving = true; if c !== all.last { c.moved() } }
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
@@ -590,7 +635,7 @@ extension UINavigationControllerDelegate {
     open override func show(_ c: UIViewController, sender: Any?) { pushViewController(c, animated: true) }
     override var tellsFirst: Bool { true }
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
-    open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
+    open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count, to: c.last) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
     open override var supportedInterfaceOrientations: UIInterfaceOrientationMask { delegate?.navigationControllerSupportedInterfaceOrientations(self) ?? super.supportedInterfaceOrientations }
     open var topViewController: UIViewController? { all.last }
@@ -621,12 +666,12 @@ extension UINavigationControllerDelegate {
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open override func loadView() { navigationBar.stack = self; view = Screens(self) }
-    open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false) { all.append(c) } }
+    open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false, to: c) { all.append(c) } }
     /// Keeps how it looks before another controller comes.
-    private func turn(_ animated: Bool, back: Bool, _ change: () -> Void) {
+    private func turn(_ animated: Bool, back: Bool, to next: UIViewController? = nil, _ change: () -> Void) {
         let v = viewIfLoaded as? Screens, was = all
         v?.stops()
-        if animated { v?.keep(back: back) }
+        if animated { v?.keep(back: back, next: next) }
         else { v?.host.kept = nil }
         change()
         // Who moves them is asked at once, and what goes along can be said from now on.
@@ -651,10 +696,12 @@ extension UINavigationControllerDelegate {
     fileprivate func show() { guard let v = viewIfLoaded as? Screens else { return }; v.isDue = false; names(); v.show(topViewController) }
 
     /// The controller's view with the bars over it.
-    private final class Screens: UIView {
+    private final class Screens: UIView, ToolGround {
         private unowned let own: UINavigationController
-        private let room = Panel()
+        private let room = Panel(wraps: true)
         private(set) weak var shown: UIViewController?
+        /// It has no stack any more, and hears with the next layout that it goes.
+        fileprivate var last: UIViewController?
         /// Another one is to be shown with the next layout.
         var isDue = false
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar); _ = finger }
@@ -663,7 +710,7 @@ extension UINavigationControllerDelegate {
         override var part: AskedPart? {
             var all: [NSObject] = [room]
             if !own.isNavigationBarHidden, !own.navigationBar.isAway, own.outer == nil { all.insert(own.navigationBar, at: 0) }
-            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, String(system: "Toolbar"), name: "Toolbar")) }
+            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, String(system: "Toolbar"), name: "Toolbar", in: [AskedPiece(self, .other, bounds, in: [])])) }
             return AskedPart(.other, all)
         }
         /// How it looked until now; and while one screen makes room for the other.
@@ -671,13 +718,17 @@ extension UINavigationControllerDelegate {
         private var turn: PageTurn?, turns = 0
         /// Who has the bar makes one go and the other come.
         var host: Screens { (own.outer?.viewIfLoaded as? Screens)?.host ?? self }
-        func keep(back: Bool, _ pull: PagePull? = nil) {
-            guard shown != nil, window != nil, UIView.areAnimationsEnabled else { return }
+        func keep(back: Bool, _ pull: PagePull? = nil, next: UIViewController? = nil) {
+            guard let shown, window != nil, UIView.areAnimationsEnabled else { return }
             let host = host
-            if host !== self { return host.keep(back: back, pull) }
+            if host !== self { return host.keep(back: back, pull, next: next) }
             layoutIfNeeded()
-            let k = traitCollection.displayScale
+            // One that grows out of a view of this one: that isn't in the picture of the screen.
+            let k = traitCollection.displayScale, grows = back || pull != nil ? nil : next.flatMap { n in n.preferredTransition?.source(on: shown, of: n) }, zoom = grows.map { PageTurn.Zoom($0, in: self, scale: k) }
+            grows?.view.layer.away = true
             seen { kept = PageTurn(page: page(k), buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(k), back: back, pull: pull) }
+            grows?.view.layer.away = false
+            kept?.zoom = zoom
         }
         private(set) lazy var finger = PageFinger(on: self) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() }
         private var pull: (by: PagePull, over: (Bool) -> Void)?
@@ -688,15 +739,20 @@ extension UINavigationControllerDelegate {
         }
         private func draws() -> PagePull? {
             guard own.viewControllers.count > 1, pull == nil else { return nil }
-            let p = PagePull { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
+            let p = PagePull(width: bounds.width) { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
             keep(back: true, p)
             guard host.kept != nil else { return nil }
             pull = (p, { _ in })
+            // The next layout shows who is there then, and that is when they hear of it.
             own.draws()
-            own.show()
             return p
         }
-        private func ends(_ away: Bool) { guard let p = pull else { return }; pull = nil; p.over(away) }
+        private func ends(_ away: Bool) {
+            if pull != nil, isDue { own.show() }
+            guard let p = pull else { return }
+            pull = nil
+            p.over(away)
+        }
         /// The app goes somewhere else while a finger has one of its screens: that screen is where the finger leads to.
         func stops() { guard let p = pull else { return }; p.by.stops(); ends(p.by.goes ?? true) }
         override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { stops() } }
@@ -719,14 +775,18 @@ extension UINavigationControllerDelegate {
         func show(_ c: UIViewController?) {
             if let p = ownPass, let c, c === p.to, shown !== c { ownPass = nil; host.kept = nil; return passes(p.passing, c, p.before) }
             ownPass = nil
-            let host = host, turn = host.kept, moves = turn != nil
+            let host = host, moves = host.kept != nil
+            var turn = host.kept
             host.kept = nil
+            defer { last = nil }
             guard shown !== c else { return }
             // A bar of tabs may make room, or come back.
             own.tabBarController?.viewIfLoaded?.setNeedsLayout()
             // It is made before the other one is told.
             c?.loadViewIfNeeded()
-            let was = shown, pass = turn.map { own.going ?? Coordinator(host, lasts: 0.35, from: was, to: c, pull: $0.pull) }
+            let was = shown, k = traitCollection.displayScale
+            var hidden: CALayer?
+            let pass = turn.map { own.going ?? Coordinator(host, lasts: 0.35, from: was, to: c, pull: $0.pull) }
             own.going = pass
             let left = was?.parts(moves), told = own.seen
             was?.navigationItem.searchController?.goes()
@@ -742,6 +802,8 @@ extension UINavigationControllerDelegate {
             }
             if was?.viewIfLoaded?.superview === room { was?.leavesItsPlace() }
             func done() {
+                // Who is away has no stack any more, and hears of that last.
+                if was?.moving == false { was?.quits() }
                 left?()
                 if was?.moving == false { was?.moved() }
                 // The first one is there when the stack itself is.
@@ -751,18 +813,27 @@ extension UINavigationControllerDelegate {
             /// The finger let it come back: all is as it was.
             func comesBack() {
                 guard let was, let c else { return }
-                was.moving = nil
+                was.moving = true
+                own.comesBack(was)
                 let left = c.parts(true)
                 c.leavesItsPlace()
                 shown = was
                 isDue = false
-                own.comesBack(was)
                 lay()
-                let there = was.coming(true) { room.addSubview(was.view) }
                 left()
-                there()
+                was.stays = true
+                was.coming(true) { room.addSubview(was.view) }()
+                (was.moving, was.stays) = (nil, false)
+                own.delegate?.navigationController(own, willShow: was, animated: true)
+                own.delegate?.navigationController(own, didShow: was, animated: true)
+            }
+            if turn != nil { c?.appears() }
+            if let t = turn, t.back, t.pull == nil, let was, let c, was.preferredTransition != nil {
+                layoutIfNeeded()
+                if let s = was.preferredTransition?.source(on: c, of: was) { turn!.zoom = PageTurn.Zoom(s, in: host, scale: k); hidden = s.view.layer; hidden?.away = true }
             }
             let ends = host.run(turn, pass) { away in
+                hidden?.away = false
                 // Who is there now, or gone, can still ask what it was.
                 pass?.arrives()
                 if away { done() } else { comesBack() }

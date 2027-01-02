@@ -155,11 +155,15 @@ final class Load {
             if cancelled { while why == nil { _park() }; try check() }
             try pause()
             try prepare()
-            if let t = task as? URLSessionWebSocketTask { try converse(t) } else if let t = task as? URLSessionStreamTask { try stream(t) } else { while let next = try load() { request = next; task.currentRequest = next } }
+            if let t = task as? URLSessionWebSocketTask { try converse(t) } else if let t = task as? URLSessionStreamTask { try stream(t) } else {
+                do { while let next = try load() { request = next; task.currentRequest = next } } catch is Turned { try stream(task as! URLSessionStreamTask) }
+            }
             finish(nil)
         } catch { finish(error) }
         held = nil
     }
+    /// What was a request's goes on as a stream.
+    private struct Turned: Error {}
     private func prepare() throws {
         if let d = task as? URLSessionDownloadTask {
             if d.lost { throw failure(-3003) }
@@ -216,7 +220,8 @@ final class Load {
                 session.call { _ = _native_unlink(file) }
             }
             session.call { task.state = .completed; task.progressed() }
-            tell { $0.urlSession(session, task: task, didCompleteWithError: e) }
+            // Who has the streams of it hears no more of the task.
+            if (task as? URLSessionStreamTask)?.isCaptured != true { tell { $0.urlSession(session, task: task, didCompleteWithError: e) } }
         }
         after?()
         session.over(task)
@@ -299,7 +304,18 @@ final class Load {
                 switch how {
                 case .allow: break
                 case .cancel: throw failure(-999)
-                case .becomeStream: unready("URLSession.ResponseDisposition.becomeStream")
+                case .becomeStream:
+                    guard let link, link.lane == nil, now?.response != nil, let url = request.url else { unready("URLSession.ResponseDisposition.becomeStream of what didn't come over a connection of its own") }
+                    let t = URLSessionStreamTask()
+                    t.begin(task.originalRequest!)
+                    (t.currentRequest, t.response, t.session, t.load, t.state, t.taskIdentifier, t.delegate, t.host, t.port) = (task.currentRequest, r, session, self, .running, task.taskIdentifier, task.delegate, url.host()!, port(url))
+                    _ = hand()
+                    self.link = link
+                    tellData { $0.urlSession(session, dataTask: d, didBecome: t) }
+                    session.becomes(d, t)
+                    session.call { d.state = .completed }
+                    (held, task) = (t, t)
+                    throw Turned()
                 case .becomeDownload:
                     let t = URLSessionDownloadTask()
                     t.begin(task.originalRequest!)
@@ -441,7 +457,15 @@ final class Load {
                 try begin(r)
                 return nil
             case .cached(let c): try begin(c.response); try give(c.data.array); return nil
-            case .challenge: unready("a challenge from a URLProtocol")
+            case .challenge(let c):
+                let (what, with) = try asked(c), s = c.sender!
+                active = _now(0)
+                switch what {
+                case .useCredential: if let with { s.use(with, for: c) } else { s.continueWithoutCredential(for: c) }
+                case .performDefaultHandling: s.performDefaultHandling(for: c)
+                case .cancelAuthenticationChallenge: s.cancel(c)
+                case .rejectProtectionSpace: s.rejectProtectionSpaceAndContinue(with: c)
+                }
             case .failed(let e):
                 let n = e as NSError
                 throw NSError(domain: n.domain, code: n.code, userInfo: marked(n.userInfo))
@@ -639,12 +663,15 @@ final class Load {
     /// The connection goes to who needs one next, or is closed.
     private func letGo(_ good: Bool) {
         if let lane = link?.lane { link = nil; lane.close(); return }
-        guard let key else { return }
+        guard let key else { link?.close(); link = nil; return }
         self.key = nil
         let l = link
         link = nil
         if good, let l { session.pool.give(key, l) } else { l?.close(); session.pool.give(key, nil) }
     }
+    /// The connection goes to who isn't the session's any more.
+    func hand() -> Link? { let l = link; link = nil; if let key { self.key = nil; session.pool.give(key, nil) }; return l }
+    func has(_ l: Link) { link = l }
     func connect(_ url: URL, fresh: Bool) throws -> Bool {
         let secure = url.scheme!.lowercased() == "https", host = url.host()!, n = port(url), own = task is URLSessionWebSocketTask || task is URLSessionStreamTask, k = "\(own ? "own" : secure ? "s" : "p")|\(host.lowercased())|\(n)"
         now!.domainLookupStartDate = nil
@@ -720,7 +747,7 @@ final class Load {
         while true {
             let (phase, n) = s.shake()
             switch phase {
-            case .shaking:
+            case .shaking, .signing:
                 if n != -35 { throw unsafe(s.problem) }
                 _ = try wait(l.file, s.owes ? 5 : 1)
             case .judging:
@@ -728,6 +755,7 @@ final class Load {
                 m.negotiatedTLSCipherSuite = tls_ciphersuite_t(rawValue: s.suite)
                 m.networkProtocolName = s.protocol.isEmpty ? nil : s.protocol
                 try believe(s, name)
+                if s.isAsked { try introduce(s, name) }
                 s.trust(true)
             case .open:
                 while s.owes { let n = s.flush(); if n < 0 { if n != -35 { throw unsafe(-9816) }; _ = try wait(l.file, 4) } }
@@ -763,6 +791,12 @@ final class Load {
         guard trust.refusal != nil else { return }
         throw unsafe(-9813, ["NSErrorClientCertificateStateKey": NSNumber(value: 0), "NSErrorPeerCertificateChainKey": chain as NSArray, "NSURLErrorFailingURLPeerTrustErrorKey": trust], ["kCFStreamPropertySSLPeerCertificates": chain as NSArray, "kCFStreamPropertySSLPeerTrust": trust])
     }
+    /// The server would like to know who is there. Who has nothing to show goes on without.
+    private func introduce(_ s: _Secure, _ host: String) throws {
+        let (what, with) = try asked(URLAuthenticationChallenge(URLProtectionSpace(host, port(request.url!), "https", nil, NSURLAuthenticationMethodClientCertificate), nil, 0, nil))
+        if what == .cancelAuthenticationChallenge { throw failure(-999) }
+        if what == .useCredential, let i = with?.identity { i._show(s, with!.certificates as? [SecCertificate] ?? []) }
+    }
     /// What is asked of a whole session is asked of a task when nobody answers for the session.
     private func asked(_ c: URLAuthenticationChallenge) throws -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let none: (URLSession.AuthChallengeDisposition, URLCredential?) = (.performDefaultHandling, nil)
@@ -795,7 +829,7 @@ final class Load {
         while at < bytes.count {
             let n = l.give(bytes.baseAddress! + at, bytes.count - at)
             if n > 0 { at += n; active = _now(0); continue }
-            if n != -35 { if let lane = l.lane, lane.wrong == nil { return false }; throw Broken() }
+            if n != -35 { try turnedDown(); if let lane = l.lane, lane.wrong == nil { return false }; throw Broken() }
             if try !goes(l) { return false }
         }
         while l.owes { let n = l.secure!.flush(); if n == 0 { break }; if n != -35 { throw Broken() }; if try !goes(l) { return false } }
@@ -813,6 +847,8 @@ final class Load {
         return false
     }
     private struct Broken: Error {}
+    /// With TLS 1.3 the server says what it thinks of this side's certificate when this side is done already. UNMEASURED
+    private func turnedDown() throws { if let s = link!.carrier.secure, s.phase == .failed { throw unsafe(s.problem) } }
     private func told(_ n: Int) {
         task.countOfBytesSent += Int64(n)
         now!.countOfRequestBodyBytesSent += Int64(n)
@@ -936,7 +972,7 @@ final class Load {
             if n > 0 { active = _now(0); return true }
             if n == 0 { return false }
             if n == -40 { throw unread() }
-            if n != -35 { if let lane = l.lane { throw lost(lane) }; throw Broken() }
+            if n != -35 { try turnedDown(); if let lane = l.lane { throw lost(lane) }; throw Broken() }
             _ = try wait(l, 1)
         }
     }

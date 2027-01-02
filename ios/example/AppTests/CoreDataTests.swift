@@ -69,6 +69,62 @@ import XCTest
         XCTAssertNoThrow(try x.save())
     }
 
+    /// What a save tells, and what it says of two who changed the same
+    func testASaveTellsInOrder() throws {
+        let c = try container(), x = c.viewContext, y = c.newBackgroundContext()
+        var log: [String] = []
+        let names: [(Notification.Name, String)] = [(.NSManagedObjectContextObjectsDidChange, "change"), (.NSManagedObjectContextWillSave, "will"), (.NSManagedObjectContextDidSave, "did"), (NSManagedObjectContext.didSaveObjectIDsNotification, "ids")]
+        let all = names.map { n, short in
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { n in
+                let keys = (n.userInfo ?? [:]).keys.map { "\($0)" }.filter { $0 != "managedObjectContext" }.sorted()
+                log.append(([short] + (n.object is NSPersistentStoreCoordinator ? ["of all"] : []) + keys).joined(separator: " "))
+            }
+        }
+        defer { for o in all { NotificationCenter.default.removeObserver(o) } }
+        let w = work("One", 5, in: x)
+        try x.save()
+        XCTAssertEqual(log, ["change inserted", "will", "ids of all inserted_objectIDs", "ids inserted_objectIDs", "did inserted"])
+        log = []
+        try x.save()
+        XCTAssertEqual(log, ["will", "ids of all", "ids", "did"], "also when there is nothing to save")
+        log = []
+        x.delete(w)
+        x.rollback()
+        XCTAssertEqual(log, ["change deleted", "change inserted", "change inserted"], "who comes back is told of twice")
+
+        let v = y.object(with: w.objectID) as! Work
+        XCTAssertEqual(v.title, "One")
+        w.pages = 6
+        try x.save()
+        v.title = "Two"
+        XCTAssertThrowsError(try y.save()) { e in
+            XCTAssertEqual((e as NSError).code, NSManagedObjectMergeError)
+            XCTAssertEqual(e.localizedDescription, "Could not merge changes.")
+            let k = ((e as NSError).userInfo[NSPersistentStoreSaveConflictsErrorKey] as? [NSMergeConflict])?.first
+            XCTAssertEqual(k?.oldVersionNumber, 1)
+            XCTAssertEqual(k?.newVersionNumber, 2)
+            XCTAssertEqual(k?.objectSnapshot?["title"] as? String, "One", "what it was made from")
+            XCTAssertEqual(k?.cachedSnapshot?["pages"] as? Int, 6, "what is there by now")
+            XCTAssertNil(k?.persistedSnapshot)
+        }
+        // Who overwrites brings back what somebody else has deleted; for the others it is gone.
+        for (policy, left) in [(NSMergePolicy.mergeByPropertyObjectTrump, 0), (.overwrite, 1)] {
+            y.rollback()
+            y.mergePolicy = policy
+            let w = work("Gone \(left)", in: x)
+            try x.save()
+            let v = y.object(with: w.objectID) as! Work, r = Work.fetchRequest()
+            XCTAssertEqual(v.pages, 100)
+            x.delete(w)
+            try x.save()
+            v.pages = 7
+            XCTAssertNoThrow(try y.save())
+            r.predicate = NSPredicate(format: "title BEGINSWITH 'Gone'")
+            XCTAssertEqual(try x.fetch(r).count, left)
+            XCTAssertEqual(v.managedObjectContext != nil, left == 1)
+        }
+    }
+
     func testABackgroundsWorkComesToTheView() async throws {
         let c = try container()
         c.viewContext.automaticallyMergesChangesFromParent = true

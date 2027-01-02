@@ -109,7 +109,7 @@ final class AskedPiece: UIAccessibilityElement {
         for w in kids where w.kind == .window {
             guard let fills = (w.who as? UIWindow)?.rootViewController?.viewIfLoaded else { continue }
             w.kids = w.kids.map { k in
-                guard k.who === fills, k.kind == .other else { return k }
+                guard k.who === fills else { return k }
                 return (0..<(fills is any AskedHost ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids) = (w.frame, [t]); return o }
             }
         }
@@ -177,25 +177,32 @@ final class AskedPiece: UIAccessibilityElement {
         if Asked.seesBelow {} else if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || $0 is MenuStage || ($0.next as? UIViewController)?.hidesAll == true }) { over = Array(w.subviews[i...]) }
         // What an app says takes all of one's attention hides those beside it.
         else if part?.inside == nil, let v = view?.subviews.last(where: { $0.accessibilityViewIsModal && !isGone($0) }) { over = [v] }
-        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
+        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).configuration == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || enabled && (o is UIButton || (o as? UIResponder)?.standsFor is UIMenuElement)) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
-        if part?.byPlace == true { sort(&t.kids, line: t.kind == .navigationBar ? 21 : 8); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
+        if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : view is UITableViewCell ? .infinity : 8); if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
-        if let s = view as? UIScrollView { t.bars(s) }
+        if let s = view as? UIScrollView, t.kind != .pickerWheel { t.bars(s) }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
         return [t]
     }
+    /// A view that only keeps others, an app's own or not: those are read by where they lie, and not as they were put in.
+    private static func isPlain(_ v: UIView) -> Bool {
+        guard v.part == nil, v.accessibilityElements == nil, !(v is UIScrollView || v is UIControl || v is UIWindow) else { return false }
+        if type(of: v) == UIView.self || type(of: v) == UIStackView.self { return true }
+        let name = NSStringFromClass(type(of: v))
+        return name.contains(".") && !name.hasPrefix("SwiftUI.")
+    }
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
-    /// From the top to the bottom, and those of a line from one side to the other.
+    /// From the top to the bottom, and those of a line from one side to the other. A row of a table is one line, whatever it has over each other; one of SwiftUI's isn't.
     private static func sort(_ all: inout [Thing], line: CGFloat) {
         // What scrolls begins where nothing covers it.
         func top(_ t: Thing) -> CGFloat { t.frame.minY + max(0, (t.who as? UIScrollView)?.adjustedContentInset.top ?? 0) }
         all.sort { a, b in
             let over = top(a) - top(b), aside = a.isTurned && b.isTurned ? b.frame.minX - a.frame.minX : a.frame.minX - b.frame.minX
-            // Of two that begin at one place, the lower one in height comes first.
-            return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : a.frame.height < b.frame.height - 0.01
+            // Of two that begin at one place, the lower one in height comes first, but not in a row.
+            return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : line < .infinity && a.frame.height < b.frame.height - 0.01
         }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {

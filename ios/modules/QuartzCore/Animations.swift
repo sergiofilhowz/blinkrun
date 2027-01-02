@@ -165,6 +165,9 @@ open class CATransition: CAAnimation, @unchecked Sendable {
 public final class CATransaction: NSObject {
     private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, done: (() -> Void)?, wait = 0.0 }
     nonisolated(unsafe) private static var stack: [Open] = []
+    private static let own = NSRecursiveLock()
+    public class func lock() { own.lock() }
+    public class func unlock() { own.unlock() }
     private static func change(_ body: (inout Open) -> Void) { if stack.isEmpty { stack.append(Open()) }; body(&stack[stack.count - 1]) }
     public class func begin() { stack.append(Open()) }
     public class func commit() {

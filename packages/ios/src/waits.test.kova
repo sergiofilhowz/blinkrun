@@ -1,0 +1,144 @@
+import std
+import std::fs
+import std::testing
+import std::time
+
+// What tests and their app wait for is passed over with `--skip-waits`, and nobody finds out.
+
+const WAITS_APP: String = """
+    import SwiftUI
+    @main struct WaitsApp: App {
+        @State private var lines = [String]()
+        var body: some Scene {
+            WindowGroup {
+                VStack {
+                    Button("Begin") {
+                        let from = Date()
+                        for s in [20.0, 10.0] {
+                            Timer.scheduledTimer(withTimeInterval: s, repeats: false) { _ in
+                                MainActor.assumeIsolated { lines.append("\\(Int(s)) after \\(Int(Date().timeIntervalSince(from).rounded()))") }
+                            }
+                        }
+                    }
+                    Button("Look") {
+                        let file = ProcessInfo.processInfo.environment["FILE"]!
+                        let at = try! FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as! Date
+                        lines.append("file of \\(Int(-at.timeIntervalSinceNow / 10)) tens ago")
+                    }
+                    ForEach(lines, id: \\.self) { Text($0) }
+                }
+            }
+        }
+    }
+
+    """
+
+const WAITS_INSIDE: String = """
+    import JavaScriptCore
+    import XCTest
+    final class InsideTests: XCTestCase {
+        private let files = FileManager.default
+        private func changed(_ name: String) throws -> Date {
+            try XCTUnwrap(files.attributesOfItem(atPath: NSTemporaryDirectory() + name)[.modificationDate] as? Date)
+        }
+        private func write(_ name: String) throws { try "x".write(toFile: NSTemporaryDirectory() + name, atomically: false, encoding: .utf8) }
+
+        /// All clocks go on together, and by no more than was waited for.
+        func testClocks() async throws {
+            let date = Date(), up = ProcessInfo.processInfo.systemUptime, began = DispatchTime.now(), spent = clock()
+            let js = { try XCTUnwrap(JSContext()?.evaluateScript("Date.now()")?.toDouble()) / 1000 }
+            try await Task.sleep(for: .seconds(20))
+            XCTAssertEqual(Date().timeIntervalSince(date), 20, accuracy: 0.5)
+            XCTAssertEqual(ProcessInfo.processInfo.systemUptime - up, 20, accuracy: 0.5)
+            XCTAssertEqual(Double(DispatchTime.now().uptimeNanoseconds - began.uptimeNanoseconds) / 1e9, 20, accuracy: 0.5)
+            XCTAssertEqual(Double(time(nil)), Date().timeIntervalSince1970, accuracy: 1.1)
+            XCTAssertEqual(try js(), Date().timeIntervalSince1970, accuracy: 0.5)
+            XCTAssertLessThan(Double(clock() - spent) / Double(CLOCKS_PER_SEC), 1)
+        }
+        /// A file has the time at which it was written, whenever that is asked.
+        func testFiles() throws {
+            try write("a")
+            let a = try changed("a")
+            XCTAssertEqual(a.timeIntervalSinceNow, 0, accuracy: 0.5)
+            Thread.sleep(forTimeInterval: 2)
+            try write("b")
+            XCTAssertEqual(try changed("b").timeIntervalSince(a), 2, accuracy: 0.5)
+            Thread.sleep(forTimeInterval: 2)
+            XCTAssertEqual(try changed("a"), a)
+            XCTAssertEqual(try changed("b").timeIntervalSinceNow, -2, accuracy: 0.5)
+            let given = Date(timeIntervalSinceNow: -1)
+            try files.setAttributes([.modificationDate: given], ofItemAtPath: NSTemporaryDirectory() + "a")
+            Thread.sleep(forTimeInterval: 5)
+            XCTAssertEqual(try changed("a").timeIntervalSince(given), 0, accuracy: 0.001)
+        }
+        /// Who looks at the clock again and again finds what it says, and nothing is passed over in the middle of work.
+        func testWork() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {}
+            let from = Date()
+            var turns = 0
+            while Date().timeIntervalSince(from) < 0.2 { turns += 1 }
+            XCTAssertLessThan(Date().timeIntervalSince(from), 1)
+            XCTAssertGreaterThan(turns, 100)
+        }
+        /// What comes first is there first.
+        func testOrder() {
+            var all = [Int]()
+            let done = expectation(description: "done")
+            for n in [7, 3, 5] { DispatchQueue.main.asyncAfter(deadline: .now() + Double(n)) { all.append(n); if n == 7 { done.fulfill() } } }
+            wait(for: [done], timeout: 10)
+            XCTAssertEqual(all, [3, 5, 7])
+        }
+        /// It takes longer than it may here too.
+        func testTooLong() { sleep(100) }
+    }
+
+    """
+
+const WAITS_OUTSIDE: String = """
+    import XCTest
+    final class OutsideTests: XCTestCase {
+        func testTheAppsClockIsTheTests() {
+            let app = XCUIApplication(), from = Date()
+            app.launch()
+            app.buttons["Begin"].tap()
+            XCTAssertTrue(app.staticTexts["10 after 10"].waitForExistence(timeout: 15))
+            XCTAssertFalse(app.staticTexts["20 after 20"].exists)
+            XCTAssertTrue(app.staticTexts["20 after 20"].waitForExistence(timeout: 15))
+            XCTAssertEqual(Date().timeIntervalSince(from), 21, accuracy: 3)
+            app.terminate()
+        }
+        /// What one of them writes has the same time for the other, just after both went on too.
+        func testAFileOfBoth() throws {
+            let app = XCUIApplication(), file = NSTemporaryDirectory() + "both"
+            app.launchEnvironment["FILE"] = file
+            app.launch()
+            Thread.sleep(forTimeInterval: 15)
+            try "x".write(toFile: file, atomically: false, encoding: .utf8)
+            app.buttons["Look"].tap()
+            XCTAssertTrue(app.staticTexts["file of 0 tens ago"].waitForExistence(timeout: 2))
+            Thread.sleep(forTimeInterval: 31)
+            app.buttons["Look"].tap()
+            XCTAssertTrue(app.staticTexts["file of 3 tens ago"].waitForExistence(timeout: 2))
+            app.terminate()
+            XCTAssertEqual(app.state, .notRunning)
+        }
+    }
+
+    """
+
+test "waits are passed over" (io: std::Io) {
+    let place: String = try fs::mkdtemp(io)
+    try write_late(place, WAITS_APP, WAITS_INSIDE, WAITS_OUTSIDE, io)
+    let from: std::Instant = time::monotonic(io)
+    let ran: Ran = try run_late(place, ["--skip-waits", "--timeout", "60"], io)
+    testing::expect(time::monotonic(io) - from < 30s)
+    testing::expect(ran.code == 1)
+    for part in [
+        "InsideTests/testTooLong\n\n    It took longer than it may, and was stopped after 1.0m",
+        "  1 failed, by reason:",
+        "  6 passed",
+    ] {
+        testing::expect(ran.said.contains(part))
+    }
+    try fs::remove_tree(place, io)
+}

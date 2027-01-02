@@ -16,6 +16,10 @@ public struct ToolbarItemPlacement: Hashable, Sendable {
 }
 /// Here they are views like all others, which only a bar shows.
 public protocol ToolbarContent: View {}
+/// What somebody may put elsewhere in a bar, where a bar can be changed: on a phone none can.
+public protocol CustomizableToolbarContent: ToolbarContent {}
+public struct ToolbarCustomizationBehavior: Sendable { let own: Int; public static let `default` = Self(own: 0), reorderable = Self(own: 1), disabled = Self(own: 2) }
+extension CustomizableToolbarContent { public nonisolated func customizationBehavior(_ b: ToolbarCustomizationBehavior) -> Self { self } }
 public typealias ToolbarContentBuilder = ViewBuilder
 extension TupleView: ToolbarContent {}
 extension _ConditionalContent: ToolbarContent {}
@@ -23,18 +27,18 @@ extension Optional: ToolbarContent where Wrapped: View {}
 extension EmptyView: ToolbarContent {}
 extension Group: ToolbarContent where Content: View {}
 
-public struct ToolbarItem<Content: View>: ToolbarContent, Basic {
+public struct ToolbarItem<Content: View>: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, content: Content
     public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
     public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
 }
-public struct ToolbarItemGroup<Content: View>: ToolbarContent, Basic {
+public struct ToolbarItemGroup<Content: View>: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, content: Content
     public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
 }
 public struct SpacerSizing: Equatable, Sendable { let own: Int; public static let flexible = Self(own: 0), fixed = Self(own: 1) }
 /// Parts the glass of the buttons on both sides of it.
-public struct ToolbarSpacer: ToolbarContent, Basic {
+public struct ToolbarSpacer: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, sizing: SpacerSizing
     public nonisolated init(_ s: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) { (sizing, at) = (s, placement) }
 }
@@ -112,7 +116,7 @@ final class Leads: Doing {
             } else if let s = n as? any Sided {
                 // Those said nearer to the screen come first.
                 var own: [Item] = []
-                for one in s.sides { Self.gather(one, &own) }
+                for one in s.sides { Self.gather(one, &own); menus(one) }
                 items.insert(contentsOf: own, at: 0)
             }
         case "toolbarBackground":
@@ -126,6 +130,11 @@ final class Leads: Doing {
         default: break
         }
         if let s = n as? any Sided { if let k = s.inner { look(k) } } else { n.kids.forEach { look($0) } }
+    }
+    /// The menu of the title may stand among the buttons.
+    private mutating func menus(_ n: Node) {
+        guard let t = n as? any Told, t.toldName == "toolbarTitleMenu" else { return n.kids.forEach { menus($0) } }
+        if menu == nil, let view = t.toldValues[0] as? AnyView { menu = (view, n, t.toldTurn) }
     }
     private static func gather(_ n: Node, _ all: inout [Item], bare: Bool = false) {
         if let t = n as? any Told, t.toldName == "toolbarItem" { all.append(Item(at: (t.toldValues[0] as! ToolbarItemPlacement).own, node: n, isBare: bare)); return }
@@ -220,7 +229,7 @@ extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host
     }
 }
 
-final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
+final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, Stacked {
     private let of: (Any) -> NavigationStack<C>
     init(_ t: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> NavigationStack<C>) { self.of = of; super.init(t, up, host, env) }
     private(set) var turn: PageTurn?, rest: Rest?, zoomed: ZoomKey?
@@ -228,7 +237,13 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     /// Keeps how the screen looks, before another one comes.
     private func turns(back: Bool) {
         // A finger has drawn it away already; or it did so far, and the app goes somewhere else.
-        if let pull { let was = pull.isOver; pull.stops(); (self.pull, turn) = (nil, nil); if was { return } }
+        if let p = pull {
+            pull = nil
+            if p.goes == true, !p.isOver { return }
+            p.stops()
+            turn = nil
+        }
+        settles()
         guard let host, let screen, screen.canvas != nil, host.view.window != nil, !host.isStill, UIView.areAnimationsEnabled else { return }
         var page = DisplayList(), buttons = PageTurn.Buttons()
         let scale = host.view.traitCollection.displayScale
@@ -239,27 +254,40 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     }
     /// The upper screen goes away under a finger, or comes back from there: the one below it is what there is until then.
     private var pull: PagePull?, finger: PageFinger?
+    /// The screen that it has: it hears that it went once it is away, and nothing if it comes back.
+    private var drawnAway: Node?
+    private func settles() {
+        guard let n = drawnAway else { return }
+        drawnAway = nil
+        leaving.removeAll { $0 === n }
+        if !over.contains(where: { $0.node === n }) { n.end() }
+    }
     /// How many lie over the first one, but for that.
     private var deep: Int { over.count - (pull == nil ? 0 : 1) }
     private func draws() -> PagePull? {
-        guard let host, let screen else { return nil }
-        let p = PagePull { [weak self] in
+        // An app that decides itself whether a finger may, may say so at any time.
+        guard let host, let screen, deep > 0, pull == nil, turn?.isMoving != true else { return nil }
+        let p = PagePull(width: screen.frame.width) { [weak self] in
             guard let self else { return }
-            // From here on the row that led there goes back to how it was.
+            // The path is shorter from here on, and the row that led there goes back to how it was.
+            if pull?.goes == true { back() }
             if pull?.goes != nil { self.host?.redrawn() }
             self.screen?.canvas?.view.setNeedsDisplay()
-        } over: { [weak self] in self?.drawn($0) }
+        } over: { [weak self] _ in self?.drawn() }
         var page = DisplayList(), buttons = PageTurn.Buttons()
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
+        drawnAway = top
+        if let drawnAway { leaving.append(drawnAway) }
         (turn, pull) = (PageTurn(page: page, buttons: buttons, back: true, pull: p), p)
         bar()
         reshaped()
         return p
     }
-    private func drawn(_ away: Bool) {
+    private func drawn() {
         turn = nil
-        if away { return back() }
+        settles()
+        // The app may want it to stay all the same.
         pull = nil
         bar()
         reshaped()
@@ -342,6 +370,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             if now != told { told = now; out.stepped() }
             return
         }
+        meetsUIKit()
         let was = top, columns = view.columns
         if let c = columns, let p = c.prefers {
             var now = NavigationSplitViewColumn.sidebar
@@ -376,7 +405,11 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         // A link that says its screen anew is under the first one: that one made again would say it again, without end.
         if !(relinked && root != nil && heads.first == head(0, notes(0, root))) { root = grown(root, 0, view.content, inner) }
         relinked = false
-        if begins, let root { host?.begins(root, .first) }
+        if begins, let root {
+            // It was there for a moment, even if others lie over it from the beginning.
+            if !mine.isEmpty { leaves(root, after: 0) { [weak self] in self?.host?.view.setNeedsLayout() } }
+            host?.begins(root, .first)
+        }
         var i = 0
         func put(_ id: AnyHashable, _ v: any View, _ env: EnvironmentValues, _ by: Node? = nil, spare: Node? = nil) {
             let old = i < over.count && over[i].id == id ? over[i].node : nil
@@ -433,6 +466,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         // The one that is drawn away is gone as the one below it is at rest.
         if moves, over.count > i, over.last?.node === was, let gone = over.popLast()?.node { leaves(gone, after: 0.49) { gone.end() } }
         else if moves, let was { leaves(was, after: 0.54) { [weak self] in self?.host?.view.setNeedsLayout() } }
+        if over.count == i + 1, over[i].node === drawnAway { over.removeLast() }
         drop(to: i)
         heads.removeLast(max(0, heads.count - i - 1))
         bar()
@@ -442,10 +476,26 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             if let i = focus.lastIndex(where: { $0.screen.node === top }) { let to = focus[i].field; focus.removeSubrange(i...); host?.settled { _ = to.field?.becomeFirstResponder() } }
             reshaped()
         }
-        // The app doesn't want it to go.
-        if pull?.isOver == true { pull = nil; bar(); reshaped() }
-        if finger == nil, let host { finger = PageFinger(on: host.view) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() } }
     }
+    private(set) var controller: UINavigationController?
+    /// What is in a screen finds it as it is made.
+    private func meetsUIKit() {
+        guard finger == nil, let host else { return }
+        finger = PageFinger(on: host.view) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() }
+        let c = StackController(finger: { [weak self] in self?.finger }, deep: { [weak self] in self?.deep ?? 0 }, goes: { [weak self] in self?.goes(to: $0) }, changed: { [weak self] in self?.reshaped() })
+        controller = c
+        host.controller?.addChild(c)
+        c.didMove(toParent: host.controller)
+        c.loadViewIfNeeded()
+    }
+    /// Only so many are left over the first one.
+    private func goes(to n: Int) {
+        guard n < deep else { return }
+        while !links.isEmpty, deep(links: links.count) > n { links.removeLast().off?() }
+        if let way = view?.way { let now = way.get(); if now.count > n { way.set(Array(now.prefix(n))) } } else if own.count > n { own.removeLast(own.count - n) }
+        changed()
+    }
+    private func deep(links n: Int) -> Int { (view?.way.map { $0.get().count } ?? own.count) + n }
     /// The button that leads back.
     private func bar() {
         title()
@@ -472,6 +522,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     /// What a screen wants of the bars. The first one has the field of a search that is asked for around the whole stack.
     private func notes(_ i: Int, _ n: Node?) -> Notes {
         var all = Notes(under: n)
+        if controller?.isNavigationBarHidden == true { all.hidden = true }
         guard i == 0, all.seek == nil else { return all }
         for n in ups() where n !== self {
             if n is any Tabbed || n is any Navigates { break }
@@ -558,7 +609,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         screen = s
         return [s]
     }
-    override func ended() { finger?.leaves(); let out = leaving; leaving = []; for n in out { n.end() }; (view, turn, pull, finger, screen) = (nil, nil, nil, nil, nil); own = []; links = [] }
+    override func ended() { finger?.leaves(); controller?.removeFromParent(); let out = leaving; leaving = []; for n in out { n.end() }; (view, turn, pull, drawnAway, finger, controller, screen) = (nil, nil, nil, nil, nil, nil, nil); own = []; links = [] }
 }
 
 extension EnvironmentValues {
@@ -897,12 +948,10 @@ final class ScreenBox: Box, Drawn {
         if shows {
             let share = max(0, min(1, (gone - (large ? seek?.at == .under ? tall : tall - 16 : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
-            if ground == nil, let said = UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) {
-                let top = canvas?.view.bounds.minY ?? frame.minY
-                if let said { list.fill(.rect(CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)), .color(said)) }
-            } else if share > 0, ground == nil, !Box.goesOn(own, edge) {
-                let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000)
-                switch own.first?.node?.firstScroll?.env.edges[.top] { case .hidden: break; case .soft: list.softened(under: CGRect(x: frame.minX, y: 0, width: frame.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, share, dark: dark, over: over, scale: pen.scale) }
+            let said = ground == nil ? UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) : nil
+            if said == nil, share > 0, ground == nil, !Box.goesOn(own, edge) {
+                let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: span.minX - 2, y: -2000, width: span.width + 4, height: edge + 2000)
+                switch own.first?.node?.firstScroll?.env.edges[.top] { case .hidden: break; case .soft: list.softened(under: CGRect(x: span.minX, y: 0, width: span.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, share, dark: dark, over: over, scale: pen.scale) }
             }
             if let big, gone < tall {
                 list.save()
@@ -912,9 +961,12 @@ final class ScreenBox: Box, Drawn {
                 bigLine?.write(pen)
                 list.restore()
             }
-            // The app's own ground goes over the large title too.
+            // The app's own ground goes over the large title too, and so does one that is said of all bars.
+            let under = edge + (large ? max(0, tall - max(0, gone)) : 0), top = canvas?.view.bounds.minY ?? frame.minY
+            if let said, let said { list.fill(.rect(CGRect(x: span.minX, y: top, width: span.width, height: under - top)), .color(said)) }
+            if let c = Stamps.ink(\UINavigationBar.backgroundColor, env.lit(scheme).traits) { list.fill(.rect(CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: under - frame.minY - over_)), .color(c)) }
             if let ground, stays || share > 0 {
-                let e = env.lit(scheme), top = canvas?.view.bounds.minY ?? frame.minY, all = CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)
+                let e = env.lit(scheme), all = CGRect(x: span.minX, y: top, width: span.width, height: under - top)
                 if !stays { list.layer(opacity: share) }
                 pen.fill(.rect(pen.snap(all)), in: all, pen.dye(ground, e), e)
                 if !stays { list.restore() }

@@ -93,9 +93,11 @@ extension Toggle: Made {
         if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.toggle(isOn))) }
         let c = ToggleStyleConfiguration(label: Given(label), isOn: isOn, isMixed: isMixed), hidden = n.env[told: "labelsHidden"] != nil
         let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
+        // In a group of controls it is some parts, and none of them is one to turn on.
+        if let s = s as? PartToggleStyle { return AnyView(erased(s, c)) }
         let own: any View = switch s {
         // A switch has no words: it hangs from the line that they stand on.
-        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).alignmentGuide(.firstTextBaseline) { _ in 0 })
+        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Hanging().callAsFunction { Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint) }.alignmentGuide(.firstTextBaseline) { _ in 0 })
         case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
@@ -226,7 +228,7 @@ extension ProgressView: Made {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? e.tintInk, e.traits) }.accessibilityValue(String(systemPercent: Int(part * 100))).kept("sign", "bar")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? Stamps.ink(\UIProgressView.progressTintColor, e.traits) ?? e.tintInk, track: Stamps.ink(\UIProgressView.trackTintColor, e.traits), e.traits) }.accessibilityValue(String(systemPercent: Int(part * 100))).kept("sign", "bar")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
             .kept("one", Kind.progressIndicator, label as Any, String(systemPercent: Int(part * 100)))
@@ -263,7 +265,7 @@ private struct SliderTrack: View {
         thumb.told = { go(Double($0)) }
         thumb.begins = { editing(true) }
         thumb.rests = { editing(false) }
-        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: e.tintInk, e.traits) }
+        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: Stamps.ink(\UISlider.minimumTrackTintColor, e.traits) ?? e.tintInk, rest: Stamps.ink(\UISlider.maximumTrackTintColor, e.traits), thumb: Stamps.ink(\UISlider.thumbTintColor, e.traits) ?? .white, e.traits) }
             .contentShape(Rectangle())
             .gesture(Sliding(thumb: thumb, part: CGFloat(part), turned: way == .rightToLeft))
     }
@@ -273,13 +275,18 @@ private struct Sliding: BasicGesture, Felt {
     typealias Value = Void
     let thumb: Thumb, part: CGFloat, turned: Bool
     func feel() -> Feel<Void> {
-        var long = false
-        // Who scrolls has the finger only as long as nobody rests on the thumb.
-        return Following(drags: { _ in thumb.goes || long }) { p in
+        var long = false, beside = false, along = false
+        // Who scrolls has the finger only as long as nobody rests on the thumb; and one that goes along the line beside it is nobody's.
+        return Following(drags: { _ in thumb.goes || long || along }) { p in
             let w = p.box.frame.width, at = p.place(p.at, .local), x = turned ? w - at.x : at.x, t = p.time.timeIntervalSinceReferenceDate
+            if beside {
+                along = along || abs(p.at.x - p.start.x) > abs(p.at.y - p.start.y)
+                return p.phase == .up || p.phase == .cancelled ? .failed : .waiting
+            }
             switch p.phase {
             case .down:
-                guard Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size)) else { return .failed }
+                beside = !Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size))
+                if beside { return .waiting }
                 thumb.down(x, t, part: part, width: w)
                 return .waiting
             case .moved:

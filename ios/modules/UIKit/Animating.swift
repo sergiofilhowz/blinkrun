@@ -10,16 +10,29 @@ import os
     /// Below 1 it goes a little too far first.
     let damping: Double
     public let from: CFTimeInterval
-    private init(_ s: Double, push: Double = 0, lasts: Double, damping: Double = 1) { (speed, self.push, self.lasts, self.damping, from) = (s, push, lasts, damping, Frame.time) }
-    /// A sheet, whatever covers the screen, and the keyboard.
+    /// So long nothing moves yet.
+    private let late: Double
+    private init(_ s: Double, push: Double = 0, lasts: Double, damping: Double = 1, late: Double = 0) { (speed, self.push, self.lasts, self.damping, self.late, from) = (s, push, lasts, damping, late, Frame.time) }
+    /// The keyboard, and what goes along with it
+    static var keys: Swing { Swing(23.559, lasts: Keyboard.long) }
+    /// A sheet, and whatever covers the screen
     public static var sheet: Swing { Swing(18.257, lasts: 0.506) }
     /// One that is pushed off: by this part of its way in a second.
     static func sheet(push: Double) -> Swing { Swing(18.257, push: push, lasts: 0.506) }
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
-    /// One that a finger lets go, going on by this part of its way in a second. It goes a little past its place.
-    static func page(push: Double) -> Swing { Swing(20.944, push: push, lasts: 0.45, damping: 0.85) }
+    /// One that a finger lets go so many points from its place, and so fast. It goes a little past that, and is over once it is hardly away from it and hardly moves.
+    static func page(way: Double, push: Double) -> Swing {
+        let s = 20.944, k = 0.85, w = s * (1 - k * k).squareRoot(), late = 0.02
+        var t = 1.0
+        while t > 0.01 {
+            let e = exp(-k * s * t), (c, n) = (cos(w * t), sin(w * t)), x = e * (c + (k * s - push) / w * n), v = e * (push * c + (s * s - k * s * push) / w * n)
+            if abs(x * way) > 0.3 || abs(v * way) > 4 { break }
+            t -= 0.005
+        }
+        return Swing(s, push: push, lasts: t + late, damping: k, late: late)
+    }
     public static var toggle: Swing { Swing(20.944, lasts: 0.44) }
     /// What comes out of a point, and what goes back into it.
     public static var balloon: Swing { Swing(17.952, lasts: 0.5, damping: 0.8) }
@@ -34,7 +47,7 @@ import os
     public var part: CGFloat {
         guard isMoving else { return 1 }
         Frame.moves = true
-        if damping < 1 { let w = speed * (1 - damping * damping).squareRoot(); return 1 - exp(-damping * speed * age) * (cos(w * age) + (damping * speed - push) / w * sin(w * age)) }
+        if damping < 1 { let w = speed * (1 - damping * damping).squareRoot(), t = max(0, age - late); return 1 - exp(-damping * speed * t) * (cos(w * t) + (damping * speed - push) / w * sin(w * t)) }
         return 1 - exp(-speed * age) * (1 + (speed - push) * age)
     }
     /// What starts and ends within it, slowly at both ends or evenly.
@@ -61,7 +74,10 @@ import os
     public struct Button { let at: CGRect, plate: DisplayList, sign: DisplayList; public init(at: CGRect, plate: DisplayList, sign: DisplayList) { (self.at, self.plate, self.sign) = (at, plate, sign) } }
     public typealias Buttons = [Button]
     /// What the upper screen grows out of: where that is, how round, and its picture from a corner of its own
-    public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList; public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
+    public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList
+        /// What of the large one is where the source is, if that isn't its upper part; and what lies over the other
+        var part: CGRect?, dims: CGColor?
+        public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
     public var page: DisplayList, buttons: Buttons, back: Bool, zoom: Zoom?
     private let swing = Swing.page
     /// Where a finger does it
@@ -107,19 +123,25 @@ import os
         func way(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
         let r = CGRect(x: way(z.room.minX, whole.minX), y: way(z.room.minY, whole.minY), width: max(1, way(z.room.width, whole.width)), height: max(1, way(z.room.height, whole.height))), k = r.width / max(whole.width, 1), edge = Outline.rounded(r, way(z.radius, 62))
         if back { page() } else { list.append(self.page) }
-        list.fill(.rect(whole), .color(CGColor(gray: 0, alpha: 0.1 * on)))
+        list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * max(0, min(1, on)))! } ?? CGColor(gray: 0, alpha: 0.1 * on)))
         list.save()
         list.clip(edge)
         list.fill(.rect(r), .color(ground))
         list.save()
-        list.transform(CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k))
+        var go = CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k), at = r
+        if let p = z.part {
+            let first = z.room.width / max(p.width, 1), k = way(first, 1)
+            go = CGAffineTransform(translationX: way(z.room.minX - p.minX * first, 0), y: way(z.room.minY - p.minY * first, 0)).scaledBy(x: k, y: k)
+            at = p.applying(go)
+        }
+        list.transform(go)
         if back { list.append(self.page) } else { page() }
         list.restore()
         // What it grows out of goes as it gets large.
         if on < 0.5, z.room.width > 0 {
-            let s = r.width / z.room.width
+            let s = at.width / z.room.width
             list.layer(opacity: 1 - 2 * max(0, on), filters: [])
-            list.transform(CGAffineTransform(translationX: r.minX, y: r.minY).scaledBy(x: s, y: s))
+            list.transform(CGAffineTransform(translationX: at.minX, y: at.minY).scaledBy(x: s, y: s))
             list.append(z.source)
             list.restore()
         }
@@ -187,6 +209,7 @@ import os
         if let spring {
             let s = CASpringAnimation(keyPath: key)
             (s.stiffness, s.damping, s.initialVelocity) = (spring.stiffness, spring.damping, spring.push)
+            s.timingFunction = CAMediaTimingFunction(name: .linear)
             a = s
         } else {
             a = CABasicAnimation(keyPath: key)

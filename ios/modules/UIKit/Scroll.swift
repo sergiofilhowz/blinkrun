@@ -50,9 +50,11 @@ extension UIScrollViewDelegate {
             let old = bounds.origin, newValue = CGPoint(x: newValue.x + 0, y: newValue.y + 0)
             bounds.origin = newValue
             changed(\UIScrollView.contentOffset, from: old, to: newValue)
-            if newValue != old { bar?.scrolled(self); bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
+            if newValue != old { bar?.scrolled(self); if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }; if UITabBarController.someShrinks { TabFold.hears(self) }; bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }
     }
+    /// What was said of its edges: EdgeEffects.swift
+    final var edges: EdgeEffects?
     /// A bar over it that gets lower as it is scrolled, and higher again
     weak var bar: UINavigationBar?
     /// What is over it looks for what it goes with.
@@ -87,6 +89,7 @@ extension UIScrollViewDelegate {
     /// What is at the top stays there when a bar comes or goes.
     open override func layoutSubviews() {
         super.layoutSubviews()
+        if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
         guard i != was else { return }
@@ -200,6 +203,9 @@ extension UIScrollViewDelegate {
     open var isScrollEnabled = true, isPagingEnabled = false, isDirectionalLockEnabled = false, bounces = true, alwaysBounceVertical = false, alwaysBounceHorizontal = false, bouncesZoom = true, bouncesVertically = true, bouncesHorizontally = true, transfersVerticalScrollingToParent = true, transfersHorizontalScrollingToParent = true
     open var showsVerticalScrollIndicator = true, showsHorizontalScrollIndicator = true, indicatorStyle = IndicatorStyle.default, verticalScrollIndicatorInsets = UIEdgeInsets.zero, horizontalScrollIndicatorInsets = UIEdgeInsets.zero, automaticallyAdjustsScrollIndicatorInsets = true
     open var scrollIndicatorInsets: UIEdgeInsets { get { verticalScrollIndicatorInsets } set { (verticalScrollIndicatorInsets, horizontalScrollIndicatorInsets) = (newValue, newValue) } }
+    open var indexDisplayMode = IndexDisplayMode.automatic, allowsKeyboardScrolling = true
+    /// Those that stand for how far it is show themselves while `f` scrolls it.
+    open func withScrollIndicatorsShown(forContentOffsetChanges f: () -> Void) { flashScrollIndicators(); f() }
     open func flashScrollIndicators() { if bars == nil { bars = ScrollBars(self) }; bars?.show(); bars?.rest() }
     open var decelerationRate = DecelerationRate.normal, delaysContentTouches = true, canCancelContentTouches = true, scrollsToTop = true, keyboardDismissMode = KeyboardDismissMode.none
     open var refreshControl: UIRefreshControl? {
@@ -388,7 +394,7 @@ extension UIScrollViewDelegate {
         if let f = self as? UITextField { _ = f.becomeFirstResponder(); return tell(.touchCancel, event) }
         if self is UISegmentedControl { return tell(.primaryActionTriggered, event) }
         if let b = self as? UIButton, b.changesSelectionAsPrimaryAction, b.menu == nil { b.isSelected.toggle() }
-        if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
+        if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b, fixed: b.preferredMenuElementOrder == .fixed) }
         tell(.touchUpInside, event)
         if let s = self as? UISlider { s.says() } else { tell(.primaryActionTriggered, event) }
     }

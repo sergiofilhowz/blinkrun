@@ -235,6 +235,8 @@ pub enum Nt implements std::Equality {
     Tied,
     // Something is done to what the node names, which has to be a place: `how` says what.
     Place,
+    // A call in a list: a: its type, b: what the list is of
+    Item,
 }
 
 pub struct Note {
@@ -971,7 +973,11 @@ fn (w: mut Program)->run(con: u32) bool {
             if c.kind == Ck.Convert && c.c == OF_A_CAST && w->stands_for_held(a, b) {
                 return true
             }
-            if c.kind == Ck.Convert && c.c == OF_A_BODY && w->is_empty(a) {
+            if c.kind == Ck.Convert && c.c == OF_A_BODY && (b == T_VOID || w->is_empty(a)) {
+                if b == T_VOID {
+                    // It turned out to be for nothing: what it gives is let go of.
+                    w->cost(SC_FUNCTION)
+                }
                 return true
             }
             return w->fail_between(c.node, c.a, c.b)
@@ -984,6 +990,9 @@ fn (w: mut Program)->run(con: u32) bool {
             if w.types.kind(a) == Kd.Each {
                 // Another pack, given on
                 a = w->head(w.types.at(a).a)
+                if w.types.kind(a) == Kd.Var {
+                    return w->later(con)
+                }
             }
             if w.types.kind(a) == Kd.Pack {
                 for k in 0..<usize(w.types.at(a).count) {
@@ -1008,7 +1017,7 @@ fn (w: mut Program)->run(con: u32) bool {
             if w.types.kind(a) == Kd.Var {
                 return w->later(con)
             }
-            return w->relate(w->head(w.one_of(a)), w->head(c.b), Ck.Equal, c.node)
+            return w->relate(w->head(w->one_of(a)), w->head(c.b), Ck.Equal, c.node)
         }
         Ck.Unwrap => {
             let a: u32 = w->head(c.a)
@@ -1170,7 +1179,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 w->cost(SC_FUNCTION)
                 return w->unify(b, T_VOID)
             }
-            if w->must_wait(a, b, Ck.Convert) {
+            if w.types.kind(b) == Kd.Var || w->must_wait(a, b, Ck.Convert) {
                 w->add(Program.plain(Ck.Convert, a, b, OF_A_BODY, 0, c.node))
                 return true
             }
@@ -1893,7 +1902,7 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                         if w.types.kind(b) == Kd.Pack && k < usize(w.types.at(b).count) {
                             other = w.types.part(b, k)
                         }
-                        w->equal(w.one_of(w.types.part(a, k)), w.one_of(other), node)
+                        w->equal(w->one_of(w.types.part(a, k)), w->one_of(other), node)
                     }
                     continue
                 }
@@ -2121,8 +2130,15 @@ fn (w: mut Program)->relate_address(a: u32, b: u32, node: u32) bool {
 }
 
 // What `each x` is of an `x` of this type: `T` of a `repeat T` or of a tuple of that.
-fn (w: Program).one_of(type: u32) u32 {
+fn (w: mut Program)->one_of(type: u32) u32 {
     let t: Ty = w.types.at(type)
+    if t.kind == Kd.Meta && w.types.kind(t.a) == Kd.Pack && w.types.at(t.a).count == 1 {
+        // `(each V).zero`: the type itself, of each
+        let one: u32 = w.types.part(t.a, 0)
+        if w.types.kind(one) == Kd.Each {
+            return w.types->make(Kd.Meta, w.types.at(one).a, [])
+        }
+    }
     if t.kind == Kd.Each {
         return t.a
     }

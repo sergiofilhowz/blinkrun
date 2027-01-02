@@ -207,6 +207,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 let item: u32 = w.p.tree.item(n.a, i)
                 let type: u32 = w->visit(item)
                 w->convert(type, element, item)
+                if w.node(item).kind == Nk.Call && w.p.tree.count(n.a) > 1 {
+                    w->note(Nt.Item, item, type, element, 0, 0)
+                }
             }
             return w->collection_of(node, LIT_ARRAY, element, 0)
         }
@@ -338,7 +341,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 let head: u32 = w->head(of)
                 if n.c != 0 && head != T_ERROR {
                     let whole: u32 = w->clear(head)
-                    let text: String = w->show_type(w.one_of(whole))
+                    let text: String = w->show_type(w->one_of(whole))
                     w->fail(node, "pack reference 'each ${text}' can only appear in pack expansion")
                     return T_ERROR
                 }
@@ -350,7 +353,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 if w.types.kind(head) == Kd.Var {
                     return w->result_of(Ck.OneOf, of, 0, 0, node)
                 }
-                return w.one_of(head)
+                return w->one_of(head)
             }
             return of
         }
@@ -2912,7 +2915,7 @@ fn (w: mut Program)->blanked(builder: u32) u32 {
             continue
         }
         let one: Ty = w.types.at(list[i])
-        if one.kind != Kd.Pack {
+        if one.kind != Kd.Pack || w.open_repeat(list[i]) != 0 {
             list[i] = T_ERROR
             continue
         }

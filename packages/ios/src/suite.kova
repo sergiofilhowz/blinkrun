@@ -5,6 +5,7 @@ import std::env
 import std::regex
 import std::time
 import swiftc::lang
+import swiftc::raw
 import swiftc::run
 
 // Runs an app's tests: one process reads and links the program, and forks workers that each open
@@ -35,6 +36,8 @@ pub struct Order {
     pub all: bool,
     // Each process says where its time went, in `profile` of the output's folder.
     pub profiles: bool,
+    // What tests and apps wait for with nothing to do is passed over: see `raw/leap.kova`.
+    pub skips: bool,
     // Of `shot`: the picture, the hour at the top of the screen, and whether it is dark
     pub file: String,
     pub hour: String,
@@ -81,6 +84,10 @@ struct Running {
     // The class of the one before it
     last: String,
     since: std::Instant,
+    // The clock that it has together with its apps, and how many times it said that a test began or
+    // ended
+    hour: raw::Hour,
+    parts: u32,
     told: List<u8>,
     // Since the last mark, and what was printed between the last two
     printed: List<u8>,
@@ -314,6 +321,8 @@ fn (o: Order).start(
     }
     let turns: u64 = round.turns->of(tests.len())
     let lesson: ?run::Lesson = round->next_lesson(io)
+    let hour: raw::Hour = o.new_hour(whose.drives)
+    let place: u32 = hour.join()
     // An app begins at the root, where it may write nothing.
     let begun: workers::Begun = workers::begin("/")
     match begun {
@@ -333,6 +342,8 @@ fn (o: Order).start(
                     on: null,
                     last: "",
                     since: time::monotonic(io),
+                    hour: hour,
+                    parts: 0,
                     told: List<u8>.new(),
                     printed: List<u8>.new(),
                     between: "",
@@ -365,6 +376,7 @@ fn (o: Order).start(
             if whose.drives {
                 r.environment->push("BLINKRUN_STAGE=asks")
             }
+            o.share_hour(hour, place, whose.drives, r.environment, round)
             r.says_where = "The test"
             r.environment->push("BLINKRUN_TESTS=${whose.module}")
             r.environment->push("BLINKRUN_TURNS=${turns}")
@@ -387,6 +399,50 @@ fn (o: Order).start(
         }
         workers::Begun.None => return Failure{ message: "there is no room for another process" }
     }
+}
+
+// What one worker may pass over, and its apps with it; none where nothing is.
+fn (o: Order).new_hour(drives: bool) raw::Hour {
+    if !o.skips {
+        return raw::Hour.none()
+    }
+    return raw::Hour.new(drives)
+}
+
+// In a process that was just begun: the hour is its own, and those of others are none of its
+// business.
+fn (o: Order).share_hour(
+    hour: raw::Hour,
+    place: u32,
+    drives: bool,
+    environment: []String,
+    round: Round,
+) {
+    for one in round.running {
+        if !one.hour.is(hour) {
+            one.hour.end()
+        }
+    }
+    var most: std::Duration = o.limit
+    if drives {
+        most = o.limit_outside
+    }
+    // Who has a network keeps its place, and never says that it rests.
+    var own_place: u32 = raw::NO_PLACE
+    if environment.contains("BLINKRUN_NETWORK=off") {
+        own_place = place
+    }
+    hour.use(own_place, u64(most / 1ns))
+}
+
+// How long a worker has been at its test, or at what comes after it, by its own clocks
+fn (one: Running).lasts(now: std::Instant) std::Duration {
+    return now - one.since + 1ns * i64(one.hour.passed(one.parts))
+}
+
+// It may have gone on to its next test already, and have said so in a line that wasn't read yet.
+fn (one: Running).is_late(limit: std::Duration, now: std::Instant) bool {
+    return one.hour.is_heard(one.parts) && one.lasts(now) > limit
 }
 
 // The lines that are whole, which go; the rest stays.
@@ -542,6 +598,7 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                 }
                 round.running[at].begun = true
                 round.running[at].since = time::monotonic(io)
+                round.running[at].parts += 1
                 round.running[at].wrong->clear()
                 round.running[at].files->clear()
                 round.running[at].steps->clear()
@@ -573,6 +630,7 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                 )
             }
             "passed", "failed", "skipped" => {
+                round.running[at].parts += 1
                 let on: ?usize = round.running[at].on
                 if on == null {
                     continue
@@ -689,6 +747,12 @@ fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
     var gone: Running = round.running->remove_at(at)
     round->end_lead(gone.worker.pid)
     let end: workers::End = gone.worker.end()
+    var took: std::Duration = time::monotonic(io) - gone.since
+    if gone.late {
+        // What its limit is for
+        took = gone.lasts(time::monotonic(io))
+    }
+    gone.hour.end()
     round->count(end)
     try remove_folder(gone.home, io)
     var said: String = tail_of(gone.printed)
@@ -758,7 +822,7 @@ fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
             files: gone.files.clone(),
             steps: gone.steps.clone(),
             known: gone.known,
-            took: time::monotonic(io) - gone.since,
+            took: took,
         }
         try round->note(case, result, io)
     }
@@ -780,9 +844,21 @@ fn (o: Order).read_plan(io: std::Io) project::Plan!Failure {
     return plan
 }
 
+fn (o: Order).is_offline(io: std::Io) bool {
+    return (
+        o.variables.contains("BLINKRUN_NETWORK=off")
+        || (env::get("BLINKRUN_NETWORK", io) ?? "") == "off"
+    )
+}
+
 // Runs what was ordered; the program's exit code.
 pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     let from: std::Instant = time::monotonic(io)
+    if o.skips && !o.is_offline(io) {
+        return Failure{
+            message: "--skip-waits is only for tests without a network, as with --offline: whoever answers from elsewhere takes the time that it takes",
+        }
+    }
     let plan: project::Plan = try o.read_plan(io)
     if plan.tests.len() + plan.driving.len() == 0 {
         return Failure{ message: "${o.project} has no tests for an iPhone" }
@@ -808,7 +884,10 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         return 0
     }
     var past = Map<String, f64>.new()
-    let times: String = "${o.output}/times.json"
+    var times: String = "${o.output}/times.json"
+    if o.skips {
+        times = "${o.output}/times-without-waits.json"
+    }
     if is_there(times, io) {
         past = past_times(try read_whole(times, io))
     }
@@ -995,7 +1074,7 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
                 } else {
                     w.ask_to_end()
                 }
-            } else if !late && now - round.running[i].since > limit {
+            } else if !late && round.running[i].is_late(limit, now) {
                 round->stop(i, io)
             }
             i += 1

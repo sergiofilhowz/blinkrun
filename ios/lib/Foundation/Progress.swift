@@ -7,7 +7,7 @@ public struct ProgressUserInfoKey: RawRepresentable, Hashable, Sendable {
 /// How far something has come, of which others may be a part.
 open class Progress: NSObject, @unchecked Sendable {
     nonisolated(unsafe) private static var stack: [(Progress, Int64)] = []
-    open class func current() -> Progress? { stack.last?.0 }
+    @available(*, noasync, message: "Progress for the current thread cannot be used in async contexts.") open class func current() -> Progress? { stack.last?.0 }
     private weak var parent: Progress?
     private var share: Int64 = 0, inner: [(Progress, Int64)] = [], info: [ProgressUserInfoKey: Any] = [:], said: String?, more: String?
     public init(parent p: Progress?, userInfo: [ProgressUserInfoKey: Any]? = nil) { info = userInfo ?? [:]; super.init(); if let p { p.take(self) } }
@@ -16,24 +16,34 @@ open class Progress: NSObject, @unchecked Sendable {
     public convenience init(totalUnitCount n: Int64, parent: Progress, pendingUnitCount: Int64) { self.init(parent: nil); totalUnitCount = n; parent.addChild(self, withPendingUnitCount: pendingUnitCount) }
     open class func discreteProgress(totalUnitCount n: Int64) -> Progress { let p = Progress(parent: nil); p.totalUnitCount = n; return p }
     private func take(_ p: Progress) { guard let i = Progress.stack.lastIndex(where: { $0.0 === self }), Progress.stack[i].1 > 0 else { return }; let n = Progress.stack[i].1; Progress.stack[i].1 = 0; addChild(p, withPendingUnitCount: n) }
-    open func becomeCurrent(withPendingUnitCount n: Int64) { Progress.stack.append((self, n)) }
-    open func resignCurrent() { guard let (p, n) = Progress.stack.popLast(), p === self else { preconditionFailure("Progress was not the current progress on this thread") }; if n > 0 { completedUnitCount += n } }
+    @available(*, noasync, message: "Progress for the current thread cannot be used in async contexts.") open func becomeCurrent(withPendingUnitCount n: Int64) { Progress.stack.append((self, n)) }
+    @available(*, noasync, message: "Progress for the current thread cannot be used in async contexts.") open func resignCurrent() { guard let (p, n) = Progress.stack.popLast(), p === self else { preconditionFailure("Progress was not the current progress on this thread") }; if n > 0 { completedUnitCount += n } }
     open func performAsCurrent<R>(withPendingUnitCount n: Int64, using f: () throws -> R) rethrows -> R { becomeCurrent(withPendingUnitCount: n); defer { resignCurrent() }; return try f() }
     open func addChild(_ p: Progress, withPendingUnitCount n: Int64) { p.parent = self; p.share = n; inner.append((p, n)); if p.isFinished { p.finished() }; changed() }
-    open var totalUnitCount: Int64 = 0 { didSet { changed() } }
-    open var completedUnitCount: Int64 = 0 { didSet { changed() } }
+    @objc open var totalUnitCount: Int64 = 0 { didSet { changed(\Progress.totalUnitCount, from: oldValue, to: totalUnitCount); changed() } }
+    @objc open var completedUnitCount: Int64 = 0 { didSet { changed(\Progress.completedUnitCount, from: oldValue, to: completedUnitCount); changed() } }
+    private var seen = (part: 0.0, done: false)
     /// Called at each change, for what watches it.
     public var whenChanged: ((Progress) -> Void)?
-    private func changed() { if isFinished { finished() }; whenChanged?(self); parent?.changed() }
+    private func changed() {
+        if isFinished { finished() }
+        let old = seen
+        seen = (fractionCompleted, isFinished)
+        if old.part != seen.part { changed(\Progress.fractionCompleted, from: old.part, to: seen.part) }
+        if old.done != seen.done { changed(\Progress.isFinished, from: old.done, to: seen.done) }
+        whenChanged?(self)
+        parent?.changed()
+    }
     private func finished() { guard let p = parent, let i = p.inner.firstIndex(where: { $0.0 === self }) else { return }; p.inner.remove(at: i); parent = nil; p.completedUnitCount += share }
-    open var fractionCompleted: Double {
+    @objc open var fractionCompleted: Double {
         if totalUnitCount <= 0 { return completedUnitCount > 0 && totalUnitCount == 0 ? 1 : 0 }
         return (Double(completedUnitCount) + inner.reduce(0) { $0 + Double($1.1) * $1.0.fractionCompleted }) / Double(totalUnitCount)
     }
     open var isIndeterminate: Bool { totalUnitCount < 0 || completedUnitCount < 0 || totalUnitCount == 0 && completedUnitCount == 0 }
-    open var isFinished: Bool { !isIndeterminate && completedUnitCount >= totalUnitCount }
+    @objc open var isFinished: Bool { !isIndeterminate && completedUnitCount >= totalUnitCount }
     open var isCancellable = true, isPausable = false, kind: ProgressKind?
-    open private(set) var isCancelled = false, isPaused = false
+    @objc open private(set) var isCancelled = false { didSet { changed(\Progress.isCancelled, from: oldValue, to: isCancelled) } }
+    @objc open private(set) var isPaused = false { didSet { changed(\Progress.isPaused, from: oldValue, to: isPaused) } }
     open var cancellationHandler: (() -> Void)?, pausingHandler: (() -> Void)?, resumingHandler: (() -> Void)?
     open func cancel() { guard !isCancelled else { return }; isCancelled = true; cancellationHandler?(); for p in inner { p.0.cancel() } }
     open func pause() { guard !isPaused else { return }; isPaused = true; pausingHandler?(); for p in inner { p.0.pause() } }
@@ -62,9 +72,10 @@ public protocol ProgressReporting: NSObjectProtocol { var progress: Progress { g
 extension NSNotification.Name {
     public static let NSUndoManagerCheckpoint = Self("NSUndoManagerCheckpointNotification"), NSUndoManagerDidOpenUndoGroup = Self("NSUndoManagerDidOpenUndoGroupNotification"), NSUndoManagerDidCloseUndoGroup = Self("NSUndoManagerDidCloseUndoGroupNotification"), NSUndoManagerWillCloseUndoGroup = Self("NSUndoManagerWillCloseUndoGroupNotification"), NSUndoManagerDidUndoChange = Self("NSUndoManagerDidUndoChangeNotification"), NSUndoManagerDidRedoChange = Self("NSUndoManagerDidRedoChangeNotification"), NSUndoManagerWillUndoChange = Self("NSUndoManagerWillUndoChangeNotification"), NSUndoManagerWillRedoChange = Self("NSUndoManagerWillRedoChangeNotification")
 }
-open class UndoManager: NSObject, @unchecked Sendable {
+@MainActor open class UndoManager: NSObject {
     private final class Group { var name = "", acts: [(AnyObject, () -> Void)] = [], inner: [Group] = [] }
     private var undos: [Group] = [], redos: [Group] = [], open_: [Group] = [], off = 0, late = false
+    public override init() {}
     open var groupsByEvent = true
     open var levelsOfUndo = 0 { didSet { trim() } }
     open private(set) var isUndoing = false, isRedoing = false

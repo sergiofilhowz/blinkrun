@@ -1,0 +1,11 @@
+(0, "zero") made 3 (4, "seed 4") (5, 5) ["Int", "String"]
+(0, "zero")
+Int
+String
+[Swift.Int, Swift.String]
+(Swift.Int, Swift.String)
+Int
+String
+Int
+String
+exit 0

@@ -33,7 +33,7 @@ nonisolated public struct DefaultTabLabel: View {
     let role: TabRole?
     public var body: some View { if role == .search { SwiftUI.Label(String(system: "Search"), systemImage: "magnifyingglass") } }
 }
-extension Tab: Made { func made(_ n: Node) -> some View { let l = label, room = Begins(content: content).kept("tabRole", role); if let value { room.tabItem { l }.tag(value) } else { room.tabItem { l } } } }
+extension Tab: Made { func made(_ n: Node) -> some View { let l = label, room = Begins(content: content).environment(\.searchLink, role == .search ? n.env.told("searchLink") : nil).kept("tabRole", role); if let value { room.tabItem { l }.tag(value) } else { room.tabItem { l } } } }
 /// What is in a tab: it begins when the tab shows for the first time, and is there from then on.
 struct Begins<C: View>: Basic { let content: C }
 extension Begins: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { BeginsNode<C>(Self.self, up, host, env) } }
@@ -147,8 +147,9 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     override func again() {
         guard let view else { return }
         var inner = env
-        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "shrinks"] { inner[told: name] = nil }
+        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "searchLink", "shrinks"] { inner[told: name] = nil }
         if shrinks != nil { inner[told: "shrinks"] = [WeakNode(node: self)] }
+        if env.told["tabViewSearchActivation"] != nil { inner[told: "searchLink"] = [SearchLink(own: link, turn: link.now)] }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
         if pages != nil {
             open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
@@ -166,7 +167,13 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         if let now, place(now) < most, !inMore { at = now }
         if !order.isEmpty { at = order[max(0, min(place(at), most - 1))] }
         if faces.count <= 5 { (inMore, over) = (false, nil); more?.end(); more = nil } else if let o = over, place(o) < most || o >= faces.count { over = nil }
-        if let i = seen, tabs.indices.contains(i) { tabs[i].node?.beginning?.begin() }
+        if let i = seen, tabs.indices.contains(i) {
+            tabs[i].node?.beginning?.begin()
+            if env.told["tabViewSearchActivation"] != nil {
+                if !faces[i].isSearch { before = i } else if !isSought { link.now += 1; link.leave = { [weak self] in self?.goesBack() }; changed() }
+                isSought = faces[i].isSearch
+            }
+        }
         // It is made once it shows.
         if faces.count > 5, inMore || more != nil {
             let first = most, way = Way(get: { [weak self] in self?.over.map { [AnyHashable($0)] } ?? [] }, set: { [weak self] in self?.open($0.last?.base as? Int) })
@@ -186,8 +193,17 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
             func open<V: View>(_ v: V) { accessory = grow(accessory, AccessoryPlate(content: v), a, self) }
             open(v)
         } else { accessory?.end(); accessory = nil }
-        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More"), picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
+        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More"), picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: Stamps.tab(env.traits) ?? env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
         if was != at || wasIn != inMore { reshaped() }
+    }
+    /// The tab to search in begins the search, if the app ties them: the tab before it, and whether it is that which shows.
+    private let link = SearchLink.Turn()
+    private var before = 0, isSought = false
+    private func goesBack() {
+        guard isSought, tabs.indices.contains(before) else { return }
+        if let s = view?.selection { if let t = tag(before) { s.wrappedValue = t } } else { inMore = place(before) >= most; if inMore { over = before } else { at = before } }
+        changed()
+        reshaped()
     }
     private func pick(_ i: Int) {
         // Small, it only gets large again.
@@ -423,6 +439,6 @@ final class PagesBox: Around, Drawn {
         let dots = dots()
         if let s: PageIndexViewStyle = env.told("indexViewStyle"), s.ground == .always { unready("the ground behind a page's dots") }
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
-        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: turned ? dots - 1 - at : at, on: CGColor(gray: 1, alpha: 1), off: CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
+        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: turned ? dots - 1 - at : at, on: Stamps.ink(\UIPageControl.currentPageIndicatorTintColor, env.traits) ?? CGColor(gray: 1, alpha: 1), off: Stamps.ink(\UIPageControl.pageIndicatorTintColor, env.traits) ?? CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
     }
 }

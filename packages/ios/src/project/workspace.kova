@@ -66,7 +66,7 @@ fn Workspace.open(file: String, io: std::Io) Workspace!ProjectError {
             groups->push(own at)
         } else if at.ends_with(".xcodeproj") {
             // One that a tool is to make, like that of CocoaPods, may not be there.
-            if is_file("${at}/project.pbxproj", io) {
+            if is_project(at, io) {
                 out.projects->push(own at)
             }
         } else if at != "" && is_file("${at}/Package.swift", io) {

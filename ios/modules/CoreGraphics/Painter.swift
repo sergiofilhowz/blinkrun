@@ -5,7 +5,7 @@ import Native
 /// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs. The px of a picture stay with the painter,
 /// under a number; what the requests are is in packages/ios/src/paint/answer.kova and screen.kova.
 public enum Painter {
-    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest }
+    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest, photo }
     /// Whether the painter sees this program's memory, so that an address is enough.
     static let isHere = _native_host(0, []) != nil
     private static let lock = NSRecursiveLock()
@@ -148,6 +148,8 @@ public enum Painter {
     }
     /// Has the painter keep the picture in a file; false when there is none.
     static func keep(_ id: UInt32, file: Data, times: Int = 1) -> Bool { var problem = ""; return ask(times == 1 ? .decode : .decodeSmaller, four(id) + (times == 1 ? [] : four(UInt32(times))) + [UInt8](file), problem: &problem) != nil }
+    /// The same for one that is packed as H.265.
+    static func keep(_ id: UInt32, photo: [UInt8]) -> Bool { var problem = ""; return ask(.photo, four(id) + photo, problem: &problem) != nil }
     /// Every picture of a file that moves, with how long it stands in seconds.
     public static func frames(_ file: Data) -> [(image: CGImage, seconds: Double)] {
         guard let count = header(file)?.frames else { return [] }

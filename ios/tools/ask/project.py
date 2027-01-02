@@ -141,8 +141,8 @@ class Question:
             self.kind = "func"
         else:
             raise Wrong("Question.swift has neither struct Question: View, class Question: UIViewController, func question() nor @main")
-        if self.answers and not re.search(r"(?m)^(?:@\w+\s+)*(?:(?:public|internal|nonisolated)\s+)?func\s+question\s*\(", code) and re.search(r"(?m)^(?:\w+\s+)*(?:class|struct|enum|extension|actor)\b[^\n]*\{\s*$", code):
-            raise Wrong("func question() has to stand by itself, outside of every type: it's called without one")
+        # A method of the controller is asked of the one that is on the screen.
+        self.method = self.kind == "controller" and self.answers and not re.search(r"(?m)^(?:@\w+\s+)*(?:\w+\s+)?func\s+question\s*\(", code)
         self.shows = self.kind != "func"
         self.has = {k: os.path.exists(os.path.join(folder, k + ".swift")) for k in ("Ask", "Tests", "UITests")}
         if self.has["Ask"] and not re.search(r"\bfunc\s+ask\s*\(", read(os.path.join(folder, "Ask.swift"))):
@@ -315,7 +315,7 @@ def main(q):
         text, turn = (VIEWS, "AskedTurn.now.turn = $0 ? Ask.turn : nil") if q.together else (VIEW, "_ in")
     else:
         text, turn = CONTROLLER.replace("ROOT", "Question()" if q.kind == "controller" else "UIViewController()"), "$0 ? AskedApp.open() : AskedApp.close()"
-    asks = "{ Ask.tell(try await question()) }" if q.answers else "nil"
+    asks = "{ Ask.tell(try await %squestion()) }" % ("(AskedApp.window!.rootViewController as! Question)." if q.method else "") if q.answers else "nil"
     return text.replace("%s", " Ask.run(waits: %s, pause: %s, next: { %s }, %s) " % ("true" if q.shows or q.has["Ask"] else "false", 1.0 if q.shows else 0.2, turn, asks))
 
 
