@@ -198,7 +198,7 @@ extension UIView {
     public func removeConstraints(_ c: [NSLayoutConstraint]) { NSLayoutConstraint.deactivate(c) }
     /// More than one place would do for it. Nobody is told here which.
     public var hasAmbiguousLayout: Bool { translatesAutoresizingMaskIntoConstraints ? false : ground.solved()?.isOpen(self) ?? false }
-    public func exerciseAmbiguityInLayout() {}
+    public func exerciseAmbiguityInLayout() { if hasAmbiguousLayout { unready("the other places that a view may have whose constraints leave them open") } }
     public func constraintsAffectingLayout(for axis: NSLayoutConstraint.Axis) -> [NSLayoutConstraint] { sequence(first: self, next: \.superview).flatMap(\.constraints).filter { c in c.ends.contains { $0 === self } && Side(c.firstAttribute).axis == axis.rawValue } }
 
     func needTied() -> Tied { if let tied { return tied }; let t = Tied(); tied = t; return t }

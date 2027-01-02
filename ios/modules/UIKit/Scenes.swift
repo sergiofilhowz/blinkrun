@@ -122,3 +122,12 @@ extension UIApplication {
         }
     }
 }
+/// What a `main.swift` opens its app with. Here it comes back in a program that runs tests, which goes on with them.
+@MainActor @discardableResult public func UIApplicationMain(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>, _ principal: String?, _ delegate: String?) -> Int32 {
+    func kind(_ n: String, _ word: String) -> NSObject.Type { NSClassFromString(n) as? NSObject.Type ?? { fatalError("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Unable to instantiate the UIApplication \(word) instance. No class named \(n) is loaded.'") }() }
+    if let principal, let k = kind(principal, "subclass") as? UIApplication.Type { UIApplication.kind = k }
+    let own = delegate.flatMap { kind($0, "delegate").init() as? any UIApplicationDelegate }
+    UIApplication.open(own ?? (UIApplication.shared as? any UIApplicationDelegate) ?? Nobody())
+    return 0
+}
+private final class Nobody: NSObject, UIApplicationDelegate {}

@@ -110,18 +110,18 @@ extension UIBarButtonItem {
 
 /// Nothing of it is taken over by the items: a bar asks here for what they don't say.
 @MainActor enum ItemStamps {
-    private static var all: [(kind: UIBarItem.Type, within: [any UIAppearanceContainer.Type], item: UIBarItem)] = []
-    static func of(_ k: UIBarItem.Type, _ w: [any UIAppearanceContainer.Type]) -> UIBarItem {
-        if let one = all.first(where: { $0.kind == k && $0.within.map { ObjectIdentifier($0) } == w.map { ObjectIdentifier($0) } }) { return one.item }
+    private static var all: [(kind: UIBarItem.Type, within: [any UIAppearanceContainer.Type], traits: UITraitCollection?, item: UIBarItem)] = []
+    static func of(_ k: UIBarItem.Type, _ w: [any UIAppearanceContainer.Type], _ t: UITraitCollection? = nil) -> UIBarItem {
+        if let one = all.first(where: { $0.kind == k && $0.traits == t && $0.within.map { ObjectIdentifier($0) } == w.map { ObjectIdentifier($0) } }) { return one.item }
         let i: UIBarItem = k == UIBarButtonItem.self ? UIBarButtonItem() : k == UITabBarItem.self ? UITabBarItem() : k == UIBarItem.self ? UIBarItem() : unready("the appearance of \(k)")
-        all.append((k, w, i))
+        all.append((k, w, t, i))
         return i
     }
     /// What speaks of an item in a bar, the narrowest first
     static func said(_ i: UIBarItem, in v: UIView?) -> [UIBarItem] {
         guard !all.isEmpty else { return [] }
         return all.filter { s in
-            guard i.isKind(of: s.kind) else { return false }
+            guard i.isKind(of: s.kind), s.traits.map({ (v?.traitCollection ?? .current).containsTraits(in: $0) }) != false else { return false }
             var left = s.within[...], at: UIResponder? = v
             while let next = left.first, let one = at { if (one as? NSObject)?.isKind(of: next as! AnyClass) == true { left = left.dropFirst() }; at = one.next }
             return left.isEmpty
@@ -131,8 +131,8 @@ extension UIBarButtonItem {
 extension UIBarItem: UIAppearance {
     public static func appearance() -> Self { ItemStamps.of(self, []) as! Self }
     public static func appearance(whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds) as! Self }
-    public static func appearance(for t: UITraitCollection) -> Self { ItemStamps.of(self, []) as! Self }
-    public static func appearance(for t: UITraitCollection, whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds) as! Self }
+    public static func appearance(for t: UITraitCollection) -> Self { ItemStamps.of(self, [], t) as! Self }
+    public static func appearance(for t: UITraitCollection, whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds, t) as! Self }
 }
 
 // MARK: What a screen says of its bar

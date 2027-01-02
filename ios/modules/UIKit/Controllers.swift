@@ -460,7 +460,8 @@ import CoreGraphics
     public class func attemptRotationToDeviceOrientation() { Turning.settle() }
     open var prefersStatusBarHidden: Bool { false }
     open var preferredStatusBarStyle: UIStatusBarStyle { .default }
-    open func setNeedsStatusBarAppearanceUpdate() {}
+    /// It is asked for with each frame, and this asks for one.
+    open func setNeedsStatusBarAppearanceUpdate() { Frame.ask() }
     open var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
     // A phone has no pointer.
     open var prefersPointerLocked: Bool { false }
@@ -473,7 +474,7 @@ import CoreGraphics
     private var captures = false
     open var prefersHomeIndicatorAutoHidden: Bool { false }
     open var childForHomeIndicatorAutoHidden: UIViewController? { nil }
-    open func setNeedsUpdateOfHomeIndicatorAutoHidden() {}
+    open func setNeedsUpdateOfHomeIndicatorAutoHidden() { Frame.ask() }
     open var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [] }
     open func setNeedsUpdateOfScreenEdgesDeferringSystemGestures() {}
 

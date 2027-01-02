@@ -443,7 +443,7 @@ extension UISearchControllerDelegate {
     open var automaticallyShowsScopeBar = true { didSet { scopeBarActivation = automaticallyShowsScopeBar ? .automatic : .manual } }
     open var showsSearchResultsController = false { didSet { automaticallyShowsSearchResultsController = false; shows() } }
     open var scopeBarActivation = ScopeBarActivation.automatic
-    open var ignoresSearchSuggestionsForSearchBarPlacementStacked = false
+    open var ignoresSearchSuggestionsForSearchBarPlacementStacked = false { didSet { shows() } }
     /// They are over what is found, until one is taken or there are none.
     open var searchSuggestions: [any UISearchSuggestion]? { didSet { taken = nil; hints.all = searchSuggestions ?? []; shows() } }
     private lazy var hints = Hints { [weak self] s in self?.takes(s) }
@@ -558,7 +558,7 @@ extension UISearchControllerDelegate {
         let sees = on && searchResultsController != nil && (automaticallyShowsSearchResultsController ? searchBar.text?.isEmpty == false : showsSearchResultsController)
         v.shades = on && obscuresBackgroundDuringPresentation
         if taken != nil, taken != searchBar.text { taken = nil }
-        let hinted = on && !hints.all.isEmpty && taken == nil
+        let hinted = on && !hints.all.isEmpty && taken == nil && !(ignoresSearchSuggestionsForSearchBarPlacementStacked && searchBarPlacement == .stacked)
         if hinted { hints.frame = v.bounds; hints.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.addSubview(hints) } else { hints.removeFromSuperview() }
         v.isHidden = !sees && !v.shades && !hinted
         searchResultsController?.viewIfLoaded?.isHidden = !sees

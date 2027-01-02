@@ -15,6 +15,7 @@ final class Hairline: UIView {
 }
 
 @MainActor @preconcurrency open class UITableViewCell: UIView, UIGestureRecognizerDelegate {
+    @_foreign("UITableViewCellSeparatorStyle") public nonisolated enum SeparatorStyle: Int, Sendable { case none, singleLine, singleLineEtched }
     @_foreign public nonisolated enum CellStyle: Int, Sendable { case `default`, value1, value2, subtitle }
     @_foreign public nonisolated enum SelectionStyle: Int, Sendable { case none, blue, gray, `default` }
     @_foreign public nonisolated enum FocusStyle: Int, Sendable { case `default`, custom }
