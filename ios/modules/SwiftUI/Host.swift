@@ -448,7 +448,7 @@ final class HostView: UIView, AskedHost {
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
-    override var part: AskedPart? { AskedPart(byPlace: true) }
+    override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), host.read(), byPlace: true)] : nil, byPlace: true) }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
     override func takes(_ url: URL) -> Bool {
         var found = false

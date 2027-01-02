@@ -47,6 +47,7 @@ import CoreGraphics
         away?.away = true
         (s.who, s.gone, s.fixed, s.margin) = (who, gone, fixed, margin)
         now = s
+        Shells.hasEffects = true
         w.addSubview(s)
         s.layoutIfNeeded()
         s.comes(out: away)
@@ -72,6 +73,7 @@ import CoreGraphics
         let s = MenuStage(m, v.convert(r, to: w), in: w, inRow: true)
         (s.who, s.gone) = (who, gone)
         now = s
+        Shells.hasEffects = true
         w.addSubview(s)
         s.layoutIfNeeded()
     }

@@ -294,6 +294,9 @@ IN_A_ROW modules_UIKit_SideIndex_swift[] = {
 IN_A_ROW modules_UIKit_Shortcuts_swift[] = {
 #embed "../../ios/modules/UIKit/Shortcuts.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Shells_swift[] = {
+#embed "../../ios/modules/UIKit/Shells.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Sheets_swift[] = {
 #embed "../../ios/modules/UIKit/Sheets.swift" suffix(,)
 10};
@@ -695,6 +698,9 @@ IN_A_ROW modules_SwiftUI_Spacing_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Sides_swift[] = {
 #embed "../../ios/modules/SwiftUI/Sides.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Shells_swift[] = {
+#embed "../../ios/modules/SwiftUI/Shells.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Shapes_swift[] = {
 #embed "../../ios/modules/SwiftUI/Shapes.swift" suffix(,)
@@ -4106,6 +4112,7 @@ static const struct {
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift - 1},
     {"modules/SwiftUI/Searching.swift", modules_SwiftUI_Searching_swift, sizeof modules_SwiftUI_Searching_swift - 1},
     {"modules/SwiftUI/Shapes.swift", modules_SwiftUI_Shapes_swift, sizeof modules_SwiftUI_Shapes_swift - 1},
+    {"modules/SwiftUI/Shells.swift", modules_SwiftUI_Shells_swift, sizeof modules_SwiftUI_Shells_swift - 1},
     {"modules/SwiftUI/Sides.swift", modules_SwiftUI_Sides_swift, sizeof modules_SwiftUI_Sides_swift - 1},
     {"modules/SwiftUI/Spacing.swift", modules_SwiftUI_Spacing_swift, sizeof modules_SwiftUI_Spacing_swift - 1},
     {"modules/SwiftUI/Speaking.swift", modules_SwiftUI_Speaking_swift, sizeof modules_SwiftUI_Speaking_swift - 1},
@@ -4240,6 +4247,7 @@ static const struct {
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift - 1},
     {"modules/UIKit/ShareSheet.swift", modules_UIKit_ShareSheet_swift, sizeof modules_UIKit_ShareSheet_swift - 1},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift - 1},
+    {"modules/UIKit/Shells.swift", modules_UIKit_Shells_swift, sizeof modules_UIKit_Shells_swift - 1},
     {"modules/UIKit/Shortcuts.swift", modules_UIKit_Shortcuts_swift, sizeof modules_UIKit_Shortcuts_swift - 1},
     {"modules/UIKit/SideIndex.swift", modules_UIKit_SideIndex_swift, sizeof modules_UIKit_SideIndex_swift - 1},
     {"modules/UIKit/Slider.swift", modules_UIKit_Slider_swift, sizeof modules_UIKit_Slider_swift - 1},

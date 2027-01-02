@@ -66,7 +66,7 @@ extension TabViewStyle where Self == DefaultTabViewStyle { public nonisolated st
 extension TabViewStyle where Self == PageTabViewStyle { public nonisolated static var page: Self { Self() }; public nonisolated static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
 
 /// Has a row of tabs of its own.
-@MainActor protocol Tabbed: Node { var hasRow: Bool { get }; func isNamed(_ i: Int) -> Bool }
+@MainActor protocol Tabbed: Node { var hasRow: Bool { get }; var seeks: Bool { get }; func isNamed(_ i: Int) -> Bool }
 extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
@@ -134,8 +134,10 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         return S.self == Int.self ? i as? S : nil
     }
     private func tag(_ i: Int) -> S? { tag(tabs[i], i) }
-    /// A tab that nobody gave a value goes by its picture, among others that do.
-    func isNamed(_ i: Int) -> Bool { i < tabs.count && tabs.count > 1 && !faces.contains { $0.own != nil } && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
+    /// Whether one of them is for a search
+    var seeks: Bool { faces.contains { $0.isSearch } }
+    /// A tab goes by its picture, where none has a picture of the app's own.
+    func isNamed(_ i: Int) -> Bool { !(faces.count > 5 && i == most) && !faces.contains { $0.own != nil } }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
