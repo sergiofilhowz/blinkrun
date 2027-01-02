@@ -554,19 +554,22 @@ open class NSLayoutManager: NSObject {
     var overlay: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { painted = nil } }
     /// How a text view has its links.
     var links: [NSAttributedString.Key: Any] = [:] { didSet { if !(links as NSDictionary).isEqual(oldValue as NSDictionary) { painted = nil } } }
+    /// The colours of words that are marked as with a pen.
+    var marks: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { if !marks.elementsEqual(oldValue, by: { $0.range == $1.range && ($0.a as NSDictionary).isEqual($1.a as NSDictionary) }) { painted = nil } } }
     /// What a text view found in its text, which looks like a link.
     var finds: [NSRange] = [] { didSet { if finds != oldValue { painted = nil } } }
     private var painted: NSTextStorage?
     var folds: [NSRange] = []
     private var looks: NSTextStorage? {
-        guard !overlay.isEmpty || !links.isEmpty, let s = textStorage else { return textStorage }
+        guard !overlay.isEmpty || !links.isEmpty || !marks.isEmpty, let s = textStorage else { return textStorage }
         if let painted { return painted }
         let whole = NSRange(location: 0, length: s.length)
         var at: [NSRange] = []
         if !links.isEmpty { s.enumerateAttribute(.link, in: whole) { v, r, _ in if v != nil { at.append(r) } } }
         if !links.isEmpty { at += finds.map { NSIntersectionRange($0, whole) } }
-        if overlay.isEmpty, at.isEmpty { painted = s; return s }
+        if overlay.isEmpty, at.isEmpty, marks.isEmpty { painted = s; return s }
         let all = NSTextStorage(attributedString: s)
+        for one in marks { all.addAttributes(one.a, range: NSIntersectionRange(one.range, whole)) }
         for r in at { all.addAttributes(links, range: r) }
         for one in overlay { all.addAttributes(one.a, range: NSIntersectionRange(one.range, whole)) }
         painted = all

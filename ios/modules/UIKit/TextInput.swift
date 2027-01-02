@@ -683,7 +683,7 @@ extension UITextViewDelegate {
             for r in parts(picked) { p.addRect(r) }
             list.fill(.path(p), .color(Looks.choice(self)))
         }
-        laying.links = linkTextAttributes
+        (laying.links, laying.marks) = (linkTextAttributes, markedLetters())
         laying.finds = detected.map(\.range)
         if textStorage.length == 0, let prompt, prompt.length > 0 {
             let f = font ?? .systemFont(ofSize: 17)
@@ -707,14 +707,18 @@ extension UITextViewDelegate {
         if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
     }
     // MARK: Words marked as with a pen
-    /// How they look, if an app says it. Apple's own colours aren't known yet.
-    open var textHighlightAttributes: [NSAttributedString.Key: Any]! { didSet { setNeedsDisplay() } }
-    open func drawTextHighlightBackground(for r: NSTextRange, origin: CGPoint) { unready("words marked as with a pen (textHighlightStyle)") }
+    /// How those look that have no colours by name
+    open var textHighlightAttributes: [NSAttributedString.Key: Any]! { get { ownMarks ?? [.foregroundColor: tintColor as Any, NSAttributedString.Key("NSTextHighlightOutlineColor"): UIColor.secondarySystemFill] } set { ownMarks = newValue; setNeedsDisplay() } }
+    /// All of them that can be seen, in one.
+    open func drawTextHighlightBackground(for r: NSTextRange, origin: CGPoint) {
+        guard let ctx = UIGraphicsGetCurrentContext(), let a = r.location as? Mark, let b = r.endLocation as? Mark else { return }
+        ground(NSRange(location: a.at, length: b.at - a.at), at: origin, in: ctx)
+    }
     private func marks(_ g: NSRange, at corner: CGPoint) {
-        let r = laying.characterRange(forGlyphRange: g, actualGlyphRange: nil)
-        textStorage.enumerateAttribute(.textHighlightStyle, in: NSIntersectionRange(r, NSRange(location: 0, length: textStorage.length)), options: []) { v, r, _ in
-            if v != nil, let one = NSTextRange(location: Mark(r.location), end: Mark(NSMaxRange(r))) { drawTextHighlightBackground(for: one, origin: corner) }
-        }
+        let r = NSIntersectionRange(laying.characterRange(forGlyphRange: g, actualGlyphRange: nil), NSRange(location: 0, length: textStorage.length))
+        var any = false
+        textStorage.enumerateAttribute(.textHighlightStyle, in: r, options: []) { v, _, stop in if v != nil { any = true; stop.pointee = true } }
+        if any, let one = NSTextRange(location: Mark(r.location), end: Mark(NSMaxRange(r))) { drawTextHighlightBackground(for: one, origin: corner) }
     }
     /// Some of its letters alone, where they are.
     func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat) {
