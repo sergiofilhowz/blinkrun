@@ -439,9 +439,25 @@ test "the hair around glass takes light away, and has the colour of the glass" (
     // A part of the light that red has, and not all of the hair is there
     let red: u32 = plain.pixel(90, 50) & 0xFF
     testing::expect(red >= 238 && red <= 241)
-    let tinted: gfx::Surface = paned(0.0, 0.0, [2, n(0.5), n(1.0), 0], sim.io())
-    let half: u32 = tinted.pixel(90, 50) & 0xFF
-    testing::expect(half >= 178 && half <= 183)
+}
+
+// A green tint, a quarter of it over black and three over white
+fn green(share: f32, hair: u32, io: std::Io) gfx::Surface {
+    return paned(0.0, 0.0, [2, n(share), hair, 0, n(0.25), 0, 0, n(0.75), 0, 0, n(1.0), 0], io)
+}
+
+test "a tint goes by how bright the glass is, and lies over its hair too if it should" (
+    sim: testing::World,
+) {
+    let all: gfx::Surface = green(1.0, 1, sim.io())
+    testing::expect(all.pixel(20, 30) == 0xFF004000)
+    let over: u32 = all.pixel(90, 30)
+    testing::expect((over & 0xFF) == 0 && ((over >> 8) & 0xFF) >= 89 && ((over >> 8) & 0xFF) <= 93)
+    let half: u32 = green(0.5, 1, sim.io()).pixel(90, 30)
+    testing::expect((half & 0xFF) >= 126 && (half & 0xFF) <= 129)
+    testing::expect(((half >> 8) & 0xFF) >= 44 && ((half >> 8) & 0xFF) <= 47)
+    testing::expect(((all.pixel(90, 50) >> 8) & 0xFF) > 20)
+    testing::expect(((green(1.0, 0, sim.io()).pixel(90, 50) >> 8) & 0xFF) == 0)
 }
 
 test "what falls into a hole is dark around it" (sim: testing::World) {

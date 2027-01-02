@@ -84,11 +84,16 @@ public struct ListTone {
     public var chroma: CGFloat, curve: [CGFloat], add: [CGFloat]
     public init(_ chroma: CGFloat, _ curve: [CGFloat], add: [CGFloat] = [0, 0, 0]) { (self.chroma, self.curve, self.add) = (chroma, curve, add) }
 }
+/// What a colour of the app's makes of glass, as a layer over what the glass is without it: how opaque it is, whether the hair around the glass has it too, what it is over a dark glass and over a light one (red, green, blue), how far from the one to the other over black, and how much farther over white, and how much is seen of the glass's own colour.
+public struct ListTint {
+    public var share: CGFloat, hair: Bool, low: [CGFloat], high: [CGFloat], from: CGFloat, way: CGFloat, chroma: CGFloat
+    public init(share: CGFloat, hair: Bool, low: [CGFloat], high: [CGFloat], from: CGFloat, way: CGFloat, chroma: CGFloat = 0) { (self.share, self.hair, self.low, self.high, self.from, self.way, self.chroma) = (share, hair, low, high, from, way, chroma) }
+}
 /// Glass: a wide blur of what is below and a narrow one, how far each colour goes towards the narrow one where that is brighter (`up`) and where it is darker (`down`), the tone (whose chroma is less by `soft` the brighter it is below), how far
 /// from the edge a lens bends the narrow blur and how much, the light on its edges (a line, and a glow at its top and bottom), and how dark the hair around it is at the sides and above and below: over black, and how much that changes up to white.
-/// `away`: a third blur, seen from `out` farther out at the edge, that some of the colour comes from, how much of it by the brightness of the two others (as a tone's curve), and how much of that holds for the brightness too. `tint`: the colour of the hair around glass that has one.
+/// `away`: a third blur, seen from `out` farther out at the edge, that some of the colour comes from, how much of it by the brightness of the two others (as a tone's curve), and how much of that holds for the brightness too. `tint`: a colour that the app gave it.
 public struct ListGlass {
-    public var wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat = 0.2, glow: CGFloat = 0.084, more: (CGFloat, CGFloat) = (-0.6, -0.28), side: (CGFloat, CGFloat) = (0.9, -0.585), cap: (CGFloat, CGFloat), away: (blur: CGFloat, out: CGFloat, share: [CGFloat], light: CGFloat)?, tint: CGColor?
+    public var wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat = 0.2, glow: CGFloat = 0.084, more: (CGFloat, CGFloat) = (-0.6, -0.28), side: (CGFloat, CGFloat) = (0.9, -0.585), cap: (CGFloat, CGFloat), away: (blur: CGFloat, out: CGFloat, share: [CGFloat], light: CGFloat)?, tint: ListTint?
     public init(wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, dark: Bool) { (self.wide, self.narrow, self.up, self.down, self.tone, cap) = (wide, narrow, up, down, tone, dark ? (0, 0) : (0.262, -0.161)) }
 }
 /// What lies over a page where that goes on under a bar. At each height what is there is blurred (`plain`), and as much as `glass` says of it is a wide blur and a narrow one (`deep`) mixed as in glass; then as much as `tone` says goes through the
@@ -277,7 +282,7 @@ public final class DisplayList: @unchecked Sendable {
             put(g.reach, g.bend, g.line, g.glow, g.more.0, g.more.1, g.side.0, g.side.1, g.cap.0, g.cap.1)
             words.append((g.away == nil ? 0 : 1) | (g.tint == nil ? 0 : 2))
             if let a = g.away { put(a.blur, a.out); for x in a.share { put(x) }; put(a.light) }
-            if let c = g.tint?.rgba { put(c.0, c.1, c.2) }
+            if let t = g.tint { put(t.share); words.append(t.hair ? 1 : 0); for x in t.low + t.high { put(x) }; put(t.from, t.way, t.chroma) }
             put(s)
         }
     }

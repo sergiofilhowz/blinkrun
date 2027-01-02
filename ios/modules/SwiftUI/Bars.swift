@@ -423,7 +423,8 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         } over: { [weak self] _ in self?.drawn() }
         var page = DisplayList(), buttons = PageTurn.Buttons()
         let scale = host.view.traitCollection.displayScale
-        host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
+        host.pass()
+        host.view.seen { Box.drawn { (page, buttons) = (self.screen ?? screen).picture(scale) } }
         zoomed = grip == nil ? nil : screen.own.first?.node?.zooms
         drawnAway = top
         if let drawnAway { leaving.append(drawnAway) }
@@ -715,8 +716,8 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
         if env.verticalSizeClass == .compact { return false }
-        // A screen that is pushed and has no title leaves no room for one. The first does, for the sake of its buttons.
-        return (n.title != nil || i == 0 && !n.items.isEmpty) && leans(i, n)
+        // A screen that is pushed and has no title leaves no room for one, unless its app says that it is large. The first does, for the sake of its buttons.
+        return (n.title != nil || i == 0 && !n.items.isEmpty || n.mode == .large) && leans(i, n)
     }
     private func leans(_ i: Int, _ n: Notes) -> Bool { switch n.mode { case .large?: true; case .inline?: false; default: i == 0 || heads[i - 1].leans } }
     /// The view for a value, by what the screens so far say of its kind.
@@ -1245,7 +1246,7 @@ final class ScreenBox: Box, Drawn {
         let hand: (small: CGFloat, large: CGFloat) = big == nil ? (1, 0) : (node as? any Turns)?.handover(of: own.first?.node).at(gone >= tall, moves: Box.isDrawn && canvas?.view.window != nil && UIView.areAnimationsEnabled) ?? (gone >= tall ? (1, 0) : (0, 1))
         if shows {
             // A hard edge is there before anything has gone under it.
-            let edges = own.first?.node?.firstScroll?.env.edges[.top], isHard = edges == .hard && !large, share = large && !climbs ? hand.small : max(0, min(1, (gone - (large ? tall : 0) - (climbs ? Self.high : 0)) / 16))
+            let edges = own.first?.node?.firstScroll?.env.edges[.top], isHard = edges == .hard && !large, share = big != nil && !climbs ? hand.small : max(0, min(1, (gone - (big != nil ? tall : 0) - (climbs ? Self.high : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
             let said = ground == nil ? UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) : nil
             if said == nil, share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) {
