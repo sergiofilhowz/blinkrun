@@ -125,7 +125,7 @@ public struct URLResourceValues: @unchecked Sendable {
 }
 
 extension URL {
-    private static let backup = "user.com.apple.metadata.com_apple_backup_excludeItem"
+    static let backup = "user.com.apple.metadata.com_apple_backup_excludeItem"
     public func checkResourceIsReachable() throws -> Bool {
         guard isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
         guard Files.stat(path) != nil else { throw missing() }
@@ -146,7 +146,8 @@ extension URL {
         for k in keys {
             let v: Any?
             switch k {
-            case .nameKey, .localizedNameKey: v = p == "/" ? "/" : Paths.last(p)
+            case .nameKey: v = p == "/" ? "/" : Paths.last(p)
+            case .localizedNameKey: v = p == "/" ? "/" : Files.shown(p)
             case .pathKey: v = p
             case .canonicalPathKey: v = Paths.real(p)
             case .isRegularFileKey: v = type == Files.fileBit
@@ -155,14 +156,16 @@ extension URL {
             case .isVolumeKey: v = p == "/"
             case .isPackageKey: v = folder && FileManager.isPackage(p)
             case .isApplicationKey: v = folder && Paths.ext(p) == "app"
-            case .isHiddenKey: v = Paths.last(p).utf8.first == 46
-            case .hasHiddenExtensionKey, .isAliasFileKey, .isUbiquitousItemKey, .isSystemImmutableKey, .isUserImmutableKey, .isMountTriggerKey, .volumeIsRemovableKey, .volumeIsEjectableKey: v = false
+            case .isHiddenKey: v = Paths.last(p).utf8.first == 46 || s[16] & Files.unseen != 0
+            case .hasHiddenExtensionKey: v = Files.finder(p) & Files.Finder.ending != 0
+            case .isUserImmutableKey: v = s[16] & Files.locked != 0
+            case .isAliasFileKey, .isUbiquitousItemKey, .isSystemImmutableKey, .isMountTriggerKey, .volumeIsRemovableKey, .volumeIsEjectableKey: v = false
             case .isReadableKey: v = _native_access(p, 4) == 0
-            case .isWritableKey: v = _native_access(p, 2) == 0
+            case .isWritableKey: v = FileManager.default.isWritableFile(atPath: p)
             case .isExecutableKey: v = _native_access(p, 1) == 0
             case .isExcludedFromBackupKey: v = _native_mark(p, URL.backup) != nil
             case .labelNumberKey: v = 0
-            case .fileProtectionKey: v = folder || type == Files.fileBit ? URLFileProtection.completeUntilFirstUserAuthentication : nil
+            case .fileProtectionKey: v = type == Files.fileBit ? URLFileProtection.completeUntilFirstUserAuthentication : nil
             case .creationDateKey: v = Files.made(p, s)
             case .addedToDirectoryDateKey: v = Files.date(s, 14)
             case .contentAccessDateKey: v = Files.date(s, 8)
@@ -196,18 +199,23 @@ extension URL {
     public mutating func setResourceValues(_ values: URLResourceValues) throws {
         let p = path
         guard let s = Files.stat(p) else { throw CocoaError.file(_native_error(), p, reading: false) }
-        var written = s[10] * 1_000_000_000 + s[11], read = s[8] * 1_000_000_000 + s[9], times = false
+        var written: Date?, read: Int?
+        if values.changed.contains(.isUserImmutableKey), !(values.isUserImmutable ?? false) { Files.setFlag(p, Files.locked, false) } else if s[16] & (Files.locked | Files.growing) != 0, values.changed.contains(where: { $0 != .isUserImmutableKey }) { throw CocoaError.file(1, p, reading: false) }
         for k in values.changed {
             switch k {
+            case .isHiddenKey: Files.setFlag(p, Files.unseen, values.isHidden ?? false)
+            case .hasHiddenExtensionKey: Files.setFinder(p, Files.Finder.ending, values.hasHiddenExtension ?? false)
+            case .isPackageKey: if Files.type(s) == Files.folderBit { Files.setFinder(p, Files.Finder.package, values.isPackage ?? false) }
             case .isExcludedFromBackupKey: _ = _native_set_mark(p, URL.backup, values.isExcludedFromBackup ?? false ? [1] : nil)
             case .creationDateKey: if let d = values.creationDate { Files.setMade(p, d) }
-            case .contentModificationDateKey: if let d = values.contentModificationDate { written = Files.nanoseconds(d); times = true }
-            case .contentAccessDateKey: if let d = values.contentAccessDate { read = Files.nanoseconds(d); times = true }
+            case .contentModificationDateKey: written = values.contentModificationDate
+            case .contentAccessDateKey: read = values.contentAccessDate.map(Files.nanoseconds)
             case .nameKey: if let n = values.name { let to = deletingLastPathComponent().appendingPathComponent(n); try FileManager.default.moveItem(atPath: p, toPath: to.path); self = to }
             default: break
             }
         }
-        if times { _ = _native_utimes(path, read, written) }
+        if written != nil || read != nil { _ = Files.setTimes(path, s, read: read, written: written) }
+        if values.changed.contains(.isUserImmutableKey), values.isUserImmutable ?? false { Files.setFlag(path, Files.locked, true) }
     }
     public mutating func removeCachedResourceValue(forKey k: URLResourceKey) {}
     public mutating func removeAllCachedResourceValues() {}

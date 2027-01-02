@@ -48,14 +48,15 @@ import XCTest
         window.layoutIfNeeded()
         return b
     }
-    /// What has no ground gets one, and isn't seen twice.
+    /// What has no ground gets none, and isn't seen twice; its shadow is that of its words.
     func testWhatIsHeldIsLifted() async throws {
         let t = Teller(), b = box(t)
         (b.text, b.textAlignment) = ("Hold me", .center)
         try await hold(201, 240)
         XCTAssertTrue(Menus.isOpen)
         XCTAssertEqual(t.log, ["lifts box"])
-        XCTAssertEqual(colour(140, 210), [255, 255, 255, 255])
+        XCTAssertEqual(colour(140, 210), [0, 0, 204, 255])
+        XCTAssertLessThan(colour(201, 228)[2], 204)
         XCTAssertTrue(b.layer.away)
         Menus.close()
         XCTAssertFalse(b.layer.away)
@@ -92,6 +93,15 @@ import XCTest
         let p = screen()
         XCTAssertEqual(p.at(201, 240), [255, 0, 0, 255])
         XCTAssertNotEqual(p.at(165, 204), [255, 0, 0, 255], "the corner of what is round")
+        Menus.close()
+        try await wait(0.5)
+        // Its shadow may be of another shape, and the ground is white where nobody says another.
+        t.seen = { let p = UIPreviewParameters(); p.shadowPath = UIBezierPath(rect: CGRect(x: 0, y: -60, width: 140, height: 30)); return UITargetedPreview(view: b, parameters: p) }
+        try await hold(201, 240)
+        let q = screen()
+        XCTAssertEqual(q.at(140, 210), [255, 255, 255, 255])
+        XCTAssertLessThan(q.at(201, 150)[2], 180)
+        XCTAssertEqual(q.at(290, 275), [0, 0, 204, 255], "no shadow beside it")
     }
     /// Without a wish for a size a preview is as wide as the screen, less 32, and 300 less high; a wish that is too much is made smaller in its proportions; without a menu it is in the middle of the screen.
     func testHowLargePreviewsAre() async throws {
@@ -173,5 +183,21 @@ import XCTest
         let p = screen()
         XCTAssertEqual(p.at(201, 360), p.at(201, 312))
         XCTAssertNotEqual(p.at(201, 360), p.at(155, 314), "the corner of what is round")
+    }
+    /// A row leaves its place in a list, and has round corners all around while it is over the menu.
+    func testARowIsLiftedOutOfItsList() async throws {
+        struct Rows: View {
+            var body: some View { List { Text("One").listRowBackground(Color.red).contextMenu { Button("Copy") {} }; Text("Two") }.scrollContentBackground(.hidden).background(.blue) }
+        }
+        window.rootViewController = UIHostingController(rootView: Rows())
+        window.layoutIfNeeded()
+        let top = (0..<600).first { colour(201, CGFloat($0))[2] < 200 }.map(CGFloat.init)!
+        let red = colour(201, top + 20), corner = colour(18, top + 48)
+        XCTAssertEqual(corner, red)
+        try await hold(201, top + 26)
+        XCTAssertTrue(Menus.isOpen)
+        let p = screen()
+        XCTAssertEqual(p.at(201, top + 20), red)
+        XCTAssertLessThan(p.at(18, top + 50)[0], 20, "what is under the list")
     }
 }

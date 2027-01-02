@@ -70,7 +70,7 @@ final class PageOnPaper: UIViewPrintFormatter {
     /// The last ones that were asked for, for as long as nobody can have changed the page
     private var last: Sheets?
     /// All sheets have the room that the smallest has: the space over the first line is there once.
-    private var room: CGSize { let a = rect(forPageAt: startPage), b = rect(forPageAt: startPage + 1); return CGSize(width: min(a.width, b.width), height: min(a.height, b.height)) }
+    private var room: CGSize { let a = rectForPage(at: startPage), b = rectForPage(at: startPage + 1); return CGSize(width: min(a.width, b.width), height: min(a.height, b.height)) }
     private func sheets(with i: Int? = nil) -> Sheets? {
         let room = room
         guard room.width >= 1, room.height >= 1, let web = view as? WKWebView else { return nil }

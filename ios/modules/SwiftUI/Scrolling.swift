@@ -60,7 +60,8 @@ final class HostingScrollView: UIScrollView {
     override func fading(at e: UIRectEdge) -> Bool? { switch node?.env.edges[e == .top ? .top : .bottom] { case .hard: true; case .hidden: false; default: nil } }
     override var contentTop: CGFloat { -contentOffset.y - aside.top }
     override var isAcross: Bool { (node as? any Scrolls)?.axes_ == .horizontal }
-    override var isOverRow: Bool { node?.ups().contains { ($0 as? any Tabbed)?.hasRow == true } == true || super.isOverRow }
+    override var isOverTabs: Bool { node?.ups().contains { ($0 as? any Tabbed)?.hasRow == true } == true || super.isOverTabs }
+    override var isOverRow: Bool { isOverTabs || super.isOverRow }
     /// The part of them at the sides that it doesn't scroll to. An app never hears of it.
     var aside = UIEdgeInsets.zero
     /// How high the title is that goes with what is in it. That room is no more once the title is gone.
@@ -479,7 +480,7 @@ extension Node {
         if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) } }
     }
 }
-@MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get }; /* how often it was said anew */ var toldTurn: Int { get }; /* and in which turn of the host last */ var toldIn: Int { get } }
+@MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get }; /* how often it was said anew */ var toldTurn: Int { get } }
 
 extension ScrollViewReader: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, n in v.content(ScrollViewProxy(node: WeakNode(node: n))) } } }
 extension ScrollGeometry {

@@ -370,7 +370,7 @@ final class Hairline: UIView {
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let free = clear
         let sizes = RowSizes(traitCollection)
-        var end = w - free.end - (hasHandle ? sizes.handle + 29 : 0), held = false
+        var end = w - free.end - (hasHandle ? sizes.handle + 20 : 0), held = hasHandle
         // Each has a column that is as wide as a symbol.
         // Beside the corners of a phone on its side it is four points nearer to what is kept clear than to the edge of one that stands.
         var at = w - free.end - (hasHandle ? sizes.handle + 37 : free.end > 0 ? 16 : 20)
@@ -495,7 +495,7 @@ final class Hairline: UIView {
         }
         // A label or a picture with nothing in it isn't there.
         if let picture, picture.image != nil, picture.superview === contentView { inside.append(picture) }
-        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews.filter { !(($0 as? UILabel).map { $0 === words || $0 === more } == true && ($0 as! UILabel).text?.isEmpty != false || $0 === picture) } as [NSObject] : [contentView]
+        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews.filter { !(($0 as? UILabel).map { $0 === words || $0 === more } == true && ($0 as! UILabel).text?.isEmpty != false || $0 === picture) }.flatMap { $0 is UIListContentView && $0.accessibilityIdentifier == nil ? $0.subviews : [$0] } as [NSObject] : [contentView]
         // The line over all of it is there before what is behind it.
         if let over { if over.frame.minX < 0.5 { inside.insert(over, at: 0) } else { inside.append(over) } }
         // Those without a line have one too, which nobody sees.

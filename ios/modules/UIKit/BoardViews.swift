@@ -40,7 +40,14 @@ extension BoardCoder {
         if let w = c.number("white") { return UIColor(white: w, alpha: a) }
         if let k = c.number("cyan") { let b = 1 - (c.number("black") ?? 0); return UIColor(red: (1 - k) * b, green: (1 - (c.number("magenta") ?? 0)) * b, blue: (1 - (c.number("yellow") ?? 0)) * b, alpha: a) }
         guard let r = c.number("red"), let g = c.number("green"), let b = c.number("blue") else { return nil }
+        if c["colorSpace"] == "calibratedRGB" { return calibrated(r, g, b, a) }
         return c["customColorSpace"] == "displayP3" ? UIColor(displayP3Red: r, green: g, blue: b, alpha: a) : UIColor(red: r, green: g, blue: b, alpha: a)
+    }
+    /// The colours of old files are those of a screen with other primaries and a gamma of 1.8: what Apple's "Generic RGB" profile says of them, in sRGB.
+    private func calibrated(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> UIColor {
+        let c = [r, g, b].map { pow(max(0, $0), 1.8) }
+        func s(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CGFloat { let v = c[0] * x + c[1] * y + c[2] * z, w = abs(v), e = w <= 0.0031308 ? 12.92 * w : 1.055 * pow(w, 1 / 2.4) - 0.055; return v < 0 ? -e : e }
+        return UIColor(red: s(1.02402, -0.02782, 0.00301), green: s(0.02081, 0.94957, 0.03051), blue: s(-0.00204, -0.00193, 1.0034), alpha: a)
     }
     func image(_ name: String, _ catalogue: String?) -> UIImage? {
         if let i = catalogue == "system" ? UIImage(systemName: name) : UIImage(named: name, in: file.bundle, compatibleWith: nil) { return i }
@@ -91,7 +98,8 @@ extension BoardCoder {
         return file.words(s, at.id, said ?? name)
     }
     func attributed(_ n: BoardNode, _ key: String) -> NSAttributedString? {
-        guard let a = n.kid(key), a.tag == "attributedString" else { return nil }
+        // Without this word Apple's has no text at all.
+        guard let a = n.kid(key), a.tag == "attributedString", key != "attributedText" || n.bool("usesAttributedText") == true else { return nil }
         let out = NSMutableAttributedString()
         for f in a.each("fragment") {
             var all: [NSAttributedString.Key: Any] = [:]
@@ -140,13 +148,14 @@ extension BoardCoder {
         stands(v)
         let n = at
         if let r = n.kid("frame"), r.tag == "rect" { v.frame = rect(r) }
-        v.isOpaque = n.bool("opaque") ?? true
+        v.isOpaque = n.bool("opaque") ?? !(v is UIImageView || v is UINavigationBar)
         if let m = n.kid("autoresizingMask") {
             var all: UIView.AutoresizingMask = []
             for (k, one) in [("flexibleMinX", UIView.AutoresizingMask.flexibleLeftMargin), ("widthSizable", .flexibleWidth), ("flexibleMaxX", .flexibleRightMargin), ("flexibleMinY", .flexibleTopMargin), ("heightSizable", .flexibleHeight), ("flexibleMaxY", .flexibleBottomMargin)] where m.bool(k) == true { all.insert(one) }
             v.autoresizingMask = all
-        }
-        if n.bool("translatesAutoresizingMaskIntoConstraints") == false { v.translatesAutoresizingMaskIntoConstraints = false }
+        } else { v.autoresizingMask = v is UICollectionReusableView ? [] : v is UITableViewCell ? .flexibleWidth : [.flexibleRightMargin, .flexibleBottomMargin] }
+        // One that has a place, and nothing that says why, stays there.
+        if n.bool("translatesAutoresizingMaskIntoConstraints") == false, n.bool("fixedFrame") != true { v.translatesAutoresizingMaskIntoConstraints = false }
         dress(v, n)
         for g in n.each("viewLayoutGuide") { known[g.id] = g.key == "safeArea" ? v.safeAreaLayoutGuide : g.key == "contentLayoutGuide" ? (v as? UIScrollView)?.contentLayoutGuide : g.key == "frameLayoutGuide" ? (v as? UIScrollView)?.frameLayoutGuide : g.key == "keyboard" ? v.keyboardLayoutGuide : nil }
         let own = raw
@@ -225,19 +234,10 @@ extension BoardCoder {
             made.append((raw, k))
             if !without.contains(c.id) { all.append(k) }
         }
-        // One that has a place and no constraints gets those that keep it there.
-        for k in n.all("subviews") where k.bool("fixedFrame") == true {
-            guard let s = known[k.id] as? UIView, s.superview === v else { continue }
-            let f = s.frame
-            for (side, c) in [(NSLayoutConstraint.Attribute.left, f.minX), (.top, f.minY)] { all.append(NSIBPrototypingLayoutConstraint(item: s, attribute: side, relatedBy: .equal, toItem: v, attribute: side, multiplier: 1, constant: c)) }
-            for (side, c) in [(NSLayoutConstraint.Attribute.width, f.width), (.height, f.height)] { all.append(NSIBPrototypingLayoutConstraint(item: s, attribute: side, relatedBy: .equal, toItem: nil, attribute: .notAnAttribute, multiplier: 1, constant: c)) }
-        }
         NSLayoutConstraint.activate(all)
         return made
     }
 }
-/// Made for a view that has a place in the file, and nothing that says why
-final class NSIBPrototypingLayoutConstraint: NSLayoutConstraint {}
 /// `topLayoutGuide` and `bottomLayoutGuide` of a controller, which the safe area took the place of
 final class BoardGuide: NSObject {
     private let top: Bool
@@ -270,7 +270,7 @@ extension BoardCoder {
         if let b = n.bool("adjustsFontForContentSizeCategory") { l.adjustsFontForContentSizeCategory = b }
         if let w = n.number("preferredMaxLayoutWidth") { l.preferredMaxLayoutWidth = w }
         if let b = n.bool("enabled") { l.isEnabled = b }
-        if let b = n.bool("highlighted") { l.isHighlighted = b }
+        _ = n.bool("highlighted") // Apple's reads it, and the label isn't.
         if let c = color(n, "highlightedColor") { l.highlightedTextColor = c }
         if let c = color(n, "shadowColor") { l.shadowColor = c }
         if let s = n.kid("shadowOffset") { l.shadowOffset = size(s) }
@@ -320,7 +320,8 @@ extension BoardCoder {
     }
     func read(_ s: UIScrollView) {
         dress(s, at)
-        if let i = at.kid("contentInset") { s.contentInset = insets(i) }
+        // An `<inset>` of that name is nothing to Apple's.
+        if let i = at.kid("contentInset"), i.tag == "edgeInsets" { s.contentInset = insets(i) }
         if let i = at.kid("scrollIndicatorInsets") { s.verticalScrollIndicatorInsets = insets(i); s.horizontalScrollIndicatorInsets = insets(i) }
         if let c = at.kid("contentSize") { s.contentSize = size(c) }
     }
