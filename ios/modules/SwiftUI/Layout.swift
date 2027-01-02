@@ -106,7 +106,7 @@ public struct GeometryProxy: Sendable {
     }
     public func frame(in s: some CoordinateSpaceProtocol) -> CGRect { frame(in: s.coordinateSpace) }
     @_disfavoredOverload public func frame(in s: CoordinateSpace) -> CGRect { let own = own, size = size; if s != .local { own.asked = true }; return MainActor.assumeIsolated { own.box?.frame(in: s) ?? CGRect(origin: .zero, size: size) } }
-    public func bounds(of s: NamedCoordinateSpace) -> CGRect? { let own = own; own.asked = true; return MainActor.assumeIsolated { own.box.flatMap { me in s == .scrollView ? me.scrolledRoom : sequence(first: me, next: \.over).compactMap { $0 as? Marked }.first { $0.name == "coordinateSpace" && ($0.values[0] as? NamedCoordinateSpace) == s }.map { $0.converted(to: me) } } } }
+    public func bounds(of s: NamedCoordinateSpace) -> CGRect? { let own = own; own.asked = true; return MainActor.assumeIsolated { own.box.flatMap { me in s == .scrollView ? me.scrolledRoom : me.named(s.own).flatMap { me.isBent(below: $0) ? nil : $0.converted(to: me) } } } }
     public subscript<T>(a: Anchor<T>) -> T {
         if a.source.name == "each" { return (a.source.values[0] as! (GeometryProxy, Spot, CGRect) -> T)(self, a.spot, a.at) }
         let own = own
