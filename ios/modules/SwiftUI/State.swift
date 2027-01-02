@@ -70,6 +70,22 @@ extension Binding where Value: MutableCollection {
         return Binding<Value.Element>(of: at == nil || seen == nil && place.seen != nil ? nil : place_, place.steps + (at.map { [$0] } ?? []), seen: seen, get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 })
     }
 }
+/// A way to several things is several ways, one to each of them.
+extension Binding: Sequence where Value: MutableCollection { public typealias Element = Binding<Value.Element>; public typealias Iterator = IndexingIterator<Binding<Value>>; public typealias SubSequence = Slice<Binding<Value>> }
+extension Binding: Collection where Value: MutableCollection {
+    public typealias Index = Value.Index
+    public typealias Indices = Value.Indices
+    public var startIndex: Value.Index { wrappedValue.startIndex }
+    public var endIndex: Value.Index { wrappedValue.endIndex }
+    public var indices: Value.Indices { wrappedValue.indices }
+    public func index(after i: Value.Index) -> Value.Index { wrappedValue.index(after: i) }
+    public func formIndex(after i: inout Value.Index) { wrappedValue.formIndex(after: &i) }
+}
+extension Binding: BidirectionalCollection where Value: BidirectionalCollection, Value: MutableCollection {
+    public func index(before i: Value.Index) -> Value.Index { wrappedValue.index(before: i) }
+    public func formIndex(before i: inout Value.Index) { wrappedValue.formIndex(before: &i) }
+}
+extension Binding: RandomAccessCollection where Value: MutableCollection, Value: RandomAccessCollection {}
 
 @propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
     public var wrappedValue: Value
@@ -399,7 +415,7 @@ extension View {
 @MainActor var sceneKept: [String: AnyObject] = [:]
 public protocol ContainerValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// What a view says to the container that it is in, which reads it of a `Subview`.
-public struct ContainerValues { var tagged: Any?, named: AnyHashable?; private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
+public struct ContainerValues { var tagged: Any?, isExact = false, named: AnyHashable?; private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
 @MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<DelegateType: NSObject & UIApplicationDelegate>: DynamicProperty { public let wrappedValue: DelegateType
     public init(_ type: DelegateType.Type = DelegateType.self) { wrappedValue = type.init(); UIApplication.shared.own = wrappedValue } }
 extension UIApplicationDelegateAdaptor where DelegateType: ObservableObject { public var projectedValue: ObservedObject<DelegateType>.Wrapper { ObservedObject(wrappedValue: wrappedValue).projectedValue } }

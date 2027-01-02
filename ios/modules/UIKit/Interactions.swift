@@ -257,25 +257,29 @@ extension UIContextMenuInteractionDelegate {
         // Apple's order: what is lifted, then that it comes.
         let lifted = delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? .plain(view), moves = MenuMoves(shown)
         delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)
-        moves.go()
+        var performs: MenuMoves?
         let taps = { [weak self] in
             guard let self else { return }
             let moves = MenuMoves(shown)
+            if shown != nil { moves.preferredCommitStyle = .pop }
+            performs = moves
             delegate?.contextMenuInteraction(self, willPerformPreviewActionForMenuWith: c, animator: moves)
             Menus.close()
-            moves.go()
         }
         menuAppearance = .rich
         Menus.open(m, of: lifted, by: view, shown: shown.map { $0.onPlate(taps) }) { [weak self] in
             self?.menuAppearance = .unknown
-            DispatchQueue.main.async { MainActor.assumeIsolated {
+            let ends = { @MainActor () -> Void in
                 guard let self else { return }
                 let moves = MenuMoves(shown)
                 self.delegate?.contextMenuInteraction(self, willEndFor: c, animator: moves)
+                performs?.go()
                 moves.go()
                 self.delegate?.contextMenuInteraction(self, configuration: c, dismissalPreviewForItemWithIdentifier: c.identifier)?.isBack(of: lifted)
-            } }
+            }
+            if performs != nil { ends() } else { DispatchQueue.main.async { MainActor.assumeIsolated(ends) } }
         }
+        moves.go()
         Menus.now?.taken = taps
     }
     public func dismissMenu() { if isOurs { Menus.close() } }

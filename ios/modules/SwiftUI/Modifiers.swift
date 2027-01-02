@@ -43,6 +43,10 @@ extension View {
     public nonisolated func safeAreaInset<V: View>(edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> V) -> some View { kept("safeAreaInset", edge, alignment, spacing as Any, content()) }
     public nonisolated func safeAreaInset<V: View>(edge: HorizontalEdge, alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> V) -> some View { kept("safeAreaInset", edge, alignment, spacing as Any, content()) }
     public nonisolated func ignoresSafeArea(_ r: SafeAreaRegions = .all, edges: Edge.Set = .all) -> some View { kept("ignoresSafeArea", r, edges) }
+    /// `alignment`: where in the larger room it is if it isn't as large.
+    public nonisolated func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all, alignment: Alignment?) -> some View { kept("ignoresSafeArea", regions, edges, alignment as Any) }
+    /// Out of the corners of the window that it is in. Apple's moves nothing for it on a phone.
+    public nonisolated func containerCornerOffset(_ edges: Edge.Set, sizeToFit: Bool = false) -> some View { kept("ofControl") }
     public nonisolated func edgesIgnoringSafeArea(_ e: Edge.Set) -> some View { kept("ignoresSafeArea", SafeAreaRegions.all, e) }
     public nonisolated func fixedSize() -> some View { kept("fixedSize", true, true) }
     public nonisolated func fixedSize(horizontal: Bool, vertical: Bool) -> some View { kept("fixedSize", horizontal, vertical) }
@@ -211,7 +215,7 @@ extension View {
     public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text("\(n)"), told: "\(n)") }
     public nonisolated func badge(_ t: Text?) -> some View { Badged(own: kept("badge", t as Any), badge: t) }
     public nonisolated func badge(_ k: LocalizedStringKey) -> some View { Badged(own: kept("badge", k), badge: Text(k)) }
-    public nonisolated func tag<V: Hashable>(_ v: V, includeOptional: Bool = true) -> some View { kept("tag", v) }
+    public nonisolated func tag<V: Hashable>(_ v: V, includeOptional: Bool = true) -> some View { includeOptional ? kept("tag", v) : kept("tag", v, true) }
     public nonisolated func tabItem<V: View>(@ViewBuilder _ v: () -> V) -> some View { kept("tabItem", v()) }
     public nonisolated func help(_ k: LocalizedStringKey) -> some View { kept("help", k) }
     public nonisolated func help(_ t: Text) -> some View { kept("help", t) }

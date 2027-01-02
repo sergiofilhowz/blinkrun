@@ -88,28 +88,32 @@ extension Menued { func rowsChosen(with i: IndexPath) -> [IndexPath] { [i] } }
         let shown = table.rowPreview(i, c) ?? UITargetedPreview(view: cell), moves = MenuMoves(own)
         open = i
         table.rowMenu(c, comes: true, moves)
-        moves.go()
+        var performs: MenuMoves?
         let taps = { [weak self] in
             let moves = MenuMoves(own)
+            if own != nil { moves.preferredCommitStyle = .pop }
+            performs = moves
             self?.table.rowMenu(c, tapped: moves)
             Menus.close()
-            moves.go()
         }
         let gone = { [weak self] () -> Void in
             self?.open = nil
-            // What was chosen happens first.
-            DispatchQueue.main.async { MainActor.assumeIsolated {
+            let ends = { @MainActor () -> Void in
                 guard let self else { return }
                 let moves = MenuMoves(own)
                 self.table.rowMenu(c, comes: false, moves)
+                performs?.go()
                 moves.go()
                 self.table.rowLeaves(i, c)?.isBack(of: shown)
-            } }
+            }
+            // What was chosen happens first.
+            if performs != nil { ends() } else { DispatchQueue.main.async { MainActor.assumeIsolated(ends) } }
         }
         let others = own == nil ? table.rowsChosen(with: i).filter { $0 != i }.sorted() : []
         if others.isEmpty { Menus.open(m, of: shown, by: shown.view, shown: own.map { $0.onPlate(taps) }, gone: gone) } else {
             Menus.open(m, of: shown, with: others.compactMap { o in table.rowPreview(o, c) ?? table.rowFace(o).map { UITargetedPreview(view: $0) } }, number: c.badgeCount > 0 ? c.badgeCount : others.count + 1, by: shown.view, gone: gone)
         }
+        moves.go()
         Menus.now?.taken = taps
     }
 }

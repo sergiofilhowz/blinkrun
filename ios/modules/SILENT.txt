@@ -250,9 +250,7 @@ UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while
 # What only changes how fast a store answers, or is the store's own.
 CoreData NSPropertyDescription.isIndexed: an index changes how fast a store finds, and nothing that it finds
 CoreData NSEntityDescription.compoundIndexes: an index changes how fast a store finds, and nothing that it finds
-CoreData NSEntityDescription.coreSpotlightDisplayNameExpression: only NSCoreDataCoreSpotlightDelegate asks for it, which the compiler doesn't find here
 CoreData NSManagedObjectContext.stalenessInterval: how old a row may be that is used again; here it is the newest at any time
-CoreData NSPersistentStore.loadMetadata(): for a store of an app's own class, which says `unready`; that of ours is there from the start
 CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigration(): nothing is put off here, a store is migrated whole when it is added
 CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigrationTask(): nothing is put off here, a store is migrated whole when it is added
 CoreData NSManagedObject.didAccessValue(): the end of what `willAccessValue` began, which has made the object whole
@@ -262,13 +260,6 @@ CoreImage CIContext.clearCaches(): it gives memory back
 CoreImage CIContext.reclaimResources(): it gives memory back
 CoreImage CIImage.insertingIntermediate(): where a step is kept for the next time
 ImageIO CGImageSource.CGImageSourceRemoveCacheAtIndex(): it gives memory back
-# For who reads it again, and guesses for a scheduler in the background: measured (ios-net-quiet), no description, error, progress or piece of data is another with them.
-Foundation URLSession.sessionDescription: a word of the app's for itself
-Foundation URLSessionTask.taskDescription: a word of the app's for itself
-Foundation URLSessionTask.countOfBytesClientExpectsToSend: a guess for when to begin in the background; its progress doesn't take it
-Foundation URLSessionTask.countOfBytesClientExpectsToReceive: a guess for when to begin in the background; its progress doesn't take it
-Foundation URLSessionTask.prefersIncrementalDelivery: a server's pieces come as they do without it
-
 # What belongs to a palette that isn't drawn: showing it says so on the console.
 PencilKit PKToolPicker.*: how the palette looks and where it is remembered
 PencilKit PKToolPickerCustomItem.*: how a tool looks in the palette
@@ -350,6 +341,40 @@ Metal MTLRenderPassStencilAttachmentDescriptor.*: nothing is drawn in a pass but
 Metal MTLRenderPassDescriptor.*: nothing is drawn in a pass but its ground
 Metal MTLTextureDescriptor.cpuCacheMode: how the memory is reached, not what is in it
 MetalKit MTKView.depthStencilPixelFormat: nothing is drawn in a pass but its ground
+
+# What the system calls in an extension, which isn't run here: it does nothing until the extension's own class says more, on a phone too.
+AuthenticationServices ASAccountAuthenticationModificationViewController.*: of an extension that changes an account
+AuthenticationServices ASCredentialProviderViewController.*: of an extension that has passwords
+NetworkExtension NEFilterDataProvider.handleRulesChanged(): of an extension that filters
+NetworkExtension NEAppPushProvider.handleTimerEvent(): of an extension that listens for calls
+NetworkExtension NEFilterControlProvider.remediationMap: pages that a filter shows in place of others
+NetworkExtension NEFilterControlProvider.urlAppendStringMap: what a filter puts behind an address
+
+# What is set up for the system and comes back as it was set: without the entitlement it is never put to use, which saving it says.
+NetworkExtension NERelayManager.*: which pages go by a relay
+NetworkExtension NEAppPushManager.*: in which networks an app's calls are listened for
+NetworkExtension NEURLFilterManager.*: how addresses are looked up in a list that is far away
+NetworkExtension NEHotspotManager.*: which networks an app signs in to
+NetworkExtension NEHotspotNetwork.*: what a helper says of a network, which only the system hands out
+NetworkExtension NEHotspotHelperResponse.*: what a helper says of networks, which only the system hands out
+NetworkExtension NEAppProxyFlow.*: what goes by an app's proxy, which only the system hands out
+NetworkExtension NEHotspotConfigurationManager.removeConfiguration(): there is none to forget
+NetworkExtension NEVPNConnection.stopVPNTunnel(): none was started, as starting one fails
+NetworkExtension NEAppPushProvider.unmatchEthernet(): the phone isn't on a cable
+
+AccessorySetupKit ASPickerDisplayItem.*: how the system's sheet shows an accessory; to open it says `unready`
+AccessorySetupKit ASMigrationDisplayItem.*: accessories from before; to open the sheet says `unready`
+AccessorySetupKit ASAccessorySession.pickerDisplaySettings: of the system's sheet; to open it says `unready`
+
+# What only changes how fast a connection is there, or is of an encryption that isn't used any more.
+Network OS_sec_identity.sec_protocol_options_set_tls_resumption_enabled(): no session is taken up again here
+Network OS_sec_identity.sec_protocol_options_set_tls_false_start_enabled(): when the first bytes go
+Network SSLCiphersuiteGroup.sec_protocol_options_set_tls_diffie_hellman_parameters(): for the old suites with numbers of one's own, which aren't there
+Foundation CFNetDiagnostic.CFNetDiagnosticSetName(): a name for the system's window on a Mac
+LocalAuthentication LAContext.touchIDAuthenticationAllowableReuseDuration: how long ago the phone may have been unlocked; it is never locked here
+LocalAuthentication LAContext.localizedCancelTitle: of the sheet with the code; to ask for that says `unready`
+LocalAuthentication LAContext.localizedFallbackTitle: of the sheet after a face that wasn't known; nobody has set up a face here
+
 # A chart with depth says `unready` itself, whatever is said of it.
 Charts View.chart3DPose(): Chart3D can't be drawn
 Charts View.chart3DCameraProjection(): Chart3D can't be drawn
@@ -401,8 +426,37 @@ StoreKit SKOverlay.userDismissible: the card comes from the App Store, and an ap
 StoreKit SKOverlay.adAttributionReengagementURL: the card comes from the App Store, and an app is told that it didn't
 StoreKit SKOverlay.appImpression: the card comes from the App Store, and an app is told that it didn't
 StoreKit SKAdNetwork.registerAppForAdNetworkAttribution(): an app that no ad has brought has nobody to tell
-StoreKit SKDownload.deleteContent(): no good in a `.storekit` file has files at Apple's
 StoreKit SKPaymentQueue.showPriceConsentIfNeeded(): no price goes up by itself here, so nobody has to agree
 BackgroundTasks BGHealthResearchTaskRequest.protectionTypeOfRequiredData: a simulator gives no time in the background and says so to who asks for some
 BackgroundTasks BGTaskScheduler.cancelAllTaskRequests(): none was ever taken, and who asked was told
 BackgroundTasks BGTask.setTaskCompleted(): no task is ever begun, and who asked for one was told
+
+# iCloud, where nobody is signed in.
+CloudKit CKOperation.longLivedOperationWasPersistedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKOperationGroup.defaultConfiguration: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKModifyRecordsOperation.isAtomic: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKModifyRecordsOperation.perRecordSaveBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKQueryOperation.recordMatchedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchRecordZonesOperation.perRecordZoneResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKModifyRecordZonesOperation.perRecordZoneSaveBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchDatabaseChangesOperation.recordZoneWithIDChangedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchRecordZoneChangesOperation.recordWasChangedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchRecordZoneChangesOperation.recordZoneChangeTokensUpdatedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchRecordZoneChangesOperation.recordZoneFetchCompletionBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKModifySubscriptionsOperation.perSubscriptionSaveBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchSubscriptionsOperation.perSubscriptionResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKAcceptSharesOperation.perShareResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchShareMetadataOperation.shouldFetchRootRecord: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchShareMetadataOperation.rootRecordDesiredKeys: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchShareMetadataOperation.perShareMetadataResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchShareParticipantsOperation.perShareParticipantResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKShareRequestAccessOperation.perShareAccessRequestResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKSystemSharingUIObserver.systemSharingUIDidSaveShareBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit UICloudSharingController.availablePermissions: the sheet that invites people goes at once, and its delegate is told that nobody is signed in
+CloudKit CKSyncEngine.automaticallySync: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKSyncEngine.prioritizedZoneIDs: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKSyncEngine.cancelOperations(): none goes on for longer than it takes to say that nobody is signed in
+
+# The search of the whole phone.
+CoreSpotlight CSUserQuery.prepareProtectionClasses(): the index is in memory and always ready
+CoreSpotlight CSUserQuery.userEngaged(): the phone learns from it what to show first another time; here the order is that of the words

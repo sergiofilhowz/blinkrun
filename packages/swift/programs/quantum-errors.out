@@ -1,0 +1,142 @@
+768 other key error Errors publicKeyMismatchDuringInitialization | CryptoKit.KEM.Errors 0 | The operation couldn’t be completed. (CryptoKit.KEM.Errors error 0.)
+1024 other key error Errors publicKeyMismatchDuringInitialization | CryptoKit.KEM.Errors 0 | The operation couldn’t be completed. (CryptoKit.KEM.Errors error 0.)
+65 other key error CryptoKitError unwrapFailure | CryptoKit.CryptoKitError 5 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 5.)
+87 other key error CryptoKitError unwrapFailure | CryptoKit.CryptoKitError 5 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 5.)
+xwing other key error Errors publicKeyMismatchDuringInitialization | CryptoKit.KEM.Errors 0 | The operation couldn’t be completed. (CryptoKit.KEM.Errors error 0.)
+768 public 0 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 0 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1183 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1183 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1184 255 = 1184
+768 public 1184 0 = 1184
+768 public 1185 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1185 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1216 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1216 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1568 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1568 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1952 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 1952 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 2592 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 public 2592 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 0 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 0 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1183 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1183 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1184 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1184 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1185 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1185 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1216 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1216 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1568 255 = 1568
+1024 public 1568 0 = 1568
+1024 public 1952 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 1952 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 2592 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 public 2592 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 0 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 0 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1183 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1183 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1184 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1184 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1185 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1185 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1216 255 = 1216
+xwing public 1216 0 = 1216
+xwing public 1568 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1568 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1952 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 1952 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 2592 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing public 2592 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 0 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 0 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1183 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1183 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1184 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1184 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1185 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1185 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1216 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1216 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1568 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1568 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 1952 255 = 1952
+65 public 1952 0 = 1952
+65 public 2592 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 public 2592 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 0 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 0 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1183 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1183 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1184 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1184 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1185 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1185 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1216 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1216 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1568 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1568 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1952 255 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 1952 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+87 public 2592 255 = 2592
+87 public 2592 0 = 2592
+768 for ff error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 for 0 = 1088
+xwing for 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+65 by 0 = false
+768 text 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 text 1087 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 text 1088 = 256
+768 text 1089 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 text 1120 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 text 1121 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+768 text 1568 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 text 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 text 1087 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 text 1088 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 text 1089 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 text 1120 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 text 1121 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+1024 text 1568 = 256
+xwing text 0 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing text 1087 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing text 1088 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing text 1089 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing text 1120 = 256
+xwing text 1121 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing text 1568 error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+xwing text with a zero point error CryptoKitError underlyingCoreCryptoError(error: -7) | CryptoKit.CryptoKitError 0 | The operation couldn’t be completed. (CryptoKit.CryptoKitError error 0.)
+there and back p256 = [1120, 21, 5]
+there and back 25519 = [1120, 21, 5]
+there and back xwing = [1120, 21, 5]
+serialized p256 error Errors inconsistentCiphersuiteAndKey | CryptoKit.HPKE.Errors 1 | The operation couldn’t be completed. (CryptoKit.HPKE.Errors error 1.)
+made p256 error Errors inconsistentCiphersuiteAndKey | CryptoKit.HPKE.Errors 1 | The operation couldn’t be completed. (CryptoKit.HPKE.Errors error 1.)
+768 none = 3636
+65 none = 3309
+agreement none = 32
+signing none = 64
+768 use = 3636
+65 use = 3309
+agreement use = 32
+signing use = 64
+768 presence error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+65 presence error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+agreement presence error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+signing presence error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+768 any error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+65 any error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+agreement any error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+signing any error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+768 code error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+65 code error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+agreement code error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+signing code error NSError Error Domain=com.apple.LocalAuthentication Code=-1020 "This call is not supported on iOS Simulator." UserInfo={NSDebugDescription=This call is not supported on iOS Simulator., NSLocalizedDescription=Authentication failure.} | com.apple.LocalAuthentication -1020 | Authentication failure.
+768 password = 3636
+65 password = 3309
+agreement password = 32
+signing password = 64
+gone = 64
+exit 0

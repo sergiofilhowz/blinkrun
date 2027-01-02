@@ -16,7 +16,8 @@ public var NSMergeByPropertyObjectTrumpMergePolicy: AnyObject { NSMergePolicy.me
 public var NSOverwriteMergePolicy: AnyObject { NSMergePolicy.overwrite }
 public var NSRollbackMergePolicy: AnyObject { NSMergePolicy.rollback }
 
-open class NSManagedObjectContext: NSObject, @unchecked Sendable {
+open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
+    open func encode(with c: NSCoder) { unready("an archive of an NSManagedObjectContext") }
     public enum ConcurrencyType: Sendable { case privateQueue, mainQueue; public static let main = Self.mainQueue, `private` = Self.privateQueue }
     public enum ScheduledTaskType: Sendable { case immediate, enqueued }
     public enum NotificationKey: String, Sendable {
@@ -28,6 +29,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
 
     public final let concurrencyType: NSManagedObjectContextConcurrencyType
     private final let queue: DispatchQueue
+    final lazy var _lock = NSRecursiveLock()
     private static let here = DispatchSpecificKey<ObjectIdentifier>()
     open var name: String?, transactionAuthor: String?
     /// SwiftData's context, whose objects are in this one
@@ -52,6 +54,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         super.init()
         if t == .mainQueueConcurrencyType { Self.main = self } else { queue.setSpecific(key: Self.here, value: ObjectIdentifier(self)) }
     }
+    public required init?(coder: NSCoder) { unready("an archive of an NSManagedObjectContext") }
     public convenience init(_ t: ConcurrencyType) { self.init(concurrencyType: t == .mainQueue ? .mainQueueConcurrencyType : .privateQueueConcurrencyType) }
     public convenience override init() { self.init(concurrencyType: .confinementConcurrencyType) }
     // (All of them are held first: the values of one may be all that another lives by.)
@@ -111,8 +114,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     private final var hadChanges = false, isRolling = false
     private final func tells() { let now = hasChanges; if now != hadChanges { hadChanges = now; if _isWatched(self) { changed(\NSManagedObjectContext.hasChanges, from: !now, to: now) } } }
 
-    final func _forget(_ o: NSManagedObject) { if known[o._id._key]?.toOpaque() == Unmanaged.passUnretained(o).toOpaque() { known[o._id._key] = nil } }
-    private final func register(_ o: NSManagedObject) { known[o._id._key] = Unmanaged.passUnretained(o); if retainsRegisteredObjects { kept.append(o) } }
+    final func _forget(_ o: NSManagedObject) { if NSPersistentStore._hasOwn { o._id.persistentStore?._knows(o._id, false) }; if known[o._id._key]?.toOpaque() == Unmanaged.passUnretained(o).toOpaque() { known[o._id._key] = nil } }
+    private final func register(_ o: NSManagedObject) { known[o._id._key] = Unmanaged.passUnretained(o); if retainsRegisteredObjects { kept.append(o) }; if NSPersistentStore._hasOwn { o._id.persistentStore?._knows(o._id, true) } }
     final func _registered(_ k: _Key) -> NSManagedObject? { known[k]?.takeUnretainedValue() ?? moved[k].flatMap { known[$0._key]?.takeUnretainedValue() } }
 
     /// An object that is known by its name alone so far
@@ -142,6 +145,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
 
     /// What the store, or the context above, has of it now
     final func _newest(_ o: NSManagedObject) -> _Row? {
+        if NSPersistentStore._hasOwn, parent == nil, let s = o._id.persistentStore, s._asks { return s._rowNow(o._id, self) }
         guard let parent else { return o._id.isTemporaryID ? nil : o._id.persistentStore.flatMap { shelf($0)?.row(o._id._key.table - $0._base, o._id._key.pk) } }
         guard let id = parent._identify(o._id._key) else { return nil }
         let p = parent._object(id)
@@ -163,6 +167,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
             guard let id = parent._identify(o._id._key) else { return _Many() }
             return _Many(parent._object(id)._many(r._at).map { _object($0._id) })
         }
+        if NSPersistentStore._hasOwn, let s = o._id.persistentStore, s._asks { return _Many(s._links(o._id, r, self).map { _object($0) }.filter { committed || !$0._state.contains(.deleted) }) }
         if case .links(let all) = v { return _Many(all.compactMap { _object($0, near: o) }) }
         guard let s = o._id.persistentStore, let shelf = shelf(s), r._isDerived, let e = shelf.entity(o.entity.name ?? ""), let m = shelf.sorts[Int(e)].many.first(where: { $0.place == r._at }) else { return _Many() }
         let all = shelf.back(m, to: o._id._key.pk).compactMap { _object($0, near: o) }
@@ -173,6 +178,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         r.predicate = r.predicate?.withSubstitutionVariables(["FETCH_SOURCE": o, "FETCHED_PROPERTY": p])
         return (try? _fetch(r)) as? [NSManagedObject] ?? []
     }
+    /// An object is asked for what it has, and the store doesn't know it: whether it goes on with nothing in it, as one that is deleted
+    open func shouldHandleInaccessibleFault(_ o: NSManagedObject, for i: NSManagedObjectID, triggeredByProperty p: NSPropertyDescription?) -> Bool { shouldDeleteInaccessibleFaults }
     /// A fault whose row isn't there any more
     final func _lost(_ o: NSManagedObject) { o._state.insert(.deleted); _deleted.add(o); tells() }
 
@@ -468,13 +475,15 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     // MARK: Saving
 
     open func obtainPermanentIDs(for all: [NSManagedObject]) throws {
-        var new: [(NSManagedObject, NSManagedObjectID)] = []
+        var new: [(NSManagedObject, NSManagedObjectID)] = [], own: [ObjectIdentifier: (NSPersistentStore, [NSManagedObject])] = [:]
         for o in all where o._id.isTemporaryID {
             guard let c = persistentStoreCoordinator else { throw _wrong(NSPersistentStoreCoordinatorLockingError, [:]) }
             guard let s = assigned[ObjectIdentifier(o)] ?? c._home(of: o), let shelf = s._shelf, let e = shelf.entity(o.entity.name ?? "") else { throw c.persistentStores.isEmpty ? _wrong(134030, ["NSAffectedObjectsErrorKey": [o]]) : _wrong(NSPersistentStoreIncompatibleSchemaError, [:]) }
+            if s._said != nil { own[ObjectIdentifier(s), default: (s, [])].1.append(o); continue }
             let root = shelf.sorts[Int(e)].root
             new.append((o, NSManagedObjectID(o.entity, s, _Key(table: s._base + root, pk: shelf.next(root)))))
         }
+        for (s, all) in own.values { new += zip(all, try s._ids(all)) }
         for (o, id) in new { rename(o, id) }
     }
     private final func rename(_ o: NSManagedObject, _ id: NSManagedObjectID) {
@@ -551,6 +560,17 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         for s in own.persistentStores {
             guard let shelf = s._shelf else { continue }
             func mine(_ o: NSManagedObject) -> Bool { o._id._key.table & ~4095 == s._base }
+            if s._said != nil {
+                // One of an app's own class is told of everything, and decides by itself who was quicker.
+                let new = _inserted.list.filter { mine($0) && !$0.isDeleted }, gone = _deleted.list.filter(mine), changed = _updated.list.filter { $0.isUpdated && mine($0) }
+                if new.isEmpty, gone.isEmpty, changed.isEmpty { continue }
+                for o in new + changed { derive(o) }
+                try s._hands(self, new, changed, gone)
+                var acts = gone.map { _Act(kind: .delete, entity: shelf.entity($0.entity.name ?? "")!, pk: $0._id._key.pk) }
+                for o in new + changed { let r = row(o, shelf, s, version: (o._row?.version ?? 0) + 1); acts.append(_Act(kind: o._row == nil ? .insert : .update, entity: r.entity, pk: r.pk, row: r)); o._row = r }
+                try shelf.commit(acts, author: nil, context: nil)
+                continue
+            }
             try shelf.together {
                 // Somebody else may have been quicker.
                 try settle(s, shelf, mine)
@@ -630,8 +650,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         if let own { NotificationCenter.default.post(name: .NSManagedObjectContextDidSaveObjectIDs, object: own, userInfo: ids) }
         NotificationCenter.default.post(name: .NSManagedObjectContextDidSaveObjectIDs, object: self, userInfo: ids)
         NotificationCenter.default.post(name: .NSManagedObjectContextDidSave, object: self, userInfo: about({ Set($0) }, [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey]))
-        // Who keeps one that is deleted has a fault in the end, which nobody can fulfill.
-        for o in gone { _empties(o) }
+        // Who keeps one that is deleted has a fault in the end, which nobody can fulfill. A model of SwiftData's still tells what it had.
+        if _owner == nil { for o in gone { _empties(o) } }
         if let own, !(new.isEmpty && changed.isEmpty && gone.isEmpty) { own._saved(by: self) }
     }
 
@@ -701,7 +721,10 @@ private final class _PFWeakReference: NSObject {
     weak var object: NSManagedObjectContext?
     init(_ c: NSManagedObjectContext) { object = c }
 }
-public final class NSQueryGenerationToken: NSObject, NSCopying, @unchecked Sendable {
+public final class NSQueryGenerationToken: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public static var supportsSecureCoding: Bool { true }
+    public init?(coder: NSCoder) { unready("an archive of an NSQueryGenerationToken") }
+    public func encode(with c: NSCoder) { unready("an archive of an NSQueryGenerationToken") }
     let shelves: [ObjectIdentifier: _Shelf]
     init(_ all: [ObjectIdentifier: _Shelf]) { shelves = all }
     public static let current = NSQueryGenerationToken([:])

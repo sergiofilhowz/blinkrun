@@ -211,9 +211,9 @@ extension EnvironmentValues {
 }
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textScale", "textVariant", "multilineTextAlignmentStrategy", "writingDirectionStrategy", "attributedTextFormattingDefinition", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "paletteSelectionEffect", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "toggleStyle", "sliderThumbVisibility", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollClipDisabled", "scrollContentBackground",
-    "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "defaultHoverEffect", "scrollInputBehavior", "webViewScrollInputBehavior", "springLoadingBehavior", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchToolbarBehavior", "searchSelection", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch",
+    "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "defaultHoverEffect", "scrollInputBehavior", "webViewScrollInputBehavior", "springLoadingBehavior", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchToolbarBehavior", "searchSelection", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
 private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
@@ -265,6 +265,7 @@ private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScroll
     case "findDisabled", "replaceDisabled": if v[0] as! Bool { e[told: name] = v }
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
     case "disabled": if v[0] as! Bool { e.isEnabled = false }
+    case "focusEffectDisabled": if v[0] as! Bool { e.isFocusEffectEnabled = false }
     case "toolbarItem": e[told: "inBar"] = [(v[0] as! ToolbarItemPlacement).own]
     case "onSubmit": e[told: name] = (e[told: name] ?? []) + v
     case "submitScope": if v[0] as! Bool { e[told: "onSubmit"] = nil }
@@ -295,20 +296,20 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassID", "geometryGroup", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
+    "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassID", "geometryGroup", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "value", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "layoutDirectionBehavior", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "reorders", "copyable", "cuttable", "pasteDestination", "onDrop", "dragContainer", "dragContainerSelection", "dragConfiguration", "dropConfiguration", "onDragSessionUpdated", "onDropSessionUpdated", "tag", "id", "coordinateSpace", "containerShape",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onPencilDoubleTap", "onPencilSqueeze", "handGestureShortcut", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
     "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "accessibilityLabeledPair", "accessibilityDefaultFocus", "accessibilityDragPoint", "accessibilityDropPoint", "accessibilityScrollStatus", "accessibilityOff", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
-    "toolbarTitleMenu", "toolbarMinimizationBehavior", "toolbarMinimizationRestoration", "toolbarMinimizationSafeAreaAdjustment", "toolbarRole", "searchPresentationToolbarBehavior", "navigationSubtitle", "toolbarRemoving", "toolbarPart", "smallSeek", "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "edits", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
+    "toolbarTitleMenu", "toolbarMinimizationBehavior", "toolbarMinimizationRestoration", "toolbarMinimizationSafeAreaAdjustment", "toolbarRole", "toolbarTitleAlignment", "spilled", "shown", "searchPresentationToolbarBehavior", "navigationSubtitle", "toolbarRemoving", "toolbarPart", "smallSeek", "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "edits", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
 /// Those that a row asleep goes by too, for how long it is.
 private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["isDetailLink", "scrollIndicators", "scrollBounceBehavior", "scrollDismissesKeyboard", "animation", "transaction", "holding", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
+private let quiet: Set<String> = ["isDetailLink", "focusEffectDisabled", "scrollIndicators", "scrollBounceBehavior", "scrollDismissesKeyboard", "animation", "transaction", "holding", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }
@@ -324,7 +325,7 @@ private let quiet: Set<String> = ["isDetailLink", "scrollIndicators", "scrollBou
     case "safeAreaInset", "safeAreaBar":
         if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n, isBar: name == "safeAreaBar") }
         return Inset(side, v[0] as! HorizontalEdge == .leading ? .leading : .trailing, Alignment(horizontal: .center, vertical: v[1] as! VerticalAlignment), number(2), b, n, isBar: name == "safeAreaBar")
-    case "ignoresSafeArea": return Bleeding(v[1] as! Edge.Set, v[0] as! SafeAreaRegions, b, n)
+    case "ignoresSafeArea": return Bleeding(v[1] as! Edge.Set, v[0] as! SafeAreaRegions, v.count > 2 ? v[2] as? Alignment : nil, b, n)
     case "ofControl": return said { $0.isOfControl = true }
     case "fixedSize": return FixedSize(v[0] as! Bool, v[1] as! Bool, b, n)
     case "aspectRatio": return Aspect(number(0), fill: v[1] as! ContentMode == .fill, b, n)
@@ -477,14 +478,22 @@ final class Measures<T: Equatable>: Doing {
     private var was: T?
     override var measures: Bool { true }
     private weak var box: Box?
+    private var safe = EdgeInsets()
     nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box) = (old.was, old.box) } }
-    override func wrap(_ b: Box, _ n: Node) -> Box { let m = Said(b, n); box = m; return m }
+    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box, safe) = (old.was, old.box, old.safe) } }
+    override func wrap(_ b: Box, _ n: Node) -> Box {
+        let m = Said(b, n)
+        m.hears = { [weak self, unowned m] g in self?.safe = g.covered(m.frame, m.env.layoutDirection == .rightToLeft) }
+        box = m
+        return m
+    }
     override func settle(_ h: Host) {
         guard let box, box.canvas != nil else { return }
         // One of a lazy stack that was only measured, and never in sight, says nothing.
         if was == nil, let node, node.ups().contains(where: { ($0 as? any Lazy)?.hides(node) ?? false }) { return }
-        let now = of(GeometryProxy(box))
+        // Nor does one on a page that was never in sight.
+        if was == nil, let page = sequence(first: box as Box, next: \.over).lazy.compactMap({ $0 as? PageBox }).first, !page.isSeen { return }
+        let now = of(GeometryProxy(box, safe))
         if let was, was == now { return }
         let old = was ?? now
         was = now

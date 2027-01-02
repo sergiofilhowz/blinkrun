@@ -124,4 +124,23 @@ import XCTest
         try await press("Ada", in: q)
         XCTAssertEqual(whole.heard, ["Ada"])
     }
+
+    /// A time between its steps goes back to the one before, unless the app wants it as it is; a style gives the picker its size.
+    func testAPickerGoesByItsSteps() {
+        let d = UIDatePicker(), at = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 4, hour: 10, minute: 7, second: 31))!
+        d.date = at
+        XCTAssertEqual(d.date, at)
+        d.minuteInterval = 5
+        XCTAssertEqual(d.date, at.addingTimeInterval(-120))
+        d.minuteInterval = 15
+        d.date = at
+        XCTAssertEqual(d.date, at.addingTimeInterval(-420))
+        d.roundsToMinuteInterval = false
+        d.date = at
+        XCTAssertEqual(d.date, at)
+        XCTAssertEqual(d.frame.width, 0)
+        d.preferredDatePickerStyle = .compact
+        XCTAssertEqual(d.frame.height, 36)
+        XCTAssertGreaterThan(d.frame.width, 100)
+    }
 }

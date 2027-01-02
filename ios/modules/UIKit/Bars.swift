@@ -806,16 +806,20 @@ extension UINavigationControllerDelegate {
             grows?.view.layer.away = false
             kept?.zoom = zoom
         }
-        private(set) lazy var finger = PageFinger(on: self) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() }
+        private(set) lazy var finger: PageFinger = {
+            let f = PageFinger(on: self) { [weak self] in self?.may($0) == true } zooms: { [weak self] in self?.own.all.last?.zooms == true } begins: { [weak self] in self?.draws($0) }
+            f.asks = { [weak self] in self?.own.all.last?.mayGoBack(at: $0, $1, $2) ?? $2 }
+            return f
+        }()
         private var pull: (by: PagePull, over: (Bool) -> Void)?
         /// Whether a finger there may draw the upper screen away: where a button leads back.
         private func may(_ p: CGPoint) -> Bool {
             guard own.viewControllers.count > 1, pull == nil, host.turn?.isMoving != true, let i = own.line.last?.navigationItem else { return false }
             return !i.hidesBackButton && (i.leftItemsSupplementBackButton || (i.leftBarButtonItems ?? []).isEmpty)
         }
-        private func draws() -> PagePull? {
+        private func draws(_ grip: PagePull.Grip?) -> PagePull? {
             guard own.viewControllers.count > 1, pull == nil else { return nil }
-            let p = PagePull(width: bounds.width) { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
+            let p = PagePull(width: bounds.width, grip: grip) { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
             keep(back: true, p)
             guard host.kept != nil else { return nil }
             pull = (p, { _ in })
@@ -903,7 +907,7 @@ extension UINavigationControllerDelegate {
                 own.delegate?.navigationController(own, willShow: was, animated: true)
                 own.delegate?.navigationController(own, didShow: was, animated: true)
             }
-            if let t = turn, t.back, t.pull == nil, let was, let c, was.preferredTransition != nil {
+            if let t = turn, t.back, t.pull == nil || t.pull!.grip != nil, let was, let c, was.preferredTransition != nil {
                 layoutIfNeeded()
                 if let s = was.preferredTransition?.source(on: c, of: was) { turn!.zoom = PageTurn.Zoom(s, in: host, scale: k); hidden = s.view.layer; hidden?.away = true }
             }

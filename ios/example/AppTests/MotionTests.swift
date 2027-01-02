@@ -557,4 +557,51 @@ import XCTest
         XCTAssertEqual([(125..<175).map { p.at(Double($0) + 0.5, 50.5) }.min { $0[0] < $1[0] }!, p.at(190, 50), p.at(110, 50)].map { $0.prefix(3).map { $0 > 128 ? 1 : 0 } }, [[0, 0, 0], [1, 0, 0], [0, 0, 1]], "\([130, 190, 110].map { p.at($0, 50) })")
         w.isHidden = true
     }
+
+    /// Where Apple's simulator has something that goes 100 points with one spring, and is sent back with another before it is there.
+    private struct Turns: CustomAnimation {
+        nonisolated(unsafe) static var all: [Double] = []
+        let over: Double
+        func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+            guard Self.all.isEmpty else { return nil }
+            func x(_ v: V?) -> Double { (v?.magnitudeSquared.squareRoot() ?? -1) / value.magnitudeSquared.squareRoot() * 100 }
+            let went = Animation.spring(response: 0.5, dampingFraction: 0.7), back = Animation.spring(response: 1, dampingFraction: 0.5, blendDuration: over)
+            Self.all = [x(went.animate(value: value, time: 39.999 / 300, context: &context))]
+            _ = went.animate(value: value, time: 40.999 / 300, context: &context)
+            guard back.shouldMerge(previous: went, value: value, time: 40.999 / 300, context: &context) else { return nil }
+            Self.all += [9, 14, 20, 25, 30, 35, 40].map { x(back.animate(value: .zero, time: (40.999 + $0) / 300, context: &context)) }
+            return nil
+        }
+    }
+    func testASpringTakesOverFromAnother() {
+        for (over, all, most) in [(0.0, [74.248, 79.124, 83.241, 85.337, 86.326, 86.308, 85.386], 0.001), (0.5, [69.668, 69.232, 65.442, 60.322, 54.043, 47.098, 39.882], 0.1), (2, [69.538, 68.928, 64.768, 59.194, 52.335, 44.717, 36.79], 0.1)] {
+            let say = Say(), w = window(Slides(say: say))
+            Turns.all = []
+            withAnimation(Animation(Turns(over: over))) { say.x = 1000 } completion: {}
+            turn()
+            w.isHidden = true
+            XCTAssertEqual(Turns.all.count, all.count + 1)
+            for (at, x) in zip(Turns.all, [60.176] + all) { XCTAssertEqual(at, x, accuracy: most) }
+        }
+    }
+    func testWhereWhatIsScrolledIsOnItsWay() {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 180))
+        w.isHidden = false
+        defer { w.isHidden = true }
+        func look(_ c: ScrollTransitionConfiguration) -> Pixels {
+            let own = UIHostingController(rootView: ScrollView { VStack(spacing: 0) { ForEach(0..<4) { _ in Color.red.frame(height: 100).scrollTransition(c) { v, p in v.opacity(p.isIdentity ? 1 : 0) } } } }.frame(width: 100, height: 180).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea())
+            w.rootViewController = own
+            w.layoutIfNeeded()
+            return Pixels(UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+        }
+        func isRed(_ p: Pixels, _ y: CGFloat) -> Bool { let c = p.at(50, y); return c[0] > 200 && c[1] < 120 }
+        // Of the second one four fifths are in sight: enough for one that goes by time, and not for one that goes with the finger.
+        let (timed, held, never) = (look(.animated), look(.interactive), look(.interactive.threshold(.hidden)))
+        XCTAssertEqual([isRed(timed, 50), isRed(timed, 150)], [true, true])
+        XCTAssertTrue(isRed(held, 50))
+        XCTAssertEqual(timed.at(50, 50)[1], timed.at(50, 150)[1])
+        XCTAssertGreaterThan(held.at(50, 150)[1], held.at(50, 50)[1])
+        // What has to be in by nothing is never in.
+        XCTAssertEqual([isRed(never, 50), isRed(never, 150)], [false, false])
+    }
 }

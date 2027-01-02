@@ -25,6 +25,9 @@ public class NWProtocolFramer: NWProtocol {
     public final class Definition: NWProtocolDefinition, @unchecked Sendable {
         let kind: any NWProtocolFramerImplementation.Type
         public init(implementation k: any NWProtocolFramerImplementation.Type) { kind = k; super.init(k.label) }
+        /// How C makes one: what starts it says who hears of the rest.
+        private(set) var starts: nw_framer_start_handler_t?
+        init(_ n: String, _ f: @escaping nw_framer_start_handler_t) { (kind, starts) = (CFraming.self, f); super.init(n) }
     }
     public final class Options: NWProtocolOptions, @unchecked Sendable {
         let definition: Definition

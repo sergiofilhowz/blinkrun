@@ -44,6 +44,8 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public struct Option: Hashable, Codable, Sendable, CustomDebugStringConvertible {
             let name: String, transformer: String?
             private init(_ n: String, _ t: String? = nil) { (name, transformer) = (n, t) }
+            /// A value that encodes itself is kept so here in any case.
+            public static let codable = Self("codable")
             public static let spotlight = Self("spotlight"), allowsCloudEncryption = Self("allowsCloudEncryption"), externalStorage = Self("externalStorage"), preserveValueOnDeletion = Self("preserveValueOnDeletion"), ephemeral = Self("ephemeral"), unique = Self("unique")
             public static func transformable(by t: ValueTransformer.Type) -> Self {
                 let n = NSStringFromClass(t)
@@ -95,6 +97,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public var isUnique: Bool { options.contains(.unique) }
         public var isTransient: Bool { options.contains(.ephemeral) }
         public var isTransformable: Bool { transformer != nil }
+        public var isCodable: Bool { options.contains(.codable) }
         public var debugDescription: String { "Attribute - name: \(name), options: \(options), valueType: \(valueType), defaultValue: \(defaultValue.map { "\($0)" } ?? "nil"), hashModifier: \(hashModifier ?? "nil")" }
         private enum Keys: CodingKey { case name, originalName, options, hashModifier, isOptional }
         public required init(from d: any Decoder) throws {
@@ -110,6 +113,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     /// A value with parts of its own
     public final class CompositeAttribute: Attribute, @unchecked Sendable {
         public let properties: [Attribute]
+        public override convenience init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil) { self.init(name: name, originalName: originalName, options: options, valueType: valueType, defaultValue: defaultValue, hashModifier: hashModifier, properties: []) }
         public init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil, properties: [Attribute]) {
             self.properties = properties
             super.init(name: name, originalName: originalName, options: options, valueType: valueType, defaultValue: defaultValue, hashModifier: hashModifier)
@@ -155,7 +159,16 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         }
     }
 
-    public struct Index<T: PersistentModel>: Sendable {
+    /// What `#Index` and `#Unique` say, as values
+    public final class Unique<T: PersistentModel>: @unchecked Sendable {
+        public enum CodingKeys: CodingKey { case constraints }
+        public let constraints: [[PartialKeyPath<T>]]
+        public init(_ constraints: [PartialKeyPath<T>]...) { self.constraints = constraints }
+    }
+    public final class Index<T: PersistentModel>: @unchecked Sendable {
+        public let indices: [Types<T>]
+        public init(_ indices: [PartialKeyPath<T>]...) { self.indices = indices.map { .binary($0) } }
+        public init(_ indices: Types<T>...) { self.indices = indices }
         public enum Types<Model: PersistentModel>: ExpressibleByArrayLiteral, @unchecked Sendable {
             case binary([PartialKeyPath<Model>]), rtree([PartialKeyPath<Model>])
             public init(arrayLiteral all: PartialKeyPath<Model>...) { self = .binary(all) }
@@ -170,9 +183,11 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public internal(set) var superentityName: String?, subentities: Set<Entity> = []
         let model: _Model?
         public init(_ name: String) { (self.name, properties, model) = (name, [], nil) }
+        public convenience init(_ name: String, properties: any SchemaProperty...) { self.init(name, properties: properties) }
         public init(_ name: String, subentities: Entity..., properties: [any SchemaProperty]) { (self.name, self.properties, model) = (name, properties, nil); self.subentities = Set(subentities); for e in subentities { (e.superentity, e.superentityName) = (self, name) } }
         init(_ m: _Model) {
             (model, name) = (m, m.name)
+            _Model.named[m.name] = m
             properties = m.written.map { $0.target == nil ? Attribute.of($0) : Relationship($0) }
             uniquenessConstraints = properties.filter(\.isUnique).map { [$0.name] } + m.unique.map { $0.map(_named) }
             indices = m.index.map { [$0.kind] + $0.paths.map(_named) }
@@ -207,6 +222,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         }
     }
 
+    public static let schemaEncodingVersion = Version(1, 0, 0)
     public var encodingVersion = Version(1, 0, 0)
     public let version: Version
     public private(set) var entities: [Entity] = []

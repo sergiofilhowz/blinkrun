@@ -28,6 +28,9 @@ import os
         l.add(t, forKey: kCATransition)
     }
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
+    /// Only the time that one takes which a finger led back towards what it grew out of, to the end or to where it was.
+    static var falls: Swing { Swing(1, lasts: 0.75) }
+    static var returns: Swing { Swing(1, lasts: 0.42) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
     /// One that a finger lets go so many points from its place, and so fast. It goes a little past that, and is over once it is hardly away from it and hardly moves.
@@ -87,15 +90,18 @@ import os
         /// What of the large one is where the source is, if that isn't its upper part; and what lies over the other
         var part: CGRect?, dims: CGColor?, veil: (UIVisualEffect, UITraitCollection)?
         public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
-    public var page: DisplayList, buttons: Buttons, back: Bool, zoom: Zoom?
-    private let swing = Swing.page
+    public var page: DisplayList, buttons: Buttons, back: Bool
+    public var zoom: Zoom? { didSet { if zoom != nil { isZoom = true } } }
+    /// It grows out of something, or goes back into that, which may be looked for only as it is drawn.
+    public var isZoom = false
+    let swing = Swing.page
     /// Where a finger does it
     public let pull: PagePull?
     public init(page: DisplayList, buttons: Buttons, back: Bool, pull: PagePull? = nil) { (self.page, self.buttons, self.back, self.pull) = (page, buttons, back, pull) }
-    public var isMoving: Bool { pull?.isMoving ?? swing.isMoving }
+    public var isMoving: Bool { pull?.isMoving ?? (Frame.time - swing.from < time) }
+    private var time: Double { isZoom ? back ? Flight.back : Flight.there : swing.lasts }
     /// Calls it once all is where it belongs; one with a finger says so itself.
-    func after(in v: UIView? = nil, _ f: @escaping () -> Void) { if pull == nil { swing.after(in: v, f) } }
-    static let lasts = Swing.page.lasts
+    func after(in v: UIView? = nil, _ f: @escaping () -> Void) { if pull == nil { Frame.after(v?.layer.isShown == false ? 0.034 : time) { f() } } }
     /// How much of what changes with the screens has changed: with a finger that begins as it lets go, and if it comes back nothing does.
     private func changed(after d: Double) -> CGFloat { pull?.part(after: d) ?? swing.part(after: d, PagePull.buttons) }
     /// For a test that measures how long it takes
@@ -103,13 +109,13 @@ import os
         guard pull == nil else { return }
         let one = NSObject()
         _Signposts.own(.begin, "NavigationTransition", one)
-        swing.after { _Signposts.own(.end, "NavigationTransition", one) }
+        after { _Signposts.own(.end, "NavigationTransition", one) }
     }
     /// The upper one comes from the right, or from the left where one reads from the other side, and has the corners of the screen; the other is pushed
     /// a third of the way, and into the dark.
     public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, turned: Bool, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        if let zoom, pull == nil { grows(into: list, whole, ground: ground, zoom, page); return changes(into: list, now) }
+        if let zoom { grows(into: list, whole, ground: ground, zoom, page); return changes(into: list, now) }
         let part = pull?.part ?? swing.part, far = back ? part : 1 - part, wide = whole.width, way: CGFloat = turned ? -1 : 1, x = snap(whole.minX + way * wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
         list.save()
         list.transform(CGAffineTransform(translationX: snap(-0.3 * way * wide * (1 - far)), y: 0))
@@ -126,36 +132,6 @@ import os
         if back { list.append(self.page) } else { page() }
         list.restore()
         changes(into: list, now)
-    }
-    private func grows(into list: DisplayList, _ whole: CGRect, ground: CGColor, _ z: Zoom, _ page: () -> Void) {
-        let on = back ? 1 - swing.part : swing.part
-        func way(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
-        let r = CGRect(x: way(z.room.minX, whole.minX), y: way(z.room.minY, whole.minY), width: max(1, way(z.room.width, whole.width)), height: max(1, way(z.room.height, whole.height))), k = r.width / max(whole.width, 1), edge = Outline.rounded(r, way(z.radius, 62))
-        if back { page() } else { list.append(self.page) }
-        if let (e, t) = z.veil { list.layer(opacity: max(0, min(1, on))); e.draw(into: list, .rect(whole), t); list.restore() }
-        if z.veil == nil || z.dims != nil { list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * max(0, min(1, on)))! } ?? CGColor(gray: 0, alpha: 0.1 * on))) }
-        list.save()
-        list.clip(edge)
-        list.fill(.rect(r), .color(ground))
-        list.save()
-        var go = CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k), at = r
-        if let p = z.part {
-            let first = z.room.width / max(p.width, 1), k = way(first, 1)
-            go = CGAffineTransform(translationX: way(z.room.minX - p.minX * first, 0), y: way(z.room.minY - p.minY * first, 0)).scaledBy(x: k, y: k)
-            at = p.applying(go)
-        }
-        list.transform(go)
-        if back { list.append(self.page) } else { page() }
-        list.restore()
-        // What it grows out of goes as it gets large.
-        if on < 0.5, z.room.width > 0 {
-            let s = at.width / z.room.width
-            list.layer(opacity: 1 - 2 * max(0, on), filters: [])
-            list.transform(CGAffineTransform(translationX: at.minX, y: at.minY).scaledBy(x: s, y: s))
-            list.append(z.source)
-            list.restore()
-        }
-        list.restore()
     }
     private func changes(into list: DisplayList, _ now: Buttons) {
         // Their buttons stay where they are, and become those of the other: glass that comes or goes is a little larger, and what lies on it is blurred.

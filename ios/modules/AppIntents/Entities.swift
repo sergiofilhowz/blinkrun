@@ -1,5 +1,5 @@
 import Foundation
-import CoreSpotlight
+@_spi(Modules) import CoreSpotlight
 
 // The things of an app that an intent is about, and how somebody finds them.
 
@@ -18,8 +18,26 @@ public protocol URLRepresentableEnum: AppEnum {}
 public protocol SyncableEntity: AppEntity {}
 public protocol IndexedEntity: AppEntity { var attributeSet: CSSearchableItemAttributeSet { get }; var hideInSpotlight: Bool { get } }
 extension IndexedEntity { public var attributeSet: CSSearchableItemAttributeSet { defaultAttributeSet }; public var defaultAttributeSet: CSSearchableItemAttributeSet { let s = CSSearchableItemAttributeSet(contentType: .item); s.title = String(localized: displayRepresentation.title); return s }; public var hideInSpotlight: Bool { false } }
-extension CSSearchableIndex { public func indexAppEntities<E: IndexedEntity>(_ e: [E], priority: Int = 0) async throws {}; public func deleteAppEntities<E: IndexedEntity>(identifiedBy: [E.ID], ofType: E.Type) async throws {}; public func deleteAppEntities<E: IndexedEntity>(ofType: E.Type) async throws {} }
-extension CSSearchableItem { public func associateAppEntity(_ e: some AppEntity, priority: Int = 0) {} }
+// A thing of an app's that the phone's search knows of: it is found by what its words are, as what an app puts there itself.
+extension CSSearchableIndex {
+    public func indexAppEntities<E: IndexedEntity>(_ e: [E], priority: Int = 0) async throws { try await indexSearchableItems(e.filter { !$0.hideInSpotlight }.map { CSSearchableItem(appEntity: $0, priority: priority) }) }
+    public func deleteAppEntities<E: IndexedEntity>(identifiedBy i: [E.ID], ofType: E.Type) async throws { try await deleteSearchableItems(withIdentifiers: i.map { EntityIdentifier(for: E.self, identifier: $0).identifier }) }
+    public func deleteAppEntities<E: IndexedEntity>(ofType: E.Type) async throws { try await deleteSearchableItems(withDomainIdentifiers: ["\(E.self)"]) }
+}
+extension CSSearchableItem {
+    public convenience init(appEntity e: some IndexedEntity) { self.init(appEntity: e, priority: 0) }
+    public convenience init<E: IndexedEntity>(appEntity e: E, priority: Int) {
+        self.init(uniqueIdentifier: EntityIdentifier(for: e).identifier, domainIdentifier: "\(E.self)", attributeSet: e.attributeSet.copy() as! CSSearchableItemAttributeSet)
+        attributeSet.associateAppEntity(e, priority: priority)
+    }
+    public func associateAppEntity(_ e: some AppEntity, priority: Int = 0) { attributeSet.relate(EntityIdentifier(for: e), priority) }
+    public var relatedAppEntityIdentifier: EntityIdentifier? { get { attributeSet.relatedAppEntityIdentifier } set { attributeSet.relatedAppEntityIdentifier = newValue } }
+}
+extension CSSearchableItemAttributeSet {
+    public func associateAppEntity<E: IndexedEntity>(_ e: E, priority: Int = 0) { relate(EntityIdentifier(for: e), priority) }
+    public var relatedAppEntityIdentifier: EntityIdentifier? { get { self[own: "relatedAppEntityIdentifier"] as? EntityIdentifier } set { self[own: "relatedAppEntityIdentifier"] = newValue } }
+    fileprivate func relate(_ i: EntityIdentifier, _ priority: Int) { relatedAppEntityIdentifier = i; if rankingHint == nil { rankingHint = NSNumber(value: priority) } }
+}
 public struct EntityIdentifier: Hashable, Sendable { public let identifier: String; public init<E: AppEntity>(for e: E) { identifier = "\(E.self)/\(e.id)" }; public init<E: AppEntity>(for: E.Type, identifier i: E.ID) { identifier = "\(E.self)/\(i)" } }
 
 @propertyWrapper public struct EntityProperty<Value>: @unchecked Sendable {

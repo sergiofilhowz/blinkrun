@@ -186,7 +186,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         (field as? Wiped)?.wipes = env.told("wipes")
         field.isSecureTextEntry = given.secret
         field.isEnabled = env.isEnabled
-        field.borderStyle = (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil ? .roundedRect : .none
+        field.borderStyle = (env.told("textFieldStyle") as (any BorderLook)?) != nil ? .roundedRect : .none
         let f = env.words
         if !same(field.font, f) { field.font = f; resize() }
         let prompt = given.prompt ?? given.label as? Text
@@ -255,6 +255,9 @@ final class AreaNode: Node {
         Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue; rich = given.rich.map { ($0.text.wrappedValue, $0.selection?.wrappedValue) } } onChange: { [weak self] in self?.changedFromAnywhere() } }
         dress(area, env)
         area.isEditable = env.isEnabled
+        // An editor has a ground of its own, but for a plain one.
+        let isBare = given.grows || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
+        area.backgroundColor = isBare ? .clear : .systemBackground
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt?.words, text, given.grows)
         if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
         area.showsHorizontalScrollIndicator = given.grows
@@ -317,7 +320,7 @@ final class AreaNode: Node {
     private var around: UITextField?
     override func makeBoxes() -> [Box] {
         // The look with a border has it around the lines.
-        let bordered = given.grows && (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil, by = bordered ? CGSize(width: 6, height: 4) : .zero
+        let bordered = given.grows && (env.told("textFieldStyle") as (any BorderLook)?) != nil, by = bordered ? CGSize(width: 6, height: 4) : .zero
         if bordered { let b = around ?? UITextField(frame: .zero); (b.borderStyle, b.isUserInteractionEnabled, b.accessibilityElementsHidden, b.isEnabled) = (.roundedRect, false, true, env.isEnabled); around = b } else { around?.removeFromSuperview(); around = nil }
         let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }

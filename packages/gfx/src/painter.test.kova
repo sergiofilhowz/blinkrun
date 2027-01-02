@@ -379,3 +379,26 @@ test "the pattern over a gradient begins with its layer" {
         }
     }
 }
+
+test "what is around a soft shape is all that the shape isn't" {
+    for size in [_]f32([10.0, 44.0]) {
+        let shape = raster::RoundRect.even(area(8.0, 7.5, size, size), 5.0)
+        var one = Painter.new(64, 64)
+        one->draw_shadow(shape, 2.5, BLACK)
+        var other = Painter.new(64, 64)
+        other->clip_rect(area(3.0, 2.0, 60.0, 62.0), false)
+        other->draw_shadow_around(shape, 2.5, BLACK)
+        let a: Surface = one->finish()
+        let b: Surface = other->finish()
+        for y in u32(0)..<64 {
+            for x in u32(0)..<64 {
+                let both: u32 = (a.pixel(x, y) >> 24) + (b.pixel(x, y) >> 24)
+                if x >= 3 && x < 63 && y >= 2 {
+                    testing::expect(both >= 254 && both <= 256)
+                } else {
+                    testing::expect((b.pixel(x, y) >> 24) == 0)
+                }
+            }
+        }
+    }
+}

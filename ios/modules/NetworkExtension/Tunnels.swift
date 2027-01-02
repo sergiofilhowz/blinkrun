@@ -14,7 +14,7 @@ public struct NETunnelProviderError: _BridgedStoredNSError, @unchecked Sendable 
     public static var networkSettingsFailed: Code { .networkSettingsFailed }
 }
 @_foreign public enum NEProviderStopReason: Int, Sendable { case none, userInitiated, providerFailed, noNetworkAvailable, unrecoverableNetworkChange, providerDisabled, authenticationCanceled, configurationFailed, idleTimeout, configurationDisabled, configurationRemoved, superceded, userLogout, userSwitch, connectionFailed, sleep, appUpdate, internalError }
-@_foreign public enum NETunnelProviderRoutingMethod: Int, Sendable { case destinationIP = 1, sourceApplication, networkRule }
+@_foreign public enum NETunnelProviderRoutingMethod: Int, Sendable { case destinationIP = 1, sourceApplication; @available(iOS, unavailable) case networkRule }
 @_foreign public enum NETrafficDirection: Int, Sendable { case any, inbound, outbound }
 @_foreign public enum NEDNSProtocol: Int, Sendable { case cleartext = 1, TLS, HTTPS }
 

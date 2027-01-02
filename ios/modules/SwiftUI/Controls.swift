@@ -82,7 +82,7 @@ public struct ButtonToggleStyle: ToggleStyle { public nonisolated init() {}; pub
 extension ToggleStyle where Self == SwitchToggleStyle { public nonisolated static var `switch`: Self { Self() } }
 extension ToggleStyle where Self == ButtonToggleStyle { public nonisolated static var button: Self { Self() } }
 
-public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; var now: AnyView? = nil, isMixed = false; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
+public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; var now: AnyView? = nil, also: [SelectionValue] = []; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
 extension Picker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(s) } } }
 public protocol PickerStyle {}
 public struct DefaultPickerStyle: PickerStyle { public nonisolated init() {} }; public struct SegmentedPickerStyle: PickerStyle { public nonisolated init() {} }; public struct MenuPickerStyle: PickerStyle { public nonisolated init() {} }; public struct WheelPickerStyle: PickerStyle { public nonisolated init() {} }; public struct InlinePickerStyle: PickerStyle { public nonisolated init() {} }
@@ -117,6 +117,18 @@ public struct NavigationLinkPickerStyle: PickerStyle { public nonisolated init()
 extension PickerStyle where Self == NavigationLinkPickerStyle { public static var navigationLink: Self { Self() } }
 public struct TabsPickerStyle: PickerStyle { public nonisolated init() {} }
 extension PickerStyle where Self == TabsPickerStyle { public static var tabs: Self { Self() } }
+/// Pictures next to one another in a menu; elsewhere it is segmented.
+public struct PalettePickerStyle: PickerStyle { public nonisolated init() {} }
+extension PickerStyle where Self == PalettePickerStyle { public static var palette: Self { Self() } }
+/// How a palette shows what is picked: on a ground, as another variant of its symbol, or not at all.
+public struct PaletteSelectionEffect: Sendable, Equatable {
+    enum Own: Sendable, Equatable { case automatic, custom, variant(SymbolVariants) }
+    let own: Own
+    public static var automatic: Self { Self(own: .automatic) }
+    public static var custom: Self { Self(own: .custom) }
+    public static func symbolVariant(_ v: SymbolVariants) -> Self { Self(own: .variant(v)) }
+}
+extension View { public nonisolated func paletteSelectionEffect(_ e: PaletteSelectionEffect) -> some View { kept("paletteSelectionEffect", e) } }
 
 public struct DatePickerComponents: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let hourAndMinute = Self(rawValue: 1), date = Self(rawValue: 2) }
 public struct DatePicker<Label: View>: Basic {
@@ -138,10 +150,12 @@ extension DatePicker where Label == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(s) } }
 }
 
-public struct Slider<Label: View, ValueLabel: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: ValueLabel?, most: ValueLabel? }
+public struct Slider<Label: View, ValueLabel: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: ValueLabel?, most: ValueLabel?, marks: SliderMarks }
 extension Slider {
-    nonisolated init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ r: ClosedRange<V>, _ step: Double?, _ editing: @escaping (Bool) -> Void, _ label: Label, _ least: ValueLabel?, _ most: ValueLabel?) {
-        self.init(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }), range: Double(r.lowerBound)...Double(r.upperBound), step: step, editing: editing, label: label, least: least, most: most)
+    nonisolated init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ r: ClosedRange<V>, _ step: Double?, _ editing: @escaping (Bool) -> Void, _ label: Label, _ least: ValueLabel?, _ most: ValueLabel?, _ marks: SliderMarks = SliderMarks()) {
+        var marks = marks
+        if let step { marks.ticks = SliderMarks.steps(Double(r.upperBound) - Double(r.lowerBound), step) }
+        self.init(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }), range: Double(r.lowerBound)...Double(r.upperBound), step: step, editing: editing, label: label, least: least, most: most, marks: marks)
     }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, nil, onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, Double(step), onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
@@ -274,6 +288,8 @@ public struct ProgressView<Label: View, CurrentValueLabel: View>: Basic {
     let value: Double?, total: Double, label: Label?, now: CurrentValueLabel?
     /// One that says itself how far it is, and in which words
     var own: Progress?
+    /// It goes by the clock.
+    var isTimed = false
     /// From one time to another, and whether it gets emptier
     var span: (ClosedRange<Date>, Bool)?
 }

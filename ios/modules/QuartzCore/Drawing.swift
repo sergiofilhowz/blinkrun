@@ -60,6 +60,8 @@ extension CALayer {
     @_spi(Modules) public func holds(_ picture: CGRect) -> Bool { masksToBounds && isSmooth && picture.insetBy(dx: -0.01, dy: -0.01).contains(bounds) }
     /// Whether what is written now is turned on the screen.
     nonisolated(unsafe) private static var isAskew = false
+    /// How much is seen of each thing in a layer whose opacity isn't that of its group.
+    nonisolated(unsafe) private static var handed: CGFloat = 1
     /// Whether its edges lie between the px.
     private func liesBetween(_ scale: CGFloat) -> Bool {
         if Self.isAskew { return !allowsEdgeAntialiasing }
@@ -184,31 +186,40 @@ extension CALayer {
         let shade = shadowOpacity > 0 && (!masksToBounds || list.isOfContext) ? shadowColor : nil
         // In a context each is as clear as the layer, what is drawn and its shadow behind it, and not both as one.
         let apart = list.isOfContext && shade != nil && opacity < 1
-        if opacity < 1 && !apart || mask != nil || blend != .normal { list.layer(opacity: apart ? 1 : CGFloat(opacity), blend: blend); ends += 1 }
+        // Where it isn't see-through as one, each thing in it is by itself, and so are those of the layers in it.
+        let handed = Self.handed, whole = opacity < 1 && allowsGroupOpacity && !apart || mask != nil || blend != .normal, each = whole || apart ? 1 : handed * CGFloat(opacity)
+        Self.handed = each
+        defer { Self.handed = handed }
+        if whole { list.layer(opacity: apart ? handed : handed * CGFloat(opacity), blend: blend); ends += 1 }
         if let c = shade {
-            let c = c.copy(alpha: c.alpha * CGFloat(shadowOpacity))!, c2 = apart ? c.copy(alpha: c.alpha * CGFloat(opacity))! : c
+            let c = c.copy(alpha: c.alpha * CGFloat(shadowOpacity))!, c2 = apart || each < 1 ? c.copy(alpha: c.alpha * (apart ? (whole ? 1 : handed) * CGFloat(opacity) : each))! : c
             if let shadowPath { list.shadow(.path(shadowPath), shadowOffset, sigma: shadowRadius, c2) }
             else if let b = backgroundColor, b.alpha == 1, mask == nil { list.shadow(outline, shadowOffset, sigma: shadowRadius, c2) }
             // The shadow of what is really drawn.
             else { list.layer(filters: [.shadow(shadowOffset, shadowRadius, c)]); ends += 1 }
-            if apart { list.layer(opacity: CGFloat(opacity)); ends += 1 }
+            if apart { list.layer(opacity: (whole ? 1 : handed) * CGFloat(opacity)); ends += 1 }
         }
         let smooth = isSmooth
         // Round corners that lie at a fraction of a px: or are turned: only px whose middle is in the bounds are touched, each as much as the edge covers of it.
         let cut = smooth && liesBetween(scale), holds = (backgroundColor?.alpha ?? 0) > 0 || borderWidth > 0
         if cut, holds { list.save(); list.clip(.rect(bounds), smooth: false) }
-        if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b), smooth: smooth) }
+        if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b), opacity: each, smooth: smooth) }
         if cut, holds { list.restore() }
         if masksToBounds { list.save(); if cut { list.clip(.rect(bounds), smooth: false) }; list.clip(outline, smooth: smooth) }
-        if let around { around(self, list) { paint(into: $0, scale: scale); writeLayers(into: $0, scale: scale, under: nil) } } else {
-            paint(into: list, scale: scale)
+        func inside(_ l: DisplayList) {
+            if each < 1 { l.layer(opacity: each) }
+            paint(into: l, scale: scale)
+            if each < 1 { l.restore() }
+        }
+        if let around { around(self, list) { inside($0); writeLayers(into: $0, scale: scale, under: nil) } } else {
+            inside(list)
             writeLayers(into: list, scale: scale, under: nil)
         }
         if masksToBounds { list.restore() }
         if borderWidth > 0, let c = borderColor, c.alpha > 0 {
             // A border is smooth also where the edge it lies along shows its steps.
             if !smooth || cut { list.save(); list.clip(.rect(bounds), smooth: false) }
-            list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth))
+            list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth), opacity: each)
             if !smooth || cut { list.restore() }
         }
         if let mask { list.layer(blend: .destinationIn); mask.write(into: list, scale: scale); list.restore() }

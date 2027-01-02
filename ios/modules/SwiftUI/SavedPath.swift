@@ -20,7 +20,7 @@ extension NavigationPath {
             var c = try d.unkeyedContainer(), out: [AnyHashable] = []
             while !c.isAtEnd {
                 let name = try c.decode(String.self)
-                guard let t = _typeByName(name) as? any (Hashable & Decodable).Type else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "\(name) is not decodable.") }
+                guard let t = typeCalled(name) as? any (Hashable & Decodable).Type else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "\(name) is not decodable.") }
                 out.append(try Self.one(t, try c.decode(String.self)))
             }
             all = out.reversed()
@@ -31,8 +31,13 @@ extension NavigationPath {
     public var codable: CodableRepresentation? { all.allSatisfy { $0.base is any Codable } ? CodableRepresentation(all) : nil }
     public init(_ c: CodableRepresentation) { all = c.all }
 }
+/// Swift's own are called what an app calls them, which doesn't find them.
+private let plainTypes: [String: any (Hashable & Codable).Type] = ["Swift.Int": Int.self, "Swift.String": String.self, "Swift.UInt": UInt.self, "Swift.Double": Double.self, "Swift.Float": Float.self, "Swift.Bool": Bool.self]
+private func typeCalled(_ name: String) -> Any.Type? { plainTypes[name] ?? _typeByName(name) }
 /// What symbols call a type, if one can be found by that again
 private func symbolName(_ t: Any.Type) -> String? {
+    let said = _typeName(t, true)
+    if typeCalled(said) == t { return said }
     let plain = ["Si", "SS", "Su", "Sd", "Sf", "Sb", "SJ", "Ss"], full = String(reflecting: t)
     if full.hasPrefix("Swift.") { return (plain + plain.map { "Say\($0)G" } + plain.map { "\($0)Sg" }).first { _typeByName($0) == t } }
     // What is inside of another type says of each what it is.

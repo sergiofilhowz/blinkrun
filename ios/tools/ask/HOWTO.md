@@ -87,7 +87,7 @@ the same phone (`dark`, `turn`, `locale`, `text`, `args`). If you have such a `s
 
 A question of the system (a permission, say) that is still open when a launch is over gets a "no" before the next one. In such alerts, and among the keys of a keyboard, Apple's tree often has the same button twice, one in the other:
 `buttons["Allow"].tap()` ends the case with "Multiple matching elements found", `buttons["Allow"].firstMatch.tap()` doesn't.
-Where something goes on moving without end (a spinner, a menu held open, a tab bar with an accessory after a slow swipe), XCTest waits 60 seconds at each tap and then goes on by itself: say what you need with as few touches as you can.
+Where something goes on moving without end (a spinner, a menu held open, a tab bar with an accessory after a slow swipe), XCTest waits 60 seconds at a tap and then goes on by itself. We let it do so once in each launch; after that it waits 3 seconds.
 One that crashes or hangs costs the others nothing either way. What an app wrote or was allowed stays from case to case, and is gone with the next round. A round
 is some 15 minutes for everybody; who has waited longest comes first, and a quarter of it is for what takes no more than 15 seconds. Lines are better written as they are found (`Ask.say`) than all at the end: then a part is an
 answer too. Please keep to 15 cases in a question, and mark ready what you need next.
@@ -101,6 +101,8 @@ without a neighbour, is where in a frame things start (0 to 17 ms). Others build
 keyboard or for the system's screens any more; `// keyboard: any` does no harm and isn't needed. What uses `typeKey` waits until there are several: after it a phone shows no keyboard of its own any more and has to be erased, so they go together, once in a while, at the end of a round.
 From 18:13 until then they were in en-BR. An answer from that time begins with the line `region en-BR, pt-BR: …` in `log.txt`: its bar says 09:41 (`ask compare` overlooks that), the keyboard's suggestions
 may be missing in it, and words or dates that the system itself writes may be of that region. What your app writes is right in them. If one of those matters to you: `ask again <name> <cases>`.
+Phone B was erased at 01:26 on 2027-01-02, after the two questions that used `typeKey`, and put in en_US again. It worked for others again from 02:07 on, after `ios-ask-fresh` had found 9:41, letters and suggestions on it; after an erase the
+keyboard has no suggestions the first time it's opened. What was answered between 01:25 and 02:07 came from phone A alone; since then it's both again.
 
 ## What comes back
 

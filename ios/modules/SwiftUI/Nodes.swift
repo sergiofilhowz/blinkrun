@@ -20,7 +20,10 @@ extension Node {
 }
 
 /// A view whose place another one takes, whatever kind it is.
-final class PassNode<V: View>: OneNode {
+/// Still has the view that it was made of.
+@MainActor protocol MadeOf: Node { var held: (any View)? { get } }
+final class PassNode<V: View>: OneNode, MadeOf {
+    var held: (any View)? { view }
     let of: (V, Node) -> (any View)?
     init(_ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (V, Node) -> (any View)?) { self.of = of; super.init(V.self, up, host, env) }
     private var view: V?
@@ -471,8 +474,9 @@ final class LazyStack: Box {
             a.mean.one = a.mean.now
         }
         var s = own.size(inner(p))
-        s[axis] = s[axis].rounded(.up)
-        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told.rounded(.up) }
+        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told }
+        // A stack says a whole number of points, a list what its rows need.
+        if !(node is any Listing) { s[axis] = s[axis].rounded(.up) }
         s[axis.other] = max(s[axis.other], (across ?? 0).plain)
         return s
     }
@@ -540,8 +544,7 @@ final class GeometryNode<Content: View>: OneNode, Settling, Sizing {
         box = RoomBox(self)
         box.fill = { [weak self] g in
             guard let self else { return }
-            let sides = (max(0, g.safe.minX - g.whole.minX).plain * (box.frame.minX <= g.safe.minX + 0.01 ? 1 : 0), max(0, g.whole.maxX - g.safe.maxX).plain * (box.frame.maxX >= g.safe.maxX - 0.01 ? 1 : 0)), turned = env.layoutDirection == .rightToLeft
-            let safe = EdgeInsets(top: max(0, g.safe.minY - g.whole.minY).plain * (box.frame.minY <= g.safe.minY + 0.01 ? 1 : 0), leading: turned ? sides.1 : sides.0, bottom: max(0, g.whole.maxY - g.safe.maxY).plain * (box.frame.maxY >= g.safe.maxY - 0.01 ? 1 : 0), trailing: turned ? sides.0 : sides.1)
+            let safe = g.covered(box.frame, env.layoutDirection == .rightToLeft)
             let at = box.frame(in: .global)
             if was == nil || was!.0 != box.frame.size || was!.1 != safe || was!.2.origin != at.origin && asksWhere { ask(at, safe) }
             box.has = inner

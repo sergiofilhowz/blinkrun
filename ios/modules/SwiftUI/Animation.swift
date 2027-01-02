@@ -53,7 +53,7 @@ extension ProjectionTransform {
 }
 
 public struct Animation: Equatable, Hashable, Sendable {
-    indirect enum Own: Hashable, Sendable { case curve(UnitCurve, Double), spring(Spring), physics(Spring, Double), delayed(Own, Double), faster(Own, Double), again(Own, Int?, Bool), told(Own, Double), custom(Any1) }
+    indirect enum Own: Hashable, Sendable { case curve(UnitCurve, Double), spring(Spring, over: Double = 0), physics(Spring, Double), delayed(Own, Double), faster(Own, Double), again(Own, Int?, Bool), told(Own, Double), custom(Any1) }
     struct Any1: Hashable, @unchecked Sendable { let v: AnyHashable }
     let own: Own
     public init<A: CustomAnimation>(_ a: A) { own = .custom(Any1(v: AnyHashable(a))) }
@@ -68,14 +68,14 @@ public struct Animation: Equatable, Hashable, Sendable {
     public static func timingCurve(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, duration d: TimeInterval = 0.35) -> Animation { Animation(.curve(.bezier(startControlPoint: UnitPoint(x: x1, y: y1), endControlPoint: UnitPoint(x: x2, y: y2)), d)) }
     public static func timingCurve(_ c: UnitCurve, duration d: TimeInterval) -> Animation { Animation(.curve(c, d)) }
     // With nothing said at all it is the other one that is meant.
-    @_disfavoredOverload public static func spring(response: Double = 0.5, dampingFraction: Double = 0.825, blendDuration: TimeInterval = 0) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction))) }
-    public static func spring(duration: TimeInterval = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: bounce))) }
-    public static func spring(_ s: Spring, blendDuration: TimeInterval = 0) -> Animation { Animation(.spring(s)) }
+    @_disfavoredOverload public static func spring(response: Double = 0.5, dampingFraction: Double = 0.825, blendDuration: TimeInterval = 0) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction), over: blendDuration)) }
+    public static func spring(duration: TimeInterval = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: bounce), over: blendDuration)) }
+    public static func spring(_ s: Spring, blendDuration: TimeInterval = 0) -> Animation { Animation(.spring(s, over: blendDuration)) }
     public static func smooth(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: extraBounce))) }
     public static func snappy(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.15 + extraBounce))) }
     public static func bouncy(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.3 + extraBounce))) }
-    public static func interactiveSpring(duration: TimeInterval = 0.15, extraBounce: Double = 0, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.14 + extraBounce))) }
-    @_disfavoredOverload public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction))) }
+    public static func interactiveSpring(duration: TimeInterval = 0.15, extraBounce: Double = 0, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.15 + extraBounce), over: blendDuration)) }
+    @_disfavoredOverload public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction), over: blendDuration)) }
     public static func interpolatingSpring(mass: Double = 1, stiffness: Double, damping: Double, initialVelocity: Double = 0) -> Animation { Animation(.physics(Spring(mass: mass, stiffness: stiffness, damping: damping), initialVelocity)) }
     public static func interpolatingSpring(_ s: Spring, initialVelocity: Double = 0) -> Animation { Animation(.physics(s, initialVelocity)) }
     public static func interpolatingSpring(duration: TimeInterval = 0.5, bounce: Double = 0, initialVelocity: Double = 0) -> Animation { Animation(.physics(Spring(duration: duration, bounce: bounce), initialVelocity)) }

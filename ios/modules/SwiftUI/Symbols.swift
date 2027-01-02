@@ -133,8 +133,8 @@ extension Image {
         let way: SymbolVariableValueMode? = look("symbolVariableValueMode") ?? e.symbolVariableValueMode
         let soft = (look("symbolColorRenderingMode") ?? e.symbolColorRenderingMode) == .gradient
         let mode: SymbolRenderingMode? = look("symbolRenderingMode") ?? e.symbolRenderingMode ?? (original ? .multicolor : e.foregrounds.count > 1 ? .palette : s.wish.map { $0 == .multicolor ? .multicolor : $0 == .hierarchical ? .hierarchical : .monochrome })
-        // What is painted has its place from the corner of the room on.
-        let dye: SymbolDye, share: CGFloat, at = CGRect(origin: .zero, size: s.even(room.size, e.symbolLook)), last = max(0, e.foregrounds.count - 1)
+        // What is painted has its place from the corner of the room on, and its ink spans no more than its lines fill.
+        let dye: SymbolDye, share: CGFloat, at = s.drawn(in: CGRect(origin: .zero, size: s.even(room.size, e.symbolLook)), look: e.symbolLook), last = max(0, e.foregrounds.count - 1)
         switch mode {
         case .hierarchical: (dye, share) = (.tiers(ink.ink(at)), ink.share)
         case .multicolor: (dye, share) = (.own(ink.ink(at)), ink.share)

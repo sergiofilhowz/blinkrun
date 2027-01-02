@@ -16,7 +16,7 @@ public protocol NSFetchedResultsSectionInfo: AnyObject { var name: String { get 
 /// How often the sections that were kept under a name were given up, and all of them
 enum _Caches { nonisolated(unsafe) static var deleted: [String: Int] = [:], all = 0 }
 
-open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
+@objc open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
     final class Section: NSObject, NSFetchedResultsSectionInfo {
         let name: String, all: [Any]
         let title: () -> String?

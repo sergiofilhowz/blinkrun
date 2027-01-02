@@ -2,7 +2,7 @@
 // down again as Apple's are.
 
 open class NSExpression: NSObject, NSSecureCoding, @unchecked Sendable {
-    @_foreign("NSExpressionType") public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, _word = 11, subquery = 13, aggregate = 14, anyKey, block = 19, conditional }
+    @_foreign("NSExpressionType") public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, _word = 11, subquery = 13, aggregate = 14, anyKey, block = 19, conditional, _fetch = 50 }
     public indirect enum _Own {
         case constant(Any?), object, variable(String), path(NSExpression?, String), list([NSExpression]), sum(String, NSExpression, NSExpression), item(NSExpression, NSExpression), called(String, [NSExpression])
         case block((Any?, [Any], NSMutableDictionary?) -> Any, [NSExpression]?), sub(NSExpression, String, NSPredicate), either(NSPredicate, NSExpression, NSExpression), sets(String, NSExpression, NSExpression), any
@@ -17,7 +17,14 @@ open class NSExpression: NSObject, NSSecureCoding, @unchecked Sendable {
     public convenience init(forAggregate all: [Any]) { self.init(.list(all.map { $0 as? NSExpression ?? NSExpression(forConstantValue: $0) })) }
     public convenience init(block: @escaping (Any?, [Any], NSMutableDictionary?) -> Any, arguments: [NSExpression]?) { self.init(.block(block, arguments)) }
     public convenience init(format: String, _ with: CVarArg...) { self.init(format: format, argumentArray: with) }
-    public convenience init(format: String, argumentArray: [Any]) { var r = _Reader(format, argumentArray); let e = r.sums(); r.end(); self.init(e._own) }
+    public convenience init(format: String, argumentArray: [Any]) {
+        var r = _Reader(format, argumentArray)
+        let e = r.sums()
+        r.end()
+        self.init(e._own)
+        // A fetch is one of Core Data's own class. An object begins with its class.
+        if case .called("FETCH", _) = e._own, let c = _classNamed("NSFetchRequestExpression") { UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque()).storeBytes(of: unsafeBitCast(c, to: Int.self), as: Int.self) }
+    }
     public convenience init(format: String, arguments: CVaListPointer) { self.init(format: format, argumentArray: _Reader.given(format, arguments)) }
     /// What has nothing in it but its kind
     public convenience init(expressionType t: ExpressionType) { switch t { case .evaluatedObject: self.init(.object); case .anyKey: self.init(.any); default: unready("NSExpression(expressionType: \(t))") } }
@@ -203,6 +210,9 @@ open class NSExpression: NSObject, NSSecureCoding, @unchecked Sendable {
             func part(_ e: NSExpression) -> String { if case .sum = e._own { return "(\(e))" }; return "\(e)" }
             return "\(part(a)) \(sign) \(part(b))"
         case .item(let of, let at): return "\(of)[\(at)]"
+        // Apple's puts a space after the name of what is called.
+        case .called("FUNCTION", let with) where with.count > 2: return "FUNCTION(\(with[0]), \(with[1]) , \(with.dropFirst(2).map(\.description).joined(separator: ", ")))"
+        case .called("FETCH", let with) where with.count == 3 && with[2].constantValue is Bool: return "FETCH(\(with[0]), \(with[1]), \(with[2].constantValue as! Bool ? "YES" : "NO"))"
         case .called(let name, let with): return "\(name)(\(with.map(\.description).joined(separator: ", ")))"
         case .block: return "BLOCK"
         case .sub(let of, let v, let p): return "SUBQUERY(\(of), $\(v), \(p.predicateFormat))"

@@ -169,6 +169,22 @@ import XCTest
         XCTAssertNil(kept.one)
     }
     /// A tag that may be nothing isn't of the kind that is chosen of.
+    /// A tag that isn't one for what may be nothing: all are there, and none is chosen, whatever the `ForEach` calls them.
+    func testATagThatLeavesOutWhatMayBeNothing() async throws {
+        struct Two: View {
+            @State private var now: Int? = 1
+            var body: some View {
+                Picker("Exact", selection: $now) { ForEach(0..<3) { Text("E \($0)").tag($0, includeOptional: false) } }.pickerStyle(.segmented)
+                Picker("Both", selection: $now) { ForEach(0..<3) { Text("B \($0)").tag($0) } }.pickerStyle(.segmented)
+            }
+        }
+        show(VStack { Two() })
+        await until { Asked.tree().contains { $0.label == "E 1" } }
+        let all = Asked.tree().filter { $0.kind == .button }
+        XCTAssertEqual(all.map(\.label).filter { $0.count == 3 }, ["E 0", "E 1", "E 2", "B 0", "B 1", "B 2"])
+        // All of a control are as wide as each other, to less than a point.
+        XCTAssertEqual(Set(all.filter { $0.label.hasPrefix("E") }.map { ($0.frame.width * 100).rounded() }).count, 1)
+    }
     func testATagOfAnotherKind() async throws {
         struct Whole: View {
             @Bindable var kept: Kept

@@ -183,7 +183,7 @@ extension Box {
         // The nearest to the view counts: it is read last.
         for one in sequence(first: self, next: { ($0 as? Around)?.own }) {
             guard let m = one as? Marked else { continue }
-            if m.name == "tag", let v = m.values.first { out.tagged = v }
+            if m.name == "tag", let v = m.values.first { (out.tagged, out.isExact) = (v, m.values.count > 1) }
             if m.name == "containerValue", m.values.count == 2 {
                 func set<V>(_ v: V) { if let p = m.values[0] as? WritableKeyPath<ContainerValues, V> { out[keyPath: p] = v } }
                 set(m.values[1])
@@ -193,7 +193,7 @@ extension Box {
     }
 }
 extension ContainerValues {
-    public func tag<V: Hashable>(for: V.Type) -> V? { (tagged as? AnyHashable)?.base as? V ?? tagged as? V }
+    public func tag<V: Hashable>(for: V.Type) -> V? { isExact ? tagged.flatMap { type(of: $0) == V.self ? $0 as? V : nil } : (tagged as? AnyHashable)?.base as? V ?? tagged as? V }
     /// What it is in a picker: its tag, or else what its `ForEach` knows it by
     func stands<V: Hashable>(for: V.Type) -> V? { tag(for: V.self) ?? named?.base as? V }
     public func hasTag<V: Hashable>(_ v: V) -> Bool { tag(for: V.self) == v }

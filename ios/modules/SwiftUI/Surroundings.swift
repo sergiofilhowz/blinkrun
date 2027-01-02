@@ -6,7 +6,8 @@
 
 private nonisolated(unsafe) let keys = (
     across: OwnKey(ScrollIndicatorVisibility.automatic), down: OwnKey(ScrollIndicatorVisibility.automatic), keyboard: OwnKey(ScrollDismissesKeyboardMode.automatic), backAcross: OwnKey(ScrollBounceBehavior.automatic), backDown: OwnKey(ScrollBounceBehavior.automatic),
-    focus: OwnKey(true), group: OwnKey(false), reduced: OwnKey(false), sparing: OwnKey(false), bar: OwnKey(TabBarPlacement?.none)
+    focus: OwnKey(true), group: OwnKey(false), reduced: OwnKey(false), sparing: OwnKey(false), bar: OwnKey(TabBarPlacement?.none),
+    badge: OwnKey(BadgeProminence.standard), sizing: OwnKey(ButtonSizing.automatic), title: OwnKey(ToolbarTitleAlignment.automatic)
 )
 extension EnvironmentValues {
     public var horizontalScrollIndicatorVisibility: ScrollIndicatorVisibility { get { self[own: keys.across] } set { self[own: keys.across] = newValue } }
@@ -29,6 +30,9 @@ extension EnvironmentValues {
     /// A toolbar stands at the side on no phone.
     public var toolbarVerticalEdge: HorizontalEdge? { nil }
     public var supportsRemoteScenes: Bool { false }
+    public var badgeProminence: BadgeProminence { get { self[own: keys.badge] } set { self[own: keys.badge] = newValue } }
+    public var buttonSizing: ButtonSizing { get { self[own: keys.sizing] } set { self[own: keys.sizing] = newValue } }
+    public internal(set) var toolbarTitleAlignment: ToolbarTitleAlignment { get { self[own: keys.title] } set { self[own: keys.title] = newValue } }
 }
 public enum SidebarRowSize: Hashable, Sendable { case small, medium, large }
 public struct TabBarPlacement: Hashable, Sendable {

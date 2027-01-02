@@ -104,6 +104,17 @@ pub struct Parser {
     held: List<Held>,
     // Where a `#sourceLocation(…)` is
     moves: Set<u32>,
+    // What is read is of a library that is only used: most of its types nobody ever asks for their
+    // members, and those stay text.
+    pub leaves: bool,
+    // Where `override` is said right in a type that was left so, by where its members begin
+    pub overriding: Map<u32, List<u32>>,
+    // The types that are in what is read and were read before it: a list of nodes
+    known: u32,
+    // Of the type that is being read, where each block right in it begins and where it is over, as
+    // far as that was seen before; and by which bytes it is seen
+    blocks: List<[2]u32>,
+    telling: [256]bool,
 }
 
 // So much of the text from `from` on is in memory at `at` too.
@@ -144,6 +155,11 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         grafts: List<[3]u32>.new(),
         held: List<Held>.new(),
         moves: Set<u32>.new(),
+        leaves: false,
+        overriding: Map<u32, List<u32>>.new(),
+        known: 0,
+        blocks: List<[2]u32>.new(),
+        telling: telling(),
     }
 }
 
@@ -268,6 +284,16 @@ pub fn (p: mut Parser)->members_at(from: u32, to: u32) u32 {
     p->begin(from, to)
     p->next()
     return p->member_items()
+}
+
+// The members of a library's type that were left unread, all but its types, which are in a list.
+pub fn (p: mut Parser)->members_left(from: u32, to: u32, types: u32) u32 {
+    p->begin(from, to)
+    p.known = types
+    p->next()
+    let out: u32 = p->member_items()
+    p.known = 0
+    return out
 }
 
 // An expression that nobody wrote
@@ -654,6 +680,24 @@ fn (p: mut Parser)->want_word(atom: u32, text: String) {
         return
     }
     p->next()
+}
+
+// Past the block that begins at a place, if that was seen before; or 0.
+fn (p: Parser).known_end(at: u32) usize {
+    var from: usize = 0
+    var to: usize = p.blocks.len()
+    for from < to {
+        let half: usize = (from + to) / 2
+        if p.blocks[half][0] < at {
+            from = half + 1
+        } else {
+            to = half
+        }
+    }
+    if from < p.blocks.len() && p.blocks[from][0] == at {
+        return usize(p.blocks[from][1])
+    }
+    return 0
 }
 
 // Goes on behind a bracket that is skipped with all that is in it.

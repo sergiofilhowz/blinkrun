@@ -570,4 +570,22 @@ import XCTest
         // Their green is more than either end has: what those screens can't show is cut off.
         check(p, 100, 2, [101, 52, 255])
     }
+
+    /// A layer that isn't see-through as one shows what lies under each thing in it, also through a layer in it that is opaque by itself.
+    func testALayerWithoutAGroup() {
+        func colour(_ group: Bool) -> [UInt8] {
+            let l = CALayer(), a = CALayer(), b = CALayer()
+            (l.frame, a.frame, b.frame) = (CGRect(x: 0, y: 0, width: 30, height: 10), CGRect(x: 10, y: 0, width: 20, height: 10), CGRect(x: 10, y: 0, width: 10, height: 10))
+            (l.backgroundColor, a.backgroundColor, b.backgroundColor) = (UIColor.black.cgColor, UIColor.black.cgColor, UIColor.black.cgColor)
+            l.addSublayer(a); a.addSublayer(b)
+            (l.opacity, l.allowsGroupOpacity) = (0.5, group)
+            let f = UIGraphicsImageRendererFormat(); (f.scale, f.opaque) = (1, true)
+            let p = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 10), format: f).image { c in UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 30, height: 10)); l.render(in: c.cgContext) }.cgImage!
+            let d = p.dataProvider!.data! as Data
+            return [5, 15, 25].map { d[d.startIndex + 5 * p.bytesPerRow + $0 * 4 + 1] }
+        }
+        for (a, b) in zip(colour(true), [127, 127, 127]) { XCTAssertEqual(Int(a), b, accuracy: 1) }
+        // One, two and three of them over the white.
+        for (a, b) in zip(colour(false), [127, 64, 32]) { XCTAssertEqual(Int(a), b, accuracy: 2) }
+    }
 }
