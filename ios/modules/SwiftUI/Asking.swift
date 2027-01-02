@@ -211,11 +211,15 @@ extension Marked {
         }
         guard !pictures.isEmpty else { return others }
         for case let v as Voiced in all { v.isOfLabel = true; v.isMore = v.accessibilityTraits.contains(.image) }
-        if others.count == 1, let v = others[0] as? Voiced { v.more = AskedPart(frame: pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }) }
         // Who begins farther to the left comes first, or else higher up. What the words have went through a number of 32 bits, whose last digits decide where both begin at the same place.
+        if others.count == 1, let v = others[0] as? Voiced {
+            var r = pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }
+            r.origin = CGPoint(x: CGFloat(Float(r.minX)), y: CGFloat(Float(r.minY)))
+            v.more = AskedPart(frame: r)
+        }
         if others.count == 1, pictures.count == 1, env.layoutDirection == .leftToRight, let words = (others[0] as? Voiced)?.more?.frame, let p = pictures[0] as? Voiced {
             let r = p.more?.frame ?? p.accessibilityFrame
-            if (CGFloat(Float(words.minX)), CGFloat(Float(words.minY))) < (r.minX, r.minY) { return others + pictures }
+            if (words.minX, words.minY) < (r.minX, r.minY) { return others + pictures }
         }
         return pictures + others
     }
@@ -317,6 +321,8 @@ extension Marked {
         case "sought":
             // The field with its glass and what empties it.
             let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, String(system: "Search"), name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 19.333))
+            // The field has the finger.
+            glass.more?.isCovered = true
             let isUp = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0)
             return [voice {
                 $0.accessibilityLabel = words(values[0]) ?? String(system: "Search")

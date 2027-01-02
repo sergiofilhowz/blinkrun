@@ -34,7 +34,10 @@ extension ScreenBox {
                 // Something else on the glass is as wide as the glass is there.
                 var at = c.frame
                 if at.width < 36, p.glass { at = at.insetBy(dx: (at.width - 36) / 2, dy: 0) }
-                return [shells(2, button == nil || r.isNull ? button ?? seen(c.around(at)) : seen(r.insetBy(dx: 0, dy: (r.height - 36) / 2)), all)]
+                let r = button == nil || r.isNull ? button ?? seen(c.around(at)) : seen(r.insetBy(dx: 0, dy: (r.height - 36) / 2)), inner = shell(r, all)
+                // A finger gets hold of the outer one and of the button, but not of the one between them.
+                inner.more?.isCovered = button != nil
+                return [shell(r, [inner])]
             }
             let room = r.isNull ? p.frame : r, isField = (all.first as? Voiced)?.more?.kind == .searchField, isLabel = button != nil && (isEnd(p, c) || !Self.says(c) && !Self.isPicture(c)), side: CGFloat = isField ? 0 : p.frame.height == 48 ? 5 : 4
             let high = isField ? 28 : button == nil ? c.whole(c.frame).height : isLabel ? room.height - 2 * side : 36

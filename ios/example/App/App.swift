@@ -60,6 +60,7 @@ struct ExampleApp: App {
             case "tree": TreeView()
             case "swiped": SwipedView()
             case "signs": SignsView()
+            case "reach": ReachView()
             case "later": LaterView()
             case "made", "maderows": MadeView(rows: screen == "maderows")
             case "rows": RowsView()

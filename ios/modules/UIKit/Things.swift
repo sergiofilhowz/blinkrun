@@ -213,7 +213,7 @@ final class AskedPiece: UIAccessibilityElement {
         func top(_ t: Thing) -> CGFloat { t.frame.minY + max(0, (t.who as? UIScrollView)?.adjustedContentInset.top ?? 0) }
         let over = top(a) - top(b), aside = a.isTurned && b.isTurned ? b.frame.minX - a.frame.minX : a.frame.minX - b.frame.minX
         // Of two that begin at one place, the lower one in height comes first, but not in a row.
-        return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : line < .infinity && a.frame.height < b.frame.height - 0.01
+        return abs(over) >= line ? over < 0 : abs(aside) > 1e-9 ? aside < 0 : abs(over) > 1e-9 ? over < 0 : line < .infinity && a.frame.height < b.frame.height - 0.01
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {
@@ -317,7 +317,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// Where a finger would be on it: its middle, or what shows of it.
     func hit() -> CGPoint? {
-        if who is FarRow || part?.isCovered == true { return nil }
+        if who is FarRow || part?.isCovered == true || kind == .image && ((who as? UIView)?.superview as? UISearchTextField)?.leftView === who { return nil }
         if let p = part?.point { return CGPoint(x: p.x + corner.x, y: p.y + corner.y) }
         let whole = UIScreen.main.bounds
         var seen = frame.intersection(whole)

@@ -143,4 +143,30 @@ final class AroundTests: XCTestCase {
         XCTAssertEqual((0..<5).map { row($0).children(matching: .other).element(boundBy: 1).frame.size.width }, [282, 282, 326, 326, 370])
         XCTAssertEqual(row(0).frame.minY, 170, accuracy: 0.1)
     }
+    /// A finger has a width: 20 points to each side a button or words with a tap still have it, less to a corner, and of two the nearer one.
+    func testAFingerBesideAButton() {
+        open("reach")
+        func tap(_ e: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> String {
+            let told = app.staticTexts["told"], was = told.label, r = e.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x < 0 ? r.minX + x : x > 0 ? r.maxX + x : r.midX, dy: y < 0 ? r.minY + y : y > 0 ? r.maxY + y : r.midY)).tap()
+            return told.label == was ? "no" : String(told.label.prefix { $0 != " " })
+        }
+        let small = app.buttons["Small"], words = app.staticTexts["Words"], upper = app.buttons["Upper"], inner = app.buttons["Inner"]
+        XCTAssertEqual([-4, -18, -20, -22, 4, 18, 20].map { tap(small, 0, $0) }, ["Small", "Small", "Small", "no", "Small", "Small", "no"])
+        XCTAssertEqual([-18, -22, 18, 20].map { tap(small, $0, 0) }, ["Small", "no", "Small", "no"])
+        XCTAssertEqual([4, 8, 12, 15].map { tap(small, $0, $0) }, ["Small", "Small", "no", "no"])
+        XCTAssertEqual([4, 7, 9, 12].map { tap(upper, 0, $0) }, ["Upper", "Upper", "Lower", "Lower"])
+        XCTAssertEqual([-18, -22].map { tap(words, $0, 0) }, ["Words", "no"])
+        XCTAssertEqual([8, 30].map { tap(inner, $0, 0) }, ["Inner", "Row"])
+    }
+    /// The glass in a field to search in is there, but the field has the finger; and so it is with what is around a button of words in a bar.
+    func testWhatIsCoveredInABar() {
+        open("reach")
+        let bar = app.navigationBars.firstMatch, field = bar.searchFields.firstMatch, around = bar.otherElements
+        XCTAssertTrue(field.isHittable)
+        XCTAssertTrue(field.images["magnifyingglass"].exists)
+        XCTAssertFalse(field.images["magnifyingglass"].isHittable)
+        XCTAssertTrue(bar.buttons["Left"].isHittable)
+        XCTAssertEqual(around.allElementsBoundByIndex.map(\.isHittable), [true, false])
+    }
 }

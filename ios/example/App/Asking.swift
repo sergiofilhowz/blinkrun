@@ -293,3 +293,25 @@ struct ItemsView: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ c: UINavigationController, context: Context) {}
 }
+/// What a finger beside it still takes hold of, and what of a bar it doesn't
+struct ReachView: View {
+    @State private var told = "-"
+    @State private var n = 0
+    @State private var text = ""
+    private func say(_ s: String) { n += 1; told = "\(s) \(n)" }
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 72) {
+                Text(told).accessibilityIdentifier("told")
+                Button("Small") { say("Small") }
+                VStack(spacing: 16) { Button("Upper") { say("Upper") }; Button("Lower") { say("Lower") } }
+                Text("Words").onTapGesture { say("Words") }
+                HStack { Spacer(); Button("Inner") { say("Inner") }; Spacer() }.frame(height: 120).contentShape(Rectangle()).onTapGesture { say("Row") }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .navigationTitle("Reach")
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Left") { say("Left") } } }
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always))
+        }
+    }
+}
