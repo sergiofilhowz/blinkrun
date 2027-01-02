@@ -99,7 +99,7 @@ file and photo pickers, the pasteboard, mail, web views. So is what uses `typeKe
 
 ## What comes back
 
-`$Q/<name>/answer/`: what you wrote, pictures, trees; `cases.txt` with how each case went; `log.txt` with what the app and its tests printed; `tests.txt` with each test, whether it
+`$Q/<name>/answer/`: what you wrote, pictures, trees; `cases.txt` with how each case went (and whether all its pictures are the same: then a touch may have reached nobody; at Apple's none does in the status bar); `log.txt` with what the app and its tests printed; `tests.txt` with each test, whether it
 passed and why not; `crash.txt` if the app crashed; `failed.txt` if it didn't compile or didn't run, in the words of Apple's compiler. `answer/` appears
 at once. Of a long question a part may come first: `list` says "partly answered", and the rest follows with the next round. To ask again, change the files and `touch ready` once more: the old answer stays until the new one replaces it. If only some cases
 are wanted again, `$Q/ask again <name> <case> …`: that is cheap, and the rest of the answer stays as it is. To take a
