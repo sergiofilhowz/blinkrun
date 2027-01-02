@@ -34,6 +34,8 @@ private final class Wire {
     }
     func heard(_ b: [UInt8]) { if inbox.count < 1024 { inbox.append(b); took.bytes += b.count; took.times += 1 } }
     var owes: Bool { secure?.owes ?? false }
+    /// What goes now is the last: it waits for the end, and both go as one, so that who reads hears of both at once.
+    func holdLast() { if !datagrams { _ = _setOption(file, 6, 3, 1) } }
     /// Nothing more goes.
     func finish() { secure?.close(); _ = _shutdown(file, 1) }
 }
@@ -336,6 +338,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                     continue
                 }
             }
+            let last = o.whole && o.context.isFinal && frames == nil && !w.datagrams
+            if last, o.at == 0, !o.bytes.isEmpty { w.holdLast() }
             while outs[i].at < outs[i].bytes.count {
                 let n = outs[i].bytes.withUnsafeBytes { w.give($0.baseAddress! + outs[i].at, $0.count - outs[i].at) }
                 if n == -35 { return nil }
@@ -345,7 +349,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             outs.remove(at: i)
             tell(o.done, nil)
             begun = o.whole ? nil : o.context
-            if o.whole, o.context.isFinal, frames == nil, !w.datagrams { shut = true; w.finish() }
+            if last { shut = true; w.finish() }
         }
         return nil
     }
@@ -570,6 +574,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             }
             if let e = f.problem { return e }
             if !f.owes { break }
+            if shut, f.sent == 0 { w.holdLast() }
             let n = f.out.withUnsafeBytes { w.give($0.baseAddress! + f.sent, $0.count - f.sent) }
             if n == -35 { return nil }
             if n < 0 { return posix(-n) }
