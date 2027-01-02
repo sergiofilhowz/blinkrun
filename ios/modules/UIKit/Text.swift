@@ -774,7 +774,7 @@ open class NSLayoutManager: NSObject {
             for (i, a) in all.enumerated() {
                 let own = CGRect(x: a.from, y: up, width: max(0, a.to - a.from), height: high - up)
                 if i > 0, a.to <= a.from { continue }
-                if i > 0, !(isNewer && !isFirst && !isLast), let b = out.last, a.from <= b.rect.maxX + 0.01 { out[out.count - 1].rect.size.width = max(b.rect.maxX, a.to) - b.rect.minX; continue }
+                if i > 0, !(isNewer && leftward && isNewline && i == 1), let b = out.last, a.from <= b.rect.maxX + 0.01 { out[out.count - 1].rect.size.width = max(b.rect.maxX, a.to) - b.rect.minX; continue }
                 if !isNewer, !isTable, let b = out.last, b.rect.minX == own.minX, b.rect.width == own.width, abs(b.rect.maxY - own.minY) < 0.01 { out[out.count - 1] = (b.rect.union(own), b.line); continue }
                 out.append((own, n))
             }
