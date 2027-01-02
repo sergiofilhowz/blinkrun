@@ -1,0 +1,13 @@
+mean 5.0 0
+mean 5.0 3
+mean 5.0 4
+mean 5.0 8
+mean -1.0 8
+mean -1.0 108
+Mean(told: nil, n: 108) [3, 42, 1]
+mean -1.0 7
+mean 0.5 7
+mean 0.5 0
+Mean(told: Optional(0.5), n: 0) [9, 42, 1]
+20 10
+exit 0

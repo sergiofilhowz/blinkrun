@@ -16,23 +16,33 @@ import Foundation
         /// The colours, each of three bytes, of one whose px are numbers of them.
         public var table: [UInt8]?
         var kind: PixelKind?
+        /// How it is packed in a file of HEIC, and the small one beside it.
+        var packed: Packed?, small: Packed?
     }
     public let data: Data
-    public private(set) var type = "", frames: [Frame] = []
+    public internal(set) var type = "", frames: [Frame] = []
     /// What holds for the whole file, by kind.
-    public private(set) var says: [String: [String: Any]] = [:]
-    public private(set) var exif: [UInt8]?, xmp: [UInt8]?, iptc: [UInt8]?, profile: [UInt8]?
+    public internal(set) var says: [String: [String: Any]] = [:]
+    public internal(set) var exif: [UInt8]?, xmp: [UInt8]?, iptc: [UInt8]?, profile: [UInt8]?
     public private(set) var dpi: (CGFloat, CGFloat)?
     /// Nothing but a guess was there for the colours when there is none of them: these files are taken to be in sRGB.
-    public private(set) var profileName: String?
+    public internal(set) var profileName: String?
+    /// A space that has a name but no profile in the file.
+    var named: CGColorSpace?
+    /// Which of the pictures is the one that the file is known by.
+    public internal(set) var primary = 0
+    /// Under which number the painter keeps where it is in the film that this file has, and the picture that it was asked for last.
+    lazy var filmNumber = Painter.nextImage()
+    var shownLast: Int?
+    let film = NSLock()
 
     // MARK: Bytes
 
-    private func at(_ i: Int) -> Int { i >= 0 && i < data.count ? Int(data[data.startIndex + i]) : 0 }
-    private func big(_ i: Int, _ n: Int) -> Int { var v = 0; for k in 0..<n { v = v << 8 | at(i + k) }; return v }
+    func at(_ i: Int) -> Int { i >= 0 && i < data.count ? Int(data[data.startIndex + i]) : 0 }
+    func big(_ i: Int, _ n: Int) -> Int { var v = 0; for k in 0..<n { v = v << 8 | at(i + k) }; return v }
     private func little(_ i: Int, _ n: Int) -> Int { var v = 0; for k in 0..<n { v |= at(i + k) << (8 * k) }; return v }
     private func says(_ s: String, _ i: Int) -> Bool { let u = s.utf8; return i >= 0 && i + u.count <= data.count && data[(data.startIndex + i)..<(data.startIndex + i + u.count)].elementsEqual(u) }
-    private func bytes(_ r: Range<Int>) -> [UInt8] { let r = r.clamped(to: 0..<data.count); return [UInt8](data[(data.startIndex + r.lowerBound)..<(data.startIndex + r.upperBound)]) }
+    func bytes(_ r: Range<Int>) -> [UInt8] { let r = r.clamped(to: 0..<data.count); return [UInt8](data[(data.startIndex + r.lowerBound)..<(data.startIndex + r.upperBound)]) }
 
     /// The kind of file by its first bytes.
     public static func type(of d: Data) -> String? {
@@ -59,6 +69,7 @@ import Foundation
         if b.count == 18, b[1] < 2, [1, 2, 3, 9, 10, 11].contains(b[2]), [8, 15, 16, 24, 32].contains(b[16]), b[12] | b[13] > 0, b[14] | b[15] > 0, b[17] & 0xC0 == 0 { return "com.truevision.tga-image" }
         return nil
     }
+    public static func isPacked(_ type: String) -> Bool { type.hasPrefix("public.hei") || type == "public.avif" }
     public init?(_ d: Data) {
         guard let t = Self.type(of: d) else { return nil }
         (data, type) = (d, t)
@@ -73,6 +84,7 @@ import Foundation
         case "com.apple.icns": icns()
         case "com.truevision.tga-image": tga()
         case "public.pbm": pbm()
+        case "public.heic", "public.heics", "public.heif", "public.avif": heic()
         default: unready("pictures in files of the kind \(t)")
         }
         for i in frames.indices where frames[i].kind == nil { frames[i].kind = usual(frames[i]) }
@@ -80,6 +92,7 @@ import Foundation
     /// The space that the numbers of its px are in.
     private lazy var space: (CGColorSpace, CGColorSpace, CGColorSpace) = {
         let usual = (CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!, CGColorSpace(name: CGColorSpace.sRGB)!, CGColorSpace(name: CGColorSpace.genericCMYK)!)
+        if let named, profile == nil { return (usual.0, named, usual.2) }
         guard let profile, let s = CGColorSpace(iccData: Data(profile) as CFData) else { return usual }
         let known = [CGColorSpace.sRGB, CGColorSpace.displayP3, CGColorSpace.adobeRGB1998, CGColorSpace.genericGrayGamma2_2, CGColorSpace.genericCMYK].map { CGColorSpace(name: $0)! }.first { $0.title == profileName } ?? s
         return s.numberOfComponents == 1 ? (known, usual.1, usual.2) : s.numberOfComponents == 4 ? (usual.0, usual.1, known) : (usual.0, known, usual.2)
@@ -391,6 +404,7 @@ import Foundation
     public func image(_ i: Int, times: Int = 1) -> CGImage? {
         guard frames.indices.contains(i), frames[i].width > 0, frames[i].height > 0 else { return nil }
         let f = frames[i], row = f.width * f.kind!.each / 8
+        if Self.isPacked(type) { return photo(i, times: times) }
         if let p = f.place, f.extra["type"] != nil { let g = CGImage(file: data[(data.startIndex + p.lowerBound)..<(data.startIndex + p.upperBound)], times: times); g?.from = "public.png"; return g }
         guard let p = pixels(i) else {
             if frames.count > 1, all == nil { all = Painter.frames(data).map(\.image) }

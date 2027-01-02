@@ -37,7 +37,7 @@ tcp, local: 127.0.0.1:0, attribution: developer
 tcp tls ip udp WebSocket tcp true
 -- what a connection says of itself
 before the start true
-true true true 0 false false nil ["tcp false false"] 0
+true true true 0 false false nil ["tcp true true"] 0
 true
 true 1 lo0 1000 1000 1000 1000 true true 0 0 0 true true false lo0
 true 1 lo0 1000 1000 1000 1000 true true 0 0 0 true true false lo0

@@ -13,6 +13,26 @@ import UIKit
     var sleepers: (at: Int, all: [any Sleeper])? { get set }
     var looked: Looked? { get set }
 }
+/// A lazy stack or grid, which takes what it hasn't seen yet to be as long as what it has seen.
+@MainActor protocol Averaging: Lazy { var mean: Mean { get set }; /* of a grid */ var tracks: [GridItem]? { get } }
+/// How long the things in a lazy stack are on average, or the rows of a grid. As on a phone each counts again with every step for which it is in its
+/// place: the first two at the beginning, and then, each time it scrolled, all from the first one that was there before to the last one that is there
+/// now. How long the whole is isn't told anew with each of them, but only once there are new ones and it is another tenth, when the last one is there,
+/// or when a view around it is made anew: then by what was known before.
+struct Mean {
+    private(set) var sum: CGFloat = 0, count: CGFloat = 0
+    init() {}
+    init(across: CGFloat, begun: Bool) { (self.across, self.begun) = (across, begun) }
+    /// What those that nobody has seen are taken for, and how long the whole was said to be: for a room across
+    var one: CGFloat?, told: CGFloat?, across: CGFloat?
+    /// The part that was in sight when it last counted
+    var seen: (from: CGFloat, to: CGFloat)? { didSet { far = max(far, seen?.to ?? 0) } }
+    private(set) var far: CGFloat = 0
+    /// A view around it was made anew; some came that weren't there before; the first ones were taken.
+    var asks = false, grew = false, begun = false
+    var now: CGFloat? { count > 0 ? sum / count : nil }
+    mutating func add(_ all: [CGFloat], _ times: CGFloat = 1) { sum += times * all.reduce(0, +); count += times * CGFloat(all.count) }
+}
 /// What was in sight of a lazy container when it last looked and in the turn before, whose rows haven't all heard yet that they don't show any more.
 struct Looked {
     var turn: Int, seen: CGRect, before: CGRect
@@ -23,11 +43,11 @@ struct Looked {
 @MainActor protocol Sleeper: Named {
     var sleeping: [LateBox] { get }
     func wake(_ i: [Int])
+    /// From this one on, as long as it's asked for more: each time for what has just got its view
+    func wake(from i: Int, while more: (Node) -> Bool)
     /// These, the first and the last of those with boxes, have none from now on.
     func rest(_ all: [Resting])
     func guess(_ p: ProposedViewSize) -> Guess
-    /// Whether that stays as it is, as there were enough to fill the screen
-    var isSure: Bool { get set }
     var rested: [Resting] { get }
 }
 /// What an element without boxes is taken for: how large each of its boxes is, and how many it has.
@@ -59,7 +79,7 @@ struct Parts {
 }
 @MainActor func has(_ v: any View, _ id: AnyHashable, said: Bool) -> Bool {
     var v = v
-    while let one = v as? any Modified { if said, one.name == "id", one.values.first as? AnyHashable == id { return true }; v = one.content }
+    while let one = v as? any Modified { if said, one.name == "id", one.values.first as? AnyHashable == (id.base as? Untyped)?.id ?? id { return true }; v = one.content }
     return (v as? any Many)?.has(id, said: said) ?? false
 }
 extension ForEach: Many where Content: View {
@@ -150,6 +170,7 @@ struct Lengths {
         let n = before(k)
         return n == 0 ? CGFloat(k) * (one + gap) : known[n - 1].before + known[n - 1].length + CGFloat(n) * gap + CGFloat(k - n) * (one + gap)
     }
+    var unknown: Int { count - known.count }
     var whole: CGFloat { count == 0 ? 0 : start(count - 1) + length(count - 1) }
     /// Those that may be between two places
     func between(_ a: CGFloat, _ z: CGFloat) -> Range<Int> {
@@ -184,7 +205,7 @@ final class RunBox: Box, Runs {
     let first: Box, late: LateBox, axis: Axis, gap: CGFloat
     /// How long one is that has never shown, where that doesn't go by those that have
     let long: ((Parts) -> CGFloat)?
-    private var lengths: (p: ProposedViewSize, all: Lengths)?
+    private var lengths: (p: ProposedViewSize, all: Lengths, unseen: CGFloat)?
     init(_ first: Box, _ late: LateBox, _ axis: Axis, _ gap: CGFloat, _ n: Node, long: ((Parts) -> CGFloat)? = nil) { (self.first, self.late, self.axis, self.gap, self.long) = (first, late, axis, gap, long); super.init(n); late.by = self }
     override var inside: [Box] { [first] }
     override var rims: ViewSpacing { first.rims }
@@ -192,20 +213,23 @@ final class RunBox: Box, Runs {
     override func forget() { super.forget(); lengths = nil }
     private func lengths(_ p: ProposedViewSize) -> Lengths {
         if let l = lengths, l.p == p { return l.all }
-        let box = long == nil ? first.size(p)[axis] : 0
+        let box = (node as? any Averaging)?.mean.one ?? (long == nil ? first.size(p)[axis] : 0)
         func length(_ n: Parts) -> CGFloat { long?(n) ?? n.all * box + (n.all - 1) * gap }
         // Where most show nothing, those that aren't known still have a place each.
-        var all = Lengths(late.count, max(length(late.guess(p).parts), 0.5 - gap), gap), next = 0
-        func say(until k: Int) { if let own = late.own { while next < k { all.add(next, own[next].all == 0 ? -gap : length(own[next])); next += 1 } } }
+        var all = Lengths(late.count, max(length(late.guess(p).parts), 0.5 - gap), gap), next = 0, unseen: CGFloat = 0
+        func say(until k: Int) { if let own = late.own { while next < k { all.add(next, own[next].all == 0 ? -gap : length(own[next])); unseen += own[next].all; next += 1 } } }
         for r in late.rests where r.tally.count == 0 || r.across == p[axis.other] { let k = r.at - late.from; say(until: k); all.add(k, r.tally.count == 0 ? -gap : r.length); next = k + 1 }
         say(until: late.count)
-        lengths = (p, all)
+        lengths = (p, all, unseen + CGFloat(all.unknown) * late.each(p))
         return all
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { var s = first.size(p); s[axis] = lengths(p).whole; return s }
+    /// How many things nobody has seen are in it
+    func unseen(_ p: ProposedViewSize) -> CGFloat { _ = lengths(p); return lengths!.unseen }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { first.line(id, p) }
     override func place(_ g: Ground) { first.put(frame.origin, proposal, g, by: self) }
     private var isBack: Bool { axis == .horizontal && turned }
+    var goesBack: Bool { isBack }
     func spot(_ k: Int, of b: LateBox) -> CGRect {
         let all = lengths(proposal), at = all.start(k)
         var r = frame
@@ -231,12 +255,66 @@ extension Node {
         return nil
     }
 }
+extension Node {
+    /// All that may have elements without a view, from here down to the next scroll view
+    var sleepersBelow: [any Sleeper] { ((self as? any Sleeper).map { [$0] } ?? []) + kids.flatMap { $0 is any Scrolls ? [] : $0.sleepersBelow } }
+}
+extension Box {
+    /// Where it is, or in a lazy grid all of its row
+    var ofLine: CGRect {
+        guard let b = sequence(first: self, next: \.over).first(where: { $0.over is Cells }), let c = b.over as? Cells, c.node is any Lazy, let l = c.line(b) else { return frame }
+        var r = frame
+        (r.origin[c.axis], r.size[c.axis]) = (l.at, l.length)
+        return r
+    }
+}
+extension CGRect { func maxOn(_ a: Axis) -> CGFloat { a == .horizontal ? maxX : maxY } }
+extension Averaging {
+    /// Which of these was the last one in sight
+    func lastSeen(of s: any Sleeper) -> Int? {
+        guard let to = mean.seen?.to, let canvas = lazyBox?.canvas else { return nil }
+        return zip(s.awake, s.all).reversed().first { $0.1.boxes.contains { $0.canvas === canvas && $0.frame.origin[lazyAxis] < to } }?.0
+    }
+    /// How many of its elements have their view from the beginning: two things of a stack, two rows of a grid. Of others that come later each has one.
+    func takesFirst() -> Int {
+        guard !mean.begun else { return 1 }
+        mean.begun = true
+        guard let tracks = tracks else { return 2 }
+        return 2 * tracks.reduce(0) { if case .adaptive = $1.size { $0 + 3 } else { $0 + 1 } }
+    }
+    /// Tells how long the whole is by the average of now, if that is another tenth than what was said, or the end is in sight.
+    func tell(_ h: Host, anyhow: Bool) {
+        guard let now = mean.now, let box = lazyBox else { return }
+        let axis = lazyAxis, used = mean.one ?? now, grew = mean.grew
+        var long: CGFloat, whole: CGFloat, last: Box?, by: Box
+        switch sequence(first: box, next: { $0.inside.first }).first(where: { $0 is LazyStack || $0 is Cells }) {
+        case let s as LazyStack:
+            (long, last, by) = (s.own.size(s.inner(s.proposal))[axis], s.own.all.last, s)
+            whole = long
+            let far = mean.far
+            for b in s.own.all { if let r = b as? RunBox { whole += r.unseen(r.proposal) * (now - used) } else if b.frame.origin[axis] >= far { whole += now - b.frame.size[axis] } }
+        case let c as Cells: (long, last, by) = (c.long, c.all.last, c); whole = long + c.unseen * (now - used)
+        default: return
+        }
+        mean.grew = false
+        // Nobody could go on to what is there if the end that was said came first.
+        let to = (box.canvas?.view as? UIScrollView)?.bounds.maxOn(axis) ?? 0, from = by.frame.origin[axis]
+        let ends = last.map { !($0 is RunBox || $0.core is LateBox) && $0.frame.origin[axis] < to } ?? false || whole > mean.told ?? 0 && to > from + (mean.told ?? 0) - 0.01
+        guard anyhow || mean.told == nil || ends || grew && (whole > mean.told! * 1.1 || whole < mean.told! / 1.1) else { return }
+        guard whole != mean.told || now != used else { return }
+        (mean.one, mean.told) = (now, whole)
+        let was = h.isWaking
+        h.isWaking = true
+        resize()
+        h.isWaking = was
+    }
+}
 extension Lazy {
     /// Whether what `n` shows is out of sight. What stands for many rows, as a modifier of all of them does, never is as a whole.
     func hides(_ n: Node) -> Bool {
         for up in n.ups() { if up === self { break }; if up.rests { return true } }
         guard n.boxes.count < 2, (n.boxes.first?.core as? LateBox)?.count ?? 1 < 2, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView, let mine = (self as? ListNode)?.row(of: n) ?? n.lone(under: self), mine.canvas === canvas else { return false }
-        return scroll.bounds.width > 0 && !shows(mine.frame, in: host?.reads == true ? far(scroll) : scroll.bounds)
+        return scroll.bounds.width > 0 && !shows(mine.frame, in: Host.reads ? far(scroll) : scroll.bounds)
     }
     /// What only touches the edge of a stack's room isn't in sight; what has no length is, where it stands.
     private func shows(_ r: CGRect, in seen: CGRect) -> Bool {
@@ -247,7 +325,11 @@ extension Lazy {
     private func far(_ v: UIScrollView) -> CGRect {
         guard !(self is ListNode) else { return v.bounds }
         let free = v.bounds.inset(by: (v as? HostingScrollView)?.shown ?? v.adjustedContentInset).size
-        return v.bounds.insetBy(dx: lazyAxis == .horizontal ? -free.width : 0, dy: lazyAxis == .vertical ? -free.height : 0)
+        var r = v.bounds.insetBy(dx: lazyAxis == .horizontal ? -free.width : 0, dy: lazyAxis == .vertical ? -free.height : 0)
+        // It ends where what is in there is said to end.
+        let end = lazyBox?.frame.maxOn(lazyAxis) ?? 0
+        r.size[lazyAxis] = max(v.bounds.maxOn(lazyAxis), min(r.maxOn(lazyAxis), end)) - r.origin[lazyAxis]
+        return r
     }
     /// What puts the elements, and all that it puts
     private var laid: (by: Box, all: [Box])? {
@@ -265,7 +347,7 @@ extension Lazy {
                 if abs(by) > 0.01 { var to = scroll.contentOffset; to[axis] += by; scroll.contentOffset = to }
             }
         }
-        let seen = scroll.map { h.isAskedFar ? far($0) : $0.bounds }
+        let seen = scroll.map { Host.reads ? far($0) : $0.bounds }
         if let seen, seen.width <= 0 || seen.height <= 0 { return }
         if let now = scroll?.bounds {
             if looked == nil { looked = Looked(turn: h.turn, seen: now, before: now) }
@@ -275,23 +357,106 @@ extension Lazy {
         }
         if sleepers?.at != h.changes {
             var all: [any Sleeper] = []
-            func look(_ n: Node) { if let s = n as? any Sleeper { all.append(s) }; for k in n.kids where !(k is any Scrolls) { look(k) } }
-            for k in kids { look(k) }
+            for k in kids { all += k.sleepersBelow }
             sleepers = (h.changes, all)
         }
         var woke = false, first: (of: any Sleeper, at: Int)?
+        if self is any Averaging, looked != nil, let seen { counts(before: seen, h) }
         let all = sleepers!.all
-        for s in all where !s.sleeping.isEmpty && s.lazyAbove === self {
-            var late: [Int] = []
-            for b in s.sleeping where b.canvas === canvas {
-                guard let seen, let by = b.by else { late += b.from..<b.from + b.count; continue }
-                for k in by.between(seen.origin[axis], seen.origin[axis] + seen.size[axis], of: b) where shows(by.spot(k, of: b), in: seen) { late.append(b.from + k) }
-            }
-            guard !late.isEmpty else { if seen != nil, s.awake.count > 1, s.sleeping.allSatisfy({ $0.canvas === canvas }) { s.isSure = true }; continue }
-            if !woke, looked != nil { woke = true; first = look(canvas, all.filter { $0.lazyAbove === self }) }
-            s.wake(late)
+        var some: [(s: any Sleeper, b: LateBox, at: CGFloat)] = []
+        for s in all where !s.sleeping.isEmpty && s.lazyAbove === self { for b in s.sleeping where b.canvas === canvas { some.append((s, b, b.by.map { start($0.spot(0, of: b), b) } ?? 0)) } }
+        if !(axis == .horizontal && own.turned) { some.sort { $0.at < $1.at } }
+        // Those that come one after the other are as many as there is room for, and that shows with each that has got its view. What comes after them
+        // stands so much further on.
+        var further: CGFloat = 0
+        for (s, b, _) in some {
+            var late: [Int] = [], on: (from: Int, at: CGFloat)?
+            if let seen, let by = b.by {
+                let run = by as? RunBox, cells = by as? Cells, goes = run.map { !$0.goesBack } ?? cells?.goes(b) ?? false
+                for k in by.between(seen.origin[axis] - further, seen.maxOn(axis) - further, of: b) {
+                    var r = by.spot(k, of: b)
+                    // One is there as soon as the room before it is.
+                    if goes { let gap = run?.gap ?? cells?.gap ?? 0; r.origin[axis] -= gap; r.size[axis] += gap }
+                    guard shows(further == 0 ? r : r.offsetBy(dx: axis == .horizontal ? further : 0, dy: axis == .vertical ? further : 0), in: seen) else { continue }
+                    if goes { on = (k, r.maxOn(axis) - by.spot(k, of: b).size[axis] + further); break }
+                    late.append(b.from + k)
+                }
+            } else { late = Array(b.from..<b.from + b.count) }
+            guard !late.isEmpty || on != nil else { continue }
+            if !woke, looked != nil { first = look(canvas, all.filter { $0.lazyAbove === self }) }
+            woke = true
+            if let on, let seen, let by = b.by {
+                var at = on.at, k = on.from, was: CGFloat = 0
+                let end = seen.maxOn(axis) - 0.01
+                if let run = by as? RunBox {
+                    let p = run.proposal, more = max(0, run.first.size(p)[axis] - run.first.core.size(run.first.core.proposal)[axis])
+                    s.wake(from: b.from + k) { n in
+                        was += run.spot(k, of: b).size[axis] + run.gap
+                        k += 1
+                        for b in n.boxes {
+                            if b.section != nil, let long = run.long { var t = Tally(); t.add(b, p); at += long(t.parts); continue }
+                            let many = (b.core as? LateBox).map { CGFloat($0.count) * $0.each(p) } ?? 1, one = many == 1 ? nil : (self as? any Averaging)?.mean.one
+                            at += many * ((one ?? b.size(p)[axis]) + more + run.gap)
+                        }
+                        return at - run.gap < end
+                    }
+                    further += at - on.at - was
+                } else if let cells = by as? Cells {
+                    var (lane, lanes) = cells.lane(k, of: b), long: CGFloat = 0
+                    s.wake(from: b.from + k) { n in
+                        if lane == 0 { was += cells.spot(k, of: b).size[axis] + cells.gap }
+                        k += 1
+                        for b in n.boxes {
+                            long = max(long, b.size(ProposedViewSize(axis, nil, lanes[lane]))[axis])
+                            lane += 1
+                            if lane == lanes.count { at += long + cells.gap; (lane, long) = (0, 0) }
+                        }
+                        return at - cells.gap < end
+                    }
+                    further += at - on.at - was
+                }
+            } else { s.wake(late) }
         }
         if let first { looked!.first.node = first.of.node(at: first.at) }
+        if woke, let me = self as? any Averaging { (me.mean.one, me.mean.grew) = (me.mean.now, true) } else if self is any Averaging, looked != nil, let seen { counts(after: seen, h) }
+    }
+    /// The things between two places that have a view, or the rows of a grid: how long each is
+    private func lengths(_ from: CGFloat, _ to: CGFloat) -> [CGFloat] {
+        guard let laid, let canvas = lazyBox?.canvas else { return [] }
+        let axis = lazyAxis
+        if let c = laid.by as? Cells {
+            var all: [CGFloat] = [], last = -CGFloat.infinity
+            for b in laid.all where b.canvas === canvas && !(b.core is LateBox) { if let l = c.line(b), l.at > last + 0.01, l.at < to, l.at + l.length > from { all.append(l.length); last = l.at } }
+            return all
+        }
+        return laid.all.compactMap { b in b.canvas === canvas && !(b is RunBox) && b.frame.origin[axis] < to && b.frame.maxOn(axis) > from ? b.frame.size[axis] : nil }
+    }
+    /// A view around it was made anew: what was in its place counts, and how long the whole is is told.
+    private func counts(before seen: CGRect, _ h: Host) {
+        guard let me = self as? any Averaging, me.mean.asks else { return }
+        me.mean.asks = false
+        guard let was = me.mean.seen else { return }
+        me.tell(h, anyhow: true)
+        me.mean.add(lengths(was.from, was.to))
+    }
+    /// It scrolled, or is in its place for the first time.
+    private func counts(after seen: CGRect, _ h: Host) {
+        guard let me = self as? any Averaging else { return }
+        let now = (from: seen.origin[lazyAxis], to: seen.maxOn(lazyAxis))
+        if let was = me.mean.seen {
+            guard was != now else { return }
+            me.mean.add(lengths(min(was.from, now.from), now.to))
+            me.mean.seen = now
+            me.tell(h, anyhow: false)
+        } else {
+            let all = lengths(now.from, now.to)
+            guard !all.isEmpty else { return }
+            me.mean.seen = now
+            me.mean.add(all, Host.reads ? 2 : 3)
+            me.tell(h, anyhow: true)
+            me.mean.add(all)
+            me.mean.asks = false
+        }
     }
     /// The one that all others are beside which has this box in it
     private func outer(_ b: Box, _ by: Box, _ canvas: Board) -> Box? { b.canvas === canvas ? sequence(first: b, next: \.over).first { $0.over === by } : nil }
@@ -319,7 +484,7 @@ extension Lazy {
                 break
             }
         }
-        let least = near.origin[axis] - page, most = near.origin[axis] + near.size[axis] + page
+        let least = near.origin[axis] - page, most = near.maxOn(axis) + page
         /// All the room that an element has: from its first box to its last, with what is around them.
         func room(_ boxes: [Box]) -> (at: CGFloat, to: CGFloat, across: CGFloat?)? {
             guard let a = boxes.first.flatMap({ outer($0, laid.by, canvas) }), let z = boxes.last.flatMap({ outer($0, laid.by, canvas) }) else { return nil }
@@ -346,7 +511,7 @@ extension Lazy {
             }
             far(nodes.indices)
             far(nodes.indices.reversed())
-            if !out.isEmpty { s.rest(out) }
+            if !out.isEmpty { let was = s.host?.isWaking == true; s.host?.isWaking = true; s.rest(out); s.host?.isWaking = was }
         }
         return first
     }

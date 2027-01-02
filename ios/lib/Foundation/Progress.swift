@@ -19,21 +19,30 @@ open class Progress: NSObject, @unchecked Sendable {
     @available(*, noasync, message: "Progress for the current thread cannot be used in async contexts.") open func becomeCurrent(withPendingUnitCount n: Int64) { Progress.stack.append((self, n)) }
     @available(*, noasync, message: "Progress for the current thread cannot be used in async contexts.") open func resignCurrent() { guard let (p, n) = Progress.stack.popLast(), p === self else { preconditionFailure("Progress was not the current progress on this thread") }; if n > 0 { completedUnitCount += n } }
     open func performAsCurrent<R>(withPendingUnitCount n: Int64, using f: () throws -> R) rethrows -> R { becomeCurrent(withPendingUnitCount: n); defer { resignCurrent() }; return try f() }
-    open func addChild(_ p: Progress, withPendingUnitCount n: Int64) { p.parent = self; p.share = n; inner.append((p, n)); if p.isFinished { p.finished() }; changed() }
-    open var totalUnitCount: Int64 = 0 { didSet { changed() } }
-    open var completedUnitCount: Int64 = 0 { didSet { changed() } }
+    open func addChild(_ p: Progress, withPendingUnitCount n: Int64) { willChange(); p.parent = self; p.share = n; inner.append((p, n)); if p.isFinished { p.finished() }; changed() }
+    open dynamic var totalUnitCount: Int64 = 0 { willSet { willChange() } didSet { changed() } }
+    open dynamic var completedUnitCount: Int64 = 0 { willSet { willChange() } didSet { changed() } }
     /// Called at each change, for what watches it.
     public var whenChanged: ((Progress) -> Void)?
-    private func changed() { if isFinished { finished() }; whenChanged?(self); parent?.changed() }
+    /// What hangs on the counts, for who watches it: of those above it too
+    private static let hang = ["fractionCompleted", "isFinished", "isIndeterminate", "localizedDescription", "localizedAdditionalDescription"]
+    private func willChange() { if !KeyWatchers.all.isEmpty { parent?.willChange(); for k in Self.hang { willChangeValue(forKey: k) } } }
+    private func changed() {
+        let up = parent
+        if isFinished { finished() }
+        whenChanged?(self)
+        if !KeyWatchers.changing.isEmpty { for k in Self.hang.reversed() { didChangeValue(forKey: k) } }
+        up?.changed()
+    }
     private func finished() { guard let p = parent, let i = p.inner.firstIndex(where: { $0.0 === self }) else { return }; p.inner.remove(at: i); parent = nil; p.completedUnitCount += share }
-    open var fractionCompleted: Double {
+    @objc open var fractionCompleted: Double {
         if totalUnitCount <= 0 { return completedUnitCount > 0 && totalUnitCount == 0 ? 1 : 0 }
         return (Double(completedUnitCount) + inner.reduce(0) { $0 + Double($1.1) * $1.0.fractionCompleted }) / Double(totalUnitCount)
     }
     open var isIndeterminate: Bool { totalUnitCount < 0 || completedUnitCount < 0 || totalUnitCount == 0 && completedUnitCount == 0 }
-    open var isFinished: Bool { !isIndeterminate && completedUnitCount >= totalUnitCount }
+    @objc open var isFinished: Bool { !isIndeterminate && completedUnitCount >= totalUnitCount }
     open var isCancellable = true, isPausable = false, kind: ProgressKind?
-    open private(set) var isCancelled = false, isPaused = false
+    open private(set) dynamic var isCancelled = false, isPaused = false
     open var cancellationHandler: (() -> Void)?, pausingHandler: (() -> Void)?, resumingHandler: (() -> Void)?
     open func cancel() { guard !isCancelled else { return }; isCancelled = true; cancellationHandler?(); for p in inner { p.0.cancel() } }
     open func pause() { guard !isPaused else { return }; isPaused = true; pausingHandler?(); for p in inner { p.0.pause() } }

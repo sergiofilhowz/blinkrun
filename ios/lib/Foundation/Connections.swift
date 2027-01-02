@@ -15,9 +15,9 @@ class Link {
     /// What is small goes at once: it isn't kept until the other end has said that it has what went before.
     init(_ k: String, _ f: Int32) { (key, file) = (k, f); if f >= 0 { (own, peer) = (_ownAddress(f), _peerAddress(f)); _ = _setOption(f, 6, 1, 1) } }
     deinit { close() }
-    func close() { if file >= 0 { secure?.close(); _ = _native_close(file); file = -1 }; secure = nil; room?.deallocate(); room = nil; (from, to) = (0, 0) }
+    func close() { if file >= 0 { secure?.close(); _ = _native_close(file); file = -1 }; secure = nil; room?.deallocate(); room = nil; (from, to, mark) = (0, 0, nil) }
     /// Nobody waits for it: it needs no memory.
-    func rest() { room?.deallocate(); room = nil; (from, to) = (0, 0); idle = _now(0) }
+    func rest() { room?.deallocate(); room = nil; (from, to, mark) = (0, 0, nil); idle = _now(0) }
     /// Whether the other end is still there and has said nothing that wasn't asked for. A secured one may have: what its next time is to be like.
     var isQuiet: Bool { file >= 0 && from == to && (_look([(file, 1)])[0] == 0 || secure != nil && fill() == -35) }
     /// The part of it that is one request's, where many share it; and the connection itself
@@ -29,13 +29,21 @@ class Link {
     var owes: Bool { secure?.owes ?? false }
     var count: Int { to - from }
     var bytes: UnsafeRawBufferPointer { UnsafeRawBufferPointer(start: room.map { UnsafeRawPointer($0) + from }, count: to - from) }
-    func drop(_ n: Int) { from += n; if from == to { (from, to) = (0, 0) } }
+    func drop(_ n: Int) { from += n; if from == to, mark == nil { (from, to) = (0, 0) } }
+    /// From where on what was taken is still here, as who asked may want it as it came
+    private var mark: Int?
+    func hold() { mark = from }
+    func release() { mark = nil; drop(0) }
+    /// As if nothing had been taken since; false if that was too much to hold.
+    func back() -> Bool { guard let m = mark else { return false }; from = m; release(); return true }
     /// So much of what has come
     func piece(_ n: Int) -> [UInt8] { let p = Array(bytes[..<n]); drop(n); return p }
     /// Takes what has come, after what there is: how much, 0 at the end, -35 when nothing has.
     func fill() -> Int {
         if room == nil { room = .allocate(byteCount: Link.size, alignment: 16) }
-        if from > 0 { room!.copyMemory(from: room! + from, byteCount: to - from); (from, to) = (0, to - from) }
+        if mark == 0, to == Link.size { mark = nil }
+        let start = mark ?? from
+        if start > 0 { room!.copyMemory(from: room! + start, byteCount: to - start); (from, to, mark) = (from - start, to - start, mark.map { _ in 0 }) }
         guard to < Link.size else { return -40 }
         let n = take(room! + to, Link.size - to)
         if n > 0 { to += n }

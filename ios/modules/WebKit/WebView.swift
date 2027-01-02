@@ -23,7 +23,8 @@ struct Stand {
     open weak var uiDelegate: (any WKUIDelegate)?
     open var allowsBackForwardNavigationGestures = false { didSet { if allowsBackForwardNavigationGestures != oldValue { swipe?.ends(); swipe = allowsBackForwardNavigationGestures ? PageSwipe(self) : nil } } }
     private var swipe: PageSwipe?
-    open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false, obscuredContentInsets = UIEdgeInsets.zero
+    open var obscuredContentInsets = UIEdgeInsets.zero { didSet { if obscuredContentInsets != .zero, obscuredContentInsets != oldValue { unready("a web page that is told of bars over it (`obscuredContentInsets`)") as Void } } }
+    open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false
     open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
     /// How much larger the page is laid out than it says itself, in the same room
     open var pageZoom: CGFloat = 1 { didSet { if pageZoom != oldValue { measures() } } }
@@ -100,9 +101,10 @@ struct Stand {
         n.flag(true)
         n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
         n.real(configuration.preferences.minimumFontSize)
+        n.flag(configuration.preferences.isElementFullscreenEnabled)
         return n
     }
-    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize); n.flag(judges) } } }
+    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize); n.flag(configuration.preferences.isElementFullscreenEnabled); n.flag(judges) } } }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
@@ -110,7 +112,29 @@ struct Stand {
         more(&n)
         Pages.tell(n)
     }
-    func presses(_ key: String) { tells(.presses) { $0.text(key) } }
+    func presses(_ key: String) { content.holds.closes(); givesPasteboard(); tells(.presses) { $0.text(key) } }
+    /// Whether a finger chooses words of the page
+    var choosesWords: Bool { allowsChoice && configuration.preferences.isTextInteractionEnabled }
+    var allowsChoice = true
+    /// How often something was copied when the page heard of it last
+    var pasted = 0
+    /// What the page can do with words goes by what is chosen in it, and whether it has a field that is written into.
+    open override func canPerformAction(_ a: Selector, withSender s: Any?) -> Bool {
+        let now = content.holds.now, some = !now.lines.isEmpty, isField = content.field != nil && now.isWritten, isSecret = content.isSecureTextEntry
+        switch a.name {
+        case "copy:": return some && !isSecret
+        case "cut:": return some && isField && !isSecret
+        case "paste:": return isField && UIPasteboard.general.hasStrings
+        case "select:": return isField && !some && now.hasText
+        case "selectAll:": return isField ? !some && now.hasText : some
+        default: return super.canPerformAction(a, withSender: s)
+        }
+    }
+    open override func copy(_ sender: Any?) { content.holds.edits("Copy") }
+    open override func select(_ sender: Any?) { let c = content.holds.now.caret; content.holds.picks(.word, CGPoint(x: c.midX, y: c.midY), thenOffers: true) }
+    open override func cut(_ sender: Any?) { content.holds.edits("Cut") }
+    open override func paste(_ sender: Any?) { content.holds.edits("Paste") }
+    open override func selectAll(_ sender: Any?) { content.holds.picks(.all, thenOffers: true) }
     var agent: String { customUserAgent ?? WKWebView.agent + (configuration.applicationNameForUserAgent.map { $0.isEmpty ? "" : " " + $0 } ?? " Mobile/15E148") }
     /// WebKit says the same of every phone of late.
     private static let agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)"
@@ -157,7 +181,7 @@ struct Stand {
     private func dresses() {
         guard isOpen else { return }
         let t = traitCollection
-        tells(.looks) { n in n.flag(t.userInterfaceStyle == .dark); n.flag(UIAccessibility.isReduceMotionEnabled); n.flag(t.accessibilityContrast == .high) }
+        tells(.looks) { n in n.flag(t.userInterfaceStyle == .dark); n.flag(UIAccessibility.isReduceMotionEnabled); n.flag(t.accessibilityContrast == .high); for c in Looks.choice(content).components ?? [0, 0, 0, 0] { n.real(c) } }
     }
     private func wears() { scroll.backgroundColor = under ?? (isOpaque ? base ?? .systemBackground : .clear) }
     private var seen = (CGRect.zero, CGFloat(0))
@@ -165,6 +189,7 @@ struct Stand {
     /// Whether something of it still moves after the finger has left
     var isCoasting: Bool { scroll.isDecelerating || content.parts.values.contains { $0.isDecelerating } }
     func looksElsewhere() {
+        content.holds.shows()
         guard isOpen, !isResizing else { return }
         let zoom = scroll.zoomScale, i = scroll.adjustedContentInset, b = scroll.bounds
         // The page is where the part is that no bar is over; its picture goes on under them.
@@ -178,7 +203,9 @@ struct Stand {
     /// What the scroll view does on the way to another size is nothing that the page hears of.
     private var isResizing = false
     private func takesSize(_ r: inout Reader) {
-        let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
+        let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), told = (least: r.real(), most: r.real()), was = scroll.zoomScale
+        // The app may say that fingers make any page larger, up to five times.
+        let least = configuration.ignoresViewportScaleLimits ? min(told.least, 1) : told.least, most = configuration.ignoresViewportScaleLimits ? max(told.most, 5) : told.most
         let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         // Where the page couldn't go yet when it was told, it can now perhaps.
         let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - room.height / was) || seen.0.minX > max(0, before.width - room.width / was)
@@ -282,6 +309,7 @@ struct Stand {
             guard let t = here else { return }
             here = nil
             turns { s in if s.step == .committed { s.step = .finished; s.progress = 1 } }
+            detects()
             navigationDelegate?.webView(self, didFinish: t)
         case .failed:
             swipe?.leaves()
@@ -319,8 +347,10 @@ struct Stand {
             whenTurned?()
         case .closed: uiDelegate?.webViewDidClose(self)
         case .chooses: Choice.begins(&r, in: self)
+        case .chosen: content.holds.chose(&r)
+        case .copied: takesCopied(&r)
         case .goesWithin: asksToMove(&r)
-        case .missing: unready("a page's \(r.text())") as Void
+        case .lacks: unready("a page's \(r.text())") as Void
         case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved, .challenge: break
         }
     }
@@ -417,7 +447,9 @@ struct Stand {
         let a = WKNavigationAction(from == 0 || from == frame ? to : self.frame(from), isWindow ? nil : to, Self.types[Int(cause)], q, isFile)
         if isWindow { wished = a }
         func say(_ p: WKNavigationActionPolicy, _ how: WKWebpagePreferences) {
+            let stays = p == .allow && frame == 1 && !configuration.lets(q.url), p = stays ? .cancel : p
             if p != .allow, isOurs { turns { $0.asked = nil } }
+            if p == .allow, frame == 1, q.url?.scheme?.lowercased() == "http", how.preferredHTTPSNavigationPolicy != .keepAsRequested { unready("a web page that is asked for over HTTPS first (`preferredHTTPSNavigationPolicy`)") as Void }
             if p == .allow, frame == 1, how.preferredContentMode == .desktop { unready("a web page as on a Mac (`preferredContentMode`)") as Void }
             let saved = p == .download ? WKDownload(q, a.sourceFrame, self, byUser: cause == 1 || cause == 2) : nil
             var n = Note(.decides, 0)
@@ -426,6 +458,7 @@ struct Stand {
             if let saved { n.word(saved.number) }
             Pages.tell(n)
             if let saved { navigationDelegate?.webView(self, navigationAction: a, didBecome: saved) }
+            if stays { navigationDelegate?.webView(self, didFailProvisionalNavigation: trips.removeValue(forKey: id) ?? WKNavigation(), withError: WKError(.navigationAppBoundDomain)) }
         }
         let usual = configuration.defaultWebpagePreferences.copied
         guard let d = navigationDelegate else { return say(isFile ? .download : .allow, usual) }
@@ -495,6 +528,14 @@ struct Stand {
 
     // MARK: Scripts
 
+    /// What an app wants to be a link though the page has it as text only: nobody finds and makes them yet, so a page that has some says so.
+    private func detects() {
+        let t = configuration.dataDetectorTypes, all = (t.contains(.link) ? [#"(https?://|www\.)\w|\w@\w+\.\w"#] : []) + (t.contains(.phoneNumber) ? [#"(^|[^\d.])(\+\d{1,3}[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)"#] : [])
+        guard !all.isEmpty, let way = String(data: try! JSONEncoder().encode(all.joined(separator: "|")), encoding: .utf8) else { return }
+        runs("(() => { const all = document.createTreeWalker(document, 4), way = new RegExp(\(way)); while (all.nextNode()) { const t = all.currentNode; if (way.test(t.data) && !t.parentElement?.closest('a, script, style, textarea, noscript')) return t.data.trim() } return null })()", nil, nil, .defaultClient) { r in
+            if case .success(let s as String) = r { unready("a link of its own for \"\(s)\" in a web page (`dataDetectorTypes`)") as Void }
+        }
+    }
     private var calls: [UInt32: (Result<Any?, any Error>) -> Void] = [:]
     private func runs(_ s: String, _ arguments: [String: Any]?, _ f: WKFrameInfo?, _ w: WKContentWorld, _ done: @escaping (Result<Any?, any Error>) -> Void) {
         var given = Note()

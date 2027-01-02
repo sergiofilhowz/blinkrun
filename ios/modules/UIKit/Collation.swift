@@ -4,7 +4,7 @@ import Foundation
 @MainActor @preconcurrency open class UILocalizedIndexedCollation: NSObject {
     private static let one = UILocalizedIndexedCollation()
     public class func current() -> Self { one as! Self }
-    public required override init() { super.init() }
+    public override init() { super.init() }
     open var sectionTitles: [String] { (65...90).map { String(UnicodeScalar($0)) } + ["#"] }
     open var sectionIndexTitles: [String] { sectionTitles }
     open func section(forSectionIndexTitle i: Int) -> Int { i }

@@ -45,7 +45,8 @@ open class GKARC4RandomSource: GKRandomSource, @unchecked Sendable {
         (s, i, j) = (Array(0...255), 0, 0)
         let key = seed.isEmpty ? [0] : Array(seed)
         var k: UInt8 = 0
-        for n in 0..<256 { k = k &+ s[n] &+ key[n % key.count]; s.swapAt(n, Int(k)) }
+        // Apple's leaves out the last of the 256 steps that others have.
+        for n in 0..<255 { k = k &+ s[n] &+ key[n % key.count]; s.swapAt(n, Int(k)) }
     }
     private func byte() -> UInt8 { i = i &+ 1; j = j &+ s[Int(i)]; s.swapAt(Int(i), Int(j)); return s[Int(s[Int(i)] &+ s[Int(j)])] }
     override func bits() -> UInt32 { var r: UInt32 = 0; for _ in 0..<4 { r = r << 8 | UInt32(byte()) }; return r }

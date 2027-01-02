@@ -14,54 +14,72 @@ public struct NWTXTRecord: Collection, Equatable, Sendable, CustomDebugStringCon
         /// What comes after the `=`, if there is one
         public init(_ d: Data?) { self = d.map { $0.isEmpty ? .empty : String(validating: $0, as: UTF8.self).map { .string($0) } ?? .data($0) } ?? .none }
         public var data: Data? { switch self { case .none: nil; case .empty: Data(); case .string(let s): Data(s.utf8); case .data(let d): d } }
-        public var debugDescription: String { switch self { case .none: "<none>"; case .empty: "<empty>"; case .string(let s): s; case .data(let d): "\(d)" } }
+        public var debugDescription: String { switch self { case .none: "<none>"; case .empty: "<empty>"; case .string(let s): s; case .data(let d): "<" + d.map { String(format: "%02x", $0) }.joined() + ">" } }
         public static func == (a: Entry, b: Entry) -> Bool { if case .none = a { if case .none = b { return true }; return false }; if case .none = b { return false }; return a.data == b.data }
         public func hash(into h: inout Hasher) { h.combine(data) }
     }
     public typealias Element = (key: String, value: Entry)
     public struct Index: Comparable, Sendable { let at: Int; public static func < (a: Index, b: Index) -> Bool { a.at < b.at } }
-    private var all: [(key: String, value: Entry)] = []
+    /// What it is written as: pieces, each with its length before it, and what comes after the last whole one. What was given stays as it was.
+    private var pieces: [[UInt8]] = [], rest: [UInt8] = []
     public init() {}
     public init(_ d: [String: String]) { for (k, v) in d { _ = setEntry(v.isEmpty ? .empty : .string(v), for: k) } }
     @available(iOS 26.4, *) public init(_ d: [String: Data]) { for (k, v) in d { _ = setEntry(Entry(v), for: k) } }
     @available(iOS 26.4, *) public init(_ d: [String: Entry]) { for (k, v) in d { _ = setEntry(v, for: k) } }
     public init(_ d: Data) {
-        for p in _textParts([UInt8](d)) {
-            let i = p.firstIndex(of: 61)
-            guard i != 0, let k = String(validating: p[..<(i ?? p.count)], as: UTF8.self), place(k) == nil else { continue }
-            all.append((k, Entry(i.map { Data(p[($0 + 1)...]) })))
-        }
+        let b = [UInt8](d)
+        if b == [0] { return }
+        pieces = _textParts(b)
+        rest = Array(b.dropFirst(pieces.reduce(0) { $0 + 1 + $1.count }))
     }
-    public var data: Data {
-        var out: [UInt8] = []
-        for (k, v) in all { let one = Array(k.utf8) + (v.data.map { [61] + [UInt8]($0) } ?? []); out += [UInt8(one.count)] + one }
-        return Data(out)
+    /// One without anything in it has a piece of no length.
+    public var data: Data { pieces.isEmpty && rest.isEmpty ? Data([0]) : Data(pieces.flatMap { [UInt8($0.count)] + $0 } + rest) }
+    private static func read(_ p: [UInt8]) -> Element? {
+        let i = p.firstIndex(of: 61)
+        return String(validating: p[..<(i ?? p.count)], as: UTF8.self).map { ($0, Entry(i.map { Data(p[($0 + 1)...]) })) }
+    }
+    /// Of those with one key the last counts.
+    private var all: [Element] {
+        var out: [Element] = [], at: [String: Int] = [:]
+        for case let one? in pieces.map(NWTXTRecord.read) { let k = one.key.lowercased(); if let i = at[k] { out[i].value = one.value } else { at[k] = out.count; out.append(one) } }
+        return out
     }
     /// Those that are text
     public var dictionary: [String: String] { var d: [String: String] = [:]; for (k, v) in all { if let s = text(v) { d[k] = s } }; return d }
     @available(iOS 26.4, *) public var dataDictionary: [String: Data] { var d: [String: Data] = [:]; for (k, v) in all { if let b = v.data { d[k] = b } }; return d }
     @available(iOS 26.4, *) public var entries: [String: Entry] { Dictionary(uniqueKeysWithValues: all.map { ($0.key, $0.value) }) }
     private func text(_ v: Entry) -> String? { switch v { case .none: nil; case .empty: ""; case .string(let s): s; case .data(let d): String(validating: d, as: UTF8.self) } }
-    private func place(_ k: String) -> Int? { let k = k.lowercased(); return all.firstIndex { $0.key.lowercased() == k } }
-    public func getEntry(for k: String) -> Entry? { place(k).map { all[$0].value } }
+    private func places(_ k: String) -> [Int] { let k = k.lowercased(); return pieces.indices.filter { NWTXTRecord.read(pieces[$0])?.key.lowercased() == k } }
+    public func getEntry(for k: String) -> Entry? { places(k).last.flatMap { NWTXTRecord.read(pieces[$0])?.value } }
     @discardableResult public mutating func setEntry(_ v: Entry, for k: String) -> Bool {
         guard !k.isEmpty, k.utf8.allSatisfy({ (32...126).contains($0) && $0 != 61 }), k.utf8.count + 1 + (v.data?.count ?? 0) < 256 else { return false }
-        if let i = place(k) { all[i].value = v } else { all.append((k, v)) }
+        let was = places(k), one = Array(k.utf8) + (v.data.map { [61] + [UInt8]($0) } ?? [])
+        if let i = was.first { pieces[i] = one; for j in was.dropFirst().reversed() { pieces.remove(at: j) } } else { pieces.append(one) }
         return true
     }
-    @discardableResult public mutating func removeEntry(key k: String) -> Bool { guard let i = place(k) else { return false }; all.remove(at: i); return true }
+    @discardableResult public mutating func removeEntry(key k: String) -> Bool { let was = places(k); for i in was.reversed() { pieces.remove(at: i) }; return !was.isEmpty }
     public subscript(k: String) -> String? { get { getEntry(for: k).flatMap(text) } set { if let newValue { setEntry(newValue.isEmpty ? .empty : .string(newValue), for: k) } else { removeEntry(key: k) } } }
     public var startIndex: Index { Index(at: 0) }
     public var endIndex: Index { Index(at: all.count) }
     public func index(after i: Index) -> Index { Index(at: i.at + 1) }
     public subscript(i: Index) -> Element { all[i.at] }
-    public static func == (a: NWTXTRecord, b: NWTXTRecord) -> Bool { a.data == b.data }
-    public var debugDescription: String { "\(dictionary)" }
+    private var byKey: [String: Entry] { Dictionary(uniqueKeysWithValues: all.map { ($0.key.lowercased(), $0.value) }) }
+    public static func == (a: NWTXTRecord, b: NWTXTRecord) -> Bool { a.byKey == b.byKey }
+    public var debugDescription: String { isEmpty ? "[:]" : "[" + all.map { "\($0.key): \($0.value)" }.joined(separator: ", ") + "]" }
 }
 
 public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable {
-    public enum State: Equatable, Sendable { case setup, ready, failed(NWError), cancelled, waiting(NWError) }
-    public enum Descriptor: Sendable { case bonjour(type: String, domain: String?), bonjourWithTXTRecord(type: String, domain: String?), applicationService(name: String) }
+    public enum State: Equatable, Sendable, CustomDebugStringConvertible {
+        case setup, ready, failed(NWError), cancelled, waiting(NWError)
+        public var debugDescription: String { switch self { case .setup: "setup"; case .ready: "ready"; case .cancelled: "cancelled"; case .failed(let e): "failed(error: \(e.localizedDescription))"; case .waiting(let e): "waiting(error: \(e.localizedDescription))" } }
+    }
+    public enum Descriptor: Sendable {
+        case bonjour(type: String, domain: String?), bonjourWithTXTRecord(type: String, domain: String?), applicationService(name: String)
+        fileprivate var words: String {
+            func service(_ t: String, _ d: String?, _ text: String) -> String { "<nw_browse_descriptor bonjour \(t).\(d ?? "<NULL>") (\(text))>" }
+            return switch self { case .bonjour(let t, let d): service(t, d, "no txt"); case .bonjourWithTXTRecord(let t, let d): service(t, d, "txt"); case .applicationService(let n): "<nw_browse_descriptor application_service \(n)>" }
+        }
+    }
     public struct Result: Hashable, Sendable {
         public enum Metadata: Equatable, Sendable, CustomDebugStringConvertible {
             case none, bonjour(NWTXTRecord)
@@ -101,7 +119,7 @@ public final class NWBrowser: CustomDebugStringConvertible, @unchecked Sendable 
     private let number: Int
     public init(for d: Descriptor, using p: NWParameters) { NWBrowser.made += 1; (descriptor, parameters, number) = (d, p, NWBrowser.made) }
     deinit { if let looks { _Nearby.leave(looks) } }
-    public var debugDescription: String { "[B\(number) \(descriptor)]" }
+    public var debugDescription: String { "[B\(number) \(descriptor.words), \(parameters)]" }
     private func become(_ s: State) { state = s; queue!.async { self.stateUpdateHandler?(s) } }
     public func start(queue q: DispatchQueue) {
         guard queue == nil else { return }

@@ -17,7 +17,7 @@ extension NWConnection {
         }
         public struct Handshake: Sendable { public let definition: NWProtocolDefinition, handshakeDuration: TimeInterval, handshakeRTT: TimeInterval }
         public let duration: TimeInterval, attemptStartedAfterInterval: TimeInterval, previousAttemptCount: Int
-        public let usedProxy = false, proxyConfigured = false, proxyEndpoint: NWEndpoint? = nil
+        public internal(set) var usedProxy = false, proxyConfigured = false, proxyEndpoint: NWEndpoint?
         public let resolutions: [Resolution], handshakes: [Handshake]
         public var debugDescription: String { "Establishment Report: duration \(duration)s, attempt started after \(attemptStartedAfterInterval)s, previous attempt count \(previousAttemptCount), resolutions: \(resolutions), handshakes: \(handshakes)" }
     }

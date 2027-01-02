@@ -155,10 +155,10 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         held.getParagraphStart(&a, end: &b, contentsEnd: &c, for: range(r))
         start?.pointee = places.unit(a, held); end?.pointee = places.unit(b, held); contentsEnd?.pointee = places.unit(c, held)
     }
-    open func enumerateLines(_ f: (String, UnsafeMutablePointer<ObjCBool>) -> Void) {
+    open func enumerateLines(_ f: @escaping (String, UnsafeMutablePointer<ObjCBool>) -> Void) {
         withoutActuallyEscaping(f) { f in held.enumerateLines { line, stop in var s = ObjCBool(stop); f(line, &s); stop = s.boolValue } }
     }
-    open func enumerateSubstrings(in r: NSRange, options: EnumerationOptions = [], using f: (String?, NSRange, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
+    open func enumerateSubstrings(in r: NSRange, options: EnumerationOptions = [], using f: @escaping (String?, NSRange, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
         withoutActuallyEscaping(f) { f in held.enumerateSubstrings(in: range(r), options: options) { s, a, b, stop in var stopped = ObjCBool(stop); f(s, self.said(a), self.said(b), &stopped); stop = stopped.boolValue } }
     }
 

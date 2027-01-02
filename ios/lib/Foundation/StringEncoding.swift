@@ -10,6 +10,8 @@ extension String {
         public static let iso2022JP = Encoding(rawValue: 21), macOSRoman = Encoding(rawValue: 30), utf16 = Encoding(rawValue: 10)
         public static let utf16BigEndian = Encoding(rawValue: 0x90000100), utf16LittleEndian = Encoding(rawValue: 0x94000100)
         public static let utf32 = Encoding(rawValue: 0x8C000100), utf32BigEndian = Encoding(rawValue: 0x98000100), utf32LittleEndian = Encoding(rawValue: 0x9C000100)
+        /// Code page 437, which only Core Foundation has a name for
+        static let dosLatinUS = Encoding(rawValue: 0x80000400)
         public var description: String { String.localizedName(of: self) }
     }
     public static func localizedName(of e: Encoding) -> String {
@@ -89,7 +91,7 @@ private func textOf(_ b: UnsafeBufferPointer<UInt8>, _ encoding: String.Encoding
     case .ascii: return isASCII(b) ? String(decoding: b, as: UTF8.self) : nil
     case .nonLossyASCII: return isASCII(b) ? unescaped(String(decoding: b, as: UTF8.self)) : nil
     case .isoLatin1: return isASCII(b) ? String(decoding: b, as: UTF8.self) : String(String.UnicodeScalarView(b.map { Unicode.Scalar($0) }))
-    case .windowsCP1252, .macOSRoman, .nextstep:
+    case .windowsCP1252, .macOSRoman, .nextstep, .dosLatinUS:
         if isASCII(b) { return String(decoding: b, as: UTF8.self) }
         let high = highHalf(encoding)
         var out = String.UnicodeScalarView()
@@ -135,6 +137,7 @@ private func unescaped(_ s: String) -> String? {
 }
 /// The characters from 0x80 up.
 private func highHalf(_ e: String.Encoding) -> [Unicode.Scalar?] {
+    if e == .dosLatinUS { return "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{A0}".unicodeScalars.map { $0 } }
     if e == .macOSRoman { return "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{A0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{F8FF}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ".unicodeScalars.map { $0 } }
     if e == .nextstep { return "\u{A0}ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖÙÚÛÜÝÞµ×÷©¡¢£⁄¥ƒ§¤’“«‹›ﬁﬂ®–†‡·¦¶•‚„”»…‰¬¿¹ˋ´ˆ˜¯˘˙¨²˚¸³˝˛ˇ—±¼½¾àáâãäåçèéêëìÆíªîïðñŁØŒºòóôõöæùúûıüýłøœßþÿ\0\0".unicodeScalars.map { $0 == "\0" ? nil : $0 } }
     return "€\0‚ƒ„…†‡ˆ‰Š‹Œ\0Ž\0\0‘’“”•–—˜™š›œ\0žŸ".unicodeScalars.map { $0 == "\0" ? nil : $0 } + (0xA0...0xFF).map { Unicode.Scalar(UInt8($0)) }
@@ -199,7 +202,7 @@ func bytesOf<S: StringProtocol>(_ s: S, _ encoding: String.Encoding, _ lossy: Bo
     case .utf8: return Array(s.utf8)
     case .ascii: return withBytes(s, isASCII) ? Array(s.utf8) : each { $0.isASCII ? UInt8($0.value) : nil }
     case .isoLatin1: return withBytes(s, isASCII) ? Array(s.utf8) : each { $0.value < 256 ? UInt8($0.value) : nil }
-    case .windowsCP1252, .macOSRoman, .nextstep:
+    case .windowsCP1252, .macOSRoman, .nextstep, .dosLatinUS:
         if withBytes(s, isASCII) { return Array(s.utf8) }
         var back: [Unicode.Scalar: UInt8] = [:]
         for (i, c) in highHalf(encoding).enumerated() { if let c { back[c] = UInt8(0x80 + i) } }

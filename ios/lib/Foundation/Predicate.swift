@@ -93,6 +93,7 @@ public struct Predicate<each Input>: @unchecked Sendable {
     public static var `true`: Self { Self(_says: .value(true)) { _ in true } }
     public static var `false`: Self { Self(_says: .value(false)) { _ in false } }
 }
+extension Sequence { public func filter(_ predicate: Predicate<Element>) throws -> [Element] { try filter { try predicate.evaluate($0) } } }
 public struct Expression<each Input, Output>: @unchecked Sendable {
     public let _says: _Asked
     let give: ([Any]) throws -> Output

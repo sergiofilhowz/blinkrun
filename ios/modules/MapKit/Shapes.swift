@@ -1,5 +1,5 @@
 @_spi(Modules) import CoreLocation
-import Foundation
+@_spi(Modules) import Foundation
 
 // What an app puts on a map: places, and shapes that lie on the ground.
 
@@ -130,7 +130,7 @@ public final class MKUserLocation: NSObject, MKAnnotation, @unchecked Sendable {
     public internal(set) var location: CLLocation?
     public var isUpdating: Bool { location == nil }
     public var heading: CLHeading? { nil }
-    public var title: String? = "My Location", subtitle: String?
+    public var title: String? = String(system: "My Location"), subtitle: String?
     public var coordinate: CLLocationCoordinate2D { location?.coordinate ?? kCLLocationCoordinate2DInvalid }
 }
 

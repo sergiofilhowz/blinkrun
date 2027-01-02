@@ -82,6 +82,33 @@ public struct SHA512: HashFunction {
     public mutating func update(bufferPointer: UnsafeRawBufferPointer) { state.update(bufferPointer) }
     public func finalize() -> SHA512Digest { return SHA512Digest(_bytes: state.end()) }
 }
+public struct SHA3_256Digest: _Hashed { public static let byteCount = 32, _name = "SHA3_256"; public let _bytes: [UInt8] }
+public struct SHA3_384Digest: _Hashed { public static let byteCount = 48, _name = "SHA3_384"; public let _bytes: [UInt8] }
+public struct SHA3_512Digest: _Hashed { public static let byteCount = 64, _name = "SHA3_512"; public let _bytes: [UInt8] }
+public struct SHA3_256: HashFunction {
+    public static let blockByteCount = 136, byteCount = 32
+    private var state = _Digest(8)
+    public init() {}
+    public mutating func update(bufferPointer: UnsafeRawBufferPointer) { state.update(bufferPointer) }
+    public func finalize() -> SHA3_256Digest { return SHA3_256Digest(_bytes: state.end()) }
+}
+public struct SHA3_384: HashFunction {
+    public static let blockByteCount = 104, byteCount = 48
+    private var state = _Digest(9)
+    public init() {}
+    public mutating func update(bufferPointer: UnsafeRawBufferPointer) { state.update(bufferPointer) }
+    public func finalize() -> SHA3_384Digest { return SHA3_384Digest(_bytes: state.end()) }
+}
+public struct SHA3_512: HashFunction {
+    public static let blockByteCount = 72, byteCount = 64
+    private var state = _Digest(10)
+    public init() {}
+    public mutating func update(bufferPointer: UnsafeRawBufferPointer) { state.update(bufferPointer) }
+    public func finalize() -> SHA3_512Digest { return SHA3_512Digest(_bytes: state.end()) }
+}
+public typealias SHA2_256 = SHA256
+public typealias SHA2_384 = SHA384
+public typealias SHA2_512 = SHA512
 /// Those that are broken, for what still speaks them
 public enum Insecure {
     public struct SHA1Digest: _Hashed { public static let byteCount = 20, _name = "SHA1"; public let _bytes: [UInt8] }

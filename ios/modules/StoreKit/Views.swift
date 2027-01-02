@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import SwiftUI
 
 // What SwiftUI has for a shop: goods with a button that buys them, plans to choose from, and tasks that listen. How they look is ours:
@@ -51,7 +52,7 @@ public struct ProductViewStyleConfiguration {
 @MainActor @preconcurrency public protocol ProductViewStyle { associatedtype Body: View; typealias Configuration = ProductViewStyleConfiguration; @ViewBuilder func makeBody(configuration: Configuration) -> Body }
 private struct Price: View {
     let c: ProductViewStyleConfiguration
-    var body: some View { if let p = c.product { Button(p.type == .nonConsumable && c.hasCurrentEntitlement ? "Purchased" : p.displayPrice) { c.purchase() }.buttonStyle(.bordered).buttonBorderShape(.capsule).fontWeight(.semibold).disabled(p.type == .nonConsumable && c.hasCurrentEntitlement) } }
+    var body: some View { if let p = c.product { Button(p.type == .nonConsumable && c.hasCurrentEntitlement ? String(system: "Purchased") : p.displayPrice) { c.purchase() }.buttonStyle(.bordered).buttonBorderShape(.capsule).fontWeight(.semibold).disabled(p.type == .nonConsumable && c.hasCurrentEntitlement) } }
 }
 private struct Row: View {
     let c: ProductViewStyleConfiguration, icon: CGFloat
@@ -60,7 +61,7 @@ private struct Row: View {
         switch c.state {
         case .loading: ProgressView().frame(maxWidth: .infinity)
         case .success(let p): HStack(spacing: 12) { c.icon.frame(maxWidth: icon, maxHeight: icon).overlay { if dress.borders { RoundedRectangle(cornerRadius: icon * 0.225, style: .continuous).strokeBorder(.quaternary, lineWidth: 1) } }; VStack(alignment: .leading, spacing: 2) { Text(verbatim: p.displayName).font(.headline); if dress.describes { Text(verbatim: p.description).font(.subheadline).foregroundStyle(.secondary) } }; Spacer(minLength: 0); Price(c: c) }
-        default: Label("Product Unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+        default: Label(String(system: "Product Unavailable"), systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
         }
     }
 }
@@ -115,15 +116,15 @@ private struct Restore: View {
     let buttons: [StoreButtonKind: Visibility]
     @Environment(\.dress) private var dress
     var body: some View {
-        if buttons[.restorePurchases] == .visible { Button("Restore Purchases") { Task { try? await AppStore.sync() } } }
-        if buttons[.redeemCode] == .visible { Button("Redeem Code") { unready("the sheet that takes a code") } }
-        if let signsIn = dress.signsIn, buttons[.signIn] != .hidden { Button("Already subscribed? Sign In") { signsIn() } }
+        if buttons[.restorePurchases] == .visible { Button(String(system: "Restore Purchases")) { Task { try? await AppStore.sync() } } }
+        if buttons[.redeemCode] == .visible { Button(String(system: "Redeem Code")) { unready("the sheet that takes a code") } }
+        if let signsIn = dress.signsIn, buttons[.signIn] != .hidden { Button(String(system: "Already subscribed? Sign In")) { signsIn() } }
         if buttons[.policies] == .visible || !dress.policies.isEmpty && buttons[.policies] != .hidden {
-            HStack(spacing: 4) { Policy(kind: .termsOfService, name: "Terms of Service"); Text("and"); Policy(kind: .privacyPolicy, name: "Privacy Policy") }.font(.footnote).foregroundStyle(dress.policyInk ?? AnyShapeStyle(.secondary))
+            HStack(spacing: 4) { Policy(kind: .termsOfService, name: String(system: "Terms of Service")); Text(verbatim: String(system: "and")); Policy(kind: .privacyPolicy, name: String(system: "Privacy Policy")) }.font(.footnote).foregroundStyle(dress.policyInk ?? AnyShapeStyle(.secondary))
         }
     }
     private struct Policy: View {
-        let kind: SubscriptionStorePolicyKind, name: LocalizedStringKey
+        let kind: SubscriptionStorePolicyKind, name: String
         @State private var shown = false
         @Environment(\.dress) private var dress
         @Environment(\.openURL) private var open
@@ -175,18 +176,18 @@ public struct SubscriptionStoreView<Content: View>: View {
             }
             Restore(buttons: buttons)
         }.padding().background { if let g = dress.ground { Rectangle().fill(g).ignoresSafeArea() } }
-            .overlay(alignment: .topTrailing) { if buttons[.cancellation] == .visible { Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).padding() } }
+            .overlay(alignment: .topTrailing) { if buttons[.cancellation] == .visible { Button(String(system: "Close"), systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).padding() } }
             .task { goods = Shop.here.goods.filter { g in group.map { $0 == g.subscription?.subscriptionGroupID } ?? ids.contains(g.id) }; await reads(); if chosen == nil { chosen = has ?? sold.first?.id } }
     }
     private func pace(_ p: Product) -> String { p.displayPrice + "/" + (p.subscription?.subscriptionPeriod.formatted().replacingOccurrences(of: "1 ", with: "") ?? "") }
     private func buys(_ p: Product, _ l: SubscriptionStoreButtonLabel) -> some View {
         Button { Task { await buy(p, hears); await reads() } } label: {
             Group {
-                if has == p.id { Text("Subscribed") }
+                if has == p.id { Text(verbatim: String(system: "Subscribed")) }
                 else if l == .price { Text(verbatim: pace(p)) }
                 else if l == .displayName { Text(verbatim: p.displayName) }
                 else if l == .multiline { VStack(spacing: 0) { Text(verbatim: p.displayName); Text(verbatim: pace(p)).font(.footnote) } }
-                else { Text("Subscribe") }
+                else { Text(verbatim: String(system: "Subscribe")) }
             }.frame(maxWidth: .infinity)
         }.buttonStyle(.borderedProminent).controlSize(.large).disabled(has == p.id)
     }

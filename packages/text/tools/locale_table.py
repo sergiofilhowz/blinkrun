@@ -9,10 +9,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import icu
 
 # `times` has the units of time and `coins` the usual money, which many ask for as they start: a small part is soon unpacked.
-PARTS = 'core relative units languages regions money zones calendars intervals words people times coins'.split()
+PARTS = 'core relative units languages regions money zones calendars intervals words people times coins system'.split()
 TIMES = 'year quarter month week day hour minute second millisecond microsecond nanosecond'.split()
 COINS = 'AED AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF IDR ILS INR JPY KRW MXN NOK NZD PLN RUB SAR SEK SGD THB TRY TWD USD ZAR'.split()
-KINDS = dict(times='unit', coins='curr', core='locales', relative='locales', units='unit', languages='lang', regions='region', money='curr', zones='zone', calendars='locales', intervals='locales', words='rbnf', people='locales')
+KINDS = dict(times='unit', coins='curr', core='locales', relative='locales', units='unit', languages='lang', regions='region', money='curr', zones='zone', calendars='locales', intervals='locales', words='rbnf', people='locales', system='locales')
 CASES = 'zero one two few many other'.split()
 WIDTHS = dict(w='wide', a='abbreviated', n='narrow', s='short')
 CALENDARS = 'generic buddhist chinese coptic dangi ethiopic ethiopic-amete-alem hebrew indian islamic japanese persian roc'.split()
@@ -297,9 +297,33 @@ def people(n, out):
     for k, v in sorted(t.get('namePattern', {}).items()): out.put('pp' + k, v if isinstance(v, list) else [v])
 
 
+def system(n, out):
+    """What the system says in an app, all in the order of English, which alone has the words that they stand for."""
+    if n in SYSTEM: out['w'] = '|'.join(SYSTEM['en'] if n == 'en' else [SYSTEM[n].get(k, '').replace('|', '') for k in SYSTEM['en']])
+
+
+def system_words():
+    """The lines of system_words.txt, by language."""
+    out = {}
+    for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'system_words.txt'), encoding='utf-8'):
+        l = l.rstrip('\n')
+        if l[:1] == '#' or not l: continue
+        if l[0] == '<': here = out[l[1:]] = {}; continue
+        k, _, v = l.partition('='); here[k] = v
+    for n, own in out.items():
+        if n not in data.installed: raise SystemExit(f'system_words.txt: no language is called {n}')
+        for k, v in own.items():
+            if k not in out['en'] or n != 'en' and not v or any((x in k) != (x in v) for x in ('{0}', '{1}') if n != 'en'): raise SystemExit(f'system_words.txt: {n}: {k}={v}')
+    return out
+
+
+SYSTEM = system_words()
+
+
 def says(n, part):
     """Whether a file has anything there but where it takes from."""
     own = data.own(n, KINDS[part]) or {}
+    if part == 'system': return n in SYSTEM
     return (part, n) in MEASURED or part == 'words' and apart(n) or any(not k.startswith('%%') and k != 'Version' for k in own)
 
 

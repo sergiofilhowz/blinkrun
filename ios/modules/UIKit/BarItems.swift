@@ -34,6 +34,8 @@ extension UIBarButtonItem {
         public static func count(_ n: Int) -> Badge { Badge(kind: .count(n)) }
         public static func string(_ s: String) -> Badge { Badge(kind: .words(s)) }
         public static func indicator() -> Badge { Badge(kind: .dot) }
+        /// As somebody who hears the screen is told
+        var spoken: String { switch kind { case .count(let n): n == 1 ? "1 item" : n.formatted() + " items"; case .words(let s): s; case .dot: "New items" } }
         public var stringValue: String? { switch kind { case .count(let n): n.formatted(); case .words(let s): s; case .dot: nil } }
     }
     /// What few of them say

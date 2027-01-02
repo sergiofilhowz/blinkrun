@@ -173,13 +173,17 @@ import XCTest
     func testWhatASymbolIsCalled() throws {
         let called = ["trash": "trash", "plus.circle.fill": "add", "xmark": "Close", "person.crop.circle.badge.checkmark": "Person cropped in a circle with a checkmark badge", "questionmark.bubble": "Question mark in a speech bubble", "play.tv": "Play button on a TV",
                       "circle.lefthalf.filled": "Circle with the left half filled", "10.arrow.trianglehead.clockwise": "Number ten with a clockwise triangle-headed arrow", "bolt.shield.fill": "Lightning bolt in a filled shield"]
-        for (n, words) in called {
-            XCTAssertEqual(UIImage(systemName: n)?.accessibilityLabel, words, n)
+        func inSwiftUI(_ n: String) -> String? {
             let s = UIHostingController(rootView: Image(systemName: n)), w = UIWindow.ofThePhone()
             w.rootViewController = s; w.isHidden = false; w.layoutIfNeeded()
             defer { w.isHidden = true }
-            XCTAssertEqual((s.view.accessibilityElements?.first as? NSObject)?.accessibilityLabel, words.localizedCapitalized, n)
+            return (s.view.accessibilityElements?.first as? NSObject)?.accessibilityLabel
         }
+        for (n, words) in called {
+            XCTAssertEqual(UIImage(systemName: n)?.accessibilityLabel, words, n)
+            XCTAssertEqual(inSwiftUI(n), words.localizedCapitalized, n)
+        }
+        XCTAssertEqual(inSwiftUI("square.grid.2x2.fill"), "Grid 2x2", "a letter after a number stays small")
     }
 
     /// Who asked for it is told when it is over, it looks as before then, and what was asked to go on goes on until it is taken away.

@@ -3,11 +3,14 @@
 #
 #   ios/tools/macros/test.sh [-v]
 #
-# IOS is the program (default: packages/ios/kova-out/release/ios). The last of them runs until it has had its minute.
+# IOS is the program (default: packages/ios/kova-out/release/ios). What it makes is in a folder of its own under TMPDIR
+# (default: ~/.cache/blinkrun/tmp), never /tmp, and gone at the end. The last of them runs until it has had its minute.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ios=${IOS:-$here/../../../packages/ios/kova-out/release/ios}
-work=$(mktemp -d) || exit 1
+export TMPDIR=${TMPDIR:-$HOME/.cache/blinkrun/tmp}
+mkdir -p "$TMPDIR"
+work=$(mktemp -d "$TMPDIR/macros.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 export BLINKRUN_NETWORK=off XDG_CACHE_HOME=$work/cache
 bad=0
@@ -35,11 +38,13 @@ ends() {
     if run "$work/one"; then say "BAD  $1: it went well"; elif grep -qF "$2" "$work/said"; then say "ok   $1" ok; else say "BAD  $1, for which was said:"; head -20 "$work/said"; fi
     [ "${3:-}" != -v ] || head -5 "$work/said"
 }
+printf 'import Written\nimport XCTest\nfinal class WrittenTests: XCTestCase { func testIt() { XCTAssertEqual(#tries("to write %s"), "refused") } }\n' "$work/wrote" >"$work/one/Tests/WrittenTests/WrittenTests.swift"
+run "$work/one" && [ ! -e "$work/wrote" ] && say "ok   a file by its path isn't written" ok || say "BAD  a file by its path isn't refused"
 ends "to say what is wrong" "WrittenTests.swift:3:62: that isn't how it is used" "$@"
 ends "nothing" "wrote nothing" "$@"
 ends "memory" "used all the memory there is for it" "$@"
 ends "to end" "it had enough" "$@"
 ends "time" "gave no answer within" "$@"
-[ ! -e /tmp/blinkrun-macro-wrote ] || say "BAD  a macro wrote a file"
+[ -z "$(find "$PWD" -maxdepth 1 -name blinkrun-macro-wrote; find "$here" "$work" -name blinkrun-macro-wrote)" ] || say "BAD  a macro wrote a file where it stands"
 echo "macros: $bad wrong"
 [ "$bad" = 0 ]

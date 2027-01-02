@@ -101,7 +101,7 @@ fn (w: Program).generable_cases(decl: u32, about: String) String {
     }
     var out = "init(_ content: FoundationModels.GeneratedContent) throws {\n"
     out->append("switch try content.value(Swift.String.self) {\n${reads}")
-    out->append("default: throw FoundationModels._unknown(content, [${names}]) } }\n")
+    out->append("default: throw FoundationModels._unknown(content, Self.self) } }\n")
     out->append(
         "var generatedContent: FoundationModels.GeneratedContent { switch self {\n${gives}} }\n",
     )
