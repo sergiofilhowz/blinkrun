@@ -572,6 +572,17 @@ open class AVAudioPlayerNode: _AVAudioMixed, @unchecked Sendable {
         add(max(0, min(Int(n), Int(f.length - s))), at, [], t, { from, count in f.samples(Int(s) + from, count) }, completionHandler)
     }
 }
+/// In a function that waits, each of them waits until the sound was taken or heard.
+extension AVAudioPlayerNode {
+    public func scheduleBuffer(_ b: AVAudioPCMBuffer) async { await scheduleBuffer(b, at: nil) }
+    public func scheduleBuffer(_ b: AVAudioPCMBuffer, at: AVAudioTime?, options: AVAudioPlayerNodeBufferOptions = []) async { await withCheckedContinuation { c in scheduleBuffer(b, at: at, options: options) { c.resume() } } }
+    public func scheduleBuffer(_ b: AVAudioPCMBuffer, completionCallbackType t: AVAudioPlayerNodeCompletionCallbackType) async -> AVAudioPlayerNodeCompletionCallbackType { await scheduleBuffer(b, at: nil, completionCallbackType: t) }
+    public func scheduleBuffer(_ b: AVAudioPCMBuffer, at: AVAudioTime?, options: AVAudioPlayerNodeBufferOptions = [], completionCallbackType t: AVAudioPlayerNodeCompletionCallbackType) async -> AVAudioPlayerNodeCompletionCallbackType { await withCheckedContinuation { c in scheduleBuffer(b, at: at, options: options, completionCallbackType: t) { c.resume(returning: $0) } } }
+    public func scheduleFile(_ f: AVAudioFile, at: AVAudioTime?) async { await withCheckedContinuation { c in scheduleFile(f, at: at) { c.resume() } } }
+    public func scheduleFile(_ f: AVAudioFile, at: AVAudioTime?, completionCallbackType t: AVAudioPlayerNodeCompletionCallbackType) async -> AVAudioPlayerNodeCompletionCallbackType { await withCheckedContinuation { c in scheduleFile(f, at: at, completionCallbackType: t) { c.resume(returning: $0) } } }
+    public func scheduleSegment(_ f: AVAudioFile, startingFrame s: AVAudioFramePosition, frameCount n: AVAudioFrameCount, at: AVAudioTime?) async { await withCheckedContinuation { c in scheduleSegment(f, startingFrame: s, frameCount: n, at: at) { c.resume() } } }
+    public func scheduleSegment(_ f: AVAudioFile, startingFrame s: AVAudioFramePosition, frameCount n: AVAudioFrameCount, at: AVAudioTime?, completionCallbackType t: AVAudioPlayerNodeCompletionCallbackType) async -> AVAudioPlayerNodeCompletionCallbackType { await withCheckedContinuation { c in scheduleSegment(f, startingFrame: s, frameCount: n, at: at, completionCallbackType: t) { c.resume(returning: $0) } } }
+}
 extension AVAudioEngine {
     /// Up to where the nodes have made what they make
     func upTo() -> Double { lock.withLock { made } }

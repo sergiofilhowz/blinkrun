@@ -52,6 +52,19 @@ final class SoundTests: XCTestCase {
         XCTAssertFalse(p.isPlaying)
     }
 
+    func testAPieceIsWaitedFor() async throws {
+        let e = AVAudioEngine(), p = AVAudioPlayerNode()
+        e.attach(p)
+        e.connect(p, to: e.mainMixerNode, format: mono)
+        try e.start()
+        p.play()
+        let began = Date()
+        await p.scheduleBuffer(note(4410, mono))
+        let how = await p.scheduleBuffer(note(4410, mono), completionCallbackType: .dataPlayedBack)
+        XCTAssertEqual(how, .dataPlayedBack)
+        XCTAssertGreaterThan(Date().timeIntervalSince(began), 0.15)
+        e.stop()
+    }
     func testAPlayerGoesAlongItsPiecesAndIsTapped() throws {
         let e = AVAudioEngine(), p = AVAudioPlayerNode(), said = Said()
         e.attach(p)
