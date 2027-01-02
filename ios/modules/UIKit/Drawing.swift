@@ -55,9 +55,12 @@ extension NSAttributedString {
         m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
         if back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
-        let dots = front < back ? t.ways?.dots(for: gone, of: all) : nil
-        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) } }
-        one.take(t.advances[all.lowerBound..<front] + [one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
+        // At the start they go as the first letter did that they stand for.
+        let dots = front < back ? t.ways.map { front == all.lowerBound ? $0.levels[front] : $0.dots(for: gone, of: all) } : nil
+        // What is left of a paragraph goes as all of it did, whichever way its first word goes now.
+        let start: UInt32? = t.ways.map { $0.level(ofParagraphAt: all.lowerBound) & 1 == 1 ? 2 : 1 }
+        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) }; if let start { way.start = start } }
+        one.take(t.advances[all.lowerBound..<front] + [front < back && TextLines.isChinese(whole[front]) ? t.advances[front] : one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
         return (m, one)
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
@@ -154,7 +157,8 @@ extension UIImage {
         case .none: return
         case .symbol(let name):
             // By itself one is black; one that wants to have several colours has that of buttons for what it is given.
-            let s = Symbol(name), i = Ink.color(ink ?? (s.wish == .hierarchical || s.wish == .multicolor ? UIColor.systemBlue.cgColor : .black)), said = more?.said
+            let s = Symbol(name), said = more?.said, many = s.wish == .hierarchical || s.wish == .multicolor || self.tint == nil && (said?.isMany == true || said?.way == nil && renderingMode == .alwaysOriginal)
+            let i = Ink.color(ink ?? (many ? UIColor.systemBlue.cgColor : .black))
             var dye = SymbolDye.one(i)
             if self.tint == nil {
                 switch said?.way {
@@ -165,7 +169,7 @@ extension UIImage {
                 }
                 if said?.isMany == true { dye = .own(i) }
             }
-            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, opacity: opacity, blend: blend, moving: moving)
+            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, draws: said?.draws, opacity: opacity, blend: blend, moving: moving)
         case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
@@ -177,6 +181,13 @@ extension UIImage {
             list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond)
             list.restore()
         }
+    }
+    /// The shape of a symbol alone, black whatever colours it was given, and without what is free around it.
+    @MainActor func bare(_ s: Symbol) -> CGImage? {
+        let f = s.free(symbolLook), list = DisplayList()
+        list.transform(CGAffineTransform(scaleX: scale, y: scale))
+        s.write(into: list, in: CGRect(x: -f.left, y: -f.top, width: size.width, height: size.height), look: symbolLook, .one(.color(.black)), value: more?.value.map { CGFloat($0) }, draws: more?.said?.draws)
+        return list.image(width: max(1, Int(((size.width - f.left - f.right) * scale).rounded())), height: max(1, Int(((size.height - f.top - f.bottom) * scale).rounded())), scale: 1)
     }
     /// Its pixels the right way up, as many as it has or as a size asks for.
     @MainActor func pixels(_ size: CGSize? = nil, scale k: CGFloat? = nil, opaque: Bool = false) -> CGImage? {

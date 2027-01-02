@@ -3,16 +3,18 @@ import UIKit
 // Goes over a scene and paints it. What is solid comes first and what is clear after it, the farthest first, as on any screen with a depth.
 
 final class Brush {
-    private struct Piece { let spots: Spots, coat: Coat, lamps: [Lamp], flips: Bool, order: Int, far: Float, number: Int }
+    private struct Piece { let spots: Spots, coat: Coat, lamps: [Lamp], flips: Bool, order: Int, far: Float, number: Int, pond: (Texture, Float)? }
+    /// A floor that shines shows the scene once more, seen from as far below it. What is under it isn't there, and what is high above it may fade.
+    private struct Mirror { let up: V3, low: Float, start: Float, end: Float, lamps: [Lamp], mask: Int }
     private var pieces: [Piece] = [], lamps: [Lamp] = []
     private let wide: Int, tall: Int, samples: [SIMD2<Int>], stage: Stage, scene: SCNScene, sight: Sight, both: M4, at: V3, ways: [V3]
-    private let fog: (V3, Float, Float, Float)?, isLit: Bool, room: Room?
+    private let mirror: Mirror?, fog: (V3, Float, Float, Float)?, isLit: Bool, room: Room?, exposure: Float?
     private(set) var data = Data()
 
-    init(_ stage: Stage, _ scene: SCNScene, _ wide: Int, _ tall: Int, _ ground: UIColor?, _ count: Int) {
-        (self.stage, self.scene, self.wide, self.tall) = (stage, scene, wide, tall)
-        samples = count >= 4 ? [SIMD2(96, 32), SIMD2(224, 96), SIMD2(32, 160), SIMD2(160, 224)] : count >= 2 ? [SIMD2(192, 192), SIMD2(64, 64)] : [SIMD2(128, 128)]
-        sight = stage.sight()
+    convenience init(_ stage: Stage, _ scene: SCNScene, _ wide: Int, _ tall: Int, _ ground: UIColor?, _ count: Int) { self.init(stage, scene, wide, tall, ground, count, stage.sight(), nil) }
+    private init(_ stage: Stage, _ scene: SCNScene, _ wide: Int, _ tall: Int, _ ground: UIColor?, _ count: Int, _ sight: Sight, _ mirror: Mirror?) {
+        (self.stage, self.scene, self.wide, self.tall, self.sight, self.mirror) = (stage, scene, wide, tall, sight, mirror)
+        samples = count >= 4 ? [SIMD2(96, 32), SIMD2(224, 96), SIMD2(32, 160), SIMD2(160, 224)]  : [SIMD2(128, 128)]
         if let a = sight.camera?.asks { unready(a) }
         // The nearest is 1 and the farthest 0: that way what is far away keeps its order.
         let c = sight.lens.columns
@@ -22,19 +24,23 @@ final class Brush {
         ways = [Mat.way(sight.eye, V3(1, 0, 0)), Mat.way(sight.eye, V3(0, 1, 0)), Mat.way(sight.eye, V3(0, 0, -1))]
         fog = scene.fogEndDistance > 0 ? (Tone.linear(tint(scene.fogColor) ?? V4(1, 1, 1, 1)).xyz, Float(scene.fogStartDistance), Float(scene.fogEndDistance), Float(scene.fogDensityExponent)) : nil
         room = Room.of(scene.lightingEnvironment)
-        var found: [Lamp] = []
-        scene.rootNode.walk { n, _ in if let l = n.light, let w = Lamp(l, n) { found.append(w); if l.castsShadow, l.type == .directional || l.type == .spot { found[found.count - 1].shadow = Brush.shadow(l, n, scene, stage) } } }
-        if found.isEmpty, stage.lightsUp { found = [Lamp(from: sight.eye)] }
+        var found = mirror?.lamps ?? []
+        if mirror == nil { scene.rootNode.walk { n, _ in if let l = n.light, let w = Lamp(l, n) { found.append(w); if l.castsShadow, l.type != .ambient { found[found.count - 1].shadow = Brush.shadow(l, n, scene) } } } }
+        // Light from everywhere alone isn't any that shows a shape.
+        if mirror == nil, stage.lightsUp, !found.contains(where: { $0.kind != .around }) { found.append(Lamp(from: sight.eye)) }
         lamps = found
-        isLit = !found.isEmpty || room != nil
+        isLit = found.contains { $0.kind != .around }
+        exposure = sight.camera.flatMap { $0.wantsHDR ? exp2(Float($0.exposureOffset)) : nil }
         let cameraMask = sight.camera?.categoryBitMask ?? -1, pixel = Float(stage.size.height > 0 ? CGFloat(tall) / stage.size.height : 1)
         scene.rootNode.walk { n, opacity in
-            guard opacity > 0, n.categoryBitMask & cameraMask != 0, let g = n.geometry else { return }
-            let m = n.shownWorld, mesh = g.shownMesh(n, far: simd_length(Mat.point(m, V3()) - self.at)), middle = Mat.of(self.both, V4(Mat.point(m, (mesh.low + mesh.high) / 2), 1)).w
+            guard opacity > 0, n.categoryBitMask & cameraMask & (mirror?.mask ?? -1) != 0, let g = n.geometry else { return }
+            let m = n.shownWorld, floor = g as? SCNFloor, pond = floor.flatMap { $0.reflectivity > 0 && mirror == nil ? self.mirrored($0, m, found, ground) : nil }
+            if floor != nil, mirror != nil { return }
+            let mesh = g.shownMesh(n, far: simd_length(Mat.point(m, V3()) - self.at)), middle = Mat.of(self.both, V4(Mat.point(m, (mesh.low + mesh.high) / 2), 1)).w
             for (i, p) in mesh.parts.enumerated() {
                 let coat = Coat(g.materials.isEmpty ? SCNMaterial() : g.materials[i % g.materials.count], opacity)
                 guard let s = Spots(mesh, p, m, self.both, wide, tall, all: true, lines: coat.fill == .lines, pixel: pixel) else { continue }
-                self.pieces.append(Piece(spots: s, coat: coat, lamps: found.filter { $0.mask & n.categoryBitMask != 0 }, flips: simd_determinant(m) < 0, order: n.renderingOrder, far: middle, number: self.pieces.count))
+                self.pieces.append(Piece(spots: s, coat: coat, lamps: found.filter { $0.mask & n.categoryBitMask != 0 }, flips: (simd_determinant(m) < 0) != (mirror != nil), order: n.renderingOrder, far: middle, number: self.pieces.count, pond: pond))
             }
         }
         pieces.sort { a, b in
@@ -43,6 +49,17 @@ final class Brush {
             return a.coat.isClear && a.far != b.far ? a.far > b.far : a.number < b.number
         }
         paint(ground)
+    }
+
+    private func mirrored(_ f: SCNFloor, _ m: M4, _ lamps: [Lamp], _ ground: UIColor?) -> (Texture, Float)? {
+        let up = simd_normalize(Mat.way(m, V3(0, 1, 0))), low = simd_dot(up, Mat.point(m, V3())), k = Float(f.reflectionResolutionScaleFactor)
+        // Seen from below it shows nothing.
+        guard simd_dot(up, at) > low, k > 0 else { return nil }
+        func turned(_ v: V3, _ w: Float) -> V4 { V4(v - up * (2 * (simd_dot(v, up) - w * low)), w) }
+        let e = sight.eye.columns, eye = M4(turned(e.0.xyz, 0), turned(e.1.xyz, 0), turned(e.2.xyz, 0), turned(e.3.xyz, 1))
+        let (w, h) = (max(1, Int(Float(wide) * k)), max(1, Int(Float(tall) * k)))
+        let b = Brush(stage, scene, w, h, ground, 1, Sight(eye, sight.lens, sight.camera), Mirror(up: up, low: low, start: Float(f.reflectionFalloffStart), end: Float(f.reflectionFalloffEnd), lamps: lamps, mask: f.reflectionCategoryBitMask))
+        return (Texture(w, h, b.data.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) }), Float(f.reflectivity))
     }
 
     private func paint(_ ground: UIColor?) {
@@ -54,20 +71,23 @@ final class Brush {
             light.withUnsafeMutableBufferPointer { l in depth.withUnsafeMutableBufferPointer { d in
                 for i in d.indices { d[i] = 0 }
                 for y in top..<end { for x in 0..<wide { let c = back.at(x, y); for s in 0..<n { l[((y - top) * wide + x) * n + s] = c } } }
-                for p in pieces where p.spots.low < end && p.spots.high > top { lay(p, top, end, l, d) }
+                for p in pieces where p.spots.low < end && p.spots.high > top {
+                    switch p.coat.layers {
+                    case .all: lay(p, top, end, l, d, p.coat.culls)
+                    case .one: lay(p, top, end, l, d, p.coat.culls, onlyDepth: true); lay(p, top, end, l, d, p.coat.culls)
+                    case .two: lay(p, top, end, l, d, .front); lay(p, top, end, l, d, .back)
+                    }
+                }
                 out.withUnsafeMutableBufferPointer { o in
                     Tone.byte.withUnsafeBufferPointer { t in
                         for i in 0..<(end - top) * wide {
                             var c = l[i * n]
                             if n > 1 { for s in 1..<n { c += l[i * n + s] }; c /= Float(n) }
+                            if let exposure { c = V4(c.xyz * exposure, c.w) }
                             c = simd_clamp(c, V4(), V4(1, 1, 1, 1))
                             let j = (top * wide + i) * 4
-                            if c.w >= 1 { (o[j], o[j + 1], o[j + 2], o[j + 3]) = (t[Int(c.x * 65_535 + 0.5)], t[Int(c.y * 65_535 + 0.5)], t[Int(c.z * 65_535 + 0.5)], 255); continue }
-                            if c.w <= 0 { continue }
-                            // Whoever lays it over something multiplies the bytes, and not the light.
-                            let b = simd_clamp(c / c.w, V4(), V4(1, 1, 1, 1)) * 65_535 + V4(0.5, 0.5, 0.5, 0.5)
-                            @inline(__always) func part(_ v: Float) -> UInt8 { UInt8(Float(t[Int(v)]) * c.w + 0.5) }
-                            (o[j], o[j + 1], o[j + 2], o[j + 3]) = (part(b.x), part(b.y), part(b.z), UInt8(c.w * 255 + 0.5))
+                            // Whoever lays it over something takes the bytes as they are.
+                            (o[j], o[j + 1], o[j + 2], o[j + 3]) = (t[Int(c.x * 65_535 + 0.5)], t[Int(c.y * 65_535 + 0.5)], t[Int(c.z * 65_535 + 0.5)], UInt8(c.w * 255 + 0.5))
                         }
                     }
                 }
@@ -77,35 +97,44 @@ final class Brush {
     }
 
     /// Lays the rows from `top` to `end` of something down.
-    private func lay(_ p: Piece, _ top: Int, _ end: Int, _ light: UnsafeMutableBufferPointer<V4>, _ depth: UnsafeMutableBufferPointer<Float>) {
+    private func lay(_ p: Piece, _ top: Int, _ end: Int, _ light: UnsafeMutableBufferPointer<V4>, _ depth: UnsafeMutableBufferPointer<Float>, _ culls: SCNCullMode?, onlyDepth: Bool = false) {
         let s = p.spots, coat = p.coat, n = samples.count, hasColors = !s.colors.isEmpty, hasNormals = !s.normals.isEmpty, first = s.maps.first.map { !$0.isEmpty } ?? false, second = s.maps.count > 1 && !s.maps[1].isEmpty
-        let lines = coat.fill == .lines, steps = coat.hasMips
+        let lamps = p.lamps, lines = coat.fill == .lines, steps = coat.hasMips
         var row = [(Int, Int)](repeating: (0, 0), count: n)
         for t in s.corners {
             let (i, j, k) = (Int(t.x), Int(t.y), Int(t.z)), a = s.at[i], b = s.at[j], c = s.at[k]
-            guard max(a.y, b.y, c.y) >= Float(top) - 1, min(a.y, b.y, c.y) <= Float(end) + 1, let patch = Patch(a, b, c, culls: lines ? nil : coat.culls, flips: p.flips) else { continue }
+            guard max(a.y, b.y, c.y) >= Float(top) - 1, min(a.y, b.y, c.y) <= Float(end) + 1, let patch = Patch(a, b, c, culls: lines || s.isThin ? nil : culls, flips: p.flips) else { continue }
             let (wa, wb, wc) = (s.world[i], s.world[j], s.world[k])
-            var flat = V3(), across: (V3, V3)?
-            if !hasNormals { flat = simd_normalize(simd_cross(wb - wa, wc - wa)); if p.flips { flat = -flat } }
-            if coat.normal != nil, first {
+            var flat = V3(), across: (V3, V3)?, lit: ((V3, V3, V3), (V3, V3, V3), (V3, V3, V3))?
+            if !hasNormals { let c = simd_cross(wb - wa, wc - wa), l = simd_length(c); flat = l > 0 ? c / (p.flips ? -l : l) : -ways[2] }
+            if coat.normal != nil || coat.coatNormal != nil, first {
                 // Along the picture's width and height, for a picture that says how a surface bends.
                 let u = s.maps[0][j] - s.maps[0][i], v = s.maps[0][k] - s.maps[0][i], d = u.x * v.y - v.x * u.y
                 if d != 0 { across = (((wb - wa) * v.y - (wc - wa) * u.y) / d, ((wc - wa) * u.x - (wb - wa) * v.x) / d) }
+            }
+            if coat.byCorners, coat.model != .physical {
+                func corner(_ i: Int, _ p: V3) -> (V3, V3, V3) { let n = hasNormals ? simd_normalize(s.normals[i]) : flat; return self.light(p, patch.turns ? -n : n, toEye(p), coat, lamps) }
+                lit = (corner(i, wa), corner(j, wb), corner(k, wc))
             }
             for y in max(top, patch.top)..<max(max(top, patch.top), min(end, patch.bottom)) {
                 var l = wide, r = 0
                 for q in 0..<n { let one = patch.row(y, samples[q].x, samples[q].y, wide); row[q] = one; if one.0 < one.1 { l = min(l, one.0); r = max(r, one.1) } }
                 guard l < r else { continue }
                 for x in l..<r {
-                    var seen = 0
+                    var seen = 0, fade: Float = 1
+                    let (fx, fy) = (Float(x) + 0.5, Float(y) + 0.5)
+                    @inline(__always) func parts(_ x: Float, _ y: Float) -> V3 { let (v, w) = patch.shares(x, y), e = V3((1 - v - w) * a.w, v * b.w, w * c.w); return e / (e.x + e.y + e.z) }
+                    if let mirror {
+                        let e = parts(fx, fy), high = simd_dot(mirror.up, wa * e.x + wb * e.y + wc * e.z) - mirror.low
+                        if high < 0 { continue }
+                        if mirror.end > 0 { fade = max(0, min(1, (mirror.end - high) / max(1e-6, mirror.end - mirror.start))) }
+                    }
                     let at = ((y - top) * wide + x) * n
                     for q in 0..<n where x >= row[q].0 && x < row[q].1 {
                         let z = patch.nearness(Float(x) + Float(samples[q].x) / 256, Float(y) + Float(samples[q].y) / 256)
                         if !coat.reads || z >= depth[at + q] { seen |= 1 << q; if coat.writes { depth[at + q] = z } }
                     }
-                    if seen == 0 { continue }
-                    let (fx, fy) = (Float(x) + 0.5, Float(y) + 0.5)
-                    @inline(__always) func parts(_ x: Float, _ y: Float) -> V3 { let (v, w) = patch.shares(x, y), e = V3((1 - v - w) * a.w, v * b.w, w * c.w); return e / (e.x + e.y + e.z) }
+                    if seen == 0 || onlyDepth { continue }
                     let e = parts(fx, fy)
                     var look = Look(at: wa * e.x + wb * e.y + wc * e.z, normal: flat)
                     if hasNormals { look.normal = simd_normalize(s.normals[i] * e.x + s.normals[j] * e.y + s.normals[k] * e.z) }
@@ -114,11 +143,20 @@ final class Brush {
                     if first { look.one = s.maps[0][i] * e.x + s.maps[0][j] * e.y + s.maps[0][k] * e.z }
                     look.two = second ? s.maps[1][i] * e.x + s.maps[1][j] * e.y + s.maps[1][k] * e.z : look.one
                     look.across = across
-                    if steps, first {
-                        let f = parts(fx + 1, fy), g = parts(fx, fy + 1)
-                        look.step = max(simd_length(s.maps[0][i] * f.x + s.maps[0][j] * f.y + s.maps[0][k] * f.z - look.one), simd_length(s.maps[0][i] * g.x + s.maps[0][j] * g.y + s.maps[0][k] * g.z - look.one))
+                    let isBent = hasNormals && coat.model == .physical, f = isBent || steps && first ? parts(fx + 1, fy) : V3(), g = isBent || steps && first ? parts(fx, fy + 1) : V3()
+                    if isBent {
+                        // Where a surface turns much from one px to the next it shines as if it were rougher, or small lights would flicker on it: Tokuyoshi's and Kaplanyan's way.
+                        func normal(_ e: V3) -> V3 { let n = simd_normalize(s.normals[i] * e.x + s.normals[j] * e.y + s.normals[k] * e.z); return patch.turns ? -n : n }
+                        look.bend = min(0.18, (simd_length_squared(normal(f) - look.normal) + simd_length_squared(normal(g) - look.normal)) / .pi)
                     }
-                    let c = shade(look, coat, p.lamps)
+                    if steps, first {
+                        look.right = s.maps[0][i] * f.x + s.maps[0][j] * f.y + s.maps[0][k] * f.z - look.one
+                        look.down = s.maps[0][i] * g.x + s.maps[0][j] * g.y + s.maps[0][k] * g.z - look.one
+                    }
+                    if let t = lit { look.lit = (t.0.0 * e.x + t.1.0 * e.y + t.2.0 * e.z, t.0.1 * e.x + t.1.1 * e.y + t.2.1 * e.z, t.0.2 * e.x + t.1.2 * e.y + t.2.2 * e.z) }
+                    if p.pond != nil { look.spot = SIMD2(fx / Float(wide), fy / Float(tall)) }
+                    var c = shade(look, coat, lamps, p.pond)
+                    if fade < 1 { c = V4(c.xyz * fade, c.w) }
                     for q in 0..<n where seen & (1 << q) != 0 { light[at + q] = mixed(c, light[at + q], coat) }
                 }
             }
@@ -128,36 +166,61 @@ final class Brush {
     @inline(__always) private func mixed(_ c: V4, _ under: V4, _ coat: Coat) -> V4 {
         var v: V4
         switch coat.blend {
-        case .alpha: v = c + under * (1 - c.w)
+        case .alpha: v = !coat.isClear ? c : coat.isThin ? c * c.w + under * (1 - c.w) : c + under * (1 - c.w)
         case .add: v = c + under
-        case .subtract: v = under - c
+        case .subtract: v = V4((under - c).xyz, under.w)
         case .multiply: v = c * under
         case .screen: v = c + under * (V4(1, 1, 1, 1) - c)
         case .replace: v = c
         case .max: v = pointwiseMax(c, under)
         }
-        // A screen holds nothing darker than black and nothing brighter than white.
-        v = simd_clamp(v, V4(), V4(1, 1, 1, 1))
+        // A screen holds nothing darker than black and nothing brighter than white, if no camera works that out at the end.
+        v = exposure == nil ? simd_clamp(v, V4(), V4(1, 1, 1, 1)) : pointwiseMax(v, V4())
         if coat.mask != .all { v = V4(coat.mask.contains(.red) ? v.x : under.x, coat.mask.contains(.green) ? v.y : under.y, coat.mask.contains(.blue) ? v.z : under.z, coat.mask.contains(.alpha) ? v.w : under.w) }
         return v
     }
 
     /// What is known of a place on a surface.
     struct Look {
-        var at: V3, normal: V3, color = V4(1, 1, 1, 1), one = SIMD2<Float>(), two = SIMD2<Float>(), step: Float = 0, across: (V3, V3)?
+        var at: V3, normal: V3, color = V4(1, 1, 1, 1), one = SIMD2<Float>(), two = SIMD2<Float>(), right = SIMD2<Float>(), down = SIMD2<Float>(), across: (V3, V3)?, lit: (V3, V3, V3)?, spot = SIMD2<Float>(), bend: Float = 0
         init(at: V3, normal: V3) { (self.at, self.normal) = (at, normal) }
-        @inline(__always) func of(_ s: Source) -> V4 { s.at(s.channel == 0 ? one : two, step) }
+        @inline(__always) func of(_ s: Source) -> V4 { s.at(s.channel == 0 ? one : two, right, down) }
         @inline(__always) func of(_ s: Source?, _ rest: V4) -> V4 { s.map { let c = of($0); return $0.strength == 1 ? c : V4(c.xyz * $0.strength, c.w) } ?? rest }
     }
 
-    /// The light that a place sends here, multiplied by how much of it there is.
-    private func shade(_ look: Look, _ coat: Coat, _ lamps: [Lamp]) -> V4 {
-        var n = look.normal
-        let v = simd_normalize(sight.lens.columns.3.w == 1 ? V3() - ways[2] : at - look.at)
-        if let map = coat.normal, let (t, b) = look.across {
-            let c = look.of(map).xyz * 2 - V3(1, 1, 1), x = simd_normalize(t - n * simd_dot(n, t)), y = simd_dot(simd_cross(n, x), b) < 0 ? simd_cross(n, x) : -simd_cross(n, x)
-            n = simd_normalize(x * (c.x * coat.normalStrength) + y * (c.y * coat.normalStrength) + n * c.z)
+    @inline(__always) private func toEye(_ p: V3) -> V3 { simd_normalize(sight.lens.columns.3.w == 1 ? V3() - ways[2] : at - p) }
+    /// What comes from everywhere, what a surface spreads and what shines off it, before its own colours.
+    private func light(_ p: V3, _ n: V3, _ v: V3, _ coat: Coat, _ lamps: [Lamp]) -> (V3, V3, V3) {
+        var around = V3(), spread = V3(), shine = V3()
+        for l in lamps {
+            if l.kind == .around { around += l.color; continue }
+            let (w, k) = l.reach(p)
+            if k <= 0 { continue }
+            var c = l.color * k
+            if let s = l.shadow { c = c * (1 - s.at(p) * s.color.w) }
+            let face = simd_dot(n, w)
+            if face <= 0 { continue }
+            c = c * face
+            spread += c
+            if coat.specular != nil, coat.model != .lambert {
+                let x = coat.model == .phong ? max(0, simd_dot(simd_reflect(-w, n), v)) : max(0, simd_dot(n, simd_normalize(w + v)))
+                if x > 0 { shine += c * pow(x, coat.shininess) }
+            }
         }
+        // A surface that no lamp could show is as bright as it is.
+        return (around, isLit ? spread : V3(1, 1, 1), shine)
+    }
+    /// How a surface lies where a picture says that it bends.
+    private func bent(_ look: Look, _ map: Source, _ strength: Float, _ n: V3) -> V3 {
+        guard let (t, b) = look.across else { return n }
+        let c = look.of(map).xyz * 2 - V3(1, 1, 1), x = simd_normalize(t - n * simd_dot(n, t)), y = simd_dot(simd_cross(n, x), b) < 0 ? simd_cross(n, x) : -simd_cross(n, x)
+        return simd_normalize(x * (c.x * strength) + y * (c.y * strength) + n * c.z)
+    }
+    /// The light that a place sends here, multiplied by how much of it there is.
+    private func shade(_ look: Look, _ coat: Coat, _ lamps: [Lamp], _ pond: (Texture, Float)?) -> V4 {
+        var n = look.normal
+        let v = toEye(look.at)
+        if let map = coat.normal { n = bent(look, map, coat.normalStrength, n) }
         var skin = look.of(coat.diffuse, V4()) * look.color, alpha = coat.opacity * skin.w
         if skin.w > 0, skin.w < 1 { skin = V4(skin.xyz / skin.w, 1) }
         var color = V3()
@@ -170,31 +233,16 @@ final class Brush {
         case .constant: color = base
         case .physical: color = physical(look, coat, lamps, n, v, base)
         default:
-            if !isLit { color = base; break }
-            var around = V3(), spread = V3(), shine = V3()
-            for l in lamps {
-                if l.kind == .around { around += l.color; continue }
-                let (w, k) = l.reach(look.at)
-                if k <= 0 { continue }
-                var c = l.color * k
-                if let s = l.shadow { let d = s.at(look.at) * s.color.w; c = c * (1 - d) }
-                let face = simd_dot(n, w)
-                spread += c * max(0, face)
-                if coat.specular != nil, coat.model != .lambert {
-                    let x = coat.model == .phong ? max(0, simd_dot(simd_reflect(-w, n), v)) : max(0, simd_dot(n, simd_normalize(w + v)))
-                    if x > 0 { shine += c * pow(x, coat.shininess) }
-                }
-            }
-            if let o = coat.occlusion { around = around * look.of(o, V4(1, 1, 1, 1)).xyz }
-            if let room { around += room.spread(n) }
+            let (around, spread, shine) = look.lit ?? light(look.at, n, v, coat, lamps)
             color = coat.ambient.map { base * spread + look.of($0, V4()).xyz * around } ?? base * (spread + around)
             if let s = coat.specular { color += shine * look.of(s, V4()).xyz }
             if let s = coat.shines { color += base * look.of(s, V4()).xyz }
         }
         if let r = coat.reflective {
             let way = simd_reflect(-v, n), edge = coat.fresnel > 0 ? pow(1 - max(0, simd_dot(n, v)), coat.fresnel) : 1
-            color += (coat.around.map { $0.at(way).xyz * r.strength } ?? r.at(ball(way), 0).xyz * r.strength) * edge
+            color += (coat.around.map { $0.at(way).xyz * r.strength } ?? r.at(ball(way), SIMD2(), SIMD2()).xyz * r.strength) * edge
         }
+        if let (t, k) = pond { color += t.at(look.spot.x, look.spot.y, 0, Texture.How()).xyz * k }
         if let s = coat.emission { color += look.of(s, V4()).xyz }
         if let s = coat.multiply { color = color * look.of(s, V4(1, 1, 1, 1)).xyz }
         if let s = coat.transparent {
@@ -202,10 +250,11 @@ final class Brush {
             switch coat.mode { case .rgbZero: alpha *= 1 - (0.212671 * c.x + 0.715160 * c.y + 0.072169 * c.z); default: alpha *= c.w }
         }
         if let (c, near, far, power) = fog {
-            let d = simd_dot(look.at - at, ways[2]), k = max(0, min(1, (d - near) / max(1e-6, far - near)))
+            let d = simd_distance(look.at, at), k = max(0, min(1, (d - near) / max(1e-6, far - near)))
             color += (c - color) * (power == 1 ? k : pow(k, power))
         }
-        return V4(color * alpha, alpha)
+        // Who adds, multiplies or takes away does it with the whole colour.
+        return coat.blend == .alpha ? V4(color * alpha, alpha) : V4(color, 1)
     }
     /// Where a flat picture of a shining ball has what lies in that way.
     private func ball(_ r: V3) -> SIMD2<Float> {
@@ -215,37 +264,54 @@ final class Brush {
 
     /// Small mirrors that lie as rough as a surface is, and below them what it spreads.
     private func physical(_ look: Look, _ coat: Coat, _ lamps: [Lamp], _ n: V3, _ v: V3, _ base: V3) -> V3 {
-        let metal = max(0, min(1, look.of(coat.metalness, V4()).x)), rough = max(0, min(1, look.of(coat.roughness, V4(0.5, 0, 0, 1)).x)), a = max(0.002, rough * rough), a2 = a * a
+        let metal = max(0, min(1, look.of(coat.metalness, V4()).x)), rough = max(0, min(1, look.of(coat.roughness, V4(0.5, 0, 0, 1)).x)), a2 = min(1, pow(rough, 4) + look.bend)
         let own = V3(0.04, 0.04, 0.04) * (1 - metal) + base * metal, under = base * (1 - metal), nv = max(1e-4, simd_dot(n, v)), dim = look.of(coat.occlusion, V4(1, 1, 1, 1)).x
+        // A clear coat shines by itself over all that.
+        let much = coat.coat == nil ? 0 : look.of(coat.coat, V4()).x, m = much > 0 ? coat.coatNormal.map { bent(look, $0, 1, look.normal) } ?? look.normal : n, mv = max(1e-4, simd_dot(m, v)), c2 = max(1e-6, min(1, pow(look.of(coat.coatRoughness, V4()).x, 4)))
+        func mirrors(_ n: V3, _ nv: Float, _ nl: Float, _ h: V3, _ a2: Float) -> Float {
+            let nh = max(0, simd_dot(n, h)), d = nh * nh * (a2 - 1) + 1
+            return a2 / (d * d) * 0.5 / (nl * (nv * nv * (1 - a2) + a2).squareRoot() + nv * (nl * nl * (1 - a2) + a2).squareRoot())
+        }
         var out = V3()
         for l in lamps {
             if l.kind == .around { out += under * l.color * dim; continue }
             let (w, k) = l.reach(look.at), nl = simd_dot(n, w)
             if k <= 0 || nl <= 0 { continue }
-            var c = l.color * k * nl
+            var c = l.color * k
+            if l.kind != .far { c = c * (Lamp.candelas / max(1e-6, simd_distance_squared(l.at, look.at))) }
             if let s = l.shadow { c = c * (1 - s.at(look.at) * s.color.w) }
-            let h = simd_normalize(w + v), nh = max(0, simd_dot(n, h)), vh = max(0, simd_dot(v, h)), d = nh * nh * (a2 - 1) + 1
-            let many = a2 / (.pi * d * d), hide = 0.5 / (nl * (nv * nv * (1 - a2) + a2).squareRoot() + nv * (nl * nl * (1 - a2) + a2).squareRoot())
-            let f = own + (V3(1, 1, 1) - own) * pow(1 - vh, 5)
-            out += c * (under + f * (many * hide * .pi))
+            let h = simd_normalize(w + v), edge = pow(1 - max(0, simd_dot(v, h)), 5), f = own + (V3(1, 1, 1) - own) * edge
+            out += c * nl * (under + f * mirrors(n, nv, nl, h, a2))
+            if much > 0 { let ml = simd_dot(m, w); if ml > 0 { out += c * (ml * much * (0.04 + 0.96 * edge) * mirrors(m, mv, ml, h, c2)) } }
         }
         if let room { out += room.light(n, v, nv, rough, own, under) * dim }
+        if let s = coat.shines { out += under * look.of(s, V4()).xyz }
         return out
     }
 
-    private static func shadow(_ l: SCNLight, _ n: SCNNode, _ scene: SCNScene, _ stage: Stage) -> Shadow? {
+    private static func shadow(_ l: SCNLight, _ n: SCNNode, _ scene: SCNScene) -> Shadow {
         let (p, q, _) = Mat.parts(n.shownWorld), view = Mat.back(Mat.made(p, q, V3(1, 1, 1))), size = l.shadowMapSize.width > 0 ? Int(l.shadowMapSize.width) : 1024
-        var lens: M4
-        let b = Mat.box(scene.rootNode.shownBox(), view)
-        if l.type == .directional {
-            let (low, high) = l.automaticallyAdjustsShadowProjection ? b : (V3(-Float(l.orthographicScale), -Float(l.orthographicScale), -Float(l.zFar)), V3(Float(l.orthographicScale), Float(l.orthographicScale), -Float(l.zNear)))
+        let near = Float(l.zNear), far = Float(l.zFar)
+        func cone(_ t: Float) -> M4 { M4(V4(t, 0, 0, 0), V4(0, t, 0, 0), V4(0, 0, near / (far - near), -1), V4(0, 0, far * near / (far - near), 0)) }
+        switch l.type {
+        case .directional:
+            let b = Mat.box(scene.rootNode.shownBox(), view), w = Float(l.orthographicScale)
+            let (low, high) = l.automaticallyAdjustsShadowProjection ? b : (V3(-w, -w, -far), V3(w, w, -near))
             let s = pointwiseMax(high - low, V3(1e-4, 1e-4, 1e-4)), m = (high + low) / 2
-            lens = M4(V4(2 / s.x, 0, 0, 0), V4(0, 2 / s.y, 0, 0), V4(0, 0, 1 / s.z, 0), V4(-2 * m.x / s.x, -2 * m.y / s.y, -low.z / s.z, 1))
-        } else {
-            let near = Float(l.zNear), far = Float(l.zFar), t = 1 / tan(max(0.01, Float(l.spotOuterAngle)) * .pi / 360)
-            lens = M4(V4(t, 0, 0, 0), V4(0, t, 0, 0), V4(0, 0, near / (far - near), -1), V4(0, 0, far * near / (far - near), 0))
+            return cast(Shadow(Mat.then(view, M4(V4(2 / s.x, 0, 0, 0), V4(0, 2 / s.y, 0, 0), V4(0, 0, 1 / s.z, 0), V4(-2 * m.x / s.x, -2 * m.y / s.y, -low.z / s.z, 1))), size, l), l, scene)
+        case .spot: return cast(Shadow(Mat.then(view, cone(1 / tan(max(0.01, Float(l.spotOuterAngle)) * .pi / 360))), size, l), l, scene)
+        default:
+            let s = Shadow(M4(1), 0, l)
+            s.middle = p
+            s.sides = [(V3(0, 0, -1), V3(0, 1, 0), V3(-1, 0, 0)), (V3(0, 0, 1), V3(0, 1, 0), V3(1, 0, 0)), (V3(1, 0, 0), V3(0, 0, 1), V3(0, -1, 0)), (V3(1, 0, 0), V3(0, 0, -1), V3(0, 1, 0)), (V3(-1, 0, 0), V3(0, 1, 0), V3(0, 0, -1)), (V3(1, 0, 0), V3(0, 1, 0), V3(0, 0, 1))].map { x, y, z in
+                cast(Shadow(Mat.then(Mat.back(M4(V4(x, 0), V4(y, 0), V4(z, 0), V4(p, 1))), cone(1)), size / 2, l), l, scene)
+            }
+            return s
         }
-        let s = Shadow(Mat.then(view, lens), size, l)
+    }
+    /// What stands in the way of a light, seen from there.
+    private static func cast(_ s: Shadow, _ l: SCNLight, _ scene: SCNScene) -> Shadow {
+        let size = s.size
         scene.rootNode.walk { n, opacity in
             guard opacity > 0, n.castsShadow, n.categoryBitMask & l.categoryBitMask != 0, let g = n.geometry else { return }
             let m = n.shownWorld, mesh = g.shownMesh(n, far: 0), flips = simd_determinant(m) < 0
@@ -268,7 +334,7 @@ final class Brush {
     }
 }
 extension Coat {
-    var hasMips: Bool { [diffuse, specular, emission, transparent, reflective, multiply, normal, occlusion, shines, metalness, roughness, ambient].contains { ($0?.texture?.levels.count ?? 0) > 1 || $0?.how.near(true) != $0?.how.near(false) } }
+    var hasMips: Bool { [diffuse, specular, emission, transparent, reflective, multiply, normal, occlusion, shines, metalness, roughness, ambient, coat, coatRoughness, coatNormal].contains { ($0?.texture?.levels.count ?? 0) > 1 || $0?.how.near(true) != $0?.how.near(false) } }
 }
 extension SCNNode {
     /// All that is shown, each with how much of it there is.
@@ -289,8 +355,8 @@ struct Ground {
     private let plain: V4, picture: Texture?, around: Around?, sight: Sight, wide: Float, tall: Float, x: V3, y: V3, z: V3
     init(_ p: SCNMaterialProperty, _ rest: UIColor?, _ w: Int, _ h: Int, _ sight: Sight) {
         (self.sight, wide, tall) = (sight, Float(w), Float(h))
-        let c = tint(p.contents ?? rest).map { Tone.linear($0) } ?? V4()
-        plain = V4(c.xyz * c.w, c.w)
+        let c = tint(p.contents ?? rest) ?? V4()
+        plain = Tone.linear(c.w < 1 ? V4((c.xyz * c.w * 255).rounded(.toNearestOrAwayFromZero) / 255, c.w) : c)
         let a = p.contents == nil || tint(p.contents) != nil ? nil : Around(p.contents)
         around = a
         picture = a == nil && p.contents != nil && tint(p.contents) == nil ? Source(p)?.texture : nil

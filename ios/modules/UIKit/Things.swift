@@ -246,7 +246,7 @@ final class AskedPiece: UIAccessibilityElement {
             kids.append(t)
         }
         // A sheet may be a little smaller than it is laid out.
-        let (beside, under) = s.barRoom, k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView
+        let (beside, under) = s.barRoom(), k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView
         for _ in 0..<(rows ? 1 : 2) {
             if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView, (s as? UITextView)?.isField != true {
                 let x = r.maxX - beside.right * k, y = r.minY + beside.top * k

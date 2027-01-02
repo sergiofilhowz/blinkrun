@@ -17,7 +17,8 @@ struct _Table {
     subscript(pk: Int64) -> _Row? { rows[pk] }
     mutating func put(_ r: _Row) {
         if rows.updateValue(r, forKey: r.pk) != nil { return }
-        if let l = order.last, r.pk < l { order.insert(r.pk, at: order.partitioningIndex { $0 >= r.pk }) } else { order.append(r.pk) }
+        // One that comes back has its place still.
+        if let l = order.last, r.pk <= l { let i = order.partitioningIndex { $0 >= r.pk }; if order[i] == r.pk { gone -= 1 } else { order.insert(r.pk, at: i) } } else { order.append(r.pk) }
         last = max(last, r.pk)
     }
     mutating func remove(_ pk: Int64) -> _Row? {

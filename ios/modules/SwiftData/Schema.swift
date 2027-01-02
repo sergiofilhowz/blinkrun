@@ -243,6 +243,17 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         return m
     }
 }
+extension Schema {
+    /// A model that isn't in a context yet is heard of on the other side of its relationships as well.
+    func join() {
+        for e in entities { e.model?.isJoined = true }
+        for e in entities {
+            guard let k = e.model else { continue }
+            let own = k.own.relationshipsByName
+            for p in e.properties { if let r = p as? Relationship, let back = r.inverseName, let t = k.fields.first(where: { $0.name == r.name })?.target { own[r.name]?.inverseRelationship = t._$model.own.relationshipsByName[back] } }
+        }
+    }
+}
 /// The names of a path, as Core Data has them
 func _named(_ p: AnyKeyPath) -> String { p._path }
 

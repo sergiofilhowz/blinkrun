@@ -16,3 +16,20 @@ print(type(of: d))
 func two<A: Opts, B: Opts>(@StackBuilder<A, B> _ b: () -> (A, B)) -> (A, B) { b() }
 let e = two { TLS(); TCP { IP() } }
 print(type(of: e), e.1.n)
+
+// How many there are below the first says the block too: none, one, or more.
+struct Params<Top: Opts, each P: Opts> {
+    let top: Top
+    init(@StackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) { top = b().0 }
+    static func parameters(@StackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) -> Params<Top, repeat each P> { .init(b) }
+    func again() -> Self { self }
+    var count: Int { var n = 1; for _ in repeat (each P).self { n += 1 }; return n }
+}
+func top<A, each B>(@StackBuilder<A, repeat each B> _ b: () -> (A, repeat each B)) -> A { b().0 }
+print(Params { TCP() }.count, Params.parameters { TLS(); TCP { IP() }; IP() }.again().count, type(of: Params.parameters { TLS { TCP() } }.again().top))
+print(type(of: top { TCP() }), type(of: top { IP(); TCP(); TLS() }))
+@resultBuilder struct Line { static func buildBlock(_ a: String, _ b: Int...) -> String { "\(a) \(b)" } }
+func line(@Line _ b: () -> String) -> String { b() }
+print(line { "x"; 1; 2; 3 }, line { "y" })
+func first<A, each B>(_ b: () -> (A, repeat each B)) -> A { b().0 }
+print(first { 5 }, first { ("a", 1) }, first { ((1, 2), "x") })

@@ -1,5 +1,5 @@
 import SwiftUI
-import UIKit
+@_spi(Fingers) import UIKit
 import XCTest
 
 /// Screens that one reads from the right to the left.
@@ -84,5 +84,92 @@ import XCTest
         XCTAssertGreaterThan(try place("First").minX, 250)
         XCTAssertLessThan(try place("Last").maxX, 150)
         XCTAssertTrue(all.contains { ($0 as? UITextField)?.placeholder == "Search" })
+    }
+    /// The first page is at the right, and so is what is scrolled to by its beginning.
+    func testPagesAndPlacesInARow() async throws {
+        final class Kept: ObservableObject { @Published var page = 0; var reader: ScrollViewProxy? }
+        struct Pages: View {
+            @ObservedObject var kept: Kept
+            var body: some View {
+                TabView(selection: $kept.page) { ForEach(0..<4) { Text("Page \($0)").tag($0) } }.tabViewStyle(.page).frame(height: 100)
+                ScrollViewReader { p in ScrollView(.horizontal) { HStack(spacing: 0) { ForEach(0..<20) { Text("\($0)").frame(width: 100, height: 40).id($0) } } }.onAppear { kept.reader = p } }
+            }
+        }
+        let kept = Kept()
+        shows(UIHostingController(rootView: Pages(kept: kept)))
+        await arrives()
+        window.layoutIfNeeded()
+        let all = under(window).compactMap { $0 as? UIScrollView }, wide = window.bounds.width
+        let pages = try XCTUnwrap(all.first { $0.contentSize.width == 4 * wide }), row = try XCTUnwrap(all.first { $0.contentSize.width == 2000 })
+        XCTAssertEqual(pages.contentOffset.x, 3 * wide)
+        XCTAssertEqual(row.contentOffset.x, 2000 - wide)
+        // Who moves it with a finger comes to the second.
+        pages.contentOffset.x = 2 * wide
+        await arrives()
+        XCTAssertEqual(kept.page, 1)
+        kept.reader?.scrollTo(3, anchor: .leading)
+        await arrives()
+        XCTAssertEqual(row.contentOffset.x, 2000 - 300 - wide)
+        kept.reader?.scrollTo(10, anchor: .trailing)
+        await arrives()
+        XCTAssertEqual(row.contentOffset.x, 2000 - 1100)
+    }
+    private func pull(from a: CGPoint, by x: CGFloat) async throws {
+        let f = Finger(a, in: window)
+        f.down()
+        for i in 1...15 { f.move(to: CGPoint(x: a.x + x * CGFloat(i) / 15, y: a.y)); try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 1...5 { try await Task.sleep(for: .milliseconds(20)); f.move(to: CGPoint(x: a.x + x, y: a.y)) }
+        f.up()
+        try await Task.sleep(for: .milliseconds(700))
+    }
+    /// The upper screen of a stack goes away to the left, drawn there from the right; to the other side it stays.
+    func testAFingerDrawsAScreenAwayToTheLeft() async throws {
+        let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one)
+        n.pushViewController(two, animated: false)
+        shows(n)
+        await arrives()
+        try await pull(from: CGPoint(x: 3, y: 400), by: 300)
+        XCTAssertEqual(n.viewControllers, [one, two])
+        try await pull(from: CGPoint(x: 399, y: 400), by: -300)
+        XCTAssertEqual(n.viewControllers, [one])
+    }
+    /// What a row does at its end is at the left then, and comes as the row is drawn to the right.
+    func testWhatARowDoesComesFromTheOtherSide() async throws {
+        final class Said { var all: [String] = [] }
+        let said = Said()
+        shows(UIHostingController(rootView: List { ForEach(0..<3, id: \.self) { i in Text("Row \(i)").swipeActions { Button("Send") { said.all.append("send \(i)") } }.swipeActions(edge: .leading) { Button("Pin") { said.all.append("pin \(i)") } } } }))
+        await arrives()
+        func look(_ o: NSObject, _ n: String) -> CGRect? {
+            if o.accessibilityLabel == n, o.accessibilityFrame.width > 0 { return o.accessibilityFrame }
+            return ((o.accessibilityElements ?? []) + ((o as? UIView)?.subviews ?? [])).lazy.compactMap { ($0 as? NSObject).flatMap { look($0, n) } }.first
+        }
+        let words = try XCTUnwrap(look(window, "Row 0")), next = try XCTUnwrap(look(window, "Row 1"))
+        XCTAssertGreaterThan(words.minX, 300)
+        try await pull(from: CGPoint(x: 60, y: words.midY), by: 320)
+        XCTAssertEqual(said.all, ["send 0"])
+        try await pull(from: CGPoint(x: 340, y: next.midY), by: -320)
+        XCTAssertEqual(said.all, ["send 0", "pin 1"])
+    }
+    /// What a field asks for begins where the app's words do, whatever its letters are.
+    func testWhatAFieldAsksFor() throws {
+        let c = UIViewController(), f = UITextField(frame: CGRect(x: 0, y: 100, width: 200, height: 40))
+        f.placeholder = "Words"
+        c.view.addSubview(f)
+        shows(c)
+        func inked() -> ClosedRange<Int>? {
+            let i = UIGraphicsImageRenderer(bounds: f.bounds).image { f.layer.render(in: $0.cgContext) }.cgImage!
+            var px = [UInt8](repeating: 0, count: i.width * i.height * 4)
+            px.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)) }
+            let x = (0..<i.width).filter { x in (0..<i.height).contains { px[($0 * i.width + x) * 4 + 3] > 40 } }.map { $0 * 200 / i.width }
+            return x.first.map { $0...x.last! }
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(inked()).lowerBound, 100)
+        f.text = "Words"
+        XCTAssertLessThan(try XCTUnwrap(inked()).upperBound, 100)
+    }
+    /// A number in a circle has a form with the digits of other languages.
+    func testDigitsOfSymbols() throws {
+        let all = try ["3.circle.fill", "3.circle.fill.ar", "3.circle.fill.hi"].map { try XCTUnwrap(UIImage(systemName: $0)).pngData() }
+        XCTAssertEqual(Set(all).count, 3)
     }
 }

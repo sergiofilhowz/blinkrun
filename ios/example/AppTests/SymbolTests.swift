@@ -113,10 +113,48 @@ import XCTest
         let all = try [0, 0.3, 0.6, 1].map(strong)
         XCTAssertEqual(all, all.sorted()); XCTAssertEqual(Set(all).count, 4); XCTAssertEqual(all[0], 0)
         XCTAssertEqual(try strong(0.67), try strong(0.5))
-        // A ring has no steps: so much of it is drawn. A star has neither.
-        func ink(_ n: String, _ v: Double) throws -> Int { let p = try Pixels(XCTUnwrap(UIImage(systemName: n, variableValue: v, configuration: UIImage.SymbolConfiguration(pointSize: 60))).withTintColor(.black, renderingMode: .alwaysOriginal)); return stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) } }
-        let ring = try [0, 0.25, 0.5, 0.75, 1].map { try ink("star.circle", $0) }
-        XCTAssertEqual(ring, ring.sorted()); XCTAssertEqual(Set(ring).count, 5); XCTAssertEqual(try ink("star", 0), try ink("star", 1))
+        // A ring has no steps: so much of it is drawn, for who asks for that. A star has neither.
+        func ink(_ n: String, _ v: Double, _ mode: UIImage.SymbolVariableValueMode? = nil) throws -> Int {
+            var c = UIImage.SymbolConfiguration(pointSize: 60)
+            if let mode { c = c.applying(UIImage.SymbolConfiguration(variableValueMode: mode)) }
+            let p = try Pixels(XCTUnwrap(UIImage(systemName: n, variableValue: v, configuration: c)).withTintColor(.black, renderingMode: .alwaysOriginal))
+            return stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) }
+        }
+        let ring = try [0, 0.25, 0.5, 0.75, 1].map { try ink("star.circle", $0, .draw) }
+        XCTAssertEqual(ring, ring.sorted()); XCTAssertEqual(Set(ring).count, 5); XCTAssertEqual(try ink("star", 0, .draw), try ink("star", 1, .draw))
+        for n in ["star.circle", "thermometer.medium"] { XCTAssertEqual(try ink(n, 0), try ink(n, 1), n); XCTAssertEqual(try ink(n, 0, .color), try ink(n, 1), n) }
+        // One with steps in a ring has both.
+        XCTAssertLessThan(try ink("wifi.circle", 0), try ink("wifi.circle", 1))
+        XCTAssertLessThan(try ink("wifi.circle", 0.5, .draw), try ink("wifi.circle", 1, .draw))
+    }
+
+    /// The picture of it at its size is stretched, lines and all, and its ink then begins at the corner. What is free below is the part of a px that it
+    /// lacked, and what is free around a badge is stretched too.
+    func testAStretchedSymbolFillsItsRoom() throws {
+        func box(_ v: some View) throws -> CGRect {
+            let r = ImageRenderer(content: v); r.scale = 3
+            let p = try Pixels(XCTUnwrap(r.uiImage)), w = p.width
+            return stride(from: 3, to: p.bytes.count, by: 4).filter { p.bytes[$0] > 127 }.reduce(CGRect.null) { $0.union(CGRect(x: CGFloat($1 / 4 % w) / 3, y: CGFloat($1 / 4 / w) / 3, width: 1.0 / 3, height: 1.0 / 3)) }
+        }
+        for (n, top, right, bottom) in [("circle.fill", 0.0, 0.0, 0.0), ("heart.fill", 0, 0.6, 0.3), ("minus", 0, 0, 5), ("folder.badge.plus", 3.3, 2.7, 0)] {
+            let b = try box(Image(systemName: n).resizable().frame(width: 48, height: 48))
+            XCTAssertEqual(b.minX, 0, accuracy: 0.7, n); XCTAssertEqual(b.minY, top, accuracy: 0.7, n); XCTAssertEqual(b.maxX, 48 - right, accuracy: 1.1, n); XCTAssertEqual(b.maxY, 48 - bottom, accuracy: 0.7, n)
+        }
+        let fit = try box(Image(systemName: "minus").resizable().scaledToFit().frame(width: 48, height: 48))
+        XCTAssertEqual(fit.width, 48, accuracy: 1); XCTAssertEqual(fit.height, 5.3, accuracy: 0.7)
+    }
+
+    /// What is in a circle has the size that it has in there on a phone, in a full one too, and is cut out of that.
+    func testASignInACircle() throws {
+        func box(_ n: String) throws -> [Int] {
+            let p = try Pixels(XCTUnwrap(UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(paletteColors: [.red, .blue]).applying(UIImage.SymbolConfiguration(pointSize: 60))))), w = p.width
+            let b = stride(from: 0, to: p.bytes.count, by: 4).filter { p.bytes[$0] > 127 }.reduce(CGRect.null) { $0.union(CGRect(x: $1 / 4 % w, y: $1 / 4 / w, width: 1, height: 1)) }
+            return [Int(b.width / p.scale), Int(b.height / p.scale)]
+        }
+        for (n, w, h) in [("a", 24, 27), ("heart", 31, 28), ("plus", 28, 28), ("checkmark", 24, 28), ("line.3.horizontal", 34, 24)] {
+            let b = try box(n + ".circle.fill")
+            XCTAssertEqual(Double(b[0]), Double(w), accuracy: 3, n); XCTAssertEqual(Double(b[1]), Double(h), accuracy: 4, n)
+        }
     }
 
     func testWhatHasGoneIsNotSeen() throws {
@@ -272,5 +310,18 @@ import XCTest
         func colours(_ p: Pixels) -> Set<[UInt8]> { Set(stride(from: 0, to: p.bytes.count, by: 4).filter { p.bytes[$0 + 3] == 255 }.map { Array(p.bytes[$0..<$0 + 3]) }) }
         XCTAssertEqual(colours(one).count, 1)
         XCTAssertEqual(colours(its), [[255, 56, 60], [0, 136, 255]])
+    }
+    /// Its px are black and only as many as it covers; who wants its colours has them from a file or a drawing of it.
+    func testThePixelsOfASymbol() throws {
+        let c = UIImage.SymbolConfiguration(pointSize: 60), i = try XCTUnwrap(UIImage(systemName: "checkmark.circle.fill", withConfiguration: c.applying(UIImage.SymbolConfiguration(hierarchicalColor: .red))))
+        let bare = try XCTUnwrap(i.cgImage), file = try XCTUnwrap(i.pngData().flatMap { UIImage(data: $0)?.cgImage })
+        XCTAssertEqual([bare.width, bare.height, file.width, file.height], [180, 180, 212, 212])
+        func seen(_ c: CGImage) -> [UInt8] {
+            var px = [UInt8](repeating: 0, count: 4)
+            px.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(c, in: CGRect(x: -c.width / 2, y: -c.height / 5, width: c.width, height: c.height)) }
+            return px
+        }
+        XCTAssertEqual(seen(bare), [0, 0, 0, 255])
+        XCTAssertGreaterThan(seen(file)[0], 20)
     }
 }

@@ -272,13 +272,18 @@ private struct Sliding: BasicGesture, Felt {
     typealias Value = Void
     let thumb: Thumb, part: CGFloat, turned: Bool
     func feel() -> Feel<Void> {
-        var long = false
-        // Who scrolls has the finger only as long as nobody rests on the thumb.
-        return Following(drags: { _ in thumb.goes || long }) { p in
+        var long = false, beside = false, along = false
+        // Who scrolls has the finger only as long as nobody rests on the thumb; and one that goes along the line beside it is nobody's.
+        return Following(drags: { _ in thumb.goes || long || along }) { p in
             let w = p.box.frame.width, at = p.place(p.at, .local), x = turned ? w - at.x : at.x, t = p.time.timeIntervalSinceReferenceDate
+            if beside {
+                along = along || abs(p.at.x - p.start.x) > abs(p.at.y - p.start.y)
+                return p.phase == .up || p.phase == .cancelled ? .failed : .waiting
+            }
             switch p.phase {
             case .down:
-                guard Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size)) else { return .failed }
+                beside = !Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size))
+                if beside { return .waiting }
                 thumb.down(x, t, part: part, width: w)
                 return .waiting
             case .moved:
@@ -298,7 +303,8 @@ private struct Sliding: BasicGesture, Felt {
 extension Stepper: Made {
     func made(_ n: Node) -> some View {
         let hidden = n.hidesLabels, less = down != nil, more = up != nil
-        return HStack {
+        if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.step(less: down, more: up))) }
+        return AnyView(HStack {
             if !hidden { label; Spacer() }
             HStack(spacing: 0) {
                 Button(action: { down?() }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel("Decrement").disabled(!less)
@@ -308,7 +314,7 @@ extension Stepper: Made {
             .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }
             .padding(.vertical, n.inList && !hidden ? -6 : 0)
         }
-        .kept("stepper", label, now as Any)
+        .kept("stepper", label, now as Any))
     }
 }
 extension Node {
@@ -321,7 +327,7 @@ extension Node {
 extension Picker: Made {
     func made(_ n: Node) -> some View {
         let style = n.env.told["pickerStyle"]?.first, tags: [Selection] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), set: { if let v = $0.base as? Selection { selection.wrappedValue = v } }, rows: { Options<Selection>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
+        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? Selection { selection.wrappedValue = v } }, rows: { Options<Selection>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
         else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
         else if style is WheelPickerStyle || style is InlinePickerStyle && !row { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }

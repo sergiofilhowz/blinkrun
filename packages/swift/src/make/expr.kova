@@ -881,7 +881,7 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
     }
     if p.how == lang::HOW_ITEM {
         let whole: Val = m->link(n.a)
-        return m->part_number(whole, usize(p.decl))
+        return m->item(whole, n.a, usize(p.decl))
     }
     if p.how == lang::HOW_DYNAMIC {
         return m->dynamic_member(node, n.b, x, m->link(n.a))
@@ -1479,6 +1479,11 @@ fn (m: mut Maker)->repeated(node: u32) List<Val> {
 
 // `each x` in what is repeated: one part of the tuple that `x` is.
 fn (m: mut Maker)->one_of_each(node: u32) Val {
+    if m.w.types.kind(m.w.facts.at(node).type) == lang::Kd.Meta {
+        // `(each P).self`: a type, and the pack is set to the one that it is now.
+        let type: u32 = m->type_of_node(node)
+        return m->meta(m.w.types.at(type).a)
+    }
     let now: Each = m.each
     let pack: u32 = m.frames[m.at].pack
     m.frames[m.at].pack = now.whole
@@ -1786,6 +1791,13 @@ fn (m: mut Maker)->is_other(v: Val, type: u32) bool {
 
 // `T(…)`: `x.init(…)` where the type is known only while running.
 fn (m: mut Maker)->construct(r: Request, n: lang::Node, node: u32) Val {
+    if m->is_null(r.self_type) && m.w.decl(r.decl).count == 0 {
+        let only: u32 = m->null_object(m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT)))
+        if only != 0 {
+            let of: Request = Request.of(only, m->empty_pack(), 0, m.mark())
+            return m->call(of, vals([]), Val.nothing(lang::T_VOID)).as_type(r.self_type)
+        }
+    }
     var self: Val = Val.nothing(lang::T_VOID)
     let of: u32 = m->type_of_node(n.a)
     if m.is_class(r.self_type) && m.kind_of(of) == lang::Kd.Meta {

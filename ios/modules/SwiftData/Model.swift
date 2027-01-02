@@ -16,18 +16,18 @@ extension PersistentModel {
     public var persistentModelID: PersistentIdentifier { PersistentIdentifier(_$o.objectID) }
     public var id: PersistentIdentifier { persistentModelID }
     public var modelContext: ModelContext? { _$o.managedObjectContext?._owner as? ModelContext }
-    public var hasChanges: Bool { _$o.hasChanges }
+    public var hasChanges: Bool { let o = _$o; return o.managedObjectContext != nil && o.hasChanges }
     public var isDeleted: Bool { let o = _$o; if _isReading { o.seen(-2) }; return o.isDeleted }
     public static var schemaMetadata: [Schema.PropertyMetadata] { _$model.all.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) } }
-    public static func == (a: Self, b: Self) -> Bool { a === b || a._$o.objectID == b._$o.objectID }
-    public func hash(into h: inout Hasher) { h.combine(persistentModelID) }
+    public static func == (a: Self, b: Self) -> Bool { a === b }
+    public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
     public func getValue<V>(forKey k: KeyPath<Self, V>) -> V { self[keyPath: k] }
     public func setValue<V>(forKey k: KeyPath<Self, V>, to v: V) { if let k = k as? ReferenceWritableKeyPath<Self, V> { self[keyPath: k] = v } }
     public func getTransformableValue<V>(forKey k: KeyPath<Self, V>) -> V { self[keyPath: k] }
     public func setTransformableValue<V>(forKey k: KeyPath<Self, V>, to v: V) { setValue(forKey: k, to: v) }
-    public var persistentBackingData: any BackingData<Self> { get { ObjectsData<Self>(_$o) } set { _$object = (newValue as? ObjectsData<Self>)?.object } }
-    public static func createBackingData<P: PersistentModel>() -> some BackingData<P> { ObjectsData<P>(_Object(P._$model, nil)) }
-    public init(backingData: any BackingData<Self>) { self.init(_$object: (backingData as! ObjectsData<Self>).object) }
+    public var persistentBackingData: any BackingData<Self> { get { _KKMDBackingData<Self>(_$o) } set { _$object = (newValue as? _KKMDBackingData<Self>)?.object } }
+    public static func createBackingData<P: PersistentModel>() -> some BackingData<P> { _KKMDBackingData<P>(_Object(P._$model, nil)) }
+    public init(backingData: any BackingData<Self>) { self.init(_$object: (backingData as! _KKMDBackingData<Self>).object) }
 }
 public protocol BackingData<Model> {
     associatedtype Model: PersistentModel
@@ -36,13 +36,13 @@ public protocol BackingData<Model> {
     func getValue<V: Decodable>(forKey: KeyPath<Model, V>) -> V
     mutating func setValue<V: Encodable>(forKey: KeyPath<Model, V>, to: V)
 }
-struct ObjectsData<Model: PersistentModel>: BackingData {
+final class _KKMDBackingData<Model: PersistentModel>: BackingData {
     let object: _Object
     init(_ o: _Object) { object = o }
     init(for t: Model.Type) { object = _Object(Model._$model, nil); Model._$start(object) }
     var persistentModelID: PersistentIdentifier? { PersistentIdentifier(object.objectID) }
     func getValue<V: Decodable>(forKey k: KeyPath<Model, V>) -> V { (object.model as! Model)[keyPath: k] }
-    mutating func setValue<V: Encodable>(forKey k: KeyPath<Model, V>, to v: V) { (object.model as! Model).setValue(forKey: k, to: v) }
+    func setValue<V: Encodable>(forKey k: KeyPath<Model, V>, to v: V) { (object.model as! Model).setValue(forKey: k, to: v) }
 }
 
 /// What holds a model's values
@@ -91,7 +91,9 @@ public final class _Object: NSManagedObject, @unchecked Sendable {
 }
 /// The first time that anybody asks for what a new model has: then it has what its class says at first.
 public func _begin<T: PersistentModel>(_ m: T) -> _Object {
-    let t = type(of: m), o = _Object(t._$model, m)
+    let t = type(of: m), k = t._$model
+    if !k.isJoined { Schema([t]).join() }
+    let o = _Object(k, m)
     m._$object = o
     t._$start(o)
     return o
@@ -209,6 +211,8 @@ public final class _Field {
     }
 }
 public final class _Model {
+    /// Whether the entities of those that are in no context know the other sides of their relationships
+    var isJoined = false
     let type: any PersistentModel.Type, name: String, above: _Model?, fields: [_Field], unique: [[AnyKeyPath]], index: [[AnyKeyPath]]
     public init<C: PersistentModel>(_ t: C.Type, _ name: String, above: _Model? = nil, _ fields: [_Field], unique: [[PartialKeyPath<C>]] = [], index: [Schema.Index<C>.Types<C>] = []) {
         (type, self.name, self.above, self.fields, self.unique, self.index) = (t, name, above, fields, unique, index.map(\.paths))

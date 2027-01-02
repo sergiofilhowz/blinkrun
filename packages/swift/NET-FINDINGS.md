@@ -216,3 +216,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 105. ~~A tick of the clock in the library's own C let another stack go on, in the middle of an allocation.~~ Done on ios-net (`programs/threads-keep`); the atomics of a program's C are whole (`programs/c-atomics`).
 106. ~~An idle pair of streams kept the processor at work, and blocks of a queue that go on for long held up the others.~~ Done on ios-net (`programs/streams-idle`).
 107. Known and left: `let l: [AnyHashable] = xs + [t]` is taken here and refused by Apple's.
+108. ~~A stream or a file between two phones of MultipeerConnectivity stood still now and then, and for good.~~ My own. Done on ios-net (`NearTests/testAStreamWaitsForWhoReadsSlowly`): who carries what comes from the wire to the app's stream was let go as soon as that had no room, as only what it asks of the wire held it.
+109. ~~A result builder that is itself generic in what it builds, with a pack in it or fixed parts before one, was refused.~~ Done on ios-net (`programs/builders-of-stacks`, not measured yet).
+110. ~~`P.Message<X>` of a protocol's typealias that takes types, through a type parameter.~~ Done on ios-net (`programs/aliases-of-protocols`, not measured yet).
+111. ~~`(each P).self` in a type with `each P` was the type of a tuple, and `.0` of `(A, repeat each B)` without any `B` ended the run.~~ Done on ios-net (`programs/types-of-packs`, not measured yet). Left: whether Apple's takes `.0` of a tuple with a pack.

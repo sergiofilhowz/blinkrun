@@ -14,6 +14,7 @@ func same(_ a: Any, _ b: Any) -> Bool {
 func plainKey(_ key: Any) -> AnyHashable {
     if let s = key as? String { return AnyHashable(s) }
     if let o = key as? NSObject { return unboxed(o) as? AnyHashable ?? AnyHashable(o) }
+    let key = solid(key)
     return key as? AnyHashable ?? AnyHashable(boxed(key) ?? SwiftValue(key))
 }
 
@@ -27,7 +28,7 @@ extension NSEnumerator: NSFastEnumeration {}
 open class NSEnumerator: NSObject, Sequence, IteratorProtocol {
     open func nextObject() -> Any? { nil }
     public func next() -> Any? { nextObject() }
-    public func makeIterator() -> NSEnumerator { self }
+    @available(*, noasync) public func makeIterator() -> NSEnumerator { self }
     open var allObjects: [Any] { Array(self) }
 }
 final class Listing: NSEnumerator {
@@ -93,7 +94,7 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
         _modify { yield &own }
     }
     public override init() { own = [] }
-    public init(array: [Any]) { own = array }
+    public init(array: [Any]) { own = solids(array) }
     public convenience init(objects: UnsafePointer<AnyObject>?, count: Int) { self.init(array: Array(UnsafeBufferPointer(start: objects, count: objects == nil ? 0 : count))) }
     public convenience init(object: Any) { self.init(array: [object]) }
     public convenience init(objects: Any...) { self.init(array: objects) }
@@ -188,11 +189,11 @@ open class NSMutableArray: NSArray, @unchecked Sendable {
     public override init() { super.init() }
     public override func copy(with zone: NSZone? = nil) -> Any { NSArray(array: held) }
     open override subscript(i: Int) -> Any { get { object(at: i) } set { if i == count { insert(newValue, at: i) } else { replaceObject(at: i, with: newValue) } } }
-    open func add(_ x: Any) { if isOurs { held.append(x) } else { insert(x, at: count) } }
-    open func insert(_ x: Any, at i: Int) { held.insert(x, at: i) }
+    open func add(_ x: Any) { if isOurs { held.append(solid(x)) } else { insert(x, at: count) } }
+    open func insert(_ x: Any, at i: Int) { held.insert(solid(x), at: i) }
     open func removeLastObject() { if isOurs { _ = held.popLast() } else if count > 0 { removeObject(at: count - 1) } }
     open func removeObject(at i: Int) { held.remove(at: i) }
-    open func replaceObject(at i: Int, with x: Any) { held[i] = x }
+    open func replaceObject(at i: Int, with x: Any) { held[i] = solid(x) }
     private func removeEach(_ gone: (Any) -> Bool) { if isOurs { held.removeAll(where: gone) } else { for i in (0..<count).reversed() where gone(object(at: i)) { removeObject(at: i) } } }
 
     open func addObjects(from all: [Any]) { if isOurs { held += all } else { for x in all { insert(x, at: count) } } }
@@ -244,14 +245,14 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     init(plain: [String: Any]) { table = [:]; self.plain = plain }
     public init(dictionary: [AnyHashable: Any]) {
         // Keys that are Swift's already, as nearly all are, stay in the table that they come in.
-        table = dictionary.keys.contains { $0.base is NSObject } ? Dictionary(dictionary.map { (plainKey($0.key.base), $0.value) }) { $1 } : dictionary
+        table = dictionary.keys.contains { $0.base is NSObject } ? Dictionary(dictionary.map { (plainKey($0.key.base), solid($0.value)) }) { $1 } : solids(dictionary)
     }
-    convenience init(_ plain: [String: Any]) { self.init(plain: plain) }
+    convenience init(_ plain: [String: Any]) { self.init(plain: solids(plain)) }
     public convenience init(dictionary: [AnyHashable: Any], copyItems: Bool) { self.init(dictionary: copyItems ? dictionary.mapValues { ($0 as? NSCopying)?.copy(with: nil) ?? $0 } : dictionary) }
     public convenience init(dictionary: NSDictionary) { self.init(held: dictionary.held) }
-    public convenience init(object: Any, forKey key: any NSCopying) { self.init(held: [plainKey(key): object]) }
-    public convenience init(objects: [Any], forKeys keys: [Any]) { self.init(held: Dictionary(zip(keys.map(plainKey), objects)) { a, _ in a }) }
-    public required convenience init(dictionaryLiteral all: (Any, Any)...) { self.init(held: Dictionary(all.map { (plainKey($0), $1) }) { $1 }) }
+    public convenience init(object: Any, forKey key: any NSCopying) { self.init(held: [plainKey(key): solid(object)]) }
+    public convenience init(objects: [Any], forKeys keys: [Any]) { self.init(held: Dictionary(zip(keys.map(plainKey), solids(objects))) { a, _ in a }) }
+    public required convenience init(dictionaryLiteral all: (Any, Any)...) { self.init(held: Dictionary(all.map { (plainKey($0), solid($1)) }) { $1 }) }
     public convenience init(contentsOf url: URL, error: ()) throws {
         guard let all = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any] else { throw CocoaError(.propertyListReadCorrupt) }
         self.init(all)
@@ -308,9 +309,9 @@ open class NSMutableDictionary: NSDictionary, @unchecked Sendable {
     public override func copy(with zone: NSZone? = nil) -> Any { NSDictionary(held: held) }
     /// Whoever watches one of its keys hears of it.
     private func set(_ key: Any, _ x: Any?) {
-        guard !KeyWatchers.all.isEmpty, let name = key as? String, KeyWatchers.all[ObjectIdentifier(self)] != nil else { held[plainKey(key)] = x; return }
+        guard !KeyWatchers.all.isEmpty, let name = key as? String, KeyWatchers.all[ObjectIdentifier(self)] != nil else { held[plainKey(key)] = x.map(solid); return }
         willChangeValue(forKey: name)
-        held[name] = x
+        held[name] = x.map(solid)
         didChangeValue(forKey: name)
     }
     open override subscript(key: Any) -> Any? { get { object(forKey: key) } set { if let newValue { put(newValue, key) } else { removeObject(forKey: key) } } }

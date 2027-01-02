@@ -48,7 +48,7 @@ extension Font {
             default: break
             }
         }
-        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit) }
+        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit, (traits ?? .current).preferredContentSizeCategory) }
         if wide != 0, f.isSystem { f = f.as(wide: wide) }
         // Two small styles have no loose lines.
         for c in changes { if case .leading(let l) = c, l != .standard { var by: CGFloat = l == .loose ? 2 : -2; if l == .loose, case .style(let s, _, _) = own, s == .subheadline || s == .footnote { by = 0 }; f = f.spread(by) } }
@@ -131,9 +131,7 @@ extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
         var a: [NSAttributedString.Key: Any] = [.font: e.words]
-        // The phone's language, where nothing else is said, makes room for its letters over and under each line of a text style.
-        a[.typeset] = e.locale.language.languageCode?.identifier
-        if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier }
+        if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { (a[.language], a[.typeset]) = (l.minimalIdentifier, l.languageCode?.identifier) }
         if let k: CGFloat = e.told("kerning"), k != 0 { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
@@ -327,8 +325,10 @@ final class TextBox: Box {
         let isPlain = env.renderer == nil && env.minimumScaleFactor < 1
         func most(_ k: CGFloat) -> (lines: Int, whole: Bool) {
             let l = lines(width, limit, k)
-            guard let h = p.height, h.isFinite, l.size.height > h + 0.17, l.lines.count > 1 else { return (limit, !l.truncated && !(l.breaksWords && isPlain)) }
-            return (max(1, l.lines.prefix { $0.top + $0.height <= h + 0.17 }.count), false)
+            let isLow = p.height.map { $0.isFinite && l.size.height > $0 + 0.001 } == true
+            // One line too is set smaller for its height, if it may be.
+            guard isLow, l.lines.count > 1 else { return (limit, !l.truncated && !(l.breaksWords && isPlain) && !(isLow && isPlain)) }
+            return (max(1, l.lines.prefix { $0.top + $0.height <= p.height! + 0.001 }.count), false)
         }
         // Smaller letters, if they may be, when not all fits or a word would be cut in two: by a quarter of a point each time. Where an app draws
         // the words itself they get as large as they can, and words are cut.
@@ -336,7 +336,7 @@ final class TextBox: Box {
         if !now.whole, env.minimumScaleFactor < 1, isPlain {
             let size = ((string(1).length > 0 ? string(1).attribute(.font, at: 0, effectiveRange: nil) as? UIFont : nil) ?? usual).pointSize * 4
             func part(_ n: Int) -> CGFloat { CGFloat(n) / size }
-            var low = max(1, Int((env.minimumScaleFactor * size + 0.001).rounded(.down))), high = Int(size.rounded(.up))
+            var low = max(1, Int((env.minimumScaleFactor * size).rounded())), high = Int(size.rounded(.up))
             (k, now) = (part(low), most(part(low)))
             if now.whole { while high - low > 1 { let mid = (low + high) / 2, m = most(part(mid)); if m.whole { (low, k, now) = (mid, part(mid), m) } else { high = mid } } }
         } else if !now.whole, env.minimumScaleFactor < 1 {
@@ -386,7 +386,9 @@ final class TextBox: Box {
         }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if let least: Int = env.told("leastLines"), string(1).length > 0, l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
-        return CGSize(width: max(0, (s.width * scale - 0.00005).rounded(.up) / scale) + 0, height: (s.height * scale - 0.001).rounded(.up) / scale)
+        // In pixels of 1/3: 121 of them are 40.33333333333333, and not the …36 that a label of UIKit says.
+        let pixel = 1 / scale
+        return CGSize(width: max(0, (s.width * scale - 0.00005).rounded(.up) * pixel) + 0, height: (s.height * scale - 0.001).rounded(.up) * pixel)
     }
     /// A line that goes on in the next one.
     func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
@@ -396,7 +398,7 @@ final class TextBox: Box {
         if id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id {
             let all = laid(p).lines, k = max(1, env.displayScale)
             guard let one = all.first, let last = all.last else { return nil }
-            return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : last.baseline - one.baseline)
+            return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : ((last.baseline - one.baseline) * k - 0.0002).rounded(.up) / k)
         }
         if id == FirstMiddle.self { return laid(p).lines.first.map { $0.top + $0.height / 2 } }
         return nil
@@ -406,7 +408,14 @@ final class TextBox: Box {
 extension Image {
     /// The size that it has by itself.
     func natural(_ e: EnvironmentValues) -> CGSize {
-        if symbolName != nil { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return sign(e)?.size(e.symbolLook) ?? .zero }
+        if symbolName != nil {
+            if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }
+            guard let s = sign(e) else { return .zero }
+            let all = s.size(e.symbolLook)
+            guard stretches else { return all }
+            let f = s.free(e.symbolLook)
+            return CGSize(width: all.width - f.left - f.right, height: all.height - f.top - f.bottom)
+        }
         switch own {
         case .ui(let i): return i.size
         case .pixels(let c, let s): return CGSize(width: CGFloat(c.width) / s, height: CGFloat(c.height) / s)

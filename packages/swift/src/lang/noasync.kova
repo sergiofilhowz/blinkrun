@@ -45,7 +45,9 @@ fn (w: Program).is_in_async(room: u32) bool {
         at = w.rules.rooms[usize(at)].up
     }
     let here: Room = w.rules.rooms[usize(at)]
-    return here.waits && (here.kind == Rm.Function || here.kind == Rm.Closure)
+    return (
+        here.waits && (here.kind == Rm.Function || here.kind == Rm.Closure || here.kind == Rm.Later)
+    )
 }
 
 // Something that is used here
@@ -71,6 +73,24 @@ fn (w: mut Program)->check_noasync(node: u32, decl: u32, room: u32) {
         how = How.Mild
     }
     w->refuse(node, text, how)
+}
+
+// `for x in all`: what `all` is gone through with
+fn (w: mut Program)->check_noasync_loop(over: u32, room: u32) {
+    let type: u32 = w.facts.at(over).type
+    if !w.is_in_async(room) || w.types.kind(type) != Kd.Nominal {
+        return
+    }
+    var at: u32 = type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        for one in w->members_of(w.types.at(at).a, W_MAKE_ITERATOR) {
+            if w->said_noasync(one) != null {
+                w->check_noasync(over, one, room)
+                return
+            }
+        }
+        at = w->superclass(at, NO_GENERICS)
+    }
 }
 
 // What waits itself is for nothing else than where something waits.

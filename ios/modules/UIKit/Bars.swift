@@ -583,7 +583,13 @@ extension UINavigationControllerDelegate {
     private var all: [UIViewController] = [] {
         didSet {
             let v = viewIfLoaded as? Screens
-            for c in oldValue where !all.contains(c) { if let s = c.seeks { UIView.performWithoutAnimation { s.ends() } }; c.willMove(toParent: nil); c.moving = false; if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } }
+            for c in oldValue where !all.contains(c) {
+                if let s = c.seeks { UIView.performWithoutAnimation { s.ends() } }
+                c.willMove(toParent: nil)
+                c.moving = false
+                // One that goes at once has no stack any more when it hears that; one that moves away has it until it is away.
+                if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } else if v?.host.kept == nil { v?.last = c; c.quits() }
+            }
             for c in all where c.parent !== self { takesIn(c); c.moving = true; if c !== all.last { c.moved() } }
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
@@ -670,6 +676,8 @@ extension UINavigationControllerDelegate {
         private unowned let own: UINavigationController
         private let room = Panel()
         private(set) weak var shown: UIViewController?
+        /// It has no stack any more, and hears with the next layout that it goes.
+        fileprivate var last: UIViewController?
         /// Another one is to be shown with the next layout.
         var isDue = false
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar); _ = finger }
@@ -704,15 +712,20 @@ extension UINavigationControllerDelegate {
         }
         private func draws() -> PagePull? {
             guard own.viewControllers.count > 1, pull == nil else { return nil }
-            let p = PagePull { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
+            let p = PagePull(width: bounds.width) { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
             keep(back: true, p)
             guard host.kept != nil else { return nil }
             pull = (p, { _ in })
+            // The next layout shows who is there then, and that is when they hear of it.
             own.draws()
-            own.show()
             return p
         }
-        private func ends(_ away: Bool) { guard let p = pull else { return }; pull = nil; p.over(away) }
+        private func ends(_ away: Bool) {
+            if pull != nil, isDue { own.show() }
+            guard let p = pull else { return }
+            pull = nil
+            p.over(away)
+        }
         /// The app goes somewhere else while a finger has one of its screens: that screen is where the finger leads to.
         func stops() { guard let p = pull else { return }; p.by.stops(); ends(p.by.goes ?? true) }
         override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { stops() } }
@@ -737,6 +750,7 @@ extension UINavigationControllerDelegate {
             ownPass = nil
             let host = host, turn = host.kept, moves = turn != nil
             host.kept = nil
+            defer { last = nil }
             guard shown !== c else { return }
             // A bar of tabs may make room, or come back.
             own.tabBarController?.viewIfLoaded?.setNeedsLayout()
@@ -758,6 +772,8 @@ extension UINavigationControllerDelegate {
             }
             if was?.viewIfLoaded?.superview === room { was?.leavesItsPlace() }
             func done() {
+                // Who is away has no stack any more, and hears of that last.
+                if was?.moving == false { was?.quits() }
                 left?()
                 if was?.moving == false { was?.moved() }
                 // The first one is there when the stack itself is.
@@ -767,17 +783,21 @@ extension UINavigationControllerDelegate {
             /// The finger let it come back: all is as it was.
             func comesBack() {
                 guard let was, let c else { return }
-                was.moving = nil
+                was.moving = true
+                own.comesBack(was)
                 let left = c.parts(true)
                 c.leavesItsPlace()
                 shown = was
                 isDue = false
-                own.comesBack(was)
                 lay()
-                let there = was.coming(true) { room.addSubview(was.view) }
                 left()
-                there()
+                was.stays = true
+                was.coming(true) { room.addSubview(was.view) }()
+                (was.moving, was.stays) = (nil, false)
+                own.delegate?.navigationController(own, willShow: was, animated: true)
+                own.delegate?.navigationController(own, didShow: was, animated: true)
             }
+            if turn != nil { c?.appears() }
             let ends = host.run(turn, pass) { away in
                 // Who is there now, or gone, can still ask what it was.
                 pass?.arrives()

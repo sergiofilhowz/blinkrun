@@ -1,4 +1,4 @@
-// What a struct is given for a wrapped value: the value where the wrapper can be made of it alone
+// What a struct is given for a wrapped value: the value where the wrapper itself says how it is made of it alone, which an extension of it doesn't
 @propertyWrapper struct Own<T> {
     var wrappedValue: T
     init(wrappedValue: T) { self.wrappedValue = wrappedValue }

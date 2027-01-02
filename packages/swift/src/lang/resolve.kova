@@ -224,6 +224,14 @@ fn (w: Program).module_seen(name: u32, file: u32) u32 {
         // Those are in `Swift` here.
         return w.module_of(w.core_type(W_BIG_INT))
     }
+    if said == "ObjectiveC" || said == "CoreFoundation" {
+        // So are these in `Foundation`, which has them seen at Apple's.
+        for m in w.files[usize(file)].sees {
+            if w.modules[usize(m)].name == W_BIG_FOUNDATION {
+                return m
+            }
+        }
+    }
     return 0xFFFFFFFF
 }
 
@@ -937,7 +945,7 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             whole = w->named_by_alias(decl)
         }
         if whole != 0 {
-            return w->apply_name(node, whole, 0, args, at)
+            return w->apply_name(node, whole, w->base_of_alias(decl, base), args, at)
         }
     }
     let g: u32 = w->generics_of(decl)
@@ -1344,7 +1352,24 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
         // `Self.B` where `Self == X`
         base = w->reduce(base, w->generics_of(at.ctx))
     }
-    let found: u32 = w->type_in(base, n.a, at)
+    if n.b != 0 {
+        let alias: u32 = w->alias_of_bound(base, n.a, at)
+        if alias != 0 {
+            return w->apply_name(node, alias, base, n.b, at)
+        }
+    }
+    var found: u32 = w->type_in(base, n.a, at)
+    let kind: Kd = w.types.kind(base)
+    if found == T_ERROR && (kind == Kd.Param || kind == Kd.Member || kind == Kd.Opaque) {
+        // `T.ID`, where the class that `T` is made of has an `ID`
+        let above: u32 = w->superclass(base, w->generics_of(at.ctx))
+        if above != 0 {
+            found = w->type_in(above, n.a, at)
+        }
+        if found != T_ERROR {
+            base = above
+        }
+    }
     if found == T_ERROR {
         let of: String = w->told_whole(base)
         w->problem(node, "'${w.name_of(n.a)}' is not a member type of ${of}")
@@ -1365,7 +1390,27 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
     if decl == 0 || w.decl(decl).kind == Dk.Associated || w.decl(decl).kind == Dk.Generic {
         return T_VOID
     }
+    if w.whole {
+        w->check_access(decl, node, at.ctx)
+    }
     return w->apply_name(node, decl, base, n.b, at)
+}
+
+// `typealias Message<T>` of a protocol that a type which isn't known yet conforms to, for
+// `P.Message<Int>`; or 0.
+fn (w: mut Program)->alias_of_bound(base: u32, name: u32, at: Where) u32 {
+    match w.types.kind(base) {
+        Kd.Param, Kd.Member, Kd.Opaque => {}
+        _ => return 0
+    }
+    let bound: u32 = w->bound(base, w->generics_of(at.ctx))
+    for i in 0..<(usize(w.types.at(bound).count) / 2) {
+        let decl: u32 = w->nested_type(w.types.part(bound, 2 * i), name, at.file)
+        if decl != 0 && w.decl(decl).kind == Dk.Alias {
+            return decl
+        }
+    }
+    return 0
 }
 
 // The type `name` in the type `base`; `T_VOID` when it is a declaration of the type's own, still to
@@ -1447,11 +1492,18 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
         found = w->type_named(n.a, decl, d.file)
     } else {
         let base: Node = w.node(n.c)
-        if base.kind != Nk.TypeName || base.c != 0 {
+        if base.kind != Nk.TypeName {
             return 0
         }
-        let outer: u32 = w->type_named(base.a, decl, d.file)
-        if outer == 0 {
+        var outer: u32 = 0
+        if base.c == 0 && base.b == 0 {
+            outer = w->type_named(base.a, decl, d.file)
+        }
+        if base.c != 0 || base.b != 0 {
+            // `typealias Change = Outer.Lists<T>.Change`
+            let at = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
+            found = w->decl_written(w.field(w.node(d.node).c, AL_TYPE), at)
+        } else if outer == 0 {
             // `typealias Always = Parsing.Always`: one of a module
             let module: u32 = w.module_seen(base.a, d.file)
             if module == 0xFFFFFFFF {
@@ -1476,18 +1528,45 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
     return found
 }
 
+// What the type that a `typealias` names without its arguments is in, `Lists<T>` of
+// `typealias Change = Lists<T>.Change`, where the `typealias` itself is in `within`; or 0
+fn (w: mut Program)->base_of_alias(decl: u32, within: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let n: Node = w.node(w.field(w.node(d.node).c, AL_TYPE))
+    if n.c == 0 || (w.node(n.c).b == 0 && w.node(n.c).c == 0) {
+        return 0
+    }
+    let holes: bool = w.open_holes
+    w.open_holes = false
+    let base: u32 = w->type_at(n.c, decl)
+    w.open_holes = holes
+    if w.types.kind(base) != Kd.Nominal {
+        return 0
+    }
+    if within == 0 || w.types.kind(within) != Kd.Nominal || !w.types.has(base, HAS_PARAM) {
+        return base
+    }
+    let list: List<u32> = w.types.list_of(within).clone()
+    let pack: u32 = w.types->make(Kd.Pack, 0, list)
+    return w->substitute(base, w->generics_of(w.types.at(within).a), pack, w.env)
+}
+
 pub fn (w: mut Program)->alias_type(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     if d.state == S_KNOWN {
         return d.type
     }
     if d.state == S_BUSY {
-        w->problem(d.node, "`${w.name_of(d.name)}` stands for itself")
+        w->problem_at_name(decl, "type alias '${w.name_of(d.name)}' references itself")
         return T_ERROR
     }
     let open: u32 = w->open_alias(decl)
     if open != 0 {
         return w->own_type(open)
+    }
+    if w.field(w.node(d.node).c, AL_GENERICS) != 0 {
+        // So that its parameters have names
+        w->generics_of(decl)
     }
     w.decls[usize(decl)].state = S_BUSY
     let holes: bool = w.open_holes
@@ -1803,10 +1882,19 @@ pub fn (w: mut Program)->refine(decl: u32) {
     for i in 0..<(found.len() / 2) {
         let one: u32 = found[2 * i]
         if one == decl || w.nominal(one).lineage == S_BUSY {
-            w->problem(d.node, "`${w.name_of(d.name)}` refines itself")
+            // Where it goes around, the one that the first of them refines is meant.
+            var named: u32 = decl
+            for k, two in w.refining {
+                if two == one && k + 1 < w.refining.len() {
+                    named = w.refining[k + 1]
+                }
+            }
+            w->problem_at_name(named, "protocol '${w.name_of(w.decl(named).name)}' refines itself")
             continue
         }
+        w.refining->push(decl)
         w->refine(one)
+        w.refining->pop()
         if !w.nominals[info].refines.contains(one) {
             w.nominals[info].refines->push(one)
         }

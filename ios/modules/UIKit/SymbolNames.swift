@@ -4,6 +4,8 @@ import CoreGraphics
 nonisolated struct SymbolMaker {
     /// How thick lines are, in points, how large a letter would be, and how bold it is.
     let line: CGFloat, per: CGFloat, weight: CGFloat
+    /// The language whose digits and signs it has
+    var tongue: Substring?
     private static let around: Set<Substring> = ["circle", "square", "rectangle", "capsule", "triangle", "diamond", "octagon", "hexagon", "pentagon", "shield", "seal", "app"]
 
     /// What an ink box of a name is in hundredths of the letter's size, for how large parts are beside each other.
@@ -18,15 +20,21 @@ nonisolated struct SymbolMaker {
     private var mix: SymbolMix { SymbolMix(Symbol.Look(weight: weight)) }
     /// How much is cut out around a badge and a stroke: measured.
     private var gap: CGFloat { mix(3.83, 6.8, 8.23) * per }
-    private func drawn(_ name: some StringProtocol) -> SymbolSketch? { SymbolSketch.read(name, weight: stem) }
+    private func drawn(_ name: some StringProtocol) -> SymbolSketch? { SymbolSketch.read(name, weight: stem, zero: zero) }
     /// The weight of letters whose lines are as thick, when a capital is as high as seven tenths of a small circle.
-    private var stem: CGFloat { max(-0.4, min(0.62, weight + 0.15)) }
+    /// Those of other languages are thinner in the font than ours.
+    private var stem: CGFloat { max(-0.4, min(0.62, weight + (tongue == nil ? 0.15 : 0.27))) }
 
     /// `outer` is the outline that the box of what is covered lies in, if that is known: it has room for what is cut out around a badge.
     func pieces(_ name: String, in box: CGRect, outer: CGRect? = nil, depth: Int = 0) -> [SymbolPiece]? {
         guard depth < 6, !name.isEmpty else { return nil }
         func part(_ n: String, _ b: CGRect) -> [SymbolPiece]? { pieces(n, in: b, depth: depth + 1) }
         func put(_ s: SymbolSketch) -> [SymbolPiece] { s.pieces(in: box, line: line, part) }
+        if let tongue {
+            if name == "character", let t = letters(["character"]) { return put(t) }
+            // It is turned over there.
+            if name == "questionmark", tongue == "ar", let s = drawn(name) { return Self.mirror(s.pieces(in: CGRect(x: -box.maxX, y: box.minY, width: box.width, height: box.height), line: line, part)) }
+        }
         if let s = drawn(name) { return put(s) }
         let now = Symbol(name).plain
         if now != name { return part(now, box) }
@@ -34,7 +42,11 @@ nonisolated struct SymbolMaker {
         if name.hasSuffix(".rtl") { return part(String(name.dropLast(4)), CGRect(x: -box.maxX, y: box.minY, width: box.width, height: box.height)).map(Self.mirror) }
         let words = name.split(separator: ".", omittingEmptySubsequences: false)
         guard words.allSatisfy({ !$0.isEmpty }) else { return nil }
-        if let p = spoken(words, box, depth) { return p }
+        if words.count > 1, let l = words.last, Self.scripts[l] != nil {
+            var m = self
+            m.tongue = l
+            return m.pieces(words.dropLast().joined(separator: "."), in: box, outer: outer, depth: depth + 1)
+        }
         // x.badge.y, unless all of it is in a circle
         if name.contains(".badge."), let last = words.last(where: { $0 != "fill" }), last != "seal", Self.around.contains(last), Symbol.isKnown(name.hasSuffix(".fill") ? String(name.dropLast(6 + last.count)) : String(name.dropLast(1 + last.count))), let e = ring(words, box, depth) { return e }
         if let r = name.range(of: ".badge", options: .backwards), r.upperBound == name.endIndex || name[r.upperBound] == "." { return badge(String(name[..<r.lowerBound]), String(name[r.upperBound...].dropFirst()), box, outer ?? box, depth) }
@@ -54,23 +66,22 @@ nonisolated struct SymbolMaker {
         "ar": ("\u{636}", 0x660), "hi": ("\u{905}", 0x966), "he": ("\u{5d0}", 0), "ja": ("\u{3042}", 0), "ko": ("\u{ac00}", 0), "th": ("\u{e01}", 0xe50), "zh": ("\u{6587}", 0), "bn": ("\u{985}", 0x9e6), "gu": ("\u{a85}", 0xae6),
         "kn": ("\u{c85}", 0xce6), "ml": ("\u{d05}", 0xd66), "mni": ("\u{abc0}", 0xabf0), "mr": ("\u{905}", 0x966), "or": ("\u{b05}", 0xb66), "pa": ("\u{a05}", 0xa66), "sat": ("\u{1c5a}", 0x1c50), "si": ("\u{d85}", 0),
         "ta": ("\u{b85}", 0), "te": ("\u{c05}", 0xc66), "el": ("\u{3b1}", 0), "ru": ("\u{430}", 0), "km": ("\u{1780}", 0x17e0), "my": ("\u{1000}", 0x1040), "am": ("\u{1200}", 0)]
-    private func spoken(_ words: [Substring], _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
-        for (i, w) in words.enumerated() where i > 0 {
-            guard let s = Self.scripts[w] else { continue }
-            let what = words[i - 1], text = what.allSatisfy { $0.isNumber } && s.zero > 0 ? String(String.UnicodeScalarView(what.unicodeScalars.map { Unicode.Scalar($0.value - 48 + s.zero)! })) : what == "character" || what == "a" ? s.letters : nil
-            let rest = words[..<i] + words[(i + 1)...]
-            // Where nothing of ours can write it, and where what changes isn't a letter, it is as in English.
-            let sign = text.map { SymbolSketch(Array("T\($0) 50 50 70 f".utf8), weight: stem) }
-            guard i == 1, let sign, sign.writes else { return pieces(rest.joined(separator: "."), in: box, depth: depth + 1) }
-            if rest.count == 1 { return sign.pieces(in: box, line: line) { _, _ in nil } }
-            return ring(Array(rest), box, depth, sign) ?? pieces(rest.joined(separator: "."), in: box, depth: depth + 1)
-        }
-        return nil
-    }
+    private var zero: UInt32 { tongue.flatMap { Self.scripts[$0]?.zero } ?? 0 }
+    static func speaks(_ language: String) -> Bool { scripts[language[...]] != nil }
     /// A number, or a letter.
     private func letters(_ words: [Substring]) -> SymbolSketch? {
+        // Where nothing of ours can write it, it is as in English.
+        if let tongue, words.count == 1, words[0] == "character" || words[0] == "a", let s = Self.scripts[tongue].map({ SymbolSketch(Array("T\($0.letters) 50 50 70 f".utf8), weight: stem) }), s.writes { return s }
         guard words.count == 1 || words.count == 2 && words[1] == "alt", let w = words.first, w.utf8.count <= 2, w.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) || w.utf8.count == 1 else { return nil }
-        return SymbolSketch(Array("T\(w.uppercased()) 50 50 70 f".utf8), weight: stem)
+        // In Arabic a zero is a dot, a small one in the font.
+        if zero == 0x660, w == "0" { return SymbolSketch(Array("O 50 50 16 f".utf8), weight: stem) }
+        // By themselves in a shape they are bolder.
+        let stem = tongue == nil ? max(-0.4, min(0.62, weight + 0.28)) : stem
+        // Two stand closer, a letter and a number higher too.
+        let two = w.utf8.count > 1, key = two && w.utf8.first! > 57
+        var s = SymbolSketch(Array("T\(w.uppercased()) 50 50 \(key ? 100 : two ? 74 : zero == 0x660 ? 84 : 82) f".utf8), weight: two ? min(0.62, stem + (key ? 0.3 : 0.06)) : stem, zero: zero)
+        if two { s.squeeze(key ? 0.5 : 0.82) }
+        return s
     }
 
     /// What stands for a name that has no drawing: a frame of its size.
@@ -83,7 +94,7 @@ nonisolated struct SymbolMaker {
     // MARK: Around it
 
     /// Something in something else: the longest end of the name that is a shape, or whose drawing says where others go.
-    private func ring(_ words: [Substring], _ box: CGRect, _ depth: Int, _ sign: SymbolSketch? = nil) -> [SymbolPiece]? {
+    private func ring(_ words: [Substring], _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
         var words = words, full = false
         if words.last == "fill" { words.removeLast(); full = true }
         guard words.count > 1 else { return nil }
@@ -92,25 +103,40 @@ nonisolated struct SymbolMaker {
             guard simple || shape == "rectangle.portrait" || drawn(shape)?.inside != nil else { continue }
             guard !["on", "and", "in", "below"].contains(words[i - 1]) else { return nil }
             // What lies in a shape is full where there is such a one.
-            let bare = words[..<i].joined(separator: "."), name = sign == nil && Symbol.isKnown(bare + ".fill") ? bare + ".fill" : bare
+            let bare = words[..<i].joined(separator: "."), solid = Symbol.isKnown(bare + ".fill") ? bare + ".fill" : bare
             guard let outside = pieces(full ? shape + ".fill" : shape, in: box, depth: depth + 1) else { continue }
             // How large it is in there: smaller than by itself, and never at the edge.
-            var s = ink(name), at = CGPoint(x: box.midX, y: box.midY), k: CGFloat
+            let letter = bare.utf8.count == 1 ? letters(words[..<i].map { $0 }) : nil, sign = letter == nil ? drawn(solid)?.sign ?? drawn(bare)?.sign : nil, name = sign?.isOpen == true ? bare : solid
+            let own = letter.map { CGSize(width: $0.natural.width * per, height: $0.natural.height * per) } ?? ink(name)
+            var at = CGPoint(x: box.midX, y: box.midY), k: CGSize
+            func even(_ most: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGSize { let k = min(most, w / max(0.01, own.width), h / max(0.01, own.height)); return CGSize(width: k, height: k) }
             if let h = drawn(shape)?.hole(in: box) {
                 at = CGPoint(x: h.midX, y: h.midY)
-                k = min(0.62, h.width / max(0.01, s.width), h.height / max(0.01, s.height))
+                k = even(0.62, h.width, h.height)
+            } else if let sign, shape == "circle" || shape == "square" {
+                at.y += sign.down * 100 * per
+                k = sign.size
             } else {
                 let room: (CGFloat, CGFloat, CGFloat) = switch shape { case "triangle": (0.36, 0.5, 0.1); case "diamond": (0.5, 0.5, 0); case "shield": (0.56, 0.5, -0.03); case "capsule": (0.7, 0.55, 0); default: (0.6, 0.58, 0) }
                 at.y += box.height * room.2
-                k = min(0.57, box.width * room.0 / max(0.01, s.width), box.height * room.1 / max(0.01, s.height))
+                k = even(sign?.size.width ?? 0.57, box.width * room.0, box.height * room.1)
             }
-            s = CGSize(width: s.width * k, height: s.height * k)
+            let s = CGSize(width: own.width * k.width, height: own.height * k.height)
             let small = CGRect(x: at.x - s.width / 2, y: at.y - s.height / 2, width: s.width, height: s.height)
             // What is in it has lines that are a little thinner.
-            let inner = SymbolMaker(line: line * 0.87, per: per, weight: weight)
-            guard let inside = sign?.pieces(in: small, line: inner.line, { _, _ in nil }) ?? inner.pieces(name, in: small, depth: depth + 1) else { continue }
-            // A full shape is further back than a line around it.
-            return Self.flat(outside, full ? 2 : 1) + Self.flat(inside, 0).map { p in var p = p; if full, p.cut == .no { p.cut = .alone }; return p }
+            let inner = SymbolMaker(line: line * (sign?.line ?? 0.87), per: per, weight: weight, tongue: tongue)
+            guard let inside = letter?.pieces(in: small, line: inner.line, { _, _ in nil }) ?? inner.pieces(name, in: small, depth: depth + 1) else { continue }
+            // A full shape is further back than a line around it, and seen again where something is taken out of what is in it.
+            return Self.flat(outside, full ? 2 : 1) + Self.flat(inside, 0).flatMap { p in
+                var p = p
+                // The lines that are taken out of it get thinner as it gets smaller.
+                if p.cut == .always, !p.filled { p.line *= min(1, max(0.5, k.width / (sign?.line ?? 0.87))) }
+                guard full else { return [p] }
+                if p.cut == .no { p.cut = .alone; return [p] }
+                var back = p
+                (back.cut, back.rank) = (.no, 2)
+                return [p, back]
+            }
         }
         return nil
     }
@@ -208,12 +234,12 @@ nonisolated struct SymbolMaker {
         out.append(SymbolPiece(path: disc, line: 2 * gap, filled: true, cut: .always))
         if mark.isEmpty { return out + [SymbolPiece(path: disc, line: 0, filled: true)] }
         // A sign is cut out of a disc, as are the hands of a clock; what is more than a sign stands by itself, and is full if there is such a one.
-        let m = ink(mark), k = r * (mark == "clock" ? 1.8 : 1.05) / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play", "clock", "star", "airplane", "gauge.with.needle", "a", "automatic"]
+        let m = ink(mark), k = r * (mark == "clock" ? 2 : mark == "plus" || mark == "minus" ? 1.21 : 1.07) / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play", "clock", "star", "airplane", "gauge.with.needle", "a", "automatic"]
         let small = CGRect(x: c.x - m.width * k / 2, y: c.y - m.height * k / 2, width: m.width * k, height: m.height * k)
         if signs.contains(mark) || ["up", "down", "left", "right", "forward", "backward"].contains(where: { mark == "arrow." + $0 || mark == "chevron." + $0 }) || mark == "arrow.up.right" {
             out.append(SymbolPiece(path: disc, line: 0, filled: true))
-            // A question mark has a curve that would close in such a small one.
-            let inner = SymbolMaker(line: mark == "questionmark" ? min(line, r * 0.2) : line, per: per, weight: weight)
+            // Its lines are thinner, and a question mark has a curve that would close in such a small one.
+            let inner = SymbolMaker(line: mark == "questionmark" ? min(line, r * 0.2) : mark == "clock" ? line : line * 0.74, per: per, weight: weight, tongue: tongue)
             return out + (inner.pieces(mark == "automatic" ? "a" : mark, in: small, depth: depth + 1) ?? []).filter { mark != "clock" || !$0.path.isClosed }.map { p in var p = p; p.cut = .sign; return p }
         }
         let g = CGRect(x: c.x - m.width * k * 0.95, y: c.y - m.height * k * 0.95, width: m.width * k * 1.9, height: m.height * k * 1.9)

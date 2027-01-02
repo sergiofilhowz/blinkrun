@@ -43,6 +43,8 @@ struct PixelKind {
     private var isFirst: Bool { [CGImageAlphaInfo.premultipliedFirst, .first, .noneSkipFirst].contains(alpha) }
     private var isLittle: Bool { info.rawValue & 0x7000 == (bits == 16 || bits == 5 ? 0x1000 : 0x2000) }
     private var isReal: Bool { info.rawValue & 0x100 != 0 }
+    /// Whether colours beyond those of sRGB find room in it.
+    var isBeyond: Bool { bits == 16 && isReal }
     /// Numbers that mean the same as those of the screen.
     var isPlain: Bool {
         guard let space else { return true }

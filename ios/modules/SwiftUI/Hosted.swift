@@ -89,7 +89,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     override func again() {
         guard var v = view else { return }
         ask(&v, &slots) { v in
-            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
+            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); own!.stack = ups().lazy.compactMap { ($0 as? any Stacked)?.controller }.first { _ in true }; if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
             v.updateUIViewController(own!, context: context)
         }
         view = v
@@ -190,9 +190,9 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     override func makeBoxes() -> [Box] {
         [HostedBox(field, self) { [weak self] p in
             guard let self else { return .zero }
-            let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.001).rounded(.up) / px, border = field.borderStyle == .roundedRect
+            let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.002).rounded(.up) / px, border = field.borderStyle == .roundedRect
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width ?? max(words.rounded(.up), 10) + (border ? 28 : 0), height: border ? max(34, h + 12) : words == 0 ? field.bare : h)
+            return CGSize(width: p.width ?? max(words.rounded(.up), 10) + (border ? 28 : 0), height: border ? max(34, h + 8) : words == 0 ? field.bare : h)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -243,6 +243,7 @@ final class AreaNode: Node {
         area.isEditable = env.isEnabled
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt, text, given.grows)
         if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
+        area.showsHorizontalScrollIndicator = given.grows
         let f = env.words
         if !same(area.font, f) { area.font = f; resize() }
         telling = true

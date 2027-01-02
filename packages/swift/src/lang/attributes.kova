@@ -27,6 +27,10 @@ fn (w: mut Program)->said_attribute(attribute: u32, ctx: u32, file: u32) String 
         var one: u32 = w.globals.get(pair(m, n.a)) ?? 0
         for one != 0 {
             if w.decl(one).kind == Dk.Macro {
+                // What it wrote is there.
+                if w.answered.get(attribute) ?? false {
+                    return ""
+                }
                 return w.said_plugin(one)
             }
             one = w.decl(one).next
@@ -80,6 +84,9 @@ fn (w: mut Program)->check_attributes(modules: []u32) {
             continue
         }
         w->check_noasync_of(id - 1)
+        if d.kind == Dk.Var && d.node != 0 {
+            w->check_wrapped(id - 1)
+        }
         let list: u32 = w.node(d.mods).b
         for i in 0..<w.p.tree.count(list) {
             let x: u32 = w.p.tree.item(list, i)
@@ -90,6 +97,30 @@ fn (w: mut Program)->check_attributes(modules: []u32) {
             if text.len() > 0 {
                 w->problem(x, text)
             }
+        }
+    }
+}
+
+// A property wrapper is for a variable that keeps something.
+fn (w: mut Program)->check_wrapped(decl: u32) {
+    let d: Decl = w.decl(decl)
+    for x in w.p.tree.items(w.node(d.mods).b).clone() {
+        let n: Node = w.node(x)
+        if n.kind != Nk.Attribute || !w.wraps(x) {
+            continue
+        }
+        let type: u32 = w->type_named(n.a, d.parent, d.file)
+        if type == 0 || !w.has_attribute(w.decl(type).mods, W_PROPERTY_WRAPPER) {
+            continue
+        }
+        if w.node(d.node).kind == Nk.Bind {
+            if (w.accessor_flags(w.node(d.node).c) & D_COMPUTED) != 0 {
+                w->problem(x, "property wrapper cannot be applied to a computed property")
+                continue
+            }
+        }
+        if (d.flags & D_LET) != 0 {
+            w->problem(x, "property wrapper can only be applied to a 'var'")
         }
     }
 }

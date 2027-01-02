@@ -1053,9 +1053,13 @@ fn (w: mut Program)->opened_blanks(meta: u32, node: u32) u32 {
     }
     var list: List<u32> = w.types.list_of(of).clone()
     var blanks = false
+    let g: usize = usize(w->generics_of(w.types.at(of).a))
     for i in 0..<list.len() {
         if list[i] == T_ERROR {
             list[i] = w->new_var(node)
+            if (w.decl(w.generics[g].all[i]).flags & D_PACK) != 0 {
+                w.s.many->push(w.types.at(list[i]).a)
+            }
             blanks = true
         } else if w.types.kind(list[i]) == Kd.Pack {
             var parts: List<u32> = w.types.list_of(list[i]).clone()
@@ -1540,6 +1544,7 @@ fn (w: mut Program)->declare_local(node: u32) u32 {
     }
     let file: u32 = w.decl(w.s.ctx).file
     var id: u32 = 0
+    w->say_local_plugins(node)
     match w.node(node).kind {
         Nk.Function => {
             id = w->declare_plain(node, w.s.ctx, file)
@@ -2085,6 +2090,7 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
 }
 
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
+    w->say_local_plugins(node)
     w->check_vars(node, false, false)
     if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
         w->unwrap_locals(node, scope)
@@ -2933,7 +2939,7 @@ fn (w: mut Program)->write(notes: []Note) {
                     w.facts->of(n.node).flags |= FACT_LATER_WAITS
                 }
             }
-            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place => {}
+            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place, Nt.Item => {}
         }
     }
 }
@@ -3414,10 +3420,10 @@ fn (w: Program).decides(type: u32, param: u32) bool {
 // Solves the default value of a parameter; the type of the parameter with that value.
 fn (w: mut Program)->solve_default(decl: u32, p: ParamInfo) u32 {
     var to: u32 = p.type
-    if !w.default_says(decl, to) {
-        if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
-            to = w.types.result(to)
-        }
+    if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
+        to = w.types.result(to)
+    }
+    if !w.default_says(decl, p.type) {
         // A function of a body sees what is around it.
         w->solve(p.value, to, w.outside.get(decl) ?? 0)
         return p.type
