@@ -192,7 +192,7 @@ extension UIApplicationDelegate {
     open var userInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.way }
     /// That of the language that the app speaks, or the one that Xcode's language "Right-to-Left" asks for.
     static let way: UIUserInterfaceLayoutDirection = UserDefaults.standard.bool(forKey: "NSForceRightToLeftWritingDirection") || Locale.Language(identifier: Bundle.main.preferredLocalizations.first ?? "en").characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
-    open var statusBarOrientation: UIInterfaceOrientation { .portrait }
+    open var statusBarOrientation: UIInterfaceOrientation { Phone.way }
     /// What the app asked to open outside, in order.
     public private(set) var opened: [URL] = []
     /// What there is an app for, as on a simulator: Safari, Settings and the app itself. No Mail, and no Phone.

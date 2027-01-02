@@ -201,6 +201,7 @@ pub fn (c: MediaChange).over(media: web::Media) web::Media {
         forced_colors: c.forced_colors ?? media.forced_colors,
         contrast: c.contrast ?? media.contrast,
         print: c.is_print ?? media.print,
+        ..
     }
 }
 

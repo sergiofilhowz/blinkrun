@@ -111,7 +111,7 @@ import CoreGraphics
 /// A view as it is, cut where a page ends. The words of a text view go on as words do.
 @MainActor @preconcurrency open class UIViewPrintFormatter: UIPrintFormatter {
     public let view: UIView
-    init(_ v: UIView) { view = v; super.init() }
+    @_spi(Modules) public init(_ v: UIView) { view = v; super.init() }
     private lazy var words: UISimpleTextPrintFormatter? = (view as? UITextView).map { UISimpleTextPrintFormatter(attributedText: $0.attributedText) }
     private func worded() -> UISimpleTextPrintFormatter? { guard let w = words else { return nil }; (w.printPageRenderer, w.startPage, w.contentInsets, w.perPageContentInsets, w.maximumContentWidth, w.maximumContentHeight) = (printPageRenderer, startPage, contentInsets, perPageContentInsets, maximumContentWidth, maximumContentHeight); return w }
     private var size: CGSize { (view as? UIScrollView)?.contentSize ?? view.bounds.size }
@@ -136,9 +136,8 @@ import CoreGraphics
         view.layer.render(in: c)
         c.restoreGState()
     }
-    fileprivate override func blank() -> UIPrintFormatter { UIViewPrintFormatter(view) }
+    fileprivate override func blank() -> UIPrintFormatter { view.viewPrintFormatter() }
 }
-extension UIView { public func viewPrintFormatter() -> UIViewPrintFormatter { UIViewPrintFormatter(self) } }
 
 /// Draws the pages: its own, and what formatters fill of them.
 @MainActor @preconcurrency open class UIPrintPageRenderer: NSObject {

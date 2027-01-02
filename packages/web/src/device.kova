@@ -125,6 +125,9 @@ fn (p: Page).is_turned() bool {
 }
 
 pub fn (p: Page).screen_orientation_type() String {
+    if p.options.held < 0 {
+        return "landscape-secondary"
+    }
     if p.options.mobile && !p.is_turned() {
         return "portrait-primary"
     }
@@ -132,6 +135,9 @@ pub fn (p: Page).screen_orientation_type() String {
 }
 
 pub fn (p: Page).screen_orientation_angle() u32 {
+    if p.options.held < 0 {
+        return u32(360 + p.options.held)
+    }
     if p.is_turned() {
         return 90
     }
@@ -139,6 +145,9 @@ pub fn (p: Page).screen_orientation_angle() u32 {
 }
 
 pub fn (p: Page).window_orientation() i32 {
+    if p.options.held < 0 {
+        return p.options.held
+    }
     return i32(p.screen_orientation_angle())
 }
 
@@ -168,6 +177,42 @@ pub fn (t: mut Tab)->set_viewport(size: Size) {
     if t.page.is_turned() != was_turned {
         t->for_all(Page.tell_turned)
     }
+}
+
+// The same for the window of a page in an app, which may be a part of the screen; `screen` is as it
+// is held: by so many degrees.
+pub fn (t: mut Tab)->resize(window: Size, screen: Size, held: i32) {
+    let is_turned: bool = t.page.options.held != held
+    let is_new: bool = t.page.window_size() != window
+    if t.page.options.screen != screen {
+        t.page->for_all(mut t.vm, fn(p: mut Page, _: mut jsvm::Vm) {
+            p.options.screen = screen
+            p->styles_changed()
+        })
+    }
+    if is_new {
+        if t.page.phone == null {
+            t.page.options.viewport = window
+        } else {
+            t.page->turn_phone(window)
+        }
+        t.page->viewport_changed()
+    }
+    if is_turned {
+        t.page->for_all(mut t.vm, fn(p: mut Page, _: mut jsvm::Vm) {
+            p.options.held = held
+        })
+        t->for_all(Page.tell_turned)
+    }
+}
+
+// What `screen` and `device-width` are of. An iPhone's is as high as it ever is, however it is
+// held.
+fn (o: TabOptions).own_screen() Size {
+    if o.in_app && o.screen.width > o.screen.height {
+        return Size{ width: o.screen.height, height: o.screen.width }
+    }
+    return o.screen
 }
 
 // ---- the navigator -----------------------------------------------------------------------------------------------------------------
